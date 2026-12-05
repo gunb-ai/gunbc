@@ -59,31 +59,71 @@ type CallEdge {
 
 // Cost shape (gunbc.design_argument::how_to_work bare-minimum cost): ResolvedFuncEnv.parents is the module's transitive import
 // closure held FLAT — precedence-ordered (first = highest precedence: the last direct import's
-// closure first, then earlier imports'; own local always wins before any parent), deduped by env
-// name keeping the first occurrence. The prior shape nested each parent env recursively and lookup
-// walked the shared import DAG as a TREE with no visited state, so a shared ancestor was probed
-// once per PATH, not per module (measured: identical 541 signature requests cost 53.3M env probes,
-// and 902.8M after one merge widened the host-effect closure by 54 modules — 16.95x from visibility
-// alone), with a quadratic parents-prefix copy per recursion step. Flattening at the two assembly
-// points (resolve_func_sigs at typecheck time; rewire_func_env_parent_links post-fold) makes lookup
-// one ordered scan over closure members' own local maps: probes are bounded by distinct closure
-// modules, never paths. The name dedup is load-bearing: without it flat lists compose additively
-// along every import path and the list length re-becomes the path count. Shadowing is preserved
-// exactly — the old deep-first, last-import-first walk linearizes to closure-of-last-import before
-// closure-of-earlier-imports, and a member's own local precedes its parents' contributions.
-
-type FlattenAccum {
-  seen: Map<String, Bool>
-  out: List<ResolvedFuncEnv>
-}
+// closure first, then earlier imports'; own local always wins before any parent), merged by env
+// name: the first occurrence keeps its position and every occurrence's admitted names are unioned.
+// The prior shape nested each parent env recursively and lookup walked the shared import DAG as a
+// TREE with no visited state, so a shared ancestor was probed once per PATH, not per module
+// (measured: identical 541 signature requests cost 53.3M env probes, and 902.8M after one merge
+// widened the host-effect closure by 54 modules — 16.95x from visibility alone), with a quadratic
+// parents-prefix copy per recursion step. Flattening at the two assembly points (resolve_func_sigs
+// at typecheck time; rewire_func_env_parent_links post-fold) makes lookup one ordered scan over
+// closure members' own local maps: probes are bounded by distinct closure modules, never paths. The
+// name merge is load-bearing: without it flat lists compose additively along every import path and
+// the list length re-becomes the path count. Shadowing is preserved exactly — the old deep-first,
+// last-import-first walk linearizes to closure-of-last-import before closure-of-earlier-imports,
+// and a member's own local precedes its parents' contributions.
 
 fn flatten_parent_envs(direct_parents: List<ResolvedFuncEnv>) -> List<ResolvedFuncEnv> {
-  let ordered = flat_map(direct_parents |> reverse, p => concat([p], p.parents))
-  let dedup = fold(ordered, init: FlattenAccum { seen: empty_map(), out: [] }, f: (acc, p) =>
-    if emit_map_has(m: acc.seen, key: p.name) { acc }
-    else { FlattenAccum { seen: map_insert(acc.seen, p.name, true), out: list_push(acc.out, p) } }
+  merge_func_env_views_by_owner(views: flat_map(direct_parents |> reverse, p => concat([p], p.parents)))
+}
+
+type FuncEnvViewMerge {
+  by_owner: Map<String, ResolvedFuncEnv>
+  owner_order: List<String>
+}
+
+fn merge_func_sig_maps(base: Map<String, ResolvedFuncSig>, incoming: Map<String, ResolvedFuncSig>) -> Map<String, ResolvedFuncSig> {
+  fold(map_keys(incoming), init: base, f: (acc, name) =>
+    match map_get(incoming, name) {
+      Present { value: sig } => map_insert(acc, name, sig)
+      Absent => acc
+    }
   )
-  dedup.out
+}
+
+// UNION BEFORE DEDUPLICATION, AND THE ORDER IS THE WHOLE POINT.
+//
+// Two separate direct imports can reach the SAME real owner through different flattened
+// closures, so one selective view of that owner can be empty while another carries the name the
+// author listed. Deduplicating by owner first would keep whichever view came first and discard
+// the other, silently suppressing an EXPLICITLY imported name -- a narrowing defect, not a
+// widening one. Union the admitted locals per real owner, then deduplicate; the result is a
+// function of the view SET rather than of import order.
+fn merge_func_env_views_by_owner(views: List<ResolvedFuncEnv>) -> List<ResolvedFuncEnv> {
+  let merged = fold(views, init: FuncEnvViewMerge { by_owner: empty_map(), owner_order: [] }, f: (acc, view) =>
+    match map_get(acc.by_owner, view.name) {
+      Present { value: existing } =>
+        FuncEnvViewMerge {
+          by_owner: map_insert(
+            acc.by_owner,
+            view.name,
+            ResolvedFuncEnv { name: view.name, local: merge_func_sig_maps(base: existing.local, incoming: view.local), parents: [] }
+          ),
+          owner_order: acc.owner_order
+        }
+      Absent =>
+        FuncEnvViewMerge {
+          by_owner: map_insert(acc.by_owner, view.name, view),
+          owner_order: list_push(acc.owner_order, view.name)
+        }
+    }
+  )
+  merged.owner_order |> flat_map(owner =>
+    match map_get(merged.by_owner, owner) {
+      Present { value: env } => [env]
+      Absent => []
+    }
+  )
 }
 
 type ParentSigScan {
@@ -338,12 +378,26 @@ fn parent_closure_callable_candidates(env: ResolvedFuncEnv, name: String) -> Lis
 // by bare leaf, then falling through to the current module's `run_attempt`, is silent
 // mis-resolution (gcp_iam_converge_run after pool_qualified_fill deletion). Collect
 // only the owner whose module path is the prefix; never the leaf in some other parent.
+// A BARE CALL'S OWNER IS ITS OWN MODULE. qualified_all_but_last returns "" for an unqualified
+// name, so a bare call to a name that is ALSO a declared module owner (e.g. a builtin the module
+// re-declares, or a host seam) reached this authority with owner == "". The self-match
+// `env.name == owner` then failed and the module's OWN declaration -- which the level-0 precedence
+// law states must win, and that it "is not a candidate in any decision" -- was silently skipped,
+// dropping the call to the census fallback. There it resolved to a declared identity that does not
+// key the module's own row, so a call to a locally-declared name (measured on a HostRealizedSeam)
+// came back as a call to the wrong authority instead of its own declaration. Treat an empty owner
+// as the current module for the self-match and attribute the candidate to env.name, so downstream
+// resolution keys (env.name, leaf) and consults that declaration's authority. Qualified calls
+// (owner != "") are untouched; a bare call with no local declaration is unaffected (map_get on
+// env.local is Absent, as before). This is the general bare-self-module case, not a name special-case.
 fn owner_module_leaf_callable_candidates(env: ResolvedFuncEnv, owner: String, leaf: String) -> List<CallableCandidate> {
-  let self_hits = if env.name == owner {
+  let self_owner = if owner == "" { env.name } else { owner }
+  let self_matches = env.name == owner || owner == ""
+  let self_hits = if self_matches {
     match map_get(env.local, leaf) {
       Present { value: sig } =>
         [CallableCandidate {
-          identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: owner, decl_name: leaf } },
+          identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: self_owner, decl_name: leaf } },
           sig: sig
         }]
       Absent => []

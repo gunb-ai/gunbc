@@ -11220,6 +11220,15 @@ fn admit_modeled_realization(
             .get(&format!("{service}.{operation}"))
             .is_some_and(|(_, op_node)| op_node.span.file.as_ref() as &str == path.as_str());
         if !resolves {
+            // A LOADER OMISSION IS NOT A VERDICT. An operation this run's program declares at that
+            // path, but which the run did not realize, is no observation that the binding is
+            // invalid: it leaves the frame as the unloaded-declaration error, never as the
+            // `WitnessRefused` value a claim can map to false.
+            if operation_declared_but_unloaded(ctx, &path, &service, &operation) {
+                return Err(InterpError::NoSuchFunction {
+                    name: format!("{service}.{operation} (declared at {path})"),
+                });
+            }
             return Err(modeled_refused(
                 "(frame)",
                 format!(
@@ -11255,6 +11264,33 @@ fn admit_modeled_realization(
         route: Vec::new(),
         interrupted: None,
     }))
+}
+
+/// Whether this run's program declares `service.operation` in the file `path` -- read from every
+/// declaration of the run's modules, realized or not, under the two spellings `service_ops` keys a
+/// service by. Asked only after the loaded index missed, so the answer separates a declaration the
+/// run did not load from a binding whose identity names no declaration at all.
+fn operation_declared_but_unloaded(
+    ctx: &InterpContext,
+    path: &str,
+    service: &str,
+    operation: &str,
+) -> bool {
+    let si = &ctx.indexes.source_indices;
+    ctx.indexes.modules.iter().any(|module| {
+        crate::v1_std_core::module_items(module.module.clone())
+            .iter()
+            .any(|item| {
+                item.span.file.as_ref() as &str == path
+                    && item_kind(item.clone()) == ItemKind::ServiceItem
+                    && (authored_name_at(si.clone(), item.clone()) == service
+                        || item.name == service)
+                    && item
+                        .children
+                        .iter()
+                        .any(|op| authored_name_at(si.clone(), op.clone()) == operation)
+            })
+    })
 }
 
 fn op_declared_readonly(op_node: &Rc<Node>, ctx: &InterpContext) -> bool {
@@ -23388,7 +23424,7 @@ fn rest_response_declared_cause(refusal: &RestResponseDecodeRefusal) -> String {
         // `Display`. Withholding it was the defect this closes: the operator of the heal publisher was told
         // "a renamed member is spelled by its authored name" with no spelling named, which the person who
         // owns the workload identity pool provider cannot act on. Measured by the claims at
-        // dag/test/claim/heal_publisher_provision_witness.dag.
+        // dag/test/claim/dedicated_federation_provision_witness.dag.
         RestResponseDecodeCause::AuthoredNameIsNotTheWireKey { authored, wire } => {
             rest_authored_name_sentence(authored, wire)
         }
@@ -23437,7 +23473,7 @@ impl fmt::Display for RestResponseDecodeRefusal {
             }
             // Delegates rather than re-wording: one owner per sentence, shared with the published
             // declared-side cause. Two renderers wording the same cause differently is what let the
-            // published line and the claims in dag/test/claim/heal_publisher_provision_witness.dag fall out
+            // published line and the claims in dag/test/claim/dedicated_federation_provision_witness.dag fall out
             // of step without any model changing.
             RestResponseDecodeCause::AuthoredNameIsNotTheWireKey { authored, wire } => {
                 write!(f, "{}", rest_authored_name_sentence(authored, wire))
@@ -23737,7 +23773,7 @@ fn decode_json_by_declared_type(
             // else its authored name -- and the decoded value is stored under the AUTHORED name,
             // which is the only name a program's field access reads. Keying the record by the
             // wire spelling left every renamed nested field (`issuerUri` for `issuer_uri`) absent
-            // to its reader: gunbc.auth.heal_publisher_provision read a live provider whose
+            // to its reader: gunbc.auth.dedicated_federation_provision read a live provider whose
             // oidc.issuerUri, attributeCondition and attributeMapping all matched and refused it
             // as "issuer is null" (gunbc.recurring_failure_mode
             // rest_response_nested_from_key_ignored).
@@ -28843,7 +28879,7 @@ mod file_effect_trace_tests {
             .join("dag/gunbc/observation_seed_render.dag")
             .to_string_lossy()
             .into_owned();
-        let (graph, indices) = crate::cli_run::resolve_entry_graph_shared(&roots, &entry)
+        let (graph, indices) = crate::cli_run::resolve_entry_graph(&roots, &entry)
             .expect("observation_seed_render resolves");
         crate::cli_run::make_eval_context(&graph, indices, super::ExecutionMode::Hermetic)
     }
@@ -33085,7 +33121,7 @@ mod t9_host_recursion_probes {
         // sentence `Display` shares, which is what keeps the published line, this test and the DAG claims
         // from drifting apart. That a body VALUE never reaches the line is checked end to end by
         // `the_provider_refusal_names_the_declared_pair_and_echoes_no_body_value` in
-        // dag/test/claim/heal_publisher_provision_witness.dag, which decodes a body whose value is
+        // dag/test/claim/dedicated_federation_provision_witness.dag, which decodes a body whose value is
         // "https://attacker.invalid" and requires that value to be absent.
         let authored_key = crate::v1_interpreter::rest_response_declared_cause(&located(
             crate::v1_interpreter::RestResponseDecodeCause::AuthoredNameIsNotTheWireKey {

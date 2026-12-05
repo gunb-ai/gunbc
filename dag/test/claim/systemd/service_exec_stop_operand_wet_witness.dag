@@ -1,0 +1,82 @@
+module test.claim.systemd.service_exec_stop_operand_wet_witness
+
+import std.types { String, List, Bool, NonEmptyStr }
+import std.optional { Optional, Present, Absent }
+import std.algebra { list_tail, trim }
+import std.env_binding { EnvBinding, EnvSet }
+import extdeps.shell
+import extdeps.exec.command { ArgvCommand, argv_words }
+import extdeps.tools.env { env_absolute_program, env_prefixed_args }
+import extdeps.tools.id { id_user_name_argv, id_group_name_command }
+import extdeps.tools.gnu_coreutils { install_directory_owned_words_before_operand }
+import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse, declared_directory_mode }
+import extdeps.systemd.service_exec {
+  ExecLiteral, ExecVariable, ExecWordPart,
+  InvocationIdVariable, ServiceResultVariable, ExitCodeVariable, ExitStatusVariable,
+  ExecStopOperandCommandReady, ExecStopOperandCommandRefused, exec_stop_operand_command,
+}
+import gunbc.spool_queue { SpoolListed, SpoolListingUnreadable, spool_directory_listing }
+
+// THE ROUTE, EXECUTED: the stop command's argv run by the real POSIX shell with the four stop variables in
+// its ENVIRONMENT -- what systemd.exec(5) hands an ExecStopPost= process -- creates exactly one directory,
+// named from those values. The manager is not in this claim (its reload behaviour was measured on srv1,
+// extdeps.systemd.service_exec exec_stop_operand_command_line_full_privileges); this is the half that runs
+// in the hook's own process. The owner and group are the claim process's own, the only names install(1)
+// accepts from an unprivileged caller.
+fn run_text(words: List<String>) -> String {
+  match words.first() {
+    Absent => ""
+    Present { value: program } =>
+      match list_tail(xs: words) {
+        Absent => ""
+        Present { value: arguments } => {
+          let ran = shell.Exec.RunArgv(program: program, arguments: arguments)
+          if ran.exit_code == 0 { trim(s: ran.stdout) } else { "" }
+        }
+      }
+  }
+}
+
+fn stop_operand(prefix: String) -> List<ExecWordPart> {
+  [
+    ExecLiteral { text: prefix },
+    ExecVariable { variable: InvocationIdVariable },
+    ExecLiteral { text: "+" },
+    ExecVariable { variable: ServiceResultVariable },
+    ExecLiteral { text: "+" },
+    ExecVariable { variable: ExitCodeVariable },
+    ExecLiteral { text: "+" },
+    ExecVariable { variable: ExitStatusVariable },
+  ]
+}
+
+data stop_environment: List<EnvBinding> = [
+  EnvSet { name: "INVOCATION_ID", value: "0123456789abcdef0123456789abcdef" },
+  EnvSet { name: "SERVICE_RESULT", value: "exit-code" },
+  EnvSet { name: "EXIT_CODE", value: "exited" },
+  EnvSet { name: "EXIT_STATUS", value: "3" },
+]
+
+test fn the_stop_operand_is_composed_from_the_hook_environment_by_the_real_shell() -> Bool {
+  let dir = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_stop_operand.XXXXXX").path as String
+  let user = run_text(words: id_user_name_argv())
+  let group = run_text(words: argv_words(command: id_group_name_command()))
+  if user == "" || group == "" {
+    false
+  } else {
+    match exec_stop_operand_command(
+      command: install_directory_owned_words_before_operand(mode: declared_directory_mode(m: DirectoryOwnerAllEveryoneTraverse), owner: user as NonEmptyStr, group: group as NonEmptyStr),
+      operand: stop_operand(prefix: join([dir, "/r+"], "")),
+    ) {
+      ExecStopOperandCommandRefused { reason: _ } => false
+      ExecStopOperandCommandReady { command } => {
+        let ran = shell.Exec.RunArgv(program: env_absolute_program().invocation as String, arguments: env_prefixed_args(bindings: stop_environment, command_argv: argv_words(command: command)))
+        ran.exit_code == 0
+          && (match spool_directory_listing(directory: dir) {
+            SpoolListed { names } => names == ["r+0123456789abcdef0123456789abcdef+exit-code+exited+3"]
+            SpoolListingUnreadable { reason: _ } => false
+          })
+      }
+    }
+  }
+}

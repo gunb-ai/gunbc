@@ -528,6 +528,10 @@ fn coreutils_install_directory_owned_arguments(
   group: NonEmptyStr,
   path: String,
 ) -> List<String> {
+  concat(coreutils_install_directory_owned_options(mode: mode, owner: owner, group: group), [path])
+}
+
+fn coreutils_install_directory_owned_options(mode: FileMode, owner: NonEmptyStr, group: NonEmptyStr) -> List<String> {
   [
     coreutils_install_directory_flag as String,
     coreutils_install_mode_flag as String,
@@ -536,8 +540,15 @@ fn coreutils_install_directory_owned_arguments(
     owner as String,
     coreutils_install_group_flag as String,
     group as String,
-    path,
   ]
+}
+
+// THE SAME install -d -m -o -g WORDS, PROGRAM FIRST, WITH THE DIRECTORY OPERAND LEFT FOR THE PROCESS THAT RUNS
+// THEM TO APPEND. A systemd stop hook's record name is composed from values only its own environment holds
+// (extdeps.posix.sh_invocation posix_sh_exec_with_operand_command appends it), so the operand cannot be a
+// word here; everything before it is spelled by the one owned-directory builder above.
+fn install_directory_owned_words_before_operand(mode: FileMode, owner: NonEmptyStr, group: NonEmptyStr) -> List<String> {
+  concat([install_program().invocation as String], coreutils_install_directory_owned_options(mode: mode, owner: owner, group: group))
 }
 
 fn coreutils_install_directory_owned_argv(
@@ -757,4 +768,17 @@ fn printenv_arguments(names: List<NonEmptyStr>) -> List<String> {
 // test ! -e PATH: true exactly when PATH does not exist (GNU coreutils manual, "test invocation").
 fn test_path_absent_arguments(path: NonEmptyStr) -> List<String> {
   ["!", "-e", path as String]
+}
+
+// test ! -w PATH: true exactly when PATH does not exist or the caller cannot write it (GNU coreutils
+// manual, "test invocation": -w is "True if FILE exists and write permission is granted").
+fn test_path_not_writable_arguments(path: NonEmptyStr) -> List<String> {
+  ["!", "-w", path as String]
+}
+
+// echo WORD...: write the words separated by single spaces and a newline (GNU coreutils manual, "echo
+// invocation"). No option is passed, so a word is printed as given only when it does not begin with
+// `-`; a caller that hands echo its own fixed words owns that condition.
+fn echo_arguments(words: List<NonEmptyStr>) -> List<String> {
+  map(words, w => w as String)
 }

@@ -54,8 +54,18 @@ data findings_reach_a_replan_intention: String = "gunbc.plans.findings_reach_a_r
 data remote_build_bandwidth_intention: String = "gunbc.plans.remote_build_bandwidth"
 data demand_graph_minimization_intention: String = "gunbc.plans.demand_graph_minimization"
 data native_build_pays_once_per_fact_intention: String = "gunbc.plans.native_build_pays_once_per_fact"
+data interpreter_back_doors_intention: String = "gunbc.plans.interpreter_back_doors"
 
 data roadmap_intention_bindings: List<IntentionBinding> = [
+  // #gunbc.plans.interpreter_back_doors::interpreter_back_doors_plan. Layers are prerequisite depth (plan section 2).
+  serves(node: "interpreter-file-lookups-read-through-the-parser", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 0),
+  serves(node: "nullary-inhabitants-is-compiler-generated", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 1),
+  serves(node: "running-program-closure-is-compiler-generated", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 1),
+  serves(node: "emit-check-fixtures-are-compiled-by-the-test-runner", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 1),
+  serves(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 2),
+  serves(node: "primitives-are-one-emitter-literal", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 3),
+  serves(node: "remaining-primitives-are-emitter-literals", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 4),
+  serves(node: "a-function-has-a-body-or-a-native-literal", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 5),
   // #gunbc.plans.native_build_pays_once_per_fact::native_build_pays_once_per_fact_plan. Both items are independent.
   serves(node: "seed-generic-call-infers-each-argument-once", module_path: native_build_pays_once_per_fact_intention, plan: "native_build_pays_once_per_fact_plan", layer: 0),
   serves(node: "discriminating-red-builds-the-fault-first", module_path: native_build_pays_once_per_fact_intention, plan: "native_build_pays_once_per_fact_plan", layer: 0),
@@ -88,7 +98,6 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "remote-build-census-reports-every-unknown", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 0),
   serves(node: "remote-build-request-host-wall-bounds", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 0),
   serves(node: "serving-capacity-ledger-owner-per-host", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 0),
-  serves(node: "remote-build-shadow-gate-remote-steps-run", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 0),
   serves(node: "remote-build-serving-precondition-survey-route", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 0),
   serves(node: "fleet-converge-dispatch-admission-step-slim-entry", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 0),
   serves(node: "serving-observe-assesses-installed-revision", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 0),
@@ -201,8 +210,13 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "namespace-reference-derived-closure", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 0),
   serves(node: "namespace-reference-derived-producer-bounded", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 0),
   serves(node: "names-bind-to-the-unique-declaration", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 0),
+  serves(node: "full-path-direct-read", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 0),
+  serves(node: "v1-one-type-checker", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 2),
+  serves(node: "v1-checks-in-declaration-order", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 3),
   serves(node: "claim-route-loads-by-layout-demand", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 0),
   serves(node: "interpreter-evaluates-the-resolved-call-target", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 0),
+  serves(node: "interpreter-evaluates-the-resolved-value-reference", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 2),
+  serves(node: "host-seams-realized-or-refused-at-emission", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 0),
   serves(node: "namespace-legacy-choice-retirement", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 3),
   serves(node: "native-seven-names-homed", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 1),
   serves(node: "declaration-provider-outcomes", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 1),
@@ -318,14 +332,14 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "brands-reached-by-checked-constructors", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
   // Heal's regeneration round (2026-11-22), first bound to gunbc.plans.read_set_convergence and since 2026-12-01 to
   // gunbc.plans.demand_engine_program, which subsumes it. Layer is edge depth.
-  serves(node: "heal-scope-relation-without-typecheck", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
-  serves(node: "heal-scope-population-evidence", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
-  serves(node: "heal-seed-build-artifacts-scoped", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
-  serves(node: "heal-noop-before-regenerator-build", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 1),
+  // Restructured 2026-12-03 (gunbc.design_ruling::heal_is_a_fixed_point_check_written_in_dag_2026_12_03): the check, then
+  // seed and product reuse, then the emitter boundary, then parallelism; the round-era rows are superseded and unbound.
+  serves(node: "heal-fixed-point-check", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
+  serves(node: "heal-bootstrap-seed-reuse", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 1),
+  serves(node: "heal-committed-product-reuse", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 1),
+  serves(node: "heal-generator-identity-through-emitter-crate", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 2),
   serves(node: "heal-planning-only-in-a-minute", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 2),
-  serves(node: "heal-observation-reuse-by-subject", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
-  serves(node: "heal-bootstrap-seed-reuse", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
-  serves(node: "heal-terminal-emission-elision", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
+  serves(node: "heal-parallel-emission", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 3),
   // gunbc.plans.demand_engine_program, replanned as an intention 2026-11-23. Layer is edge depth.
   serves(node: "compiler-identity-from-sources", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
   serves(node: "consumers-on-canonical-dependencies", module_path: demand_engine_intention, plan: "demand_engine_program_plan", layer: 0),
@@ -366,6 +380,7 @@ type IntentionTerminals {
 }
 
 data intention_terminals: List<IntentionTerminals> = [
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.interpreter_back_doors", decl_name: "interpreter_back_doors_plan"), terminals: [nid(s: "a-function-has-a-body-or-a-native-literal")] },
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.native_build_pays_once_per_fact", decl_name: "native_build_pays_once_per_fact_plan"), terminals: [nid(s: "seed-generic-call-infers-each-argument-once"), nid(s: "discriminating-red-builds-the-fault-first")] },
   // demand_graph_minimization's terminals are every bound item no other bound item waits on; the four it has
   // (the ancestor-chain, variant-alias and declaration-scope items, and the claim-route move) reach
@@ -413,8 +428,8 @@ data intention_terminals: List<IntentionTerminals> = [
   // demand identity's one production per key, its cross-root decision, and the deletion of what it replaces are done-when (5), with no edge to the one-file bar.
   // Since 2026-12-01 (gunbc.design_ruling::ci_reuse_is_planned_in_the_demand_engine_program_2026_12_01) heal's lines of work,
   // once bound to gunbc.plans.read_set_convergence, serve this intention, so their sinks are its terminals too: the P7
-  // milestone and the three separately accepted affected-round items. The required check's module verdicts are done-when (6).
-  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.demand_engine_program", decl_name: "demand_engine_program_plan"), terminals: [nid(s: "a-change-pays-only-for-what-it-invalidates"), nid(s: "input-keyed-memos-are-deleted"), nid(s: "cross-root-repeated-key-is-discharged-by-the-ladder"), nid(s: "hand-authored-computation-demand-facts-deleted"), nid(s: "heal-planning-only-in-a-minute"), nid(s: "heal-observation-reuse-by-subject"), nid(s: "heal-bootstrap-seed-reuse"), nid(s: "heal-terminal-emission-elision"), nid(s: "module-verdicts-served-by-content")] },
+  // milestone's real-route acceptance and, since 2026-12-03, the parallel-emission row that ends the heal line. The required check's module verdicts are done-when (6).
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.demand_engine_program", decl_name: "demand_engine_program_plan"), terminals: [nid(s: "a-change-pays-only-for-what-it-invalidates"), nid(s: "input-keyed-memos-are-deleted"), nid(s: "cross-root-repeated-key-is-discharged-by-the-ladder"), nid(s: "hand-authored-computation-demand-facts-deleted"), nid(s: "heal-planning-only-in-a-minute"), nid(s: "heal-parallel-emission"), nid(s: "module-verdicts-served-by-content")] },
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.diagnostics_carry_their_fix", decl_name: "diagnostics_carry_their_fix_plan"), terminals: [nid(s: "reach-repair-correction-runs-through-the-dry-run")] },
   // new_server_bringup's terminals: the first milestone, bobo onboarded end to end, and the end of each line of work
   // the plan keeps off bobo's path (later platform routes and generalizations); each such row is its own line's end.

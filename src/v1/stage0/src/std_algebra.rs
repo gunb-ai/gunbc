@@ -2330,16 +2330,8 @@ pub fn all_algebra_profiles() -> Rc<FreeMonoid<AlgebraProfile>> {
 }
 
 pub fn all_algebra_field_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for profile in all_algebra_profiles().iter().cloned() {
-            __result.extend(
-                (*algebra_templates_for_profile(profile.clone()))
-                    .iter()
-                    .cloned(),
-            );
-        }
-        __result
+    list_flat_map(all_algebra_profiles(), |profile| {
+        algebra_templates_for_profile(profile)
     })
 }
 
@@ -3074,10 +3066,10 @@ pub fn map_values_eq<K: Clone + std::cmp::Eq + std::hash::Hash, V: Clone>(
     b: Rc<HashMap<K, V>>,
     eq: impl Fn(V, V) -> bool + Clone,
 ) -> bool {
-    (((Rc::new(v1_rt::map_keys(&a)).len() as i64) == (Rc::new(v1_rt::map_keys(&b)).len() as i64))
-        && for_all(Rc::new(v1_rt::map_keys(&a)), |k| {
-            match v1_rt::map_get(&a, k.clone()) {
-                Some(x) => match v1_rt::map_get(&b, k.clone()) {
+    ((length(map_support_keys(a.clone())) == length(map_support_keys(b.clone())))
+        && for_all(map_support_keys(a.clone()), |k| {
+            match v1_rt::lookup(&a, k.clone()) {
+                Some(x) => match v1_rt::lookup(&b, k.clone()) {
                     Some(y) => eq(x.clone(), y.clone()),
                     std::option::Option::None => false,
                 },

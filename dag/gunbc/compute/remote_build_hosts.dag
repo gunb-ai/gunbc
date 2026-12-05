@@ -194,12 +194,24 @@ fn remote_build_host_is_serving(host: HostIdentity) -> Bool {
 // THE ROW IS THE CUTOVER. Before the approved cutover this list is empty; the change that adds a host is
 // the step the cutover performs, so nothing on main turns the route on for a host by itself.
 fn remote_build_restricted_compile_hosts() -> List<HostIdentity> {
-  []
+  [operator_host_srv14]
 }
 
-// THE HOST THE ROUTE IS FOR, named once so the cutover change is one edit: the row above gains it.
-fn remote_build_restricted_compile_intended_host() -> HostIdentity {
-  operator_host_srv14
+// THE HOSTS THE ROUTE IS FOR, in cutover order: butch first (on the row since its cutover), then srv4,
+// then srv3, each with its own measurement and launch check (gunbc.design_ruling
+// remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04). Being
+// INTENDED admits a host to the route's root setup and check (gunbc.compute.restricted_compile_setup
+// restricted_compile_host_admitted) and sets the CPU ceiling the one rendered unit must fit on every intended
+// host (gunbc.compute.restricted_compile_units restricted_compile_limit_maximums); it does NOT turn the route on.
+// The row above is still the cutover: a host serves restricted compiles only once its own change adds it there,
+// and the row never names a host this list does not (test.claim.compute.restricted_compile_witness
+// the_restricted_route_names_its_intended_hosts_and_is_approved).
+fn remote_build_restricted_compile_intended_hosts() -> List<HostIdentity> {
+  [operator_host_srv14, operator_host_srv4, operator_host_srv3]
+}
+
+fn remote_build_host_is_restricted_compile_intended(host: HostIdentity) -> Bool {
+  remote_build_restricted_compile_intended_hosts() |> any(h => h as String == host as String)
 }
 
 fn remote_build_host_is_restricted_compile(host: HostIdentity) -> Bool {

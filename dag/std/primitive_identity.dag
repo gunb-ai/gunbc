@@ -38,7 +38,7 @@ import std.primitive_projection {
   primitive_symbol_lexeme, primitive_symbol_intern_lexeme,
   primitive_data_init_decl_facts_live, primitive_bytes_octets, primitive_utf8_encode_bytes, primitive_utf8_decode_bytes, primitive_octets_bytes, primitive_pure_dag_seam_unreachable, primitive_to_string,
   primitive_list_push, primitive_chars, primitive_text_of_chars, primitive_string_length, primitive_substring, primitive_char_at, primitive_char_at_optional, primitive_trim, primitive_string_contains, primitive_machine_word_native_operate,
-  primitive_sha256_hex_of_text, primitive_compile_dag_diagnostic_census,
+  primitive_sha256_hex_of_text, primitive_atom_identity_hash, primitive_compile_dag_diagnostic_census,
 }
 
 // D0 is NOT terminal acceptance and does NOT close the subject universe. Landed and executing: join
@@ -1275,6 +1275,7 @@ data primitive_projection_target_canonical_names: List<String> = [
   "char_at_optional",
   "machine_word_native_operate",
   "sha256_hex_of_text",
+  "atom_identity_hash",
   "compile_dag_diagnostic_census",
   "replace",
   "code_point",
@@ -1720,6 +1721,10 @@ data primitive_list_push_traversal: PrimitiveTraversalOrderFact = PrimitiveTrave
 // different digest), and walks no collection whose iteration order is unspecified, so its scalar
 // result consults no order a realization could choose: OrderFreeResult, as for string_contains.
 data primitive_sha256_hex_of_text_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_sha256_hex_of_text, order: OrderFreeResult }
+// atom_identity_hash digests its text's octets to a scalar hex digest (a reordering is a different
+// digest) and walks no collection of unspecified iteration order, so its scalar result consults no
+// order a realization could choose: OrderFreeResult, as for sha256_hex_of_text.
+data primitive_atom_identity_hash_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_atom_identity_hash, order: OrderFreeResult }
 
 // compile_dag_diagnostic_census reports its rows in the order the COMPILE produced its
 // diagnostics, and says so. The seed's realization (cli_run.rs compile_diagnostic_census_rows)
@@ -1769,6 +1774,7 @@ data primitive_projection_traversal_facts: List<PrimitiveTraversalOrderFact> = [
   primitive_char_at_optional_traversal,
   primitive_list_push_traversal,
   primitive_sha256_hex_of_text_traversal,
+  primitive_atom_identity_hash_traversal,
   primitive_compile_dag_diagnostic_census_traversal,
 ]
 

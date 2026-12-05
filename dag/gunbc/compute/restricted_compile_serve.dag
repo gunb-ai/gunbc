@@ -4,10 +4,10 @@ import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.shell
 import std.optional { Present, Absent }
-import std.algebra { trim, skip, take_prefix, zip_map }
+import std.algebra { trim, skip, take_prefix, zip_map, list_last }
 import std.content_hash { content_hash_validate_lower_hex_length, Sha256Digest, sha256_hex_digest, sha256_hex_of_text, content_hash_of_value }
 import std.judgment_contract { output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs, length_prefixed_encode }
-import std.measure { kibibyte_from_byte_size_floor }
+import std.measure { ByteSize, byte_size_count, kibibyte_from_byte_size_floor }
 import std.nat { Nat }
 import std.checked_arithmetic { checked_int_to_nat }
 import std.bytes { utf8_encode_bytes, bytes_octets }
@@ -57,7 +57,7 @@ import gunbc.compute.work_request {
 }
 import gunbc.compute.work_provider_local {
   ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec, compute_digest_batches, SubjectDigestsRead, SubjectDigestsRefused,
-  compute_subject_manifests, SubjectManifestsIdentified, SubjectManifestsRefused,
+  compute_subject_manifests, SubjectManifestsIdentified, SubjectManifestsRefused, compute_subject_in_declared_source,
   compute_work_identity, ComputeStore, compute_store, compute_store_read, ComputeStoreServed, ComputeStoreAbsent, ComputeStoreRefused, ComputeStoreNotConsulted,
   compute_store_open, ComputeStoreOpened, ComputeStoreOpenRefused, compute_shared_os_isolation, compute_outputs_manifest,
   ProvideResult, ProvideFresh, ProvideAttached, HostRecordWritten, compute_store_commit_refusal_detail,
@@ -67,14 +67,17 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_bundle_manifest, restricted_compile_transfer_command, restricted_compile_unit_texts,
   RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
   restricted_compile_request_dir_member, restricted_compile_end_marker_variables, restricted_compile_slice_unit_name,
+  restricted_compile_start_step_label, restricted_compile_start_step_names, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
+  restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved,
 }
 import gunbc.compute.restricted_compile_source {
   RestrictedCompileSourceFile, restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused,
   restricted_compile_source_paths, restricted_compile_archive_members, restricted_compile_member_list_text,
   restricted_compile_identity_file_text, restricted_compile_path_file_text, restricted_compile_archive_mode,
   restricted_compile_archive_check, RestrictedCompileArchiveMatches, RestrictedCompileArchiveMismatch,
+  restricted_compile_tree_receipt_text, restricted_compile_link_exception_paths,
 }
-import gunbc.compute.restricted_compile_setup { restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved }
+import gunbc.host.host_disk_observation { HostDiskObservation, DiskObserved, DiskObservationRefused, DiskUnobserved, host_disk_free_space_argv, host_disk_observation_of_df }
 
 // THE RESTRICTED COMPILE ROUTE'S REQUEST ENTRY: ONE BUNDLE, ONE SHARED-OS COMPILE OF ONE FILE, BUILT BY ROOT'S UNIT.
 //
@@ -89,18 +92,27 @@ import gunbc.compute.restricted_compile_setup { restricted_compile_standing, Res
 // is closed on this host.
 //
 // THE ROUTE IS OFF UNTIL THE CUTOVER. remote_build_host_is_restricted_compile reads a host row that is
-// empty on main, and gunbc.compute.restricted_compile_setup restricted_compile_standing refuses until
+// empty on main, and gunbc.compute.restricted_compile_units restricted_compile_standing refuses until
 // the bundle and the final limits are approved rows; either refuses here before anything runs.
 
 // ── THE ANSWER ──────────────────────────────────────────────────────────────────────────────────────
 //
-// WHAT THE CONNECTION RETURNED, READ BY ITS TWO MARKERS. The first line must be the unit's invocation id
-// (32 lowercase hex digits, printed by the unit before the build); the last three lines are the
-// manager's account of how the unit ended (SERVICE_RESULT, EXIT_CODE, EXIT_STATUS, printed by
-// ExecStopPost=). An answer that lacks either marker, or that filled the output bound, is no result --
-// never a compile failure -- because the end of it may be missing.
+// WHAT THE CONNECTION RETURNED, READ BY ITS STEP LABELS AND ITS TWO MARKERS. The unit prints one label line
+// (`start-step <name>`) before each start check and the unpack (gunbc.compute.restricted_compile_units
+// restricted_compile_step_label_command); then the unit's invocation id (32 lowercase hex digits), the
+// build's output, and last the manager's account of how the unit ended (SERVICE_RESULT, EXIT_CODE,
+// EXIT_STATUS, printed by ExecStopPost=). Three readings:
+//   - every label, in the unit's own order, then both markers: the build ran, and it ended as the end
+//     marker says;
+//   - some labels, in order, and no start marker after them: the step named by the LAST label failed, so
+//     the unit stopped before reading the source. The manager leaves EXIT_CODE and EXIT_STATUS unset when
+//     a start step fails (measured on systemd 255.4), so what follows the labels is the step's own output
+//     and the one result line, carried as the detail;
+//   - anything else -- no label and no start marker, labels out of order, an answer cut off or at the
+//     output bound -- is no result, never a compile failure, because the end of it may be missing.
 type RestrictedCompileAnswer
   = RestrictedCompileAnswered { invocation: String, body: String, service_result: String, exit_code: String, exit_status: String }
+  | RestrictedCompileStartRefused { step: String, detail: String }
   | RestrictedCompileNoResult { reason: String }
 
 fn restricted_compile_is_invocation_id(s: String) -> Bool {
@@ -111,31 +123,64 @@ fn restricted_compile_line_at(lines: List<String>, i: Int) -> String {
   match lines |> skip(n: i) |> first { Present { value: l } => l  Absent => "" }
 }
 
+// THE LEADING LABEL LINES, AS STEP NAMES: the run of lines at the start that carry the label word, and
+// stops at the first that does not -- a label printed later, inside the build's output, is not one.
+type RestrictedCompileLabelScan {
+  names: List<String>
+  open: Bool
+}
+
+fn restricted_compile_leading_step_names(lines: List<String>) -> List<String> {
+  let prefix = concat(restricted_compile_start_step_label as String, " ")
+  fold(lines, init: RestrictedCompileLabelScan { names: [], open: true }, f: (acc, l) =>
+    if acc.open && starts_with(s: l, prefix: prefix) {
+      RestrictedCompileLabelScan { names: append(acc.names, items: [substring(s: l, start: string_length(s: prefix), end: string_length(s: l))]), open: true }
+    } else {
+      RestrictedCompileLabelScan { names: acc.names, open: false }
+    }
+  ).names
+}
+
+fn restricted_compile_names_are_prefix(names: List<String>, expected: List<String>) -> Bool {
+  // Each name is one line of the answer, so it holds no newline and the joined texts compare the lists.
+  count(names) <= count(expected) && join(names, "\n") == join(take_prefix(expected, count(names)), "\n")
+}
+
 fn restricted_compile_answer_reading(text: String, size_bytes: Int, limits: RestrictedCompileLimits) -> RestrictedCompileAnswer {
   if size_bytes >= limits.output_bytes {
     RestrictedCompileNoResult { reason: "the answer reached the output bound, so its end may be missing" }
   } else if !ends_with(s: text, suffix: "\n") {
     RestrictedCompileNoResult { reason: "the answer does not end with a complete line" }
   } else {
-    let lines = split(s: substring(s: text, start: 0, end: string_length(s: text) - 1), delimiter: "\n")
-    let n = count(lines)
-    let end_count = count(restricted_compile_end_marker_variables)
-    if n < 1 + end_count {
-      RestrictedCompileNoResult { reason: "the answer is shorter than its two markers" }
+    let all_lines = split(s: substring(s: text, start: 0, end: string_length(s: text) - 1), delimiter: "\n")
+    let labels = restricted_compile_leading_step_names(lines: all_lines)
+    let expected = restricted_compile_start_step_names(limits: limits)
+    let lines = all_lines |> skip(n: count(labels))
+    let opening = match lines |> first { Present { value: l } => l  Absent => "" }
+    if !restricted_compile_names_are_prefix(names: labels, expected: expected) {
+      RestrictedCompileNoResult { reason: "the answer's step labels are not the unit's steps in order" }
+    } else if !restricted_compile_is_invocation_id(s: opening) {
+      match list_last(xs: labels) {
+        Absent => RestrictedCompileNoResult { reason: "the answer opens with neither a step label nor the unit's invocation id" }
+        Present { value: step } => RestrictedCompileStartRefused { step: step, detail: join(lines, "\n") }
+      }
+    } else if count(labels) != count(expected) {
+      RestrictedCompileNoResult { reason: "the build started before every step was labelled" }
     } else {
-      let first = match lines |> first { Present { value: l } => l  Absent => "" }
-      let tail = lines |> skip(n: n - end_count)
-      let body = join(take_prefix(skip(xs: lines, n: 1), n - 1 - end_count), "\n")
-      if !restricted_compile_is_invocation_id(s: first) {
-        RestrictedCompileNoResult { reason: "the answer's first line is not the unit's invocation id" }
+      let n = count(lines)
+      let end_count = count(restricted_compile_end_marker_variables)
+      if n < 1 + end_count {
+        RestrictedCompileNoResult { reason: "the answer is shorter than its two markers" }
       } else {
+        let tail = lines |> skip(n: n - end_count)
+        let body = join(take_prefix(skip(xs: lines, n: 1), n - 1 - end_count), "\n")
         let service_result = restricted_compile_line_at(lines: tail, i: 0)
         let exit_code = restricted_compile_line_at(lines: tail, i: 1)
         let exit_status = restricted_compile_line_at(lines: tail, i: 2)
         if service_result == "" || exit_code == "" || exit_status == "" {
           RestrictedCompileNoResult { reason: "an end marker is empty" }
         } else {
-          RestrictedCompileAnswered { invocation: first, body: body, service_result: service_result, exit_code: exit_code, exit_status: exit_status }
+          RestrictedCompileAnswered { invocation: opening, body: body, service_result: service_result, exit_code: exit_code, exit_status: exit_status }
         }
       }
     }
@@ -147,6 +192,7 @@ fn restricted_compile_answer_succeeded(a: RestrictedCompileAnswer) -> Bool {
   match a {
     RestrictedCompileAnswered { invocation: _, body: _, service_result, exit_code, exit_status } =>
       service_result == "success" && exit_code == "exited" && exit_status == "0"
+    RestrictedCompileStartRefused { step: _, detail: _ } => false
     RestrictedCompileNoResult { reason: _ } => false
   }
 }
@@ -512,9 +558,10 @@ fn restricted_compile_in_repository(instance: HostDashboardInstance, work: Remot
             ComputeExecOk { stdout: listing, stderr: _ } =>
               match restricted_compile_tree_admission(listing: utf8_encode_bytes(s: listing), format: GitObjectFormatSha1) {
                 RestrictedCompileTreeRefused { reason } => restricted_compile_refused(text: concat("the submitted tree is refused: ", reason))
-                RestrictedCompileTreeAdmitted { files } =>
+                RestrictedCompileTreeAdmitted { files: admitted } => {
+                  let files = restricted_compile_declared_files(files: admitted)
                   if !any(files, f => f.path == entry) {
-                    restricted_compile_refused(text: "the entry is not a regular file of the submitted tree")
+                    restricted_compile_refused(text: "the entry is not a regular file of the submitted tree's declared source")
                   } else {
                     // THE SUBJECT'S PROVENANCE IS THE COMMIT'S TREE, as on the shared route, never the commit id.
                     match remote_build_serving_git_exec(git: git, args: git_rev_parse_tree_args(repository_dir: repo, revision: commit_hex)) {
@@ -527,25 +574,79 @@ fn restricted_compile_in_repository(instance: HostDashboardInstance, work: Remot
                         }
                     }
                   }
+                }
               }
           }
       }
   }
 }
 
-// THE CHECKOUT: the commit's tree read into the fresh repository's index, the two excepted links removed
-// from that index so they are never created, and every remaining entry -- exactly the admitted files --
-// written under the private source directory.
-fn restricted_compile_checked_out(instance: HostDashboardInstance, work: RemoteBuildWork, tree: GitObjectId, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, git: RemoteBuildServingGit, src: String, files: List<RestrictedCompileSourceFile>) -> CliWireResponse {
-  let commit_hex = git_object_id_wire_hex(oid: work.commit) as String
+// THE DECLARED SOURCE, AFTER ADMISSION. Every entry of the submitted tree is admitted first, so a link or
+// gitlink anywhere still refuses the whole tree; only then is the admitted set narrowed to the declared
+// source composition (gunbc.compute.work_provider_local compute_subject_in_declared_source), the same
+// composition the subject manifest is computed over. A file outside it -- repository metadata such as
+// .gitattributes -- is never keyed, archived or built, so it cannot refuse the manifest either.
+fn restricted_compile_declared_files(files: List<RestrictedCompileSourceFile>) -> List<RestrictedCompileSourceFile> {
+  filter(files, f => compute_subject_in_declared_source(path: f.path as String))
+}
+
+// THE CHECKOUT, AS ORDERED STEPS: the private source directory made, the commit's tree read into the fresh
+// repository's index, the two excepted links removed from that index so they are never created, and
+// every remaining entry -- exactly the admitted files -- written under the source directory. Every git
+// step names that directory as its work tree, and git refuses a --work-tree that does not exist, so the
+// directory step comes first. The steps run in order and the first that fails stops the checkout, with
+// its own stderr in the refusal.
+type RestrictedCompileCheckoutStep
+  = CheckoutMakeSourceDirectory
+  | CheckoutGitStep { what: String, args: List<String> }
+
+fn restricted_compile_checkout_steps(src: String, commit_hex: String) -> List<RestrictedCompileCheckoutStep> {
   let wt = concat("--work-tree=", src)
-  let read = remote_build_serving_git_exec(git: git, args: [wt, "read-tree", commit_hex])
-  let unlinked = remote_build_serving_git_exec(git: git, args: [wt, "update-index", "--force-remove", "--", "CLAUDE.md", "README.md"])
-  let made = compute_exec(program: env_absolute_program().invocation as String, workdir: scratch, args: ["mkdir", "-m", "0700", src])
-  let out = remote_build_serving_git_exec(git: git, args: [wt, "checkout-index", "-a", "-f"])
-  match [read, unlinked, made, out] |> filter(e => match e { ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => true  _ => false }) |> first {
-    Present { value: _ } => restricted_compile_cannot_serve(text: "the admitted files could not be checked out")
-    Absent => restricted_compile_keyed(instance: instance, work: work, tree: tree, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, files: files)
+  [
+    CheckoutMakeSourceDirectory,
+    CheckoutGitStep { what: "reading the commit's tree into the index", args: [wt, "read-tree", commit_hex] },
+    CheckoutGitStep { what: "removing the excepted links from the index", args: concat([wt, "update-index", "--force-remove", "--"], map(restricted_compile_link_exception_paths, p => p as String)) },
+    CheckoutGitStep { what: "writing the index's files", args: [wt, "checkout-index", "-a", "-f"] },
+  ]
+}
+
+fn restricted_compile_checkout_step_is_directory(st: RestrictedCompileCheckoutStep) -> Bool {
+  match st { CheckoutMakeSourceDirectory => true  CheckoutGitStep { what: _, args: _ } => false }
+}
+
+// PURE: the directory is made exactly once, and before every git step.
+fn restricted_compile_checkout_order_admitted(steps: List<RestrictedCompileCheckoutStep>) -> Bool {
+  match steps |> first {
+    Absent => false
+    Present { value: st } => restricted_compile_checkout_step_is_directory(st: st) && !any(steps |> skip(n: 1), x => restricted_compile_checkout_step_is_directory(st: x))
+  }
+}
+
+fn restricted_compile_checkout_step_run(scratch: String, git: RemoteBuildServingGit, src: String, st: RestrictedCompileCheckoutStep) -> String? {
+  let ran = match st {
+    CheckoutMakeSourceDirectory => compute_exec(program: env_absolute_program().invocation as String, workdir: scratch, args: ["mkdir", "-m", "0700", src])
+    CheckoutGitStep { what: _, args } => remote_build_serving_git_exec(git: git, args: args)
+  }
+  let what = match st { CheckoutMakeSourceDirectory => "making the source directory"  CheckoutGitStep { what, args: _ } => what }
+  match ran {
+    ComputeExecOk { stdout: _, stderr: _ } => none
+    ComputeExecFailed { exit_code, stdout: _, stderr } => Present { value: join([what, " exited ", to_string(value: exit_code), ": ", trim(s: stderr)], "") }
+  }
+}
+
+fn restricted_compile_checked_out(instance: HostDashboardInstance, work: RemoteBuildWork, tree: GitObjectId, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, git: RemoteBuildServingGit, src: String, files: List<RestrictedCompileSourceFile>) -> CliWireResponse {
+  let steps = restricted_compile_checkout_steps(src: src, commit_hex: git_object_id_wire_hex(oid: work.commit) as String)
+  if !restricted_compile_checkout_order_admitted(steps: steps) {
+    restricted_compile_cannot_serve(text: "the checkout steps do not make the source directory first")
+  } else {
+    let failed = fold(steps, init: none, f: (acc, st) => match acc {
+      Present { value: _ } => acc
+      Absent => restricted_compile_checkout_step_run(scratch: scratch, git: git, src: src, st: st)
+    })
+    match failed {
+      Present { value: why } => restricted_compile_cannot_serve(text: concat("the admitted files could not be checked out: ", why))
+      Absent => restricted_compile_keyed(instance: instance, work: work, tree: tree, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, files: files)
+    }
   }
 }
 
@@ -625,43 +726,142 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
           remote_build_serve_settled(instance: instance, result: ProvideAttached { identity: stored, ending: ending, document: document, host_record: HostRecordWritten }, join: remote_build_realization_join(work: work, dependency: none))
         ComputeStoreNotConsulted => restricted_compile_cannot_serve(text: "the private result store was not consulted")
         ComputeStoreAbsent =>
-          match compute_reserve(instance: instance, reference: identity as NonEmptyStr, term: TermSeconds { seconds: match checked_int_to_nat(n: 3 * limits.command_seconds + limits.stop_seconds) { Present { value: n } => n  Absent => 0 } }, request: kibibyte_from_byte_size_floor(b: limits.memory)) {
-            ComputeCapacityFull { wire } => remote_build_serve_answer(ending: ServeHostFull, text: concat("restricted-compile: the build slot is taken: ", wire))
-            ComputeHostBelowFloor { requested: _, available: _ } => remote_build_serve_answer(ending: ServeHostFull, text: "restricted-compile: the host is below its memory floor")
-            ComputeReservationRefused { detail } => restricted_compile_cannot_serve(text: concat("no reservation was taken: ", detail))
-            ComputeReserved { grant, partition, amount, store: ledger } => {
-              let reservation = ComputeReserved { grant: grant, partition: partition, amount: amount, store: ledger }
-              let built = restricted_compile_build(instance: instance, work: work, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, files: files, subject: subject, build_manifest: build_manifest, op: op, identity: identity, before: before, store: store, request: request)
-              let end = restricted_compile_build_end(workdir: scratch, transfer_returned: built.transfer_returned)
-              let released = match end {
-                RestrictedCompileBuildUnconfirmed { reason } => concat("; capacity kept until its term: ", reason)
-                RestrictedCompileBuildOver =>
-                  match compute_release(reservation: reservation, reason: "restricted compile ended" as NonEmptyStr) {
-                    ComputeReleased { partition: _, reference: _, reason: _ } => ""
-                    ComputeNothingToRelease { detail } => concat("; nothing to release: ", detail)
-                    ComputeReleaseRefused { detail } => concat("; capacity release refused: ", detail)
+          match restricted_compile_disk_admission(readings: restricted_compile_disk_readings(instance: instance), floor: limits.free_disk_floor) {
+            RestrictedCompileDiskUnread { path, reason } => restricted_compile_cannot_serve(text: join(["the free disk at ", path, " could not be read: ", reason], ""))
+            RestrictedCompileDiskBelowFloor { path, available } =>
+              remote_build_serve_answer(ending: ServeHostFull, text: join(["restricted-compile: the free disk at ", path, " (", to_string(value: byte_size_count(b: available)), " bytes) is below the floor of ", to_string(value: byte_size_count(b: limits.free_disk_floor)), " bytes"], ""))
+            RestrictedCompileDiskAdmitted =>
+              match compute_reserve(instance: instance, reference: identity as NonEmptyStr, term: TermSeconds { seconds: match checked_int_to_nat(n: 3 * limits.command_seconds + limits.stop_seconds) { Present { value: n } => n  Absent => 0 } }, request: kibibyte_from_byte_size_floor(b: limits.memory)) {
+                ComputeCapacityFull { wire } => remote_build_serve_answer(ending: ServeHostFull, text: concat("restricted-compile: the build slot is taken: ", wire))
+                ComputeHostBelowFloor { requested: _, available: _ } => remote_build_serve_answer(ending: ServeHostFull, text: "restricted-compile: the host is below its memory floor")
+                ComputeReservationRefused { detail } => restricted_compile_cannot_serve(text: concat("no reservation was taken: ", detail))
+                ComputeReserved { grant, partition, amount, store: ledger } => {
+                  let reservation = ComputeReserved { grant: grant, partition: partition, amount: amount, store: ledger }
+                  let built = restricted_compile_build(instance: instance, work: work, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, files: files, subject: subject, build_manifest: build_manifest, op: op, identity: identity, before: before, store: store, request: request)
+                  let end = restricted_compile_build_end(workdir: scratch, transfer_returned: built.transfer_returned)
+                  let released = match end {
+                    RestrictedCompileBuildUnconfirmed { reason } => concat("; capacity kept until its term: ", reason)
+                    RestrictedCompileBuildOver =>
+                      match compute_release(reservation: reservation, reason: "restricted compile ended" as NonEmptyStr) {
+                        ComputeReleased { partition: _, reference: _, reason: _ } => ""
+                        ComputeNothingToRelease { detail } => concat("; nothing to release: ", detail)
+                        ComputeReleaseRefused { detail } => concat("; capacity release refused: ", detail)
+                      }
                   }
-              }
-              let recorded = match restricted_compile_consumption_write(root: restricted_compile_records_root(instance: instance) as NonEmptyStr, identity: identity as NonEmptyStr, content: concat(built.consumption, released) as NonEmptyStr) {
-                RestrictedCompileRecordWritten => ""
-                RestrictedCompileRecordUnwritten { reason } => concat("; consumption record unwritten: ", reason)
-              }
-              if released == "" && recorded == "" {
-                remote_build_serve_settled(instance: instance, result: built.result, join: remote_build_realization_join(work: work, dependency: none))
-              } else {
-                restricted_compile_cannot_serve(text: join([built.consumption, released, recorded], ""))
+                  let recorded = match restricted_compile_consumption_write(root: restricted_compile_records_root(instance: instance) as NonEmptyStr, identity: identity as NonEmptyStr, content: concat(built.consumption, released) as NonEmptyStr) {
+                    RestrictedCompileRecordWritten => ""
+                    RestrictedCompileRecordUnwritten { reason } => concat("; consumption record unwritten: ", reason)
+                  }
+                  if released == "" && recorded == "" {
+                    restricted_compile_build_answer(instance: instance, work: work, ending: built.ending)
+                  } else {
+                    restricted_compile_cannot_serve(text: join([built.consumption, released, recorded], ""))
+                  }
+                }
               }
             }
-          }
       }
   }
 }
 
-// WHAT ONE BUILD LEFT BEHIND: whether the transfer returned (the release's first condition), the
-// result the client receives, and the consumption line the record keeps.
+// ── FREE DISK ───────────────────────────────────────────────────────────────────────────────────────
+//
+// A NEW BUILD IS ADMITTED ONLY ABOVE THE FREE-DISK FLOOR (the plan's section 5), read before any capacity
+// is reserved, on every file system a build writes to: the request's private directory under the
+// instance, and the host's /tmp and /var/tmp, where the unit's private temporary directories are made
+// (gunbc.compute.restricted_compile_units restricted_compile_unit_temporary_roots). The read is df's
+// available bytes (gunbc.host.host_disk_observation host_disk_free_space_argv); one that fails or does
+// not parse refuses, never reads as room.
+type RestrictedCompileDiskReading {
+  path: String
+  observation: HostDiskObservation
+}
+
+type RestrictedCompileDiskAdmission
+  = RestrictedCompileDiskAdmitted
+  | RestrictedCompileDiskBelowFloor { path: String, available: ByteSize }
+  | RestrictedCompileDiskUnread { path: String, reason: String }
+
+fn restricted_compile_disk_verdict(r: RestrictedCompileDiskReading, floor: ByteSize) -> RestrictedCompileDiskAdmission {
+  match r.observation {
+    DiskObserved { free_bytes, observed_on: _ } =>
+      if byte_size_count(b: free_bytes) < byte_size_count(b: floor) { RestrictedCompileDiskBelowFloor { path: r.path, available: free_bytes } } else { RestrictedCompileDiskAdmitted }
+    DiskObservationRefused { detail } => RestrictedCompileDiskUnread { path: r.path, reason: detail as String }
+    DiskUnobserved { reason } => RestrictedCompileDiskUnread { path: r.path, reason: reason }
+  }
+}
+
+// PURE: the first reading that is unread or below the floor refuses; no reading at all refuses too.
+fn restricted_compile_disk_admission(readings: List<RestrictedCompileDiskReading>, floor: ByteSize) -> RestrictedCompileDiskAdmission {
+  if count(readings) == 0 {
+    RestrictedCompileDiskUnread { path: "", reason: "no file system was read" }
+  } else {
+    fold(readings, init: RestrictedCompileDiskAdmitted, f: (acc, r) => match acc {
+      RestrictedCompileDiskAdmitted => restricted_compile_disk_verdict(r: r, floor: floor)
+      _ => acc
+    })
+  }
+}
+
+fn restricted_compile_disk_readings(instance: HostDashboardInstance) -> List<RestrictedCompileDiskReading> {
+  let env = env_absolute_program().invocation as String
+  map(concat([restricted_compile_scratch_parent(instance: instance)], restricted_compile_unit_temporary_roots), path => {
+    let ran = compute_exec(program: env, workdir: "/", args: host_disk_free_space_argv(path: path))
+    RestrictedCompileDiskReading {
+      path: path,
+      observation: match ran {
+        ComputeExecOk { stdout, stderr } => host_disk_observation_of_df(exit_code: 0, stdout: stdout, stderr: stderr, observed_on: path as NonEmptyStr)
+        ComputeExecFailed { exit_code, stdout, stderr } => host_disk_observation_of_df(exit_code: exit_code, stdout: stdout, stderr: stderr, observed_on: path as NonEmptyStr)
+      },
+    }
+  })
+}
+
+// ── THE ANSWER TO THE CLIENT ────────────────────────────────────────────────────────────────────────
+//
+// A FAILED BUILD'S OUTPUT TRAVELS IN THE ANSWER. The request's private directory is removed before the
+// client reads anything (restricted_compile_in_scratch), and only a complete success is stored, so a
+// failed build's output has no other place to be read from: the answer carries the outcome document,
+// then this heading, then the output exactly as the unit returned it (bounded by the output limit).
+data restricted_compile_failed_output_heading: String = "--- the build's output, as the unit returned it ---"
+
+// WHERE A BUILD'S LOG IS, as the outcome document's log path: after the document in the answer for a
+// failed build, in the private store's log payload for a stored success. Never a path under the request's
+// private directory, which is gone by the time anyone reads the document.
+data restricted_compile_failed_log_locator: String = "answer:after-document"
+data restricted_compile_stored_log_locator: String = "store:compute-work-log"
+
+fn restricted_compile_failed_answer_text(document: String, output: String) -> String {
+  join([document, restricted_compile_failed_output_heading, output], "\n")
+}
+
+// A START STEP THAT FAILED IS THE HOST'S REFUSAL, NOT THE SUBMITTED CODE'S: the unit stopped before reading
+// the source, so the client is told the host cannot serve, and which step said so.
+fn restricted_compile_start_refusal_text(step: String, detail: String) -> String {
+  join(["the build unit stopped at its start step ", step, " before reading the source", if trim(s: detail) == "" { "" } else { concat(": ", detail) }], "")
+}
+
+fn restricted_compile_build_answer(instance: HostDashboardInstance, work: RemoteBuildWork, ending: RestrictedCompileBuildEnding) -> CliWireResponse {
+  match ending {
+    RestrictedCompileBuildSettled { result } => remote_build_serve_settled(instance: instance, result: result, join: remote_build_realization_join(work: work, dependency: none))
+    RestrictedCompileBuildFailed { document, output } => remote_build_serve_answer(ending: ServeWorkEndedUnsuccessfully, text: restricted_compile_failed_answer_text(document: document, output: output))
+    RestrictedCompileBuildRefusedAtStart { step, detail } => restricted_compile_cannot_serve(text: restricted_compile_start_refusal_text(step: step, detail: detail))
+  }
+}
+
+// WHAT ONE BUILD LEFT BEHIND: whether the transfer returned (the release's first condition), how the
+// client is answered, and the consumption line the record keeps. The build ends one of three ways: a
+// result the shared answer path settles (a stored success, or no result for an infrastructure cause); a
+// failed build, whose output goes back in the answer; or a start step that stopped the unit before it read
+// the source, named.
+type RestrictedCompileBuildEnding
+  = RestrictedCompileBuildSettled { result: ProvideResult }
+  | RestrictedCompileBuildFailed { document: String, output: String }
+  | RestrictedCompileBuildRefusedAtStart { step: String, detail: String }
+
 type RestrictedCompileBuilt {
   transfer_returned: Bool
-  result: ProvideResult
+  ending: RestrictedCompileBuildEnding
   consumption: String
 }
 
@@ -670,7 +870,7 @@ type RestrictedCompileBuilt {
 // does not classify (UnitEndingUnclassifiable) -- never read as the submitted code failing.
 fn restricted_compile_infrastructure(identity: String, subject: WorkSubject, op: WorkOperation, transfer_returned: Bool, cause: WorkInfrastructureRefusal, detail: String) -> RestrictedCompileBuilt {
   let outcome = WorkRefusedByInfrastructure { identity: identity, cause: cause }
-  RestrictedCompileBuilt { transfer_returned: transfer_returned, result: ProvideFresh { outcome: outcome, document: work_outcome_wire(o: outcome, subject: subject, op: op), host_record: HostRecordWritten }, consumption: concat("no result: ", detail) }
+  RestrictedCompileBuilt { transfer_returned: transfer_returned, ending: RestrictedCompileBuildSettled { result: ProvideFresh { outcome: outcome, document: work_outcome_wire(o: outcome, subject: subject, op: op), host_record: HostRecordWritten } }, consumption: concat("no result: ", detail) }
 }
 
 fn restricted_compile_source_unprepared(identity: String, subject: WorkSubject, op: WorkOperation, detail: String) -> RestrictedCompileBuilt {
@@ -687,8 +887,9 @@ fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWo
   let made = compute_exec(program: env, workdir: scratch, args: ["mkdir", "-m", "0700", request_dir])
   let wrote_identity = Filesystem.Write(path: concat(request_dir, "/identity"), content: restricted_compile_identity_file_text(build_manifest_hex: build_manifest.hex as NonEmptyStr))
   let wrote_path = Filesystem.Write(path: concat(request_dir, "/path"), content: restricted_compile_path_file_text(entry: entry))
+  let wrote_receipt = Filesystem.Write(path: join([src, "/", restricted_compile_tree_receipt_member()], ""), content: restricted_compile_tree_receipt_text(commit_hex: git_object_id_wire_hex(oid: work.commit), build_manifest_hex: build_manifest.hex as NonEmptyStr))
   let wrote_list = Filesystem.Write(path: list_path, content: restricted_compile_member_list_text(members: members))
-  if !(match made { ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_identity.success || !wrote_path.success || !wrote_list.success {
+  if !(match made { ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_identity.success || !wrote_path.success || !wrote_receipt.success || !wrote_list.success {
     restricted_compile_source_unprepared(identity: identity, subject: subject, op: op, detail: "the request files could not be written")
   } else {
     let create = argv_words(command: tar_create_from_list_fixed_metadata_command(archive: archive, from_directory: src, member_list: list_path, mode: restricted_compile_archive_mode as String))
@@ -722,16 +923,18 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, entry: NonEmptyS
       let unchanged = match after { RestrictedCompileEnvironmentRead { digest } => digest.hex == before.hex  RestrictedCompileEnvironmentUnread { reason: _ } => false }
       match reading {
         RestrictedCompileNoResult { reason } => restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: true, cause: UnitEndingUnclassifiable { exit_code: compute_exec_exit_code(e: ran), cause: reason }, detail: reason)
-        RestrictedCompileAnswered { invocation, body: _, service_result, exit_code, exit_status } => {
+        RestrictedCompileStartRefused { step, detail } =>
+          RestrictedCompileBuilt { transfer_returned: true, ending: RestrictedCompileBuildRefusedAtStart { step: step, detail: detail }, consumption: concat("no result: the unit stopped at start step ", step) }
+        RestrictedCompileAnswered { invocation, body, service_result, exit_code, exit_status } => {
           let consumption = join(["invocation ", invocation, " ended ", service_result, " ", exit_code, " ", exit_status], "")
           if !restricted_compile_answer_succeeded(a: reading) {
-            let outcome = WorkFailed { identity: identity, exit_code: 1, log_path: answer }
-            RestrictedCompileBuilt { transfer_returned: true, result: ProvideFresh { outcome: outcome, document: work_outcome_wire(o: outcome, subject: subject, op: op), host_record: HostRecordWritten }, consumption: consumption }
+            let outcome = WorkFailed { identity: identity, exit_code: 1, log_path: restricted_compile_failed_log_locator }
+            RestrictedCompileBuilt { transfer_returned: true, ending: RestrictedCompileBuildFailed { document: work_outcome_wire(o: outcome, subject: subject, op: op), output: body }, consumption: consumption }
           } else {
-            let outcome = WorkSucceeded { identity: identity, outputs: [], log_path: answer }
+            let outcome = WorkSucceeded { identity: identity, outputs: [], log_path: restricted_compile_stored_log_locator }
             let document = work_outcome_wire(o: outcome, subject: subject, op: op)
             let saved = if !unchanged { "; not stored: the build environment changed or could not be read again" } else { restricted_compile_store_commit(store: store, request: request, document: document, log: read.content) }
-            RestrictedCompileBuilt { transfer_returned: true, result: ProvideFresh { outcome: outcome, document: document, host_record: HostRecordWritten }, consumption: concat(consumption, saved) }
+            RestrictedCompileBuilt { transfer_returned: true, ending: RestrictedCompileBuildSettled { result: ProvideFresh { outcome: outcome, document: document, host_record: HostRecordWritten } }, consumption: concat(consumption, saved) }
           }
         }
       }

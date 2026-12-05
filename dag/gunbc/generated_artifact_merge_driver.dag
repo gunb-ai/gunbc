@@ -2,7 +2,8 @@ module gunbc.generated_artifact_merge_driver
 
 import gunbc.shell_bash_runner { bash_escape_double_quote_specials_except_expansion }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
-import gunbc.cli_invoke { release_bin_rel_path, gunbc_bin_name }
+import std.optional { Optional, Present, Absent }
+import gunbc.heal_check_command { heal_check_author_check_command, heal_check_author_repair_command }
 import gunbc.generated_artifact_production { ArtifactGenerated, ArtifactGenerationOutcome, GeneratedArtifactProduction, artifact_always_valid }
 import gunbc.generated_artifact { GeneratedArtifactMergeDriverArtifact, artifact_path }
 
@@ -88,9 +89,16 @@ fn generated_artifact_merge_driver_config_value() -> String {
 fn generated_artifact_merge_driver_repair_steps(regen_command: String) -> List<String> {
   [
     concat("1. regenerate the derived projections: ", regen_command),
-    concat("2. rebuild gunbc and install the converged mirrors: cargo build --release --bin gunbc && ", release_bin_rel_path(bin_name: gunbc_bin_name), " heal --wet"),
-    "   For a preview, use gunbc heal --dry-run. After the source edit is committed, --affected-scope can restrict the mirrors checked or repaired.",
+    concat("2. rebuild gunbc and install the converged mirrors: cargo build --release --bin gunbc && ", heal_recipe_command(command: heal_check_author_repair_command())),
+    concat("   To check without writing, run ", heal_recipe_command(command: heal_check_author_check_command())),
   ]
+}
+
+fn heal_recipe_command(command: Optional<String>) -> String {
+  match command {
+    Present { value: c } => c
+    Absent => "(refused: gunbc.heal_check has no storage path in gunbc.source_layout)"
+  }
 }
 
 // STEP 1 USED TO SAY "stage the driver-left bytes", AND THAT INSTRUCTION DELETED ROWS. The

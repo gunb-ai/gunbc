@@ -2,38 +2,74 @@ module test.claim.systemd.service_exec
 
 import std.types { String, List, Bool }
 import extdeps.systemd.service_exec {
-  ExecLiteral, ExecVariable, ExecWordRendered, ExecWordRefused, exec_word_render,
-  InvocationIdVariable, ExitStatusVariable,
+  ExecLiteral, ExecVariable, ExecWordPart,
+  InvocationIdVariable, ServiceResultVariable, ExitCodeVariable, ExitStatusVariable,
   ExecCommandLineRendered, ExecCommandLineRefused, exec_command_line,
+  exec_stop_operand_command_line_full_privileges,
 }
 import extdeps.tools.gnu_coreutils { mkdir_create_only_command }
 
-test fn exec_word_spells_variables_as_braced_expansions() -> Bool {
-  match exec_word_render(parts: [ExecLiteral { text: "/spool/a+" }, ExecVariable { variable: InvocationIdVariable }, ExecLiteral { text: "+" }, ExecVariable { variable: ExitStatusVariable }]) {
-    ExecWordRendered { word } => (word as String) == "/spool/a+$\{INVOCATION_ID}+$\{EXIT_STATUS}"
-    ExecWordRefused { reason: _ } => false
+fn record_operand(prefix: String) -> List<ExecWordPart> {
+  [
+    ExecLiteral { text: prefix },
+    ExecVariable { variable: InvocationIdVariable },
+    ExecLiteral { text: "+" },
+    ExecVariable { variable: ServiceResultVariable },
+    ExecLiteral { text: "+" },
+    ExecVariable { variable: ExitCodeVariable },
+    ExecLiteral { text: "+" },
+    ExecVariable { variable: ExitStatusVariable },
+  ]
+}
+
+// THE STOP COMMAND READS ITS VARIABLES FROM ITS ENVIRONMENT. The line carries "+:" -- full privileges and
+// no manager substitution -- and the one word with whitespace in it, the shell program, is single-quoted;
+// every stop variable is a "$NAME" the shell reads, and nothing is spelled "${NAME}" for the manager.
+test fn the_stop_operand_line_is_unsubstituted_and_reads_the_environment() -> Bool {
+  match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: record_operand(prefix: "/spool/a+")) {
+    ExecCommandLineRendered { line } =>
+      (line as String) == "+:sh -c 'exec \"$@\" \"/spool/a+$INVOCATION_ID+$SERVICE_RESULT+$EXIT_CODE+$EXIT_STATUS\"' sh install -d"
+    ExecCommandLineRefused { reason: _ } => false
   }
 }
 
-test fn exec_word_refuses_a_literal_that_would_be_read_as_syntax() -> Bool {
-  let dollar = match exec_word_render(parts: [ExecLiteral { text: "/spool/$HOME" }]) { ExecWordRefused { reason: _ } => true ExecWordRendered { word: _ } => false }
-  let space = match exec_word_render(parts: [ExecLiteral { text: "/spool/a b" }]) { ExecWordRefused { reason: _ } => true ExecWordRendered { word: _ } => false }
-  let percent = match exec_word_render(parts: [ExecLiteral { text: "/spool/%n" }]) { ExecWordRefused { reason: _ } => true ExecWordRendered { word: _ } => false }
-  dollar && space && percent
+test fn the_stop_operand_refuses_a_literal_that_would_be_read_as_syntax() -> Bool {
+  let dollar = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [ExecLiteral { text: "/spool/$HOME" }]) { ExecCommandLineRefused { reason: _ } => true ExecCommandLineRendered { line: _ } => false }
+  let space = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [ExecLiteral { text: "/spool/a b" }]) { ExecCommandLineRefused { reason: _ } => true ExecCommandLineRendered { line: _ } => false }
+  let percent = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [ExecLiteral { text: "/spool/%n" }]) { ExecCommandLineRefused { reason: _ } => true ExecCommandLineRendered { line: _ } => false }
+  let quote = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [ExecLiteral { text: "/spool/a'b" }]) { ExecCommandLineRefused { reason: _ } => true ExecCommandLineRendered { line: _ } => false }
+  let empty = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: []) { ExecCommandLineRefused { reason: _ } => true ExecCommandLineRendered { line: _ } => false }
+  dollar && space && percent && quote && empty
 }
 
-test fn exec_command_line_admits_a_rendered_expansion_and_refuses_a_bare_one() -> Bool {
-  let admitted = match exec_command_line(command: mkdir_create_only_command(path: "/spool/a+$\{INVOCATION_ID}")) {
-    ExecCommandLineRendered { line } => (line as String) == "mkdir -- /spool/a+$\{INVOCATION_ID}"
+// "$NAME" ENDS AT THE FIRST NON-NAME CHARACTER, so literal text beginning with one right after a variable
+// would rename the variable. That pair refuses; the same text after a "+" separator renders.
+test fn the_stop_operand_refuses_text_that_would_extend_a_variable_name() -> Bool {
+  let glued = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [ExecLiteral { text: "/spool/a+" }, ExecVariable { variable: ExitCodeVariable }, ExecLiteral { text: "x" }]) {
+    ExecCommandLineRefused { reason: _ } => true
+    ExecCommandLineRendered { line: _ } => false
+  }
+  let separated = match exec_stop_operand_command_line_full_privileges(command: ["install", "-d"], operand: [ExecLiteral { text: "/spool/a+" }, ExecVariable { variable: ExitCodeVariable }, ExecLiteral { text: "+x" }]) {
+    ExecCommandLineRendered { line: _ } => true
     ExecCommandLineRefused { reason: _ } => false
+  }
+  glued && separated
+}
+
+// A COMMAND LINE CARRIES NO EXPANSION AT ALL. The braced spelling of a stop variable was admitted here while a
+// hook asked the manager to substitute it; nothing does now, so it refuses like any other "$".
+test fn exec_command_line_refuses_every_expansion() -> Bool {
+  let plain = match exec_command_line(command: mkdir_create_only_command(path: "/spool/a+b")) {
+    ExecCommandLineRendered { line } => (line as String) == "mkdir -- /spool/a+b"
+    ExecCommandLineRefused { reason: _ } => false
+  }
+  let braced = match exec_command_line(command: mkdir_create_only_command(path: "/spool/a+$\{INVOCATION_ID}")) {
+    ExecCommandLineRefused { reason: _ } => true
+    ExecCommandLineRendered { line: _ } => false
   }
   let bare = match exec_command_line(command: mkdir_create_only_command(path: "/spool/$EXIT_STATUS")) {
     ExecCommandLineRefused { reason: _ } => true
     ExecCommandLineRendered { line: _ } => false
   }
-  let unmodeled = match exec_command_line(command: mkdir_create_only_command(path: "/spool/$\{HOME}")) {
-    ExecCommandLineRefused { reason: _ } => true
-    ExecCommandLineRendered { line: _ } => false
-  }
-  admitted && bare && unmodeled
+  plain && braced && bare
 }

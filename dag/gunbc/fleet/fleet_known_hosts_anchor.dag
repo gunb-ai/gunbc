@@ -1356,6 +1356,12 @@ type FleetLegKind
   | ProvisioningLeg
   | ServingProbeLeg
   | HostBuildLeg
+  // A LEG WHOSE FAR SIDE HAS ACCEPTED WORK THAT OUTLIVES THE CLIENT, so the leg's answer is the work's own
+  // completion and its wall is not a property of the kind but of the request that sent it: the time left to
+  // that request's wait deadline (gunbc.compute.remote_build_client remote_build_request_leg_kind, the one
+  // place it is derived). The ceiling still travels with the leg and is still enforced by the sink, typed;
+  // only its authority is the request's deadline instead of a per-kind row.
+  | AcceptedWorkLeg { wall: Second }
 
 // THE ONE AUTHORITY FOR A FLEET LEG'S BOUNDS. connect/alive_interval/alive_count_max stay exactly as
 // they were: they bound the TCP connect and a path that goes dark (per-master), which is NOT the leg's
@@ -1487,6 +1493,7 @@ fn fleet_leg_wall_deadline(kind: FleetLegKind) -> Second {
     ProvisioningLeg => fleet_ssh_leg_deadline.wall_provisioning,
     ServingProbeLeg => serving_probe_wall_ceiling(),
     HostBuildLeg => host_build_wall_ceiling(),
+    AcceptedWorkLeg { wall: w } => w,
   }
 }
 

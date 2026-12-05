@@ -71,18 +71,15 @@ import gunbc.generated_artifact {
   MicrovmShakedownYamlArtifact,
   InstrumentDispatchYamlArtifact,
   HealWorkflowYamlArtifact,
-  HealPublisherWorkflowYamlArtifact,
   DriftWatchWorkflowYamlArtifact,
   GunbAiPagesWorkflowYamlArtifact,
   BranchRunGrantBrokerWorkflowYamlArtifact,
-  HostedRunnerShadowGateYamlArtifact,
   ReleaseBinsConsumerCheckScriptArtifact,
 }
 import gunbc.generated_artifact_registry { committed_generated_artifacts }
 import gunbc.witness.compiler_gate_workflow { compiler_gate_workflow }
 import gunbc.site.gunb_ai_pages_workflow { gunb_ai_pages_workflow }
 import gunbc.heal_workflow { heal_workflow_of }
-import gunbc.heal_publisher_workflow { heal_publisher_census_workflow }
 import gunbc.drift_watch_workflow { drift_watch_workflow_of }
 import gunbc.instruments.instrument_dispatch_workflow { instrument_dispatch_workflow_triggers }
 import gunbc.runner.runner_microvm_shakedown_workflow { microvm_shakedown_workflow_triggers }
@@ -90,7 +87,7 @@ import gunbc.fleet.branch_run_grant_broker_workflow { branch_run_grant_broker_wo
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
 import gunbc.ci.ci_fleet { gunbc_ci_fleet_offer }
 import gunbc.ci.repository_ci_profile {
-  gunbc_heal_job, gunbc_drift_watch_job, gunbc_repository_ci_profile
+  gunbc_heal_job, gunbc_drift_watch_job
 }
 import gunbc.runner.runner_spec_from_offer { runner_spec_from_offer }
 
@@ -154,7 +151,7 @@ type FleetWorkflowCensusOmission {
 // (gunbc.witness.compiler_gate_workflow witness_floor_yaml_artifact_production) — the v2-bootstrap required job, 60 minutes.
 // gunbc.witness.witness_floor_workflow's lanes are the withdrawn v1 floor (gunbc.rung_drop) and emit
 // no committed workflow, so it is not in the emitted population.
-// THE EMITTED POPULATION, READ FROM THE PROFILE. The heal, publisher and drift workflows are obtained by
+// THE EMITTED POPULATION, READ FROM THE PROFILE. The heal and drift workflows are obtained by
 // matching this repository's declared rows -- the same match each emitter makes -- rather than from a value
 // that exists whether or not the repository declared the job. A repository with no heal job therefore has
 // no heal row in this census, which is the truth about its committed YAML, rather than a census row about a
@@ -213,27 +210,18 @@ fn fleet_census_emissions() -> List<FleetCensusEmission> {
   )
 }
 
-// THE EMITTED CENSUS ROWS: the publisher handed over explicitly, plus the accepted arm of each emission
-// producer (including the witness-floor compiler-gate constant) read off the single fleet_census_emissions
-// list above. A refused emission contributes no row; fleet_workflow_census_refusals records it located.
+// THE EMITTED CENSUS ROWS: the accepted arm of each emission producer (including the witness-floor
+// compiler-gate constant) read off the single fleet_census_emissions list above. A refused emission
+// contributes no row; fleet_workflow_census_refusals records it located.
 fn fleet_workflow_census_rows() -> List<FleetWorkflowCensusRow> {
-  concat(
-    // THE PUBLISHER ROW, HANDED OVER EXPLICITLY. This census enumerates this repository's own committed
-    // workflows, so it names gunbc's row rather than having the emitter read a global on its behalf; a
-    // publisher that is not declared is a structural absence (Optional), not an emission refusal.
-    match heal_publisher_census_workflow(profile: gunbc_repository_ci_profile()) {
-      Present { value: workflow } => [FleetWorkflowCensusRow { artifact: HealPublisherWorkflowYamlArtifact, workflow: workflow }]
-      Absent => []
-    },
-    list_flat_map(
-      xs: fleet_census_emissions(),
-      f: fn(e) {
-        match e {
-          Emitted { artifact: a, workflow: wf } => [FleetWorkflowCensusRow { artifact: a, workflow: wf }]
-          Refused { artifact: _, reason: _ } => []
-        }
+  list_flat_map(
+    xs: fleet_census_emissions(),
+    f: fn(e) {
+      match e {
+        Emitted { artifact: a, workflow: wf } => [FleetWorkflowCensusRow { artifact: a, workflow: wf }]
+        Refused { artifact: _, reason: _ } => []
       }
-    )
+    }
   )
 }
 
@@ -275,10 +263,6 @@ fn fleet_workflow_census_omissions() -> List<FleetWorkflowCensusOmission> {
     FleetWorkflowCensusOmission {
       artifact: ReleaseBinsConsumerCheckScriptArtifact,
       reason: "not a workflow: a bash script (#16426) that fleet-converge's release-bins consumer step runs (bash -e on its committed path). Its commit policy names GithubActionsWorkflow as its CONSUMER, which is why it is in this domain, but it declares no jobs and no trigger, so it holds nothing GitHub assigns to a runner slot; the time it runs is inside the fleet-converge step that runs it, and that step's job is in fleet-converge's own accounting.",
-    },
-    FleetWorkflowCensusOmission {
-      artifact: HostedRunnerShadowGateYamlArtifact,
-      reason: "the shadow gate runs on a GitHub-hosted runner (HostedRunner { label: Ubuntu2404 }), not on the fleet pool; it is a non-required shadow job admitted by the operator ruling of 2026-11-19 and dissolves at cutover. It is not censused against the fleet job timeout bound because it never occupies a fleet runner slot.",
     },
   ]
 }

@@ -50,7 +50,7 @@ import gunbc.fleet.fleet_posix_accounts {
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
 import gunbc.owned_directory { OwnedDirectoryTarget, owned_directory_owner, owned_directory_path, owned_directory_member }
 // remote_build_serving_candidate_hosts moved to this module on 2026-11-20, beside the live dispatch gate.
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_serving_candidate_hosts }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_serving_candidate_hosts, remote_build_host_is_restricted_compile }
 import gunbc.compute.host_capacity { host_capacity_home_directories, host_capacity_home_directories_admitted }
 import gunbc.compute.host_capacity { user_work_slice_memory_max_for_host }
 import gunbc.live_deploy.slice_bounds { user_work_slice_memory_swap_max, user_work_slice_memory_high_of, UserWorkSliceHighDerived, UserWorkSliceHighGapExceedsMax }
@@ -1943,8 +1943,12 @@ fn ken_kvm_group_line() -> String { "\nkvm:x:993:gunbc-build" }
 
 // Positive: on a fresh host the desired gunbc-compute has EXACTLY ONE row, the remote-build account --
 // the only principal the converge itself ensures (converge_add_account creates fleet_posix_remote_build_user).
+// butch (srv14) is now a restricted compile host, which the shared converge does not set up at all: its
+// desired is absent, and its setup is gunbc.compute.restricted_compile_setup's.
 test fn fresh_host_group_members_are_a_single_converge_ensured_principal() -> Bool {
-  all([operator_host_e2d4b7, operator_host_srv14], h => {
+  remote_build_host_is_restricted_compile(host: operator_host_srv14)
+    && (match remote_build_serving_desired(host: operator_host_srv14) { Absent => true  Present { value: _ } => false })
+    && all([operator_host_e2d4b7], h => {
     match remote_build_serving_desired(host: h) {
       Absent => false
       Present { value: d } => {
