@@ -598,7 +598,7 @@ fn record_call_tier(
 /// the head, what the checker recorded on the occurrence (`recorded_target_label`, the same rendering
 /// the ledger writes), which tier answered it (`census_call_tier`, the same function the ledger
 /// consults), and whether that tier's answer is the node the record names.
-#[cfg(any(test, feature = "interp_test_witness"))]
+#[cfg(test)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CapturedCallRow {
     pub site: String,
@@ -608,7 +608,7 @@ pub(crate) struct CapturedCallRow {
     pub same: String,
 }
 
-#[cfg(any(test, feature = "interp_test_witness"))]
+#[cfg(test)]
 thread_local! {
     /// THE SAME FACTS, IN MEMORY, FOR ONE ARMED CONTROL AT A TIME.
     ///
@@ -619,7 +619,11 @@ thread_local! {
     /// finds its two calls with `not_recorded` on each, while `eval_call`, standing on the copy it
     /// executes, reads a `RuntimePrimitiveCall` there. So a control that means to assert what a call
     /// was answered FROM asks the ladder, and the ladder answers from the occurrence it is evaluating.
-    /// Arming is per thread; nothing arms it outside a control, and nothing in a shipped run pays.
+    /// Arming is per thread, and the whole capture is compiled only under `cfg(test)`: the release
+    /// build the fleet ships (its features come from `ci_release_build.dag`
+    /// `ci_release_features`, which enables `interp_test_witness`) does not contain it. No `.dag`
+    /// witness reads these rows -- the file ledger, gated by the feature, answers the corpus
+    /// question; these rows answer ONE site for a carrier test, and only a carrier test asks.
     static CAPTURED_CALL_ROWS: std::cell::RefCell<
         Option<(Vec<CapturedCallRow>, std::collections::HashSet<usize>, usize)>,
     > = const { std::cell::RefCell::new(None) };
@@ -628,7 +632,7 @@ thread_local! {
 /// ARM THE CAPTURE. A control calls this on its own thread immediately before it evaluates, and
 /// reads the rows back with `captured_call_rows` after. Rows are deduplicated by call-site identity,
 /// as the file ledger is, so a fold that reaches one site a thousand times yields one row.
-#[cfg(any(test, feature = "interp_test_witness"))]
+#[cfg(test)]
 pub(crate) fn arm_call_row_capture() {
     CAPTURED_CALL_ROWS.with(|cell| {
         *cell.borrow_mut() = Some((Vec::new(), std::collections::HashSet::new(), 0));
@@ -639,7 +643,7 @@ pub(crate) fn arm_call_row_capture() {
 /// "no rows" has two very different meanings: the ladder ran and wrote nothing (the capture is
 /// broken), or nothing reached the ladder at all (the calls are answered above it, which is a fact
 /// about the program and not about the control).
-#[cfg(any(test, feature = "interp_test_witness"))]
+#[cfg(test)]
 pub(crate) fn captured_call_ladder_visits() -> usize {
     CAPTURED_CALL_ROWS.with(|cell| {
         cell.borrow()
@@ -649,12 +653,12 @@ pub(crate) fn captured_call_ladder_visits() -> usize {
     })
 }
 
-#[cfg(any(test, feature = "interp_test_witness"))]
+#[cfg(test)]
 fn capture_rows_armed() -> bool {
     CAPTURED_CALL_ROWS.with(|cell| cell.borrow().is_some())
 }
 
-#[cfg(any(test, feature = "interp_test_witness"))]
+#[cfg(test)]
 pub(crate) fn captured_call_rows() -> Vec<CapturedCallRow> {
     CAPTURED_CALL_ROWS.with(|cell| {
         cell.borrow()
@@ -664,7 +668,7 @@ pub(crate) fn captured_call_rows() -> Vec<CapturedCallRow> {
     })
 }
 
-#[cfg(any(test, feature = "interp_test_witness"))]
+#[cfg(test)]
 fn capture_call_row(
     ctx: &InterpContext,
     node: &Rc<Node>,
@@ -13942,7 +13946,7 @@ fn eval_call_unshared(
     ctx: &InterpContext,
     keyed_declaration: Option<&Rc<Node>>,
 ) -> InterpResult<Value> {
-    #[cfg(any(test, feature = "interp_test_witness"))]
+    #[cfg(test)]
     CAPTURED_CALL_ROWS.with(|cell| {
         if let Some((_, _, visits)) = cell.borrow_mut().as_mut() {
             *visits += 1;
@@ -13994,7 +13998,7 @@ fn eval_call_unshared(
     // own reading of this occurrence, so an armed control asserts the tier and the record without
     // reaching for a node copy this function never evaluated. The `false` here is the no-renderings
     // form: the label and `same` are comparisons, and the renderings only the file ledger needs.
-    #[cfg(any(test, feature = "interp_test_witness"))]
+    #[cfg(test)]
     if capture_rows_armed() {
         let (tier, _answer, same) =
             census_call_tier(ctx, env, &func_name, keyed_declaration, &recorded, false);
