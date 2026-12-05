@@ -1643,6 +1643,41 @@ data operator_slowed_the_cores_on_all_computers_2026_12_01: DesignRuling = Desig
   provenance: "Operator, directly in the Claude Code chat of session quick-raven-503 on 2026-12-01 (no dashboard message id), shown that the compiler-build step medians today (srv3 474 s, srv4 369 s over 57 passing runs) match the figures gunbc.design_ruling::parse_verdict_walk_moves_to_scheduled_audit_2026_11_24 recorded as a degraded-host fault, and that its row still calls that fault unresolved. Verbatim: \"yes i did slow the cores on all computers, i remember this conversation - i take ownership\". RULED: the two relayed reports gunbc.design_ruling::operator_cpu_freq_cap_standing_unsaid_2026_11_24 held against each other are settled in the second's direction: the cores were slowed by the operator, deliberately, and the slowdown is not a host fault awaiting repair. The parse-verdict row's description of it as a fault is history, not a standing claim. WHAT THIS DOES NOT DO: it writes no figure and no per-host row. The applied figure on each host stays unread, as the 2026-11-24 row requires, until a modeled read of the hosts' CPU scaling limits lands or the operator states the number; \"all computers\" is the operator's reach, not a read of any host. A CI budget that was derived against unslowed hosts is not re-derived here.",
 }
 
+
+data v1_changes_are_planned_and_make_it_safer_2026_12_02: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "v1_changes_are_planned_and_make_it_safer_2026_12_02"),
+  decided: "2026-12-02",
+  governs: decl_ref(module_path: "gunbc.v1.v1_maintenance_standing", decl_name: "v1_seed_standing"),
+  provenance: "Operator, directly in the names-without-imports planning session. On 2026-12-01, verbatim: \"i think v1 is still headed towards retirement ultimately - its long term role is to support the repo in any way we need it to until it gets deprecated\". Asked on 2026-12-02 whether v1's admission rule should widen from changes that serve v2 self-host to changes the repo needs, verbatim: \"I would make it so it has to be a planned change - usually in the spirit of improving v1/making it safer, not adding features unless its specifically signed off on by operator\". RULED, in those words: v1 is still headed for retirement and supports the repo until then; a v1 change must be planned, is usually one that improves v1 or makes it safer, and adds a feature only with the operator's specific sign-off. INTERPRETATION, NOT OPERATOR WORDS: planned means named in a roadmap item or plan before the work starts; making v1 refuse what an approved rule forbids, such as bare declaration names, is a safety improvement, not a feature. v1_seed_standing's purpose test (serves the v2 self-host program) is older and is not yet rewritten to this rule; that rewrite is its own planned change."
+}
+
+data transparent_reference_is_spelled_alias_2026_12_02: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "transparent_reference_is_spelled_alias_2026_12_02"),
+  decided: "2026-12-02",
+  governs: decl_ref(module_path: "gunbc.plans.derived_types_keep_their_name", decl_name: "derived_types_keep_their_name_plan"),
+  provenance: "Operator, directly in the names-without-imports planning session, 2026-12-02. Asked how a transparent reference is written, the operator recalled type_relationships_are_declared_and_transparent_reference_is_explicit_2026_11_23, verbatim: \"basically IIRC we wanted to make it like symlink/hardlink or reference/by value in other languages\". That ruling settled the meaning and left the spelling open. Shown a comparison (today type A = B is the reference, type A = B where brand(..) a separate type with the same data, type A = B where <predicate> a narrower type; Swift and Kotlin write typealias A = B, C++ using A = B, Rust, TypeScript and Haskell type A = B, and Go marks a new type by dropping the equals sign), the operator chose the option `alias A = B`. RULED, BY THAT CHOICE: a transparent reference is written alias A = B, read like a symlink: A points to B and B stays the declaration. PART OF THE CHOSEN OPTION'S DESCRIPTION: the existing alias keyword is extended from module paths to types, and plain type A = B used only to rename is refused later, in a separate change. INTERPRETATION, NOT OPERATOR WORDS: alias A = B denotes the whole target expression, including type arguments and constraints, and adds nothing; type A = B where brand(..) stays the separate-type form; existing renames are rewritten to alias by a generated change that keeps today's meaning."
+}
+
+data never_needs_absurd_and_function_types_match_exactly_2026_12_02: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "never_needs_absurd_and_function_types_match_exactly_2026_12_02"),
+  decided: "2026-12-02",
+  governs: decl_ref(module_path: "gunbc.plans.names_without_imports", decl_name: "names_without_imports_plan"),
+  provenance: "Operator, directly in the names-without-imports planning session, 2026-12-02, choosing the option \"absurd + exact\", described as: keep absurd(...) and require exact function-type matches for now (strict first, loosen later); a lambda wrapper covers the rare case. RULED, BY THAT CHOICE: a value of type Never fits only Never, and is used at another type through std.error_primitives absurd; a function value fits a function type only when its inputs and result match exactly, so a function that is safe but not exact, accepting wider inputs or returning a narrower result, is refused for now. INTERPRETATION, NOT OPERATOR WORDS: exact is judged on resolved declarations after transparent references are unfolded; it applies to both checkers; loosening later needs its own ruling."
+}
+
+data full_path_is_read_directly_2026_12_01: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "full_path_is_read_directly_2026_12_01"),
+  decided: "2026-12-01",
+  governs: decl_ref(module_path: "gunbc.plans.names_without_imports", decl_name: "names_without_imports_plan"),
+  provenance: "Operator, 2026-12-01, directly in the names-without-imports planning session. Operator words, verbatim: \"my intention is that there is no finding in this design, the full path is the actual location, so its just a bidirectional typecheck\". Asked whether full-path lookup should replace choosing from candidates (refuse duplicate paths when building the index, then read each declaration directly by its path), the operator answered \"yes\". Asked whether the duplicate-path checks should go in the new index, with the existing checks staying until it lands, the operator answered \"yes please.\" RULED, in those words and answers: a full path is read directly at its one declaration and nothing chooses among candidates; a path with two providers refuses when the index is built; today's duplicate checks stay until the new index enforces the refusal itself. INTERPRETATION (not operator words): a missing path and a declaration of the wrong kind refuse as separate results, with no second lookup by the last segment; equality of two paths answers which declaration is meant, and that declaration's own rules, not path equality, answer how types relate."
+}
+
+data local_variables_are_sugar_over_namespaced_resolution_2026_12_01: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "local_variables_are_sugar_over_namespaced_resolution_2026_12_01"),
+  decided: "2026-12-01",
+  governs: decl_ref(module_path: "gunbc.plans.names_without_imports", decl_name: "names_without_imports_plan"),
+  provenance: "Operator, 2026-12-01, directly in the names-without-imports planning session, on how local variable scope relates to full-path lookup. Operator words, verbatim: \"i would try to align that stuff as much as possible - meaning, local variables are just sugar over a namespaced resolution - we won't force the user to spell out the true name every time, but they shouldn't be special cases\". RULED, in those words: a local variable's short name is sugar over namespaced resolution and local variables are not a special case; users keep writing the short name. PROPOSED TO THE OPERATOR, who answered \"yes, sounds good\": a local variable's full identity is its owning declaration, each scope inside it, then the variable, so one name in two match arms names two variables; each scope maps short names to full identities, so a short name is expanded by one keyed read without searching outer scopes or other declarations, and is handled like any other name after that; parameters, type parameters, lets, match variables and lambda parameters all work this way. OPEN: how scopes are numbered without depending on load order or unrelated code."
+}
 data heal_is_a_fixed_point_check_written_in_dag_2026_12_03: DesignRuling = DesignRuling {
   reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "heal_is_a_fixed_point_check_written_in_dag_2026_12_03"),
   decided: "2026-12-03",
@@ -1653,6 +1688,11 @@ data heal_is_a_fixed_point_check_written_in_dag_2026_12_03: DesignRuling = Desig
 fn design_rulings() -> List<DesignRuling> {
   [
     heal_is_a_fixed_point_check_written_in_dag_2026_12_03,
+    v1_changes_are_planned_and_make_it_safer_2026_12_02,
+    transparent_reference_is_spelled_alias_2026_12_02,
+    never_needs_absurd_and_function_types_match_exactly_2026_12_02,
+    full_path_is_read_directly_2026_12_01,
+    local_variables_are_sugar_over_namespaced_resolution_2026_12_01,
     v1_seed_changes_permitted_and_aligned_to_v2_2026_12_03,
     an_approved_rule_counts_2026_12_03,
     required_check_may_serve_trusted_products_2026_12_01,
