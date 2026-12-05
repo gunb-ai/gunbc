@@ -322,12 +322,14 @@ fn preserve_nominal_brand_on_resolve(
   identity: Node,
   structural: Node,
   brand_name: String,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, NewlineIndex>,
+  env: TypeEnv
 ) -> Node {
+  let brand_decl = match lookup_type_for(env: env, node: identity) { Present { value: d } => d  Absent => identity }
   if brand_name != "" && brand_name != authored_name_at(source_indices: source_indices, node: structural)
     && !is_declared_container_alias_spelling(name: brand_name)
     && (!is_transparent_primitive_alias_rhs(structural: structural, source_indices: source_indices)
-      || is_kernel_type(name: qualified_last_segment(name: brand_name))) {
+      || resolved_node_is_kernel_identity_for_name(node: brand_decl, name: qualified_last_segment(name: brand_name))) {
     with_authored_identity(identity: identity, structural: structural)
   } else { preserve_outer_optional_cardinality(outer: identity, inner: structural) }
 }
@@ -393,7 +395,7 @@ fn expand_nominal_alias_rhs_by_name(n: Node, env: TypeEnv, module_name: String) 
       if brand != "" && brand != authored_name_at(source_indices: source_indices, node: structural)
         && !is_declared_container_alias_spelling(name: brand)
         && (!is_transparent_primitive_alias_rhs(structural: structural, source_indices: source_indices)
-          || is_kernel_type(name: qualified_last_segment(name: brand))) {
+          || resolved_node_is_kernel_identity_for_name(node: resolved, name: qualified_last_segment(name: brand))) {
         with_authored_identity(identity: n, structural: structural)
       } else if resolved.connective == NoConnective && resolved.children |> count == 0 && resolved.inferred != none {
         match resolved.inferred {
@@ -853,7 +855,8 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
                     identity: resolved,
                     structural: target,
                     brand_name: authored_name_at(source_indices: env.source_indices, node: resolved),
-                    source_indices: env.source_indices
+                    source_indices: env.source_indices,
+                    env: env
                   )
                 }
               _ => resolved

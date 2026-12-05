@@ -35246,7 +35246,7 @@ pub fn census_upgrade_sig_binding(
                     );
                     let ret_result = crate::v1_compiler_infer_resolve::resolve_node(
                         raw_ret.clone(),
-                        env,
+                        env.clone(),
                         module_path.clone(),
                     );
                     if ((ret_result.diagnostics.clone().len() as i64) == 0) {
@@ -35260,6 +35260,7 @@ pub fn census_upgrade_sig_binding(
                                         raw_ret.clone(),
                                     ),
                                     source_indices.clone(),
+                                    env.clone(),
                                 );
                             Rc::new(TypeBinding {
                                 name: binding.name.clone(),
@@ -35613,6 +35614,7 @@ pub fn census_upgrade_type_expr(
                         r.resolved.clone(),
                         crate::v1_std_core::authored_name_at(source_indices.clone(), raw.clone()),
                         source_indices.clone(),
+                        env.clone(),
                     )
                 } else {
                     raw.clone()
@@ -42304,7 +42306,7 @@ match v1_rt::map_get(&env.bindings.clone(), ident.clone()) {
     Some(binding) => {
                         let pre = binding.resolved.clone();
 let result = crate::v1_compiler_infer_resolve::resolve_node(pre.clone(), env.clone(), module_name.clone());
-let resolved = crate::v1_compiler_infer_resolve::preserve_nominal_brand_on_resolve(pre.clone(), result.resolved.clone(), binding.name.clone(), env.source_indices.clone());
+let resolved = crate::v1_compiler_infer_resolve::preserve_nominal_brand_on_resolve(pre.clone(), result.resolved.clone(), binding.name.clone(), env.source_indices.clone(), env.clone());
 let updated_binding = Rc::new(TypeBinding {
     name: name.clone(),
     resolved: resolved.clone(),
@@ -42367,6 +42369,7 @@ bindings_accum_insert(acc.clone(), ident.clone(), updated_binding.clone(), env.p
                                     result.resolved.clone(),
                                     binding.name.clone(),
                                     env.source_indices.clone(),
+                                    env.clone(),
                                 );
                             let updated_binding = Rc::new(TypeBinding {
                                 name: name.clone(),

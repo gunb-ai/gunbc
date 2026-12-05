@@ -440,24 +440,36 @@ pub fn preserve_nominal_brand_on_resolve(
     structural: Rc<Node>,
     brand_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
 ) -> Rc<Node> {
-    if ((((brand_name.clone() != "".to_string())
-        && (brand_name.clone()
-            != crate::v1_std_core::authored_name_at(source_indices.clone(), structural.clone())))
-        && !crate::v1_compiler_infer_types::is_declared_container_alias_spelling(
-            brand_name.clone(),
-        ))
-        && (!is_transparent_primitive_alias_rhs(structural.clone(), source_indices.clone())
-            || crate::std_types::is_kernel_type(crate::v1_std_core::qualified_last_segment(
-                brand_name.clone(),
-            ))))
     {
-        with_authored_identity(identity.clone(), structural.clone())
-    } else {
-        crate::v1_std_core::preserve_outer_optional_cardinality(
-            identity.clone(),
-            structural.clone(),
-        )
+        let brand_decl = match crate::v1_compiler_infer_env::lookup_type_for(env, identity.clone())
+        {
+            Some(d) => d.clone(),
+            std::option::Option::None => identity.clone(),
+        };
+        if ((((brand_name.clone() != "".to_string())
+            && (brand_name.clone()
+                != crate::v1_std_core::authored_name_at(
+                    source_indices.clone(),
+                    structural.clone(),
+                )))
+            && !crate::v1_compiler_infer_types::is_declared_container_alias_spelling(
+                brand_name.clone(),
+            ))
+            && (!is_transparent_primitive_alias_rhs(structural.clone(), source_indices.clone())
+                || crate::v1_std_core::resolved_node_is_kernel_identity_for_name(
+                    brand_decl,
+                    crate::v1_std_core::qualified_last_segment(brand_name.clone()),
+                )))
+        {
+            with_authored_identity(identity.clone(), structural.clone())
+        } else {
+            crate::v1_std_core::preserve_outer_optional_cardinality(
+                identity.clone(),
+                structural.clone(),
+            )
+        }
     }
 }
 
@@ -569,7 +581,8 @@ pub fn expand_nominal_alias_rhs_by_name(
                     && (!is_transparent_primitive_alias_rhs(
                         structural.clone(),
                         source_indices.clone(),
-                    ) || crate::std_types::is_kernel_type(
+                    ) || crate::v1_std_core::resolved_node_is_kernel_identity_for_name(
+                        resolved.clone(),
                         crate::v1_std_core::qualified_last_segment(brand.clone()),
                     )))
                 {
@@ -2081,7 +2094,7 @@ Rc::new(NodeResolveResult {
 if target_is_coproduct_use.clone() {
                                                                     resolve_node_bounded(target.clone(), env.clone(), module_name.clone(), v1_rt::int_add(depth.clone(), 1), false).resolved.clone()
                                                                 } else {
-                                                                    preserve_nominal_brand_on_resolve(resolved.clone(), target.clone(), crate::v1_std_core::authored_name_at(env.source_indices.clone(), resolved.clone()), env.source_indices.clone())
+                                                                    preserve_nominal_brand_on_resolve(resolved.clone(), target.clone(), crate::v1_std_core::authored_name_at(env.source_indices.clone(), resolved.clone()), env.source_indices.clone(), env.clone())
                                                                 }
 },
     _ => resolved.clone(),

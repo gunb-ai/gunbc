@@ -19936,7 +19936,7 @@ fn census_upgrade_sig_binding(binding: TypeBinding, module_path: String, census:
         let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: tp_names, source_indices: source_indices)
         let ret_result = resolve_node(n: raw_ret, env: env, module_name: module_path)
         if (ret_result.diagnostics |> count) == 0 {
-          let preserved = preserve_nominal_brand_on_resolve(identity: raw_ret, structural: ret_result.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw_ret), source_indices: source_indices)
+          let preserved = preserve_nominal_brand_on_resolve(identity: raw_ret, structural: ret_result.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw_ret), source_indices: source_indices, env: env)
           TypeBinding {
             name: binding.name,
             resolved: node_with_inferred(n: node, inferred: Present { value: Resolved { node: preserved } }),
@@ -20039,7 +20039,7 @@ fn census_upgrade_type_expr(raw: Node, env: TypeEnv, module_path: String, source
   } else {
     let r = resolve_node(n: raw, env: env, module_name: module_path)
     if (r.diagnostics |> count) == 0 {
-      preserve_nominal_brand_on_resolve(identity: raw, structural: r.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw), source_indices: source_indices)
+      preserve_nominal_brand_on_resolve(identity: raw, structural: r.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw), source_indices: source_indices, env: env)
     } else { raw }
   }
 }
@@ -22739,7 +22739,7 @@ fn topo_resolve_types(
           let pre = binding.resolved
           let result = resolve_node(n: pre, env: env, module_name: module_name)
           let resolved = preserve_nominal_brand_on_resolve(
-            identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices)
+            identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices, env: env)
           let updated_binding = TypeBinding { name: name, resolved: resolved, provenance: SubValueUnknown, alias_rhs: alias_rhs_reference(pre: pre, env: env) }
           bindings_accum_insert(acc: acc, ident: ident, updated_binding: updated_binding, parents: env.parents, source_indices: env.source_indices, result_diagnostics: result.diagnostics)
         Absent => acc
@@ -22758,7 +22758,7 @@ fn topo_resolve_types(
         let pre = binding.resolved
         let result = resolve_node(n: pre, env: env, module_name: module_name)
         let resolved = preserve_nominal_brand_on_resolve(
-          identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices)
+          identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices, env: env)
         let updated_binding = TypeBinding { name: name, resolved: resolved, provenance: SubValueUnknown, alias_rhs: alias_rhs_reference(pre: pre, env: env) }
         bindings_accum_insert(acc: acc, ident: ident, updated_binding: updated_binding, parents: env.parents, source_indices: env.source_indices, result_diagnostics: result.diagnostics)
       Absent => acc
