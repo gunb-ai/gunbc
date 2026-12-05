@@ -72,67 +72,63 @@ import gunbc.host.host_layout { bmc_known_hosts_path }
 // firmware update or factory reset that wipes the overlay brings the stock program back; `check`
 // reports that as drift and `apply` restores it.
 //
-// The program (operator, 2026-12-05: "match srv4/srv3", then "move srv1 and srv2 as well"): one zone
-// whose demand is a TEMP_SOC stepwise curve; the CPU header FAN1 follows that demand minus 8 points;
-// the chassis headers are pinned at 100 %; both groups slew at most 3 %/s; the zone never asks for less
-// than 30 %. The only per-host fact is which headers carry chassis fans.
-
-type SocCurvePoint {
-  reading: Celsius
-  duty: Percent
-}
-
-data altrad8ud_soc_curve: List<SocCurvePoint> = [
-  SocCurvePoint { reading: celsius(count: 40), duty: percent(count: 22) },
-  SocCurvePoint { reading: celsius(count: 60), duty: percent(count: 30) },
-  SocCurvePoint { reading: celsius(count: 70), duty: percent(count: 38) },
-  SocCurvePoint { reading: celsius(count: 75), duty: percent(count: 44) },
-  SocCurvePoint { reading: celsius(count: 79), duty: percent(count: 52) },
-  SocCurvePoint { reading: celsius(count: 83), duty: percent(count: 62) },
-  SocCurvePoint { reading: celsius(count: 87), duty: percent(count: 75) },
-  SocCurvePoint { reading: celsius(count: 90), duty: percent(count: 88) },
-  SocCurvePoint { reading: celsius(count: 93), duty: percent(count: 100) },
-]
+// The program (operator, 2026-12-05: "i never want to hear the fan - i don't mind if the CPU gets hot -
+// could you keep the fan at ~50% maybe?"): every fan header runs at one quiet duty. Two emergency
+// triggers take every fan to full and nothing else does: TEMP_SOC reaching 100 C, and any populated
+// DIMM reaching 85 C (srv3 logged a memory-failure storm with DIMMs at 82-95 C on 2026-11-15). The
+// 100 C trigger is an operator threshold, not a derived limit: it equals the M128-30's maximum
+// continuous junction temperature (extdeps.cpu.ampere ampere_altra_max_m12830_thermal_limits, which
+// throttles at 105 C), and butch's Q80-30 has no cited limits in extdeps.cpu.ampere, so nothing here
+// borrows that row for it. Each trigger is a swampd stepwise
+// controller whose output is the zone's demand; the two fan groups pass that demand through.
+//
+// FAILSAFE IS THE QUIET DUTY, deliberately. swampd puts the whole zone in failsafe when any input
+// fails, and a slow fan's tach reading 0 counts as failed: on 2026-12-05 srv1's FAN4/FAN5 (about 800
+// RPM at 50 %) read 0 often enough to put srv1 in failsafe 120 times in five minutes, each one a burst
+// to the failsafe duty. The per-controller failsafePercent is not honoured by this swampd (its log
+// reports 0 for every pid), so the zone value is the only one. The cost is stated: a lost temperature
+// sensor leaves the fans at the quiet duty; the SoC still throttles itself at 105 C and shuts down
+// at 120 C.
 
 type FanProgram {
-  zone_floor: Percent
-  zone_failsafe: Percent
-  soc_failsafe: Percent
+  quiet_duty: Percent
+  full_duty: Percent
+  soc_full_at: Celsius
+  dimm_full_at: Celsius
   rising_hysteresis: Int
   falling_hysteresis: Int
-  curve: List<SocCurvePoint>
-  cpu_offset: Int
-  cpu_minimum: Percent
-  chassis_duty: Percent
   slew_per_second: Int
 }
 
 data altrad8ud_fleet_fan_program: FanProgram = FanProgram {
-  zone_floor: percent(count: 30),
-  zone_failsafe: percent(count: 30),
-  soc_failsafe: percent(count: 75),
+  quiet_duty: percent(count: 50),
+  full_duty: percent(count: 100),
+  soc_full_at: celsius(count: 100),
+  dimm_full_at: celsius(count: 85),
   rising_hysteresis: 2,
   falling_hysteresis: 3,
-  curve: altrad8ud_soc_curve,
-  cpu_offset: -8,
-  cpu_minimum: percent(count: 3),
-  chassis_duty: percent(count: 100),
   slew_per_second: 3,
 }
 
-// ONE ROW PER BOARD. The BMC address comes from the host's baseboard row; chassis_fans names the
-// headers that carry chassis fans on that machine (FAN1 is always the CPU cooler).
+// ONE ROW PER BOARD. The BMC address comes from the host's baseboard row; cpu_fans and chassis_fans
+// name the headers that carry a fan on that machine, and dimms names the populated DIMM slots. A
+// header or sensor the program names that the board does not report holds the zone in failsafe
+// (srv2's FAN1 header has no fan, read 2026-12-05), so each list is exactly what the board reports.
 type FanHost {
   host: ComputeHost
   bmc_host: NonEmptyStr
+  cpu_fans: List<NonEmptyStr>
   chassis_fans: List<NonEmptyStr>
+  dimms: List<NonEmptyStr>
 }
 
-data srv1_fan_host: FanHost = FanHost { host: srv1_host, bmc_host: srv1_baseboard.bmc.host, chassis_fans: ["FAN2", "FAN3", "FAN4", "FAN5"] }
-data srv2_fan_host: FanHost = FanHost { host: srv2_host, bmc_host: srv2_baseboard.bmc.host, chassis_fans: ["FAN2", "FAN3", "FAN4", "FAN5"] }
-data srv3_fan_host: FanHost = FanHost { host: srv3_host, bmc_host: srv3_baseboard.bmc.host, chassis_fans: ["FAN3", "FAN4", "FAN5"] }
-data srv4_fan_host: FanHost = FanHost { host: srv4_host, bmc_host: srv4_baseboard.bmc.host, chassis_fans: ["FAN2", "FAN3", "FAN4"] }
-data butch_fan_host: FanHost = FanHost { host: srv14_host, bmc_host: srv14_baseboard.bmc.host, chassis_fans: ["FAN2", "FAN3", "FAN4"] }
+data altrad8ud_all_dimms: List<NonEmptyStr> = ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1"]
+
+data srv1_fan_host: FanHost = FanHost { host: srv1_host, bmc_host: srv1_baseboard.bmc.host, cpu_fans: ["FAN1"], chassis_fans: ["FAN2", "FAN3", "FAN4", "FAN5"], dimms: altrad8ud_all_dimms }
+data srv2_fan_host: FanHost = FanHost { host: srv2_host, bmc_host: srv2_baseboard.bmc.host, cpu_fans: [], chassis_fans: ["FAN2", "FAN3", "FAN4", "FAN5"], dimms: altrad8ud_all_dimms }
+data srv3_fan_host: FanHost = FanHost { host: srv3_host, bmc_host: srv3_baseboard.bmc.host, cpu_fans: ["FAN1"], chassis_fans: ["FAN3", "FAN4", "FAN5"], dimms: altrad8ud_all_dimms }
+data srv4_fan_host: FanHost = FanHost { host: srv4_host, bmc_host: srv4_baseboard.bmc.host, cpu_fans: ["FAN1"], chassis_fans: ["FAN2", "FAN3", "FAN4"], dimms: altrad8ud_all_dimms }
+data butch_fan_host: FanHost = FanHost { host: srv14_host, bmc_host: srv14_baseboard.bmc.host, cpu_fans: ["FAN1"], chassis_fans: ["FAN2", "FAN3", "FAN4"], dimms: ["A1", "B1", "E1", "F1"] }
 
 data altrad8ud_fan_hosts: List<FanHost> = [srv1_fan_host, srv2_fan_host, srv3_fan_host, srv4_fan_host, butch_fan_host]
 
@@ -164,42 +160,39 @@ fn fan_sensor_json(header: Int) -> JsonValue {
   }
 }
 
-fn soc_sensor_json() -> JsonValue {
+fn temp_sensor_json(name: String) -> JsonValue {
   json_object(members: [
-    json_kv(key: "name", value: json_string(s: "TEMP_SOC")),
+    json_kv(key: "name", value: json_string(s: name)),
     json_kv(key: "type", value: json_string(s: "temp")),
-    json_kv(key: "readPath", value: json_string(s: "/xyz/openbmc_project/sensors/temperature/TEMP_SOC")),
+    json_kv(key: "readPath", value: json_string(s: concat("/xyz/openbmc_project/sensors/temperature/", name))),
     json_kv(key: "ignoreDbusMinMax", value: json_bool(b: true)),
     json_kv(key: "timeout", value: json_int(n: 0)),
   ])
 }
 
+fn dimm_sensor_name(slot: NonEmptyStr) -> String {
+  concat("TEMP_DIMM_", slot as String)
+}
+
 // A swampd "fan" controller with zero gains passes the zone's demand through as
 // clamp(demand * feedFwdGain + feedFwdOffset, outLim_min, outLim_max), slewed.
-fn passthrough_controller_json(
-  name: String,
-  inputs: List<NonEmptyStr>,
-  program: FanProgram,
-  offset: Int,
-  minimum: Percent,
-  maximum: Percent,
-) -> JsonValue {
+fn passthrough_controller_json(name: String, inputs: List<NonEmptyStr>, program: FanProgram) -> JsonValue {
   json_object(members: [
     json_kv(key: "name", value: json_string(s: name)),
     json_kv(key: "type", value: json_string(s: "fan")),
     json_kv(key: "inputs", value: json_array(elements: inputs |> map(i => json_string(s: i as String)))),
-    json_kv(key: "setpoint", value: json_int(n: percent_count(program.zone_floor))),
+    json_kv(key: "setpoint", value: json_int(n: percent_count(program.quiet_duty))),
     json_kv(key: "pid", value: json_object(members: [
       json_kv(key: "samplePeriod", value: json_int(n: 1)),
       json_kv(key: "proportionalCoeff", value: json_int(n: 0)),
       json_kv(key: "derivativeCoeff", value: json_int(n: 0)),
       json_kv(key: "integralCoeff", value: json_int(n: 0)),
-      json_kv(key: "feedFwdOffsetCoeff", value: json_int(n: offset)),
+      json_kv(key: "feedFwdOffsetCoeff", value: json_int(n: 0)),
       json_kv(key: "feedFwdGainCoeff", value: json_int(n: 1)),
       json_kv(key: "integralLimit_min", value: json_int(n: 0)),
       json_kv(key: "integralLimit_max", value: json_int(n: 0)),
-      json_kv(key: "outLim_min", value: json_int(n: percent_count(minimum))),
-      json_kv(key: "outLim_max", value: json_int(n: percent_count(maximum))),
+      json_kv(key: "outLim_min", value: json_int(n: percent_count(program.quiet_duty))),
+      json_kv(key: "outLim_max", value: json_int(n: percent_count(program.full_duty))),
       json_kv(key: "slewNeg", value: json_int(n: 0 - program.slew_per_second)),
       json_kv(key: "slewPos", value: json_int(n: program.slew_per_second)),
     ])),
@@ -214,61 +207,57 @@ fn indexed_json_map(values: List<Int>) -> JsonValue {
   ))
 }
 
-fn soc_stepwise_json(program: FanProgram) -> JsonValue {
+// An emergency trigger: quiet duty below full_at, full duty at or above it, over the hottest input.
+fn emergency_stepwise_json(name: String, inputs: List<String>, full_at: Celsius, program: FanProgram) -> JsonValue {
   json_object(members: [
-    json_kv(key: "name", value: json_string(s: "TEMP_SOC")),
+    json_kv(key: "name", value: json_string(s: name)),
     json_kv(key: "type", value: json_string(s: "stepwise")),
-    json_kv(key: "inputs", value: json_array(elements: [json_string(s: "TEMP_SOC")])),
-    json_kv(key: "setpoint", value: json_int(n: percent_count(program.zone_floor))),
-    json_kv(key: "failsafePercent", value: json_int(n: percent_count(program.soc_failsafe))),
+    json_kv(key: "inputs", value: json_array(elements: inputs |> map(i => json_string(s: i)))),
+    json_kv(key: "setpoint", value: json_int(n: percent_count(program.quiet_duty))),
     json_kv(key: "pid", value: json_object(members: [
       json_kv(key: "samplePeriod", value: json_int(n: 1)),
       json_kv(key: "positiveHysteresis", value: json_int(n: program.rising_hysteresis)),
       json_kv(key: "negativeHysteresis", value: json_int(n: program.falling_hysteresis)),
       json_kv(key: "isCeiling", value: json_bool(b: false)),
-      json_kv(key: "reading", value: indexed_json_map(values: program.curve |> map(p => celsius_count(p.reading)))),
-      json_kv(key: "output", value: indexed_json_map(values: program.curve |> map(p => percent_count(p.duty) as Int))),
+      json_kv(key: "reading", value: indexed_json_map(values: [0, celsius_count(full_at)])),
+      json_kv(key: "output", value: indexed_json_map(values: [
+        percent_count(program.quiet_duty) as Int,
+        percent_count(program.full_duty) as Int,
+      ])),
     ])),
   ])
 }
 
 // THE GENERATED config-asrr.json for one host: the bytes `apply` writes and `check` hashes.
-fn altrad8ud_fan_program_json(program: FanProgram, chassis_fans: List<NonEmptyStr>) -> String {
+fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost) -> String {
+  let dimm_names = host.dimms |> map(d => dimm_sensor_name(slot: d))
+  let cpu_controllers = if count(host.cpu_fans) == 0 {
+    []
+  } else {
+    [passthrough_controller_json(name: "CPU", inputs: host.cpu_fans, program: program)]
+  }
+  let fans = [
+    fan_sensor_json(header: 1),
+    fan_sensor_json(header: 2),
+    fan_sensor_json(header: 3),
+    fan_sensor_json(header: 4),
+    fan_sensor_json(header: 5),
+    temp_sensor_json(name: "TEMP_SOC"),
+  ]
   let doc = json_object(members: [
-    json_kv(key: "sensors", value: json_array(elements: [
-      fan_sensor_json(header: 1),
-      fan_sensor_json(header: 2),
-      fan_sensor_json(header: 3),
-      fan_sensor_json(header: 4),
-      fan_sensor_json(header: 5),
-      soc_sensor_json(),
-    ])),
+    json_kv(key: "sensors", value: json_array(elements: concat(fans, dimm_names |> map(n => temp_sensor_json(name: n))))),
     json_kv(key: "zones", value: json_array(elements: [
       json_object(members: [
         json_kv(key: "id", value: json_int(n: 0)),
-        json_kv(key: "minThermalOutput", value: json_int(n: percent_count(program.zone_floor))),
-        json_kv(key: "failsafePercent", value: json_int(n: percent_count(program.zone_failsafe))),
+        json_kv(key: "minThermalOutput", value: json_int(n: percent_count(program.quiet_duty))),
+        json_kv(key: "failsafePercent", value: json_int(n: percent_count(program.quiet_duty))),
         json_kv(key: "cycleIntervalTimeMS", value: json_int(n: 1000)),
         json_kv(key: "updateThermalsTimeMS", value: json_int(n: 1000)),
-        json_kv(key: "pids", value: json_array(elements: [
-          passthrough_controller_json(
-            name: "FAN1",
-            inputs: ["FAN1"],
-            program: program,
-            offset: program.cpu_offset,
-            minimum: program.cpu_minimum,
-            maximum: percent(count: 100),
-          ),
-          passthrough_controller_json(
-            name: "CHASSIS",
-            inputs: chassis_fans,
-            program: program,
-            offset: 0,
-            minimum: program.chassis_duty,
-            maximum: program.chassis_duty,
-          ),
-          soc_stepwise_json(program: program),
-        ])),
+        json_kv(key: "pids", value: json_array(elements: concat(cpu_controllers, [
+          passthrough_controller_json(name: "CHASSIS", inputs: host.chassis_fans, program: program),
+          emergency_stepwise_json(name: "TEMP_SOC", inputs: ["TEMP_SOC"], full_at: program.soc_full_at, program: program),
+          emergency_stepwise_json(name: "TEMP_DIMM", inputs: dimm_names, full_at: program.dimm_full_at, program: program),
+        ]))),
       ]),
     ])),
   ])
@@ -276,7 +265,7 @@ fn altrad8ud_fan_program_json(program: FanProgram, chassis_fans: List<NonEmptySt
 }
 
 fn fan_host_program(host: FanHost) -> String {
-  altrad8ud_fan_program_json(program: altrad8ud_fleet_fan_program, chassis_fans: host.chassis_fans)
+  altrad8ud_fan_program_json(program: altrad8ud_fleet_fan_program, host: host)
 }
 
 fn fan_host_label(host: FanHost) -> String {
