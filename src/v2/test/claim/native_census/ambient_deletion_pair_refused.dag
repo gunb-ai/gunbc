@@ -24,7 +24,20 @@ module v2.test.claim.native_census.ambient_deletion_pair_refused
 // label only. Run both labels at each commit; the pair is red_at/green_at for the deletion.
 
 import std.types { Bool, List }
+import std.primitives { PrimitiveContract }
 import v2.std.text { String }
+
+// THE ACQUISITION THE ARM NEEDS AT THIS GRAIN. The deleted primitive-authority arm answered a bare
+// head only when its contract row was in the symbol index (symbol_index_declares_primitive_contract_at,
+// filled at acquisition -- the base run with this module as its whole universe proved the index is
+// not global-fabricated: without this reference the bare join refuses on BOTH commits, the receipt
+// /tmp/adp_refused_base.log run a2ab06c6a8e, first refusal resolve_reason_unbound_symbol at the join
+// head). The corpus's join/flat_map sites sit in closures that acquire std.primitives through other
+// references; this module states that acquisition honestly -- the reference below, and no binder for
+// the heads themselves (importing join by name is not even possible: it is a data row named
+// join_contract, never a declaration spelled join).
+fn probe_contract_witness(x: PrimitiveContract) -> PrimitiveContract { x }
+
 
 // (a) A bare head the deleted primitive-authority arm answered on main: `join`, the corpus's own
 // call shape (v2/std/operation_realization.dag:174 join([...], "")).
@@ -40,8 +53,10 @@ fn probe_eighth_outside_seven_head() -> List<String> {
 // THE TESTS STATE NO CALL: the runtime has no eval semantics for these heads even on main (the
 // primitive contracts are resolve-time authority, not runtime bindings), so a call would move the
 // observation from RESOLVE -- where the deletion lives -- into eval, where it does not. The witness
-// is PREPARE: at base the arm answers both heads and the lane adjudicates these tests; at head the
-// module dies before any verdict at resolve_reason_unbound_symbol, located at the bare join head
+// is PREPARE: at base the arm answers both heads (the contract rows indexed -- this module carries
+// the std.primitives acquisition the arm reads, see probe_contract_witness) and the lane
+// adjudicates these tests; at head the module dies before any verdict at
+// resolve_reason_unbound_symbol, located at the bare join head
 // (the flat_map head is the eighth-spelling control, refused by the seven-row rung arm that admits
 // it NOT). The probe fns below carry the heads; their bodies are what resolve reads.
 
