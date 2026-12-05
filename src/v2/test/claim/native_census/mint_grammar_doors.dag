@@ -1,0 +1,95 @@
+module v2.test.claim.native_census.mint_grammar_doors
+
+import std.types { Bool }
+import std.algebra { Cons, Empty, FreeMonoid }
+import v2.std.diagnostic { Accepted, None, Rejected }
+import v2.compiler.name_resolve { Admission, ResolutionSubject, resolve_with_admission }
+import v2.compiler.normalized_tree { NormalizedTree, admit_normalized_tree, no_import_bindings, no_imported_modules, no_type_declaration_kinds, no_type_declaration_modifiers }
+import v2.std.declaration_marker { test_marker_channel_empty }
+import v2.extdeps.languages.dag { dag_grammar_atom, dag_language_model, dag_surface_edge }
+import std.occurrence_identity { OccurrenceSynthetic }
+import v2.std.node { Atom, Authored, Conj, Edge, Node, NotADeclaration, Symbol, TypeNode, fold_list_node }
+
+// ---- THE SHARED DOORS BY EXECUTION, at synthetic grain (ruling msg_4c0f056f) ---------------------
+//
+// The census reading above witnesses the doors inside the production module reading. These witnesses
+// drive resolve_with_admission directly over a hand-admitted module root (the admission_fail_closed
+// pattern -- through the real admission door, never cast past it), so each admitted population runs
+// through the SAME resolve code path the n7 reading uses: the fold iteration measure, the loop bound
+// measure and the pick-literal atoms are accepted as the language model's own mints, the keyword
+// constants as lex token classes, and an atom that is neither still refuses as unbound. The
+// fold-identity acceptance is therefore executed, not argued from shared code.
+
+fn mint_probe_atom(sym: Symbol) -> Node {
+  Node { kind: TypeNode { connective: Atom { identity: sym } }, children: [], occurrence_id: OccurrenceSynthetic }
+}
+
+fn mint_probe_qn_node(seg: Symbol) -> Node {
+  fold_list_node(xs: Cons { head: seg, tail: Empty }, item_node: fn(sym) { mint_probe_atom(sym: sym) })
+}
+
+fn mint_probe_root(member_sym: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      dag_surface_edge(edge: ^dag_surface_module_header, target: dag_grammar_atom(id: ^dag_surface_module_header)),
+      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name, target: mint_probe_qn_node(seg: ^amb_mint_probe_mod)),
+      Edge { label: Authored { name: ^amb_mint_probe_export }, target: mint_probe_atom(sym: member_sym), declaration: NotADeclaration }
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn mint_probe_accepted(sym: Symbol) -> Bool {
+  match admit_normalized_tree(
+    import_bindings: no_import_bindings(),
+    imported_modules: no_imported_modules(),
+    type_declaration_kinds: no_type_declaration_kinds(),
+    type_declaration_modifiers: no_type_declaration_modifiers(),
+    test_markers: test_marker_channel_empty(),
+    root: mint_probe_root(member_sym: sym),
+    diagnostics: None
+  ) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: tree, diagnostics: _ } =>
+      match resolve_with_admission(
+        lm: dag_language_model(),
+        roots: Cons { head: tree, tail: Empty },
+        admission: Admission {
+          subject: ResolutionSubject { name: Cons { head: ^amb_mint_probe_mod, tail: Empty } },
+          imports: Empty
+        }
+      ) {
+        Accepted { value: _, diagnostics: _ } => true
+        Rejected { diagnostics: _ } => false
+      }
+  }
+}
+
+// RED then GREEN (mint door): the fold iteration measure -- the identity fold_lowering mints on every
+// fold it lowers to Loop -- names no declaration and no token class; it stands as the model's own mint.
+test fn fold_measure_atom_is_a_mint_not_a_name() -> Bool {
+  mint_probe_accepted(sym: ^dag_surface_fold_iteration_measure)
+}
+
+// GREEN (mint door): the loop bound measure, minted by dag_loop_measure_node on every lowered loop.
+test fn loop_measure_atom_is_a_mint_not_a_name() -> Bool {
+  mint_probe_accepted(sym: ^dag_loop_measure_sym)
+}
+
+// GREEN (mint door): the pick-literal atoms the target model's binding-ref arm reads.
+test fn pick_literal_atoms_are_mints_not_names() -> Bool {
+  mint_probe_accepted(sym: ^dag_pick_lit_one) && mint_probe_accepted(sym: ^dag_pick_lit_two)
+}
+
+// GREEN (grammar door): the keyword constants are classes of the lex rules, not names.
+test fn keyword_constants_are_grammar_not_names() -> Bool {
+  mint_probe_accepted(sym: ^dag_token_kw_true) && mint_probe_accepted(sym: ^dag_token_kw_false)
+}
+
+// RED CONTROL (the doors are not a catch-all): an atom that is neither a lex class nor a declared mint
+// -- not a binder, not a kernel spelling, not a roster row -- still refuses as the unbound-symbol
+// refusal. This is the witness that the two doors admit populations, not everything.
+test fn atom_that_is_neither_class_nor_mint_still_refuses() -> Bool {
+  !mint_probe_accepted(sym: ^amb_probe_neither_class_nor_mint)
+}
