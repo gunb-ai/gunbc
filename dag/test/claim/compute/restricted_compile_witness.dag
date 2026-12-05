@@ -4,7 +4,7 @@ import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { string_contains, skip, take_prefix }
 import std.bytes { utf8_encode_bytes }
-import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value }
+import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value, HardwareThreadCount }
 import std.content_hash { Sha256Digest, sha256_hex_digest, content_hash_of_value }
 import std.checked_arithmetic { checked_int_to_nat }
 import gunbc.durable_cas_file_store { admit_cas_attempt_for_derived_payload, DerivedPayloadKeyNotSlotAddressable, DerivedPayloadAdmitted }
@@ -16,10 +16,11 @@ import gunbc.compute.work_request {
   work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain, WorkSubject, GitTreeProvenance, CompileEntry,
 }
 import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_host }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_srv14 }
+import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, RestrictedCompileLimits, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums,
+  restricted_compile_cpu_budget_for, restricted_compile_cpu_ceiling_of,
   restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
   restricted_compile_command_line, restricted_compile_service_template_name, restricted_compile_socket_unit_name,
   restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_standing_of,
@@ -52,6 +53,7 @@ import gunbc.compute.restricted_compile_setup {
   restricted_compile_setup_plan, restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable, RestrictedCompileSetupStep,
   restricted_compile_setup_step_line, restricted_compile_group_line_holds, restricted_compile_group_line_has_member, restricted_compile_passwd_line_holds,
   restricted_compile_reload_findings, restricted_compile_systemd_finding, RestrictedCompileFinding, restricted_compile_reload_subject,
+  restricted_compile_host_admitted,
 }
 import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
@@ -86,15 +88,58 @@ fn w_unit_text(units: List<RestrictedCompileUnitText>, name: NonEmptyStr) -> Str
   }
 }
 
-// ── THE ROUTE'S ROWS NAME ONE HOST ──────────────────────────────────────────────────────────────────
+// ── THE ROUTE'S ROWS NAME ITS INTENDED HOSTS ────────────────────────────────────────────────────────
 //
-// The host row names the intended host and only it, and the bundle and limits rows make the route
-// approved. RED: a host off the row is not a restricted compile host.
-test fn the_restricted_route_names_its_one_host_and_is_approved() -> Bool {
-  count(remote_build_restricted_compile_hosts()) == 1
-    && remote_build_host_is_restricted_compile(host: remote_build_restricted_compile_intended_host())
+// The intended hosts are butch, srv4 and srv3, in cutover order; the row (the cutover) names only intended
+// hosts, and today only butch; the bundle and limits rows make the route approved. RED: srv3 and srv4 are
+// intended but not yet on the row, and srv1 is neither.
+test fn the_restricted_route_names_its_intended_hosts_and_is_approved() -> Bool {
+  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String]
+    && !(remote_build_restricted_compile_hosts() |> any(h => !remote_build_host_is_restricted_compile_intended(host: h)))
+    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String]
+    && remote_build_host_is_restricted_compile_intended(host: operator_host_srv3)
     && !remote_build_host_is_restricted_compile(host: operator_host_srv3)
+    && remote_build_host_is_restricted_compile_intended(host: operator_host_srv4)
+    && !remote_build_host_is_restricted_compile(host: operator_host_srv4)
+    && !remote_build_host_is_restricted_compile_intended(host: operator_host_srv1)
+    && !remote_build_host_is_restricted_compile(host: operator_host_srv1)
     && match restricted_compile_standing() { RestrictedCompileApproved { bundle: _, limits: _ } => true  RestrictedCompileUnapproved { reason: _ } => false }
+}
+
+// THE CPU CEILING IS THE LEAST INTENDED HOST'S BUDGET: each host's own census less the reserved threads
+// (butch 80 - 8, srv3 and srv4 128 - 8), and the ceiling of the one unit text is the smallest of them. RED: a
+// host with no budget, or no host at all, makes the ceiling zero, and zero fits no approved limit.
+fn w_budget_is(budget: HardwareThreadCount?, threads: Int) -> Bool {
+  match budget { Present { value: t } => (hardware_thread_count_value(t: t) as Int) == threads  Absent => false }
+}
+
+test fn the_cpu_ceiling_is_the_least_intended_hosts_budget() -> Bool {
+  let b14 = restricted_compile_cpu_budget_for(host: operator_host_srv14)
+  let b4 = restricted_compile_cpu_budget_for(host: operator_host_srv4)
+  let b3 = restricted_compile_cpu_budget_for(host: operator_host_srv3)
+  w_budget_is(budget: b14, threads: 72)
+    && w_budget_is(budget: b4, threads: 120)
+    && w_budget_is(budget: b3, threads: 120)
+    && match restricted_compile_cpu_budget_for(host: "not-a-fleet-host" as HostIdentity) { Absent => true  Present { value: _ } => false }
+    && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b14, b3])) == 72
+    && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b3])) == 120
+    && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b14, Absent, b3])) == 0
+    && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [])) == 0
+    && hardware_thread_count_value(t: restricted_compile_limit_maximums().cpu) == 72
+}
+
+// ROOT'S SETUP AND CHECK ADMIT AN INTENDED HOST BEFORE ITS CUTOVER, but its plan stays unplannable until the
+// row names it, because the row is what makes the restricted account the host's serving account. RED: a host
+// that is not intended is not admitted.
+test fn setup_admits_an_intended_host_before_its_row() -> Bool {
+  restricted_compile_host_admitted(host: "srv14")
+    && restricted_compile_host_admitted(host: "srv4")
+    && restricted_compile_host_admitted(host: "srv3")
+    && !restricted_compile_host_admitted(host: "srv1")
+    && match restricted_compile_setup_plan(host: operator_host_srv4, bundle: w_bundle, units: w_units(limits: restricted_compile_limit_maximums())) {
+      RestrictedCompileSetupUnplannable { reason: _ } => true
+      RestrictedCompileSetupPlanned { steps: _ } => false
+    }
 }
 
 test fn approval_needs_the_bundle_and_limits_within_maximums() -> Bool {
@@ -585,7 +630,7 @@ fn w_setup_account(shell_declared: Bool) -> RemoteBuildServingAccount {
 fn w_setup_plan(shell_declared: Bool, keys: String?) -> List<String> {
   match restricted_compile_setup_plan_of(
     account: w_setup_account(shell_declared: shell_declared),
-    instance: remote_build_serving_instance(host: remote_build_restricted_compile_intended_host()),
+    instance: remote_build_serving_instance(host: operator_host_srv14),
     ledger: [],
     keys: keys,
     slice: user_work_slice_unit_file_for_host_ceiling(memory_max: byte_size(count: 8589934592)),
