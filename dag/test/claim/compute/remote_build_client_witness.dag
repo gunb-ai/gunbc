@@ -12,13 +12,14 @@ import gunbc.fleet.fleet_known_hosts_anchor {
   SshTargetResolved, SshTargetRefused, ssh_target_wire, anchored_host_key_row,
   FleetLegKind, FleetRemoteLeg, FleetBareWordLeg, ProbeLeg, portable_remote_words,
   fleet_leg_wall_deadline, fleet_remote_leg_wall_deadline, remote_build_step_budget,
+  AcceptedWorkLeg,
   serving_probe_cold_answer_read, fleet_whole_receipt_step_bound,
 }
 import extdeps.ssh.session {
   ssh_session_exec_outcome, ssh_session_exec_result_from_service,
   SessionCompleted, SessionOverran, SessionWireInconsistent,
 }
-import std.nat { nat_to_decimal_string }
+import std.nat { Nat, nat_to_decimal_string }
 import gunbc.compute.compute_seat_term { compute_reservation_term_seconds }
 
 import extdeps.ssh.known_hosts { known_hosts_host_field }
@@ -52,6 +53,7 @@ import gunbc.compute.remote_build_client {
   remote_build_answer_word, remote_build_answer_text, remote_gate_step_outcome, ReattachNotOpened,
   ReattachSettledBy, ReattachWindowSpent, remote_build_reattach_json,
   RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_next_resend_admitted,
+  remote_build_request_leg_kind, RemoteBuildWaitDeadline,
   remote_build_caller_deadline, CallerDeadlinePlaced, CallerDeadlineUnplaceable,
   remote_build_cli_wait_bound, CliWaitUnbounded, CliWaitBounded, CliWaitBoundRefused,
   remote_build_reattach_window, remote_build_reattach_deadline, remote_build_resend_admitted, remote_build_walk_refusal, ReattachNotSentWithinCallerBound, remote_build_reattach_interval, remote_build_reattach_rounds,
@@ -597,6 +599,43 @@ test fn red_an_overran_work_leg_refuses_typed_and_stops_the_walk() -> Bool {
     )
     && string_contains(s: remote_build_answer_text(a: answer), pattern: "walk stops")
     && !match remote_gate_step_outcome(s: step) { GateVerdictOnCode => true  _ => false }
+}
+
+fn w_request_leg_wall(d: RemoteBuildWaitDeadline?, now: EpochSecs?) -> Nat {
+  second_count(s: fleet_leg_wall_deadline(kind: remote_build_request_leg_kind(deadline: d, now: now)))
+}
+
+// THE REQUEST LEG LISTENS UNTIL THE REQUEST'S DEADLINE, NEVER LESS THAN THE BUILD LEG'S SHARE. A request leg's far
+// side answers when the work it accepted ends, and an overrun of it never moves the walk on -- it only re-sends to
+// the same host inside the same deadline -- so the leg's wall is the time left to that deadline. The reading this
+// replaces hung up at HostBuildLeg's share: a serve whose answer came a minute past it was re-read only after a
+// pace of two cold resolves and a second probe and request leg. Supplied values throughout: a 1000 s start, a
+// request leg sent 60 s later, an answer due 960 s after the start. RED CONTROL: arm the request leg at HostBuildLeg
+// again (the old fixed share) and the first two arms go red -- the 960 s answer falls outside the leg; drop the
+// floor and the late arm goes red -- a request near its deadline would wait less than it did; read the deadline
+// without the caller's bound and the bounded arm goes red -- a CI caller would be held past its own timeout. The
+// fleet sink arms exactly the carried wall, so the kind is not a label the transport ignores.
+test fn the_request_leg_listens_until_the_request_deadline_and_never_less_than_the_build_share() -> Bool {
+  let started: EpochSecs = 1000
+  let sent: EpochSecs = started + 60
+  let floor = second_count(s: fleet_leg_wall_deadline(kind: remote_build_work_leg_kind()))
+  let unbounded = remote_build_wait_deadline(started: started, caller: none)
+  let bounded = remote_build_wait_deadline(started: started, caller: Present { value: started + 1740 })
+  let open = w_request_leg_wall(d: Present { value: unbounded }, now: Present { value: sent })
+  open as Int == unbounded.at - sent
+    && open as Int > (started + 960) - sent
+    && w_request_leg_wall(d: Present { value: bounded }, now: Present { value: sent }) as Int == bounded.at - sent
+    && w_request_leg_wall(d: Present { value: unbounded }, now: Present { value: unbounded.at - 10 }) == floor
+    && w_request_leg_wall(d: Present { value: unbounded }, now: Present { value: unbounded.at + 10 }) == floor
+    && w_request_leg_wall(d: Present { value: unbounded }, now: none) == floor
+    && w_request_leg_wall(d: none, now: Present { value: sent }) == floor
+    && match w_route_leg(kind: AcceptedWorkLeg { wall: second(count: open) }) {
+      Absent => false
+      Present { value: leg } => match fleet_remote_leg_wall_deadline(leg: leg) {
+        Absent => false
+        Present { value: armed } => second_count(s: armed) == open
+      }
+    }
 }
 
 // ── THE CALL `gunbc run --arg` MAKES: EVERY CLIENT CLI, REQUIRED ARGS ONLY ───────────────────────
