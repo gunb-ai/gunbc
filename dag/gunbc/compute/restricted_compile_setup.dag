@@ -46,7 +46,7 @@ import gunbc.live_deploy.spec { gunbc_user_work_slice_unit_path }
 import gunbc.live_deploy.emit { user_work_slice_unit_file_for_host_ceiling, UserWorkSliceUnitFile, UserWorkSliceUnitFileReady, UserWorkSliceUnitFileRefused }
 import gunbc.live_deploy.slice_bounds { user_work_slice_unit_name }
 import gunbc.compute.host_capacity { host_capacity_home_directories_admitted, user_work_slice_memory_max_for_host, restricted_compile_slots_for_host, restricted_compile_concurrency_for_host }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_host, remote_build_serving_account, RemoteBuildServingAccount }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile, remote_build_host_is_restricted_compile_intended, remote_build_serving_account, RemoteBuildServingAccount }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
 import gunbc.compute.remote_build_serving_setup { serving_forced_command_line, serving_authorized_keys_declared_mode, serving_serve_binary_declared_mode }
 import gunbc.compute.remote_build_serve { serve_identity_document }
@@ -637,12 +637,12 @@ fn restricted_compile_setup_mode_of(word: String) -> RestrictedCompileSetupMode 
 }
 
 fn restricted_compile_host_admitted(host: String) -> Bool {
-  remote_build_host_is_restricted_compile(host: host as HostIdentity) || (host as HostIdentity) == remote_build_restricted_compile_intended_host()
+  remote_build_host_is_restricted_compile(host: host as HostIdentity) || remote_build_host_is_restricted_compile_intended(host: host as HostIdentity)
 }
 
 fn restricted_compile_setup_cli(host: String, mode: String = "print", serve_binary: String = "") -> CliWireResponse {
   if !restricted_compile_host_admitted(host: host) {
-    restricted_compile_mode_refused(reason: concat("restricted-compile setup: not the intended restricted compile host: ", host))
+    restricted_compile_mode_refused(reason: concat("restricted-compile setup: not an intended restricted compile host: ", host))
   } else {
     match restricted_compile_standing() {
       RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused, the route is not approved: ", reason))
@@ -759,7 +759,7 @@ fn restricted_compile_mode_refused(reason: String) -> CliWireResponse {
 
 fn restricted_compile_check_cli(host: String) -> CliWireResponse {
   if !restricted_compile_host_admitted(host: host) {
-    restricted_compile_mode_refused(reason: concat("restricted-compile check: not the intended restricted compile host: ", host))
+    restricted_compile_mode_refused(reason: concat("restricted-compile check: not an intended restricted compile host: ", host))
   } else {
     match restricted_compile_standing() {
       RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the route is not approved: ", reason))

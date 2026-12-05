@@ -61,17 +61,16 @@ pub enum DocsProjectionAgreement {
 }
 
 pub fn run_docs_projection_agreement(source_roots: &[String]) -> DocsProjectionAgreement {
-    let (graph, indices) = match crate::cli_run::resolve_entry_graph_shared(
-        source_roots,
-        DOCS_PROJECTION_GATE_ENTRY,
-    ) {
-        Ok(v) => v,
-        Err(e) => {
-            return DocsProjectionAgreement::Refused {
-                cause: format!("resolve {DOCS_PROJECTION_GATE_ENTRY}: {e}"),
+    let (graph, indices) =
+        match crate::cli_run::resolve_required_lane_graph(source_roots, DOCS_PROJECTION_GATE_ENTRY)
+        {
+            Ok(v) => v,
+            Err(e) => {
+                return DocsProjectionAgreement::Refused {
+                    cause: format!("resolve {DOCS_PROJECTION_GATE_ENTRY}: {e}"),
+                }
             }
-        }
-    };
+        };
     let ctx = crate::cli_run::make_eval_context(
         &graph,
         indices,
@@ -127,7 +126,7 @@ pub fn generated_artifact_ctx<'a>(
         // `gunbc.recurring_failure_mode` `workspace_relative_corpus_key_handed_to_a_cwd_relative_reader`.
         let entry = authority_entry_path();
         let (graph, indices) =
-            crate::cli_run::resolve_entry_graph_shared(source_roots, &entry.to_string_lossy())
+            crate::cli_run::resolve_required_lane_graph(source_roots, &entry.to_string_lossy())
                 .map_err(|e| format!("resolve {AUTHORITY_ENTRY}: {e}"))?;
         *cell = Some(crate::cli_run::make_eval_context(
             &graph,

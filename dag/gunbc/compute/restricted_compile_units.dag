@@ -8,7 +8,6 @@ import std.nat { Nat }
 import std.decimal { decimal_digits_only }
 import std.checked_arithmetic { checked_int_to_nat }
 import extdeps.access.posix { FileMode, PermissionBits }
-import extdeps.cpu { cpu_facts_threads }
 import extdeps.exec.command { argv_words }
 import extdeps.rust.cargo_build { cargo_build_release_bin_offline_command }
 import extdeps.tools.tar { tar_extract_stdin_unowned_arguments }
@@ -35,14 +34,14 @@ import extdeps.systemd.unit_file {
   slice_memory_max, slice_memory_swap_max, slice_cpu_quota, slice_tasks_max,
   serialize_systemd_unit_file,
 }
-import gunbc.fleet.fleet_intent { srv14_cpu }
+import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_intended_hosts }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_restricted_compile_user }
 import gunbc.roadmap.roadmap_dashboard_instance { compute_build_memory_ceiling_default }
 import gunbc.compute.compute_seat_term { compute_reservation_term_seconds }
 import gunbc.compute.unit_bounds { compute_unit_lease_margin, compute_unit_stop_timeout }
 import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name, release_locus_tree_receipt_name }
 import gunbc.compute.restricted_compile_capacity {
-  RestrictedCompileLimits, restricted_compile_approved_limits, restricted_compile_reserved_threads,
+  RestrictedCompileLimits, restricted_compile_approved_limits, restricted_compile_cpu_budget_for,
   RestrictedCompileSliceBounds, restricted_compile_slice_bounds,
 }
 
@@ -209,7 +208,7 @@ data restricted_compile_cc_program: NonEmptyStr = "/usr/bin/gcc"
 // THE MAXIMUMS ARE DERIVED FROM THEIR AUTHORITIES, AND THE FINAL VALUES MAY ONLY BE LOWER. Memory is the
 // compute build ceiling; the per-command time is (the reservation term - the unit lease margin) / 3,
 // three slow commands (unpack, build, compile) inside one term; the stop time is the compute unit's; the
-// CPU leaves eight of the host's threads free; the task count and the returned-output bound are the
+// CPU leaves eight threads free on EVERY intended host (restricted_compile_cpu_ceiling below); the task count and the returned-output bound are the
 // plan's suggestions, unmeasured. The final values are set after measurement and operator approval
 // (gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits), never above these.
 //
@@ -225,11 +224,32 @@ data restricted_compile_least_free_disk_floor: ByteSize = byte_size(count: 26000
 
 data restricted_compile_slow_commands: Int = 3
 
+// THE CPU CEILING OF THE ONE RENDERED UNIT. root installs the same unit text on every intended host, so its
+// CPU maximum is the LEAST budget among them (each host's budget is gunbc.compute.restricted_compile_capacity
+// restricted_compile_cpu_budget_for, the same budget the concurrency derivation divides): a ceiling taken from one host (butch's 80 threads, before
+// 2026-12-04) holds only where that host is the smallest. Any intended host without a budget, or no intended
+// host at all, makes the ceiling zero, which no approved limit fits -- the route refuses rather than guess.
+fn restricted_compile_cpu_ceiling() -> HardwareThreadCount {
+  restricted_compile_cpu_ceiling_of(budgets: map(remote_build_restricted_compile_intended_hosts(), h => restricted_compile_cpu_budget_for(host: h)))
+}
+
+fn restricted_compile_cpu_ceiling_of(budgets: List<HardwareThreadCount?>) -> HardwareThreadCount {
+  let least = fold(budgets, init: -1, f: (acc, b) => rc_least_threads(acc: acc, threads: rc_budget_threads(budget: b)))
+  match checked_int_to_nat(n: least) { Present { value: n } => hardware_thread_count(count: n)  Absent => hardware_thread_count(count: 0) }
+}
+
+fn rc_budget_threads(budget: HardwareThreadCount?) -> Int {
+  match budget { Present { value: t } => hardware_thread_count_value(t: t) as Int  Absent => 0 }
+}
+
+fn rc_least_threads(acc: Int, threads: Int) -> Int {
+  if acc < 0 || threads < acc { threads } else { acc }
+}
+
 fn restricted_compile_limit_maximums() -> RestrictedCompileLimits {
-  let threads = (hardware_thread_count_value(t: cpu_facts_threads(cpu: srv14_cpu)) as Int) - restricted_compile_reserved_threads
   RestrictedCompileLimits {
     memory: compute_build_memory_ceiling_default,
-    cpu: match checked_int_to_nat(n: threads) { Present { value: n } => hardware_thread_count(count: n)  Absent => hardware_thread_count(count: 0) },
+    cpu: restricted_compile_cpu_ceiling(),
     tasks: 4096,
     command_seconds: ((compute_reservation_term_seconds as Int) - (compute_unit_lease_margin() as Int)) / restricted_compile_slow_commands,
     stop_seconds: second_count(s: compute_unit_stop_timeout) as Int,
