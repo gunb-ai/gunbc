@@ -98,6 +98,7 @@ type AmbientReading {
   primitive_authority_rows: Int
   collection_roster_rows: Int
   lines: List<v2.std.text.String>
+  unbound: List<v2.std.text.String>
 }
 
 fn row_source(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
@@ -109,6 +110,7 @@ fn row_source(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
 
 type ReadingTally {
   rows: List<OccurrenceResolutionCensusRow>
+  unbound: List<v2.std.text.String>
   resolved: Int
   refused: Int
 }
@@ -118,6 +120,7 @@ type ReadingTally {
 type ReadingStep {
   context: NativeTestContext
   rows: List<OccurrenceResolutionCensusRow>
+  unbound: List<v2.std.text.String>
   resolved: Int
   refused: Int
 }
@@ -126,33 +129,39 @@ fn snoc_rows(base: List<OccurrenceResolutionCensusRow>, add: List<OccurrenceReso
   fold_list(xs: add, empty: base, cons: fn(a, r) { Cons { head: r, tail: a } })
 }
 
+fn snoc_lines(base: List<v2.std.text.String>, add: List<v2.std.text.String>) -> List<v2.std.text.String> {
+  fold_list(xs: add, empty: base, cons: fn(a, r) { Cons { head: r, tail: a } })
+}
+
 fn reading_rows(modules: List<AcquiredModule>) -> ReadingTally {
   let ingest = census_acquisition_ingest(modules: modules, blocks: [])
   match native_test_context_from_ingest(ingest: ingest) {
-    Rejected { diagnostics: _ } => ReadingTally { rows: [], resolved: 0, refused: 0 }
+    Rejected { diagnostics: _ } => ReadingTally { rows: [], unbound: [], resolved: 0, refused: 0 }
     Accepted { value: context, diagnostics: _ } =>
       let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
       let entries = native_census_modules(ingest: ingest)
       let fold = fold_list(
         xs: entries,
-        empty: ReadingStep { context: context, rows: [], resolved: 0, refused: 0 },
+        empty: ReadingStep { context: context, rows: [], unbound: [], resolved: 0, refused: 0 },
         cons: fn(acc, entry) {
           let step = native_census_module_inference(context: acc.context, refusal_index: refusal_index, entry: entry)
           match step.outcome {
             NativeInferCensusInferred { resolved: r, inferred: _, frontier: _, loci: _ } =>
               let contribution = occurrence_resolution_contribution(module: entry.module, tree: r, loci: empty_map())
-              ReadingStep { context: step.context, rows: snoc_rows(base: acc.rows, add: contribution.rows), resolved: acc.resolved + 1, refused: acc.refused }
+              ReadingStep { context: step.context, rows: snoc_rows(base: acc.rows, add: contribution.rows), unbound: acc.unbound, resolved: acc.resolved + 1, refused: acc.refused }
             NativeInferCensusInferRefused { resolved: r, chain: _, loci: _ } =>
               let contribution = occurrence_resolution_contribution(module: entry.module, tree: r, loci: empty_map())
-              ReadingStep { context: step.context, rows: snoc_rows(base: acc.rows, add: contribution.rows), resolved: acc.resolved + 1, refused: acc.refused }
-            NativeInferCensusResolveRefused { first: _, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
-              ReadingStep { context: step.context, rows: acc.rows, resolved: acc.resolved, refused: acc.refused + 1 }
+              ReadingStep { context: step.context, rows: snoc_rows(base: acc.rows, add: contribution.rows), unbound: acc.unbound, resolved: acc.resolved + 1, refused: acc.refused }
+            // an un-resolved module prints its unbound sites (binding_unbound: module, spelling, locus)
+            // instead of binding rows: the refusal list the homing lane must clear, at site grain.
+            NativeInferCensusResolveRefused { first: _, rest: _, observation: _, partial: _, loci: _, unbound: ub } =>
+              ReadingStep { context: step.context, rows: acc.rows, unbound: snoc_lines(base: acc.unbound, add: ub), resolved: acc.resolved, refused: acc.refused + 1 }
             NativeInferCensusFileRefused =>
-              ReadingStep { context: step.context, rows: acc.rows, resolved: acc.resolved, refused: acc.refused + 1 }
+              ReadingStep { context: step.context, rows: acc.rows, unbound: acc.unbound, resolved: acc.resolved, refused: acc.refused + 1 }
           }
         }
       )
-      ReadingTally { rows: fold.rows, resolved: fold.resolved, refused: fold.refused }
+      ReadingTally { rows: fold.rows, unbound: fold.unbound, resolved: fold.resolved, refused: fold.refused }
   }
 }
 
@@ -175,10 +184,11 @@ fn ambient_reading() -> AmbientReading {
         kernel_canonical_symbol_rows: count_where(rows: rows, predicate: fn(row) { row_source(row: row) == "ambient:kernel_canonical_symbol" }),
         primitive_authority_rows: count_where(rows: rows, predicate: fn(row) { row_source(row: row) == "ambient:primitive_authority" }),
         collection_roster_rows: count_where(rows: rows, predicate: fn(row) { row_source(row: row) == "ambient:collection_roster" }),
-        lines: fold_list(xs: rows, empty: [], cons: fn(acc, row) { Cons { head: occurrence_resolution_census_line(row: row), tail: acc } })
+        lines: fold_list(xs: rows, empty: [], cons: fn(acc, row) { Cons { head: occurrence_resolution_census_line(row: row), tail: acc } }),
+        unbound: tally.unbound
       }
     AcquisitionRefused { refusal: _, reads: _ } =>
-      AmbientReading { modules: 0, resolved: 0, refused: 0, rows: 0, unlabelled_rows: 0, kernel_type_spelling_rows: 0, kernel_canonical_symbol_rows: 0, primitive_authority_rows: 0, collection_roster_rows: 0, lines: [] }
+      AmbientReading { modules: 0, resolved: 0, refused: 0, rows: 0, unlabelled_rows: 0, kernel_type_spelling_rows: 0, kernel_canonical_symbol_rows: 0, primitive_authority_rows: 0, collection_roster_rows: 0, lines: [], unbound: [] }
   }
 }
 
@@ -193,7 +203,8 @@ fn ambient_reading() -> AmbientReading {
 // /tmp/ambient_binding_census.tsv so the receipt carries the per-label census facts.
 test fn the_native_seven_reading_binds_no_site_through_a_table() -> Bool uses fs: std.resources.Filesystem {
   let reading = ambient_reading()
-  let body = string_join(fields: list_reverse(xs: reading.lines), separator: "\n")
+  let body = string_join(fields: list_reverse(xs: reading.lines), separator: "\n") + "\n"
+    + string_join(fields: list_reverse(xs: reading.unbound), separator: "\n")
   let header_node =
     "modules" + "\t" + unicode_scalar_fold(xs: to_string(reading.modules)) + "\n"
     + "resolved" + "\t" + unicode_scalar_fold(xs: to_string(reading.resolved)) + "\n"
