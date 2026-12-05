@@ -2,7 +2,7 @@ module std.literal_elaboration
 
 import std.integer_interval { integer_machine_interval_spec, IntegerExtent, UnboundedIntegers, UnboundedNaturals, integer_extent_admits, integer_extent_within }
 import std.integer_width_construction { integer_width_checked_conversion_remedy }
-import std.integer { Signedness, Signed, Unsigned }
+import std.integer { Signedness, Signed, Unsigned, int_to_decimal_string }
 import std.optional { Present, Absent }
 import std.types { List, String, Bool, Int, NonEmptyStr }
 import std.measure { BitWidth }
@@ -373,7 +373,7 @@ fn signed_coproduct_reading(nonnegative: KernelGroundingArm, negative: KernelGro
 fn signed_view_disagreement_message(reason: SignedViewDisagreement) -> String {
   match reason {
     SignedCarrierNotACoproduct => "its row declares a signed view, which names two constructors, and the declaration is not a coproduct (it is opaque, an alias or a product)"
-    SignedArity { constructor_count: c } => concat("its row declares a signed view, which folds exactly two constructors, and the declaration has ", to_string(value: c))
+    SignedArity { constructor_count: c } => concat("its row declares a signed view, which folds exactly two constructors, and the declaration has ", int_to_decimal_string(value: c))
     SignedArmsCoincide { constructor: c } => concat("its row names `", c, "` as both the non-negative and the negative constructor")
     SignedArmNotDeclared { constructor: c } => concat("its row names the constructor `", c, "`, which the declaration does not declare")
     SignedArmPayloadNotSole { constructor: c, payload: f } => concat("its row names `", f, "` as the payload of `", c, "`, which is not that constructor's one field")
