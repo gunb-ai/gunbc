@@ -43,7 +43,7 @@ import extdeps.realization.materialization_store_local {
   LocalStoreFamilyBudget, local_store_budget_sum,
   LocalStoreRecencyHoldRefused, LocalStoreRecencyReceipt,
   local_store_with_family, LocalStoreBracket, LocalStoreBracketRan, LocalStoreBracketRefused, local_store_commit_under_request, local_store_held_session, LocalStoreHoldStale, LocalStoreHoldNamedWindowHeadMoved, LocalStoreHoldWrongFamily,
-  local_store_hold_key, local_store_hold_owner_prefix,
+  local_store_hold_key, local_store_hold_owner_prefix, local_store_hold_owner_of, local_store_hold_refusal_waits_out,
   LocalStoreHoldAcquisition, LocalStoreHoldAcquired, LocalStoreHoldRefused, LocalStoreHoldRefusal, LocalStoreFamilyBusy,
   LocalStoreHolderUnobservable, LocalStoreHoldRecoveryRefused, LocalStoreHoldContended, LocalStoreHoldStoreUnavailable,
   LocalStoreHoldSlotUndecodable, LocalStoreHoldKeyNotAddressable, LocalStoreHoldSelfUnidentified, LocalStoreHoldWindowTooNarrow, LocalStoreHoldUnsettled,
@@ -719,6 +719,26 @@ test fn a_commit_while_the_family_is_held_refuses_and_writes_nothing_by_real_exe
   }
   let removed = shell.Remove.RecursiveForce(path: root_path)
   verdict && removed.success
+}
+
+// A HOLD LOSER WAITS OUT ANOTHER PROCESS, NEVER ITSELF. A family held by another live process, or a hold
+// slot another acquirer advanced first, is contention that ends when that process's one store operation
+// does, so the acquirer pauses and looks again (gunbc design: losers re-read and retry). A family held by
+// THIS process is not: no pause releases it, so waiting would only delay the refusal -- the real-path
+// control is a_commit_while_the_family_is_held_refuses_and_writes_nothing_by_real_execution, whose holder
+// is this process. RED: waiting out this process's own hold, or a refusal no pause can change.
+test fn a_hold_refusal_is_waited_out_only_when_another_process_holds() -> Bool {
+  match self_process_identity() {
+    SelfUnidentified { cause: _ } => false
+    SelfIdentified { process: me, pid_namespace: ns } => {
+      let other = ProcessIdentity { boot_id: me.boot_id, pid: me.pid, start_time: concat(me.start_time as String, "0") as NonEmptyStr }
+      local_store_hold_refusal_waits_out(refusal: LocalStoreHoldContended)
+        && local_store_hold_refusal_waits_out(refusal: LocalStoreFamilyBusy { holder: local_store_hold_owner_of(process: other, pid_namespace: ns), evidence: "observed live" as NonEmptyStr })
+        && !local_store_hold_refusal_waits_out(refusal: LocalStoreFamilyBusy { holder: local_store_hold_owner_of(process: me, pid_namespace: ns), evidence: "observed live" as NonEmptyStr })
+        && !local_store_hold_refusal_waits_out(refusal: LocalStoreHolderUnobservable { holder: local_store_hold_owner_of(process: other, pid_namespace: ns), cause: "unobservable" as NonEmptyStr })
+        && !local_store_hold_refusal_waits_out(refusal: LocalStoreHoldKeyNotAddressable)
+    }
+  }
 }
 
 fn hold_refusal_is_named_window_head_moved(r: LocalStoreHoldRefusal?) -> Bool {

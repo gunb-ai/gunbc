@@ -42,7 +42,11 @@ data restricted_compile_reserved_threads: Int = 8
 // build plus 25%; tasks are twice the highest process count; the returned output is four times the largest
 // answer. The CPU, stop time and free-disk floor are unchanged: the build used about two threads, the stop
 // was not exercised, and twice the measured disk use stays within the least floor.
-data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: byte_size(count: 6442450944), cpu: hardware_thread_count(count: 8), tasks: 42, command_seconds: 603, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
+// THE PER-COMMAND TIME RAISED 2026-12-05 by the same formula over eight builds run at once: the slowest
+// cargo command took 565 s, and 565 s plus 25% is 706.25 s, rounded up to 707. Builds share the host's
+// threads when they run together, so a time measured one build at a time does not bound a command that
+// runs beside seven others.
+data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: byte_size(count: 6442450944), cpu: hardware_thread_count(count: 8), tasks: 42, command_seconds: 707, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
 
 // ── HOW MANY BUILDS AT ONCE ─────────────────────────────────────────────────────────────────────────
 //

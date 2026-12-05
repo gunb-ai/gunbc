@@ -60,7 +60,7 @@ import gunbc.compute.work_provider_local {
   compute_subject_manifests, SubjectManifestsIdentified, SubjectManifestsRefused, compute_subject_in_declared_source,
   compute_work_identity, ComputeStore, compute_store, compute_store_read, ComputeStoreServed, ComputeStoreAbsent, ComputeStoreRefused, ComputeStoreNotConsulted,
   compute_store_open, ComputeStoreOpened, ComputeStoreOpenRefused, compute_shared_os_isolation, compute_outputs_manifest,
-  ProvideResult, ProvideFresh, ProvideAttached, HostRecordWritten, compute_store_commit_refusal_detail,
+  ProvideResult, ProvideFresh, ProvideAttached, HostRecordWritten, compute_store_commit_refusal_detail, compute_store_unavailable_detail,
 }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, restricted_compile_bundle_root, restricted_compile_bundle_rustc, restricted_compile_bundle_cargo,
@@ -908,33 +908,42 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
           // process and door (gunbc.compute.host_capacity host_capacity_build_seat). The ledger is
           // appropriated for exactly the host's count of seats, so it admits that many at once and refuses
           // the next as full.
-          match compute_reserve(instance: instance, reference: identity as NonEmptyStr, term: TermSeconds { seconds: match checked_int_to_nat(n: 3 * limits.command_seconds + limits.stop_seconds) { Present { value: n } => n  Absent => 0 } }, request: restricted_compile_reservation_request(host: instance.host_identity as HostIdentity)) {
-            ComputeCapacityFull { wire } => remote_build_serve_answer(ending: ServeHostFull, text: concat("restricted-compile: every build slot is taken: ", wire))
-            ComputeHostBelowFloor { requested: _, available: _ } => remote_build_serve_answer(ending: ServeHostFull, text: "restricted-compile: the host is below its memory floor")
-            ComputeReservationRefused { detail } => restricted_compile_cannot_serve(text: concat("no reservation was taken: ", detail))
-            ComputeReserved { grant, partition, amount, store: ledger } => {
-              let reservation = ComputeReserved { grant: grant, partition: partition, amount: amount, store: ledger }
-              let built = restricted_compile_build(instance: instance, work: work, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, op: op, identity: identity, before: before, store: store, request: request)
-              let end = restricted_compile_build_end(workdir: scratch, transfer_returned: built.transfer_returned, unit: built.unit)
-              let released = match end {
-                RestrictedCompileBuildUnconfirmed { reason } => concat("; capacity kept until its term: ", reason)
-                RestrictedCompileBuildOver =>
-                  match compute_release(reservation: reservation, reason: "restricted compile ended" as NonEmptyStr) {
-                    ComputeReleased { partition: _, reference: _, reason: _ } => ""
-                    ComputeNothingToRelease { detail } => concat("; nothing to release: ", detail)
-                    ComputeReleaseRefused { detail } => concat("; capacity release refused: ", detail)
+          // The attempt is opened first and the seat is reserved under the attempt's reference, so a released
+          // or abandoned attempt never refuses the next one for the same identity.
+          match restricted_compile_attempt(
+            records_root: restricted_compile_records_root(instance: instance) as NonEmptyStr,
+            identity: identity as NonEmptyStr,
+            reserve: reference => compute_reserve(instance: instance, reference: reference, term: TermSeconds { seconds: match checked_int_to_nat(n: 3 * limits.command_seconds + limits.stop_seconds) { Present { value: n } => n  Absent => 0 } }, request: restricted_compile_reservation_request(host: instance.host_identity as HostIdentity)),
+          ) {
+            RestrictedCompileAttemptUnopened { reason } => restricted_compile_cannot_serve(text: concat("no attempt was opened, so no reservation was taken: ", reason))
+            RestrictedCompileAttemptOpened { ordinal, reference: _, reservation } =>
+              match reservation {
+                ComputeCapacityFull { wire } => remote_build_serve_answer(ending: ServeHostFull, text: concat("restricted-compile: every build slot is taken: ", wire))
+                ComputeHostBelowFloor { requested: _, available: _ } => remote_build_serve_answer(ending: ServeHostFull, text: "restricted-compile: the host is below its memory floor")
+                ComputeReservationRefused { detail } => restricted_compile_cannot_serve(text: concat("no reservation was taken: ", detail))
+                ComputeReserved { grant: _, partition: _, amount: _, store: _ } => {
+                  let built = restricted_compile_build(instance: instance, work: work, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, op: op, identity: identity, ordinal: ordinal, before: before, store: store, request: request)
+                  let end = restricted_compile_build_end(workdir: scratch, transfer_returned: built.transfer_returned, unit: built.unit)
+                  let released = match end {
+                    RestrictedCompileBuildUnconfirmed { reason } => concat("; capacity kept until its term: ", reason)
+                    RestrictedCompileBuildOver =>
+                      match compute_release(reservation: reservation, reason: "restricted compile ended" as NonEmptyStr) {
+                        ComputeReleased { partition: _, reference: _, reason: _ } => ""
+                        ComputeNothingToRelease { detail } => concat("; nothing to release: ", detail)
+                        ComputeReleaseRefused { detail } => concat("; capacity release refused: ", detail)
+                      }
                   }
+                  let recorded = match restricted_compile_consumption_write(root: restricted_compile_records_root(instance: instance) as NonEmptyStr, identity: identity as NonEmptyStr, content: concat(built.consumption, released) as NonEmptyStr) {
+                    RestrictedCompileRecordWritten { generation: _ } => ""
+                    RestrictedCompileRecordUnwritten { reason } => concat("; consumption record unwritten: ", reason)
+                  }
+                  if released == "" && recorded == "" {
+                    restricted_compile_build_answer(instance: instance, work: work, ending: built.ending)
+                  } else {
+                    restricted_compile_cannot_serve(text: join([built.consumption, released, recorded], ""))
+                  }
+                }
               }
-              let recorded = match restricted_compile_consumption_write(root: restricted_compile_records_root(instance: instance) as NonEmptyStr, identity: identity as NonEmptyStr, content: concat(built.consumption, released) as NonEmptyStr) {
-                RestrictedCompileRecordWritten => ""
-                RestrictedCompileRecordUnwritten { reason } => concat("; consumption record unwritten: ", reason)
-              }
-              if released == "" && recorded == "" {
-                restricted_compile_build_answer(instance: instance, work: work, ending: built.ending)
-              } else {
-                restricted_compile_cannot_serve(text: join([built.consumption, released, recorded], ""))
-              }
-            }
           }
       }
     }
@@ -1055,7 +1064,7 @@ fn restricted_compile_source_unprepared(identity: String, subject: WorkSubject, 
   restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: true, unit: none, cause: CheckoutUnavailable { detail: detail }, detail: detail)
 }
 
-fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWork, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, src: String, paths: List<String>, subject: WorkSubject, build_manifest: Sha256Digest, op: WorkOperation, identity: String, before: Sha256Digest, store: ComputeStore, request: ArtifactRequest) -> RestrictedCompileBuilt {
+fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWork, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, src: String, paths: List<String>, subject: WorkSubject, build_manifest: Sha256Digest, op: WorkOperation, identity: String, ordinal: Int, before: Sha256Digest, store: ComputeStore, request: ArtifactRequest) -> RestrictedCompileBuilt {
   let request_dir = join([src, "/", restricted_compile_request_dir_member as String], "")
   let members = restricted_compile_archive_members(paths: paths)
   let list_path = concat(scratch, "/members")
@@ -1080,15 +1089,15 @@ fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWo
           ComputeExecOk { stdout: listing, stderr: _ } =>
             match restricted_compile_archive_check(listing: listing, members: members) {
               RestrictedCompileArchiveMismatch { reason } => restricted_compile_source_unprepared(identity: identity, subject: subject, op: op, detail: concat("the archive is not the keyed list: ", reason))
-              RestrictedCompileArchiveMatches => restricted_compile_transfer(instance: instance, entry: entry, bundle: bundle, limits: limits, scratch: scratch, subject: subject, op: op, identity: identity, before: before, store: store, request: request, archive: archive, answer: answer)
+              RestrictedCompileArchiveMatches => restricted_compile_transfer(instance: instance, entry: entry, bundle: bundle, limits: limits, scratch: scratch, subject: subject, op: op, identity: identity, ordinal: ordinal, before: before, store: store, request: request, archive: archive, answer: answer)
             }
         }
     }
   }
 }
 
-fn restricted_compile_transfer(instance: HostDashboardInstance, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, subject: WorkSubject, op: WorkOperation, identity: String, before: Sha256Digest, store: ComputeStore, request: ArtifactRequest, archive: String, answer: String) -> RestrictedCompileBuilt {
-  let unit = join(["gunbc-compile-transfer-", substring(s: identity, start: 0, end: 16)], "") as NonEmptyStr
+fn restricted_compile_transfer(instance: HostDashboardInstance, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, subject: WorkSubject, op: WorkOperation, identity: String, ordinal: Int, before: Sha256Digest, store: ComputeStore, request: ArtifactRequest, archive: String, answer: String) -> RestrictedCompileBuilt {
+  let unit = restricted_compile_transfer_unit(identity: identity, ordinal: ordinal)
   match restricted_compile_transfer_command(unit: unit, archive: archive as NonEmptyStr, answer: answer as NonEmptyStr, limits: limits) {
     SystemdRunCommandRefused { cause } => restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: true, unit: none, cause: UnitLaunchRefused { cause: cause }, detail: "the transfer command could not be rendered")
     SystemdRunCommandReady { command } => {
@@ -1112,8 +1121,8 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, entry: NonEmptyS
           } else {
             let outcome = WorkSucceeded { identity: identity, outputs: [], log_path: restricted_compile_stored_log_locator }
             let document = work_outcome_wire(o: outcome, subject: subject, op: op)
-            let saved = if !unchanged { "; not stored: the build environment changed or could not be read again" } else { restricted_compile_store_commit(store: store, request: request, document: document, log: read.content) }
-            RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildSettled { result: ProvideFresh { outcome: outcome, document: document, host_record: HostRecordWritten } }, consumption: concat(consumption, saved) }
+            let stored = if !unchanged { RestrictedCompileNotStored { detail: "the build environment changed or could not be read again, so the result's key is not the one it was built under" } } else { restricted_compile_store_commit(store: store, request: request, document: document, log: read.content) }
+            RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildSettled { result: restricted_compile_stored_result(identity: identity, subject: subject, op: op, outcome: outcome, document: document, stored: stored) }, consumption: concat(consumption, restricted_compile_stored_consumption(stored: stored)) }
           }
         }
       }
@@ -1129,22 +1138,55 @@ fn compute_exec_exit_code(e: ComputeExec) -> Int {
 }
 
 // ONLY A COMPLETE SUCCESS IS STORED, under the full key, in this instance's private store; never the gunbc
-// program the build made, which stays inside the discarded unit. An empty answer means stored.
-fn restricted_compile_store_commit(store: ComputeStore, request: ArtifactRequest, document: String, log: String) -> String {
+// program the build made, which stays inside the discarded unit. Whether it was stored is a typed fact,
+// and a refusal carries the store's own cause, rendered by the store's vocabulary.
+type RestrictedCompileStoreCommit
+  = RestrictedCompileStored
+  | RestrictedCompileNotStored { detail: String }
+
+fn restricted_compile_store_commit(store: ComputeStore, request: ArtifactRequest, document: String, log: String) -> RestrictedCompileStoreCommit {
   match compute_store_open(store: store) {
-    ComputeStoreOpenRefused { detail } => concat("; not stored: ", detail)
+    ComputeStoreOpenRefused { detail } => RestrictedCompileNotStored { detail: detail }
     ComputeStoreOpened { opening } =>
       match opening {
-        LocalStoreUnavailable { root_path: _, cause: _ } => "; not stored: the private result store is unavailable"
+        LocalStoreUnavailable { root_path, cause } => RestrictedCompileNotStored { detail: join(["the private result store at ", root_path, " is unavailable: ", compute_store_unavailable_detail(c: cause)], "") }
         LocalStoreOpened { capability, durability: _ } =>
           match local_store_commit(capability: capability, req: request, payloads: [
             ArtifactPayload { id: output_compute_work_outcome, content: document },
             ArtifactPayload { id: output_compute_work_log, content: log },
             ArtifactPayload { id: output_compute_work_outputs, content: compute_outputs_manifest(outputs: []) },
           ], parts: []).commit {
-            StoreCommitSettled { receipt: _ } => ""
-            StoreCommitRefused { key: _, refusal } => concat("; not stored: ", compute_store_commit_refusal_detail(r: refusal))
+            StoreCommitSettled { receipt: _ } => RestrictedCompileStored
+            StoreCommitRefused { key: _, refusal } => RestrictedCompileNotStored { detail: compute_store_commit_refusal_detail(r: refusal) }
           }
       }
   }
+}
+
+// A RESULT THAT WAS NOT STORED IS NOT SERVED. The answer a client is given is what a later request for the
+// same identity attaches to, so "served" for a result nothing stored told the client it had what the next
+// request could not find. The settlement is the shared provider's (gunbc.compute.work_provider_local
+// compute_settled_record): a refused commit is the work refused by infrastructure, StoreUnavailable, with
+// the store's cause, and the attempt's charge is released as usual, so the client's retry builds again.
+fn restricted_compile_stored_result(identity: String, subject: WorkSubject, op: WorkOperation, outcome: WorkOutcome, document: String, stored: RestrictedCompileStoreCommit) -> ProvideResult {
+  match stored {
+    RestrictedCompileStored => ProvideFresh { outcome: outcome, document: document, host_record: HostRecordWritten }
+    RestrictedCompileNotStored { detail } => {
+      let refused = WorkRefusedByInfrastructure { identity: identity, cause: StoreUnavailable { detail: concat("the build succeeded, but its result was not stored, so it is not served: ", detail) } }
+      ProvideFresh { outcome: refused, document: work_outcome_wire(o: refused, subject: subject, op: op), host_record: HostRecordWritten }
+    }
+  }
+}
+
+fn restricted_compile_stored_consumption(stored: RestrictedCompileStoreCommit) -> String {
+  match stored {
+    RestrictedCompileStored => ""
+    RestrictedCompileNotStored { detail } => concat("; not stored: ", detail)
+  }
+}
+
+// THE TRANSFER UNIT IS THE ATTEMPT'S, named by the identity's prefix and the attempt's ordinal, so two
+// attempts of one identity never ask the system manager for one unit name.
+fn restricted_compile_transfer_unit(identity: String, ordinal: Int) -> NonEmptyStr {
+  join(["gunbc-compile-transfer-", substring(s: identity, start: 0, end: 16), "-", to_string(value: ordinal)], "") as NonEmptyStr
 }
