@@ -72,15 +72,16 @@ import gunbc.host.host_layout { bmc_known_hosts_path }
 // firmware update or factory reset that wipes the overlay brings the stock program back; `check`
 // reports that as drift and `apply` restores it.
 //
-// The program (operator, 2026-12-05: "i never want to hear the fan - i don't mind if the CPU gets hot -
-// could you keep the fan at ~50% maybe?"): every fan header runs at one quiet duty. Two emergency
-// triggers take every fan to full and nothing else does: TEMP_SOC reaching 100 C, and any populated
+// The program (operator, 2026-12-05: "i never want to hear the fan - i don't mind if the CPU gets hot",
+// then "could you try 30-40% instead - and the chassis fans can all be at 100%"): the chassis headers
+// are pinned at full duty, and the CPU cooler runs at one quiet duty. Two emergency triggers take the
+// CPU cooler to full and nothing else does: TEMP_SOC reaching 100 C, and any populated
 // DIMM reaching 85 C (srv3 logged a memory-failure storm with DIMMs at 82-95 C on 2026-11-15). The
 // 100 C trigger is an operator threshold, not a derived limit: it equals the M128-30's maximum
 // continuous junction temperature (extdeps.cpu.ampere ampere_altra_max_m12830_thermal_limits, which
 // throttles at 105 C), and butch's Q80-30 has no cited limits in extdeps.cpu.ampere, so nothing here
 // borrows that row for it. Each trigger is a swampd stepwise
-// controller whose output is the zone's demand; the two fan groups pass that demand through.
+// controller whose output is the zone's demand; the CPU group passes that demand through.
 //
 // FAILSAFE IS THE QUIET DUTY, deliberately. swampd puts the whole zone in failsafe when any input
 // fails, and a slow fan's tach reading 0 counts as failed: on 2026-12-05 srv1's FAN4/FAN5 (about 800
@@ -93,6 +94,7 @@ import gunbc.host.host_layout { bmc_known_hosts_path }
 type FanProgram {
   quiet_duty: Percent
   full_duty: Percent
+  chassis_duty: Percent
   soc_full_at: Celsius
   dimm_full_at: Celsius
   rising_hysteresis: Int
@@ -101,8 +103,9 @@ type FanProgram {
 }
 
 data altrad8ud_fleet_fan_program: FanProgram = FanProgram {
-  quiet_duty: percent(count: 50),
+  quiet_duty: percent(count: 35),
   full_duty: percent(count: 100),
+  chassis_duty: percent(count: 100),
   soc_full_at: celsius(count: 100),
   dimm_full_at: celsius(count: 85),
   rising_hysteresis: 2,
@@ -176,7 +179,13 @@ fn dimm_sensor_name(slot: NonEmptyStr) -> String {
 
 // A swampd "fan" controller with zero gains passes the zone's demand through as
 // clamp(demand * feedFwdGain + feedFwdOffset, outLim_min, outLim_max), slewed.
-fn passthrough_controller_json(name: String, inputs: List<NonEmptyStr>, program: FanProgram) -> JsonValue {
+fn passthrough_controller_json(
+  name: String,
+  inputs: List<NonEmptyStr>,
+  program: FanProgram,
+  minimum: Percent,
+  maximum: Percent,
+) -> JsonValue {
   json_object(members: [
     json_kv(key: "name", value: json_string(s: name)),
     json_kv(key: "type", value: json_string(s: "fan")),
@@ -191,8 +200,8 @@ fn passthrough_controller_json(name: String, inputs: List<NonEmptyStr>, program:
       json_kv(key: "feedFwdGainCoeff", value: json_int(n: 1)),
       json_kv(key: "integralLimit_min", value: json_int(n: 0)),
       json_kv(key: "integralLimit_max", value: json_int(n: 0)),
-      json_kv(key: "outLim_min", value: json_int(n: percent_count(program.quiet_duty))),
-      json_kv(key: "outLim_max", value: json_int(n: percent_count(program.full_duty))),
+      json_kv(key: "outLim_min", value: json_int(n: percent_count(minimum))),
+      json_kv(key: "outLim_max", value: json_int(n: percent_count(maximum))),
       json_kv(key: "slewNeg", value: json_int(n: 0 - program.slew_per_second)),
       json_kv(key: "slewPos", value: json_int(n: program.slew_per_second)),
     ])),
@@ -234,7 +243,7 @@ fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost) -> String {
   let cpu_controllers = if count(host.cpu_fans) == 0 {
     []
   } else {
-    [passthrough_controller_json(name: "CPU", inputs: host.cpu_fans, program: program)]
+    [passthrough_controller_json(name: "CPU", inputs: host.cpu_fans, program: program, minimum: program.quiet_duty, maximum: program.full_duty)]
   }
   let fans = [
     fan_sensor_json(header: 1),
@@ -254,7 +263,7 @@ fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost) -> String {
         json_kv(key: "cycleIntervalTimeMS", value: json_int(n: 1000)),
         json_kv(key: "updateThermalsTimeMS", value: json_int(n: 1000)),
         json_kv(key: "pids", value: json_array(elements: concat(cpu_controllers, [
-          passthrough_controller_json(name: "CHASSIS", inputs: host.chassis_fans, program: program),
+          passthrough_controller_json(name: "CHASSIS", inputs: host.chassis_fans, program: program, minimum: program.chassis_duty, maximum: program.chassis_duty),
           emergency_stepwise_json(name: "TEMP_SOC", inputs: ["TEMP_SOC"], full_at: program.soc_full_at, program: program),
           emergency_stepwise_json(name: "TEMP_DIMM", inputs: dimm_names, full_at: program.dimm_full_at, program: program),
         ]))),
