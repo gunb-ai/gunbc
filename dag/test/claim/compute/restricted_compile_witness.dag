@@ -284,6 +284,31 @@ test fn the_build_environment_names_real_programs_and_the_workspace() -> Bool {
     && !string_contains(s: service, pattern: "/usr/bin/cc\n") && !string_contains(s: service, pattern: "/usr/bin/cmp -s")
 }
 
+// THE BUILD'S JOB COUNT IS THE UNIT'S CPU BOUND, ON CARGO'S COMMAND LINE. The same `limits.cpu` renders
+// CPUQuota and `--jobs`, so the two move together, and the flag outranks the `[build] jobs` of the submitted
+// tree's own `.cargo/config.toml` (this repository's says 2, for 16 GB workstations; a build that read it ran
+// on 2 of its 8 threads). RED: the build line ends at `--offline`, so the tree's config would set the count;
+// or the count stays 8 when the bound is 4.
+fn w_build_line(service: String) -> String {
+  match split(s: service, delimiter: "\n") |> filter(l => starts_with(s: l, prefix: "ExecStart=") && string_contains(s: l, pattern: " build --release -p v1-compiler ")) |> first {
+    Present { value: l } => l
+    Absent => ""
+  }
+}
+
+test fn the_build_runs_as_many_jobs_as_its_cpu_bound() -> Bool {
+  let at8 = w_approved()
+  let at4 = RestrictedCompileLimits { memory: at8.memory, cpu: hardware_thread_count(count: 4), tasks: at8.tasks, command_seconds: at8.command_seconds, stop_seconds: at8.stop_seconds, output_bytes: at8.output_bytes, free_disk_floor: at8.free_disk_floor }
+  let s8 = w_unit_text(units: w_units(limits: at8), name: restricted_compile_service_template_name)
+  let s4 = w_unit_text(units: w_units(limits: at4), name: restricted_compile_service_template_name)
+  let l8 = w_build_line(service: s8)
+  let l4 = w_build_line(service: s4)
+  hardware_thread_count_value(t: at8.cpu) == 8
+    && w_has_line(text: s8, line: "CPUQuota=800%") && ends_with(s: l8, suffix: " --locked --offline --jobs 8")
+    && w_has_line(text: s4, line: "CPUQuota=400%") && ends_with(s: l4, suffix: " --locked --offline --jobs 4")
+    && count(split(s: l8, delimiter: "--jobs")) == 2
+}
+
 // EVERY STEP BEFORE THE BUILD IS LABELLED, IN ORDER: each check and the unpack is preceded by its own label
 // line, so the answer names the step that stopped a start. RED: a check with no label before it.
 test fn every_start_step_is_labelled_before_it_runs() -> Bool {
