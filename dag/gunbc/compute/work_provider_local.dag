@@ -197,7 +197,7 @@ import std.materialization_object {
 import extdeps.realization.materialization_store_local {
   LocalStoreInitialization, LocalStoreInitialized, LocalStoreInitializationRefused, LocalStoreOpening, LocalStoreOpened, LocalStoreUnavailable,
   LocalStoreUnavailableCause, LocalStoreGrantRefused, LocalStoreNotInitialized, LocalStoreMarkerUnrecognized, LocalStoreMarkerUnavailable,
-  LocalStoreMarkerMalformed, LocalStoreCatalogMismatch, LocalStoreCatalogInadmissible, LocalStoreSweepIncomplete,
+  LocalStoreMarkerMalformed, LocalStoreCatalogMismatch, LocalStoreCatalogInadmissible, LocalStoreSweepIncomplete, local_store_sweep_text,
   local_store_initialize, local_store_lookup, local_store_commit, local_store_family_budget, local_store_family_provider,
   LocalStoreStagedPart, LocalStorePartsLookup, local_store_lookup_parts, LocalStoreFamilyBudget,
 }
@@ -3591,7 +3591,7 @@ fn compute_store_unavailable_detail(c: LocalStoreUnavailableCause) -> String {
     LocalStoreMarkerMalformed { marker_path, detail } => join(["the marker at ", marker_path, " is malformed: ", detail], "")
     LocalStoreCatalogMismatch { marker_path, offered } => join(["the marker at ", marker_path, " records a different catalog than the one offered: ", offered], "")
     LocalStoreCatalogInadmissible { detail } => join(["the offered catalog is inadmissible: ", detail], "")
-    LocalStoreSweepIncomplete { sweep: _ } => "the open could not clear the store's orphaned objects, so the store is not writable"
+    LocalStoreSweepIncomplete { sweep } => concat("the open could not clear the store's orphaned objects, so the store is not writable: ", local_store_sweep_text(sweep: sweep))
   }
 }
 

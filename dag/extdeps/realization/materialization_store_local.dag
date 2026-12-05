@@ -1770,6 +1770,28 @@ type LocalStoreSweep
   = LocalStoreSwept { removed: List<String>, delete_refused: List<LocalStoreDeleteAttempt>, releases: List<LocalStoreHoldRelease> }
   | LocalStoreSweepUnavailable { refusal: LocalStoreSweepRefusal }
 
+// WHY AN OPEN'S SWEEP DID NOT CLEAR THE STORE, as text, and the one place it becomes text: the family and the
+// hold refusal when a family could not be held, the index refusal when an index could not be read, the
+// listing when the root could not be listed, and the names whose deletes were refused. A consumer that
+// renders "unavailable" without this has discarded the only evidence of which of these it was.
+fn local_store_sweep_text(sweep: LocalStoreSweep) -> String {
+  match sweep {
+    LocalStoreSwept { removed: _, delete_refused: d, releases: _ } =>
+      concat("the sweep could not delete ", join(d |> map(t => t.name), ", "))
+    LocalStoreSweepUnavailable { refusal: r } => match r {
+      LocalStoreSweepHoldRefused { family: f, refusal: h, released: _ } =>
+        join(["the sweep could not hold family ", f as String, ": ", local_store_hold_refusal_text(refusal: h)], "")
+      LocalStoreSweepIndexRefused { family: f, refusal: i } =>
+        join(["the sweep could not read family ", f as String, "'s index: ", local_store_index_refusal_text(refusal: i)], "")
+      LocalStoreSweepListingRefused { listing: l } => match l {
+        FilesystemDirectoryListed(_) => "the sweep's listing was refused"
+        FilesystemDirectoryListingRefused { directory: p, error: e } => join(["the sweep could not list ", p as String, ": ", e], "")
+        FilesystemDirectorySubjectRefused { directory: p, cause: c } => join(["the sweep could not list ", p, ": ", c], "")
+      }
+    }
+  }
+}
+
 type LocalStoreIndexedNames
   = LocalStoreIndexedNamesRead { names: List<String> }
   | LocalStoreIndexedNamesRefused { family: ArtifactKindId, refusal: LocalStoreIndexRefusal }

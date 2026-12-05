@@ -11,7 +11,7 @@ import std.measure { ByteSize, byte_size, byte_size_count, Kibibyte, kibibyte_fr
 import std.nat { Nat }
 import std.checked_arithmetic { checked_int_to_nat }
 import std.bytes { utf8_encode_bytes, bytes_octets }
-import std.durable_compare_and_set { CasExpectation, CasReadableSlot, ExpectSlotAbsent, ExpectSlotGeneration, CasObservedReadable, CasObservedUnreadable, CasReadableAbsent, CasReadablePresent, CasCommitted, CasPreconditionFailed, CasStoreRefused }
+import std.durable_compare_and_set { cas_generation_count, CasExpectation, CasReadableSlot, ExpectSlotAbsent, ExpectSlotGeneration, CasObservedReadable, CasObservedUnreadable, CasReadableAbsent, CasReadablePresent, CasCommitted, CasPreconditionFailed, CasStoreRefused }
 import gunbc.durable_cas_file_store { OwnerOnlyCreateOnly, admit_cas_attempt_for_derived_payload, DerivedPayloadAdmitted, DerivedPayloadKeyNotSlotAddressable, file_compare_and_set, observe_cas_slot_state }
 import extdeps.crypto.hash { Digest }
 import extdeps.exec.command { argv_words }
@@ -357,10 +357,16 @@ fn restricted_compile_toolchain_decide(rustc: ComputeExec, cargo: ComputeExec, s
 //
 // WRITTEN AS A NEW VERSION, NEVER IN PLACE. One slot per request identity under the instance's own
 // records root; each write expects the generation it read (or absence), so a write that fails -- a full
-// disk, a race -- leaves the previous version whole and is reported, never retried as if it landed.
+// disk, a store refusal -- leaves the previous version whole and is reported, never retried as if it
+// landed. A write that LOST A RACE is not a failure of the record: another attempt of the same identity
+// appended first, so this write re-reads the slot and expects the generation it now sees, a bounded
+// number of times. The generation a write lands at is returned, because the attempt's open record
+// (below) takes its ordinal from it.
 type RestrictedCompileRecordWrite
-  = RestrictedCompileRecordWritten
+  = RestrictedCompileRecordWritten { generation: Int }
   | RestrictedCompileRecordUnwritten { reason: String }
+
+data restricted_compile_record_write_tries: Int = 8
 
 fn restricted_compile_records_root(instance: HostDashboardInstance) -> String {
   concat(instance.instance_root as String, "/restricted-compile-consumption")
@@ -376,6 +382,10 @@ fn restricted_compile_consumption_expectation(readable: CasReadableSlot<NonEmpty
 }
 
 fn restricted_compile_consumption_write(root: NonEmptyStr, identity: NonEmptyStr, content: NonEmptyStr) -> RestrictedCompileRecordWrite {
+  restricted_compile_consumption_write_try(root: root, identity: identity, content: content, tries_left: restricted_compile_record_write_tries)
+}
+
+fn restricted_compile_consumption_write_try(root: NonEmptyStr, identity: NonEmptyStr, content: NonEmptyStr, tries_left: Int) -> RestrictedCompileRecordWrite {
   match observe_cas_slot_state(root: root, key: identity) {
     CasObservedUnreadable { cause: _ } => RestrictedCompileRecordUnwritten { reason: "the consumption slot could not be read" }
     CasObservedReadable { readable } =>
@@ -383,11 +393,58 @@ fn restricted_compile_consumption_write(root: NonEmptyStr, identity: NonEmptyStr
         DerivedPayloadKeyNotSlotAddressable { key: _ } => RestrictedCompileRecordUnwritten { reason: "the request identity does not address a slot" }
         DerivedPayloadAdmitted { verified } =>
           match file_compare_and_set(root: root, publication: OwnerOnlyCreateOnly, verified: verified) {
-            CasCommitted { committed: _ } => RestrictedCompileRecordWritten
-            CasPreconditionFailed { expected: _, observed: _ } => RestrictedCompileRecordUnwritten { reason: "another write took the consumption slot's next version first" }
+            CasCommitted { committed } => RestrictedCompileRecordWritten { generation: cas_generation_count(g: committed.generation) }
+            CasPreconditionFailed { expected: _, observed: _ } =>
+              if tries_left > 1 {
+                restricted_compile_consumption_write_try(root: root, identity: identity, content: content, tries_left: tries_left - 1)
+              } else {
+                RestrictedCompileRecordUnwritten { reason: join(["other writes took the consumption slot's next version first, ", to_string(value: restricted_compile_record_write_tries), " times"], "") }
+              }
             CasStoreRefused { cause: _ } => RestrictedCompileRecordUnwritten { reason: "the consumption slot's store refused the write" }
           }
       }
+  }
+}
+
+// ── THE ATTEMPT AND ITS RESERVATION REFERENCE ───────────────────────────────────────────────────────
+//
+// THE RESERVATION REFERENCE NAMES AN ATTEMPT, NOT A WORK IDENTITY (gunbc.compute.work_provider_local
+// compute_reservation_reference, whose law this route inhabits). The capacity ledger refuses any
+// reference it has ever held, Released included, so a reference spelled from the identity alone let one
+// request for an identity -- a build that failed, or whose result was not stored -- refuse every later
+// request for it, forever, as a ledger refusal. The identity stays in the reference; the attempt is the
+// ordinal beside it.
+//
+// THE ORDINAL IS MINTED BY AN EXCLUSIVE CREATE, NOT READ FROM A CLOCK OR A COUNT: before any capacity is
+// asked for, the attempt appends an open record to the identity's consumption slot, and the generation
+// that compare-and-set lands at is the ordinal. Two attempts of one identity cannot land one generation,
+// so they cannot spell one reference. The shared provider's attempt store is not reused: its records carry
+// a launch deadline and a unit name its recovery acts on, and this route's unit is the socket's, so that
+// recovery would act on a unit that is not its. The slot's directory is named in the reference, as the
+// law requires of every reference minted outside the flat attempts root, so an ordinal won here can never
+// equal one won there. An attempt whose reservation is then refused has still advanced the slot, so the
+// next attempt takes the next ordinal; and the slot's generations are never reclaimed, so an ordinal is
+// never reused while the records root stands.
+data restricted_compile_reference_discriminator: String = "#restricted-compile#"
+
+fn restricted_compile_reservation_reference(identity: NonEmptyStr, ordinal: Int) -> NonEmptyStr {
+  join([identity as String, restricted_compile_reference_discriminator, to_string(value: ordinal)], "") as NonEmptyStr
+}
+
+type RestrictedCompileAttempt
+  = RestrictedCompileAttemptOpened { ordinal: Int, reference: NonEmptyStr, reservation: ComputeReservation }
+  | RestrictedCompileAttemptUnopened { reason: String }
+
+// The open record says only that an attempt opened: its reference is the slot's key and the generation
+// it landed at, so writing the reference into it would be a second spelling of that fact. `reserve` is
+// the route's own reservation, supplied, so a claim can run this exact step against a scratch ledger.
+fn restricted_compile_attempt(records_root: NonEmptyStr, identity: NonEmptyStr, reserve: fn(NonEmptyStr) -> ComputeReservation) -> RestrictedCompileAttempt {
+  match restricted_compile_consumption_write(root: records_root, identity: identity, content: "attempt opened" as NonEmptyStr) {
+    RestrictedCompileRecordUnwritten { reason } => RestrictedCompileAttemptUnopened { reason: reason }
+    RestrictedCompileRecordWritten { generation } => {
+      let reference = restricted_compile_reservation_reference(identity: identity, ordinal: generation)
+      RestrictedCompileAttemptOpened { ordinal: generation, reference: reference, reservation: reserve(reference) }
+    }
   }
 }
 
