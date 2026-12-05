@@ -865,7 +865,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
           let measure_refusal = if masked
             && type_ref_hit_ne_bind_measure_active()
             && is_kernel_type(name: type_name) == false
-            && is_kernel_type(name: qualified_last_segment(name: type_name)) == false {
+            && resolved_node_is_kernel_identity_for_name(node: n, name: qualified_last_segment(name: type_name)) == false {
             match type_ref_measure_binding_authority(env: env, name: type_name) {
               TypeRefMeasureBound => []
               TypeRefMeasureUnbound => [make_error_node(diagnostic: bare_name_miss_diagnostic(env: env, name: type_name, span: n.span), module_name: module_name)]

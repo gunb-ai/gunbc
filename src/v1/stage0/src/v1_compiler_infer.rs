@@ -6467,54 +6467,40 @@ pub fn equality_argument_by_target(n: Rc<Node>, scope: Rc<InferScope>, depth: i6
                                 type_reference_identity(peeled.clone(), source_indices.clone());
                             match equality_route_for(identity.clone()) {
                                 Some(_) => false,
-                                std::option::Option::None => {
-                                    match v1_rt::map_get(
-                                        &scope.type_env.equality_by_target.clone(),
-                                        identity.clone(),
-                                    ) {
-                                        Some(declaration_by_target) => {
-                                            (declaration_by_target.clone()
-                                                && (!equality_reference_applies_arguments(
-                                                    peeled.clone(),
-                                                ) || equality_arguments_by_target(
-                                                    peeled.children.clone(),
-                                                    scope.clone(),
-                                                    v1_rt::int_add(depth.clone(), 1),
-                                                )))
-                                        }
-                                        std::option::Option::None => {
-                                            if (peeled.connective.clone() == Connective::Arrow) {
-                                                false
-                                            } else {
-                                                if ((peeled.connective.clone() == Connective::Conj)
-                                                    || (peeled.connective.clone()
-                                                        == Connective::Disj))
+                                std::option::Option::None => match v1_rt::map_get(
+                                    &scope.type_env.equality_by_target.clone(),
+                                    identity.clone(),
+                                ) {
+                                    Some(declaration_by_target) => {
+                                        (declaration_by_target.clone()
+                                            && (!equality_reference_applies_arguments(
+                                                peeled.clone(),
+                                            ) || equality_arguments_by_target(
+                                                peeled.children.clone(),
+                                                scope.clone(),
+                                                v1_rt::int_add(depth.clone(), 1),
+                                            )))
+                                    }
+                                    std::option::Option::None => {
+                                        if (peeled.connective.clone() == Connective::Arrow) {
+                                            false
+                                        } else {
+                                            if ((peeled.connective.clone() == Connective::Conj)
+                                                || (peeled.connective.clone() == Connective::Disj))
+                                            {
                                                 {
+                                                    let mut __all = true;
+                                                    for k in peeled.children.clone().iter().cloned()
                                                     {
-                                                        let mut __all = true;
-                                                        for k in
-                                                            peeled.children.clone().iter().cloned()
-                                                        {
-                                                            if !(equality_argument_by_target(crate::v1_compiler_infer_types::child_type_node(k.clone()), scope.clone(), v1_rt::int_add(depth.clone(), 1))) { __all = false; break; }
-                                                        }
-                                                        __all
+                                                        if !(equality_argument_by_target(crate::v1_compiler_infer_types::child_type_node(k.clone()), scope.clone(), v1_rt::int_add(depth.clone(), 1))) { __all = false; break; }
                                                     }
-                                                } else {
-                                                    if crate::std_types::is_kernel_type(
-                                                        crate::v1_std_core::qualified_last_segment(
-                                                            crate::v1_std_core::authored_name_at(
-                                                                source_indices.clone(),
-                                                                peeled.clone(),
-                                                            ),
-                                                        ),
-                                                    ) {
-                                                        equality_arguments_by_target(
-                                                            peeled.children.clone(),
-                                                            scope.clone(),
-                                                            v1_rt::int_add(depth.clone(), 1),
-                                                        )
-                                                    } else {
-                                                        match v1_rt::map_get(&equality_extensional_container_rows(), crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(source_indices.clone(), peeled.clone()))) {
+                                                    __all
+                                                }
+                                            } else {
+                                                if crate::v1_std_core::resolved_node_is_kernel_identity_for_name(peeled.clone(), crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(source_indices.clone(), peeled.clone()))) {
+                                        equality_arguments_by_target(peeled.children.clone(), scope.clone(), v1_rt::int_add(depth.clone(), 1))
+                                    } else {
+                                        match v1_rt::map_get(&equality_extensional_container_rows(), crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(source_indices.clone(), peeled.clone()))) {
     Some(extensional) => (extensional.clone() && equality_arguments_by_target(peeled.children.clone(), scope.clone(), v1_rt::int_add(depth.clone(), 1))),
     std::option::Option::None => {
                                             let resolved = crate::v1_compiler_infer_resolve::expand_nominal_alias_rhs(peeled.clone(), scope.type_env.clone(), scope.module_name.clone());
@@ -6533,12 +6519,11 @@ if ((resolved.connective.clone() != Connective::NoConnective) || (type_reference
                                             }
 },
 }
-                                                    }
-                                                }
+                                    }
                                             }
                                         }
                                     }
-                                }
+                                },
                             }
                         }
                     }
@@ -9141,9 +9126,13 @@ pub fn product_at_scalar_declared_type(
 }
 
 pub fn declared_head_is_kernel_scalar_by_name(declared: Rc<Node>, scope: Rc<InferScope>) -> bool {
-    crate::std_types::is_kernel_type(crate::v1_std_core::qualified_last_segment(
-        crate::v1_std_core::authored_name_at(scope.type_env.source_indices.clone(), declared),
-    ))
+    crate::v1_std_core::resolved_node_is_kernel_identity_for_name(
+        declared.clone(),
+        crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(
+            scope.type_env.source_indices.clone(),
+            declared.clone(),
+        )),
+    )
 }
 
 pub fn produced_head_is_declaration(

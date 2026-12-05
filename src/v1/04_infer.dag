@@ -4278,7 +4278,7 @@ fn equality_argument_by_target(n: Node, scope: InferScope, depth: Int) -> Bool {
                 false
               } else if (peeled.connective == Conj || peeled.connective == Disj) {
                 peeled.children |> all(k => equality_argument_by_target(n: child_type_node(ch: k), scope: scope, depth: depth + 1))
-              } else if is_kernel_type(name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: peeled))) {
+              } else if resolved_node_is_kernel_identity_for_name(node: peeled, name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: peeled))) {
                 equality_arguments_by_target(arguments: peeled.children, scope: scope, depth: depth + 1)
               } else {
                 match map_get(equality_extensional_container_rows, qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: peeled))) {
@@ -5923,8 +5923,14 @@ fn product_at_scalar_declared_type(declared: Node, produced: Node, scope: InferS
 // `if`-condition over-refusal that pinned the produced-side guard, and the controls that pin them) are in
 // #gunbc.recurring_failure_mode.declared_type_wall_keyed_on_the_value_being_a_kernel::declared_type_wall_keyed_on_the_value_being_a_kernel.
 fn declared_head_is_kernel_scalar_by_name(declared: Node, scope: InferScope) -> Bool {
-  is_kernel_type(name: qualified_last_segment(name: authored_name_at(
-    source_indices: scope.type_env.source_indices, node: declared)))
+  // Exact kernel identity (declaration-identity-switchover): the head is a kernel scalar only
+  // when its resolved node carries the kernel-mint span for that spelling
+  // (resolved_node_is_kernel_identity_for_name). A match on the last segment alone never makes a
+  // reference a kernel name -- `other.m.String` is not kernel String -- while a full path that
+  // resolves to a kernel name's own home is.
+  resolved_node_is_kernel_identity_for_name(
+    node: declared,
+    name: qualified_last_segment(name: authored_name_at(source_indices: scope.type_env.source_indices, node: declared)))
 }
 
 // THE ARM ASSERTS A ROUTE CLAIM, SO THE ROUTE AUTHORITIES DECIDE IT. A refusal here says "a different
