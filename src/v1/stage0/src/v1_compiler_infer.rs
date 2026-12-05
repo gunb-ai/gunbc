@@ -399,7 +399,7 @@ use crate::v1_std_core::CompilerDiagnostic::{
     ArithmeticUndecidedCarrier, ArithmeticWithoutCarrier, BareNoneNotAdmittedByFieldType,
     CallArgumentDuplicate, CallArgumentNameUnknown, CallNamedArgOnFunctionValue,
     CallPositionalDeficit, CallPositionalSurplus, CollectionKeyReachesEqualityRoute,
-    ConstructorCallAdmissionRefused, EqualityInstantiationBlindGenericSite,
+    ConstructorCallAdmissionRefused, DuplicateDeclaration, EqualityInstantiationBlindGenericSite,
     EqualityMemberUnjudgeable, EqualityOnFunctionMember, EqualityOnInadmissibleType,
     EqualityOptionalityMismatch, FieldNotFound, FrontierOccurrenceBudgetExceeded, InternalError,
     KernelMintShapeMismatch, MethodExistenceFrontierAdmitted, MethodExistenceUndecided,
@@ -35851,6 +35851,143 @@ pub fn build_symbol_index_census_nodes(
     }
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ProviderEntry {
+    pub module_path: String,
+    pub name: String,
+    pub span: Rc<SourceSpan>,
+}
+
+pub fn provider_identity(e: Rc<ProviderEntry>) -> String {
+    v1_rt::concat(
+        v1_rt::concat(e.span.file.clone(), ":".to_string()),
+        (e.span.start.clone()).to_string(),
+    )
+}
+
+pub fn provider_error_for(
+    providers: Rc<HashMap<String, Rc<Vec<Rc<ProviderEntry>>>>>,
+    path: String,
+) -> Rc<ErrorNode> {
+    {
+        let xs = match v1_rt::map_get(&providers, path.clone()) {
+            Some(v) => v.clone(),
+            std::option::Option::None => Rc::new(vec![]),
+        };
+        let second = match xs.clone().last().cloned() {
+            Some(s) => s.clone(),
+            std::option::Option::None => Rc::new(ProviderEntry {
+                module_path: "".to_string(),
+                name: "".to_string(),
+                span: crate::v1_std_core::no_span(),
+            }),
+        };
+        crate::v1_std_core::make_error_node(
+            Rc::new(CompilerDiagnostic::DuplicateDeclaration {
+                module_name: second.module_path.clone(),
+                name: second.name.clone(),
+                span: second.span.clone(),
+            }),
+            second.module_path.clone(),
+        )
+    }
+}
+
+pub fn has_two_distinct_providers(xs: Rc<Vec<Rc<ProviderEntry>>>) -> bool {
+    match xs.clone().first().cloned() {
+        std::option::Option::None => false,
+        Some(h) => {
+            let mut __found = false;
+            for p in xs.iter().cloned() {
+                if (provider_identity(p.clone()) != provider_identity(h.clone())) {
+                    __found = true;
+                    break;
+                }
+            }
+            __found
+        }
+    }
+}
+
+pub fn census_duplicate_provider_diagnostics(
+    module_nodes: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<Vec<Rc<ErrorNode>>> {
+    {
+        let providers = module_nodes.iter().cloned().fold(
+            v1_rt::rc_empty_map::<String, Rc<Vec<Rc<ProviderEntry>>>>(),
+            |acc: Rc<HashMap<String, Rc<Vec<Rc<ProviderEntry>>>>>, module_node: Rc<Node>| {
+                let module_path = crate::v1_std_core::authored_name_at(
+                    source_indices.clone(),
+                    module_node.clone(),
+                );
+                crate::v1_std_core::module_items(module_node.clone())
+                    .iter()
+                    .cloned()
+                    .fold(
+                        acc,
+                        |a: Rc<HashMap<String, Rc<Vec<Rc<ProviderEntry>>>>>, item: Rc<Node>| {
+                            let name = crate::v1_std_core::authored_name_at(
+                                source_indices.clone(),
+                                item.clone(),
+                            );
+                            if ((name.clone() == "".to_string())
+                                || v1_rt::contains(name.clone(), ".".to_string()))
+                            {
+                                a.clone()
+                            } else {
+                                {
+                                    let path = v1_rt::concat(
+                                        v1_rt::concat(module_path.clone(), ".".to_string()),
+                                        name.clone(),
+                                    );
+                                    let entry = Rc::new(ProviderEntry {
+                                        module_path: module_path.clone(),
+                                        name: name.clone(),
+                                        span: item.span.clone(),
+                                    });
+                                    match v1_rt::map_get(&a, path.clone()) {
+                                        std::option::Option::None => v1_rt::rc_map_insert(
+                                            a.clone(),
+                                            path.clone(),
+                                            Rc::new(vec![entry.clone()]),
+                                        ),
+                                        Some(xs) => v1_rt::rc_map_insert(
+                                            a.clone(),
+                                            path.clone(),
+                                            v1_rt::rc_list_push(xs.clone(), entry.clone()),
+                                        ),
+                                    }
+                                }
+                            }
+                        },
+                    )
+            },
+        );
+        Rc::new({
+            let mut __result = Vec::new();
+            for path in Rc::new({
+                let mut __result = Vec::new();
+                for path in Rc::new(v1_rt::map_keys(&providers)).iter().cloned() {
+                    if match v1_rt::map_get(&providers, path.clone()) {
+                        std::option::Option::None => false,
+                        Some(xs) => has_two_distinct_providers(xs.clone()),
+                    } {
+                        __result.push(path);
+                    }
+                }
+                __result
+            })
+            .iter()
+            .cloned()
+            {
+                __result.push(provider_error_for(providers.clone(), path.clone()));
+            }
+            __result
+        })
+    }
+}
+
 pub fn symbol_index_with_bare_fill(
     closure: Rc<SymbolIndex>,
     tree: Rc<SymbolIndex>,
@@ -43354,28 +43491,40 @@ pub fn typecheck_with_provider_roots(
                     modules: modules.clone(),
                     item_registry: analysed_registry.clone(),
                     diagnostics: v1_rt::concat(
-                        v1_rt::concat(
+                        census_duplicate_provider_diagnostics(
                             Rc::new({
                                 let mut __result = Vec::new();
-                                for c in diag_chunks.iter().cloned() {
-                                    __result.extend((*c.clone()).iter().cloned());
-                                }
-                                __result
-                            }),
-                            incompleteness_diagnostics.clone(),
-                        ),
-                        realization_profile_diagnostic(
-                            realization.clone(),
-                            provider_roots.clone(),
-                            graph.modules.clone(),
-                            Rc::new({
-                                let mut __result = Vec::new();
-                                for c in diag_chunks.iter().cloned() {
-                                    __result.extend((*c.clone()).iter().cloned());
+                                for rm in graph.modules.clone().iter().cloned() {
+                                    __result.push(rm.module.clone());
                                 }
                                 __result
                             }),
                             source_indices.clone(),
+                        ),
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                Rc::new({
+                                    let mut __result = Vec::new();
+                                    for c in diag_chunks.iter().cloned() {
+                                        __result.extend((*c.clone()).iter().cloned());
+                                    }
+                                    __result
+                                }),
+                                incompleteness_diagnostics.clone(),
+                            ),
+                            realization_profile_diagnostic(
+                                realization.clone(),
+                                provider_roots.clone(),
+                                graph.modules.clone(),
+                                Rc::new({
+                                    let mut __result = Vec::new();
+                                    for c in diag_chunks.iter().cloned() {
+                                        __result.extend((*c.clone()).iter().cloned());
+                                    }
+                                    __result
+                                }),
+                                source_indices.clone(),
+                            ),
                         ),
                     ),
                 }),

@@ -20161,11 +20161,10 @@ fn provider_error_for(providers: Map<String, List<ProviderEntry>>, path: String)
   make_error_node(diagnostic: DuplicateDeclaration { module_name: second.module_path, name: second.name, span: second.span }, module_name: second.module_path)
 }
 
-fn distinct_provider_count(providers: Map<String, List<ProviderEntry>>, path: String) -> Int {
-  match map_get(providers, path) {
-    Absent => 0
-    Present { value: xs } =>
-      map_keys(fold(xs, init: empty_map(), f: (s, e) => map_insert(s, provider_identity(e: e), true))) |> count
+fn has_two_distinct_providers(xs: List<ProviderEntry>) -> Bool {
+  match xs |> first {
+    Absent => false
+    Present { value: h } => xs |> any(p => provider_identity(e: p) != provider_identity(e: h))
   }
 }
 
@@ -20187,7 +20186,12 @@ fn census_duplicate_provider_diagnostics(module_nodes: List<Node>, source_indice
     )
   )
   map_keys(providers)
-    |> filter(path => distinct_provider_count(providers: providers, path: path) > 1)
+    |> filter(path =>
+      match map_get(providers, path) {
+        Absent => false
+        Present { value: xs } => has_two_distinct_providers(xs: xs)
+      }
+    )
     |> map(path => provider_error_for(providers: providers, path: path))
 }
 
