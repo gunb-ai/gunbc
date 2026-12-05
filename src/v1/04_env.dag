@@ -6,6 +6,7 @@ import v1.std.core { preserve_outer_optional_cardinality, resolved_node_is_kerne
 import v1.compiler.type_head_exposure { TypeHeadExposure }
 
 import std.types { SourceSpan, is_kernel_type, is_container_type }
+import std.kernel_spelling { is_kernel_spelling }
 import std.coercion { TypeDeclarationProvenance, DeclarationIdentityAbsent, KernelMinted, CorpusDeclared, TextRepresentation, HostText, CodePointSequence, NotText, TextRepresentationUnidentified }
 import std.literal_elaboration { kernel_mint_declaration_for, KernelMintDeclarationFound }
 import gunbc.structural_realization_bindings { kernel_mint_declaration_rows }
@@ -272,12 +273,7 @@ fn symbol_index_lookup(index: SymbolIndex, qualified_name: String) -> Node? {
 // direct-selected > transitive). It lives here, beside the occurrence decision below, so the
 // resolver's overlay and the emitter's unstamped-occurrence route read one predicate.
 fn overlay_skips_kernel_name(name: String) -> Bool {
-  is_kernel_type(name: name)
-    || is_container_type(name: name)
-    || name == "Unit"
-    || name == "Optional"
-    || name == "Present"
-    || name == "Absent"
+  is_kernel_spelling(name: name)
 }
 
 // WHAT A BARE NAME DENOTES AT ONE UNSTAMPED OCCURRENCE, in the order the typechecker binds a
