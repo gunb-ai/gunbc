@@ -103,7 +103,7 @@ fn inferred_facts_subject_node(facts: InferredFacts) -> Node {
   match facts.grounding {
     DerivedGrounding { grounding: g } => g.node
     GroundingNotDerived { node: n, site: _ } => n
-    GroundingNoValue { node: n } => n
+    v2.compiler.inferred_tree.GroundingNoValue { node: n } => n
   }
 }
 
@@ -118,7 +118,7 @@ fn inferred_facts_grounding_derived(facts: InferredFacts) -> Bool {
     // A node that decidely produces no value has no derived grounding -- and it is not a frontier either.
     // A consumer that reads this flag to decide "unknown, so count it" must not treat it as one: the arm
     // that owes a value matches GroundingNoValue itself and refuses.
-    GroundingNoValue { node: _ } => false
+    v2.compiler.inferred_tree.GroundingNoValue { node: _ } => false
   }
 }
 
@@ -126,7 +126,7 @@ fn inferred_facts_canonical_admitted(facts: InferredFacts) -> Bool {
   match facts.grounding {
     DerivedGrounding { grounding: g } => canonical_grounding_admits_infer_facts(grounding: g)
     GroundingNotDerived { node: _, site: _ } => false
-    GroundingNoValue { node: _ } => false
+    v2.compiler.inferred_tree.GroundingNoValue { node: _ } => false
   }
 }
 
@@ -135,7 +135,7 @@ fn inferred_facts_grounding_witness(facts: InferredFacts) -> Witness<CanonicalGr
     DerivedGrounding { grounding: g } => Holds { value: g }
     GroundingNotDerived { node: n, site: _ } =>
       Violates { diagnostic: infer_grounding_not_derived_diagnostic(at: node_locus(node: n)) }
-    GroundingNoValue { node: n } =>
+    v2.compiler.inferred_tree.GroundingNoValue { node: n } =>
       Violates { diagnostic: infer_branch_else_less_as_value_diagnostic(node: n) }
   }
 }
@@ -145,7 +145,7 @@ fn inferred_facts_resolved_type(facts: InferredFacts) -> Witness<Node> {
     DerivedGrounding { grounding: g } => Holds { value: g.witness.structural.evidence }
     GroundingNotDerived { node: n, site: _ } =>
       Violates { diagnostic: infer_grounding_not_derived_diagnostic(at: node_locus(node: n)) }
-    GroundingNoValue { node: n } =>
+    v2.compiler.inferred_tree.GroundingNoValue { node: n } =>
       Violates { diagnostic: infer_branch_else_less_as_value_diagnostic(node: n) }
   }
 }
@@ -156,7 +156,7 @@ fn inferred_facts_algebra_ref(facts: InferredFacts) -> Witness<AlgebraRef> {
       Holds { value: algebra_ref_from_grounding(grounding: g) }
     GroundingNotDerived { node: n, site: _ } =>
       Violates { diagnostic: infer_grounding_not_derived_diagnostic(at: node_locus(node: n)) }
-    GroundingNoValue { node: n } =>
+    v2.compiler.inferred_tree.GroundingNoValue { node: n } =>
       Violates { diagnostic: infer_branch_else_less_as_value_diagnostic(node: n) }
   }
 }
@@ -166,7 +166,7 @@ fn inferred_facts_canonical_witness(facts: InferredFacts) -> Witness<CanonicalGr
     DerivedGrounding { grounding: g } => Holds { value: g.witness }
     GroundingNotDerived { node: n, site: _ } =>
       Violates { diagnostic: infer_grounding_not_derived_diagnostic(at: node_locus(node: n)) }
-    GroundingNoValue { node: n } =>
+    v2.compiler.inferred_tree.GroundingNoValue { node: n } =>
       Violates { diagnostic: infer_branch_else_less_as_value_diagnostic(node: n) }
   }
 }
@@ -1888,7 +1888,7 @@ fn canonical_grounding_from_inferred_facts(
   match facts.grounding {
     GroundingNotDerived { node: n, site: _ } =>
       outcome_rejected(infer_grounding_demanded_not_derived_diagnostic(at: node_locus(node: n)))
-    GroundingNoValue { node: n } =>
+    v2.compiler.inferred_tree.GroundingNoValue { node: n } =>
       outcome_rejected(infer_branch_else_less_as_value_diagnostic(node: n))
     DerivedGrounding { grounding: g } =>
       if !node_same_occurrence(a: node, b: g.node) {
@@ -2405,7 +2405,7 @@ fn inferred_facts_resolved_type_optional(facts: InferredFacts) -> Optional<Node>
   match facts.grounding {
     DerivedGrounding { grounding: g } => optional_present(value: g.witness.structural.evidence)
     GroundingNotDerived { node: _, site: _ } => optional_absent()
-    GroundingNoValue { node: _ } => optional_absent()
+    v2.compiler.inferred_tree.GroundingNoValue { node: _ } => optional_absent()
   }
 }
 
@@ -2704,10 +2704,10 @@ fn infer_coproduct_coverage_obligation(
       type_variables: Empty
     }
   ) {
-    Inhabits { homomorphism: _ } => outcome_accepted(value: covered_carrier)
-    InhabitanceUndecidable { reason: _ } =>
+    v2.std.inhabitance.Inhabits { homomorphism: _ } => outcome_accepted(value: covered_carrier)
+    v2.std.inhabitance.InhabitanceUndecidable { reason: _ } =>
       outcome_rejected(infer_match_coverage_undecidable_diagnostic(node: node))
-    InhabitanceRefused { find_witness_reason: _ } =>
+    v2.std.inhabitance.InhabitanceRefused { find_witness_reason: _ } =>
       outcome_rejected(infer_match_non_exhaustive_diagnostic(node: node))
   }
 }
@@ -4059,10 +4059,10 @@ fn infer_wire_algebra_field(wire: Node) -> Optional<Symbol> {
 fn infer_canonical_operation_field(operation: CanonicalOperation) -> Optional<Symbol> {
   match operation {
     AlgebraPrimitive { algebra_field: field } => optional_present(value: field)
-    AlgebraInverseCompose { binary_field: _, inverse_field: _ } => optional_absent()
-    OrderingComparison { compare_field: field, predicate: _ } => optional_present(value: field)
-    EqualityComparison { eq_field: field, predicate: _ } => optional_present(value: field)
-    CoercionCrossing { homomorphism_rule: _ } => optional_absent()
+    v2.std.compilers.target_model.AlgebraInverseCompose { binary_field: _, inverse_field: _ } => optional_absent()
+    v2.std.compilers.target_model.OrderingComparison { compare_field: field, predicate: _ } => optional_present(value: field)
+    v2.std.compilers.target_model.EqualityComparison { eq_field: field, predicate: _ } => optional_present(value: field)
+    v2.std.compilers.target_model.CoercionCrossing { homomorphism_rule: _ } => optional_absent()
   }
 }
 
@@ -4256,11 +4256,11 @@ fn infer_operation_result_signature(op_node: Node) -> Optional<Node> {
       Rejected { diagnostics: _ } => optional_absent()
       Accepted { value: decoded, diagnostics: _ } =>
         match decoded {
-          OrderingComparison { compare_field: _, predicate: _ } => optional_present(value: ordering_predicate_signature_node())
+          v2.std.compilers.target_model.OrderingComparison { compare_field: _, predicate: _ } => optional_present(value: ordering_predicate_signature_node())
           AlgebraPrimitive { algebra_field: _ } => optional_absent()
-          AlgebraInverseCompose { binary_field: _, inverse_field: _ } => optional_absent()
-          EqualityComparison { eq_field: _, predicate: _ } => optional_absent()
-          CoercionCrossing { homomorphism_rule: _ } => optional_absent()
+          v2.std.compilers.target_model.AlgebraInverseCompose { binary_field: _, inverse_field: _ } => optional_absent()
+          v2.std.compilers.target_model.EqualityComparison { eq_field: _, predicate: _ } => optional_absent()
+          v2.std.compilers.target_model.CoercionCrossing { homomorphism_rule: _ } => optional_absent()
         }
     }
   }
@@ -4389,7 +4389,7 @@ fn infer_application_callee_arrow_with_facts(
                 GroundingNotDerived { node: _, site: _ } => Absent
                 // A CALLEE THAT PRODUCES NO VALUE is not a function: the application refuses at its own
                 // row (a RED control on the no-value fact).
-                GroundingNoValue { node: _ } => Absent
+                v2.compiler.inferred_tree.GroundingNoValue { node: _ } => Absent
                 DerivedGrounding { grounding: g } =>
                   infer_operator_arrow(operator: g.witness.structural.evidence)
               }
@@ -4693,8 +4693,8 @@ fn infer_judge_declared_position(
           }
           let obligation = infer_declared_type_obligation(position: position, parameter_identity: formal.parameter_identity, declared: declared_n, produced: judged, application: application, type_variables: type_params, declarations: declarations, bindings: bindings)
           match declared_type_inhabitance(obligation: obligation) {
-            Inhabits { homomorphism: _ } => Accepted { value: closed, diagnostics: None }
-            InhabitanceUndecidable { reason: reason } =>
+            v2.std.inhabitance.Inhabits { homomorphism: _ } => Accepted { value: closed, diagnostics: None }
+            v2.std.inhabitance.InhabitanceUndecidable { reason: reason } =>
               match infer_inhabitance_undecidable_accepted(
                 application: obligation.application,
                 reason: reason
@@ -4702,7 +4702,7 @@ fn infer_judge_declared_position(
                 Rejected { diagnostics: r } => Rejected { diagnostics: r }
                 Accepted { value: _, diagnostics: d } => Accepted { value: closed, diagnostics: d }
               }
-            InhabitanceRefused { find_witness_reason: fw_reason } =>
+            v2.std.inhabitance.InhabitanceRefused { find_witness_reason: fw_reason } =>
               outcome_rejected(
                 application_argument_does_not_inhabit_diagnostic(
                   obligation: obligation,
@@ -6124,10 +6124,10 @@ fn infer_literal_refinement_demand(
                         bindings: bindings
                       )
                     ) {
-                      Inhabits { homomorphism: _ } =>
+                      v2.std.inhabitance.Inhabits { homomorphism: _ } =>
                         Present { value: InferLiteralRefinementDemand { site: pair.arg, predicate: predicate, target: target, carrier: refinement.carrier } }
-                      InhabitanceRefused { find_witness_reason: _ } => Absent
-                      InhabitanceUndecidable { reason: _ } => Absent
+                      v2.std.inhabitance.InhabitanceRefused { find_witness_reason: _ } => Absent
+                      v2.std.inhabitance.InhabitanceUndecidable { reason: _ } => Absent
                     }
                 }
             }
@@ -6623,7 +6623,7 @@ fn infer_branch_else_less_facts(
             Holds { value: descent_proof } =>
               Accepted {
                 value: InferredFacts {
-                  grounding: GroundingNoValue { node: node },
+                  grounding: v2.compiler.inferred_tree.GroundingNoValue { node: node },
                   descent: Holds { value: descent_proof },
                   denotation: optional_absent(),
                   type_instances: [],
@@ -7442,7 +7442,7 @@ fn infer_transform_cast_optional(node: Node, entries: Map<Node, List<InferredFac
                   // A CAST OWS A VALUE to its target: the operand produces none, so the cast refuses with
                   // the fact's own reason rather than silently crossing nothing (a value demand, like the
                   // application and the return).
-                  GroundingNoValue { node: n } =>
+                  v2.compiler.inferred_tree.GroundingNoValue { node: n } =>
                     optional_present(value: outcome_rejected(infer_branch_else_less_as_value_diagnostic(node: n)))
                   DerivedGrounding { grounding: g } =>
                     optional_present(value: bind_outcome(
@@ -10023,10 +10023,10 @@ fn infer_fold_member_formal_frame(frame: InferFrame, formal: FoldMemberFormal, m
 fn infer_fold_member_judged_frame(frame: InferFrame, formal: FoldMemberFormal, member: Node, step: Node, resolved: ResolvedTree) -> InferFrame {
   let obligation = infer_declared_type_obligation(position: PositionDirectCallArgument, parameter_identity: formal.formal.name, declared: infer_declared_type_denotation(declared: formal.formal.type_node), produced: member, application: formal.formal.type_node, type_variables: type_param_names(n: step), declarations: resolved.resolved_declarations, bindings: resolved.symbol_index)
   match declared_type_inhabitance(obligation: obligation) {
-    Inhabits { homomorphism: _ } => InferFrame { instances: frame.instances, binder_types: frame.binder_types, entering: InferFrameEnteredPlain, declared_position_expected: Absent, rigid_binders: frame.rigid_binders }
-    InhabitanceUndecidable { reason: _ } =>
+    v2.std.inhabitance.Inhabits { homomorphism: _ } => InferFrame { instances: frame.instances, binder_types: frame.binder_types, entering: InferFrameEnteredPlain, declared_position_expected: Absent, rigid_binders: frame.rigid_binders }
+    v2.std.inhabitance.InhabitanceUndecidable { reason: _ } =>
       infer_frame_with_advisory(frame: frame, reason: ^infer_reason_fold_member_formal_undecided, at: formal.formal.type_node)
-    InhabitanceRefused { find_witness_reason: fw_reason } =>
+    v2.std.inhabitance.InhabitanceRefused { find_witness_reason: fw_reason } =>
       InferFrame {
         instances: frame.instances,
         binder_types: frame.binder_types,
@@ -11044,7 +11044,7 @@ fn infer_gather_bind_value_no_value_refusal(
             Absent => optional_absent()
             Present { value: facts } =>
               match facts.grounding {
-                GroundingNoValue { node: branch } =>
+                v2.compiler.inferred_tree.GroundingNoValue { node: branch } =>
                   optional_present(value: infer_branch_else_less_as_value_diagnostic(node: branch))
                 DerivedGrounding { grounding: _ } => optional_absent()
                 GroundingNotDerived { node: _, site: _ } => optional_absent()
@@ -11200,9 +11200,9 @@ fn infer_fold_carrier_closed_at(declared: Node, produced: Node, resolved: Resolv
 fn infer_fold_judge(declared: Node, produced: Node, at: Node, step: Node, resolved: ResolvedTree) -> Outcome<Bool> {
   let obligation = infer_declared_type_obligation(position: position_declared_return(), parameter_identity: ^fold_carrier, declared: infer_declared_type_denotation(declared: infer_fold_carrier_closed_at(declared: declared, produced: produced, resolved: resolved)), produced: produced, application: at, type_variables: type_param_names(n: step), declarations: resolved.resolved_declarations, bindings: resolved.symbol_index)
   match declared_type_inhabitance(obligation: obligation) {
-    Inhabits { homomorphism: _ } => Accepted { value: true, diagnostics: None }
-    InhabitanceUndecidable { reason: reason } => infer_inhabitance_undecidable_accepted(application: at, reason: reason)
-    InhabitanceRefused { find_witness_reason: fw_reason } =>
+    v2.std.inhabitance.Inhabits { homomorphism: _ } => Accepted { value: true, diagnostics: None }
+    v2.std.inhabitance.InhabitanceUndecidable { reason: reason } => infer_inhabitance_undecidable_accepted(application: at, reason: reason)
+    v2.std.inhabitance.InhabitanceRefused { find_witness_reason: fw_reason } =>
       outcome_rejected(application_argument_does_not_inhabit_diagnostic(obligation: obligation, find_witness_reason: fw_reason))
   }
 }
@@ -11711,7 +11711,7 @@ fn infer_admit_record_check(record: Node) -> Optional<InferAdmitCallerCoords> {
 // call must name the ^decl_ref atom. A record without it is not a decl_ref call's image.
 fn infer_admit_record_operator_spelling(record: Node) -> Optional<Symbol> {
   match named_child_lookup(root: record, name: ^decl_ref) {
-    NamedChildFound { target: target } =>
+    v2.std.node_query.NamedChildFound { target: target } =>
       match infer_admit_atom_identity(node: target) {
         Absent => optional_absent()
         Present { value: op } =>
@@ -11721,8 +11721,8 @@ fn infer_admit_record_operator_spelling(record: Node) -> Optional<Symbol> {
             optional_absent()
           }
       }
-    NamedChildMissing => optional_absent()
-    NamedChildAmbiguous => optional_absent()
+    v2.std.node_query.NamedChildMissing => optional_absent()
+    v2.std.node_query.NamedChildAmbiguous => optional_absent()
   }
 }
 
@@ -11742,9 +11742,9 @@ fn infer_admit_entry_interpret(entry: Node) -> InferAdmitEntry {
 // `field` carries an atom whose identity is the interned lexeme.
 fn infer_admit_entry_field_symbol(record: Node, field: Symbol) -> Optional<Symbol> {
   match named_child_lookup(root: record, name: field) {
-    NamedChildFound { target: target } => infer_admit_atom_identity(node: target)
-    NamedChildMissing => optional_absent()
-    NamedChildAmbiguous => optional_absent()
+    v2.std.node_query.NamedChildFound { target: target } => infer_admit_atom_identity(node: target)
+    v2.std.node_query.NamedChildMissing => optional_absent()
+    v2.std.node_query.NamedChildAmbiguous => optional_absent()
   }
 }
 
