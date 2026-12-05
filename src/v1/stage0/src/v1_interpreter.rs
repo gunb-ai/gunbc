@@ -371,8 +371,15 @@ fn resolve_sym(sym: Symbol) -> String {
         .unwrap_or_else(|| sym.0.to_string())
 }
 
-fn coproduct_arm_name_matches(value_name: String, pattern_name: String) -> bool {
-    qualified_last_segment(value_name.clone()) == qualified_last_segment(pattern_name)
+fn coproduct_arm_name_matches(value_name: &str, pattern_name: &str) -> bool {
+    last_qualified_segment(value_name) == last_qualified_segment(pattern_name)
+}
+
+/// `qualified_last_segment` read in place: the text after the last `.`, or the whole spelling when
+/// it has none (the empty spelling's last segment is itself). Same answer, no `Vec<String>` built
+/// per comparison -- arm and parent names are compared on every attempted match arm.
+fn last_qualified_segment(name: &str) -> &str {
+    name.rsplit('.').next().unwrap_or(name)
 }
 
 fn coproduct_disj_node(ctx: &InterpContext, item: &Rc<Node>) -> Option<Rc<Node>> {
@@ -440,12 +447,13 @@ fn resolve_coproduct_type_node(ctx: &InterpContext, parent_enum: &str) -> Option
 
 fn coproduct_parent_spellings_match(
     ctx: &InterpContext,
-    value_parent: String,
+    value_parent: &str,
     pattern_parent: &str,
 ) -> bool {
     if value_parent == pattern_parent {
         return true;
     }
+    let value_parent = value_parent.to_string();
     if qualified_last_segment(value_parent.clone())
         == qualified_last_segment(pattern_parent.to_string())
     {
@@ -7627,9 +7635,19 @@ pub struct InterpContext {
     // freed address can be reused and collide. keepalive_fns retains the `Rc<Node>` behind each
     // key for the ctx's lifetime (as AllocationKeyedMemo.keepalive_fns / EvalRecomputeTrace.keepalive_fns
     // / EvalCallMemo.keepalive_fns), and the cache dies with the ctx (as data_cache).
-    // Value = (filtered named-param list, all-param list), matching call_function's two uses.
-    param_name_cache: std::cell::RefCell<HashMap<usize, Rc<(Vec<String>, Vec<String>)>>>,
+    // Value = every per-parameter fact call_function reads (FnParamFacts): the declaration fixes
+    // all of them, so none is re-derived per call.
+    param_name_cache: std::cell::RefCell<HashMap<usize, Rc<FnParamFacts>>>,
     param_name_cache_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
+    // The same discipline for a match: which arms see an optional's present value is a function
+    // of the match node alone (MatchArmFacts), memoized per match-node pointer and kept alive by
+    // match_arm_facts_keepalive for the ctx's lifetime.
+    match_arm_facts: std::cell::RefCell<HashMap<usize, Rc<MatchArmFacts>>>,
+    match_arm_facts_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
+    // A pattern's field-binding name (and its interned symbol), per binding-node pointer, kept
+    // alive by field_binding_names_keepalive; see field_binding_name_cached.
+    field_binding_names: std::cell::RefCell<HashMap<usize, Rc<FieldBindingName>>>,
+    field_binding_names_keepalive: std::cell::RefCell<Vec<Rc<Node>>>,
     // Same chokepoint, ExprVar arm: eval_var rebuilt the name String from its span
     // (expr_var_name_at) and re-interned it (ctx.sym) per read. The interned Symbol is memoized
     // per ExprVar node pointer, kept alive via var_sym_cache_keepalive as param_name_cache above;
@@ -8090,6 +8108,10 @@ impl InterpContext {
             coproduct_wire_contract_index: std::cell::RefCell::new(None),
             param_name_cache: std::cell::RefCell::new(HashMap::new()),
             param_name_cache_keepalive: std::cell::RefCell::new(Vec::new()),
+            match_arm_facts: std::cell::RefCell::new(HashMap::new()),
+            match_arm_facts_keepalive: std::cell::RefCell::new(Vec::new()),
+            field_binding_names: std::cell::RefCell::new(HashMap::new()),
+            field_binding_names_keepalive: std::cell::RefCell::new(Vec::new()),
             var_sym_cache: std::cell::RefCell::new(HashMap::new()),
             var_sym_cache_keepalive: std::cell::RefCell::new(Vec::new()),
             variant_realization_refusal: std::cell::RefCell::new(None),
@@ -8957,6 +8979,71 @@ fn is_unit_arm(ctx: &InterpContext, module: &str, coproduct: &str, arm: &str) ->
         .is_some_and(|child| child.children.is_empty())
 }
 
+/// EVERY PER-PARAMETER FACT `call_function_inner` READS, DERIVED ONCE PER DECLARATION.
+///
+/// A parameter's name, whether it is a value parameter (its type expression is not its own name),
+/// its default expression and its interned symbol are all fixed by the declaration, yet the binder
+/// re-sliced each from the source span (`authored_name_at`) up to five times per parameter on
+/// EVERY call -- three of those passes only to count arguments for a refusal message that almost
+/// never fires. Measured on the restricted compile route's tree decode (gunbc run, srv1), binding
+/// alone was ~5 us of each interpreted call. The facts are read off the same nodes in the same
+/// way as before; only the number of times they are read changes.
+struct FnParamFacts {
+    /// Value parameters in declaration order: the slots a positional actual fills.
+    positional: Vec<String>,
+    positional_syms: Vec<Symbol>,
+    /// Every parameter's authored name, in declaration order.
+    all: Vec<String>,
+    all_syms: Vec<Symbol>,
+    /// Each parameter's default expression, when it declares one.
+    defaults: Vec<Option<Rc<Node>>>,
+    /// A value parameter with no default: a call that does not supply it refuses.
+    required: Vec<bool>,
+}
+
+impl FnParamFacts {
+    fn of(ctx: &InterpContext, fn_node: &Rc<Node>) -> Self {
+        let all: Vec<String> = fn_node
+            .params
+            .iter()
+            .map(|p| authored_name_at(ctx.si(), p.clone()))
+            .collect();
+        let value_param: Vec<bool> = fn_node
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, p)| match p.children.first() {
+                Some(type_expr) => authored_name_at(ctx.si(), type_expr.clone()) != all[i],
+                None => false,
+            })
+            .collect();
+        let defaults: Vec<Option<Rc<Node>>> = fn_node
+            .params
+            .iter()
+            .map(|p| param_node_default_value(p.clone()))
+            .collect();
+        let required = value_param
+            .iter()
+            .zip(defaults.iter())
+            .map(|(v, d)| *v && d.is_none())
+            .collect();
+        let positional: Vec<String> = all
+            .iter()
+            .zip(value_param.iter())
+            .filter(|(_, v)| **v)
+            .map(|(n, _)| n.clone())
+            .collect();
+        FnParamFacts {
+            positional_syms: positional.iter().map(|n| ctx.sym(n)).collect(),
+            all_syms: all.iter().map(|n| ctx.sym(n)).collect(),
+            positional,
+            all,
+            defaults,
+            required,
+        }
+    }
+}
+
 fn call_function_inner(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
@@ -8987,24 +9074,7 @@ fn call_function_inner(
         if let Some(c) = hit {
             c
         } else {
-            // Each param's authored name is sliced once into `all`; `filtered` reuses it
-            // (only the type-expr side is sliced again) rather than re-slicing the param name.
-            let all: Vec<String> = fn_node
-                .params
-                .iter()
-                .map(|p| authored_name_at(ctx.si(), p.clone()))
-                .collect();
-            let filtered: Vec<String> = fn_node
-                .params
-                .iter()
-                .enumerate()
-                .filter(|(i, p)| match p.children.first() {
-                    Some(type_expr) => authored_name_at(ctx.si(), type_expr.clone()) != all[*i],
-                    None => false,
-                })
-                .map(|(i, _)| all[i].clone())
-                .collect();
-            let c = Rc::new((filtered, all));
+            let c = Rc::new(FnParamFacts::of(ctx, fn_node));
             ctx.param_name_cache_keepalive
                 .borrow_mut()
                 .push(fn_node.clone());
@@ -9012,8 +9082,8 @@ fn call_function_inner(
             c
         }
     };
-    let param_names: &Vec<String> = &cached_params.0;
-    let all_param_names: &Vec<String> = &cached_params.1;
+    let param_names: &Vec<String> = &cached_params.positional;
+    let all_param_names: &Vec<String> = &cached_params.all;
 
     let mut bindings = HashMap::new();
     if !args.is_empty() {
@@ -9052,13 +9122,14 @@ fn call_function_inner(
                 // check below (`bindings.contains_key`) seeing it as filled (review from parent
                 // session loyal-ant-382, 2026-08-05 — the prior form keyed AND refused every
                 // anonymous param under the literal "_", false-refusing two or more of them).
-                if name != "_" && bindings.contains_key(&ctx.sym(name)) {
+                let name_sym = ctx.sym(name);
+                if name != "_" && bindings.contains_key(&name_sym) {
                     return Err(InterpError::CallContractMismatch {
                         callee: fn_node.name.clone(),
                         detail: format!("argument '{}' supplied more than once", name),
                     });
                 }
-                bindings.insert(ctx.sym(name), val.clone());
+                bindings.insert(name_sym, val.clone());
             } else if positional_idx < param_names.len() {
                 // A positional actual is keyed by its resolved declared parameter, as the named
                 // branch is — so one filling a parameter an earlier named actual bound
@@ -9070,13 +9141,14 @@ fn call_function_inner(
                 // the named-branch note): two anonymous slots are distinct and unreadable. The
                 // insert still happens so the required-argument check below sees it filled.
                 let pname = &param_names[positional_idx];
-                if pname != "_" && bindings.contains_key(&ctx.sym(pname)) {
+                let pname_sym = cached_params.positional_syms[positional_idx];
+                if pname != "_" && bindings.contains_key(&pname_sym) {
                     return Err(InterpError::CallContractMismatch {
                         callee: fn_node.name.clone(),
                         detail: format!("argument '{}' supplied more than once", pname),
                     });
                 }
-                bindings.insert(ctx.sym(pname), val.clone());
+                bindings.insert(pname_sym, val.clone());
                 positional_idx += 1;
             } else {
                 // The pre-existing `else if` guard dropped surplus positional arguments on the
@@ -9093,14 +9165,14 @@ fn call_function_inner(
         }
     }
 
-    for (i, param) in fn_node.params.iter().enumerate() {
-        let pname = &all_param_names[i];
-        if !bindings.contains_key(&ctx.sym(pname)) {
-            if let Some(default_node) = param_node_default_value(param.clone()) {
+    for (i, default_node) in cached_params.defaults.iter().enumerate() {
+        let psym = cached_params.all_syms[i];
+        if let Some(default_node) = default_node {
+            if !bindings.contains_key(&psym) {
                 // Read where it was written, not where it is called from: `declaring_scope_env`.
-                let default_env = declaring_scope_env(ctx, fn_node, &default_node, env);
-                let default_val = eval_expr(&default_node, &default_env, ctx)?;
-                bindings.insert(ctx.sym(pname), default_val);
+                let default_env = declaring_scope_env(ctx, fn_node, default_node, env);
+                let default_val = eval_expr(default_node, &default_env, ctx)?;
+                bindings.insert(psym, default_val);
             }
         }
     }
@@ -9112,10 +9184,11 @@ fn call_function_inner(
                 .strip_prefix('_')
                 .is_some_and(|stripped| stripped == arg_label)
     };
-    let param_supplied_at_call = |pname: &str| {
-        if bindings.contains_key(&ctx.sym(pname)) {
+    let param_supplied_at_call = |i: usize| {
+        if bindings.contains_key(&cached_params.all_syms[i]) {
             return true;
         }
+        let pname = &all_param_names[i];
         for (opt_name, _) in args.iter() {
             if let Some(label) = opt_name {
                 if caller_label_matches_param(pname, label) {
@@ -9126,50 +9199,20 @@ fn call_function_inner(
         false
     };
 
-    let required_count = fn_node
-        .params
-        .iter()
-        .enumerate()
-        .filter(|(i, p)| {
-            param_node_default_value((*p).clone()).is_none()
-                && match p.children.first() {
-                    Some(type_expr) => {
-                        authored_name_at(ctx.si(), type_expr.clone()) != all_param_names[*i]
-                    }
-                    None => false,
-                }
-        })
-        .count();
-    let supplied_required = fn_node
-        .params
-        .iter()
-        .enumerate()
-        .filter(|(i, p)| {
-            param_node_default_value((*p).clone()).is_none()
-                && match p.children.first() {
-                    Some(type_expr) => {
-                        authored_name_at(ctx.si(), type_expr.clone()) != all_param_names[*i]
-                    }
-                    None => false,
-                }
-                && param_supplied_at_call(&all_param_names[*i])
-        })
-        .count();
-    for (i, param) in fn_node.params.iter().enumerate() {
-        let pname = &all_param_names[i];
-        let is_value_param = match param.children.first() {
-            Some(type_expr) => authored_name_at(ctx.si(), type_expr.clone()) != *pname,
-            None => false,
-        };
-        if is_value_param
-            && param_node_default_value(param.clone()).is_none()
-            && !param_supplied_at_call(pname)
-        {
+    // A parameter is REQUIRED when it is a value parameter with no default; both facts are the
+    // declaration's (FnParamFacts), so the per-call work is only whether the call supplied it.
+    // The two counts are read by the refusal's text alone, so they are counted only when it fires.
+    for (i, required) in cached_params.required.iter().enumerate() {
+        if *required && !param_supplied_at_call(i) {
+            let required_count = cached_params.required.iter().filter(|r| **r).count();
+            let supplied_required = (0..all_param_names.len())
+                .filter(|j| cached_params.required[*j] && param_supplied_at_call(*j))
+                .count();
             return Err(InterpError::CallContractMismatch {
                 callee: fn_node.name.clone(),
                 detail: format!(
                     "missing required argument '{}' ({} of {} required argument(s) supplied)",
-                    pname, supplied_required, required_count
+                    all_param_names[i], supplied_required, required_count
                 ),
             });
         }
@@ -10665,10 +10708,70 @@ fn eval_block(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     Ok(last_val)
 }
 
+/// WHAT A MATCH NODE FIXES ABOUT ITS ARMS, DERIVED ONCE PER NODE.
+///
+/// Which arm, if any, is the unguarded `Absent` arm and which arms therefore see an optional
+/// scrutinee's PRESENT value is the checker's decision (`v1.compiler.infer`
+/// `match_unguarded_absent_arm_index`, `optional_match_arm_sees_present_value`) over the scrutinee's
+/// inferred type and the arms' patterns -- every input is the match node's own, so the answer is too.
+/// It was re-derived on every evaluation, cloning each arm's pattern and the scrutinee's resolved
+/// type to do so: measured on the restricted compile route's tree decode, ~5 us of each ~16 us
+/// interpreted match. The same two checker functions answer, once.
+struct MatchArmFacts {
+    arms: Rc<im::Vector<Rc<Node>>>,
+    patterns: Vec<Rc<MatchPattern>>,
+    /// Whether the scrutinee carries an inferred type at all; an untyped scrutinee cannot be asked
+    /// the checker's predicate, so no arm of it sees a present value.
+    typed: bool,
+    sees_present_value: Vec<bool>,
+}
+
+fn match_arm_facts(ctx: &InterpContext, node: &Rc<Node>) -> Rc<MatchArmFacts> {
+    let key = Rc::as_ptr(node) as usize;
+    let hit = ctx.match_arm_facts.borrow().get(&key).cloned();
+    if let Some(facts) = hit {
+        return facts;
+    }
+    let scrutinee = match_scrutinee(node.clone());
+    let arms = match_arm_nodes(node.clone());
+    let patterns: Vec<Rc<MatchPattern>> = arms.iter().map(|arm| arm_pattern(arm.clone())).collect();
+    let scrutinee_type = scrutinee
+        .inferred
+        .as_ref()
+        .map(|_| crate::v1_compiler_infer_types::resolved_type(scrutinee.clone()));
+    let absent_arm_index = crate::v1_compiler_infer::match_unguarded_absent_arm_index(arms.clone());
+    let sees_present_value = patterns
+        .iter()
+        .enumerate()
+        .map(|(arm_index, pattern)| {
+            scrutinee_type.as_ref().is_some_and(|ty| {
+                crate::v1_compiler_infer::optional_match_arm_sees_present_value(
+                    ty.clone(),
+                    pattern.clone(),
+                    arm_index as i64,
+                    absent_arm_index,
+                )
+            })
+        })
+        .collect();
+    let facts = Rc::new(MatchArmFacts {
+        arms,
+        patterns,
+        typed: scrutinee_type.is_some(),
+        sees_present_value,
+    });
+    ctx.match_arm_facts_keepalive
+        .borrow_mut()
+        .push(node.clone());
+    ctx.match_arm_facts.borrow_mut().insert(key, facts.clone());
+    facts
+}
+
 fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
     let scrutinee = match_scrutinee(node.clone());
     let scrutinee_val = eval_expr(&scrutinee, env, ctx)?;
-    let arms = match_arm_nodes(node.clone());
+    let facts = match_arm_facts(ctx, node);
+    let arms = &facts.arms;
     // WHICH arms of a match over an optional see the PRESENT value is one checker decision,
     // `v1.compiler.infer` `optional_match_arm_sees_present_value` (a bare binding after an
     // unguarded Absent arm; a non-null literal arm), and every Rust match rendering reads the same
@@ -10679,45 +10782,35 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     // bare value (every arm then sees the same value either way) and a silent wrong answer when it
     // is an `Optional.Present` variant (the literal arm would miss, the binding would hold the
     // variant), so that one case refuses, located, rather than falling back (gunbc.design_argument::fail_closed).
-    let scrutinee_type = match scrutinee.inferred.as_ref() {
-        Some(_) => Some(crate::v1_compiler_infer_types::resolved_type(
-            scrutinee.clone(),
-        )),
-        None if is_optional_variant(&scrutinee_val, ctx) => {
-            return Err(InterpError::TypeError {
-                msg: format!(
-                    "match at {}:{}: the scrutinee is an Optional variant but carries no inferred type, so which arms see its present value (v1.compiler.infer optional_match_arm_sees_present_value) cannot be read",
-                    node.span.file, node.span.start
-                ),
-            });
-        }
-        None => None,
-    };
-    let absent_arm_index = crate::v1_compiler_infer::match_unguarded_absent_arm_index(arms.clone());
+    if !facts.typed && is_optional_variant(&scrutinee_val, ctx) {
+        return Err(InterpError::TypeError {
+            msg: format!(
+                "match at {}:{}: the scrutinee is an Optional variant but carries no inferred type, so which arms see its present value (v1.compiler.infer optional_match_arm_sees_present_value) cannot be read",
+                node.span.file, node.span.start
+            ),
+        });
+    }
     // A host integer has no constructors here. A carrier realized as the kernel integer
     // (std.literal_elaboration KernelGrounding) has every constructor pattern folded to integer
     // form by v1.compiler.infer ground_kernel_views before this tree is evaluated, so a
     // constructor arm over an integer subject means that fold did not run on it. No arm could
     // match and a later wildcard would take the value silently, so this refuses, located.
     if let Value::Int(_) = &scrutinee_val {
-        if let Some(name) = arms
-            .iter()
-            .find_map(|arm| match &*arm_pattern(arm.clone()) {
-                // The optional and witness carriers ARE matched against a raw integer payload
-                // (their value-or-Null representation), so their constructors are not this case.
-                // The exemption is keyed on the pattern's PARENT carrier, the same key match_pattern's
-                // raw-unwrap arms use to accept such a payload, so it admits exactly the patterns those
-                // arms answer; a user coproduct with a variant spelled Some or Holds still refuses
-                // (review 73985). A DeclarationRef on the pattern is the next rung; see the seed-growth
-                // row gunbc.kernel_grounding_interpreter_seed_growth.
-                MatchPattern::VariantPattern {
-                    name, parent_enum, ..
-                } if !kernel_raw_payload_constructor(name, parent_enum.as_ref()) => {
-                    Some(name.to_string())
-                }
-                _ => None,
-            })
-        {
+        if let Some(name) = facts.patterns.iter().find_map(|pattern| match &**pattern {
+            // The optional and witness carriers ARE matched against a raw integer payload
+            // (their value-or-Null representation), so their constructors are not this case.
+            // The exemption is keyed on the pattern's PARENT carrier, the same key match_pattern's
+            // raw-unwrap arms use to accept such a payload, so it admits exactly the patterns those
+            // arms answer; a user coproduct with a variant spelled Some or Holds still refuses
+            // (review 73985). A DeclarationRef on the pattern is the next rung; see the seed-growth
+            // row gunbc.kernel_grounding_interpreter_seed_growth.
+            MatchPattern::VariantPattern {
+                name, parent_enum, ..
+            } if !kernel_raw_payload_constructor(name, parent_enum.as_ref()) => {
+                Some(name.to_string())
+            }
+            _ => None,
+        }) {
             return Err(InterpError::TypeError {
                 msg: format!(
                     "match at {}:{}: the constructor pattern `{}` is matched against a host integer; a kernel-grounded carrier's patterns are folded to integers before evaluation (v1.compiler.infer ground_kernel_views), and this one was not",
@@ -10728,16 +10821,8 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
     }
 
     for (arm_index, arm) in arms.iter().enumerate() {
-        let pattern = arm_pattern(arm.clone());
-        let sees_present_value = scrutinee_type.as_ref().is_some_and(|ty| {
-            crate::v1_compiler_infer::optional_match_arm_sees_present_value(
-                ty.clone(),
-                pattern.clone(),
-                arm_index as i64,
-                absent_arm_index,
-            )
-        });
-        let arm_value = if sees_present_value {
+        let pattern = &facts.patterns[arm_index];
+        let arm_value = if facts.sees_present_value[arm_index] {
             match optional_present_payload(&scrutinee_val, ctx)? {
                 Some(payload) => payload,
                 None => continue,
@@ -10745,7 +10830,7 @@ fn eval_match(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
         } else {
             scrutinee_val.clone()
         };
-        let matched = match_pattern(&pattern, &arm_value, ctx);
+        let matched = match_pattern(pattern, &arm_value, ctx);
         if let Some(detail) = ctx.variant_realization_refusal.borrow_mut().take() {
             return Err(InterpError::VariantRealizationRefused { detail });
         }
@@ -11975,6 +12060,40 @@ fn native_variant_reading(
     }
 }
 
+/// A field binding's authored name and its interned symbol. The name is the binding node's own
+/// (`field_binding_name_at`), so it is sliced from the source once per node rather than once per
+/// attempted match arm, and the symbol a field read keys on is interned with it.
+struct FieldBindingName {
+    text: String,
+    sym: Symbol,
+}
+
+impl FieldBindingName {
+    fn as_str(&self) -> &str {
+        self.text.as_str()
+    }
+}
+
+fn field_binding_name_cached(ctx: &InterpContext, fb: &Rc<Node>) -> Rc<FieldBindingName> {
+    let key = Rc::as_ptr(fb) as usize;
+    let hit = ctx.field_binding_names.borrow().get(&key).cloned();
+    if let Some(name) = hit {
+        return name;
+    }
+    let text = field_binding_name_at(fb.clone(), ctx.source_indices.clone());
+    let name = Rc::new(FieldBindingName {
+        sym: ctx.sym(&text),
+        text,
+    });
+    ctx.field_binding_names_keepalive
+        .borrow_mut()
+        .push(fb.clone());
+    ctx.field_binding_names
+        .borrow_mut()
+        .insert(key, name.clone());
+    name
+}
+
 fn match_pattern(
     pattern: &MatchPattern,
     value: &Value,
@@ -12081,19 +12200,16 @@ fn match_pattern(
                             variant_name,
                             ..
                         } => {
-                            if !coproduct_arm_name_matches(resolve_sym(*variant_name), name.clone())
-                            {
+                            if !coproduct_arm_name_matches(variant_name.0, name) {
                                 None
                             } else if let Some(parent) = parent_enum.as_ref() {
-                                if coproduct_parent_spellings_match(
-                                    ctx,
-                                    resolve_sym(*type_name),
-                                    parent,
-                                ) || variant_arm_is_declared_in_coproduct(
-                                    ctx,
-                                    *variant_name,
-                                    parent,
-                                ) {
+                                if coproduct_parent_spellings_match(ctx, type_name.0, parent)
+                                    || variant_arm_is_declared_in_coproduct(
+                                        ctx,
+                                        *variant_name,
+                                        parent,
+                                    )
+                                {
                                     Some(HashMap::new())
                                 } else {
                                     None
@@ -12138,23 +12254,18 @@ fn match_pattern(
                             return Some(bindings);
                         }
                         if let Some(parent) = parent_enum.as_ref() {
-                            if !coproduct_parent_spellings_match(
-                                ctx,
-                                resolve_sym(*type_name),
-                                parent,
-                            ) {
+                            if !coproduct_parent_spellings_match(ctx, type_name.0, parent) {
                                 return None;
                             }
                         }
-                        if !coproduct_arm_name_matches(resolve_sym(*variant_name), name.clone()) {
+                        if !coproduct_arm_name_matches(variant_name.0, name) {
                             return None;
                         }
                         let mut bindings = HashMap::new();
                         for fb in field_bindings.iter() {
-                            let field_name =
-                                field_binding_name_at(fb.clone(), ctx.source_indices.clone());
+                            let field_name = field_binding_name_cached(ctx, fb);
                             let fb_pat = field_binding_pattern(fb.clone());
-                            let field_val = fields_get(fields, ctx.sym(&field_name))
+                            let field_val = fields_get(fields, field_name.sym)
                                 .cloned()
                                 .unwrap_or(Value::Null);
                             let sub_bindings = match_pattern(&fb_pat, &field_val, ctx)?;
@@ -12173,10 +12284,9 @@ fn match_pattern(
                         }
                         let mut bindings = HashMap::new();
                         for fb in field_bindings.iter() {
-                            let field_name =
-                                field_binding_name_at(fb.clone(), ctx.source_indices.clone());
+                            let field_name = field_binding_name_cached(ctx, fb);
                             let fb_pat = field_binding_pattern(fb.clone());
-                            let field_val = fields_get(fields, ctx.sym(&field_name))
+                            let field_val = fields_get(fields, field_name.sym)
                                 .cloned()
                                 .unwrap_or(Value::Null);
                             let sub_bindings = match_pattern(&fb_pat, &field_val, ctx)?;
@@ -12199,10 +12309,7 @@ fn match_pattern(
                                 let head = items[0].clone();
                                 let mut bindings = HashMap::new();
                                 for fb in field_bindings.iter() {
-                                    let field_name = field_binding_name_at(
-                                        fb.clone(),
-                                        ctx.source_indices.clone(),
-                                    );
+                                    let field_name = field_binding_name_cached(ctx, fb);
                                     let fb_pat = field_binding_pattern(fb.clone());
                                     // THE TAIL IS BUILT ONLY FOR A PATTERN THAT CONSUMES IT. A
                                     // wildcard binds nothing, so skipping it changes no binding;
@@ -12248,10 +12355,7 @@ fn match_pattern(
                                     let head = char_value(c);
                                     let mut bindings = HashMap::new();
                                     for fb in field_bindings.iter() {
-                                        let field_name = field_binding_name_at(
-                                            fb.clone(),
-                                            ctx.source_indices.clone(),
-                                        );
+                                        let field_name = field_binding_name_cached(ctx, fb);
                                         let fb_pat = field_binding_pattern(fb.clone());
                                         // The same laziness as the native-list arm above: the
                                         // rest of the string is copied only for a pattern that
@@ -12282,8 +12386,7 @@ fn match_pattern(
                     {
                         let mut bindings = HashMap::new();
                         for fb in field_bindings.iter() {
-                            let field_name =
-                                field_binding_name_at(fb.clone(), ctx.source_indices.clone());
+                            let field_name = field_binding_name_cached(ctx, fb);
                             let fb_pat = field_binding_pattern(fb.clone());
                             let field_val = match field_name.as_str() {
                                 "diagnostic" => native_map_absent_diagnostic_value(ctx),
@@ -13732,6 +13835,15 @@ fn eval_recompute_key(
     fn_node: &Rc<Node>,
     args: &[(Option<String>, Value)],
 ) -> Option<EvalRecomputeKey> {
+    // A closure argument has no sound identity, so the key is None whatever the other arguments
+    // hash to. Asking that first matters for cost, not for the answer: hashing walks every
+    // composite argument that is not already memoized by pointer, and a recursion over a list
+    // (std.algebra zip_map: `zip_map(a: tail, b: tail, f: f)`) hands each level a FRESH tail, so
+    // walking it before reaching `f` made every level O(n) and the recursion O(n^2) only to
+    // answer None.
+    if args.iter().any(|(_, v)| matches!(v, Value::Closure { .. })) {
+        return None;
+    }
     let mut memo = ctx.eval_recompute_hash_memo.borrow_mut();
     let interner = ctx.symbols.borrow();
     let mut keys = Vec::with_capacity(args.len());
@@ -13742,6 +13854,61 @@ fn eval_recompute_key(
         fn_ptr: Rc::as_ptr(fn_node) as usize,
         args: keys,
     })
+}
+
+#[cfg(test)]
+mod eval_recompute_key_closure_first_tests {
+    use std::rc::Rc;
+
+    use im::{vector as im_vec, HashMap};
+
+    use crate::v1_compiler_infer_items::ResolvedGraph;
+    use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind};
+
+    use super::{eval_recompute_key, list_value, Env, ExecutionMode, InterpContext, Value};
+
+    fn fresh_ctx() -> InterpContext {
+        let graph = ResolvedGraph {
+            modules: Rc::new(im_vec![]),
+            item_registry: Rc::new(HashMap::new()),
+            item_leaf_owner_modules: Rc::new(HashMap::new()),
+            diagnostics: Rc::new(im_vec![]),
+        };
+        InterpContext::new(&graph, Rc::new(HashMap::new()), ExecutionMode::Hermetic)
+    }
+
+    fn node() -> Rc<crate::v1_std_core::Node> {
+        make_expr_error_node(
+            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
+            ExprErrorKind::InternalExprError,
+            "unused".to_string(),
+            no_span(),
+        )
+    }
+
+    // A recursion over a list hands every level a FRESH tail beside the same closure
+    // (std.algebra zip_map). A key that walks the tail before it reaches the closure answers None
+    // only after an O(n) hash, so the recursion is O(n^2) for nothing. RED: hash the arguments in
+    // order again and the memo below is no longer empty -- the list was walked to reach None.
+    #[test]
+    fn a_closure_argument_answers_no_key_without_hashing_the_others() {
+        let ctx = fresh_ctx();
+        let tail = list_value((0..64).map(Value::Int).collect::<Vec<_>>());
+        let f = Value::Closure {
+            params: vec![],
+            body: node(),
+            env: Env::empty(),
+        };
+        let args = vec![(None, tail.clone()), (None, f)];
+        assert!(eval_recompute_key(&ctx, &node(), &args).is_none());
+        assert!(
+            ctx.eval_recompute_hash_memo.borrow().is_empty(),
+            "the list was hashed although the closure already made the key absent"
+        );
+        // Control: the same list with no closure beside it is keyed, and hashing it fills the memo.
+        assert!(eval_recompute_key(&ctx, &node(), &[(None, tail)]).is_some());
+        assert!(!ctx.eval_recompute_hash_memo.borrow().is_empty());
+    }
 }
 
 /// THE SAME KEY, BUT TOLERATING UNKEYABLE POSITIONS. Where `eval_recompute_key` answers `None` if
