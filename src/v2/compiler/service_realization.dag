@@ -1,6 +1,7 @@
 module v2.compiler.service_realization
 
 import std.fidelity { TransportClass, LocalDirect, ShellLocal, FileBoundary, RestNetwork, InterfaceStub, Unknown }
+import std.integer { int_to_decimal_string }
 import extdeps.ietf.http_semantics { HttpStatusClass, Informational, Successful, Redirection, ClientError, ServerError, http_status_class_digit }
 import extdeps.transports.shell_declared { ShellArgvContract, ShellExitCode, ShellExitNonzero, ShellExitPattern, ShellStringTemplateContract, ShellFileStdinContract, shell_binding_field_contract, shell_binding_field_of_key, shell_exit_nonzero_spelling, shell_output_channel_of_key }
 import extdeps.transports.rest_declared { RestOtherContract, RestResponseStatus, RestStatusClass, RestStatusCode, RestStringTemplateContract, rest_binding_field_contract, rest_binding_field_of_key }
@@ -145,10 +146,25 @@ fn declared_transport_admits_wire_key(kind: DeclaredTransport, key: String) -> B
   }
 }
 
+// The "Nxx" spelling of a status class from its leading digit (RFC 9110 section 15): the digit's
+// canonical decimal rendering via the declared std.integer::int_to_decimal_string conversion,
+// suffixed with `xx`, interned as a Symbol. This is the single source of the "Nxx" spelling. It is
+// shared by http_status_class_label and the body-lowering status-class atom
+// (v2.compiler.body_lowering_fold.body_lower_status_class_atom_optional), which previously forked
+// the same shape using the undeclared bare stringify `to_string` (gunbc.design_argument::
+// closed_grounded_substrate: a bare stringify is the undeclared conversion the grounded substrate
+// rules out; int_to_decimal_string is the declared one). The digit is rendered verbatim -- NO
+// restriction is added on which digits are accepted, so behavior is unchanged (7 still yields "7xx").
+// int_to_decimal_string returns the kernel host String, the same carrier the bare to_string produced,
+// so this is not a text crossing and needs no unfold.
+fn status_class_label_of_digit(digit: Int) -> Symbol {
+  symbol_intern_lexeme(lexeme: concat(int_to_decimal_string(value: digit), "xx"))
+}
+
 // A response class spelled as its leading digit then `xx` (RFC 9110 section 15), projected from the
 // class so the spelling has one source.
 fn http_status_class_label(class: HttpStatusClass) -> Symbol {
-  symbol_intern_lexeme(lexeme: concat(to_string(http_status_class_digit(class: class)), "xx"))
+  status_class_label_of_digit(digit: http_status_class_digit(class: class))
 }
 
 fn http_status_class_of_label(label: Symbol) -> Optional<HttpStatusClass> {
