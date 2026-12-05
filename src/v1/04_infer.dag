@@ -71,7 +71,7 @@ import v1.std.core { leaf_node_with_span, make_pattern_binder_declaration_node, 
   ErrorNode, make_error_node, is_error_diagnostic, is_interpreter_blocking_diagnostic, diagnostic_to_span,
   AlgebraApplicationEvidenceUnavailable,
   FrontierOccurrenceKey, diagnostic_frontier_occurrence_key,
-  InternalError, TypeMismatch, UnresolvedType, UnresolvedQualifiedReference, TypeParameterInValuePosition, TextRepresentationUnidentifiedAtBoundary, VariantCollision, SoleConstructorViolation, OptionalCastNotEliminated, BareNoneNotAdmittedByFieldType, ConstructorCallAdmissionRefused, UnresolvedType, FieldNotFound, MethodNotFound, MethodExistenceUndecided, MethodExistenceFrontierAdmitted, ReceiverTypeUnestablished, FrontierOccurrenceBudgetExceeded, MissingField, AmbiguousReference, ServiceConfigReferenceJudgmentDeferred, UnlistedVariantValueUse, TextCrossingHasNoImplicitRoute, KernelMintShapeMismatch, RefinementCastRefused,
+  InternalError, TypeMismatch, UnresolvedType, UnresolvedQualifiedReference, DuplicateDeclaration, TypeParameterInValuePosition, TextRepresentationUnidentifiedAtBoundary, VariantCollision, SoleConstructorViolation, OptionalCastNotEliminated, BareNoneNotAdmittedByFieldType, ConstructorCallAdmissionRefused, UnresolvedType, FieldNotFound, MethodNotFound, MethodExistenceUndecided, MethodExistenceFrontierAdmitted, ReceiverTypeUnestablished, FrontierOccurrenceBudgetExceeded, MissingField, AmbiguousReference, ServiceConfigReferenceJudgmentDeferred, UnlistedVariantValueUse, TextCrossingHasNoImplicitRoute, KernelMintShapeMismatch, RefinementCastRefused,
   CallArgumentNameUnknown, CallPositionalSurplus, CallPositionalDeficit, CallNamedArgOnFunctionValue, CallArgumentDuplicate,
   EqualityOnFunctionMember, EqualityMemberUnjudgeable, EqualityOnInadmissibleType, EqualityOptionalityMismatch, EqualityInstantiationBlindGenericSite, CollectionKeyReachesEqualityRoute,
   TypeArgumentArityMismatch,
@@ -4278,7 +4278,7 @@ fn equality_argument_by_target(n: Node, scope: InferScope, depth: Int) -> Bool {
                 false
               } else if (peeled.connective == Conj || peeled.connective == Disj) {
                 peeled.children |> all(k => equality_argument_by_target(n: child_type_node(ch: k), scope: scope, depth: depth + 1))
-              } else if is_kernel_type(name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: peeled))) {
+              } else if resolved_node_is_kernel_identity_for_name(node: peeled, name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: peeled))) {
                 equality_arguments_by_target(arguments: peeled.children, scope: scope, depth: depth + 1)
               } else {
                 match map_get(equality_extensional_container_rows, qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: peeled))) {
@@ -5923,8 +5923,14 @@ fn product_at_scalar_declared_type(declared: Node, produced: Node, scope: InferS
 // `if`-condition over-refusal that pinned the produced-side guard, and the controls that pin them) are in
 // #gunbc.recurring_failure_mode.declared_type_wall_keyed_on_the_value_being_a_kernel::declared_type_wall_keyed_on_the_value_being_a_kernel.
 fn declared_head_is_kernel_scalar_by_name(declared: Node, scope: InferScope) -> Bool {
-  is_kernel_type(name: qualified_last_segment(name: authored_name_at(
-    source_indices: scope.type_env.source_indices, node: declared)))
+  // Exact kernel identity (declaration-identity-switchover): the head is a kernel scalar only
+  // when its resolved node carries the kernel-mint span for that spelling
+  // (resolved_node_is_kernel_identity_for_name). A match on the last segment alone never makes a
+  // reference a kernel name -- `other.m.String` is not kernel String -- while a full path that
+  // resolves to a kernel name's own home is.
+  resolved_node_is_kernel_identity_for_name(
+    node: declared,
+    name: qualified_last_segment(name: authored_name_at(source_indices: scope.type_env.source_indices, node: declared)))
 }
 
 // THE ARM ASSERTS A ROUTE CLAIM, SO THE ROUTE AUTHORITIES DECIDE IT. A refusal here says "a different
@@ -19973,7 +19979,7 @@ fn census_upgrade_sig_binding(binding: TypeBinding, module_path: String, census:
         let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: tp_names, source_indices: source_indices)
         let ret_result = resolve_node(n: raw_ret, env: env, module_name: module_path)
         if (ret_result.diagnostics |> count) == 0 {
-          let preserved = preserve_nominal_brand_on_resolve(identity: raw_ret, structural: ret_result.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw_ret), source_indices: source_indices)
+          let preserved = preserve_nominal_brand_on_resolve(identity: raw_ret, structural: ret_result.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw_ret), source_indices: source_indices, env: env)
           TypeBinding {
             name: binding.name,
             resolved: node_with_inferred(n: node, inferred: Present { value: Resolved { node: preserved } }),
@@ -20076,7 +20082,7 @@ fn census_upgrade_type_expr(raw: Node, env: TypeEnv, module_path: String, source
   } else {
     let r = resolve_node(n: raw, env: env, module_name: module_path)
     if (r.diagnostics |> count) == 0 {
-      preserve_nominal_brand_on_resolve(identity: raw, structural: r.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw), source_indices: source_indices)
+      preserve_nominal_brand_on_resolve(identity: raw, structural: r.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw), source_indices: source_indices, env: env)
     } else { raw }
   }
 }
@@ -20176,6 +20182,67 @@ fn build_symbol_index_census_nodes(module_nodes: List<Node>, source_indices: Map
   let raw = build_symbol_index_census_raw_nodes(module_nodes: module_nodes, source_indices: source_indices)
   census_with_resolved_fn_sigs(index: raw, source_indices: source_indices)
 }
+
+// THE ONE FULL-PATH INDEX REFUSES A PATH TWO PROVIDERS CLAIM, BEFORE ANYTHING READS IT
+// (gunbc.design_ruling::full_path_is_read_directly_2026_12_01; full-path-direct-read first_slice). The
+// resolve-time DuplicateDeclaration (v1.compiler.resolve) guards two declarations of one name WITHIN a
+// module; it cannot see two files that share a module-header path, whose declarations the census merges
+// under one qualified key. This pass reads the same (module-header, item) pairs the census folds and
+// refuses, located, any full path held by two DISTINCT declarations. A re-insert of the same declaration
+// (identical span) is one provider, not two, so namespace/shortcut aliases that point at an existing
+// declaration do not read as a collision.
+type ProviderEntry {
+  module_path: String
+  name: String
+  span: SourceSpan
+}
+
+fn provider_identity(e: ProviderEntry) -> String {
+  concat(e.span.file, ":", to_string(value: e.span.start))
+}
+
+fn provider_errors_for(providers: Map<String, List<ProviderEntry>>, path: String) -> List<ErrorNode> {
+  let xs = match map_get(providers, path) { Present { value: v } => v Absent => [] }
+  xs |> map(p => make_error_node(
+    diagnostic: DuplicateDeclaration { module_name: p.module_path, name: p.name, span: p.span },
+    module_name: p.module_path
+  ))
+}
+
+fn has_two_distinct_providers(xs: List<ProviderEntry>) -> Bool {
+  match xs |> first {
+    Absent => false
+    Present { value: h } => xs |> any(p => provider_identity(e: p) != provider_identity(e: h))
+  }
+}
+
+fn census_duplicate_provider_diagnostics(module_nodes: List<Node>, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+  let providers = fold(module_nodes, init: empty_map(), f: (acc, module_node) =>
+    let module_path = authored_name_at(source_indices: source_indices, node: module_node)
+    fold(module_items(n: module_node), init: acc, f: (a, item) =>
+      let name = authored_name_at(source_indices: source_indices, node: item)
+      if name == "" || contains(name, ".") {
+        a
+      } else {
+        let path = concat(module_path, ".", name)
+        let entry = ProviderEntry { module_path: module_path, name: name, span: item.span }
+        match map_get(a, path) {
+          Absent => map_insert(a, path, [entry])
+          Present { value: xs } => map_insert(a, path, list_push(xs, entry))
+        }
+      }
+    )
+  )
+  map_keys(providers)
+    |> filter(path =>
+      match map_get(providers, path) {
+        Absent => false
+        Present { value: xs } => has_two_distinct_providers(xs: xs)
+      }
+    )
+    |> flat_map(path => provider_errors_for(providers: providers, path: path))
+}
+
 
 // Fill composition overlays the CLOSURE onto the shared underlay, never the reverse. Both
 // directions denote the same map (union of key sets, closure wins the intersection); only the cost
@@ -22715,7 +22782,7 @@ fn topo_resolve_types(
           let pre = binding.resolved
           let result = resolve_node(n: pre, env: env, module_name: module_name)
           let resolved = preserve_nominal_brand_on_resolve(
-            identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices)
+            identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices, env: env)
           let updated_binding = TypeBinding { name: name, resolved: resolved, provenance: SubValueUnknown, alias_rhs: alias_rhs_reference(pre: pre, env: env) }
           bindings_accum_insert(acc: acc, ident: ident, updated_binding: updated_binding, parents: env.parents, source_indices: env.source_indices, result_diagnostics: result.diagnostics)
         Absent => acc
@@ -22734,7 +22801,7 @@ fn topo_resolve_types(
         let pre = binding.resolved
         let result = resolve_node(n: pre, env: env, module_name: module_name)
         let resolved = preserve_nominal_brand_on_resolve(
-          identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices)
+          identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices, env: env)
         let updated_binding = TypeBinding { name: name, resolved: resolved, provenance: SubValueUnknown, alias_rhs: alias_rhs_reference(pre: pre, env: env) }
         bindings_accum_insert(acc: acc, ident: ident, updated_binding: updated_binding, parents: env.parents, source_indices: env.source_indices, result_diagnostics: result.diagnostics)
       Absent => acc
@@ -23301,7 +23368,7 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
     graph: TypedGraph {
       modules: modules,
       item_registry: analysed_registry,
-      diagnostics: concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(realization: realization, provider_roots: provider_roots, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices))
+      diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: graph.modules |> map(rm => rm.module), source_indices: source_indices), concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(realization: realization, provider_roots: provider_roots, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices)))
     },
     provider_demands: group_provider_demands(demands: flat_map(demand_chunks, c => c))
   }
