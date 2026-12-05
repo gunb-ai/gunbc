@@ -102,7 +102,6 @@ import std.fabric_storage {
   FabricObjectFetched,
   FabricObjectGetRefused,
   fabric_object_ref_wire,
-  fabric_object_ref_of,
   fabric_storage_fault_wire,
 }
 import gunbc.fabric.fabric_storage_file_store {
@@ -111,7 +110,7 @@ import gunbc.fabric.fabric_storage_file_store {
   fabric_storage_file_put,
 }
 import std.algebra { trim }
-import extdeps.crypto.hash { Digest, HashAlgorithm, Sha256, Sha512, sha256_digest, sha256sum_line_digest }
+import extdeps.crypto.hash { Digest, HashAlgorithm, sha256_digest, sha256sum_line_digest }
 import std.judgment_contract { length_prefixed_encode }
 import product.fabric.work { SourceManifestRef }
 
@@ -568,19 +567,23 @@ fn capture_source_snapshot(
   }
 }
 
-// ── THE MANIFEST'S IDENTITY, DERIVED WITHOUT A STORE ─────────────────────────────────────────
+// ── THE ADMITTED SOURCE LIST, WITHOUT A STORE ────────────────────────────────────────────────
 //
-// A source manifest's ref is a function of (composition, the files' directory, name and bytes) and of
-// nothing else: not where a file was READ from, not which commit or worktree it came from. Both
-// producers of a work's source -- a clean Git tree and a dirty worker worktree -- therefore call THIS
-// function over what they read, and equal bytes under an equal composition mint one ref whichever
-// adapter listed them. Entries are put in path order, the same order capture_source_snapshot stores
-// them in, and both build the manifest body with the one snapshot_manifest_object. THE DERIVED REF IS
-// AN IDENTITY MANIFEST OF DIGESTS, NOT THE STORED CAPTURE'S REF: capture stores file bytes as leaves,
-// this function leaves a digest per file (snapshot_digest_leaf_body), so the two refs are different
-// values by design and the derived one does not carry the bytes. Moving bytes to an executor is the
-// snapshot/transport obligation of PRs 5 and 7 (gunbc.plans.durable_work_program_boundaries), and any
-// claim relating a stored capture to a derived identity is owed to that wet route.
+// Which file lists a work's source may be: every path relative, inside the declared composition, and
+// no path twice. Both producers of a work's source -- a clean Git tree and a dirty worker worktree --
+// pass what they read through THIS rule, so equal lists under an equal composition are admitted alike
+// whichever adapter listed them. The work's IDENTITY over an admitted list is
+// gunbc.compute.work_provider_local compute_source_digest (a length-prefixed SHA-256 of composition,
+// count, and each path, digest algorithm and digest in path order), and that is the only identity a
+// request carries.
+//
+// THIS FUNCTION USED TO DERIVE A SECOND ONE, and nothing read it. It built a FabricObjectRef per file
+// (three content hashes: name leaf, digest leaf, entry) and a manifest ref over them, and its one
+// consumer bound that ref to `_`. Two identities for one fact is the single-authority fork, and the
+// unread one cost three hashes per declared file on every compute request (most of the restricted
+// compile route's keying time), so it is no longer derived. Moving bytes to an executor remains the
+// snapshot/transport obligation of PRs 5 and 7 (gunbc.plans.durable_work_program_boundaries), where
+// capture_source_snapshot stores the bytes it moves.
 //
 // A NEW UNTRACKED FILE IS IN THE IDENTITY BY THE SAME ROUTE as a tracked one: the inclusion list is
 // the requester's, and this function has no notion of tracked. An absent file is therefore a
@@ -591,21 +594,14 @@ fn source_manifest_ref(manifest: FabricObjectRef) -> SourceManifestRef {
 }
 
 // A SOURCE FILE ENTERS THE IDENTITY BY THE DIGEST OF ITS BYTES, never by the bytes. The kind of file
-// (empty, binary, text) is therefore not a case: every file is one leaf, so equal bytes are one leaf
-// under any path or adapter, the identity's size is independent of the source's, and an empty or
-// non-UTF-8 file is an ordinary member. The leaf body names the digest's algorithm
-// (snapshot_digest_leaf_body), so a later family is a distinct leaf, never a silent re-key.
+// (empty, binary, text) is therefore not a case: equal bytes are one digest under any path or adapter,
+// the identity's size is independent of the source's, and an empty or non-UTF-8 file is an ordinary
+// member. The identity names the digest's algorithm (compute_source_digest), so a later family is a
+// distinct identity, never a silent re-key.
 type SnapshotSourceFile {
   directory: NonEmptyStr
   name: NonEmptyStr
   digest: Digest
-}
-
-fn snapshot_digest_leaf_body(digest: Digest) -> NonEmptyStr {
-  match digest.algorithm {
-    Sha256 => join(["sha256:", digest.hex as String], "") as NonEmptyStr
-    Sha512 => join(["sha512:", digest.hex as String], "") as NonEmptyStr
-  }
 }
 
 fn snapshot_source_file_path(file: SnapshotSourceFile) -> String {
@@ -633,21 +629,13 @@ fn snapshot_identity_refusal_detail(cause: SnapshotIdentityRefusal) -> String {
 }
 
 type SnapshotIdentity
-  = SnapshotIdentified { manifest: FabricObjectRef, files: Int, composition: String }
+  = SnapshotIdentified { files: Int, composition: String }
   | SnapshotIdentityRefused { cause: SnapshotIdentityRefusal }
 
 type SnapshotIdentityAcc {
-  entries: List<FabricObjectRef>
+  admitted: Int
   last: String?
   refusal: SnapshotIdentityRefusal?
-}
-
-fn snapshot_identity_entry_ref(file: SnapshotSourceFile) -> FabricObjectRef {
-  fabric_object_ref_of(object: snapshot_entry_object(
-    name: fabric_object_ref_of(object: snapshot_leaf_object(body: file.name)),
-    content: fabric_object_ref_of(object: snapshot_leaf_object(body: snapshot_digest_leaf_body(digest: file.digest))),
-    directory: file.directory,
-  ))
 }
 
 fn snapshot_identity_step(composition: SourceComposition, acc: SnapshotIdentityAcc, file: SnapshotSourceFile) -> SnapshotIdentityAcc {
@@ -657,17 +645,17 @@ fn snapshot_identity_step(composition: SourceComposition, acc: SnapshotIdentityA
       let path = snapshot_source_file_path(file: file)
       match admit_relative_source_path(text: path) {
         RelativePathRefused { text: t, cause: c } =>
-          SnapshotIdentityAcc { entries: acc.entries, last: acc.last, refusal: Present { value: SnapshotIdentityPathRefused { cause: SnapshotPathNotRelative { path: t, cause: c } } } }
+          SnapshotIdentityAcc { admitted: acc.admitted, last: acc.last, refusal: Present { value: SnapshotIdentityPathRefused { cause: SnapshotPathNotRelative { path: t, cause: c } } } }
         RelativePathAdmitted { path: relative } =>
           if !snapshot_path_inside_composition(composition: composition, path: relative) {
-            SnapshotIdentityAcc { entries: acc.entries, last: acc.last, refusal: Present { value: SnapshotIdentityPathRefused { cause: SnapshotPathOutsideComposition {
+            SnapshotIdentityAcc { admitted: acc.admitted, last: acc.last, refusal: Present { value: SnapshotIdentityPathRefused { cause: SnapshotPathOutsideComposition {
               path: path,
               composition: source_composition_wire(composition: composition) as String,
             } } } }
           } else if acc.last == Present { value: path } {
-            SnapshotIdentityAcc { entries: acc.entries, last: acc.last, refusal: Present { value: SnapshotIdentityDuplicatePath { path: path } } }
+            SnapshotIdentityAcc { admitted: acc.admitted, last: acc.last, refusal: Present { value: SnapshotIdentityDuplicatePath { path: path } } }
           } else {
-            SnapshotIdentityAcc { entries: concat(acc.entries, [snapshot_identity_entry_ref(file: file)]), last: Present { value: path }, refusal: none }
+            SnapshotIdentityAcc { admitted: acc.admitted + 1, last: Present { value: path }, refusal: none }
           }
       }
     }
@@ -677,15 +665,14 @@ fn snapshot_identity_step(composition: SourceComposition, acc: SnapshotIdentityA
 fn snapshot_manifest_identity(composition: SourceComposition, files: List<SnapshotSourceFile>) -> SnapshotIdentity {
   match fold(
     files |> sort_by(f => snapshot_source_file_path(file: f)),
-    init: SnapshotIdentityAcc { entries: [] as List<FabricObjectRef>, last: none, refusal: none },
+    init: SnapshotIdentityAcc { admitted: 0, last: none, refusal: none },
     f: fn(acc, file) { snapshot_identity_step(composition: composition, acc: acc, file: file) },
   ) {
-    SnapshotIdentityAcc { entries: entries, last: _, refusal: refusal } =>
+    SnapshotIdentityAcc { admitted: admitted, last: _, refusal: refusal } =>
       match refusal {
         Present { value: cause } => SnapshotIdentityRefused { cause: cause }
         Absent => SnapshotIdentified {
-          manifest: fabric_object_ref_of(object: snapshot_manifest_object(entries: entries, composition: composition)),
-          files: count(entries),
+          files: admitted,
           composition: source_composition_wire(composition: composition) as String,
         }
       }
