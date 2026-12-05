@@ -597,8 +597,9 @@ test fn the_unit_names_itself_before_any_check() -> Bool {
 
 // ── HOW MANY BUILDS AT ONCE ─────────────────────────────────────────────────────────────────────────
 //
-// THE DERIVATION AT ITS OWN INTERFACE, over supplied values: the approved limits (6 GiB, 8 threads), a
-// 192 GiB pool, a serving residency of 9,649,573,888 bytes and a 72-thread budget. Memory fits 12
+// THE DERIVATION AT ITS OWN INTERFACE, over supplied values: one build's limits (6 GiB, 8 threads, the
+// final limits of 2026-12-04, supplied here rather than read from the approved row so the derivation's
+// discrimination does not move with a provisional row), a 192 GiB pool, a serving residency of 9,649,573,888 bytes and a 72-thread budget. Memory fits 12
 // (205,728,933,478 bytes of room over a 16,501,456,891-byte footprint), CPU fits 8 (72 threads over 9 a
 // request), so the count is 8. RED: the CPU axis binds -- with twice the threads the same pool runs 12,
 // memory's count, and with no CPU axis a count would have been 12 for a host that can run 8.
@@ -613,15 +614,25 @@ fn w_approved() -> RestrictedCompileLimits {
 }
 data w_serving_measured: ByteSize = byte_size(count: 9649573888)
 
+// ONE BUILD'S LIMITS AS A SUPPLIED VALUE: 6 GiB, 8 threads.
+fn w_limits_6gib() -> RestrictedCompileLimits {
+  RestrictedCompileLimits { memory: byte_size(count: 6442450944), cpu: hardware_thread_count(count: 8), tasks: 42, command_seconds: 707, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) }
+}
+
+// THE COUNT UNDER THE APPROVED ROW: what every host-row claim below must reach by its real route.
 fn w_concurrency(pool: ByteSize, threads: Nat) -> RestrictedCompileConcurrency {
   restricted_compile_concurrency_of(limits: w_approved(), pool: pool, serving_residency: w_serving_measured, cpu_budget: hardware_thread_count(count: threads))
 }
 
+fn w_concurrency_6gib(pool: ByteSize, threads: Nat) -> RestrictedCompileConcurrency {
+  restricted_compile_concurrency_of(limits: w_limits_6gib(), pool: pool, serving_residency: w_serving_measured, cpu_budget: hardware_thread_count(count: threads))
+}
+
 test fn the_count_is_the_smaller_of_the_memory_and_cpu_fits() -> Bool {
-  let c = w_concurrency(pool: w_pool_192gib, threads: 72)
-  let wide = w_concurrency(pool: w_pool_192gib, threads: 144)
-  let small = w_concurrency(pool: byte_size(count: 32000000000), threads: 72)
-  let tiny = w_concurrency(pool: byte_size(count: 400000000), threads: 72)
+  let c = w_concurrency_6gib(pool: w_pool_192gib, threads: 72)
+  let wide = w_concurrency_6gib(pool: w_pool_192gib, threads: 144)
+  let small = w_concurrency_6gib(pool: byte_size(count: 32000000000), threads: 72)
+  let tiny = w_concurrency_6gib(pool: byte_size(count: 400000000), threads: 72)
   byte_size_count(b: c.footprint) == 16501456891 && hardware_thread_count_value(t: c.threads) == 9
     && c.memory_fit == 12 && c.cpu_fit == 8 && c.slots == 8
     // RED: more threads let memory bind; a smaller pool binds on memory; a pool that cannot keep its
@@ -631,12 +642,17 @@ test fn the_count_is_the_smaller_of_the_memory_and_cpu_fits() -> Bool {
 
 // THE HOST'S OWN ROWS REACH THE SAME DERIVATION (the pairing obligation): butch's ruled pool, its measured
 // serving residency and its surveyed threads give the supplied values above, so the count every consumer
-// reads -- the ledger's seats, the socket, both slices -- is the derivation's, by its real route.
+// reads -- the ledger's seats, the socket, both slices -- is the derivation's under the approved row, by its
+// real route. Under the provisional measurement row (16 GiB a build, gunbc.design_ruling
+// restricted_compile_provisional_measurement_limits_2026_12_05) a request's footprint is 27,238,875,131
+// bytes, memory fits 7 and CPU 8, so butch runs 7 at once for the measurement.
 test fn butchs_rows_reach_the_derivation() -> Bool {
   byte_size_count(b: host_build_pool_reservation(host: operator_host_srv14)) == byte_size_count(b: w_pool_192gib)
     && byte_size_count(b: serving_child_residency(host: operator_host_srv14)) == byte_size_count(b: w_serving_measured)
     && (match restricted_compile_cpu_budget_for(host: operator_host_srv14) { Present { value: t } => hardware_thread_count_value(t: t) == 72  Absent => false })
     && restricted_compile_slots_for_host(host: operator_host_srv14) == w_concurrency(pool: w_pool_192gib, threads: 72).slots
+    && byte_size_count(b: w_concurrency(pool: w_pool_192gib, threads: 72).footprint) == 27238875131
+    && w_concurrency(pool: w_pool_192gib, threads: 72).memory_fit == 7 && w_concurrency(pool: w_pool_192gib, threads: 72).slots == 7
     && build_pool_ruled_seat_count_for_host(host: operator_host_srv14) == Present { value: restricted_compile_slots_for_host(host: operator_host_srv14) }
 }
 
@@ -644,21 +660,25 @@ test fn butchs_rows_reach_the_derivation() -> Bool {
 // (gunbc.design_ruling remote_build_srv3_srv4_pool_sizes_kept_for_restricted_compile_operator_approved_2026_12_04):
 // one fleet seat priced at the engine bound plus the census headroom, 30,903,699,861 bytes. Its serving residency
 // is butch's measured read, borrowed until srv4's own (gunbc.live_deploy.serving_child_observations
-// serving_child_host_overrides). Memory fits 1 (30,474,203,131 bytes of room over the same 16,501,456,891-byte
-// footprint), CPU fits 13 (128 threads less 8 held back, over 9 a request), so the count is 1 -- the one the
-// ruling expected. RED, both directions the pool could drift: priced at the 6 GiB engine bound instead of the
-// borrowed read the same pool would admit 2, a build the slice cannot hold; and a pool that re-priced itself on
-// the raised residency would also admit 2, re-sizing the pool the ruling kept.
+// serving_child_host_overrides). Memory fits 1 (30,474,203,131 bytes of room over a 27,238,875,131-byte
+// footprint under the provisional measurement row, 16,501,456,891 under 6 GiB a build), CPU fits 13 (128
+// threads less 8 held back, over 9 a request), so the count is 1 -- the one the ruling expected, under either
+// row. RED, both directions the pool could drift, read at 6 GiB a build (supplied, so the drift stays visible
+// whatever the approved row): priced at the 6 GiB engine bound instead of the borrowed read the same pool would
+// admit 2, a build the slice cannot hold; and a pool that re-priced itself on the raised residency would also
+// admit 2, re-sizing the pool the ruling kept.
 data w_pool_srv4_ruled: ByteSize = byte_size(count: 30903699861)
 
 test fn srv4s_rows_reach_one_build_at_once_in_its_kept_pool() -> Bool {
   let c = w_concurrency(pool: w_pool_srv4_ruled, threads: 120)
-  let at_engine_bound = restricted_compile_concurrency_of(limits: w_approved(), pool: w_pool_srv4_ruled, serving_residency: byte_size(count: 6442450944), cpu_budget: hardware_thread_count(count: 120))
-  let repriced = w_concurrency(pool: byte_size(count: 34110822805), threads: 120)
+  let at_engine_bound = restricted_compile_concurrency_of(limits: w_limits_6gib(), pool: w_pool_srv4_ruled, serving_residency: byte_size(count: 6442450944), cpu_budget: hardware_thread_count(count: 120))
+  let repriced = w_concurrency_6gib(pool: byte_size(count: 34110822805), threads: 120)
+  let at_6gib = w_concurrency_6gib(pool: w_pool_srv4_ruled, threads: 120)
   byte_size_count(b: host_build_pool_reservation(host: operator_host_srv4)) == byte_size_count(b: w_pool_srv4_ruled)
     && byte_size_count(b: serving_child_residency(host: operator_host_srv4)) == byte_size_count(b: w_serving_measured)
     && (match restricted_compile_cpu_budget_for(host: operator_host_srv4) { Present { value: t } => hardware_thread_count_value(t: t) == 120  Absent => false })
     && c.memory_fit == 1 && c.cpu_fit == 13 && c.slots == 1
+    && at_6gib.memory_fit == 1 && at_6gib.slots == 1
     && restricted_compile_slots_for_host(host: operator_host_srv4) == 1
     && build_pool_ruled_seat_count_for_host(host: operator_host_srv4) == Present { value: 1 }
     && at_engine_bound.slots == 2
@@ -692,7 +712,8 @@ test fn the_ledger_admits_the_count_and_refuses_one_more() -> Bool {
     HostCapacityHomeUnknown { host: _ } => false
     HostCapacityHomeFound { home } => {
       let ledger = pool_of(identity: "w-restricted-build-pool" as NonEmptyStr, ceiling: host_capacity_pool_appropriation_carrier(home: home, pool: ComputeBuildPool), replenishment: NoReplenishment, release_law: FencedResource)
-      slots == 8
+      // 7 under the provisional measurement row (butchs_rows_reach_the_derivation); 8 at 6 GiB a build.
+      slots == 7
         && byte_size_count(b: host_capacity_build_seat(host: operator_host_srv14)) == byte_size_count(b: restricted_compile_request_footprint(limits: w_approved(), serving_residency: w_serving_measured))
         && kibibyte_count(k: host_capacity_pool_appropriation_carrier(home: home, pool: ComputeBuildPool)) == kibibyte_count(k: seat) * slots
         && w_ledger_after(pool: ledger, amount: seat, n: slots) != none
