@@ -2,7 +2,7 @@ module test.claim.generic_lambda_parameter_binding_witness
 
 import std.types { String, Bool, Int }
 import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_verdict_all, census_exit, CensusVerdict }
+import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_verdict_all, census_exit, CensusVerdict, total_blocking_census }
 
 // A LAMBDA PARAMETER WHOSE DECLARED TYPE IS A TYPE VARIABLE MUST BIND THAT TYPE VARIABLE.
 //
@@ -56,6 +56,22 @@ data enclosing_field_miss_via_let_alias_under_callee_generic_homonymy_source: St
 data lambda_param_shadowing_enclosing_value_param_still_binds_source: String = "module probe_lambda_param_shadows_enclosing_item\nimport std.types { Int }\ntype Point {\n  px: Int\n}\nfn apply_to<T>(f: fn(T) -> Int, v: T) -> Int {\n  f(v)\n}\nfn asks<T>(item: T) -> Int {\n  apply_to(f: item => item.px, v: Point { px: 7 })\n}\n"
 
 data lambda_absent_method_source: String = "module probe_generic_lambda_absent_method\nimport std.types { Int, List }\nfn apply_to<R>(f: fn(R) -> Int, v: R) -> Int {\n  f(v)\n}\nfn asks() -> Int {\n  apply_to(f: xs => xs |> to_upper, v: [1, 2, 3])\n}\n"
+
+// THE CALLER'S APPLICATION BINDS BEFORE A SIBLING DOES. Expected as `Hooks<Int, Row>`, the literal's lambda
+// field is typed against `fn(Int, Row) -> Int`. Its sibling `seed: 1` binds only A; when the sibling
+// bindings alone were substituted into the template field (gunbc#17412), `b` was the bare B and
+// `b.n` refused as `no field 'n' on type 'B'`. The twin reads a field Row does not declare and must refuse.
+data caller_instantiated_record_lambda_field_source: String = "module probe_caller_instantiated_record_lambda_field\nimport std.types { Int }\ntype Row { n: Int }\ntype Hooks<A, B> { seed: A, run: fn(A, B) -> Int }\nfn probe() -> Hooks<Int, Row> { Hooks { seed: 1, run: fn(a, b) { b.n } } }\n"
+
+data caller_instantiated_record_lambda_field_miss_source: String = "module probe_caller_instantiated_record_lambda_field_miss\nimport std.types { Int }\ntype Row { n: Int }\ntype Hooks<A, B> { seed: A, run: fn(A, B) -> Int }\nfn probe() -> Hooks<Int, Row> { Hooks { seed: 1, run: fn(a, b) { b.missing } } }\n"
+
+test fn a_lambda_field_is_typed_under_the_callers_instantiation_before_its_siblings() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: caller_instantiated_record_lambda_field_source), holds: fn(n) { n == 0 }))
+}
+
+test fn a_lambda_field_under_the_callers_instantiation_still_refuses_an_undeclared_field() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: caller_instantiated_record_lambda_field_miss_source), holds: fn(n) { n >= 1 }))
+}
 
 test fn a_lambda_field_of_a_generic_record_binds_the_type_its_sibling_field_determines() -> ProcessExit {
   census_verdict_all([

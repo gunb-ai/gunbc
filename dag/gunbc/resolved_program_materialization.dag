@@ -1,0 +1,26 @@
+module gunbc.resolved_program_materialization
+
+import std.types { List, NonEmptyStr }
+import std.dissolution { DissolutionCondition, unbound_dissolution }
+import std.materialization_ladder { Frame, UnboundedSiblingsFrame, LadderVerdict }
+import std.materialization_provider { ArtifactRequest }
+import extdeps.realization.materialization_store_local { LocalStoreFamilyBudget, local_store_ladder_verdict }
+
+// THE RESOLVED PROGRAM OF A `gunbc run` IS REUSED ONLY THROUGH THE MATERIALIZATION LADDER (gunbc.design_ruling
+// resolved_program_reuse_operator_ruled_2026_12_05). Every `gunbc run` -- the restricted compile front door,
+// its serving child, every host step -- is one invocation among unbounded siblings over time on the same
+// host, and each one resolves its entry closure before it evaluates anything. When the scope, the read set
+// and the compiler are unchanged, that resolve is the same pure computation repeated, so the obligation
+// sits at the frame the invocations share: the host's materialization store. The provider is that store's
+// own family row (extdeps.realization.materialization_store_local local_store_ladder_verdict), so there is no
+// second store and no second budget authority; the budget is gunbc.materialization_store_budgets
+// materialization_store_resolved_program_family_budget.
+data gunbc_run_invocations_frame: Frame = Frame { name: "gunbc-run-invocations", kind: UnboundedSiblingsFrame }
+
+fn resolved_program_ladder_verdict(budgets: List<LocalStoreFamilyBudget>, req: ArtifactRequest) -> LadderVerdict {
+  local_store_ladder_verdict(budgets: budgets, req: req, requests_frame: gunbc_run_invocations_frame)
+}
+
+// DECLARED FRONTIER (gunbc.design_argument::consumption). Until the seed's store lands, this verdict is read
+// by test.claim.resolved_program_materialization_witness only.
+data resolved_program_materialization_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "TRIGGER: v1_compiler.cli_run load_entry_for_functions looks up and commits the resolved program of its ResolveClosureRequest in the instance's materialization store under the family row this verdict discharges, with a codec that keeps shared structure shared and a typed refusal for a corrupt read. SUFFICIENT FOR: every `gunbc run` that names a store reuses an unchanged scope's resolved program instead of resolving it again; this row is retired by that landing and nothing else." as NonEmptyStr)
