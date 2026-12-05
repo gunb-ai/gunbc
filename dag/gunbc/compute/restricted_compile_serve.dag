@@ -7,7 +7,7 @@ import std.optional { Present, Absent }
 import std.algebra { trim, skip, take_prefix, zip_map, list_last }
 import std.content_hash { content_hash_validate_lower_hex_length, Sha256Digest, sha256_hex_digest, sha256_hex_of_text, content_hash_of_value }
 import std.judgment_contract { output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs, length_prefixed_encode }
-import std.measure { ByteSize, byte_size_count, kibibyte_from_byte_size_floor }
+import std.measure { ByteSize, byte_size, byte_size_count, Kibibyte, kibibyte_from_byte_size_floor }
 import std.nat { Nat }
 import std.checked_arithmetic { checked_int_to_nat }
 import std.bytes { utf8_encode_bytes, bytes_octets }
@@ -29,7 +29,7 @@ import product.host_identity { HostIdentity }
 import product.fabric.work { isolation_material }
 import gunbc.cli_wire { CliWireResponse }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.compute.host_capacity { compute_reserve, compute_release, ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused, ComputeReleased, ComputeNothingToRelease, ComputeReleaseRefused, TermSeconds }
+import gunbc.compute.host_capacity { restricted_compile_slots_for_host, host_capacity_build_seat, compute_reserve, compute_release, ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused, ComputeReleased, ComputeNothingToRelease, ComputeReleaseRefused, TermSeconds }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
 import gunbc.compute.remote_build_wire {
   RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull, ServeHostCannotServe,
@@ -63,13 +63,15 @@ import gunbc.compute.work_provider_local {
   ProvideResult, ProvideFresh, ProvideAttached, HostRecordWritten, compute_store_commit_refusal_detail,
 }
 import gunbc.compute.restricted_compile_units {
-  RestrictedCompileBundle, RestrictedCompileLimits, restricted_compile_bundle_root, restricted_compile_bundle_rustc, restricted_compile_bundle_cargo,
+  RestrictedCompileBundle, restricted_compile_bundle_root, restricted_compile_bundle_rustc, restricted_compile_bundle_cargo,
   restricted_compile_bundle_manifest, restricted_compile_transfer_command, restricted_compile_unit_texts,
   RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
   restricted_compile_request_dir_member, restricted_compile_end_marker_variables, restricted_compile_slice_unit_name,
   restricted_compile_start_step_label, restricted_compile_start_step_names, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
   restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved,
+  restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir,
 }
+import gunbc.compute.restricted_compile_capacity { RestrictedCompileLimits }
 import gunbc.compute.restricted_compile_source {
   RestrictedCompileSourceFile, restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused,
   restricted_compile_source_paths, restricted_compile_archive_members, restricted_compile_member_list_text,
@@ -97,7 +99,10 @@ import gunbc.host.host_disk_observation { HostDiskObservation, DiskObserved, Dis
 
 // ── THE ANSWER ──────────────────────────────────────────────────────────────────────────────────────
 //
-// WHAT THE CONNECTION RETURNED, READ BY ITS STEP LABELS AND ITS TWO MARKERS. The unit prints one label line
+// WHAT THE CONNECTION RETURNED, READ BY ITS STEP LABELS AND ITS TWO MARKERS. The unit's first line names the
+// unit itself (its cgroup, gunbc.compute.restricted_compile_units restricted_compile_attribution_command),
+// which restricted_compile_answer_unit reads for the release and the reading below requires and skips; an
+// answer that does not open with it is no result. Then the unit prints one label line
 // (`start-step <name>`) before each start check and the unpack (gunbc.compute.restricted_compile_units
 // restricted_compile_step_label_command); then the unit's invocation id (32 lowercase hex digits), the
 // build's output, and last the manager's account of how the unit ended (SERVICE_RESULT, EXIT_CODE,
@@ -146,15 +151,26 @@ fn restricted_compile_names_are_prefix(names: List<String>, expected: List<Strin
   count(names) <= count(expected) && join(names, "\n") == join(take_prefix(expected, count(names)), "\n")
 }
 
+// THE BUILD UNIT THE ANSWER NAMES, from its first line, or none: an answer that does not open with a unit
+// this socket started names no unit, and no unit's end can then be confirmed.
+fn restricted_compile_answer_unit(text: String) -> NonEmptyStr? {
+  match split(s: text, delimiter: "\n") |> first {
+    Absent => none
+    Present { value: l } => restricted_compile_unit_of_attribution(line: l)
+  }
+}
+
 fn restricted_compile_answer_reading(text: String, size_bytes: Int, limits: RestrictedCompileLimits) -> RestrictedCompileAnswer {
   if size_bytes >= limits.output_bytes {
     RestrictedCompileNoResult { reason: "the answer reached the output bound, so its end may be missing" }
   } else if !ends_with(s: text, suffix: "\n") {
     RestrictedCompileNoResult { reason: "the answer does not end with a complete line" }
+  } else if restricted_compile_answer_unit(text: text) == none {
+    RestrictedCompileNoResult { reason: "the answer does not open with the name of the build unit that wrote it" }
   } else {
-    let all_lines = split(s: substring(s: text, start: 0, end: string_length(s: text) - 1), delimiter: "\n")
+    let all_lines = split(s: substring(s: text, start: 0, end: string_length(s: text) - 1), delimiter: "\n") |> skip(n: 1)
     let labels = restricted_compile_leading_step_names(lines: all_lines)
-    let expected = restricted_compile_start_step_names(limits: limits)
+    let expected = restricted_compile_start_step_names()
     let lines = all_lines |> skip(n: count(labels))
     let opening = match lines |> first { Present { value: l } => l  Absent => "" }
     if !restricted_compile_names_are_prefix(names: labels, expected: expected) {
@@ -246,8 +262,8 @@ fn restricted_compile_serving_program(identity: ServeBinaryIdentity) -> Restrict
   }
 }
 
-fn restricted_compile_environment_read(workdir: String, serve_binary: String, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> RestrictedCompileEnvironment {
-  match restricted_compile_unit_texts(bundle: bundle, limits: limits) {
+fn restricted_compile_environment_read(workdir: String, serve_binary: String, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, slots: Nat) -> RestrictedCompileEnvironment {
+  match restricted_compile_unit_texts(bundle: bundle, limits: limits, slots: slots) {
     RestrictedCompileUnitsRefused { reason } => RestrictedCompileEnvironmentUnread { reason: reason }
     RestrictedCompileUnitsRendered { units } =>
       match restricted_compile_serving_program(identity: read_serve_binary_identity(serve_binary: serve_binary)) {
@@ -377,45 +393,76 @@ fn restricted_compile_consumption_write(root: NonEmptyStr, identity: NonEmptyStr
 
 // ── RELEASE ─────────────────────────────────────────────────────────────────────────────────────────
 //
-// CAPACITY IS RELEASED ONLY WHEN THE BUILD IS PROVABLY OVER: the transfer unit has stopped (its waiting
-// systemd-run returned), the system manager shows no build instance, and the build slice is empty or
-// gone. If any of the three cannot be shown, the reservation is kept until its term ends.
+// CAPACITY IS RELEASED ONLY WHEN THIS REQUEST'S BUILD IS PROVABLY OVER: the transfer unit has stopped (its
+// waiting systemd-run returned), the answer named the build's own unit, the system manager does not show
+// that unit, and that unit's cgroup is empty or gone. If any of the four cannot be shown, the reservation
+// is kept until its term ends. Several builds run at once, so the question is always about this
+// request's own unit: another request's build still running neither keeps this charge nor releases it.
 type RestrictedCompileBuildEnd
   = RestrictedCompileBuildOver
   | RestrictedCompileBuildUnconfirmed { reason: String }
 
-fn restricted_compile_build_end_decide(transfer_returned: Bool, instances: ComputeExec, slice_events: String?) -> RestrictedCompileBuildEnd {
+fn restricted_compile_build_end_decide(transfer_returned: Bool, unit: NonEmptyStr?, instances: ComputeExec, unit_events: String?) -> RestrictedCompileBuildEnd {
   if !transfer_returned {
     RestrictedCompileBuildUnconfirmed { reason: "the transfer unit did not return" }
+  } else if unit == none {
+    RestrictedCompileBuildUnconfirmed { reason: "the answer did not name its build unit" }
   } else {
     match instances {
-      ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => RestrictedCompileBuildUnconfirmed { reason: "the build instances could not be listed" }
+      ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => RestrictedCompileBuildUnconfirmed { reason: "the build unit could not be listed" }
       ComputeExecOk { stdout, stderr: _ } =>
         if trim(s: stdout) != "" {
-          RestrictedCompileBuildUnconfirmed { reason: "a build instance is still shown" }
+          RestrictedCompileBuildUnconfirmed { reason: "the build unit is still shown" }
         } else {
-          match slice_events {
+          match unit_events {
             Absent => RestrictedCompileBuildOver
             Present { value: events } =>
               if any(split(s: events, delimiter: "\n"), l => trim(s: l) == "populated 0") { RestrictedCompileBuildOver }
-              else { RestrictedCompileBuildUnconfirmed { reason: "the build slice is still populated" } }
+              else { RestrictedCompileBuildUnconfirmed { reason: "the build unit's cgroup is still populated" } }
           }
         }
     }
   }
 }
 
-fn restricted_compile_slice_events() -> String? {
-  let r = Filesystem.Read(path: join(["/sys/fs/cgroup/", restricted_compile_slice_unit_name as String, "/cgroup.events"], ""))
+fn restricted_compile_unit_events(unit: NonEmptyStr) -> String? {
+  let r = Filesystem.Read(path: join([restricted_compile_slice_cgroup_dir(), "/", unit as String, "/cgroup.events"], ""))
   if r.success { Present { value: r.content } } else if r.error_kind == "not_found" { none } else { Present { value: "unreadable" } }
 }
 
-fn restricted_compile_build_end(workdir: String, transfer_returned: Bool) -> RestrictedCompileBuildEnd {
-  restricted_compile_build_end_decide(
-    transfer_returned: transfer_returned,
-    instances: compute_exec(program: "/usr/bin/systemctl", workdir: workdir, args: ["list-units", "--no-legend", "--plain", "--state=active,activating,deactivating", "gunbc-compile@*.service"]),
-    slice_events: restricted_compile_slice_events(),
-  )
+fn restricted_compile_build_end(workdir: String, transfer_returned: Bool, unit: NonEmptyStr?) -> RestrictedCompileBuildEnd {
+  match unit {
+    Absent => restricted_compile_build_end_decide(transfer_returned: transfer_returned, unit: none, instances: ComputeExecFailed { exit_code: 1, stdout: "", stderr: "" }, unit_events: none)
+    Present { value: u } =>
+      restricted_compile_build_end_decide(
+        transfer_returned: transfer_returned,
+        unit: unit,
+        instances: compute_exec(program: "/usr/bin/systemctl", workdir: workdir, args: ["list-units", "--no-legend", "--plain", "--state=active,activating,deactivating", u as String]),
+        unit_events: restricted_compile_unit_events(unit: u),
+      )
+  }
+}
+
+// ── HOW MANY AT ONCE, ON THIS HOST ──────────────────────────────────────────────────────────────────
+//
+// THE HOST'S ONE COUNT: the seats its ledger is appropriated for (gunbc.compute.host_capacity
+// restricted_compile_slots_for_host, which build_pool_ruled_seat_count_for_host answers for every restricted
+// host). The rendered units carry the same count, so the environment digest compares against units for this
+// many builds. A count of zero is refused by the units, so the environment is unread and nothing is built.
+fn restricted_compile_instance_slots(instance: HostDashboardInstance) -> Nat {
+  restricted_compile_slots_for_host(host: instance.host_identity as HostIdentity)
+}
+
+// WHAT ONE REQUEST RESERVES: the host's seat, one request's whole footprint
+// (gunbc.compute.host_capacity host_capacity_build_seat), in the ledger's unit.
+fn restricted_compile_reservation_request(host: HostIdentity) -> Kibibyte {
+  kibibyte_from_byte_size_floor(b: host_capacity_build_seat(host: host))
+}
+
+// THE FREE DISK ONE ADMISSION REQUIRES: the per-build floor for every build that may run at once, so a
+// build admitted beside the others still finds its floor when they have all written theirs.
+fn restricted_compile_disk_floor_for(limits: RestrictedCompileLimits, slots: Nat) -> ByteSize {
+  byte_size(count: byte_size_count(b: limits.free_disk_floor) * slots)
 }
 
 // ── THE ENTRY ───────────────────────────────────────────────────────────────────────────────────────
@@ -683,7 +730,7 @@ fn restricted_compile_keyed(instance: HostDashboardInstance, work: RemoteBuildWo
 }
 
 fn restricted_compile_with_environment(instance: HostDashboardInstance, work: RemoteBuildWork, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, src: String, files: List<RestrictedCompileSourceFile>, subject: WorkSubject, build_manifest: Sha256Digest) -> CliWireResponse {
-  match restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits) {
+  match restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, slots: restricted_compile_instance_slots(instance: instance)) {
     RestrictedCompileEnvironmentUnread { reason } => restricted_compile_cannot_serve(text: concat("the build environment could not be read: ", reason))
     RestrictedCompileEnvironmentRead { digest: before } => {
       let service = instance.repo_root as String
@@ -725,20 +772,26 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
         ComputeStoreServed { ending, identity: stored, document } =>
           remote_build_serve_settled(instance: instance, result: ProvideAttached { identity: stored, ending: ending, document: document, host_record: HostRecordWritten }, join: remote_build_realization_join(work: work, dependency: none))
         ComputeStoreNotConsulted => restricted_compile_cannot_serve(text: "the private result store was not consulted")
-        ComputeStoreAbsent =>
-          match restricted_compile_disk_admission(readings: restricted_compile_disk_readings(instance: instance), floor: limits.free_disk_floor) {
+        ComputeStoreAbsent => {
+          let slots = restricted_compile_instance_slots(instance: instance)
+          let disk_floor = restricted_compile_disk_floor_for(limits: limits, slots: slots)
+          match restricted_compile_disk_admission(readings: restricted_compile_disk_readings(instance: instance), floor: disk_floor) {
             RestrictedCompileDiskUnread { path, reason } => restricted_compile_cannot_serve(text: join(["the free disk at ", path, " could not be read: ", reason], ""))
             RestrictedCompileDiskBelowFloor { path, available } =>
-              remote_build_serve_answer(ending: ServeHostFull, text: join(["restricted-compile: the free disk at ", path, " (", to_string(value: byte_size_count(b: available)), " bytes) is below the floor of ", to_string(value: byte_size_count(b: limits.free_disk_floor)), " bytes"], ""))
+              remote_build_serve_answer(ending: ServeHostFull, text: join(["restricted-compile: the free disk at ", path, " (", to_string(value: byte_size_count(b: available)), " bytes) is below the floor of ", to_string(value: byte_size_count(b: disk_floor)), " bytes for ", to_string(value: slots), " builds at once"], ""))
             RestrictedCompileDiskAdmitted =>
-              match compute_reserve(instance: instance, reference: identity as NonEmptyStr, term: TermSeconds { seconds: match checked_int_to_nat(n: 3 * limits.command_seconds + limits.stop_seconds) { Present { value: n } => n  Absent => 0 } }, request: kibibyte_from_byte_size_floor(b: limits.memory)) {
-                ComputeCapacityFull { wire } => remote_build_serve_answer(ending: ServeHostFull, text: concat("restricted-compile: the build slot is taken: ", wire))
+              // ONE REQUEST TAKES ONE SEAT, AND THE SEAT IS THE REQUEST'S WHOLE FOOTPRINT: build unit, serving
+              // process and door (gunbc.compute.host_capacity host_capacity_build_seat). The ledger is
+              // appropriated for exactly the host's count of seats, so it admits that many at once and refuses
+              // the next as full.
+              match compute_reserve(instance: instance, reference: identity as NonEmptyStr, term: TermSeconds { seconds: match checked_int_to_nat(n: 3 * limits.command_seconds + limits.stop_seconds) { Present { value: n } => n  Absent => 0 } }, request: restricted_compile_reservation_request(host: instance.host_identity as HostIdentity)) {
+                ComputeCapacityFull { wire } => remote_build_serve_answer(ending: ServeHostFull, text: concat("restricted-compile: every build slot is taken: ", wire))
                 ComputeHostBelowFloor { requested: _, available: _ } => remote_build_serve_answer(ending: ServeHostFull, text: "restricted-compile: the host is below its memory floor")
                 ComputeReservationRefused { detail } => restricted_compile_cannot_serve(text: concat("no reservation was taken: ", detail))
                 ComputeReserved { grant, partition, amount, store: ledger } => {
                   let reservation = ComputeReserved { grant: grant, partition: partition, amount: amount, store: ledger }
                   let built = restricted_compile_build(instance: instance, work: work, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, files: files, subject: subject, build_manifest: build_manifest, op: op, identity: identity, before: before, store: store, request: request)
-                  let end = restricted_compile_build_end(workdir: scratch, transfer_returned: built.transfer_returned)
+                  let end = restricted_compile_build_end(workdir: scratch, transfer_returned: built.transfer_returned, unit: built.unit)
                   let released = match end {
                     RestrictedCompileBuildUnconfirmed { reason } => concat("; capacity kept until its term: ", reason)
                     RestrictedCompileBuildOver =>
@@ -759,7 +812,8 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
                   }
                 }
               }
-            }
+          }
+        }
       }
   }
 }
@@ -861,6 +915,7 @@ type RestrictedCompileBuildEnding
 
 type RestrictedCompileBuilt {
   transfer_returned: Bool
+  unit: NonEmptyStr?
   ending: RestrictedCompileBuildEnding
   consumption: String
 }
@@ -868,13 +923,13 @@ type RestrictedCompileBuilt {
 // THE BUILD DID NOT PRODUCE A RESULT, with the cause typed by where it stopped: preparing the submitted
 // source (CheckoutUnavailable), rendering the transfer (UnitLaunchRefused), or an answer the unit's ending
 // does not classify (UnitEndingUnclassifiable) -- never read as the submitted code failing.
-fn restricted_compile_infrastructure(identity: String, subject: WorkSubject, op: WorkOperation, transfer_returned: Bool, cause: WorkInfrastructureRefusal, detail: String) -> RestrictedCompileBuilt {
+fn restricted_compile_infrastructure(identity: String, subject: WorkSubject, op: WorkOperation, transfer_returned: Bool, unit: NonEmptyStr?, cause: WorkInfrastructureRefusal, detail: String) -> RestrictedCompileBuilt {
   let outcome = WorkRefusedByInfrastructure { identity: identity, cause: cause }
-  RestrictedCompileBuilt { transfer_returned: transfer_returned, ending: RestrictedCompileBuildSettled { result: ProvideFresh { outcome: outcome, document: work_outcome_wire(o: outcome, subject: subject, op: op), host_record: HostRecordWritten } }, consumption: concat("no result: ", detail) }
+  RestrictedCompileBuilt { transfer_returned: transfer_returned, unit: unit, ending: RestrictedCompileBuildSettled { result: ProvideFresh { outcome: outcome, document: work_outcome_wire(o: outcome, subject: subject, op: op), host_record: HostRecordWritten } }, consumption: concat("no result: ", detail) }
 }
 
 fn restricted_compile_source_unprepared(identity: String, subject: WorkSubject, op: WorkOperation, detail: String) -> RestrictedCompileBuilt {
-  restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: true, cause: CheckoutUnavailable { detail: detail }, detail: detail)
+  restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: true, unit: none, cause: CheckoutUnavailable { detail: detail }, detail: detail)
 }
 
 fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWork, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, src: String, files: List<RestrictedCompileSourceFile>, subject: WorkSubject, build_manifest: Sha256Digest, op: WorkOperation, identity: String, before: Sha256Digest, store: ComputeStore, request: ArtifactRequest) -> RestrictedCompileBuilt {
@@ -912,29 +967,30 @@ fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWo
 fn restricted_compile_transfer(instance: HostDashboardInstance, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, subject: WorkSubject, op: WorkOperation, identity: String, before: Sha256Digest, store: ComputeStore, request: ArtifactRequest, archive: String, answer: String) -> RestrictedCompileBuilt {
   let unit = join(["gunbc-compile-transfer-", substring(s: identity, start: 0, end: 16)], "") as NonEmptyStr
   match restricted_compile_transfer_command(unit: unit, archive: archive as NonEmptyStr, answer: answer as NonEmptyStr, limits: limits) {
-    SystemdRunCommandRefused { cause } => restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: true, cause: UnitLaunchRefused { cause: cause }, detail: "the transfer command could not be rendered")
+    SystemdRunCommandRefused { cause } => restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: true, unit: none, cause: UnitLaunchRefused { cause: cause }, detail: "the transfer command could not be rendered")
     SystemdRunCommandReady { command } => {
       let words = argv_words(command: command)
       let ran = compute_exec(program: match words |> first { Present { value: p } => p  Absent => "" }, workdir: scratch, args: words |> skip(n: 1))
       let read = Filesystem.Read(path: answer)
       let size = if read.success { count(bytes_octets(b: utf8_encode_bytes(s: read.content))) } else { 0 }
       let reading = if read.success { restricted_compile_answer_reading(text: read.content, size_bytes: size, limits: limits) } else { RestrictedCompileNoResult { reason: "the answer file could not be read" } }
-      let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits)
+      let build_unit = if read.success { restricted_compile_answer_unit(text: read.content) } else { none }
+      let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, slots: restricted_compile_instance_slots(instance: instance))
       let unchanged = match after { RestrictedCompileEnvironmentRead { digest } => digest.hex == before.hex  RestrictedCompileEnvironmentUnread { reason: _ } => false }
       match reading {
-        RestrictedCompileNoResult { reason } => restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: true, cause: UnitEndingUnclassifiable { exit_code: compute_exec_exit_code(e: ran), cause: reason }, detail: reason)
+        RestrictedCompileNoResult { reason } => restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: true, unit: build_unit, cause: UnitEndingUnclassifiable { exit_code: compute_exec_exit_code(e: ran), cause: reason }, detail: reason)
         RestrictedCompileStartRefused { step, detail } =>
-          RestrictedCompileBuilt { transfer_returned: true, ending: RestrictedCompileBuildRefusedAtStart { step: step, detail: detail }, consumption: concat("no result: the unit stopped at start step ", step) }
+          RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildRefusedAtStart { step: step, detail: detail }, consumption: concat("no result: the unit stopped at start step ", step) }
         RestrictedCompileAnswered { invocation, body, service_result, exit_code, exit_status } => {
           let consumption = join(["invocation ", invocation, " ended ", service_result, " ", exit_code, " ", exit_status], "")
           if !restricted_compile_answer_succeeded(a: reading) {
             let outcome = WorkFailed { identity: identity, exit_code: 1, log_path: restricted_compile_failed_log_locator }
-            RestrictedCompileBuilt { transfer_returned: true, ending: RestrictedCompileBuildFailed { document: work_outcome_wire(o: outcome, subject: subject, op: op), output: body }, consumption: consumption }
+            RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildFailed { document: work_outcome_wire(o: outcome, subject: subject, op: op), output: body }, consumption: consumption }
           } else {
             let outcome = WorkSucceeded { identity: identity, outputs: [], log_path: restricted_compile_stored_log_locator }
             let document = work_outcome_wire(o: outcome, subject: subject, op: op)
             let saved = if !unchanged { "; not stored: the build environment changed or could not be read again" } else { restricted_compile_store_commit(store: store, request: request, document: document, log: read.content) }
-            RestrictedCompileBuilt { transfer_returned: true, ending: RestrictedCompileBuildSettled { result: ProvideFresh { outcome: outcome, document: document, host_record: HostRecordWritten } }, consumption: concat(consumption, saved) }
+            RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildSettled { result: ProvideFresh { outcome: outcome, document: document, host_record: HostRecordWritten } }, consumption: concat(consumption, saved) }
           }
         }
       }

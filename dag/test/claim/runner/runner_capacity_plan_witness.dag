@@ -33,9 +33,9 @@ import gunbc.compute.host_capacity {
   build_pool_ruled_seat_count_for_host,
   host_capacity_pool_slots_for_home,
   ruled_pool_seat_count_from_footprint,
+  restricted_compile_slots_for_host,
   user_work_slice_memory_max_for_host,
   capacity_seat_for_reservation,
-  compute_pool_slots,
 }
 import gunbc.roadmap.roadmap_dashboard_instance { host_capacity_ledger_home, compute_build_memory_ceiling_default }
 import gunbc.live_deploy.serving_child_observations {
@@ -64,7 +64,7 @@ import gunbc.design_ruling {
   srv14_serving_memory_charge_retirement_operator_approved_2026_11_24,
   remote_build_capacity_ruling_default_approved_2026_11_27,
 }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_serving_hosts }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_serving_hosts, remote_build_host_is_restricted_compile }
 import gunbc.runner.runner_capacity_plan {
   parse_positive_width,
   desired_github_identities,
@@ -489,12 +489,21 @@ test fn ken_ruled_pool_is_one_footprint_seat_and_the_carve_never_refuses_it() ->
 // (gunbc.design_argument::single_authority). No ruled host is left un-admitted, so the un-rostered arm of
 // build_pool_ruled_seat_count_for_host has no live subject after this change; it is a roster read, not a
 // parameter, so no fixture can supply one.
+//
+// BUTCH IS NOW A RESTRICTED COMPILE HOST, so the COUNT and the SEAT are the restricted route's
+// (gunbc.design_ruling restricted_compile_concurrent_builds_operator_approved_2026_12_04): the count is
+// gunbc.compute.host_capacity restricted_compile_slots_for_host over the same ruled pool, the seat is one
+// restricted request's footprint, and the serving slice holds the count's serving sides while root's
+// build slice holds their units -- so the pool is split between two slices, not given whole to one. The
+// ruled pool itself, the ruled-zero CI width and the ledger's count agreeing with the seat count are
+// unchanged. The fleet footprint division would still say six for this pool; it is no longer the count.
 test fn butch_ruled_pool_is_live_once_the_roster_admits_him() -> Bool {
   match host_ruled_build_pool_reservation(host: operator_host_srv14) {
     Absent => false
     Present { value: pool } => {
-      let seats = ruled_pool_seat_count_from_footprint(host: operator_host_srv14, reservation: pool)
+      let seats = restricted_compile_slots_for_host(host: operator_host_srv14)
       remote_build_host_is_serving(host: operator_host_srv14)
+        && remote_build_host_is_restricted_compile(host: operator_host_srv14)
         // the pool voice: the ruling named the pool, not a count, so the count is derived.
         && match host_ruled_build_pool_seat_count(host: operator_host_srv14) {
             Present { value: _ } => false
@@ -505,12 +514,12 @@ test fn butch_ruled_pool_is_live_once_the_roster_admits_him() -> Bool {
             Present { value: s } => s == seats
             Absent => false
           }
-        // SIX footprint seats at today's rows, not the fleet two (the pure claim below derives the six).
-        && seats == 6
-        && seats != compute_pool_slots
-        && byte_size_count(b: host_capacity_build_seat(host: operator_host_srv14))
-          == byte_size_count(b: ruled_pool_seat_of(reservation: pool, seats: seats))
-        && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv14)) == byte_size_count(b: pool)
+        // EIGHT restricted seats at today's rows (CPU binds; memory alone would fit twelve), where the fleet
+        // footprint division of the same pool gives six.
+        && seats == 8
+        && ruled_pool_seat_count_from_footprint(host: operator_host_srv14, reservation: pool) == 6
+        && byte_size_count(b: host_capacity_build_seat(host: operator_host_srv14)) * seats <= byte_size_count(b: pool)
+        && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv14)) < byte_size_count(b: pool)
         // ruled, not carved: his CI width is the ruled zero and no CI slot is held back for the pool.
         && host_ci_width_is_ruled_zero(host: operator_host_srv14)
         && remote_build_pool_slot_reservation(host: operator_host_srv14) == 0

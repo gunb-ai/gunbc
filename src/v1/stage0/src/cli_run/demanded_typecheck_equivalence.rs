@@ -20,13 +20,11 @@ pub(super) fn closure_of_scoped(
     entry: &str,
     source_roots: &[String],
 ) -> Vec<Rc<crate::v1_compiler_compile::SourceFile>> {
-    let root = std::env::current_dir()
-        .unwrap()
-        .ancestors()
-        .find(|d| d.join("dag").exists() && d.join("Cargo.toml").exists())
-        .unwrap()
-        .to_path_buf();
-    std::env::set_current_dir(&root).unwrap();
+    // NO chdir: the working directory is process-global and cargo runs tests in parallel, so a
+    // helper that moved it would redirect a sibling test's relative reads (the race recorded at
+    // `cli_run` `entry_admission_tests`). The entry is read at the corpus root and keeps its
+    // workspace-relative path as its identity; the pool roots anchor at the workspace root.
+    let root = corpus_root();
     let seed = Rc::new(crate::v1_compiler_compile::SourceFile {
         path: entry.to_string(),
         content: std::fs::read_to_string(root.join(entry)).unwrap(),
@@ -1295,7 +1293,7 @@ fn scan_by_name_literals(text: &str) -> std::collections::BTreeSet<String> {
 }
 
 fn declared_key_row_names() -> std::collections::BTreeSet<String> {
-    let text = std::fs::read_to_string("dag/gunbc/http_ingress.dag")
+    let text = std::fs::read_to_string(corpus_root().join("dag/gunbc/http_ingress.dag"))
         .expect("the declaring .dag file must exist");
     let start = text
         .find("data http_ingress_host_read_folds: List<String> = [")
@@ -1786,8 +1784,10 @@ fn serve_entries_realize_the_handlers_their_rows_declare() {
 /// visible). Neither direction is caught by anything else.
 #[test]
 fn the_host_by_name_call_sites_equal_the_declared_key_row() {
-    let host = std::fs::read_to_string("src/v1/stage0/src/cli_run/http_ingress_host.rs")
-        .expect("the ingress host source must exist");
+    let host = std::fs::read_to_string(
+        corpus_root().join("src/v1/stage0/src/cli_run/http_ingress_host.rs"),
+    )
+    .expect("the ingress host source must exist");
     let host_lits = scan_by_name_literals(&host);
     let row = declared_key_row_names();
     let host_only: Vec<&String> = host_lits.difference(&row).collect();
@@ -1816,8 +1816,10 @@ fn the_host_by_name_call_sites_equal_the_declared_key_row() {
 /// can establish, and says so.
 #[test]
 fn the_startup_key_set_check_precedes_the_first_fallible_consult() {
-    let host = std::fs::read_to_string("src/v1/stage0/src/cli_run/http_ingress_host.rs")
-        .expect("the ingress host source must exist");
+    let host = std::fs::read_to_string(
+        corpus_root().join("src/v1/stage0/src/cli_run/http_ingress_host.rs"),
+    )
+    .expect("the ingress host source must exist");
     let reader_consult = host
         .find("fold(ctx, \"http_ingress_host_read_folds_reader\"")
         .expect("the fail-fast must read the key set through the declared reader fold");
@@ -2198,4 +2200,156 @@ fn a_host_read_path_that_names_no_declaration_refuses() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+// THE OPERATION REFERENCE A DEMANDED FRAME BINDING WRITES. A witness frame admits each binding by the
+// `std.operation_argv` `OperationRef` it carries, looked up in the run's service operations, and a
+// demanded run builds those only from the services it realized. The registry instance
+// `operation_reference_service` makes the literal's `service` field an edge of the declaration that
+// writes it. The fixture's roots are each demanded alone, so what a root realizes is decided by
+// what it writes.
+const FRAME_REFERENCE_FIXTURE: &str =
+    "dag/test/fixture/demanded_scope/frame_operation_reference.dag";
+
+fn frame_reference_roots() -> Vec<String> {
+    vec!["dag".to_string(), "src/v2".to_string()]
+}
+
+/// Run one fixture root the way `gunbc run` runs an entry function: the demand-acquired,
+/// demand-scoped resolve of that root alone (the run route's own diagnostic gate), then a hermetic
+/// evaluation.
+fn with_frame_reference_run(
+    root: &'static str,
+    check: impl FnOnce(crate::v1_interpreter::InterpResult<crate::v1_interpreter::Value>)
+        + Send
+        + 'static,
+) {
+    std::thread::Builder::new()
+        .stack_size(512 << 20)
+        .spawn(move || {
+            // The entry is passed anchored at the corpus root, never by moving the process-global
+            // working directory: the entry reader opens the anchored path and records its
+            // workspace-relative filename, so the declaring-path identity admission checks
+            // (`dag/extdeps/shell.dag`) is the one the run route sees from any directory.
+            let entry = corpus_root().join(FRAME_REFERENCE_FIXTURE);
+            let (graph, source_indices) =
+                match crate::cli_run::resolve_entry_graph_demand_acquired_scoped(
+                    &frame_reference_roots(),
+                    &entry.to_string_lossy(),
+                    &[root.to_string()],
+                ) {
+                    Ok(pair) => pair,
+                    Err(cause) => panic!("the run route resolves {root}: {cause}"),
+                };
+            let ctx = crate::cli_run::make_eval_context(
+                graph.as_ref(),
+                source_indices.clone(),
+                crate::v1_interpreter::ExecutionMode::Hermetic,
+            );
+            check(crate::v1_interpreter::run_in_context(&ctx, root, false));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// A demanded frame binding brings in the service its literal names: the failing modeled-filesystem
+/// claim realizes every shell service `filesystem_bindings` names; in the fixture, a root that writes
+/// a literal reference realizes its service, while a root that reaches no literal reference, or one
+/// whose service is not a literal, gains no service from this reader. The edge does not ask whether
+/// the reference becomes a binding, so a root that only reads a literal reference still realizes
+/// its service; this control does not claim otherwise.
+#[test]
+fn a_demanded_frame_binding_realizes_the_service_its_reference_names() {
+    std::thread::Builder::new()
+        .stack_size(512 << 20)
+        .spawn(|| {
+            let (_sources, _intern, si, modules, _graph) = graph_from_scoped(
+                "dag/test/claim/modeled_filesystem_witness.dag",
+                &frame_reference_roots(),
+            );
+            let demand = grain_demand(&modules, &["a_listing_is_sorted_immediate_children"], &si);
+            let realization = match &*demand {
+                DeclarationDemand::OnlyDeclarations { realization, .. } => realization.clone(),
+                DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
+            };
+            let missing: Vec<&str> = ["shell.Move", "shell.Mkdir", "shell.Path"]
+                .into_iter()
+                .filter(|service| !realization.realized.contains_key(*service))
+                .collect();
+            assert!(
+                missing.is_empty(),
+                "a frame claim's demanded run realizes every service its bindings name: missing {missing:?}"
+            );
+
+            let (_sources, _intern, si, modules, _graph) =
+                graph_from_scoped(FRAME_REFERENCE_FIXTURE, &frame_reference_roots());
+            let realizes_move = |root: &str| match &*grain_demand(&modules, &[root], &si) {
+                DeclarationDemand::OnlyDeclarations { realization, .. } => {
+                    realization.realized.contains_key("shell.Move")
+                }
+                DeclarationDemand::AllDeclarations => panic!("scoped demand expected"),
+            };
+            assert!(
+                realizes_move("a_literal_reference_is_admitted"),
+                "a literal reference realizes its service"
+            );
+            assert!(
+                !realizes_move("unrelated"),
+                "a root that reaches no literal reference gains no service from this reader"
+            );
+            assert!(
+                !realizes_move("a_computed_reference_is_admitted"),
+                "a service that is not a literal is no key, so nothing realizes it"
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+/// A valid literal reference is admitted on the demanded route: the frame returns its subject.
+#[test]
+fn a_literal_frame_reference_is_admitted_on_the_demanded_route() {
+    with_frame_reference_run("a_literal_reference_is_admitted", |result| {
+        assert!(
+            matches!(result, Ok(crate::v1_interpreter::Value::Bool(true))),
+            "the frame admits a binding whose literal reference names a declared operation: {result:?}"
+        );
+    });
+}
+
+/// Duplicate, nonexistent and wrong-path bindings still refuse as `WitnessRefused` verdicts with
+/// their own reasons: realizing the named service admits nothing a binding's identity does not name.
+#[test]
+fn invalid_frame_references_still_refuse_on_the_demanded_route() {
+    for root in [
+        "a_reference_naming_no_service_is_refused",
+        "a_reference_at_the_wrong_path_is_refused",
+        "a_duplicate_reference_is_refused",
+    ] {
+        with_frame_reference_run(root, move |result| {
+            assert!(
+                matches!(result, Ok(crate::v1_interpreter::Value::Bool(true))),
+                "{root}: the frame refuses with the binding's own reason: {result:?}"
+            );
+        });
+    }
+}
+
+/// A reference to an operation the program declares but this run did not load is not an invalid
+/// binding: it leaves the frame as the unloaded-declaration error, never as a `WitnessRefused` value
+/// a claim could map to false. The fixture's service is read from a data row, which is no key, so
+/// the run declares `shell.Move` without realizing it.
+#[test]
+fn a_declared_but_unloaded_frame_reference_is_no_verdict() {
+    with_frame_reference_run("a_computed_reference_is_admitted", |result| match result {
+        Err(crate::v1_interpreter::InterpError::NoSuchFunction { name }) => assert!(
+            name.contains("shell.Move.File") && name.contains("dag/extdeps/shell.dag"),
+            "the error names the operation and where it is declared: {name}"
+        ),
+        other => {
+            panic!("a declared but unloaded operation leaves the frame as an error: {other:?}")
+        }
+    });
 }

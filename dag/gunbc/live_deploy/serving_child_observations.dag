@@ -10,7 +10,7 @@ import std.measure {
 }
 import std.list { first_where }
 import std.algebra { FreeSemigroup }
-import gunbc.fleet.fleet_host_identity { HostIdentity }
+import gunbc.fleet.fleet_host_identity { HostIdentity, operator_host_srv14 }
 
 // ── THE SERVING CHILD, THE DOOR, AND THE SLICE-FIT INEQUALITY ─────────────────────────────────
 // ONE DECLARED ANSWER TO "WHAT DOES ONE SERVED REQUEST OCCUPY IN THE CAPPED SLICE", read by every
@@ -149,11 +149,17 @@ type ServingChildHostOverride {
   bytes: ByteSize
 }
 
-// THE HOST ROWS ESTABLISHED SO FAR. srv14 (butch) joins when a receipt measures its serving
-// child -- a MemAvailable read is not a child RSS read, so none is recorded yet (quiet-pike-440,
-// 2026-11-27); until then butch is governed by the engine bound, which is the conservative
-// default, not an absence.
-data serving_child_host_overrides: List<ServingChildHostOverride> = []
+// THE HOST ROWS ESTABLISHED SO FAR. srv14 (butch) joined on 2026-12-04, when its serving child was
+// measured: three uncached requests on the restricted compile route
+// (gunbc.compute.restricted_compile_serve), sent through the route's socket only, with the serving
+// scope's own cgroup memory.peak read when each ended -- the charge the user-work slice carries for
+// that child, page cache included, so it bounds the child from above. The largest of the three is the
+// row: 9,306,062,848 bytes (the other two were within 0.2% of it). It is above the engine bound, so
+// it raises butch's residency; the earlier note that a MemAvailable read is not a child read
+// (quiet-pike-440, 2026-11-27) is answered by this being a read of the child's own cgroup.
+data serving_child_host_overrides: List<ServingChildHostOverride> = [
+  ServingChildHostOverride { host: operator_host_srv14, bytes: byte_size(9306062848) },
+]
 
 // THE LOOKUP OVER AN EXPLICIT ROW TABLE -- pure, so a claim can hand it rows of its own.
 fn serving_child_residency_for(raised: List<ServingChildHostOverride>, host: HostIdentity) -> ByteSize {

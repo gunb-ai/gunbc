@@ -504,7 +504,7 @@ fn compute_source_digest_preimage(composition: SourceComposition, files: List<Sn
 fn compute_source_digest(composition: SourceComposition, files: List<SnapshotSourceFile>) -> SourceDigestReading {
   match snapshot_manifest_identity(composition: composition, files: files) {
     SnapshotIdentityRefused { cause } => SourceDigestRefused { detail: snapshot_identity_refusal_detail(cause: cause) }
-    SnapshotIdentified { manifest: _, files: n, composition: _ } =>
+    SnapshotIdentified { files: n, composition: _ } =>
       match sha256_hex_digest(hex: sha256_hex_of_text(text: compute_source_digest_preimage(composition: composition, files: files))) {
         Present { value: digest } => SourceDigested { digest: digest, files: n }
         Absent => SourceDigestRefused { detail: "the source list's SHA-256 is not 64 lowercase hex digits" }
