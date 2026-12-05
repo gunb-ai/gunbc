@@ -35865,31 +35865,29 @@ pub fn provider_identity(e: Rc<ProviderEntry>) -> String {
     )
 }
 
-pub fn provider_error_for(
+pub fn provider_errors_for(
     providers: Rc<HashMap<String, Rc<Vec<Rc<ProviderEntry>>>>>,
     path: String,
-) -> Rc<ErrorNode> {
+) -> Rc<Vec<Rc<ErrorNode>>> {
     {
         let xs = match v1_rt::map_get(&providers, path.clone()) {
             Some(v) => v.clone(),
             std::option::Option::None => Rc::new(vec![]),
         };
-        let second = match xs.clone().last().cloned() {
-            Some(s) => s.clone(),
-            std::option::Option::None => Rc::new(ProviderEntry {
-                module_path: "".to_string(),
-                name: "".to_string(),
-                span: crate::v1_std_core::no_span(),
-            }),
-        };
-        crate::v1_std_core::make_error_node(
-            Rc::new(CompilerDiagnostic::DuplicateDeclaration {
-                module_name: second.module_path.clone(),
-                name: second.name.clone(),
-                span: second.span.clone(),
-            }),
-            second.module_path.clone(),
-        )
+        Rc::new({
+            let mut __result = Vec::new();
+            for p in xs.iter().cloned() {
+                __result.push(crate::v1_std_core::make_error_node(
+                    Rc::new(CompilerDiagnostic::DuplicateDeclaration {
+                        module_name: p.module_path.clone(),
+                        name: p.name.clone(),
+                        span: p.span.clone(),
+                    }),
+                    p.module_path.clone(),
+                ));
+            }
+            __result
+        })
     }
 }
 
@@ -35981,7 +35979,11 @@ pub fn census_duplicate_provider_diagnostics(
             .iter()
             .cloned()
             {
-                __result.push(provider_error_for(providers.clone(), path.clone()));
+                __result.extend(
+                    (*provider_errors_for(providers.clone(), path.clone()))
+                        .iter()
+                        .cloned(),
+                );
             }
             __result
         })

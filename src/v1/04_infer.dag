@@ -20152,13 +20152,12 @@ fn provider_identity(e: ProviderEntry) -> String {
   concat(e.span.file, ":", to_string(value: e.span.start))
 }
 
-fn provider_error_for(providers: Map<String, List<ProviderEntry>>, path: String) -> ErrorNode {
+fn provider_errors_for(providers: Map<String, List<ProviderEntry>>, path: String) -> List<ErrorNode> {
   let xs = match map_get(providers, path) { Present { value: v } => v Absent => [] }
-  let second = match xs |> last {
-    Present { value: s } => s
-    Absent => ProviderEntry { module_path: "", name: "", span: no_span() }
-  }
-  make_error_node(diagnostic: DuplicateDeclaration { module_name: second.module_path, name: second.name, span: second.span }, module_name: second.module_path)
+  xs |> map(p => make_error_node(
+    diagnostic: DuplicateDeclaration { module_name: p.module_path, name: p.name, span: p.span },
+    module_name: p.module_path
+  ))
 }
 
 fn has_two_distinct_providers(xs: List<ProviderEntry>) -> Bool {
@@ -20192,7 +20191,7 @@ fn census_duplicate_provider_diagnostics(module_nodes: List<Node>, source_indice
         Present { value: xs } => has_two_distinct_providers(xs: xs)
       }
     )
-    |> map(path => provider_error_for(providers: providers, path: path))
+    |> flat_map(path => provider_errors_for(providers: providers, path: path))
 }
 
 
