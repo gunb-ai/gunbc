@@ -289,8 +289,30 @@ data standing_of_record_stage_word: String = "resolve"
 // spellings are all absent from this run's log, so the seq 14-17 walls are still cleared. Attn for anyone
 // tempted to re-use the earlier classification: this stop is NOT the seed-only-builtin lane -- it has a
 // home and 293 files import that name -- so it belongs to native-seven-names-homed.
-data standing_of_record_anchor: NonEmptyStr = "TypeNode"
-data standing_of_record_seq: Int = 18
+// READING 19 (main 9ec30d16ef8, #17463 the TypeNode import, also carrying #17461 and #17462), 2026-12-05:
+// the wall left v2:std/list_introduction.dag for dag:extdeps/uri_path.dag, bytes 7872..7877, the token
+// first, at line 205 of `let path_only = match raw |> split(delimiter: "?") |> first {` -- a PIPE-FORM
+// call.
+// Unlike reading 18 the locus is SourcePortLocus, so this anchor is tool-reported, not derived from the
+// span. All eight identities stop at the same place with the same fatal cause
+// (resolve_reason_declarer_refused at node occurrence #1559 normalize); tally {'resolve': 8}.
+// ATTRIBUTION: 4 commits and 35 files past row 18, of which exactly 4 lie in the demanded read set --
+// http_semantics / literal_elaboration / operator_realization from #17461 and list_introduction from
+// #17463 -- and uri_path.dag is NOT among them, so this wall pre-existed and was EXPOSED, not regressed.
+// The seq 14-18 walls (to_string, string_length(s:, Optional, Occurrence*) are all still absent from this
+// run's log. CLASSIFICATION, and note how it differs from reading 18's: this is NOT
+// native-seven-names-homed. The refused head is lowercase and there is NO importable home -- zero
+// column-0 declarations named `first` in any .dag at this commit (checked with a pattern whose control
+// finds fn int_to_decimal_string at dag/std/integer.dag:321, because a negative from an uncontrolled
+// pattern is worthless), and nothing in the read set imports a `first`. Its only bindings are a roster
+// row (dag/std/algebra.dag:479), a primitive row (dag/std/primitives.dag:346) and a method declaration
+// (dag/std/methods.dag:24). The manager routed it to the seed-only callable builtin lane as the #17406
+// first-to-list_head rule applied to the pipe form (14 sites in uri_path.dag, my own count). Do not read
+// that as settled mechanism: the refusal is resolve_reason_unbound_symbol, and roster presence has twice
+// failed to predict native binding here (reading 17's `concat` bound natively despite the same static
+// read), so a later run refusing `first` for a different reason reclassifies it.
+data standing_of_record_anchor: NonEmptyStr = "first"
+data standing_of_record_seq: Int = 19
 
 test fn witness_the_log_holds_executed_readings_and_is_recordable() -> Bool {
   all_recordable(rows: native_route_readings)
