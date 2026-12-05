@@ -159,7 +159,11 @@ type ServingChildHostOverride {
 // row: 9,306,062,848 bytes (the other two were within 0.2% of it). It is above the engine bound, so
 // it raises butch's residency; the earlier note that a MemAvailable read is not a child read
 // (quiet-pike-440, 2026-11-27) is answered by this being a read of the child's own cgroup.
-data serving_child_measured_srv14: ByteSize = byte_size(9306062848)
+// RAISED 2026-12-05 to the read of eight requests served at once: the same cgroup memory.peak, read from
+// every serving scope of that run, peaked at 9,649,573,888 bytes, above the three-request row (ten scopes
+// were over it). A row taken from requests served one at a time had not seen the child under concurrency,
+// so the larger read is the row; the derived count of builds is unchanged by it.
+data serving_child_measured_srv14: ByteSize = byte_size(9649573888)
 
 // srv4 IS BORROWED, NOT MEASURED. srv4 joins the restricted compile route second (gunbc.compute.remote_build_hosts
 // remote_build_restricted_compile_hosts) before its own serving child has been read, and the engine bound would
