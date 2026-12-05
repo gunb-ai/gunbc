@@ -340,31 +340,39 @@ fn dispatch_worker_unit_stream_properties(
       concat(dispatch_worker_privilege_confinement_properties(instance: instance, launch_route: launch_route), dispatch_worker_umask_properties(instance: instance)),
     ),
     concat(
-      [
-        NamedUnitSetting { property: StandardOutputProperty, value: dispatch_worker_set_stream_wire(set: set, stdout: true) as NonEmptyStr },
-        NamedUnitSetting { property: StandardErrorProperty, value: dispatch_worker_set_stream_wire(set: set, stdout: false) as NonEmptyStr },
-        NamedUnitSetting { property: ProtectSystemProperty, value: dispatch_worker_protect_system(instance: instance) },
-        NamedUnitSetting { property: ProtectHomeProperty, value: "read-only" as NonEmptyStr },
-        NamedUnitSetting { property: PrivateTmpProperty, value: "yes" as NonEmptyStr },
-        NamedUnitSetting { property: ReadWritePathsProperty, value: dispatch_worker_set_read_write_wire(set: set) as NonEmptyStr },
-        NamedUnitSetting { property: ReadOnlyPathsProperty, value: dispatch_worker_set_read_only_wire(set: set) as NonEmptyStr },
-        NamedUnitSetting { property: ExecStopPostProperty, value: exit_hook },
-        NamedUnitSetting { property: CollectModeProperty, value: "inactive-or-failed" as NonEmptyStr },
-      ],
-      dispatch_worker_set_credential_settings(set: set),
+      concat(
+        [
+          NamedUnitSetting { property: StandardOutputProperty, value: dispatch_worker_set_stream_wire(set: set, stdout: true) as NonEmptyStr },
+          NamedUnitSetting { property: StandardErrorProperty, value: dispatch_worker_set_stream_wire(set: set, stdout: false) as NonEmptyStr },
+        ],
+        dispatch_worker_filesystem_sandbox_properties(instance: instance, set: set),
+      ),
+      concat(
+        [
+          NamedUnitSetting { property: ExecStopPostProperty, value: exit_hook },
+          NamedUnitSetting { property: CollectModeProperty, value: "inactive-or-failed" as NonEmptyStr },
+        ],
+        dispatch_worker_set_credential_settings(set: set),
+      ),
     ),
   )
 }
 
-// LAB ONLY: a service-user worker compiles and tests in its own process (compute_provide), which writes
-// the instance's compute root, materialization store and the host capacity ledger. Under
-// ProtectSystem=strict those are read-only, so every compile refused at "subject scratch directory could
-// not be made". ProtectSystem=full keeps /usr, /boot and /etc read-only and leaves /opt to file
-// permissions, which the service user already holds. A dedicated worker keeps strict.
-fn dispatch_worker_protect_system(instance: HostDashboardInstance) -> NonEmptyStr {
+// LAB ONLY (operator 2026-12-05: unsandboxed is fine for the lab): a service-user worker compiles and tests
+// in its own process (compute_provide), exactly as the operator does by hand. Each layer of the dedicated
+// worker's filesystem sandbox refused one step of that in turn -- ProtectSystem=strict left the compute root
+// read-only, then RestrictSUIDSGID refused the shared-repository chmod of the compute subject's worktree --
+// so a service-user worker carries none of it. A dedicated worker keeps the full set.
+fn dispatch_worker_filesystem_sandbox_properties(instance: HostDashboardInstance, set: List<HandedEntry>) -> List<SystemdRunProperty> {
   match instance.worker {
-    WorkerIsServiceUser => "full" as NonEmptyStr
-    WorkerDedicatedAccount => "strict" as NonEmptyStr
+    WorkerIsServiceUser => []
+    WorkerDedicatedAccount => [
+      NamedUnitSetting { property: ProtectSystemProperty, value: "strict" as NonEmptyStr },
+      NamedUnitSetting { property: ProtectHomeProperty, value: "read-only" as NonEmptyStr },
+      NamedUnitSetting { property: PrivateTmpProperty, value: "yes" as NonEmptyStr },
+      NamedUnitSetting { property: ReadWritePathsProperty, value: dispatch_worker_set_read_write_wire(set: set) as NonEmptyStr },
+      NamedUnitSetting { property: ReadOnlyPathsProperty, value: dispatch_worker_set_read_only_wire(set: set) as NonEmptyStr },
+    ]
   }
 }
 
