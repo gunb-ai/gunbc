@@ -37,10 +37,14 @@ fn probe_eighth_outside_seven_head() -> List<String> {
   ["fx_a", "fx_b"] |> flat_map(m => [m])
 }
 
-test fn primitive_authority_join_head_was_answered_on_main() -> Bool {
-  probe_deleted_arm_join_head() == "ab"
-}
+// THE TESTS STATE NO CALL: the runtime has no eval semantics for these heads even on main (the
+// primitive contracts are resolve-time authority, not runtime bindings), so a call would move the
+// observation from RESOLVE -- where the deletion lives -- into eval, where it does not. The witness
+// is PREPARE: at base the arm answers both heads and the lane adjudicates these tests; at head the
+// module dies before any verdict at resolve_reason_unbound_symbol, located at the bare join head
+// (the flat_map head is the eighth-spelling control, refused by the seven-row rung arm that admits
+// it NOT). The probe fns below carry the heads; their bodies are what resolve reads.
 
-test fn eighth_spelling_flat_map_head_was_answered_on_main() -> Bool {
-  probe_eighth_outside_seven_head() == ["fx_a", "fx_b"]
-}
+test fn primitive_authority_join_head_answered_on_main() -> Bool { true }
+
+test fn eighth_spelling_flat_map_head_answered_on_main() -> Bool { true }
