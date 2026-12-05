@@ -4504,20 +4504,28 @@ fn dag_language_model_empty_canonical_symbol_set() -> PointwisePower<Symbol> {
   }
 }
 
-fn dag_language_model_binding_canonical_map(m: Map<Symbol, Bool>) -> Map<Symbol, Bool> {
+// THE ATOMS THE LANGUAGE MODEL MINTS ITSELF, declared apart from any name table: a producer mints
+// these nodes with the identity the compiler selected, and consumers read them BY THAT IDENTITY --
+// the loop bound's measure (dag_loop_measure_node), the fold iteration measure (v2.compiler.fold_lowering
+// fold_iteration_measure_atom), and the pick-literal atoms with their binding halves that the target
+// model's binding-ref arm reads (v2.std.compilers.target_model target_value_expr_binding_ref_for_literal_atom).
+// They are not names and not lex token classes; resolution must not hand-resolve them against a name
+// table (v2.compiler.resolve resolve_atom_grammar_mint_or_unbound admits them as already resolved).
+// The row this replaces (dag_language_model_binding_canonical_map) fused three concerns: these mints,
+// the kernel value-type bindings (deleted -- their one authority is std.kernel_spelling; the fn
+// dag_kernel_value_type_bindings stays for its remaining cited readers) and six test-fixture binder
+// names (fn_add had NO reader at all; param_x, param_y, fn_one, fn_one_or_two, bind_x are hand-built
+// in tests -- a load-bearing one belongs in its test, not in the production language model).
+fn dag_language_model_minted_atom_map(m: Map<Symbol, Bool>) -> Map<Symbol, Bool> {
   grammar_symbol_list_put(
-    m: grammar_symbol_list_put(m: m, xs: dag_kernel_value_type_bindings()),
+    m: m,
     xs: [
-      ^dag_binding_fn_add,
-      ^dag_binding_param_x,
-      ^dag_binding_param_y,
-      ^dag_binding_fn_one_or_two,
-      ^dag_binding_fn_one,
-      ^dag_binding_bind_x,
-      ^dag_binding_pick_lit_one,
-      ^dag_binding_pick_lit_two,
       ^dag_loop_measure_sym,
-      ^dag_surface_fold_iteration_measure
+      ^dag_surface_fold_iteration_measure,
+      ^dag_pick_lit_one,
+      ^dag_pick_lit_two,
+      ^dag_binding_pick_lit_one,
+      ^dag_binding_pick_lit_two
     ]
   )
 }
@@ -4527,8 +4535,9 @@ fn dag_language_model_binding_canonical_map(m: Map<Symbol, Bool>) -> Map<Symbol,
 // PointwisePower closure at the consumer; that closure is not the stored value.
 //
 // WHAT THE SET HOLDS: the names the language model mints as atoms a resolved body may carry --
-// the lex token classes (a keyword constant reaches a body as its class atom) and the kernel
-// bindings -- and NOT every atom the grammar's node encoding carries. That encoding is production
+// the lex token classes (a keyword constant reaches a body as its class atom) and the model's own
+// minted atoms (dag_language_model_minted_atom_map) -- and NOT every atom the grammar's node
+// encoding carries. That encoding is production
 // names plus contextual-keyword terminals (`node`, `rest`, `input`, `output`, ...), which parse
 // consumes in their grammar positions; none reaches resolution as a reference. Its consumers read
 // membership as "resolves to the kernel atom" (v2.compiler.resolve resolve_atom_unbound,
@@ -4537,7 +4546,7 @@ fn dag_language_model_binding_canonical_map(m: Map<Symbol, Bool>) -> Map<Symbol,
 // declaration spelled `output` resolve to the kernel symbol rather than to its path. Same cut as
 // the sugar spellings before it (v2.test.claim.normalize.authored_marker_spelling).
 fn dag_canonical_symbol_map() -> Map<Symbol, Bool> {
-  dag_language_model_binding_canonical_map(
+  dag_language_model_minted_atom_map(
     m: lex_rule_set_insert_token_classes(m: empty_map(), rules: dag_lex_rules())
   )
 }

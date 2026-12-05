@@ -10,7 +10,8 @@ import std.disposition { Disposition, Scaffold, SingleAuthority }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.occurrence_identity { CallableOccurrence, ConstructorOccurrence, FieldOccurrence, LexicalValueOccurrence, MethodOccurrence, NamespaceSegmentOccurrence, OccurrenceCategory, TypeOccurrence, NodeOccurrenceIdentity, OccurrenceId, OccurrenceMinted, OccurrenceProjected, OccurrenceSynthetic, OccurrencePending }
 import std.occurrence_binding_resolve { OccurrenceCategoryBindingAdmissible, OccurrenceCategoryBindingInadmissible, occurrence_category_binding_verdict }
-import v2.extdeps.languages.dag { dag_kernel_string_type_spelling, dag_string_literal_value_optional, dag_kernel_type_binding_optional, dag_kernel_type_declaration_binding_optional, dag_kernel_type_foreign_declaration, dag_node_is_float_literal_atom, dag_node_is_int_literal_atom, dag_symbol_literal_name_optional, dag_string_literal_value_symbol_optional, dag_node_is_module_root_conj, dag_resolve_preserve_module_metadata_subtree, dag_surface_module_header_metadata_edge, dag_surface_operator_canonicalization_lookup, namespace_graft_spine_body_optional, qualified_name_from_module_node }
+import v2.std.compilers.lexing { ModeledLexRules, VoidLexRules, lex_rule_set_token_class_map }
+import v2.extdeps.languages.dag { dag_language_model_minted_atom_map, dag_kernel_string_type_spelling, dag_string_literal_value_optional, dag_kernel_type_binding_optional, dag_kernel_type_declaration_binding_optional, dag_kernel_type_foreign_declaration, dag_node_is_float_literal_atom, dag_node_is_int_literal_atom, dag_symbol_literal_name_optional, dag_string_literal_value_symbol_optional, dag_node_is_module_root_conj, dag_resolve_preserve_module_metadata_subtree, dag_surface_module_header_metadata_edge, dag_surface_operator_canonicalization_lookup, namespace_graft_spine_body_optional, qualified_name_from_module_node }
 import std.kernel_spelling { ForeignDeclarationBinds, ForeignDeclarationRefuses }
 import v2.compiler.parse { parse_tree_projection_edge }
 import v2.std.anonymous_binder { is_anonymous_param_label }
@@ -20,12 +21,11 @@ import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_id
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import v2.std.compilers.target_model { target_model_canonical_operation_wire_node }
 import v2.std.diagnostic { AmbiguousIntent, Correction, CorrectionNotModeled, DeclarerRefused, Diagnostic, Diagnostics, NonEmptyDiagnostics, declaration_locus, node_locus, Outcome, UserInputBoundary, Unavailable, Accepted, None, Some, diagnostics_merge, diagnostics_fatal_reason, diagnostics_singleton, bind_outcome, rejected_with_pending, ExternalContractUnknown, Rejected, outcome_with_diagnostics }
-import v2.compiler.primitive_authority { primitive_authority_path, primitive_authority_row_names_head }
 import v2.compiler.fold_lowering { FoldRealization, FoldRealizesDeclaration, FoldRealizesRosterOperation, collection_roster_primitive_call_row_optional, fold_family_realization }
 import v2.std.qualified_name { QualifiedName, optional_declaration_identity, qualified_name_from_dotted_string, qualified_name_from_node, qualified_name_init, qualified_name_last_segment, qualified_name_to_dotted_string, qualified_name_snoc, declaration_reference_node, declaration_reference_path_optional, parameter_reference_node, qualified_name_spine_segment_nodes, lexical_reference_node, declaration_denotation_of_type, declaration_denotation_is_optional }
 import v2.std.resolution_policy { ImportScoped, NameResolutionPolicy, NamespaceOnlyY, default_name_resolution_policy }
 import v2.compiler.symbol_index_fill { symbol_index_fill_module_declarations, symbol_index_edge_introduces_no_declarations }
-import v2.std.symbol_index { symbol_index_candidate_category, ExcludedCandidate, symbol_index_enclosing_declaration_paths, symbol_index_entry_at, LexicalAmbiguous, LexicalBindingCandidate, LexicalHit, LexicalLookup, LexicalUnbound, SymbolIndex, empty_symbol_index, GlobalBareHit, GlobalBareLookupAmbiguous, GlobalBareLookupUnbound, symbol_index_absolute_candidates, RecordTypePayload, VariantArmPayload, symbol_index_declared_payload_at, symbol_index_declares_resource_at, symbol_index_global_unique_lookup, MentionDeclaringContested, MentionDeclaringUnavailable, MentionDeclaringUnique, symbol_index_declaring_path_of, symbol_index_lexical_eligible, symbol_index_lexical_eligible_declared_payload, symbol_index_lexical_lookup, symbol_index_lexical_lookup_for, symbol_index_lexical_lookup_for_declared_payload, symbol_index_declared_binders_at, symbol_index_declared_type_params_at, symbol_index_declares_primitive_contract_at, symbol_index_lookup, symbol_index_renaming_alias_at, type_decl_member_shape, type_decl_member_child_walk, TypeDeclChildrenInherited, TypeDeclChildrenTypeOccurrence, TypeDeclChildWalk, symbol_index_owning_module_of, EligibleLookup, ExcludedByCategory, LexicalEligibility, symbol_index_lexical_eligibility }
+import v2.std.symbol_index { symbol_index_candidate_category, ExcludedCandidate, symbol_index_enclosing_declaration_paths, symbol_index_entry_at, LexicalAmbiguous, LexicalBindingCandidate, LexicalHit, LexicalLookup, LexicalUnbound, SymbolIndex, empty_symbol_index, GlobalBareHit, GlobalBareLookupAmbiguous, GlobalBareLookupUnbound, symbol_index_absolute_candidates, RecordTypePayload, VariantArmPayload, symbol_index_declared_payload_at, symbol_index_declares_resource_at, symbol_index_global_unique_lookup, MentionDeclaringContested, MentionDeclaringUnavailable, MentionDeclaringUnique, symbol_index_declaring_path_of, symbol_index_lexical_eligible, symbol_index_lexical_eligible_declared_payload, symbol_index_lexical_lookup, symbol_index_lexical_lookup_for, symbol_index_lexical_lookup_for_declared_payload, symbol_index_declared_binders_at, symbol_index_declared_type_params_at, symbol_index_lookup, symbol_index_renaming_alias_at, type_decl_member_shape, type_decl_member_child_walk, TypeDeclChildrenInherited, TypeDeclChildrenTypeOccurrence, TypeDeclChildWalk, symbol_index_owning_module_of, EligibleLookup, ExcludedByCategory, LexicalEligibility, symbol_index_lexical_eligibility }
 import v2.std.node { node_same_occurrence, node_equal_ignoring_provenance, positional_child_target_nodes, BinderTypeEdge, core_edge, MapLiteralEntriesEdge, labeled_core_is, named_edges, positional_child_count, positional_edges, Arrow, Atom, Bind, Branch, Instantiation, Loop, Value, ComputationNode, Conj, Disj, Edge, Match, Authored, Node, NodeFold, Positional, Symbol, Transform, TypeNode, fold_node, LoopCarrierBinder, LoopRealizedDeclaration, loop_edge_role, symbol_intern_lexeme, symbol_lexeme, arrow_domain_binds_a_name, AdmitCallersEdge, edge_label_of, node_with_occurrence_id, symbol_eq, labeled_named_is, well_formed, LoopBoundMeasure, MatchArmPatternEdge, MatchArmScopeExitEdge, ArrowSignatureOrderEdge, edge_is_core, StructuralLabel, label_sort_key, ConstructTagEdge, ArrowBodyEdge, BinderDefaultEdge, BindBinderSlot, BindBodySlot, BindValueSlot, ChildSlot, LabeledChild, MatchArmSlot, MatchScrutineeSlot, PositionalOrdinal, bind_positional_slot_in_arity, match_positional_slot, node_child_slots, NotADeclaration }
 import v2.std.type_binder { ArgumentInhabitsKind, ArgumentLiteralUnjudged, ArgumentOutsideKind, ArgumentForwardedKindDiffers, ArgumentForwardedUnkinded, ArgumentForwardedUnresolved, KindInhabitance, KindUnresolved, TypeApplicationArityMismatch, TypeApplicationConformance, TypeApplicationConforms, TypeApplicationKindNotInhabited, TypeApplicationKindUnresolved, TypeApplicationForwardedParameterUnkinded, TypeApplicationForwardedParameterKindDiffers, TypeApplicationForwardedParameterUnresolved, TypeApplicationBinderOrderMalformed, type_application_conformance, type_binder_atom_identity_optional, type_param_kind_optional, GenericTypeDecl, PlainTypeDecl, type_decl_view, edge_is_cast_target, edge_is_type_annotation, edge_is_type_alias, edge_is_type_body, edge_is_type_params, type_binder_first_mislabelled, type_binder_labels_conform, type_param_names, binder_conj_names, kinded_type_param_names, type_binder_target_of, type_param_order }
 import v2.std.node_query { declared_field_list, node_is_coproduct, field_projection_edge_field_optional, field_projection_optional, binder_node_edge, binder_node_parts, declared_field_from_edge, member_edge_type_node, NamedChildAmbiguous, NamedChildFound, NamedChildMissing, named_child_lookup, construct_tag_reading, ConstructTagAuthored, ConstructTagElided, NotAConstruct, construct_tag_optional, field_projection_node, construct_tag_path_optional, declared_field_named, find_named_child, is_wildcard_pattern, pattern_wildcard_name, find_core_child }
@@ -454,9 +454,24 @@ fn occurrence_resolution_equal(a: OccurrenceResolution, b: OccurrenceResolution)
         BoundToDeclaration { identity: ib } => ia == ib
         _ => false
       }
-    BoundAmbient { table: ta, identity: ia } =>
+    BoundAdmittedKernelName { identity: ia } =>
       match b {
-        BoundAmbient { table: tb, identity: ib } => (ta == tb) && (ia == ib)
+        BoundAdmittedKernelName { identity: ib } => ia == ib
+        _ => false
+      }
+    BoundByGrammarTokenClass { token_class: ta } =>
+      match b {
+        BoundByGrammarTokenClass { token_class: tb } => ta == tb
+        _ => false
+      }
+    BoundByLanguageModelMint { identity: ia } =>
+      match b {
+        BoundByLanguageModelMint { identity: ib } => ia == ib
+        _ => false
+      }
+    BoundCollectionRosterRung { identity: ia } =>
+      match b {
+        BoundCollectionRosterRung { identity: ib } => ia == ib
         _ => false
       }
     BoundByExpectedType { identity: ia } =>
@@ -596,21 +611,19 @@ type LexicalBinding {
   standing: LexicalBinderStanding
 }
 
-// WHICH STOPGAP TABLE ANSWERED A NAME NO DECLARATION THE AUTHOR REACHED DID. Each arm is one of the
-// v2 tables the NAMESPACE-XL waves delete (operator ruling 2026-10-15: every name the corpus uses is an
-// ordinary declaration reached by import): the kernel type-spelling table
-// (v2.extdeps.languages.dag dag_kernel_type_binding_optional, read for an UNBOUND name), the kernel's
-// canonical symbols answering an unbound name (namespace_has_canonical_symbol), and the std.primitives
-// last tier (v2.compiler.primitive_authority), and the collection roster where an UNBOUND head binds
-// to a roster operation's declaring function (a Loop's realized `fold` head,
-// resolve_realized_declaration). A table that is deleted deletes its arm. A roster surface head
-// (concat, count) is not ambient: it binds only when the template's identity is imported or declared
-// here (collection_roster_template_visible), so what it records is a declared binding.
-type AmbientBindingTable
-  = AmbientKernelTypeSpelling
-  | AmbientKernelCanonicalSymbol
-  | AmbientPrimitiveAuthority
-  | AmbientCollectionRoster
+// THE FOUR STOPGAP TABLES ARE DELETED (gunbc.plans.names_without_imports layer 0, roadmap node
+// names-bind-to-the-unique-declaration). What stood here -- AmbientBindingTable with its arms
+// AmbientKernelTypeSpelling, AmbientKernelCanonicalSymbol, AmbientPrimitiveAuthority and
+// AmbientCollectionRoster -- was the census the NAMESPACE-XL waves were driven from (operator ruling
+// 2026-10-15: every name the corpus uses is an ordinary declaration reached by import). The waves
+// closed: a declaration reference is admitted only through the qualified door, and a bare head is a
+// lexical binder, an admitted kernel name, or unbound. One answer survives the deletion and it is not
+// a table read: an admitted kernel name, spelled bare, read from the ONE kernel list
+// (v2.extdeps.languages.dag dag_kernel_type_binding_optional, operator-held; #17374 homes that list
+// as std.kernel_spelling without forking it) -- recorded by BoundAdmittedKernelName below.
+// A roster surface head (concat, count) was never ambient: it binds only when the template's identity
+// is imported or declared here (collection_roster_template_visible), so what it records is a declared
+// binding.
 
 // WHAT ANSWERED ONE REFERENCE OCCURRENCE, AND THROUGH WHICH SOURCE. This is the ONE per-occurrence
 // binding record: resolve writes it where the binding is decided -- the frame that answered, or the door
@@ -622,13 +635,35 @@ type AmbientBindingTable
 //   BoundToTypeParameter  a type parameter, which stays its canonical atom.
 //   BoundToDeclaration    a module-level declaration the author reached (own, imported, or a
 //                         qualified path), by what resolved_reference_identity minted.
-//   BoundAmbient          a stopgap table answered; the census the waves are driven from reads these.
+//   BoundAdmittedKernelName  a bare kernel name admitted by the 2026-11-17 ruling, answered from the
+//                         ONE kernel list (v2.extdeps.languages.dag dag_kernel_type_binding_optional)
+//                         -- not a table: the only bare-name answer that survives layer 0.
 type OccurrenceResolution
   = BoundByLexicalBinder { binding: LexicalBinding }
   | BoundToParameter { path: QualifiedName }
   | BoundToTypeParameter { canonical: Symbol }
   | BoundToDeclaration { identity: ResolvedReferenceIdentity }
-  | BoundAmbient { table: AmbientBindingTable, identity: ResolvedReferenceIdentity }
+  | BoundAdmittedKernelName { identity: ResolvedReferenceIdentity }
+  // GRAMMAR IDENTITY, NOT A NAME: an atom whose identity is a token class of the language model's own
+  // lex rules (a keyword constant reaching a body as its class atom, or a compiler-minted grammar
+  // atom). It is already resolved to that grammar identity; the classification reads the lex rules by
+  // identity (v2.std.compilers.lexing lex_rule_set_token_class_map over ctx.lm.lex), one authority, no
+  // second list, and it binds no names: an identity that is not a token class still refuses as the
+  // typed unbound-symbol refusal.
+  | BoundByGrammarTokenClass { token_class: Symbol }
+  // MINTED IDENTITY, NOT A NAME: a node the language model's producers mint with the identity the
+  // compiler selected (loop bound measure, fold iteration measure, pick-literal atoms). Consumers
+  // read it by that identity; resolution admits it as already resolved, reading the model's own
+  // mint declaration (v2.extdeps.languages.dag dag_language_model_minted_atom_map) by identity.
+  | BoundByLanguageModelMint { identity: Symbol }
+  // THE COLLECTION-ROSTER RUNG (gunbc.rung_drop
+  // collection_roster_bare_heads_admitted_until_named_identities_are_qualified): a bare realized
+  // head of EXACTLY the seven collection-roster rows -- fold, map, all, filter, any, concat, count --
+  // bound to its row's declaring path by the restored roster arm. Not a table: the arm admits only
+  // these seven row names (collection_roster_rung_head_is_seven) -- main's collection roster has exactly these seven rows -- and an eighth template spelling
+  // (flat_map, std.algebra collection_flat_map_shape) refuses, and every other name still falls to
+  // unbound. The restoration trigger is on the ledger row; the arm deletes with it.
+  | BoundCollectionRosterRung { identity: ResolvedReferenceIdentity }
   // AN ELIDED HEAD: a headless record literal `{ .. }` takes its declaration from the expected type's
   // head (resolve_elided_construct_walk), so the head occurrence is answered by that
   // expectation, not by a name the author wrote. Its own source is recorded so every reference carries
@@ -1878,7 +1913,6 @@ fn resolve_projection_base(ctx: ResolveContext, head_segment: Node) -> Optional<
                 ctx: ctx,
                 n: head_segment,
                 path: root_binding_declaration_path(namespace: ctx.namespace, name: canonical),
-                route: DeclaredRoute,
                 pending: None
               ))
             ScopeUnbound => optional_absent()
@@ -2102,7 +2136,7 @@ fn resolve_declared_path_candidates(
   pending: Diagnostics
 ) -> Outcome<ResolvedAtom> {
   match rest {
-    Empty => resolve_atom_bound(ctx: ctx, n: n, path: candidate.path, route: DeclaredRoute, pending: pending)
+    Empty => resolve_atom_bound(ctx: ctx, n: n, path: candidate.path, pending: pending)
     Cons { head: _, tail: _ } =>
       Rejected {
         diagnostics: rejected_with_pending(
@@ -2146,11 +2180,19 @@ fn test_code_referenced_diagnostic(reason: Symbol, n: Node) -> Diagnostic {
 // identities as it has importers. What a later door must not do is bind a module-level name
 // without passing through here -- the per-door reds in
 // v2.test.claim.name_resolve.test_code_reference_wall are what hold that, one per door.
-fn resolve_atom_bound(
+// HOW A GATED BIND RECORDS ITSELF. One gate (provider, test code), two recorders: the ordinary
+// declared binding, and the collection-roster RUNG binding (gunbc.rung_drop
+// collection_roster_bare_heads_admitted_until_named_identities_are_qualified) -- the sum names the
+// two, so the rung is one mechanism with the ordinary bind, not a second authority over the gate.
+type DeclarationBindingRecorder
+  = DeclaredBinding
+  | CollectionRosterRungBinding
+
+fn resolve_atom_bound_as(
   ctx: ResolveContext,
   n: Node,
   path: QualifiedName,
-  route: ModuleBindingRoute,
+  recorder: DeclarationBindingRecorder,
   pending: Diagnostics
 ) -> Outcome<ResolvedAtom> {
   match unavailable_provider_for_path(index: ctx.namespace.symbol_index, providers: ctx.namespace.module_outcomes, except: ctx.namespace.module_qn, path: path) {
@@ -2169,7 +2211,10 @@ fn resolve_atom_bound(
         value: resolved_atom_recorded(
           node: resolved_reference_node(identity: identity, occurrence_id: n.occurrence_id),
           at: n,
-          binding: module_binding_of(route: route, identity: identity)
+          binding: match recorder {
+            DeclaredBinding => BoundToDeclaration { identity: identity }
+            CollectionRosterRungBinding => BoundCollectionRosterRung { identity: identity }
+          }
         ),
         diagnostics: pending
       }
@@ -2184,17 +2229,13 @@ fn resolve_atom_bound(
   }
 }
 
-// HOW A DOOR REACHED THE PATH IT HANDS resolve_atom_bound, so the one enforcement site also writes the
-// one binding record: a declaration the author reached, or a stopgap table's answer.
-type ModuleBindingRoute
-  = DeclaredRoute
-  | AmbientRoute { table: AmbientBindingTable }
-
-fn module_binding_of(route: ModuleBindingRoute, identity: ResolvedReferenceIdentity) -> OccurrenceResolution {
-  match route {
-    DeclaredRoute => BoundToDeclaration { identity: identity }
-    AmbientRoute { table: table } => BoundAmbient { table: table, identity: identity }
-  }
+fn resolve_atom_bound(
+  ctx: ResolveContext,
+  n: Node,
+  path: QualifiedName,
+  pending: Diagnostics
+) -> Outcome<ResolvedAtom> {
+  resolve_atom_bound_as(ctx: ctx, n: n, path: path, recorder: DeclaredBinding, pending: pending)
 }
 
 // A KERNEL TYPE SPELLING IS READ BY THE DECLARATION IT RESOLVED TO. Once a door (the root's import,
@@ -2276,7 +2317,7 @@ fn resolve_atom_declared(
           rejected: diagnostics_singleton(d: kernel_type_spelling_foreign_diagnostic(n: n))
         )
       }
-    NotAKernelTypeReading => resolve_atom_bound(ctx: ctx, n: n, path: path, route: DeclaredRoute, pending: pending)
+    NotAKernelTypeReading => resolve_atom_bound(ctx: ctx, n: n, path: path, pending: pending)
   }
 }
 
@@ -2346,25 +2387,38 @@ fn resolve_atom_unbound(ctx: ResolveContext, n: Node, identity: Symbol, pending:
   }
 }
 
+// THE AMBIENT ANSWERS ARE GONE FROM HERE (layer 0): the arm that let namespace_has_canonical_symbol
+// mint an unbound name as its kernel atom (AmbientBindingTable's AmbientKernelCanonicalSymbol) is
+// deleted. A name no frame and no root binding answers reaches exactly two answers below the index
+// (resolve_atom_unscoped_unbound): an admitted kernel name, or the typed unbound-symbol refusal.
 fn resolve_atom_unbound_after_declarer(ctx: ResolveContext, n: Node, identity: Symbol, pending: Diagnostics) -> Outcome<ResolvedAtom> {
-  if namespace_has_canonical_symbol(
-    namespace: ctx.namespace,
-    name: identity
-  ) {
-    Accepted {
-      value: resolved_atom_recorded(
-        node: canonical_atom(identity: identity, occurrence_id: n.occurrence_id),
-        at: n,
-        binding: BoundAmbient { table: AmbientKernelCanonicalSymbol, identity: ResolvedToKernelSymbol { symbol: identity } }
-      ),
-      diagnostics: pending
-    }
-  } else if identity == pattern_wildcard_name() {
+  if identity == pattern_wildcard_name() {
     Rejected {
       diagnostics: rejected_with_pending(
         pending: pending,
         rejected: diagnostics_singleton(d: anonymous_parameter_referenced_diagnostic(n: n))
       )
+    }
+  } else if resolve_grammar_token_class_holds(ctx: ctx, identity: identity) {
+    // The declarer refused and the identity is a grammar token class: the atom is already resolved
+    // to its grammar identity, and the declarer's refusal is about names, not about grammar.
+    Accepted {
+      value: resolved_atom_recorded(
+        node: canonical_atom(identity: identity, occurrence_id: n.occurrence_id),
+        at: n,
+        binding: BoundByGrammarTokenClass { token_class: identity }
+      ),
+      diagnostics: pending
+    }
+  } else if resolve_language_model_mint_holds(identity: identity) {
+    // The declarer refused and the identity is a model-minted atom: it names nothing to declare.
+    Accepted {
+      value: resolved_atom_recorded(
+        node: canonical_atom(identity: identity, occurrence_id: n.occurrence_id),
+        at: n,
+        binding: BoundByLanguageModelMint { identity: identity }
+      ),
+      diagnostics: pending
     }
   } else {
     Rejected {
@@ -2603,6 +2657,29 @@ fn collection_roster_template_visible(ctx: ResolveContext, row: DeclarationRef) 
   }
 }
 
+// THE SEVEN ROWS OF THE COLLECTION-ROSTER RUNG (gunbc.rung_drop
+// collection_roster_bare_heads_admitted_until_named_identities_are_qualified). The restored realized
+// roster arm admits EXACTLY these rows -- the seven heads fold, map, all, filter, any, concat, count,
+// each keyed by its std.algebra AlgebraFieldTemplate row name, module path included so a same-named
+// declaration elsewhere is not the row. An eighth template spelling outside the seven (flat_map: std.algebra
+// collection_flat_map_shape is a template row that v2 never realizes) is NOT one of these seven and
+// refuses; nothing else falls to this arm. The list lives here and nowhere else, and it deletes with
+// the ledger row's restoration trigger (named std.algebra identities that a fully qualified path
+// resolves to, sufficient to qualify every site and delete this arm in one cut).
+fn collection_roster_rung_row_is_seven(row: DeclarationRef) -> Bool {
+  if row.module_path != "std.algebra" {
+    false
+  } else {
+    row.decl_name == "collection_fold_shape"
+      || row.decl_name == "collection_map_shape"
+      || row.decl_name == "collection_all_shape"
+      || row.decl_name == "collection_filter_shape"
+      || row.decl_name == "collection_any_shape"
+      || row.decl_name == "collection_concat_shape"
+      || row.decl_name == "collection_count_shape"
+  }
+}
+
 // A NAME NO FRAME AND NO ROOT BINDING ANSWERS: the symbol index, then the kernel types, then a primitive-call
 // row of the one collection roster by SURFACE HEAD (v2.compiler.fold_lowering collection_roster_rows: concat,
 // count) WHEN THE TEMPLATE IDENTITY IS VISIBLE, then unbound. A roster head that is not visible is
@@ -2635,8 +2712,75 @@ fn resolve_atom_unscoped(ctx: ResolveContext, n: Node, identity: Symbol, pending
   }
 }
 
-// THE TIERS AFTER THE INDEX DECLINES A NAME (kernel type, collection roster, primitive authority), reached
-// only by a name the index does not bind. A name it binds as a kind the position excludes never gets here.
+// THE TIERS AFTER THE INDEX DECLINES A NAME, reduced by layer 0 (roadmap node
+// names-bind-to-the-unique-declaration) to the ONE admitted answer and the declared roster door:
+// an admitted kernel name -- the bare spelling read from the ONE kernel list
+// (v2.extdeps.languages.dag dag_kernel_type_binding_optional, operator-held, read by reference and
+// never forked) -- or a roster surface head (concat, count) whose template identity this module can
+// reach, which binds as the DECLARED reference it is. A name neither admits refuses as unbound.
+// THE DELETED ARMS: AmbientKernelTypeSpelling (this kernel reading survives, but it records
+// BoundAdmittedKernelName, not a table bind), AmbientKernelCanonicalSymbol
+// (resolve_atom_unbound_after_declarer), and AmbientPrimitiveAuthority (the std.primitives last tier
+// -- a free kernel primitive is an ordinary reference now: its contract row is reached by its path, and
+// a bare primitive head with no binder is unbound). AmbientCollectionRoster is NOT deleted: it is
+// restored KEYED to the seven roster rows as a declared rung (gunbc.rung_drop
+// collection_roster_bare_heads_admitted_until_named_identities_are_qualified, realized bind in
+// resolve_realized_declaration), an eighth spelling refuses, and the rung deletes with its trigger.
+// A roster head that is not visible is unbound at THIS tier -- never a last tier.
+// THE GRAMMAR'S OWN AUTHORITY, READ BY IDENTITY: is this identity a token class of the language
+// model's lex rules? The lex rules are one authority and bind no names; this is not the deleted
+// canonical-symbol table (which also held kernel bindings) and no token class is copied into a
+// second list. An atom the producer minted with a token-class identity is already resolved to that
+// grammar identity; an identity that is not a token class still refuses as unbound.
+fn resolve_grammar_token_class_holds(ctx: ResolveContext, identity: Symbol) -> Bool {
+  match ctx.lm.lex {
+    VoidLexRules => false
+    ModeledLexRules { root: rule_set } =>
+      match map_lookup(m: lex_rule_set_token_class_map(rules: rule_set), key: identity) {
+        Present { value: _ } => true
+        Absent => false
+      }
+  }
+}
+
+// THE MINT DECLARATION, READ BY IDENTITY: is this identity an atom the language model's producers
+// mint themselves (measure atoms, pick-literal atoms)? The declaration is the model's own row, it
+// binds no names and holds no kernel bindings (those live in std.kernel_spelling); this is not a
+// second canonical table. An identity that is neither a lex class nor a mint still refuses unbound.
+fn resolve_language_model_mint_holds(identity: Symbol) -> Bool {
+  match map_lookup(m: dag_language_model_minted_atom_map(m: empty_map()), key: identity) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+// THE GRAMMAR DOOR, SHARED BY BOTH UNBOUND FALL-THROUGHS: an atom whose identity is a token class of
+// the lex rules, or a node the language model's producers mint with a compiler-selected identity, is
+// accepted as already resolved; anything else keeps the typed unbound-symbol refusal.
+fn resolve_atom_grammar_or_unbound(ctx: ResolveContext, n: Node, identity: Symbol, pending: Diagnostics) -> Outcome<ResolvedAtom> {
+  if resolve_grammar_token_class_holds(ctx: ctx, identity: identity) {
+    Accepted {
+      value: resolved_atom_recorded(
+        node: canonical_atom(identity: identity, occurrence_id: n.occurrence_id),
+        at: n,
+        binding: BoundByGrammarTokenClass { token_class: identity }
+      ),
+      diagnostics: pending
+    }
+  } else if resolve_language_model_mint_holds(identity: identity) {
+    Accepted {
+      value: resolved_atom_recorded(
+        node: canonical_atom(identity: identity, occurrence_id: n.occurrence_id),
+        at: n,
+        binding: BoundByLanguageModelMint { identity: identity }
+      ),
+      diagnostics: pending
+    }
+  } else {
+    resolve_atom_unbound(ctx: ctx, n: n, identity: identity, pending: pending)
+  }
+}
+
 fn resolve_atom_unscoped_unbound(ctx: ResolveContext, n: Node, identity: Symbol, pending: Diagnostics) -> Outcome<ResolvedAtom> {
   match resolve_kernel_type_atom_optional(identity: identity) {
     Present { value: kernel } =>
@@ -2644,7 +2788,7 @@ fn resolve_atom_unscoped_unbound(ctx: ResolveContext, n: Node, identity: Symbol,
         value: resolved_atom_recorded(
           node: canonical_atom(identity: kernel, occurrence_id: n.occurrence_id),
           at: n,
-          binding: BoundAmbient { table: AmbientKernelTypeSpelling, identity: ResolvedToKernelSymbol { symbol: kernel } }
+          binding: BoundAdmittedKernelName { identity: ResolvedToKernelSymbol { symbol: kernel } }
         ),
         diagnostics: pending
       }
@@ -2652,11 +2796,11 @@ fn resolve_atom_unscoped_unbound(ctx: ResolveContext, n: Node, identity: Symbol,
       match collection_roster_primitive_call_row_optional(head: identity) {
         Present { value: r } =>
           if collection_roster_template_visible(ctx: ctx, row: r.row) {
-            resolve_atom_bound(ctx: ctx, n: n, path: declaration_ref_path(r: r.row), route: DeclaredRoute, pending: pending)
+            resolve_atom_bound(ctx: ctx, n: n, path: declaration_ref_path(r: r.row), pending: pending)
           } else {
             resolve_atom_unbound(ctx: ctx, n: n, identity: identity, pending: pending)
           }
-        Absent => resolve_atom_primitive_authority(ctx: ctx, n: n, identity: identity, pending: pending)
+        Absent => resolve_atom_grammar_or_unbound(ctx: ctx, n: n, identity: identity, pending: pending)
       }
   }
 }
@@ -2673,42 +2817,14 @@ fn resolve_atom_category_mismatch(n: Node, pending: Diagnostics) -> Outcome<Reso
   })) }
 }
 
-// THE LAST TIER: a free kernel primitive binds to its std.primitives contract row (v2.compiler.primitive_authority),
-// asked only after the frame, the imports, the indexed declarations, the kernel types and the collection roster
-// have all declined the name. A collection-roster primitive-call head (concat, count) never reaches
-// this tier: an invisible roster head is unbound, so concat_contract cannot restore an ambient bind.
-// A canonical symbol is not a primitive and keeps its own answer. A name no authority declares stays the
-// typed resolve_reason_unbound_symbol refusal. The found row is JOINED on its own `name` field: a row whose declaration
-// name disagrees with its name field is the typed resolve_reason_primitive_row_name_disagrees refusal, not a spelling bind.
-fn resolve_atom_primitive_authority(ctx: ResolveContext, n: Node, identity: Symbol, pending: Diagnostics) -> Outcome<ResolvedAtom> {
-  if namespace_has_canonical_symbol(namespace: ctx.namespace, name: identity) {
-    resolve_atom_unbound(ctx: ctx, n: n, identity: identity, pending: pending)
-  } else {
-    let path = primitive_authority_path(head: identity)
-    if symbol_index_declares_primitive_contract_at(index: ctx.namespace.symbol_index, qualified_path: path) {
-      match symbol_index_lookup(index: ctx.namespace.symbol_index, qualified_path: path) {
-        Present { value: row } =>
-          if primitive_authority_row_names_head(row: row, head: identity) {
-            resolve_atom_bound(ctx: ctx, n: n, path: path, route: AmbientRoute { table: AmbientPrimitiveAuthority }, pending: pending)
-          } else {
-            Rejected {
-              diagnostics: rejected_with_pending(
-                pending: pending,
-                rejected: diagnostics_singleton(d: Diagnostic {
-                  reason: ^resolve_reason_primitive_row_name_disagrees,
-                  at: node_locus(node: n),
-                  correction: Unavailable { reason: CorrectionNotModeled }
-                })
-              )
-            }
-          }
-        Absent => resolve_atom_unbound(ctx: ctx, n: n, identity: identity, pending: pending)
-      }
-    } else {
-      resolve_atom_unbound(ctx: ctx, n: n, identity: identity, pending: pending)
-    }
-  }
-}
+// THE PRIMITIVE-AUTHORITY LAST TIER IS DELETED (layer 0, roadmap node
+// names-bind-to-the-unique-declaration): what stood here bound a free kernel primitive's bare head
+// to its std.primitives contract row (AmbientBindingTable's AmbientPrimitiveAuthority, with the
+// resolve_reason_primitive_row_name_disagrees join). A contract row is an ordinary declaration with
+// an ordinary path (dag/std/primitives.dag `machine_word_native_operate_contract` et al.); a reference
+// reaches it through the qualified door or not at all, and a bare primitive head no binder answers
+// is unbound -- the fabricated red at dag/test/claim/ambient_binding_red_subject.dag is the claim
+// that holds this refusal.
 
 fn resolve_surface_operator_atom(
   ctx: ResolveContext,
@@ -3964,7 +4080,7 @@ fn resolve_construct_tag_from_payload_lookup(
   lookup: LexicalLookup
 ) -> Outcome<ResolvedAtom> {
   match lookup {
-    LexicalHit { node: _, path: path } => resolve_atom_bound(ctx: ctx, n: reference, path: path, route: DeclaredRoute, pending: None)
+    LexicalHit { node: _, path: path } => resolve_atom_bound(ctx: ctx, n: reference, path: path, pending: None)
     LexicalAmbiguous { candidates: candidates } =>
       Rejected {
         diagnostics: ambiguous_symbol_diagnostics(
@@ -4244,7 +4360,13 @@ fn resolve_binder_site_read(site: NodeOccurrenceIdentity, bindings: List<Occurre
       BoundToTypeParameter { canonical: _ } => false
       BoundToDeclaration { identity: _ } => false
       // Workaround for gunbc.recurring_failure_mode accepted_source_emits_uncompilable_target (x): bind one field of an all-wildcard multi-field pattern; delete when the emitter keeps the braces.
-      BoundAmbient { table: _table, identity: _ } => false
+      BoundAdmittedKernelName { identity: _identity } => false
+      // A grammar token class names no binder site either: a keyword is grammar, not a binder.
+      BoundByGrammarTokenClass { token_class: _ } => false
+      // Nor does a minted identity: the producer minted the node, no binder introduced it.
+      BoundByLanguageModelMint { identity: _ } => false
+      // The roster rung names its row's declaration, not a binder site.
+      BoundCollectionRosterRung { identity: _ } => false
       BoundByExpectedType { identity: _ } => false
       BoundByGeneratedReference { identity: _ } => false
     }
@@ -5034,9 +5156,25 @@ fn resolve_realized_declaration(ctx: ResolveContext, head: Node) -> Outcome<Reso
             Absent => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: pending)
             Present { value: FoldRealizesRosterOperation { template: t, row: row, slots: _ } } =>
               match found {
+                // THE COLLECTION-ROSTER RUNG (gunbc.rung_drop
+                // collection_roster_bare_heads_admitted_until_named_identities_are_qualified, plan
+                // change approved BY DEFAULT after the 15-minute timeout, not by operator words;
+                // source quiet-bear-113, msg_0d7610d7): an unbound realized head of EXACTLY the
+                // seven roster rows binds to its row's declaring path. The key is the row, not the
+                // spelling: a head whose realization names any row outside the seven (an eighth
+                // template spelling outside the seven such as flat_map, std.algebra collection_flat_map_shape; bare first is likewise not a seven-row head -- it is a primitive-contract name, primitive-authority class, and refuses)
+                // refuses, and so does every other name once this rung is restored with its
+                // trigger. Until then this arm, not a table, is the only bare-name answer for the
+                // seven heads (census label "collection_roster_rung").
                 RealizedHeadUnbound =>
-                  if symbol_lexeme(sym: identity) == t.name {
-                    resolve_atom_bound(ctx: ctx, n: head, path: declaration_ref_path(r: row), route: AmbientRoute { table: AmbientCollectionRoster }, pending: pending)
+                  if symbol_lexeme(sym: identity) == t.name && collection_roster_rung_row_is_seven(row: row) {
+                    resolve_atom_bound_as(
+                      ctx: ctx,
+                      n: head,
+                      path: declaration_ref_path(r: row),
+                      recorder: CollectionRosterRungBinding,
+                      pending: pending
+                    )
                   } else {
                     realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: pending)
                   }
@@ -5048,7 +5186,7 @@ fn resolve_realized_declaration(ctx: ResolveContext, head: Node) -> Outcome<Reso
               match found {
                 RealizedHeadBound { path: path } =>
                   if qualified_name_to_dotted_string(qn: path) == qualified_name_to_dotted_string(qn: declaration_ref_path(r: d)) {
-                    resolve_atom_bound(ctx: ctx, n: head, path: path, route: DeclaredRoute, pending: pending)
+                    resolve_atom_bound(ctx: ctx, n: head, path: path, pending: pending)
                   } else {
                     realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: pending)
                   }
