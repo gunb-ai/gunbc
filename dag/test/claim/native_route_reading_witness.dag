@@ -311,6 +311,28 @@ data standing_of_record_stage_word: String = "resolve"
 // that as settled mechanism: the refusal is resolve_reason_unbound_symbol, and roster presence has twice
 // failed to predict native binding here (reading 17's `concat` bound natively despite the same static
 // read), so a later run refusing `first` for a different reason reclassifies it.
+// CORRECTION TO THE READING 19 DISCLOSURES, 2026-12-05 post-merge (the row itself is immutable -- a
+// row records what a run executed, so a correction is never a new row; this note is where it lives).
+// Cited by MARKER, not by line, per #gunbc.design_ruling::reference_markers_are_hashtag_form: a
+// position goes stale on the next edit above it and nothing checks it, while a marker is surfaced by
+// the required reference check when the declaration it names moves.
+// Row 19 described #std.algebra::collection_first_shape as `first`'s "roster row". Measured at run
+// commit 9ec30d16ef8 that is WRONG: it produces an AlgebraFieldTemplate, a shape-table row, and the
+// roster proper is #v2.compiler.fold_lowering::collection_roster_rows, which holds exactly SEVEN
+// rows -- fold, map, all, filter, any, concat, count -- and `first` is NOT one of them. (An eighth
+// row, sort_by, exists only inside a test claim and is not roster membership.) Row 19 also cited the
+// primitive contract by line; the declaration the row meant is #std.primitives::first_contract, whose
+// name field is "first", and #std.methods::first_method is the one row-19 citation that was already
+// right. Enumerated by call site of the roster-row constructor with a control that had to reproduce a
+// row already seen, because a grep keyed on the row-naming convention reported one row and lied.
+// What does NOT change is the classification: a lowercase head with no importable name is still not
+// the names-homed class. What does change is which class owns it, and the corrected reading matches
+// the primitive-authority account in docs/handoff/roster_homing_note.md at commit 871bfed353d on
+// branch handoff/n7-roster-none-sites -- NOT on main, which is why it is cited by branch and commit.
+// That note also reports, from a like-for-like execution on main 861afd6059b plus only the
+// list_introduction qualification, that NO ambient arm answered this site, so the wall is main-side
+// rather than deletion-introduced -- which agrees with row 19's own "exposed, not regressed" finding
+// by a second, independent route.
 data standing_of_record_anchor: NonEmptyStr = "first"
 data standing_of_record_seq: Int = 19
 
