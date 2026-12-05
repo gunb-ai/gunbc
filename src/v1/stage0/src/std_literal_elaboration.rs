@@ -21,8 +21,8 @@ use self::SignedViewDisagreement::*;
 use self::SignedViewReading::*;
 pub use crate::std_algebra::{collection_concat_shape, collection_count_shape};
 pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
-pub use crate::std_integer::Signedness;
 use crate::std_integer::Signedness::{Signed, Unsigned};
+pub use crate::std_integer::{int_to_decimal_string, Signedness};
 use crate::std_integer_interval::IntegerExtent::{UnboundedIntegers, UnboundedNaturals};
 pub use crate::std_integer_interval::{
     integer_extent_admits, integer_extent_within, integer_machine_interval_spec, IntegerExtent,
@@ -567,7 +567,7 @@ pub fn signed_coproduct_reading(
 pub fn signed_view_disagreement_message(reason: Rc<SignedViewDisagreement>) -> String {
     match (*reason.clone()).clone() {
     SignedViewDisagreement::SignedCarrierNotACoproduct => "its row declares a signed view, which names two constructors, and the declaration is not a coproduct (it is opaque, an alias or a product)".to_string(),
-    SignedViewDisagreement::SignedArity { constructor_count: c, .. } => v1_rt::concat("its row declares a signed view, which folds exactly two constructors, and the declaration has ".to_string(), (c.clone()).to_string()),
+    SignedViewDisagreement::SignedArity { constructor_count: c, .. } => v1_rt::concat("its row declares a signed view, which folds exactly two constructors, and the declaration has ".to_string(), crate::std_integer::int_to_decimal_string(c.clone())),
     SignedViewDisagreement::SignedArmsCoincide { constructor: c, .. } => v1_rt::concat(v1_rt::concat("its row names `".to_string(), c.clone()), "` as both the non-negative and the negative constructor".to_string()),
     SignedViewDisagreement::SignedArmNotDeclared { constructor: c, .. } => v1_rt::concat(v1_rt::concat("its row names the constructor `".to_string(), c.clone()), "`, which the declaration does not declare".to_string()),
     SignedViewDisagreement::SignedArmPayloadNotSole { constructor: c, payload: f, .. } => v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("its row names `".to_string(), f.clone()), "` as the payload of `".to_string()), c.clone()), "`, which is not that constructor's one field".to_string()),
