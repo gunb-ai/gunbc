@@ -289,8 +289,52 @@ data standing_of_record_stage_word: String = "resolve"
 // spellings are all absent from this run's log, so the seq 14-17 walls are still cleared. Attn for anyone
 // tempted to re-use the earlier classification: this stop is NOT the seed-only-builtin lane -- it has a
 // home and 293 files import that name -- so it belongs to native-seven-names-homed.
-data standing_of_record_anchor: NonEmptyStr = "TypeNode"
-data standing_of_record_seq: Int = 18
+// READING 19 (main 9ec30d16ef8, #17463 the TypeNode import, also carrying #17461 and #17462), 2026-12-05:
+// the wall left v2:std/list_introduction.dag for dag:extdeps/uri_path.dag, bytes 7872..7877, the token
+// first, at line 205 of `let path_only = match raw |> split(delimiter: "?") |> first {` -- a PIPE-FORM
+// call.
+// Unlike reading 18 the locus is SourcePortLocus, so this anchor is tool-reported, not derived from the
+// span. All eight identities stop at the same place with the same fatal cause
+// (resolve_reason_declarer_refused at node occurrence #1559 normalize); tally {'resolve': 8}.
+// ATTRIBUTION: 4 commits and 35 files past row 18, of which exactly 4 lie in the demanded read set --
+// http_semantics / literal_elaboration / operator_realization from #17461 and list_introduction from
+// #17463 -- and uri_path.dag is NOT among them, so this wall pre-existed and was EXPOSED, not regressed.
+// The seq 14-18 walls (to_string, string_length(s:, Optional, Occurrence*) are all still absent from this
+// run's log. CLASSIFICATION, and note how it differs from reading 18's: this is NOT
+// native-seven-names-homed. The refused head is lowercase and there is NO importable home -- zero
+// column-0 declarations named `first` in any .dag at this commit (checked with a pattern whose control
+// finds fn int_to_decimal_string at dag/std/integer.dag:321, because a negative from an uncontrolled
+// pattern is worthless), and nothing in the read set imports a `first`. Its only bindings are a roster
+// row (dag/std/algebra.dag:479), a primitive row (dag/std/primitives.dag:346) and a method declaration
+// (dag/std/methods.dag:24). The manager routed it to the seed-only callable builtin lane as the #17406
+// first-to-list_head rule applied to the pipe form (14 sites in uri_path.dag, my own count). Do not read
+// that as settled mechanism: the refusal is resolve_reason_unbound_symbol, and roster presence has twice
+// failed to predict native binding here (reading 17's `concat` bound natively despite the same static
+// read), so a later run refusing `first` for a different reason reclassifies it.
+// CORRECTION TO THE READING 19 DISCLOSURES, 2026-12-05 post-merge (the row itself is immutable -- a
+// row records what a run executed, so a correction is never a new row; this note is where it lives).
+// Cited by MARKER, not by line, per #gunbc.design_ruling::reference_markers_are_hashtag_form: a
+// position goes stale on the next edit above it and nothing checks it, while a marker is surfaced by
+// the required reference check when the declaration it names moves.
+// Row 19 described #std.algebra::collection_first_shape as `first`'s "roster row". Measured at run
+// commit 9ec30d16ef8 that is WRONG: it produces an AlgebraFieldTemplate, a shape-table row, and the
+// roster proper is #v2.compiler.fold_lowering::collection_roster_rows, which holds exactly SEVEN
+// rows -- fold, map, all, filter, any, concat, count -- and `first` is NOT one of them. (An eighth
+// row, sort_by, exists only inside a test claim and is not roster membership.) Row 19 also cited the
+// primitive contract by line; the declaration the row meant is #std.primitives::first_contract, whose
+// name field is "first", and #std.methods::first_method is the one row-19 citation that was already
+// right. Enumerated by call site of the roster-row constructor with a control that had to reproduce a
+// row already seen, because a grep keyed on the row-naming convention reported one row and lied.
+// What does NOT change is the classification: a lowercase head with no importable name is still not
+// the names-homed class. What does change is which class owns it, and the corrected reading matches
+// the primitive-authority account in docs/handoff/roster_homing_note.md at commit 871bfed353d on
+// branch handoff/n7-roster-none-sites -- NOT on main, which is why it is cited by branch and commit.
+// That note also reports, from a like-for-like execution on main 861afd6059b plus only the
+// list_introduction qualification, that NO ambient arm answered this site, so the wall is main-side
+// rather than deletion-introduced -- which agrees with row 19's own "exposed, not regressed" finding
+// by a second, independent route.
+data standing_of_record_anchor: NonEmptyStr = "first"
+data standing_of_record_seq: Int = 19
 
 test fn witness_the_log_holds_executed_readings_and_is_recordable() -> Bool {
   all_recordable(rows: native_route_readings)
