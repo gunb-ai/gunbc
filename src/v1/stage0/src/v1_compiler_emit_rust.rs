@@ -3158,11 +3158,26 @@ if peel.clone() {
     })
 }
 
+pub fn reference_is_kernel_identity(n: Rc<Node>, env: Rc<TypeEnv>, name: String) -> bool {
+    {
+        let resolved = match crate::v1_compiler_infer_env::lookup_type_for(env, n.clone()) {
+            Some(d) => d.clone(),
+            std::option::Option::None => n.clone(),
+        };
+        crate::v1_std_core::resolved_node_is_kernel_identity_for_name(
+            resolved,
+            crate::v1_std_core::qualified_last_segment(name),
+        )
+    }
+}
+
 pub fn rust_fn_sig_preserves_authored_alias_leaf(
+    n: Rc<Node>,
+    env: Rc<TypeEnv>,
     name: String,
     decision: Rc<TypeRealizationDecision>,
 ) -> bool {
-    if crate::std_types::is_kernel_type(name.clone()) {
+    if reference_is_kernel_identity(n, env, name.clone()) {
         false
     } else {
         if rust_opaque_kernel_alias_type_eligible(name.clone()) {
@@ -3288,6 +3303,8 @@ pub fn render_rust_fn_sig_type(
                         && !crate::std_types::is_container_type(name.clone()))
                         && closed_alias_peels_zero_param(env.clone(), n.clone()))
                         && rust_fn_sig_preserves_authored_alias_leaf(
+                            n.clone(),
+                            env.clone(),
                             name.clone(),
                             crate::v1_compiler_coercion::type_reference_realization(
                                 n.clone(),
@@ -11102,7 +11119,7 @@ pub fn bare_type_reference_bound_to_another_declaration(n: Rc<Node>, env: Rc<Typ
         let authored = crate::v1_std_core::authored_name_at(env.source_indices.clone(), n.clone());
         if (((authored.clone() == "".to_string())
             || v1_rt::string_contains(&authored, ".".to_string()))
-            || crate::std_types::is_kernel_type(authored.clone()))
+            || reference_is_kernel_identity(n.clone(), env.clone(), authored.clone()))
         {
             false
         } else {
@@ -14025,7 +14042,11 @@ pub fn alias_rhs_nominal_shell_has_rust_authority(
                         let name =
                             crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
                         if ((name.clone() == "".to_string())
-                            || crate::std_types::is_kernel_type(name.clone()))
+                            || reference_is_kernel_identity(
+                                n.clone(),
+                                scope.type_env.clone(),
+                                name.clone(),
+                            ))
                         {
                             true
                         } else {
@@ -45408,7 +45429,11 @@ pub fn emit_data_def(
         let preserves_declared_brand = ((((ann_name.clone() != "".to_string())
             && ((annotation_type_node.children.clone().len() as i64) == 0))
             && !crate::std_types::is_container_type(ann_name.clone()))
-            && !crate::std_types::is_kernel_type(ann_name.clone()));
+            && !reference_is_kernel_identity(
+                annotation_type_node.clone(),
+                scope.type_env.clone(),
+                ann_name.clone(),
+            ));
         let render_type_node = if ((annotation_type_node.children.clone().len() as i64) > 0) {
             annotation_type_node.clone()
         } else {
