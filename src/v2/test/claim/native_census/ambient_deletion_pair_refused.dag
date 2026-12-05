@@ -23,9 +23,8 @@ module v2.test.claim.native_census.ambient_deletion_pair_refused
 // where the binding side lives; the refused heads live here so their refusal at head kills THIS
 // label only. Run both labels at each commit; the pair is red_at/green_at for the deletion.
 
-import std.types { Bool, List }
+import std.types { Bool }
 import std.primitives { PrimitiveContract }
-import v2.std.text { String }
 
 // THE ACQUISITION THE ARM NEEDS AT THIS GRAIN. The deleted primitive-authority arm answered a bare
 // head only when its contract row was in the symbol index (symbol_index_declares_primitive_contract_at,
@@ -39,16 +38,18 @@ import v2.std.text { String }
 fn probe_contract_witness(x: PrimitiveContract) -> PrimitiveContract { x }
 
 
-// (a) A bare head the deleted primitive-authority arm answered on main: `join`, the corpus's own
-// call shape (v2/std/operation_realization.dag:174 join([...], "")).
-fn probe_deleted_arm_join_head() -> String { join(["a", "b"], "") }
+// (a) A bare head the deleted primitive-authority arm answered on main: `join` (the arm's own
+// admission mark makes its CALL head refuse at INFER -- infer_reason_primitive_without_declared_
+// signature_authority, the receipt /tmp/adp_refused_base2.log run bfee837e7d5: a primitive's TYPE
+// SIGNATURE has no .dag authority, it lives in the seed's builtin_function_registry -- so the head
+// is carried as a plain reference, and resolve, where the deletion lives, is the witness).
+fn probe_deleted_arm_join_head() -> PrimitiveContract { join }
 
-// (c) A bare eighth AlgebraFieldTemplate spelling outside the seven: `flat_map`, the corpus's own
-// pipe shape (v2/test/claim/emitted_crate_workspace_witness.dag:43). The rung arm's seven-row list
-// excludes it; nothing else here binds it.
-fn probe_eighth_outside_seven_head() -> List<String> {
-  ["fx_a", "fx_b"] |> flat_map(m => [m])
-}
+// (c) A bare eighth AlgebraFieldTemplate spelling outside the seven: `flat_map` (std.algebra
+// collection_flat_map_shape is a template row v2 never realizes, so the restored rung arm admits
+// it NOT; std.primitives flat_map_contract answers it on main through the deleted arm). The
+// seven-row rung arm's list excludes it; nothing else at head binds it.
+fn probe_eighth_outside_seven_head() -> PrimitiveContract { flat_map }
 
 // THE TESTS STATE NO CALL: the runtime has no eval semantics for these heads even on main (the
 // primitive contracts are resolve-time authority, not runtime bindings), so a call would move the
