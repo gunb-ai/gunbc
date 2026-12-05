@@ -13587,14 +13587,17 @@ mod imported_seam_builtin_record_tests {
     #[test]
     fn the_same_head_with_no_declaration_in_scope_refuses_located_not_by_spelling() {
         const SOURCE: &str = "module probe_bare_seam_head\nfn bare_chars_head() -> Int { count(chars(text: \"ab\")) }\n";
-        let mut holder: Option<String> = None;
-        in_big_stack(|| {
-            let resolved = crate::v1_compiler_compile::compile_to_resolved(Rc::new(vec![Rc::new(
-                crate::v1_compiler_compile::SourceFile {
+        let holder = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
+        let sink = holder.clone();
+        in_big_stack(move || {
+            let sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>> =
+                vec![Rc::new(crate::v1_compiler_compile::SourceFile {
                     path: "probe_bare_seam_head.dag".to_string(),
                     content: SOURCE.to_string(),
-                },
-            )]));
+                })];
+            let resolved = crate::v1_compiler_compile::compile_to_resolved(Rc::new(
+                sources.into_iter().collect(),
+            ));
             assert!(
                 resolved.diagnostics.is_empty(),
                 "the bare seam head must still REACH the interpreter for this to be the runtime's                  control -- a frontend refusal here is a different cut, not a pass: {:?}",
@@ -13607,7 +13610,9 @@ mod imported_seam_builtin_record_tests {
                 ExecutionMode::Wet,
             );
             match run_in_context(&ctx, "probe_bare_seam_head.bare_chars_head", false) {
-                Err(InterpError::TypeError { msg }) => holder = Some(msg),
+                Err(InterpError::TypeError { msg }) => {
+                    *sink.lock().expect("the control's refusal sink is single-owner") = Some(msg);
+                }
                 Err(other) => {
                     panic!("expected the located refusal, got {other:?}");
                 }
@@ -13616,7 +13621,11 @@ mod imported_seam_builtin_record_tests {
                 ),
             }
         });
-        let message = holder.expect("the control produced a refusal message");
+        let message = holder
+            .lock()
+            .expect("the control produced a refusal message")
+            .clone()
+            .expect("the control produced a refusal message");
         assert!(
             message.contains("no host realization") && message.contains("chars"),
             "the refusal must name the missing realization and the head, not be a generic error: {message}"
