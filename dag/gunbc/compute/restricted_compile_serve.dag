@@ -79,6 +79,11 @@ import gunbc.compute.restricted_compile_source {
   restricted_compile_archive_check, RestrictedCompileArchiveMatches, RestrictedCompileArchiveMismatch,
   restricted_compile_tree_receipt_text, restricted_compile_link_exception_paths,
 }
+import gunbc.compute.restricted_compile_source_subject {
+  RestrictedCompileSourceSubject, restricted_compile_source_subject_request,
+  restricted_compile_source_subject_read, RestrictedCompileSourceSubjectFound, RestrictedCompileSourceSubjectAbsent, RestrictedCompileSourceSubjectRefused,
+  restricted_compile_source_subject_commit, RestrictedCompileSourceSubjectCommitted, RestrictedCompileSourceSubjectCommitRefused,
+}
 import gunbc.host.host_disk_observation { HostDiskObservation, DiskObserved, DiskObservationRefused, DiskUnobserved, host_disk_free_space_argv, host_disk_observation_of_df }
 
 // THE RESTRICTED COMPILE ROUTE'S REQUEST ENTRY: ONE BUNDLE, ONE SHARED-OS COMPILE OF ONE FILE, BUILT BY ROOT'S UNIT.
@@ -86,7 +91,9 @@ import gunbc.host.host_disk_observation { HostDiskObservation, DiskObserved, Dis
 // The front door (gunbc.compute.remote_build_serve_front_door) has already checked the request's whole
 // format against the restricted shape before asking for capacity, and hands off here. This entry checks
 // it again after a full decode, imports the bundle into a fresh repository with hooks and host Git
-// configuration off, admits the tree from git's own listing, keys the request with the build environment
+// configuration off, reads the build environment, finds what the submitted tree derives to in the result
+// store or else admits the tree from git's own listing and records the derivation
+// (gunbc.compute.restricted_compile_source_subject), keys the request with the build environment
 // and no compiler cache, serves a stored complete result if one exists, and otherwise reserves the
 // build slot, sends the archive to root's socket through a transient unit of its own user manager, and
 // stores the answer only when both markers are present, the build succeeded and the environment did not
@@ -657,30 +664,109 @@ fn restricted_compile_in_repository(instance: HostDashboardInstance, work: Remot
       match remote_build_verified_bundle_import(git: git, work: work, bundle_path: bundle_path) {
         SourceDeliveryRefused { ending, detail } => remote_build_serve_answer(ending: ending, text: detail)
         SourceDelivered =>
-          match remote_build_serving_git_exec(git: git, args: git_ls_tree_recursive_z_args(tree_ish: commit_hex as NonEmptyStr)) {
-            ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the submitted tree could not be listed: ", stderr))
-            ComputeExecOk { stdout: listing, stderr: _ } =>
-              match restricted_compile_tree_admission(listing: utf8_encode_bytes(s: listing), format: GitObjectFormatSha1) {
-                RestrictedCompileTreeRefused { reason } => restricted_compile_refused(text: concat("the submitted tree is refused: ", reason))
-                RestrictedCompileTreeAdmitted { files: admitted } => {
-                  let files = restricted_compile_declared_files(files: admitted)
-                  if !any(files, f => f.path == entry) {
-                    restricted_compile_refused(text: "the entry is not a regular file of the submitted tree's declared source")
-                  } else {
-                    // THE SUBJECT'S PROVENANCE IS THE COMMIT'S TREE, as on the shared route, never the commit id.
-                    match remote_build_serving_git_exec(git: git, args: git_rev_parse_tree_args(repository_dir: repo, revision: commit_hex)) {
-                      ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the submitted commit's tree could not be read: ", stderr))
-                      ComputeExecOk { stdout: tree_hex, stderr: _ } =>
-                        match git_object_id_from_untagged_hex(hex: trim(s: tree_hex)) {
-                          Absent => restricted_compile_cannot_serve(text: concat("the submitted commit's tree is not an object id: ", trim(s: tree_hex)))
-                          Present { value: tree } =>
-                            restricted_compile_checked_out(instance: instance, work: work, tree: tree, entry: entry, bundle: bundle, limits: limits, scratch: scratch, git: git, src: src, files: files)
+          // THE SUBJECT'S PROVENANCE IS THE COMMIT'S TREE, as on the shared route, never the commit id.
+          match remote_build_serving_git_exec(git: git, args: git_rev_parse_tree_args(repository_dir: repo, revision: commit_hex)) {
+            ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the submitted commit's tree could not be read: ", stderr))
+            ComputeExecOk { stdout: tree_hex, stderr: _ } =>
+              match git_object_id_from_untagged_hex(hex: trim(s: tree_hex)) {
+                Absent => restricted_compile_cannot_serve(text: concat("the submitted commit's tree is not an object id: ", trim(s: tree_hex)))
+                Present { value: tree } =>
+                  restricted_compile_with_environment(instance: instance, work: work, tree: tree, entry: entry, bundle: bundle, limits: limits, scratch: scratch, git: git, src: src)
+              }
+          }
+      }
+  }
+}
+
+// THE ENVIRONMENT IS READ, AND THE TOOLCHAIN KEYED, BEFORE THE SUBMITTED TREE IS LISTED, because what the tree
+// derives to is keyed on them (std.materialization_provider SourceSubjectRequest): the serving program and
+// service tree decide admission, the declared composition and the manifest encoding; the installed git writes
+// the checked-out bytes; the approved bundle's manifest names the Cargo.lock the tree is checked against.
+// None of these readings depends on the tree, so reading them first changes no answer.
+fn restricted_compile_with_environment(instance: HostDashboardInstance, work: RemoteBuildWork, tree: GitObjectId, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, git: RemoteBuildServingGit, src: String) -> CliWireResponse {
+  match restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, slots: restricted_compile_instance_slots(instance: instance)) {
+    RestrictedCompileEnvironmentUnread { reason } => restricted_compile_cannot_serve(text: concat("the build environment could not be read: ", reason))
+    RestrictedCompileEnvironmentRead { digest: before } => {
+      let service = instance.repo_root as String
+      let decided = restricted_compile_toolchain_decide(
+        rustc: compute_exec(program: restricted_compile_bundle_rustc(bundle: bundle), workdir: scratch, args: ["-vV"]),
+        cargo: compute_exec(program: restricted_compile_bundle_cargo(bundle: bundle), workdir: scratch, args: ["--version"]),
+        service_tree: compute_exec(program: "/usr/bin/git", workdir: service, args: git_rev_parse_tree_args(repository_dir: service, revision: "HEAD")),
+        service_status: compute_exec(program: "/usr/bin/git", workdir: service, args: git_status_porcelain_unignored_args(repository_dir: service)),
+        environment: before,
+      )
+      match decided {
+        RestrictedCompileToolchainRefused { reason } => restricted_compile_cannot_serve(text: reason)
+        RestrictedCompileToolchainObserved { toolchain: observed } =>
+          match compute_store(instance: instance) {
+            Absent => restricted_compile_cannot_serve(text: "no private result store is declared for this instance")
+            Present { value: store } =>
+              match restricted_compile_source_subject_request(tree: tree, observed: observed) {
+                Absent => restricted_compile_cannot_serve(text: "the observed toolchain carries no environment, so the submitted tree has no source subject key")
+                Present { value: subject_request } =>
+                  match restricted_compile_source_subject_read(store: store, request: subject_request) {
+                    RestrictedCompileSourceSubjectRefused { detail } => restricted_compile_cannot_serve(text: concat("the private result store refused the source subject lookup: ", detail))
+                    RestrictedCompileSourceSubjectFound { subject: known } =>
+                      if !any(known.paths, p => p == entry) {
+                        restricted_compile_refused(text: restricted_compile_entry_undeclared_text)
+                      } else {
+                        match restricted_compile_checkout(work: work, scratch: scratch, git: git, src: src) {
+                          Present { value: why } => restricted_compile_cannot_serve(text: concat("the admitted files could not be checked out: ", why))
+                          Absent => restricted_compile_admitted(instance: instance, work: work, tree: tree, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, known: known, observed: observed, before: before, store: store)
                         }
+                      }
+                    RestrictedCompileSourceSubjectAbsent =>
+                      restricted_compile_derived(instance: instance, work: work, tree: tree, entry: entry, bundle: bundle, limits: limits, scratch: scratch, git: git, src: src, observed: observed, before: before, store: store, subject_request: subject_request)
+                  }
+              }
+          }
+      }
+    }
+  }
+}
+
+data restricted_compile_entry_undeclared_text: String = "the entry is not a regular file of the submitted tree's declared source"
+
+// A TREE NOT YET DERIVED UNDER THIS KEY: listed, every entry admitted, narrowed to the declared source, checked
+// out, digested and checked against the approved Cargo.lock, exactly as before the record existed. Only a
+// derivation that completed is recorded, and only when the environment read again afterwards is the one it was
+// keyed under -- a change while the tree was derived means the record would name readings it was not made under,
+// so the request refuses rather than record or build under a stale key.
+fn restricted_compile_derived(instance: HostDashboardInstance, work: RemoteBuildWork, tree: GitObjectId, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, git: RemoteBuildServingGit, src: String, observed: WorkToolchainIdentity, before: Sha256Digest, store: ComputeStore, subject_request: ArtifactRequest) -> CliWireResponse {
+  let commit_hex = git_object_id_wire_hex(oid: work.commit) as String
+  match remote_build_serving_git_exec(git: git, args: git_ls_tree_recursive_z_args(tree_ish: commit_hex as NonEmptyStr)) {
+    ComputeExecFailed { exit_code: _, stdout: _, stderr } => restricted_compile_cannot_serve(text: concat("the submitted tree could not be listed: ", stderr))
+    ComputeExecOk { stdout: listing, stderr: _ } =>
+      match restricted_compile_tree_admission(listing: utf8_encode_bytes(s: listing), format: GitObjectFormatSha1) {
+        RestrictedCompileTreeRefused { reason } => restricted_compile_refused(text: concat("the submitted tree is refused: ", reason))
+        RestrictedCompileTreeAdmitted { files: admitted } => {
+          let files = restricted_compile_declared_files(files: admitted)
+          if !any(files, f => f.path == entry) {
+            restricted_compile_refused(text: restricted_compile_entry_undeclared_text)
+          } else {
+            match restricted_compile_checkout(work: work, scratch: scratch, git: git, src: src) {
+              Present { value: why } => restricted_compile_cannot_serve(text: concat("the admitted files could not be checked out: ", why))
+              Absent =>
+                match restricted_compile_keyed(bundle: bundle, src: src, paths: restricted_compile_source_paths(files: files)) {
+                  RestrictedCompileSubjectCannotServe { text } => restricted_compile_cannot_serve(text: text)
+                  RestrictedCompileSubjectRefused { text } => restricted_compile_refused(text: text)
+                  RestrictedCompileSubjectDerived { subject: derived } => {
+                    let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, slots: restricted_compile_instance_slots(instance: instance))
+                    let unchanged = match after { RestrictedCompileEnvironmentRead { digest } => digest.hex == before.hex  RestrictedCompileEnvironmentUnread { reason: _ } => false }
+                    if !unchanged {
+                      restricted_compile_cannot_serve(text: "the build environment changed or could not be read again while the submitted tree was derived")
+                    } else {
+                      match restricted_compile_source_subject_commit(store: store, request: subject_request, subject: derived) {
+                        RestrictedCompileSourceSubjectCommitRefused { detail } => restricted_compile_cannot_serve(text: concat("the private result store refused the source subject record: ", detail))
+                        RestrictedCompileSourceSubjectCommitted =>
+                          restricted_compile_admitted(instance: instance, work: work, tree: tree, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, known: derived, observed: observed, before: before, store: store)
+                      }
                     }
                   }
                 }
-              }
+            }
           }
+        }
       }
   }
 }
@@ -738,19 +824,15 @@ fn restricted_compile_checkout_step_run(scratch: String, git: RemoteBuildServing
   }
 }
 
-fn restricted_compile_checked_out(instance: HostDashboardInstance, work: RemoteBuildWork, tree: GitObjectId, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, git: RemoteBuildServingGit, src: String, files: List<RestrictedCompileSourceFile>) -> CliWireResponse {
+fn restricted_compile_checkout(work: RemoteBuildWork, scratch: String, git: RemoteBuildServingGit, src: String) -> String? {
   let steps = restricted_compile_checkout_steps(src: src, commit_hex: git_object_id_wire_hex(oid: work.commit) as String)
   if !restricted_compile_checkout_order_admitted(steps: steps) {
-    restricted_compile_cannot_serve(text: "the checkout steps do not make the source directory first")
+    Present { value: "the checkout steps do not make the source directory first" }
   } else {
-    let failed = fold(steps, init: none, f: (acc, st) => match acc {
+    fold(steps, init: none, f: (acc, st) => match acc {
       Present { value: _ } => acc
       Absent => restricted_compile_checkout_step_run(scratch: scratch, git: git, src: src, st: st)
     })
-    match failed {
-      Present { value: why } => restricted_compile_cannot_serve(text: concat("the admitted files could not be checked out: ", why))
-      Absent => restricted_compile_keyed(instance: instance, work: work, tree: tree, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, files: files)
-    }
   }
 }
 
@@ -761,24 +843,27 @@ fn restricted_compile_digest_of(paths: List<String>, digests: List<Digest>, path
   }
 }
 
-fn restricted_compile_keyed(instance: HostDashboardInstance, work: RemoteBuildWork, tree: GitObjectId, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, src: String, files: List<RestrictedCompileSourceFile>) -> CliWireResponse {
-  let paths = restricted_compile_source_paths(files: files)
+type RestrictedCompileSubjectDerivation
+  = RestrictedCompileSubjectDerived { subject: RestrictedCompileSourceSubject }
+  | RestrictedCompileSubjectRefused { text: String }
+  | RestrictedCompileSubjectCannotServe { text: String }
+
+fn restricted_compile_keyed(bundle: RestrictedCompileBundle, src: String, paths: List<String>) -> RestrictedCompileSubjectDerivation {
   match compute_digest_batches(directory: src, paths: paths) {
-    SubjectDigestsRefused { detail } => restricted_compile_cannot_serve(text: concat("the checked-out files could not be digested: ", detail))
+    SubjectDigestsRefused { detail } => RestrictedCompileSubjectCannotServe { text: concat("the checked-out files could not be digested: ", detail) }
     SubjectDigestsRead { digests } =>
       match compute_digest_batches(directory: restricted_compile_bundle_root(bundle: bundle), paths: ["Cargo.lock"]) {
-        SubjectDigestsRefused { detail } => restricted_compile_cannot_serve(text: concat("the bundle's Cargo.lock could not be digested: ", detail))
+        SubjectDigestsRefused { detail } => RestrictedCompileSubjectCannotServe { text: concat("the bundle's Cargo.lock could not be digested: ", detail) }
         SubjectDigestsRead { digests: approved } => {
           let submitted_lock = restricted_compile_digest_of(paths: paths, digests: digests, path: "Cargo.lock")
           let approved_lock = restricted_compile_digest_of(paths: ["Cargo.lock"], digests: approved, path: "Cargo.lock")
           if submitted_lock == "" || submitted_lock != approved_lock {
-            restricted_compile_refused(text: "Cargo.lock does not match the approved bundle's exactly; dependency changes wait for a new approved bundle")
+            RestrictedCompileSubjectRefused { text: "Cargo.lock does not match the approved bundle's exactly; dependency changes wait for a new approved bundle" }
           } else {
             match compute_subject_manifests(paths: paths, digests: digests) {
-              SubjectManifestsRefused { detail } => restricted_compile_refused(text: concat("the submitted source has no manifest identity: ", detail))
+              SubjectManifestsRefused { detail } => RestrictedCompileSubjectRefused { text: concat("the submitted source has no manifest identity: ", detail) }
               SubjectManifestsIdentified { manifest, build_manifest, files: _ } =>
-                restricted_compile_with_environment(instance: instance, work: work, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, files: files,
-                  subject: WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: tree } }, build_manifest: build_manifest)
+                RestrictedCompileSubjectDerived { subject: RestrictedCompileSourceSubject { manifest: manifest, build_manifest: build_manifest, paths: paths } }
             }
           }
         }
@@ -786,92 +871,73 @@ fn restricted_compile_keyed(instance: HostDashboardInstance, work: RemoteBuildWo
   }
 }
 
-fn restricted_compile_with_environment(instance: HostDashboardInstance, work: RemoteBuildWork, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, src: String, files: List<RestrictedCompileSourceFile>, subject: WorkSubject, build_manifest: Sha256Digest) -> CliWireResponse {
-  match restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, slots: restricted_compile_instance_slots(instance: instance)) {
-    RestrictedCompileEnvironmentUnread { reason } => restricted_compile_cannot_serve(text: concat("the build environment could not be read: ", reason))
-    RestrictedCompileEnvironmentRead { digest: before } => {
-      let service = instance.repo_root as String
-      let decided = restricted_compile_toolchain_decide(
-        rustc: compute_exec(program: restricted_compile_bundle_rustc(bundle: bundle), workdir: scratch, args: ["-vV"]),
-        cargo: compute_exec(program: restricted_compile_bundle_cargo(bundle: bundle), workdir: scratch, args: ["--version"]),
-        service_tree: compute_exec(program: "/usr/bin/git", workdir: service, args: git_rev_parse_tree_args(repository_dir: service, revision: "HEAD")),
-        service_status: compute_exec(program: "/usr/bin/git", workdir: service, args: git_status_porcelain_unignored_args(repository_dir: service)),
-        environment: before,
-      )
-      match decided {
-        RestrictedCompileToolchainRefused { reason } => restricted_compile_cannot_serve(text: reason)
-        RestrictedCompileToolchainObserved { toolchain: observed } => {
-          let toolchain_file = Filesystem.Read(path: concat(src, "/rust-toolchain.toml"))
-          match work_toolchain_requirement(toolchain_file: if toolchain_file.success { Present { value: toolchain_file.content } } else { none }, target_triple: observed.target_triple) {
-            ToolchainRequirementRefused { cause } => restricted_compile_refused(text: cause)
-            ToolchainRequired { requirement } =>
-              match work_toolchain_admit(requirement: requirement, observed: observed) {
-                ToolchainMismatch { field: _, declared, observed: seen } => restricted_compile_refused(text: join(["the submitted toolchain requirement ", declared as String, " is not the approved bundle's ", seen as String], ""))
-                ToolchainAdmitted { admitted } =>
-                  restricted_compile_served_or_built(instance: instance, work: work, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, files: files, subject: subject, build_manifest: build_manifest, toolchain: admitted, before: before)
-              }
-          }
-        }
+// THE SUBMITTED TOOLCHAIN REQUIREMENT, READ FROM THE CHECKED-OUT TREE AND ADMITTED AGAINST THE OBSERVED ONE.
+// Derived or found, the source subject reaches here with the tree checked out under src.
+fn restricted_compile_admitted(instance: HostDashboardInstance, work: RemoteBuildWork, tree: GitObjectId, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, src: String, known: RestrictedCompileSourceSubject, observed: WorkToolchainIdentity, before: Sha256Digest, store: ComputeStore) -> CliWireResponse {
+  let toolchain_file = Filesystem.Read(path: concat(src, "/rust-toolchain.toml"))
+  match work_toolchain_requirement(toolchain_file: if toolchain_file.success { Present { value: toolchain_file.content } } else { none }, target_triple: observed.target_triple) {
+    ToolchainRequirementRefused { cause } => restricted_compile_refused(text: cause)
+    ToolchainRequired { requirement } =>
+      match work_toolchain_admit(requirement: requirement, observed: observed) {
+        ToolchainMismatch { field: _, declared, observed: seen } => restricted_compile_refused(text: join(["the submitted toolchain requirement ", declared as String, " is not the approved bundle's ", seen as String], ""))
+        ToolchainAdmitted { admitted } =>
+          restricted_compile_served_or_built(instance: instance, work: work, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, paths: known.paths,
+            subject: WorkSubject { manifest: known.manifest, provenance: GitTreeProvenance { tree: tree } }, build_manifest: known.build_manifest, toolchain: admitted, before: before, store: store)
       }
-    }
   }
 }
 
-fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: RemoteBuildWork, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, src: String, files: List<RestrictedCompileSourceFile>, subject: WorkSubject, build_manifest: Sha256Digest, toolchain: AdmittedToolchain, before: Sha256Digest) -> CliWireResponse {
+fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: RemoteBuildWork, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, src: String, paths: List<String>, subject: WorkSubject, build_manifest: Sha256Digest, toolchain: AdmittedToolchain, before: Sha256Digest, store: ComputeStore) -> CliWireResponse {
   let op = CompileEntry { entry: entry as FilePath }
   let request = ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: compute_shared_os_isolation }
   let identity = compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: compute_shared_os_isolation)
-  match compute_store(instance: instance) {
-    Absent => restricted_compile_cannot_serve(text: "no private result store is declared for this instance")
-    Present { value: store } =>
-      match compute_store_read(store: store, req: request) {
-        ComputeStoreRefused { detail } => restricted_compile_cannot_serve(text: concat("the private result store refused the lookup: ", detail))
-        ComputeStoreServed { ending, identity: stored, document } =>
-          remote_build_serve_settled(instance: instance, result: ProvideAttached { identity: stored, ending: ending, document: document, host_record: HostRecordWritten }, join: remote_build_realization_join(work: work, dependency: none))
-        ComputeStoreNotConsulted => restricted_compile_cannot_serve(text: "the private result store was not consulted")
-        ComputeStoreAbsent => {
-          let slots = restricted_compile_instance_slots(instance: instance)
-          let disk_floor = restricted_compile_disk_floor_for(limits: limits, slots: slots)
-          match restricted_compile_disk_admission(readings: restricted_compile_disk_readings(instance: instance), floor: disk_floor) {
-            RestrictedCompileDiskUnread { path, reason } => restricted_compile_cannot_serve(text: join(["the free disk at ", path, " could not be read: ", reason], ""))
-            RestrictedCompileDiskBelowFloor { path, available } =>
-              remote_build_serve_answer(ending: ServeHostFull, text: join(["restricted-compile: the free disk at ", path, " (", to_string(value: byte_size_count(b: available)), " bytes) is below the floor of ", to_string(value: byte_size_count(b: disk_floor)), " bytes for ", to_string(value: slots), " builds at once"], ""))
-            RestrictedCompileDiskAdmitted =>
-              // ONE REQUEST TAKES ONE SEAT, AND THE SEAT IS THE REQUEST'S WHOLE FOOTPRINT: build unit, serving
-              // process and door (gunbc.compute.host_capacity host_capacity_build_seat). The ledger is
-              // appropriated for exactly the host's count of seats, so it admits that many at once and refuses
-              // the next as full.
-              match compute_reserve(instance: instance, reference: identity as NonEmptyStr, term: TermSeconds { seconds: match checked_int_to_nat(n: 3 * limits.command_seconds + limits.stop_seconds) { Present { value: n } => n  Absent => 0 } }, request: restricted_compile_reservation_request(host: instance.host_identity as HostIdentity)) {
-                ComputeCapacityFull { wire } => remote_build_serve_answer(ending: ServeHostFull, text: concat("restricted-compile: every build slot is taken: ", wire))
-                ComputeHostBelowFloor { requested: _, available: _ } => remote_build_serve_answer(ending: ServeHostFull, text: "restricted-compile: the host is below its memory floor")
-                ComputeReservationRefused { detail } => restricted_compile_cannot_serve(text: concat("no reservation was taken: ", detail))
-                ComputeReserved { grant, partition, amount, store: ledger } => {
-                  let reservation = ComputeReserved { grant: grant, partition: partition, amount: amount, store: ledger }
-                  let built = restricted_compile_build(instance: instance, work: work, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, files: files, subject: subject, build_manifest: build_manifest, op: op, identity: identity, before: before, store: store, request: request)
-                  let end = restricted_compile_build_end(workdir: scratch, transfer_returned: built.transfer_returned, unit: built.unit)
-                  let released = match end {
-                    RestrictedCompileBuildUnconfirmed { reason } => concat("; capacity kept until its term: ", reason)
-                    RestrictedCompileBuildOver =>
-                      match compute_release(reservation: reservation, reason: "restricted compile ended" as NonEmptyStr) {
-                        ComputeReleased { partition: _, reference: _, reason: _ } => ""
-                        ComputeNothingToRelease { detail } => concat("; nothing to release: ", detail)
-                        ComputeReleaseRefused { detail } => concat("; capacity release refused: ", detail)
-                      }
+  match compute_store_read(store: store, req: request) {
+    ComputeStoreRefused { detail } => restricted_compile_cannot_serve(text: concat("the private result store refused the lookup: ", detail))
+    ComputeStoreServed { ending, identity: stored, document } =>
+      remote_build_serve_settled(instance: instance, result: ProvideAttached { identity: stored, ending: ending, document: document, host_record: HostRecordWritten }, join: remote_build_realization_join(work: work, dependency: none))
+    ComputeStoreNotConsulted => restricted_compile_cannot_serve(text: "the private result store was not consulted")
+    ComputeStoreAbsent => {
+      let slots = restricted_compile_instance_slots(instance: instance)
+      let disk_floor = restricted_compile_disk_floor_for(limits: limits, slots: slots)
+      match restricted_compile_disk_admission(readings: restricted_compile_disk_readings(instance: instance), floor: disk_floor) {
+        RestrictedCompileDiskUnread { path, reason } => restricted_compile_cannot_serve(text: join(["the free disk at ", path, " could not be read: ", reason], ""))
+        RestrictedCompileDiskBelowFloor { path, available } =>
+          remote_build_serve_answer(ending: ServeHostFull, text: join(["restricted-compile: the free disk at ", path, " (", to_string(value: byte_size_count(b: available)), " bytes) is below the floor of ", to_string(value: byte_size_count(b: disk_floor)), " bytes for ", to_string(value: slots), " builds at once"], ""))
+        RestrictedCompileDiskAdmitted =>
+          // ONE REQUEST TAKES ONE SEAT, AND THE SEAT IS THE REQUEST'S WHOLE FOOTPRINT: build unit, serving
+          // process and door (gunbc.compute.host_capacity host_capacity_build_seat). The ledger is
+          // appropriated for exactly the host's count of seats, so it admits that many at once and refuses
+          // the next as full.
+          match compute_reserve(instance: instance, reference: identity as NonEmptyStr, term: TermSeconds { seconds: match checked_int_to_nat(n: 3 * limits.command_seconds + limits.stop_seconds) { Present { value: n } => n  Absent => 0 } }, request: restricted_compile_reservation_request(host: instance.host_identity as HostIdentity)) {
+            ComputeCapacityFull { wire } => remote_build_serve_answer(ending: ServeHostFull, text: concat("restricted-compile: every build slot is taken: ", wire))
+            ComputeHostBelowFloor { requested: _, available: _ } => remote_build_serve_answer(ending: ServeHostFull, text: "restricted-compile: the host is below its memory floor")
+            ComputeReservationRefused { detail } => restricted_compile_cannot_serve(text: concat("no reservation was taken: ", detail))
+            ComputeReserved { grant, partition, amount, store: ledger } => {
+              let reservation = ComputeReserved { grant: grant, partition: partition, amount: amount, store: ledger }
+              let built = restricted_compile_build(instance: instance, work: work, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, op: op, identity: identity, before: before, store: store, request: request)
+              let end = restricted_compile_build_end(workdir: scratch, transfer_returned: built.transfer_returned, unit: built.unit)
+              let released = match end {
+                RestrictedCompileBuildUnconfirmed { reason } => concat("; capacity kept until its term: ", reason)
+                RestrictedCompileBuildOver =>
+                  match compute_release(reservation: reservation, reason: "restricted compile ended" as NonEmptyStr) {
+                    ComputeReleased { partition: _, reference: _, reason: _ } => ""
+                    ComputeNothingToRelease { detail } => concat("; nothing to release: ", detail)
+                    ComputeReleaseRefused { detail } => concat("; capacity release refused: ", detail)
                   }
-                  let recorded = match restricted_compile_consumption_write(root: restricted_compile_records_root(instance: instance) as NonEmptyStr, identity: identity as NonEmptyStr, content: concat(built.consumption, released) as NonEmptyStr) {
-                    RestrictedCompileRecordWritten => ""
-                    RestrictedCompileRecordUnwritten { reason } => concat("; consumption record unwritten: ", reason)
-                  }
-                  if released == "" && recorded == "" {
-                    restricted_compile_build_answer(instance: instance, work: work, ending: built.ending)
-                  } else {
-                    restricted_compile_cannot_serve(text: join([built.consumption, released, recorded], ""))
-                  }
-                }
               }
+              let recorded = match restricted_compile_consumption_write(root: restricted_compile_records_root(instance: instance) as NonEmptyStr, identity: identity as NonEmptyStr, content: concat(built.consumption, released) as NonEmptyStr) {
+                RestrictedCompileRecordWritten => ""
+                RestrictedCompileRecordUnwritten { reason } => concat("; consumption record unwritten: ", reason)
+              }
+              if released == "" && recorded == "" {
+                restricted_compile_build_answer(instance: instance, work: work, ending: built.ending)
+              } else {
+                restricted_compile_cannot_serve(text: join([built.consumption, released, recorded], ""))
+              }
+            }
           }
-        }
       }
+    }
   }
 }
 
@@ -989,9 +1055,9 @@ fn restricted_compile_source_unprepared(identity: String, subject: WorkSubject, 
   restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: true, unit: none, cause: CheckoutUnavailable { detail: detail }, detail: detail)
 }
 
-fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWork, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, src: String, files: List<RestrictedCompileSourceFile>, subject: WorkSubject, build_manifest: Sha256Digest, op: WorkOperation, identity: String, before: Sha256Digest, store: ComputeStore, request: ArtifactRequest) -> RestrictedCompileBuilt {
+fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWork, entry: NonEmptyStr, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, scratch: String, src: String, paths: List<String>, subject: WorkSubject, build_manifest: Sha256Digest, op: WorkOperation, identity: String, before: Sha256Digest, store: ComputeStore, request: ArtifactRequest) -> RestrictedCompileBuilt {
   let request_dir = join([src, "/", restricted_compile_request_dir_member as String], "")
-  let members = restricted_compile_archive_members(files: files)
+  let members = restricted_compile_archive_members(paths: paths)
   let list_path = concat(scratch, "/members")
   let archive = concat(scratch, "/request.tar")
   let answer = concat(scratch, "/answer")
