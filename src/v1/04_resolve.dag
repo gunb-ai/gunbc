@@ -5,6 +5,7 @@ import std.decl_ref { DeclarationRef, decl_ref, decl_type_parameter_ref, declara
 import std.occurrence_identity { OccurrenceSynthetic }
 
 import std.types { SourceSpan, container_param_name }
+import std.kernel_spelling { is_kernel_spelling }
 
 import std.syntax { LiteralValue }
 
@@ -603,6 +604,17 @@ data resolve_node_bounded_masked_boundary: String = "Selective-import fail-close
 // UnlistedImportUse advisory path. Leaf path only; is_user_generic_use_site unchanged. Dissolve-on:
 // gunbc.type_ref_hit_ne_bind_measure.authority type_ref_hit_ne_bind_measure_dissolve_trigger.
 
+fn unresolved_type_application(n: Node, env: TypeEnv) -> Bool {
+  let name = authored_name(env: env, node: n)
+  n.connective == NoConnective
+    && n.children |> count > 0
+    && name != ""
+    && !is_container_type(name: name)
+    && !is_kernel_spelling(name: name)
+    && lookup_type_for(env: env, node: n) == none
+    && lookup_type_by_name(env: env, name: name) == none
+}
+
 fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, masked: Bool) -> NodeResolveResult {
   if depth > 100 {
     return NodeResolveResult {
@@ -778,6 +790,11 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
         diagnostics: concat(arity_diags, kind_diags, arg_diags)
       }
       result
+    }
+  } else if unresolved_type_application(n: n, env: env) {
+    NodeResolveResult {
+      resolved: n,
+      diagnostics: [make_error_node(diagnostic: bare_name_miss_diagnostic(env: env, name: authored_name(env: env, node: n), span: n.span), module_name: module_name)]
     }
   } else {
     let is_map = node_is_keyed_collection(n: n, source_indices: env.source_indices)

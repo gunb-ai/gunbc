@@ -96,7 +96,7 @@ import gunbc.roadmap.attempt_system_unit_launch {
   attempt_system_unit_launch_gunbc_argv_at,
   AttemptSystemUnitLaunchArgv, AttemptSystemUnitLaunchArgvReady, AttemptSystemUnitLaunchArgvRefused, attempt_system_unit_launch_argv_refused_detail,
 }
-import extdeps.systemd.service_exec { exec_full_privileges_prefix }
+import extdeps.systemd.service_exec { exec_full_privileges_prefix, exec_no_substitution_prefix }
 import gunbc.cli_invoke {
   NamedArgumentAdmitted, NamedArgumentNameEmpty, NamedArgumentNameHoldsSeparator,
 }
@@ -433,8 +433,8 @@ fn claim_request_with_ordinal(node_id: String, attempt_key: String, ordinal: Int
 }
 
 // THE `+` PREFIX IS THE CONFINEMENT, not its withdrawal. gunbc.roadmap.roadmap_attempt_exit_spool
-// attempt_exit_hook renders ExecStopPost through exec_command_line_full_privileges: a fixed
-// refuse-on-syntax mkdir of a create-only inbox path from root-derived facts, run outside the unit
+// attempt_exit_hook renders ExecStopPost through exec_stop_operand_command_line_full_privileges: a fixed
+// refuse-on-syntax install -d of an inbox path from root-derived facts, run outside the unit
 // sandbox so the confined process cannot write that inbox. An earlier conjunct asserted
 // !starts_with(exit_hook, "+") as if the prefix were a requester-chosen privilege grant; that
 // reading diverges from the spool's design. This claim requires the prefix because the launcher
@@ -673,11 +673,15 @@ fn launcher_execstoppost_argv_keeps_single_dollar(instance: HostDashboardInstanc
 
 fn launcher_execstoppost_words_are_short_and_single_dollar(words: List<String>) -> Bool {
   let stop = filter(words, w => string_contains(s: w, pattern: "ExecStopPost="))
-  let dollar = join(["$", "{", "INVOCATION_ID", "}"], "")
-  let doubled = join(["$", "$", "{", "INVOCATION_ID", "}"], "")
+  let read_from_environment = join(["$", "INVOCATION_ID"], "")
+  let manager_substituted = join(["$", "{"], "")
+  let doubled = join(["$", "$"], "")
+  let unsubstituted_privileged = join(["ExecStopPost=", exec_full_privileges_prefix, exec_no_substitution_prefix], "")
   any(words, w => w == "-p")
     && !any(words, w => string_contains(s: w, pattern: "--property=ExecStopPost="))
-    && any(stop, w => string_contains(s: w, pattern: dollar))
+    && any(stop, w => starts_with(s: w, prefix: unsubstituted_privileged))
+    && any(stop, w => string_contains(s: w, pattern: read_from_environment))
+    && !any(stop, w => string_contains(s: w, pattern: manager_substituted))
     && !any(stop, w => string_contains(s: w, pattern: doubled))
 }
 
@@ -718,10 +722,10 @@ test fn the_launcher_systemd_run_argv_places_the_worker_and_forbids_swap() -> Bo
   }
 }
 
-// DISCRIMINATING: systemd-run specifier-escapes `$` inside one `--property=ExecStopPost=...${VAR}`
-// word, so the unit stored `$${INVOCATION_ID}` and the inbox directory kept the unexpanded
-// `${` spelling (lab 2026-10-14). Reviewer units use `-p` as two words and expand. The launcher
-// must spell ExecStopPost the same way, with a single `$` still in the argv.
+// DISCRIMINATING: the launcher's systemd-run argv carries ExecStopPost as two `-p` words, under the
+// no-substitution prefix, reading the stop variables as `$NAME` from the hook's environment with a single
+// `$` -- never the manager-substituted `${NAME}`, which a daemon-reload of the transient unit passed through
+// literally (the 2026-10-14 lab artifact; reproduced 2026-12-04), and never a doubled `$$`.
 test fn the_launcher_execstoppost_uses_short_property_words_and_keeps_a_single_dollar() -> Bool {
   let inst = srv1_live_dashboard_instance()
   match attempt_exit_hook(
