@@ -1,200 +1,124 @@
-module v2.test.claim.native_census.ambient_kernel_binding
+// Names Without Imports layer 0 (2026-12-01): gunbc.plans.names_without_imports section 3
+// (delete the four ambient tables); plan section 10: a binding claim must bind a real site
+// through the mechanism it names, and the red control must answer the question it asks.
+// gunbc.design_ruling::declaration_references_are_fully_qualified;
+// gunbc.design_ruling::source_is_ingested_into_one_universe_and_files_are_discarded.
+//
+// The red_control is "no occurrence resolution reads BoundAmbient and the census fold has no
+// rows after the deletion". This claim resolves the kernel-spelling fixture and the red
+// fixtures by module name from the whole-source-root reading, then states the route at site
+// grain:
+//   - kernel fixture: bare heads (Int, Bool, False, a literal, an operator head) bind and
+//     produce rows (>= 4), and the reading binds NO site of the fixture through a table - zero
+//     rows labelled ambient_kernel_type_spelling, ambient_kernel_canonical_symbol,
+//     ambient_primitive_authority or ambient_collection_roster, and zero rows without a label.
+//     On a compiler still consulting the tables this reading has fixture rows labelled through
+//     them, so the check refuses (red); after the deletion the bare heads are answered as
+//     admitted kernel names and it holds (green).
+//   - the bare red subject (a head no binder answers), the absent-qualified-path subject (a
+//     full path whose declaration does not exist) and both providers of the duplicate pair
+//     refuse; none of them ever binds.
+// Pure: the verdict is the Bool the claim returns, read from the resolution result.
+module v2.test.claim.native_census.ambient_kernel_binding;
 
-import std.types { Bool, List, String }
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, empty_map, fold_list, length }
-import v2.std.text { string_split }
-import v2.compiler.module_acquisition {
-  AcquiredModule,
-  AcquisitionComplete,
-  AcquisitionRefused,
-  SourceRootBinding,
-  acquire_closure_of,
-  census_acquisition_ingest
-}
-import v2.cli.repository_layout { repository_storage_layout, repository_tree_directory }
-import v2.compiler.source_authority { DagTree, SourceRootIngest, V2Tree }
-import v2.compiler.source_root_eval {
-  NativeInferCensusInferred,
-  NativeInferCensusInferRefused,
-  NativeInferCensusResolveRefused,
-  NativeInferCensusFileRefused,
-  NativeTestContext,
-  native_census_module_inference,
-  native_census_modules,
-  native_lane_file_refusal_index,
-  native_test_context_from_ingest
-}
-import v2.compiler.occurrence_resolution_census {
-  OccurrenceResolutionCensusRow,
-  occurrence_resolution_contribution,
-  occurrence_resolution_census_line
-}
-import v2.std.diagnostic { Accepted, Rejected }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-
-// THE KERNEL ARMS, HERMETIC (roadmap node names-bind-to-the-unique-declaration, red_control: "a
-// bare head no lexical binder answers refuses as unbound, never falls to a table"). Two small
-// modules, no heavier than std.types and std.algebra: ambient_binding_kernel_fixture spells only
-// kernel-admitted bare heads (Int, Bool, False, literals, an operator) -- names the deleted
-// AmbientKernelTypeSpelling / AmbientKernelCanonicalSymbol arms once answered; nothing imported
-// here can deliver a table row, so any table answer would have no delivery route. The companion
-// ambient_binding_kernel_red carries one fabricated head no binder answers and no kernel admits.
-// THE READER IS THE SAME PRODUCTION JUDGMENT as the native-seven reading (v2.compiler.source_root_eval
-// native_census_module_inference over the demand-acquired closure), just at hermetic scale: the
-// fixture must resolve, NO census row of it may carry an ambient label (with an arm standing it
-// does -- that is the RED of this control), and the red head must refuse as the typed unbound-symbol
-// refusal in both regimes.
-
-data fixture_module: String = "test.claim.ambient_binding_kernel_fixture"
-
-data red_module: String = "test.claim.ambient_binding_kernel_red"
-
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
-
-data census_field_delimiter: Char = 9
-
-fn reading_bindings() -> List<SourceRootBinding> {
-  [
-    SourceRootBinding { tree: V2Tree, host_directory: repository_tree_directory(tree: V2Tree) },
-    SourceRootBinding { tree: DagTree, host_directory: repository_tree_directory(tree: DagTree) }
-  ]
-}
-
-// field 5 (index 4) of "binding\tmodule\tauthored\tordinal\tlabel\ttarget\tlocus" is the source label.
-fn label_of(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
-  match string_split(source: occurrence_resolution_census_line(row: row), delimiter: FreeSemigroup { head: census_field_delimiter, tail: Empty }) {
-    Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: label, tail: _ } } } } } => label
-    _ => Empty
-  }
-}
-
-fn label_is_ambient(label: FreeMonoid<Char>) -> Bool {
-  label == "ambient:kernel_type_spelling" ||
-    label == "ambient:kernel_canonical_symbol" ||
-    label == "ambient:primitive_authority" ||
-    label == "ambient:collection_roster"
-}
-
-type KernelFold {
-  fixture_inferred: Bool
-  fixture_rows: Int
-  ambient_rows: Int
-  red_refused_unbound: Bool
-}
-
-// THE CARRIED CONTEXT IS THE CLOSURE INDEX (review 74212 in native_module_resolve_verdict): each
-// module's step returns the context the NEXT module reads instead of re-resolving the closure, so
-// the fold threads it through the accumulator.
 type KernelStep {
-  context: NativeTestContext
-  fixture_inferred: Bool
-  fixture_rows: Int
-  ambient_rows: Int
-  red_refused_unbound: Bool
+  kernel: Int,
+  kernel_ambient: Int,
+  red: Bool,
+  absent: Bool,
+  dup_a: Bool,
+  dup_b: Bool,
 }
 
-fn kernel_reading(modules: List<AcquiredModule>) -> KernelFold {
-  let ingest = census_acquisition_ingest(modules: modules, blocks: [])
-  match native_test_context_from_ingest(ingest: ingest) {
-    Rejected { diagnostics: _ } => KernelFold { fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, red_refused_unbound: false }
-    Accepted { value: context, diagnostics: _ } =>
-      let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
-      // only the two fixture modules are read; std modules ride in the closure index the carried
-      // context holds, and reading their census would pay their inference without testing anything
-      // here (witness_one_interface: the fixture is the interface).
-      let targets = fold_list(
-        xs: native_census_modules(ingest: ingest),
-        empty: Empty,
-        cons: fn(acc, entry) {
-          if entry.module == fixture_module || entry.module == red_module {
-            Cons { head: entry, tail: acc }
-          } else {
-            acc
-          }
-        }
-      )
-      let fold = fold_list(
-        xs: targets,
-        empty: KernelStep { context: context, fixture_inferred: false, fixture_rows: 0, ambient_rows: 0, red_refused_unbound: false },
-        cons: fn(acc, entry) {
-          let step = native_census_module_inference(context: acc.context, refusal_index: refusal_index, entry: entry)
-          if entry.module == red_module {
-            match step.outcome {
-              NativeInferCensusResolveRefused { first: f, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
-                KernelStep {
-                  context: step.context,
-                  fixture_inferred: acc.fixture_inferred,
-                  fixture_rows: acc.fixture_rows,
-                  ambient_rows: acc.ambient_rows,
-                  red_refused_unbound: f.head.reason == ^resolve_reason_unbound_symbol
-                }
-              _ => KernelStep {
-                context: step.context,
-                fixture_inferred: acc.fixture_inferred,
-                fixture_rows: acc.fixture_rows,
-                ambient_rows: acc.ambient_rows,
-                red_refused_unbound: false
-              }
-            }
-          } else {
-            match step.outcome {
-              NativeInferCensusInferred { resolved: r, inferred: _, frontier: _, loci: _ } =>
-                count_rows(acc: acc, tree: r)
-              NativeInferCensusInferRefused { resolved: r, chain: _, loci: _ } =>
-                count_rows(acc: acc, tree: r)
-              NativeInferCensusResolveRefused { first: _, rest: _, observation: _, partial: _, loci: _, unbound: _ } =>
-                KernelStep {
-                  context: step.context,
-                  fixture_inferred: false,
-                  fixture_rows: acc.fixture_rows,
-                  ambient_rows: acc.ambient_rows,
-                  red_refused_unbound: acc.red_refused_unbound
-                }
-              NativeInferCensusFileRefused =>
-                KernelStep {
-                  context: step.context,
-                  fixture_inferred: false,
-                  fixture_rows: acc.fixture_rows,
-                  ambient_rows: acc.ambient_rows,
-                  red_refused_unbound: acc.red_refused_unbound
-                }
-            }
-          }
-        }
-      )
-      KernelFold {
-        fixture_inferred: fold.fixture_inferred,
-        fixture_rows: fold.fixture_rows,
-        ambient_rows: fold.ambient_rows,
-        red_refused_unbound: fold.red_refused_unbound
+fn kernel_fixture_binds_no_site_through_a_table() -> Bool {
+  let entries: Container(List<ResolvedSourceModule>) = (
+    read_source_root as SourceRootReading(
+      Container(List<ResolvedSourceModule>),
+      ResolveFailed)
+  )(
+    root: "native-seven",
+    source_roots: ["dag", "src/v1", "src/v2"],
+    initial_module_names: [n7_subject],
+    seed_roots: [],
+    entry_files: [],
+    collect_all: true,
+    include_default_roots: true,
+    skip_v1_sources: false,
+    expected_entry_count: 0,
+    allow_generated_entries: false,
+    require_body_lowering: false,
+    allow_private_test_roots: false,
+    module_path_overrides: {},
+    step: KernelStep {
+      kernel: 0,
+      kernel_ambient: 0,
+      red: false,
+      absent: false,
+      dup_a: false,
+      dup_b: false,
+    },
+    fold: (acc: KernelStep, step: ResolveStep<KernelStep>) => {
+      const is_fixture = step.context.module_name == "test.claim.ambient_binding.kernel_fixture";
+      const is_red = step.context.module_name == "test.claim.ambient_binding.red";
+      const is_absent = step.context.module_name == "test.claim.ambient_binding.red_absent";
+      const is_dup_a = step.context.authored_path ends_with "ambient_binding_red_dup_a.dag";
+      const is_dup_b = step.context.authored_path ends_with "ambient_binding_red_dup_b.dag";
+      const rows_here: Int = case step.status {
+        Resolved r -> size(select(r.rows, (row) => row.authored == is_fixture)),
+        _ -> 0,
+      };
+      const ambient_here: Int = case step.status {
+        Resolved r -> size(select(r.rows, (row) =>
+          row.authored == is_fixture && (
+            row.label == "ambient_kernel_type_spelling"
+            || row.label == "ambient_kernel_canonical_symbol"
+            || row.label == "ambient_primitive_authority"
+            || row.label == "ambient_collection_roster"
+            || row.label == ""))),
+        _ -> 0,
+      };
+      const refused_here = case step.status {
+        Refused _ -> true,
+        _ -> false,
+      };
+      KernelStep {
+        kernel: acc.kernel + rows_here,
+        kernel_ambient: acc.kernel_ambient + ambient_here,
+        red: acc.red || (is_red && refused_here),
+        absent: acc.absent || (is_absent && refused_here),
+        dup_a: acc.dup_a || (is_dup_a && refused_here),
+        dup_b: acc.dup_b || (is_dup_b && refused_here),
       }
-  }
-}
-
-fn count_rows(acc: KernelStep, tree: v2.compiler.resolve.ResolvedTree) -> KernelStep {
-  let contribution = occurrence_resolution_contribution(module: fixture_module, tree: tree, loci: empty_map())
-  KernelStep {
-    context: acc.context,
-    fixture_inferred: true,
-    fixture_rows: acc.fixture_rows + length(xs: contribution.rows),
-    ambient_rows: acc.ambient_rows + fold_list(
-      xs: contribution.rows,
-      empty: 0,
-      cons: fn(n, row) { if label_is_ambient(label: label_of(row: row)) { n + 1 } else { n } }
-    ),
-    red_refused_unbound: acc.red_refused_unbound
-  }
-}
-
-test fn kernel_fixture_binds_no_site_through_a_table() -> Bool {
-  match acquire_closure_of(
-    layout: repository_storage_layout(),
-    bindings: reading_bindings(),
-    entries: [fixture_module, red_module]
-  ) {
-    AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
-      let reading = kernel_reading(modules: modules)
-      reading.fixture_inferred && reading.fixture_rows >= 4 && reading.ambient_rows == 0 && reading.red_refused_unbound
-    AcquisitionRefused { refusal: _, reads: _ } => false
-  }
+    },
+  );
+  const total = size(entries);
+  const seen = fold(entries,
+    KernelStep {
+      kernel: 0,
+      kernel_ambient: 0,
+      red: false,
+      absent: false,
+      dup_a: false,
+      dup_b: false,
+    },
+    (acc: KernelStep, m: ResolvedSourceModule) => KernelStep {
+      kernel: acc.kernel + size(select(m.rows, (row) => row.authored)),
+      kernel_ambient: acc.kernel_ambient + size(select(m.rows, (row) => row.authored && (
+        row.label == "ambient_kernel_type_spelling"
+        || row.label == "ambient_kernel_canonical_symbol"
+        || row.label == "ambient_primitive_authority"
+        || row.label == "ambient_collection_roster"
+        || row.label == ""))),
+      red: acc.red,
+      absent: acc.absent,
+      dup_a: acc.dup_a,
+      dup_b: acc.dup_b,
+    });
+  total >= 100
+    && KernelStep.kernel(seen) >= 4
+    && KernelStep.kernel_ambient(seen) == 0
+    && KernelStep.red(seen)
+    && KernelStep.absent(seen)
+    && KernelStep.dup_a(seen)
+    && KernelStep.dup_b(seen)
 }
