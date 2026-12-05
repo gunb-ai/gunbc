@@ -16,7 +16,7 @@ import v2.std.qualified_name { QualifiedName, qualified_name_to_dotted_string, d
 import v2.compiler.resolve {
   ResolvedTree, OccurrenceResolution, OccurrenceResolutionRecord, OccurrenceResolutionEntry, occurrence_resolution_duplicates, ResolvedReferenceIdentity,
   ResolvedToKernelSymbol, ResolvedToDeclaration,
-  BoundByLexicalBinder, BoundToParameter, BoundToTypeParameter, BoundToDeclaration, BoundAdmittedKernelName, BoundByExpectedType, BoundByGeneratedReference
+  BoundByLexicalBinder, BoundToParameter, BoundToTypeParameter, BoundToDeclaration, BoundAdmittedKernelName, BoundByGrammarTokenClass, BoundByExpectedType, BoundByGeneratedReference
 }
 
 // THE PER-MODULE BINDING CENSUS: one row for every reference occurrence resolve recorded, read off the
@@ -41,6 +41,9 @@ type BindingSourceClass
   | SourceTypeParameter
   | SourceDeclared
   | SourceAdmittedKernelName
+  // THE GRAMMAR'S OWN AUTHORITY: the atom's identity is a token class of the language model's lex
+  // rules (a keyword class atom, source-lexed or compiler-minted); it is grammar, not a name.
+  | SourceGrammarTokenClass
   | SourceExpectedType
   | SourceGeneratedReference
 
@@ -102,6 +105,7 @@ fn binding_source_label(source: BindingSourceClass) -> String {
     SourceTypeParameter => "type_parameter"
     SourceDeclared => "declared"
     SourceAdmittedKernelName => "kernel_name"
+    SourceGrammarTokenClass => "grammar_token_class"
     SourceExpectedType => "expected_type"
     SourceGeneratedReference => "generated"
   }
@@ -125,6 +129,7 @@ fn occurrence_resolution_source(binding: OccurrenceResolution) -> BindingSourceC
     BoundToTypeParameter { canonical: _ } => SourceTypeParameter
     BoundToDeclaration { identity: _ } => SourceDeclared
     BoundAdmittedKernelName { identity: _ } => SourceAdmittedKernelName
+    BoundByGrammarTokenClass { token_class: _ } => SourceGrammarTokenClass
     BoundByExpectedType { identity: _ } => SourceExpectedType
     BoundByGeneratedReference { identity: _ } => SourceGeneratedReference
   }
@@ -137,6 +142,8 @@ fn occurrence_resolution_target(binding: OccurrenceResolution) -> String {
     BoundToTypeParameter { canonical: c } => symbol_lexeme(sym: c)
     BoundToDeclaration { identity: i } => resolved_identity_target(identity: i)
     BoundAdmittedKernelName { identity: i } => resolved_identity_target(identity: i)
+    // The target of a grammar token class is its class identity's lexeme: grammar, read from the rules.
+    BoundByGrammarTokenClass { token_class: c } => symbol_lexeme(sym: c)
     BoundByExpectedType { identity: i } => resolved_identity_target(identity: i)
     BoundByGeneratedReference { identity: i } => resolved_identity_target(identity: i)
   }
@@ -326,6 +333,9 @@ fn occurrence_resolution_is_module_level(binding: OccurrenceResolution) -> Bool 
     // atom, the same population the deleted AmbientKernelTypeSpelling rows carried, now labelled
     // "kernel_name" and read from the ONE kernel list.
     BoundAdmittedKernelName { identity: _ } => true
+    // A grammar token class is a module-level answer: the same population the deleted canonical-symbol
+    // arm carried, now labelled by the lex rules it is a class of.
+    BoundByGrammarTokenClass { token_class: _ } => true
     // An elided head is bound by the expected type's head after alias unfolding, so a wave that retargets
     // an alias moves it while the annotation's own row stays put: it is a row of its own.
     BoundByExpectedType { identity: _ } => true
