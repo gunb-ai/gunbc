@@ -19,7 +19,7 @@ import extdeps.systemd {
   SystemdUnitNameOverlong, systemd_unit_name_wire,
 }
 import gunbc.roadmap.roadmap_attempt_exit_spool {
-  attempt_exit_hook, AttemptExitHookRendered, AttemptExitHookRefused, AttemptWorkerRole, AttemptReviewerRole,
+  attempt_exit_hook, AttemptExitHookRendered, AttemptExitHookRefused, AttemptWorkerRole, AttemptReviewerRole, AttemptUnitRole,
   attempt_unit_role_token, attempt_unit_role_of, AttemptUnitRoleDecoded, AttemptUnitRoleUnknown,
   AttemptExitRecordRoleOf, AttemptExitRecordRoleNone,
   AttemptUnitRoleMalformed, AttemptObligationRole,
@@ -37,10 +37,14 @@ import gunbc.roadmap.roadmap_attempt_exit_spool {
   compute_attempt_exit_record_listing, compute_attempt_exit_hook,
 }
 import gunbc.systemd_unit_names { compute_unit_name }
-import extdeps.systemd.service_exec { ServiceResultSuccess, ServiceResultSignal, ServiceResultExitCode }
+import extdeps.systemd.service_exec {
+  ServiceResultSuccess, ServiceResultSignal, ServiceResultExitCode,
+  InvocationIdVariable, ServiceResultVariable, ExitCodeVariable, ExitStatusVariable, service_stop_variable_name,
+  exec_full_privileges_prefix, exec_no_substitution_prefix,
+}
 
-// The hook is one typed mkdir argv whose single operand is the record's name, with the four stop
-// variables spelled as systemd expansions and no shell anywhere.
+// The hook is one typed install -d argv whose last operand -- the record's name -- a POSIX shell composes
+// from the four stop variables in the hook's own environment; the manager substitutes nothing.
 import gunbc.spool_queue { SpoolListed, SpoolListingUnreadable }
 import gunbc.compute.host_capacity { compute_attempt_exit_spool_open, PartitionedSpoolStore, SpoolOpenReady, SpoolOpenUidUnreadable, SpoolOpenUidRoot }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, srv1_live_dashboard_instance }
@@ -49,12 +53,45 @@ fn drain_principal() -> PosixOwnerNames {
   PosixOwnerNames { user: "svc" as NonEmptyStr, group: "grp" as NonEmptyStr }
 }
 
-test fn exit_hook_is_a_create_only_mkdir_of_the_record_name() -> Bool {
+test fn exit_hook_is_an_owned_install_of_the_record_name() -> Bool {
   match attempt_exit_hook(instance_root: "/opt/gunbc-srv2", node_id: "shell-dag-live", attempt_key: "01feb0b65dee1377", role: AttemptWorkerRole, record_owner: drain_principal()) {
     AttemptExitHookRendered { exec_line } =>
-      (exec_line as String) == "+install -d -m 00755 -o svc -g grp /opt/gunbc-srv2/attempt-exit-spool/inbox/shell-dag-live+01feb0b65dee1377+worker+$\{INVOCATION_ID}+$\{SERVICE_RESULT}+$\{EXIT_CODE}+$\{EXIT_STATUS}"
+      (exec_line as String) == "+:sh -c 'exec \"$@\" \"/opt/gunbc-srv2/attempt-exit-spool/inbox/shell-dag-live+01feb0b65dee1377+worker+$INVOCATION_ID+$SERVICE_RESULT+$EXIT_CODE+$EXIT_STATUS\"' sh install -d -m 00755 -o svc -g grp"
     AttemptExitHookRefused { reason: _ } => false
   }
+}
+
+// THE RECORD NAME DOES NOT DEPEND ON THE MANAGER'S SUBSTITUTION (srv1, 2026-12-04). A transient unit's
+// "${NAME}" is passed through literally once a daemon-reload re-reads the unit the manager serialized with its
+// "$" doubled (extdeps.systemd.service_exec exec_stop_operand_command_line_full_privileges), and a hook spelled
+// that way wrote a record the drain refuses. The hook is independent of that exactly when its line (a) carries
+// the no-substitution prefix, which also keeps the serializer from doubling its "$", (b) spells no "${" for the
+// manager and no "$$" (which a reload turns into the shell's process id), and (c) reads every stop variable as
+// "$NAME" from its environment. RED on the hook's line as rendered before this change and on a "$$" spelling;
+// GREEN on the real render for every unit role.
+fn hook_reads_stop_variables_from_its_environment(line: String) -> Bool {
+  starts_with(s: line, prefix: join([exec_full_privileges_prefix, exec_no_substitution_prefix], ""))
+    && !string_contains(s: line, pattern: join(["$", "{"], ""))
+    && !string_contains(s: line, pattern: join(["$", "$"], ""))
+    && all([InvocationIdVariable, ServiceResultVariable, ExitCodeVariable, ExitStatusVariable], v => string_contains(s: line, pattern: join(["$", service_stop_variable_name(variable: v) as String], "")))
+}
+
+fn rendered_hook_reads_its_environment(role: AttemptUnitRole) -> Bool {
+  match attempt_exit_hook(instance_root: "/opt/gunbc-srv2", node_id: "shell-dag-live", attempt_key: "01feb0b65dee1377", role: role, record_owner: drain_principal()) {
+    AttemptExitHookRendered { exec_line } => hook_reads_stop_variables_from_its_environment(line: exec_line as String)
+    AttemptExitHookRefused { reason: _ } => false
+  }
+}
+
+test fn the_exit_hook_record_name_does_not_depend_on_manager_substitution() -> Bool {
+  let before = "+install -d -m 00755 -o svc -g grp /opt/gunbc-srv2/attempt-exit-spool/inbox/shell-dag-live+01feb0b65dee1377+worker+$\{INVOCATION_ID}+$\{SERVICE_RESULT}+$\{EXIT_CODE}+$\{EXIT_STATUS}"
+  let doubled = "+:sh -c 'exec \"$@\" \"/i/n+k+worker+$$INVOCATION_ID+$$SERVICE_RESULT+$$EXIT_CODE+$$EXIT_STATUS\"' sh install -d -m 00755 -o svc -g grp"
+  !hook_reads_stop_variables_from_its_environment(line: before)
+    && !hook_reads_stop_variables_from_its_environment(line: doubled)
+    && rendered_hook_reads_its_environment(role: AttemptWorkerRole)
+    && rendered_hook_reads_its_environment(role: AttemptObligationRole)
+    && rendered_hook_reads_its_environment(role: AttemptReviewerRole { criterion_key: "c", head_sha: "abc" })
+    && rendered_hook_reads_its_environment(role: AttemptAuditorRole { head_sha: "abc" })
 }
 
 test fn exit_hook_refuses_an_instance_root_systemd_would_reinterpret() -> Bool {
@@ -497,7 +534,7 @@ fn sealed_exit_store() -> Optional<PartitionedSpoolStore> {
 test fn the_compute_exit_hook_renders_through_the_sealed_partitioned_store() -> Bool {
   match sealed_exit_store() {
     Present { value: store } => match compute_attempt_exit_hook(store: store, identity: "atm-1", reference: "atm-1#1", record_owner: drain_principal()) {
-      AttemptExitHookRendered { exec_line: _ } => true
+      AttemptExitHookRendered { exec_line } => hook_reads_stop_variables_from_its_environment(line: exec_line as String)
       AttemptExitHookRefused { reason: _ } => false
     }
     Absent => false
