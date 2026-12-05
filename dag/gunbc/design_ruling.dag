@@ -1932,6 +1932,7 @@ fn design_rulings() -> List<DesignRuling> {
     claim_execution_has_one_v1_entrypoint,
     fleet_truth_read_rides_the_converge_timer_2026_11_21,
     hosted_shadow_gate_push_credential_scoped_write_2026_11_22,
+    hosted_runner_shadow_gate_deleted_with_the_old_remote_build_route_2026_12_04,
     executed_red_control_names_its_failing_commit,
     execution_is_one_first_principles_market_and_schedulers_are_venues,
     market_vocabulary_is_fix_and_matching_is_std_decision,
@@ -2129,6 +2130,13 @@ data hosted_shadow_gate_push_credential_scoped_write_2026_11_22: DesignRuling = 
   decided: "2026-11-22",
   governs: decl_ref(module_path: "gunbc.design_argument", decl_name: "fail_closed"),
   provenance: "Operator via session gentle-crab-832 (msg_193b054b-e5c9-4311-b8d5-d2902f57b3d8) on 2026-11-22, choosing option (A) for the hosted shadow gate's hidden-ref push after run 45013976820 failed at 'git push of refs/remote-build/<id> exited 128: could not read Username for https://github.com'. NOT a model read -- the ruling text is the operator's instruction as relayed. WHAT IT ADMITS: the hosted shadow-gate gate job -- workflow_dispatch@main-only and dissolving at cutover -- holds contents: write plus id-token: write, and GITHUB_TOKEN rides ONLY the three remote-build client steps' env, injected through git's own GIT_CONFIG_* helper mechanism so nothing is written to any config file; the push itself is protocol-bounded to refs/remote-build/<commit>.<millis> (gunbc.compute.remote_build_client::remote_build_client_source_ref), a hidden one-level ref the client deletes after the request. WHAT IT DOES NOT ADMIT: persisting any credential at checkout (persist-credentials stays false), a job-level token env, repo write on any other job or event, or any change to branch protection on main -- which still guards every normal ref.",
+}
+
+data hosted_runner_shadow_gate_deleted_with_the_old_remote_build_route_2026_12_04: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "hosted_runner_shadow_gate_deleted_with_the_old_remote_build_route_2026_12_04"),
+  decided: "2026-12-04",
+  governs: decl_ref(module_path: "gunbc.auth.oidc_claim_pins", decl_name: "shadow_gate_deleted_workflow_path"),
+  provenance: "Operator, 2026-12-04, relayed by the coordinating session (paraphrased, not verbatim). RULED: delete the hosted-runner shadow gate, along with the CI key and its Secret Manager secret, when the old remote-build route retires. INTERPRETATION, NOT OPERATOR WORDS, AND HOW IT IS SPLIT: the gate's workflow, its generator, its witness, its generated-artifact row, its action census claim, its integration concern and its roadmap node are deleted first, because nothing outside the gate consumes them and their deletion has no effect outside this repository. The credentials the gate used -- the CI key authorized on the old route's account (gunbc.compute.remote_build remote_build_client_key_ci), its secret (remote_build_ci_ssh_privkey_secret), the hosted-CI federation that reads it (gunbc.auth.hosted_ci_secrets_federation), and the tailnet CI client and grant (gunbc.tailscale_ci_oauth_client, extdeps.tailscale.acl tag_ci_dispatch) -- are deleted in the change that retires the old route, together, because removing each one is an effect outside the repository (host authorized keys, cloud IAM, tailnet policy, the secret itself) and the ruling ties them to that retirement. Until then they are unreachable rather than live: the federation's condition pins this deleted workflow file at main, so no run can obtain the credential.",
 }
 
 data gunb_ai_deploys_from_gunbc_2026_11_24: DesignRuling = DesignRuling {

@@ -2,7 +2,7 @@ module gunbc.auth.oidc_claim_pins
 
 import std.types { Bool, List, NonEmptyStr, String }
 import gunbc.repository { gunbc_repository, gunbc_repository_numeric_identity }
-import gunbc.generated_artifact { artifact_path, FleetConvergeYamlArtifact, HostedRunnerShadowGateYamlArtifact }
+import gunbc.generated_artifact { artifact_path, FleetConvergeYamlArtifact }
 import gunbc.repo.repo_identity { gunbc_default_branch_name }
 
 // ── ONE LIST OF PINS, TWO PROJECTIONS ───────────────────────────────────────────────────────────
@@ -154,10 +154,18 @@ fn fleet_converge_development_workflow_claim_pins() -> List<OidcClaimPin> {
 // credentials. Fork pull requests receive no OIDC token under any shape. The gap this closes (and leaves
 // OPEN as a capability gap: gunbc.integration_concern) is that the shadow verdict then exists only on
 // dispatched runs at main, not on PRs.
+//
+// THE WORKFLOW THESE PINS NAME WAS DELETED (gunbc.design_ruling
+// hosted_runner_shadow_gate_deleted_with_the_old_remote_build_route_2026_12_04). Its path stays here as the
+// provider's deployed condition, an external fact, because the provider, its service account and the secrets they
+// read are torn down together with the old remote-build route, not before; until then the condition names a file that
+// no longer exists at main, so no run can satisfy it and the credential is unreachable.
+data shadow_gate_deleted_workflow_path: NonEmptyStr = ".github/workflows/hosted-runner-shadow-gate.yml"
+
 fn shadow_gate_workflow_ref_at_main() -> String {
   join([
     gunbc_repository.full_name as String, "/",
-    artifact_path(a: HostedRunnerShadowGateYamlArtifact),
+    shadow_gate_deleted_workflow_path as String,
     "@refs/heads/", gunbc_default_branch_name
   ], "")
 }
