@@ -13,7 +13,7 @@ import gunbc.fleet.fleet_known_hosts_anchor {
   FleetLegKind, FleetRemoteLeg, FleetBareWordLeg, ProbeLeg, portable_remote_words,
   fleet_leg_wall_deadline, fleet_remote_leg_wall_deadline, remote_build_step_budget,
   AcceptedWorkLeg,
-  serving_probe_cold_answer_read, fleet_whole_receipt_step_bound,
+  serving_probe_cold_answer_read, serving_request_pre_reservation_read, fleet_whole_receipt_step_bound,
 }
 import extdeps.ssh.session {
   ssh_session_exec_outcome, ssh_session_exec_result_from_service,
@@ -506,9 +506,8 @@ test fn a_remote_build_dispatch_leg_arms_a_ceiling_at_the_one_authority() -> Boo
 
 // RED CONTROL -- THE PROBE IS NOT SIZED BY A FLEET-CONVERGE PROBE. ProbeLeg's ceiling comes from a 0.26 s
 // `git rev-parse HEAD` read; the far side of a remote-build probe cannot answer at all until the serving
-// interpreter has resolved its own closure, read at 240 s wall on srv1 (resolve_entry_graph_inclusive
-// ms=248554, 895 modules, max_rss 3.7 GiB) -- the same 4 minutes the client log watched with no ceiling
-// armed. So the measured cold answer must sit AT OR UNDER this route's probe ceiling and STRICTLY ABOVE
+// front door has resolved its own closure, read at up to 48 s wall on butch with eight probes at once
+// (resolve_entry_graph_inclusive about 44 s over 458 files, 1.65 GB resident). So the measured cold answer must sit AT OR UNDER this route's probe ceiling and STRICTLY ABOVE
 // ProbeLeg's: re-pointing the route at ProbeLeg turns every roster host into probe-leg-overran, which is
 // fail-closed and serves nothing, and this claim goes red the moment that re-point happens.
 test fn red_the_remote_build_probe_leg_is_not_sized_by_a_fleet_converge_probe() -> Bool {
@@ -710,14 +709,14 @@ test fn the_client_waits_one_deadline_the_seat_term_plus_the_pre_seat_budget() -
     && !remote_build_resend_admitted(now: deadline - leg + 1, deadline: deadline)
 }
 
-// THE PACE IS TWO COLD RESOLVES, DERIVED, AND THE LOOP IS VISIBLY FINITE. Each re-send costs the host a cold serving
-// resolve for its probe and another for its request, so re-sends are spaced by two of the measured cold answer reads;
-// the loop's bound is the number of such intervals the window holds. RED CONTROL: pace at one cold resolve, or at any
-// literal below two of them, and the first arm goes red; bound the loop by anything the window does not hold and the
-// second does.
-test fn the_resend_pace_is_two_cold_resolves_and_the_loop_is_bounded_by_the_window() -> Bool {
+// THE PACE IS ONE RE-SEND'S HOST COST, DERIVED, AND THE LOOP IS VISIBLY FINITE. Each re-send costs the host the probe
+// leg's cold answer and then the request leg's span before it reserves capacity, so re-sends are spaced by the sum of
+// those two readings; the loop's bound is the number of such intervals the window holds. RED CONTROL: pace at either
+// reading alone, at two probe reads (the pace before the front door), or at any literal below the sum, and the first
+// arm goes red; bound the loop by anything the window does not hold and the second does.
+test fn the_resend_pace_is_one_resends_host_cost_and_the_loop_is_bounded_by_the_window() -> Bool {
   let interval = second_count(s: remote_build_reattach_interval())
-  interval == 2 * second_count(s: serving_probe_cold_answer_read)
+  interval == second_count(s: serving_probe_cold_answer_read) + second_count(s: serving_request_pre_reservation_read)
     && remote_build_reattach_rounds() * interval <= second_count(s: remote_build_reattach_window())
     && remote_build_reattach_rounds() > 0
 }

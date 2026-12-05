@@ -1343,7 +1343,8 @@ fn fleet_ssh_password_client_options(
 // leg does not run a bare command on the far side: it asks the SERVING CONTRACT, which cannot answer until
 // the host's own interpreter has resolved the serve closure -- read at 240 s wall (resolve_entry_graph_inclusive
 // 248554 ms, 895 modules, max_rss 3.7 GiB) for the trivial "remote-build-v1 probe" against srv1 at
-// 2026-11-25T14:27Z, from the client's own transcript. A ProbeLeg ceiling (15 s) on that leg refuses every
+// 2026-11-25T14:27Z, from the client's own transcript (re-taken at 48 s on 2026-12-05 behind the probe front door,
+// serving_probe_cold_answer_read). A ProbeLeg ceiling (15 s) on that leg refuses every
 // host the roster has, which is fail-closed but serves nothing. Its request leg does not provision a toolchain:
 // it fetches the pushed revision, BUILDS it and runs the work, which is longer again. Both are named here
 // rather than riding a fleet-converge bound, and their ceilings are DERIVED from the read and the outer bound
@@ -1410,22 +1411,26 @@ data fleet_ssh_leg_deadline: FleetSshLegDeadline = FleetSshLegDeadline {
 // reported, only scheduled.
 data fleet_whole_receipt_step_bound: Second = second(count: 1800)
 
-// THE COLD SERVING-CONTRACT ANSWER, AS READ, not estimated: the trivial "remote-build-v1 probe" against
-// srv1 answered ServeHostCannotServe (exit 5) after 4 MINUTES of wall clock at 2026-11-25T14:27Z. The host
-// transcript in the same read names the cost: resolve_entry_graph_inclusive ms=248554 over 895 modules,
-// max_rss_kib=3812072 -- the serving binary resolves its own closure before it can answer a probe at all.
-// (Cutting that per-leg cost is a separate lane, filed the same day; when it lands, this read is re-taken
-// and the shares below re-derived -- it is not a constant to keep.)
+// THE COLD SERVING-CONTRACT ANSWER, AS READ, not estimated. Re-taken 2026-12-05 on butch (srv14), the restricted
+// compile host, serving binary built from main 70773103a06, after the probe front door shipped: the probe leg took
+// 41.7 to 47.9 s of wall clock with eight requests probing at once, and 42.2 s for a single request from the real
+// client. The host's own transcript names the cost: the front door's resolve_entry_graph_inclusive is 44 s over 458
+// files (43 s of CPU, 1.65 GB resident), and the answer itself is a constant plus a principal reading. The row is the
+// largest reading, 48 s, so the probe ceiling's grounding holds under the same load the read was taken under.
 //
-// THIS READ MEASURES A COST THAT SHOULD NOT EXIST, and it is scheduled to: the 895-module resolve is the
-// SERVE ENTRY's own import closure, which the run verb pays before ANY function runs -- the probe answer
-// itself is a constant plus a principal reading (remote_build_serve.dag). loyal-badger-240 (work item
-// adhoc-de69a4c6-929) is building the probe front door for exactly this: a probe entry whose closure is
-// ~136 modules today, ~25 after two leaf cuts, handing a real request off to the existing serve entry.
-// When it ships, this row re-takes at single-digit seconds and ServingProbeLeg's share SHRINKS with it,
-// which is what makes the roster walk move off a wedged host faster. Sizing a probe to a number this
-// large is a bridge over a known defect, not a defence of 240 s as a property of probes.
-data serving_probe_cold_answer_read: Second = second(count: 240)
+// The previous read, 240 s against srv1 on 2026-11-25, was the serve entry's own 895-module closure; the front door
+// replaced that closure for the probe. This read is not a constant to keep either: cutting the door's resolve is
+// what shrinks it, and when that lands the row is re-taken and the shares below re-derived.
+data serving_probe_cold_answer_read: Second = second(count: 48)
+
+// WHAT A REQUEST LEG COSTS THE HOST BEFORE IT CAN ANSWER, AS READ in the same run: from the request's start to the
+// moment the host took its capacity charge, 444 to 484 s across nine requests that built (eight at once and one
+// alone). Every answer a re-send can draw early -- the same identity already in flight, the session lost -- comes
+// after the serving child has resolved its own closure and keyed the submitted tree, which is this span; a full
+// pool answers sooner, from the front door. The row is the largest reading, 484 s. It was taken before the source
+// subject record (std.materialization_provider SourceSubjectRequest) existed, so it includes deriving the tree
+// from scratch; re-take it once that record is on the host.
+data serving_request_pre_reservation_read: Second = second(count: 484)
 
 // THE ONE BUDGET A CANDIDATE ATTEMPT SPENDS. A remote-build attempt is TWO legs in sequence inside one
 // step -- probe, then (only on a ready answer) the request -- so the two ceilings are shares of ONE
