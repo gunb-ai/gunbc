@@ -6,9 +6,12 @@ import gunbc.roadmap.native_route_reading {
   ArtifactSha256,
   EmittedClosureIdentity,
   EmittedCompilerSha256,
+  EveryMemberTyped,
   IdentityStanding,
   LocatedRefusal,
   MeasurementStage,
+  NoReadings,
+  RefusedBeforeInfer,
   StageInferred,
   StageLowered,
   StageResolved,
@@ -239,10 +242,17 @@ data standing_of_record_stage_word: String = "resolve"
 // reading 14 (2026-12-04T21:46Z, main b948de38da0, after the B1 #17425 roster row and the B2 #17409
 // declaration both merged -- run /session-home/n7-runs/2026-12-04-native-seven-at-b948de38da0) has
 // `Optional` at v2:std/compilers/sugar.dag bytes 26018..26026, reason resolve_reason_unbound_symbol, all
-// eight identities uniform at resolve with the run's terminal control row admitting nothing. A stale
+// eight identities uniform at resolve with the run's terminal control row admitting nothing;
+// reading 15 (2026-12-05T01:40Z, main 8dd435a9d5b, after the #17430 Optional import fix merged -- run
+// /session-home/n7-runs/2026-12-04-native-seven-at-8dd435a9d5b-r2) moved past sugar.dag and has
+// `OccurrenceMinted` at v2:compiler/body_lowering_fold.dag bytes 363118..363134 (line 7279), reason
+// resolve_reason_unbound_symbol, fatal cause resolve_reason_declarer_refused from declarer
+// v2.compiler.normalize, again all eight identities uniform at resolve. That locus reports a Textual
+// diagnostic (no anchor field), so the anchor recorded in the row is the text at the reported byte
+// range, read from the run's own checkout, and fields_derived says so. A stale
 // value here is not cosmetic -- witness_the_planning_standing_is_checked_against_the_latest_row turns red on it.
-data standing_of_record_anchor: NonEmptyStr = "Optional"
-data standing_of_record_seq: Int = 14
+data standing_of_record_anchor: NonEmptyStr = "OccurrenceMinted"
+data standing_of_record_seq: Int = 15
 
 test fn witness_the_log_holds_executed_readings_and_is_recordable() -> Bool {
   all_recordable(rows: native_route_readings)
@@ -292,6 +302,21 @@ test fn witness_the_planning_standing_is_checked_against_the_latest_row() -> Boo
       expected_anchor: "count" as NonEmptyStr,
     )
     && !planning_standing_is_typed(node: witness_node, rows: node_rows)
+    // THE STANDING MUST SAY WHICH ROW IT STANDS ON. `standing_of_record_seq` was decorative: measured,
+    // setting it to 14 while the log's latest main-line row is 15 left all 11 claims HELD, so the record
+    // could mis-date its own source undetected. It is now pinned to the seq of the main-line row the stage
+    // word and anchor were actually read from, so an answer and its provenance cannot drift apart.
+    && standing_seq_is_the_row_it_claims(node: witness_node, rows: node_rows)
+}
+
+// The standing's claimed seq must equal the seq of the row `standing_of_latest_main_line` derived the
+// answer from. NoReadings refuses: a standing cannot cite a row that does not exist.
+fn standing_seq_is_the_row_it_claims(node: NonEmptyStr, rows: List<NativeRouteReading>) -> Bool {
+  match standing_of_latest_main_line(rows: readings_for(node: node, rows: rows)) {
+    RefusedBeforeInfer { at_stage: _, anchor: _, latest_seq: ls } => ls == standing_of_record_seq
+    EveryMemberTyped { latest_seq: ls } => ls == standing_of_record_seq
+    NoReadings => false
+  }
 }
 
 test fn witness_the_typed_gate_is_universal_not_existential() -> Bool {
