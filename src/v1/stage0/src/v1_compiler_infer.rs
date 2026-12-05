@@ -303,7 +303,7 @@ pub use crate::v1_compiler_infer_patterns::{
     expand_scrut_type_for_variant_lookup, instantiate_scrutinee_expansion, lookup_field_in_variant,
     lookup_result_subject, lookup_variant_in_type, node_is_never_declaration, pattern_binding_type,
     pattern_matches_constructor, pattern_subject_from_inferred, pattern_subject_from_node,
-    ConstructorRoster, NodeLookupResult, PatternSubject,
+    qualified_constructor_is_std_optional, ConstructorRoster, NodeLookupResult, PatternSubject,
 };
 pub use crate::v1_compiler_infer_resolve::{
     expand_nominal_alias_rhs, fn_type_param_names, generic_declaration_application,
@@ -15090,10 +15090,12 @@ pub fn annotate_pattern_parent_enums(
                             (is_witness_type_name(scrutinee_name.clone())
                                 && ((variant_name.clone() == "Holds".to_string())
                                     || (variant_name.clone() == "Violates".to_string())));
-                        if ((optional_cardinality_subject.clone()
+                        let qualified_optional_constructor = (optional_cardinality_subject.clone() && crate::v1_compiler_infer_patterns::qualified_constructor_is_std_optional(variant_name.clone(), scope.type_env.clone()));
+                        if (((optional_cardinality_subject.clone()
                             || optional_coproduct_subject.clone())
                             && ((variant_name.clone() == "Present".to_string())
                                 || (variant_name.clone() == "Absent".to_string())))
+                            || qualified_optional_constructor.clone())
                         {
                             Rc::new(PatternParentReading {
                                 parent_enum: Some("Optional".to_string()),
