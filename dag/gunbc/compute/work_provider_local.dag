@@ -197,11 +197,11 @@ import std.materialization_object {
 import extdeps.realization.materialization_store_local {
   LocalStoreInitialization, LocalStoreInitialized, LocalStoreInitializationRefused, LocalStoreOpening, LocalStoreOpened, LocalStoreUnavailable,
   LocalStoreUnavailableCause, LocalStoreGrantRefused, LocalStoreNotInitialized, LocalStoreMarkerUnrecognized, LocalStoreMarkerUnavailable,
-  LocalStoreMarkerMalformed, LocalStoreCatalogMismatch, LocalStoreCatalogInadmissible, LocalStoreSweepIncomplete,
+  LocalStoreMarkerMalformed, LocalStoreCatalogMismatch, LocalStoreCatalogInadmissible, LocalStoreSweepIncomplete, local_store_sweep_text,
   local_store_initialize, local_store_lookup, local_store_commit, local_store_family_budget, local_store_family_provider,
   LocalStoreStagedPart, LocalStorePartsLookup, local_store_lookup_parts, LocalStoreFamilyBudget,
 }
-import gunbc.materialization_store_budgets { materialization_store_durable_family_budgets
+import gunbc.materialization_store_budgets { materialization_store_family_budgets_for
 }
 import std.fabric_blob { FabricBlobReading, fabric_blob_reading_path, fabric_blob_reading_digest }
 import extdeps.rust.target_triple { parse_rust_target_triple, render_rust_target_triple }
@@ -3313,7 +3313,7 @@ fn compute_store(instance: HostDashboardInstance) -> ComputeStore? {
   match instance.materialization_store_root {
     Absent => none
     Present { value: store_root } => Present {
-      value: ComputeStore { root: store_root, budgets: materialization_store_durable_family_budgets },
+      value: ComputeStore { root: store_root, budgets: materialization_store_family_budgets_for(root: store_root) },
     }
   }
 }
@@ -3337,21 +3337,21 @@ type ComputeMaterialization {
 // The family's provider row is the store's own (local_store_family_provider over the budget the root
 // declares), so the ladder judges against exactly the bound that will hold the bytes; a family the
 // root declares no budget for has no provider and the ladder refuses.
-fn compute_store_providers(family: ArtifactKindId) -> List<std.materialization_ladder.CacheProvider> {
-  match local_store_family_budget(budgets: materialization_store_durable_family_budgets, family: family) {
+fn compute_store_providers(budgets: List<LocalStoreFamilyBudget>, family: ArtifactKindId) -> List<std.materialization_ladder.CacheProvider> {
+  match local_store_family_budget(budgets: budgets, family: family) {
     Present { value: b } => [local_store_family_provider(family: family, budget: b.budget, at_capacity: b.at_capacity)]
     Absent => []
   }
 }
 
-fn compute_work_ladder_verdict(req: ArtifactRequest) -> LadderVerdict {
+fn compute_work_ladder_verdict(budgets: List<LocalStoreFamilyBudget>, req: ArtifactRequest) -> LadderVerdict {
   let family = request_kind(req: req)
   let demand = FrameDemand {
     identity: family as String,
     site: [materialization_store_frame, compute_requests_frame],
     nature: request_judgment_contract(req: req).demand_nature,
   }
-  match materialization_ladder(demands: [demand], providers: compute_store_providers(family: family), cost_floor_exempt: []) |> first() {
+  match materialization_ladder(demands: [demand], providers: compute_store_providers(budgets: budgets, family: family), cost_floor_exempt: []) |> first() {
     Present { value: v } => v
     Absent => RefusedNoProvider { identity: family as String, lca: [] }
   }
@@ -3369,8 +3369,8 @@ fn compute_materialization_judgment(v: LadderVerdict) -> ComputeMaterializationJ
   }
 }
 
-fn compute_materialization_plan(req: ArtifactRequest) -> ComputeMaterializationJudgment {
-  compute_materialization_judgment(v: compute_work_ladder_verdict(req: req))
+fn compute_materialization_plan(budgets: List<LocalStoreFamilyBudget>, req: ArtifactRequest) -> ComputeMaterializationJudgment {
+  compute_materialization_judgment(v: compute_work_ladder_verdict(budgets: budgets, req: req))
 }
 
 fn ladder_verdict_name(v: LadderVerdict) -> String {
@@ -3591,7 +3591,7 @@ fn compute_store_unavailable_detail(c: LocalStoreUnavailableCause) -> String {
     LocalStoreMarkerMalformed { marker_path, detail } => join(["the marker at ", marker_path, " is malformed: ", detail], "")
     LocalStoreCatalogMismatch { marker_path, offered } => join(["the marker at ", marker_path, " records a different catalog than the one offered: ", offered], "")
     LocalStoreCatalogInadmissible { detail } => join(["the offered catalog is inadmissible: ", detail], "")
-    LocalStoreSweepIncomplete { sweep: _ } => "the open could not clear the store's orphaned objects, so the store is not writable"
+    LocalStoreSweepIncomplete { sweep } => concat("the open could not clear the store's orphaned objects, so the store is not writable: ", local_store_sweep_text(sweep: sweep))
   }
 }
 
@@ -3686,7 +3686,7 @@ fn compute_provide_leaf(
 ) -> ProvideResult {
   let request = ComputeWorkRequest { subject: subject, operation: op, toolchain: toolchain, isolation: isolation }
   let identity = compute_work_identity(subject: subject, op: op, toolchain: toolchain, isolation: isolation)
-  match compute_materialization_plan(req: request) {
+  match compute_materialization_plan(budgets: store.budgets, req: request) {
     ComputeMaterializationRefused { detail } =>
       compute_fresh(outcome: WorkRefusedByInfrastructure { identity: identity, cause: StoreUnavailable { detail: detail } }, subject: subject, op: op)
     ComputeMaterializationPlanned { plan } => {
