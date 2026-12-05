@@ -173,8 +173,15 @@ data structural_declaration_gate_note: String = "Companion to checkpoint_table_b
 // NOT DELETED, and the reason is a dependency rather than caution: the ProvenUniqueKernelBinding
 // proof for "String" in gunbc.rust_source_type_bindings checkpoint_row_migration_rows cites
 // structural_declaration_modules_for BY NAME as the mechanism gating its second declaration. (The
-// "Bool" row left the roster with the Bool de-fork: v2.std.logic's second declaration was retired,
-// so std.types Bool is the only one and there is nothing left to gate.) The roster is load-bearing
+// "Bool" row left the roster with the Bool de-fork: v2.std.logic's second declaration was retired.
+// The reason there is nothing left for THIS roster to gate is NOT that std.types Bool is the only
+// Bool -- a user module may declare its own Bool (a coproduct named Bool), and such a reference must
+// render as that named declaration, not the kernel. Kernel Bool-ness is decided by IDENTITY: a
+// reference realizes as the primitive only when its resolved declaration is std.kernel_spelling's
+// Bool home (std.types::Bool), never by the leaf spelling Bool matching. That identity gate lives in
+// type_reference_realization above, so the corpus-side roster no longer needs a Bool row to catch a
+// second declaration: the gate reads identity for every declaration uniformly, whether or not the
+// roster names it.) The roster is load-bearing
 // for a standing proof, so a vacuous row inside it is a finding to
 // file, not a line to cut in a change about how the roster is asked.
 fn provenance_declares_structurally(dag_name: String, p: TypeDeclarationProvenance) -> Bool {

@@ -31,6 +31,7 @@ pub use crate::std_coercion::{TypeDeclarationProvenance, TypeRealizationDecision
 pub use crate::std_compiler_entry::{NativeEffectDenominator, native_compiler_route_denominator, native_ingress_route_denominator, native_claim_route_denominator};
 pub use crate::std_decl_ref::{decl_ref, DeclarationRef, declaration_ref_in_list, declaration_ref_eq, DeclField};
 pub use crate::std_induction::{InductiveField, SubValueRelation};
+pub use crate::std_kernel_spelling::{kernel_spelling_holds_home};
 pub use crate::std_literal_elaboration::{kernel_grounding_for, kernel_mint_ownership, kernel_mint_declaration_for, LiteralSourceKind, KernelGroundingLookup, KernelMintOwnership, KernelMintDeclarationLookup};
 pub use crate::std_measure::{millisecond_count};
 pub use crate::std_occurrence_identity::{authored_occurrence_of, NodeOccurrenceIdentity};
@@ -10883,7 +10884,7 @@ pub fn reference_derived_use_line_plan(
                     (*if (crate::v1_compiler_infer_types::emit_map_has(
                         already.clone(),
                         name.clone(),
-                    ) || crate::std_types::is_kernel_type(name.clone()))
+                    ) || candidate_path_is_kernel_home(name.clone()))
                     {
                         Rc::new(vec![])
                     } else {
@@ -11213,6 +11214,28 @@ pub fn signature_leaves_bound_to_another_declaration(
     }
 }
 
+pub fn candidate_path_is_kernel_home(name: String) -> bool {
+    if v1_rt::string_contains(&name, ".".to_string()) {
+        {
+            let leaf = crate::v1_std_core::qualified_last_segment(name.clone());
+            let segments = Rc::new(
+                name.clone()
+                    .split(&".".to_string())
+                    .map(|s| s.to_string())
+                    .collect::<Vec<_>>(),
+            );
+            let qualifier = Rc::new(v1_rt::list_take(
+                &segments.clone(),
+                v1_rt::int_sub((segments.clone().len() as i64), 1),
+            ))
+            .join(&".".to_string());
+            crate::std_kernel_spelling::kernel_spelling_holds_home(qualifier, leaf)
+        }
+    } else {
+        crate::std_types::is_kernel_type(name.clone())
+    }
+}
+
 pub fn qualified_type_reference_rows(
     names: Rc<Vec<String>>,
     this_module_name: String,
@@ -11244,7 +11267,10 @@ pub fn qualified_type_reference_rows(
                         ))
                         .join(&".".to_string());
                         if ((qualifier.clone() == this_module_name.clone())
-                            || crate::std_types::is_kernel_type(leaf.clone()))
+                            || crate::std_kernel_spelling::kernel_spelling_holds_home(
+                                qualifier.clone(),
+                                leaf.clone(),
+                            ))
                         {
                             Rc::new(vec![])
                         } else {
@@ -15259,7 +15285,10 @@ pub fn emit_specific_import_use_lines(
                                 ) {
                                     false
                                 } else {
-                                    if crate::std_types::is_kernel_type(n.clone()) {
+                                    if crate::std_kernel_spelling::kernel_spelling_holds_home(
+                                        import_module.clone(),
+                                        n.clone(),
+                                    ) {
                                         false
                                     } else {
                                         true

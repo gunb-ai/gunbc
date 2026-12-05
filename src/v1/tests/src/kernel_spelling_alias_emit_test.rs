@@ -9,9 +9,15 @@
 //! gunbc.recurring_failure_mode::alias_resolution_collides_with_kernel_spelling).
 //!
 //! THIS IS LAYER (b) of that failure mode, not layer (a): the read is correct, the reader collapses.
-//! The fix switches the `is_kernel_type(name: <spelling-of-node>)` consumers to the identity read
-//! `v1.compiler.core::resolved_node_is_kernel_identity_for_name(node, name)` (ident_span points at
-//! the kernel mint, not at the user's declaration), so a user `Bool` is no longer kernel-ness.
+//! The fix is one rule -- kernel-ness is the IDENTITY of the resolved declaration, never the leaf
+//! spelling -- applied at the two readers that decide emission:
+//!   (1) the realization mint (`v1.compiler.coercion::type_reference_realization`): a reference
+//!       realizes as a checkpoint primitive only when its resolved declaration is that row's kernel
+//!       home in `std.kernel_spelling`; any other (e.g. corpus) declaration renders as its named type;
+//!   (2) the import-side readers in `v1.compiler.emit_rust` that used to skip a candidate whenever its
+//!       LAST SEGMENT spelled a kernel type (`is_kernel_type(name: <leaf>)`) now ask
+//!       `std.kernel_spelling::kernel_spelling_holds_home(module_path, leaf)`, so a user type named
+//!       `Bool` is imported rather than silently dropped as if it were the kernel.
 //!
 //! THE DISCRIMINATOR. Three references sit in ONE emitted file so the fix cannot be satisfied by a
 //! blanket "never emit bool": the accepted twins keep emitting `bool`.

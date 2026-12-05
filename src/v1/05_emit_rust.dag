@@ -195,6 +195,7 @@ import v1.compiler.trait_bound_witness {
 }
 
 import std.types { is_container_type, is_kernel_type, container_template_algebra, container_spelling_is_algebra }
+import std.kernel_spelling { kernel_spelling_holds_home }
 import std.serialization { CoproductWireContract, VariantEncoding, VariantNaming }
 import v1.compiler.infer_env {
   is_static_width_index_arm, static_width_index_arm_name, static_width_index_declaring_module, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent, UnitVariantPhantomAbsent, UnitVariantPhantomEvidenceUnavailable,
@@ -5992,7 +5993,7 @@ fn reference_derived_use_line_plan(items: List<Node>, unlisted_type_names: List<
     let already = concat(already_imported_names, concat(local_type_names, concat(local_decl_names, local_variant_names)))
       |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
     let rows = candidates |> flat_map(name =>
-      if emit_map_has(m: already, key: name) || is_kernel_type(name: name) {
+      if emit_map_has(m: already, key: name) || candidate_path_is_kernel_home(name: name) {
         []
       } else {
         [ReferenceDerivedCandidateRow {
@@ -6118,13 +6119,30 @@ fn signature_leaves_bound_to_another_declaration(item: Node, env: TypeEnv) -> Li
 // identity lookup at the qualifier. A qualifier that does NOT declare the leaf records nothing in
 // either arm: resolve refuses a type path that names nothing, and any other qualified name is the
 // value route's.
+// KERNEL IDENTITY OF AN IMPORT CANDIDATE PATH. The reference-derived candidate filter used to skip a
+// name whenever its LAST SEGMENT spelled a kernel type, so a full path to a user declaration named like
+// a kernel (fx.shadow.Bool) was skipped as if it were the kernel, and the named type emitted by the
+// realization mint was left unimported. Kernel-ness is identity, not leaf spelling: for a qualified path
+// ask whether (qualifier, leaf) is a kernel home in std.kernel_spelling; only a bare candidate (no
+// qualifier, and not already imported/local -- those are filtered before this) is the bare kernel.
+fn candidate_path_is_kernel_home(name: String) -> Bool {
+  if string_contains(s: name, pattern: ".") {
+    let leaf = qualified_last_segment(name: name)
+    let segments = name |> split(delimiter: ".")
+    let qualifier = segments |> take(n: (segments |> count) - 1) |> join(separator: ".")
+    kernel_spelling_holds_home(module_path: qualifier, decl_name: leaf)
+  } else {
+    is_kernel_type(name: name)
+  }
+}
+
 fn qualified_type_reference_rows(names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> List<ReferenceDerivedCandidateRow> {
   names |> flat_map(name =>
     if !string_contains(s: name, pattern: ".") { [] } else {
       let leaf = qualified_last_segment(name: name)
       let segments = name |> split(delimiter: ".")
       let qualifier = segments |> take(n: (segments |> count) - 1) |> join(separator: ".")
-      if qualifier == this_module_name || is_kernel_type(name: leaf) {
+      if qualifier == this_module_name || kernel_spelling_holds_home(module_path: qualifier, decl_name: leaf) {
         []
       } else {
         match lookup_item_by_leaf(leaf: leaf, registry: registry, emit_info: emit_info) {
@@ -7614,7 +7632,7 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
         import_module_enums |> any(e => e == n)
       } else if imported_name_is_non_emittable_type(name: n, import_module: import_module, typed_modules: typed_modules, registry: registry, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
         false
-      } else if is_kernel_type(name: n) {
+      } else if kernel_spelling_holds_home(module_path: import_module, decl_name: n) {
         false
       } else { true }
     )
