@@ -3,6 +3,7 @@ import std.optional { Absent, Optional, Present }
 
 
 import std.coercion { TypeDeclarationProvenance, CorpusDeclared, KernelMinted, DeclarationIdentityAbsent }
+import std.integer { int_to_decimal_string }
 
 import std.types { List, String, Bool, Int, NonEmptyStr }
 import std.decl_ref { DeclarationRef, declaration_ref_eq }
@@ -368,7 +369,7 @@ fn operator_realization_refusal_message(cause: OperatorRealizationRefusal) -> St
     OperandIdentityUnavailableAt { operator: o, facts: f } =>
       concat(
         "operator realization: host operator `", binop_label(op: o), "` on an operand whose declaration could not be read",
-        " (authored `", f.authored_name, "`, connective ", f.connective, ", children ", to_string(value: f.child_count),
+        " (authored `", f.authored_name, "`, connective ", f.connective, ", children ", int_to_decimal_string(value: f.child_count),
         ", resolved ", if f.resolved { "yes" } else { "no" }, ", provenance ", provenance_label(p: f.provenance), ")"
       )
   }
