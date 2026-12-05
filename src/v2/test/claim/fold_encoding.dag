@@ -24,8 +24,8 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 //   * each operand's drop, planted in that same accepted tree, turns the real conservation measure
 //     red at exactly that atom (v2.compiler.reference_conservation reference_conservation_of_subject).
 //     So the conservation that admits the encoding is the wall under it, not a bystander.
-//   * resolve. The canary's head is UNBOUND and refuses AT THE HEAD (the roster arm is deleted;
-//     resolve_realized_declaration admits no table bind). A module declaring its own `fold` refuses AT THE HEAD with
+//   * resolve. The canary's head binds to the one DeclarationRef the realization table names,
+//     std.algebra collection_fold_shape. A module declaring its own `fold` refuses AT THE HEAD with
 //     resolve_reason_realized_declaration_shadowed. `fold_x` is outside the roster and never
 //     desugars.
 
@@ -429,11 +429,27 @@ fn fe_resolved(source: String) -> Outcome<Node> {
   }
 }
 
-// names-bind-to-the-unique-declaration (import-cut PR 4): the roster arm that once answered this
-// head is deleted. The desugar still routes through resolve_realized_declaration, and an UNBOUND
-// head now refuses at the head -- it never falls to a table.
-fn canary_fold_head_unbound_refuses_at_the_head_verdict() -> Bool {
-  fe_refuses_with(o: fe_resolved(source: fe_canary_source), reason: ^resolve_reason_realized_declaration_mismatch)
+fn canary_fold_head_binds_to_the_collection_fold_row_verdict() -> Bool {
+  match fe_resolved(source: fe_canary_source) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: resolved, diagnostics: _ } =>
+      match fe_first_encoding(root: resolved) {
+        Absent => false
+        Present { value: encoding } =>
+          match fold_recurrence_loop(encoding: encoding) {
+            Absent => false
+            Present { value: lp } =>
+              match fe_lookup_target(l: loop_realized_declaration_target(children: lp.children)) {
+                Absent => false
+                Present { value: head } =>
+                  match declaration_reference_path_optional(node: head) {
+                    Present { value: path } => qualified_name_to_dotted_string(qn: path) == "std.algebra.collection_fold_shape"
+                    Absent => false
+                  }
+              }
+          }
+      }
+  }
 }
 
 fn fe_refuses_with(o: Outcome<Node>, reason: Symbol) -> Bool {
@@ -470,7 +486,7 @@ type FeOutcomes {
   dropping_the_collection_turns_conservation_red_at_it: Bool
   dropping_init_turns_conservation_red_at_it: Bool
   dropping_the_head_edge_turns_conservation_red_at_it: Bool
-  canary_fold_head_unbound_refuses_at_the_head: Bool
+  canary_fold_head_binds_to_the_collection_fold_row: Bool
   user_declared_fold_refuses_at_the_head: Bool
   fold_like_name_outside_the_roster_is_not_desugared: Bool
   piped_fold_takes_the_pipe_input_as_its_collection: Bool
@@ -485,7 +501,7 @@ fn fe_outcomes() -> FeOutcomes {
     dropping_the_collection_turns_conservation_red_at_it: dropping_the_collection_turns_conservation_red_at_it_verdict(),
     dropping_init_turns_conservation_red_at_it: dropping_init_turns_conservation_red_at_it_verdict(),
     dropping_the_head_edge_turns_conservation_red_at_it: dropping_the_head_edge_turns_conservation_red_at_it_verdict(),
-    canary_fold_head_unbound_refuses_at_the_head: canary_fold_head_unbound_refuses_at_the_head_verdict(),
+    canary_fold_head_binds_to_the_collection_fold_row: canary_fold_head_binds_to_the_collection_fold_row_verdict(),
     user_declared_fold_refuses_at_the_head: user_declared_fold_refuses_at_the_head_verdict(),
     fold_like_name_outside_the_roster_is_not_desugared: fold_like_name_outside_the_roster_is_not_desugared_verdict(),
     piped_fold_takes_the_pipe_input_as_its_collection: piped_fold_takes_the_pipe_input_as_its_collection_verdict(),
@@ -511,8 +527,8 @@ test fn dropping_the_head_edge_turns_conservation_red_at_it() -> Bool {
   fe_outcomes().dropping_the_head_edge_turns_conservation_red_at_it
 }
 
-test fn canary_fold_head_unbound_refuses_at_the_head() -> Bool {
-  fe_outcomes().canary_fold_head_unbound_refuses_at_the_head
+test fn canary_fold_head_binds_to_the_collection_fold_row() -> Bool {
+  fe_outcomes().canary_fold_head_binds_to_the_collection_fold_row
 }
 
 test fn user_declared_fold_refuses_at_the_head() -> Bool {

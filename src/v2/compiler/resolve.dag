@@ -469,6 +469,11 @@ fn occurrence_resolution_equal(a: OccurrenceResolution, b: OccurrenceResolution)
         BoundByLanguageModelMint { identity: ib } => ia == ib
         _ => false
       }
+    BoundCollectionRosterRung { identity: ia } =>
+      match b {
+        BoundCollectionRosterRung { identity: ib } => ia == ib
+        _ => false
+      }
     BoundByExpectedType { identity: ia } =>
       match b {
         BoundByExpectedType { identity: ib } => ia == ib
@@ -651,6 +656,14 @@ type OccurrenceResolution
   // read it by that identity; resolution admits it as already resolved, reading the model's own
   // mint declaration (v2.extdeps.languages.dag dag_language_model_minted_atom_map) by identity.
   | BoundByLanguageModelMint { identity: Symbol }
+  // THE COLLECTION-ROSTER RUNG (gunbc.rung_drop
+  // collection_roster_bare_heads_admitted_until_named_identities_are_qualified): a bare realized
+  // head of EXACTLY the seven collection-roster rows -- fold, map, all, filter, any, concat, count --
+  // bound to its row's declaring path by the restored roster arm. Not a table: the arm admits only
+  // these seven row names (collection_roster_rung_head_is_seven), an eighth roster-table spelling
+  // (flat_map, std.algebra collection_flat_map_shape) refuses, and every other name still falls to
+  // unbound. The restoration trigger is on the ledger row; the arm deletes with it.
+  | BoundCollectionRosterRung { identity: ResolvedReferenceIdentity }
   // AN ELIDED HEAD: a headless record literal `{ .. }` takes its declaration from the expected type's
   // head (resolve_elided_construct_walk), so the head occurrence is answered by that
   // expectation, not by a name the author wrote. Its own source is recorded so every reference carries
@@ -2167,10 +2180,19 @@ fn test_code_referenced_diagnostic(reason: Symbol, n: Node) -> Diagnostic {
 // identities as it has importers. What a later door must not do is bind a module-level name
 // without passing through here -- the per-door reds in
 // v2.test.claim.name_resolve.test_code_reference_wall are what hold that, one per door.
-fn resolve_atom_bound(
+// HOW A GATED BIND RECORDS ITSELF. One gate (provider, test code), two recorders: the ordinary
+// declared binding, and the collection-roster RUNG binding (gunbc.rung_drop
+// collection_roster_bare_heads_admitted_until_named_identities_are_qualified) -- the sum names the
+// two, so the rung is one mechanism with the ordinary bind, not a second authority over the gate.
+type DeclarationBindingRecorder
+  = DeclaredBinding
+  | CollectionRosterRungBinding
+
+fn resolve_atom_bound_as(
   ctx: ResolveContext,
   n: Node,
   path: QualifiedName,
+  recorder: DeclarationBindingRecorder,
   pending: Diagnostics
 ) -> Outcome<ResolvedAtom> {
   match unavailable_provider_for_path(index: ctx.namespace.symbol_index, providers: ctx.namespace.module_outcomes, except: ctx.namespace.module_qn, path: path) {
@@ -2189,7 +2211,10 @@ fn resolve_atom_bound(
         value: resolved_atom_recorded(
           node: resolved_reference_node(identity: identity, occurrence_id: n.occurrence_id),
           at: n,
-          binding: BoundToDeclaration { identity: identity }
+          binding: match recorder {
+            DeclaredBinding => BoundToDeclaration { identity: identity }
+            CollectionRosterRungBinding => BoundCollectionRosterRung { identity: identity }
+          }
         ),
         diagnostics: pending
       }
@@ -2202,6 +2227,15 @@ fn resolve_atom_bound(
       }
   }
   }
+}
+
+fn resolve_atom_bound(
+  ctx: ResolveContext,
+  n: Node,
+  path: QualifiedName,
+  pending: Diagnostics
+) -> Outcome<ResolvedAtom> {
+  resolve_atom_bound_as(ctx: ctx, n: n, path: path, recorder: DeclaredBinding, pending: pending)
 }
 
 // A KERNEL TYPE SPELLING IS READ BY THE DECLARATION IT RESOLVED TO. Once a door (the root's import,
@@ -2623,6 +2657,29 @@ fn collection_roster_template_visible(ctx: ResolveContext, row: DeclarationRef) 
   }
 }
 
+// THE SEVEN ROWS OF THE COLLECTION-ROSTER RUNG (gunbc.rung_drop
+// collection_roster_bare_heads_admitted_until_named_identities_are_qualified). The restored realized
+// roster arm admits EXACTLY these rows -- the seven heads fold, map, all, filter, any, concat, count,
+// each keyed by its std.algebra AlgebraFieldTemplate row name, module path included so a same-named
+// declaration elsewhere is not the row. An eighth roster-table spelling (flat_map: std.algebra
+// collection_flat_map_shape is a template row that v2 never realizes) is NOT one of these seven and
+// refuses; nothing else falls to this arm. The list lives here and nowhere else, and it deletes with
+// the ledger row's restoration trigger (named std.algebra identities that a fully qualified path
+// resolves to, sufficient to qualify every site and delete this arm in one cut).
+fn collection_roster_rung_row_is_seven(row: DeclarationRef) -> Bool {
+  if row.module_path != "std.algebra" {
+    false
+  } else {
+    row.decl_name == "collection_fold_shape"
+      || row.decl_name == "collection_map_shape"
+      || row.decl_name == "collection_all_shape"
+      || row.decl_name == "collection_filter_shape"
+      || row.decl_name == "collection_any_shape"
+      || row.decl_name == "collection_concat_shape"
+      || row.decl_name == "collection_count_shape"
+  }
+}
+
 // A NAME NO FRAME AND NO ROOT BINDING ANSWERS: the symbol index, then the kernel types, then a primitive-call
 // row of the one collection roster by SURFACE HEAD (v2.compiler.fold_lowering collection_roster_rows: concat,
 // count) WHEN THE TEMPLATE IDENTITY IS VISIBLE, then unbound. A roster head that is not visible is
@@ -2661,12 +2718,15 @@ fn resolve_atom_unscoped(ctx: ResolveContext, n: Node, identity: Symbol, pending
 // (v2.extdeps.languages.dag dag_kernel_type_binding_optional, operator-held, read by reference and
 // never forked) -- or a roster surface head (concat, count) whose template identity this module can
 // reach, which binds as the DECLARED reference it is. A name neither admits refuses as unbound.
-// The deleted arms: AmbientKernelTypeSpelling (this kernel reading survives, but it records
+// THE DELETED ARMS: AmbientKernelTypeSpelling (this kernel reading survives, but it records
 // BoundAdmittedKernelName, not a table bind), AmbientKernelCanonicalSymbol
-// (resolve_atom_unbound_after_declarer), AmbientPrimitiveAuthority (the std.primitives last tier --
-// a free kernel primitive is an ordinary reference now: its contract row is reached by its path, and
-// a bare primitive head with no binder is unbound), and AmbientCollectionRoster
-// (resolve_realized_declaration). A roster head that is not visible is unbound -- never a last tier.
+// (resolve_atom_unbound_after_declarer), and AmbientPrimitiveAuthority (the std.primitives last tier
+// -- a free kernel primitive is an ordinary reference now: its contract row is reached by its path, and
+// a bare primitive head with no binder is unbound). AmbientCollectionRoster is NOT deleted: it is
+// restored KEYED to the seven roster rows as a declared rung (gunbc.rung_drop
+// collection_roster_bare_heads_admitted_until_named_identities_are_qualified, realized bind in
+// resolve_realized_declaration), an eighth spelling refuses, and the rung deletes with its trigger.
+// A roster head that is not visible is unbound at THIS tier -- never a last tier.
 // THE GRAMMAR'S OWN AUTHORITY, READ BY IDENTITY: is this identity a token class of the language
 // model's lex rules? The lex rules are one authority and bind no names; this is not the deleted
 // canonical-symbol table (which also held kernel bindings) and no token class is copied into a
@@ -4305,6 +4365,8 @@ fn resolve_binder_site_read(site: NodeOccurrenceIdentity, bindings: List<Occurre
       BoundByGrammarTokenClass { token_class: _ } => false
       // Nor does a minted identity: the producer minted the node, no binder introduced it.
       BoundByLanguageModelMint { identity: _ } => false
+      // The roster rung names its row's declaration, not a binder site.
+      BoundCollectionRosterRung { identity: _ } => false
       BoundByExpectedType { identity: _ } => false
       BoundByGeneratedReference { identity: _ } => false
     }
@@ -5092,14 +5154,30 @@ fn resolve_realized_declaration(ctx: ResolveContext, head: Node) -> Outcome<Reso
         Accepted { value: found, diagnostics: pending } =>
           match fold_family_realization(head: identity) {
             Absent => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: pending)
-            Present { value: FoldRealizesRosterOperation { template: _, row: _, slots: _ } } =>
+            Present { value: FoldRealizesRosterOperation { template: t, row: row, slots: _ } } =>
               match found {
-                // THE AMBIENT COLLECTION ROSTER ARM IS DELETED (layer 0): an unbound realized head
-                // no longer binds to the roster operation's declaring function. A realized
-                // declaration's head must be bound by the chain -- imported, declared, or spelled by
-                // its path -- and only then does the check below credit it; an unbound head is the
-                // mismatch refusal it always would have been once the table stopped answering.
-                RealizedHeadUnbound => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: pending)
+                // THE COLLECTION-ROSTER RUNG (gunbc.rung_drop
+                // collection_roster_bare_heads_admitted_until_named_identities_are_qualified, plan
+                // change approved BY DEFAULT after the 15-minute timeout, not by operator words;
+                // source quiet-bear-113, msg_0d7610d7): an unbound realized head of EXACTLY the
+                // seven roster rows binds to its row's declaring path. The key is the row, not the
+                // spelling: a head whose realization names any row outside the seven (an eighth
+                // roster-table spelling such as flat_map, std.algebra collection_flat_map_shape)
+                // refuses, and so does every other name once this rung is restored with its
+                // trigger. Until then this arm, not a table, is the only bare-name answer for the
+                // seven heads (census label "collection_roster_rung").
+                RealizedHeadUnbound =>
+                  if symbol_lexeme(sym: identity) == t.name && collection_roster_rung_row_is_seven(row: row) {
+                    resolve_atom_bound_as(
+                      ctx: ctx,
+                      n: head,
+                      path: declaration_ref_path(r: row),
+                      recorder: CollectionRosterRungBinding,
+                      pending: pending
+                    )
+                  } else {
+                    realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: pending)
+                  }
                 RealizedHeadBound { path: _ } => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_shadowed, n: head, pending: pending)
                 RealizedHeadBoundLocally => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_shadowed, n: head, pending: pending)
                 RealizedHeadAmbiguous { class: _ } => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_shadowed, n: head, pending: pending)
