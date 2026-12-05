@@ -1,0 +1,193 @@
+module v2.test.claim.native_census.ambient_deletion_pair
+
+import std.types { Bool }
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, empty_map, fold_list, length }
+import v2.std.text { string_split }
+import v2.std.diagnostic { Accepted, None, Rejected }
+import v2.compiler.name_resolve { Admission, ResolutionSubject, resolve_with_admission }
+import v2.compiler.normalized_tree { NormalizedTree, admit_normalized_tree, no_import_bindings, no_imported_modules, no_type_declaration_kinds, no_type_declaration_modifiers }
+import v2.std.declaration_marker { test_marker_channel_empty }
+import v2.extdeps.languages.dag { dag_grammar_atom, dag_language_model, dag_surface_edge }
+import std.occurrence_identity { OccurrenceSynthetic }
+import v2.std.node { Atom, Authored, Conj, Edge, Node, NotADeclaration, Symbol, TypeNode, fold_list_node }
+import v2.compiler.occurrence_resolution_census { OccurrenceResolutionCensusRow, occurrence_resolution_contribution, occurrence_resolution_census_line }
+
+// THE EXECUTED RED/GREEN PAIR FOR THE FOUR-ARM DELETION (roadmap node
+// names-bind-to-the-unique-declaration; operator rework 2026-12-05: "an acceptance needs an
+// executed red observation (a failing commit and a passing commit)"). This module deliberately
+// imports NOTHING from v2.compiler.source_root_eval -- a claim route that reaches it dies at the
+// recorded std.realization_measurement front-end wall (namespace_graft_body_dissolved_refused, the
+// #17323 self-calling seams, main-side and recorded), native and claim route alike. Instead it
+// drives the same production resolution code the native reading uses -- resolve_with_admission over
+// a hand-admitted module root (the admission_fail_closed pattern, never cast past the door) -- and
+// renders the census with the production census renderer. Every assertion states the HEAD behavior,
+// so the label is GREEN at head and RED at base (main, all four AmbientBindingTable arms standing):
+//   (a) a bare head the deleted ambient primitive-authority arm answers on main (join:
+//       dag/std/primitives.dag join_contract row, admission mark = codomain std.primitives.PrimitiveContract)
+//       refuses unbound at head;
+//   (c) a bare eighth spelling outside the seven roster rows (flat_map: std.algebra
+//       collection_flat_map_shape is an AlgebraFieldTemplate row, NOT one of the seven; std.primitives
+//       flat_map_contract, dag/std/primitives.dag:251 answers it on main) refuses unbound at head;
+//   (b) a bare keyword constant (dag_token_kw_true/false, the lex rules' own token classes) and the
+//       minted measure atoms (fold iteration measure, loop bound measure, the pick literals) bind at
+//       BOTH commits -- on main through the canonical arm, at head through the grammar and mint doors;
+//   and NO accepted site carries an ambient census label at head -- on main the kernel/keyword/mint
+//       sites answer under "ambient:*" labels, which is exactly what the deletion removes.
+
+data probe_module_name: String = "amb_pair_probe"
+
+// One admitted root: a module header, its qualified name, and one export edge to a bare atom whose
+// identity is the head under test -- the reference atom resolve must decide.
+fn pair_probe_atom(sym: Symbol) -> Node {
+  Node { kind: TypeNode { connective: Atom { identity: sym } }, children: [], occurrence_id: OccurrenceSynthetic }
+}
+
+fn pair_probe_qn_node(seg: Symbol) -> Node {
+  fold_list_node(xs: Cons { head: seg, tail: Empty }, item_node: fn(sym) { pair_probe_atom(sym: sym) })
+}
+
+fn pair_probe_root(member_sym: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      dag_surface_edge(edge: ^dag_surface_module_header, target: dag_grammar_atom(id: ^dag_surface_module_header)),
+      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name, target: pair_probe_qn_node(seg: ^amb_pair_probe_mod)),
+      Edge { label: Authored { name: ^amb_pair_probe_export }, target: pair_probe_atom(sym: member_sym), declaration: NotADeclaration }
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// THE HEAD ASKED OF THE PRODUCTION DOOR. Accepted means resolve answered the atom (by any tier);
+// Rejected is the typed refusal path.
+fn pair_probe_accepted(sym: Symbol) -> Bool {
+  match admit_normalized_tree(
+    import_bindings: no_import_bindings(),
+    imported_modules: no_imported_modules(),
+    type_declaration_kinds: no_type_declaration_kinds(),
+    type_declaration_modifiers: no_type_declaration_modifiers(),
+    test_markers: test_marker_channel_empty(),
+    root: pair_probe_root(member_sym: sym),
+    diagnostics: None
+  ) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: tree, diagnostics: _ } =>
+      match resolve_with_admission(
+        lm: dag_language_model(),
+        roots: Cons { head: tree, tail: Empty },
+        admission: Admission {
+          subject: ResolutionSubject { name: Cons { head: ^amb_pair_probe_mod, tail: Empty } },
+          imports: Empty
+        }
+      ) {
+        Accepted { value: _, diagnostics: _ } => true
+        Rejected { diagnostics: _ } => false
+      }
+  }
+}
+
+// field 5 (index 4) of "binding\tmodule\tauthored\tordinal\tlabel\ttarget\tlocus" is the source label.
+fn pair_label_of(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
+  match string_split(source: occurrence_resolution_census_line(row: row), delimiter: FreeSemigroup { head: 9, tail: Empty }) {
+    Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: label, tail: _ } } } } } => label
+    _ => Empty
+  }
+}
+
+// The ambient labels are the ONLY rendered labels carrying a colon ("ambient:" + table name, main's
+// renderer). Deciding by the rendered STRING, not by an OccurrenceResolution variant, is what lets
+// this one module compile against BOTH the base tree (BoundAmbient standing) and the head tree (the
+// variants deleted) -- the pair needs one claim file, two commits, no tree-specific names.
+fn pair_label_is_ambient(label: FreeMonoid<Char>) -> Bool {
+  match string_split(source: label, delimiter: FreeSemigroup { head: 58, tail: Empty }) {
+    Cons { head: prefix, tail: _ } => prefix == "ambient"
+    _ => false
+  }
+}
+
+// census rows the PRODUCTION RENDERER writes for this probe's accepted resolution.
+fn pair_ambient_row_count(sym: Symbol) -> Int {
+  match admit_normalized_tree(
+    import_bindings: no_import_bindings(),
+    imported_modules: no_imported_modules(),
+    type_declaration_kinds: no_type_declaration_kinds(),
+    type_declaration_modifiers: no_type_declaration_modifiers(),
+    test_markers: test_marker_channel_empty(),
+    root: pair_probe_root(member_sym: sym),
+    diagnostics: None
+  ) {
+    Rejected { diagnostics: _ } => 0
+    Accepted { value: tree, diagnostics: _ } =>
+      match resolve_with_admission(
+        lm: dag_language_model(),
+        roots: Cons { head: tree, tail: Empty },
+        admission: Admission {
+          subject: ResolutionSubject { name: Cons { head: ^amb_pair_probe_mod, tail: Empty } },
+          imports: Empty
+        }
+      ) {
+        Rejected { diagnostics: _ } => 0
+        Accepted { value: resolved, diagnostics: _ } =>
+          let contribution = occurrence_resolution_contribution(module: probe_module_name, tree: resolved, loci: empty_map())
+          fold_list(
+            xs: contribution.rows,
+            empty: 0,
+            cons: fn(n, row) { if pair_label_is_ambient(label: pair_label_of(row: row)) { n + 1 } else { n } }
+          )
+      }
+  }
+}
+
+// (a) RED AT BASE, GREEN AT HEAD: bare `join` -- a std.primitives PrimitiveContract row (join_contract,
+// name field "join") -- is answered on main by the ambient primitive-authority arm and refuses
+// unbound at head, where no binder, kernel name, lex class, mint or seven-row rung row stands behind it.
+test fn primitive_contract_head_join_refuses_after_the_deletion() -> Bool {
+  !pair_probe_accepted(sym: ^join)
+}
+
+// (c) RED AT BASE, GREEN AT HEAD: bare `flat_map` -- the eighth spelling outside the seven (main's
+// collection roster has exactly all, any, concat, count, filter, fold, map; collection_flat_map_shape
+// is an AlgebraFieldTemplate row, not a roster row) -- is answered on main by the same arm
+// (flat_map_contract, dag/std/primitives.dag:251) and refuses unbound at head.
+test fn eighth_spelling_flat_map_refuses_after_the_deletion() -> Bool {
+  !pair_probe_accepted(sym: ^flat_map)
+}
+
+// (b) GREEN AT BOTH: keyword constants are classes of the language model's own lex rules -- on main
+// the canonical arm answers them, at head the grammar door does. Never a name, never a table at head.
+test fn keyword_constants_bind_at_both_rungs() -> Bool {
+  pair_probe_accepted(sym: ^dag_token_kw_true) && pair_probe_accepted(sym: ^dag_token_kw_false)
+}
+
+// (b) GREEN AT BOTH: the atoms the language model mints itself -- the fold iteration measure, the
+// loop bound measure, the pick literals -- on main via the canonical arm, at head via the mint door.
+test fn minted_measure_atoms_bind_at_both_rungs() -> Bool {
+  pair_probe_accepted(sym: ^dag_surface_fold_iteration_measure)
+    && pair_probe_accepted(sym: ^dag_loop_measure_sym)
+    && pair_probe_accepted(sym: ^dag_pick_lit_one)
+    && pair_probe_accepted(sym: ^dag_pick_lit_two)
+}
+
+// (b') GREEN AT BOTH: the admitted kernel value-type spellings the plan keeps bare (the one list,
+// std.kernel_spelling, #17374/#17388) -- on main the kernel-type-spelling arm, at head the kernel-name door.
+test fn admitted_kernel_spellings_bind_at_both_rungs() -> Bool {
+  pair_probe_accepted(sym: ^Int) && pair_probe_accepted(sym: ^Bool)
+}
+
+// THE INHABITANCE, at probe grain: RED AT BASE (each accepted site above answers under an ambient:*
+// census label there), GREEN AT HEAD (no accepted site carries one -- the arms are gone and the
+// doors label kernel_name / grammar_token_class / lm_minted_atom instead).
+test fn no_accepted_probe_site_binds_through_an_ambient_label() -> Bool {
+  pair_ambient_row_count(sym: ^Int) + pair_ambient_row_count(sym: ^Bool)
+    + pair_ambient_row_count(sym: ^dag_token_kw_true) + pair_ambient_row_count(sym: ^dag_token_kw_false)
+    + pair_ambient_row_count(sym: ^dag_surface_fold_iteration_measure) + pair_ambient_row_count(sym: ^dag_loop_measure_sym)
+    + pair_ambient_row_count(sym: ^dag_pick_lit_one) + pair_ambient_row_count(sym: ^dag_pick_lit_two)
+    == 0
+}
+
+// THE CONTROL, GREEN AT BOTH: an atom that is no binder, no admitted kernel name, no lex class, no
+// declared mint, no seven-row rung row -- and (at base) carried by no ambient table row either --
+// refuses as unbound in both regimes. The classification is a population, not a catch-all.
+test fn fabricated_atom_refuses_at_both_rungs() -> Bool {
+  !pair_probe_accepted(sym: ^amb_pair_fabricated_neither_nor)
+}
