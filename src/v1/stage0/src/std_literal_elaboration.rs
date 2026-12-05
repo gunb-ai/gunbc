@@ -19,7 +19,7 @@ use self::LiteralUnfolding::*;
 use self::SignedArmAgreement::*;
 use self::SignedViewDisagreement::*;
 use self::SignedViewReading::*;
-pub use crate::std_algebra::{collection_concat_shape, collection_count_shape};
+pub use crate::std_algebra::{collection_concat_shape, collection_count_shape, list_head};
 pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
 use crate::std_integer::Signedness::{Signed, Unsigned};
 pub use crate::std_integer::{int_to_decimal_string, Signedness};
@@ -173,7 +173,7 @@ pub fn literal_homomorphism_for(
             Rc::new(LiteralHomomorphismLookup::LiteralHomomorphismAbsent)
         } else {
             if (n.clone() == 1) {
-                match matching.clone().first().cloned() {
+                match crate::std_algebra::list_head(matching.clone()) {
                     Some(row) => Rc::new(LiteralHomomorphismLookup::LiteralHomomorphismFound {
                         row: row.clone(),
                     }),
@@ -430,7 +430,7 @@ pub fn signed_arm_agreement(
     {
         let name = arm.constructor.clone();
         let payload = arm.payload.clone();
-        match Rc::new({
+        match crate::std_algebra::list_head(Rc::new({
             let mut __result = Vec::new();
             for c in constructors.iter().cloned() {
                 if (c.constructor.clone() == name.clone()) {
@@ -438,10 +438,7 @@ pub fn signed_arm_agreement(
                 }
             }
             __result
-        })
-        .first()
-        .cloned()
-        {
+        })) {
             std::option::Option::None => Rc::new(SignedArmAgreement::SignedArmDisagrees {
                 reason: Rc::new(SignedViewDisagreement::SignedArmNotDeclared {
                     constructor: name.clone(),
@@ -456,7 +453,7 @@ pub fn signed_arm_agreement(
                         }),
                     })
                 } else {
-                    match Rc::new({
+                    match crate::std_algebra::list_head(Rc::new({
                         let mut __result = Vec::new();
                         for f in c.fields.clone().iter().cloned() {
                             if (f.field.clone() == payload.clone()) {
@@ -464,10 +461,7 @@ pub fn signed_arm_agreement(
                             }
                         }
                         __result
-                    })
-                    .first()
-                    .cloned()
-                    {
+                    })) {
                         std::option::Option::None => {
                             Rc::new(SignedArmAgreement::SignedArmDisagrees {
                                 reason: Rc::new(SignedViewDisagreement::SignedArmPayloadNotSole {
@@ -646,7 +640,7 @@ pub fn carrier_grounding(
                 }),
             })
         } else {
-            match matching.clone().first().cloned() {
+            match crate::std_algebra::list_head(matching.clone()) {
                 Some(row) => {
                     Rc::new(CarrierGroundingLookup::CarrierGroundingFound { row: row.clone() })
                 }
@@ -766,7 +760,7 @@ pub fn kernel_grounding_for(
             Rc::new(KernelGroundingLookup::KernelGroundingAbsent)
         } else {
             if (n.clone() == 1) {
-                match matching.clone().first().cloned() {
+                match crate::std_algebra::list_head(matching.clone()) {
                     Some(row) => {
                         Rc::new(KernelGroundingLookup::KernelGroundingFound { row: row.clone() })
                     }
@@ -823,7 +817,7 @@ pub fn kernel_mint_declaration_for(
             Rc::new(KernelMintDeclarationLookup::KernelMintDeclarationAbsent)
         } else {
             if (n.clone() == 1) {
-                match matching.clone().first().cloned() {
+                match crate::std_algebra::list_head(matching.clone()) {
                     Some(row) => Rc::new(KernelMintDeclarationLookup::KernelMintDeclarationFound {
                         declaration: row.declaration.clone(),
                     }),

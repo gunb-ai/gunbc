@@ -4,7 +4,7 @@ import std.optional { Present, Absent }
 import std.types { NonEmptyStr, List }
 import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
 import std.literal_elaboration { LiteralHomomorphism, LiteralSourceKind }
-import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, list_flat_map }
+import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, list_flat_map, list_head }
 import std.host_text { chars, text_of_chars }
 
 type TypeCheckpoint {
@@ -371,7 +371,7 @@ fn select_arithmetic_carrier(
   }
   let common = up_left |> filter(c => carrier_listed(xs: up_right, d: c) && carrier_listed(xs: definers, d: c))
   let minimal = common |> filter(c => !(common |> any(d => !declaration_ref_eq(a: d, b: c) && carrier_listed(xs: injection_targets(rows: rows, from: d, preserved: preserved), d: c))))
-  match minimal |> first {
+  match list_head(xs: minimal) {
     Absent => ArithmeticNoCarrier
     Present { value: only } =>
       if (minimal |> count) == 1 { ArithmeticCarrierSelected { carrier: only } } else { ArithmeticCarrierAmbiguous { candidates: minimal } }
@@ -542,7 +542,7 @@ fn judge_conversion_plan(
   } else if n > 1 {
     ConversionPlanAmbiguous { route: route, row_count: n }
   } else {
-    match named |> first {
+    match list_head(xs: named) {
       Absent => ConversionPlanAbsent { route: route }
       Present { value: plan } =>
         if conversion_endpoint_eq(a: conversion_plan_source(plan: plan), b: source) && conversion_endpoint_eq(a: conversion_plan_target(plan: plan), b: target) {
@@ -633,7 +633,7 @@ fn select_text_crossing_plan(rows: List<ConversionPlan>, source: TextRepresentat
           if (between |> count) > 1 {
             CrossingPlanSeveral { routes: between |> map(r => r.route) }
           } else {
-            match between |> first {
+            match list_head(xs: between) {
               Absent => CrossingPlanNone
               Present { value: plan } =>
                 CrossingPlanJudged { judgment: judge_conversion_plan(rows: rows, route: plan.route, source: se, target: te) }
