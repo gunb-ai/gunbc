@@ -3438,12 +3438,29 @@ fn belt_actuate_spawn_with_origin(
 // site cannot quietly take the production name where it meant to name its own. The dry pairing claim
 // the_production_route_names_the_declared_group_in_every_grant_command keeps the production binding
 // executed, so the substituted spelling is never the only route through this gate.
+//
+// THE PROOF IS OWED EXACTLY WHERE THE GRANT WAS MADE: the spawn bundle carries the grant and its readback
+// as one optional (gunbc.roadmap.roadmap_dispatch_actuator dispatch_attempt_worker_git_entry_grant), absent
+// for a service-user worker, which owns its entry and was granted nothing -- so its spawn proceeds past
+// this step instead of reading back a grant nobody made.
 fn belt_worker_git_entry_grant_readback(
   cmds: DispatchSpawnCommands,
   workdir: String,
   group: NonEmptyStr,
 ) -> BeltExecStepsOutcome {
-  match belt_exec(cmd: cmds.worker_git_entry_readback, workdir: workdir) {
+  match cmds.worker_git_entry_grant {
+    Absent => ExecStepsOk
+    Present { value: entry } => belt_worker_git_entry_readback_walk(readback: entry.readback, workdir: workdir, group: group)
+  }
+}
+
+// THE WALK ITSELF, over the readback the grant carried; see belt_worker_git_entry_grant_readback.
+fn belt_worker_git_entry_readback_walk(
+  readback: HostExecArgv,
+  workdir: String,
+  group: NonEmptyStr,
+) -> BeltExecStepsOutcome {
+  match belt_exec(cmd: readback, workdir: workdir) {
     ExecOk { stdout: receipt } =>
       if dashboard_git_subtree_readback_is_granted_under(
         top: dashboard_git_worker_granted_directory_mode,
@@ -3486,6 +3503,14 @@ fn belt_worker_git_entry_grant_readback(
       }
     ExecRefused { program: _, reason } =>
       ExecStepFailed { step: "worker-git-entry-readback", detail: reason }
+  }
+}
+
+// THE GRANT STEPS THE SPAWN RUNS: the bundle's own, or none where it made no grant (a service-user worker).
+fn belt_worker_git_entry_grant_steps(cmds: DispatchSpawnCommands) -> List<BeltExecStep> {
+  match cmds.worker_git_entry_grant {
+    Absent => []
+    Present { value: entry } => map(entry.commands, command => BeltExecStep { step: "worker-git-entry-grant", command: command })
   }
 }
 
@@ -3649,7 +3674,7 @@ fn belt_spawn_stage(
             [BeltExecStep { step: "worktree-add", command: cmds.worktree_add }],
             concat(
               concat(
-                map(cmds.worker_git_entry_grant, command => BeltExecStep { step: "worker-git-entry-grant", command: command }),
+                belt_worker_git_entry_grant_steps(cmds: cmds),
                 map(cmds.worker_worktree_grant, command => BeltExecStep { step: "worker-worktree-grant", command: command }),
               ),
               map(cmds.attempt_state_prepare, command => BeltExecStep { step: "attempt-state-prepare", command: command }),

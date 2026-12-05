@@ -2473,6 +2473,40 @@ fn dispatch_attempt_worker_git_entry_readback_command(
   )
 }
 
+// THE GRANT AND ITS PROOF, AS ONE VALUE THE SPAWN CARRIES OR DOES NOT. The readback proves the grant
+// this spawn made, so it cannot be owed where no grant was made: a service-user worker owns its entry
+// and gets neither (dispatch_attempt_worker_git_entry_migration returns no step for it), and a readback
+// carried beside an empty grant made every service-user spawn refuse at worker-git-entry-readback. One
+// optional for both makes a grant without its proof unwritable here.
+type DispatchWorkerGitEntryGrant {
+  commands: List<HostExecArgv>
+  readback: HostExecArgv
+}
+
+// THE SPAWN'S ENTRY GRANT, decided on the worker arm once. THE PRODUCTION BINDING of the group is the
+// caller's: dispatch_spawn_commands_for_launch passes the declared row, the same row the belt's readback
+// gate compares the walk against -- one declaration, both halves of the grant-and-prove pair.
+fn dispatch_attempt_worker_git_entry_grant(
+  instance: HostDashboardInstance,
+  attempt_worktree: String,
+  group: NonEmptyStr,
+) -> DispatchWorkerGitEntryGrant? {
+  match instance.worker {
+    WorkerIsServiceUser => none
+    WorkerDedicatedAccount => Present {
+      value: DispatchWorkerGitEntryGrant {
+        commands: map(
+          dispatch_attempt_worker_git_entry_migration(instance: instance, attempt_worktree: attempt_worktree, group: group),
+          command => dispatch_git_owned_host_step_argv(command: command),
+        ),
+        readback: dispatch_git_owned_host_step_argv(
+          command: dispatch_attempt_worker_git_entry_readback_command(instance: instance, attempt_worktree: attempt_worktree),
+        ),
+      },
+    }
+  }
+}
+
 // THE WORKTREE IS THE DEDICATED WORKER'S TO EDIT. `git worktree add` checks the attempt's worktree out as the service
 // user under its umask, so every directory under the top is 2755 and every file 0644: the worker (a member of the
 // attempt group, not the owner) can read the checkout and edit nothing in it. The srv1 lab's first full session
@@ -3080,10 +3114,9 @@ type DispatchSpawnCommands {
   // THE PER-ATTEMPT GRANT OF THE WORKTREE'S PRIVATE GIT ENTRY, and the walk that proves it. They ride
   // in the same bundle as worktree_add so the spawn that creates the entry is the only spawn that can
   // grant it, and the actuator sequences them: add, grant, read back, and only then the unit start.
-  // See dispatch_attempt_worker_git_entry_migration for what each command does and why the sticky bit
-  // is deliberately absent here.
-  worker_git_entry_grant: List<HostExecArgv>
-  worker_git_entry_readback: HostExecArgv
+  // ONE OPTIONAL FOR BOTH (dispatch_attempt_worker_git_entry_grant): absent for a service-user worker,
+  // which owns its entry, so a proof is owed exactly where a grant was made.
+  worker_git_entry_grant: DispatchWorkerGitEntryGrant?
   // THE CHECKOUT'S GRANT AND ITS PROOF (dispatch_attempt_worker_worktree_grant): empty for a service-user worker.
   worker_worktree_grant: List<HostExecArgv>
   attempt_state_prepare: List<HostExecArgv>
@@ -3252,22 +3285,10 @@ fn dispatch_spawn_commands_for_admitted_run(
       DispatchSpawnReady {
         commands: DispatchSpawnCommands {
           worktree_add: worktree,
-          worker_git_entry_grant: map(
-            dispatch_attempt_worker_git_entry_migration(
-              instance: instance,
-              attempt_worktree: worktree_path,
-              // THE PRODUCTION BINDING, AT THE SPAWN THAT RUNS THE GRANT: the declared group, the same
-              // row the belt's readback gate compares the walk against below -- one declaration, both
-              // halves of the grant-and-prove pair.
-              group: fleet_posix_worker_shared_group_name,
-            ),
-            command => dispatch_git_owned_host_step_argv(command: command),
-          ),
-          worker_git_entry_readback: dispatch_git_owned_host_step_argv(
-            command: dispatch_attempt_worker_git_entry_readback_command(
-              instance: instance,
-              attempt_worktree: worktree_path,
-            ),
+          worker_git_entry_grant: dispatch_attempt_worker_git_entry_grant(
+            instance: instance,
+            attempt_worktree: worktree_path,
+            group: fleet_posix_worker_shared_group_name,
           ),
           worker_worktree_grant: map(
             dispatch_attempt_worker_worktree_grant(instance: instance, attempt_worktree: worktree_path, group: fleet_posix_worker_shared_group_name),
