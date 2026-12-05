@@ -9,7 +9,7 @@ import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.optional { Present }
 import gunbc.guarantee_stall { climbs_when }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged, restricted_compile_risks_accepted_revision }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, RequirementEstablished, SuspectedCapabilityGap, Triaged, restricted_compile_risks_accepted_revision, restricted_compile_risks_extended_revision }
 
 data restricted_compile_disk_can_fill: IntegrationConcern = IntegrationConcern {
   identity: "restricted_compile_disk_can_fill",
@@ -24,7 +24,7 @@ data restricted_compile_disk_can_fill: IntegrationConcern = IntegrationConcern {
     head: decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_consumption_write"),
     tail: [],
   },
-  question: "Disk space is not enforced per build, so a build or the service can fill the disk. Accepted for one host with the plan. What limits it: Records are written as new versions through compare-and-set, so a failed write leaves the previous version whole; a build is admitted only while every file system it writes to has the approved free-space floor (a limit row, never below its least) free.",
+  question: "Disk space is not enforced per build, so a build or the service can fill the disk. Accepted with the plan for butch (2026-12-01), and for srv3 and srv4 with the same sandbox and start checks (2026-12-04). What limits it: Records are written as new versions through compare-and-set, so a failed write leaves the previous version whole; a build is admitted only while every file system it writes to has the approved free-space floor (a limit row, never below its least) free.",
   sightings: FreeSemigroup {
     head: ConcernSighting {
       revision: restricted_compile_risks_accepted_revision,
@@ -34,7 +34,16 @@ data restricted_compile_disk_can_fill: IntegrationConcern = IntegrationConcern {
       },
       account: "Accepted by the operator with the restricted compile plan on 2026-12-01; recorded with the route that carries it.",
     },
-    tail: [],
+    tail: [
+      ConcernSighting {
+        revision: restricted_compile_risks_extended_revision,
+        evidence: FreeSemigroup {
+          head: CitesDeclaration { declaration: decl_ref(module_path: "gunbc.design_ruling", decl_name: "remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04") },
+          tail: [],
+        },
+        account: "Extended by the operator to srv3 and srv4 on 2026-12-04, with the same sandbox and start checks; recorded with the intended-host list that carries the extension.",
+      },
+    ],
   },
   disposition: Triaged {
     home: ExistingHome { model: decl_ref(module_path: "gunbc.compute.restricted_compile_serve", decl_name: "restricted_compile_consumption_write") },
