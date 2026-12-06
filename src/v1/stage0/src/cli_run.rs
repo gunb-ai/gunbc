@@ -8179,6 +8179,217 @@ fn extend_with_layout_ancestor_declarers(
     sources
 }
 
+/// PROBE ONLY — THE DEFECT THIS NODE RETIRES, BACK IN PRODUCTION FOR THE RED CONTROL
+/// (ref `red-control/claim-route-loads-by-layout-demand`, child of the PR head). The shipped
+/// route never calls this: the shipped fixpoint ends at the layout-ancestor step above.
+///
+/// It answers a bare name the way the retired whole-pool census did. Instead of asking the
+/// acquired index for the ancestors of modules already demanded, it asks EVERY file under the
+/// run's source roots which declarations it holds — reading each one from disk, because a census
+/// has no reason to skip a file — and pulls in the file that declares a name the entry never
+/// imported. One declarer per name, in path order: the minimum that lets the out-of-closure name
+/// resolve. That is exactly the two facts the node's red control refuses — a run that reads a
+/// source file outside its closure, and a bare reference that only the census could answer
+/// binding anyway — so this fn is the discriminating break, stated in production and nowhere else.
+fn probe_whole_pool_name_census(
+    mut sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
+    mei: &MultiEntryIndex,
+) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
+    // (1) What each file of the settled closure asks for by BARE name, at the grain the retired
+    // pass consumed: free names and unbound callees, minus what the file binds for itself.
+    let mut asked: Vec<(String, BTreeSet<String>)> = Vec::new();
+    for source in sources.iter() {
+        let candidates = parsed_bare_candidates(source, mei)?;
+        let mut names: BTreeSet<String> = BTreeSet::new();
+        // The grain the retired pass consumed a CALL at: `BareUseRole::CallOnly` over the file's
+        // callees. A name the file binds for itself is no reference anyone had to answer.
+        for name in candidates.call_position.iter() {
+            if !candidates.self_declared.contains(name) {
+                names.insert(name.clone());
+            }
+        }
+        asked.push((
+            extract_module_path(&source.content).unwrap_or_default(),
+            names,
+        ));
+    }
+    // The names the closure already answers for itself. The census answered the ones outside it.
+    let mut answered_in_closure: BTreeSet<String> = BTreeSet::new();
+    for source in sources.iter() {
+        answered_in_closure.extend(probe_declared_names_of(&source.content));
+    }
+    // (2) THE WHOLE-POOL READ. Every file under the run's source roots is read and asked which
+    // declarations it holds, because a census has no reason to skip a file. There is no early
+    // return on an entry that asks for nothing: a run that demands no outside name still paid for
+    // the pool, and that payment is half of the debt this node retires.
+    let workspace = workspace_root();
+    let mut pool: Vec<derived_row_roster::AcquiredDag> = Vec::new();
+    for root in mei.source_roots.iter() {
+        let root_path = if Path::new(root).is_absolute() {
+            std::path::PathBuf::from(root)
+        } else {
+            workspace.join(root)
+        };
+        collect_dag_files_typed(&root_path, &mut pool).map_err(String::from)?;
+    }
+    pool.sort_by_key(|file| file.path().to_path_buf());
+    let mut declarers: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    // Where the layout rule already has an ancestor file, the census has no ancestor to falsify.
+    let mut pool_paths: HashSet<String> = HashSet::new();
+    let mut pool_modules: HashSet<String> = HashSet::new();
+    for file in pool.iter() {
+        // A derived ledger roster is contributed in memory by acquisition: no bytes on disk for a
+        // census to read, and its reserved identity is not a file path.
+        if file.is_derived() {
+            continue;
+        }
+        let path = file.path();
+        let rel = module_index_path_key(path);
+        // The census read the pool with its own hand, and the fact of each read went through the
+        // acquisition's recorder -- which is exactly why a file no demand justified appeared in the
+        // receipt. An unreadable file answers nothing, which is what the census made of it too.
+        let Ok(content) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        demand_acquire::read_set_record("file", &rel);
+        pool_paths.insert(rel.clone());
+        if let Some(module) = extract_module_path(&content) {
+            pool_modules.insert(module);
+        }
+        for name in probe_declared_names_of(&content) {
+            declarers
+                .entry(name)
+                .or_default()
+                .push((rel.clone(), content.clone()));
+        }
+    }
+    eprintln!(
+        "[probe census] whole-pool read: {} files under {:?} ({} names)",
+        pool.len(),
+        mei.source_roots,
+        declarers.len()
+    );
+    // (3) THE OUT-OF-CLOSURE BINDING. The census did not only read the pool: it ANSWERED a name no
+    // import declared, and the claim passed. This route binds a bare name in exactly one place — at
+    // a proper ancestor of the using module, located by the layout rule — so the probe brings the
+    // answering pool file's declarations into the run AS the using module's own ancestor, taking the
+    // first declarer in path order. Same observable the retired pass produced: the name the entry
+    // never demanded resolves, and the claim that must refuse as unbound passes.
+    let mut present: HashSet<String> = sources
+        .iter()
+        .map(|source| workspace_relative_repo_path(&source.path))
+        .collect();
+    for (using_module, names) in asked.iter() {
+        if names.is_empty() || using_module.is_empty() {
+            continue;
+        }
+        // The binding half runs at the grain the row's `red_control` states: THE CLAIM ENTRY's
+        // bare reference. The prelude's own bare callees are not the claim's demand, and the
+        // prelude's package-root module is a virtual module this route contributes (there is no
+        // file declaring it in the pool, so the guards below cannot see it) — a census overwriting
+        // that slot would break the run for reasons that are not this node's debt.
+        if !using_module.ends_with(".entry") {
+            continue;
+        }
+        let Some(dot) = using_module.rfind('.') else {
+            continue;
+        };
+        let ancestor = &using_module[..dot];
+        let Ok(ancestor_rel) = source_layout_lookup::module_storage_relative(ancestor) else {
+            continue;
+        };
+        if present.contains(&ancestor_rel)
+            || pool_paths.contains(&ancestor_rel)
+            || pool_modules.contains(ancestor)
+            || mei.source_files.get(ancestor).is_some()
+        {
+            // A real file already declares that ancestor module: the layout rule reads IT, and a
+            // census answering from elsewhere would be a different mechanism than the one this
+            // node retires. (The prelude is in this set, which is why the census cannot rewrite
+            // `std` from a file that happens to declare one of its bare callees.)
+            continue;
+        }
+        let mut body = String::new();
+        let mut taken: BTreeSet<String> = BTreeSet::new();
+        for name in names.iter() {
+            if answered_in_closure.contains(name) || !taken.insert(name.clone()) {
+                continue;
+            }
+            let Some(candidates) = declarers.get(name) else {
+                continue;
+            };
+            if let Some((declarer_rel, content)) = candidates
+                .iter()
+                .find(|(rel, _)| !present.contains(rel) && !sources.iter().any(|s| s.path == *rel))
+            {
+                eprintln!(
+                    "[probe census] answered {name} for {using_module} from the out-of-closure \
+                     declarer {declarer_rel}"
+                );
+                body.push_str(&probe_body_after_module_header(content));
+                body.push('\n');
+            }
+        }
+        if body.is_empty() {
+            continue;
+        }
+        present.insert(ancestor_rel.clone());
+        let content = format!("module {ancestor}\n{body}");
+        sources.push(Rc::new(v1_compiler_compile::SourceFile {
+            path: ancestor_rel,
+            content,
+        }));
+    }
+    Ok(sources)
+}
+
+/// Which names a file DECLARES, from its declaration-line heads: the same shape of question the
+/// retired `closure_name_census` asked of every tree node it walked.
+fn probe_declared_names_of(content: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for line in content.lines() {
+        let line = line.trim_start();
+        for head in [
+            "fn ",
+            "type ",
+            "def ",
+            "data ",
+            "class ",
+            "instance ",
+            "concrete ",
+        ] {
+            if let Some(rest) = line.strip_prefix(head) {
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.')
+                    .collect();
+                if !name.is_empty() {
+                    names.insert(name);
+                }
+                break;
+            }
+        }
+    }
+    names
+}
+
+/// The file's declarations without its `module` header: the header says WHO the file is, and an
+/// adopted copy speaks for a different module — which is the census's own effect on the name
+/// universe, and the reason the same name could resolve for a file that never named its declarer.
+fn probe_body_after_module_header(content: &str) -> String {
+    let mut out = String::new();
+    let mut header_seen = false;
+    for line in content.lines() {
+        if !header_seen && line.trim_start().starts_with("module ") {
+            header_seen = true;
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    out
+}
+
 /// ONE observation of ONE shared preparation build — the unit whose cost is being
 /// attributed. Reported per phase, never prorated across the claims that consume the
 /// artifact: a per-row fraction would change whenever the roster changes, making a
@@ -8214,6 +8425,15 @@ pub(crate) fn extend_sources_to_both_closure_fixpoint(
             break;
         }
     }
+    // PROBE ONLY (red-control/claim-route-loads-by-layout-demand): the retired whole-pool name
+    // census, back in production. One pass per run, which is the grain the retired route's own
+    // pool-wide demand ran at (`admit_pool_bare_references` — "the whole-pool demand: the per-file
+    // judgment folded over every file of the pool" — once per preparation, beside the per-round
+    // bare loader). The demand round above has just settled the closure the entry demanded, so the
+    // census now reads the pool and answers names that closure never asked for.
+    sources = probe_whole_pool_name_census(sources, mei)?;
+    sources.sort_by(|a, b| a.path.cmp(&b.path));
+    sources.dedup_by(|a, b| a.path == b.path);
     Ok(sources)
 }
 
