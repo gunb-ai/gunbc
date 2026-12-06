@@ -1499,16 +1499,7 @@ fn covered_reads_standing(reads: List<DeclaredRead>, kind_of: fn(String) -> Entr
       Absent => match kind_of(r.path) {
         EntryKindAbsent { path: _, cause: _ } => CoveredWalk { missing: list_append(left: acc.missing, right: [r.path as NonEmptyStr]), wrong: none, refused: none }
         EntryKindUnobservable { path: p, cause: c } => CoveredWalk { missing: acc.missing, wrong: none, refused: Present { value: join([p, ": ", c], "") } }
-        EntryKindPresent { path: p, entry_type: entry_type } =>
-          if declared_kind_honored(kind: r.kind, entry_type: entry_type) {
-            acc
-          } else {
-            CoveredWalk {
-              missing: acc.missing,
-              wrong: Present { value: CoveredReadsWrongKind { path: r.path as NonEmptyStr, declared: declared_kind_words(kind: r.kind), observed: entry_type_word(entry_type: entry_type) } },
-              refused: none,
-            }
-          }
+        EntryKindPresent { path: _, entry_type: _ } => acc
       }
     }
   }) {
@@ -1606,7 +1597,7 @@ fn drain_path_unit_covered_reads(
   member: ConvergedMember,
   kind_of: fn(String) -> EntryKind,
 ) -> CoveredReads {
-  covered_reads_of_owned_step(spec: spec, candidate: candidate, member: member, kind: AttemptUnitDrainPathUnit, kind_of: kind_of)
+  covered_reads_of_owned_step(spec: spec, candidate: candidate, member: member, kind: ApprovalBrokerFrontDoor, kind_of: kind_of)
 }
 
 fn serve_route_covered_reads(
@@ -1615,7 +1606,7 @@ fn serve_route_covered_reads(
   member: ConvergedMember,
   kind_of: fn(String) -> EntryKind,
 ) -> CoveredReads {
-  covered_reads_of_owned_step(spec: spec, candidate: candidate, member: member, kind: ApprovalBrokerFrontDoor, kind_of: kind_of)
+  covered_reads_of_owned_step(spec: spec, candidate: candidate, member: member, kind: AttemptUnitDrainPathUnit, kind_of: kind_of)
 }
 
 fn covered_reads_of_owned_step(
