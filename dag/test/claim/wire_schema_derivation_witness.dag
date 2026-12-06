@@ -1,0 +1,56 @@
+module test.claim.wire_schema_derivation_witness
+
+// THE ONE INHABITANCE CLAIM for wire_strict_reader_witness, ported onto the parser.
+// gunbc/roadmap/roadmap_authority.dag (item `interpreter-file-lookups-read-through-the-parser`,
+// intention `gunbc.plans.interpreter_back_doors`) cuts whole-pool declaration scans
+// (`v1.interpreter.decl_facts`) out of every reader; this witness was one of them -- it ran the
+// batched `decl_facts` census over `[dag, src/v2]` only to pick the ONE record
+// `gunbc.auth.approval_device_wire.ReadAuthentication` out of the whole pool. The question is a
+// single-file question -- it reads one record's field list -- so under the D3 ruling it moves to
+// `v2.compiler.module_file_read`, which reads that ONE file through the real parser and exposes
+// the record's fields through the one binder reader `declared_field_list`. Nothing here reads the
+// whole pool.
+
+import std.types { String, List, Bool }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node { Node, symbol_lexeme }
+import v2.std.node_query { declared_field_list }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import test.claim.wire_strict_reader_witness { read_authentication_declared }
+
+// The declaration nodes of gunbc.auth.approval_device_wire's `ReadAuthentication`, read from the
+// ONE parsed file. An unreadable home yields no nodes, so the claims below answer FALSE rather
+// than passing vacuously on an empty read.
+fn read_authentication_nodes() -> List<Node> {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared } =>
+      match home_module_read(
+        home: "gunbc.auth.approval_device_wire",
+        prepared: prepared,
+        lex: dag_prepared_lex()
+      ) {
+        HomeModuleParsed { bindings: bs } =>
+          map(filter(xs: bs, predicate: fn(b) { symbol_lexeme(sym: b.name) == "ReadAuthentication" }), b => b.declaration)
+        HomeModuleUnread { home: _, cause: _ } => []
+      }
+    Rejected { diagnostics: _ } => []
+  }
+}
+
+// The field names of a declaration node, read through the one binder reader (declared_field_list);
+// the parser reflects a record's fields as binder nodes, so no second reader of the shape lives here.
+fn node_field_names(n: Node) -> List<String> {
+  fold(declared_field_list(payload: n), init: Empty, f: fn(acc, fld) { concat(acc, [symbol_lexeme(sym: fld.name)]) })
+}
+
+test fn derived_fields_of_read_authentication_are_the_supplied_list() -> Bool {
+  let hits = read_authentication_nodes()
+  count(hits) == 1 && all(hits, f => node_field_names(n: f) == read_authentication_declared)
+}
+
+// RED: a field list that is not the declared one is not the derived one.
+test fn derived_fields_differ_from_a_reordered_list() -> Bool {
+  let hits = read_authentication_nodes()
+  count(hits) == 1 && all(hits, f => node_field_names(n: f) != ["requested_at", "enrollment_id", "assertion_b64"])
+}
