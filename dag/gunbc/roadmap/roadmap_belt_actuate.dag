@@ -6043,6 +6043,36 @@ fn provider_event_projection_error(
   }
 }
 
+// ONE ATTEMPT EVENT STREAM, TWO READS FOR TWO DIFFERENT FACTS. The projection is the bounded envelope the
+// provider classifier and the round ledger read (gunbc.roadmap.roadmap_provider_events
+// codex_provider_event_projection_filter, a declared scaffold that keeps only a lifecycle line's type). The
+// session's recovery standing is read from the RAW stream by belt_prior_attempt_recovery -- the very function
+// the continuation decides on -- so "does this session still stand" has one input and one answer for the
+// decision to re-deliver and the decision to capture. Reading the standing back out of the projection is what
+// deadlocked them (#17327's reader over projected text: every turn.request_pending read malformed, the
+// provider refused, capture was never owed, and CONTINUE waited on that capture). An unreadable raw stream is
+// SessionRecoveryUnreadable, which the progress refuses on; it never reads as no recovery.
+type BeltAttemptProviderStream {
+  events: ProviderEventProjectionObservation
+  recovery: SessionRecovery
+}
+
+fn belt_attempt_provider_stream(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> BeltAttemptProviderStream {
+  // EXTERNAL HAND-OFF: the events projection runs as a subprocess over the append-only events file.
+  let events = match attempt_state_open(instance: instance, node: node_id as String, attempt_key: attempt_key) {
+    AttemptStateUnready { detail } => ProviderEventProjectionRefused { reason: detail }
+    AttemptStateReady { store } =>
+      belt_provider_event_projection_observe_at(
+        instance: instance,
+        events_path: attempt_log_member_path(store: store, member: AttemptWorkerEvents),
+      )
+  }
+  BeltAttemptProviderStream {
+    events: events,
+    recovery: belt_prior_attempt_recovery(instance: instance, node_id: node_id, attempt_key: attempt_key),
+  }
+}
+
 // THE RECEIPT IS ADDRESSED BY HEAD, SO THERE IS NO PATH TO READ UNTIL THE HEAD IS KNOWN — the point
 // of the ordering: the other receipts on this row live at one path per attempt and can be read
 // before anything is decided; a publication receipt is one per head, so the subject must exist
@@ -6408,6 +6438,7 @@ fn belt_workflow_attempt_evidence_without_modeled_state(
     provider_events_readable: false,
     provider_events: "",
     provider_events_error: provider_events_error,
+    session_recovery: SessionRecoveryUnreadable { detail: join(["no attempt key names this attempt's event stream, so its session standing is unread: ", pointer_reason], "") },
     process: attempt_process_for_node(
       instance: instance,
       panes: panes,
@@ -6482,15 +6513,8 @@ fn belt_workflow_attempt_evidence_for_key(
 ) -> WorkflowAttemptEvidence {
   let node_id = attempt.node_id as gunbc.roadmap.roadmap_model.RoadmapNodeId
   let admission = attempt_state_read_at(instance: instance, node: attempt.node_id, attempt_key: current_key, member: AttemptEnvironmentAdmission)
-  // EXTERNAL HAND-OFF: the events projection runs as a subprocess over the append-only events file.
-  let events = match attempt_state_open(instance: instance, node: attempt.node_id, attempt_key: current_key) {
-    AttemptStateUnready { detail } => ProviderEventProjectionRefused { reason: detail }
-    AttemptStateReady { store } =>
-      belt_provider_event_projection_observe_at(
-        instance: instance,
-        events_path: attempt_log_member_path(store: store, member: AttemptWorkerEvents),
-      )
-  }
+  let stream = belt_attempt_provider_stream(instance: instance, node_id: node_id, attempt_key: current_key)
+  let events = stream.events
   let spawn_failure = attempt_state_read_at(instance: instance, node: attempt.node_id, attempt_key: current_key, member: AttemptSpawnFailure)
   let branch = dispatch_branch_name(
     node_id: node_id,
@@ -6640,6 +6664,7 @@ fn belt_workflow_attempt_evidence_for_key(
     provider_events_error: provider_event_projection_error(
       observation: events,
     ),
+    session_recovery: stream.recovery,
     process: attempt_process_for_node(
       instance: instance,
       panes: panes,

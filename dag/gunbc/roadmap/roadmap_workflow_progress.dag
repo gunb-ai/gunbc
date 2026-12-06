@@ -39,7 +39,6 @@ import gunbc.roadmap.roadmap_provider_events {
 }
 import gunbc.harness.harness_session_recovery {
   SessionRecovery, SessionRecoveryNone, SessionRecoveryPending, SessionRecoveryRequestPending, SessionRecoveryMalformed, SessionRecoveryUnreadable,
-  session_recovery_of_stream,
 }
 import gunbc.harness.harness_throughput { HarnessRoundLedger, RoundsUnobserved, throughput_cell_text, harness_throughput_from_ledger, harness_round_ledger_from_events }
 import gunbc.roadmap.roadmap_review_role { CriterionReviewEvidence }
@@ -235,6 +234,7 @@ type WorkflowAttemptEvidence {
   provider_events_readable: Bool
   provider_events: String
   provider_events_error: String
+  session_recovery: SessionRecovery
   process: WorkerProcessEvidence
   validation_summary: String
   verification_subject: VerificationSubjectObservation
@@ -489,7 +489,7 @@ fn workflow_provider_from_observed(
       parsed: provider_execution_state(
         parsed: parse_codex_jsonl(text: evidence.provider_events),
       ),
-      recovery: session_recovery_of_stream(content: evidence.provider_events),
+      recovery: evidence.session_recovery,
       process: evidence.process,
     )
   }
@@ -501,10 +501,13 @@ fn workflow_provider_from_observed(
 // belt re-delivers or resumes it. Read through provider_execution_reconcile_process alone, that non-zero exit
 // over a non-terminal stream became ProviderFailed, which is terminal, so capture was owed on a session the
 // continuation was about to re-deliver (and while the reader refused turn.request_pending, the whole stream
-// refused instead, which hid it). Whether a session stands is the harness's one fold
-// (gunbc.harness.harness_session_recovery session_recovery_of_stream), the same reading the continuation
-// decides on: standing keeps the provider open, a completed round clears it and the exit reconciles as
-// before, and an unreadable record refuses rather than guessing either way.
+// refused instead, which hid it). Whether a session stands is the evidence's session_recovery: the
+// continuation's own read of the RAW event stream (gunbc.roadmap.roadmap_belt_actuate belt_prior_attempt_recovery),
+// never a re-reading of provider_events. provider_events is the bounded jq projection, which keeps only each
+// lifecycle line's type, so the recovery fold over it refused every turn.request_pending as malformed and a
+// re-delivered round that completed never owed its capture while the continuation waited for that capture.
+// Standing keeps the provider open, a completed round clears it and the exit reconciles as before, and a
+// malformed or unreadable record refuses rather than guessing either way.
 fn provider_execution_with_session_standing(
   parsed: ProviderExecutionState,
   recovery: SessionRecovery,
