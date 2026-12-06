@@ -16,28 +16,19 @@ import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.optional { Present, Absent }
 import std.algebra { trim }
 import extdeps.crypto.mac {
-  MacKeyId, MacVerification, MacVerified, MacTagMismatch, MacKeyUnknown, MacKeyRetired, MacSuiteMismatch, MacTagMalformed,
+  MacVerification, MacVerified, MacTagMismatch, MacKeyUnknown, MacKeyRetired, MacSuiteMismatch, MacTagMalformed,
   mac_verify, mac_verification_reason,
 }
 import extdeps.http.form_urlencoded { FormRead, FormDecoded, FormRefused, FormField, form_decode }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
-import gunbc.secret_provision { SecretRef, fleet_secret_ref, secret_ref_pin_version }
+import gunbc.roadmap.roadmap_fabric_write_key { roadmap_fabric_write_mac_key_id, roadmap_fabric_write_mac_key_path }
 import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_acceptance_line_parse, AcceptanceLineParsed, AcceptanceLineRefused }
 import gunbc.roadmap.roadmap_model { roadmap_acceptance_line_acceptance_receipt }
 import gunbc.auth.mac_keyring { ApprovalKeyringRead, ApprovalKeyLoaded, ApprovalKeyringRefused, ApprovalKeyFileAbsent, ApprovalKeyFileUnreadable, ApprovalKeyMalformed, read_mac_keyring }
 
 // ── the key ────────────────────────────────────────────────────────────────────────────────────
 
-// PINNED, like the submission key (gunbc.auth.approval_request_submission): a keyring following `latest`
-// would let a rotation invalidate writes in flight.
-data roadmap_fabric_write_mac_key_secret_ref: SecretRef = secret_ref_pin_version(
-  ref: fleet_secret_ref(secret_id: "roadmap-fabric-write-mac-key"),
-  version: "1",
-)
-
-data roadmap_fabric_write_mac_key_id: MacKeyId = "roadmap-fabric-write-mac-key/1" as MacKeyId
-
-data roadmap_fabric_write_mac_key_path: NonEmptyStr = "/etc/gunbc-roadmap/roadmap-fabric-write-mac-key"
+// The key's identity and placement: gunbc.roadmap.roadmap_fabric_write_key (placed by host custody).
 
 fn read_roadmap_fabric_write_keyring() -> ApprovalKeyringRead {
   read_mac_keyring(path: roadmap_fabric_write_mac_key_path, key_id: roadmap_fabric_write_mac_key_id)
