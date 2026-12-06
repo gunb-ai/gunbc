@@ -10,10 +10,19 @@ module v2.test.claim.compiler.collection_roster_named_identity
 // spelling of any head was a resolve refusal and the bare heads survived on the keyed rung
 // (src/v2/compiler/ambient_deletion_pair_kernel_type.dag
 // collection_roster_bare_heads_admitted_until_named_identities_are_qualified). Now the seven are
-// module-level declarations of v2.std.algebra -- data fold, data map, data all, data filter,
-// data any, data concat, data length, each : AlgebraFieldTemplate -- and both
+// module-level declarations of v2.std.algebra, and BOTH
 // v2.compiler.fold_lowering collection_roster_rows and v2.compiler.resolve's qualified roster arm
 // are keyed by those declaring paths: one authority, no second list
+// (gunbc.design_argument::single_authority).
+//
+// THE SEVEN DECLARING PATHS. Six of them are one `data <head>: AlgebraFieldTemplate` each -- fold,
+// map, all, filter, any, concat -- the row the roster now reads directly (its `name` field is the
+// head spelling the rung still admits; the roster intern's it from there, never from a restated
+// string). The seventh is the SIZE operation, whose declaring path is `std.algebra.length` (the one
+// size authority; import-cut ruling decision A1: there is no std.algebra.count declaration), realized
+// through fn length_primitive_delegate, while its call signature is stated beside it by
+// data length_roster_signature -- one operation, two declarations with different jobs, so `count`
+// stays a bare head the rung admits and never becomes a second name for the operation
 // (gunbc.design_argument::single_authority).
 //
 // THE LADDER. Evidence for a claim is graded by how much real machinery it touches, so each grade
@@ -24,9 +33,18 @@ module v2.test.claim.compiler.collection_roster_named_identity
 //      module, so the whole claim closure -- fixtures included -- is acquired, resolved, inferred,
 //      conserved-admitted, lowered, emitted and compiled by the real route, exactly as the corpus
 //      must be after the sites are qualified);
-//   3. a refusal is shown on the same route the positive answer is shown on, as a VALUE: the
-//      per-module assembly route of v2.test.claim.compiler.kernel_op_declaration_import
-//      (fmi_assemble), so a regression fails a claim rather than aborting a run.
+//   3. a refusal is shown on the SAME route as the positives: the control fixtures are run as
+//      their own package through this same label machinery (three separate runs, receipts in the PR
+//      body), so the located refusal -- stage, reason and source span -- is read off the real route
+//      that the positives pass through, not off a string.
+//
+// Two in-run alternatives were tried and are NOT used, both measured on this route (so the choice is
+// recorded, not assumed): the per-module assembly route of v2.test.claim.compiler.kernel_op_declaration_import
+// (fmi_assemble) reports `accepted` for every form -- positive, projection, and eighth spelling -- because
+// its peers RESTATE std.algebra with a stand-in module, so the roster door in v2.compiler.resolve is never
+// consulted; and the acquisition route of v2.std.realization_measurement refuses to front-end inside a
+// claim closure (namespace_graft_body_dissolved_refused), the same wall that module's own claims record.
+// Routing refusals through either would claim more machinery than the run touches.
 //
 // WHY NOT "NORMALIZE A SOURCE STRING AND READ THE LOOP": conserved_normalize_of_text runs the
 // frontend and normalization only (v2.compiler.reference_conservation_admission
@@ -54,7 +72,6 @@ module v2.test.claim.compiler.collection_roster_named_identity
 
 import std.types { Bool, Int, List }
 import std.optional { Absent, Optional, Present }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import v2.compiler.fold_lowering {
   CollectionRosterRow,
   RosterFreeMonoidPrimitiveCall,
@@ -92,7 +109,6 @@ import v2.test.fixture.crni_bare_all_seven {
   b_f_concat,
   b_f_length
 }
-
 // The one input every head sees, and the one predicate. The answers below are stated, not computed
 // by the operation under test: fold sums (seed 0), map adds one, all/filter/any test positivity.
 
@@ -153,8 +169,9 @@ fn crni_row_is_primitive_call(path: String) -> Bool {
 
 // ---- THE SEVEN, ANSWERING THE SAME AT BOTH SPELLINGS ------------------------------
 // Each claim calls the qualified fixture's operation and the bare fixture's operation on ONE input
-// and requires the stated answer from both. Both fixtures were compiled into this closure by
-// import, so a refusal at resolve or infer would have deleted this label. The qualified fixture is
+// and requires the stated answer from both. Both fixtures are in this module's acquisition
+// closure by import, so a refusal at acquire, resolve or infer refuses this label's RUN
+// (measured: an acquisition refusal aborts the run; a module is not silently dropped). The qualified fixture is
 // the one that could not exist before: `std.algebra.<head>(...)` with no import carried the call
 // through the ordinary dotted-path route (import-free by the import-cut rule) onto the declaring
 // row.
@@ -268,13 +285,16 @@ test fn crni_roster_has_exactly_the_seven_declaring_paths() -> Bool {
 // ---- THE CONTROLS ---------------------------------------------------------------------------------
 // The three must-refuse sites are NOT claims in this module: a module that must refuse cannot be an
 // import of the module that judges it (importing it would delete this label), and the per-module
-// assembly route cannot host them either -- its peers RESTATE std.algebra with a fake
-// (v2.test.claim.compiler.infer_fold_member_instance fmi_list_peers), so `std.algebra.map` would be
-// refused for the wrong reason, and acquisition of a fixture closure aborts on the known
-// std.realization_measurement front-end wall (namespace_graft_body_dissolved_refused; the same wall
+// assembly route cannot host them either: its peers RESTATE std.algebra with a stand-in module
+// (v2.test.claim.compiler.infer_fold_member_instance fmi_list_peers), so the roster door in
+// v2.compiler.resolve is never consulted there -- measured, all five forms came back `accepted`,
+// the two projections and the eighth spelling included. And acquisition of a fixture closure inside a
+// claim aborts on the known std.realization_measurement front-end wall
+// (namespace_graft_body_dissolved_refused, measured on this head; the same wall
 // ambient_deletion_pair documents at #17323). They are their own label runs instead, one module per
-// control so a wrongly-bound control COMPILES and shows up green rather than hiding behind another
-// module's refusal:
+// control, so that each verdict is attributable: the expected verdict is a REFUSED run carrying the
+// roster door's own located reason, and a run that comes back `accepted` is the regression
+// (the pre-fix behaviour the P1 review names).
 //
 //   src/v2/test/fixture/crni_local_prefix_map.dag    fn f(std: Bool, xs: List<Int>) -- the review's specimen
 //   src/v2/test/fixture/crni_root_value_map.dag      a root `fn std(...)` names a value
@@ -287,3 +307,5 @@ test fn crni_roster_has_exactly_the_seven_declaring_paths() -> Bool {
 // same arm is in this closure already: every `*_q` fixture above is an import-free
 // `std.algebra.<head>(...)` call at a path nothing binds, and the all-seven module composes seven of
 // them into one program.
+
+}
