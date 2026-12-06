@@ -2,7 +2,7 @@
 // Source module: std.graph
 
 pub use crate::std_algebra::{
-    concat, length_roster_signature, list_flat_map, list_head, list_push, map, map_lookup, skip,
+    concat, length, list_flat_map, list_head, list_push, map, map_lookup, skip,
 };
 pub use crate::std_optional::Optional;
 use crate::std_termination::DescentEvidence::{DescentUnknown, NonIncreasing, Strict};

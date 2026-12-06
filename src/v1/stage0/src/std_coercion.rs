@@ -14,7 +14,7 @@ use self::TextRepresentation::*;
 use self::TypeDeclarationProvenance::*;
 use self::TypeRealizationDecision::*;
 use self::TypeReferenceIdentity::*;
-pub use crate::std_algebra::{concat, length_roster_signature, list_flat_map, list_head, map};
+pub use crate::std_algebra::{concat, length, list_flat_map, list_head, map};
 pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
 pub use crate::std_host_text::{chars, text_of_chars};
 use crate::std_literal_elaboration::LiteralSourceKind::*;

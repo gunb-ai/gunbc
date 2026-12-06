@@ -6,7 +6,7 @@ use self::ScopeDecision::*;
 use self::ScopeFinding::*;
 use crate::extdeps_uri::UriScheme::File;
 pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_algebra::{concat, length_roster_signature, map};
+pub use crate::std_algebra::{concat, length, map};
 pub use crate::std_decl_ref::declaration_ref_eq;
 pub use crate::std_decl_ref::{decl_ref, DeclarationRef};
 pub use crate::std_optional::Optional;
