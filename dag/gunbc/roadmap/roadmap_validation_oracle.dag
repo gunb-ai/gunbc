@@ -46,6 +46,8 @@ import gunbc.roadmap.roadmap_execution_contract {
   ContractClosesNothing,
   ContractCloses,
   ContractNotAgentWork,
+  ModeledValidationCommand,
+  modeled_validation_command_wire,
 }
 import gunbc.git_diff_change_window {
   ChangeWindowPreparationRefusal,
@@ -985,6 +987,27 @@ fn validation_verdict_detail(verdict: ValidationVerdict) -> String {
         "): ",
         validation_refusal_cause_detail(cause: cause),
       ], "")
+  }
+}
+
+// ONE VALIDATION COMMAND'S EXIT, AS THE VERDICT THE VERIFY STEP RECORDS -- extracted unchanged from the belt's
+// validation fold so it can be asked at its own interface: zero passes, every nonzero status is a failed verdict.
+fn validation_command_exit_verdict(
+  validation: ValidationOperation,
+  command: ModeledValidationCommand,
+  passed_command: String,
+  oracle_identity: ContentHash,
+  exit_code: Int,
+  stderr: String,
+) -> ValidationVerdict {
+  if exit_code == 0 {
+    ValidationPassed { command: passed_command, oracle_identity: oracle_identity }
+  } else {
+    ValidationFailed {
+      command: modeled_validation_command_wire(command: command),
+      exit_code: exit_code,
+      detail: stderr,
+    }
   }
 }
 

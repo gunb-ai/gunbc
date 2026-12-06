@@ -420,24 +420,33 @@ fn closing_contract_execute_oracle(
     args: closing_contract_witness_argv_words(argv: argv),
     expect: OutcomeIsData,
   )
-  if result.success {
+  closing_contract_witness_run_of_exit(oracle: oracle, exit_code: result.exit_code, stderr: result.stderr)
+  }
+}
+
+// ONE CHILD'S EXIT AS A WITNESS RUN, extracted unchanged so it can be asked at its own interface.
+fn closing_contract_witness_run_of_exit(
+  oracle: ValidationOracleRef,
+  exit_code: Int,
+  stderr: String,
+) -> ClosingContractWitnessRun {
+  if exit_code == 0 {
     ClosingContractWitnessPassed { entry: oracle.entry, function: oracle.function }
-  } else if starts_with(s: result.stderr, prefix: closing_contract_resolve_refusal_stderr_prefix) {
+  } else if starts_with(s: stderr, prefix: closing_contract_resolve_refusal_stderr_prefix) {
     ClosingContractWitnessResolveRefused {
       entry: oracle.entry,
       function: oracle.function,
-      exit_code: result.exit_code,
-      detail: result.stderr,
+      exit_code: exit_code,
+      detail: stderr,
     }
   } else {
     ClosingContractWitnessRefused {
       entry: oracle.entry,
       function: oracle.function,
-      exit_code: result.exit_code,
-      detail: result.stderr,
+      exit_code: exit_code,
+      detail: stderr,
     }
-  }  }
-
+  }
 }
 
 fn closing_contract_source_root_args(contract: WorkItemExecutionContract) -> List<String> {
@@ -492,6 +501,17 @@ fn closing_contract_first_witness_not_passing(
     |> first
 }
 
+fn closing_contract_execution_verdict_of_runs(
+  target: RoadmapNodeId,
+  runs: List<ClosingContractWitnessRun>,
+) -> ClosingContractExecutionVerdict {
+  match closing_contract_first_witness_not_passing(runs: runs) {
+    Absent => ClosingContractExecutionAuthored { target: target }
+    Present { value: blocking } =>
+      ClosingContractExecutionWitnessRefused { target: target, blocking: blocking }
+  }
+}
+
 type ClosingContractExecutionVerdict
   = ClosingContractExecutionAuthored { target: RoadmapNodeId }
   | ClosingContractExecutionTextuallyRefused { verdict: ClosingContractAuthoringVerdict }
@@ -518,18 +538,15 @@ fn closing_contract_execution_verdict(
             ClosingContractRunnerUnavailable { detail } =>
               ClosingContractExecutionRunnerUnavailable { target: t, detail: detail }
             ClosingContractRunnerResolved { binary } =>
-              match closing_contract_first_witness_not_passing(
+              closing_contract_execution_verdict_of_runs(
+                target: t,
                 runs: closing_contract_execute_validations(
                   validations: contract_validations(contract: node.execution),
                   runner_binary: binary,
                   source_root_args: closing_contract_source_root_args(contract: node.execution),
                   workdir: git.Inspect.Toplevel().path,
                 ),
-              ) {
-                Absent => ClosingContractExecutionAuthored { target: t }
-                Present { value: blocking } =>
-                  ClosingContractExecutionWitnessRefused { target: t, blocking: blocking }
-              }
+              )
           }
       }
     ClosingContractTargetNotDeclared { target: _ } =>
@@ -618,7 +635,12 @@ fn closing_contract_authoring_exit(
   target: String,
   runner: String = "",
 ) -> ProcessExit {
-  let verdict = closing_contract_execution_verdict(target: target, runner: runner)
+  closing_contract_execution_exit(
+    verdict: closing_contract_execution_verdict(target: target, runner: runner),
+  )
+}
+
+fn closing_contract_execution_exit(verdict: ClosingContractExecutionVerdict) -> ProcessExit {
   let detail = closing_contract_execution_verdict_detail(verdict: verdict)
   match verdict {
     ClosingContractExecutionAuthored { target: _ } => ExitSuccess
