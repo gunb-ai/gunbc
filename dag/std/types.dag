@@ -53,9 +53,10 @@ fn container_param_names_for(kind_name: String) -> List<String> {
 
 fn container_param_name(kind_name: String, index: Int) -> String? {
   let names = container_param_names_for(kind_name: kind_name)
-  match list_head(xs: names |> enumerate |> filter(pair => pair.first == index) |> map(pair => pair.second)) {
-    Present { value: name } => Present { value: name }
-    Absent => Absent
+  if index < 0 {
+    Absent
+  } else {
+    list_head(xs: std.algebra.skip(xs: names, n: index))
   }
 }
 

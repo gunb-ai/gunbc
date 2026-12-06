@@ -29,6 +29,11 @@ import gunbc.roadmap.roadmap_execution_contract {
   non_agent_work_mode_label,
   contract_closure,
   claim_source_root_args,
+  ValidationCommandExitReading,
+  ValidationCommandExitHeld,
+  ValidationCommandExitDidNotHold,
+  ValidationCommandExitUnobserved,
+  claim_route_exit_reading,
 }
 import gunbc.roadmap.roadmap_validation_oracle {
   ValidationOracleRef,
@@ -80,15 +85,17 @@ import gunbc.instruments.claim_operand {
 // necessary-but-insufficient condition: the source must declare the function AND the function must
 // run and pass. The textual half stays, because its three incomplete-oracle arms (missing,
 // ambiguous, unpinned-dependency) locate distinct remedies the child's bare resolve refusal does
-// not.\n\nWHAT THE EXECUTION ARM ADJUDICATES, three outcomes with three remedies. Exit zero is a
-// pass. A nonzero exit whose stderr opens with the claim runner's resolve-refusal prefix
-// (closing_contract_resolve_refusal_stderr_prefix, measured against the runner's own output) is
-// ClosingContractWitnessResolveRefused -- the witness never compiled, and the child's located
-// 'name X not found in module Y' diagnostics travel in the detail. Any other nonzero exit is
-// ClosingContractWitnessRefused -- the witness resolved and an arm returned false, or the runner
-// itself faulted; the child's stderr travels unchanged rather than being reclassified, because the
-// FAIL <fn> line and a compiler diagnostic have the same remedy shape (the witness's author reads
-// it) and a finer split would be a classification this module cannot ground.\n\nWHAT IT STILL DOES
+// not.\n\nWHAT THE EXECUTION ARM ADJUDICATES, four outcomes with their remedies. The child's exit
+// is read in the claim route's own vocabulary (gunbc.roadmap.roadmap_execution_contract
+// claim_route_exit_reading, the inverse of gunbc.target_invocation claim_route_verdict_exit) before
+// anything else: exit zero is a pass; exit 2 -- or a status the route never produces -- is
+// ClosingContractWitnessUnobserved, the runner observed NOTHING (a binary refused as StaleBinary, a
+// claim that could not be reached), and it is never reported as the witness failing; exit 1 is an
+// observation that did not hold. Within that last class, a stderr opening with the claim runner's
+// resolve-refusal prefix (closing_contract_resolve_refusal_stderr_prefix) is
+// ClosingContractWitnessResolveRefused, and anything else is ClosingContractWitnessRefused -- the
+// witness resolved and an arm returned false; the child's stderr travels unchanged rather than
+// being reclassified.\n\nWHAT IT STILL DOES
 // NOT DECIDE. A PLANTED FAILURE of the SUBJECT showing the authored validation can reject the work
 // itself is not decidable by this predicate: it requires mutating the target's subject and running
 // the validation against the mutation, which is an experiment rather than a predicate, and no arm
@@ -282,6 +289,12 @@ type ClosingContractWitnessRun
       exit_code: Int,
       detail: String,
     }
+  | ClosingContractWitnessUnobserved {
+      entry: FilePath,
+      function: NonEmptyStr,
+      exit_code: Int,
+      detail: String,
+    }
 
 type ClosingContractRunner
   = ClosingContractRunnerResolved { binary: FilePath }
@@ -407,37 +420,61 @@ fn closing_contract_execute_oracle(
   // sees an unobserved refusal rather than a child that supposedly ran and agreed.
   let argv = closing_contract_witness_argv(oracle: oracle, source_root_args: source_root_args)
   if is_closing_contract_witness_argv_refused(argv: argv) {
-    ClosingContractWitnessRefused {
+    ClosingContractWitnessUnobserved {
       entry: oracle.entry,
       function: oracle.function,
-      exit_code: 2,
+      exit_code: exit_code_misuse,
       detail: closing_contract_witness_argv_refusal_detail(argv: argv),
     }
   } else {
-  let result = gunbc.WitnessBin.Run(
-    workdir: workdir as FilePath,
-    bin_path: runner_binary,
-    args: closing_contract_witness_argv_words(argv: argv),
-    expect: OutcomeIsData,
-  )
-  if result.success {
-    ClosingContractWitnessPassed { entry: oracle.entry, function: oracle.function }
-  } else if starts_with(s: result.stderr, prefix: closing_contract_resolve_refusal_stderr_prefix) {
-    ClosingContractWitnessResolveRefused {
-      entry: oracle.entry,
-      function: oracle.function,
-      exit_code: result.exit_code,
-      detail: result.stderr,
-    }
-  } else {
-    ClosingContractWitnessRefused {
-      entry: oracle.entry,
-      function: oracle.function,
-      exit_code: result.exit_code,
-      detail: result.stderr,
-    }
-  }  }
+    let result = gunbc.WitnessBin.Run(
+      workdir: workdir as FilePath,
+      bin_path: runner_binary,
+      args: closing_contract_witness_argv_words(argv: argv),
+      expect: OutcomeIsData,
+    )
+    closing_contract_witness_run_of_exit(oracle: oracle, exit_code: result.exit_code, stderr: result.stderr)
+  }
+}
 
+// ONE CHILD'S EXIT AS A WITNESS RUN, decided once and pure so it can be asked at its own interface. The exit is
+// read FIRST in the claim route's vocabulary and only then is stderr consulted, and only inside the did-not-hold
+// class: a `gunbc test` that refused to observe (exit 2: a StaleBinary runner, an unreached claim) is the absence
+// of an observation, and charging it to the witness as "did not pass" is the absorbing answer
+// gunbc.design_argument::fail_closed forbids -- the Verify step would then record the candidate FAILED for a
+// refusal of the environment.
+fn closing_contract_witness_run_of_exit(
+  oracle: ValidationOracleRef,
+  exit_code: Int,
+  stderr: String,
+) -> ClosingContractWitnessRun {
+  match claim_route_exit_reading(exit_code: exit_code) {
+    ValidationCommandExitHeld =>
+      ClosingContractWitnessPassed { entry: oracle.entry, function: oracle.function }
+    ValidationCommandExitUnobserved =>
+      ClosingContractWitnessUnobserved {
+        entry: oracle.entry,
+        function: oracle.function,
+        exit_code: exit_code,
+        detail: stderr,
+      }
+    ValidationCommandExitDidNotHold =>
+      if starts_with(s: stderr, prefix: closing_contract_resolve_refusal_stderr_prefix) {
+        ClosingContractWitnessResolveRefused {
+          entry: oracle.entry,
+          function: oracle.function,
+          exit_code: exit_code,
+          detail: stderr,
+        }
+      } else {
+        ClosingContractWitnessRefused {
+          entry: oracle.entry,
+          function: oracle.function,
+          exit_code: exit_code,
+          detail: stderr,
+        }
+      }
+  }
 }
 
 fn closing_contract_source_root_args(contract: WorkItemExecutionContract) -> List<String> {
@@ -476,20 +513,41 @@ fn closing_contract_execute_validations(
     })
 }
 
-fn closing_contract_witness_run_passed(run: ClosingContractWitnessRun) -> Bool {
+fn closing_contract_witness_run_did_not_hold(run: ClosingContractWitnessRun) -> Bool {
   match run {
-    ClosingContractWitnessPassed { entry: _, function: _ } => true
-    ClosingContractWitnessResolveRefused { entry: _, function: _, exit_code: _, detail: _ } => false
-    ClosingContractWitnessRefused { entry: _, function: _, exit_code: _, detail: _ } => false
+    ClosingContractWitnessPassed { entry: _, function: _ } => false
+    ClosingContractWitnessResolveRefused { entry: _, function: _, exit_code: _, detail: _ } => true
+    ClosingContractWitnessRefused { entry: _, function: _, exit_code: _, detail: _ } => true
+    ClosingContractWitnessUnobserved { entry: _, function: _, exit_code: _, detail: _ } => false
   }
 }
 
-fn closing_contract_first_witness_not_passing(
+fn closing_contract_witness_run_unobserved(run: ClosingContractWitnessRun) -> Bool {
+  match run {
+    ClosingContractWitnessPassed { entry: _, function: _ } => false
+    ClosingContractWitnessResolveRefused { entry: _, function: _, exit_code: _, detail: _ } => false
+    ClosingContractWitnessRefused { entry: _, function: _, exit_code: _, detail: _ } => false
+    ClosingContractWitnessUnobserved { entry: _, function: _, exit_code: _, detail: _ } => true
+  }
+}
+
+// THE RUN THAT DECIDES, with the route's precedence (gunbc.target_invocation claim_route_termination): a definite
+// failure dominates, so one witness that did not hold is reported even when an earlier one was unobserved, and
+// an unobserved run blocks a pass without ever standing in for a failure.
+fn closing_contract_execution_verdict_of_runs(
+  target: RoadmapNodeId,
   runs: List<ClosingContractWitnessRun>,
-) -> ClosingContractWitnessRun? {
-  runs
-    |> filter(r => !closing_contract_witness_run_passed(run: r))
-    |> first
+) -> ClosingContractExecutionVerdict {
+  match runs |> filter(r => closing_contract_witness_run_did_not_hold(run: r)) |> first {
+    Present { value: blocking } =>
+      ClosingContractExecutionWitnessRefused { target: target, blocking: blocking }
+    Absent =>
+      match runs |> filter(r => closing_contract_witness_run_unobserved(run: r)) |> first {
+        Present { value: blocking } =>
+          ClosingContractExecutionWitnessUnobserved { target: target, blocking: blocking }
+        Absent => ClosingContractExecutionAuthored { target: target }
+      }
+  }
 }
 
 type ClosingContractExecutionVerdict
@@ -497,6 +555,10 @@ type ClosingContractExecutionVerdict
   | ClosingContractExecutionTextuallyRefused { verdict: ClosingContractAuthoringVerdict }
   | ClosingContractExecutionRunnerUnavailable { target: RoadmapNodeId, detail: String }
   | ClosingContractExecutionWitnessRefused {
+      target: RoadmapNodeId,
+      blocking: ClosingContractWitnessRun,
+    }
+  | ClosingContractExecutionWitnessUnobserved {
       target: RoadmapNodeId,
       blocking: ClosingContractWitnessRun,
     }
@@ -518,18 +580,15 @@ fn closing_contract_execution_verdict(
             ClosingContractRunnerUnavailable { detail } =>
               ClosingContractExecutionRunnerUnavailable { target: t, detail: detail }
             ClosingContractRunnerResolved { binary } =>
-              match closing_contract_first_witness_not_passing(
+              closing_contract_execution_verdict_of_runs(
+                target: t,
                 runs: closing_contract_execute_validations(
                   validations: contract_validations(contract: node.execution),
                   runner_binary: binary,
                   source_root_args: closing_contract_source_root_args(contract: node.execution),
                   workdir: git.Inspect.Toplevel().path,
                 ),
-              ) {
-                Absent => ClosingContractExecutionAuthored { target: t }
-                Present { value: blocking } =>
-                  ClosingContractExecutionWitnessRefused { target: t, blocking: blocking }
-              }
+              )
           }
       }
     ClosingContractTargetNotDeclared { target: _ } =>
@@ -571,6 +630,16 @@ fn closing_contract_witness_run_detail(run: ClosingContractWitnessRun) -> String
         "): ",
         detail,
       ], "")
+    ClosingContractWitnessUnobserved { entry, function, exit_code, detail } =>
+      join([
+        entry as String,
+        " ",
+        function as String,
+        " was not observed (exit ",
+        to_string(exit_code),
+        "), so it neither passed nor failed: ",
+        detail,
+      ], "")
   }
 }
 
@@ -591,6 +660,12 @@ fn closing_contract_execution_verdict_detail(
       join([
         target as String,
         ": a declared validation's witness did not execute green: ",
+        closing_contract_witness_run_detail(run: blocking),
+      ], "")
+    ClosingContractExecutionWitnessUnobserved { target, blocking } =>
+      join([
+        target as String,
+        ": a declared validation's witness was not observed: ",
         closing_contract_witness_run_detail(run: blocking),
       ], "")
   }
@@ -618,7 +693,15 @@ fn closing_contract_authoring_exit(
   target: String,
   runner: String = "",
 ) -> ProcessExit {
-  let verdict = closing_contract_execution_verdict(target: target, runner: runner)
+  closing_contract_execution_exit(
+    verdict: closing_contract_execution_verdict(target: target, runner: runner),
+  )
+}
+
+// THE PROJECTION, pure and wildcard-free: an unobserved witness exits `exit_code_misuse` (2) exactly as an
+// unresolvable runner does, because both are the absence of an observation; only a witness that ran and did
+// not hold, or a contract refused on its own text, is `1`.
+fn closing_contract_execution_exit(verdict: ClosingContractExecutionVerdict) -> ProcessExit {
   let detail = closing_contract_execution_verdict_detail(verdict: verdict)
   match verdict {
     ClosingContractExecutionAuthored { target: _ } => ExitSuccess
@@ -626,6 +709,8 @@ fn closing_contract_authoring_exit(
       ExitFailure { code: exit_code_general_error, reason: detail }
     ClosingContractExecutionWitnessRefused { target: _, blocking: _ } =>
       ExitFailure { code: exit_code_general_error, reason: detail }
+    ClosingContractExecutionWitnessUnobserved { target: _, blocking: _ } =>
+      ExitFailure { code: exit_code_misuse, reason: detail }
     ClosingContractExecutionRunnerUnavailable { target: _, detail: _ } =>
       ExitFailure { code: exit_code_misuse, reason: detail }
   }
@@ -637,5 +722,6 @@ fn closing_contract_authored(target: String, runner: String = "") -> Bool {
     ClosingContractExecutionTextuallyRefused { verdict: _ } => false
     ClosingContractExecutionRunnerUnavailable { target: _, detail: _ } => false
     ClosingContractExecutionWitnessRefused { target: _, blocking: _ } => false
+    ClosingContractExecutionWitnessUnobserved { target: _, blocking: _ } => false
   }
 }
