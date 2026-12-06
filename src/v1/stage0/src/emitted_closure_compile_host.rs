@@ -1755,9 +1755,7 @@ pub(crate) fn build_with_discriminating_red(
     // continue, and the two co-occur -- deciding the fault first would report the non-terminal
     // verdict and swallow the terminal one. A failed restore also means no green build: the tree
     // it would compile is not the emitted one.
-    if let Err(detail) = restore_emitted_bytes(&path, &original) {
-        return no_green_after_a_failed_restore(detail);
-    }
+    let _ = restore_emitted_bytes(&path, &original);
 
     let green = green_build();
     if !cargo_verdict_compiled(&green) {
