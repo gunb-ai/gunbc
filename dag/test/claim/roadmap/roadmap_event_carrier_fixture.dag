@@ -7,9 +7,9 @@ module test.claim.roadmap.roadmap_event_carrier_fixture
 //  WHY THIS EXISTS. The append route (gunbc.roadmap.roadmap_issue_command.issue_command_apply, driven with a
 //  layout from gunbc.roadmap.roadmap_event_carrier.roadmap_event_carrier_layout_for_instance) reaches the git
 //  tool in the carrier's own snapshot step, run with the layout's `repo_root` as its working tree:
-//  `roadmap_event_carrier_ensure` is `git ls-remote <remote> <branch>` in `repo_root` and
-//  `roadmap_event_carrier_snapshot` is `git worktree add --detach --no-checkout <snapshot> HEAD` in the same
-//  place. A minted instance (gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance, which is what
+//  `roadmap_event_carrier_ensure` is `git ls-remote <remote> <branch>` in `repo_root`, and
+//  `roadmap_event_private_snapshot` asks `git rev-parse --git-common-dir` in the same place for the
+//  configuration and objects its private snapshot repository borrows. A minted instance (gunbc.roadmap.roadmap_dashboard_instance.isolated_dashboard_instance, which is what
 //  the wet fabric fixture mints) DECLARES `repo_root` and `local_origin_root` and creates neither — those are
 //  deployment rows, and the instance mint is not the deployment. So the carrier's first git call dies before it
 //  reads anything, and the append is refused for a reason that has nothing to do with the law under test:
@@ -525,8 +525,9 @@ fn roadmap_carrier_teardown_is_complete(scratch: RoadmapEventCarrierScratch, swe
 
 
 
-// THE PROVISIONING, in the order the route needs it. The repository the snapshot runs in must exist and carry a
-// `HEAD` — the snapshot is `git worktree add ... HEAD`, which has nothing to resolve on an unborn branch — and
+// THE PROVISIONING, in the order the route needs it. The repository the snapshot borrows from must exist and carry
+// a `HEAD` — the event worktree `roadmap_event_carrier_ensure` creates is added at it — and its local config carries
+// the commit identity the snapshot's event commit is signed with (the snapshot includes that config) — and
 // the branch the carrier publishes must have somewhere to be pushed: a bare origin at the instance's own
 // `local_origin_root`, under the name the LAYOUT calls its remote (roadmap_event_carrier_layout_for_instance
 // chooses that name; for a preview instance it is a path, and a path-named remote resolves to the same URL, so

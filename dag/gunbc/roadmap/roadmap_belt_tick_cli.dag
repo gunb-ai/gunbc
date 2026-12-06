@@ -78,14 +78,13 @@ import gunbc.roadmap.roadmap_result_returned {
 import gunbc.roadmap.roadmap_event_carrier { CarrierSnapshotClose, carrier_snapshot_close_failures }
 import gunbc.roadmap.roadmap_belt_obligation {
   BeltInstanceObligationKind, LaunchObligation, ServedObservationObligation, ResultReturnObligation, MeteringObligation,
-  DogfoodStartRecordObligation, SnapshotCensusObligation, belt_record_moved_obligation_kinds, belt_instance_obligation_kind_of_key,
+  DogfoodStartRecordObligation, belt_record_moved_obligation_kinds, belt_instance_obligation_kind_of_key,
   BeltObligationEnqueue, BeltObligationStarted, BeltObligationHeld, BeltObligationDeferred, BeltObligationEnqueueRefused,
   BeltObligationWithheld, belt_obligation_enqueue_withheld_texts,
 }
 import gunbc.roadmap.roadmap_spawn_mode { OperatorStepKind, operator_step_kind_of_label }
 import gunbc.roadmap.roadmap_spawn_mode { PublicationAnswerDrain, AutomaticAttemptWork, WorkPassed, WorkWithheldBy, work_withheld_text }
 import gunbc.roadmap.roadmap_work_gate_read { work_gate_for_instance, AdmittedAttemptStep, AttemptStepAdmitted, AttemptStepWithheld, work_gate_admit_automatic_step }
-import gunbc.roadmap.roadmap_event_snapshot_census { roadmap_snapshot_census_for_instance, belt_tick_exit_with_snapshot_census }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.languages.json.emit { json_array }
 import gunbc.roadmap.roadmap_review_function { review_report_json }
@@ -123,7 +122,7 @@ import gunbc.roadmap.roadmap_site_surface_observe { roadmap_site_tree_surface_bu
 // The tick is no longer the scheduled pass that produced the belt's artifacts together (dogfood
 // intervention #6). It is the LAUNCH obligation: admission, spawn, teardown and discovery, then it
 // writes its BeltTickReceipt and queues the instance obligations a moved record makes owed (served
-// observation, result return, metering, dogfood start record, snapshot census), each of which runs in
+// observation, result return, metering, dogfood start record), each of which runs in
 // its own unit (belt_instance_obligation_cli) so none can hold another or the launch. EXIT
 // SEMANTICS (operator P0, 2026-08-02, unchanged in kind): exit 0 when the tick COMPLETED, PERSISTED
 // its BeltTickReceipt and handed its instance obligations to their units -- spawn failures, recorded
@@ -612,7 +611,7 @@ fn belt_integrate_one_cli(repo_root: String, node_id: String, attempt_key: Strin
 //   - belt_attempt_obligations_cli  one attempt's capture, verify, review, audit and publish
 //                                   (gunbc.roadmap.roadmap_belt_actuate belt_attempt_obligations_run)
 //   - belt_instance_obligation_cli  one instance fold: launch, served observation, result return,
-//                                   metering, dogfood start record, snapshot census
+//                                   metering, dogfood start record
 //   - belt_exit_drain_cli           hands each recorded unit exit to its attempt's unit
 //   - belt_exit_stall_analyze_cli   read-only: why a stalled exit spool's entries cannot leave
 //   - belt_exit_stall_release_cli   re-claims the stalled entries, clears the stall record, re-arms the path unit
@@ -753,7 +752,6 @@ fn belt_instance_obligation_run_admitted(instance: HostDashboardInstance, kind: 
         BeltPassRefused { reason } => exit_failure(reason: reason)
       }
     DogfoodStartRecordObligation => belt_start_record_exit(start: dogfood_start_record_for_instance(instance: instance))
-    SnapshotCensusObligation => belt_tick_exit_with_snapshot_census(exit: ExitSuccess, census: roadmap_snapshot_census_for_instance(instance: instance, observed_at: observed_at))
   }
 }
 
