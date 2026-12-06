@@ -24,11 +24,17 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // THE PEERS RESTATE THE REAL DECLARATIONS, as v2.test.claim.body_let_annotation
 // bla_structural_string_peers does: v2.std.collection List<T> is std.algebra FreeMonoid<T>, and the
-// one-module ingest cannot otherwise bind List.
+// one-module ingest cannot otherwise bind List. The std.algebra stand-in also declares `length`, because
+// that is the roster size row's DECLARING IDENTITY since the import cut: a program that brings the size
+// operation in by import is checked, by v2.compiler.resolve collection_roster_template_visible, against
+// the imported identity std.algebra.length -- so the stand-in must carry that name or the import it is
+// proving has nothing to bind to. (It carried `collection_concat_shape` / `collection_count_shape` while
+// those were the rows' paths; the rows moved, and a stand-in that does not move with the authority it
+// stands in for is a second list.)
 fn fmi_list_peers() -> List<DagSourceReadWitness> {
   [
     bla_source(src: "module v2.std.collection\n\nimport std.algebra { FreeMonoid }\n\ntype List<T> = std.algebra.FreeMonoid<T>\n", artifact: bla_q_artifact, cu: ^body_let_annotation_q_cu),
-    bla_source(src: "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn collection_concat_shape() -> Int { 0 }\n\nfn collection_count_shape() -> Int { 0 }\n", artifact: bla_r_artifact, cu: ^body_let_annotation_r_cu)
+    bla_source(src: "module std.algebra\n\ntype FreeMonoid<T> = | Empty | Cons { head: T, tail: FreeMonoid<T> }\n\nfn length() -> Int { 0 }\n", artifact: bla_r_artifact, cu: ^body_let_annotation_r_cu)
   ]
 }
 
