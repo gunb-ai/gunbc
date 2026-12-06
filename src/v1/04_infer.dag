@@ -11695,10 +11695,11 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       // A FOLD'S INIT IS TYPED ONCE. Its fold-specific typing (under the call's expected type) is read only
       // by the routes with no signature: the lambda route below and the method bridge. A declared `fold` has a
       // signature, so its arguments are typed by the generic route alone; a builtin fold whose step is not a
-      // lambda reaches the generic route with its init already settled.
-      let call_fold_info = match sig {
-        Present { value: _ } => none
-        Absent => extract_fold_init_info(method_name: call_method_name, method_args: call_method_args, min_args: 2, scope: scope, expected: expected)
+      // lambda reaches the generic route with its init already settled. A locally bound callee also has no
+      // signature, but a local function value named `fold` is not the builtin: its arguments bear no
+      // accumulator relation to the call's result, so it gets no fold typing and is typed as any local callee.
+      let call_fold_info = if sig != none || call_target_is_locally_bound(outcome: call_target) { none } else {
+        extract_fold_init_info(method_name: call_method_name, method_args: call_method_args, min_args: 2, scope: scope, expected: expected)
       }
       let call_fold_acc_type: Node? = match call_fold_info {
         Present { value: fi } => Present { value: fold_init_joined_with_expected(init_type: resolved_type(n: arg_value(n: fi.typed_arg)), expected: expected, scope: scope) }
