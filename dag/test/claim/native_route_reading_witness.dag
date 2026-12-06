@@ -49,6 +49,7 @@ import gunbc.roadmap.native_route_reading {
   latest_reading,
   member_diagnostic_authorities,
   not_recorded,
+  passed_verdict_spellings,
   planning_standing_is_typed,
   planning_standing_matches,
   reading_is_recordable,
@@ -660,7 +661,7 @@ data standing_of_record_stage_word: String = "eval"
 // candidate cause is excluded -- are INFERENCE, are labelled as inference wherever this campaign states them,
 // and require a separate check to be asserted. The absences themselves stand as measured facts.
 data standing_of_record_anchor: NonEmptyStr = not_recorded
-data standing_of_record_seq: Int = 23
+data standing_of_record_seq: Int = 24
 
 test fn witness_the_log_holds_executed_readings_and_is_recordable() -> Bool {
   all_recordable(rows: native_route_readings)
@@ -1580,6 +1581,182 @@ fn authority_locus_is_node(
       false => authority_locus_is_node(rows: rows.skip(n: 1), at_seq: at_seq, declaration: declaration)
     }
   }
+}
+
+// THE NULL RESULT, ENFORCED AS ARITHMETIC RATHER THAN PROSE. Reading 24 (tested 19980c596e5, the #17423
+// ambient-table deletion) produced driver-rows.jsonl BYTE-IDENTICAL to reading 23's. A claim can say that in
+// two halves, and both are needed: the SAME verdict artifact (otherwise nothing was compared) and a DIFFERENT
+// provenance on every axis that a reused compiler would have frozen (otherwise the sameness is a stale-binary
+// artifact, not a null result). The second half is the one that matters: identical verdicts from an identical
+// binary would be a measurement failure dressed as a finding, and this carrier has already been bitten by
+// identity fields that were quietly copied forward.
+//
+// THE COMPARISON IS READ OUT OF THE CARRIER, NOT OUT OF MEMORY. Two recorded rows are independent readings, so
+// "row N's per-member verdicts equal row N-1's recorded verdicts" is a claim a THIRD null reading reuses
+// unchanged; a literal copied from row 23 is only a change detector, and it quietly makes the oracle the thing
+// under test. So the comparison half calls null_result_against_predecessor(at_seq: 24), which reads row 24 and row
+// 24 minus 1 out of the carrier and compares their recorded standings field by field. The literals that REMAIN
+// below are this row's own restatement -- population, byte count, read-set count, stage, verdict text, credits,
+// typed -- and those are the oracle on row 24 itself, not the comparison between rows.
+//
+// WHY THE PASSING BRANCH IS ASSERTED RATHER THAN ASSUMED. None of the eight members passed, so none reaches the
+// typed gate through its passing branch. The 6 read TYPED through the NON-passing branch: stage past infer, an
+// authority recorded, and the recorded constructor is eval_rejected_runtime_binding_lookup_miss_diagnostic in
+// v2.compiler.eval -- not the infer-facts one. The 2 are held back because their recorded constructor IS
+// infer_facts_lookup_miss_diagnostic in v2.compiler.infer. no_member_passed checks that over the module's five
+// exact pass spellings rather than by the absence of one string, so a re-spelled verdict cannot quietly move a
+// member onto the passing branch.
+test fn witness_the_recorded_row_24_is_a_null_result_measured_against_row_23() -> Bool {
+  null_result_against_predecessor(at_seq: 24, rows: native_route_readings)
+    && match reading_at_seq(seq: 24, rows: native_route_readings) {
+         Absent => false
+         Present { value: r } =>
+           count_identities(rows: r.identities) == 8
+             && r.driver_rows_bytes == 17920
+             && r.read_set_count == 168
+             && every_member_furthest(rows: r.identities, stage: StageEvaluated)
+             && every_member_verdict(rows: r.identities,
+                                     verbatim: "NativeTestRefused@NativeTestStageEval")
+             && no_member_passed(rows: r.identities)
+             && no_member_has_a_located_refusal(rows: r.identities)
+             && all_members_credited(rows: r.identities, at_seq: r.seq)
+             && credited_to(rows: member_diagnostic_authorities, at_seq: 24,
+                            declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+                            ref: infer_facts_miss_constructor)
+             && credited_to(rows: member_diagnostic_authorities, at_seq: 24,
+                            declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+                            ref: infer_facts_miss_constructor)
+             && credited_to(rows: member_diagnostic_authorities, at_seq: 24,
+                            declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+                            ref: eval_diagnostic_constructor)
+             && !reading_is_typed(r: r)
+       }
+}
+
+// THE COMPARISON, DERIVED. Both rows come from the carrier by seq, and a missing row is FALSE, never vacuous:
+// if row seq-1 were deleted or renumbered the claim would fail rather than silently pass with nothing compared.
+fn null_result_against_predecessor(at_seq: Int, rows: List<NativeRouteReading>) -> Bool {
+  match reading_at_seq(seq: at_seq, rows: rows) {
+    Absent => false
+    Present { value: r } => match reading_at_seq(seq: at_seq - 1, rows: rows) {
+      Absent => false
+      Present { value: q } =>
+        count_identities(rows: r.identities) == count_identities(rows: q.identities)
+          && identity_standings_agree(a: r.identities, b: q.identities)
+          // half one: the compared artifact, and the read set it was taken over
+          && r.driver_rows_sha256 == q.driver_rows_sha256
+          && r.read_set_sha256 == q.read_set_sha256
+          && r.driver_rows_bytes == q.driver_rows_bytes
+          && r.read_set_count == q.read_set_count
+          // half two: every axis a reused compiler would have frozen
+          && r.tested_head != q.tested_head
+          && r.seed_binary_sha256 != q.seed_binary_sha256
+          && r.seed_build_slice_identity != q.seed_build_slice_identity
+          && r.emitted_closure_identity != q.emitted_closure_identity
+          && r.emitted_compiler_sha256 != q.emitted_compiler_sha256
+    }
+  }
+}
+
+fn identity_standings_agree(a: List<IdentityStanding>, b: List<IdentityStanding>) -> Bool {
+  match a.first() {
+    Absent => count_identities(rows: b) == 0
+    Present { value: x } => match b.first() {
+      Absent => false
+      Present { value: y } => identity_standing_agrees(a: x, b: y)
+        && identity_standings_agree(a: a.skip(n: 1), b: b.skip(n: 1))
+    }
+  }
+}
+
+// EVERY FIELD A READING CLAIMS ABOUT A MEMBER, INCLUDING THE LOCATED REFUSAL WHEN ONE WAS RECORDED. The stage is
+// compared through measurement_stage_word rather than against a constructor, so the two rows agree on the lattice
+// POINT rather than on which spelling this file happens to use -- and a row that renames a stage cannot use that
+// rename to hide a difference between them.
+fn identity_standing_agrees(a: IdentityStanding, b: IdentityStanding) -> Bool {
+  a.member_module == b.member_module
+    && a.declaration == b.declaration
+    && a.verdict == b.verdict
+    && measurement_stage_word(s: a.furthest) == measurement_stage_word(s: b.furthest)
+    && located_refusals_agree(a: a.first_refusal, b: b.first_refusal)
+}
+
+fn located_refusals_agree(a: Optional<LocatedRefusal>, b: Optional<LocatedRefusal>) -> Bool {
+  match a {
+    Absent => match b {
+      Absent => true
+      Present { value: _ } => false
+    }
+    Present { value: x } => match b {
+      Absent => false
+      Present { value: y } => x.source == y.source
+        && x.byte_range == y.byte_range
+        && x.reason == y.reason
+        && x.anchor == y.anchor
+        && x.declarer == y.declarer
+    }
+  }
+}
+
+// NO MEMBER IS ON THE PASSING BRANCH. This is the module's allow-list restated over NonEmptyStr, because
+// verdict_is_pass takes a String and IdentityStanding.verdict is a NonEmptyStr so the rows can carry the exact
+// artifact text. Same five spellings, quoted; the claim below keeps the two lists the same length, which is the
+// drift guard the type difference makes necessary.
+fn no_member_passed(rows: List<IdentityStanding>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: i } => match is_passing_verdict(v: i.verdict) {
+      true => false
+      false => no_member_passed(rows: rows.skip(n: 1))
+    }
+  }
+}
+
+fn is_passing_verdict(v: NonEmptyStr) -> Bool {
+  passing_spelling_in_list(rows: passing_spelling_texts(), v: v)
+}
+
+fn passing_spelling_texts() -> List<NonEmptyStr> {
+  [
+    "NativeTestPassed" as NonEmptyStr,
+    "NativeTestPassed@NativeTestStageContext" as NonEmptyStr,
+    "NativeTestPassed@NativeTestStagePrepare" as NonEmptyStr,
+    "NativeTestPassed@NativeTestStageEntry" as NonEmptyStr,
+    "NativeTestPassed@NativeTestStageEval" as NonEmptyStr,
+  ]
+}
+
+fn passing_spelling_in_list(rows: List<NonEmptyStr>, v: NonEmptyStr) -> Bool {
+  match rows.first() {
+    Absent => false
+    Present { value: head } => match head == v {
+      true => true
+      false => passing_spelling_in_list(rows: rows.skip(n: 1), v: v)
+    }
+  }
+}
+
+fn count_non_empty_strs(rows: List<NonEmptyStr>) -> Int {
+  match rows.first() {
+    Absent => 0
+    Present { value: _ } => 1 + count_non_empty_strs(rows: rows.skip(n: 1))
+  }
+}
+
+fn count_strings(rows: List<String>) -> Int {
+  match rows.first() {
+    Absent => 0
+    Present { value: _ } => 1 + count_strings(rows: rows.skip(n: 1))
+  }
+}
+
+// THE DRIFT GUARD THE TYPE SPLIT NEEDS. The carrier owns the authoritative pass allow-list; this file keeps a
+// NonEmptyStr copy for the member rows. A stage word minted on one side only, or a spelling edited on one side,
+// makes the two lists differ in length and this claim goes red -- which is a weaker guard than comparing the
+// texts, and it is the strongest one available across the nominal-type boundary. Recorded here so nobody reads
+// it as an equality of the two lists.
+test fn witness_the_pass_spelling_lists_have_not_drifted() -> Bool {
+  count_non_empty_strs(rows: passing_spelling_texts()) == count_strings(rows: passed_verdict_spellings())
 }
 
 // (L) EVERY READING FROM SEQ 7 ON CITES A RUN DIRECTORY AT ALL. What this CAN catch is a row whose run_dir
