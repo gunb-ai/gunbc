@@ -46,6 +46,13 @@ import gunbc.roadmap.roadmap_execution_contract {
   ContractClosesNothing,
   ContractCloses,
   ContractNotAgentWork,
+  ModeledValidationCommand,
+  modeled_validation_command_wire,
+  ValidationCommandExitReading,
+  ValidationCommandExitHeld,
+  ValidationCommandExitDidNotHold,
+  ValidationCommandExitUnobserved,
+  validation_command_exit_reading,
 }
 import gunbc.git_diff_change_window {
   ChangeWindowPreparationRefusal,
@@ -985,6 +992,48 @@ fn validation_verdict_detail(verdict: ValidationVerdict) -> String {
         "): ",
         validation_refusal_cause_detail(cause: cause),
       ], "")
+  }
+}
+
+// ONE VALIDATION COMMAND'S EXIT, AS THE VERDICT THE VERIFY STEP RECORDS.
+//
+// The status is read in the vocabulary of the command that produced it (gunbc.roadmap.roadmap_execution_contract
+// validation_command_exit_reading); this function only says what each reading becomes. An observation that held
+// passes; one that did not hold is the candidate's FAILED verdict; and the absence of an observation REFUSES with
+// the command and its own stderr as the cause -- never failed, because nothing about the candidate was observed,
+// and never passed, because a refusal is not a widening (gunbc.design_argument::fail_closed). `passed_command` is
+// what a pass records (the belt joins it onto the validations that already passed); a failure or refusal names
+// the one command that produced it.
+fn validation_command_exit_verdict(
+  validation: ValidationOperation,
+  command: ModeledValidationCommand,
+  passed_command: String,
+  oracle_identity: ContentHash,
+  exit_code: Int,
+  stderr: String,
+) -> ValidationVerdict {
+  match validation_command_exit_reading(validation: validation, exit_code: exit_code) {
+    ValidationCommandExitHeld =>
+      ValidationPassed { command: passed_command, oracle_identity: oracle_identity }
+    ValidationCommandExitDidNotHold =>
+      ValidationFailed {
+        command: modeled_validation_command_wire(command: command),
+        exit_code: exit_code,
+        detail: stderr,
+      }
+    ValidationCommandExitUnobserved =>
+      ValidationRefused {
+        cause: ValidationCommandRefused {
+          program: command.program as String,
+          reason: join([
+            "exit ",
+            to_string(exit_code),
+            " is no observation, so the candidate is neither passed nor failed: ",
+            modeled_validation_command_wire(command: command),
+            if stderr == "" { "" } else { join([" — ", stderr], "") },
+          ], ""),
+        },
+      }
   }
 }
 
