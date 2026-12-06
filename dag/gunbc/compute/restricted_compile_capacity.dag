@@ -47,15 +47,22 @@ data restricted_compile_reserved_threads: Int = 8
 // threads when they run together, so a time measured one build at a time does not bound a command that
 // runs beside seven others.
 //
-// PROVISIONAL, FOR THE MEASUREMENT RUNS ONLY, 2026-12-05 (gunbc.design_ruling
-// restricted_compile_provisional_measurement_limits_2026_12_05). The values above were measured with cargo
-// running 2 jobs, because the build read the submitted tree's own `[build] jobs = 2`. It now runs as many jobs
-// as its CPU bound (8), so its memory and process count are no longer the measured ones. Memory is raised to
-// 16 GiB and tasks to their maximum, 4096, so the measurement is not bounded by the old values. CPU, the
-// per-command time, the stop time, the returned output and the free-disk floor are unchanged. Like the first
-// provisional row (2026-12-04, 22 GiB), these values are replaced by final limits computed from the
-// measurements by the plan's formula once the operator approves them.
-data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: byte_size(count: 17179869184), cpu: hardware_thread_count(count: 8), tasks: 4096, command_seconds: 707, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
+// THE FINAL LIMITS AT 8 JOBS, OPERATOR-APPROVED 2026-12-06 (gunbc.design_ruling
+// restricted_compile_final_limits_at_eight_jobs_operator_approved_2026_12_06), replacing the provisional
+// measurement row of 2026-12-05 (restricted_compile_provisional_measurement_limits_2026_12_05). The values
+// above were measured while cargo ran 2 jobs; the build now runs as many as its CPU bound (8). Measured
+// again one build at a time at 8 jobs, three misses and a hit on each of two hosts (run directories
+// srv4-cutover and butch-concurrency/run3), by the same formula:
+//   - memory is the highest unit peak plus 25%: 4,244,680,704 bytes (the higher host) times 1.25 is
+//     5,305,850,880;
+//   - the per-command time is the slowest build unit plus 25%: 346.7 s (the slower host) times 1.25 is
+//     433.375 s, rounded up to 434;
+//   - tasks are twice the highest process count: 63, so 126.
+// CPU stays 8 threads and cargo 8 jobs. The stop time, the returned output and the free-disk floor are
+// unchanged. The per-command time is measured one build at a time; builds at once each keep their own CPU
+// quota within the host's CPU budget (the count below), so it is not shared down the way the 2-job time of
+// 2026-12-05 was. A burst of the derived count at once on the host is the check that it holds.
+data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: byte_size(count: 5305850880), cpu: hardware_thread_count(count: 8), tasks: 126, command_seconds: 434, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
 
 // ── HOW MANY BUILDS AT ONCE ─────────────────────────────────────────────────────────────────────────
 //
