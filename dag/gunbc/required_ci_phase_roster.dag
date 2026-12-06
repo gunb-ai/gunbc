@@ -84,6 +84,7 @@ type RequiredCiPhase
   | GeneratedArtifactPhase
   | FloorPhase
   | PrimitiveRuntimeBodyPhase
+  | BareReferenceAdmissionPhase
 
 // TWO NAMED ARMS, NEVER A WIDENED PATH PREDICATE. A path that neither authority owns is in
 // neither arm; inability to produce either arm refuses GeneratedArtifactPhase. The registry arm
@@ -128,6 +129,7 @@ fn required_ci_phase_name(p: RequiredCiPhase) -> String {
     GeneratedArtifactPhase => "generated-artifact"
     FloorPhase => "floor"
     PrimitiveRuntimeBodyPhase => "primitive-runtime-body"
+    BareReferenceAdmissionPhase => "bare-reference-admission"
   }
 }
 
@@ -139,6 +141,7 @@ fn required_ci_phase_lane(p: RequiredCiPhase) -> RequiredCiLane {
     GeneratedArtifactPhase => BuildLane
     FloorPhase => WitnessesLane
     PrimitiveRuntimeBodyPhase => WitnessesLane
+    BareReferenceAdmissionPhase => WitnessesLane
   }
 }
 
@@ -146,18 +149,18 @@ fn required_ci_phase_lane(p: RequiredCiPhase) -> RequiredCiLane {
 // list is declared and not enrolled -- representable on purpose, because that is what a deliberate
 // un-enrolment (a bankruptcy) looks like, and it must be a visible row edit here, not a silent host
 // edit. The per-run host join keeps the two from diverging silently in either direction.
-// NO BARE-REFERENCE ADMISSION PHASE. The whole-pool bare-reference obligation this arm carried
-// (`run_required_bare_reference_admission`, `admit_pool_bare_references`) was DELETED with the
-// whole-tree name census by the claim-route-on-demand-acquisition node after gunbc#17167: there is
-// no pool-wide bare judgment left to make, because a name outside an entry's declared import
-// closure is unbound where it is read. The arm is deleted rather than left declared-and-unenrolled
-// (the bankruptcy shape above is for an obligation that could come back); its discriminating
-// controls moved to `test.claim.run_verdict_exit_status_witness`'s demand-shape rows and the Rust
-// witnesses in `src/v1/stage0/tests/claim_route_reads_only_its_closure.rs`.
+// BareReferenceAdmissionPhase:
+// THE WHOLE-POOL BARE-REFERENCE OBLIGATION, judged on every required run. An entry resolve
+// judges only the files its closure reaches (#12419 decision comment 5857893764); the pool is
+// judged here, over the same per-file predicate, on the same process-shared index the floor
+// then prepares from -- so it adds no second pool reading. Its own phase rather than a line
+// inside the floor's preparation, because a phase is what the lane roster joins and the ran-set
+// check requires to have executed: removing or skipping it makes the witnesses lane refuse.
 data required_ci_phases: List<RequiredCiPhase> = [
   ParsePhase,
   PrimitiveRuntimeBodyPhase,
   GeneratedArtifactPhase,
+  BareReferenceAdmissionPhase,
   FloorPhase,
 ]
 
@@ -182,6 +185,7 @@ fn required_ci_phase_regenerates_artifacts(p: RequiredCiPhase) -> Bool {
     GeneratedArtifactPhase => true
     FloorPhase => false
     PrimitiveRuntimeBodyPhase => false
+    BareReferenceAdmissionPhase => false
   }
 }
 
