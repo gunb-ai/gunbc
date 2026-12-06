@@ -172,9 +172,10 @@ type CriterionReviewEvidence {
 // expected to disagree -- the goal reviewer approves while the fail-closed reviewer requests changes
 // -- and that is not a conflict to resolve but the reason they were separated: each answer keeps its
 // criterion's name. The aggregate rule: any changes-requested fails the segment and carries every
-// requesting criterion's reasons; else any cannot-judge, undecodable or unreadable verdict refuses it
-// (a criterion nobody could judge is not an approval); else any criterion still without a verdict
-// leaves it active if its reviewer runs and pending if not; only all-approved completes.
+// requesting criterion's reasons; else any cannot-judge, undecodable or unreadable verdict, or an
+// unobserved reviewer, refuses it (a criterion nobody could judge is not an approval); else any criterion
+// still without a verdict leaves it active if its reviewer runs and pending if not -- a reviewer that
+// ended without a verdict waits for them; else such an ending refuses it; only all-approved completes.
 type CriterionStanding
   = CriterionApproved { key: String, summary: String }
   | CriterionChangesRequested { key: String, reasons: List<ReviewReason> }
@@ -265,6 +266,22 @@ fn standing_is_running(s: CriterionStanding) -> Bool {
     CriterionAwaitingReviewer { key: _ } => false
   }
 }
+// A criterion that has not yet reached a terminal standing: its reviewer runs, or it has not been launched
+// (the round's cohort admission left it waiting). Its outcome is still to come.
+fn standing_is_unfinished(s: CriterionStanding) -> Bool {
+  match s {
+    CriterionApproved { key: _, summary: _ } => false
+    CriterionChangesRequested { key: _, reasons: _ } => false
+    CriterionCannotJudge { key: _, reason: _ } => false
+    CriterionUndecodable { key: _, reason: _ } => false
+    CriterionUnreadable { key: _, detail: _ } => false
+    CriterionReviewerRunning { key: _ } => true
+    CriterionReviewerExitedWithoutVerdict { key: _, exit_code: _ } => false
+    CriterionReviewerSignaledWithoutVerdict { key: _, signal: _ } => false
+    CriterionReviewerUnobserved { key: _, reason: _ } => false
+    CriterionAwaitingReviewer { key: _ } => true
+  }
+}
 fn standing_blocks(s: CriterionStanding) -> Bool {
   match s {
     CriterionApproved { key: _, summary: _ } => false
@@ -317,10 +334,52 @@ fn standing_ended_without_verdict(s: CriterionStanding) -> Bool {
 // whose verdict bytes could not be read keeps the operator's disposition -- exactly a candidate refusal.
 // Reuses the verification RefusalCauseClass -- no parallel taxonomy is minted.
 fn review_refusal_cause_class(standings: List<CriterionStanding>) -> RefusalCauseClass {
-  if count(standings) > 0 && any(standings, s => standing_ended_without_verdict(s: s)) && all(standings, s => standing_is_approved(s: s) || standing_ended_without_verdict(s: s)) {
+  if count(standings) > 0 && any(standings, s => standing_ended_without_verdict(s: s)) && count(review_refusal_withholding(standings: standings)) == 0 {
     RefusalCauseInfrastructure
   } else {
     RefusalCauseCandidate
+  }
+}
+
+// THE STANDINGS THAT WITHHOLD THE ENVIRONMENT CLASS: every criterion that neither approved nor ended
+// without a verdict. It is the one partition review_refusal_cause_class turns on, so the reason a re-run
+// is refused (review_rerun_refusal_reason) is read from the same set and cannot name a different cause.
+fn review_refusal_withholding(standings: List<CriterionStanding>) -> List<CriterionStanding> {
+  filter(standings, s => !standing_is_approved(s: s) && !standing_ended_without_verdict(s: s))
+}
+
+fn standing_spoke_about_the_candidate(s: CriterionStanding) -> Bool {
+  match s {
+    CriterionChangesRequested { key: _, reasons: _ } => true
+    CriterionCannotJudge { key: _, reason: _ } => true
+    _ => false
+  }
+}
+
+fn review_standings_listed(standings: List<CriterionStanding>) -> String {
+  join(map(standings, s => criterion_standing_text(s: s)), " · ")
+}
+
+// WHY A REVIEW RE-RUN IS NOT OWED, NAMED FROM THE STANDINGS THAT WITHHOLD THE ENVIRONMENT CLASS -- never a
+// fixed sentence. A reviewer that spoke about the candidate, a verdict or reviewer that could not be read,
+// and a criterion that has not finished are three different facts with three different next actions (the
+// operator decides; the operator inspects; the belt keeps owing the review), and an operator told "a
+// reviewer produced a verdict" when the blocker is an unlaunched criterion is told something false.
+fn review_rerun_refusal_reason(standings: List<CriterionStanding>) -> String {
+  let withholding = review_refusal_withholding(standings: standings)
+  let spoke = filter(withholding, s => standing_spoke_about_the_candidate(s: s))
+  let unfinished = filter(withholding, s => standing_is_unfinished(s: s))
+  let unread = filter(withholding, s => !standing_spoke_about_the_candidate(s: s) && !standing_is_unfinished(s: s))
+  if count(standings) == 0 {
+    "no review criteria are declared, so there is no review to re-run"
+  } else if count(withholding) == 0 {
+    "no reviewer ended without a verdict, so a re-run would re-ask nothing"
+  } else {
+    join(concat(concat(
+      if count(spoke) == 0 { [] as List<String> } else { [join(["a reviewer spoke about the candidate, so the operator decides and a re-run would only re-ask reviewers that already spoke: ", review_standings_listed(standings: spoke)], "")] },
+      if count(unread) == 0 { [] as List<String> } else { [join(["a verdict or reviewer could not be read, so the refusal cannot be classified as the environment's: ", review_standings_listed(standings: unread)], "")] }),
+      if count(unfinished) == 0 { [] as List<String> } else { [join(["the review is not finished -- ", to_string(value: count(unfinished)), " criterion(s) have not ended, and the belt owes them under the current round before any re-run is decided: ", review_standings_listed(standings: unfinished)], "")] }),
+      "; ")
   }
 }
 
@@ -501,18 +560,35 @@ fn review_reconcile(evidence: List<CriterionReviewEvidence>) -> ReviewReconcilia
 // join in gunbc.roadmap.roadmap_review_function is what makes that denominator exactly the plan's calls
 // (missing calls arrive here as CriterionAwaitingReviewer, never dropped), so production reaches this
 // fold only through that join. The evidence form above is kept for the goal audit's roster of one.
+//
+// A REVIEWER THAT ENDED WITHOUT A VERDICT DOES NOT SETTLE A REVIEW WHOSE OTHER CRITERIA HAVE NOT YET ENDED.
+// Refused is a settled state: the review obligation stops (roadmap_belt_obligation belt_segment_unsettled),
+// so no later sweep launches the criteria the round's cohort admission left WAITING, and the refusal is
+// classified over standings that never finished. An environment end alone decides nothing about the
+// refusal's class -- whether the review is re-runnable (review_refusal_cause_class) turns on what the
+// remaining criteria do -- so while any criterion is still running or awaiting its reviewer, a review
+// whose only blocks are environment ends stays Active/Pending and the belt keeps owing it. A block that
+// is NOT an environment end (cannot-judge, an undecodable or unreadable verdict, an unobserved reviewer)
+// already decides the class, so it refuses at once as before. srv1 lab
+// roadmap-diagnostic-empty-text-naming-closing-contract a6759d6959e607a4, 2026-12-05: 12 of 19 criteria
+// admitted, 7 reviewers ended at a 504/429 provider front, 5 approved, 7 never launched -- the review
+// refused at the first death, the 7 were never launched, and neither CONTINUE nor review resume could act.
 fn review_reconcile_standings(standings: List<CriterionStanding>) -> ReviewReconciliation {
   let text = join(map(standings, s => criterion_standing_text(s: s)), " · ")
   if count(standings) == 0 {
     ReviewReconciliation { state: WorkflowSegmentRefused, detail: "no review criteria are declared, so nothing can approve this head" }
   } else if any(standings, s => standing_is_changes(s: s)) {
     ReviewReconciliation { state: WorkflowSegmentFailed, detail: review_feedback_text(f: review_feedback_standings(standings: standings)) }
+  } else if any(standings, s => standing_blocks(s: s) && !standing_ended_without_verdict(s: s)) {
+    ReviewReconciliation { state: WorkflowSegmentRefused, detail: join(map(filter(standings, s => standing_blocks(s: s)), s => criterion_standing_text(s: s)), " · ") }
+  } else if any(standings, s => standing_is_running(s: s)) {
+    ReviewReconciliation { state: WorkflowSegmentActive, detail: text }
+  } else if any(standings, s => standing_is_unfinished(s: s)) {
+    ReviewReconciliation { state: WorkflowSegmentPending, detail: text }
   } else if any(standings, s => standing_blocks(s: s)) {
     ReviewReconciliation { state: WorkflowSegmentRefused, detail: join(map(filter(standings, s => standing_blocks(s: s)), s => criterion_standing_text(s: s)), " · ") }
   } else if all(standings, s => standing_is_approved(s: s)) {
     ReviewReconciliation { state: WorkflowSegmentComplete, detail: text }
-  } else if any(standings, s => standing_is_running(s: s)) {
-    ReviewReconciliation { state: WorkflowSegmentActive, detail: text }
   } else {
     ReviewReconciliation { state: WorkflowSegmentPending, detail: text }
   }

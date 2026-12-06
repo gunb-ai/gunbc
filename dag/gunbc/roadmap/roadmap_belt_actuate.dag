@@ -36,7 +36,7 @@ import gunbc.roadmap.roadmap_status { line_ticket, node_title }
 import gunbc.roadmap.roadmap_review_role {
   ReviewReceiptSource, ReviewReceiptAbsent, ReviewReceiptPresent, ReviewReceiptUnreadable,
   CriterionReviewEvidence, criterion_standing, criterion_standing_text, review_verdict_instruction,
-  CriterionApproved, CriterionStanding, review_refusal_cause_class,
+  CriterionApproved, CriterionStanding, review_refusal_cause_class, review_rerun_refusal_reason,
   review_carried_approval, review_round_indices_below,
 }
 import gunbc.roadmap.roadmap_review_function {
@@ -13242,9 +13242,12 @@ type BeltReviewResumeResult
 // round-0 records stay as the receipt) and re-running the shared review pass at the new round. It is the
 // route out of the srv1 all-218 state once the host toolchain is fixed. It re-runs ONLY a review the
 // classification says was refused by the ENVIRONMENT and is not yet spent (Owed) or is spent-but-operator-
-// driven (Exhausted): a review that produced a real verdict (OperatorOnly) is about the candidate and a
-// re-run would be the loop the manual-resume ruling refuses, and a review whose standing is Unreadable is
-// not touched -- the operator is told why rather than a reviewer being spent blindly.
+// driven (Exhausted). A review whose standings withhold the environment class (OperatorOnly) is not re-run,
+// and the refusal names those standings (review_rerun_refusal_reason): a reviewer that spoke about the
+// candidate (a re-run would be the loop the manual-resume ruling refuses), a verdict or reviewer that could
+// not be read, or criteria that have not ended and that the belt still owes under the current round. A
+// review whose standing is Unreadable is not touched -- the operator is told why rather than a reviewer
+// being spent blindly.
 // G4: the resume advances the review round (a write) before it reviews, so the gate is asked before either.
 fn belt_review_resume_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> BeltReviewResumeResult {
   match work_gate_admit_automatic_step(instance: instance, node_id: node_id, attempt_key: attempt_key) {
@@ -13258,8 +13261,9 @@ fn belt_review_resume_admitted(instance: HostDashboardInstance, admitted: Admitt
   match belt_review_head_of_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) {
     Absent =>
       BeltReviewResumeRefused { node_id: node_id, attempt_key: attempt_key, reason: "the review head could not be observed; nothing can be resumed under an unknown head" }
-    Present { value: head } =>
-      match belt_review_retry_standing_of_refused(instance: instance, node_id: nid, attempt_key: attempt_key) {
+    Present { value: head } => {
+      let reading = belt_review_refusal_reading(instance: instance, node_id: nid, attempt_key: attempt_key)
+      match belt_review_refusal_retry_standing(reading: reading) {
             RefusedRetryOwed { ordinal: _ } =>
               match belt_review_round_advance_and_review(instance: instance, admitted: admitted, node_id: nid, attempt_key: attempt_key, head: head) {
                 ReviewRoundAdvanced { round } => BeltReviewResumed { node_id: node_id, attempt_key: attempt_key, round: round, report: belt_review_report_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) }
@@ -13270,11 +13274,17 @@ fn belt_review_resume_admitted(instance: HostDashboardInstance, admitted: Admitt
                 ReviewRoundAdvanced { round } => BeltReviewResumed { node_id: node_id, attempt_key: attempt_key, round: round, report: belt_review_report_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key) }
                 ReviewRoundAdvanceRefused { reason } => BeltReviewResumeRefused { node_id: node_id, attempt_key: attempt_key, reason: reason }
               }
+            // The reason is read from the standings that withheld the environment class, never a fixed
+            // sentence: a criterion the belt has not yet launched is not "a reviewer that produced a verdict".
             RefusedRetryOperatorOnly =>
-              BeltReviewResumeRefused { node_id: node_id, attempt_key: attempt_key, reason: "the review was refused about the candidate (a reviewer produced a verdict), not by its environment; a re-run is not owed and would only re-run reviewers that already spoke" }
+              BeltReviewResumeRefused { node_id: node_id, attempt_key: attempt_key, reason: join(["the review is not an environment refusal a re-run is owed for, so no round is advanced: ", match reading {
+                BeltReviewRefusalJoined { round: _, standings } => review_rerun_refusal_reason(standings: standings)
+                BeltReviewRefusalUnreadable { reason } => reason
+              }], "") }
             RefusedRetryUnreadable { reason } =>
               BeltReviewResumeRefused { node_id: node_id, attempt_key: attempt_key, reason: join(["the review's refusal could not be classified to decide a re-run: ", reason], "") }
       }
+    }
   }
 }
 
@@ -13379,26 +13389,44 @@ fn belt_review_retry_standing(
   }
 }
 
-fn belt_review_retry_standing_of_refused(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> RefusedRetryStanding {
+// THE STANDINGS A REFUSED REVIEW IS CLASSIFIED OVER, at the current head, round and plan -- read ONCE, so
+// the operator resume can both classify the refusal and, when no re-run is owed, name from the SAME
+// standings what withholds it (review_rerun_refusal_reason). Every unreadable link is its own located reason.
+type BeltReviewRefusalReading
+  = BeltReviewRefusalJoined { round: Int, standings: List<CriterionStanding> }
+  | BeltReviewRefusalUnreadable { reason: String }
+
+fn belt_review_refusal_reading(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> BeltReviewRefusalReading {
   let worktree = dispatch_worktree_path_for_instance(instance: instance, node_id: node_id, attempt_key: attempt_key)
   match belt_worktree_head_observe(instance: instance, worktree: worktree) {
-    WorktreeHeadUnobserved { reason } => RefusedRetryUnreadable { reason: join(["the review head could not be observed to classify the refusal: ", reason], "") }
+    WorktreeHeadUnobserved { reason } => BeltReviewRefusalUnreadable { reason: join(["the review head could not be observed to classify the refusal: ", reason], "") }
     WorktreeHeadObserved { revision } => {
       let head = revision as String
       match belt_review_round_of_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head: head) {
-        ReviewRoundUnreadable { detail } => RefusedRetryUnreadable { reason: join(["the review round ledger could not be read to classify the refusal: ", detail], "") }
+        ReviewRoundUnreadable { detail } => BeltReviewRefusalUnreadable { reason: join(["the review round ledger could not be read to classify the refusal: ", detail], "") }
         ReviewRoundRead { round } =>
           match belt_review_plan_for_head(instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head, verification_detail: "") {
-            BeltReviewPlanRefused { reason } => RefusedRetryUnreadable { reason: join(["the review plan could not be built to classify the refusal: ", reason], "") }
+            BeltReviewPlanRefused { reason } => BeltReviewRefusalUnreadable { reason: join(["the review plan could not be built to classify the refusal: ", reason], "") }
             BeltReviewPlanned { plan } =>
               match review_join(plan: plan, observations: belt_review_observations(instance: instance, node_id: node_id, attempt_key: attempt_key, head_sha: head, plan: plan, round: round)) {
-                ReviewJoined { standings } => refused_retry_standing(class: review_refusal_cause_class(standings: standings), retries_recorded: round)
-                ReviewJoinRefused { cause } => RefusedRetryUnreadable { reason: join(["the review standings could not be joined to classify the refusal: ", review_join_refusal_text(r: cause)], "") }
+                ReviewJoined { standings } => BeltReviewRefusalJoined { round: round, standings: standings }
+                ReviewJoinRefused { cause } => BeltReviewRefusalUnreadable { reason: join(["the review standings could not be joined to classify the refusal: ", review_join_refusal_text(r: cause)], "") }
               }
           }
       }
     }
   }
+}
+
+fn belt_review_refusal_retry_standing(reading: BeltReviewRefusalReading) -> RefusedRetryStanding {
+  match reading {
+    BeltReviewRefusalJoined { round, standings } => refused_retry_standing(class: review_refusal_cause_class(standings: standings), retries_recorded: round)
+    BeltReviewRefusalUnreadable { reason } => RefusedRetryUnreadable { reason: reason }
+  }
+}
+
+fn belt_review_retry_standing_of_refused(instance: HostDashboardInstance, node_id: RoadmapNodeId, attempt_key: String) -> RefusedRetryStanding {
+  belt_review_refusal_retry_standing(reading: belt_review_refusal_reading(instance: instance, node_id: node_id, attempt_key: attempt_key))
 }
 
 // THE REPORT FOR ONE ATTEMPT'S CURRENT HEAD, for the operator entry and the board alike.
