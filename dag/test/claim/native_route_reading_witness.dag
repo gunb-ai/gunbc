@@ -649,7 +649,7 @@ data standing_of_record_stage_word: String = "eval"
 // candidate cause is excluded -- are INFERENCE, are labelled as inference wherever this campaign states them,
 // and require a separate check to be asserted. The absences themselves stand as measured facts.
 data standing_of_record_anchor: NonEmptyStr = not_recorded
-data standing_of_record_seq: Int = 23
+data standing_of_record_seq: Int = 24
 
 test fn witness_the_log_holds_executed_readings_and_is_recordable() -> Bool {
   all_recordable(rows: native_route_readings)
@@ -1319,6 +1319,50 @@ test fn witness_the_recorded_row_23_refused_at_eval_and_is_not_typed() -> Bool {
         && !reading_is_typed(r: r)
         && !planning_standing_is_typed(node: witness_node,
                                         rows: readings_for(node: witness_node, rows: native_route_readings))
+  }
+}
+
+// THE NULL RESULT, ENFORCED AS ARITHMETIC RATHER THAN PROSE. Reading 24 (tested 19980c596e5, the #17423
+// ambient-table deletion) produced driver-rows.jsonl BYTE-IDENTICAL to reading 23's. A claim can say that in
+// two halves, and both are needed: the SAME verdict artifact (otherwise nothing was compared) and a DIFFERENT
+// provenance on every axis that a reused compiler would have frozen (otherwise the sameness is a stale-binary
+// artifact, not a null result). The second half is the one that matters: identical verdicts from an identical
+// binary would be a measurement failure dressed as a finding, and this carrier has already been bitten by
+// identity fields that were quietly copied forward.
+test fn witness_the_recorded_row_24_is_a_null_result_measured_against_row_23() -> Bool {
+  match reading_at_seq(seq: 24, rows: native_route_readings) {
+    Absent => false
+    Present { value: r } =>
+      match reading_at_seq(seq: 23, rows: native_route_readings) {
+        Absent => false
+        Present { value: q } =>
+          count_identities(rows: r.identities) == 8
+            && r.driver_rows_bytes == 17920
+            && r.read_set_count == 168
+            && every_member_furthest(rows: r.identities, stage: StageEvaluated)
+            && every_member_verdict(rows: r.identities,
+                                    verbatim: "NativeTestRefused@NativeTestStageEval")
+            && no_member_has_a_located_refusal(rows: r.identities)
+            && all_members_credited(rows: r.identities, at_seq: r.seq)
+            && credited_to(rows: member_diagnostic_authorities, at_seq: 24,
+                           declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+                           ref: infer_facts_miss_constructor)
+            && credited_to(rows: member_diagnostic_authorities, at_seq: 24,
+                           declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+                           ref: infer_facts_miss_constructor)
+            && credited_to(rows: member_diagnostic_authorities, at_seq: 24,
+                           declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+                           ref: eval_diagnostic_constructor)
+            && !reading_is_typed(r: r)
+            // half one: the artifact that is claimed to be identical, and the read set it was taken over
+            && r.driver_rows_sha256 == q.driver_rows_sha256
+            && r.read_set_sha256 == q.read_set_sha256
+            // half two: everything a reused compiler would have frozen must actually differ
+            && r.tested_head != q.tested_head
+            && r.seed_binary_sha256 != q.seed_binary_sha256
+            && r.seed_build_slice_identity != q.seed_build_slice_identity
+            && r.emitted_closure_identity != q.emitted_closure_identity
+      }
   }
 }
 
