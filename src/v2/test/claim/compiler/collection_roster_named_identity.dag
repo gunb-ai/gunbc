@@ -67,7 +67,7 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // ---- THE REAL std CLOSURE, READ FROM DISK ---------------------------------
 // The one authority for what std.algebra declares is the file. A restated std.algebra cannot pass here.
 
-fn crni_source(path: String) -> String {
+fn crni_file_text(path: String) -> String {
   filesystem_read(path: path).content
 }
 
@@ -105,7 +105,7 @@ fn crni_peer_trees(paths: List<String>, acc: List<NormalizedTree>) -> Outcome<Li
       Accepted { value: acc, diagnostics: None }
     }
     Cons { head: path, tail: more } =>
-      match crni_normalized(text: crni_source(path: path), file: ^crni_peer) {
+      match crni_normalized(text: crni_file_text(path: path), file: ^crni_peer) {
         Rejected { diagnostics: r } => Rejected { diagnostics: r }
         Accepted { value: normalized, diagnostics: _ } =>
           crni_peer_trees(paths: more, acc: Cons { head: normalized, tail: acc })
@@ -118,62 +118,48 @@ fn crni_peer_trees(paths: List<String>, acc: List<NormalizedTree>) -> Outcome<Li
 // fork resolved by the import-cut ruling A1: one size authority, and the arity family keeps its own
 // name (`count_equal`). `std.algebra.count` is therefore NOT a roster path, which is its own claim below.
 
-fn crni_head(heading: Symbol) -> String {
+fn crni_qualified_source(heading: Symbol) -> String {
   if heading == ^fold {
-    "fold"
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> Int {\n  std.algebra.fold(xs, 0, fn(a, x) { a + x })\n}\n"
   } else if heading == ^map {
-    "map"
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  std.algebra.map(xs, fn(x) { x + 1 })\n}\n"
   } else if heading == ^all {
-    "all"
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> Bool {\n  std.algebra.all(xs, fn(x) { x > 0 })\n}\n"
   } else if heading == ^filter {
-    "filter"
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  std.algebra.filter(xs, fn(x) { x > 0 })\n}\n"
   } else if heading == ^any {
-    "any"
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> Bool {\n  std.algebra.any(xs, fn(x) { x > 0 })\n}\n"
   } else if heading == ^concat {
-    "concat"
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  std.algebra.concat(xs, xs)\n}\n"
   } else if heading == ^count {
-    "count"
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> Int {\n  std.algebra.count(xs)\n}\n"
+  } else if heading == ^length {
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> Int {\n  std.algebra.length(xs)\n}\n"
   } else {
-    "length"
+    ""
   }
 }
 
-fn crni_call(heading: Symbol, head_text: String) -> String {
+fn crni_bare_source(heading: Symbol) -> String {
   if heading == ^fold {
-    head_text + "(xs, 0, fn(a, x) { a + x })"
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> Int {\n  fold(xs, 0, fn(a, x) { a + x })\n}\n"
   } else if heading == ^map {
-    head_text + "(xs, fn(x) { x + 1 })"
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  map(xs, fn(x) { x + 1 })\n}\n"
   } else if heading == ^all {
-    head_text + "(xs, fn(x) { x > 0 })"
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> Bool {\n  all(xs, fn(x) { x > 0 })\n}\n"
   } else if heading == ^filter {
-    head_text + "(xs, fn(x) { x > 0 })"
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  filter(xs, fn(x) { x > 0 })\n}\n"
   } else if heading == ^any {
-    head_text + "(xs, fn(x) { x > 0 })"
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> Bool {\n  any(xs, fn(x) { x > 0 })\n}\n"
   } else if heading == ^concat {
-    head_text + "(xs, xs)"
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  concat(xs, xs)\n}\n"
+  } else if heading == ^count {
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> Int {\n  count(xs)\n}\n"
+  } else if heading == ^length {
+    "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> Int {\n  length(xs)\n}\n"
   } else {
-    head_text + "(xs)"
+    ""
   }
-}
-
-fn crni_ret(heading: Symbol) -> String {
-  if heading == ^fold || heading == ^count || heading == ^length {
-    "Int"
-  } else if heading == ^all || heading == ^any {
-    "Bool"
-  } else {
-    "List<Int>"
-  }
-}
-
-fn crni_program(heading: Symbol, qualified: Bool) -> String {
-  let head_text = if qualified {
-    "std.algebra." + crni_head(heading: heading)
-  } else {
-    crni_head(heading: heading)
-  }
-  "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> " + crni_ret(heading: heading)
-    + " {\n  " + crni_call(heading: heading, head_text: head_text) + "\n}\n"
 }
 
 // ---- THE RESOLVE ROUTE ----------------------------------------------------
@@ -249,12 +235,20 @@ fn crni_identity(p_src: String) -> String {
   }
 }
 
+fn crni_source(heading: Symbol, qualified: Bool) -> String {
+  if qualified {
+    crni_qualified_source(heading: heading)
+  } else {
+    crni_bare_source(heading: heading)
+  }
+}
+
 fn crni_head_reason(heading: Symbol, qualified: Bool) -> Symbol {
-  crni_reason(p_src: crni_program(heading: heading, qualified: qualified))
+  crni_reason(p_src: crni_source(heading: heading, qualified: qualified))
 }
 
 fn crni_head_identity(heading: Symbol, qualified: Bool) -> String {
-  crni_identity(p_src: crni_program(heading: heading, qualified: qualified))
+  crni_identity(p_src: crni_source(heading: heading, qualified: qualified))
 }
 
 // ---- THE SEVEN QUALIFIED IDENTITIES --------------------------------------
