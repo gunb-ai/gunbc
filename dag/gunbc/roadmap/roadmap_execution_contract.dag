@@ -1,12 +1,13 @@
 module gunbc.roadmap.roadmap_execution_contract
 
-import std.types { String, NonEmptyStr, List, FilePath, Bool }
+import std.types { String, NonEmptyStr, List, FilePath, Bool, Int }
 import std.optional { Present, Absent }
 import std.roster_frontier { FrontierRow, frontier_row_decl }
 import std.dissolution { unbound_dissolution }
 import std.decl_ref { decl_ref }
 import gunbc.ensure { EnsurePolicy }
 import gunbc.instruments.claim_operand { ClaimOperand, ClaimOperandUnnameable, claim_identity_operand }
+import gunbc.target_invocation { ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_verdict_of_exit }
 import extdeps.languages.json.emit {
   JsonValue,
   json_kv,
@@ -604,6 +605,54 @@ fn modeled_validation_command_wire(command: ModeledValidationCommand) -> String 
     concat([command.program as String], command.args),
     " ",
   )
+}
+
+// WHAT A VALIDATION COMMAND'S EXIT STATUS SAYS, READ IN THE VOCABULARY OF THE COMMAND THIS MODULE BUILT.
+//
+// An exit status is not self-describing: it means what the program that returned it declares it to mean, and
+// validation_operation_command above is the one place that decides which program a validation runs. So the
+// reading lives beside it. Two of the four commands speak the claim route's vocabulary -- a GunbcClaimValidation
+// runs `gunbc test`, and a ClosingContractAuthoringValidation runs the closing-contract driver, whose process
+// entry (gunbc.roadmap.roadmap_closing_contract_authoring closing_contract_authoring_exit) declares the same
+// three terminations -- so their status is decoded by the route's own inverse, gunbc.target_invocation
+// claim_route_verdict_of_exit, never by a second table: 0 held, 1 an observation that did not hold, 2 no
+// observation. A status that vocabulary never produces (a signal, a spawn failure) decodes to nothing, which is
+// itself the absence of an observation. The cargo commands' statuses are not modeled beyond zero and nonzero,
+// and they keep that two-valued reading: an unmodeled cargo status is not promoted to a refusal it never said.
+//
+// WHY THIS IS THREE-VALUED (gunbc.design_argument::fail_closed). The Verify step used to record every nonzero
+// status as a failed verdict, which folded "the runner refused to look" into "the candidate is wrong": a lab
+// binary built from another build slice refuses every witness as StaleBinary (exit 2), and each refusal was
+// charged to the candidate as a failure. Unobserved is neither a pass nor a failure.
+type ValidationCommandExitReading
+  = ValidationCommandExitHeld
+  | ValidationCommandExitDidNotHold
+  | ValidationCommandExitUnobserved
+
+fn claim_route_exit_reading(exit_code: Int) -> ValidationCommandExitReading {
+  match claim_route_verdict_of_exit(code: exit_code) {
+    Present { value: v } =>
+      match v {
+        ClaimHeld => ValidationCommandExitHeld
+        ClaimDidNotHold => ValidationCommandExitDidNotHold
+        ClaimUnobserved => ValidationCommandExitUnobserved
+      }
+    Absent => ValidationCommandExitUnobserved
+  }
+}
+
+fn validation_command_exit_reading(
+  validation: ValidationOperation,
+  exit_code: Int,
+) -> ValidationCommandExitReading {
+  match validation {
+    GunbcClaimValidation { entry: _, function: _ } => claim_route_exit_reading(exit_code: exit_code)
+    ClosingContractAuthoringValidation { target: _ } => claim_route_exit_reading(exit_code: exit_code)
+    CargoTestValidation { filter: _ } =>
+      if exit_code == 0 { ValidationCommandExitHeld } else { ValidationCommandExitDidNotHold }
+    CargoFmtValidation =>
+      if exit_code == 0 { ValidationCommandExitHeld } else { ValidationCommandExitDidNotHold }
+  }
 }
 
 fn execution_contract_validation_summary(

@@ -12,6 +12,7 @@ import gunbc.roadmap.roadmap_closing_contract_authoring {
   ClosingContractWitnessPassed,
   ClosingContractWitnessResolveRefused,
   ClosingContractWitnessRefused,
+  ClosingContractWitnessUnobserved,
   ClosingContractRunner,
   ClosingContractRunnerResolved,
   ClosingContractRunnerUnavailable,
@@ -136,6 +137,7 @@ test fn a_planted_witness_that_resolves_and_passes_executes_green() -> Bool {
                 && (function as String) == "planted_pass_holds"
             ClosingContractWitnessResolveRefused { entry: _, function: _, exit_code: _, detail: _ } => false
             ClosingContractWitnessRefused { entry: _, function: _, exit_code: _, detail: _ } => false
+            ClosingContractWitnessUnobserved { entry: _, function: _, exit_code: _, detail: _ } => false
           }
         }
       }
@@ -159,6 +161,7 @@ test fn a_planted_witness_with_unresolvable_imports_refuses_as_resolve() -> Bool
                 && string_contains(s: detail, pattern: "not found in module")
             ClosingContractWitnessPassed { entry: _, function: _ } => false
             ClosingContractWitnessRefused { entry: _, function: _, exit_code: _, detail: _ } => false
+            ClosingContractWitnessUnobserved { entry: _, function: _, exit_code: _, detail: _ } => false
           }
         }
       }
@@ -182,6 +185,7 @@ test fn a_planted_witness_whose_arm_fails_refuses_as_failed() -> Bool {
                 && string_contains(s: detail, pattern: "FAIL planted_failing_holds")
             ClosingContractWitnessPassed { entry: _, function: _ } => false
             ClosingContractWitnessResolveRefused { entry: _, function: _, exit_code: _, detail: _ } => false
+            ClosingContractWitnessUnobserved { entry: _, function: _, exit_code: _, detail: _ } => false
           }
         }
       }
