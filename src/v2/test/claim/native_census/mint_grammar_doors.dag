@@ -17,15 +17,16 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 //
 // TIER (operator msg rework, 2026-12-05): this module is a claim-route TYPECHECKED witness (parsed). It
 // drives the same resolve code the n7 reading uses, but its execution witness is the native pair on
-// v2.test.claim.native_census.ambient_kernel_binding (pick-literal atoms cross the same mint door there,
-// keyword constants the same lex-class door), not any run of this module.
+// v2.test.claim.native_census.ambient_deletion_pair (the measure atoms and keyword constants cross
+// the mint and lex-class doors there, carried in the selected module), not any run of this module.
 //
 // The census reading above witnesses the doors inside the production module reading. These witnesses
 // drive resolve_with_admission directly over a hand-admitted module root (the admission_fail_closed
 // pattern -- through the real admission door, never cast past it), so each admitted population runs
-// through the SAME resolve code path the n7 reading uses: the fold iteration measure, the loop bound
-// measure and the pick-literal atoms are accepted as the language model's own mints, the keyword
-// constants as lex token classes, and an atom that is neither still refuses as unbound. The
+// through the SAME resolve code path the n7 reading uses: the fold iteration measure and the loop
+// bound measure are accepted as the language model's own mints, the keyword constants as lex token
+// classes, the RAW pick-literal spellings are NOT mints and refuse (review fix 1), and an atom that
+// is neither still refuses as unbound. The
 // fold-identity acceptance is cited parsed until the native route reaches it (manager msg_944e5f2f).
 
 fn mint_probe_atom(sym: Symbol) -> Node {
@@ -85,9 +86,16 @@ test fn loop_measure_atom_is_a_mint_not_a_name() -> Bool {
   mint_probe_accepted(sym: ^dag_loop_measure_sym)
 }
 
-// GREEN (mint door): the pick-literal atoms the target model's binding-ref arm reads.
-test fn pick_literal_atoms_are_mints_not_names() -> Bool {
-  mint_probe_accepted(sym: ^dag_pick_lit_one) && mint_probe_accepted(sym: ^dag_pick_lit_two)
+// RED (mint door, review fix 1): the RAW pick-literal spellings are NOT resolution mints. The atoms
+// v2.program.dag mints are read by identity downstream (target_model) and never enter resolution;
+// carrying the spellings here would recast an authored declaration named dag_pick_lit_one as
+// ResolvedToKernelSymbol (resolved_reference_identity tests the path's last segment against the
+// canonical set this map feeds) and admit a bare authored dag_pick_lit_one by spelling -- a bare-name
+// binder by text, barred by the operator's 2026-12-06 import-cut ruling. They refuse like any name
+// no binder answers. (The BINDING halves, dag_binding_pick_lit_one/two, are the base row's own mints
+// and stay admitted -- see ambient_kernel_binding, whose pick-literal rows cross the door there.)
+test fn pick_literal_spellings_are_not_mints() -> Bool {
+  !mint_probe_accepted(sym: ^dag_pick_lit_one) && !mint_probe_accepted(sym: ^dag_pick_lit_two)
 }
 
 // GREEN (grammar door): the keyword constants are classes of the lex rules, not names.
