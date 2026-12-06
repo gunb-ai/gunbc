@@ -24,7 +24,7 @@ import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptEvidence, Workfl
 import gunbc.roadmap.roadmap_workflow_command { WorkflowModeledStateObserved }
 import gunbc.roadmap.roadmap_verification_receipt { VerificationSubjectUnobserved, SelectionAbsent, VerificationReceiptAbsent }
 import gunbc.roadmap.roadmap_publish { PublicationSubjectUnobserved, ReceiptSourceAbsent }
-import gunbc.roadmap.roadmap_submission { CaptureAbsent }
+import gunbc.roadmap.roadmap_submission { CaptureNotAttempted }
 import gunbc.roadmap.roadmap_fanin { IntegrationReceiptAbsent }
 import gunbc.roadmap.roadmap_review_function { review_report_absent }
 import gunbc.roadmap.roadmap_session_placement { SessionPlacementAbsent }
@@ -211,7 +211,7 @@ fn lab_pending_line() -> String {
 data malformed_pending_line: String = "{\"type\": \"turn.request_pending\", \"cause_class\": \"upstream_busy\", \"since_epoch_seconds\": 1796432008, \"resumable\": true, \"interrupted_calls\": []}"
 
 // Everything but the provider stream is supplied: this interface is the provider's standing, and the fields
-// beside it (no head, no capture, no receipts) only keep the later segments unsettled.
+// beside it (no head, the commit step not yet run for this attempt, no receipts) are the lab attempts' state.
 fn standing_evidence(stream: BeltAttemptProviderStream, exit_code: Int) -> WorkflowAttemptEvidence {
   WorkflowAttemptEvidence {
     node_id: standing_node,
@@ -234,7 +234,7 @@ fn standing_evidence(stream: BeltAttemptProviderStream, exit_code: Int) -> Workf
     verification_source: VerificationReceiptAbsent,
     publication_subject: PublicationSubjectUnobserved { reason: "this fixture has no attempt head" },
     publication_source: ReceiptSourceAbsent,
-    submission_capture: CaptureAbsent,
+    submission_capture: CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" },
     integration: IntegrationReceiptAbsent,
     review: review_report_absent(reason: "this fixture has no attempt head"),
     goal_audit: [],
