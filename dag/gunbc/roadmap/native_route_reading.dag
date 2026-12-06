@@ -39,16 +39,27 @@ type ReadingBasis
   = ExecutedNativeRun
   | ProbePatchRun { patch_identity: NonEmptyStr }
 
-// THE FOUR STAGES A MEMBER CAN REACH, named as the item names them, plus one arm for "the driver produced
+// THE STAGES A MEMBER CAN REACH, named as the item names them, plus one arm for "the driver produced
 // no row for this member at all" -- which is a different fact from "the member refused at ingest" and must
 // never be folded into it: a run that died building the emitted crate located no stage, and reading that
 // as ingest is how a failure gets reported as progress.
+//
+// StageEvaluated IS NOT DECORATION -- IT IS WHAT READING 23 MEASURED AND THIS TYPE COULD NOT SAY. At
+// 8a1eb7fa4e1f (run /session-home/n7-runs/2026-12-06-native-seven-at-8a1eb7fa4e1) the wall left resolve for
+// the first time: all eight members crossed resolve AND infer and refused inside EVAL -- six with
+// eval_rejected_runtime_binding_lookup_miss, two with infer_facts_lookup_miss on an infer stage that the
+// run reached before eval. The campaign's convention, stated in the witness, is that `furthest` NAMES THE
+// STAGE CARRYING THE DIAGNOSTIC; with no eval arm there were only two ways to record that, both false: say
+// StageInferred for members whose diagnostic came from a later stage, or say StageInferred for all eight and
+// let the stage-only typed gate call a run whose every verdict was a refusal TYPED. The ladder grows at the
+// top only, so no value any earlier row recorded changes meaning.
 type MeasurementStage
   = StageNotReached
   | StageIngest
   | StageLowered
   | StageResolved
   | StageInferred
+  | StageEvaluated
 
 fn measurement_stage_word(s: MeasurementStage) -> String {
   match s {
@@ -57,6 +68,7 @@ fn measurement_stage_word(s: MeasurementStage) -> String {
     StageLowered => "lower"
     StageResolved => "resolve"
     StageInferred => "infer"
+    StageEvaluated => "eval"
   }
 }
 
@@ -67,6 +79,7 @@ fn stage_rank(s: MeasurementStage) -> Int {
     StageLowered => 2
     StageResolved => 3
     StageInferred => 4
+    StageEvaluated => 5
   }
 }
 
@@ -225,28 +238,85 @@ fn identities_all_named(rows: List<IdentityStanding>) -> Bool {
   }
 }
 
-// THE TYPED GATE, SAID EXACTLY: a reading is typed when EVERY member of the label reached infer. Anything
-// else -- including a single member that refused at resolve -- is not typed, and the node's handback is
-// "every member of the target typed", so the universal is the only acceptable answer.
+// THE TYPED GATE, SAID EXACTLY: a member is TYPED when it GOT THROUGH INFERENCE, and a reading is typed only
+// when EVERY member is. Two facts establish that, and nothing else does:
+//   (a) the member's recorded stage is RANKED PAST infer -- infer completed and the refusal sits later, which
+//       is reading 23's shape for six members that refused in eval; or
+//   (b) the member's verdict is one of the lane's PASSING verdicts: it ran and said true, so it can have
+//       refused nothing. This is ADMISSION, a separate fact from how far the ladder says the member got, and
+//       the two are no longer conflated.
+// A member whose furthest IS infer refused IN infer, so it is not typed; that is why the old arm was
+// `furthest == StageInferred` rather than a rank test, and why widening the ladder without fixing the gate
+// would have been the bug: with all eight members recorded at infer and every verdict a refusal, the old
+// stage-only equality read the row as TYPED and would have flipped the node's planning standing to
+// EveryMemberTyped on a run that admitted nothing. The node's handback is "every member of the target
+// typed", so the universal is the only acceptable answer, and the witness claim
+// witness_a_row_of_infer_ranked_refusals_never_reads_as_typed keeps the false reading from coming back.
 fn reading_is_typed(r: NativeRouteReading) -> Bool {
   match r.identities.first() {
     Absent => false
-    Present { value: _ } => all_reached_infer(rows: r.identities)
+    Present { value: _ } => every_member_typed(rows: r.identities)
   }
 }
 
-fn all_reached_infer(rows: List<IdentityStanding>) -> Bool {
+fn every_member_typed(rows: List<IdentityStanding>) -> Bool {
   match rows.first() {
     Absent => true
-    Present { value: i } => match i.furthest {
-      StageInferred => all_reached_infer(rows: rows.skip(n: 1))
-      _ => false
+    Present { value: i } => match member_is_typed(i: i) {
+      true => every_member_typed(rows: rows.skip(n: 1))
+      false => false
     }
   }
 }
 
+fn member_is_typed(i: IdentityStanding) -> Bool {
+  match stage_rank(s: i.furthest) > stage_rank(s: StageInferred) {
+    true => true
+    false => verdict_is_pass(verbatim: i.verdict)
+  }
+}
+
+// THE PASSING SPELLINGS COME FROM THE LANE'S OWN CLOSED VOCABULARY, NOT FROM THIS FILE'S IMAGINATION.
+// src/v2/compiler/native_test_vocabulary.dag:52 declares
+//   type NativeTestVerdict = NativeTestPassed | NativeTestReturnedFalse | NativeTestReturnedOther
+//                          | NativeTestRefused { stage: NativeTestStage, diagnostics: NonEmptyDiagnostics }
+// and ONLY NativeTestPassed is a pass: NativeTestReturnedFalse and NativeTestReturnedOther mean the test ran
+// and did not say true, and "EmittedCompilerBuildFailed(...)" is a campaign string about a build, never a
+// lane verdict. IdentityStanding.verdict is a free NonEmptyStr that this campaign writes as
+// "<Variant>@<Stage>", so the test is an EXACT-MATCH ALLOW-LIST over NativeTestPassed plus its four
+// stage-qualified spellings, from NativeTestStage at the same module :34 = Context | Prepare | Entry | Eval.
+// FAIL-CLOSED BY CONSTRUCTION: any other text -- a refusal, a returned-not-true, a build failure, a stage
+// name the vocabulary has not minted yet, a coinage like the one this file used to carry in its fixture --
+// is NOT a pass, so an unrecognised verdict can never be read as typed.
+fn verdict_is_pass(verbatim: String) -> Bool {
+  verdict_in_list(rows: passed_verdict_spellings(), verbatim: verbatim)
+}
+
+fn passed_verdict_spellings() -> List<String> {
+  [
+    "NativeTestPassed",
+    "NativeTestPassed@NativeTestStageContext",
+    "NativeTestPassed@NativeTestStagePrepare",
+    "NativeTestPassed@NativeTestStageEntry",
+    "NativeTestPassed@NativeTestStageEval",
+  ]
+}
+
+fn verdict_in_list(rows: List<String>, verbatim: String) -> Bool {
+  match rows.first() {
+    Absent => false
+    Present { value: head } => match head == verbatim {
+      true => true
+      false => verdict_in_list(rows: rows.skip(n: 1), verbatim: verbatim)
+    }
+  }
+}
+
+// The accumulator SEEDS AT THE LATTICE TOP, and the top moved when StageEvaluated was added: seeding at
+// StageInferred would report a row whose members are all at eval as having reached "infer" -- a stage word
+// that row never earned, and exactly the fabrication this carrier exists to prevent.
 fn earliest_member_stage(rows: List<IdentityStanding>) -> MeasurementStage {
-  earliest_member_stage_step(rows: rows, acc: StageInferred)
+  earliest_member_stage_step(rows: rows, acc: StageEvaluated)
 }
 
 fn earliest_member_stage_step(rows: List<IdentityStanding>, acc: MeasurementStage) -> MeasurementStage {

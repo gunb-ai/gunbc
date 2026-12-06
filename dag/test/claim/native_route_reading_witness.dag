@@ -12,6 +12,7 @@ import gunbc.roadmap.native_route_reading {
   MeasurementStage,
   NoReadings,
   RefusedBeforeInfer,
+  StageEvaluated,
   StageInferred,
   StageLowered,
   StageResolved,
@@ -21,7 +22,10 @@ import gunbc.roadmap.native_route_reading {
   SeedBinarySha256,
   SeedBuildSliceIdentity,
   derived_field_count,
+  earliest_member_stage,
   first_located_anchor,
+  measurement_stage_word,
+  stage_rank,
   host_envelope,
   host_envelope_source,
   is_main_line,
@@ -200,13 +204,96 @@ fn with_identities(r: NativeRouteReading, rows: List<IdentityStanding>) -> Nativ
   }
 }
 
+// CORRECTED 2026-12-06 with the gate widening: this fixture used to say
+// "NativeTestAdmitted@NativeTestStageInfer", a spelling the lane CANNOT PRODUCE -- its verdict vocabulary is
+// NativeTestPassed | NativeTestReturnedFalse | NativeTestReturnedOther | NativeTestRefused at
+// src/v2/compiler/native_test_vocabulary.dag:52, and its stage vocabulary has no Infer arm. The fail-closed
+// pass test in the carrier rejects the coinage, which is the fixture's fault and not the gate's. The member
+// now carries the lane's real passing verdict, so this fixture exercises arm (b) of the gate: a member that
+// stopped at infer but admits nothing else, and is typed because it PASSED.
 fn typed_member(i: IdentityStanding) -> IdentityStanding {
   IdentityStanding {
     member_module: i.member_module,
     declaration: i.declaration,
     furthest: StageInferred,
-    verdict: "NativeTestAdmitted@NativeTestStageInfer" as NonEmptyStr,
+    verdict: "NativeTestPassed@NativeTestStageEval" as NonEmptyStr,
     first_refusal: Absent,
+  }
+}
+
+// A MEMBER AT A GIVEN STAGE CARRYING A GIVEN VERDICT -- the two facts the widened gate reads, settable
+// independently, so a fixture can express the shapes the old gate could not tell apart.
+fn member_at(i: IdentityStanding, stage: MeasurementStage, verdict: NonEmptyStr) -> IdentityStanding {
+  IdentityStanding {
+    member_module: i.member_module,
+    declaration: i.declaration,
+    furthest: stage,
+    verdict: verdict,
+    first_refusal: Absent,
+  }
+}
+
+// THE SHAPE READING 23 ACTUALLY PRODUCED: the first `eval_members` members refused in eval (they had
+// already crossed infer), the rest refused IN infer. Both halves carry refusal verdicts, so admission says
+// no to every member while the ladder says the first half got through inference.
+fn reading23_shape_identities(rows: List<IdentityStanding>, eval_members: Int) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => match eval_members > 0 {
+      true => list_snoc_item(
+        xs: reading23_shape_identities(rows: rows.skip(n: 1), eval_members: eval_members - 1),
+        item: member_at(i: i, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr),
+      )
+      false => list_snoc_item(
+        xs: reading23_shape_identities(rows: rows.skip(n: 1), eval_members: 0),
+        item: member_at(i: i, stage: StageInferred, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr),
+      )
+    }
+  }
+}
+
+fn all_members_at(rows: List<IdentityStanding>, stage: MeasurementStage, verdict: NonEmptyStr) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_snoc_item(xs: all_members_at(rows: rows.skip(n: 1), stage: stage, verdict: verdict), item: member_at(i: i, stage: stage, verdict: verdict))
+  }
+}
+
+fn every_member_ranked_at_or_below(rows: List<IdentityStanding>, bound: MeasurementStage) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: i } => match stage_rank(s: i.furthest) > stage_rank(s: bound) {
+      true => false
+      false => every_member_ranked_at_or_below(rows: rows.skip(n: 1), bound: bound)
+    }
+  }
+}
+
+// EVERY RECORDED ROW BELOW `bound` must answer the same way it answered before the ladder widened. The rows
+// are DATA, so the claim asks the log rather than trusting a reading of it.
+fn every_row_below_stays_untyped(rows: List<NativeRouteReading>, bound: Int) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: r } => match r.seq < bound {
+      true => match reading_is_typed(r: r) {
+        true => false
+        false => every_row_below_stays_untyped(rows: rows.skip(n: 1), bound: bound)
+      }
+      false => every_row_below_stays_untyped(rows: rows.skip(n: 1), bound: bound)
+    }
+  }
+}
+
+fn every_row_below_member_ranked_at_or_below(rows: List<NativeRouteReading>, bound: Int, limit: MeasurementStage) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: r } => match r.seq < bound {
+      true => match every_member_ranked_at_or_below(rows: r.identities, bound: limit) {
+        true => every_row_below_member_ranked_at_or_below(rows: rows.skip(n: 1), bound: bound, limit: limit)
+        false => false
+      }
+      false => every_row_below_member_ranked_at_or_below(rows: rows.skip(n: 1), bound: bound, limit: limit)
+    }
   }
 }
 
@@ -974,3 +1061,68 @@ test fn witness_the_disclosure_floor_refuses_thin_or_repeated_disclosure() -> Bo
     && !row_discloses_its_derived_fields(r: pinned_short)
 }
 
+// THE FOUR CLAIMS THAT MAKE THE WIDENING SAFE, AND THE TWO THAT MAKE IT MEANINGFUL. The gate used to be a
+// single equality against StageInferred. Widening the ladder without these would let a row of pure refusals
+// read as typed; these four are the reason the widening is allowed at all. Each was checked to be able to
+// GO RED: against the pre-widening gate the first one is red (an all-infer row of refusals read typed), and
+// against a gate that had been widened naively the second is red.
+
+// (1) THE SHAPE THAT FOOLED THE OLD GATE. Eight members all recorded at infer, every verdict a refusal: the
+// pre-widening equality called this TYPED, which is how a run that admitted nothing would have been reported
+// as the stage-0 handback condition. A member that refused IN infer has not got through inference.
+test fn witness_a_row_of_infer_ranked_refusals_never_reads_as_typed() -> Bool {
+  let real = latest_witness_row()
+  let all_infer_refused = with_identities(r: real, rows: all_members_at(rows: real.identities, stage: StageInferred, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr))
+  !reading_is_typed(r: all_infer_refused)
+}
+
+// (2) THE SHAPE READING 23 MEASURED: six refused in eval, two in infer, all eight verdicts refusals. The two
+// infer-stage refusals hold the row back, and correctly so -- they did not get through inference. This is
+// the row whose prose this campaign wrote, so the gate and the record agree about it.
+test fn witness_a_mixed_row_like_reading_23_is_not_typed() -> Bool {
+  let real = latest_witness_row()
+  let mixed = with_identities(r: real, rows: reading23_shape_identities(rows: real.identities, eval_members: 6))
+  !reading_is_typed(r: mixed)
+}
+
+// (3) THE CONTROL THAT MUST GO GREEN: every member past infer, all verdicts refusals, reads TYPED. They
+// typed and failed later; admission is its own field and the gate does not steal it.
+test fn witness_a_row_refusing_only_past_infer_reads_typed() -> Bool {
+  let real = latest_witness_row()
+  let all_eval_refused = with_identities(r: real, rows: all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr))
+  reading_is_typed(r: all_eval_refused)
+}
+
+// (4) NOTHING ALREADY RECORDED FLIPS. No row before 23 has any member ranked past resolve, so under the
+// widened gate each still reads untyped, exactly as it reads today. Both halves are asked of the LOG: the
+// rank fact and the standing fact. If someone later records a pre-23 row with a member past resolve, or a
+// pre-23 row that reads typed, this reds and the claim's premise is exposed rather than remembered.
+test fn witness_no_recorded_row_before_the_widening_flips() -> Bool {
+  every_row_below_member_ranked_at_or_below(rows: native_route_readings, bound: 23, limit: StageResolved)
+    && every_row_below_stays_untyped(rows: native_route_readings, bound: 23)
+}
+
+// (5) THE PASS TEST IS AN ALLOW-LIST, NOT A REFUSAL TEST. Every non-refusal spelling that is NOT the lane's
+// passing verdict must fail, and the passing one must hold. Without this, "not a refusal" would quietly
+// become "pass" and a build-failure string would read as typed.
+test fn witness_only_the_lane_passing_verdict_reads_as_typed() -> Bool {
+  let real = latest_witness_row()
+  let at_resolve = with_identities(r: real, rows: all_members_at(rows: real.identities, stage: StageResolved, verdict: "NativeTestPassed@NativeTestStageEval" as NonEmptyStr))
+  let returned_false = with_identities(r: real, rows: all_members_at(rows: real.identities, stage: StageResolved, verdict: "NativeTestReturnedFalse@NativeTestStageEval" as NonEmptyStr))
+  let returned_other = with_identities(r: real, rows: all_members_at(rows: real.identities, stage: StageResolved, verdict: "NativeTestReturnedOther@NativeTestStageEval" as NonEmptyStr))
+  let build_failed = with_identities(r: real, rows: all_members_at(rows: real.identities, stage: StageResolved, verdict: "EmittedCompilerBuildFailed(error[E0308])" as NonEmptyStr))
+  let unknown_stage = with_identities(r: real, rows: all_members_at(rows: real.identities, stage: StageResolved, verdict: "NativeTestPassed@NativeTestStageTomorrow" as NonEmptyStr))
+  reading_is_typed(r: at_resolve)
+    && !reading_is_typed(r: returned_false)
+    && !reading_is_typed(r: returned_other)
+    && !reading_is_typed(r: build_failed)
+    && !reading_is_typed(r: unknown_stage)
+}
+
+// (6) THE NEW ARM IS RANKED, ORDERED AND WOBBLE-FREE: eval sits strictly above infer, its planning word is
+// "eval" (the word the planning prose is checked against), and the min-fold no longer caps at infer.
+test fn witness_the_eval_arm_is_ranked_past_infer_and_words_eval() -> Bool {
+  stage_rank(s: StageEvaluated) > stage_rank(s: StageInferred)
+    && measurement_stage_word(s: StageEvaluated) == "eval"
+    && earliest_member_stage(rows: []) == StageEvaluated
+}
