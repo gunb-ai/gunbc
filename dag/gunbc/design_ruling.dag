@@ -1698,6 +1698,7 @@ fn design_rulings() -> List<DesignRuling> {
     restricted_compile_concurrent_builds_operator_approved_2026_12_04,
     restricted_compile_source_subject_record_operator_approved_2026_12_05,
     restricted_compile_provisional_measurement_limits_2026_12_05,
+    restricted_compile_final_limits_at_eight_jobs_operator_approved_2026_12_06,
     resolved_program_reuse_operator_ruled_2026_12_05,
     an_approved_rule_counts_2026_12_03,
     required_check_may_serve_trusted_products_2026_12_01,
@@ -2348,6 +2349,13 @@ data restricted_compile_provisional_measurement_limits_2026_12_05: DesignRuling 
   decided: "2026-12-05",
   governs: decl_ref(module_path: "gunbc.compute.restricted_compile_capacity", decl_name: "restricted_compile_approved_limits"),
   provenance: "Operator, relayed by the coordinating session on 2026-12-05; the operator's own words were not relayed, so none are quoted here. APPROVED, AS RELAYED: the restricted compile build runs as many cargo jobs as its CPU bound, 8 (landed as gunbc.compute.restricted_compile_units restricted_compile_main_commands), and the per-build limits are measured again, because the final limits of 2026-12-04 were measured while cargo ran 2 jobs. PROVISIONAL, FOR THE MEASUREMENT RUNS ONLY, AS PROPOSED BY THE COORDINATING SESSION AND TAKEN TO THE OPERATOR WITH THIS CHANGE: per-build memory 16 GiB and tasks 4096 (their maximum), with the CPU (8 threads), the per-command time (707 s), the stop time, the returned output and the free-disk floor unchanged. The row takes effect only when the operator approves this change by merging it. INTERPRETATION, NOT OPERATOR WORDS: the tasks are raised with the memory because 42 was twice the process count measured at 2 jobs and would bound a build at 8; the derived count of builds at once follows the row, so on a host whose memory fit binds it falls for the measurement (butch, 8 to 7) and on one whose kept pool holds a single build it stays at one (srv4). WHAT THIS DOES NOT CHANGE: the plan's formula for the final limits, which replace this row once the operator approves them, or the start rule, the bundle, the host row or any accepted risk.",
+}
+
+data restricted_compile_final_limits_at_eight_jobs_operator_approved_2026_12_06: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "restricted_compile_final_limits_at_eight_jobs_operator_approved_2026_12_06"),
+  decided: "2026-12-06",
+  governs: decl_ref(module_path: "gunbc.compute.restricted_compile_capacity", decl_name: "restricted_compile_approved_limits"),
+  provenance: "Operator, relayed by the coordinating session on 2026-12-06; the operator's own words were not relayed, so none are quoted here. APPROVED, AS RELAYED: the final per-build limits at 8 cargo jobs, replacing the provisional measurement row (restricted_compile_provisional_measurement_limits_2026_12_05): memory 5,305,850,880 bytes, the highest measured unit peak (4,244,680,704) plus 25%; a per-command time of 434 s, the slowest measured build unit (346.7 s) plus 25%, rounded up; tasks 126, twice the highest measured process count (63); CPU 8 threads and 8 cargo jobs unchanged; and a burst check on the host of the derived count of builds at once. The stop time, the returned output and the free-disk floor are unchanged. EVIDENCE: three misses and a hit, one build at a time at 8 jobs, on each of two hosts (run directories srv4-cutover and butch-concurrency/run3). The row takes effect only when the operator approves this change by merging it. INTERPRETATION, NOT OPERATOR WORDS: the count of builds at once follows the row by its derivation (restricted_compile_concurrency_of); under it butch's CPU fit binds at 8 (memory would fit 13) and srv4's kept pool still holds 1. WHAT THIS DOES NOT CHANGE: the plan's formula, the start rule, the bundle, the host rows or any accepted risk.",
 }
 
 data resolved_program_reuse_operator_ruled_2026_12_05: DesignRuling = DesignRuling {
