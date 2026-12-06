@@ -131,17 +131,20 @@ fn substring(text: HostText, start: Nat, end: Nat) -> HostText {
 // NONEMPTY delimiter into its fields, in source order. The crossing lives INSIDE it: source and delimiter cross
 // to the code-point sequence through the DECLARED unfolding chars (ruling
 // gunbc.design_ruling::text_crossings_go_through_the_unfold), the actual split delegates to the single
-// algorithmic authority v2.std.text.string_split (structural, FreeMonoid<Char>; multi-char faithful via
-// is_prefix_of + skip-by-length), and each field crosses back through its declared inverse text_of_chars. The
-// signature stays in the host-text carrier the sites already hold (bare String = the kernel host text this
-// module is the home of), so no caller crosses. Param names s/delimiter mirror the roster call form. A NONEMPTY
-// delimiter is the contract: string_split's FreeSemigroup delimiter has no empty inhabitant (its head field is
-// the construction wall), and no split site passes an empty delimiter (uri:98 prefix is a namespace prefix cast
-// from uri_scheme_wire; scalar:87/91 p.upper/p.lower are ASCII letters from AsciiLetterPair). An empty delimiter
-// is a contract violation and fails LOUDLY via the divergent seam below, never as a fabricated whole-source
-// answer. Deliberately not spelled `split`: a second declaration under the roster name would silently rebind
-// every site to a new implementation without the change being visible (the #17406 / list_head lesson). The
-// algorithm has one home -- string_split -- this only adds the host-text-delimiter form the sites call.
+// algorithmic authority #std.algebra::split_on (the generic FreeMonoid split -- the third member of the
+// #std.algebra::is_prefix_of / #std.algebra::is_suffix_of family, structural over FreeMonoid<T>, multi-char
+// faithful via is_prefix_of + skip-by-length; v2.std.text.string_split is a SIBLING Char instance that
+// delegates to the SAME split_on, not this adapter's authority), and each field crosses back through its
+// declared inverse text_of_chars. This module does NOT depend on v2.std.text. The signature stays in the
+// host-text carrier the sites already hold (bare String = the kernel host text this module is the home of), so
+// no caller crosses. Param names s/delimiter mirror the roster call form. A NONEMPTY delimiter is the contract:
+// split_on's FreeSemigroup delimiter has no empty inhabitant (its head field is the construction wall), and no
+// split site passes an empty delimiter (uri:98 prefix is a namespace prefix cast from uri_scheme_wire;
+// scalar:87/91 p.upper/p.lower are ASCII letters from AsciiLetterPair). An empty delimiter is a contract
+// violation and fails LOUDLY via the divergent seam below, never as a fabricated whole-source answer.
+// Deliberately not spelled `split`: a second declaration under the roster name would silently rebind every
+// site to a new implementation without the change being visible (the #17406 / list_head lesson). The
+// algorithm has one home -- #std.algebra::split_on -- this only adds the host-text-delimiter form the sites call.
 fn string_split_on(s: String, delimiter: String) -> FreeMonoid<String> {
   match chars(text: delimiter) {
     Cons { head: hd, tail: tl } =>
