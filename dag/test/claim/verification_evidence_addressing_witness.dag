@@ -7,7 +7,7 @@ import gunbc.roadmap.roadmap_refused_retry {
   compute_refusal_program, compute_refusal_reason, compute_refusal_cause,
 }
 import gunbc.compute.work_request { work_ending_wire, WorkEndedRefusedByInfrastructure, WorkEndedFailed, WorkEndedCancelled }
-import gunbc.roadmap.roadmap_validation_oracle { validation_verdict_detail, validation_refusal_cause_detail }
+import gunbc.roadmap.roadmap_validation_oracle { validation_verdict_detail, validation_refusal_cause_detail, OracleBaseRecorded }
 import gunbc.roadmap.roadmap_verification_receipt { belt_verification_refused_cause }
 import gunbc.roadmap.roadmap_session_placement { SessionPlacementAbsent }
 import gunbc.roadmap.roadmap_submission {
@@ -170,7 +170,9 @@ fn fixture_receipt(
 ) -> VerificationReceipt {
   VerificationReceipt {
     subject: fixture_subject(window: window),
-    oracle_identity: content_hash_of_value(value: "oracle-fixture"),
+    oracle_base: OracleBaseRecorded { revision: "0123456789abcdef0123456789abcdef01234567" },
+    pinned_oracles: [],
+    run_commit: none,
     executions: [],
     verdict: verdict,
   }
@@ -739,7 +741,7 @@ test fn selected_v2_receipt_is_read_exactly() -> Bool {
           window: fixture_window_w2,
           verdict: ValidationPassed {
             command: "fixture-command",
-            oracle_identity: content_hash_of_value(value: "oracle-fixture"),
+            oracle_base: "0123456789abcdef0123456789abcdef01234567",
           },
         ),
       ),
@@ -761,7 +763,7 @@ test fn new_window_identity_does_not_match_old_passed_receipt() -> Bool {
           window: fixture_window_w1,
           verdict: ValidationPassed {
             command: "fixture-command",
-            oracle_identity: content_hash_of_value(value: "oracle-fixture"),
+            oracle_base: "0123456789abcdef0123456789abcdef01234567",
           },
         ),
       ),
@@ -783,7 +785,7 @@ test fn final_exact_receipt_defers_without_rerun() -> Bool {
           window: fixture_window_w1,
           verdict: ValidationPassed {
             command: "fixture-command",
-            oracle_identity: content_hash_of_value(value: "oracle-fixture"),
+            oracle_base: "0123456789abcdef0123456789abcdef01234567",
           },
         ),
       ),
@@ -795,7 +797,7 @@ test fn final_exact_receipt_defers_without_rerun() -> Bool {
         pattern: validation_verdict_key(
           verdict: ValidationPassed {
             command: "fixture-command",
-            oracle_identity: content_hash_of_value(value: "oracle-fixture"),
+            oracle_base: "0123456789abcdef0123456789abcdef01234567",
           },
         ),
       )
@@ -820,13 +822,13 @@ test fn wrong_subject_document_at_exact_path_refuses() -> Bool {
       text: verification_receipt_json(
         receipt: VerificationReceipt {
           subject: wrong_branch,
-          oracle_identity: as_content_hash_structural(
-            structural: content_hash_atom(value: "oracle-fixture"),
-          ),
+          oracle_base: OracleBaseRecorded { revision: "0123456789abcdef0123456789abcdef01234567" },
+          pinned_oracles: [],
+          run_commit: none,
           executions: [],
           verdict: ValidationPassed {
             command: "fixture-command",
-            oracle_identity: content_hash_of_value(value: "oracle-fixture"),
+            oracle_base: "0123456789abcdef0123456789abcdef01234567",
           },
         },
       ),
@@ -1020,7 +1022,7 @@ test fn resume_runs_a_recorded_refused_verdict() -> Bool {
 }
 
 test fn resume_never_re_runs_a_passed_or_failed_verdict() -> Bool {
-  let passed = ValidationPassed { command: "fixture-command", oracle_identity: content_hash_of_value(value: "oracle-fixture") }
+  let passed = ValidationPassed { command: "fixture-command", oracle_base: "0123456789abcdef0123456789abcdef01234567" }
   let failed = ValidationFailed { command: "fixture-command", exit_code: 1, detail: "assertion failed" }
   (match belt_verification_resume_decision(expected: fixture_subject(window: fixture_window_w1), source: resume_receipt_source(verdict: passed)) {
     BeltVerificationDefer { reason: _ } => true
@@ -1056,7 +1058,7 @@ fn answers_already_recorded(route: BeltVerifyOneRecordedRoute, verdict_key: Stri
 // receipt, so a resume that routed like the belt (the pre-fix shape) fails the first conjunct.
 test fn the_resume_cli_answers_already_recorded_for_a_passed_or_failed_verdict() -> Bool {
   let refused = ValidationRefused { cause: ValidationCommandRefused { program: "gunbc-compute", reason: "the claim run ended refused_by_infrastructure" } }
-  let passed = ValidationPassed { command: "fixture-command", oracle_identity: content_hash_of_value(value: "oracle-fixture") }
+  let passed = ValidationPassed { command: "fixture-command", oracle_base: "0123456789abcdef0123456789abcdef01234567" }
   let failed = ValidationFailed { command: "fixture-command", exit_code: 1, detail: "assertion failed" }
   (match belt_verify_one_recorded_route(mode: VerifyAsOperatorResume, verdict_key: "refused", detail: "recorded-detail", source: resume_file_source(verdict: refused)) {
     RecordedReruns => true
