@@ -3,7 +3,7 @@ module gunbc.compute.restricted_compile_units
 import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.optional { Optional, Present, Absent }
 import std.algebra { skip, string_contains }
-import std.measure { ByteSize, byte_size, byte_size_count, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value, second_count }
+import std.measure { ByteSize, byte_size, byte_size_count, measure_fit_count_floor, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value, second_count }
 import std.nat { Nat }
 import std.decimal { decimal_digits_only }
 import std.checked_arithmetic { checked_int_to_nat }
@@ -43,6 +43,7 @@ import gunbc.cli_run_workspace_root_scaffold { gunbc_workspace_root_env_name, re
 import gunbc.compute.restricted_compile_capacity {
   RestrictedCompileLimits, restricted_compile_approved_limits, restricted_compile_cpu_budget_for,
   RestrictedCompileSliceBounds, restricted_compile_slice_bounds,
+  RestrictedCompileMemoryLimit, restricted_compile_memory_bytes, restricted_compile_memory_granule_bytes,
 }
 
 // THE RESTRICTED COMPILE ROUTE'S UNITS: THE START RULE AS FILES ROOT INSTALLS.
@@ -206,7 +207,7 @@ data restricted_compile_cc_program: NonEmptyStr = "/usr/bin/gcc"
 // ── THE LIMITS ──────────────────────────────────────────────────────────────────────────────────────
 //
 // THE MAXIMUMS ARE DERIVED FROM THEIR AUTHORITIES, AND THE FINAL VALUES MAY ONLY BE LOWER. Memory is the
-// compute build ceiling; the per-command time is (the reservation term - the unit lease margin) / 3,
+// compute build ceiling in whole granules, rounded down so the maximum never exceeds the ceiling; the per-command time is (the reservation term - the unit lease margin) / 3,
 // three slow commands (unpack, build, compile) inside one term; the stop time is the compute unit's; the
 // CPU leaves eight threads free on EVERY intended host (restricted_compile_cpu_ceiling below); the task count and the returned-output bound are the
 // plan's suggestions, unmeasured. The final values are set after measurement and operator approval
@@ -248,7 +249,7 @@ fn rc_least_threads(acc: Int, threads: Int) -> Int {
 
 fn restricted_compile_limit_maximums() -> RestrictedCompileLimits {
   RestrictedCompileLimits {
-    memory: compute_build_memory_ceiling_default,
+    memory: RestrictedCompileMemoryLimit { granules: measure_fit_count_floor(capacity: compute_build_memory_ceiling_default, each: byte_size(count: restricted_compile_memory_granule_bytes)) },
     cpu: restricted_compile_cpu_ceiling(),
     tasks: 4096,
     command_seconds: ((compute_reservation_term_seconds as Int) - (compute_unit_lease_margin() as Int)) / restricted_compile_slow_commands,
@@ -263,7 +264,7 @@ fn restricted_compile_limit_maximums() -> RestrictedCompileLimits {
 // own approval.
 fn restricted_compile_limits_within_maximums(limits: RestrictedCompileLimits) -> Bool {
   let max = restricted_compile_limit_maximums()
-  (byte_size_count(b: limits.memory) as Int) > 0 && byte_size_count(b: limits.memory) <= byte_size_count(b: max.memory)
+  (limits.memory.granules as Int) > 0 && limits.memory.granules <= max.memory.granules
     && (hardware_thread_count_value(t: limits.cpu) as Int) > 0 && hardware_thread_count_value(t: limits.cpu) <= hardware_thread_count_value(t: max.cpu)
     && limits.tasks > 0 && limits.tasks <= max.tasks
     && limits.command_seconds > 0 && limits.command_seconds <= max.command_seconds
@@ -610,7 +611,7 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: Rest
             ServiceStandardError { stream: OutputInherit },
             WorkingDirectory { path: restricted_compile_unpack_dir },
             ServiceSlice { name: restricted_compile_slice_unit_name },
-            ServiceResourceControl { directive: service_memory_max(bytes: limits.memory) },
+            ServiceResourceControl { directive: service_memory_max(bytes: restricted_compile_memory_bytes(memory: limits.memory)) },
             ServiceResourceControl { directive: service_memory_swap_max(bytes: byte_size(count: 0)) },
             ServiceResourceControl { directive: service_cpu_quota(threads: limits.cpu) },
             ServiceTasksMax { count: limits.tasks },
