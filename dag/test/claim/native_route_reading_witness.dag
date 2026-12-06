@@ -313,6 +313,17 @@ fn reading23_authorities(rows: List<IdentityStanding>, at_seq: Int, miss_members
 
 // Are every member's verdicts exactly this string? Used to pin that a TYPED row can still be a row that
 // admitted nothing -- verdict equality, never a prefix of one.
+// THE POPULATION IS NOT EMPTY, said out loud. Two helpers these claims lean on are VACUOUSLY true on an
+// empty list -- a verdict scan with nothing to scan, and a min-fold seeded at the top of the ladder -- so
+// "every member does X" would quietly hold when no member was ever there. Every claim that means "all of
+// them" names this helper next to it.
+fn population_is_nonempty(rows: List<IdentityStanding>) -> Bool {
+  match rows.first() {
+    Absent => false
+    Present { value: _ } => true
+  }
+}
+
 fn member_verdicts_all_equal(rows: List<IdentityStanding>, expected: NonEmptyStr) -> Bool {
   match rows.first() {
     Absent => true
@@ -1165,15 +1176,23 @@ test fn witness_a_row_of_infer_ranked_refusals_never_reads_as_typed() -> Bool {
 
 // (B) THE SHAPE READING 23 ACTUALLY MEASURED, and the reason a rank test alone is not enough. All eight
 // members at eval with refusal verdicts -- indistinguishable from the control below except that two of them
-// were stopped by a diagnostic the INFER-FACTS lookup constructed. Those two did not get through inference:
-// infer produced no fact for a node eval needed. So the row is not typed, and the node's standing does not
-// move to EveryMemberTyped. The authorship is a DeclarationRef, not a reason string, so this holds even if
+// were stopped by a diagnostic the INFER-FACTS lookup constructed. Be exact about what that is evidence of:
+// their recorded EXECUTION stage is eval, so they did not fail during inference -- they were running in eval
+// when it asked for a fact that infer had not published for the node it descended into. The constructor is
+// infer-owned; the stage is not. That is why the gate asks about authorship and not about the stage alone, and
+// why the row is not typed and the node's standing does not move to EveryMemberTyped. The authorship is a DeclarationRef, not a reason string, so this holds even if
 // the reason names are reworded -- and claim (I) reddens if the constructors themselves move.
 test fn witness_reading_23s_measured_shape_is_not_typed() -> Bool {
   let real = latest_witness_row()
   let members = all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
   let row = with_identities(r: real, rows: members)
   !reading_is_typed_with(r: row, authorities: reading23_authorities(rows: members, at_seq: real.seq, miss_members: 2))
+    // THE SINGLE BLOCKER. One infer-facts miss among eight past-infer members is enough: the handback says
+    // EVERY member typed, so the universal must not survive one counterexample.
+    && !reading_is_typed_with(
+         r: row,
+         authorities: reading23_authorities(rows: members, at_seq: real.seq, miss_members: 1)
+       )
 }
 
 // (C) THE CONTROL THAT MUST GO GREEN. The same eight members, the same refusal verdicts, and every diagnostic
@@ -1206,7 +1225,10 @@ test fn witness_an_uncredited_member_never_reads_typed() -> Bool {
 test fn witness_typed_never_implies_admitted() -> Bool {
   let real = latest_witness_row()
   let refused = all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
-  let admitted = all_members_at(rows: real.identities, stage: StageResolved, verdict: "NativeTestPassed@NativeTestStageEval" as NonEmptyStr)
+  // THE SPECIMEN SITS AT EVAL, NOT AT RESOLVE. At resolve the pass arm was reached for the wrong reason (it
+  // was the fallback for "not past infer"), which is how a gate that made a fully passing eval population
+  // unreadable passed review. At eval, with no attributions, the disjunction is the only thing that can carry it.
+  let admitted = all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestPassed@NativeTestStageEval" as NonEmptyStr)
   let refused_row = with_identities(r: real, rows: refused)
   let admitted_row = with_identities(r: real, rows: admitted)
   reading_is_typed_with(r: refused_row, authorities: all_authorities(rows: refused, at_seq: real.seq, ctor: eval_diagnostic_constructor))
@@ -1221,7 +1243,11 @@ test fn witness_an_infer_ranked_refusal_holds_the_row_back() -> Bool {
   let real = latest_witness_row()
   let members = mixed_stage_refusal_identities(rows: real.identities, eval_members: 6)
   let row = with_identities(r: real, rows: members)
+  let one = mixed_stage_refusal_identities(rows: real.identities, eval_members: 7)
+  let one_row = with_identities(r: real, rows: one)
   !reading_is_typed_with(r: row, authorities: all_authorities(rows: members, at_seq: real.seq, ctor: eval_diagnostic_constructor))
+    // THE SINGLE BLOCKER, on the stage axis this time: seven at eval, one refused IN infer.
+    && !reading_is_typed_with(r: one_row, authorities: all_authorities(rows: one, at_seq: real.seq, ctor: eval_diagnostic_constructor))
 }
 
 // (G) NOTHING ALREADY RECORDED FLIPS. No row before 23 has any member ranked past resolve, so under the
@@ -1266,8 +1292,49 @@ test fn witness_both_recorded_diagnostic_constructors_still_resolve() -> Bool {
 // min-fold seeds at the TOP of the ladder, because seeding it at infer would report an all-eval row as having
 // reached "infer" -- a stage word that row never earned. That is a fabrication of progress, which is the one
 // thing this carrier was written to make impossible.
+// THE REQUIRED REGRESSION, AND THE BUG IT EXISTS FOR. A nonempty row in which EVERY member reached eval and
+// EVERY verdict is the lane's passing verdict must read TYPED, with an EMPTY attribution table -- because a
+// member that passed produced no diagnostic for anybody to have authored. The first implementation of the
+// gate put the pass test in the fallback branch ("if past infer then attribution-required else pass"), which
+// made this shape read UNTYPED: a route in which all eight members passed could never reach EveryMemberTyped.
+// The 21-claim suite missed it because every passing specimen it used sat at resolve, where the mis-placed
+// arm is reached for the wrong reason and coincidentally agrees. So this claim is deliberately the same shape
+// as (D) -- eval members, empty table -- with the verdicts switched to passing, and the two must disagree:
+// refused-and-uncredited is not typed, passed-and-uncredited is.
+test fn witness_a_passing_eval_population_is_typed_without_attributions() -> Bool {
+  let real = latest_witness_row()
+  let passed = all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestPassed@NativeTestStageEval" as NonEmptyStr)
+  let refused = all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
+  let passed_row = with_identities(r: real, rows: passed)
+  let refused_row = with_identities(r: real, rows: refused)
+  population_is_nonempty(rows: passed)
+    && member_verdicts_all_equal(rows: passed, expected: "NativeTestPassed@NativeTestStageEval" as NonEmptyStr)
+    && population_is_nonempty(rows: refused)
+    && member_verdicts_all_equal(rows: refused, expected: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
+    && reading_is_typed_with(r: passed_row, authorities: [])
+    // the pair that makes it a measurement of the verdict arm rather than of the table being empty
+    && !reading_is_typed_with(r: refused_row, authorities: [])
+}
+
 test fn witness_the_eval_arm_is_ranked_past_infer_and_words_eval() -> Bool {
   stage_rank(s: StageEvaluated) > stage_rank(s: StageInferred)
     && measurement_stage_word(s: StageEvaluated) == "eval"
     && earliest_member_stage(rows: []) == StageEvaluated
+    // ... AND ON A NONEMPTY POPULATION, where the seed actually matters: an all-eval row must summarise as
+    // eval. A fold seeded at infer would answer "infer" here and fabricate a stage the row never reached.
+    && population_is_nonempty(
+         rows: all_members_at(
+           rows: latest_witness_row().identities,
+           stage: StageEvaluated,
+           verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr
+         )
+       )
+       && earliest_member_stage(
+         rows: all_members_at(
+           rows: latest_witness_row().identities,
+           stage: StageEvaluated,
+           verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr
+         )
+       )
+       == StageEvaluated
 }

@@ -163,9 +163,12 @@ type IdentityStanding {
 // WHO CONSTRUCTED THE DIAGNOSTIC A MEMBER STOPPED ON, recorded per member per reading.
 //
 // WHY THIS IS A TABLE AND NOT A FIELD ON IdentityStanding. The gate for "typed" has to know whether a member's
-// diagnostic came from an INFER-FACTS LOOKUP or from the EVAL stage's own runtime-binding lookup: a member that
-// stopped in eval because infer never produced a fact for a node eval needed has NOT got through inference,
-// whatever its stage says. That fact is per member, but IdentityStanding cannot grow a field: a .dag data
+// diagnostic came from an INFER-FACTS LOOKUP or from the EVAL stage's own runtime-binding lookup. Read the two
+// arms precisely, because they are about different things: the member's EXECUTION stage is recorded separately,
+// and for the infer-facts group it is eval -- they were executing in eval, and did not fail during inference.
+// What makes them evidence about inference is the constructor: the diagnostic they stopped on was built by the
+// infer-facts lookup, which means infer published no fact for a node eval descended into. Same stage,
+// different authorship, and the gate reads the authorship. That fact is per member, but IdentityStanding cannot grow a field: a .dag data
 // literal must supply every field of every entry, so adding one here would rewrite all twenty-two historical
 // readings -- and readings whose driver recorded no such thing must not acquire one now. An appended, keyed
 // table records it where the artifacts support it and nowhere else, and the absence is itself meaningful (see
@@ -297,7 +300,10 @@ fn identities_all_named(rows: List<IdentityStanding>) -> Bool {
 //       declaration, never from a reason string; and
 //   (c) or else the member's verdict is one of the lane's PASSING verdicts: it ran and said true, so it
 //       refused nothing. This is ADMISSION, a separate fact from how far the ladder says the member got, and
-//       the two are no longer conflated.
+//       the two are no longer conflated. It is a DISJUNCTION with (a) and (b), not their fallback: a passing
+//       member carries no diagnostic, so requiring an authorship for it would ask for a record of a thing that
+//       does not exist, and a route that passed everything would never read typed. The attribution
+//       requirements bind only the NON-passing branch, where a diagnostic really does exist.
 // A member whose furthest IS infer refused IN infer, so it is not typed; that is why the old arm was
 // `furthest == StageInferred` rather than a rank test, and why widening the ladder without fixing the gate
 // would have been the bug: with all eight members recorded at infer and every verdict a refusal, the old
@@ -308,10 +314,15 @@ fn identities_all_named(rows: List<IdentityStanding>) -> Bool {
 // and the witness claims witness_a_row_of_infer_ranked_refusals_never_reads_as_typed and
 // witness_reading_23s_measured_shape_is_not_typed keep both false readings from coming back.
 //
-// FAIL-CLOSED ON AUTHORSHIP: a member ranked past infer with NO authority recorded is NOT typed. Claiming a
-// member got through inference while declining to say who constructed its diagnostic is exactly the quiet
-// upgrade this carrier refuses; and because the rule runs in this direction, an emptied or dropped authority
-// table can only ever make readings LESS typed, never more.
+// FAIL-CLOSED ON AUTHORSHIP, SAID EXACTLY AS THE CODE ACHIEVES IT: for a member ranked past infer, the gate
+// asks only that AT LEAST ONE attribution exists for it and that NONE of the recorded ones is an infer-facts
+// miss. It does NOT establish that every diagnostic the member reported has an entry: dropping an infer entry
+// next to a surviving eval entry would flip false to true, because the miss test is over the entries that are
+// there, not over the diagnostics that were. Claiming a member got through inference while declining to say
+// who constructed its diagnostic is still the quiet upgrade this carrier refuses, and an emptied or dropped
+// authority table can only ever make readings LESS typed, never more -- but completeness of the log is a
+// RECORD-LEVEL evidence obligation, carried by the claims that every member of a row is credited at that row's
+// own seq, not by this function. Do not read this function as checking coverage.
 fn reading_is_typed(r: NativeRouteReading) -> Bool {
   reading_is_typed_with(r: r, authorities: member_diagnostic_authorities)
 }
@@ -346,15 +357,23 @@ fn member_is_typed(
   at_seq: Int,
   authorities: List<MemberDiagnosticAuthority>,
 ) -> Bool {
-  match stage_rank(s: i.furthest) > stage_rank(s: StageInferred) {
-    true => match any_authority_recorded(rows: authorities, at_seq: at_seq, declaration: i.declaration) {
+  match verdict_is_pass(verbatim: i.verdict) {
+    // ADMISSION FIRST. A member whose verdict is the lane's passing verdict refused nothing, so there is no
+    // diagnostic for anyone to have authored: demanding an authorship here is demanding a record of something
+    // that does not exist, and it silently makes a fully passing population unreadable as typed.
+    true => true
+    false => match stage_rank(s: i.furthest) > stage_rank(s: StageInferred) {
+      // Refused, and the route ran past infer: typed IFF somebody is named for the diagnostic AND nobody named
+      // constructed it out of an infer-facts lookup.
       false => false
-      true => match any_authority_is_infer_facts_miss(rows: authorities, at_seq: at_seq, declaration: i.declaration) {
-        true => false
-        false => true
+      true => match any_authority_recorded(rows: authorities, at_seq: at_seq, declaration: i.declaration) {
+        false => false
+        true => match any_authority_is_infer_facts_miss(rows: authorities, at_seq: at_seq, declaration: i.declaration) {
+          true => false
+          false => true
+        }
       }
     }
-    false => verdict_is_pass(verbatim: i.verdict)
   }
 }
 
