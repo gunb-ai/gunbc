@@ -21,7 +21,11 @@ import extdeps.filesystem.filesystem_io {
   FilesystemEntryLookup, FilesystemEntryPresentByLookup, FilesystemEntryAbsentByLookup, FilesystemEntryUnobservable,
   filesystem_entry_lookup_reading_of_exit,
 }
-import extdeps.tools.ls { ls_long_numeric_entries_command }
+import extdeps.tools.ls {
+  ls_long_numeric_entries_command, ls_entry_query_reading_of_output,
+  LsEntryQueryPresent, LsEntryQueryMissing, LsEntryQueryRefused, LsEntryQueryUnreadable,
+  LsLongEntry, LsLongEntryRead, LsLongEntryRefused,
+}
 import std.env_binding { EnvSet }
 import gunbc.host.host_effect { HostEffectTransport, LocalShell, SshShell, FleetSsh, EmitArtifactThenThinRun }
 import gunbc.host.host_effect_realize { run_typed_argv_transport }
@@ -59,7 +63,7 @@ import gunbc.live_deploy.emit {
 // authorities the apply route uses to lay it and the gate uses to demand it -- the read-of-record for
 // what a KEEP excuses, and the broker's own endpoint rows for what its routes must proxy.
 import gunbc.live_deploy.deploy_artifact_read_sets { deployment_artifact_read_set }
-import gunbc.live_deploy.deploy_artifact_closure { ArtifactReadSet, Declared, DeclaredRead }
+import gunbc.live_deploy.deploy_artifact_closure { ArtifactReadSet, Declared, DeclaredRead, ReadKind, DirectoryExists, FileContent, TreeContent }
 import extdeps.systemd.unit_file { serialize_systemd_unit_file }
 import extdeps.tailscale.serve {
   TailscaleServeEndpoint,
@@ -1474,18 +1478,44 @@ fn observed_member_on_host(
 type CoveredReads
   = CoveredReadsStanding { standing: ReadStanding }
   | CoveredReadsRefused { cause: String }
+  | CoveredReadsWrongKind { path: NonEmptyStr, declared: String, observed: NonEmptyStr }
 
-fn covered_reads_standing(arm: ObservationArm, reads: List<DeclaredRead>) -> CoveredReads {
-  match fold(reads, init: CoveredWalk { missing: [], refused: none }, f: (acc, r) => match acc.refused {
+// WHAT THE LOOKUP LEGS' ANSWERS LICENSE, and the caller that produces the answers is a PARAMETER because
+// the same decision must hold on the deploy host and in a witness: the host passes its own lookup legs
+// (entry_kind on the deployment's observation arm), a claim passes the bytes its fixture printed, and
+// NEITHER passes a verdict (gunbc.design_argument::single_authority, as entry_lookup_presence_witness
+// states it: supply bytes at the reader's interface, never a conclusion). Three answers, three
+// consequences: a name that is ABSENT is missing -- the one answer that licenses a repair rather than a
+// KEEP; a name that is there under the WRONG declared kind REFUSES the member, because the coverage a KEEP
+// then grants would be for a read that was never performed (a file at the launch-snapshot directory's path
+// is not a directory, and a directory at the digest environment file's is not its content); and a name the
+// leg could not CLASSIFY refuses too, because an unreadable fact may not license a KEEP
+// (gunbc.design_argument::fail_closed).
+fn covered_reads_standing(reads: List<DeclaredRead>, kind_of: fn(String) -> EntryKind) -> CoveredReads {
+  match fold(reads, init: CoveredWalk { missing: [], wrong: none, refused: none }, f: (acc, r) => match acc.wrong {
     Present { value: _ } => acc
-    Absent => match entry_presence(arm: arm, path: r.path) {
-      EntryPresenceIndeterminate { cause } => CoveredWalk { missing: acc.missing, refused: Present { value: join([r.path, ": ", cause], "") } }
-      EntryAbsent => CoveredWalk { missing: list_append(left: acc.missing, right: [r.path as NonEmptyStr]), refused: none }
-      EntryPresent => acc
+    Absent => match acc.refused {
+      Present { value: _ } => acc
+      Absent => match kind_of(r.path) {
+        EntryKindAbsent { path: _, cause: _ } => CoveredWalk { missing: list_append(left: acc.missing, right: [r.path as NonEmptyStr]), wrong: none, refused: none }
+        EntryKindUnobservable { path: p, cause: c } => CoveredWalk { missing: acc.missing, wrong: none, refused: Present { value: join([p, ": ", c], "") } }
+        EntryKindPresent { path: p, entry_type: entry_type } =>
+          if declared_kind_honored(kind: r.kind, entry_type: entry_type) {
+            acc
+          } else {
+            CoveredWalk {
+              missing: acc.missing,
+              wrong: Present { value: CoveredReadsWrongKind { path: r.path as NonEmptyStr, declared: declared_kind_words(kind: r.kind), observed: entry_type_word(entry_type: entry_type) } },
+              refused: none,
+            }
+          }
+      }
     }
   }) {
-    CoveredWalk { missing: missing, refused: Present { value: why } } => CoveredReadsRefused { cause: why }
-    CoveredWalk { missing: missing, refused: Absent } =>
+    CoveredWalk { missing: _, wrong: Present { value: CoveredReadsWrongKind { path: at, declared: declared, observed: observed } }, refused: _ } =>
+      CoveredReadsWrongKind { path: at, declared: declared, observed: observed }
+    CoveredWalk { missing: missing, wrong: Absent, refused: Present { value: why } } => CoveredReadsRefused { cause: why }
+    CoveredWalk { missing: missing, wrong: Absent, refused: Absent } =>
       if 0 == count(missing) { CoveredReadsStanding { standing: AllReadsHeld } }
       else { CoveredReadsStanding { standing: ReadsMissing { missing: missing } } }
   }
@@ -1493,7 +1523,112 @@ fn covered_reads_standing(arm: ObservationArm, reads: List<DeclaredRead>) -> Cov
 
 type CoveredWalk {
   missing: List<NonEmptyStr>
+  wrong: Optional<CoveredReadsWrongKind>
   refused: Optional<String>
+}
+
+// WHAT THE SAME LOOKUP LEG SAID THE QUERIED NAME *IS*, read through this fleet's one ls reader
+// (extdeps.tools.ls, sole authority over its own output) on the SAME single-name query leg presence used
+// -- one leg per read, no second parser, no second instant. Presence alone cannot license a KEEP: the fold
+// above compares this with the read's own declared kind before any coverage is granted. Absent is not a
+// kind -- it is the answer that licenses a repair (fail_closed keeps an invented absence off the KEEP
+// side) -- and an entry the reader refused to classify is unobservable, which is a refusal, not a keep.
+type EntryKind
+  = EntryKindPresent { path: String, entry_type: NonEmptyStr }
+  | EntryKindAbsent { path: String, cause: String }
+  | EntryKindUnobservable { path: String, cause: String }
+
+fn entry_kind_reading_of_exit(path: String, exit_code: Int, stdout: String, stderr: String) -> EntryKind {
+  match ls_entry_query_reading_of_output(path: path, exit_code: exit_code, stdout: stdout, stderr: stderr) {
+    LsEntryQueryPresent { path: p, entry: LsLongEntryRead { name: _, directory: _, entry_type: entry_type, ownership: _, mode: _ } } => EntryKindPresent { path: p, entry_type: entry_type }
+    LsEntryQueryPresent { path: p, entry: LsLongEntryRefused { name: _, reason: reason } } => EntryKindUnobservable { path: p, cause: reason }
+    LsEntryQueryMissing { path: p, diagnostic: d } => EntryKindAbsent { path: p, cause: d }
+    LsEntryQueryRefused { path: p, diagnostic: d } => EntryKindUnobservable { path: p, cause: d }
+    LsEntryQueryUnreadable { path: p, cause: c } => EntryKindUnobservable { path: p, cause: c }
+  }
+}
+
+fn entry_kind(arm: ObservationArm, path: String) -> EntryKind {
+  match arm {
+    OnTheHostItself =>
+      match run_shell_command_observe_outcome(command: entry_lookup_command(path: path), transport: LocalExec) {
+        ProcessRan { observation: observation } =>
+          entry_kind_reading_of_exit(path: path, exit_code: observation.exit_code, stdout: observation.stdout, stderr: observation.stderr)
+        ProcessNotSpawned { program: program, cause: cause } => EntryKindUnobservable { path: path, cause: join([program, " did not spawn: ", cause], "") }
+      }
+    OverTransport { transport: transport, listing: privilege } =>
+      match run_typed_argv_transport(argv: entry_lookup_leg_argv(path: path, privilege: privilege), transport: transport) {
+        TypedArgvExecOverran { deadline: d } => EntryKindUnobservable { path: path, cause: join(["the kind leg could not be carried to the peer: ", typed_argv_exec_overran_reason(leg_hint: "member observe", deadline: d)], "") }
+        TypedArgvExecRefused { reason: reason } => EntryKindUnobservable { path: path, cause: join(["the kind leg could not be carried to the peer: ", reason], "") }
+        TypedArgvExecConverged { result: result } =>
+          entry_kind_reading_of_exit(path: path, exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr)
+      }
+  }
+}
+
+// THE KIND A PRESENT ENTRY MUST CARRY FOR ITS READ TO HAVE HAPPENED. Each declared kind names what its
+// read performs, and the answer is that fact stated as the type letter ls prints -- never a widening that
+// lets any present entry stand for any read.
+fn declared_kind_honored(kind: ReadKind, entry_type: NonEmptyStr) -> Bool {
+  match kind {
+    DirectoryExists => entry_type == "d"
+    TreeContent => entry_type == "d"
+    FileContent => entry_type == "-"
+  }
+}
+
+fn declared_kind_words(kind: ReadKind) -> String {
+  match kind {
+    DirectoryExists => "a directory"
+    TreeContent => "a directory subtree"
+    FileContent => "a regular file"
+  }
+}
+
+// THE OBSERVED TYPE SAID PLAINLY: a bare letter in a refusal nobody can act on is not evidence.
+fn entry_type_word(entry_type: NonEmptyStr) -> String {
+  if entry_type == "d" { "a directory" }
+  else if entry_type == "-" { "a regular file" }
+  else if entry_type == "l" { "a symbolic link" }
+  else { join(["an entry whose type letter is '", entry_type, "'"], "") }
+}
+
+// THE CALL THE TWO OBSERVERS MAKE, one spelling of the read-of-record kind each, and the claims ride
+// THESE rather than naming a kind themselves. The step's row lives in the deployment's declared steps
+// under the OWNERSHIP-ROUTE wrapper (OwnedArtifactKind UpsertOwned), while the read of record is keyed by
+// the unwrapped UpsertArtifactKind whose lookup applies that wrapper itself
+// (find_step_for_upsert_kind) -- two coproducts for one step, which is exactly where a caller can go
+// wrong and go wrong quietly: the lookup then finds no row, and the member would have been kept on
+// coverage that was never read. Here one miswired kind refuses the member, in a witness as on the host.
+fn drain_path_unit_covered_reads(
+  spec: DeploymentSpec,
+  candidate: CandidateRelease,
+  member: ConvergedMember,
+  kind_of: fn(String) -> EntryKind,
+) -> CoveredReads {
+  covered_reads_of_owned_step(spec: spec, candidate: candidate, member: member, kind: AttemptUnitDrainPathUnit, kind_of: kind_of)
+}
+
+fn serve_route_covered_reads(
+  spec: DeploymentSpec,
+  candidate: CandidateRelease,
+  member: ConvergedMember,
+  kind_of: fn(String) -> EntryKind,
+) -> CoveredReads {
+  covered_reads_of_owned_step(spec: spec, candidate: candidate, member: member, kind: ApprovalBrokerFrontDoor, kind_of: kind_of)
+}
+
+fn covered_reads_of_owned_step(
+  spec: DeploymentSpec,
+  candidate: CandidateRelease,
+  member: ConvergedMember,
+  kind: UpsertArtifactKind,
+  kind_of: fn(String) -> EntryKind,
+) -> CoveredReads {
+  match member_covered_reads(spec: spec, candidate: candidate, member: member, kind: kind) {
+    MemberCoveredReadSetUnavailable { cause } => CoveredReadsRefused { cause: cause }
+    MemberCoveredReadSet { reads: reads } => covered_reads_standing(reads: reads, kind_of: kind_of)
+  }
 }
 
 // THE MEMBER'S OWN STEP'S READ-OF-RECORD, as one row: the step is found on the deployment's declared
@@ -1562,15 +1697,17 @@ fn observe_drain_path_unit(
         LegOut { stdout: document } => match unit_document_leg(arm: arm, path: service_path, absent: AbsentContradictsListing) {
           LegRefused { cause } => MemberUnobservable { member: member, cause: cause }
           LegOut { stdout: service_document } =>
-            match member_covered_reads(spec: spec, candidate: candidate, member: member, kind: UpsertOwned { kind: AttemptUnitDrainPathUnit }) {
-              MemberCoveredReadSetUnavailable { cause } => MemberUnobservable { member: member, cause: cause }
-              MemberCoveredReadSet { reads: reads } =>
+            match drain_path_unit_covered_reads(spec: spec, candidate: candidate, member: member, kind_of: p => entry_kind(arm: arm, path: p)) {
+              CoveredReadsWrongKind { path: at, declared: declared, observed: observed } =>
+                MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
+              CoveredReadsRefused { cause } => MemberUnobservable { member: member, cause: cause }
+              CoveredReadsStanding { standing: standing } =>
                 drain_path_unit_observation_of(
                   member: member,
                   path: path,
                   document: document,
                   service_document: service_document,
-                  covered: covered_reads_standing(arm: arm, reads: reads),
+                  covered: CoveredReadsStanding { standing: standing },
                 )
             }
         }
@@ -1623,14 +1760,16 @@ fn observe_serve_route(
   match serve_status_leg(arm: arm) {
     LegRefused { cause } => MemberUnobservable { member: member, cause: cause }
     LegOut { stdout: status } =>
-      match member_covered_reads(spec: spec, candidate: candidate, member: member, kind: UpsertOwned { kind: ApprovalBrokerFrontDoor }) {
-        MemberCoveredReadSetUnavailable { cause } => MemberUnobservable { member: member, cause: cause }
-        MemberCoveredReadSet { reads: reads } =>
+      match serve_route_covered_reads(spec: spec, candidate: candidate, member: member, kind_of: p => entry_kind(arm: arm, path: p)) {
+        CoveredReadsWrongKind { path: at, declared: declared, observed: observed } =>
+          MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
+        CoveredReadsRefused { cause } => MemberUnobservable { member: member, cause: cause }
+        CoveredReadsStanding { standing: standing } =>
           serve_route_observation_of(
             member: member,
             route: route,
             status: status,
-            covered: covered_reads_standing(arm: arm, reads: reads),
+            covered: CoveredReadsStanding { standing: standing },
           )
       }
   }
@@ -1671,6 +1810,8 @@ fn drain_path_unit_observation_of(
   covered: CoveredReads,
 ) -> ObservedMember {
   match covered {
+    CoveredReadsWrongKind { path: at, declared: declared, observed: observed } =>
+      MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
     CoveredReadsRefused { cause } => MemberUnobservable { member: member, cause: cause }
     CoveredReadsStanding { standing: standing } =>
       MemberObserved { identity: DrainPathUnitAt { unit: DrainPathUnitIdentity {
@@ -1692,6 +1833,8 @@ fn serve_route_observation_of(
   match all_serve_route_servings(status: status, endpoints: endpoints) {
     Absent => MemberUnobservable { member: member, cause: "tailscale serve status printed a document that could not be read" }
     Present { value: backends } => match covered {
+      CoveredReadsWrongKind { path: at, declared: declared, observed: observed } =>
+        MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
       CoveredReadsRefused { cause } => MemberUnobservable { member: member, cause: cause }
       CoveredReadsStanding { standing: standing } =>
         MemberObserved { identity: ServeRouteAt { route: ServeRouteIdentity { route: route as NonEmptyStr, backends: backends, covered: standing } } }

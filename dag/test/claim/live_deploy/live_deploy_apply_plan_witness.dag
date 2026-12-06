@@ -32,6 +32,7 @@ import gunbc.live_deploy.apply_legs { ApplyLegAclGrant,
   SystemctlAction, Restart, Enable, Reload,
   gpu_cap_report_legs,
   deploy_apply_git_worker_subtree_plan, deploy_apply_directories_plan, deploy_apply_chain,
+  deploy_apply_upsert_plan,
 }
 import gunbc.live_deploy.desired { deployment_spec_srv1, srv1_lab_desired_deployment, srv2_deploy_desired_deployment, selected_deployment_spec, DesiredDeployment }
 import gunbc.live_deploy.spec {
@@ -40,15 +41,22 @@ import gunbc.live_deploy.spec {
   deployment_pair_delivery_timer_unit_name, deployment_pair_delivery_timer_unit_path,
 }
 import gunbc.live_deploy.spec { DeploymentSpec, DeploymentArtifactStep, ArtifactStep, ComposeOwned, FleetConvergeTimerUnit, deployment_owns_the_host_approval_broker, Dependency, UpsertOwned, GunbcSourceTree, deployment_systemd_unit_path, gunbc_user_work_slice_unit_path, gunbc_service_uid, FabricStorageServeUnit, gunbc_approval_broker_unit_name, gunbc_device_crypto_sidecar_unit_name, deployment_spec_for, deployment_srv1_target, srv1_live_deployment_names, deployment_tree_remote_unit_name, deployment_fabric_storage_unit_name }
-import gunbc.live_deploy.member_identity { ReleaseEffectPlan, uniform_release_plan, KeepMember, InstallExecutable, RestartService, Executable, ServiceProcess, converged_effect_plan, ConvergedMember, PublishTree, WriteUnit, DaemonReload, CreateRoot, WriteOidcConfig, RegroupGitWorkerSubtree, AssertRepositorySharedPosture, UnitFile, OidcConfigFile, DirectoryRoot, TreePublication, UnitManager, GitWorkerSubtree, RepositorySharedPosture }
-import gunbc.live_deploy.spec { deployment_attempt_unit_drain_path_unit_path, tailscale_default_https_port }
+import gunbc.live_deploy.member_identity { ReleaseEffectPlan, uniform_release_plan, KeepMember, InstallExecutable, RestartService, Executable, ServiceProcess, converged_effect_plan, ConvergedMember, PublishTree, WriteUnit, DaemonReload, CreateRoot, WriteOidcConfig, RegroupGitWorkerSubtree, AssertRepositorySharedPosture, UnitFile, OidcConfigFile, DirectoryRoot, TreePublication, UnitManager, GitWorkerSubtree, RepositorySharedPosture, AssertDrainPathUnit }
+import gunbc.live_deploy.spec { deployment_attempt_unit_drain_path_unit_path, tailscale_default_https_port, UpsertArtifactKind, AttemptUnitDrainPathUnit, ApprovalBrokerFrontDoor, deployment_attempt_unit_drain_path_unit_name }
 import gunbc.auth.approval_broker_endpoint { approval_broker_approve_front_door, approval_broker_listen_port }
 import extdeps.tailscale.serve { tailscale_serve_route_member_path }
 import gunbc.live_deploy.member_observe {
   deployment_member_roster, desired_member_identity,
   drain_path_unit_step_documents, DrainPathUnitStepDocuments, DrainStepDocumentsAt, DrainStepDocumentsUnavailable,
-  drain_path_unit_observation_of, serve_route_observation_of, CoveredReadsStanding, AllReadsHeld,
+  drain_path_unit_observation_of, serve_route_observation_of, CoveredReads, CoveredReadsStanding, AllReadsHeld,
+  // THE PRODUCTION CALL BOUNDARY the claims ride: the two covered-read callers, and the reader the
+  // claim's printed bytes go THROUGH (entry_kind_reading_of_exit) so a claim supplies ls's answer and
+  // never a verdict. member_covered_reads is consulted only to print what the host answers at the paths
+  // the step itself declares -- see reads_of_record below.
+  drain_path_unit_covered_reads, serve_route_covered_reads, member_covered_reads,
+  MemberCoveredReadSet, MemberCoveredReadSetUnavailable, EntryKind, EntryKindUnobservable, entry_kind_reading_of_exit,
 }
+import gunbc.live_deploy.deploy_artifact_closure { DeclaredRead, ReadKind, OwnedArtifact, DirectoryExists, FileContent, TreeContent }
 import gunbc.live_deploy.member_identity {
   derive_member_plan, EffectDerivation, EffectsDerived, EffectsRefused, effect_labels, ExecutableIdentity,
   DrainPathUnit, ServeRoute, ReleaseTarget,
@@ -60,11 +68,11 @@ import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_sudo_grants }
 import extdeps.exec.command { ArgvCommand, argv_words }
 import extdeps.sudo.elevation { sudo_program, sudo_non_interactive_flag }
-import gunbc.live_deploy.emit { device_crypto_sidecar_binary_path, path_parent_dir, install_file_owner_only_mode, install_file_shared_mode, approval_broker_unit_emission, BrokerUnitBound, BrokerUnitRefused }
-import gunbc.roadmap.roadmap_dashboard_instance { macbook_local_dashboard_instance, prod_role_realization_in, ProdRoleHeldBy }
-import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, release_locus_binary_path, approval_broker_helper_root_principal }
+import gunbc.live_deploy.emit { device_crypto_sidecar_binary_path, path_parent_dir, install_file_owner_only_mode, install_file_shared_mode, approval_broker_unit_emission, BrokerUnitBound, BrokerUnitRefused, device_crypto_deployed_digest_env_file_path }
+import gunbc.roadmap.roadmap_dashboard_instance { macbook_local_dashboard_instance, prod_role_realization_in, ProdRoleHeldBy, dashboard_instance_for_id, DashboardInstanceForId, DashboardInstanceIdUnknown }
+import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, release_locus_binary_path, approval_broker_helper_root_principal, helper_locus_dir }
 import gunbc.live_deploy.serve_binary { fixed_serve_binary_path }
-import gunbc.roadmap.attempt_system_unit_launch { attempt_system_unit_launcher_helpers_root }
+import gunbc.roadmap.attempt_system_unit_launch { attempt_system_unit_launcher_helpers_root, attempt_system_unit_launcher_locus }
 import gunbc.host.host_layout { belt_spawn_workdir_env_var }
 import extdeps.systemd.systemctl { systemctl_user_daemon_reload_argv }
 import extdeps.tailscale.serve { tailscale_serve_enable_argv }
@@ -1613,53 +1621,157 @@ fn labels_of_derivation(d: EffectDerivation) -> List<String> {
   }
 }
 
-// THE ONE PRODUCTION CALL EACH CLAIM MAKES, in both standings: the deploy's own desired identity for this
-// member, against the reading the claim supplies at the observation core's interface. Nothing here hands
-// the decision a verdict -- the verdict is what derive_member_plan answers.
-fn drain_labels_at(spec: DeploymentSpec, row: RosterRow, unit_document: String, service_document: String) -> List<String> {
-  match row {
-    RosterRowAbsent { cause } => [join(["ROSTER: ", cause], "")]
-    RosterRowAt { member: member, key: key } => labels_of_derivation(d: derive_member_plan(
-      roster: [member],
-      desired: m => desired_member_identity(
-        member: m,
-        spec: spec,
-        candidate: witness_candidate(),
-        desired_bin: ExecutableIdentity { digest: witness_target(spec: spec).executable },
-        now_epoch: Absent,
-      ),
-      observed: m => drain_path_unit_observation_of(
-        member: m,
-        path: key,
-        document: unit_document,
-        service_document: service_document,
-        covered: CoveredReadsStanding { standing: AllReadsHeld },
-      ),
-      target: witness_target(spec: spec),
-    ))
+// WHAT A CLAIM PRINTS AT ONE PATH: the three answers the utility gives for one
+// `LC_ALL=C ls -l -n -d -- <path>` -- exit status, stdout, stderr -- exactly as the leg brought them
+// back. This is the claim's OWN statement of the world, deliberately not produced by the fold's mapping:
+// a bug in that mapping must show up here as a wrong verdict, not agree with itself.
+type HostRow {
+  path: String
+  exit_code: Int
+  stdout: String
+  stderr: String
+}
+
+// WHAT THE HOST IS SAYING TO BE, when a claim plants something the step did not declare: the type letter
+// `ls -l -n -d` prints in the mode's first column. NothingPlanted is the ordinary world, where every
+// declared read is found at its own kind.
+type Planted
+  = PlantedAt { path: String, entry_type: NonEmptyStr }
+  | NothingPlanted
+
+fn planted_path(planted: Planted) -> String {
+  match planted {
+    PlantedAt { path: path, entry_type: _ } => path
+    NothingPlanted => ""
   }
 }
 
-fn serve_labels_at(spec: DeploymentSpec, row: RosterRow, target_of: fn(TailscaleServeEndpoint) -> String) -> List<String> {
+fn planted_letter(planted: Planted) -> String {
+  match planted {
+    PlantedAt { path: _, entry_type: entry_type } => entry_type as String
+    NothingPlanted => ""
+  }
+}
+
+// THE ONE LINE `ls -l -n -d` PRINTS FOR ONE NAME: the type letter, then the fields extdeps.tools.ls
+// insists on (numeric owner and group, a mode of the full ten characters) and the queried name LAST --
+// which is the name the reader checks the answer against, so a line about another name is refused rather
+// than read.
+fn ls_entry_line(entry_type: String, path: String) -> String {
+  join([entry_type, "--------- 1 0 0 4096 Jan  1  1970 ", path], "")
+}
+
+fn declared_type_letter(kind: ReadKind) -> String {
+  match kind {
+    DirectoryExists => "d"
+    TreeContent => "d"
+    FileContent => "-"
+  }
+}
+
+// ONE ANSWER PER DECLARED READ, honoring the kind that read declares -- except at the path a claim
+// planted, where the host prints what the step does not declare.
+fn present_rows(reads: List<DeclaredRead>, planted: Planted) -> List<HostRow> {
+  map(reads, r => HostRow {
+    path: r.path,
+    exit_code: 0,
+    stdout: ls_entry_line(
+      entry_type: if r.path == planted_path(planted: planted) { planted_letter(planted: planted) } else { declared_type_letter(kind: r.kind) },
+      path: r.path,
+    ),
+    stderr: "",
+  })
+}
+
+// THE PRINTED BYTES, AT THE READER'S INTERFACE: the rows above go through the very reader the deploy
+// host's lookup leg uses, so the claim and the executor differ only in WHERE the bytes came from. A path
+// the step declares that the claim never printed is an unobservable answer, which is a refusal -- a claim
+// that forgot a read cannot pass by silence.
+fn answer_at(rows: List<HostRow>, path: String) -> EntryKind {
+  match filter(rows, r => r.path == path) {
+    Cons { head: r, tail: _ } => entry_kind_reading_of_exit(path: path, exit_code: r.exit_code, stdout: r.stdout, stderr: r.stderr)
+    Empty => EntryKindUnobservable { path: path, cause: "the witness prints no answer for this declared read" }
+  }
+}
+
+// THE PATHS TO PRINT, taken from the deployment's own read of record. This is the ONLY place a claim
+// names a step kind, and it builds the FIXTURE -- the decision under test is made by the production
+// caller below, whose kind spelling a claim cannot influence. A caller that asks the read of record for
+// another step's row gets paths this fixture never printed, and the answer above refuses the member.
+fn reads_of_record(spec: DeploymentSpec, member: ConvergedMember, kind: UpsertArtifactKind) -> List<DeclaredRead> {
+  match member_covered_reads(spec: spec, candidate: witness_candidate(), member: member, kind: kind) {
+    MemberCoveredReadSet { reads: reads } => reads
+    MemberCoveredReadSetUnavailable { cause: _ } => []
+  }
+}
+
+// THE ONE PRODUCTION CALL EACH CLAIM MAKES, in both standings: the deploy's own desired identity for this
+// member, the deploy's own covered-read caller for what its step's declared reads license, and the
+// observation core for what the host's two unit documents say. Nothing here hands the decision a verdict
+// -- the verdict is what derive_member_plan answers.
+fn drain_labels_at(
+  spec: DeploymentSpec,
+  row: RosterRow,
+  unit_document: String,
+  service_document: String,
+  planted: Planted,
+) -> List<String> {
   match row {
     RosterRowAbsent { cause } => [join(["ROSTER: ", cause], "")]
-    RosterRowAt { member: member, key: key } => labels_of_derivation(d: derive_member_plan(
-      roster: [member],
-      desired: m => desired_member_identity(
-        member: m,
-        spec: spec,
-        candidate: witness_candidate(),
-        desired_bin: ExecutableIdentity { digest: witness_target(spec: spec).executable },
-        now_epoch: Absent,
-      ),
-      observed: m => serve_route_observation_of(
-        member: m,
-        route: key,
-        status: serve_status_json(target_of: target_of),
-        covered: CoveredReadsStanding { standing: AllReadsHeld },
-      ),
-      target: witness_target(spec: spec),
-    ))
+    RosterRowAt { member: member, key: key } => {
+      let rows = present_rows(reads: reads_of_record(spec: spec, member: member, kind: AttemptUnitDrainPathUnit), planted: planted)
+      let covered = drain_path_unit_covered_reads(spec: spec, candidate: witness_candidate(), member: member, kind_of: q => answer_at(rows: rows, path: q))
+      labels_of_derivation(d: derive_member_plan(
+        roster: [member],
+        desired: m => desired_member_identity(
+          member: m,
+          spec: spec,
+          candidate: witness_candidate(),
+          desired_bin: ExecutableIdentity { digest: witness_target(spec: spec).executable },
+          now_epoch: Absent,
+        ),
+        observed: m => drain_path_unit_observation_of(
+          member: m,
+          path: key,
+          document: unit_document,
+          service_document: service_document,
+          covered: covered,
+        ),
+        target: witness_target(spec: spec),
+      ))
+    }
+  }
+}
+
+fn serve_labels_at(
+  spec: DeploymentSpec,
+  row: RosterRow,
+  target_of: fn(TailscaleServeEndpoint) -> String,
+  planted: Planted,
+) -> List<String> {
+  match row {
+    RosterRowAbsent { cause } => [join(["ROSTER: ", cause], "")]
+    RosterRowAt { member: member, key: key } => {
+      let rows = present_rows(reads: reads_of_record(spec: spec, member: member, kind: ApprovalBrokerFrontDoor), planted: planted)
+      let covered = serve_route_covered_reads(spec: spec, candidate: witness_candidate(), member: member, kind_of: q => answer_at(rows: rows, path: q))
+      labels_of_derivation(d: derive_member_plan(
+        roster: [member],
+        desired: m => desired_member_identity(
+          member: m,
+          spec: spec,
+          candidate: witness_candidate(),
+          desired_bin: ExecutableIdentity { digest: witness_target(spec: spec).executable },
+          now_epoch: Absent,
+        ),
+        observed: m => serve_route_observation_of(
+          member: m,
+          route: key,
+          status: serve_status_json(target_of: target_of),
+          covered: covered,
+        ),
+        target: witness_target(spec: spec),
+      ))
+    }
   }
 }
 
@@ -1673,7 +1785,7 @@ test fn the_drain_pair_keeps_when_the_host_holds_the_step_documents() -> Process
     DrainStepDocumentsUnavailable { cause } =>
       exit_failure(reason: join(["the drain step cannot render its own documents: ", cause], ""))
     DrainStepDocumentsAt { documents: docs } => {
-      let labels = drain_labels_at(spec: spec, row: row, unit_document: docs.document, service_document: docs.service_document)
+      let labels = drain_labels_at(spec: spec, row: row, unit_document: docs.document, service_document: docs.service_document, planted: NothingPlanted)
       if count(labels) == 0 { ExitSuccess }
       else { exit_failure(reason: join(["a host holding the step's own unit documents must KEEP the drain pair; the derived plan said: ", join(labels, ", ")], "")) }
     }
@@ -1696,6 +1808,7 @@ test fn the_drain_pair_is_written_when_the_installed_unit_file_has_drifted() -> 
         row: row,
         unit_document: join([docs.document, "\n# planted by the witness\n"], ""),
         service_document: docs.service_document,
+        planted: NothingPlanted,
       )
       let expected = match row { RosterRowAt { key: key } => join(["assert-drain-path-unit drain-path-unit:", key], "")  RosterRowAbsent { cause: cause } => join(["ROSTER: ", cause], "") }
       if count(labels) == 1 && join(labels, "") == expected { ExitSuccess }
@@ -1730,7 +1843,7 @@ fn serve_status_json(target_of: fn(TailscaleServeEndpoint) -> String) -> String 
 test fn the_broker_front_door_keeps_when_every_route_proxies_the_release() -> ProcessExit {
   let spec = deployment_spec_srv1()
   let row = serve_roster_row(spec: spec)
-  let labels = serve_labels_at(spec: spec, row: row, target_of: e => tailscale_serve_proxy_url(endpoint: e))
+  let labels = serve_labels_at(spec: spec, row: row, target_of: e => tailscale_serve_proxy_url(endpoint: e), planted: NothingPlanted)
   if count(labels) == 0 { ExitSuccess }
   else { exit_failure(reason: join(["a front door serving the declared backend at every key must KEEP; the derived plan said: ", join(labels, ", ")], "")) }
 }
@@ -1750,8 +1863,247 @@ test fn the_broker_front_door_is_rewritten_when_a_route_serves_another_backend()
       RosterRowAt { key: key } => if tailscale_serve_route_member_path(endpoint: e) == key { "http://127.0.0.1:1" } else { tailscale_serve_proxy_url(endpoint: e) }
       RosterRowAbsent { cause: _ } => tailscale_serve_proxy_url(endpoint: e)
     },
+    planted: NothingPlanted,
   )
   let expected = match row { RosterRowAt { key: key } => join(["assert-serve-route serve-route:", key], "")  RosterRowAbsent { cause: cause } => join(["ROSTER: ", cause], "") }
   if count(labels) == 1 && join(labels, "") == expected { ExitSuccess }
   else { exit_failure(reason: join(["a front door serving another backend must plan exactly one route assertion, and nothing else; the derived plan said: ", join(labels, ", ")], "")) }
+}
+
+// ── THE READ OF RECORD, THE CALLER AND THE TRIGGER ──────────────────────────────────────────────
+//
+// THREE MORE CLAIMS BECAUSE THREE SEAMS WERE UNWATCHED, all of them on the way a KEEP is earned rather
+// than in the identity compared above:
+//   * WHICH ROW A KEEP IS READ FROM. A covered read of record is keyed by the deployment's own step, and
+//     the step row lives under the ownership-route wrapper while the read of record takes the unwrapped
+//     kind -- so a caller can name the kind wrongly and still typecheck. These claims ride the members'
+//     production callers (drain_path_unit_covered_reads, serve_route_covered_reads); the read-of-record
+//     pins below name what those callers must have read, and a miswired caller is refused, not kept.
+//   * WHAT KIND WAS ESTABLISHED BEFORE THE COVERAGE. Presence used to be the whole test, so a file at the
+//     launcher-snapshot directory's path, or a directory at the digest environment file's, was read as
+//     coverage of a read that never happened. Both claims plant the wrong type letter at one declared
+//     path and require the derivation to REFUSE; the fold that decides is production's, and the printed
+//     bytes are the claim's.
+//   * WHAT A KEEP MAY SKIP. The drain member's identity is the two unit documents and the snapshot -- it
+//     says nothing about the `.path` unit's state in the unit manager -- so a KEEP may skip the WRITES and
+//     not the trigger's lifecycle. The pair of claims below holds that line from both sides.
+
+// THE DRAIN PAIR'S READ OF RECORD IS THE LAUNCHER SNAPSHOT THE STEP ITSELF INSTALLS -- one read, of the
+// kind a directory read is, at the path the install leg lays (attempt_system_unit_launcher_locus through
+// the same fold). This is what the production caller above must consult for the pair to KEEP at all: a
+// caller that reached for another step's row found this row's path absent (the claim prints nothing for
+// it) or found a read the pair does not own, and the member is then refused rather than kept.
+test fn the_drain_pair_s_read_of_record_is_the_launcher_snapshot_the_step_installs() -> ProcessExit {
+  let spec = deployment_spec_srv1()
+  match drain_roster_row(spec: spec) {
+    RosterRowAbsent { cause } => exit_failure(reason: join(["ROSTER: ", cause], ""))
+    RosterRowAt { member: member, key: _ } => match helper_snapshot_dir(spec: spec) {
+      Absent => exit_failure(reason: join(["the deployment's instance row for ", spec.instance_id as String, " is unknown, so the launcher snapshot has no locus to name"], ""))
+      Present { value: at } => {
+      let reads = reads_of_record(spec: spec, member: member, kind: AttemptUnitDrainPathUnit)
+      let expected = [OwnedArtifact { path: at, kind: DirectoryExists }]
+      if count(reads) == 1 && reads_as_owned(reads: reads) == expected {
+        ExitSuccess
+      } else {
+        exit_failure(reason: join(["the drain pair must be kept on exactly the launcher snapshot its own step installs, ", join(owned_words(arts: expected), ", "), "; the deployment's read of record said: ", join(owned_words(arts: reads_as_owned(reads: reads)), ", ")], ""))
+      }
+      }
+    }
+  }
+}
+
+// AND THE FRONT DOOR'S READ OF RECORD INCLUDES the digest environment file its EnvironmentFile line
+// requires, as a regular-file read: the coverage a KEEP of this member grants has to have been earned by
+// the read the unit actually performs, which is what the claim below the next one drives.
+test fn the_broker_front_door_s_read_of_record_includes_its_digest_environment_file() -> ProcessExit {
+  let spec = deployment_spec_srv1()
+  match serve_roster_row(spec: spec) {
+    RosterRowAbsent { cause } => exit_failure(reason: join(["ROSTER: ", cause], ""))
+    RosterRowAt { member: member, key: _ } => {
+      let reads = reads_of_record(spec: spec, member: member, kind: ApprovalBrokerFrontDoor)
+      let env = device_crypto_deployed_digest_env_file_path(root: spec.approval_broker.repo_root as String, revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision })
+      let held = filter(reads, r => r.path == env && r.kind == FileContent)
+      if count(held) == 1 {
+        ExitSuccess
+      } else {
+        exit_failure(reason: join(["the front door must be kept on a regular-file read of its own digest environment file at ", env, "; the deployment's read of record said: ", join(read_words(reads: reads), ", ")], ""))
+      }
+    }
+  }
+}
+
+fn read_words(reads: List<DeclaredRead>) -> List<String> {
+  map(reads, r => join([read_kind_word(kind: r.kind), " ", r.path], ""))
+}
+
+fn read_kind_word(kind: ReadKind) -> String {
+  match kind {
+    DirectoryExists => "directory"
+    TreeContent => "tree"
+    FileContent => "file"
+  }
+}
+
+// PRESENT BUT THE WRONG KIND -- THE DRAIN PAIR: a REGULAR FILE sits where the step declares a directory
+// (a `touch` over the snapshot directory, a mis-routed install, an operator's placeholder). Presence is
+// satisfied and was, until this fold, the whole test; the coverage a KEEP grants is the snapshot directory
+// the gate counts, and a file was excused as it. So the member must be REFUSED: no keep, no plan row, the
+// deploy halts naming what it found. A fold that granted coverage on presence alone passes the KEEP
+// controls above and goes red here.
+test fn a_file_where_the_drain_pair_declares_a_directory_refuses_the_member() -> ProcessExit {
+  let spec = deployment_spec_srv1()
+  let row = drain_roster_row(spec: spec)
+  match drain_path_unit_step_documents(spec: spec, candidate: witness_candidate()) {
+    DrainStepDocumentsUnavailable { cause } =>
+      exit_failure(reason: join(["the drain step cannot render its own documents: ", cause], ""))
+    DrainStepDocumentsAt { documents: docs } => match helper_snapshot_dir(spec: spec) {
+      Absent => exit_failure(reason: join(["the deployment's instance row for ", spec.instance_id as String, " is unknown, so the launcher snapshot has no locus to plant at"], ""))
+      Present { value: at } => {
+      let labels = drain_labels_at(
+        spec: spec,
+        row: row,
+        unit_document: docs.document,
+        service_document: docs.service_document,
+        planted: PlantedAt { path: at, entry_type: "-" as NonEmptyStr },
+      )
+      if count(labels) == 1 && join(labels, "") == "THE DERIVATION REFUSED" {
+        ExitSuccess
+      } else {
+        exit_failure(reason: join(["a file at the launcher snapshot directory's path must REFUSE the drain pair; the derived plan said: ", join(labels, ", ")], ""))
+      }
+      }
+    }
+  }
+}
+
+// PRESENT BUT THE WRONG KIND -- THE FRONT DOOR: a DIRECTORY sits at the digest environment file's path,
+// where the unit's EnvironmentFile line requires a regular file. `tailscale serve status` still answers
+// the declared backend at every key, so every other reading the member has is satisfied -- which is
+// exactly why this is the case a coverage fold must decide on the declared kind and not on presence.
+test fn a_directory_where_the_front_door_declares_a_file_refuses_the_member() -> ProcessExit {
+  let spec = deployment_spec_srv1()
+  let row = serve_roster_row(spec: spec)
+  let at = device_crypto_deployed_digest_env_file_path(root: spec.approval_broker.repo_root as String, revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision })
+  let labels = serve_labels_at(
+    spec: spec,
+    row: row,
+    target_of: e => tailscale_serve_proxy_url(endpoint: e),
+    planted: PlantedAt { path: at, entry_type: "d" as NonEmptyStr },
+  )
+  if count(labels) == 1 && join(labels, "") == "THE DERIVATION REFUSED" {
+    ExitSuccess
+  } else {
+    exit_failure(reason: join(["a directory at the digest environment file's path must REFUSE the front door; the derived plan said: ", join(labels, ", ")], ""))
+  }
+}
+
+// THE PATH THE WRONG-KIND CLAIM PLANTS AT, from the same folds the install leg and the read of record
+// use -- the claim does not invent a path to plant at, it plants AT the step's own. No roster row means no
+// locus, and a claim that cannot name where it planted has planted nothing: it says so rather than passing.
+fn helper_snapshot_dir(spec: DeploymentSpec) -> Optional<String> {
+  match dashboard_instance_for_id(instance_id: spec.instance_id as String) {
+    DashboardInstanceForId { instance: instance } =>
+      Present { value: helper_locus_dir(locus: attempt_system_unit_launcher_locus(instance: instance), revision: RevisionBoundAtEmission { revision: deploy_witness_release_revision }) }
+    DashboardInstanceIdUnknown { instance_id: _ } => Absent
+  }
+}
+
+fn reads_as_owned(reads: List<DeclaredRead>) -> List<OwnedArtifact> {
+  map(reads, r => OwnedArtifact { path: r.path, kind: r.kind })
+}
+
+fn owned_words(arts: List<OwnedArtifact>) -> List<String> {
+  map(arts, a => join([owned_kind_word(kind: a.kind), " ", a.path], ""))
+}
+
+fn owned_kind_word(kind: ReadKind) -> String {
+  match kind {
+    DirectoryExists => "directory"
+    TreeContent => "tree"
+    FileContent => "file"
+  }
+}
+
+// THE KEEP STILL ARMS THE TRIGGER. Every file the drain member is judged by matches -- the plan keeps the
+// pair -- and the `.path` unit is stopped, disabled or had failed: nothing the member observed says so,
+// because what it observed is the documents' bytes and the snapshot's presence. If the KEEP arm skipped
+// the unit's lifecycle, nothing in any later deploy would start the trigger, and every attempt's teardown
+// would wait on a path unit that never fires. So the kept plan still lays exactly two legs, both on the
+// `.path`: enable, then restart. Delete those legs from the KEEP arm and this goes red while every claim
+// above stays green.
+fn drain_upsert_legs(spec: DeploymentSpec, row: RosterRow, plan: ReleaseEffectPlan) -> List<DeployApplyLeg> {
+  match row {
+    RosterRowAbsent { cause } => []
+    RosterRowAt { member: _, key: key } =>
+      match deploy_apply_upsert_plan(kind: AttemptUnitDrainPathUnit, path: key as NonEmptyStr, spec: spec, plan: plan, source_root: "/src") {
+        ApplyPlanReady { legs: legs } => legs
+        ApplyPlanRefused { step: _, reason: _ } => []
+      }
+  }
+}
+
+// THE TWO LEGS A KEEP MAY NOT SKIP, spelled once for both claims: enable then restart, on the `.path`
+// unit the fold names -- not on the oneshot `.service` it starts, whose idleness is normal.
+fn drain_path_unit_lifecycle_forms(spec: DeploymentSpec) -> List<String> {
+  let path_unit = deployment_attempt_unit_drain_path_unit_name(names: spec.names) as String
+  [join(["attempt-unit-drain-enable/enable/", path_unit], ""), join(["attempt-unit-drain-restart/restart/", path_unit], "")]
+}
+
+fn drain_leg_forms(legs: List<DeployApplyLeg>) -> List<String> {
+  map(legs, l => match l {
+    ApplyLegSystemctl { step: st, action: a, unit: u } => join([st, "/", systemctl_action_word(action: a), "/", u as String], "")
+    _ => join(["/", deploy_apply_leg_step(leg: l)], "")
+  })
+}
+
+fn systemctl_action_word(action: SystemctlAction) -> String {
+  match action {
+    Enable => "enable"
+    Restart => "restart"
+    Reload => "reload"
+  }
+}
+
+test fn the_kept_drain_pair_still_converges_the_path_unit_lifecycle() -> ProcessExit {
+  let spec = deployment_spec_srv1()
+  let row = drain_roster_row(spec: spec)
+  let kept_plan = uniform_release_plan(roster: drain_member_only(row: row), target: witness_target(spec: spec), mutation_for: m => KeepMember)
+  let forms = drain_leg_forms(legs: drain_upsert_legs(spec: spec, row: row, plan: kept_plan))
+  let expected = drain_path_unit_lifecycle_forms(spec: spec)
+  if forms == expected {
+    ExitSuccess
+  } else {
+    exit_failure(reason: join(["a kept drain pair must still enable and restart its `.path` unit -- and nothing else, least of all the oneshot `.service`, whose being idle is normal; expected ", join(expected, ", "), " and the kept plan laid: ", join(forms, ", ")], ""))
+  }
+}
+
+// THE POSITIVE CONTROL ON THE SAME INTERFACE: when the plan ASSERTS the pair, the same upsert lays the
+// writes it skipped on a KEEP -- both unit documents, the daemon-reload, the snapshot -- and the two
+// lifecycle legs with them. So the claim above cannot be satisfied by an arm that lays the lifecycle legs
+// for every plan whatever the plan said: the difference between the two arms is the writes, and the
+// difference the node cares about is the trigger.
+test fn the_asserted_drain_pair_lays_its_writes_and_its_lifecycle() -> ProcessExit {
+  let spec = deployment_spec_srv1()
+  let row = drain_roster_row(spec: spec)
+  let asserted_plan = uniform_release_plan(roster: drain_member_only(row: row), target: witness_target(spec: spec), mutation_for: m => AssertDrainPathUnit)
+  let forms = drain_leg_forms(legs: drain_upsert_legs(spec: spec, row: row, plan: asserted_plan))
+  let expected = [
+    "/attempt-unit-drain-service-unit",
+    "/attempt-unit-drain-path-unit",
+    "/attempt-unit-drain-reload",
+    "/attempt-unit-helper-snapshot-verify",
+  ]
+  let expected_all = concat(concat(expected, drain_path_unit_lifecycle_forms(spec: spec)), ["/attempt-unit-helper-snapshot-retire"])
+  if forms == expected_all {
+    ExitSuccess
+  } else {
+    exit_failure(reason: join(["an asserted drain pair must lay its two unit writes, its daemon-reload and its snapshot verify, THEN the path unit's enable and restart, and the superseded-snapshot retire -- in that order; expected ", join(expected_all, ", "), " and the plan laid: ", join(forms, ", ")], ""))
+  }
+}
+
+fn drain_member_only(row: RosterRow) -> List<ConvergedMember> {
+  match row {
+    RosterRowAbsent { cause: _ } => []
+    RosterRowAt { member: member, key: _ } => [member]
+  }
 }

@@ -397,7 +397,7 @@ fn roadmap_carrier_path_is_present(path: String) -> Bool {
   let seen = roadmap_carrier_observe_entry(path: path)
   match filesystem_entry_lookup_reading_of_exit(path: path, exit_code: seen.exit_code, stdout: seen.stdout, stderr: seen.stderr) {
     FilesystemEntryPresentByLookup { path: _ } => match ls_entry_query_reading_of_output(path: path, exit_code: seen.exit_code, stdout: seen.stdout, stderr: seen.stderr) {
-      LsEntryQueryPresent { path: _, entry: LsLongEntryRead { name: _, directory: listed_as_directory, ownership: _, mode: _ } } => listed_as_directory
+      LsEntryQueryPresent { path: _, entry: LsLongEntryRead { name: _, directory: listed_as_directory, entry_type: _, ownership: _, mode: _ } } => listed_as_directory
       // ls printed the name but could not classify it — an unparseable mode, no numeric owner, or an alternate
       // access method (+) that can grant more than the mode bits show. Not a directory this fixture made.
       LsEntryQueryPresent { path: _, entry: LsLongEntryRefused { name: _, reason: _ } } => false
@@ -887,14 +887,14 @@ type RoadmapCarrierEntryScan
 
 fn stem_entry_is_unclassifiable(entry: LsLongEntry) -> Bool {
   match entry {
-    LsLongEntryRead { name: _, directory: _, ownership: _, mode: _ } => false
+    LsLongEntryRead { name: _, directory: _, entry_type: _, ownership: _, mode: _ } => false
     LsLongEntryRefused { name: _, reason: _ } => true
   }
 }
 
 fn stem_entry_name(entry: LsLongEntry) -> String {
   match entry {
-    LsLongEntryRead { name: n, directory: _, ownership: _, mode: _ } => n
+    LsLongEntryRead { name: n, directory: _, entry_type: _, ownership: _, mode: _ } => n
     LsLongEntryRefused { name: n, reason: _ } => n
   }
 }
