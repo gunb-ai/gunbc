@@ -3,7 +3,7 @@
 
 pub use crate::std_algebra::{
     collection_concat_shape, collection_count_shape, collection_map_shape, list_flat_map,
-    list_head, list_push, map_lookup,
+    list_head, list_push, map_lookup, skip,
 };
 pub use crate::std_optional::Optional;
 use crate::std_termination::DescentEvidence::{DescentUnknown, NonIncreasing, Strict};
@@ -380,7 +380,7 @@ pub fn is_lexicographic_descent(mut __tco_loop_evidence: Rc<Vec<DescentEvidence>
                         break true;
                     }
                     DescentEvidence::NonIncreasing => {
-                        let __tco_0 = Rc::new(v1_rt::list_skip(&evidence, 1));
+                        let __tco_0 = crate::std_algebra::skip(evidence, 1);
                         __tco_loop_evidence = __tco_0;
                         continue;
                     }

@@ -8,6 +8,7 @@ pub use crate::std_algebra::{
 pub use crate::std_coercion::unicode_scalar_fold;
 pub use crate::std_error_primitives::Result;
 use crate::std_error_primitives::Result::{Err, Ok};
+pub use crate::std_host_text::string_split_on;
 pub use crate::std_types::Char;
 pub use crate::std_unicode_types::{
     unicode_scalar, unicode_surrogate_first_code_point, unicode_surrogate_last_code_point,
@@ -100,12 +101,7 @@ pub fn ascii_lowercase(s: String) -> String {
         .iter()
         .cloned()
         .fold(s.clone(), |acc: String, p: Rc<AsciiLetterPair>| {
-            Rc::new(
-                acc.split(&p.upper.clone())
-                    .map(|s| s.to_string())
-                    .collect::<Vec<_>>(),
-            )
-            .join(&p.lower.clone())
+            crate::std_host_text::string_split_on(acc, p.upper.clone()).join(&p.lower.clone())
         })
 }
 
@@ -114,12 +110,7 @@ pub fn ascii_uppercase(s: String) -> String {
         .iter()
         .cloned()
         .fold(s.clone(), |acc: String, p: Rc<AsciiLetterPair>| {
-            Rc::new(
-                acc.split(&p.lower.clone())
-                    .map(|s| s.to_string())
-                    .collect::<Vec<_>>(),
-            )
-            .join(&p.upper.clone())
+            crate::std_host_text::string_split_on(acc, p.lower.clone()).join(&p.upper.clone())
         })
 }
 
