@@ -15,13 +15,20 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 // THE CALL-SITE SHAPE OF THE DEFICIT THE CHECKER NOW CLOSES. A head that is BOTH a builtin and a
 // declared import resolves through the builtin arm of `call_target_for_direct_call`
-// (`src/v1/04_infer.dag`). Until that arm carried the declaration it resolved with -- the same one
-// rule `resolved_declaration_call_target` (`src/v1/04_lookup.dag`) already applied to the declared
-// arms -- the record named only a primitive, with no declaration to realize it through. For
-// `std.host_text.chars` that left the interpreter holding a primitive its host table does not
-// realize, and its located refusal; the wet regen route, which evaluates `data` initializers, hit
-// it as `no host realization for extdeps.tailscale.serve.chars (chars)` while every claim stayed
-// green, because no claim evaluated one.
+// (`src/v1/04_infer.dag`). THE IMPORTED CHARS CALL NEEDED ITS PROJECTED DECLARATION TO REACH THE
+// DECLARATION-BOUND BRIDGE: the primitive was recorded correctly from the start --
+// `RuntimePrimitiveCall { primitive_name: "chars" }` -- and #17427 KEPT `primitive_name` and ADDED
+// `projected_from`; what the arm lacked was the declaration it had resolved with, the same one rule
+// `resolved_declaration_call_target` (`src/v1/04_lookup.dag`) already applied to the declared arms.
+// Without it there was no declaration to realize the primitive through, so `eval_call`'s primitive
+// arm held a primitive its host table declines and could only refuse, located. The wet regen route,
+// which evaluates `data` initializers, hit exactly that as
+// `no host realization for extdeps.tailscale.serve.chars (chars)` while every claim stayed green,
+// because no claim evaluated one. READ THAT REFUSAL BY ITS FORMATTER, "{owner}.{func_name}
+// ({primitive_name})": the prefix is the CALL SITE's owner and head (`extdeps.tailscale.serve` and
+// `chars`), and the parenthesized name is the recorded primitive -- `chars`, which is what was
+// recorded all along. The repair supplied the declaration that reaches the declaration-bound bridge;
+// no primitive was ever renamed.
 
 // THE DATA-ITEM SHAPE -- the serve.dag:400 shape, in a fixture. 2 is reachable only through the
 // imported declaration having been REALIZED, so this refuses to pass on a spelling answer that
@@ -42,14 +49,34 @@ test fn the_call_site_call_to_the_imported_builtin_evaluates_to_its_value() -> B
 // this head, a bare `chars` with no import compiles CLEAN. The builtin arm of
 // `call_target_for_direct_call` resolves the head, so PR 0's frontend refusal ("function 'chars'
 // not found in scope") never fires for a builtin-armed head. What separates the two shapes is the
-// record's completeness, read at the CALL: with the import the record names the declaration and the
-// call is realized; without it the record names nothing, no host table entry realizes the primitive,
-// and the call refuses with the interpreter's located refusal -- never a spelling answer. That
-// runtime pair is pinned by the interpreter's
-// `the_same_head_with_no_declaration_in_scope_refuses_located_not_by_spelling` (a `test fn` can
-// assert a value, not an error), and this census claim pins the half beneath it: the positive
-// fixture's shape is an ordinary clean compile, so the two claims above are not passing on a module
-// that should never have resolved.
+// record's completeness, read at the CALL: with the import the record carries the declaration the
+// primitive is projected from; without it the record carries the primitive alone. Neither answer is
+// a spelling -- the two spelling tiers this node deletes are gone -- and neither is a silent hang.
+//
+// THE BARE `chars` IS NOT WHERE THAT READING CAN BE TAKEN. The original bare literal control was
+// evaluated above the call ladder: `count(chars(text: "ab"))` comes back 2 with zero calls reaching
+// `eval_call` (measured, `visits=0`), so pinning a record read there would pin a call that never ran.
+// The replacement uses parameterized SHA-256 to exercise and inspect a host-realized bare primitive
+// at that ladder: `sha256_hex_of_text` reaches `eval_call`, and there the primitive alone suffices,
+// because the interpreter realizes it from that record through its host table.
+//
+// WHAT A `test fn` CANNOT PIN, AND WHERE IT IS PINNED INSTEAD. A claim here asserts a value; it
+// cannot read a node's record, and a value alone does not say WHO answered. So both runtime halves
+// live in the carrier, where the ladder reports its own reading (`arm_call_row_capture` in
+// `v1_interpreter.rs`, the same `census_call_tier`/`recorded_target_label` the call-target ledger
+// consults):
+// `imported_seam_builtin_record_tests::a_bare_seam_head_with_no_declaration_in_scope_is_realized_from_its_recorded_primitive`
+// holds the value AND the record for a bare seam head, and
+// `recorded_primitive_disposition_tests::a_recorded_primitive_with_neither_realization_nor_declaration_refuses`
+// holds the refusal, for a primitive with neither a host realization nor a seam.
+//
+// WHY THE CARRIER CONTROL IS WRITTEN AT `sha256_hex_of_text` AND NOT AT `chars`, measured with the
+// capture armed: a bare `chars` under `count` with a literal text is folded ABOVE the ladder -- the
+// value comes back `2` with zero calls reaching `eval_call` -- while `sha256_hex_of_text` reaches it
+// (`runtime_primitive(sha256_hex_of_text)`, tier `served_recorded_primitive`). Asserting a record read
+// at a folded site would assert a call that never ran, so the record half is taken where the ladder is
+// actually standing. This census claim pins the half beneath both: each shape is an ordinary clean
+// compile, so the two value claims above are not passing on a module that should never have resolved.
 data unimported_seam_builtin_head_source: String = "module probe_unimported_seam_builtin_head\nfn f() -> Int { count(chars(text: \"ab\")) }\n"
 
 data imported_seam_builtin_head_source: String = "module probe_imported_seam_builtin_head\nimport std.host_text { chars }\nfn f() -> Int { count(chars(text: \"ab\")) }\n"
@@ -69,14 +96,18 @@ fn blocking_total(c: CompileDiagnosticCensus) -> Int {
 // `call_target_for_direct_call` resolves the head, so PR 0's frontend refusal ("function 'chars'
 // not found in scope") never fires for a builtin-armed head. The two shapes are therefore
 // indistinguishable at the frontend and separated only by the record at the call: with the import the
-// record names the declaration and the call is realized; without it the record names nothing, no host
-// table entry realizes the primitive, and the call refuses with the interpreter's located refusal --
-// never a spelling answer, never a silent hang. That runtime half is pinned by the interpreter's
-// `the_same_head_with_no_declaration_in_scope_refuses_located_not_by_spelling`, which is where a
-// refusal can be asserted: a `test fn` asserts a value, not an error. This claim asserts the compile
-// half of both -- both sources clean -- so the two value claims above cannot be passing on a module
-// that should never have resolved, and it reds if a future frontend cut moves the refusal earlier,
-// which would move the control below rather than passing silently.
+// record carries the declaration the primitive is projected from; without it the record carries the
+// primitive alone, and a call that reaches the ladder is realized from that record through the host
+// table. Never a spelling answer, never a silent hang, and the located refusal is kept for the case
+// that has neither a host realization nor a seam. (A bare literal `chars` is not such a call: it is
+// answered above the ladder, which is why the carrier control stands at the parameterized SHA-256.) Those runtime halves are pinned by the interpreter's two tests named above,
+// which is where a record and a refusal can be asserted: a `test fn` asserts a value, not an error,
+// and not which tier produced it.
+// This claim asserts the compile half of both -- both sources clean -- so the two value claims above
+// cannot be passing on a module that should never have resolved, and it reds if a future frontend cut
+// moves the refusal earlier, which would move the control below rather than passing silently.
+// The compile-time refusal for a builtin-armed head with no declaration in scope is the v1 counterpart
+// of the ambient tables #17423 deletes in v2, and it is recorded as an integration concern, not here.
 test fn the_bare_seam_head_is_resolved_by_the_builtin_arm_not_refused_by_the_frontend() -> Bool {
   blocking_total(c: compile_dag_diagnostic_census(unimported_seam_builtin_head_source)) == 0
 }
