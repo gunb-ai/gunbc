@@ -45,7 +45,7 @@ import gunbc.fleet.fleet_known_hosts_anchor {
   anchored_ssh_target, ssh_target_refusal_text, ssh_target_wire, fleet_ssh_attempt_identity, known_hosts_file_rows,
   portable_remote_words, shape_fleet_ssh_exec,
   FleetLegKind, FleetBareWordLeg, fleet_ssh_exec_key_leg, ServingProbeLeg, HostBuildLeg, AcceptedWorkLeg, fleet_leg_wall_deadline,
-  remote_build_step_budget, serving_probe_cold_answer_read,
+  remote_build_step_budget, serving_probe_cold_answer_read, serving_request_pre_reservation_read,
   OwnerOnlyDirectoryUnreadable, OwnerOnlyDirectoryObserved, create_or_adopt_owner_only_directory,
   fleet_ssh_exec_key_leg_from_file,
 }
@@ -264,7 +264,7 @@ fn remote_build_client_target(host: HostIdentity) -> SshTargetResolution {
 //
 // THE PROBE IS A SERVING-CONTRACT LEG, NOT A ProbeLeg. ProbeLeg's 15 s was sized against a 0.26 s
 // `git rev-parse HEAD` on a fleet host; the far side of THIS leg cannot answer at all until the
-// serving interpreter has resolved its own closure, measured at 240 s wall on 2026-11-25 (see
+// probe front door has resolved its own closure, read at up to 48 s wall on 2026-12-05 (see
 // gunbc.fleet.fleet_known_hosts_anchor serving_probe_cold_answer_read). Riding ProbeLeg would have
 // every roster host answer probe-leg-overran, which is fail-closed but serves nothing. The request leg
 // is a build, not a provisioning leg either: it fetches the pushed revision, builds it and runs the
@@ -858,10 +858,12 @@ fn remote_build_walk_refusal(now: EpochSecs?, caller: EpochSecs?, candidates: In
   }
 }
 
-// THE PACE BETWEEN RE-SENDS IS TWO COLD RESOLVES. Every re-send costs the host a cold serving resolve before it can
-// even answer (gunbc.fleet.fleet_known_hosts_anchor serving_probe_cold_answer_read, measured at 240 s), once for
-// the probe leg and once for the request leg, so a re-send paced closer than two of them would have the host doing
-// nothing but answering this client. It is derived from that measurement, not chosen here.
+// THE PACE BETWEEN RE-SENDS IS WHAT ONE RE-SEND COSTS THE HOST BEFORE IT CAN ANSWER: the probe leg's cold answer
+// (gunbc.fleet.fleet_known_hosts_anchor serving_probe_cold_answer_read) plus the request leg's span before the host
+// reserves capacity (serving_request_pre_reservation_read), so a re-send paced closer than that would have the host
+// doing nothing but answering this client. Both terms are readings, so the pace is derived, not chosen here. It was
+// two probe reads while one serve closure answered both legs; since the probe front door, the two legs cost the host
+// different amounts, so each is its own reading.
 //
 // THE PACE IS NO LONGER ON THE COMMON PATH. Since the request leg listens until the request's deadline
 // (remote_build_request_leg_kind), a single client's request is answered on its first leg and the window
@@ -869,7 +871,7 @@ fn remote_build_walk_refusal(now: EpochSecs?, caller: EpochSecs?, candidates: In
 // full pool -- or on an overrun at the deadline itself, where no re-send is admitted. Between such re-sends
 // the pace still bounds how often one client makes the host load its serving closure and key the tree.
 fn remote_build_reattach_interval() -> Second {
-  second(count: 2 * second_count(s: serving_probe_cold_answer_read))
+  second(count: second_count(s: serving_probe_cold_answer_read) + second_count(s: serving_request_pre_reservation_read))
 }
 
 // THE LOOP'S BOUND: each round sleeps one interval before it asks, so no more rounds than the window holds intervals

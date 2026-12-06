@@ -105,6 +105,7 @@ mod required_floor_runner;
 pub mod rostered_row_join;
 pub mod scope_rank_view;
 mod serve_budget_refusal;
+pub mod shared_codec;
 pub use emitted_crate_workspace_host::{run_emitted_crate_workspace, EmittedCrateWorkspaceHeld};
 pub use emitted_crate_workspace_host::{write_emitted_workspace, EmittedWorkspace};
 pub use native_lane_runner::{
