@@ -1,0 +1,97 @@
+module gunbc.integration_concern.v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope
+
+// THE CHECKER ACCEPTS A BUILTIN-ARMED BARE HEAD THAT DENOTES NOTHING. Found by royal-ant-594 in the
+// review of #17427 (2026-12-05) and pinned by #17468: a call head that is a bare name, is a member of
+// the checker's builtin spelling set, and has NO declaration in scope is resolved by the checker and
+// refused by nobody until the interpreter reaches the call. `test.claim.imported_seam_builtin_record_witness::the_bare_seam_head_is_resolved_by_the_builtin_arm_not_refused_by_the_frontend`
+// measures the frontend's answer over such a source as `blocking_total == 0`; the refusal
+// ("no host realization for {owner}.{func_name} ({primitive_name})", read by its formatter: the prefix
+// is the CALL SITE's owner and head, the parenthesized name the recorded primitive) is produced only in
+// `eval_call` (src/v1/stage0/src/v1_interpreter.rs), and only for a head whose primitive the host table
+// declines -- a host-realized one silently ANSWERS from the record instead. This is the v1 counterpart of
+// the v2 ambient tables #17423 deleted: a name bound by membership in a spelling list rather than to the
+// unique declaration that carries it.
+//
+// WHY IT IS A FORK AND NOT A MISSING NAME. Two authorities answer the same question -- "what does this
+// bare head denote". `v1.compiler.infer_method::builtin_function_registry`, read through
+// `builtin_signature` by `bare_call_non_declaration_binding`, answers it by MEMBERSHIP IN A SPELLING SET:
+// a leaf name present in that `Map<String, BuiltinSignature>` denotes that builtin.
+// `v1.compiler.infer_lookup::census_declaration_identity` answers it by the DECLARATION CENSUS: the
+// declaration in scope whose leaf name is this, one provider or none. The census's answer does not decide
+// the question -- the spelling set's does. Where the census answers `Absent`, the `BuiltinFunction` arm of
+// `call_target_for_direct_call` still resolves the head, to
+// `BuiltinCallableResolved { primitive_name: func_name, declared: none }`; the census is consulted only to
+// fill `projected_from` when it happens to have an answer. So the same bare head denotes a builtin to the
+// checker and nothing at all to the census, both verdicts stand, and nothing keeps them in agreement
+// except that one of them is asked first. The record's completeness -- whether `projected_from` is
+// present -- is the ONLY thing that separates this head from the same head with its declaration imported,
+// and both are clean compiles, so nothing at the frontend can tell the two apart.
+//
+// THE SEMANTIC HOME is the declaration census and one-provider identity: a bare head means the unique
+// declaration that carries the name, or it is a compile refusal. The nodes that own that switch-over are
+// `declaration-identity-switchover` and `v1-one-type-checker`, carried as rows of
+// #gunbc.roadmap.roadmap_authority::declared_roadmap_nodes. This row asserts the fork and the home, not
+// the route: whether the repair is the checker refusing an un-censused builtin head or the builtin arm
+// ceasing to be an independent answer is the switch-over's call, taken with the v1-one-type-checker
+// consolidation. Recorded, not fixed here: this PR changes no source, and the row's disposition is Open.
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import std.types { CommitSha }
+import gunbc.integration_concern {
+  CitesDeclaration, ConcernSighting, IntegrationConcern, Open, SuspectedFork,
+  v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope_authorities,
+}
+
+// The main revision the finding was made against: the merge of #17427, whose review found it.
+data v1_builtin_armed_bare_head_finding_revision: CommitSha = "bbb4a1423014803424ca484b78b54402fdc217ca"
+
+// The main revision the finding was reproduced against and pinned at: the merge of #17468, which restated
+// the bare-seam control to the ruling and left the frontend half exactly as this row records it.
+data v1_builtin_armed_bare_head_pinning_revision: CommitSha = "5584548f87c29e9450f9eb1bf6393ad97399a889"
+
+data v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope: IntegrationConcern = IntegrationConcern {
+  identity: "v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope",
+  kind: SuspectedFork {
+    authorities: v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope_authorities,
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v1.compiler.infer", decl_name: "call_target_for_direct_call"),
+    tail: [
+      decl_ref(module_path: "v1.compiler.infer_sigs", decl_name: "BuiltinCallableResolved"),
+      decl_ref(module_path: "v1.compiler.infer_method", decl_name: "bare_call_non_declaration_binding"),
+      decl_ref(module_path: "v1.compiler.infer_method", decl_name: "builtin_function_registry"),
+      decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "census_declaration_identity"),
+      decl_ref(module_path: "test.claim.imported_seam_builtin_record_witness", decl_name: "the_bare_seam_head_is_resolved_by_the_builtin_arm_not_refused_by_the_frontend"),
+    ],
+  },
+  question: "Does a bare call head denote the builtin its spelling matches, or the unique declaration in scope that carries the name -- and what happens when those two answers disagree? The spelling set answers builtin for `count`, `chars`, `sha256_hex_of_text` and every other key of builtin_function_registry, whether or not any declaration of that name is in scope; the census answers none for exactly those heads with no declaration, and the arm records `declared: none` and moves on. The two answers cannot be reconciled by adding a field to the record: the fork is that the frontend's acceptance is decided by an authority the model of names does not admit (a spelling set with no declaration behind it), so a program the census says denotes nothing compiles clean and is refused only where the interpreter happens to look. Is the builtin arm to become a reader of the census (admit a builtin head only where the census names the declaration it is projected from, refusing otherwise), or is the builtin spelling set itself to be deleted as an authority, with every builtin homed at a declaration the census already answers? Both routes end the disagreement; neither is chosen here.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: v1_builtin_armed_bare_head_finding_revision,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer", decl_name: "call_target_for_direct_call") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer_method", decl_name: "bare_call_non_declaration_binding") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer_method", decl_name: "builtin_function_registry") },
+          CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "census_declaration_identity") },
+        ],
+      },
+      account: "FOUND IN REVIEW (royal-ant-594, #17427, 2026-12-05). #17427 cut the name search out of `eval_call` so the interpreter evaluates the target the checker resolved; reviewing that cut is what made the checker's side of the bare head visible. `call_target_for_direct_call` reaches `bare_call_non_declaration_binding(name)` only after the declared-signature lookups answer nothing, and that arm's decision is `builtin_signature(name) != none` -- one map lookup in `builtin_function_registry`, keyed by the leaf spelling, consulting no scope at all. Its `BuiltinFunction` case then asks the census for a declaration, and when the census has none the arm still builds `BuiltinCallableResolved { primitive_name: func_name, declared: none }`. So the authority that made the head legal is the spelling set, and the authority that says the head denotes nothing is never given a vote. Recorded as a concern rather than fixed in that PR: the PR's subject was the interpreter's name search, and deleting the checker's independent answer is a names-model change belonging to the declaration-identity switch-over, not to the call ladder.",
+    },
+    tail: [
+      ConcernSighting {
+        revision: v1_builtin_armed_bare_head_pinning_revision,
+        evidence: FreeSemigroup {
+          head: CitesDeclaration { declaration: decl_ref(module_path: "test.claim.imported_seam_builtin_record_witness", decl_name: "the_bare_seam_head_is_resolved_by_the_builtin_arm_not_refused_by_the_frontend") },
+          tail: [
+            CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer_sigs", decl_name: "BuiltinCallableResolved") },
+            CitesDeclaration { declaration: decl_ref(module_path: "gunbc.roadmap.roadmap_authority", decl_name: "declared_roadmap_nodes") },
+          ],
+        },
+        account: "PINNED, NOT FIXED (#17468). The control written into test.claim.imported_seam_builtin_record_witness to separate the two shapes -- the same head with and without its declaration imported -- measured that the version WITHOUT the import is not a compile refusal either: `blocking_total` over `module probe_unimported_seam_builtin_head fn f() -> Int { count(chars(text: \"ab\")) }` is 0, so PR 0's frontend refusal (\"function 'chars' not found in scope\") never fires for a builtin-armed head. #17468 restated the carrier control (`imported_seam_builtin_record_tests`) to what the closed `projected_from` deficit actually rules: a bare head whose primitive the host realizes must ANSWER, from the `RuntimePrimitiveCall` the checker recorded, tier `served_recorded_primitive`, with no declaration and no spelling behind it -- so the runtime half is an answer or a located refusal, never a hang, and never a spelling. That leaves the frontend half exactly as the first sighting records it, and this row is where it stays: the two shapes are separated only below the frontend, and the earliest place either is decided is the interpreter. The row's home is the census and one-provider identity (roadmap rows `declaration-identity-switchover`, `v1-one-type-checker`); the fix is not this PR's, and no source or claim file changes here.",
+      },
+    ],
+  },
+  disposition: Open,
+}
