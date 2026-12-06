@@ -671,6 +671,15 @@ test fn the_count_is_the_smaller_of_the_memory_and_cpu_fits() -> Bool {
     && wide.slots == 12 && small.slots == 1 && tiny.slots == 0
 }
 
+// ONE HOST'S WHOLE DERIVATION, read through the host's own rows (gunbc.compute.host_capacity
+// restricted_compile_concurrency_for_host): the count and both fits and the footprint they divide by.
+fn w_host_derivation_is(host: HostIdentity, slots: Nat, memory_fit: Nat, cpu_fit: Nat, footprint: Nat) -> Bool {
+  match restricted_compile_concurrency_for_host(host: host) {
+    Absent => false
+    Present { value: c } => c.slots == slots && c.memory_fit == memory_fit && c.cpu_fit == cpu_fit && byte_size_count(b: c.footprint) == footprint
+  }
+}
+
 // THE HOST'S OWN ROWS REACH THE SAME DERIVATION (the pairing obligation): butch's ruled pool, its measured
 // serving residency and its surveyed threads give the supplied values above, so the count every consumer
 // reads -- the ledger's seats, the socket, both slices -- is the derivation's under the approved row, by its
@@ -686,6 +695,7 @@ test fn butchs_rows_reach_the_derivation() -> Bool {
     && byte_size_count(b: w_concurrency(pool: w_pool_192gib, threads: 72).footprint) == 15364866043
     && w_concurrency(pool: w_pool_192gib, threads: 72).memory_fit == 13 && w_concurrency(pool: w_pool_192gib, threads: 72).cpu_fit == 8
     && w_concurrency(pool: w_pool_192gib, threads: 72).slots == 8
+    && w_host_derivation_is(host: operator_host_srv14, slots: 8, memory_fit: 13, cpu_fit: 8, footprint: 15364866043)
     && build_pool_ruled_seat_count_for_host(host: operator_host_srv14) == Present { value: restricted_compile_slots_for_host(host: operator_host_srv14) }
 }
 
@@ -713,6 +723,7 @@ test fn srv4s_rows_reach_one_build_at_once_in_its_kept_pool() -> Bool {
     && c.memory_fit == 1 && c.cpu_fit == 13 && c.slots == 1
     && at_6gib.memory_fit == 1 && at_6gib.slots == 1
     && restricted_compile_slots_for_host(host: operator_host_srv4) == 1
+    && w_host_derivation_is(host: operator_host_srv4, slots: 1, memory_fit: 1, cpu_fit: 13, footprint: 15364866043)
     && build_pool_ruled_seat_count_for_host(host: operator_host_srv4) == Present { value: 1 }
     && at_engine_bound.slots == 2
     && repriced.slots == 2
