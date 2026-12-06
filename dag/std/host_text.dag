@@ -1,7 +1,7 @@
 module std.host_text
 
 import std.types { Char, List, char_eq }
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, list_head, list_reverse, skip, split_on }
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, is_prefix_of, list_head, list_reverse, skip, split_on }
 import std.nat { Nat, Zero, Succ }
 import std.optional { Absent, Optional, Present }
 import std.error_primitives { absurd, pure_dag_seam_unreachable, pure_dag_seam_unreachable_int, pure_dag_seam_unreachable_string }
@@ -88,6 +88,26 @@ fn text_of_chars(scalars: List<Char>) -> HostText {
 // replaces the host one once an explicit import outranks the ambient primitive.
 fn string_length(text: HostText) -> Nat {
   fold_list(xs: chars(text: text), empty: Zero, cons: fn(n, _) { Succ { prev: n } })
+}
+
+// WHETHER A HOST TEXT BEGINS WITH ANOTHER (native-seven seed-only class, ad hoc under quiet-bear-113,
+// 2026-12-06): `text` starts with `prefix`, the ambient operation's answer as src/v1/runtime_rust.dag
+// `v1_rt::starts_with` gives it. Host text only, exactly as string_length above: the lexemes at the call
+// sites are the kernel String this module is the home of (ruling H2), so the structural twin over
+// FreeMonoid<Char> is the wrong carrier -- it fails the emitted cargo build with E0308, measured on #17516
+// with string_substring.
+//
+// A HOST SEAM, LIKE string_length: the realization binds by THIS declaration's identity
+// (std.primitive_projection primitive_starts_with, a HostRealizedSeam row added with this declaration), and a
+// target without that realization refuses at realization rather than falling back to a name.
+// THE BODY IS DEAD UNTIL THE ROW IS ON MAIN, as string_length's was: heal round 1 builds its generator from
+// main's stage0 mirrors, which carry no primitive_starts_with row until this lands, so a self-call here would
+// emit as bare Rust recursion. The fold keeps the emitted body total meanwhile -- it is the scalar-sequence
+// prefix test, the declared answer computed over chars rather than the host's bytes; every call routes through
+// the row, so nothing executes it. Trigger: primitive_starts_with is on main; the follow-up replaces the body
+// with the self-call starts_with(text: text, prefix: prefix) and drops is_prefix_of from the std.algebra import.
+fn starts_with(text: HostText, prefix: HostText) -> Bool {
+  is_prefix_of(prefix: chars(text: prefix), xs: chars(text: text), eq: char_eq)
 }
 
 // THE WINDOW OF A HOST TEXT BETWEEN TWO SCALAR POSITIONS (tidy-ant-251 ruling msg_870db9ee, 2026-11-07, the
