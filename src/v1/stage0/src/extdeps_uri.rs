@@ -143,7 +143,7 @@ pub fn href_is_relative_reference(s: String) -> bool {
         || v1_rt::starts_with(s.clone(), "#".to_string()))
         || v1_rt::starts_with(s.clone(), "./".to_string()))
         || v1_rt::starts_with(s.clone(), "../".to_string()))
-        || !v1_rt::contains(s.clone(), ":".to_string()))
+        || !v1_rt::string_contains(&s, ":".to_string()))
 }
 
 pub fn parse_href_scheme(url: String) -> Rc<ParsedHrefScheme> {
