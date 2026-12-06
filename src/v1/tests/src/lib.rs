@@ -41,6 +41,10 @@ mod full_path_two_providers_refusal_test;
 #[cfg(test)]
 mod item_kind_dispatch_totality_test;
 #[cfg(test)]
+mod kernel_identity_home_predicate_test;
+#[cfg(test)]
+mod kernel_spelling_alias_emit_test;
+#[cfg(test)]
 mod litsymbol_is_symbol_test;
 #[cfg(test)]
 mod namespace_unique_on_chain_policy_test;

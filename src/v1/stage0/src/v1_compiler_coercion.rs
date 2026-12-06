@@ -38,6 +38,7 @@ pub use crate::std_coercion::{
     TypeCheckpoint, TypeDeclarationProvenance, TypeRealizationDecision,
 };
 pub use crate::std_decl_ref::DeclarationRef;
+pub use crate::std_kernel_spelling::kernel_spelling_holds_home;
 use crate::std_target_representation::ExactBindingResolution::{
     ExactBindingAbsent, ExactBindingAmbiguous, ExactSourceIdentityUnavailable, ResolvedExactBinding,
 };
@@ -161,41 +162,13 @@ pub fn type_reference_identity_note() -> String {
     CACHED.with(|c: &String| c.clone())
 }
 
-pub fn structural_declaration_modules_for(dag_name: String) -> Rc<Vec<String>> {
-    match dag_name.clone().as_str() {
-        "Hash" => Rc::new(vec!["src/v2/std/node.dag".to_string()]),
-        "String" => Rc::new(vec!["src/v2/std/text.dag".to_string()]),
-        _ => Rc::new(vec![]),
-    }
-}
-
 pub fn structural_declaration_gate_note() -> String {
     thread_local! {
         static CACHED: String = {
-            "Companion to checkpoint_table_bypasses_identity_note (v1.compiler.emit_rust): a checkpoint row states how a target spells a name, never which declaration that name resolves to at a given reference site, so a bare-name-keyed table cannot by itself discriminate a name with two competing declarations. structural_declaration_modules_for is the corpus-side half gunbc.design_argument::single_authority requires kept OUT of the extdeps row -- a row per colliding dag_name naming the module(s) whose declaration of that name is a structural (non-checkpoint-eligible) realization, never a positive roster of every module that realizes natively (that shape already exists for Nat/Int as numeric_realization_declaring_modules, below in this same module since the 2026-08-21 relocation off v1.compiler.emit_rust, because those two have a genuine native declaring module to match against). Hash has no native dag declaration anywhere -- lookup_checkpoint's row for Hash exists only because the seed's own runtime type happens to share the spelling -- so the correct gate is inverted: refuse the row when the reference resolves to the KNOWN structural declaration, and let every other decl_file (including unknown, the empty string) continue to answer from the row exactly as before. Widening this roster is bound by the same discipline numeric_realization_roster_extension_note states for the positive form: a name is added here because its structural declaration is a fact already true, never to silence a diagnostic at some call site by declaring victory over it.".to_string()
+            "Kernel-ness of a reference is the IDENTITY of its resolved declaration, never the leaf spelling and never a roster of corpus file paths. The former corpus-side half of this decision -- structural_declaration_modules_for, a name-keyed roster naming the module(s) whose declaration of a kernel-spelled name is structural, read by provenance_declares_structurally -- is DELETED. It discriminated only two known file paths (Hash -> src/v2/std/node.dag, String -> src/v2/std/text.dag) and answered 'kernel' for every other module declaring a kernel-spelled name (a latent miscompile the roster could not see). The one rule replaces it: a reference realizes as a checkpoint primitive only when its resolved declaration is std.kernel_spelling's home for that spelling (the gate in type_reference_realization, and the is_host_text_carrier_type / closed_alias_peel_verdict host-text readers), so a user declaration named Hash, String, Bool or Int renders as its named declaration regardless of which file or module it lives in. Widening is bound by the same discipline numeric_realization_roster_extension_note states for the positive form: a fact about a declaration, never a fix to silence a diagnostic at one site.".to_string()
         };
     }
     CACHED.with(|c: &String| c.clone())
-}
-
-pub fn provenance_declares_structurally(
-    dag_name: String,
-    p: Rc<TypeDeclarationProvenance>,
-) -> bool {
-    match (*p.clone()).clone() {
-        TypeDeclarationProvenance::CorpusDeclared { decl_file: f, .. } => {
-            let mut __found = false;
-            for m in structural_declaration_modules_for(dag_name).iter().cloned() {
-                if v1_rt::contains(f.clone(), m.clone()) {
-                    __found = true;
-                    break;
-                }
-            }
-            __found
-        }
-        TypeDeclarationProvenance::KernelMinted { minted_name: _, .. } => false,
-        TypeDeclarationProvenance::DeclarationIdentityAbsent => false,
-    }
 }
 
 pub fn numeric_realization_identity_note() -> String {
@@ -281,55 +254,51 @@ pub fn type_realization_decision(
             }),
         },
         _ => {
-            if provenance_declares_structurally(dag_name.clone(), provenance.clone()) {
-                Rc::new(TypeRealizationDecision::Unrealized)
+            if ((target.clone() == RenderTarget::Rust)
+                && !rust_checkpoint_row_keeps_bare_row(dag_name.clone()))
+            {
+                Rc::new(TypeRealizationDecision::RealizationRefused {
+                    cause: Rc::new(RealizationRefusalCause::BareRowMigratedToExactBinding {
+                        dag_name: dag_name.clone(),
+                    }),
+                })
             } else {
-                if ((target.clone() == RenderTarget::Rust)
-                    && !rust_checkpoint_row_keeps_bare_row(dag_name.clone()))
-                {
-                    Rc::new(TypeRealizationDecision::RealizationRefused {
-                        cause: Rc::new(RealizationRefusalCause::BareRowMigratedToExactBinding {
-                            dag_name: dag_name.clone(),
-                        }),
-                    })
-                } else {
-                    match Rc::new({
-                        let mut __result = Vec::new();
-                        for cp in target_checkpoints(target.clone()).iter().cloned() {
-                            if (cp.dag_name.clone() == dag_name.clone()) {
-                                __result.push(cp);
-                            }
+                match Rc::new({
+                    let mut __result = Vec::new();
+                    for cp in target_checkpoints(target.clone()).iter().cloned() {
+                        if (cp.dag_name.clone() == dag_name.clone()) {
+                            __result.push(cp);
                         }
-                        __result
-                    })
-                    .first()
-                    .cloned()
-                    {
-                        Some(cp) => Rc::new(TypeRealizationDecision::Realized {
-                            checkpoint: cp.clone(),
-                            ground: RealizationGround::GroundedByCheckpointRow,
-                        }),
-                        std::option::Option::None => {
-                            let native = if (target.clone() == RenderTarget::Rust) {
-                                provenance_host_numeric_alias(dag_name.clone(), provenance.clone())
-                            } else {
-                                std::option::Option::None
-                            };
-                            match native.clone() {
-                                Some(host) => Rc::new(TypeRealizationDecision::Realized {
-                                    checkpoint: Rc::new(TypeCheckpoint {
-                                        dag_name: dag_name.clone(),
-                                        target_type: host.clone(),
-                                        grounding_type: host.clone(),
-                                        default_expr: std::option::Option::None,
-                                        is_copy: std::option::Option::None,
-                                        literal_suffix: std::option::Option::None,
-                                    }),
-                                    ground: RealizationGround::GroundedByHostNumericAlias,
+                    }
+                    __result
+                })
+                .first()
+                .cloned()
+                {
+                    Some(cp) => Rc::new(TypeRealizationDecision::Realized {
+                        checkpoint: cp.clone(),
+                        ground: RealizationGround::GroundedByCheckpointRow,
+                    }),
+                    std::option::Option::None => {
+                        let native = if (target.clone() == RenderTarget::Rust) {
+                            provenance_host_numeric_alias(dag_name.clone(), provenance.clone())
+                        } else {
+                            std::option::Option::None
+                        };
+                        match native.clone() {
+                            Some(host) => Rc::new(TypeRealizationDecision::Realized {
+                                checkpoint: Rc::new(TypeCheckpoint {
+                                    dag_name: dag_name.clone(),
+                                    target_type: host.clone(),
+                                    grounding_type: host.clone(),
+                                    default_expr: std::option::Option::None,
+                                    is_copy: std::option::Option::None,
+                                    literal_suffix: std::option::Option::None,
                                 }),
-                                std::option::Option::None => {
-                                    Rc::new(TypeRealizationDecision::Unrealized)
-                                }
+                                ground: RealizationGround::GroundedByHostNumericAlias,
+                            }),
+                            std::option::Option::None => {
+                                Rc::new(TypeRealizationDecision::Unrealized)
                             }
                         }
                     }
@@ -344,11 +313,43 @@ pub fn type_reference_realization(
     dag_name: String,
     target: RenderTarget,
 ) -> Rc<TypeRealizationDecision> {
-    type_realization_decision(
-        target,
-        dag_name,
-        crate::v1_std_core::type_reference_provenance(n),
-    )
+    match n.declaration.clone() {
+        Some(d) => {
+            if (target_has_checkpoint_row(target.clone(), dag_name.clone())
+                && !crate::std_kernel_spelling::kernel_spelling_holds_home(
+                    d.module_path.clone(),
+                    d.decl_name.clone(),
+                ))
+            {
+                Rc::new(TypeRealizationDecision::Unrealized)
+            } else {
+                type_realization_decision(
+                    target.clone(),
+                    dag_name.clone(),
+                    crate::v1_std_core::type_reference_provenance(n.clone()),
+                )
+            }
+        }
+        std::option::Option::None => type_realization_decision(
+            target.clone(),
+            dag_name.clone(),
+            crate::v1_std_core::type_reference_provenance(n.clone()),
+        ),
+    }
+}
+
+pub fn target_has_checkpoint_row(target: RenderTarget, name: String) -> bool {
+    ((Rc::new({
+        let mut __result = Vec::new();
+        for cp in target_checkpoints(target).iter().cloned() {
+            if (cp.dag_name.clone() == name.clone()) {
+                __result.push(cp);
+            }
+        }
+        __result
+    })
+    .len() as i64)
+        > 0)
 }
 
 pub fn declaration_realization(
