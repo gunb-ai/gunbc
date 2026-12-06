@@ -1699,6 +1699,7 @@ fn design_rulings() -> List<DesignRuling> {
     restricted_compile_source_subject_record_operator_approved_2026_12_05,
     restricted_compile_provisional_measurement_limits_2026_12_05,
     restricted_compile_final_limits_at_eight_jobs_operator_approved_2026_12_06,
+    page_aligned_restricted_compile_memory_operator_approved_2026_12_06,
     resolved_program_reuse_operator_ruled_2026_12_05,
     an_approved_rule_counts_2026_12_03,
     required_check_may_serve_trusted_products_2026_12_01,
@@ -2356,6 +2357,13 @@ data restricted_compile_final_limits_at_eight_jobs_operator_approved_2026_12_06:
   decided: "2026-12-06",
   governs: decl_ref(module_path: "gunbc.compute.restricted_compile_capacity", decl_name: "restricted_compile_approved_limits"),
   provenance: "Operator, relayed by the coordinating session on 2026-12-06; the operator's own words were not relayed, so none are quoted here. APPROVED, AS RELAYED: the final per-build limits at 8 cargo jobs, replacing the provisional measurement row (restricted_compile_provisional_measurement_limits_2026_12_05): memory 5,305,850,880 bytes, the highest measured unit peak (4,244,680,704) plus 25%; a per-command time of 434 s, the slowest measured build unit (346.7 s) plus 25%, rounded up; tasks 126, twice the highest measured process count (63); CPU 8 threads and 8 cargo jobs unchanged; and a burst check on the host of the derived count of builds at once. The stop time, the returned output and the free-disk floor are unchanged. EVIDENCE: three misses and a hit, one build at a time at 8 jobs, on each of two hosts (run directories srv4-cutover and butch-concurrency/run3). The row takes effect only when the operator approves this change by merging it. INTERPRETATION, NOT OPERATOR WORDS: the count of builds at once follows the row by its derivation (restricted_compile_concurrency_of); under it butch's CPU fit binds at 8 (memory would fit 13) and srv4's kept pool still holds 1. WHAT THIS DOES NOT CHANGE: the plan's formula, the start rule, the bundle, the host rows or any accepted risk.",
+}
+
+data page_aligned_restricted_compile_memory_operator_approved_2026_12_06: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "page_aligned_restricted_compile_memory_operator_approved_2026_12_06"),
+  decided: "2026-12-06",
+  governs: decl_ref(module_path: "gunbc.compute.restricted_compile_capacity", decl_name: "RestrictedCompileMemoryLimit"),
+  provenance: "Operator, relayed by the coordinating session on 2026-12-06; the operator's own words were not relayed, so none are quoted here. APPROVED, AS RELAYED: round the restricted compile memory limit UP to a multiple of 64 KiB (65,536 bytes), and make it structural, so a limit that is not a multiple cannot be written. The final row becomes 80,961 granules, 5,305,860,096 bytes: the highest measured unit peak (4,244,680,704) plus 25% is 5,305,850,880, rounded up. RECEIPT: the first launch build through the real client after the final limits at 8 jobs were installed (restricted_compile_final_limits_at_eight_jobs_operator_approved_2026_12_06) was refused by the build unit's own start step that reads back the build slice's memory limit, before it read any source; the kernel stores memory limits in whole pages, and 5,305,850,880 bytes is not whole pages. Builds were turned off again on that refusal, and stay off until the corrected row is installed. INTERPRETATION, NOT OPERATOR WORDS: the carrier is a count of granules (RestrictedCompileMemoryLimit), so the unaligned value has no spelling, and the plan's section 5 memory formula is the function the approved row is derived through (restricted_compile_memory_limit_for_peak); no check was added to the start step, which already refused correctly. The count of builds at once follows by its derivation and is unchanged: 8 on butch, bound by CPU, and 1 in srv4's kept pool. WHAT THIS DOES NOT CHANGE: the measured peak, the time, task, CPU, stop, output or free-disk limits, the start rule, the bundle or the host rows.",
 }
 
 data resolved_program_reuse_operator_ruled_2026_12_05: DesignRuling = DesignRuling {
