@@ -1,0 +1,14 @@
+module v2.test.claim.compiler.length_parity_probe
+
+// THE PARITY PROBE, import-free so the seed interpreter can run it alone. `gunbc run --entry
+// src/v2/test/claim/compiler/length_parity_probe.dag --function length_parity_probe` on the seed
+// answers 3: the interpreter realizes std.algebra.length from its builtin-by-spelling free-call
+// arm ('length' | 'count' | 'size', the pre-existing path #17486 records), so a fully qualified
+// call by the size operation's DECLARED path answers from the host, not by evaluating the dag
+// body. The emitted native route answers the same value from the extdeps.languages.rust.emit
+// rt_function_registry row (bridge v1_rt::count); std_algebra's mirror body for the seam is the
+// routed host call, so the emitted target is a host call and not a recursion. Claim coverage
+// lives in collection_roster_named_identity.dag (crni_length_value_answers_the_size_on_both_routes).
+fn length_parity_probe() -> Int {
+  std.algebra.length(xs: [1, 2, 3]) + std.algebra.length(xs: [])
+}

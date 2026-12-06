@@ -270,6 +270,17 @@ test fn crni_length_qualified_call_compiles() -> Bool {
   crni_length_call_infers()
 }
 
+// THE VALUE, ON BOTH ROUTES: this claim is evaluated by the seed interpreter (gunbc test, seed
+// route) and by the emitted native closure (gunbc test, v2 label). The qualified call must answer
+// the size, so the interpreter's builtin-by-spelling answer and the emitted route's registry
+// bridge (v1_rt::count via the rt_function_registry row) agree on one value (parity evidence).
+test fn crni_length_value_answers_the_size_on_both_routes() -> Bool {
+  std.algebra.length(xs: [1, 2, 3]) == 3 &&
+  std.algebra.length(xs: []) == 0 &&
+  std.algebra.length(xs: ["a", "b"]) == 2
+}
+
+
 fn crni_length_call_infers() -> Bool {
   match conserved_normalize_of_text(path: crni_path, text: crni_length_qualified) {
     Accepted { value: _, diagnostics: _ } => true
