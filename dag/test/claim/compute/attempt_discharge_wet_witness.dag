@@ -339,7 +339,7 @@ fn minted_reference(root: String, key: String) -> String {
 fn reserved_and_released(subject: ComputeCapacitySubject, reference: String) -> Bool {
   let r = compute_reserve_against(subject: subject, appropriation: witness_appropriation(), request: witness_request(), reference: reference as NonEmptyStr, term: TermSeconds { seconds: 60 }, total: supplied_host, available: supplied_host)
   match r {
-    ComputeReserved { grant: _, partition: _, amount: _, store: _ } => match compute_release(reservation: r, reason: "control release" as NonEmptyStr) {
+    ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => match compute_release(reservation: r, reason: "control release" as NonEmptyStr) {
       ComputeReleased { partition: _, reference: _, reason: _ } => true
       _ => false
     }

@@ -154,7 +154,7 @@ import gunbc.compute.vm {
 }
 import gunbc.compute.host_capacity {
   ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
-  ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseRefused, compute_reserve, compute_release, compute_reservation_wire, compute_memory_ceiling,
+  ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseContended, ComputeReleaseRefused, compute_reserve, compute_release, compute_reservation_wire, compute_memory_ceiling,
   ComputeCapacityStanding, ComputeCapacityStandingRead, ComputeCapacityStandingUnread, compute_capacity_standing, compute_capacity_standing_wire,
   ComputeCapacitySubject, ComputeSubjectResolution, ComputeSubjectResolved, ComputeSubjectHostUnresolved,
   compute_capacity_subject, compute_capacity_store, compute_release_on, compute_root, compute_attempt_exit_spool_open,
@@ -2694,7 +2694,7 @@ fn compute_run_opened(
                 compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: HostBelowMemoryFloor { requested: rq, available: av })
               ComputeReservationRefused { detail: d } =>
                 compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: ComputeCapacityLedgerUnavailable { detail: d })
-              ComputeReserved { grant: retry_lease, partition: _, amount: _, store: _ } =>
+              ComputeReserved { grant: retry_lease, partition: _, amount: _, store: _, writers: _ } =>
                 compute_run_ceiling_retry(
                   instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op,
                   dependency: dependency, realization: realization, grant: retry_grant, reference: retry_reference, reservation: retry_reservation, opened: retry_opened, expires_at: retry_lease.expires_at)
@@ -3883,7 +3883,7 @@ fn compute_reserve_opened(
       compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: opened, cause: HostBelowMemoryFloor { requested: rq, available: av })
     ComputeReservationRefused { detail: d } =>
       compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: opened, cause: ComputeCapacityLedgerUnavailable { detail: d })
-    ComputeReserved { grant: lease, partition: _, amount: _, store: _ } =>
+    ComputeReserved { grant: lease, partition: _, amount: _, store: _, writers: _ } =>
       compute_run_opened(
         instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op,
         dependency: dependency, realization: realization, grant: grant, reference: reference, reservation: reservation, opened: opened, expires_at: lease.expires_at, term_expires_at: term_expires_at)
@@ -4028,6 +4028,7 @@ fn compute_release_landed(r: ComputeRelease) -> Bool {
   match r {
     ComputeReleased { partition: _, reference: _, reason: _ } => true
     ComputeNothingToRelease { detail: _ } => true
+    ComputeReleaseContended { attempts: _, detail: _ } => false
     ComputeReleaseRefused { detail: _ } => false
   }
 }
@@ -4036,6 +4037,7 @@ fn compute_release_wire(r: ComputeRelease) -> String {
   match r {
     ComputeReleased { partition: _, reference: ref_, reason: why } => join(["released ", ref_ as String, " (", why as String, ")"], "")
     ComputeNothingToRelease { detail: d } => join(["no seat to return -- ", d], "")
+    ComputeReleaseContended { attempts: _, detail: d } => join(["NOT released (contended): ", d], "")
     ComputeReleaseRefused { detail: d } => join(["NOT released: ", d], "")
   }
 }
