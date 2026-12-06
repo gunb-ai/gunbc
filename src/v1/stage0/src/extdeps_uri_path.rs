@@ -75,7 +75,7 @@ pub fn last_path_param(template: Rc<PathTemplate>) -> Option<String> {
             }
             __result
         });
-        match params.clone().last().cloned() {
+        match crate::std_algebra::list_last(params) {
             Some(tok) => match (*tok.clone()).clone() {
                 UrlPathToken::ParamToken { name: n, .. } => Some(n.clone()),
                 UrlPathToken::LiteralToken { .. } => std::option::Option::None,
