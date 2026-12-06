@@ -15,7 +15,7 @@ use self::TypeDeclarationProvenance::*;
 use self::TypeRealizationDecision::*;
 use self::TypeReferenceIdentity::*;
 pub use crate::std_algebra::{
-    collection_concat_shape, collection_count_shape, collection_map_shape, list_flat_map,
+    collection_concat_shape, collection_count_shape, collection_map_shape, list_flat_map, list_head,
 };
 pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
 pub use crate::std_host_text::{chars, text_of_chars};
@@ -365,7 +365,7 @@ pub fn select_arithmetic_carrier(
             }
             __result
         });
-        match minimal.clone().first().cloned() {
+        match crate::std_algebra::list_head(minimal.clone()) {
             std::option::Option::None => Rc::new(ArithmeticCarrierSelection::ArithmeticNoCarrier),
             Some(only) => {
                 if ((minimal.clone().len() as i64) == 1) {
@@ -628,7 +628,7 @@ pub fn judge_conversion_plan(
                     row_count: n.clone(),
                 })
             } else {
-                match named.clone().first().cloned() {
+                match crate::std_algebra::list_head(named.clone()) {
                     std::option::Option::None => {
                         Rc::new(ConversionPlanJudgment::ConversionPlanAbsent {
                             route: route.clone(),
@@ -796,7 +796,7 @@ pub fn select_text_crossing_plan(
                             }),
                         })
                     } else {
-                        match between.clone().first().cloned() {
+                        match crate::std_algebra::list_head(between.clone()) {
                             std::option::Option::None => {
                                 Rc::new(CrossingPlanSelection::CrossingPlanNone)
                             }

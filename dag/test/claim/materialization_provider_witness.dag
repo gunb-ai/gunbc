@@ -14,6 +14,7 @@ import std.content_hash {
   Fnv1a64Structural,
   HashFamily, Fnv1a64StructuralFamily, Sha256Family, Sha1Family,
   sha256_hex_digest,
+  Sha256Digest,
   sha1_hex_digest,
   as_content_hash_sha1,
   content_hash_family,
@@ -175,9 +176,16 @@ fn witness_typecheck_request_changed_input() -> ArtifactRequest {
   }
 }
 
+data witness_closure_digest_1: Sha256Digest = Sha256Digest { hex: "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1" }
+data witness_closure_digest_2: Sha256Digest = Sha256Digest { hex: "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2" }
+data witness_closure_digest_3: Sha256Digest = Sha256Digest { hex: "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3" }
+data witness_scope_digest_1: Sha256Digest = Sha256Digest { hex: "5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c5c" }
+data witness_scope_digest_2: Sha256Digest = Sha256Digest { hex: "5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d" }
+
 fn witness_closure_request() -> ArtifactRequest {
   ResolveClosureRequest {
-    closure_digest: content_hash_atom(value: "closure-1"),
+    closure_digest: witness_closure_digest_1,
+    scope: witness_scope_digest_1,
     compiler: witness_compiler()
   }
 }
@@ -329,11 +337,39 @@ test fn request_kind_is_in_the_key() -> Bool {
     source_digest: content_hash_atom(value: "shared-subject"),
     compiler: witness_compiler()
   }
-  let closure_req = ResolveClosureRequest {
-    closure_digest: content_hash_atom(value: "shared-subject"),
+  let verdict_req = ParseVerdictRequest {
+    source_digest: content_hash_atom(value: "shared-subject"),
     compiler: witness_compiler()
   }
-  (request_key(req: parse_req) == request_key(req: closure_req)) == false
+  (request_key(req: parse_req) == request_key(req: verdict_req)) == false
+}
+
+// The resolved program's identity is complete only with all three axes (gunbc.design_ruling
+// resolved_program_reuse_operator_ruled_2026_12_05): each test moves exactly one axis and requires a
+// different key, so dropping any axis from resolve_closure_judgment_contract turns one of them red.
+test fn resolve_closure_scope_is_in_the_key() -> Bool {
+  let other_scope = ResolveClosureRequest { closure_digest: witness_closure_digest_1, scope: witness_scope_digest_2, compiler: witness_compiler() }
+  (request_key(req: witness_closure_request()) == request_key(req: other_scope)) == false
+}
+
+test fn resolve_closure_content_is_in_the_key() -> Bool {
+  let other_content = ResolveClosureRequest { closure_digest: witness_closure_digest_2, scope: witness_scope_digest_1, compiler: witness_compiler() }
+  (request_key(req: witness_closure_request()) == request_key(req: other_content)) == false
+}
+
+test fn resolve_closure_compiler_is_in_the_key() -> Bool {
+  let other_compiler = ResolveClosureRequest {
+    closure_digest: witness_closure_digest_1,
+    scope: witness_scope_digest_1,
+    compiler: compiler_identity_input(digest: content_hash_atom(value: "compiler-identity-2"))
+  }
+  (request_key(req: witness_closure_request()) == request_key(req: other_compiler)) == false
+}
+
+// Positive control for the three above: the same three axes give the same key.
+test fn resolve_closure_same_axes_same_key() -> Bool {
+  let same = ResolveClosureRequest { closure_digest: witness_closure_digest_1, scope: witness_scope_digest_1, compiler: witness_compiler() }
+  request_key(req: witness_closure_request()) == request_key(req: same)
 }
 
 test fn complete_verified_artifact_serves_as_hit() -> Bool {
@@ -486,7 +522,8 @@ test fn admission_over_budget_evicts_least_recent_and_counts_it() -> Bool {
   let first_artifact = witness_complete_closure_artifact()
   let first_key = request_key(req: witness_closure_request())
   let second_request = ResolveClosureRequest {
-    closure_digest: content_hash_atom(value: "closure-2"),
+    closure_digest: witness_closure_digest_2,
+    scope: witness_scope_digest_1,
     compiler: witness_compiler()
   }
   let second_artifact = ResolvedGraphArtifact {
@@ -529,7 +566,7 @@ test fn admission_over_budget_evicts_least_recent_and_counts_it() -> Bool {
 test fn retained_provider_reports_capacity_without_eviction() -> Bool {
   let artifact = witness_complete_closure_artifact()
   let store = ArtifactStore { budget: artifact_bytes(artifact: artifact), at_capacity: RefuseNewStore, next_ordinal: 1, rows: [] }
-  let req = ResolveClosureRequest { closure_digest: content_hash_atom(value: "another-closure"), compiler: witness_compiler() }
+  let req = ResolveClosureRequest { closure_digest: witness_closure_digest_3, scope: witness_scope_digest_1, compiler: witness_compiler() }
   let next = ResolvedGraphArtifact {
     request_key: request_key(req: req),
     resolved_graph: witness_part(payload: "next-graph", bytes: 60),

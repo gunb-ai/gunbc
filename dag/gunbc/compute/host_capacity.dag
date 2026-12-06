@@ -36,7 +36,8 @@ import gunbc.managed_directory { DirectoryOwnerAllEveryoneTraverse, DirectoryOwn
 import extdeps.posix.identity { PosixOwnerNames }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_compute_ledger_group_name }
-import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate }
+import gunbc.compute.remote_build_hosts { remote_build_host_is_serving, remote_build_host_is_serving_candidate, remote_build_host_is_restricted_compile }
+import gunbc.compute.restricted_compile_capacity { RestrictedCompileConcurrency, restricted_compile_concurrency_of, restricted_compile_approved_limits, restricted_compile_cpu_budget_for, restricted_compile_request_footprint, restricted_compile_user_slice_memory }
 import gunbc.spool_queue { SpoolComputeExit, PartitionedSpoolKind, partitioned_spool_base_dir, partitioned_spool_done_dir }
 import std.types { FilePath }
 import gunbc.roadmap.roadmap_dashboard_instance {
@@ -557,7 +558,24 @@ fn host_capacity_home_directories_admitted(host: HostIdentity) -> List<OwnedDire
 // srv1, srv2) keeps the default compute-build ceiling as its seat, so host_capacity_pool_appropriation
 // (BuildPool) = seat * compute_pool_slots reproduces the carved slot exactly on the carved hosts rather
 // than restating 25 GiB.
+// A RESTRICTED COMPILE HOST'S SEAT IS ONE REQUEST'S WHOLE FOOTPRINT: the build unit at the route's
+// approved memory limit, the serving process at the host's residency and the door
+// (gunbc.compute.restricted_compile_units restricted_compile_request_footprint). Each request reserves that
+// seat, the appropriation is that seat times the host's count, so the ledger admits exactly the count and
+// refuses the next as full; the serving side is in the reservation, not beside it.
 fn host_capacity_build_seat(host: HostIdentity) -> ByteSize {
+  if host_capacity_pool_is_restricted_compile(host: host) {
+    // No approved limits is no request shape to price: a zero seat, which reserves nothing and fits nothing.
+    match restricted_compile_approved_limits {
+      Absent => byte_size(0)
+      Present { value: limits } => restricted_compile_request_footprint(limits: limits, serving_residency: serving_child_residency(host: host))
+    }
+  } else {
+    host_capacity_build_seat_of_pool(host: host)
+  }
+}
+
+fn host_capacity_build_seat_of_pool(host: HostIdentity) -> ByteSize {
   match build_pool_ruled_seat_count_for_host(host: host) {
     Present { value: ruled_seats } =>
       ruled_pool_seat_of(reservation: host_build_pool_reservation(host: host), seats: ruled_seats)
@@ -572,7 +590,17 @@ fn host_capacity_build_seat(host: HostIdentity) -> ByteSize {
 // old facts everywhere (seat, slice, appropriation) until the change that admits him flips all three
 // at once. This is what keeps a ruling from re-pricing a machine that has not been enrolled.
 fn build_pool_ruled_seat_count_for_host(host: HostIdentity) -> Nat? {
-  if host_build_pool_is_ruled(host: host) && remote_build_host_is_serving(host: host) {
+  // A RESTRICTED COMPILE HOST'S REQUEST IS NOT THE FLEET'S REQUEST: its build unit is capped at the
+  // route's approved limits, not the fleet's unit ceiling, and its CPU is capped too, so its count is the
+  // route's own derivation over the same ruled pool, the same serving residency and the same census
+  // headroom, with the host's CPU axis beside the memory one
+  // (gunbc.compute.restricted_compile_units restricted_compile_concurrency_of). It is asked first: a count
+  // a ruling named for the fleet's request shape prices a different request, so the pool's BYTES stay the
+  // ruling's and the count is re-derived for the request the host actually serves. The count passes
+  // through faithfully, zero included, as a named count does.
+  if host_capacity_pool_is_restricted_compile(host: host) {
+    Present { value: restricted_compile_slots_for_host(host: host) }
+  } else if host_build_pool_is_ruled(host: host) && remote_build_host_is_serving(host: host) {
     match host_ruled_build_pool_seat_count(host: host) {
       Present { value: named } => Present { value: named }
       // THE RULING SIZED THE POOL BUT NAMED NO COUNT: the standing rule of the capacity
@@ -592,6 +620,44 @@ fn build_pool_ruled_seat_count_for_host(host: HostIdentity) -> Nat? {
   } else {
     Absent
   }
+}
+
+// HOW MANY RESTRICTED COMPILES THIS HOST RUNS AT ONCE: the route's derivation fed the host's own rows --
+// its ruled pool, its serving residency, its CPU budget -- and the route's approved limits. The
+// appropriation, the door's count, root's socket and both slices all read this one figure. A host with no
+// CPU budget (its census unread) gets zero, which nothing renders and the ledger admits nothing against.
+fn restricted_compile_slots_for_host(host: HostIdentity) -> Nat {
+  match restricted_compile_concurrency_for_host(host: host) {
+    Absent => 0
+    Present { value: c } => c.slots
+  }
+}
+
+// THE WHOLE DERIVATION FOR ONE HOST, both fits and the terms they divide, so setup can print why the count
+// is what it is. Absent when the host has no CPU budget or no limits are approved.
+fn restricted_compile_concurrency_for_host(host: HostIdentity) -> RestrictedCompileConcurrency? {
+  match restricted_compile_approved_limits {
+    Absent => none
+    Present { value: limits } =>
+      match restricted_compile_cpu_budget_for(host: host) {
+        Absent => none
+        Present { value: budget } =>
+          Present {
+            value: restricted_compile_concurrency_of(
+              limits: limits,
+              pool: host_build_pool_reservation(host: host),
+              serving_residency: serving_child_residency(host: host),
+              cpu_budget: budget,
+            ),
+          }
+      }
+  }
+}
+
+// WHETHER A HOST'S BUILD POOL IS PRICED BY THE RESTRICTED ROUTE: a ruled pool, on the serving roster, on
+// the restricted compile row. The seat, the slots and the user-work slice all branch on this one test.
+fn host_capacity_pool_is_restricted_compile(host: HostIdentity) -> Bool {
+  host_build_pool_is_ruled(host: host) && remote_build_host_is_serving(host: host) && remote_build_host_is_restricted_compile(host: host)
 }
 
 // THE SEAT COUNT A RULED POOL GETS WHEN ITS RULING NAMED NO COUNT -- the standing rule of the
@@ -692,8 +758,15 @@ fn capacity_seat_for_reservation(reservation: ByteSize) -> ByteSize {
 // read of the carve and the slice authority, never a literal seat count. The high/swap relation is NOT
 // restated here -- the render derives MemoryHigh via user_work_slice_memory_high_of and sets MemorySwapMax
 // to user_work_slice_memory_swap_max (0), so this leaf owns only the ceiling.
+//
+// A RESTRICTED COMPILE HOST SPLITS ITS POOL BETWEEN TWO SLICES and never gives it twice: the build units
+// run in root's build slice (gunbc.compute.restricted_compile_units restricted_compile_slice_bounds, the
+// count's unit limits), so the serving account's slice holds only the count's serving sides and the census
+// headroom. Together they are the count's footprints plus the headroom, within the ruled pool.
 fn user_work_slice_memory_max_for_host(host: HostIdentity) -> ByteSize {
-  if host_build_pool_is_carved(host: host) {
+  if host_capacity_pool_is_restricted_compile(host: host) {
+    restricted_compile_user_slice_memory(serving_residency: serving_child_residency(host: host), slots: restricted_compile_slots_for_host(host: host))
+  } else if host_build_pool_is_carved(host: host) {
     host_build_pool_reservation(host: host)
   } else if host_build_pool_is_ruled(host: host) && remote_build_host_is_serving(host: host) {
     // A host whose pool a ruling sizes outright gets a slice that is that pool, once the

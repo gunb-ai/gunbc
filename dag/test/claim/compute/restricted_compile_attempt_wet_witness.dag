@@ -1,0 +1,67 @@
+module test.claim.compute.restricted_compile_attempt_wet_witness
+
+// THE RESTRICTED COMPILE ROUTE'S ATTEMPT, RUN FOR REAL: its open record is a compare-and-set write to a
+// real slot, and its reservation is taken in a real capacity ledger, both under a scratch root. The
+// route's own step (gunbc.compute.restricted_compile_serve restricted_compile_attempt) is what runs; only
+// the reservation's host reading is supplied, as the capacity witness supplies it.
+
+import extdeps.shell
+import std.types { Bool, Int, NonEmptyStr, String }
+import std.measure { kibibyte }
+import gunbc.compute.host_capacity { ComputeReservation, ComputeReserved, compute_release }
+import gunbc.compute.restricted_compile_serve {
+  restricted_compile_attempt, RestrictedCompileAttempt, RestrictedCompileAttemptOpened, RestrictedCompileAttemptUnopened,
+  restricted_compile_reservation_reference,
+}
+import test.claim.compute.host_capacity_wet_witness {
+  fresh_root, subject_at, reserve_with_room, reserved_amount, is_ledger_refusal, released, one_gibibyte_in_kibibytes,
+}
+
+fn attempt_ordinal(a: RestrictedCompileAttempt) -> Int {
+  match a {
+    RestrictedCompileAttemptOpened { ordinal: n, reference: _, reservation: _ } => n
+    RestrictedCompileAttemptUnopened { reason: _ } => 0
+  }
+}
+
+fn attempt_reserved(a: RestrictedCompileAttempt) -> Int {
+  match a {
+    RestrictedCompileAttemptOpened { ordinal: _, reference: _, reservation: r } => reserved_amount(r: r)
+    RestrictedCompileAttemptUnopened { reason: _ } => 0
+  }
+}
+
+fn attempt_released(a: RestrictedCompileAttempt) -> Bool {
+  match a {
+    RestrictedCompileAttemptOpened { ordinal: _, reference: _, reservation: r } => released(r: compute_release(reservation: r, reason: "witness attempt ended" as NonEmptyStr))
+    RestrictedCompileAttemptUnopened { reason: _ } => false
+  }
+}
+
+// A RELEASED ATTEMPT DOES NOT REFUSE THE NEXT ONE FOR ITS IDENTITY. The ledger starts in the state the
+// identity-keyed route left on a host: the identity itself was charged and released, so the ledger refuses
+// it forever. Two attempts then run one after the other, each charged and released: each is admitted, under
+// its own ordinal. RED controls, which are what show the ordinal is what admits the second: the identity
+// alone and the first attempt's reference are each still refused by the ledger as a reused reference.
+test fn a_released_attempt_does_not_refuse_the_next_one_for_its_identity_by_real_execution() -> Bool {
+  let root = fresh_root()
+  let subject = subject_at(root: root)
+  let records = concat(root, "/restricted-compile-consumption")
+  let made = shell.Mkdir.Parents(path: records).success
+  let app = kibibyte(count: one_gibibyte_in_kibibytes * 4)
+  let req = kibibyte(count: one_gibibyte_in_kibibytes)
+  let id = "wet-restricted-identity" as NonEmptyStr
+  let burned = reserve_with_room(subject: subject, appropriation: app, request: req, reference: id)
+  let burned_back = released(r: compute_release(reservation: burned, reason: "the identity-keyed route's charge" as NonEmptyStr))
+  let first = restricted_compile_attempt(records_root: records as NonEmptyStr, identity: id, reserve: r => reserve_with_room(subject: subject, appropriation: app, request: req, reference: r))
+  let first_back = attempt_released(a: first)
+  let second = restricted_compile_attempt(records_root: records as NonEmptyStr, identity: id, reserve: r => reserve_with_room(subject: subject, appropriation: app, request: req, reference: r))
+  let second_back = attempt_released(a: second)
+  let verdict = root != "" && made && burned_back
+    && attempt_ordinal(a: first) == 1 && attempt_reserved(a: first) == one_gibibyte_in_kibibytes && first_back
+    && attempt_ordinal(a: second) == 2 && attempt_reserved(a: second) == one_gibibyte_in_kibibytes && second_back
+    && is_ledger_refusal(r: reserve_with_room(subject: subject, appropriation: app, request: req, reference: id))
+    && is_ledger_refusal(r: reserve_with_room(subject: subject, appropriation: app, request: req, reference: restricted_compile_reservation_reference(identity: id, ordinal: 1)))
+  let removed = shell.Remove.RecursiveForce(path: root)
+  verdict && removed.success
+}

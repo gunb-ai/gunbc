@@ -9,7 +9,8 @@ use self::WherePredicateMarker::*;
 pub use crate::std_algebra::{
     algebra_type_param_names, carrier_container_algebra_rows, carrier_container_alias_rows,
     carrier_container_arity_rows, carrier_container_roster_map, collection_map_shape,
-    kernel_algebra_profile, map_lookup, FinitePowerSet, FinitelySupportedFunction, FreeMonoid,
+    kernel_algebra_profile, list_head, map_lookup, FinitePowerSet, FinitelySupportedFunction,
+    FreeMonoid,
 };
 pub use crate::std_optional::{optional_absent, optional_present, Optional};
 pub use crate::std_unicode_types::unicode_scalar;
@@ -79,7 +80,7 @@ pub fn container_param_names_for(kind_name: String) -> Rc<Vec<String>> {
 pub fn container_param_name(kind_name: String, index: i64) -> Option<String> {
     {
         let names = container_param_names_for(kind_name);
-        match Rc::new({
+        match crate::std_algebra::list_head(Rc::new({
             let mut __result = Vec::new();
             for pair in Rc::new({
                 let mut __result = Vec::new();
@@ -107,10 +108,7 @@ pub fn container_param_name(kind_name: String, index: i64) -> Option<String> {
                 __result.push(pair.1.clone());
             }
             __result
-        })
-        .first()
-        .cloned()
-        {
+        })) {
             Some(name) => Some(name.clone()),
             std::option::Option::None => std::option::Option::None,
         }

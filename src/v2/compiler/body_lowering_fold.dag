@@ -1,6 +1,6 @@
 module v2.compiler.body_lowering_fold
 
-import v2.compiler.service_realization { UnrealizableOperation, realization_refusal_diagnostic, RealizationJudgment, service_realization_judgment }
+import v2.compiler.service_realization { UnrealizableOperation, realization_refusal_diagnostic, RealizationJudgment, service_realization_judgment, status_class_label_of_digit }
 import v2.std.service_realization_labels {
   realization_arm_doc_label,
   realization_arm_pattern_label,
@@ -12082,7 +12082,7 @@ fn body_lower_status_class_atom_optional(shell: Node) -> Optional<Node> {
     Present { value: lit } =>
       match dag_int_literal_magnitude_int_from_node(node: lit) {
         Accepted { value: n, diagnostics: _ } =>
-          optional_present(value: node_synthetic(kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: concat(to_string(n), "xx")) } }, children: Empty))
+          optional_present(value: node_synthetic(kind: TypeNode { connective: Atom { identity: status_class_label_of_digit(digit: n) } }, children: Empty))
         Rejected { diagnostics: _ } => optional_absent()
       }
     Absent => optional_absent()

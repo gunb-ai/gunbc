@@ -167,6 +167,19 @@ fn string_join(fields: FreeMonoid<String>, separator: String) -> String {
   )
 }
 
+// Substring over the v2 String model. Char-count index unit: from_index and to_index are positions in
+// the Char sequence, not bytes; the result is the half-open range [from_index, to_index). Composition of
+// std.algebra.skip and std.algebra.take_prefix over the persistent List carrier, so out-of-range bounds
+// clamp exactly as the two delegates do (skip clamps n<=0 to the whole sequence, take_prefix clamps n<=0
+// to Empty), and no host text builtin is invoked -- the host primitive_string_substring counts bytes, so
+// the Char-unit length must be taken from std.algebra.length at the caller to keep the units in agreement.
+fn string_substring(source: String, from_index: Int, to_index: Int) -> String {
+  std.algebra.take_prefix(
+    xs: std.algebra.skip(xs: source, n: from_index),
+    n: to_index - from_index
+  )
+}
+
 // Replacement is split-then-join over the same nonempty-needle carrier string_split uses: every
 // occurrence of the needle becomes a cut, and the replacement is interleaved at each cut. Purely
 // structural (list folds only) -- no host string builtin, so the emitted mirror carries it at the

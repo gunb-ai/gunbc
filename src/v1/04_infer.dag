@@ -1448,7 +1448,7 @@ fn constructor_call_admission_diags_for_outcome(
           scope: scope,
           span: span
         )
-      BuiltinCallableResolved { primitive_name: _ } => []
+      BuiltinCallableResolved { primitive_name: _, declared: _ } => []
       LocallyBoundCallee { name: _, binding: _ } => []
       CallableUnresolved { name: _ } => []
       CallableAmbiguous { candidates: _ } => []
@@ -2202,7 +2202,13 @@ fn template_field_carrier(sf: Node) -> Node? {
 // as a fold accumulator's type, say) also has children, but they are its variants, and reading them
 // as type arguments bound `T` to the variant `Ok` -- `expected 'Coproduct(Result)', got 'String'`.
 // An application carries no connective; a declaration carries Disj or Conj.
-fn record_lit_instantiated_fields(type_name: String?, expected: Node?, scope: InferScope) -> List<Node>? {
+type RecordLitExpectedInstantiation { template_fields: List<Node>, owner_subst: Map<String, Node> }
+
+// THE OWNER'S PARAMETERS AS THE EXPECTED APPLICATION BINDS THEM, with the template fields they apply to.
+// record_lit_instantiated_fields substitutes them into every field; infer_record_fields_lambdas_last starts
+// its sibling bindings from them, so a lambda field is typed under what the caller supplied and its
+// siblings fill only what the caller left open.
+fn record_lit_expected_instantiation(type_name: String?, expected: Node?, scope: InferScope) -> RecordLitExpectedInstantiation? {
   match type_name {
     Present { value: tn } =>
       match expected {
@@ -2229,14 +2235,34 @@ fn record_lit_instantiated_fields(type_name: String?, expected: Node?, scope: In
                   match template_fields_opt {
                     Absent => none
                     Present { value: template_fields } =>
-                      let subst = fold(decl.params |> enumerate, init: empty_map(), f: (acc, pair) =>
-                        let slot = authored_name_at(source_indices: si, node: pair.second)
-                        match exp.children |> skip(pair.first) |> first {
-                          Present { value: arg } => map_insert(acc, slot, child_type_node(ch: arg))
-                          Absent => acc
-                        }
-                      )
-                      Present { value: template_fields |> map(sf =>
+                      Present { value: RecordLitExpectedInstantiation {
+                        template_fields: template_fields,
+                        owner_subst: fold(decl.params |> enumerate, init: empty_map(), f: (acc, pair) =>
+                          let slot = authored_name_at(source_indices: si, node: pair.second)
+                          match exp.children |> skip(pair.first) |> first {
+                            Present { value: arg } => map_insert(acc, slot, child_type_node(ch: arg))
+                            Absent => acc
+                          }
+                        )
+                      } }
+                  }
+                }
+              Absent => none
+            }
+          }
+        Absent => none
+      }
+    Absent => none
+  }
+}
+
+fn record_lit_instantiated_fields(type_name: String?, expected: Node?, scope: InferScope) -> List<Node>? {
+  let si = scope.type_env.source_indices
+  match record_lit_expected_instantiation(type_name: type_name, expected: expected, scope: scope) {
+    Absent => none
+    Present { value: inst } =>
+      let subst = inst.owner_subst
+      Present { value: inst.template_fields |> map(sf =>
                         let applied = template_field_carrier(sf: sf)
                         Node {
                           ident: Absent,
@@ -2252,15 +2278,7 @@ fn record_lit_instantiated_fields(type_name: String?, expected: Node?, scope: In
                           has_non_tail_self_call: sf.has_non_tail_self_call, match_pattern: sf.match_pattern,
                           module_item_kind: sf.module_item_kind, declaration_marker: sf.declaration_marker, declaration: sf.declaration, expr_data: sf.expr_data
                         }
-                      ) }
-                  }
-                }
-              Absent => none
-            }
-          }
-        Absent => none
-      }
-    Absent => none
+      ) }
   }
 }
 
@@ -3290,14 +3308,16 @@ fn match_arm_body_is_present_payload_binding(arm: ArmInferResult, scope: InferSc
 
 // IDENTITY IS THE RESOLVED DECLARATION, NEVER A POSITION. A corpus declaration is identified by the
 // DeclarationRef its reference carries (Node.declaration, minted once by infer_resolve
-// reference_with_declaration); two nodes without it are not joined. The kernel Optional has no
-// DeclarationRef (a kernel spelling names no corpus declaration), so its identity is the kernel
-// scope's own binding, the node kernel_optional_owner_declaring hands out.
-fn type_is_kernel_optional_declaration(t: Node, owner: Node?) -> Bool {
-  match owner {
-    Present { value: o } => t.connective == Disj && t == o
-    Absent => false
-  }
+// reference_with_declaration); two nodes without it are not joined. Whether a bare declaration is
+// std.optional::Optional is asked of the census (optional_declaration_reading), the one relation every
+// other Optional question here asks. It was asked by node equality with the kernel scope's own binding,
+// and a module that imports `std.optional { Optional, Present, Absent }` types a bare `Absent` as that
+// module's declaration node, not the kernel's: the join kept both arms and refused
+// `if c { Present { value: r } } else { Absent }` as `Coproduct(R) vs Coproduct(Optional)` while the
+// same arms under `match`, and the same `if` against an expected `R?`, were accepted. A user coproduct
+// that spells `Present`/`Absent` reads IsOtherType and never matches.
+fn type_is_std_optional_declaration(t: Node, scope: InferScope) -> Bool {
+  t.connective == Disj && node_is_std_optional(n: t, scope: scope)
 }
 
 // A BARE DECLARATION ARM IS DROPPED FROM THE JOIN WHEN A SIBLING ARM INHABITS THE SAME DECLARATION.
@@ -3311,20 +3331,19 @@ fn type_is_kernel_optional_declaration(t: Node, owner: Node?) -> Bool {
 // when every arm would drop, inhabited_join_types keeps them all.
 // PREMISE: v1 types a NULLARY arm literal (`Absent`, `CtlNil`) as the bare declaration. A
 // payload-carrying arm typed bare would ride this rule wrongly, so that typing must not be introduced
-// without revisiting it. The kernel Optional is identified by node equality with the kernel scope's own
-// binding, so a user coproduct that spells `Present`/`Absent` arms never matches.
-fn arm_is_bare_declaration_of_sibling(t: Node, siblings: List<Node>, optional_owner: Node?) -> Bool {
+// without revisiting it. std.optional::Optional is identified by the census
+// (type_is_std_optional_declaration), so a user coproduct that spells `Present`/`Absent` arms never matches.
+fn arm_is_bare_declaration_of_sibling(t: Node, siblings: List<Node>, scope: InferScope) -> Bool {
   t.connective == Disj && (siblings |> any(s =>
     (s != t && t.declaration != none && s.declaration == t.declaration)
-      || (s.return_cardinality == CardOptional && type_is_kernel_optional_declaration(t: t, owner: optional_owner))
+      || (s.return_cardinality == CardOptional && type_is_std_optional_declaration(t: t, scope: scope))
   ))
 }
 
 // THE ARM-JOIN AND THE BRANCH-JOIN SHARE ONE RULE: a bare declaration arm yields to a sibling that
 // inhabits it. Dropping it leaves the sibling, which carries the type argument the declaration lacks.
 fn inhabited_join_types(types: List<Node>, scope: InferScope) -> List<Node> {
-  let optional_owner = kernel_optional_owner_declaring(env: scope.type_env, name: "Absent")
-  let kept = types |> filter(t => !arm_is_bare_declaration_of_sibling(t: t, siblings: types, optional_owner: optional_owner))
+  let kept = types |> filter(t => !arm_is_bare_declaration_of_sibling(t: t, siblings: types, scope: scope))
   if kept |> count == 0 { types } else { kept }
 }
 
@@ -3333,7 +3352,7 @@ fn inhabited_join_types(types: List<Node>, scope: InferScope) -> List<Node> {
 fn fold_init_joined_with_expected(init_type: Node, expected: Node?, scope: InferScope) -> Node {
   match expected {
     Present { value: exp } =>
-      if arm_is_bare_declaration_of_sibling(t: init_type, siblings: [exp], optional_owner: kernel_optional_owner_declaring(env: scope.type_env, name: "Absent")) { exp } else { init_type }
+      if arm_is_bare_declaration_of_sibling(t: init_type, siblings: [exp], scope: scope) { exp } else { init_type }
     Absent => init_type
   }
 }
@@ -3586,9 +3605,8 @@ fn kernel_value_declared_type_mismatch(formal: Node, actual: Node, type_env: Typ
 // THE MINTED CARET SYMBOL IS ITS OWN DECLARATION, NOT ITS SPELLING (gunbc#14082 review, gunbc.design_argument::conformance).
 // The caret literal's type is the carrier `v1.std.core` mints as `symbol_type`: occurrence identity
 // OccurrenceSynthetic, `declaration: none`, authored by the seed itself. That node equality is the ONLY
-// way this judgment admits Symbol, and it is the same identity idiom the join already uses for the
-// kernel Optional (type_is_kernel_optional_declaration, this file: a kernel spelling names no corpus
-// declaration, so its identity is the kernel's own binding handed out, matched by node equality).
+// way this judgment admits Symbol: a kernel spelling names no corpus declaration, so its identity is
+// the kernel's own binding handed out, matched by node equality.
 //
 // WHY NOT THE DECLARED KERNEL-TYPE SET. std.types kernel_type_set is keyed by NAME and is read at 42
 // sites across six files -- including 03_resolve's get_exported_names, which appends
@@ -11627,7 +11645,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           LocalFormalsAwaitingModuleContext {} => false
         }
         DeclaredCallableIdentityResolved { declared: _, borrowed_declaration: _ } => false
-        BuiltinCallableResolved { primitive_name: _ } => true
+        BuiltinCallableResolved { primitive_name: _, declared: _ } => true
         LocallyBoundCallee { name: _, binding: _ } => true
         CallableUnresolved { name: _ } => false
         CallableAmbiguous { candidates: _ } => false
@@ -11640,7 +11658,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           LocalFormalsAwaitingModuleContext {} => "local declaration has not passed through build_module_context"
         }
         DeclaredCallableIdentityResolved { declared: _, borrowed_declaration: _ } => "the callee's declaration identity is known but no declaration-bound signature was available"
-        BuiltinCallableResolved { primitive_name: _ } => ""
+        BuiltinCallableResolved { primitive_name: _, declared: _ } => ""
         LocallyBoundCallee { name: _, binding: _ } => ""
         CallableUnresolved { name: n } => concat("no declaration, builtin or local binding answers the call to ", n)
         CallableAmbiguous { candidates: _ } => "several declarations answer this call"
@@ -11657,7 +11675,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       let declared_formal_authority_failed = match call_target {
         DeclaredCallableResolved { sig: _, declared: _ } => !formal_authority_available
         DeclaredCallableIdentityResolved { declared: _, borrowed_declaration: _ } => false
-        BuiltinCallableResolved { primitive_name: _ } => false
+        BuiltinCallableResolved { primitive_name: _, declared: _ } => false
         LocallyBoundCallee { name: _, binding: _ } => false
         CallableUnresolved { name: _ } => false
         CallableAmbiguous { candidates: _ } => false
@@ -14506,7 +14524,22 @@ fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInf
     Present { value: owner } => owner.params |> map(p => authored_name_at(source_indices: si, node: p))
     Absent => []
   }
-  let settled = fold(field_inits, init: ScheduledRecordFieldFold { slots: [], owner_subst: empty_map() }, f: (st, fi) =>
+  // The caller's application binds first: a sibling binds only what the expected type left open (an
+  // unconcrete binding is refined by a concrete one, unify_generics' own rule), so a lambda field of a
+  // literal expected as `Hooks<Int, Row>` is typed against `fn(Int, Row) -> Int`, not against the
+  // template under its siblings' bindings alone (`fn(Int, B) -> Int`, which refused `b.n`). Only a
+  // concrete argument of the expected application seeds a binding: at `use_sink(s: Sink { .. })` the
+  // expected type is `Sink<R>` with the callee's R still free, which is no answer, so `seed` binds R.
+  let caller_owner_subst = match record_lit_expected_instantiation(type_name: ctx.type_name, expected: ctx.expected, scope: ctx.scope) {
+    Present { value: inst } => fold(map_keys(inst.owner_subst), init: empty_map(), f: (acc, k) =>
+      match map_get(inst.owner_subst, k) {
+        Present { value: v } => if unify_binding_is_concrete(n: v, source_indices: si) { map_insert(acc, k, v) } else { acc }
+        Absent => acc
+      }
+    )
+    Absent => empty_map()
+  }
+  let settled = fold(field_inits, init: ScheduledRecordFieldFold { slots: [], owner_subst: caller_owner_subst }, f: (st, fi) =>
     if is_lambda_expr(e: field_init_node_value(n: fi)) {
       ScheduledRecordFieldFold { slots: concat(st.slots, [ScheduledRecordField { fi: fi, settled: none }]), owner_subst: st.owner_subst }
     } else {
@@ -18568,8 +18601,25 @@ fn call_target_for_direct_call(scope: InferScope, func_name: String) -> CallTarg
         FuncSigAmbiguous { candidates: cs } => CallableAmbiguous { candidates: cs }
         FuncSigUnresolved =>
           match bare_call_non_declaration_binding(name: func_name) {
-            EmptyCollectionConstructor => BuiltinCallableResolved { primitive_name: func_name }
-            BuiltinFunction => BuiltinCallableResolved { primitive_name: func_name }
+            // NO DECLARATION EXISTS FOR THESE: `[]`-shaped constructors answer themselves, and the
+            // record stays a bare primitive. The interpreter realizes it or refuses, located.
+            EmptyCollectionConstructor => BuiltinCallableResolved { primitive_name: func_name, declared: none }
+            // A BUILTIN THAT IS ALSO A DECLARATION IN SCOPE (imported, or the calling module's own).
+            // The census -- the same authority the KernelMethodOnly arm below consults -- names it, so
+            // the record built from this outcome carries the declaration the primitive is projected
+            // from. Asked once, here, where the resolution already holds the name; `04_lookup` only
+            // copies it into `projected_from`. No name search is added downstream.
+            BuiltinFunction =>
+              match census_declaration_identity(type_env: scope.type_env, func_name: func_name) {
+                Present { value: bd } => BuiltinCallableResolved {
+                  primitive_name: func_name,
+                  declared: Present { value: DeclaredCallableIdentity {
+                    owner_module_path: bd.owner_module_path,
+                    decl_name: qualified_last_segment(name: func_name)
+                  } }
+                }
+                Absent => BuiltinCallableResolved { primitive_name: func_name, declared: none }
+              }
             KernelMethodOnly =>
               match census_declaration_identity(type_env: scope.type_env, func_name: func_name) {
                 Present { value: bd } => DeclaredCallableIdentityResolved {

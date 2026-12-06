@@ -45,7 +45,8 @@ import std.cache_identity {
   native_test_universe_artifact_kind,
   native_module_verdict_bundle_artifact_kind,
   compute_work_artifact_kind,
-  fabric_blob_artifact_kind
+  fabric_blob_artifact_kind,
+  source_subject_artifact_kind
 }
 import std.computation_identity {
   ComputationIdentity, StructurallyIdentical, IdentityUnknown,
@@ -83,6 +84,7 @@ import std.judgment_contract {
   PersistedOutputObligation,
   ExactByteContent,
   output_fabric_blob,
+  output_source_subject,
   ResultContract,
   Scoped,
   SemanticOnly,
@@ -179,12 +181,13 @@ type ArtifactRequest
       direct_import_interfaces: List<InterfaceHash>,
       compiler: DeclaredInput
     }
-  | ResolveClosureRequest { closure_digest: Fnv1a64Structural, compiler: DeclaredInput }
+  | ResolveClosureRequest { closure_digest: Sha256Digest, scope: Sha256Digest, compiler: DeclaredInput }
   | NativeCompilerArtifactRequest { generation: PreMaterializationIdentity }
   | UniverseArtifactRequest { tested_tree_identity: ContentHash, route_binary: DeclaredInput }
   | NativeModuleVerdictBundleRequest(NativeModuleVerdictBundleSubject)
   | ComputeWorkRequest { subject: WorkSubject, operation: WorkOperation, toolchain: AdmittedToolchain, isolation: IsolationProfile }
   | FabricBlobRequest { address: FabricBlobAddress }
+  | SourceSubjectRequest { tree: GitObjectId, provider_revision: GitObjectId, environment: Sha256Digest }
 
 // THE NATIVE ROUTE'S THREE REQUEST FAMILIES (operator rulings 2026-09-11: the replacement native CI
 // job is a materialization). Each is a VARIANT for the reason the header gives: kind, declared
@@ -428,12 +431,13 @@ fn request_evaluation_bucket(identity: EvaluationIdentity, req: ArtifactRequest)
           compiler_identity: identity_component_index_fingerprint(component: c.component)
         )
       ),
-    resolve_closure: (cd, c) => evaluation_identity_index_bucket(evaluation: identity),
+    resolve_closure: (cd, sc, c) => evaluation_identity_index_bucket(evaluation: identity),
     native_compiler: g => evaluation_identity_index_bucket(evaluation: identity),
     universe: (tt, rb) => evaluation_identity_index_bucket(evaluation: identity),
     module_verdict_bundle: s => evaluation_identity_index_bucket(evaluation: identity),
     compute_work: (sj, op, tc, iso) => evaluation_identity_index_bucket(evaluation: identity),
-    fabric_blob: a => evaluation_identity_index_bucket(evaluation: identity)
+    fabric_blob: a => evaluation_identity_index_bucket(evaluation: identity),
+    source_subject: (t, pr, e) => evaluation_identity_index_bucket(evaluation: identity)
   )
 }
 
@@ -519,14 +523,18 @@ fn request_git_object_rows(req: ArtifactRequest) -> List<EvaluationIdentityCompo
     parse_module: (sd, c) => [],
     parse_verdict: (sd, c) => [],
     typecheck_module: (sd, ii, c) => [],
-    resolve_closure: (cd, c) => [],
+    resolve_closure: (cd, sc, c) => [],
     native_compiler: g => [],
     universe: (tt, rb) => [],
     module_verdict_bundle: s => [],
     compute_work: (sj, op, tc, iso) => [
       EvaluationIdentityComponentRow { ref: compute_work_provider_revision_ref, component: git_object_identity_component(oid: tc.observed.provider_revision) }
     ],
-    fabric_blob: a => []
+    fabric_blob: a => [],
+    source_subject: (t, pr, e) => [
+      EvaluationIdentityComponentRow { ref: evaluation_identity_subject_ref, component: git_object_identity_component(oid: t) },
+      EvaluationIdentityComponentRow { ref: source_subject_provider_revision_ref, component: git_object_identity_component(oid: pr) }
+    ]
   )
 }
 
@@ -865,12 +873,24 @@ fn typecheck_module_judgment_contract(
   }
 }
 
-fn resolve_closure_judgment_contract(closure_digest: Fnv1a64Structural, compiler: DeclaredInput) -> JudgmentContract {
+// THE RESOLVED PROGRAM OF ONE `gunbc run` (gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05).
+// Revised in place, not forked: the family's first consumer, a v1 disk tier, was deleted on 2026-10-03,
+// and its identity was not complete for the consumer the ruling names. Both digests are SHA-256 because a
+// collision here serves a wrong program. closure_digest is the CONTENT axis at the grain the resolve
+// consulted (the read set it recorded: every file read with its digest, every absent probe, every
+// directory listing, every followed link), not a guessed file list. scope is what argv makes of the run:
+// workspace root, source roots in order, entry, requested functions in order, and the persisted format
+// version -- a run resolves only what is reachable from the functions it names, so closure and compiler
+// alone do not identify its graph. compiler is the running image, as for every other family here.
+fn resolve_closure_judgment_contract(closure_digest: Sha256Digest, scope: Sha256Digest, compiler: DeclaredInput) -> JudgmentContract {
   JudgmentContract {
     demand_identity: DemandIdentity {
       kind: resolved_graph_artifact_kind,
-      subject: identity_structural_component(digest: closure_digest),
-      declared_inputs: [compiler]
+      subject: identity_digest_component(hash: as_content_hash_cryptographic(digest: closure_digest)),
+      declared_inputs: [
+        DeclaredInput { ref: "resolve_closure.scope", component: identity_digest_component(hash: as_content_hash_cryptographic(digest: scope)) },
+        compiler
+      ]
     },
     result: ResultContract {
       carries_semantic_value: true,
@@ -1144,6 +1164,50 @@ fn fabric_blob_judgment_contract(address: FabricBlobAddress) -> JudgmentContract
   }
 }
 
+// SourceSubjectRequest: WHAT A SUBMITTED GIT TREE DERIVES TO before any compile runs -- the declared
+// source it admits, in listing order, and the two manifest digests computed over that source's checked-out
+// bytes (gunbc.compute.restricted_compile_source_subject). The derivation reads only the tree's own
+// objects, so it is a function of three things and the request is exactly those three:
+//   - the TREE, a git object identity (the subject); two commits with one tree derive one subject;
+//   - the PROVIDER REVISION, the service tree whose program decides admission, the declared composition
+//     and the manifest encoding; a change to any of those rules is a new revision and keys apart;
+//   - the ENVIRONMENT digest the route reads before it keys anything (the serving program's sha256, the
+//     installed packages -- git among them, which writes the checked-out bytes -- the approved bundle's
+//     manifest, whose Cargo.lock the derivation checks the tree against, the kernel, systemd and the
+//     installed units). Any of them changing keys apart.
+// Only a derivation that completed is stored: a tree the route refuses has no record, so a hit can never
+// stand in for a refusal. The record is ONE part, decoded by the route that wrote it.
+//
+// Its key is a different computation from the compute work it feeds: compute work is keyed on the subject
+// MANIFEST (std.materialization_provider compute_work_subject_component), so two trees with equal declared
+// source still share one build; this record only saves re-deriving that manifest from a tree already seen.
+//
+// CONSUMED BY EXECUTION: gunbc.compute.restricted_compile_serve looks it up before listing the submitted
+// tree and commits it after a derivation completes, through the restricted compile store, whose catalog
+// alone declares this family (gunbc.materialization_store_budgets materialization_store_family_budgets_for).
+data source_subject_provider_revision_ref: NonEmptyStr = "source_subject.provider_revision"
+
+fn source_subject_judgment_contract(tree: GitObjectId, provider_revision: GitObjectId, environment: Sha256Digest) -> JudgmentContract {
+  JudgmentContract {
+    demand_identity: DemandIdentity {
+      kind: source_subject_artifact_kind,
+      subject: git_object_identity_component(oid: tree),
+      declared_inputs: [
+        DeclaredInput { ref: source_subject_provider_revision_ref, component: git_object_identity_component(oid: provider_revision) },
+        DeclaredInput { ref: "source_subject.environment", component: identity_digest_component(hash: as_content_hash_cryptographic(digest: environment)) }
+      ]
+    },
+    result: ResultContract {
+      carries_semantic_value: true,
+      ordered_diagnostics: false,
+      carries_effect_requests_receipts: false,
+      carries_refusal_arm: false,
+      required_persisted_outputs: [persisted_output(id: output_source_subject, occurrence_contract: SemanticOnly)]
+    },
+    demand_nature: IdempotentEffect
+  }
+}
+
 fn request_judgment_contract(req: ArtifactRequest) -> JudgmentContract {
   request_fold(
     req: req,
@@ -1155,7 +1219,8 @@ fn request_judgment_contract(req: ArtifactRequest) -> JudgmentContract {
     universe: universe_judgment_contract,
     module_verdict_bundle: module_verdict_bundle_judgment_contract,
     compute_work: compute_work_judgment_contract,
-    fabric_blob: fabric_blob_judgment_contract
+    fabric_blob: fabric_blob_judgment_contract,
+    source_subject: source_subject_judgment_contract
   )
 }
 
@@ -1164,24 +1229,26 @@ fn request_fold<T>(
   parse_module: fn(Fnv1a64Structural, DeclaredInput) -> T,
   parse_verdict: fn(Fnv1a64Structural, DeclaredInput) -> T,
   typecheck_module: fn(Fnv1a64Structural, List<InterfaceHash>, DeclaredInput) -> T,
-  resolve_closure: fn(Fnv1a64Structural, DeclaredInput) -> T,
+  resolve_closure: fn(Sha256Digest, Sha256Digest, DeclaredInput) -> T,
   native_compiler: fn(PreMaterializationIdentity) -> T,
   universe: fn(ContentHash, DeclaredInput) -> T,
   module_verdict_bundle: fn(NativeModuleVerdictBundleSubject) -> T,
   compute_work: fn(WorkSubject, WorkOperation, AdmittedToolchain, IsolationProfile) -> T,
-  fabric_blob: fn(FabricBlobAddress) -> T
+  fabric_blob: fn(FabricBlobAddress) -> T,
+  source_subject: fn(GitObjectId, GitObjectId, Sha256Digest) -> T
 ) -> T {
   match req {
     ParseModuleRequest { source_digest: sd, compiler: c } => parse_module(sd, c)
     ParseVerdictRequest { source_digest: sd, compiler: c } => parse_verdict(sd, c)
     TypecheckModuleRequest { source_digest: sd, direct_import_interfaces: ii, compiler: c } =>
       typecheck_module(sd, ii, c)
-    ResolveClosureRequest { closure_digest: cd, compiler: c } => resolve_closure(cd, c)
+    ResolveClosureRequest { closure_digest: cd, scope: sc, compiler: c } => resolve_closure(cd, sc, c)
     NativeCompilerArtifactRequest { generation: g } => native_compiler(g)
     UniverseArtifactRequest { tested_tree_identity: tt, route_binary: rb } => universe(tt, rb)
     NativeModuleVerdictBundleRequest(subject) => module_verdict_bundle(subject)
     ComputeWorkRequest { subject: sj, operation: op, toolchain: tc, isolation: iso } => compute_work(sj, op, tc, iso)
     FabricBlobRequest { address: a } => fabric_blob(a)
+    SourceSubjectRequest { tree: t, provider_revision: pr, environment: e } => source_subject(t, pr, e)
   }
 }
 
@@ -1364,6 +1431,7 @@ type MaterializedArtifact
       gunbc_binary: ArtifactPart?
     }
   | FabricBlobArtifact { request_key: ContentHash, blob: ArtifactPart }
+  | SourceSubjectArtifact { request_key: ContentHash, subject: ArtifactPart }
   | LegacyIncompleteArtifact {
       kind: ArtifactKindId,
       request_key: ContentHash,
@@ -1381,6 +1449,7 @@ fn artifact_fold<T>(
   module_verdict_bundle: fn(ContentHash, ArtifactPart, ArtifactPart) -> T,
   compute_work: fn(ContentHash, ArtifactPart, ArtifactPart, ArtifactPart, ArtifactPart?) -> T,
   fabric_blob: fn(ContentHash, ArtifactPart) -> T,
+  source_subject: fn(ContentHash, ArtifactPart) -> T,
   legacy_incomplete: fn(ArtifactKindId, ContentHash, List<CarriedOutput>) -> T
 ) -> T {
   match artifact {
@@ -1402,6 +1471,7 @@ fn artifact_fold<T>(
       module_verdict_bundle(k, v, d)
     ComputeWorkArtifact { request_key: k, outcome: o, log: l, outputs: x, gunbc_binary: g } => compute_work(k, o, l, x, g)
     FabricBlobArtifact { request_key: k, blob: b } => fabric_blob(k, b)
+    SourceSubjectArtifact { request_key: k, subject: s } => source_subject(k, s)
     LegacyIncompleteArtifact { kind: kd, request_key: k, carried_outputs: cs } =>
       legacy_incomplete(kd, k, cs)
   }
@@ -1419,6 +1489,7 @@ fn artifact_kind(artifact: MaterializedArtifact) -> ArtifactKindId {
     module_verdict_bundle: (k, v, d) => native_module_verdict_bundle_artifact_kind,
     compute_work: (k, o, l, x, g) => compute_work_artifact_kind,
     fabric_blob: (k, b) => fabric_blob_artifact_kind,
+    source_subject: (k, s) => source_subject_artifact_kind,
     legacy_incomplete: (kd, k, cs) => kd
   )
 }
@@ -1435,6 +1506,7 @@ fn artifact_request_key(artifact: MaterializedArtifact) -> ContentHash {
     module_verdict_bundle: (k, v, d) => k,
     compute_work: (k, o, l, x, g) => k,
     fabric_blob: (k, b) => k,
+    source_subject: (k, s) => k,
     legacy_incomplete: (kd, k, cs) => k
   )
 }
@@ -1477,6 +1549,7 @@ fn artifact_carried_outputs(artifact: MaterializedArtifact) -> List<CarriedOutpu
       positioned_part(id: output_compute_work_outputs, part: x)
     ], match g { Present { value: p } => [positioned_part(id: output_compute_work_gunbc_binary, part: p)]  Absent => [] }),
     fabric_blob: (k, b) => [positioned_part(id: output_fabric_blob, part: b)],
+    source_subject: (k, s) => [positioned_part(id: output_source_subject, part: s)],
     legacy_incomplete: (kd, k, cs) => cs
   )
 }
@@ -1678,6 +1751,8 @@ fn artifact_from_manifest(m: ArtifactManifest) -> ManifestDecode {
     manifest_compute_work(m: m)
   } else if m.kind == fabric_blob_artifact_kind {
     manifest_one_part(m: m, id: output_fabric_blob, build: b => FabricBlobArtifact { request_key: k, blob: b })
+  } else if m.kind == source_subject_artifact_kind {
+    manifest_one_part(m: m, id: output_source_subject, build: s => SourceSubjectArtifact { request_key: k, subject: s })
   } else {
     ManifestKindUndeclared { kind: m.kind }
   }
@@ -1982,10 +2057,6 @@ type Fnv1a64StructuralAdmission
   = Fnv1a64StructuralAdmitted { digest: Fnv1a64Structural }
   | CrossFamilyContentHashRefused { family: HashFamily }
 
-type ResolveClosureRequestKeyOutcome
-  = ResolveClosureRequestKeyReady { key: ContentHash }
-  | ResolveClosureRequestKeyRefused { lookup: ProviderLookup }
-
 type ResolvedGraphPartsSemanticDigestOutcome
   = ResolvedGraphPartsSemanticDigestReady { digest: ContentHash }
   | ResolvedGraphPartsSemanticDigestRefused { lookup: ProviderLookup }
@@ -2117,42 +2188,6 @@ fn wire_content_hash_to_hex(hash: ContentHash) -> String {
 
 fn wire_byte_size(count: Int) -> ByteSize {
   byte_size(count: count)
-}
-
-fn resolve_closure_request_key_outcome(
-  closure_digest: ContentHash,
-  compiler_digest: ContentHash
-) -> ResolveClosureRequestKeyOutcome {
-  match fnv1a64_structural_if_admitted(hash: closure_digest) {
-    Present { value: closure_admitted } =>
-      match fnv1a64_structural_if_admitted(hash: compiler_digest) {
-        Present { value: compiler_admitted } =>
-          ResolveClosureRequestKeyReady {
-            key: request_key(
-              req: ResolveClosureRequest {
-                closure_digest: closure_admitted,
-                compiler: compiler_identity_input(
-                  digest: compiler_admitted
-                )
-              }
-            )
-          }
-        Absent =>
-          ResolveClosureRequestKeyRefused {
-            lookup: provider_refused_cross_family_from_admission(
-              key: closure_digest,
-              hash: compiler_digest
-            )
-          }
-      }
-    Absent =>
-      ResolveClosureRequestKeyRefused {
-        lookup: provider_refused_cross_family_from_admission(
-          key: closure_digest,
-          hash: closure_digest
-        )
-      }
-  }
 }
 
 fn resolved_graph_parts_semantic_digest_outcome(

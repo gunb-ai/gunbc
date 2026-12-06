@@ -3,7 +3,7 @@ module extdeps.uri_path
 import std.optional { Present, Absent }
 import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
-import std.algebra { collection_concat_shape, collection_count_shape }
+import std.algebra { collection_concat_shape, collection_count_shape, list_head }
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
@@ -91,11 +91,11 @@ fn parse_segment_tokens(seg: String) -> PathSegmentTokensResult {
       return MalformedPathSegment { segment: seg, reason: "multiple opening braces in one segment" }
     }
 
-    let prefix = match before_and_rest |> first {
+    let prefix = match list_head(xs: before_and_rest) {
       Present { value: p } => p
       Absent => return MalformedPathSegment { segment: seg, reason: "internal: missing prefix after opening-brace split" }
     }
-    let after_open = match before_and_rest |> skip(1) |> first {
+    let after_open = match list_head(xs: before_and_rest |> skip(1)) {
       Present { value: r } => r
       Absent => return MalformedPathSegment { segment: seg, reason: "internal: missing tail after opening-brace split" }
     }
@@ -103,11 +103,11 @@ fn parse_segment_tokens(seg: String) -> PathSegmentTokensResult {
     if prefix |> contains("}") || count(name_and_suffix) != 2 {
       return MalformedPathSegment { segment: seg, reason: "missing closing brace or extra closing brace" }
     }
-    let param_name = match name_and_suffix |> first {
+    let param_name = match list_head(xs: name_and_suffix) {
       Present { value: p } => p
       Absent => return MalformedPathSegment { segment: seg, reason: "internal: missing parameter name after closing-brace split" }
     }
-    let suffix = match name_and_suffix |> skip(1) |> first {
+    let suffix = match list_head(xs: name_and_suffix |> skip(1)) {
       Present { value: s } => s
       Absent => return MalformedPathSegment { segment: seg, reason: "internal: missing suffix after closing-brace split" }
     }
@@ -151,7 +151,7 @@ fn match_path_segments(path_only: String) -> List<String> {
     []
   } else {
     let raw_segs = path_only |> split(delimiter: "/")
-    match raw_segs |> first {
+    match list_head(xs: raw_segs) {
       Present { value: lead } =>
         if lead == "" { raw_segs |> skip(1) } else { raw_segs }
       Absent => raw_segs
@@ -160,14 +160,14 @@ fn match_path_segments(path_only: String) -> List<String> {
 }
 
 fn match_path_tokens(tokens: List<UrlPathToken>, segs: List<String>) -> PathTemplateMatch {
-  match tokens |> first {
+  match list_head(xs: tokens) {
     Absent =>
-      match segs |> first {
+      match list_head(xs: segs) {
         Absent => PathMatched { params: [] }
         Present { value: _ } => PathNotMatched
       }
     Present { value: tok } =>
-      match segs |> first {
+      match list_head(xs: segs) {
         Absent => PathNotMatched
         Present { value: seg } =>
           match match_path_tokens(tokens: tokens |> skip(1), segs: segs |> skip(1)) {
@@ -189,7 +189,7 @@ fn match_path_tokens(tokens: List<UrlPathToken>, segs: List<String>) -> PathTemp
 }
 
 fn match_path_template(template: PathTemplate, path: String) -> PathTemplateMatch {
-  let path_only = match path |> split(delimiter: "?") |> first {
+  let path_only = match list_head(xs: path |> split(delimiter: "?")) {
     Present { value: p } => p
     Absent => path
   }
@@ -202,12 +202,12 @@ fn match_path_template(template: PathTemplate, path: String) -> PathTemplateMatc
 // derivation both call it. Level-1 simple `{name}` holes in a path segment; query after `?` is
 // stripped here for matching. parse_query_template owns that suffix (same parse_segment_tokens).
 fn parse_path_template(raw: String) -> PathTemplateParseResult {
-  let path_only = match raw |> split(delimiter: "?") |> first {
+  let path_only = match list_head(xs: raw |> split(delimiter: "?")) {
     Present { value: p } => p
     Absent => raw
   }
   let segments = path_only |> split(delimiter: "/") |> filter(s => s != "")
-  match segments |> first {
+  match list_head(xs: segments) {
     Absent => ParsedPathTemplate { template: PathTemplate { tokens: [] } }
     Present { value: first_seg } =>
       match parse_segment_tokens(seg: first_seg) {
@@ -243,7 +243,7 @@ fn parse_path_template(raw: String) -> PathTemplateParseResult {
 // follow-on when a consumer needs it.
 
 fn uri_query_string(path: String) -> String {
-  match path |> split(delimiter: "?") |> skip(1) |> first {
+  match list_head(xs: path |> split(delimiter: "?") |> skip(1)) {
     Present { value: q } => q
     Absent => ""
   }
@@ -279,11 +279,11 @@ fn parse_query_template(raw: String) -> PathTemplateParseResult {
 fn uri_query_param(path: String, key: String) -> String {
   let pairs = uri_query_string(path: path) |> split(delimiter: "&")
   fold(pairs, init: "", f: (acc, pair) => {
-    let k = match pair |> split(delimiter: "=") |> first {
+    let k = match list_head(xs: pair |> split(delimiter: "=")) {
       Present { value: x } => x
       Absent => ""
     }
-    let v = match pair |> split(delimiter: "=") |> skip(1) |> first {
+    let v = match list_head(xs: pair |> split(delimiter: "=") |> skip(1)) {
       Present { value: x } => x
       Absent => ""
     }

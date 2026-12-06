@@ -51,6 +51,7 @@ data demand_engine_intention: String = "gunbc.plans.demand_engine_program"
 data diagnostics_carry_their_fix_intention: String = "gunbc.plans.diagnostics_carry_their_fix"
 data gunb_ai_served_from_gunbc_intention: String = "gunbc.plans.gunb_ai_served_from_gunbc"
 data findings_reach_a_replan_intention: String = "gunbc.plans.findings_reach_a_replan"
+data repository_consolidation_intention: String = "gunbc.plans.repository_consolidation"
 data remote_build_bandwidth_intention: String = "gunbc.plans.remote_build_bandwidth"
 data demand_graph_minimization_intention: String = "gunbc.plans.demand_graph_minimization"
 data native_build_pays_once_per_fact_intention: String = "gunbc.plans.native_build_pays_once_per_fact"
@@ -91,6 +92,9 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "stage0-partition-owner-has-one-relation", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
   serves(node: "roadmap-prerequisite-index-has-one-producer", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
   serves(node: "provider-expansion-acquires-unchanged-bytes-once", module_path: demand_graph_minimization_intention, plan: "demand_graph_minimization_plan", layer: 0),
+  serves(node: "remote-build-retires-legacy-bundle-delivery", module_path: repository_consolidation_intention, plan: "repository_consolidation_plan", layer: 0),
+  serves(node: "nbd-install-reset-binds-verified-media", module_path: repository_consolidation_intention, plan: "repository_consolidation_plan", layer: 0),
+  serves(node: "staged-file-digest-ownership", module_path: repository_consolidation_intention, plan: "repository_consolidation_plan", layer: 0),
   // #gunbc.plans.remote_build_bandwidth::remote_build_bandwidth_plan; its work items are the
   // remote-build/serving rows below. Layer is the plan's dependency reading: layer 0 is the general
   // fixes every host needs, layer 1 is per host, layer 2 is what one host's service makes possible.
@@ -111,7 +115,6 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "remote-build-srv1-serves", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 1),
   serves(node: "remote-build-srv3-serves", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 1),
   serves(node: "remote-build-srv4-serves", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 1),
-  serves(node: "remote-build-ken-serves", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 1),
   serves(node: "remote-build-butch-serves", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 1),
   serves(node: "remote-build-serving-probe-ceiling-from-host-read", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 2),
   serves(node: "remote-build-client-closure-cost", module_path: remote_build_bandwidth_intention, plan: "remote_build_bandwidth_plan", layer: 2),
@@ -390,7 +393,7 @@ data intention_terminals: List<IntentionTerminals> = [
   // Every bound row reaches one of these: the layer-1 hosts that serve, the layer-2 rows that end a path,
   // and the layer-0 rows nothing else in this intention depends on. srv3-serves is NOT a terminal: it is
   // the read the probe-ceiling row depends on.
-  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.remote_build_bandwidth", decl_name: "remote_build_bandwidth_plan"), terminals: [nid(s: "remote-build-srv1-serves"), nid(s: "remote-build-srv4-serves"), nid(s: "remote-build-ken-serves"), nid(s: "remote-build-butch-serves"), nid(s: "remote-build-serving-probe-ceiling-from-host-read"), nid(s: "remote-build-client-closure-cost"), nid(s: "remote-build-served-attempt-host-log-read"), nid(s: "remote-build-executes-the-bound-source"), nid(s: "remote-build-serving-precondition-survey-route"), nid(s: "remote-build-client-pin-reaches-sessions"), nid(s: "fleet-drain-jobs-join-host-mutation-group"), nid(s: "serving-observe-assesses-installed-revision"), nid(s: "serving-converge-applied-then-refused-is-typed"), nid(s: "gunbc-entries-resolve-checked-in-ci"), nid(s: "fleet-converge-dispatch-admission-step-slim-entry"), nid(s: "remote-build-run-level-leg-budget"), nid(s: "serving-pool-seat-count-follows-the-build-ceiling"), nid(s: "remote-build-serve-binary-validated-at-request-time"), nid(s: "remote-build-serve-protocol-version-client-checkable"), nid(s: "remote-build-front-is-the-serving-router")] },
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.remote_build_bandwidth", decl_name: "remote_build_bandwidth_plan"), terminals: [nid(s: "remote-build-srv1-serves"), nid(s: "remote-build-srv4-serves"), nid(s: "remote-build-butch-serves"), nid(s: "remote-build-serving-probe-ceiling-from-host-read"), nid(s: "remote-build-client-closure-cost"), nid(s: "remote-build-served-attempt-host-log-read"), nid(s: "remote-build-executes-the-bound-source"), nid(s: "remote-build-serving-precondition-survey-route"), nid(s: "remote-build-client-pin-reaches-sessions"), nid(s: "fleet-drain-jobs-join-host-mutation-group"), nid(s: "serving-observe-assesses-installed-revision"), nid(s: "serving-converge-applied-then-refused-is-typed"), nid(s: "gunbc-entries-resolve-checked-in-ci"), nid(s: "fleet-converge-dispatch-admission-step-slim-entry"), nid(s: "remote-build-run-level-leg-budget"), nid(s: "serving-pool-seat-count-follows-the-build-ceiling"), nid(s: "remote-build-serve-binary-validated-at-request-time"), nid(s: "remote-build-serve-protocol-version-client-checkable"), nid(s: "remote-build-front-is-the-serving-router")] },
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.fabric_market", decl_name: "fabric_market_plan"), terminals: [nid(s: "fabric-market-convergence")] },
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.claim_execution_consolidation", decl_name: "claim_execution_consolidation_plan"), terminals: [nid(s: "claim-entrypoints-cutover")] },
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.v2_self_host", decl_name: "v2_self_host_plan"), terminals: [nid(s: "external-specimen-compiles"), nid(s: "v1-products-v1-free")] },
@@ -403,13 +406,21 @@ data intention_terminals: List<IntentionTerminals> = [
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.debt_payoff", decl_name: "debt_payoff_plan"), terminals: [nid(s: "debt-payoff"), nid(s: "v1-zero-hand-maintained-rust")] },
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.one_source_tree", decl_name: "one_source_tree_plan"), terminals: [nid(s: "v2-namespace-dissolved")] },
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.first_customer_service", decl_name: "first_customer_service_plan"), terminals: [nid(s: "service-evidence-capture")] },
+  // The consolidation decisions have independent consumers and acceptance evidence.
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.repository_consolidation", decl_name: "repository_consolidation_plan"), terminals: [
+    nid(s: "remote-build-retires-legacy-bundle-delivery"),
+    nid(s: "nbd-install-reset-binds-verified-media"),
+    nid(s: "staged-file-digest-ownership"),
+  ] },
   // planning_consolidation's terminals are the sinks of the dispatch-from-the-simulated-execution
   // units: the page that renders the projection, and the three units whose acceptance is itself the
   // end of a line of work (a realized duration, a leaf carried by a dispatch, a typed handback), plus
   // the return_to route that records an acceptance. A bound unit is on a path when it is one of these
   // or reaches one along dependency edges; this row is what makes section 1's projection and section
   // 6's realization home checkable as done.
-  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.planning_consolidation", decl_name: "planning_consolidation_plan"), terminals: [nid(s: "roadmap-timeline-page"), nid(s: "roadmap-leaf-realized-duration"), nid(s: "roadmap-dispatch-carries-leaf"), nid(s: "roadmap-typed-handback"), nid(s: "roadmap-return-to-principal-records-acceptance")] },
+  // #16974 split coverage of unbound dispatchable items from the served projection. It ends its own
+  // path: the timeline can consume the projection before that coverage is complete.
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.planning_consolidation", decl_name: "planning_consolidation_plan"), terminals: [nid(s: "roadmap-timeline-page"), nid(s: "roadmap-work-item-projection-unbound-coverage"), nid(s: "roadmap-leaf-realized-duration"), nid(s: "roadmap-dispatch-carries-leaf"), nid(s: "roadmap-typed-handback"), nid(s: "roadmap-return-to-principal-records-acceptance")] },
   // desired_state_follows_the_machine's terminals are the work items whose completion ends a line: the read
   // is the only node with children along this program's dependency edges, so it is on a path to the three
   // that hang below it, and each remaining item is its own line's end. The plan's done-when is the whole

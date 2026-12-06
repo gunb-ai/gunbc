@@ -10,6 +10,7 @@ import extdeps.git {
 import extdeps.git.object_store {
   GitPath,
   git_path_octets,
+  git_tree_entry_name_octets,
   GitTreeEntryName,
   GitTreeEntryNameOctet,
   GitTreeEntryNameBeforeSlashValue,
@@ -105,6 +106,13 @@ import extdeps.git.object_store {
   git_decode_object_id_text,
   git_decode_ls_tree_z,
   git_decode_ls_files_stage_z,
+  git_decode_nul_quartets,
+  GitNulQuartet,
+  GitNulQuartetsDecoded,
+  GitNulQuartetsRefused,
+  GitNulQuartetEmptyField,
+  GitNulQuartetMissingTerminator,
+  GitNulQuartetIncompleteRecord,
   git_decode_repository,
   git_project_repository,
   git_verify_independent_read_back,
@@ -768,6 +776,44 @@ test fn witness_git_ls_tree_z_preserves_non_utf8_path_octets() -> Bool {
         },
       ]
     GitLsTreeZRefused { cause: _ } => false
+  }
+}
+
+// THE NUL-RECORD FRAMING READS EACH OCTET ONCE AND KEEPS THE REFUSAL ORDER OF THE TWO PASSES IT REPLACED
+// (extdeps.git.object_store git_decode_nul_quartets). Framing and the SP SP TAB split are one fold, so the
+// order in which refusals are found is no longer the order they are reported in; these claims pin the
+// reported one. Each payload is a few octets, so each claim's subject is the framing alone. A fold that
+// returned the first split refusal it met holds the last two claims and fails the first two: "x" is an
+// incomplete record, and it sits ahead of an empty record and ahead of a missing terminator.
+test fn witness_git_nul_quartets_an_empty_record_outranks_an_earlier_incomplete_one() -> Bool {
+  match git_decode_nul_quartets(payload: octets_bytes(o: [120, 0, 0])) {
+    GitNulQuartetsRefused { cause: GitNulQuartetEmptyField } => true
+    _ => false
+  }
+}
+
+test fn witness_git_nul_quartets_a_missing_terminator_outranks_an_earlier_incomplete_record() -> Bool {
+  match git_decode_nul_quartets(payload: octets_bytes(o: [120, 0, 97, 32, 98, 32, 99, 9, 100])) {
+    GitNulQuartetsRefused { cause: GitNulQuartetMissingTerminator } => true
+    _ => false
+  }
+}
+
+test fn witness_git_nul_quartets_the_first_incomplete_record_in_payload_order_is_reported() -> Bool {
+  match git_decode_nul_quartets(payload: octets_bytes(o: [97, 32, 98, 32, 99, 9, 100, 0, 120, 0, 121, 32, 122, 0])) {
+    GitNulQuartetsRefused { cause: GitNulQuartetIncompleteRecord { field_count } } => field_count == 0
+    _ => false
+  }
+}
+
+test fn witness_git_nul_quartets_splits_each_record_at_its_first_two_spaces_and_first_tab() -> Bool {
+  match git_decode_nul_quartets(payload: octets_bytes(o: [97, 32, 98, 32, 99, 9, 100, 32, 9, 101, 0, 102, 32, 103, 32, 104, 9, 105, 0])) {
+    GitNulQuartetsDecoded { rows } =>
+      rows == [
+        GitNulQuartet { first: [97], second: [98], third: [99], fourth: [100, 32, 9, 101] },
+        GitNulQuartet { first: [102], second: [103], third: [104], fourth: [105] },
+      ]
+    GitNulQuartetsRefused { cause: _ } => false
   }
 }
 

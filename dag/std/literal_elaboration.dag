@@ -2,13 +2,13 @@ module std.literal_elaboration
 
 import std.integer_interval { integer_machine_interval_spec, IntegerExtent, UnboundedIntegers, UnboundedNaturals, integer_extent_admits, integer_extent_within }
 import std.integer_width_construction { integer_width_checked_conversion_remedy }
-import std.integer { Signedness, Signed, Unsigned }
+import std.integer { Signedness, Signed, Unsigned, int_to_decimal_string }
 import std.optional { Present, Absent }
 import std.types { List, String, Bool, Int, NonEmptyStr }
 import std.measure { BitWidth }
 import std.decl_ref { DeclarationRef, declaration_ref_eq, decl_ref }
 import std.syntax { LiteralValue, LitStr, LitInt, LitFloat, LitBool, LitNull, LitSymbol }
-import std.algebra { collection_concat_shape, collection_count_shape }
+import std.algebra { collection_concat_shape, collection_count_shape, list_head }
 
 // THE EXPECTED-TYPE-DIRECTED LITERAL INTRODUCTION JUDGMENT, as a model (gunbc.design_argument::closed_grounded_substrate: one
 // decision procedure, emission and ingestion are the same homomorphism check read in two directions).
@@ -150,7 +150,7 @@ fn literal_homomorphism_for(
   if n == 0 {
     LiteralHomomorphismAbsent
   } else if n == 1 {
-    match matching |> first {
+    match list_head(xs: matching) {
       Present { value: row } => LiteralHomomorphismFound { row: row }
       Absent => LiteralHomomorphismAbsent
     }
@@ -327,13 +327,13 @@ fn declaration_is_grounded_natural(rows: List<KernelGrounding>, d: DeclarationRe
 fn signed_arm_agreement(arm: KernelGroundingArm, constructors: List<GroundedConstructorShape>) -> SignedArmAgreement {
   let name = arm.constructor as String
   let payload = arm.payload as String
-  match constructors |> filter(c => c.constructor == name) |> first {
+  match list_head(xs: constructors |> filter(c => c.constructor == name)) {
     Absent => SignedArmDisagrees { reason: SignedArmNotDeclared { constructor: name } }
     Present { value: c } =>
       if (c.fields |> count) != 1 {
         SignedArmDisagrees { reason: SignedArmPayloadNotSole { constructor: name, payload: payload } }
       } else {
-        match c.fields |> filter(f => f.field == payload) |> first {
+        match list_head(xs: c.fields |> filter(f => f.field == payload)) {
           Absent => SignedArmDisagrees { reason: SignedArmPayloadNotSole { constructor: name, payload: payload } }
           Present { value: f } =>
             match f.declared_at {
@@ -373,7 +373,7 @@ fn signed_coproduct_reading(nonnegative: KernelGroundingArm, negative: KernelGro
 fn signed_view_disagreement_message(reason: SignedViewDisagreement) -> String {
   match reason {
     SignedCarrierNotACoproduct => "its row declares a signed view, which names two constructors, and the declaration is not a coproduct (it is opaque, an alias or a product)"
-    SignedArity { constructor_count: c } => concat("its row declares a signed view, which folds exactly two constructors, and the declaration has ", to_string(value: c))
+    SignedArity { constructor_count: c } => concat("its row declares a signed view, which folds exactly two constructors, and the declaration has ", int_to_decimal_string(value: c))
     SignedArmsCoincide { constructor: c } => concat("its row names `", c, "` as both the non-negative and the negative constructor")
     SignedArmNotDeclared { constructor: c } => concat("its row names the constructor `", c, "`, which the declaration does not declare")
     SignedArmPayloadNotSole { constructor: c, payload: f } => concat("its row names `", f, "` as the payload of `", c, "`, which is not that constructor's one field")
@@ -415,7 +415,7 @@ fn carrier_grounding(rows: List<KernelGrounding>, carrier: DeclarationRef) -> Ca
   if (matching |> count) > 1 {
     CarrierGroundingRefused { cause: CarrierGroundedTwice { carrier: carrier } }
   } else {
-    match matching |> first {
+    match list_head(xs: matching) {
       Present { value: row } => CarrierGroundingFound { row: row }
       Absent => CarrierGroundingRefused { cause: CarrierNotGrounded { carrier: carrier } }
     }
@@ -457,7 +457,7 @@ fn kernel_grounding_for(rows: List<KernelGrounding>, source_kind: LiteralSourceK
   if n == 0 {
     KernelGroundingAbsent
   } else if n == 1 {
-    match matching |> first {
+    match list_head(xs: matching) {
       Present { value: row } => KernelGroundingFound { row: row }
       Absent => KernelGroundingAbsent
     }
@@ -502,7 +502,7 @@ fn kernel_mint_declaration_for(rows: List<KernelMintDeclaration>, minted_name: S
   if n == 0 {
     KernelMintDeclarationAbsent
   } else if n == 1 {
-    match matching |> first {
+    match list_head(xs: matching) {
       Present { value: row } => KernelMintDeclarationFound { declaration: row.declaration }
       Absent => KernelMintDeclarationAbsent
     }
