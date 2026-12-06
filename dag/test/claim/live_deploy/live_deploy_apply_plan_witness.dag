@@ -44,7 +44,17 @@ import gunbc.live_deploy.member_identity { ReleaseEffectPlan, uniform_release_pl
 import gunbc.live_deploy.spec { deployment_attempt_unit_drain_path_unit_path, tailscale_default_https_port }
 import gunbc.auth.approval_broker_endpoint { approval_broker_approve_front_door, approval_broker_listen_port }
 import extdeps.tailscale.serve { tailscale_serve_route_member_path }
-import gunbc.live_deploy.member_observe { deployment_member_roster }
+import gunbc.live_deploy.member_observe {
+  deployment_member_roster, desired_member_identity,
+  drain_path_unit_step_documents, DrainPathUnitStepDocuments, DrainStepDocumentsAt, DrainStepDocumentsUnavailable,
+  drain_path_unit_observation_of, serve_route_observation_of, CoveredReadsStanding, AllReadsHeld,
+}
+import gunbc.live_deploy.member_identity {
+  derive_member_plan, EffectDerivation, EffectsDerived, EffectsRefused, effect_labels, ExecutableIdentity,
+  DrainPathUnit, ServeRoute, ReleaseTarget,
+}
+import gunbc.auth.approval_broker_cutover { approval_broker_front_door_endpoints }
+import extdeps.tailscale.serve { TailscaleServeEndpoint, tailscale_serve_mount_status_key, tailscale_serve_proxy_url }
 import gunbc.live_deploy.candidate_identity { CandidateRelease }
 import gunbc.ci.ci_deploy_access { ci_deploy_srv1_access }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_sudo_grants }
@@ -318,40 +328,37 @@ test fn the_board_function_converge_unit_is_installed_by_the_host_singleton_depl
 
 // THE CONVERGE IS RECONCILED ON ITS OWN STATE, NOT THE SERVE UNIT'S: an apply whose release plan keeps every
 // member -- the serve unit current, nothing rewritten -- still carries the converge's install, gates and run,
-// so a missing, drifted or failed converge is repaired whatever the serve unit's standing.
-// THE ALL-KEPT ROSTER: every member the release plan verifies as already present, INCLUDING the two
-// artifact-step members the release roster does not carry today (the attempt-unit drain path unit and the
-// broker front door -- their migration onto the roster is roadmap node
-// deploy-release-roster-carries-every-owned-step in gunbc.roadmap.roadmap_authority). The verifier that admits a KEEP walks the owned steps,
-// so a faithful all-kept plan carries their rows, spelled through the SAME identity authority
-// identity_member_of_step uses (it binds DirectoryRoot { path: <step path> } for both).
-fn all_kept_roster(spec: DeploymentSpec) -> List<ConvergedMember> {
-  let drain_member = DirectoryRoot { path: deployment_attempt_unit_drain_path_unit_path(names: spec.names) as String as NonEmptyStr }
-  let front_door_member = DirectoryRoot { path: tailscale_serve_route_member_path(endpoint: approval_broker_approve_front_door(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port)) }
-  list_append(left: list_append(left: deployment_member_roster(spec: spec), right: [drain_member]), right: [front_door_member])
-}
-
+// so a missing, drifted or failed converge is repaired whatever the serve unit's standing. The roster is
+// THE PRODUCTION ONE (gunbc.live_deploy.member_observe deployment_member_roster): since roadmap node
+// deploy-release-roster-carries-every-owned-step it carries every member the deploy owns, including the
+// drain pair and the broker front door, so nothing here is hand-written into the plan. The former
+// `all_kept_roster` -- a witness-side roster that spelled those two rows as DirectoryRoot because the
+// production one carried neither -- is deleted with that node.
 test fn the_converge_is_applied_when_the_serve_unit_is_unchanged() -> Bool {
   let spec = deployment_spec_srv1()
-  let kept = legs_of(p: plan_for(spec: spec, plan: converged_effect_plan(roster: all_kept_roster(spec: spec), target: deploy_witness_release_target(spec: spec))))
+  let kept = legs_of(p: plan_for(spec: spec, plan: converged_effect_plan(roster: deployment_member_roster(spec: spec), target: deploy_witness_release_target(spec: spec))))
   has_step(legs: kept, step: "board-function-converge-unit")
     && has_step(legs: kept, step: "board-function-converge-gate")
     && has_step(legs: kept, step: "board-function-converge-run")
     && !has_step(legs: kept, step: "serve-unit")
 }
 
-// GREEN (Codex P1 "retained artifacts"): the ALL-KEPT plan -- every member observed equal to its desired
-// identity, so the release plan writes nothing -- must CLEAR the artifact-closure gate. Today it refused:
-// the serve executable, the OIDC config, the attempt helpers dir, the broker releases dir + env file, and
-// the tree publication had no install leg, and refusing on members the plan PROVED present is wrong. The
-// gate counts them via plan_kept_owned_artifacts (apply_legs), whose paths come from the same folds the
-// write legs use -- no gate-local second map. The drain path unit and the broker front door do not ride
-// the release roster today (roadmap node deploy-release-roster-carries-every-owned-step), so the plan's
-// verifier carries them as rows spelled from the SAME identity authority (identity_member_of_step binds
-// DirectoryRoot { path: <step path> } -- the identical fold spec.dag's deployment_owned_steps builds).
+// GREEN (Codex P1 "retained artifacts", re-powered by roadmap node
+// deploy-release-roster-carries-every-owned-step): the ALL-KEPT plan -- every member observed equal to its
+// desired identity, so the release plan writes nothing -- must CLEAR the artifact-closure gate. It refused
+// on two counts, and both are held here. (a) The serve executable, the OIDC config, the attempt helpers
+// dir, the broker releases dir + env file and the tree publication had no install leg, and refusing on
+// members the plan PROVED present is wrong: the gate counts them via plan_kept_owned_artifacts
+// (apply_legs), whose paths come from the same folds the write legs use -- no gate-local second map.
+// (b) The drain pair and the broker front door rode NO roster at all, so their four reads (the launcher
+// snapshot dir, the broker release dir, the broker release binary, the broker digest env file) were
+// uncovered no matter what the plan kept, and the only way this claim passed was a witness hand-writing
+// two rows -- spelled as DirectoryRoot, a kind that verifies neither a unit file nor a serve route -- into
+// the plan it handed the gate. Now the production roster carries both members through their OWN per-kind
+// identity, and this claim passes with `deployment_member_roster` and NOTHING appended.
 test fn the_all_kept_plan_clears_the_deploy_artifact_gate() -> Bool {
   let spec = deployment_spec_srv1()
-  let plan = converged_effect_plan(roster: all_kept_roster(spec: spec), target: deploy_witness_release_target(spec: spec))
+  let plan = converged_effect_plan(roster: deployment_member_roster(spec: spec), target: deploy_witness_release_target(spec: spec))
   match deploy_artifact_closure_gate(spec: spec, plan: plan, result: plan_for(spec: spec, plan: plan)) {
     ApplyPlanReady { legs: _ } => true
     ApplyPlanRefused { step: step, reason: reason } => exit_failure(reason: join(["all-kept plan must clear the deploy artifact gate but was refused at [", step, "]: ", reason], ""))
@@ -379,6 +386,8 @@ test fn a_retained_binary_is_covered_by_the_release_plan() -> Bool {
         OidcConfigFile => WriteOidcConfig
         GitWorkerSubtree { path: _, child: _ } => RegroupGitWorkerSubtree
         RepositorySharedPosture { path: _ } => AssertRepositorySharedPosture
+        DrainPathUnit { path: _ } => AssertDrainPathUnit
+        ServeRoute { route: _ } => AssertServeRoute
       }
     }
   )
@@ -1529,3 +1538,220 @@ test fn srv2_deploy_gains_no_pair_delivery_leg() -> Bool {
   count(legs) > 0 && installs_no_pair(legs: legs) && retires_the_pair(spec: spec, legs: legs)
 }
 
+// ── THE DRAIN PAIR AND THE BROKER FRONT DOOR, OBSERVED AT THEIR OWN IDENTITY ──────────────────────
+//
+// WHY THESE CLAIMS EXIST AND THE GATE CLAIM DOES NOT COVER THEM. The all-kept claim above says a plan
+// that KEEPS every member of the production roster clears the artifact gate; `converged_effect_plan`
+// assigns KeepMember WITHOUT observing, so that claim cannot tell a member whose identity was verified
+// from one whose row was merely carried. These four claims are the other half of roadmap node
+// deploy-release-roster-carries-every-owned-step: each kind is decided through the PRODUCTION path --
+// gunbc.live_deploy.member_observe desired_member_identity for what the deploy wants, the kind's own
+// observation core for what the host answers, and gunbc.live_deploy.member_identity derive_member_plan
+// (the production fold, the production member_mutation_for) between them -- and each kind is pinned at
+// BOTH standings: kept when the reading equals the desired identity, rewritten when it differs.
+//
+// SUPPLYING A READING, NEVER A VERDICT, is the rule gunbc.design_argument::single_authority sets at
+// dag/test/claim/live_deploy/entry_lookup_presence_witness.dag. The drain pair's reading is the step's OWN
+// rendered documents -- gunbc.live_deploy.member_observe drain_path_unit_step_documents, the same spelling
+// desired_member_identity reaches and the same bytes the install legs lay -- with one line planted into
+// one document for the drift. The front door's reading is a `tailscale serve status --json` document,
+// spelled the way the upstream spells it and read back through the sanctioned projection in
+// extdeps.tailscale.serve -- not a grep of the document, and not a verdict handed to the decision.
+//
+// THEY ARE RED ON MAIN for the reason the node names: on main neither member rides the production roster
+// (and neither kind exists in ConvergedMember), so every claim here halts at its roster check -- the
+// first thing it does -- before any observation is reached.
+type RosterRow
+  = RosterRowAt { member: ConvergedMember, key: String }
+  | RosterRowAbsent { cause: String }
+
+fn drain_roster_row(spec: DeploymentSpec) -> RosterRow {
+  match filter(deployment_member_roster(spec: spec), m => match m {
+    DrainPathUnit { path: _ } => true
+    _ => false
+  }) {
+    Cons { head: m, tail: rest } => match m {
+      DrainPathUnit { path } =>
+        if count(rest) == 0 { RosterRowAt { member: m, key: path as String } }
+        else { RosterRowAbsent { cause: "the production release roster carries the drain pair more than once" } }
+      _ => RosterRowAbsent { cause: "the drain filter on the production roster yielded a member of another kind" }
+    }
+    Empty => RosterRowAbsent { cause: "the production release roster carries no drain path unit member" }
+  }
+}
+
+fn serve_roster_row(spec: DeploymentSpec) -> RosterRow {
+  match filter(deployment_member_roster(spec: spec), m => match m {
+    ServeRoute { route: _ } => true
+    _ => false
+  }) {
+    Cons { head: m, tail: rest } => match m {
+      ServeRoute { route } =>
+        if count(rest) == 0 { RosterRowAt { member: m, key: route as String } }
+        else { RosterRowAbsent { cause: "the production release roster carries the broker front door more than once" } }
+      _ => RosterRowAbsent { cause: "the serve-route filter on the production roster yielded a member of another kind" }
+    }
+    Empty => RosterRowAbsent { cause: "the production release roster carries no serve route member" }
+  }
+}
+
+fn witness_candidate() -> CandidateRelease {
+  CandidateRelease {
+    revision: deploy_witness_release_revision,
+    expected_surface_identity: content_hash_atom(value: "surface" as NonEmptyStr),
+  }
+}
+
+fn witness_target(spec: DeploymentSpec) -> ReleaseTarget {
+  deploy_witness_release_target(spec: spec)
+}
+
+fn labels_of_derivation(d: EffectDerivation) -> List<String> {
+  match d {
+    EffectsDerived { plan: p } => effect_labels(plan: p)
+    EffectsRefused { refusals: _ } => ["THE DERIVATION REFUSED"]
+  }
+}
+
+// THE ONE PRODUCTION CALL EACH CLAIM MAKES, in both standings: the deploy's own desired identity for this
+// member, against the reading the claim supplies at the observation core's interface. Nothing here hands
+// the decision a verdict -- the verdict is what derive_member_plan answers.
+fn drain_labels_at(spec: DeploymentSpec, row: RosterRow, unit_document: String, service_document: String) -> List<String> {
+  match row {
+    RosterRowAbsent { cause } => [join(["ROSTER: ", cause], "")]
+    RosterRowAt { member: member, key: key } => labels_of_derivation(d: derive_member_plan(
+      roster: [member],
+      desired: m => desired_member_identity(
+        member: m,
+        spec: spec,
+        candidate: witness_candidate(),
+        desired_bin: ExecutableIdentity { digest: witness_target(spec: spec).executable },
+        now_epoch: Absent,
+      ),
+      observed: m => drain_path_unit_observation_of(
+        member: m,
+        path: key,
+        document: unit_document,
+        service_document: service_document,
+        covered: CoveredReadsStanding { standing: AllReadsHeld },
+      ),
+      target: witness_target(spec: spec),
+    ))
+  }
+}
+
+fn serve_labels_at(spec: DeploymentSpec, row: RosterRow, target_of: fn(TailscaleServeEndpoint) -> String) -> List<String> {
+  match row {
+    RosterRowAbsent { cause } => [join(["ROSTER: ", cause], "")]
+    RosterRowAt { member: member, key: key } => labels_of_derivation(d: derive_member_plan(
+      roster: [member],
+      desired: m => desired_member_identity(
+        member: m,
+        spec: spec,
+        candidate: witness_candidate(),
+        desired_bin: ExecutableIdentity { digest: witness_target(spec: spec).executable },
+        now_epoch: Absent,
+      ),
+      observed: m => serve_route_observation_of(
+        member: m,
+        route: key,
+        status: serve_status_json(target_of: target_of),
+        covered: CoveredReadsStanding { standing: AllReadsHeld },
+      ),
+      target: witness_target(spec: spec),
+    ))
+  }
+}
+
+// KEEP: the host holds the very bytes the step writes, so the derived plan carries NO mutation for the
+// member. This is the KEEP the artifact gate's kept-artifact fold counts when it excuses the launcher
+// snapshot read, and it is the half the all-kept gate claim cannot check on its own.
+test fn the_drain_pair_keeps_when_the_host_holds_the_step_documents() -> ProcessExit {
+  let spec = deployment_spec_srv1()
+  let row = drain_roster_row(spec: spec)
+  match drain_path_unit_step_documents(spec: spec, candidate: witness_candidate()) {
+    DrainStepDocumentsUnavailable { cause } =>
+      exit_failure(reason: join(["the drain step cannot render its own documents: ", cause], ""))
+    DrainStepDocumentsAt { documents: docs } => {
+      let labels = drain_labels_at(spec: spec, row: row, unit_document: docs.document, service_document: docs.service_document)
+      if count(labels) == 0 { ExitSuccess }
+      else { exit_failure(reason: join(["a host holding the step's own unit documents must KEEP the drain pair; the derived plan said: ", join(labels, ", ")], "")) }
+    }
+  }
+}
+
+// THE DISCRIMINATOR FOR THE SAME MEMBER: one extra line in the installed .path unit -- what a
+// hand-installed unit or a superseded release leaves behind -- is a rewrite, and a rewrite of THIS member
+// and nothing else. A drain identity that hashed only the .service document, or compared only the path,
+// would KEEP here, and the gate would then excuse a unit nobody verified.
+test fn the_drain_pair_is_written_when_the_installed_unit_file_has_drifted() -> ProcessExit {
+  let spec = deployment_spec_srv1()
+  let row = drain_roster_row(spec: spec)
+  match drain_path_unit_step_documents(spec: spec, candidate: witness_candidate()) {
+    DrainStepDocumentsUnavailable { cause } =>
+      exit_failure(reason: join(["the drain step cannot render its own documents: ", cause], ""))
+    DrainStepDocumentsAt { documents: docs } => {
+      let labels = drain_labels_at(
+        spec: spec,
+        row: row,
+        unit_document: join([docs.document, "\n# planted by the witness\n"], ""),
+        service_document: docs.service_document,
+      )
+      let expected = match row { RosterRowAt { key: key } => join(["assert-drain-path-unit drain-path-unit:", key], "")  RosterRowAbsent { cause: cause } => join(["ROSTER: ", cause], "") }
+      if count(labels) == 1 && join(labels, "") == expected { ExitSuccess }
+      else { exit_failure(reason: join(["a drifted .path unit must plan exactly one drain rewrite, and nothing else; the derived plan said: ", join(labels, ", ")], "")) }
+    }
+  }
+}
+
+// THE FRONT DOOR'S READING, BUILT THE WAY `tailscale serve status --json` spells it: one listener entry
+// per endpoint the release mounts, carrying the mount that endpoint declares and the backend the claim is
+// asserting at it. The listener's DNS name is chosen by tailscaled and is NOT part of the identity
+// (extdeps.tailscale.serve says so and matches on the port suffix), so the witness names the node's own
+// tailnet name rather than pretending to know what tailscaled picked.
+fn serve_status_json(target_of: fn(TailscaleServeEndpoint) -> String) -> String {
+  let entries = map(
+    approval_broker_front_door_endpoints(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port),
+    e => join(
+      [
+        "\"node.tailnet.ts.net:", to_string(e.https_port),
+        "\":{\"Handlers\":{\"", tailscale_serve_mount_status_key(mount: e.mount),
+        "\":{\"Proxy\":\"", target_of(e), "\"}}}",
+      ],
+      "",
+    ),
+  )
+  join(["{\"Web\":{", join(entries, ","), "}}"], "")
+}
+
+// KEEP: every key the release mounts proxies the backend THAT key declares -- so the plan mutates
+// nothing, and the gate excuses the broker release binary, its digest env file and the release directory
+// from this member's reads.
+test fn the_broker_front_door_keeps_when_every_route_proxies_the_release() -> ProcessExit {
+  let spec = deployment_spec_srv1()
+  let row = serve_roster_row(spec: spec)
+  let labels = serve_labels_at(spec: spec, row: row, target_of: e => tailscale_serve_proxy_url(endpoint: e))
+  if count(labels) == 0 { ExitSuccess }
+  else { exit_failure(reason: join(["a front door serving the declared backend at every key must KEEP; the derived plan said: ", join(labels, ", ")], "")) }
+}
+
+// THE DISCRIMINATOR: the approve key -- the key the member IS -- answers at ANOTHER backend, the state a
+// stale deploy, a manual `tailscale serve --bg`, or a neighbouring node's route leaves behind. The front
+// door is then rewritten, and only the front door: the sibling status key still serves what it declares.
+// A serve identity that asked only whether SOME route existed would KEEP here, which is the exact false
+// admission the node's name rules out.
+test fn the_broker_front_door_is_rewritten_when_a_route_serves_another_backend() -> ProcessExit {
+  let spec = deployment_spec_srv1()
+  let row = serve_roster_row(spec: spec)
+  let labels = serve_labels_at(
+    spec: spec,
+    row: row,
+    target_of: e => match row {
+      RosterRowAt { key: key } => if tailscale_serve_route_member_path(endpoint: e) == key { "http://127.0.0.1:1" } else { tailscale_serve_proxy_url(endpoint: e) }
+      RosterRowAbsent { cause: _ } => tailscale_serve_proxy_url(endpoint: e)
+    },
+  )
+  let expected = match row { RosterRowAt { key: key } => join(["assert-serve-route serve-route:", key], "")  RosterRowAbsent { cause: cause } => join(["ROSTER: ", cause], "") }
+  if count(labels) == 1 && join(labels, "") == expected { ExitSuccess }
+  else { exit_failure(reason: join(["a front door serving another backend must plan exactly one route assertion, and nothing else; the derived plan said: ", join(labels, ", ")], "")) }
+}

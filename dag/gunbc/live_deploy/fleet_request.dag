@@ -49,6 +49,10 @@ import gunbc.live_deploy.member_identity {
   GitWorkerSubtreeAt,
   RepositorySharedPosture,
   RepositorySharedPostureAt,
+  DrainPathUnit,
+  DrainPathUnitAt,
+  ServeRoute,
+  ServeRouteAt,
   member_identity_member,
   InstalledReleasePosition, InstalledReleaseAt, InstalledReleaseUnobserved, installed_release_position,
   decide_release_members,
@@ -148,6 +152,9 @@ fn root_path_in_roster(roster: List<ConvergedMember>, path: NonEmptyStr) -> Bool
         OidcConfigFile => false
         GitWorkerSubtree { path: _, child: _ } => false
         RepositorySharedPosture { path: _ } => false
+        // NEITHER IS A ROOT, so neither can be the roster row a root read is answered by.
+        DrainPathUnit { path: _ } => false
+        ServeRoute { route: _ } => false
       }
     })
 }
@@ -165,6 +172,11 @@ fn replacement_is_foreign(target: ReleaseTarget, roster: List<ConvergedMember>, 
         OidcConfigAt { file: _ } => false
         GitWorkerSubtreeAt { path: _, child: _, standing: _ } => false
         RepositorySharedPostureAt { posture: _ } => false
+        // NEITHER HOLDS A CLAIM THIS FUNCTION CAN FIND FOREIGN: foreignness here is a serve unit named
+        // for another deployment or a root outside the roster, and a drain pair carries neither a unit
+        // name the serve process owns nor a root mode.
+        DrainPathUnitAt { unit: _ } => false
+        ServeRouteAt { route: _ } => false
       }
     AlreadyConverged { member: _ } => false
     Create { member: _, to: _ } => false
@@ -444,6 +456,10 @@ fn bind_release_target_to_desired(
           // unimplemented path; a plan that DID carry one would be a roster defect, and refusing it is
           // what keeps the fleet request's admitted surface equal to the fleet's declared surface.
           GitWorkerSubtreeAt { path: _, child: _, standing: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
+          // THE SAME CLOSED-WORLD READING for the drain pair and the front door: the fleet request binds
+          // its release target off the EXECUTABLE's identity, and neither of these is ever that identity.
+          DrainPathUnitAt { unit: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
+          ServeRouteAt { route: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
           RepositorySharedPostureAt { posture: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestExecutableUnbound }
           }
         }
@@ -456,6 +472,11 @@ fn bind_release_target_to_desired(
     OidcConfigAt { file: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
     GitWorkerSubtreeAt { path: _, child: _, standing: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
     RepositorySharedPostureAt { posture: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
+    // THE SERVE UNIT IS NEITHER OF THESE: the drain pair is a pair of its own units and the front door
+    // is a route set, so a request asking either to bind the serve unit's identity is refused here, the
+    // way every other non-unit identity is.
+    DrainPathUnitAt { unit: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
+    ServeRouteAt { route: _ } => LiveDeployReleaseTargetRefused { cause: LiveDeployFleetRequestUnitFileUnbound }
     }
   }
 }
