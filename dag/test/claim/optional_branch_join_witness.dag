@@ -27,6 +27,13 @@ data if_present_payloads_disagree_source: String = "module obj.if_disagree\nimpo
 
 data if_optional_against_another_coproducts_nullary_arm_source: String = "module obj.if_other_nullary\nimport std.types { Bool, Int }\nimport std.optional { Optional, Absent, Present }\ntype R = RA | RB\ntype Mine = Here { value: Int } | Gone\nfn probe(c: Bool, o: R?) -> R? {\n  let v = if c { o } else { Gone }\n  v\n}\n"
 
+// `Present { value: Absent }` IS NOT A BARE ARM. It is the Optional declaration made optional, a value
+// of Optional<Optional<..>>, so it never yields to a sibling nor justifies its own removal: beside an
+// Int it refuses, and beside an Int? it is not discarded in the Int?'s favour.
+data if_present_wrapped_absent_against_int_source: String = "module obj.if_wrapped_int\nimport std.types { Int, Bool }\nimport std.optional { Optional, Present, Absent }\nfn probe(c: Bool) -> Int {\n  let empty = Absent\n  let wrapped = Present { value: empty }\n  if c { wrapped } else { 1 }\n}\n"
+
+data if_present_wrapped_absent_against_optional_int_source: String = "module obj.if_wrapped_optional_int\nimport std.types { Int, Bool }\nimport std.optional { Optional, Present, Absent }\nfn probe(c: Bool, k: Int?) -> Int? {\n  let empty = Absent\n  let wrapped = Present { value: empty }\n  if c { wrapped } else { k }\n}\n"
+
 test fn an_if_joining_present_and_an_imported_absent_is_accepted() -> ProcessExit {
   census_exit(census_verdict(census: total_blocking_census(source: if_present_absent_imported_source), holds: fn(n) { n == 0 }))
 }
@@ -49,4 +56,12 @@ test fn an_if_joining_present_payloads_of_different_types_refuses() -> ProcessEx
 
 test fn an_if_joining_an_optional_and_another_coproducts_nullary_arm_refuses() -> ProcessExit {
   census_exit(census_verdict(census: total_blocking_census(source: if_optional_against_another_coproducts_nullary_arm_source), holds: fn(n) { n >= 1 }))
+}
+
+test fn an_if_joining_a_present_wrapped_absent_and_an_int_refuses() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: if_present_wrapped_absent_against_int_source), holds: fn(n) { n >= 1 }))
+}
+
+test fn an_if_joining_a_present_wrapped_absent_and_an_optional_int_refuses() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: if_present_wrapped_absent_against_optional_int_source), holds: fn(n) { n >= 1 }))
 }
