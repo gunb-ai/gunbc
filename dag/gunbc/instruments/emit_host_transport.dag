@@ -92,8 +92,14 @@ data fixture_cargo_toml: String = "[package]\nname = \"emit_host_fixture\"\nvers
 // Filesystem.Write and shell.Mktemp/Remove owning the fixture lifecycle. Its node
 // provisioning fallback and heredoc are gone. typescript.Compiler.Compile still fetches the
 // pinned compiler at runtime: the hermeticity gap remains open, and compiler failure
-// must refuse even when tsc has emitted JavaScript. run_node_http_serve_smoke still
-// owns the shared bootstrap carrier's remaining use and its separate lifecycle gap.
+// must refuse even when tsc has emitted JavaScript. run_node_http_serve_smoke's heredoc is gone
+// with it (#13169): the node-provision bootstrap carrier (emit_host_node_bootstrap_script, the
+// curl-on-missing-node widen) and the trigger that declared a background serve unmodelable in this
+// lane (emit_host_node_serve_process_lifecycle_trigger) are both deleted, and neither survives
+// anywhere in the corpus. The background start, the readiness poll, the SIGTERM and the reap that
+// CONFIRMS it are typed process-lifecycle ops now (extdeps.posix.process StartDetached/Reap,
+// http.Client.Probe, posix.Signal.TerminateProcess), so the only open gap this paragraph names is
+// the TypeScript compile hermeticity below.
 
 data emit_host_ts_compilation_missing_trigger: DissolutionCondition = unbound_dissolution(description: "🟡 dissolve-on: hermetic TypeScript compilation — run_ts_smoke now routes through typed Filesystem.Write, shell.Mktemp/Remove, typescript.Compiler.Compile and node.Runtime.RunFile; its concatenated heredoc and conditional node provisioning are dissolved. typescript.Compiler.Compile still uses npx to fetch typescript@5.9.2 at runtime: typing the operation does not discharge this compile hermeticity gap. DISSOLVES WHEN a hermetic TypeScript compilation authority compiles the fixture without runtime package fetch and run_ts_smoke consumes it.")
 
