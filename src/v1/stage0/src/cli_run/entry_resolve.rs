@@ -759,7 +759,10 @@ pub(crate) fn build_module_graph_facts_live_uncached(
     // The two consumers take DIFFERENT tiers on purpose, and conflating them is what made this look
     // impossible: for the LOADER an over-connected edge is harmless (a superset just compiles extra
     // modules), while for SELECTION it is precisely the thing that destroys the answer. The loader
-    // (`extend_with_bare_reference_closure`) is deliberately left alone.
+    // (the loader's one pass today, `extend_with_reference_closure` through
+    // `extend_sources_to_both_closure_fixpoint`) is deliberately left alone; the bare-name loader
+    // this measurement was taken against, `extend_with_bare_reference_closure`, was retired with
+    // the whole-tree census.
     //
     // (SUPERSEDED: this measurement predates the all-importer producer. Import-bearing files now
     // also emit strict-tier reference edges for modules they reach without importing, so the union
@@ -1177,8 +1180,10 @@ pub(crate) fn yield_live_pool_before_building_another() {
 /// entry over the live `[dag, src/v2]` pool rebuilt the whole-pool index and re-typechecked the
 /// shared prefix, the same fact once per claim with its least common ancestor at the PROCESS
 /// (gunbc.design_argument::demand_before_materialization demand minimization; gunbc#12450 measured ~18 such claims at ~90s each). The
-/// entry-scoped loader cannot stand in: bare references resolve through a census of the whole pool
-/// (`admit_pool_bare_references`), so no entry resolves without it.
+/// entry-scoped loader cannot stand in: every resolve over the live pool needs the pool's one
+/// heads parse and module path index (`pool_parse`, `reference_pool_names_for_index`), which a
+/// per-entry index would rebuild per claim. The whole-pool bare census that used to be the reason
+/// (`admit_pool_bare_references`) is retired; the shared parse is what still forces the sharing.
 ///
 /// So the fact moves to its ancestor: one thread holds the index in ITS thread-local slot for as
 /// long as claims keep arriving, and a live-pool claim runs its body there. Nothing about
@@ -1501,17 +1506,12 @@ fn multi_entry_index_shell_body(
         pool_parse: RefCell::new(None),
         reference_pool_names: RefCell::new(None),
         tree_bare_census: RefCell::new(std::collections::HashMap::new()),
-        #[cfg(any(test, feature = "interp_test_witness"))]
-        pool_bare_census: RefCell::new(None),
         entry_closure_sources: RefCell::new(HashMap::new()),
         both_closure_edges: RefCell::new(None),
-        generator_edges: RefCell::new(None),
         #[cfg(test)]
         scratch_underlay: RefCell::new(None),
         #[cfg(test)]
         underlay_identity: RefCell::new(None),
-        closure_name_censuses: RefCell::new(HashMap::new()),
-        bare_reference_admission: RefCell::new(HashMap::new()),
         pool_module_names: std::cell::OnceCell::new(),
         pool_path_lookup: std::cell::OnceCell::new(),
         acquired_syntax: Default::default(),
@@ -2870,15 +2870,16 @@ impl ReferencePoolNames {
     }
 }
 
-/// The name index from the POOL CENSUS'S OWN heads reading (`pool_parse`), which every resolve
-/// through this index already forces for its bare census. A resolve therefore
-/// reads the pool's heads once, not once for the census and again for reference edges.
+/// The name index from the POOL'S OWN heads reading (`pool_parse`), which every resolve through
+/// this index already forces. A resolve therefore reads the pool's heads once, not once for the
+/// name index and again for reference edges.
 ///
 /// ONE DERIVATION PER INDEX. The index is a function of `pool_parse`, which this index holds for
-/// its life, and it is demanded once per out-of-tree bare name (`pool_census_for_name`) -- so its
-/// least common ancestor is the index, and it is derived there once rather than rebuilt from the
-/// whole pool's heads on every demand (measured: ~230ms per rebuild, 3,852 demands in one
-/// whole-pool admission).
+/// its life, and it is demanded once per typed resolve (`resolved_graph_from_sources_with_index_typed`
+/// asks the selection to `admit_pool_names` before it resolves anything) -- so its least common
+/// ancestor is the index, and it is derived there once rather than rebuilt from the whole pool's
+/// heads on every demand (measured before the census retirement: ~230ms per rebuild, 3,852 demands
+/// in one whole-pool admission).
 pub(crate) fn reference_pool_names_for_index(
     index: &MultiEntryIndex,
 ) -> Result<Rc<ReferencePoolNames>, String> {

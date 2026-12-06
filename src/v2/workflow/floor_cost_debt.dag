@@ -162,16 +162,19 @@ import std.algebra { Cons, Empty, list_flat_map, length }
 // the general class -- any row dominated by another unbracketed shared build is miswarded and
 // invisible here.
 //
-// `whole_pool_closure_edge_index` IS NOT SUCH A BUILD, and this clause previously called it the
-// obvious next candidate and left it unverified. Settled, and confirmed here by code read rather
-// than relayed: `v1_compiler.cli_run` `run_required_floor` calls `warm_bare_reference_edge_index`
-// TWICE during strict-preparation -- once over the source roots and once over
-// `witness_layer_roots()` -- and reports the cost as `[floor-phase] phase=shared-index-warm`. So
-// both index identities the fold can reach are built and billed BEFORE any claim window opens,
-// which is why that artifact needs no bracket and why the ~28s it costs reaches no row on this
-// roster. (Runtime confirmation on run 33135617689 is sleek-cat-45's; the warm sites are this
-// carrier's own reading.) Naming it as a suspect here would have sent the next reader to measure
-// a thing that is already correct.
+// `whole_pool_closure_edge_index` WAS NOT SUCH A BUILD, and this clause previously called it
+// the obvious next candidate and left it unverified. It was settled by code read rather than
+// relayed: `v1_compiler.cli_run` `run_required_floor` warmed it TWICE during strict-preparation -- once
+// over the source roots and once over `witness_layer_roots()` -- so both index identities the fold
+// could reach were built and billed BEFORE any claim window opened. THAT WARM NO LONGER
+// EXISTS: the whole-tree census it warmed was retired (node
+// claim-route-loads-by-layout-demand), and with it `whole_pool_closure_edge_index` and
+// `warm_bare_reference_edge_index`. The surviving demanded-edge index
+// (`v1_compiler.cli_run` `build_both_closure_edge_index`) is per-entry and closure-scale, so it is no
+// longer a shared build a claim can be first to touch: the ~28s that used to be relocated
+// here is simply gone, and this clause retires with it. (Runtime confirmation on run
+// 33135617689 is sleek-cat-45's; the warm sites were this carrier's own reading at the
+// time.)
 //
 // THE WELL-POSED SUCCESSOR IS NOT A ROSTER QUESTION, it is a construction one, and it is
 // sleek-cat-45's framing: an artifact is either PREPARATION-FORCEABLE, in which case it is
