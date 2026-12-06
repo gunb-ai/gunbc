@@ -73,6 +73,7 @@ import v2.test.fixture.crni_any_b { f_any_b }
 import v2.test.fixture.crni_concat_q { f_concat_q }
 import v2.test.fixture.crni_concat_b { f_concat_b }
 import v2.test.fixture.crni_length_call { f_length_call }
+import v2.test.fixture.crni_root_type_std { f_root_type }
 import v2.test.fixture.crni_qualified_all_seven {
   q_f_fold,
   q_f_map,
@@ -227,6 +228,17 @@ test fn crni_the_all_seven_bare_program_answers_the_same() -> Bool {
     && b_f_any(xs: crni_xs(), p: crni_positive) == true
     && crni_list_eq(xs: b_f_concat(a: crni_xs(), b: [4, 5]), ys: [1, 2, 3, 4, 5])
     && b_f_length(xs: crni_xs()) == 3
+}
+
+// THE GATE IS NOT A BY-NAME REFUSAL. The projection gate refuses a first segment that IS a value;
+// it does not refuse the spelling `std`. This fixture declares a root TYPE named `std` -- a binding
+// that names no value -- and calls the operation at its path; the declaration reading stands, so the
+// module compiles and answers, exactly as the same call answers with no `std` in sight. It is an
+// IMPORT here (not a must-refuse label run) precisely because it must compile: if the gate ever widens
+// into a by-name refusal, this label goes red in CI instead of quietly agreeing.
+
+test fn crpc_a_root_binding_that_names_no_value_keeps_the_declaration_reading() -> Bool {
+  crni_list_eq(xs: f_root_type(xs: crni_xs()), ys: [2, 3, 4])
 }
 
 // ---- THE ROSTER IS EXACTLY THE SEVEN DECLARING PATHS (single authority) -----------------------

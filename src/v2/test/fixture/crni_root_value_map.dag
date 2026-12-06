@@ -1,0 +1,23 @@
+module v2.test.fixture.crni_root_value_map
+
+// A CONTROL THAT MUST REFUSE, RUN AS ITS OWN LABEL (see the header of
+// v2.test.claim.compiler.collection_roster_named_identity, "THE CONTROLS").
+//
+// The other half of the discriminator: the first segment is bound at the module ROOT by a
+// declaration that NAMES A VALUE. Body lowering realizes a module-level `data` as the nullary Arrow
+// that returns it (v2.compiler.lexical_scope declaration_names_value holds of Arrow declarations),
+// so `std` here is a value and `std.algebra.map` is a projection off it -- the same refusal the
+// frame binder gets. A root binding that names NO value keeps the declaration reading; that
+// boundary is the positive control crni_root_type_std.dag.
+
+import std.types { Bool, Int, List }
+
+data std: Int = 0
+
+fn f_root_value(xs: List<Int>) -> List<Int> {
+  std.algebra.map(xs, fn(x) { x })
+}
+
+test fn crni_root_value_map_must_not_compile() -> Bool {
+  true
+}
