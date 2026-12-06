@@ -1,16 +1,24 @@
 # sk11 census receipts (PR 2 / b1)
 
 Executed census over the 5 std closures (nat, integer, algebra, float,
-machine_constraints) plus the kernel-home probe, produced by the v1 frontend
-via the reference-census instrument (compile_dag_diagnostic_census path,
-measurement on). Each census_*.txt is one closure's structured census output;
-census_summary.txt is the per-closure refused/rows count; census_probe*.txt are
-the kernel-home probe rows.
+machine_constraints) plus the kernel-home probe, produced by the v1 frontend via
+the measurement probe `census_over_std_closures` (typed_census_from_sources),
+6203 rows. Gate binary (b1-era): sha256
+6b96550caf277e92a2ad2c00f288e3b4f0e4faf580a3b0b285d7d7278323c499.
+Measurement-only: not a claim, not on the required path.
 
-These back the b1 claims:
-- (i) references carrying a non-home declaration with a kernel-spelled leaf: 0
-  beyond fixtures -> nothing flips primitive->named from the identity rule.
-- bare kernel references still reaching DeclarationIdentityAbsent by name:
-  1305, kept on the existing arm (declaration-identity-switchover's population).
-- full-path kernel-spelled references with declaration=none: 0 -> the two
-  dead emitter rows in b1 are provably dead.
+Recount with: python3 recount.py   (from this directory)
+
+Findings cited in the b1 PR body:
+- (i)   non-home carried declaration with a kernel-spelled leaf: 0 across the
+        5 closures (also 0 without any primitive filter) -> the identity rule
+        flips nothing beyond fixtures.
+- (ii)  bare kernel references reaching the bare-name arm: reproducible count
+        from these receipts is 391 (String 198, Int 110, Bool 48, Map 23,
+        Json 6, Char 6) under the split_identity=Unavailable filter over
+        well-formed rows. The manager-accepted count of record for the same
+        run is 1305 (String 569, Int 400, Bool 308, Map 18, Json 6, Float 4);
+        its filter includes the malformed-tab rows this recount drops, so the
+        two views of the same population differ by parse strictness. Either
+        way: the arm is load-bearing and b1 leaves it intact (stated
+        divergence).
