@@ -144,8 +144,8 @@ pub enum PathTemplateParseResult {
 }
 
 pub fn parse_segment_tokens(seg: String) -> Rc<PathSegmentTokensResult> {
-    if !v1_rt::contains(seg.clone(), "{".to_string()) {
-        if v1_rt::contains(seg.clone(), "}".to_string()) {
+    if !v1_rt::string_contains(&seg, "{".to_string()) {
+        if v1_rt::string_contains(&seg, "}".to_string()) {
             Rc::new(PathSegmentTokensResult::MalformedPathSegment {
                 segment: seg.clone(),
                 reason: "stray closing brace".to_string(),
@@ -190,7 +190,7 @@ pub fn parse_segment_tokens(seg: String) -> Rc<PathSegmentTokensResult> {
             };
             let name_and_suffix =
                 crate::std_host_text::string_split_on(after_open, "}".to_string());
-            if (v1_rt::contains(prefix.clone(), "}".to_string())
+            if (v1_rt::string_contains(&prefix, "}".to_string())
                 || ((name_and_suffix.clone().len() as i64) != 2))
             {
                 return Rc::new(PathSegmentTokensResult::MalformedPathSegment {
@@ -242,8 +242,8 @@ pub fn parse_segment_tokens(seg: String) -> Rc<PathSegmentTokensResult> {
                 Rc::new(vec![])
             };
             if (((param_name.clone() == "".to_string())
-                || v1_rt::contains(suffix.clone(), "{".to_string()))
-                || v1_rt::contains(suffix.clone(), "}".to_string()))
+                || v1_rt::string_contains(&suffix, "{".to_string()))
+                || v1_rt::string_contains(&suffix, "}".to_string()))
             {
                 Rc::new(PathSegmentTokensResult::MalformedPathSegment {
                     segment: seg.clone(),
