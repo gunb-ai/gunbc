@@ -1,0 +1,79 @@
+module v2.test.claim.callexec.match_body_callee_entry_controls
+
+// MATCH-BODY CALLEE-ENTRY REDS AND CONTROLS (the Match-body capability item, stacked on the
+// literal-elaboration lane).
+//
+// WHY A PREDICATE-LEVEL CONTROL, AND WHY IT RUNS. v2.std.node arrow_body_admits_eval_entry is THE ONE
+// AUTHORITY for which body forms may enter eval's callee route (a form is admitted here or not at all; an
+// eval-local exception beside it would be a second authority). The change this claim guards is one arm of
+// that single function: 'ComputationBody { behavior: Match }' flipped false -> true, because a Match body is
+// now evaluated on the callee route itself -- v2.compiler.eval eval_runtime_node_is_control_transfer answers
+// true for Match, so eval_runtime_control_node dispatches it to eval_match_node_eval. THE RULE the arm now
+// states: a ComputationBody form may enter the callee route iff eval_runtime_node -- the evaluator the callee
+// route hands the body to -- can evaluate that form. Match passes; Value does not.
+//
+// These members call the single authority DIRECTLY on each body form. They import ONLY v2.std.node (the
+// classifier's input vocabulary), not eval internals, so they build no tree and touch no name-homing
+// boundary -- unlike the tree-building controls elsewhere, they reach the verdict rather than refusing at
+// NativeTestStagePrepare. The EXECUTED positive observation that a Match body actually evaluates (not merely
+// that its form is admitted) is the native run of
+// //v2/test/claim/parse/expression_bodied_fn_decl_parse:all, whose 6 string-literal members stop at the
+// g_tokenize_parse callee whose body is a Match; with the flip they move off eval_rejected_unsupported_callee.
+
+import v2.std.node {
+  arrow_body_admits_eval_entry,
+  ComputationBody,
+  DirectAtomBody,
+  FunctionValueBody,
+  RecordConstructBody,
+  UnsupportedArrowBody,
+  Bind,
+  Branch,
+  Loop,
+  Match,
+  Transform,
+  Value
+}
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// RED -- A MATCH BODY IS ADMITTED AT THE CALLEE ENTRY. Before this change the arm answered false (its
+// original value since gunbc#8242), so a fn whose body is a Match refused by FORM at eval_rejected_unsupported_callee
+// before eval could read it. Refused form -> admitted: the discriminating move this item makes.
+test fn a_match_body_form_is_admitted_at_the_eval_entry_holds() -> Bool {
+  arrow_body_admits_eval_entry(form: ComputationBody { behavior: Match })
+}
+
+// CONTROL -- A VALUE BODY STILL REFUSES AT THE CALLEE ENTRY (NOT A FLIP). eval_runtime_node_is_control_transfer
+// answers false for Value, so an admitted Value body would fall to the data-flow fold, which has no Value
+// arm and never reaches eval_value_node. Admitting Value would misroute it, so it stays refused: a routing
+// gap in the fold, not a form wall. If this reds, Value was admitted without the fold gaining a Value arm.
+test fn a_value_body_form_still_refuses_at_the_eval_entry_holds() -> Bool {
+  !arrow_body_admits_eval_entry(form: ComputationBody { behavior: Value })
+}
+
+// CONTROL -- THE ALREADY-ADMITTED COMPUTATION FORMS ARE UNCHANGED. The flip is surgical: Transform, Branch,
+// Loop and Bind were admitted before and stay admitted. If this reds, the flip leaked into a neighbouring arm.
+test fn the_admitted_computation_forms_are_unchanged_holds() -> Bool {
+  arrow_body_admits_eval_entry(form: ComputationBody { behavior: Transform })
+    && arrow_body_admits_eval_entry(form: ComputationBody { behavior: Branch })
+    && arrow_body_admits_eval_entry(form: ComputationBody { behavior: Loop })
+    && arrow_body_admits_eval_entry(form: ComputationBody { behavior: Bind })
+}
+
+// CONTROL -- THE NON-COMPUTATION REFUSALS ARE UNCHANGED. The gate still refuses the forms whose capability is
+// genuinely missing: a record-construct body, a function-value body (lambda_has_no_lowered_function_value_form),
+// and the unsupported connectives. None of these is this item; the flip touched only the Match arm.
+test fn the_non_computation_refusals_are_unchanged_holds() -> Bool {
+  !arrow_body_admits_eval_entry(form: RecordConstructBody)
+    && !arrow_body_admits_eval_entry(form: FunctionValueBody)
+    && !arrow_body_admits_eval_entry(form: UnsupportedArrowBody)
+}
+
+// CONTROL -- A DIRECT ATOM BODY IS STILL ADMITTED. Sanity on the classifier's baseline: a literal/atom body
+// enters eval (it is the path the literal lane's string-literal atoms take). Guards against an accidental
+// edit to an unrelated arm.
+test fn a_direct_atom_body_is_still_admitted_holds() -> Bool {
+  arrow_body_admits_eval_entry(form: DirectAtomBody)
+}

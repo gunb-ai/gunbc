@@ -1860,6 +1860,26 @@ fn classify_arrow_body_form(target: Node) -> ArrowBodyForm {
 // route that evaluates a constant (v2.compiler.eval eval_constant_member_body, keyed on v2.std.node
 // ConstantMemberEdge) could never run. A declaration reference that is not a constant still refuses at
 // the USE, with ^eval_rejected_runtime_binding_lookup_miss raised by eval_type_node_atom's own arm.
+//
+// MATCH IS ADMITTED, AND IT IS THE SAME STORY ONE BEHAVIOR LATER. The 'ComputationBody { behavior: Match }
+// => false' arm is original to gunbc#8242 (ABF-1: the ArrowBodyForm classifier), which refused a Match body
+// by FORM at a time when no route evaluated one -- honest then. A Match body is now evaluated on the callee
+// route itself: v2.compiler.eval eval_runtime_node_is_control_transfer answers true for Match, so
+// eval_runtime_control_node dispatches it to eval_match_node_eval (scrutinee, chooser, chosen arm) -- the
+// same eval_control_choose the already-admitted Branch and Bind use, and it binds no arm-binder pattern
+// beyond what those admit. The gate is the ONE AUTHORITY, so the flip is made here, not as an eval-local
+// exception beside it. THE RULE THIS ARM NOW STATES: a ComputationBody form may enter the callee route iff
+// eval_runtime_node -- the evaluator the callee route hands the body to (v2.compiler.eval
+// eval_constant_member_value and the eval_transform_node callee arm) -- can evaluate that form. Match
+// passes that test, so it is admitted; the residual refusals that remain are about a MISSING BINDING at the
+// USE, never about the body's form.
+//
+// VALUE STAYS REFUSED FOR THE SAME RULE, NOT FOR ITS FORM. eval_runtime_node_is_control_transfer answers
+// false for Value, so an admitted Value body would fall to the data-flow fold (v2.compiler.eval
+// eval_runtime_node_via_data_flow_fold), which has no Value-behavior arm and walks it as generic data-flow;
+// it never reaches eval_value_node (which the top-level eval_computation_node route does use). Admitting it
+// here would misroute it, so Value is refused: a routing gap in the fold, not a form wall, and not this
+// change. It becomes admissible when the fold gains a Value arm that reaches eval_value_node.
 fn arrow_body_admits_eval_entry(form: ArrowBodyForm) -> Bool {
   match form {
     UnsupportedArrowBody => false
@@ -1874,7 +1894,9 @@ fn arrow_body_admits_eval_entry(form: ArrowBodyForm) -> Bool {
     ComputationBody { behavior: Branch } => true
     ComputationBody { behavior: Loop } => true
     ComputationBody { behavior: Bind } => true
-    ComputationBody { behavior: Match } => false
+    // Admitted: eval_runtime_node evaluates a Match (control-transfer -> eval_match_node_eval). See the rule
+    // above. Was 'false' since its introduction in gunbc#8242, a form wall left standing after the capability.
+    ComputationBody { behavior: Match } => true
   }
 }
 
