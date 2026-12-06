@@ -11,6 +11,7 @@ pub use crate::extdeps_uri::{Uri, UriScheme};
 pub use crate::std_algebra::{collection_concat_shape, collection_count_shape, list_head, skip};
 pub use crate::std_host_text::string_split_on;
 pub use crate::std_optional::Optional;
+pub use crate::std_types::List;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
