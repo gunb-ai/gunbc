@@ -1,0 +1,30 @@
+module test.claim.roadmap.roadmap_fabric_write_routes_witness
+
+import std.types { Bool }
+import extdeps.ietf.http_semantics { POST, GET }
+import extdeps.http.server { RouteSelection, ServedRouteTableBuilt, ServedRouteTableBuildRefused, serve_select_route, SelectedDynamic, SelectedStatic, MethodNotAllowed, NoRouteMatched }
+import gunbc.roadmap.roadmap_serve { roadmap_serve_route_table_build, RoadmapServeHandler, FabricNodeEventHandler, FabricAcceptanceHandler }
+
+// BOTH FABRIC WRITES ARE MOUNTED, POST only: the lab's route table selects the fabric handlers for the two
+// paths the ctrl signer posts to (gunbc.roadmap.roadmap_fabric_write route rows), and a GET is not a write.
+// The verification itself is witnessed over supplied readings in roadmap_fabric_write_witness; the
+// handler's own reads (the key file, the clock) are host effects claims do not run.
+
+fn fwr_selects(sel: RouteSelection<RoadmapServeHandler>, want: RoadmapServeHandler) -> Bool {
+  match sel {
+    SelectedDynamic { handler: h, params: _ } => h == want
+    SelectedStatic { route: _ } => false
+    MethodNotAllowed { allowed: _ } => false
+    NoRouteMatched => false
+  }
+}
+
+test fn the_fabric_writes_are_mounted_for_post_only() -> Bool {
+  match roadmap_serve_route_table_build() {
+    ServedRouteTableBuildRefused { raw: _, segment: _, reason: _ } => false
+    ServedRouteTableBuilt { table: t } =>
+      fwr_selects(sel: serve_select_route(table: t, method: POST, path: "/fabric/node/demo-node/event"), want: FabricNodeEventHandler)
+        && fwr_selects(sel: serve_select_route(table: t, method: POST, path: "/fabric/acceptance"), want: FabricAcceptanceHandler)
+        && !fwr_selects(sel: serve_select_route(table: t, method: GET, path: "/fabric/acceptance"), want: FabricAcceptanceHandler)
+  }
+}

@@ -51,6 +51,7 @@ import gunbc.roadmap.roadmap_event_log {
   NodeStandingRow, RoadmapStandings, StandingsObserved, StandingsUnobserved, roadmap_node_standing,
 }
 import std.host_text { chars }
+import extdeps.tools.env { env_absolute_program }
 
 // The issue command boundary is carrier-independent. This Git realization publishes the issue
 // revision and operation receipt together with an exact remote-ref compare-and-swap. Each read
@@ -299,21 +300,43 @@ fn roadmap_event_carrier_sync(layout: RoadmapEventCarrierLayout) -> CarrierEnsur
   }
 }
 
-// Every operation owns its worktree. A concurrent read cannot reset a writer's index or FETCH_HEAD.
-// The remote publication is conditional on the EXACT fetched commit, not merely fast-forward.
-// The issue-parent decision and operation receipt are made inside that same immutable snapshot.
+// EVERY OPERATION OWNS ITS SNAPSHOT, AND THE SNAPSHOT IS ITS OWN REPOSITORY. A concurrent read cannot
+// reset a writer's index or FETCH_HEAD. The remote publication is conditional on the EXACT fetched
+// commit, not merely fast-forward. The issue-parent decision and operation receipt are made inside
+// that same immutable snapshot.
+//
+// WHY A REPOSITORY AND NOT A WORKTREE OF THE SHARED ONE (2026-12-06, srv1 prod). The snapshot used to
+// be `git worktree add --detach --no-checkout <snapshot> HEAD` in the instance's shared source
+// repository -- the one that also holds dispatch and compute worktrees and the long-lived event
+// worktree. `git worktree add` writes the new registration's HEAD as the null object id before a
+// child `git update-ref` sets the real one (git builtin/worktree.c add_worktree, "This is to keep
+// resolve_ref() happy"), and `git fetch`'s connectivity check walks `rev-list --not --all`, which
+// includes EVERY registered worktree's HEAD (git connected.c check_connected). So any fetch in that
+// repository that ran inside another reader's add window failed, and a reader killed inside the window
+// left a registration that failed every fetch in the repository until it was removed -- the daily page
+// and /standings.json refused with `fatal: bad object worktrees/gunbc-roadmap-event-snapshot.<..>/HEAD
+// ... did not send all necessary objects`, and an unrelated dispatch fetch would have refused the same
+// way. A snapshot that registers nothing in the shared repository cannot break another operation's
+// fetch, and one that is abandoned is a directory under /tmp and nothing else.
+//
+// WHAT THE SNAPSHOT BORROWS FROM THE SHARED REPOSITORY, AND HOW. Exactly what a worktree borrowed,
+// minus the registration: its CONFIGURATION, by `include.path` of the shared common directory's own
+// config file -- one authority, referenced and never copied, so the remote the layout names resolves
+// to the same URL with the same rewriting, and the commit identity the deployment installs in that
+// repository's local config signs the event commit as before -- and its OBJECTS, through git's
+// alternates (objects/info/alternates naming the shared object directory), so history the shared
+// repository already holds is not transferred again. Alternates are read-only from the snapshot's
+// side: what the snapshot fetches and commits lands in its own object directory, and no maintenance
+// the snapshot runs can prune or repack the shared one. The snapshot's own refs, HEAD, index and
+// FETCH_HEAD are its own, which is the isolation the per-operation snapshot exists for.
+//
 // A SNAPSHOT'S PATH SAYS WHOSE IT IS. Every private snapshot of one carrier layout is created at
 // stem, then a fixed-width structural digest of the layout's complete long-lived worktree path,
 // then a dot, then mktemp's suffix. The worktree path is per instance, so the namespace is per
 // instance. The digest is over the whole path and has one width, so two worktree paths that differ
 // anywhere have different namespaces, no namespace is a prefix of another, and an instance root of
-// any length costs the same one filename component.
-//
-// OWNERSHIP IS THE WHOLE SHAPE, not a prefix: a path is one of this layout's snapshots only when it
-// is the namespace followed by exactly the suffix mktemp writes in place of the template's
-// placeholder (roadmap_event_snapshot_path_owned). The census of one instance
-// (gunbc.roadmap.roadmap_event_snapshot_census) selects by that, so a worktree someone registered
-// at a longer path beginning with the namespace is not counted as a snapshot.
+// any length costs the same one filename component. A directory left under /tmp is therefore
+// attributable to the instance that made it.
 data roadmap_event_snapshot_stem: String = "/tmp/gunbc-roadmap-event-snapshot."
 data roadmap_event_snapshot_placeholder: String = "XXXXXXXXXX"
 
@@ -329,16 +352,6 @@ fn roadmap_event_snapshot_template(layout: RoadmapEventCarrierLayout) -> FilePat
   concat(roadmap_event_snapshot_namespace(layout: layout), roadmap_event_snapshot_placeholder) as FilePath
 }
 
-// WHICH PRIVATE SNAPSHOTS ONE LAYOUT OWNS. A path is this layout's own when it carries the private
-// snapshot shape at all AND begins with THIS layout's namespace (the stem plus the digest of the
-// layout's long-lived worktree). Composing on `roadmap_event_snapshot_path_is_private` keeps that shape
-// stated exactly once; the namespace prefix is the only per-layout addition. Used to close exactly the
-// layout's own snapshot and never a co-resident instance's.
-fn roadmap_event_snapshot_path_owned(namespace: String, path: String) -> Bool {
-  roadmap_event_snapshot_path_is_private(path: path)
-    && starts_with(s: path, prefix: namespace)
-}
-
 // THE SUFFIX mktemp APPENDS, derived from the single authority `roadmap_event_snapshot_placeholder` (its
 // width is the template's run of X's, its alphabet mktemp's), so this cannot drift from the template the
 // carrier hands `shell.Mktemp.DirWithTemplate`.
@@ -351,9 +364,15 @@ fn is_snapshot_suffix_segment(segment: String) -> Bool {
 // namespace's lower-hex structural digest -- width and alphabet owned by `std.content_hash::lower_hex_16`,
 // the same predicate that walls `Fnv1a64Structural.digest` (this module states no width of its own) -- a
 // dot, then mktemp's placeholder-width alnum suffix. A path that merely BEGINS with the stem, or whose
-// digest or suffix is off, is not a serve snapshot. Convergence uses this to tell the transient worktrees
-// serve opens and closes continuously from the linked worktrees that hold someone's in-flight work
-// (roadmap node deploy-converge-serve-quiesced), so it is exported rather than kept local.
+// digest or suffix is off, is not a snapshot.
+//
+// ITS ONE CONSUMER IS THE CONVERGENCE TRANSITION GUARD
+// (gunbc.live_deploy.repository_convergence convergence_is_transient_worktree), and what it recognizes
+// there is a worktree REGISTERED at this shape. This carrier registers none any more; the population the
+// exemption still covers is the worktrees a carrier from before the private-repository snapshot
+// registers while it keeps running through the deploy that replaces it (serve answers requests during
+// the repository transition), and any registration such a carrier leaked. The exemption is deleted when
+// no deployed instance runs a carrier that registers snapshot worktrees.
 //
 // STATED RESIDUAL: a path is exempted from the transition guard by this SHAPE ALONE, so a local principal
 // that already has git on the host could register a durable worktree at a snapshot-shaped path to keep it
@@ -385,27 +404,77 @@ fn roadmap_event_snapshot_path_is_private(path: String) -> Bool {
 
 type CarrierSnapshot = CarrierSnapshotReady { layout: RoadmapEventCarrierLayout } | CarrierSnapshotRefused { reason: String }
 
-fn roadmap_event_private_snapshot(layout: RoadmapEventCarrierLayout) -> CarrierSnapshot {
-  match roadmap_event_carrier_ensure(layout: layout) {
-    CarrierEnsureRefused { step, reason } => CarrierSnapshotRefused { reason: concat(step, concat(": ", reason)) }
-    CarrierReady => {
-      let temporary = shell.Mktemp.DirWithTemplate(template: roadmap_event_snapshot_template(layout: layout))
-      if !temporary.success { CarrierSnapshotRefused { reason: "cannot create private event snapshot" } }
-      else { match carrier_exec(layout: layout, workdir: layout.repo_root as String,
-        args: ["worktree", "add", "--detach", "--no-checkout", temporary.path, "HEAD"]) {
-        CarrierExecFailed { exit_code: _, stderr } => CarrierSnapshotRefused { reason: stderr }
-        CarrierExecOk { stdout: _ } => CarrierSnapshotReady { layout: RoadmapEventCarrierLayout {
-          remote: layout.remote, repo_root: layout.repo_root, worktree: temporary.path as FilePath, git_program: layout.git_program, directory_program: layout.directory_program } }
-      } }
+// THE SNAPSHOT REPOSITORY'S THREE STEPS, each refused by name: `git init` in the minted directory, the
+// alternates file naming the shared object directory, and the include of the shared configuration.
+type SnapshotRepositoryInit
+  = SnapshotRepositoryReady
+  | SnapshotRepositoryRefused { step: String, reason: String }
+
+fn roadmap_event_snapshot_repository_init(snapshot: RoadmapEventCarrierLayout, common_dir: String) -> SnapshotRepositoryInit {
+  let directory = snapshot.worktree as String
+  match carrier_exec(layout: snapshot, workdir: directory, args: ["init", "-q"]) {
+    CarrierExecFailed { exit_code, stderr } => SnapshotRepositoryRefused { step: "init", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
+    CarrierExecOk { stdout: _ } => {
+      let alternates = Filesystem.Write(path: concat(directory, "/.git/objects/info/alternates"), content: concat(common_dir, "/objects\n"))
+      if !alternates.success { SnapshotRepositoryRefused { step: "alternates", reason: alternates.error } }
+      else {
+        match carrier_exec(layout: snapshot, workdir: directory, args: ["config", "include.path", concat(common_dir, "/config")]) {
+          CarrierExecFailed { exit_code, stderr } => SnapshotRepositoryRefused { step: "config-include", reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
+          CarrierExecOk { stdout: _ } => SnapshotRepositoryReady
+        }
+      }
     }
   }
 }
 
+// THE SHARED REPOSITORY'S COMMON DIRECTORY, ABSOLUTE, as git states it -- the directory whose config
+// and objects a worktree of it shares, whether repo_root is that repository's primary checkout or a
+// linked worktree of it. An answer of nothing names no directory, and is refused rather than read as one.
+type SnapshotCommonDir
+  = SnapshotCommonDirRead { path: String }
+  | SnapshotCommonDirRefused { reason: String }
+
+fn roadmap_event_snapshot_common_dir(layout: RoadmapEventCarrierLayout) -> SnapshotCommonDir {
+  match carrier_exec(layout: layout, workdir: layout.repo_root as String, args: ["rev-parse", "--path-format=absolute", "--git-common-dir"]) {
+    CarrierExecFailed { exit_code, stderr } => SnapshotCommonDirRefused { reason: join(["exit ", to_string(value: exit_code), ": ", stderr], "") }
+    CarrierExecOk { stdout } =>
+      if trim(s: stdout) == "" { SnapshotCommonDirRefused { reason: "rev-parse --git-common-dir answered nothing" } }
+      else { SnapshotCommonDirRead { path: trim(s: stdout) } }
+  }
+}
+
+fn roadmap_event_private_snapshot(layout: RoadmapEventCarrierLayout) -> CarrierSnapshot {
+  match roadmap_event_carrier_ensure(layout: layout) {
+    CarrierEnsureRefused { step, reason } => CarrierSnapshotRefused { reason: concat(step, concat(": ", reason)) }
+    CarrierReady =>
+      match roadmap_event_snapshot_common_dir(layout: layout) {
+        SnapshotCommonDirRefused { reason } => CarrierSnapshotRefused { reason: concat("common-dir: ", reason) }
+        SnapshotCommonDirRead { path: common_dir } => {
+          let temporary = shell.Mktemp.DirWithTemplate(template: roadmap_event_snapshot_template(layout: layout))
+          if !temporary.success { CarrierSnapshotRefused { reason: "cannot create private event snapshot" } }
+          else {
+            let snapshot = RoadmapEventCarrierLayout {
+              remote: layout.remote, repo_root: layout.repo_root, worktree: temporary.path as FilePath, git_program: layout.git_program, directory_program: layout.directory_program }
+            match roadmap_event_snapshot_repository_init(snapshot: snapshot, common_dir: common_dir) {
+              SnapshotRepositoryReady => CarrierSnapshotReady { layout: snapshot }
+              // A snapshot that could not be completed is removed before the refusal is answered, and a
+              // removal that failed is stated after the refusal's own reason, never in place of it.
+              SnapshotRepositoryRefused { step, reason } => CarrierSnapshotRefused {
+                reason: carrier_report_with_snapshot_close(text: join([step, ": ", reason], ""), close: roadmap_event_snapshot_close(layout: snapshot)) }
+            }
+          }
+        }
+      }
+  }
+}
+
 // WHAT BECAME OF THE OPERATION'S PRIVATE SNAPSHOT. Not opened is an operation refused before a
-// snapshot existed, so there was nothing to remove. Closed is the worktree removed. Close failed is
-// a worktree the operation left behind, named with what the removal answered. It is a fact beside
-// the operation's result and never a rewrite of it: an event that was published stays published
-// whether or not its scratch worktree could be removed.
+// snapshot existed, so there was nothing to remove. Closed is the snapshot directory removed. Close
+// failed is a snapshot directory the operation left behind (the field keeps the layout's name for it,
+// `worktree`), named with what the removal answered. It is a fact beside the operation's result and
+// never a rewrite of it: an event that was published stays published whether or not its scratch
+// directory could be removed. A directory left behind is registered nowhere, so it costs disk and
+// nothing else: no other operation reads it.
 // A failed REMOVAL COMMAND (`SnapshotCloseFailed`) carries the command's own exit code and stderr: the host
 // answered, the answer was failure, and there is a status to quote. (A second failure kind, a close whose clean
 // end state could not be ESTABLISHED, belonged to the CI launcher's scoped detached read and was deleted with it
@@ -436,7 +505,7 @@ fn carrier_snapshot_close_failure(close: CarrierSnapshotClose) -> String? {
     SnapshotNotOpened => none
     SnapshotClosed => none
     SnapshotCloseFailed { worktree, exit_code, stderr } =>
-      Present { value: join(["roadmap event snapshot worktree ", worktree as String, " was not removed (exit ", to_string(value: exit_code), "): ", trim(stderr)], "") }
+      Present { value: join(["roadmap event snapshot ", worktree as String, " was not removed (exit ", to_string(value: exit_code), "): ", trim(stderr)], "") }
   }
 }
 
@@ -456,8 +525,14 @@ fn carrier_report_with_snapshot_close(text: String, close: CarrierSnapshotClose)
   }
 }
 
+// THE CLOSE REMOVES THE SNAPSHOT'S DIRECTORY, which is the whole snapshot: it is registered nowhere, so
+// there is nothing else to unregister. `rm -rf` does not follow the alternates file, which is a path
+// written in a file, so the shared object directory it names is never reached by the removal.
 fn roadmap_event_snapshot_close(layout: RoadmapEventCarrierLayout) -> CarrierSnapshotClose {
-  carrier_snapshot_close_of(layout: layout, removal: carrier_exec(layout: layout, workdir: layout.repo_root as String, args: ["worktree", "remove", "--force", layout.worktree as String]))
+  carrier_snapshot_close_of(layout: layout, removal: carrier_exec_program(
+    program: env_absolute_program().invocation as String,
+    workdir: layout.repo_root as String,
+    args: ["rm", "-rf", "--", layout.worktree as String]))
 }
 
 // THE CLOSE IS TAKEN INSIDE A MATCH ON THE OPERATION'S OWN RESULT, in every snapshot-owning
