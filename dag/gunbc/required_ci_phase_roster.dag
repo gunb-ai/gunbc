@@ -156,6 +156,19 @@ fn required_ci_phase_lane(p: RequiredCiPhase) -> RequiredCiLane {
 // then prepares from -- so it adds no second pool reading. Its own phase rather than a line
 // inside the floor's preparation, because a phase is what the lane roster joins and the ran-set
 // check requires to have executed: removing or skipping it makes the witnesses lane refuse.
+// REALITY OF THIS ROW, 2026-12-06 (sleek-eagle-797, claim-route-loads-by-layout-demand): the
+// six lines above describe a wall the tree does not have, and did not have before this change.
+// The row's instrument was cli_run `run_required_bare_reference_admission` (with
+// `admit_pool_bare_references` and its completion record). On the commit before this PR that
+// function had NO production caller: the only call sites were the two lib tests at
+// cli_run.rs:8143 and cli_run.rs:8180. And no host code enumerates this roster -- no Rust reads
+// `RequiredCiPhase`, `required_ci_phase_name` or `required_ci_phases` -- so no ran-set check could
+// ever have refused a witnesses run for skipping this phase. This PR deletes the instrument along
+// with the census it judged, which leaves the row with nothing left to run. The row is NOT deleted
+// here, because the operator has ruled that this lane changes no CI, and a required-gate roster
+// row moves only by operator ruling
+// (gunbc.design_ruling::required_gate_rows_grow_by_operator_ruling). Its removal is a separate
+// landing on that ruling; this note is the honest state of the row meanwhile.
 data required_ci_phases: List<RequiredCiPhase> = [
   ParsePhase,
   PrimitiveRuntimeBodyPhase,
