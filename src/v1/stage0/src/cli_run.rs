@@ -8128,6 +8128,7 @@ mod closure_edge_demand_tests {
 /// Closure-scale by construction: one hashmap probe per (module in the closure, ancestor prefix),
 /// counted by `load_layout_ancestor_probes`. Newly pulled ancestors are walked by the NEXT round,
 /// which is what keeps one round's work bounded.
+#[allow(dead_code)]
 fn extend_with_layout_ancestor_declarers(
     mut sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
     mei: &MultiEntryIndex,
@@ -8207,7 +8208,13 @@ pub(crate) fn extend_sources_to_both_closure_fixpoint(
             s.load_pool_reference_closure += pool_started.elapsed().as_nanos();
             s.load_fixpoint_rounds += 1;
         });
-        sources = extend_with_layout_ancestor_declarers(sources, mei);
+        // PROBE (red-control/claim-route-loads-by-layout-demand): production only, takes the
+        // successor step away. Never merged; lives on its own ref.
+        sources = if false {
+            extend_with_layout_ancestor_declarers(sources, mei)
+        } else {
+            sources
+        };
         sources.sort_by(|a, b| a.path.cmp(&b.path));
         sources.dedup_by(|a, b| a.path == b.path);
         if sources.len() == before {
