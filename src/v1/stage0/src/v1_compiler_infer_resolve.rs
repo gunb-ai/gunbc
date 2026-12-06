@@ -68,11 +68,12 @@ pub use crate::v1_std_core::{
     make_text_part_node, make_transport_node, map_children, no_span, node_name_span,
     param_node_default_value, param_node_name_at, param_node_type_expr,
     preserve_outer_optional_cardinality, qualified_last_segment,
-    resolved_node_is_kernel_identity_for_name, resource_use_name_at, resource_use_resource,
-    string_type, transport_request_body, type_param_kind_property_name, undeclared_transport_node,
-    unit_type, with_optional_cardinality, with_required_cardinality, Cardinality,
-    CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData, ExprErrorKind,
-    InferredNode, MatchPattern, NewlineIndex, Node, ParsedModuleItemKind, StringPart,
+    resolved_node_is_kernel_identity_for_name, resolved_reference_is_kernel_name,
+    resource_use_name_at, resource_use_resource, string_type, transport_request_body,
+    type_param_kind_property_name, undeclared_transport_node, unit_type, with_optional_cardinality,
+    with_required_cardinality, Cardinality, CompilerDiagnostic, Connective, DeclarationMarker,
+    ErrorNode, ExprData, ExprErrorKind, InferredNode, MatchPattern, NewlineIndex, Node,
+    ParsedModuleItemKind, StringPart,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
@@ -440,24 +441,36 @@ pub fn preserve_nominal_brand_on_resolve(
     structural: Rc<Node>,
     brand_name: String,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
 ) -> Rc<Node> {
-    if ((((brand_name.clone() != "".to_string())
-        && (brand_name.clone()
-            != crate::v1_std_core::authored_name_at(source_indices.clone(), structural.clone())))
-        && !crate::v1_compiler_infer_types::is_declared_container_alias_spelling(
-            brand_name.clone(),
-        ))
-        && (!is_transparent_primitive_alias_rhs(structural.clone(), source_indices.clone())
-            || crate::std_types::is_kernel_type(crate::v1_std_core::qualified_last_segment(
-                brand_name.clone(),
-            ))))
     {
-        with_authored_identity(identity.clone(), structural.clone())
-    } else {
-        crate::v1_std_core::preserve_outer_optional_cardinality(
-            identity.clone(),
-            structural.clone(),
-        )
+        let brand_decl = match crate::v1_compiler_infer_env::lookup_type_for(env, identity.clone())
+        {
+            Some(d) => d.clone(),
+            std::option::Option::None => identity.clone(),
+        };
+        if ((((brand_name.clone() != "".to_string())
+            && (brand_name.clone()
+                != crate::v1_std_core::authored_name_at(
+                    source_indices.clone(),
+                    structural.clone(),
+                )))
+            && !crate::v1_compiler_infer_types::is_declared_container_alias_spelling(
+                brand_name.clone(),
+            ))
+            && (!is_transparent_primitive_alias_rhs(structural.clone(), source_indices.clone())
+                || crate::v1_std_core::resolved_reference_is_kernel_name(
+                    brand_decl,
+                    crate::v1_std_core::qualified_last_segment(brand_name.clone()),
+                )))
+        {
+            with_authored_identity(identity.clone(), structural.clone())
+        } else {
+            crate::v1_std_core::preserve_outer_optional_cardinality(
+                identity.clone(),
+                structural.clone(),
+            )
+        }
     }
 }
 
@@ -569,7 +582,8 @@ pub fn expand_nominal_alias_rhs_by_name(
                     && (!is_transparent_primitive_alias_rhs(
                         structural.clone(),
                         source_indices.clone(),
-                    ) || crate::std_types::is_kernel_type(
+                    ) || crate::v1_std_core::resolved_reference_is_kernel_name(
+                        resolved.clone(),
                         crate::v1_std_core::qualified_last_segment(brand.clone()),
                     )))
                 {
@@ -2081,7 +2095,7 @@ Rc::new(NodeResolveResult {
 if target_is_coproduct_use.clone() {
                                                                     resolve_node_bounded(target.clone(), env.clone(), module_name.clone(), v1_rt::int_add(depth.clone(), 1), false).resolved.clone()
                                                                 } else {
-                                                                    preserve_nominal_brand_on_resolve(resolved.clone(), target.clone(), crate::v1_std_core::authored_name_at(env.source_indices.clone(), resolved.clone()), env.source_indices.clone())
+                                                                    preserve_nominal_brand_on_resolve(resolved.clone(), target.clone(), crate::v1_std_core::authored_name_at(env.source_indices.clone(), resolved.clone()), env.source_indices.clone(), env.clone())
                                                                 }
 },
     _ => resolved.clone(),
@@ -2096,7 +2110,7 @@ let final_resolved = qualified_reference_with_declaration(if is_optional.clone()
                                                         } else {
                                                             structurally_resolved.clone()
                                                         }, type_name.clone(), env.clone());
-let measure_refusal = if (((masked.clone() && v1_rt::type_ref_hit_ne_bind_measure_active()) && (crate::std_types::is_kernel_type(type_name.clone()) == false)) && (crate::std_types::is_kernel_type(crate::v1_std_core::qualified_last_segment(type_name.clone())) == false)) {
+let measure_refusal = if (((masked.clone() && v1_rt::type_ref_hit_ne_bind_measure_active()) && (crate::std_types::is_kernel_type(type_name.clone()) == false)) && (crate::v1_std_core::resolved_reference_is_kernel_name(final_resolved.clone(), crate::v1_std_core::qualified_last_segment(type_name.clone())) == false)) {
                                                             match crate::v1_compiler_infer_env::type_ref_measure_binding_authority(env.clone(), type_name.clone()) {
     TypeRefMeasureBinding::TypeRefMeasureBound => Rc::new(vec![]),
     TypeRefMeasureBinding::TypeRefMeasureUnbound => Rc::new(vec![crate::v1_std_core::make_error_node(crate::v1_compiler_infer_env::bare_name_miss_diagnostic(env.clone(), type_name.clone(), n.span.clone()), module_name.clone())]),
