@@ -416,7 +416,7 @@ pub fn dag_parse_environment() -> Rc<ParseEnvironment> {
 
 pub fn strip_line_comment_delimiter(lexeme: String) -> String {
     {
-        let len = v1_rt::string_length(&lexeme);
+        let len = crate::std_integer::nat_to_int(v1_rt::string_length(&lexeme));
         if v1_rt::starts_with(lexeme.clone(), "// ".to_string()) {
             v1_rt::substring(&lexeme, 3, len.clone())
         } else {
@@ -430,7 +430,7 @@ pub fn strip_line_comment_delimiter(lexeme: String) -> String {
 }
 
 pub fn render_line_comment_delimiter(line: String) -> String {
-    if (v1_rt::string_length(&line) == 0) {
+    if (crate::std_integer::nat_to_int(v1_rt::string_length(&line)) == 0) {
         "//".to_string()
     } else {
         v1_rt::concat("// ".to_string(), line.clone())
@@ -438,15 +438,17 @@ pub fn render_line_comment_delimiter(line: String) -> String {
 }
 
 pub fn render_annotation_block(text: String) -> String {
-    Rc::new({
-        let mut __result = Vec::new();
-        for line in crate::std_host_text::string_split_on(text, "\n".to_string())
-            .iter()
-            .cloned()
-        {
-            __result.push(render_line_comment_delimiter(line.clone()));
-        }
-        __result
-    })
-    .join(&"\n".to_string())
+    crate::std_host_text::concat_separated(
+        Rc::new({
+            let mut __result = Vec::new();
+            for line in crate::std_host_text::string_split_on(text, "\n".to_string())
+                .iter()
+                .cloned()
+            {
+                __result.push(render_line_comment_delimiter(line.clone()));
+            }
+            __result
+        }),
+        "\n".to_string(),
+    )
 }
