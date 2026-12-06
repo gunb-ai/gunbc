@@ -415,9 +415,12 @@ fn convergence_worktree_at(worktrees: List<GitWorktreeIdentity>, path: String) -
 // make the operation refuse its own effect; not checking the linked ones is the failure this arm
 // exists for.
 //
-// SERVE'S TRANSIENT EVENT SNAPSHOTS ARE EXEMPT, BY A DECLARED RULE. serve (the agent door) opens a
-// private event snapshot worktree and closes it continuously while it serves, from the shape
-// `roadmap_event_snapshot_path_is_private` declares. Such a worktree carries no one's work: it is a
+// SERVE'S TRANSIENT EVENT SNAPSHOTS ARE EXEMPT, BY A DECLARED RULE. serve (the agent door) opened a
+// private event snapshot worktree and closed it continuously while it served, from the shape
+// `roadmap_event_snapshot_path_is_private` declares. The carrier's snapshot is now its own repository
+// and registers no worktree here; what this rule still covers is a carrier from before that change,
+// which keeps registering snapshots while it serves through the deploy that replaces it, and any
+// registration such a carrier leaked. The predicate's own declaration states when the rule is deleted. Such a worktree carries no one's work: it is a
 // detached read the carrier throws away. Before this rule, a snapshot that appeared or disappeared
 // across the two worktree readings was counted as a change to the repository being converged and the
 // transition refused -- so every deploy to a serving host had to stop serve by hand (roadmap node
