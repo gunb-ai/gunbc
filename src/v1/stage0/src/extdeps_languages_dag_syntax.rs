@@ -438,17 +438,15 @@ pub fn render_line_comment_delimiter(line: String) -> String {
 }
 
 pub fn render_annotation_block(text: String) -> String {
-    crate::std_host_text::concat_separated(
-        Rc::new({
-            let mut __result = Vec::new();
-            for line in crate::std_host_text::string_split_on(text, "\n".to_string())
-                .iter()
-                .cloned()
-            {
-                __result.push(render_line_comment_delimiter(line.clone()));
-            }
-            __result
-        }),
-        "\n".to_string(),
-    )
+    Rc::new({
+        let mut __result = Vec::new();
+        for line in crate::std_host_text::string_split_on(text, "\n".to_string())
+            .iter()
+            .cloned()
+        {
+            __result.push(render_line_comment_delimiter(line.clone()));
+        }
+        __result
+    })
+    .join(&"\n".to_string())
 }
