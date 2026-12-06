@@ -95,8 +95,10 @@ fn dag_pick_lit_one() -> Int { 42 }
 fn probe_authored_homonym_binds_its_declaration() -> Int { dag_pick_lit_one() }
 
 // THE HOMONYM, full path (fix-1 control, qualified door): the full path is read
-// directly and binds the exact declaration. On main the raw spelling sat in the
-// canonical set and the last-segment recast refused this call.
+// directly and binds the exact declaration. Were the raw spelling carried in the mint/canonical
+// set -- the pre-fix state this PR repairs -- resolved_reference_identity's last-segment test
+// against the canonical set would recast this call as ResolvedToKernelSymbol and refuse it; the
+// mutation run in the receipt (raw spelling re-added to the mint map) shows that red.
 fn probe_qualified_homonym_binds_its_declaration() -> Int {
   v2.test.claim.native_census.ambient_deletion_pair.dag_pick_lit_one()
 }
@@ -120,6 +122,7 @@ test fn seven_row_rung_binds_the_fold_head_at_prepare() -> Bool { true }
 test fn authored_homonym_of_a_mint_spelling_keeps_its_declaration() -> Bool { true }
 
 // THE HOMONYM, full path: the qualified door reads the exact declaration; the
-// final segment naming a canonical kernel symbol does not recast it. Red at
-// base (the recast refused the call), green at head.
+// final segment naming a mint spelling does not recast it. Green at both rungs
+// as authored; its RED is the mutation (raw spelling re-added to the mint map,
+// receipt) -- the pre-fix state this PR repairs.
 test fn authored_homonym_full_path_keeps_its_declaration() -> Bool { true }
