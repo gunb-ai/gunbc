@@ -542,7 +542,8 @@ fn codex_press_account_trip_request_lines() -> String {
       codex_app_server_rate_limits_read_request_line() as String,
     ],
     "\n",
-  ) + "\n"
+  )
+    + "; echo \"---GUNBC_EXIT---$EC---\"; echo '---GUNBC_STDOUT---'; cat \"$OUT\"; echo '---GUNBC_STDERR---'; cat \"$ERR\"\n"
 }
 
 // A TRIP THAT MUST NOT RACE A TURN runs under the turn's exclusive flock: account/read may refresh
@@ -1590,6 +1591,64 @@ fn parse_account_trip_session(
   }
 }
 
+// PROBE (red-control/shell-dag-codex-app-server-trip-script): the deleted sentinel mux, restored verbatim
+// from 11ef789fc6d^ (the tree before #12973). It exists ONLY so the pinned witness's sentinel arm fails on
+// this ref; a red-control probe is never a candidate for merge.
+type GunbcStdioCapture {
+  stdout: String
+  stderr: String
+  exit_code: Int?
+}
+
+fn parse_gunbc_exit_marker(combined: String) -> Int? {
+  let parts = split(s: combined, delimiter: "---GUNBC_EXIT---")
+  match parts.skip(n: 1).first() {
+    Absent => none
+    Present { value: after } => {
+      let code_parts = split(s: after, delimiter: "---")
+      match code_parts.first() {
+        Absent => none
+        Present { value: code_s } => parse_int(s: code_s.trim())
+      }
+    }
+  }
+}
+
+fn split_gunbc_stdio_capture(combined: String) -> GunbcStdioCapture {
+  let exit_code = parse_gunbc_exit_marker(combined: combined)
+  let parts = split(s: combined, delimiter: "---GUNBC_STDOUT---")
+  match parts.skip(n: 1).first() {
+    Absent =>
+      GunbcStdioCapture { stdout: combined, stderr: "", exit_code: exit_code }
+    Present { value: after_marker } => {
+      let err_parts = split(s: after_marker, delimiter: "---GUNBC_STDERR---")
+      match err_parts.first() {
+        Absent =>
+          GunbcStdioCapture {
+            stdout: after_marker.trim(),
+            stderr: "",
+            exit_code: exit_code,
+          }
+        Present { value: out } =>
+          match err_parts.skip(n: 1).first() {
+            Absent =>
+              GunbcStdioCapture {
+                stdout: out.trim(),
+                stderr: "",
+                exit_code: exit_code,
+              }
+            Present { value: err } =>
+              GunbcStdioCapture {
+                stdout: out.trim(),
+                stderr: err.trim(),
+                exit_code: exit_code,
+              }
+          }
+      }
+    }
+  }
+}
+
 fn preflight_subject_from_bundle(
   bundle: CodexRuntimeBundle,
   binding: ProviderInterfaceBinding,
@@ -1693,12 +1752,14 @@ fn observe_codex_account_preflight(
               arguments: arguments,
               stdin_payload: codex_press_account_trip_request_lines(),
             )
+        // PROBE: the capture goes back through the sentinel mux instead of the declared streams.
+        let capture = split_gunbc_stdio_capture(combined: run.stdout)
         let wire_capture = retain_provider_wire_capture(
           evidence_root: evidence_root,
-          stdout: run.stdout,
-          stderr: run.stderr,
+          stdout: capture.stdout,
+          stderr: capture.stderr,
           success: run.exit_code == 0,
-          exit_code: Present { value: run.exit_code },
+          exit_code: capture.exit_code,
         )
         let process = ProviderProcessReceipt {
           exit: ProviderProcessExited { code: run.exit_code },
@@ -1715,8 +1776,8 @@ fn observe_codex_account_preflight(
             }
           ProviderWireCaptureOk { receipt: wire } => {
             let evidence = parse_account_trip_session(
-              stdout: run.stdout,
-              stderr: run.stderr,
+              stdout: capture.stdout,
+              stderr: capture.stderr,
               evidence_root: evidence_root,
               mode: AccountTripDigestRetainPrivateSha512,
             )
