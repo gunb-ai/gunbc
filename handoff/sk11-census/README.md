@@ -22,3 +22,15 @@ Findings cited in the b1 PR body:
         two views of the same population differ by parse strictness. Either
         way: the arm is load-bearing and b1 leaves it intact (stated
         divergence).
+
+Verbatim result on the committed receipts (kernel_spelling.dag from the same
+base, eadc8c399b8):
+  kernel spellings: 16: [Absent, Bool, Bytes, Float, Int, Json, List, Map,
+  Optional, Present, Secret, Set, String, Symbol, Unit, Witness]
+  rows parsed: 6203  malformed-dropped: 0
+  (i)  carried declaration off its kernel leaf: 0 {}
+  (ii) bare-name kernel refs on the bare-name arm: 391
+       {String: 198, Int: 110, Bool: 48, Map: 23, Json: 6, Char: 6 -> Char has
+        no kernel_spelling row; the 6 Char rows are on the list for the record,
+        Char is not a kernel spelling under the committed table}
+  full-path kernel refs with declaration=none: 0
