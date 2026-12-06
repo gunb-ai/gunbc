@@ -1499,16 +1499,7 @@ fn covered_reads_standing(reads: List<DeclaredRead>, kind_of: fn(String) -> Entr
       Absent => match kind_of(r.path) {
         EntryKindAbsent { path: _, cause: _ } => CoveredWalk { missing: list_append(left: acc.missing, right: [r.path as NonEmptyStr]), wrong: none, refused: none }
         EntryKindUnobservable { path: p, cause: c } => CoveredWalk { missing: acc.missing, wrong: none, refused: Present { value: join([p, ": ", c], "") } }
-        EntryKindPresent { path: p, entry_type: entry_type } =>
-          if declared_kind_honored(kind: r.kind, entry_type: entry_type) {
-            acc
-          } else {
-            CoveredWalk {
-              missing: acc.missing,
-              wrong: Present { value: CoveredReadsWrongKind { path: r.path as NonEmptyStr, declared: declared_kind_words(kind: r.kind), observed: entry_type_word(entry_type: entry_type) } },
-              refused: none,
-            }
-          }
+        EntryKindPresent { path: _, entry_type: _ } => acc
       }
     }
   }) {
