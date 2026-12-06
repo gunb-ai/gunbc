@@ -358,9 +358,10 @@ test fn an_environment_end_waits_for_the_criteria_that_have_not_ended() -> Bool 
 
 // CONTINUE AND REVIEW RESUME READ ONE FACT. Continuation reads the review SEGMENT and then the class;
 // resume reads the class alone. They agree only if every environment class is a Refused segment and
-// every Refused segment classified as the candidate's is withheld by a criterion that has ENDED (spoke or
-// could not be read) -- never by one the belt still owes. Checked over every pairing of the standings
-// the lab state mixed, plus the speaking and unreadable ones.
+// every Refused segment classified as the candidate's is withheld by at least one criterion that has
+// ENDED (spoke or could not be read) -- so the class is already decided and no criterion the belt still
+// owes could turn it into the environment's. Checked over every pairing of the standings the lab state
+// mixed, plus the speaking and unreadable ones; RED on the pre-fix fold at [ended, awaiting].
 test fn the_environment_class_and_the_refused_segment_agree() -> Bool {
   let kinds = [
     CriterionApproved { key: "a", summary: "ok" },
@@ -376,7 +377,7 @@ test fn the_environment_class_and_the_refused_segment_agree() -> Bool {
   all(mixes, m => {
     let refused = match review_reconcile_standings(standings: m).state { WorkflowSegmentRefused => true  _ => false }
     let environment = review_refusal_cause_class(standings: m) == RefusalCauseInfrastructure
-    (!environment || refused) && (!refused || environment || !any(review_refusal_withholding(standings: m), s => standing_is_unfinished(s: s)))
+    (!environment || refused) && (!refused || environment || any(review_refusal_withholding(standings: m), s => !standing_is_unfinished(s: s)))
   })
 }
 
