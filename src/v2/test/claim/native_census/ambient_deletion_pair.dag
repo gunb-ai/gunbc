@@ -87,10 +87,12 @@ fn probe_seven_rung_fold_binds() -> Int {
 // THE AUTHORED HOMONYM, green at both (side-chat review fix 1): this module DECLARES a function
 // spelled dag_pick_lit_one -- the raw pick-literal spelling -- and calls it BARE. The bare head
 // binds through the ordinary module-scope binder to THIS declaration. The raw spelling is not in
-// the mint map and never was in main's canonical set; were it carried there,
-// resolved_reference_identity (which tests a resolved path's LAST SEGMENT against the canonical
-// set) would recast this reference as ResolvedToKernelSymbol instead of keeping the declaration's
-// own path. Mutation-proven in the receipt: re-adding the spelling to the mint map is the red.
+// the mint map and never was in main's canonical set. Measured under mutation (receipt): with the
+// raw spelling re-added to the mint map the mint door admits a bare authored dag_pick_lit_one in
+// the companion ..._refused_picklit label (red flips to accepted there), while this carrier's
+// authored homonym calls are unaffected in either state (identity census 6 under mutation = 6
+// without) -- the module-scope binder answers first, and the fix removes an ADMISSION, not a
+// binder. Re-adding the spelling is the door's red; this module keeps its declaration either way.
 fn dag_pick_lit_one() -> Int { 42 }
 
 fn probe_authored_homonym_binds_its_declaration() -> Int { dag_pick_lit_one() }
