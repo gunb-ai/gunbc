@@ -5,8 +5,8 @@ use self::AnnotationLineShape::*;
 use self::AnnotationPlacement::*;
 use self::AnnotationScope::*;
 pub use crate::std_algebra::{
-    collection_concat_shape, empty_map, int_total_order, length, list_at_optional, list_head,
-    list_push, list_snoc_item, list_sort_by_key, map_insert, map_lookup, map_support_keys,
+    concat, empty_map, int_total_order, length, list_at_optional, list_head, list_push,
+    list_snoc_item, list_sort_by_key, map_insert, map_lookup, map_support_keys,
 };
 pub use crate::std_coercion::unicode_scalar_unfold;
 pub use crate::std_occurrence_identity::OccurrenceId;
@@ -364,7 +364,7 @@ pub fn annotation_gap_in(
                 siblings.clone(),
                 origin.start.clone(),
                 0,
-                crate::std_algebra::length(siblings.clone()),
+                v1_rt::count(siblings.clone()),
             );
             let candidate = if (n.clone() == 0) {
                 std::option::Option::None
@@ -488,7 +488,7 @@ pub fn attach_annotations(
 ) -> Rc<SourceAnnotationGraph> {
     {
         let index = annotation_region_index(regions.clone());
-        let depth = v1_rt::int_add(crate::std_algebra::length(regions.clone()), 1);
+        let depth = v1_rt::int_add(v1_rt::count(regions.clone()), 1);
         let acc = captures.iter().cloned().fold(
             Rc::new(AnnotationAttachAcc {
                 rows: Rc::new(vec![]),
@@ -548,7 +548,7 @@ pub fn keyed_annotation_rows_agree(
                 }
             },
         );
-        (walk.agreed.clone() && (crate::std_algebra::length(walk.rest.clone()) == 0))
+        (walk.agreed.clone() && (v1_rt::count(walk.rest.clone()) == 0))
     }
 }
 

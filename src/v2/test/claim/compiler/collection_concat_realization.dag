@@ -38,9 +38,9 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // The ONE real-path fixture. f joins two lists through the row; g's parameter is spelled `concat`, so its use must bind
 // the parameter -- any binding of the name precedes the roster, which resolve asks last -- never the row.
-data cca_route_source: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { collection_concat_shape }\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: List<Pair>, b: List<Pair>) -> List<Pair> {\n  concat(a, b)\n}\n\nfn g(concat: Int) -> Int {\n  concat\n}\n"
+data cca_route_source: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { concat }\n\ntype Pair {\n  target: Int\n}\n\nfn f(a: List<Pair>, b: List<Pair>) -> List<Pair> {\n  concat(a, b)\n}\n\nfn g(concat: Int) -> Int {\n  concat\n}\n"
 
-data cca_row_path: String = "std.algebra.collection_concat_shape"
+data cca_row_path: String = "std.algebra.concat"
 
 type CcaRouteReading {
   row_references: Int
@@ -163,11 +163,11 @@ test fn cca_bound_row_is_the_concat_primitive_at_log_cost() -> Bool {
 // path (map) answers NotARosterPrimitiveCallRow -- the indexed declaration's business. Neither may fall through to the
 // row's template VALUE.
 test fn cca_signature_lookup_tells_a_primitive_row_from_a_fold_row() -> Bool {
-  (match collection_roster_primitive_call_signature_at(path: "std.algebra.collection_concat_shape") {
+  (match collection_roster_primitive_call_signature_at(path: "std.algebra.concat") {
     RosterPrimitiveCallSignature { arrow: _ } => true
     RosterPrimitiveCallSignatureUnreadable => false
     NotARosterPrimitiveCallRow => false
-  }) && (match collection_roster_primitive_call_signature_at(path: "std.algebra.collection_map_shape") {
+  }) && (match collection_roster_primitive_call_signature_at(path: "std.algebra.map") {
     NotARosterPrimitiveCallRow => true
     RosterPrimitiveCallSignature { arrow: _ } => false
     RosterPrimitiveCallSignatureUnreadable => false

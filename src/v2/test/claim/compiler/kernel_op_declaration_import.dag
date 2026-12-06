@@ -4,15 +4,7 @@ import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble }
 import std.types { Bool }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra {
-  collection_concat_shape,
-  collection_count_shape,
-  collection_filter_shape,
-  collection_first_shape,
-  collection_join_shape,
-  collection_map_shape,
-  fold_list
-}
+import std.algebra {concat, length_roster_signature, filter, collection_first_shape, collection_join_shape, map, fold_list}
 import std.literal_elaboration {
   KernelMintDeclarationAbsent,
   KernelMintDeclarationAmbiguous,
@@ -37,10 +29,10 @@ import gunbc.instruments.multi_module_compile_fixture {
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 test fn collection_shape_rows_carry_the_kernel_spellings() -> Bool {
-  collection_concat_shape().name == "concat"
-    && collection_count_shape().name == "count"
-    && collection_map_shape().name == "map"
-    && collection_filter_shape().name == "filter"
+  std.algebra.concat.name == "concat"
+    && std.algebra.length_roster_signature.name == "count"
+    && std.algebra.map.name == "map"
+    && std.algebra.filter.name == "filter"
     && collection_first_shape().name == "first"
     && collection_join_shape().name == "join"
 }
@@ -64,7 +56,7 @@ test fn optional_mint_row_is_unchanged() -> Bool {
 
 data kodi_concat_red: String = "module p\n\nimport v2.std.collection { List }\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  concat(a, b)\n}\n"
 
-data kodi_concat_green: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { collection_concat_shape }\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  concat(a, b)\n}\n"
+data kodi_concat_green: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { concat }\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  concat(a, b)\n}\n"
 
 // NATIVE RESOLVE: last-tier roster bind deleted. Bare concat without the template identity is unbound.
 test fn native_bare_concat_without_import_is_unbound() -> Bool {
@@ -80,14 +72,14 @@ test fn native_concat_with_identity_import_binds_the_template() -> Bool {
     Accepted { value: tree, diagnostics: _ } =>
       fold_list(xs: node_subtree_nodes(root: tree.root), empty: false, cons: fn(acc, n) {
         acc || (match declaration_reference_path_optional(node: n) {
-          Present { value: p } => qualified_name_to_dotted_string(qn: p) == "std.algebra.collection_concat_shape"
+          Present { value: p } => qualified_name_to_dotted_string(qn: p) == "std.algebra.concat"
           Absent => false
         })
       })
   }
 }
 
-data kodi_own_concat: String = "module p\n\nimport std.algebra { collection_concat_shape }\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn f() -> Int {\n  concat(1, 2)\n}\n"
+data kodi_own_concat: String = "module p\n\nimport std.algebra { concat }\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn f() -> Int {\n  concat(1, 2)\n}\n"
 
 test fn own_fn_concat_binds_the_local_declaration() -> Bool {
   match fmi_assemble(src: kodi_own_concat) {
@@ -102,9 +94,9 @@ test fn own_fn_concat_binds_the_local_declaration() -> Bool {
   }
 }
 
-data kodi_seed_algebra: String = "module std.algebra\n\nfn collection_concat_shape() -> Int {\n  0\n}\n"
+data kodi_seed_algebra: String = "module std.algebra\n\nfn std.algebra.concat -> Int {\n  0\n}\n"
 
-data kodi_seed_green: String = "module p\n\nimport std.algebra { collection_concat_shape }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
+data kodi_seed_green: String = "module p\n\nimport std.algebra { concat }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
 fn kodi_seed_compiles(source: String) -> Bool {
   match compile_fixture(fixture: MultiModuleCompileFixture { sources: [fixture_source("std/algebra.dag", kodi_seed_algebra), fixture_source("p.dag", source)], entry: "p.dag" }) {

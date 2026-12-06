@@ -624,8 +624,8 @@ pub fn decimal_nonzero_magnitude_compare(
     right: Rc<DecimalNonZeroMagnitude>,
 ) -> Ordering {
     {
-        let left_len = v1_rt::int_add(1, crate::std_algebra::length(left.tail.clone()));
-        let right_len = v1_rt::int_add(1, crate::std_algebra::length(right.tail.clone()));
+        let left_len = v1_rt::int_add(1, v1_rt::count(left.tail.clone()));
+        let right_len = v1_rt::int_add(1, v1_rt::count(right.tail.clone()));
         if (left_len.clone() < right_len.clone()) {
             Ordering::Less
         } else {
