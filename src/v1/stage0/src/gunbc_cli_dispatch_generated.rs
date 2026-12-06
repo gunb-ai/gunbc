@@ -112,6 +112,31 @@ pub enum Commands {
         #[arg(long, default_value = "")]
         candidate_branch: String,
     },
+    /// Compile one .dag entry on a remote-build serving host instead of this one:
+    /// `gunbc remote compile dag/<path>.dag`. Run it from the worktree root. The worktree is
+    /// snapshotted (no ref moves) and sent; the first roster host with a free slot serves it, a full
+    /// roster refuses rather than queues, and the receipt names every host tried and its answer.
+    /// Only `compile` is offered: running claims remotely is not approved, so use `gunbc test` locally.
+    Remote {
+        /// compile (the only operation offered)
+        #[arg(value_name = "OPERATION")]
+        operation: String,
+        /// The .dag entry to compile, relative to the worktree root and under dag/
+        #[arg(value_name = "TARGET")]
+        target: String,
+        /// SSH key for the serving hosts. Empty: $GUNBC_REMOTE_BUILD_IDENTITY_FILE when set, else $HOME/.ssh/gunbc-remote-build
+        #[arg(long, default_value = "")]
+        identity_file: String,
+        /// Pin the request to one dispatch-roster host. Empty: walk the roster
+        #[arg(long, default_value = "")]
+        host: String,
+        /// shared-os | dedicated-kernel. Empty: shared-os
+        #[arg(long, default_value = "")]
+        isolation: String,
+        /// Seconds this caller will wait, from the start of the run. Empty: the whole re-attach window
+        #[arg(long, default_value = "")]
+        wait_bound: String,
+    },
     /// Run a target named by an absolute label or a bazel-style target PATTERN, and
     /// report the standing its own producer answers in. An exact label routes to
     /// its bound producer. Under `//test/claim` patterns mean what they mean in
@@ -277,6 +302,36 @@ pub fn dispatch<H: CliDispatchHost>(
             ],
             "receipt_path",
             ".gunbc-converge-receipts",
+        ),
+        (Commands::Remote { .. }, true) => {
+            eprintln!("REFUSED: --dry-run cannot execute a bootstrap successor operation");
+            std::process::exit(2);
+        }
+        (
+            Commands::Remote {
+                operation,
+                target,
+                identity_file,
+                host,
+                isolation,
+                wait_bound,
+            },
+            false,
+        ) => crate::cli_run::run_bootstrap_dag_operation(
+            &["dag".to_string(), "src/v2".to_string()],
+            &crate::cli_run::bootstrap_declaration_entry("gunbc.compute.remote_build_client"),
+            "gunbc.compute.remote_build_client",
+            "remote_build_operator_cli_entry",
+            vec![
+                ("operation".to_string(), operation),
+                ("target".to_string(), target),
+                ("identity_file".to_string(), identity_file),
+                ("host".to_string(), host),
+                ("isolation".to_string(), isolation),
+                ("wait_bound".to_string(), wait_bound),
+            ],
+            "receipt_path",
+            ".gunbc-remote-receipts",
         ),
         (
             Commands::Test {
