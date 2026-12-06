@@ -199,8 +199,8 @@ pub fn run_claim_measured(
         // REPORTED, NOT ABSORBED. Printed on its own line, per claim, whenever a fill happened,
         // so the quantity the ceiling stops charging is visible at the same grain it was measured
         // — the difference between attributing a cost and losing one. `triggered_by` is this
-        // claim, which is precisely what `SharedBuildProvenance::AlreadyWarmOnEntry` records for
-        // the larger shared builds: every later claim reading this artifact reads it warm, and
+        // claim, which is precisely what `v2.workflow.required_floor` `SharedBuildProvenance`
+        // `AlreadyWarmOnEntry` records for the larger shared builds: every later claim reading this artifact reads it warm, and
         // this line names who paid.
         eprintln!(
             "[floor-shared-fill] claim={function} marginal_cpu_ms={} fill_cpu_ms={} \
