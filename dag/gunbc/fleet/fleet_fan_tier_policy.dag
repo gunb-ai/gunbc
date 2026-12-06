@@ -59,7 +59,7 @@ import product.cooler_heat_rejection {
   HeatCarriedTargetAllowsNoRise,
   heat_carried_at_fan_speed,
 }
-import product.node_power_envelope { CpuPowerDerived, CpuPowerScaledToClock, CpuPowerReading, cpu_power_at_clock_ceiling }
+import product.node_power_envelope { CpuPowerDerived, CpuPowerScaledToClock, CpuPowerReading }
 import product.fan_policy_standing { FanDutyCeilingVerdict, FanPolicyStanding, fan_policy_against_duty_ceiling }
 import gunbc.fleet.fleet_acoustic_intent { operator_site_listening_offset, operator_site_tier_scale }
 import gunbc.fleet.fleet_fan_level_evidence { supermicro_h11ssl_unit1_fanb_level_evidence }
@@ -76,6 +76,7 @@ import gunbc.fleet.fleet_cpu_heat_rejection {
   ProcessorKnown,
   ProcessorUnread,
   candidate_sources,
+  cpu_heat_at_clock,
   cpu_package_power_at_ceiling_readings,
   fleet_cpu_cooling_subjects,
   fleet_cpu_heat_rejection_target,
@@ -109,10 +110,12 @@ import gunbc.fleet.fleet_host_identity {
 //   -> the highest duty within the share          the duty search below
 //   -> the cooler fan's speed at that duty        the fan's duty/speed points
 //   -> the heat the cooler carries there          product.cooler_heat_rejection heat_carried_at_fan_speed
-//   -> the highest clock whose power fits         product.node_power_envelope cpu_power_at_clock_ceiling
-// Every link leans loud or hot where it has to guess: band highs, rounded-up sums, a zero listening offset, the
-// bound power law. So a refusal here means "tier 2 is not shown reachable under the conservative stack", and each
-// refusal names the reading that would settle it.
+//   -> the highest clock whose heat fits          gunbc.fleet.fleet_cpu_heat_rejection cpu_heat_at_clock (the
+//                                                 clock law anchored on sustained power), selected on the
+//                                                 expected law with the bound reported beside it
+// The acoustic links lean loud where they have to guess: band highs, rounded-up sums, a zero listening offset. The
+// thermal side selects on the expected power law, and the processor's throttle backstop is what catches it when
+// that law runs low (see ClockUnderLaw). A refusal names the reading that would settle it.
 
 // ---- the allocation rule (FOR REVIEW) ---------------------------------------------------------------------------
 
@@ -152,7 +155,9 @@ type FanGroupMember {
 
 type FanGroupMembers
   = FanGroupMembersDeclared { members: List<FanGroupMember> }
-  | FanGroupMembersUnread { read_obligation: NonEmptyStr }
+  // Neither the model nor the count was read: the group is priced as generic fans of an assumed size and number
+  // (operator 2026-12-06, "assume generic of those sizes"), and a named fan replaces the row.
+  | FanGroupMembersAssumed { members: List<FanGroupMember>, read_obligation: NonEmptyStr }
 
 fn catalog_duty_speed_points(row: FanCatalogRow) -> List<FanPublishedOperatingPoint> {
   if count(row.published_points) >= 2 {
@@ -308,8 +313,8 @@ fn climb_duty(members: List<FanGroupMember>, budget: AWeightedSoundPressureLevel
 
 fn group_ceiling_of(members: FanGroupMembers, budget: AWeightedSoundPressureLevel) -> FanGroupCeiling {
   match members {
-    FanGroupMembersUnread { read_obligation } => FanGroupMembersNotRead { read_obligation: read_obligation }
     FanGroupMembersDeclared { members: ms } => group_duty_ceiling(members: ms, budget: budget)
+    FanGroupMembersAssumed { members: ms, read_obligation: _ } => group_duty_ceiling(members: ms, budget: budget)
   }
 }
 
@@ -430,11 +435,18 @@ fn clock_floor_for(cpu: CpuModelCatalogRow) -> CpuClockFloor? {
   filter(cpu_clock_floors, r => r.cpu.vendor == cpu.vendor && (r.cpu.model_number as String) == (cpu.model_number as String)).first()
 }
 
-// TWO LAWS, TWO ANSWERS (product.node_power_envelope): the bound a cooler is sized on, and the power expected in
-// practice. The bound is what this policy stands on; the expected figure is reported beside it so the gap is
-// visible. Either may refuse on its own: TierTwoUnreachableUnderLaw says that even the processor's lowest clock
-// draws more than the cooler carries at the quiet duty under that law. A loaded-at-cap package-power reading on
-// the host (gunbc.fleet.fleet_cpu_heat_rejection cpu_package_power_at_ceiling_readings) settles it.
+// TWO LAWS, TWO ANSWERS (product.node_power_envelope): the bound (voltage held at nominal, the most a capped part
+// can draw) and the power expected in practice (voltage scaled with clock). THE POLICY SELECTS ON THE EXPECTED
+// LAW (operator 2026-12-06: "just take the conservative estimate for now", choosing it over leaving every host
+// uncapped under the bound or allowing tier 3 under sustained load). The bound's answer is kept beside the
+// selection as evidence, never as the selection.
+//
+// WHY THAT IS SAFE TO RUN: the expected law can run low -- a part whose voltage does not fall with clock draws
+// toward the bound. What catches that is the processor's own throttle, and the fan program's backstop at it
+// (gunbc.bmc.altrad8ud_fan_program: full duty at TM1). So the backstop firing is not only an incident; it is the
+// CALIBRATION SIGNAL that the expected law ran low for that host, and the remedy is a lower cap or a reading,
+// not a faster fan. Either law may refuse on its own: TierTwoUnreachableUnderLaw says that even the processor's
+// lowest clock draws more than the cooler carries at the quiet duty under that law.
 type ClockUnderLaw
   = ClockFitsUnderLaw { clock: Hertz, power: Watt }
   | TierTwoUnreachableUnderLaw { minimum_clock: Hertz, power_at_minimum: Watt }
@@ -444,7 +456,7 @@ type ClockLaw = BoundLaw | ExpectedLaw
 fn power_under(reading: CpuPowerReading, law: ClockLaw) -> Watt? {
   match reading {
     CpuPowerDerived { watts: w, standing: _ } => Present { value: w }
-    CpuPowerScaledToClock { bound: b, expected: x, ceiling: _, design_standing: _, law_standing: _ } =>
+    CpuPowerScaledToClock { bound: b, expected: x, ceiling: _, anchor_standing: _, law_standing: _ } =>
       match law {
         BoundLaw => Present { value: b }
         ExpectedLaw => Present { value: x }
@@ -454,7 +466,7 @@ fn power_under(reading: CpuPowerReading, law: ClockLaw) -> Watt? {
 }
 
 fn highest_clock_within(cpu: CpuModelCatalogRow, floor_mhz: Nat, at_mhz: Nat, carried: Watt, law: ClockLaw) -> ClockUnderLaw {
-  let power = power_under(reading: cpu_power_at_clock_ceiling(cpu: cpu, ceiling: hertz(count: at_mhz * 1000000), cap: Absent), law: law)
+  let power = power_under(reading: cpu_heat_at_clock(cpu: cpu, ceiling: hertz(count: at_mhz * 1000000)), law: law)
   let fits = match power {
     Absent => false
     Present { value: p } => watt_count(w: p) <= watt_count(w: carried)
@@ -486,7 +498,9 @@ type CpuClockCapRefusal
   | CapClockFloorUnread { cpu_model: NonEmptyStr }
 
 type CpuClockCap
-  = CpuClockCapDerived { duty: Percent, carried: Watt, bound: ClockUnderLaw, expected: ClockUnderLaw }
+  // `selected` is the expected law's answer, and the cap the policy wants; `bound_evidence` is the bound law's
+  // answer at the same duty, reported so the distance between the two stays visible.
+  = CpuClockCapDerived { duty: Percent, carried: Watt, selected: ClockUnderLaw, bound_evidence: ClockUnderLaw }
   // A reading on the host replaces both laws: it holds when the measured package power fits what the cooler
   // carries at the quiet duty, at the ceiling the reading was taken under.
   | CpuClockCapMeasured { duty: Percent, carried: Watt, reading: CpuPackagePowerAtCeilingReading, holds: Bool }
@@ -557,8 +571,8 @@ fn clock_cap_for(subject: HostCpuCoolingSubject, cpu_ceiling: FanGroupCeiling) -
                       CpuClockCapDerived {
                         duty: duty,
                         carried: carried,
-                        bound: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: BoundLaw),
-                        expected: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: ExpectedLaw),
+                        selected: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: ExpectedLaw),
+                        bound_evidence: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: BoundLaw),
                       }
                     }
                   }
@@ -612,10 +626,12 @@ fn point(duty: Nat, speed: Nat) -> FanPublishedOperatingPoint {
 // 2000 rpm at full duty; held at 30 % of full below 30 % duty, linear above. Priced by frame size alone.
 data rosewill_stock_curve_obligation: NonEmptyStr = "generic case-fan speeds assumed (120 mm 1200 rpm, 80 mm 2000 rpm at full; 30 % of full at and below 30 % duty): read the fans' labels on srv1 or srv2, or their tach at 30 % and 100 % duty"
 
+data generic_120_mm_case_fan_points: List<FanPublishedOperatingPoint> = [point(duty: 30, speed: 360), point(duty: 100, speed: 1200)]
+
 data rosewill_r4000u_stock_fans: FanGroupMembers = FanGroupMembersDeclared { members: [
   FanGroupMember {
     fan_count: 2,
-    curve: DutySpeedAssumed { points: [point(duty: 30, speed: 360), point(duty: 100, speed: 1200)], read_obligation: rosewill_stock_curve_obligation },
+    curve: DutySpeedAssumed { points: generic_120_mm_case_fan_points, read_obligation: rosewill_stock_curve_obligation },
     evidence: FanFrameSizeOnly { frame: millimeter(count: 120) },
   },
   FanGroupMember {
@@ -624,6 +640,22 @@ data rosewill_r4000u_stock_fans: FanGroupMembers = FanGroupMembersDeclared { mem
     evidence: FanFrameSizeOnly { frame: millimeter(count: 80) },
   },
 ] }
+
+// A CHASSIS WHOSE FANS NOBODY HAS NAMED is priced as three generic 120 mm case fans on the same assumed curve as
+// the Rosewill's 120 mm pair (operator 2026-12-06, the srv1/srv2 rule: "assume generic of those sizes"). Three is
+// the usual front fan wall of a 2U-4U case; the size and the count are both bets, and the row says so.
+fn generic_case_fans(read_obligation: NonEmptyStr) -> FanGroupMembers {
+  FanGroupMembersAssumed {
+    members: [
+      FanGroupMember {
+        fan_count: 3,
+        curve: DutySpeedAssumed { points: generic_120_mm_case_fan_points, read_obligation: read_obligation },
+        evidence: FanFrameSizeOnly { frame: millimeter(count: 120) },
+      },
+    ],
+    read_obligation: read_obligation,
+  }
+}
 
 // srv3's and srv4's three chassis fans are ARCTIC P8 PWM PST (gunbc.fleet.fleet_fan_wiring chassis_bay_wiring_2u,
 // operator-declared), one per header.
@@ -676,7 +708,7 @@ data fleet_fan_shapes: List<HostFanShape> = [
     host: operator_host_srv14,
     cpu_headers: ["FAN1"],
     chassis_headers: ["FAN2", "FAN3", "FAN4"],
-    chassis: FanGroupMembersUnread { read_obligation: "butch's chassis fans have no model or count on record: the operator can name them (gunbc.fleet.fleet_fan_wiring has the headers, not the fans)" },
+    chassis: generic_case_fans(read_obligation: "butch's chassis fans are assumed to be three generic 120 mm case fans: the operator can name them (gunbc.fleet.fleet_fan_wiring has the headers, not the fans)"),
     accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
@@ -684,7 +716,7 @@ data fleet_fan_shapes: List<HostFanShape> = [
     host: operator_host_srv15,
     cpu_headers: [],
     chassis_headers: [],
-    chassis: FanGroupMembersUnread { read_obligation: "bobo's chassis fans and its fan headers have never been read: the operator can name the fans, and a BMC read once it is on the network gives the headers" },
+    chassis: generic_case_fans(read_obligation: "bobo's chassis fans are assumed to be three generic 120 mm case fans, and its fan headers have never been read: the operator can name the fans, and a BMC read once it is on the network gives the headers"),
     accelerators: NoPassiveAcceleratorInZone,
     calibration: ShapeUncalibrated,
   },
@@ -700,7 +732,7 @@ data fleet_fan_shapes: List<HostFanShape> = [
     host: operator_host_e2d4b7,
     cpu_headers: [],
     chassis_headers: [],
-    chassis: FanGroupMembersUnread { read_obligation: "ken's chassis fans have no model or count on record: the operator can name them" },
+    chassis: generic_case_fans(read_obligation: "ken's chassis fans are assumed to be three generic 120 mm case fans: the operator can name them"),
     accelerators: PassiveAcceleratorsInZone { cards: "three NVIDIA T10 (passive)" },
     calibration: ShapeUncalibrated,
   },
@@ -708,7 +740,7 @@ data fleet_fan_shapes: List<HostFanShape> = [
     host: operator_host_ba61f9,
     cpu_headers: [],
     chassis_headers: [],
-    chassis: FanGroupMembersUnread { read_obligation: "john's chassis fans have no model or count on record: the operator can name them" },
+    chassis: generic_case_fans(read_obligation: "john's chassis fans are assumed to be three generic 120 mm case fans: the operator can name them"),
     accelerators: PassiveAcceleratorsInZone { cards: "NVIDIA P100, V100 and M40 (passive)" },
     calibration: ShapeUncalibrated,
   },
@@ -861,6 +893,38 @@ fn host_fan_group_duties(host: HostIdentity) -> FanGroupDuties? {
       }
   }
 }
+
+// THE CLOCK CAP THE POLICY WANTS FOR A HOST: the expected law's step, or none where the cap refused or a reading
+// replaced the law and does not hold.
+fn host_selected_clock_cap(host: HostIdentity) -> Hertz? {
+  match host_fan_tier_policy(host: host) {
+    Absent => Absent
+    Present { value: p } =>
+      match p.clock_cap {
+        CpuClockCapDerived { duty: _, carried: _, selected: ClockFitsUnderLaw { clock, power: _ }, bound_evidence: _ } => Present { value: clock }
+        CpuClockCapMeasured { duty: _, carried: _, reading: r, holds: h } => if h { Present { value: r.ceiling } } else { Absent }
+        _ => Absent
+      }
+  }
+}
+
+// THE SELECTED CAP HAS NO DESIRED-STATE ROUTE YET, AND gunbc.fleet.cpu_freq_cap_boot_state IS NOT ONE.
+//
+// That module's rows look like the natural home and are the wrong one. Each row records a ceiling the operator
+// APPLIED by hand and the standing a host READ showed afterwards (its own header: "a ceiling the operator applied
+// by hand is recorded, not reproduced"; a pusher "must push what `standing` answers, never what was merely
+// applied"). Deriving those rows from this policy would write a wanted figure into an observation record -- the
+// same row would then say both "what we want" and "what a host was read under", which is the meaning fork the
+// record exists to prevent. It would also close an import cycle: the heat-rejection fold reads those rows for a
+// host's current ceiling (gunbc.fleet.fleet_cpu_heat_rejection host_clock_ceiling), and this policy reads that
+// fold. So the rows stay what they are -- srv1/srv2 under the operator's 2.0 GHz ruling (their NH-D9 is unrated,
+// so this policy selects nothing for them), and srv3/srv4 at 2.0 GHz until someone applies the policy's figure
+// and a read lands it -- and the selected cap is desired state with no writer.
+//
+// TRIGGER, stated as the CAPABILITY: the CPU-scaling convergence leg that gunbc.plans.fleet_hardware_fact_consumption
+// names as unstarted -- a write of a host's ceiling with a readback that lands in a cpu_freq_cap_boot_state row --
+// reading host_selected_clock_cap as its desired figure.
+data cpu_clock_cap_desired_state_frontier: DissolutionCondition = unbound_dissolution(description: "dissolves when a CPU-scaling convergence leg writes a host's clock ceiling and reads it back into a gunbc.fleet.cpu_freq_cap_boot_state row, taking gunbc.fleet.fleet_fan_tier_policy host_selected_clock_cap as the desired figure; deriving the boot-state rows themselves from the policy would fork an observation record into a desired one and is not the route")
 
 // THE H11 HOSTS HAVE NO DESIRED-STATE HOME TO WRITE THEIR DUTIES INTO. dan's, ken's and john's rows above are the
 // input the Supermicro H11 actuation needs -- per-zone duties, and the passive cards that make the chassis zone's
