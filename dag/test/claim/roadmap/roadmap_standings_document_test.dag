@@ -9,10 +9,11 @@ module test.claim.roadmap.roadmap_standings_document_test
 // and a refusal carries its step and reason and no standings list at all, so it can never be read
 // as an empty roadmap. The surface's kind decodes from its stored key and names its route. Each row's
 // issue_page is the issue route's own predicate over the plan: a declared node the plan leaves out
-// (accepted or withheld) is listed with issue_page false, a node only the plan carries is listed
-// with issue_page true, and a refused plan claims no page for any row.
+// (accepted or withheld) is listed with issue_page false, and a node only the plan carries is listed
+// with issue_page true. A refused plan is not a plan with no nodes: the served surface refuses the
+// whole document at step "plan" (503) rather than listing every row with issue_page false.
 
-import std.types { String, Bool, List, NonEmptyStr }
+import std.types { String, Bool, List, NonEmptyStr, FilePath }
 import gunbc.roadmap.roadmap_model { RoadmapNode, section_group }
 import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
 import gunbc.roadmap.roadmap_authority {
@@ -31,7 +32,12 @@ import std.content_hash { Fnv1a64Structural }
 import gunbc.roadmap.roadmap_served_observation {
   served_observation_kind_of_key, served_observation_kind_key, served_observation_kind_url_path,
   ServedObservationKindDecoded, ServedObservationKindUnknown, StandingsJson,
+  served_observation_standings_surface_for_instance,
 }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.deployment_risk { deployment_id }
+import extdeps.languages.json.emit { serialize_json }
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, JsonString, JsonArray, JsonObject, JsonBool, JsonNull, JsonNumber }
 
 fn declared_pair() -> List<RoadmapNode> {
@@ -172,9 +178,39 @@ test fn witness_standings_issue_page_is_the_plans_not_the_declarations() -> Bool
     && (match rows.skip(n: 2).first() { Present { value: r } => r.node == "2-scm-pijul-upstream-model"  Absent => false })
 }
 
-test fn witness_standings_refused_plan_claims_no_issue_page() -> Bool {
-  let rows = roadmap_standings_document_rows(declared: declared_pair(), rows: [forked_row(node: "2-scm-git-upstream-model")], plan: plan_refused())
-  count(rows) == 2 && all(rows, r => !r.issue_page)
+// An instance rooted where nothing exists: the refused-plan arm reads nothing, so the witness touches
+// no host state. Under the old surface the refused plan fell through to the log read, which answered
+// some other step (or 200 with every issue_page false), so the exact-body comparison goes red.
+fn witness_instance() -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "standings-plan-witness" as NonEmptyStr),
+    instance_id: "standings-plan-witness" as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: "/nonexistent/gunbc-standings-plan-witness" as FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18099,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+test fn witness_standings_refused_plan_refuses_the_document_at_plan() -> Bool {
+  match git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") {
+    Present { value: oid } => {
+      let observed_at = "2026-12-06T01:49:49Z"
+      let surface = served_observation_standings_surface_for_instance(
+        instance: witness_instance(),
+        plan: plan_refused(),
+        observed_at: observed_at,
+        identity: ServedReleaseIdentity { revision: oid, surface: Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as NonEmptyStr } },
+      )
+      surface.status == 503
+        && served_observation_kind_key(kind: surface.kind) == served_observation_kind_key(kind: StandingsJson)
+        && surface.body == serialize_json(v: roadmap_standings_document_refusal_json(observed_at: observed_at, step: "plan", reason: "plan refused in the witness"))
+    }
+    Absent => false
+  }
 }
 
 test fn witness_standings_refusal_is_located_and_has_no_standings() -> Bool {
