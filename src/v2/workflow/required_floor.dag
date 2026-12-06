@@ -857,13 +857,23 @@ fn required_gate_authored_modules() -> List<String> {
     // witness_module_absent_from_the_executed_set running backwards. Admission was withheld until the
     // module was green BY EXECUTION at the commit its fix PR #17456 landed with, its run cited in the
     // enrolment PR body (cite the run, never transcribe its output -- the numbers are re-derivable from
-    // the producer). This row is what makes the missing-arm half of gunbc.recurring_failure_mode
-    // qualified_constructor_arm_binds_the_scrutinee_variant_under_a_foreign_prefix a DECIDING watch
-    // rather than resident-but-unread: a qualified pattern constructor whose prefix-coproduct does not
-    // declare the scrutinee's variant refuses with VariantNotFound, keyed on declaration identity, never
-    // leaf name. The row is enrolled for that measured half only -- the same row's next-rung trigger
-    // remains the resolver-side kind/owner check, which no witness here watches. If a neighbour of this
-    // path needs the gate, it earns its own row, for the same reason.
+    // the producer). WHAT THE WITNESS WATCHES, stated at the grain the code keeps: after a qualified
+    // constructor resolves to an existing variant of a coproduct, #17456 refuses it when its final variant
+    // name is absent from the expanded coproduct scrutinee. That membership check remains LEAF-BASED --
+    // find_variant_child_keyed keys both sides through variant_pattern_coverage_key, which keeps only the
+    // final segment -- and separately, the optional branch identifies the canonical std.optional.Optional
+    // BY DECLARATION (constructor_owner_is_std_optional through symbol_index_lookup) and repairs the
+    // qualified Optional patterns. Wrong-kind heads and same-name foreign constructors remain open, so the
+    // row enrols the measured half only: the same row's next-rung trigger remains the resolver-side
+    // kind/owner check, which no witness here watches.
+    //
+    // THIS ADDS THE WITNESS TO THE AUTHORED-MODULE ROSTER. Its manual wet execution is pinned to #17456's
+    // landed commit. Required-path execution remains withdrawn under gunbc.rung_drop
+    // v1_required_lanes_withdrawn; this enrollment does not restore that execution. The annotation above
+    // this row -- ENROLLED, NOT EXECUTED -- applies here exactly as it does to its neighbours: a row makes
+    // a module part of the required floor's selected subject, and no lane on the required path evaluates
+    // it, so nothing here claims a floor verdict for these claims. If a neighbour of this path needs the
+    // roster, it earns its own row, for the same reason.
     "test.claim.pattern_constructor_belongs_to_scrutinee_witness",
   ]
 }
