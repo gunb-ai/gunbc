@@ -34,9 +34,9 @@ module v2.test.claim.compiler.collection_roster_named_identity
 
 import std.types { Bool, Int, List, String }
 import std.algebra { Cons, Empty }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.optional { Absent, Optional, Present }
-import extdeps.filesystem.filesystem_io
+import extdeps.filesystem.filesystem_io { Filesystem }
 import v2.std.diagnostic { Accepted, None, Outcome, Rejected, diagnostics_fatal_reason }
 import v2.std.node {
   Found,
@@ -54,7 +54,6 @@ import v2.compiler.tokenize { tokenize }
 import v2.compiler.parse { parse }
 import v2.compiler.normalize { normalize }
 import v2.extdeps.languages.dag { dag_language_model_surface_empty_prelude }
-import extdeps.filesystem.filesystem_io
 import v2.compiler.fold_lowering {
   CollectionRosterRow,
   RosterAuthoredStep,
@@ -63,13 +62,13 @@ import v2.compiler.fold_lowering {
   collection_roster_rows
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // ---- THE REAL std CLOSURE, READ FROM DISK ---------------------------------
 // The one authority for what std.algebra declares is the file. A restated std.algebra cannot pass here.
 
 fn crni_file_text(path: String) -> String {
-  filesystem_read(path: path).content
+  Filesystem.Read(path: path).content
 }
 
 fn crni_peer_paths() -> List<String> {
