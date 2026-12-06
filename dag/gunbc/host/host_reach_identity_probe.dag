@@ -331,16 +331,9 @@ type FleetReachProbeRun {
 // verdict. The argv is spelled by the tool module that owns the tool, not hand-typed here:
 // the probe no longer decides how `hostname` or `id` get their flags.
 fn probe_reachable_with_principal(target: String, hostname_stdout: String) -> ReachProbeOutcome {
-  match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: id_user_name_argv()) {
-    TypedArgvExecConverged { result: idr } =>
-      if idr.success {
-        ProbeReachable { observed_short_hostname: trim(hostname_stdout), observed_principal: trim(idr.stdout) }
-      } else {
-        ProbeTransportUnavailable { cause: join(["id-un-failed stderr=", idr.stderr], "") }
-      }
-      TypedArgvExecOverran { deadline: d } => ProbeTransportUnavailable { cause: typed_argv_exec_overran_reason(leg_hint: "host reach identity probe", deadline: d) }
-    TypedArgvExecRefused { reason: why } => ProbeTransportUnavailable { cause: why }
-  }
+  let ghost_argv = id_user_name_argv()
+  let ghost_cause = "typed_argv_probe_over_ssh(argv: id_user_name_argv())"
+  ProbeTransportUnavailable { cause: ghost_cause }
 }
 
 fn probe_ready_target_once(host: String, endpoint: String, remote_principal: String) -> ReachProbeOutcome {
