@@ -5,8 +5,11 @@
 // unimported and not a containment ancestor) carries a SOURCE span, so the kernel-mint pseudo-file
 // test on the authored node reads "not kernel", the guard stays armed, and
 // type_ref_measure_binding_authority returns TypeRefMeasureDisagreesWithProduction -> a blocking
-// diagnostic the leaf-name exemption used to grant. The fix checks the RESOLVED node, whose span is
-// the kernel mint, so a full path to the kernel's own home is exempt exactly as a bare kernel is.
+// diagnostic the leaf-name exemption used to grant. The fix checks the RESOLVED node with
+// resolved_reference_is_kernel_name -- the declaration-home check (the node is the kernel mint OR its
+// declaring (module_path, decl_name) is a std.kernel_spelling home) -- so a full path to the kernel's
+// own home (std.types.Bool, a CORPUS declaration with a source span, not a mint) is exempt exactly as a
+// bare kernel is, while a lookalike with no home row (v2.std.text.String) still runs the measure.
 //
 // The census route (compile_dag_diagnostic_census) arms type_ref_hit_ne_bind_measure_active for the
 // nested compile (see gunbc.compile_diagnostic_census: "the census compiles a synthetic single-module
@@ -29,7 +32,7 @@ const KERNEL_HOME_PATH: &str =
 const BARE_KERNEL: &str = "module probe_bare_kernel\nfn keep(v: Bool) -> Bool { v }\n";
 // (3) foreign leaf-Bool, unimported. Must KEEP reporting the disagreement before AND after the fix:
 // a match on the last segment alone must never make it the kernel Bool.
-const FOREIGN_LEAF_BOOL: &str = "module probe_foreign_leaf_bool\nfn keep(v: test.fixture.measure_kernel_home.foreign_bool.Bool) -> test.fixture.measure_kernel_home.foreign_bool.Bool { v }\n";
+const FOREIGN_LEAF_BOOL: &str = "module probe_foreign_leaf_bool\nfn keep(v: test.fixture.kernel_home_foreign_bool.Bool) -> test.fixture.kernel_home_foreign_bool.Bool { v }\n";
 // (4) qualified lookalike String (kernel String is v2.std.node.String / std.host_text.HostText, NOT
 // v2.std.text.String): a full path to a NON-kernel declaration of the same leaf must NOT be exempt.
 // std.host_text.HostText is the kernel String home, so that one is exempt (control 5).

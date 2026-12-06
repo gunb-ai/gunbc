@@ -12,6 +12,7 @@ import gunbc.roadmap.roadmap_event_carrier {
   CarrierExecOk, CarrierExecFailed, SnapshotNotOpened, SnapshotClosed, SnapshotCloseFailed,
   carrier_snapshot_close_of, carrier_snapshot_close_failure, carrier_snapshot_close_failures, carrier_report_with_snapshot_close,
   roadmap_event_parent_admitted,
+  roadmap_event_snapshot_namespace, roadmap_event_snapshot_template, roadmap_event_snapshot_path_is_private,
 }
 import gunbc.roadmap.roadmap_event_log { Progress, roadmap_history_unordered_reason }
 import gunbc.roadmap.roadmap_event_cli { roadmap_event_record_exit, roadmap_event_record_unordered_refusal }
@@ -183,4 +184,23 @@ test fn an_append_is_refused_on_a_history_the_order_authority_cannot_order() -> 
     Absent => false
   }
   linear_admits && linear_is_ordered && stale_refused && incomplete_refused && forked_refused && refusal_says_why
+}
+
+// THE SHAPE PREDICATE IS BONDED TO THE PRODUCER (witness_one_interface pairing). roadmap_event_snapshot_
+// path_is_private is what the convergence transition guard reads to tell a carrier snapshot from a
+// linked worktree holding someone's work, so it is checked against the carrier's OWN output, not a
+// hand-typed literal: roadmap_event_snapshot_template(layout) is exactly the namespace plus mktemp's
+// placeholder run, the shape roadmap_event_private_snapshot creates. If the namespace producer or the
+// placeholder ever drifts out of what the predicate accepts, this goes red. A co-resident instance's
+// snapshot (another namespace, same shape) is private too, and a path that only begins with the stem,
+// or carries one more segment, is not.
+test fn roadmap_snapshot_shape_predicate_is_bonded_to_the_producer() -> Bool {
+  let blue = roadmap_event_carrier_layout(repo_root: "/srv/gunbc" as FilePath, instance_root: "/srv/blue" as FilePath, git_program: "/usr/bin/git", directory_program: "/usr/bin/install")
+  let green = roadmap_event_carrier_layout(repo_root: "/srv/gunbc" as FilePath, instance_root: "/srv/green" as FilePath, git_program: "/usr/bin/git", directory_program: "/usr/bin/install")
+  roadmap_event_snapshot_path_is_private(path: roadmap_event_snapshot_template(layout: blue) as String)
+    && roadmap_event_snapshot_path_is_private(path: roadmap_event_snapshot_template(layout: green) as String)
+    && roadmap_event_snapshot_path_is_private(path: concat(roadmap_event_snapshot_namespace(layout: blue), "aB3dE5fG7h"))
+    && !roadmap_event_snapshot_path_is_private(path: concat(roadmap_event_snapshot_namespace(layout: blue), "aB3dE5fG7h.kept-by-hand"))
+    && !roadmap_event_snapshot_path_is_private(path: concat(roadmap_event_snapshot_namespace(layout: blue), "short"))
+    && !roadmap_event_snapshot_path_is_private(path: "/tmp/gunbc-roadmap-event-snapshot.")
 }

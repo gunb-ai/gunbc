@@ -41,6 +41,8 @@ import gunbc.compute.restricted_compile_units {
 import gunbc.compute.restricted_compile_capacity {
   RestrictedCompileLimits, restricted_compile_concurrency_of, RestrictedCompileConcurrency, restricted_compile_slice_bounds, restricted_compile_cpu_budget_for,
   restricted_compile_request_footprint, restricted_compile_user_slice_memory, restricted_compile_approved_limits,
+  RestrictedCompileMemoryLimit, restricted_compile_memory_bytes, restricted_compile_memory_granule_bytes,
+  restricted_compile_memory_limit_for_peak, restricted_compile_measured_memory_peak,
 }
 import gunbc.compute.restricted_compile_source {
   restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused,
@@ -334,7 +336,7 @@ test fn a_command_word_systemd_would_reinterpret_refuses() -> Bool {
 
 test fn w_unit_start_checks_read_slice_limits() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let lower = RestrictedCompileLimits { memory: byte_size(count: 1073741824), cpu: max.cpu, tasks: 100, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
+  let lower = RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 16384 }, cpu: max.cpu, tasks: 100, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
   let service = w_unit_text(units: w_units(limits: lower), name: restricted_compile_service_template_name)
   let around_unpack = split(s: service, delimiter: "\nExecStart=/usr/bin/tar")
   let before = match around_unpack |> first { Present { value: b } => b  Absent => "" }
@@ -349,7 +351,7 @@ test fn w_unit_start_checks_read_slice_limits() -> Bool {
 
 test fn w_limits_above_maximum_refuse() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let more_memory = RestrictedCompileLimits { memory: byte_size(count: byte_size_count(b: max.memory) + 1), cpu: max.cpu, tasks: max.tasks, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
+  let more_memory = RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: max.memory.granules + 1 }, cpu: max.cpu, tasks: max.tasks, command_seconds: max.command_seconds, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
   let no_time = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, command_seconds: 0, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
   restricted_compile_limits_within_maximums(limits: max)
     && max.command_seconds == 2320 && max.stop_seconds == 90 && hardware_thread_count_value(t: max.cpu) == 72
@@ -609,14 +611,43 @@ data w_pool_192gib: ByteSize = byte_size(count: 206158430208)
 fn w_approved() -> RestrictedCompileLimits {
   match restricted_compile_approved_limits {
     Present { value: l } => l
-    Absent => RestrictedCompileLimits { memory: byte_size(count: 0), cpu: hardware_thread_count(count: 0), tasks: 0, command_seconds: 0, stop_seconds: 0, output_bytes: 0, free_disk_floor: byte_size(count: 0) }
+    Absent => RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 0 }, cpu: hardware_thread_count(count: 0), tasks: 0, command_seconds: 0, stop_seconds: 0, output_bytes: 0, free_disk_floor: byte_size(count: 0) }
   }
 }
 data w_serving_measured: ByteSize = byte_size(count: 9649573888)
 
 // ONE BUILD'S LIMITS AS A SUPPLIED VALUE: 6 GiB, 8 threads.
 fn w_limits_6gib() -> RestrictedCompileLimits {
-  RestrictedCompileLimits { memory: byte_size(count: 6442450944), cpu: hardware_thread_count(count: 8), tasks: 42, command_seconds: 707, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) }
+  RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 98304 }, cpu: hardware_thread_count(count: 8), tasks: 42, command_seconds: 707, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) }
+}
+
+// THE MEMORY LIMIT IS WHOLE 64 KiB GRANULES, ROUNDED UP BY THE FORMULA (gunbc.design_ruling
+// page_aligned_restricted_compile_memory_operator_approved_2026_12_06). The kernel stores a memory limit in
+// whole pages, so a limit that is not whole granules would be installed as a different number than the unit
+// declares and its start step reads back. GREEN: the approved row is the formula over the measured peak,
+// 80,961 granules, 5,305,860,096 bytes, and the rendered unit and the slice readback carry that number.
+// RED: the unrounded product, 5,305,850,880 -- the value the row held before -- is not the row's bytes and is
+// rendered nowhere; a formula that truncated instead of rounding up would give 80,960 granules and red the
+// one-byte-over control. The carrier has no byte field, so no row can spell it at all. CONTROL: a product
+// that is already whole granules is not rounded further, and one byte more of peak asks for the next granule.
+test fn the_memory_limit_is_whole_granules_rounded_up() -> Bool {
+  let approved = w_approved()
+  let bytes = byte_size_count(b: restricted_compile_memory_bytes(memory: approved.memory))
+  let service = w_unit_text(units: w_units_for(limits: approved, slots: 1), name: restricted_compile_service_template_name)
+  // 4,244,635,648 bytes times 1.25 is 5,305,794,560, exactly 80,960 granules.
+  let exact = restricted_compile_memory_limit_for_peak(peak: byte_size(count: 4244635648))
+  let one_over = restricted_compile_memory_limit_for_peak(peak: byte_size(count: 4244635649))
+  approved.memory.granules == 80961 && bytes == 5305860096
+    && approved.memory.granules == restricted_compile_memory_limit_for_peak(peak: restricted_compile_measured_memory_peak).granules
+    && bytes % restricted_compile_memory_granule_bytes == 0
+    && w_has_line(text: service, line: "MemoryMax=5305860096")
+    && w_has_line(text: service, line: "ExecStartPre=/usr/bin/grep -q -x -E 5305860096 /sys/fs/cgroup/gunbcbuild.slice/memory.max")
+    // RED: the unaligned value
+    && bytes != 5305850880
+    && !w_has_line(text: service, line: "MemoryMax=5305850880")
+    && !w_has_line(text: service, line: "ExecStartPre=/usr/bin/grep -q -x -E 5305850880 /sys/fs/cgroup/gunbcbuild.slice/memory.max")
+    // CONTROL
+    && exact.granules == 80960 && one_over.granules == 80961
 }
 
 // THE COUNT UNDER THE APPROVED ROW: what every host-row claim below must reach by its real route.
@@ -640,19 +671,31 @@ test fn the_count_is_the_smaller_of_the_memory_and_cpu_fits() -> Bool {
     && wide.slots == 12 && small.slots == 1 && tiny.slots == 0
 }
 
+// ONE HOST'S WHOLE DERIVATION, read through the host's own rows (gunbc.compute.host_capacity
+// restricted_compile_concurrency_for_host): the count and both fits and the footprint they divide by.
+fn w_host_derivation_is(host: HostIdentity, slots: Nat, memory_fit: Nat, cpu_fit: Nat, footprint: Nat) -> Bool {
+  match restricted_compile_concurrency_for_host(host: host) {
+    Absent => false
+    Present { value: c } => c.slots == slots && c.memory_fit == memory_fit && c.cpu_fit == cpu_fit && byte_size_count(b: c.footprint) == footprint
+  }
+}
+
 // THE HOST'S OWN ROWS REACH THE SAME DERIVATION (the pairing obligation): butch's ruled pool, its measured
 // serving residency and its surveyed threads give the supplied values above, so the count every consumer
 // reads -- the ledger's seats, the socket, both slices -- is the derivation's under the approved row, by its
-// real route. Under the provisional measurement row (16 GiB a build, gunbc.design_ruling
-// restricted_compile_provisional_measurement_limits_2026_12_05) a request's footprint is 27,238,875,131
-// bytes, memory fits 7 and CPU 8, so butch runs 7 at once for the measurement.
+// real route. Under the final limits at 8 jobs (5,305,860,096 bytes a build, gunbc.design_ruling
+// restricted_compile_final_limits_at_eight_jobs_operator_approved_2026_12_06, rounded up to whole granules by
+// page_aligned_restricted_compile_memory_operator_approved_2026_12_06) a request's footprint is
+// 15,364,866,043 bytes, memory fits 13 and CPU 8, so butch runs 8 at once, bound by CPU.
 test fn butchs_rows_reach_the_derivation() -> Bool {
   byte_size_count(b: host_build_pool_reservation(host: operator_host_srv14)) == byte_size_count(b: w_pool_192gib)
     && byte_size_count(b: serving_child_residency(host: operator_host_srv14)) == byte_size_count(b: w_serving_measured)
     && (match restricted_compile_cpu_budget_for(host: operator_host_srv14) { Present { value: t } => hardware_thread_count_value(t: t) == 72  Absent => false })
     && restricted_compile_slots_for_host(host: operator_host_srv14) == w_concurrency(pool: w_pool_192gib, threads: 72).slots
-    && byte_size_count(b: w_concurrency(pool: w_pool_192gib, threads: 72).footprint) == 27238875131
-    && w_concurrency(pool: w_pool_192gib, threads: 72).memory_fit == 7 && w_concurrency(pool: w_pool_192gib, threads: 72).slots == 7
+    && byte_size_count(b: w_concurrency(pool: w_pool_192gib, threads: 72).footprint) == 15364866043
+    && w_concurrency(pool: w_pool_192gib, threads: 72).memory_fit == 13 && w_concurrency(pool: w_pool_192gib, threads: 72).cpu_fit == 8
+    && w_concurrency(pool: w_pool_192gib, threads: 72).slots == 8
+    && w_host_derivation_is(host: operator_host_srv14, slots: 8, memory_fit: 13, cpu_fit: 8, footprint: 15364866043)
     && build_pool_ruled_seat_count_for_host(host: operator_host_srv14) == Present { value: restricted_compile_slots_for_host(host: operator_host_srv14) }
 }
 
@@ -660,8 +703,8 @@ test fn butchs_rows_reach_the_derivation() -> Bool {
 // (gunbc.design_ruling remote_build_srv3_srv4_pool_sizes_kept_for_restricted_compile_operator_approved_2026_12_04):
 // one fleet seat priced at the engine bound plus the census headroom, 30,903,699,861 bytes. Its serving residency
 // is butch's measured read, borrowed until srv4's own (gunbc.live_deploy.serving_child_observations
-// serving_child_host_overrides). Memory fits 1 (30,474,203,131 bytes of room over a 27,238,875,131-byte
-// footprint under the provisional measurement row, 16,501,456,891 under 6 GiB a build), CPU fits 13 (128
+// serving_child_host_overrides). Memory fits 1 (30,474,203,131 bytes of room over a 15,364,866,043-byte
+// footprint under the final limits at 8 jobs, 16,501,456,891 under 6 GiB a build), CPU fits 13 (128
 // threads less 8 held back, over 9 a request), so the count is 1 -- the one the ruling expected, under either
 // row. RED, both directions the pool could drift, read at 6 GiB a build (supplied, so the drift stays visible
 // whatever the approved row): priced at the 6 GiB engine bound instead of the borrowed read the same pool would
@@ -680,6 +723,7 @@ test fn srv4s_rows_reach_one_build_at_once_in_its_kept_pool() -> Bool {
     && c.memory_fit == 1 && c.cpu_fit == 13 && c.slots == 1
     && at_6gib.memory_fit == 1 && at_6gib.slots == 1
     && restricted_compile_slots_for_host(host: operator_host_srv4) == 1
+    && w_host_derivation_is(host: operator_host_srv4, slots: 1, memory_fit: 1, cpu_fit: 13, footprint: 15364866043)
     && build_pool_ruled_seat_count_for_host(host: operator_host_srv4) == Present { value: 1 }
     && at_engine_bound.slots == 2
     && repriced.slots == 2
@@ -712,8 +756,8 @@ test fn the_ledger_admits_the_count_and_refuses_one_more() -> Bool {
     HostCapacityHomeUnknown { host: _ } => false
     HostCapacityHomeFound { home } => {
       let ledger = pool_of(identity: "w-restricted-build-pool" as NonEmptyStr, ceiling: host_capacity_pool_appropriation_carrier(home: home, pool: ComputeBuildPool), replenishment: NoReplenishment, release_law: FencedResource)
-      // 7 under the provisional measurement row (butchs_rows_reach_the_derivation); 8 at 6 GiB a build.
-      slots == 7
+      // 8 under the final limits at 8 jobs, bound by CPU (butchs_rows_reach_the_derivation).
+      slots == 8
         && byte_size_count(b: host_capacity_build_seat(host: operator_host_srv14)) == byte_size_count(b: restricted_compile_request_footprint(limits: w_approved(), serving_residency: w_serving_measured))
         && kibibyte_count(k: host_capacity_pool_appropriation_carrier(home: home, pool: ComputeBuildPool)) == kibibyte_count(k: seat) * slots
         && w_ledger_after(pool: ledger, amount: seat, n: slots) != none
@@ -733,13 +777,13 @@ test fn the_units_carry_the_count_of_builds_at_once() -> Bool {
   let slice = restricted_compile_slice_bounds(limits: limits, slots: 8)
   count(units) == 3
     && w_has_line(text: socket, line: "MaxConnections=8") && !w_has_line(text: socket, line: "MaxConnections=1")
-    && byte_size_count(b: slice.memory) == byte_size_count(b: limits.memory) * 8
+    && byte_size_count(b: slice.memory) == byte_size_count(b: restricted_compile_memory_bytes(memory: limits.memory)) * 8
     && hardware_thread_count_value(t: slice.cpu) == hardware_thread_count_value(t: limits.cpu) * 8
     && slice.tasks == limits.tasks * 8
     && w_has_line(text: service, line: join(["ExecStartPre=/usr/bin/grep -q -x -E ", to_string(value: byte_size_count(b: slice.memory)), " /sys/fs/cgroup/gunbcbuild.slice/memory.max"], ""))
     && w_has_line(text: service, line: join(["ExecStartPre=/usr/bin/grep -q -x -E ", to_string(value: slice.tasks), " /sys/fs/cgroup/gunbcbuild.slice/pids.max"], ""))
     // Each unit keeps one build's own limits.
-    && w_has_line(text: service, line: join(["MemoryMax=", to_string(value: byte_size_count(b: limits.memory))], ""))
+    && w_has_line(text: service, line: join(["MemoryMax=", to_string(value: byte_size_count(b: restricted_compile_memory_bytes(memory: limits.memory)))], ""))
     && (match restricted_compile_unit_texts(bundle: w_bundle, limits: limits, slots: 0) { RestrictedCompileUnitsRefused { reason: _ } => true  RestrictedCompileUnitsRendered { units: _ } => false })
     && w_has_line(text: w_unit_text(units: w_units_for(limits: limits, slots: 1), name: restricted_compile_socket_unit_name), line: "MaxConnections=1")
 }

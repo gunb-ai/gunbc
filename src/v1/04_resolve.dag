@@ -329,7 +329,10 @@ fn preserve_nominal_brand_on_resolve(
   if brand_name != "" && brand_name != authored_name_at(source_indices: source_indices, node: structural)
     && !is_declared_container_alias_spelling(name: brand_name)
     && (!is_transparent_primitive_alias_rhs(structural: structural, source_indices: source_indices)
-      || resolved_reference_is_kernel_name(node: brand_decl, name: qualified_last_segment(name: brand_name))) {
+      // SCALAR POPULATION, ASKED BY IDENTITY (P2, msg_04546a1e): the carve-out below fired for the eight
+      // scalars via is_kernel_type; keep that population and add identity so a lookalike is not branded.
+      || (is_kernel_type(name: qualified_last_segment(name: brand_name))
+        && resolved_reference_is_kernel_name(node: brand_decl, name: qualified_last_segment(name: brand_name)))) {
     with_authored_identity(identity: identity, structural: structural)
   } else { preserve_outer_optional_cardinality(outer: identity, inner: structural) }
 }
@@ -395,7 +398,10 @@ fn expand_nominal_alias_rhs_by_name(n: Node, env: TypeEnv, module_name: String) 
       if brand != "" && brand != authored_name_at(source_indices: source_indices, node: structural)
         && !is_declared_container_alias_spelling(name: brand)
         && (!is_transparent_primitive_alias_rhs(structural: structural, source_indices: source_indices)
-          || resolved_reference_is_kernel_name(node: resolved, name: qualified_last_segment(name: brand))) {
+          // SCALAR POPULATION, ASKED BY IDENTITY (P2, msg_04546a1e): same as the brand site above -- keep
+          // is_kernel_type's eight-scalar population and add identity so a lookalike is not branded.
+          || (is_kernel_type(name: qualified_last_segment(name: brand))
+            && resolved_reference_is_kernel_name(node: resolved, name: qualified_last_segment(name: brand)))) {
         with_authored_identity(identity: n, structural: structural)
       } else if resolved.connective == NoConnective && resolved.children |> count == 0 && resolved.inferred != none {
         match resolved.inferred {
@@ -868,6 +874,13 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
           let measure_refusal = if masked
             && type_ref_hit_ne_bind_measure_active()
             && is_kernel_type(name: type_name) == false
+            // SITE 5 population (audit, msg_04546a1e): the old leaf authority here was is_kernel_type on
+            // the full name AND the last segment (eight scalars, by spelling). The question this site asks
+            // is not "is it a scalar" but "is this a genuine reference to the kernel's <name>" -- a genuine
+            // kernel reference must be exempt from the binding measure regardless of scalar-or-container, so
+            // this reads the kernel_spelling home (resolved_reference_is_kernel_name: mint OR home), which
+            // is intentionally the 15 kernel homes by IDENTITY. It is lookalike-safe: v2.std.text.String
+            // (FreeMonoid, no home row) still fails this and runs the measure. Accepted in the side chat.
             && resolved_reference_is_kernel_name(node: final_resolved, name: qualified_last_segment(name: type_name)) == false {
             match type_ref_measure_binding_authority(env: env, name: type_name) {
               TypeRefMeasureBound => []

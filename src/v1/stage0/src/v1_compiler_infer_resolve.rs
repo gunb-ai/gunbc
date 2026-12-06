@@ -459,10 +459,12 @@ pub fn preserve_nominal_brand_on_resolve(
                 brand_name.clone(),
             ))
             && (!is_transparent_primitive_alias_rhs(structural.clone(), source_indices.clone())
-                || crate::v1_std_core::resolved_reference_is_kernel_name(
+                || (crate::std_types::is_kernel_type(crate::v1_std_core::qualified_last_segment(
+                    brand_name.clone(),
+                )) && crate::v1_std_core::resolved_reference_is_kernel_name(
                     brand_decl,
                     crate::v1_std_core::qualified_last_segment(brand_name.clone()),
-                )))
+                ))))
         {
             with_authored_identity(identity.clone(), structural.clone())
         } else {
@@ -582,10 +584,12 @@ pub fn expand_nominal_alias_rhs_by_name(
                     && (!is_transparent_primitive_alias_rhs(
                         structural.clone(),
                         source_indices.clone(),
-                    ) || crate::v1_std_core::resolved_reference_is_kernel_name(
+                    ) || (crate::std_types::is_kernel_type(
+                        crate::v1_std_core::qualified_last_segment(brand.clone()),
+                    ) && crate::v1_std_core::resolved_reference_is_kernel_name(
                         resolved.clone(),
                         crate::v1_std_core::qualified_last_segment(brand.clone()),
-                    )))
+                    ))))
                 {
                     with_authored_identity(n.clone(), structural.clone())
                 } else {

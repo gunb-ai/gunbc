@@ -1,0 +1,151 @@
+module test.claim.roadmap.roadmap_event_snapshot_isolation_wet_witness
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  A DEAD WORKTREE REGISTRATION IN THE SHARED REPOSITORY MUST NOT BREAK THE EVENT LOG.
+//
+//  The defect (srv1 prod, 2026-12-06): every carrier operation took its private snapshot as
+//  `git worktree add --detach --no-checkout <snapshot> HEAD` in the instance's SHARED source repository.
+//  `git worktree add` writes the registration's HEAD as the null object id before it sets the real one,
+//  and `git fetch`'s connectivity check walks every registered worktree's HEAD. A reader killed in that
+//  window left `worktrees/<name>/HEAD` naming the null id, and every fetch in the repository then refused
+//  with `fatal: bad object worktrees/<name>/HEAD ... did not send all necessary objects` -- the daily page
+//  and /standings.json refused at sync/fetch.
+//
+//  THE CLAIM, BY EXECUTION over a scratch carrier the shared fixture stands up and sweeps: append one event,
+//  plant exactly the registration prod was left with (a null-id HEAD under the shared repository's
+//  worktrees/ directory, its working tree gone), then append a second event on the first and read the log
+//  back -- per node, whole, and as the standings at the log head, the /standings.json read. Every one must
+//  succeed and every snapshot must close. RED on the worktree-registered snapshot (the second append refuses
+//  at `fetch` naming the planted HEAD); GREEN when the snapshot is a repository of its own that registers
+//  nothing in the shared one (gunbc.roadmap.roadmap_event_carrier roadmap_event_private_snapshot).
+//
+//  RUN (wet; the carrier execs git against a scratch bare origin under /tmp):
+//    gunbc test //test/claim/roadmap/roadmap_event_snapshot_isolation_wet_witness:all --wet
+// ─────────────────────────────────────────────────────────────────────────────
+
+import std.types { Bool, String, NonEmptyStr, FilePath, List }
+import std.optional { Present, Absent }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.principal_projection { PrincipalRef }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
+import gunbc.roadmap.roadmap_model { RoadmapNodeId, Pathless }
+import gunbc.roadmap.roadmap_event_log {
+  RoadmapEvent, RoadmapEventId, Claimed, Progress, EventPrincipal, EventPrincipalAuthenticated,
+}
+import gunbc.roadmap.roadmap_event_carrier {
+  RoadmapEventCarrierLayout, roadmap_event_carrier_layout_for_instance,
+  roadmap_event_append, roadmap_events_read, roadmap_events_read_all, roadmap_standings_at_head_read,
+  EventAppended, EventAlreadyPresent, EventAppendRefused, EventsRead, EventsReadRefused, AllEventsRead, AllEventsReadRefused,
+  StandingsAtHead, StandingsAtHeadUnobserved, CarrierSnapshotClose, carrier_snapshot_close_failures,
+}
+import test.claim.roadmap.roadmap_event_carrier_fixture {
+  RoadmapEventCarrierReady, RoadmapEventCarrierRefused, RoadmapEventCarrierScratch,
+  roadmap_event_carrier_provision, roadmap_event_carrier_run_scoped,
+  RoadmapCarrierScopedMintRefused, RoadmapCarrierScopedRan,
+}
+import test.claim.fabric.fabric_storage_fixture { fabric_fixture_instance }
+
+// The witness voice: a named assertion, checked by its own line.
+fn claim(label: String, satisfied: Bool) -> Bool { satisfied }
+
+fn isolation_node() -> RoadmapNodeId { "snapshot-isolation-node" as NonEmptyStr as RoadmapNodeId }
+
+fn isolation_principal() -> EventPrincipal {
+  EventPrincipalAuthenticated { ref: PrincipalRef {
+    authority: "google-oidc" as NonEmptyStr, namespace: "accounts" as NonEmptyStr,
+    subject: "roadmap-event-snapshot-isolation-witness" as NonEmptyStr } }
+}
+
+fn first_event() -> RoadmapEvent {
+  RoadmapEvent { node: isolation_node(), author: isolation_principal(), parent: none,
+    kind: Claimed { assignee: isolation_principal(), return_to: isolation_principal(), grain: Pathless },
+    recorded_at: "2026-12-06T01:49:00Z" }
+}
+
+fn second_event(parent: RoadmapEventId) -> RoadmapEvent {
+  RoadmapEvent { node: isolation_node(), author: isolation_principal(), parent: Present { value: parent },
+    kind: Progress { note: "appended with a dead worktree registration in the shared repository" as NonEmptyStr },
+    recorded_at: "2026-12-06T02:11:00Z" }
+}
+
+// THE REGISTRATION PROD WAS LEFT WITH, planted under the fixture's shared repository: the directory git
+// writes under <common dir>/worktrees/<name>/ for a linked worktree, with HEAD still holding the null id
+// `git worktree add` writes before it sets the real one, and a gitdir naming a working tree that no
+// longer exists (the reader that was adding it was killed). The name is the shape prod's carried.
+fn plant_dead_registration(instance: HostDashboardInstance) -> Bool {
+  let registration = concat(instance.repo_root as String, "/.git/worktrees/gunbc-roadmap-event-snapshot.e52bd445c7ff44dd.DYU1W317P7")
+  shell.Mkdir.Parents(path: registration as FilePath).success
+    && Filesystem.Write(path: concat(registration, "/HEAD"), content: "0000000000000000000000000000000000000000\n").success
+    && Filesystem.Write(path: concat(registration, "/commondir"), content: "../..\n").success
+    && Filesystem.Write(path: concat(registration, "/gitdir"), content: concat(instance.instance_root as String, "/killed-reader/.git\n")).success
+}
+
+fn every_snapshot_closed(closes: List<CarrierSnapshotClose>) -> Bool {
+  count(carrier_snapshot_close_failures(closes: closes)) == 0
+}
+
+// THE JUDGEMENT OVER ONE PROVISIONED CARRIER. Each step's refusal is reported in its own words, so a RED
+// names the step that refused rather than collapsing into false.
+fn isolation_judgement(instance: HostDashboardInstance, layout: RoadmapEventCarrierLayout) -> Bool {
+  let first = roadmap_event_append(layout: layout, event: first_event())
+  match first.result {
+    EventAppendRefused { id: _, step, reason } => claim("the first append, before anything was planted, refused at " + step + ": " + reason, false)
+    EventAlreadyPresent { id: _ } => claim("a fresh ledger answered the first append as already present", false)
+    EventAppended { id: first_id, published_as: _ } =>
+      if !plant_dead_registration(instance: instance) {
+        claim("the dead registration could not be planted under the scratch repository", false)
+      } else {
+        let second = roadmap_event_append(layout: layout, event: second_event(parent: first_id))
+        match second.result {
+          EventAppendRefused { id: _, step, reason } =>
+            claim("the append after the dead registration refused at " + step + ": " + reason, false)
+          EventAlreadyPresent { id: _ } => claim("the second append was answered as already present", false)
+          EventAppended { id: second_id, published_as: _ } => {
+            let node_read = roadmap_events_read(layout: layout, node: isolation_node())
+            let all_read = roadmap_events_read_all(layout: layout)
+            let at_head = roadmap_standings_at_head_read(layout: layout)
+            let node_holds_both = match node_read.result {
+              EventsRead { node: _, envelopes } =>
+                claim("the node read holds both events", count(envelopes) == 2
+                  && any(envelopes, e => e.id == first_id) && any(envelopes, e => e.id == second_id))
+              EventsReadRefused { node: _, step, reason } => claim("the node read refused at " + step + ": " + reason, false)
+            }
+            let all_holds_both = match all_read.result {
+              AllEventsRead { envelopes } =>
+                claim("the whole-log read holds both events", count(envelopes) == 2)
+              AllEventsReadRefused { step, reason } => claim("the whole-log read refused at " + step + ": " + reason, false)
+            }
+            let standings_observed = match at_head.result {
+              StandingsAtHead { head: _, rows } =>
+                claim("the standings at the log head name the node", any(rows, r => r.node_id == (isolation_node() as String)))
+              StandingsAtHeadUnobserved { step, reason } => claim("the standings at the log head refused at " + step + ": " + reason, false)
+            }
+            node_holds_both && all_holds_both && standings_observed
+              && claim("every snapshot the five operations opened was removed",
+                   every_snapshot_closed(closes: [first.close, second.close, node_read.close, all_read.close, at_head.close]))
+          }
+        }
+      }
+  }
+}
+
+fn isolation_in_scratch(scratch: RoadmapEventCarrierScratch) -> Bool {
+  let instance: HostDashboardInstance = fabric_fixture_instance(root: scratch.path)
+  match roadmap_event_carrier_provision(instance: instance, scratch: scratch) {
+    RoadmapEventCarrierRefused { step, detail } =>
+      claim("the scratch event carrier could not be stood up at " + step + ": " + detail, false)
+    RoadmapEventCarrierReady { instance: provisioned, layout: _, scratch: _ } =>
+      isolation_judgement(instance: provisioned, layout: roadmap_event_carrier_layout_for_instance(instance: provisioned))
+  }
+}
+
+test fn a_dead_worktree_registration_in_the_shared_repository_does_not_break_the_event_log() -> Bool {
+  match roadmap_event_carrier_run_scoped(
+    template: "/tmp/gunbc_snapshot_isolation_witness.XXXXXX" as NonEmptyStr,
+    body: fn(scratch) { isolation_in_scratch(scratch: scratch) }) {
+    RoadmapCarrierScopedMintRefused { detail } => claim("the scratch ledger could not be minted: " + detail, false)
+    RoadmapCarrierScopedRan { judged, sweep: _, root: _, torn_down } =>
+      judged && claim("the scratch ledger was swept", torn_down)
+  }
+}

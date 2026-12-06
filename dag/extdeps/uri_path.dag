@@ -5,6 +5,7 @@ import extdeps.external_authority { ExternalAuthority }
 import extdeps.uri { Uri, Https }
 import std.algebra { collection_concat_shape, collection_count_shape, list_head, skip }
 import std.host_text { string_split_on }
+import std.types { List }
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
@@ -80,8 +81,8 @@ type PathTemplateParseResult
   | MalformedPathTemplate { raw: String, segment: String, reason: String }
 
 fn parse_segment_tokens(seg: String) -> PathSegmentTokensResult {
-  if !(seg |> contains("{")) {
-    if seg |> contains("}") {
+  if !(std.algebra.string_contains(s: seg, pattern: "{")) {
+    if std.algebra.string_contains(s: seg, pattern: "}") {
       MalformedPathSegment { segment: seg, reason: "stray closing brace" }
     } else {
       ParsedSegmentTokens { tokens: [LiteralToken { text: seg }] }
@@ -101,7 +102,7 @@ fn parse_segment_tokens(seg: String) -> PathSegmentTokensResult {
       Absent => return MalformedPathSegment { segment: seg, reason: "internal: missing tail after opening-brace split" }
     }
     let name_and_suffix = string_split_on(s: after_open, delimiter: "}")
-    if prefix |> contains("}") || count(name_and_suffix) != 2 {
+    if std.algebra.string_contains(s: prefix, pattern: "}") || count(name_and_suffix) != 2 {
       return MalformedPathSegment { segment: seg, reason: "missing closing brace or extra closing brace" }
     }
     let param_name = match list_head(xs: name_and_suffix) {
@@ -121,7 +122,7 @@ fn parse_segment_tokens(seg: String) -> PathSegmentTokensResult {
     let suffix_tokens = if suffix != "" {
       [LiteralToken { text: suffix }]
     } else { [] }
-    if param_name == "" || suffix |> contains("{") || suffix |> contains("}") {
+    if param_name == "" || std.algebra.string_contains(s: suffix, pattern: "{") || std.algebra.string_contains(s: suffix, pattern: "}") {
       MalformedPathSegment { segment: seg, reason: "invalid parameter segment structure" }
     } else {
       ParsedSegmentTokens { tokens: concat(prefix_tokens, param_tokens, suffix_tokens) }

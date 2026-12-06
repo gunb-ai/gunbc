@@ -9,7 +9,7 @@ pub use crate::std_coercion::unicode_scalar_fold;
 pub use crate::std_error_primitives::Result;
 use crate::std_error_primitives::Result::{Err, Ok};
 pub use crate::std_host_text::string_split_on;
-pub use crate::std_types::Char;
+pub use crate::std_types::{Char, List};
 pub use crate::std_unicode_types::{
     unicode_scalar, unicode_surrogate_first_code_point, unicode_surrogate_last_code_point,
 };
