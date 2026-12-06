@@ -1,0 +1,134 @@
+module test.claim.roadmap.session_standing_one_stream_wet_witness
+
+import std.types { Bool, String, List, NonEmptyStr, Int, FilePath }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating }
+import gunbc.roadmap.roadmap_attempt_state_store {
+  AttemptDirectoryWorker, AttemptWorkerEvents, attempt_state_provision, attempt_state_provision_directory, attempt_log_provision_path,
+}
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_belt_actuate {
+  belt_prior_attempt_recovery, belt_attempt_provider_stream,
+  provider_event_projection_readable, provider_event_projection_events,
+}
+import gunbc.roadmap.roadmap_belt_obligation { belt_attempt_outstanding }
+import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress, workflow_attempt_progress }
+import gunbc.roadmap.roadmap_provider_events { ProviderRunning, ProviderCompleted, ProviderEventsRefused }
+import gunbc.harness.harness_session_recovery { SessionRecovery, SessionRecoveryRequestPending }
+import test.claim.roadmap.roadmap_belt_obligation_witness {
+  standing_node, standing_key, standing_evidence, lab_stream, lab_pending_line, malformed_pending_line, recovery_word, keys,
+}
+
+// A RE-DELIVERED ROUND THAT COMPLETED OWES ITS CAPTURE, AND THE CONTINUATION AGREES -- OVER THE REAL ROUTE.
+// srv1 lab, 2026-12-06: three workers took a 429 (turn.request_pending), were re-delivered, completed
+// (turn.completed), and then deadlocked: every attempt obligation recorded `steps: []` while CONTINUE refused
+// with "its submission capture is still owed". The two readers of "does this session still stand" read two
+// different inputs. The continuation reads the RAW event stream (belt_prior_attempt_recovery) and saw the
+// round answered; the workflow progress re-read the standing out of the jq PROJECTION
+// (codex_provider_event_projection_filter), which keeps only a lifecycle line's type, so every
+// turn.request_pending read malformed ("member round is absent"), the provider refused, and capture was never
+// owed. #17327's claims supplied raw text straight to both readers, so the projection never ran in any claim
+// and the deadlock stayed green -- DESIGN §3's pairing obligation, broken.
+//
+// These claims (wet: a temp attempt store and the instance's jq) run the production composition: the stream is written to the attempt store of an isolated
+// instance, belt_attempt_provider_stream (the evidence builder's own read) runs the real jq projection AND the
+// continuation's raw read, and workflow_attempt_progress plus belt_attempt_outstanding decide what is owed.
+// They assert the ROUTE as well as the answer: the projection really stripped the lifecycle members (so the
+// reader cannot have been handed them), and the provider state is the arm the standing produces -- not a
+// refusal that happens to owe nothing. They need jq on the host that runs them (the instance's toolchain jq,
+// /usr/bin/jq on srv1); without it the projection refuses and every claim here is red, never vacuously green.
+fn standing_instance(root: String) -> HostDashboardInstance {
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: "session-standing-witness" as NonEmptyStr),
+    instance_id: "session-standing-witness" as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: root as FilePath,
+    serve_function: "session_standing_witness_serve" as NonEmptyStr,
+    listen_port: 18123,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+type StandingRouteReading {
+  setup: Bool
+  projected: String
+  continuation: SessionRecovery
+  progress: WorkflowAttemptProgress
+  outstanding: String
+}
+
+fn standing_route_read(text: String, exit_code: Int) -> StandingRouteReading {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_session_standing.XXXXXX").path
+  let inst = standing_instance(root: root)
+  let prov = attempt_state_provision(instance: inst, node: standing_node, attempt_key: standing_key)
+  let made_worker = shell.Mkdir.Parents(path: attempt_state_provision_directory(provision: prov, directory: AttemptDirectoryWorker) as FilePath).success
+  let made_repo = shell.Mkdir.Parents(path: inst.repo_root).success
+  let wrote = Filesystem.Write(path: attempt_log_provision_path(provision: prov, member: AttemptWorkerEvents), content: text).success
+  let stream = belt_attempt_provider_stream(instance: inst, node_id: standing_node as RoadmapNodeId, attempt_key: standing_key)
+  let continuation = belt_prior_attempt_recovery(instance: inst, node_id: standing_node as RoadmapNodeId, attempt_key: standing_key)
+  let progress = workflow_attempt_progress(evidence: standing_evidence(stream: stream, exit_code: exit_code))
+  let outstanding = keys(kinds: belt_attempt_outstanding(provider: progress.provider, segments: progress.segments))
+  let projected = provider_event_projection_events(observation: stream.events)
+  let removed = shell.Remove.RecursiveForce(path: root).success
+  StandingRouteReading {
+    setup: made_worker && made_repo && wrote && removed && provider_event_projection_readable(observation: stream.events),
+    projected: projected,
+    continuation: continuation,
+    progress: progress,
+    outstanding: outstanding,
+  }
+}
+
+// THE ROUTE: the projection handed the provider reader only the lifecycle line's type.
+fn projection_stripped_the_pending_members(r: StandingRouteReading) -> Bool {
+  r.projected.contains("{\"type\":\"turn.request_pending\"}") && !r.projected.contains("\"round\":50")
+}
+
+// RED at main 56fec37b3fc: the progress re-read the standing from the projection, so the provider read
+// ProviderEventsRefused ("session recovery record malformed") and capture was not owed, while the
+// continuation read no standing recovery and waited for that capture.
+test fn a_redelivered_round_that_completed_owes_its_capture_through_the_real_projection() -> Bool {
+  let r = standing_route_read(text: lab_stream(pending: lab_pending_line(), completed: true), exit_code: 0)
+  r.setup && projection_stripped_the_pending_members(r: r)
+    && recovery_word(r: r.continuation) == "none"
+    && (match r.progress.provider {
+      ProviderCompleted { activity: _ } => true
+      _ => false
+    })
+    && r.outstanding == "capture"
+}
+
+// THE CONTROL, ALSO OVER THE REAL ROUTE: the same stream without its completion still stands pending -- the
+// continuation re-delivers it -- and owes nothing at the worker's refusal exit. The provider must read the
+// standing (running, request pending at round 50), not a refusal: a refusal owes nothing too, which is how
+// this control stayed green at main by the wrong mechanism.
+test fn a_pending_round_without_a_completion_stands_open_through_the_real_projection() -> Bool {
+  let r = standing_route_read(text: lab_stream(pending: lab_pending_line(), completed: false), exit_code: 1)
+  r.setup && projection_stripped_the_pending_members(r: r)
+    && (match r.continuation {
+      SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: n, wakes_made: _, last_delivery_at: _, resumable: ok, interrupted_calls: _, resume_round: round } => n == 1 && ok && round == 50
+      _ => false
+    })
+    && (match r.progress.provider {
+      ProviderRunning { activity } => activity.starts_with(prefix: "request pending at round 50")
+      _ => false
+    })
+    && r.outstanding == ""
+}
+
+// A GENUINELY MALFORMED LIFECYCLE LINE STILL REFUSES, in both readers: reading the raw stream must not turn a
+// record the reader cannot read into "no recovery" (which would owe capture on an unknown standing).
+test fn a_malformed_lifecycle_line_refuses_in_both_readers_through_the_real_projection() -> Bool {
+  let r = standing_route_read(text: lab_stream(pending: malformed_pending_line, completed: true), exit_code: 0)
+  r.setup && recovery_word(r: r.continuation) == "malformed"
+    && (match r.progress.provider {
+      ProviderEventsRefused { activity, detail } => activity == "session recovery record malformed" && detail.contains("round")
+      _ => false
+    })
+    && r.outstanding == ""
+}

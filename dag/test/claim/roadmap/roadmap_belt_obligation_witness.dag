@@ -7,7 +7,7 @@ import gunbc.roadmap.roadmap_workflow_stage {
   SubmissionWorkflowSegment, VerificationWorkflowSegment, PublicationWorkflowSegment, ReviewWorkflowSegment, GoalAuditWorkflowSegment,
   WorkflowSegmentPending, WorkflowSegmentActive, WorkflowSegmentComplete, WorkflowSegmentFailed,
 }
-import gunbc.roadmap.roadmap_provider_events { ProviderExecutionState, ProviderRunning, ProviderCompleted, ProviderFailed }
+import gunbc.roadmap.roadmap_provider_events { ProviderExecutionState, ProviderRunning, ProviderCompleted, ProviderFailed, ProviderEventsRefused }
 import gunbc.roadmap.roadmap_belt_obligation {
   BeltAttemptObligationKind, CaptureObligation, VerifyObligation, ReviewObligation, AuditObligation, PublishObligation,
   belt_attempt_outstanding, belt_attempt_next_after, belt_attempt_obligation_kind_key,
@@ -17,16 +17,23 @@ import gunbc.roadmap.roadmap_belt_obligation {
 }
 import gunbc.roadmap.roadmap_belt_actuate {
   belt_obligation_hold_decision, BeltObligationMayStart, BeltObligationIsHeld, BeltObligationHoldUnread,
-  belt_prior_attempt_recovery_from_exact,
+  belt_prior_attempt_recovery_from_exact, BeltAttemptProviderStream, ProviderEventProjectionObserved,
+  provider_event_projection_readable, provider_event_projection_events, provider_event_projection_error,
 }
-import gunbc.roadmap.roadmap_provider_events { parse_codex_jsonl, provider_execution_state }
-import gunbc.roadmap.roadmap_workflow_progress { provider_execution_with_session_standing }
+import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptEvidence, WorkflowAttemptProgress, workflow_attempt_progress, AttemptWorktreePresent }
+import gunbc.roadmap.roadmap_workflow_command { WorkflowModeledStateObserved }
+import gunbc.roadmap.roadmap_verification_receipt { VerificationSubjectUnobserved, SelectionAbsent, VerificationReceiptAbsent }
+import gunbc.roadmap.roadmap_publish { PublicationSubjectUnobserved, ReceiptSourceAbsent }
+import gunbc.roadmap.roadmap_submission { CaptureNotAttempted }
+import gunbc.roadmap.roadmap_fanin { IntegrationReceiptAbsent }
+import gunbc.roadmap.roadmap_review_function { review_report_absent }
+import gunbc.roadmap.roadmap_session_placement { SessionPlacementAbsent }
 import gunbc.worker_lifecycle { WorkerProcessExited }
 import gunbc.harness.harness_session_recovery {
-  session_event_request_pending, session_event_request_redelivered, PendingUpstreamBusy, SessionValidated, session_recovery_of_stream,
-  SessionRecovery, SessionRecoveryNone, SessionRecoveryRequestPending,
+  session_event_request_pending, session_event_request_redelivered, PendingUpstreamBusy, SessionValidated,
+  SessionRecovery, SessionRecoveryNone, SessionRecoveryRequestPending, SessionRecoveryPending, SessionRecoveryMalformed, SessionRecoveryUnreadable,
 }
-import extdeps.filesystem.filesystem_io { FilesystemExactPathRead }
+import extdeps.filesystem.filesystem_io { FilesystemExactPathRead, FilesystemExactPathUnreadable, FilesystemPermissionDenied }
 import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitActive, AttemptUnitAbsent, AttemptUnitFinished, AttemptUnitUnreadable }
 import gunbc.live_deploy.emit { live_deploy_belt_exit_path_unit_file, live_deploy_belt_exit_drain_service_unit_file }
 import gunbc.live_deploy.spec { deployment_belt_exit_drain_service_unit_name, deployment_owned_steps, DeploymentArtifactStep }
@@ -161,59 +168,175 @@ fn spool_witness_dir(kind: SpoolKind, instance_root: String, role: SpoolRole) ->
   }
 }
 
-// A RE-DELIVERED ROUND THAT COMPLETED OWES ITS CAPTURE, AND THE CONTINUATION DOES NOT RESUME IT AGAIN
-// (srv1 lab, 2026-11-30: four workers hit a 429, were re-delivered by #17305 + #17320, completed with exit
-// 0, and every attempt obligation then recorded `steps: []`). The route asserted is the production one:
-// the stream's text through parse_codex_jsonl and provider_execution_state, reconciled with the exited
-// worker process exactly as the workflow progress reads it, into belt_attempt_outstanding; and the same
-// text through belt_prior_attempt_recovery_from_exact, the reader the continuation decides on. The lines
-// come from the real harness writers in the lab stream's order (started, work, request_pending at round
-// 46, request_redelivered, work, completed). RED before the provider reader admitted every
-// session-lifecycle type: the stream refused at turn.request_pending, so the provider never read terminal
-// and capture was not owed.
-fn lab_redelivered_stream_lines(completed: Bool) -> List<String> {
+// A RE-DELIVERED ROUND THAT COMPLETED OWES ITS CAPTURE, AND THE CONTINUATION AGREES.
+// srv1 lab, 2026-12-06: three workers took a 429 (turn.request_pending), were re-delivered, completed, and
+// deadlocked -- every attempt obligation recorded `steps: []` while CONTINUE refused with "its submission
+// capture is still owed". The workflow progress re-read the session standing out of the jq projection
+// (codex_provider_event_projection_filter keeps only a lifecycle line's type), so turn.request_pending read
+// malformed and capture was never owed, while the continuation read the raw stream and saw the round answered.
+// #17327's claims handed RAW text to the provider reader, which production never does, so they stayed green.
+//
+// These hermetic claims supply each reader the input production hands it: the provider reader gets the
+// projection's real output shape (members stripped), and the standing is the continuation's own reader
+// (belt_prior_attempt_recovery_from_exact) over the raw text. The pairing claims that run the real route --
+// the stream in an attempt store, the real jq projection and raw read through belt_attempt_provider_stream --
+// are test.claim.roadmap.session_standing_one_stream_wet_witness, which uses the fixtures below.
+data standing_node: String = "session-standing-node"
+
+data standing_key: String = "5e5510e5e5510e55"
+
+// The lab stream's shape and order (srv1, 2026-12-06): lines as the worker wrote them, the two lifecycle lines
+// from their real writers at the lab's round and instants.
+fn lab_stream(pending: String, completed: Bool) -> String {
+  let opened = [
+    "{\"type\": \"turn.started\"}",
+    "{\"type\": \"round.usage\", \"step\": 1, \"input_tokens\": 3963, \"output_tokens\": 134, \"tool_calls\": 2, \"epoch_ms\": 1796430256830, \"files_changed\": 0}",
+    "{\"type\": \"item.started\", \"item\": {\"type\": \"command_execution\"}}",
+    "{\"type\": \"item.completed\", \"item\": {\"type\": \"command_execution\"}}",
+    pending,
+    session_event_request_redelivered(ordinal: 1, round: 50, at: 1796449343),
+    "{\"type\": \"round.usage\", \"step\": 51, \"input_tokens\": 5439, \"output_tokens\": 135, \"tool_calls\": 2, \"epoch_ms\": 1796449350000, \"files_changed\": 1}",
+    "{\"type\": \"item.started\", \"item\": {\"type\": \"command_execution\"}}",
+    "{\"type\": \"item.completed\", \"item\": {\"type\": \"command_execution\"}}",
+    "{\"type\": \"supervision.verdict\", \"after_turn\": 100, \"verdict\": {\"kind\": \"aligned\"}}",
+  ]
+  concat(join(if completed { concat(opened, ["{\"type\": \"turn.completed\"}"]) } else { opened }, "\n"), "\n")
+}
+
+fn lab_pending_line() -> String {
+  session_event_request_pending(round: 50, cause: PendingUpstreamBusy, since: 1796432008, validation: SessionValidated)
+}
+
+// A lifecycle line no writer produces: the lab's pending line without its round. It must still refuse.
+data malformed_pending_line: String = "{\"type\": \"turn.request_pending\", \"cause_class\": \"upstream_busy\", \"since_epoch_seconds\": 1796432008, \"resumable\": true, \"interrupted_calls\": []}"
+
+// Everything but the provider stream is supplied: this interface is the provider's standing, and the fields
+// beside it (no head, the commit step not yet run for this attempt, no receipts) are the lab attempts' state.
+fn standing_evidence(stream: BeltAttemptProviderStream, exit_code: Int) -> WorkflowAttemptEvidence {
+  WorkflowAttemptEvidence {
+    node_id: standing_node,
+    attempt_key: standing_key,
+    branch: "dispatch/session-standing-node-a5e5510e5e5510e55",
+    modeled_state: WorkflowModeledStateObserved,
+    worktree: AttemptWorktreePresent { path: "/wt/session-standing" },
+    admission_receipt_readable: true,
+    admission_receipt: "{\"schema\": \"roadmap-dispatch-environment/v1\", \"status\": \"admitted\"}",
+    spawn_failure_present: false,
+    spawn_failure: "",
+    provider_events_readable: provider_event_projection_readable(observation: stream.events),
+    provider_events: provider_event_projection_events(observation: stream.events),
+    provider_events_error: provider_event_projection_error(observation: stream.events),
+    session_recovery: stream.recovery,
+    process: WorkerProcessExited { exit_code: exit_code, last_command: "" },
+    validation_summary: "gunbc test",
+    verification_subject: VerificationSubjectUnobserved { reason: "this fixture has no attempt head" },
+    verification_selection: SelectionAbsent,
+    verification_source: VerificationReceiptAbsent,
+    publication_subject: PublicationSubjectUnobserved { reason: "this fixture has no attempt head" },
+    publication_source: ReceiptSourceAbsent,
+    submission_capture: CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" },
+    integration: IntegrationReceiptAbsent,
+    review: review_report_absent(reason: "this fixture has no attempt head"),
+    goal_audit: [],
+    session_placement: SessionPlacementAbsent { unit: "" },
+  }
+}
+
+fn recovery_word(r: SessionRecovery) -> String {
+  match r {
+    SessionRecoveryNone => "none"
+    SessionRecoveryPending { causes: _, resumes_made: _, wakes_made: _, interrupted_calls: _, resume_round: _ } => "pending"
+    SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: _, wakes_made: _, last_delivery_at: _, resumable: _, interrupted_calls: _, resume_round: _ } => "request-pending"
+    SessionRecoveryMalformed { mismatch: _ } => "malformed"
+    SessionRecoveryUnreadable { detail: _ } => "unreadable"
+  }
+}
+
+
+// What the projection emits for each lab line (jq --compact-output over codex_provider_event_projection_filter):
+// a lifecycle line keeps only its type. The wet witness asserts the real projection does exactly this.
+fn projected_lab_stream(completed: Bool) -> String {
   let opened = [
     "{\"type\":\"turn.started\"}",
+    "{\"type\":\"round.usage\",\"step\":1,\"input_tokens\":3963,\"output_tokens\":134,\"epoch_ms\":1796430256830,\"files_changed\":0,\"tool_calls\":2}",
     "{\"type\":\"item.started\",\"item\":{\"type\":\"command_execution\"}}",
     "{\"type\":\"item.completed\",\"item\":{\"type\":\"command_execution\"}}",
-    session_event_request_pending(round: 46, cause: PendingUpstreamBusy, since: 1795993189, validation: SessionValidated),
-    session_event_request_redelivered(ordinal: 1, round: 46, at: 1796041279),
+    "{\"type\":\"turn.request_pending\"}",
+    "{\"type\":\"turn.request_redelivered\"}",
+    "{\"type\":\"round.usage\",\"step\":51,\"input_tokens\":5439,\"output_tokens\":135,\"epoch_ms\":1796449350000,\"files_changed\":1,\"tool_calls\":2}",
     "{\"type\":\"item.started\",\"item\":{\"type\":\"command_execution\"}}",
     "{\"type\":\"item.completed\",\"item\":{\"type\":\"command_execution\"}}",
+    "{\"type\":\"supervision.verdict\"}",
   ]
-  if completed { concat(opened, ["{\"type\":\"turn.completed\"}"]) } else { opened }
+  concat(join(if completed { concat(opened, ["{\"type\":\"turn.completed\"}"]) } else { opened }, "\n"), "\n")
 }
 
-fn lab_stream_text(completed: Bool) -> String {
-  concat(join(lab_redelivered_stream_lines(completed: completed), "\n"), "\n")
+fn supplied_stream(completed: Bool, pending: String) -> BeltAttemptProviderStream {
+  BeltAttemptProviderStream {
+    events: ProviderEventProjectionObserved { events: projected_lab_stream(completed: completed) },
+    recovery: belt_prior_attempt_recovery_from_exact(exact: FilesystemExactPathRead { path: "provider-events.jsonl", content: lab_stream(pending: pending, completed: completed) }),
+  }
 }
 
-fn lab_stream_outstanding(completed: Bool, exit_code: Int) -> String {
-  let text = lab_stream_text(completed: completed)
-  let provider = provider_execution_with_session_standing(
-    parsed: provider_execution_state(parsed: parse_codex_jsonl(text: text)),
-    recovery: session_recovery_of_stream(content: text),
-    process: WorkerProcessExited { exit_code: exit_code, last_command: "" },
-  )
-  keys(kinds: belt_attempt_outstanding(provider: provider, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
+fn supplied_progress(completed: Bool, pending: String, exit_code: Int) -> WorkflowAttemptProgress {
+  workflow_attempt_progress(evidence: standing_evidence(stream: supplied_stream(completed: completed, pending: pending), exit_code: exit_code))
 }
 
-test fn a_redelivered_round_that_completed_owes_its_capture_and_is_not_resumed() -> Bool {
-  let recovery = belt_prior_attempt_recovery_from_exact(exact: FilesystemExactPathRead { path: "provider-events.jsonl", content: lab_stream_text(completed: true) })
-  lab_stream_outstanding(completed: true, exit_code: 0) == "capture" && (match recovery {
-    SessionRecoveryNone => true
+fn supplied_outstanding(p: WorkflowAttemptProgress) -> String {
+  keys(kinds: belt_attempt_outstanding(provider: p.provider, segments: p.segments))
+}
+
+// RED at main 56fec37b3fc (where the progress re-read the standing from provider_events): the projected
+// turn.request_pending read malformed, the provider refused, and capture was not owed.
+test fn a_redelivered_round_that_completed_owes_its_capture_over_the_projected_stream() -> Bool {
+  let p = supplied_progress(completed: true, pending: lab_pending_line(), exit_code: 0)
+  recovery_word(r: supplied_stream(completed: true, pending: lab_pending_line()).recovery) == "none"
+    && (match p.provider {
+      ProviderCompleted { activity: _ } => true
+      _ => false
+    })
+    && supplied_outstanding(p: p) == "capture"
+}
+
+// THE CONTROL: without its completion the session still stands pending -- the provider reads the standing,
+// not a refusal (a refusal also owes nothing, which is how this control stayed green at main by the wrong
+// mechanism) -- and nothing is owed at the worker's refusal exit.
+test fn a_pending_round_without_a_completion_stands_open_over_the_projected_stream() -> Bool {
+  let p = supplied_progress(completed: false, pending: lab_pending_line(), exit_code: 1)
+  (match supplied_stream(completed: false, pending: lab_pending_line()).recovery {
+    SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: n, wakes_made: _, last_delivery_at: _, resumable: ok, interrupted_calls: _, resume_round: round } => n == 1 && ok && round == 50
     _ => false
   })
+    && (match p.provider {
+      ProviderRunning { activity } => activity.starts_with(prefix: "request pending at round 50")
+      _ => false
+    })
+    && supplied_outstanding(p: p) == ""
 }
 
-// THE CONTROL: the same stream without its terminal event still stands pending (the continuation re-delivers
-// it) and owes no capture, whether the worker took its refusal exit (1, as the lab's pending workers did:
-// ...+worker+71564acc...+exit-code+exited+1) or exited 0. RED once the lifecycle lines became readable and
-// the exit was read alone: exit 1 over a non-terminal stream read ProviderFailed, which owes capture.
-test fn a_pending_round_without_a_completion_owes_nothing_and_stays_pending() -> Bool {
-  let recovery = belt_prior_attempt_recovery_from_exact(exact: FilesystemExactPathRead { path: "provider-events.jsonl", content: lab_stream_text(completed: false) })
-  lab_stream_outstanding(completed: false, exit_code: 1) == "" && lab_stream_outstanding(completed: false, exit_code: 0) == "" && (match recovery {
-    SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: n, wakes_made: _, last_delivery_at: _, resumable: r, interrupted_calls: _, resume_round: round } => n == 1 && r && round == 46
+// A GENUINELY MALFORMED LIFECYCLE LINE IN THE RAW STREAM STILL REFUSES: reading the raw stream must not turn a
+// record the reader cannot read into "no recovery".
+test fn a_malformed_lifecycle_line_refuses_over_the_projected_stream() -> Bool {
+  let p = supplied_progress(completed: true, pending: malformed_pending_line, exit_code: 0)
+  recovery_word(r: supplied_stream(completed: true, pending: malformed_pending_line).recovery) == "malformed"
+    && (match p.provider {
+      ProviderEventsRefused { activity, detail } => activity == "session recovery record malformed" && detail.contains("round")
+      _ => false
+    })
+    && supplied_outstanding(p: p) == ""
+}
+
+// AN UNREADABLE RAW STREAM REFUSES; IT NEVER READS AS NO RECOVERY. Supplied at the progress interface: the
+// projection read a completed stream, but the continuation's raw read could not look, and the provider must
+// refuse rather than read the completion and owe capture.
+test fn an_unreadable_raw_stream_refuses_and_owes_nothing() -> Bool {
+  let stream = BeltAttemptProviderStream {
+    events: ProviderEventProjectionObserved { events: "{\"type\":\"turn.started\"}\n{\"type\":\"turn.completed\"}\n" },
+    recovery: belt_prior_attempt_recovery_from_exact(exact: FilesystemExactPathUnreadable { path: "provider-events.jsonl", kind: FilesystemPermissionDenied, error: "permission denied" }),
+  }
+  let progress = workflow_attempt_progress(evidence: standing_evidence(stream: stream, exit_code: 0))
+  (match progress.provider {
+    ProviderEventsRefused { activity, detail: _ } => activity == "session recovery record unreadable"
     _ => false
-  })
+  }) && keys(kinds: belt_attempt_outstanding(provider: progress.provider, segments: progress.segments)) == ""
 }
