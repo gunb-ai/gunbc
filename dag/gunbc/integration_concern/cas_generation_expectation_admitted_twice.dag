@@ -3,8 +3,7 @@ module gunbc.integration_concern.cas_generation_expectation_admitted_twice
 import std.algebra { FreeSemigroup }
 import std.decl_ref { decl_ref }
 import std.types { CommitSha }
-import gunbc.guarantee_stall { climbs_when }
-import gunbc.integration_concern { CitesDeclaration, ConcernSighting, ExistingHome, IntegrationConcern, PreservedObligation, SuspectedFork, Triaged, cas_generation_expectation_admitted_twice_authorities, d6_witness_measurement_revision }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, Integrated, IntegrationConcern, IntegrationEvidence, RetainedExecutionResult, SuspectedFork, cas_generation_expectation_admitted_twice_authorities, d6_witness_measurement_revision }
 
 data cas_generation_expectation_admitted_twice: IntegrationConcern = IntegrationConcern {
   identity: "cas_generation_expectation_admitted_twice",
@@ -41,15 +40,25 @@ data cas_generation_expectation_admitted_twice: IntegrationConcern = Integration
       account: "All 21 real-file controls held under gunbc test --wet //test/claim/durable_cas_file_store_wet_witness:all. In a detached checkout of this revision, replacing the admission condition in std.durable_compare_and_set::cas_decide_readable with true made the store create never-written.1. The named empty-store control failed with exit 1.",
     }],
   },
-  disposition: Triaged {
-    home: ExistingHome { model: decl_ref(module_path: "std.durable_compare_and_set", decl_name: "cas_decide") },
-    preserve: [
-      PreservedObligation {
-        holder: decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "cas_compare_and_set_outcome"),
+  disposition: Integrated { evidence: IntegrationEvidence {
+    integrated_at: "f56c78a38c95fddedb8b7749d5b47862dadb7a26" as CommitSha,
+    // The store's entry survives. Its private decision over absent and present slots was inlined there.
+    superseded: [],
+    replacement: FreeSemigroup {
+      head: decl_ref(module_path: "std.durable_compare_and_set", decl_name: "cas_decide"),
+      tail: [decl_ref(module_path: "gunbc.durable_cas_file_store", decl_name: "cas_compare_and_set_outcome")],
+    },
+    executions: FreeSemigroup {
+      head: RetainedExecutionResult {
         control: decl_ref(module_path: "test.claim.durable_cas_file_store_wet_witness", decl_name: "a_generation_expectation_against_an_empty_store_refuses_and_writes_no_slot_by_real_execution"),
-        statement: "an ExpectSlotGeneration attempt against a store holding nothing refuses, the refusal names the absence rather than a competing version, and the store is left with no slot file at all",
+        run: "2026-12-04, main 70dbb8177143ea2f5db6980c684ff5e08758ee8e, gunbc test --wet //test/claim/durable_cas_file_store_wet_witness:all",
+        conclusion: "All 21 real-file controls held. A generation expectation against an empty store refused and left the slot absent.",
       },
-    ],
-    next: climbs_when(capability: "After the store delegates its decision to cas_decide on main, record the reachable landing and verify the real-file store controls there."),
-  },
+      tail: [RetainedExecutionResult {
+        control: decl_ref(module_path: "test.claim.durable_cas_file_store_wet_witness", decl_name: "a_generation_expectation_against_an_empty_store_refuses_and_writes_no_slot_by_real_execution"),
+        run: "gunbc#17344, 59471955e4868a9297db0e1140ad5cb64afaae40, shared admission predicate forced true in a detached checkout",
+        conclusion: "The store created never-written.1, the empty-store control failed and the command exited 1.",
+      }],
+    },
+  } },
 }

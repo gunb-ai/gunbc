@@ -24,10 +24,17 @@ import gunbc.roadmap.roadmap_attempt_request_record {
 // triggers. This type is that hand-off. It is NOT read back from the issue later -- by the time an
 // attempt initializes, another claim may be the current one, and binding whichever claim is current
 // would address this attempt's result to a request that did not cause it. A dispatch nobody's claim
-// caused (the timer's, or an operator pressing dispatch) is Autonomous: its own launch class, with
-// no requester, never a request whose identity went unobserved. Every attempt starts its own
-// lineage (gunbc.plans.harness_session_lifecycle, slice S1), so no launch inherits a predecessor's
-// requester.
+// caused (the timer's, or an operator pressing dispatch) is LaunchAutonomous: no requester, never a
+// request whose identity went unobserved. Every attempt starts its own lineage
+// (gunbc.plans.harness_session_lifecycle, slice S1), so no launch inherits a predecessor's requester.
+//
+// THIS TYPE NAMES THE REQUESTER, NOT THE PRINCIPAL. Whom the attempt's result answers is this value;
+// who decided the launch -- the operator, the timer, or an operator order -- is the launch's cause
+// (gunbc.roadmap.roadmap_spawn_mode LaunchCause), decided by the shared launch admission and carried on
+// the LaunchIdentity. "Autonomous" here means "no claim asked for it" and must never be read as "the
+// timer decided": an operator's dispatch is LaunchAutonomous with cause Operator. A decision that turns
+// on who asked (the continuation gate, gunbc.roadmap.roadmap_belt_actuate belt_spawn_route_for_decision)
+// reads the cause; reading it off this type routed the operator's own CONTINUE to the timer's refusal.
 type AttemptLaunchRequest
   = LaunchForClaim { node: RoadmapNodeId, claim: RoadmapEventId }
   | LaunchAutonomous

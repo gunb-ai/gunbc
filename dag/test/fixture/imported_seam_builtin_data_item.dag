@@ -1,0 +1,35 @@
+module test.fixture.imported_seam_builtin_data_item
+
+import std.types { Char, List }
+import std.host_text { chars }
+import v2.std.integer { Int }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// THE `dag/extdeps/tailscale/serve.dag:400` SHAPE, IN A FIXTURE: a `data` item whose initializer
+// calls a head that is BOTH a builtin and a declared import. `chars` is
+// `fn chars(text: HostText) -> List<Char> { chars(text: text) }` at std.host_text -- a host seam --
+// and a call to it resolves through the BUILTIN arm of `call_target_for_direct_call`
+// (`src/v1/04_infer.dag`), not through the declaration arm. Until that arm carried the declaration
+// it resolved with, the record said only `RuntimePrimitiveCall { primitive_name: "chars" }`: the
+// interpreter was left holding a primitive its host table does not realize and no declaration to
+// realize it through, and the only answer left was its located refusal. The wet regen route
+// evaluates `data` initializers, which is where that refusal surfaced as
+// `no host realization for extdeps.tailscale.serve.chars (chars)`; the claims in
+// `test.claim.imported_seam_builtin_record_witness` evaluate one, which is where it stays red.
+data chars_of_ab: List<Char> = chars(text: "ab")
+
+// THE VALUE, NOT A REFUSAL: two characters, each reachable only through the imported declaration
+// having been REALIZED (the bridge family the record's declaration opens). A count rather than the
+// list itself, so the assertion is about the call having RUN.
+fn chars_of_ab_count() -> Int {
+  chars_of_ab |> count
+}
+
+// THE SAME CALL, WRITTEN AT THE CALL SITE RATHER THAN THROUGH THE DATA ITEM: the two shapes share
+// the record path (`eval_call`'s primitive arm) and differ in where the initializer sits, so a
+// regression that touches only one of them is visible as a difference between these two.
+fn chars_of_cd_count() -> Int {
+  chars(text: "cd") |> count
+}

@@ -1,0 +1,163 @@
+module gunbc.compute.restricted_compile_capacity
+
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.optional { Optional, Present, Absent }
+import std.measure {
+  ByteSize, byte_size, byte_size_count, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value,
+  measure_add, measure_sub, measure_fit_count_floor, MeasureDifference, MeasureSubtrahendExceedsMinuend,
+}
+import std.nat { Nat, nat_min }
+import std.list { first_where }
+import std.checked_arithmetic { checked_int_to_nat }
+import product.host_identity { HostIdentity }
+import gunbc.fleet.fleet_intent { fleet_intent_known_hosts, compute_host_cpu_threads, CpuThreadsMeasured, CpuThreadsCensusUnread }
+import gunbc.live_deploy.serving_child_observations { user_work_request_footprint_of, user_work_serving_census_headroom }
+
+// WHAT ONE RESTRICTED COMPILE REQUEST HOLDS, AND HOW MANY A HOST RUNS AT ONCE. This is the capacity half of
+// the restricted compile route (gunbc.compute.restricted_compile_units renders the units, and
+// gunbc.compute.restricted_compile_serve serves the requests): the per-build limits, the approved values
+// of them, and the derivation of the count of builds at once from a host's pool, serving residency and
+// CPU. It sits below the capacity ledger (gunbc.compute.host_capacity), which prices a restricted host's
+// seats and slices by it, so it imports nothing of the route's units or serving.
+
+// ── THE LIMITS ──────────────────────────────────────────────────────────────────────────────────────
+//
+// ONE BUILD'S LIMITS. Their maximums and the rule that the final values may only be lower live with the
+// units (gunbc.compute.restricted_compile_units restricted_compile_limit_maximums).
+type RestrictedCompileLimits {
+  memory: ByteSize
+  cpu: HardwareThreadCount
+  tasks: Int
+  command_seconds: Int
+  stop_seconds: Int
+  output_bytes: Int
+  free_disk_floor: ByteSize
+}
+
+// THE THREADS THE ROUTE HOLDS BACK ON EVERY HOST: no build, and no number of builds, takes them.
+data restricted_compile_reserved_threads: Int = 8
+
+// THE FINAL LIMITS, OPERATOR-APPROVED 2026-12-04, from three measured builds on the host by the plan's
+// formula: memory is the highest peak plus 25%, rounded up to a GiB; the per-command time is the slowest
+// build plus 25%; tasks are twice the highest process count; the returned output is four times the largest
+// answer. The CPU, stop time and free-disk floor are unchanged: the build used about two threads, the stop
+// was not exercised, and twice the measured disk use stays within the least floor.
+// THE PER-COMMAND TIME RAISED 2026-12-05 by the same formula over eight builds run at once: the slowest
+// cargo command took 565 s, and 565 s plus 25% is 706.25 s, rounded up to 707. Builds share the host's
+// threads when they run together, so a time measured one build at a time does not bound a command that
+// runs beside seven others.
+//
+// PROVISIONAL, FOR THE MEASUREMENT RUNS ONLY, 2026-12-05 (gunbc.design_ruling
+// restricted_compile_provisional_measurement_limits_2026_12_05). The values above were measured with cargo
+// running 2 jobs, because the build read the submitted tree's own `[build] jobs = 2`. It now runs as many jobs
+// as its CPU bound (8), so its memory and process count are no longer the measured ones. Memory is raised to
+// 16 GiB and tasks to their maximum, 4096, so the measurement is not bounded by the old values. CPU, the
+// per-command time, the stop time, the returned output and the free-disk floor are unchanged. Like the first
+// provisional row (2026-12-04, 22 GiB), these values are replaced by final limits computed from the
+// measurements by the plan's formula once the operator approves them.
+data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: byte_size(count: 17179869184), cpu: hardware_thread_count(count: 8), tasks: 4096, command_seconds: 707, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
+
+// ── HOW MANY BUILDS AT ONCE ─────────────────────────────────────────────────────────────────────────
+//
+// THE COUNT IS DERIVED, NEVER SET (gunbc.design_ruling restricted_compile_concurrent_builds_operator_approved_2026_12_04).
+// One served request occupies three things at once: its build unit, bounded by the unit's own MemoryMax
+// and CPUQuota (the approved limits); the serving process that prepared the request and waits on it,
+// resident in the user-work slice for the whole request; and the door waiting on that process. Each axis
+// is priced at what bounds it:
+//   - MEMORY is the fleet's one per-request footprint (gunbc.live_deploy.serving_child_observations
+//     user_work_request_footprint_of) with the unit's ceiling as its grant and the host's serving
+//     residency beside it, against the host's ruled build pool less the slice's fixed census headroom --
+//     the same terms the fleet's other pools are divided by;
+//   - CPU is the unit's quota plus the serving side's threads, against the host's own CPU budget: its
+//     surveyed threads less the ones the route holds back (restricted_compile_cpu_budget_for).
+// The count is the smaller of the two floors. A build admitted past the memory floor is the kernel's to
+// kill; one admitted past the CPU floor runs with fewer threads than its per-command time limit was
+// measured with, and fails a build that would have passed. Disk is not a count: its floor is read live
+// at each admission (gunbc.compute.restricted_compile_serve restricted_compile_disk_admission), for this
+// many builds at once.
+//
+// THE SERVING SIDE'S THREADS FOR ONE REQUEST: it prepares the request on one thread, then waits.
+// Measured on the host on 2026-12-04 through the socket, three misses: the serving scope used about 480 s
+// of CPU over a preparation of about 490 s, and none while it waited on the build.
+data restricted_compile_serving_threads: HardwareThreadCount = hardware_thread_count(count: 1)
+
+type RestrictedCompileConcurrency {
+  slots: Nat
+  memory_fit: Nat
+  cpu_fit: Nat
+  footprint: ByteSize
+  threads: HardwareThreadCount
+}
+
+fn restricted_compile_request_footprint(limits: RestrictedCompileLimits, serving_residency: ByteSize) -> ByteSize {
+  user_work_request_footprint_of(unit_memory_max: limits.memory, child_residency: serving_residency)
+}
+
+fn restricted_compile_request_threads(limits: RestrictedCompileLimits) -> HardwareThreadCount {
+  measure_add(a: limits.cpu, b: restricted_compile_serving_threads)
+}
+
+// PURE over the limits, the pool, the serving residency and the CPU budget, so a witness can hand it any
+// host and the host's own rows reach it through gunbc.compute.host_capacity. A pool that cannot keep its
+// headroom fits no build, and a zero count is no build at all: the units refuse to render it.
+fn restricted_compile_concurrency_of(limits: RestrictedCompileLimits, pool: ByteSize, serving_residency: ByteSize, cpu_budget: HardwareThreadCount) -> RestrictedCompileConcurrency {
+  let footprint = restricted_compile_request_footprint(limits: limits, serving_residency: serving_residency)
+  let threads = restricted_compile_request_threads(limits: limits)
+  let memory_fit = match measure_sub(a: pool, b: user_work_serving_census_headroom) {
+    MeasureSubtrahendExceedsMinuend => 0
+    MeasureDifference { value: room } => measure_fit_count_floor(capacity: room, each: footprint)
+  }
+  let cpu_fit = measure_fit_count_floor(capacity: cpu_budget, each: threads)
+  RestrictedCompileConcurrency { slots: nat_min(a: memory_fit, b: cpu_fit), memory_fit: memory_fit, cpu_fit: cpu_fit, footprint: footprint, threads: threads }
+}
+
+// THE CPU BUDGET OF ONE HOST: the threads its hardware census reads (gunbc.fleet.fleet_intent
+// compute_host_cpu_threads), less the threads the route holds back for the host itself. Per host, never one
+// machine's figure for all: a host the census has not read, or one with no more threads than are held back,
+// has no budget and runs no build.
+fn restricted_compile_cpu_budget_for(host: HostIdentity) -> HardwareThreadCount? {
+  match first_where(fleet_intent_known_hosts, h => h.identity == host) {
+    Absent => none
+    Present { value: h } =>
+      match compute_host_cpu_threads(host: h) {
+        CpuThreadsCensusUnread { host: _ } => none
+        CpuThreadsMeasured { threads } =>
+          match checked_int_to_nat(n: (hardware_thread_count_value(t: threads) as Int) - restricted_compile_reserved_threads) {
+            Present { value: n } => if n > 0 { Present { value: hardware_thread_count(count: n) } } else { none }
+            Absent => none
+          }
+      }
+  }
+}
+
+// THE SERVING SIDE OF ONE REQUEST: everything the request holds outside its build unit -- the serving
+// process and the door -- which lives in the serving account's user-work slice, not in root's build slice.
+fn restricted_compile_serving_side(serving_residency: ByteSize) -> ByteSize {
+  user_work_request_footprint_of(unit_memory_max: byte_size(count: 0), child_residency: serving_residency)
+}
+
+// THE SERVING ACCOUNT'S SLICE FOR THIS MANY REQUESTS: their serving sides and the slice's fixed census
+// headroom. Root's build slice holds the same count of build units (restricted_compile_slice_bounds), so
+// the two slices together are exactly the count's footprints plus the headroom -- within the host's pool,
+// never the pool twice.
+fn restricted_compile_user_slice_memory(serving_residency: ByteSize, slots: Nat) -> ByteSize {
+  measure_add(a: byte_size(count: byte_size_count(b: restricted_compile_serving_side(serving_residency: serving_residency)) * slots), b: user_work_serving_census_headroom)
+}
+
+// ROOT'S OWN COPY OF THE LIMITS FOR ALL THE BUILDS AT ONCE. The slice carries the count's worth of each
+// per-build limit, so the slice bounds what the socket admits even if every service record were wrong;
+// each unit still carries its own per-build limits.
+type RestrictedCompileSliceBounds {
+  memory: ByteSize
+  cpu: HardwareThreadCount
+  tasks: Int
+}
+
+fn restricted_compile_slice_bounds(limits: RestrictedCompileLimits, slots: Nat) -> RestrictedCompileSliceBounds {
+  RestrictedCompileSliceBounds {
+    memory: byte_size(count: byte_size_count(b: limits.memory) * slots),
+    cpu: hardware_thread_count(count: hardware_thread_count_value(t: limits.cpu) * slots),
+    tasks: limits.tasks * (slots as Int),
+  }
+}
+

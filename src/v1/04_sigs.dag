@@ -241,7 +241,15 @@ type FuncSigLookup
 type CallTargetOutcome
   = DeclaredCallableResolved { sig: ResolvedFuncSig, declared: DeclaredCallableIdentity }
   | DeclaredCallableIdentityResolved { declared: DeclaredCallableIdentity, borrowed_declaration: Node }
-  | BuiltinCallableResolved { primitive_name: String }
+  // THE PRIMITIVE IS THE ANSWER; `declared` is not a second answer, it is what the resolution had in
+  // hand. A bare builtin with no declaration anywhere (an empty-collection constructor) carries none,
+  // and the interpreter realizes it or refuses with its located refusal. Where the head IS a
+  // declaration in scope -- imported or the site's own module -- the producer names it, so the record
+  // built from this outcome can carry `projected_from` the way `resolved_declaration_call_target` does
+  // for a declaration-resolved call. Without it the interpreter holds a primitive it cannot realize and
+  // no declaration to realize it through, which is the deficit that made the wet regen route refuse on
+  // `chars` imported from std.host_text at dag/extdeps/tailscale/serve.dag:400.
+  | BuiltinCallableResolved { primitive_name: String, declared: DeclaredCallableIdentity? }
   | LocallyBoundCallee { name: String, binding: TypeBinding }
   | CallableUnresolved { name: String }
   | CallableAmbiguous { candidates: List<CallableCandidate> }
@@ -283,7 +291,7 @@ fn call_target_is_locally_bound(outcome: CallTargetOutcome) -> Bool {
     LocallyBoundCallee { name: _, binding: _ } => true
     DeclaredCallableResolved { sig: _, declared: _ } => false
     DeclaredCallableIdentityResolved { declared: _, borrowed_declaration: _ } => false
-    BuiltinCallableResolved { primitive_name: _ } => false
+    BuiltinCallableResolved { primitive_name: _, declared: _ } => false
     CallableUnresolved { name: _ } => false
     CallableAmbiguous { candidates: _ } => false
     LocallyBoundBindingMissing { name: _ } => false
@@ -295,7 +303,7 @@ fn call_target_local_binding(outcome: CallTargetOutcome) -> TypeBinding? {
     LocallyBoundCallee { name: _, binding: b } => Present { value: b }
     DeclaredCallableResolved { sig: _, declared: _ } => Absent
     DeclaredCallableIdentityResolved { declared: _, borrowed_declaration: _ } => Absent
-    BuiltinCallableResolved { primitive_name: _ } => Absent
+    BuiltinCallableResolved { primitive_name: _, declared: _ } => Absent
     CallableUnresolved { name: _ } => Absent
     CallableAmbiguous { candidates: _ } => Absent
     LocallyBoundBindingMissing { name: _ } => Absent
@@ -306,7 +314,7 @@ fn call_target_declared_sig(outcome: CallTargetOutcome) -> ResolvedFuncSig? {
   match outcome {
     DeclaredCallableResolved { sig: s, declared: _ } => Present { value: s }
     DeclaredCallableIdentityResolved { declared: _, borrowed_declaration: _ } => Absent
-    BuiltinCallableResolved { primitive_name: _ } => Absent
+    BuiltinCallableResolved { primitive_name: _, declared: _ } => Absent
     LocallyBoundCallee { name: _, binding: _ } => Absent
     CallableUnresolved { name: _ } => Absent
     CallableAmbiguous { candidates: _ } => Absent

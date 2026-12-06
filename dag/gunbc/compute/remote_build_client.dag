@@ -44,8 +44,8 @@ import gunbc.fleet.fleet_known_hosts_anchor {
   FleetSshAttemptIdentity, FleetSshExecutionContext, SshTargetResolution, SshTargetResolved, SshTargetRefused,
   anchored_ssh_target, ssh_target_refusal_text, ssh_target_wire, fleet_ssh_attempt_identity, known_hosts_file_rows,
   portable_remote_words, shape_fleet_ssh_exec,
-  FleetLegKind, FleetBareWordLeg, fleet_ssh_exec_key_leg, ServingProbeLeg, HostBuildLeg,
-  remote_build_step_budget, serving_probe_cold_answer_read,
+  FleetLegKind, FleetBareWordLeg, fleet_ssh_exec_key_leg, ServingProbeLeg, HostBuildLeg, AcceptedWorkLeg, fleet_leg_wall_deadline,
+  remote_build_step_budget, serving_probe_cold_answer_read, serving_request_pre_reservation_read,
   OwnerOnlyDirectoryUnreadable, OwnerOnlyDirectoryObserved, create_or_adopt_owner_only_directory,
   fleet_ssh_exec_key_leg_from_file,
 }
@@ -73,8 +73,8 @@ import gunbc.compute.remote_build {
   RemoteBuildCandidate, remote_build_candidates, remote_build_admitted_public_keys,
   RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
   RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostWorkInFlight, HostCapacityFull, HostCannotServe,
-  HostUnreachable, HostUnknown, HostRefusedRequest, HostOutcomeUnknown, HostLegOverran, HostExecutionClassRefused,
-  remote_build_host_placement, remote_build_any_host_admits, remote_build_admissible_hosts,
+  HostUnreachable, HostUnknown, HostRefusedRequest, HostOutcomeUnknown, HostLegOverran, HostExecutionClassRefused, HostRouteDoesNotServe,
+  remote_build_host_placement, remote_build_host_route_placement, remote_build_any_host_admits, remote_build_admissible_hosts,
   remote_build_execution_requirements,
   RemoteBuildAttempt, RemoteBuildStep, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step,
   remote_build_pre_seat_budget, remote_build_reattach_opens, remote_build_reattach_reading,
@@ -264,17 +264,46 @@ fn remote_build_client_target(host: HostIdentity) -> SshTargetResolution {
 //
 // THE PROBE IS A SERVING-CONTRACT LEG, NOT A ProbeLeg. ProbeLeg's 15 s was sized against a 0.26 s
 // `git rev-parse HEAD` on a fleet host; the far side of THIS leg cannot answer at all until the
-// serving interpreter has resolved its own closure, measured at 240 s wall on 2026-11-25 (see
+// probe front door has resolved its own closure, read at up to 48 s wall on 2026-12-05 (see
 // gunbc.fleet.fleet_known_hosts_anchor serving_probe_cold_answer_read). Riding ProbeLeg would have
 // every roster host answer probe-leg-overran, which is fail-closed but serves nothing. The request leg
 // is a build, not a provisioning leg either: it fetches the pushed revision, builds it and runs the
-// work, so it takes HostBuildLeg and the ceiling derived from the receipt's own step bound.
+// work, so it takes HostBuildLeg and the ceiling derived from the receipt's own step bound -- as its FLOOR:
+// the leg listens past it, to the request's own deadline (remote_build_request_leg_kind).
 fn remote_build_probe_leg_kind() -> FleetLegKind {
   ServingProbeLeg
 }
 
 fn remote_build_work_leg_kind() -> FleetLegKind {
   HostBuildLeg
+}
+
+// THE REQUEST LEG WAITS FOR THE HOST'S ANSWER UNTIL THE REQUEST'S OWN DEADLINE. A request leg's far side
+// answers when the work it accepted ends, and that work outlives this client (gunbc.design_ruling
+// remote_build_work_outlives_its_client_2026_11_30): an overrun of this leg never moves the walk on, it only
+// opens the re-attach window at the SAME host, inside the same deadline. So hanging up at HostBuildLeg's
+// share bought nothing but a re-send: the client stopped listening to a host that was about to answer,
+// slept a pace, and paid a second probe and request leg to read the answer the first one would have
+// carried. Here the leg listens until the request's wait deadline (remote_build_wait_deadline: the seat
+// term plus the pre-seat budget, or the caller's bound if earlier), and never less than HostBuildLeg's
+// share, so no request waits less than it did. Without a deadline or a clock reading the leg keeps
+// HostBuildLeg's share exactly. The probe leg is untouched: it sends no work, and its overrun still moves
+// the walk on.
+fn remote_build_request_leg_kind(deadline: RemoteBuildWaitDeadline?, now: EpochSecs?) -> FleetLegKind {
+  let floor = second_count(s: fleet_leg_wall_deadline(kind: remote_build_work_leg_kind()))
+  match deadline {
+    Absent => remote_build_work_leg_kind()
+    Present { value: d } =>
+      match now {
+        Absent => remote_build_work_leg_kind()
+        Present { value: at } =>
+          match checked_int_to_nat(n: d.at - at) {
+            Absent => remote_build_work_leg_kind()
+            Present { value: left } =>
+              if left > floor { AcceptedWorkLeg { wall: second(count: left) } } else { remote_build_work_leg_kind() }
+          }
+      }
+  }
 }
 
 // THE REFUSAL A REQUEST LEG ANSWERS WHEN IT OVERRUNS ITS CEILING, named as a projection so the claim
@@ -347,7 +376,7 @@ type RemoteBuildDeliveryRecord {
   staging_cleanup: String?
 }
 
-fn remote_build_try_host(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate) -> RemoteBuildHostTry {
+fn remote_build_try_host(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildHostTry {
   match remote_build_client_leg(kind: remote_build_probe_leg_kind(), context: context, host: candidate.host, words: split(s: remote_build_probe_text as String, delimiter: " ")) {
     RemoteBuildLegNotSent { detail } => RemoteBuildHostTry { answer: HostUnreachable { detail: detail }, delivery: none }
     RemoteBuildLegRan { target: _, outcome: probe } =>
@@ -375,7 +404,7 @@ fn remote_build_try_host(context: FleetSshExecutionContext, worktree: String, re
                     LegSourceRefused { detail } => RemoteBuildHostTry { answer: HostRefusedRequest { detail: detail }, delivery: none }
                     LegSourceReady { commit, delivery, prerequisite, payload } => {
                       let request_words = remote_build_request_words(r: remote_build_request_work(r: request, commit: commit, delivery: delivery))
-                      let answer = remote_build_send_request(context: context, host: candidate.host, words: remote_build_payload_words(payload: payload, request_words: request_words), payload: payload)
+                      let answer = remote_build_send_request(kind: remote_build_request_leg_kind(deadline: deadline, now: remote_build_client_clock_secs()), context: context, host: candidate.host, words: remote_build_payload_words(payload: payload, request_words: request_words), payload: payload)
                       let cleanup = match payload { Absent => none  Present { value: file } => remote_build_release_payload(dir: file.dir) }
                       RemoteBuildHostTry {
                         answer: answer,
@@ -395,8 +424,8 @@ fn remote_build_try_host(context: FleetSshExecutionContext, worktree: String, re
 }
 
 // THE REQUEST LEG, after a ready probe and a prepared source.
-fn remote_build_send_request(context: FleetSshExecutionContext, host: HostIdentity, words: List<String>, payload: RemoteBuildPayload?) -> RemoteBuildHostAnswer {
-  match remote_build_client_leg_carrying(kind: remote_build_work_leg_kind(), context: context, host: host, words: words, payload: payload) {
+fn remote_build_send_request(kind: FleetLegKind, context: FleetSshExecutionContext, host: HostIdentity, words: List<String>, payload: RemoteBuildPayload?) -> RemoteBuildHostAnswer {
+  match remote_build_client_leg_carrying(kind: kind, context: context, host: host, words: words, payload: payload) {
     RemoteBuildLegNotSent { detail } => HostRefusedRequest { detail: detail }
     RemoteBuildLegRan { target: _, outcome: sent } =>
       match sent {
@@ -671,7 +700,11 @@ fn remote_build_drive(context: FleetSshExecutionContext, worktree: String, reque
 }
 
 fn remote_build_drive_from(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs?, started: EpochSecs?) -> RemoteBuildDriven {
-  let walked = remote_build_walk(context: context, worktree: worktree, request: request, pin: pin)
+  let deadline = match started {
+    Absent => none
+    Present { value: at } => Present { value: remote_build_wait_deadline(started: at, caller: caller_deadline) }
+  }
+  let walked = remote_build_walk(context: context, worktree: worktree, request: request, pin: pin, deadline: deadline)
   match walked.step {
     RemoteBuildAnswered { host, answer } => {
       let attach = RemoteBuildAttachKey { tree: request.snapshot.tree, host: host }
@@ -683,12 +716,12 @@ fn remote_build_drive_from(context: FleetSshExecutionContext, worktree: String, 
           // candidate to re-send to, and says so rather than guessing one.
           Absent => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachRefused { resends: 0, capacity_full: 0, attach: attach, detail: "the walk settled on a host that is not among its candidates, so there is nothing to re-send to" } }
           Present { value: candidate } =>
-            match started {
+            match deadline {
               Absent => RemoteBuildDriven { step: walked.step, deliveries: walked.deliveries, reattach: ReattachRefused { resends: 0, capacity_full: 0, attach: attach, detail: "the client clock could not be read before the walk, so the request has no deadline to wait inside" } }
-              Present { value: at } => {
+              Present { value: d } => {
                 let waited = remote_build_reattach_loop(
                   context: context, worktree: worktree, request: request, candidate: candidate,
-                  deadline: remote_build_wait_deadline(started: at, caller: caller_deadline), attach: attach,
+                  deadline: d, attach: attach,
                   last: answer, resends: 0, capacity_full: 0, deliveries: [],
                   remaining: remote_build_reattach_rounds(),
                 )
@@ -711,7 +744,7 @@ type RemoteBuildWalked {
   deliveries: List<RemoteBuildDeliveryRecord>
 }
 
-fn remote_build_walk(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, pin: RemoteBuildHostPin?) -> RemoteBuildWalked {
+fn remote_build_walk(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, pin: RemoteBuildHostPin?, deadline: RemoteBuildWaitDeadline?) -> RemoteBuildWalked {
   let candidates = remote_build_pinned_candidates(pin: pin)
   let state = fold(candidates, init: RemoteBuildDriveState { attempts: [], deliveries: [] }, f: fn(acc, round) {
     match remote_build_next_step(candidates: candidates, attempts: acc.attempts) {
@@ -720,9 +753,15 @@ fn remote_build_walk(context: FleetSshExecutionContext, worktree: String, reques
         // the request's requirements is answered without a probe, a connection or a bundle -- there is
         // nothing to learn from it, and asking would be the walk touching a host it has already been
         // told cannot run the work. Every other candidate is tried exactly as it always was.
+        // THE HOST'S ROUTE IS ASKED NEXT, for the same reason: a restricted compile host whose door would refuse
+        // these words is answered without being touched, and the walk moves on to a host that may serve them.
         let tried = match remote_build_host_placement(requirements: request.requirements, classes: executor_execution_class_roster, host: candidate.host) {
           Present { value: refused } => RemoteBuildHostTry { answer: refused, delivery: none }
-          Absent => remote_build_try_host(context: context, worktree: worktree, request: request, candidate: candidate)
+          Absent =>
+            match remote_build_host_route_placement(request: request, host: candidate.host) {
+              Present { value: not_served } => RemoteBuildHostTry { answer: not_served, delivery: none }
+              Absent => remote_build_try_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline)
+            }
         }
         RemoteBuildDriveState {
           attempts: concat(acc.attempts, [RemoteBuildAttempt { host: candidate.host, answer: tried.answer }]),
@@ -819,12 +858,20 @@ fn remote_build_walk_refusal(now: EpochSecs?, caller: EpochSecs?, candidates: In
   }
 }
 
-// THE PACE BETWEEN RE-SENDS IS TWO COLD RESOLVES. Every re-send costs the host a cold serving resolve before it can
-// even answer (gunbc.fleet.fleet_known_hosts_anchor serving_probe_cold_answer_read, measured at 240 s), once for
-// the probe leg and once for the request leg, so a re-send paced closer than two of them would have the host doing
-// nothing but answering this client. It is derived from that measurement, not chosen here.
+// THE PACE BETWEEN RE-SENDS IS WHAT ONE RE-SEND COSTS THE HOST BEFORE IT CAN ANSWER: the probe leg's cold answer
+// (gunbc.fleet.fleet_known_hosts_anchor serving_probe_cold_answer_read) plus the request leg's span before the host
+// reserves capacity (serving_request_pre_reservation_read), so a re-send paced closer than that would have the host
+// doing nothing but answering this client. Both terms are readings, so the pace is derived, not chosen here. It was
+// two probe reads while one serve closure answered both legs; since the probe front door, the two legs cost the host
+// different amounts, so each is its own reading.
+//
+// THE PACE IS NO LONGER ON THE COMMON PATH. Since the request leg listens until the request's deadline
+// (remote_build_request_leg_kind), a single client's request is answered on its first leg and the window
+// opens only on an EARLY answer -- the session lost, the same identity in flight under another producer, a
+// full pool -- or on an overrun at the deadline itself, where no re-send is admitted. Between such re-sends
+// the pace still bounds how often one client makes the host load its serving closure and key the tree.
 fn remote_build_reattach_interval() -> Second {
-  second(count: 2 * second_count(s: serving_probe_cold_answer_read))
+  second(count: second_count(s: serving_probe_cold_answer_read) + second_count(s: serving_request_pre_reservation_read))
 }
 
 // THE LOOP'S BOUND: each round sleeps one interval before it asks, so no more rounds than the window holds intervals
@@ -891,7 +938,7 @@ fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: Strin
               if !remote_build_resend_admitted(now: now, deadline: deadline.at) {
                 spent
               } else {
-                let tried = remote_build_try_host(context: context, worktree: worktree, request: request, candidate: candidate)
+                let tried = remote_build_try_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: Present { value: deadline })
                 let sent = concat(deliveries, match tried.delivery { Absent => []  Present { value: d } => [d] })
                 match remote_build_reattach_reading(a: tried.answer) {
                   ReattachSettled => RemoteBuildReattachWaited { answer: tried.answer, deliveries: sent, receipt: ReattachSettledBy { resends: resends + 1, capacity_full: capacity_full } }
@@ -1202,6 +1249,8 @@ fn remote_build_answer_word(a: RemoteBuildHostAnswer) -> String {
     // The word the ledger gives a host the fleet's own execution class refused: the request never
     // reached it, so this is not a host that declined -- it is a host that was never asked.
     HostExecutionClassRefused { admission: _, detail: _ } => "execution-class-refused"
+    // Likewise never asked: the host's route serves a narrower request than this one.
+    HostRouteDoesNotServe { detail: _ } => "route-does-not-serve"
   }
 }
 
@@ -1214,6 +1263,7 @@ fn remote_build_answer_text(a: RemoteBuildHostAnswer) -> String {
     HostCannotServe { detail } => detail
     // The detail IS the verdict, rendered by fabric; nothing here re-describes it.
     HostExecutionClassRefused { admission: _, detail } => detail
+    HostRouteDoesNotServe { detail } => detail
     HostUnreachable { detail } => detail
     HostUnknown { exit_code: _, detail } => detail
     HostRefusedRequest { detail } => detail
@@ -1492,6 +1542,8 @@ fn remote_gate_step_outcome(s: RemoteBuildStep) -> RemoteGateOutcome {
         // A host the fleet's execution class refused never judged the code either: the work was refused
         // before it reached any host, which is the same class of non-verdict as a host that was down.
         HostExecutionClassRefused { admission: _, detail: _ } => GateNoHostAdmitted
+        // Nor did a host whose route does not serve the request: it was never sent the work.
+        HostRouteDoesNotServe { detail: _ } => GateNoHostAdmitted
         HostOutcomeUnknown { detail: _ } => GateNoHostAdmitted
         // A LEG THAT OVERRAN ITS CEILING NEVER ANSWERED, so nothing in this run judges the code: the
         // same class as a host that could not be reached inside the ceiling, and never the code-verdict

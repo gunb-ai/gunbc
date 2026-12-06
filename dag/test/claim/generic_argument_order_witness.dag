@@ -57,6 +57,17 @@ data inner_generic_compatible_control_source: String = "module test.claim.gar_in
 // there is accepted by the seed before and after this schedule: #gunbc.recurring_failure_mode.a_lambda_return_is_unjudged_against_a_generic_bound_to_a_list_of_an_unresolved_element::a_lambda_return_is_unjudged_against_a_generic_bound_to_a_list_of_an_unresolved_element
 data empty_list_before_its_binding_lambda_source: String = "module test.claim.gar_empty_before\nimport std.types { Int, List }\nfn gar_snoc<T>(xs: List<T>, item: T) -> List<T> { xs }\nfn gar_fold<T, A>(xs: List<T>, empty: A, cons: fn(A, T) -> A) -> A { empty }\nfn probe() -> List<Int> { gar_fold(xs: [1, 2], empty: [], cons: fn(acc, x) { gar_snoc(xs: acc, item: x) }) }\n"
 
+// A LAMBDA WHOSE RETURN ALONE BINDS THE CALL'S RESULT, RETURNING `Present { .. }` OR `Absent`. Typed once, the
+// lambda body has no expected return (U is bound by nothing else), so its `if` joins the two arms with no
+// expected type -- the shape of gunbc.spool_queue spool_chain_successor's zip_map lambda, refused by the
+// seed after gunbc#17412 until the branch join identified an imported Absent as Optional
+// (test.claim.optional_branch_join_witness owns the join itself).
+data lambda_return_joins_present_and_absent_source: String = "module test.claim.gar_present_absent\nimport std.types { Int, Bool }\nimport std.optional { Optional, Absent, Present }\nfn gar_apply<T, U>(x: T, f: fn(T) -> U) -> U { f(x) }\nfn probe(c: Bool) -> Int? {\n  let r = gar_apply(x: 1, f: fn(v) { if c { Present { value: v } } else { Absent } })\n  r\n}\n"
+
+test fn a_lambda_whose_return_alone_binds_the_result_may_join_present_and_absent() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: lambda_return_joins_present_and_absent_source), holds: fn(n) { n == 0 }))
+}
+
 test fn an_empty_list_at_a_parameter_only_a_later_lambda_binds_is_accepted() -> ProcessExit {
   census_exit(census_verdict(census: total_blocking_census(source: empty_list_before_its_binding_lambda_source), holds: fn(n) { n == 0 }))
 }

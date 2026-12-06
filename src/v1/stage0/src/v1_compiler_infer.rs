@@ -2132,9 +2132,7 @@ pub fn constructor_call_admission_diags_for_outcome(
                     span.clone(),
                 )
             }
-            CallTargetOutcome::BuiltinCallableResolved {
-                primitive_name: _, ..
-            } => Rc::new(vec![]),
+            CallTargetOutcome::BuiltinCallableResolved { .. } => Rc::new(vec![]),
             CallTargetOutcome::LocallyBoundCallee { .. } => Rc::new(vec![]),
             CallTargetOutcome::CallableUnresolved { name: _, .. } => Rc::new(vec![]),
             CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => Rc::new(vec![]),
@@ -3176,11 +3174,17 @@ pub fn template_field_carrier(sf: Rc<Node>) -> Option<Rc<Node>> {
     }
 }
 
-pub fn record_lit_instantiated_fields(
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RecordLitExpectedInstantiation {
+    pub template_fields: Rc<Vec<Rc<Node>>>,
+    pub owner_subst: Rc<HashMap<String, Rc<Node>>>,
+}
+
+pub fn record_lit_expected_instantiation(
     type_name: Option<String>,
     expected: Option<Rc<Node>>,
     scope: Rc<InferScope>,
-) -> Option<Rc<Vec<Rc<Node>>>> {
+) -> Option<Rc<RecordLitExpectedInstantiation>> {
     match type_name.clone() {
         Some(tn) => {
             match expected.clone() {
@@ -3230,20 +3234,48 @@ pub fn record_lit_instantiated_fields(
                                             }
                                         };
                                         match template_fields_opt.clone() {
-                                            std::option::Option::None => std::option::Option::None,
-                                            Some(template_fields) => {
-                                                let subst = Rc::new(decl.params.clone().iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).collect::<Vec<_>>()).iter().cloned().fold(v1_rt::rc_empty_map::<String, Rc<Node>>(), |acc: Rc<HashMap<String, Rc<Node>>>, pair: (i64, Rc<Node>)| {
-                        let slot = crate::v1_std_core::authored_name_at(si.clone(), pair.1.clone());
+    std::option::Option::None => std::option::Option::None,
+    Some(template_fields) => Some(Rc::new(RecordLitExpectedInstantiation {
+    template_fields: template_fields.clone(),
+    owner_subst: Rc::new(decl.params.clone().iter().cloned().enumerate().map(|(i, v)| (i as i64, v)).collect::<Vec<_>>()).iter().cloned().fold(v1_rt::rc_empty_map::<String, Rc<Node>>(), |acc: Rc<HashMap<String, Rc<Node>>>, pair: (i64, Rc<Node>)| {
+                    let slot = crate::v1_std_core::authored_name_at(si.clone(), pair.1.clone());
 match exp.children.clone().get((pair.0.clone()) as usize).cloned() {
     Some(arg) => v1_rt::rc_map_insert(acc.clone(), slot.clone(), crate::v1_compiler_infer_types::child_type_node(arg.clone())),
     std::option::Option::None => acc.clone(),
 }
-});
-                                                Some(Rc::new({
-                                                    let mut __result = Vec::new();
-                                                    for sf in template_fields.iter().cloned() {
-                                                        __result.push({
-                        let applied = template_field_carrier(sf.clone());
+}),
+})),
+}
+                                    }
+                                }
+                            }
+                            std::option::Option::None => std::option::Option::None,
+                        }
+                    }
+                }
+                std::option::Option::None => std::option::Option::None,
+            }
+        }
+        std::option::Option::None => std::option::Option::None,
+    }
+}
+
+pub fn record_lit_instantiated_fields(
+    type_name: Option<String>,
+    expected: Option<Rc<Node>>,
+    scope: Rc<InferScope>,
+) -> Option<Rc<Vec<Rc<Node>>>> {
+    {
+        let si = scope.type_env.source_indices.clone();
+        match record_lit_expected_instantiation(type_name, expected, scope.clone()) {
+            std::option::Option::None => std::option::Option::None,
+            Some(inst) => {
+                let subst = inst.owner_subst.clone();
+                Some(Rc::new({
+                    let mut __result = Vec::new();
+                    for sf in inst.template_fields.clone().iter().cloned() {
+                        __result.push({
+                let applied = template_field_carrier(sf.clone());
 Rc::new(Node {
     ident: std::option::Option::None,
     occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
@@ -3277,22 +3309,11 @@ Rc::new(Node {
     expr_data: sf.expr_data.clone(),
 })
 });
-                                                    }
-                                                    __result
-                                                }))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            std::option::Option::None => std::option::Option::None,
-                        }
                     }
-                }
-                std::option::Option::None => std::option::Option::None,
+                    __result
+                }))
             }
         }
-        std::option::Option::None => std::option::Option::None,
     }
 }
 
@@ -4606,17 +4627,14 @@ pub fn match_arm_body_is_present_payload_binding(
     }
 }
 
-pub fn type_is_kernel_optional_declaration(t: Rc<Node>, owner: Option<Rc<Node>>) -> bool {
-    match owner.clone() {
-        Some(o) => ((t.connective.clone() == Connective::Disj) && (t.clone() == o.clone())),
-        std::option::Option::None => false,
-    }
+pub fn type_is_std_optional_declaration(t: Rc<Node>, scope: Rc<InferScope>) -> bool {
+    ((t.connective.clone() == Connective::Disj) && node_is_std_optional(t.clone(), scope))
 }
 
 pub fn arm_is_bare_declaration_of_sibling(
     t: Rc<Node>,
     siblings: Rc<Vec<Rc<Node>>>,
-    optional_owner: Option<Rc<Node>>,
+    scope: Rc<InferScope>,
 ) -> bool {
     ((t.connective.clone() == Connective::Disj) && {
         let mut __found = false;
@@ -4625,7 +4643,7 @@ pub fn arm_is_bare_declaration_of_sibling(
                 && (t.declaration.clone() != std::option::Option::None))
                 && (s.declaration.clone() == t.declaration.clone()))
                 || ((s.return_cardinality.clone() == Cardinality::CardOptional)
-                    && type_is_kernel_optional_declaration(t.clone(), optional_owner.clone())))
+                    && type_is_std_optional_declaration(t.clone(), scope.clone())))
             {
                 __found = true;
                 break;
@@ -4637,16 +4655,10 @@ pub fn arm_is_bare_declaration_of_sibling(
 
 pub fn inhabited_join_types(types: Rc<Vec<Rc<Node>>>, scope: Rc<InferScope>) -> Rc<Vec<Rc<Node>>> {
     {
-        let optional_owner =
-            kernel_optional_owner_declaring(scope.type_env.clone(), "Absent".to_string());
         let kept = Rc::new({
             let mut __result = Vec::new();
             for t in types.clone().iter().cloned() {
-                if !arm_is_bare_declaration_of_sibling(
-                    t.clone(),
-                    types.clone(),
-                    optional_owner.clone(),
-                ) {
+                if !arm_is_bare_declaration_of_sibling(t.clone(), types.clone(), scope.clone()) {
                     __result.push(t);
                 }
             }
@@ -4670,7 +4682,7 @@ pub fn fold_init_joined_with_expected(
             if arm_is_bare_declaration_of_sibling(
                 init_type.clone(),
                 Rc::new(vec![exp.clone()]),
-                kernel_optional_owner_declaring(scope.type_env.clone(), "Absent".to_string()),
+                scope,
             ) {
                 exp.clone()
             } else {
@@ -18433,10 +18445,7 @@ Rc::new(InferResult {
                                 }
                             }
                             CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => false,
-                            CallTargetOutcome::BuiltinCallableResolved {
-                                primitive_name: _,
-                                ..
-                            } => true,
+                            CallTargetOutcome::BuiltinCallableResolved { .. } => true,
                             CallTargetOutcome::LocallyBoundCallee { .. } => true,
                             CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
                             CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
@@ -18457,7 +18466,7 @@ Rc::new(InferResult {
     ResolvedFormals::LocalFormalsAwaitingModuleContext => "local declaration has not passed through build_module_context".to_string(),
 },
     CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => "the callee's declaration identity is known but no declaration-bound signature was available".to_string(),
-    CallTargetOutcome::BuiltinCallableResolved { primitive_name: _, .. } => "".to_string(),
+    CallTargetOutcome::BuiltinCallableResolved { .. } => "".to_string(),
     CallTargetOutcome::LocallyBoundCallee { .. } => "".to_string(),
     CallTargetOutcome::CallableUnresolved { name: n, .. } => v1_rt::concat("no declaration, builtin or local binding answers the call to ".to_string(), n.clone()),
     CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => "several declarations answer this call".to_string(),
@@ -18498,10 +18507,7 @@ Rc::new(InferResult {
                                 !formal_authority_available.clone()
                             }
                             CallTargetOutcome::DeclaredCallableIdentityResolved { .. } => false,
-                            CallTargetOutcome::BuiltinCallableResolved {
-                                primitive_name: _,
-                                ..
-                            } => false,
+                            CallTargetOutcome::BuiltinCallableResolved { .. } => false,
                             CallTargetOutcome::LocallyBoundCallee { .. } => false,
                             CallTargetOutcome::CallableUnresolved { name: _, .. } => false,
                             CallTargetOutcome::CallableAmbiguous { candidates: _, .. } => false,
@@ -23841,10 +23847,36 @@ pub fn infer_record_fields_lambdas_last(
             }),
             std::option::Option::None => Rc::new(vec![]),
         };
+        let caller_owner_subst = match record_lit_expected_instantiation(
+            ctx.type_name.clone(),
+            ctx.expected.clone(),
+            ctx.scope.clone(),
+        ) {
+            Some(inst) => Rc::new(v1_rt::map_keys(&inst.owner_subst.clone()))
+                .iter()
+                .cloned()
+                .fold(
+                    v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                    |acc: Rc<HashMap<String, Rc<Node>>>, k: String| match v1_rt::map_get(
+                        &inst.owner_subst.clone(),
+                        k.clone(),
+                    ) {
+                        Some(v) => {
+                            if unify_binding_is_concrete(v.clone(), si.clone()) {
+                                v1_rt::rc_map_insert(acc.clone(), k.clone(), v.clone())
+                            } else {
+                                acc.clone()
+                            }
+                        }
+                        std::option::Option::None => acc.clone(),
+                    },
+                ),
+            std::option::Option::None => v1_rt::rc_empty_map::<String, Rc<Node>>(),
+        };
         let settled = field_inits.iter().cloned().fold(
             Rc::new(ScheduledRecordFieldFold {
                 slots: Rc::new(vec![]),
-                owner_subst: v1_rt::rc_empty_map::<String, Rc<Node>>(),
+                owner_subst: caller_owner_subst.clone(),
             }),
             |st: Rc<ScheduledRecordFieldFold>, fi: Rc<Node>| {
                 if is_lambda_expr(crate::v1_std_core::field_init_node_value(fi.clone())) {
@@ -30730,6 +30762,9 @@ pub enum RuntimeKeyReader {
     RestCarrier {
         name: String,
     },
+    OperationReference {
+        name: String,
+    },
 }
 impl RuntimeKeyReader {
     pub fn name(&self) -> String {
@@ -30737,6 +30772,7 @@ impl RuntimeKeyReader {
             RuntimeKeyReader::WireContractShape { name: __val, .. } => __val.clone(),
             RuntimeKeyReader::DeclaredKeyRow { name: __val, .. } => __val.clone(),
             RuntimeKeyReader::RestCarrier { name: __val, .. } => __val.clone(),
+            RuntimeKeyReader::OperationReference { name: __val, .. } => __val.clone(),
         }
     }
 }
@@ -30772,6 +30808,8 @@ pub fn runtime_key_readers() -> Rc<Vec<Rc<RuntimeKeyReader>>> {
         row_name: "witness_frame_host_reads".to_string(),
     }), Rc::new(RuntimeKeyReader::RestCarrier {
         name: "rest_result_carrier".to_string(),
+    }), Rc::new(RuntimeKeyReader::OperationReference {
+        name: "operation_reference_service".to_string(),
     })])
             };
         }
@@ -30950,6 +30988,7 @@ pub fn runtime_key_reader_seed_names(
                     acc.clone()
                 }
             }
+            RuntimeKeyReader::OperationReference { name: _, .. } => acc.clone(),
         },
     )
 }
@@ -31005,8 +31044,77 @@ pub fn runtime_key_reader_row_edges(
                     acc.clone()
                 }
             }
+            RuntimeKeyReader::OperationReference { name: name, .. } => {
+                operation_reference_literals(item.clone(), source_indices.clone(), Rc::new(vec![]))
+                    .iter()
+                    .cloned()
+                    .fold(
+                        acc.clone(),
+                        |a: Rc<Vec<Rc<RealizationEdge>>>, literal: Rc<Node>| {
+                            match realization_record_string_field(
+                                literal.clone(),
+                                "service".to_string(),
+                                source_indices.clone(),
+                            ) {
+                                Some(service) => v1_rt::rc_list_push(
+                                    a.clone(),
+                                    Rc::new(RealizationEdge {
+                                        reader: name.clone(),
+                                        name: service.clone(),
+                                        span: literal.span.clone(),
+                                    }),
+                                ),
+                                std::option::Option::None => a.clone(),
+                            }
+                        },
+                    )
+            }
         },
     )
+}
+
+pub fn operation_reference_literals(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    acc: Rc<Vec<Rc<Node>>>,
+) -> Rc<Vec<Rc<Node>>> {
+    stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        let spelled = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
+        let own = match (*n.expr_data.clone()).clone() {
+            ExprData::ExprRecordLit { parent_enum: _, .. } => {
+                if (realization_last_segment(spelled.clone(), 0, v1_rt::string_length(&spelled))
+                    == "OperationRef".to_string())
+                {
+                    v1_rt::rc_list_push(acc.clone(), n.clone())
+                } else {
+                    acc.clone()
+                }
+            }
+            _ => acc.clone(),
+        };
+        let own = n.children.clone().iter().cloned().fold(
+            own.clone(),
+            |a: Rc<Vec<Rc<Node>>>, c: Rc<Node>| {
+                operation_reference_literals(c.clone(), source_indices.clone(), a)
+            },
+        );
+        let own = n.params.clone().iter().cloned().fold(
+            own.clone(),
+            |a: Rc<Vec<Rc<Node>>>, c: Rc<Node>| {
+                operation_reference_literals(c.clone(), source_indices.clone(), a)
+            },
+        );
+        let own = n.properties.clone().iter().cloned().fold(
+            own.clone(),
+            |a: Rc<Vec<Rc<Node>>>, c: Rc<Node>| {
+                operation_reference_literals(c.clone(), source_indices.clone(), a)
+            },
+        );
+        match n.body.clone() {
+            Some(b) => operation_reference_literals(b.clone(), source_indices.clone(), own.clone()),
+            std::option::Option::None => own.clone(),
+        }
+    })
 }
 
 pub fn runtime_key_reader_designates(edge: Rc<RealizationEdge>) -> bool {
@@ -31024,6 +31132,7 @@ pub fn runtime_key_reader_designates(edge: Rc<RealizationEdge>) -> bool {
                     }
                     RuntimeKeyReader::WireContractShape { name: _, .. } => false,
                     RuntimeKeyReader::RestCarrier { name: _, .. } => false,
+                    RuntimeKeyReader::OperationReference { name: _, .. } => false,
                 })
             },
         ))
@@ -32451,10 +32560,21 @@ pub fn call_target_for_direct_call(
     FuncSigLookup::FuncSigUnresolved => match crate::v1_compiler_infer_method::bare_call_non_declaration_binding(func_name.clone()) {
     NonDeclarationBinding::EmptyCollectionConstructor => Rc::new(CallTargetOutcome::BuiltinCallableResolved {
     primitive_name: func_name.clone(),
+    declared: std::option::Option::None,
 }),
-    NonDeclarationBinding::BuiltinFunction => Rc::new(CallTargetOutcome::BuiltinCallableResolved {
+    NonDeclarationBinding::BuiltinFunction => match crate::v1_compiler_infer_lookup::census_declaration_identity(scope.type_env.clone(), func_name.clone()) {
+    Some(bd) => Rc::new(CallTargetOutcome::BuiltinCallableResolved {
     primitive_name: func_name.clone(),
+    declared: Some(Rc::new(DeclaredCallableIdentity {
+    owner_module_path: bd.owner_module_path.clone(),
+    decl_name: crate::v1_std_core::qualified_last_segment(func_name.clone()),
+})),
 }),
+    std::option::Option::None => Rc::new(CallTargetOutcome::BuiltinCallableResolved {
+    primitive_name: func_name.clone(),
+    declared: std::option::Option::None,
+}),
+},
     NonDeclarationBinding::KernelMethodOnly => match crate::v1_compiler_infer_lookup::census_declaration_identity(scope.type_env.clone(), func_name.clone()) {
     Some(bd) => Rc::new(CallTargetOutcome::DeclaredCallableIdentityResolved {
     declared: Rc::new(DeclaredCallableIdentity {

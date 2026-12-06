@@ -4,7 +4,19 @@ import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { string_contains, skip, take_prefix }
 import std.bytes { utf8_encode_bytes }
-import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value }
+import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value, HardwareThreadCount }
+import std.nat { Nat, nat_range_inclusive, nat_to_decimal_string }
+import std.measure { kibibyte_count, kibibyte_from_byte_size_floor, Kibibyte, ByteSize, Memory, Kibi }
+import product.capacity.pool { Pool, pool_of, pool_acquire, NoReplenishment, PoolAdvanced, PoolRefused }
+import std.resource_release_law { FencedResource }
+import gunbc.fleet.fleet_host_identity { operator_host_srv14 }
+import gunbc.live_deploy.serving_child_observations { serving_child_residency, user_work_serving_census_headroom, user_work_serving_door_residency }
+import gunbc.runner.runner_slot_desired { host_build_pool_reservation }
+import gunbc.compute.host_capacity {
+  restricted_compile_slots_for_host, restricted_compile_concurrency_for_host, host_capacity_build_seat, build_pool_ruled_seat_count_for_host,
+  host_capacity_home_for_host, HostCapacityHomeFound, HostCapacityHomeUnknown, host_capacity_pool_appropriation_carrier, ComputeBuildPool,
+  user_work_slice_memory_max_for_host,
+}
 import std.content_hash { Sha256Digest, sha256_hex_digest, content_hash_of_value }
 import std.checked_arithmetic { checked_int_to_nat }
 import gunbc.durable_cas_file_store { admit_cas_attempt_for_derived_payload, DerivedPayloadKeyNotSlotAddressable, DerivedPayloadAdmitted }
@@ -13,17 +25,22 @@ import extdeps.git.object_store { GitObjectFormatSha1, GitObjectId, git_object_i
 import product.host_identity { HostIdentity }
 import gunbc.compute.work_request {
   WorkToolchainIdentity, WorkToolchainRequirement, work_toolchain_observed_restricted, work_toolchain_observed,
-  work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain, WorkSubject, GitTreeProvenance, CompileEntry,
+  work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, AdmittedToolchain, WorkSubject, GitTreeProvenance, CompileEntry, WorkSucceeded,
 }
 import gunbc.compute.work_provider_local { compute_work_identity, compute_shared_os_isolation, ComputeExecOk, ComputeExecFailed }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
-import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_host }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv4, operator_host_srv14 }
+import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_hosts, remote_build_host_is_restricted_compile, remote_build_restricted_compile_intended_hosts, remote_build_host_is_restricted_compile_intended }
 import gunbc.compute.restricted_compile_units {
-  RestrictedCompileBundle, RestrictedCompileLimits, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums,
+  RestrictedCompileBundle, restricted_compile_limit_maximums, restricted_compile_limits_within_maximums, restricted_compile_cpu_ceiling_of,
   restricted_compile_unit_texts, RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
   restricted_compile_command_line, restricted_compile_service_template_name, restricted_compile_socket_unit_name,
   restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_standing_of,
   restricted_compile_start_step_names, restricted_compile_empty_root, restricted_compile_tree_receipt_member, restricted_compile_approved_net_dev,
+  restricted_compile_unit_of_attribution, restricted_compile_slice_unit_name,
+}
+import gunbc.compute.restricted_compile_capacity {
+  RestrictedCompileLimits, restricted_compile_concurrency_of, RestrictedCompileConcurrency, restricted_compile_slice_bounds, restricted_compile_cpu_budget_for,
+  restricted_compile_request_footprint, restricted_compile_user_slice_memory, restricted_compile_approved_limits,
 }
 import gunbc.compute.restricted_compile_source {
   restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused,
@@ -37,21 +54,25 @@ import gunbc.compute.restricted_compile_serve {
   RestrictedCompileDiskReading, restricted_compile_disk_admission, RestrictedCompileDiskAdmitted, RestrictedCompileDiskBelowFloor, RestrictedCompileDiskUnread,
   restricted_compile_failed_answer_text, restricted_compile_start_refusal_text,
   restricted_compile_consumption_expectation,
+  restricted_compile_reservation_reference, restricted_compile_transfer_unit,
+  restricted_compile_stored_result, restricted_compile_stored_consumption, RestrictedCompileStored, RestrictedCompileNotStored, RestrictedCompileStoreCommit,
   restricted_compile_build_end_decide, RestrictedCompileBuildOver, RestrictedCompileBuildUnconfirmed,
+  restricted_compile_answer_unit, restricted_compile_disk_floor_for, restricted_compile_reservation_request,
   restricted_compile_serving_program, RestrictedCompileServingProgramRead, RestrictedCompileServingProgramUnread,
   restricted_compile_environment_preimage,
 }
-import gunbc.compute.remote_build_serve { ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused }
+import gunbc.compute.remote_build_serve { ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused, remote_build_ending_of_provide }
 import gunbc.compute.remote_build {
   RemoteBuildWork, RemoteBuildSourceDelivery, DeliverSourceBundle, DeliverHeldSnapshot, RemoteCompileEntry, RemoteRunClaims,
   remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation,
 }
-import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedShapeRefused, remote_build_raw_payload_words }
+import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedShapeRefused, remote_build_raw_payload_words, RemoteBuildServeEnding, ServeServed, ServeHostCannotServe }
 import gunbc.compute.restricted_compile_setup {
   restricted_compile_start_privileged_effect, restricted_compile_start_authorization,
   restricted_compile_setup_plan, restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable, RestrictedCompileSetupStep,
   restricted_compile_setup_step_line, restricted_compile_group_line_holds, restricted_compile_group_line_has_member, restricted_compile_passwd_line_holds,
   restricted_compile_reload_findings, restricted_compile_systemd_finding, RestrictedCompileFinding, restricted_compile_reload_subject,
+  restricted_compile_host_admitted,
 }
 import gunbc.compute.remote_build_hosts { RemoteBuildServingAccount }
 import gunbc.compute.remote_build_serving_identity { remote_build_serving_instance }
@@ -73,7 +94,11 @@ import std.human_intervention { EveryOperatorRequest }
 data w_bundle: RestrictedCompileBundle = RestrictedCompileBundle { version: "fixture-1" }
 
 fn w_units(limits: RestrictedCompileLimits) -> List<RestrictedCompileUnitText> {
-  match restricted_compile_unit_texts(bundle: w_bundle, limits: limits) {
+  w_units_for(limits: limits, slots: 1)
+}
+
+fn w_units_for(limits: RestrictedCompileLimits, slots: Nat) -> List<RestrictedCompileUnitText> {
+  match restricted_compile_unit_texts(bundle: w_bundle, limits: limits, slots: slots) {
     RestrictedCompileUnitsRendered { units } => units
     RestrictedCompileUnitsRefused { reason: _ } => []
   }
@@ -86,15 +111,58 @@ fn w_unit_text(units: List<RestrictedCompileUnitText>, name: NonEmptyStr) -> Str
   }
 }
 
-// ── THE ROUTE'S ROWS NAME ONE HOST ──────────────────────────────────────────────────────────────────
+// ── THE ROUTE'S ROWS NAME ITS INTENDED HOSTS ────────────────────────────────────────────────────────
 //
-// The host row names the intended host and only it, and the bundle and limits rows make the route
-// approved. RED: a host off the row is not a restricted compile host.
-test fn the_restricted_route_names_its_one_host_and_is_approved() -> Bool {
-  count(remote_build_restricted_compile_hosts()) == 1
-    && remote_build_host_is_restricted_compile(host: remote_build_restricted_compile_intended_host())
+// The intended hosts are butch, srv4 and srv3, in cutover order; the row (the cutover) names only intended
+// hosts, and today butch and srv4; the bundle and limits rows make the route approved. RED: srv3 is intended
+// but not yet on the row, and srv1 is neither.
+test fn the_restricted_route_names_its_intended_hosts_and_is_approved() -> Bool {
+  (remote_build_restricted_compile_intended_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String, operator_host_srv3 as String]
+    && !(remote_build_restricted_compile_hosts() |> any(h => !remote_build_host_is_restricted_compile_intended(host: h)))
+    && (remote_build_restricted_compile_hosts() |> map(h => h as String)) == [operator_host_srv14 as String, operator_host_srv4 as String]
+    && remote_build_host_is_restricted_compile_intended(host: operator_host_srv3)
     && !remote_build_host_is_restricted_compile(host: operator_host_srv3)
+    && remote_build_host_is_restricted_compile_intended(host: operator_host_srv4)
+    && remote_build_host_is_restricted_compile(host: operator_host_srv4)
+    && !remote_build_host_is_restricted_compile_intended(host: operator_host_srv1)
+    && !remote_build_host_is_restricted_compile(host: operator_host_srv1)
     && match restricted_compile_standing() { RestrictedCompileApproved { bundle: _, limits: _ } => true  RestrictedCompileUnapproved { reason: _ } => false }
+}
+
+// THE CPU CEILING IS THE LEAST INTENDED HOST'S BUDGET: each host's own census less the reserved threads
+// (butch 80 - 8, srv3 and srv4 128 - 8), and the ceiling of the one unit text is the smallest of them. RED: a
+// host with no budget, or no host at all, makes the ceiling zero, and zero fits no approved limit.
+fn w_budget_is(budget: HardwareThreadCount?, threads: Int) -> Bool {
+  match budget { Present { value: t } => (hardware_thread_count_value(t: t) as Int) == threads  Absent => false }
+}
+
+test fn the_cpu_ceiling_is_the_least_intended_hosts_budget() -> Bool {
+  let b14 = restricted_compile_cpu_budget_for(host: operator_host_srv14)
+  let b4 = restricted_compile_cpu_budget_for(host: operator_host_srv4)
+  let b3 = restricted_compile_cpu_budget_for(host: operator_host_srv3)
+  w_budget_is(budget: b14, threads: 72)
+    && w_budget_is(budget: b4, threads: 120)
+    && w_budget_is(budget: b3, threads: 120)
+    && match restricted_compile_cpu_budget_for(host: "not-a-fleet-host" as HostIdentity) { Absent => true  Present { value: _ } => false }
+    && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b14, b3])) == 72
+    && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b4, b3])) == 120
+    && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [b14, Absent, b3])) == 0
+    && hardware_thread_count_value(t: restricted_compile_cpu_ceiling_of(budgets: [])) == 0
+    && hardware_thread_count_value(t: restricted_compile_limit_maximums().cpu) == 72
+}
+
+// ROOT'S SETUP AND CHECK ADMIT AN INTENDED HOST BEFORE ITS CUTOVER, but its plan stays unplannable until the
+// row names it, because the row is what makes the restricted account the host's serving account. RED: a host
+// that is not intended is not admitted.
+test fn setup_admits_an_intended_host_before_its_row() -> Bool {
+  restricted_compile_host_admitted(host: "srv14")
+    && restricted_compile_host_admitted(host: "srv4")
+    && restricted_compile_host_admitted(host: "srv3")
+    && !restricted_compile_host_admitted(host: "srv1")
+    && match restricted_compile_setup_plan(host: operator_host_srv3, bundle: w_bundle, units: w_units(limits: restricted_compile_limit_maximums())) {
+      RestrictedCompileSetupUnplannable { reason: _ } => true
+      RestrictedCompileSetupPlanned { steps: _ } => false
+    }
 }
 
 test fn approval_needs_the_bundle_and_limits_within_maximums() -> Bool {
@@ -216,12 +284,37 @@ test fn the_build_environment_names_real_programs_and_the_workspace() -> Bool {
     && !string_contains(s: service, pattern: "/usr/bin/cc\n") && !string_contains(s: service, pattern: "/usr/bin/cmp -s")
 }
 
+// THE BUILD'S JOB COUNT IS THE UNIT'S CPU BOUND, ON CARGO'S COMMAND LINE. The same `limits.cpu` renders
+// CPUQuota and `--jobs`, so the two move together, and the flag outranks the `[build] jobs` of the submitted
+// tree's own `.cargo/config.toml` (this repository's says 2, for 16 GB workstations; a build that read it ran
+// on 2 of its 8 threads). RED: the build line ends at `--offline`, so the tree's config would set the count;
+// or the count stays 8 when the bound is 4.
+fn w_build_line(service: String) -> String {
+  match split(s: service, delimiter: "\n") |> filter(l => starts_with(s: l, prefix: "ExecStart=") && string_contains(s: l, pattern: " build --release -p v1-compiler ")) |> first {
+    Present { value: l } => l
+    Absent => ""
+  }
+}
+
+test fn the_build_runs_as_many_jobs_as_its_cpu_bound() -> Bool {
+  let at8 = w_approved()
+  let at4 = RestrictedCompileLimits { memory: at8.memory, cpu: hardware_thread_count(count: 4), tasks: at8.tasks, command_seconds: at8.command_seconds, stop_seconds: at8.stop_seconds, output_bytes: at8.output_bytes, free_disk_floor: at8.free_disk_floor }
+  let s8 = w_unit_text(units: w_units(limits: at8), name: restricted_compile_service_template_name)
+  let s4 = w_unit_text(units: w_units(limits: at4), name: restricted_compile_service_template_name)
+  let l8 = w_build_line(service: s8)
+  let l4 = w_build_line(service: s4)
+  hardware_thread_count_value(t: at8.cpu) == 8
+    && w_has_line(text: s8, line: "CPUQuota=800%") && ends_with(s: l8, suffix: " --locked --offline --jobs 8")
+    && w_has_line(text: s4, line: "CPUQuota=400%") && ends_with(s: l4, suffix: " --locked --offline --jobs 4")
+    && count(split(s: l8, delimiter: "--jobs")) == 2
+}
+
 // EVERY STEP BEFORE THE BUILD IS LABELLED, IN ORDER: each check and the unpack is preceded by its own label
 // line, so the answer names the step that stopped a start. RED: a check with no label before it.
 test fn every_start_step_is_labelled_before_it_runs() -> Bool {
   let max = restricted_compile_limit_maximums()
   let service = w_unit_text(units: w_units(limits: max), name: restricted_compile_service_template_name)
-  let names = restricted_compile_start_step_names(limits: max)
+  let names = restricted_compile_start_step_names()
   let lines = split(s: service, delimiter: "\n")
   count(names) > 1
     && all(names, n => any(lines, l => l == join(["ExecStartPre=/usr/bin/echo start-step ", n], "")) || any(lines, l => l == join(["ExecStart=/usr/bin/echo start-step ", n], "")))
@@ -262,7 +355,7 @@ test fn w_limits_above_maximum_refuse() -> Bool {
     && max.command_seconds == 2320 && max.stop_seconds == 90 && hardware_thread_count_value(t: max.cpu) == 72
     && !restricted_compile_limits_within_maximums(limits: more_memory)
     && !restricted_compile_limits_within_maximums(limits: no_time)
-    && match restricted_compile_unit_texts(bundle: w_bundle, limits: more_memory) { RestrictedCompileUnitsRefused { reason: _ } => true  RestrictedCompileUnitsRendered { units: _ } => false }
+    && match restricted_compile_unit_texts(bundle: w_bundle, limits: more_memory, slots: 1) { RestrictedCompileUnitsRefused { reason: _ } => true  RestrictedCompileUnitsRendered { units: _ } => false }
 }
 
 // THE FREE-DISK FLOOR MAY ONLY BE RAISED: a floor above the least is admitted, and one byte below it refuses.
@@ -354,7 +447,7 @@ test fn the_archive_readback_must_be_the_keyed_list() -> Bool {
 // that names it refuses. CONTROL: the same row under another name is admitted.
 test fn the_tree_receipt_is_the_services_own_member() -> Bool {
   let receipt = restricted_compile_tree_receipt_member()
-  let members = restricted_compile_archive_members(files: [])
+  let members = restricted_compile_archive_members(paths: [])
   (match members |> skip(n: count(members) - 1) |> first { Present { value: m } => m == receipt  Absent => false })
     && w_admitted_count(listing: concat(w_row(mode: "100644", kind: "blob", oid: w_blob, path: receipt), w_good_tree())) == -1
     && w_admitted_count(listing: concat(w_row(mode: "100644", kind: "blob", oid: w_blob, path: concat(receipt, "-other")), w_good_tree())) == 3
@@ -390,6 +483,11 @@ test fn the_checkout_makes_its_directory_first() -> Bool {
 
 data w_invocation: String = "0123456789abcdef0123456789abcdef"
 
+// THE UNIT'S OWN FIRST LINE, as /proc/self/cgroup prints it for a connection's instance (the instance name
+// is systemd's for an Accept=yes socket: connection number, peer pid, peer uid).
+data w_unit_name: String = "gunbc-compile@3-4242-2000.service"
+data w_attribution: String = "0::/gunbcbuild.slice/gunbc-compile@3-4242-2000.service"
+
 fn w_answer(text: String) -> Bool {
   restricted_compile_answer_succeeded(a: restricted_compile_answer_reading(text: text, size_bytes: string_length(s: text), limits: restricted_compile_limit_maximums()))
 }
@@ -403,21 +501,30 @@ fn w_no_result(text: String, size: Int) -> Bool {
 }
 
 fn w_labels(n: Int) -> List<String> {
-  map(take_prefix(restricted_compile_start_step_names(limits: restricted_compile_limit_maximums()), n), name => concat("start-step ", name))
+  map(take_prefix(restricted_compile_start_step_names(), n), name => concat("start-step ", name))
 }
 
 fn w_all_labels() -> List<String> {
-  w_labels(n: count(restricted_compile_start_step_names(limits: restricted_compile_limit_maximums())))
+  w_labels(n: count(restricted_compile_start_step_names()))
+}
+
+// THE OPENING EVERY ANSWER HAS: the unit's own name, then the labels.
+fn w_opened(lines: List<String>) -> List<String> {
+  concat([w_attribution], lines)
 }
 
 test fn w_answer_requires_both_markers() -> Bool {
-  let good = join(concat(w_all_labels(), [w_invocation, "compiled: 1 files emitted", "success", "exited", "0", ""]), "\n")
-  let failed = join(concat(w_all_labels(), [w_invocation, "error", "exit-code", "exited", "101", ""]), "\n")
+  let good = join(w_opened(lines: concat(w_all_labels(), [w_invocation, "compiled: 1 files emitted", "success", "exited", "0", ""])), "\n")
+  let failed = join(w_opened(lines: concat(w_all_labels(), [w_invocation, "error", "exit-code", "exited", "101", ""])), "\n")
+  let unnamed = join(concat(w_all_labels(), [w_invocation, "compiled: 1 files emitted", "success", "exited", "0", ""]), "\n")
   w_answer(text: good)
     && !w_answer(text: failed) && !w_no_result(text: failed, size: string_length(s: failed))
+    // RED: the same complete answer without the unit's own name first is no result, since no unit's end
+    // could be confirmed for it.
+    && w_no_result(text: unnamed, size: string_length(s: unnamed))
     // RED: no start marker, a cut-off end, an answer at the output bound
-    && w_no_result(text: join(["compiled", "success", "exited", "0", ""], "\n"), size: 30)
-    && w_no_result(text: join([w_invocation, "compiled", "success", "exited", "0"], "\n"), size: 60)
+    && w_no_result(text: join(w_opened(lines: ["compiled", "success", "exited", "0", ""]), "\n"), size: 90)
+    && w_no_result(text: join(w_opened(lines: concat(w_all_labels(), [w_invocation, "compiled", "success", "exited", "0"])), "\n"), size: 60)
     && w_no_result(text: good, size: restricted_compile_limit_maximums().output_bytes)
 }
 
@@ -425,11 +532,11 @@ test fn w_answer_requires_both_markers() -> Bool {
 // printed is the detail. RED: labels out of the unit's order, and a build that started with a label missing.
 test fn a_failed_start_step_reaches_the_client_named() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let names = restricted_compile_start_step_names(limits: max)
+  let names = restricted_compile_start_step_names()
   let third = match names |> skip(n: 2) |> first { Present { value: n } => n  Absent => "" }
-  let refused = join(concat(w_labels(n: 3), ["/proc/net/dev differs", "exit-code", ""]), "\n")
-  let shuffled = join(concat(concat(w_labels(n: 1), ["start-step unpack"]), ["exit-code", ""]), "\n")
-  let skipped = join(concat(w_all_labels() |> skip(n: 1), [w_invocation, "compiled", "success", "exited", "0", ""]), "\n")
+  let refused = join(w_opened(lines: concat(w_labels(n: 3), ["/proc/net/dev differs", "exit-code", ""])), "\n")
+  let shuffled = join(w_opened(lines: concat(concat(w_labels(n: 1), ["start-step unpack"]), ["exit-code", ""])), "\n")
+  let skipped = join(w_opened(lines: concat(w_all_labels() |> skip(n: 1), [w_invocation, "compiled", "success", "exited", "0", ""])), "\n")
   (match restricted_compile_answer_reading(text: refused, size_bytes: string_length(s: refused), limits: max) {
     RestrictedCompileStartRefused { step, detail } => step == third && third != "" && string_contains(s: detail, pattern: "/proc/net/dev differs")
     _ => false
@@ -450,16 +557,219 @@ test fn a_failed_builds_output_travels_in_the_answer() -> Bool {
 
 // ── RELEASE ─────────────────────────────────────────────────────────────────────────────────────────
 
-test fn release_needs_all_three_conditions() -> Bool {
+test fn release_needs_all_four_conditions() -> Bool {
   let none_listed = ComputeExecOk { stdout: "", stderr: "" }
-  (match restricted_compile_build_end_decide(transfer_returned: true, instances: none_listed, slice_events: Absent) { RestrictedCompileBuildOver => true  _ => false })
-    && (match restricted_compile_build_end_decide(transfer_returned: true, instances: none_listed, slice_events: Present { value: "populated 0\nfrozen 0\n" }) { RestrictedCompileBuildOver => true  _ => false })
-    // RED: the transfer did not return, an instance is listed, listing failed, the slice is populated or unreadable
-    && (match restricted_compile_build_end_decide(transfer_returned: false, instances: none_listed, slice_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
-    && (match restricted_compile_build_end_decide(transfer_returned: true, instances: ComputeExecOk { stdout: "gunbc-compile@1.service loaded active running", stderr: "" }, slice_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
-    && (match restricted_compile_build_end_decide(transfer_returned: true, instances: ComputeExecFailed { exit_code: 1, stdout: "", stderr: "x" }, slice_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
-    && (match restricted_compile_build_end_decide(transfer_returned: true, instances: none_listed, slice_events: Present { value: "populated 1\n" }) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
-    && (match restricted_compile_build_end_decide(transfer_returned: true, instances: none_listed, slice_events: Present { value: "unreadable" }) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+  let unit = Present { value: w_unit_name as NonEmptyStr }
+  (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: none_listed, unit_events: Absent) { RestrictedCompileBuildOver => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: none_listed, unit_events: Present { value: "populated 0\nfrozen 0\n" }) { RestrictedCompileBuildOver => true  _ => false })
+    // RED: the transfer did not return, the answer named no unit, the unit is listed, listing failed, its
+    // cgroup is populated or unreadable
+    && (match restricted_compile_build_end_decide(transfer_returned: false, unit: unit, instances: none_listed, unit_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: Absent, instances: none_listed, unit_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: ComputeExecOk { stdout: concat(w_unit_name, " loaded active running"), stderr: "" }, unit_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: ComputeExecFailed { exit_code: 1, stdout: "", stderr: "x" }, unit_events: Absent) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: none_listed, unit_events: Present { value: "populated 1\n" }) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+    && (match restricted_compile_build_end_decide(transfer_returned: true, unit: unit, instances: none_listed, unit_events: Present { value: "unreadable" }) { RestrictedCompileBuildUnconfirmed { reason: _ } => true  _ => false })
+}
+
+// THE UNIT AN ANSWER NAMES IS READ FROM ITS FIRST LINE, and only a connection instance of this socket's
+// template under the build slice is a name. RED: another slice, another template, a non-decimal or
+// two-field instance, and a name that is not the first line.
+test fn the_answer_names_its_own_build_unit() -> Bool {
+  let opened = join(w_opened(lines: [w_invocation, ""]), "\n")
+  (match restricted_compile_answer_unit(text: opened) { Present { value: u } => (u as String) == w_unit_name  Absent => false })
+    && restricted_compile_unit_of_attribution(line: "0::/user.slice/gunbc-compile@3-4242-2000.service") == none
+    && restricted_compile_unit_of_attribution(line: "0::/gunbcbuild.slice/gunbc-compile-transfer@3-4242-2000.service") == none
+    && restricted_compile_unit_of_attribution(line: "0::/gunbcbuild.slice/gunbc-compile@3-42x2-2000.service") == none
+    && restricted_compile_unit_of_attribution(line: "0::/gunbcbuild.slice/gunbc-compile@3-4242.service") == none
+    && restricted_compile_unit_of_attribution(line: "0::/gunbcbuild.slice/gunbc-compile@3-4242-2000.service/x") == none
+    && restricted_compile_answer_unit(text: join([w_invocation, w_attribution, ""], "\n")) == none
+}
+
+// THE ATTRIBUTION IS THE UNIT'S FIRST COMMAND, before any start check reads anything and before the
+// submitted archive is read, so the submitted code cannot write it. RED: it is not after the first label.
+test fn the_unit_names_itself_before_any_check() -> Bool {
+  let service = w_unit_text(units: w_units(limits: restricted_compile_limit_maximums()), name: restricted_compile_service_template_name)
+  let execs = filter(split(s: service, delimiter: "\n"), l => starts_with(s: l, prefix: "ExecStartPre=") || starts_with(s: l, prefix: "ExecStart="))
+  (match execs |> first { Present { value: l } => l == "ExecStartPre=/usr/bin/cat -- /proc/self/cgroup"  Absent => false })
+    && count(filter(execs, l => l == "ExecStartPre=/usr/bin/cat -- /proc/self/cgroup")) == 1
+}
+
+// ── HOW MANY BUILDS AT ONCE ─────────────────────────────────────────────────────────────────────────
+//
+// THE DERIVATION AT ITS OWN INTERFACE, over supplied values: one build's limits (6 GiB, 8 threads, the
+// final limits of 2026-12-04, supplied here rather than read from the approved row so the derivation's
+// discrimination does not move with a provisional row), a 192 GiB pool, a serving residency of 9,649,573,888 bytes and a 72-thread budget. Memory fits 12
+// (205,728,933,478 bytes of room over a 16,501,456,891-byte footprint), CPU fits 8 (72 threads over 9 a
+// request), so the count is 8. RED: the CPU axis binds -- with twice the threads the same pool runs 12,
+// memory's count, and with no CPU axis a count would have been 12 for a host that can run 8.
+data w_pool_192gib: ByteSize = byte_size(count: 206158430208)
+
+// THE APPROVED LIMITS, or a zero build where none are approved (every claim below then reds).
+fn w_approved() -> RestrictedCompileLimits {
+  match restricted_compile_approved_limits {
+    Present { value: l } => l
+    Absent => RestrictedCompileLimits { memory: byte_size(count: 0), cpu: hardware_thread_count(count: 0), tasks: 0, command_seconds: 0, stop_seconds: 0, output_bytes: 0, free_disk_floor: byte_size(count: 0) }
+  }
+}
+data w_serving_measured: ByteSize = byte_size(count: 9649573888)
+
+// ONE BUILD'S LIMITS AS A SUPPLIED VALUE: 6 GiB, 8 threads.
+fn w_limits_6gib() -> RestrictedCompileLimits {
+  RestrictedCompileLimits { memory: byte_size(count: 6442450944), cpu: hardware_thread_count(count: 8), tasks: 42, command_seconds: 707, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) }
+}
+
+// THE COUNT UNDER THE APPROVED ROW: what every host-row claim below must reach by its real route.
+fn w_concurrency(pool: ByteSize, threads: Nat) -> RestrictedCompileConcurrency {
+  restricted_compile_concurrency_of(limits: w_approved(), pool: pool, serving_residency: w_serving_measured, cpu_budget: hardware_thread_count(count: threads))
+}
+
+fn w_concurrency_6gib(pool: ByteSize, threads: Nat) -> RestrictedCompileConcurrency {
+  restricted_compile_concurrency_of(limits: w_limits_6gib(), pool: pool, serving_residency: w_serving_measured, cpu_budget: hardware_thread_count(count: threads))
+}
+
+test fn the_count_is_the_smaller_of_the_memory_and_cpu_fits() -> Bool {
+  let c = w_concurrency_6gib(pool: w_pool_192gib, threads: 72)
+  let wide = w_concurrency_6gib(pool: w_pool_192gib, threads: 144)
+  let small = w_concurrency_6gib(pool: byte_size(count: 32000000000), threads: 72)
+  let tiny = w_concurrency_6gib(pool: byte_size(count: 400000000), threads: 72)
+  byte_size_count(b: c.footprint) == 16501456891 && hardware_thread_count_value(t: c.threads) == 9
+    && c.memory_fit == 12 && c.cpu_fit == 8 && c.slots == 8
+    // RED: more threads let memory bind; a smaller pool binds on memory; a pool that cannot keep its
+    // headroom fits nothing.
+    && wide.slots == 12 && small.slots == 1 && tiny.slots == 0
+}
+
+// THE HOST'S OWN ROWS REACH THE SAME DERIVATION (the pairing obligation): butch's ruled pool, its measured
+// serving residency and its surveyed threads give the supplied values above, so the count every consumer
+// reads -- the ledger's seats, the socket, both slices -- is the derivation's under the approved row, by its
+// real route. Under the provisional measurement row (16 GiB a build, gunbc.design_ruling
+// restricted_compile_provisional_measurement_limits_2026_12_05) a request's footprint is 27,238,875,131
+// bytes, memory fits 7 and CPU 8, so butch runs 7 at once for the measurement.
+test fn butchs_rows_reach_the_derivation() -> Bool {
+  byte_size_count(b: host_build_pool_reservation(host: operator_host_srv14)) == byte_size_count(b: w_pool_192gib)
+    && byte_size_count(b: serving_child_residency(host: operator_host_srv14)) == byte_size_count(b: w_serving_measured)
+    && (match restricted_compile_cpu_budget_for(host: operator_host_srv14) { Present { value: t } => hardware_thread_count_value(t: t) == 72  Absent => false })
+    && restricted_compile_slots_for_host(host: operator_host_srv14) == w_concurrency(pool: w_pool_192gib, threads: 72).slots
+    && byte_size_count(b: w_concurrency(pool: w_pool_192gib, threads: 72).footprint) == 27238875131
+    && w_concurrency(pool: w_pool_192gib, threads: 72).memory_fit == 7 && w_concurrency(pool: w_pool_192gib, threads: 72).slots == 7
+    && build_pool_ruled_seat_count_for_host(host: operator_host_srv14) == Present { value: restricted_compile_slots_for_host(host: operator_host_srv14) }
+}
+
+// srv4: ONE BUILD AT ONCE, IN THE POOL ITS RULING KEPT. srv4's ruled pool keeps its bytes on the route
+// (gunbc.design_ruling remote_build_srv3_srv4_pool_sizes_kept_for_restricted_compile_operator_approved_2026_12_04):
+// one fleet seat priced at the engine bound plus the census headroom, 30,903,699,861 bytes. Its serving residency
+// is butch's measured read, borrowed until srv4's own (gunbc.live_deploy.serving_child_observations
+// serving_child_host_overrides). Memory fits 1 (30,474,203,131 bytes of room over a 27,238,875,131-byte
+// footprint under the provisional measurement row, 16,501,456,891 under 6 GiB a build), CPU fits 13 (128
+// threads less 8 held back, over 9 a request), so the count is 1 -- the one the ruling expected, under either
+// row. RED, both directions the pool could drift, read at 6 GiB a build (supplied, so the drift stays visible
+// whatever the approved row): priced at the 6 GiB engine bound instead of the borrowed read the same pool would
+// admit 2, a build the slice cannot hold; and a pool that re-priced itself on the raised residency would also
+// admit 2, re-sizing the pool the ruling kept.
+data w_pool_srv4_ruled: ByteSize = byte_size(count: 30903699861)
+
+test fn srv4s_rows_reach_one_build_at_once_in_its_kept_pool() -> Bool {
+  let c = w_concurrency(pool: w_pool_srv4_ruled, threads: 120)
+  let at_engine_bound = restricted_compile_concurrency_of(limits: w_limits_6gib(), pool: w_pool_srv4_ruled, serving_residency: byte_size(count: 6442450944), cpu_budget: hardware_thread_count(count: 120))
+  let repriced = w_concurrency_6gib(pool: byte_size(count: 34110822805), threads: 120)
+  let at_6gib = w_concurrency_6gib(pool: w_pool_srv4_ruled, threads: 120)
+  byte_size_count(b: host_build_pool_reservation(host: operator_host_srv4)) == byte_size_count(b: w_pool_srv4_ruled)
+    && byte_size_count(b: serving_child_residency(host: operator_host_srv4)) == byte_size_count(b: w_serving_measured)
+    && (match restricted_compile_cpu_budget_for(host: operator_host_srv4) { Present { value: t } => hardware_thread_count_value(t: t) == 120  Absent => false })
+    && c.memory_fit == 1 && c.cpu_fit == 13 && c.slots == 1
+    && at_6gib.memory_fit == 1 && at_6gib.slots == 1
+    && restricted_compile_slots_for_host(host: operator_host_srv4) == 1
+    && build_pool_ruled_seat_count_for_host(host: operator_host_srv4) == Present { value: 1 }
+    && at_engine_bound.slots == 2
+    && repriced.slots == 2
+    // the serving slice holds the one build's serving side and the headroom, root's build slice the unit:
+    // together within the kept pool, never the pool twice.
+    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv4)) == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: 1))
+    && byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv4)) + byte_size_count(b: restricted_compile_slice_bounds(limits: w_approved(), slots: 1).memory) <= byte_size_count(b: w_pool_srv4_ruled)
+}
+
+// THE LEDGER ADMITS EXACTLY THE COUNT, AND THE NEXT IS FULL. Each request reserves the host's seat --
+// one request's whole footprint, build unit, serving process and door -- against the appropriation the
+// ledger is built with (the seat times the count). GREEN: the count's requests at once are all admitted.
+// RED (over-admission): one more is refused by the pool, so no request runs past the count.
+fn w_ledger_after(pool: Pool<Memory, Kibi>, amount: Kibibyte, n: Nat) -> Pool<Memory, Kibi>? {
+  fold(nat_range_inclusive(lo: 1, hi: n), init: Present { value: pool }, f: (acc, i) => match acc {
+    Absent => acc
+    Present { value: p } =>
+      match pool_acquire(pool: p, reference: concat("build-", nat_to_decimal_string(value: i)) as NonEmptyStr, amount: amount, at: 1000, term_seconds: 1899) {
+        PoolAdvanced { pool: next } => Present { value: next }
+        PoolRefused { refusal: _ } => Absent
+      }
+  })
+}
+
+test fn the_ledger_admits_the_count_and_refuses_one_more() -> Bool {
+  let slots = restricted_compile_slots_for_host(host: operator_host_srv14)
+  // The amount the serving entry itself reserves for one request, by its own function.
+  let seat = restricted_compile_reservation_request(host: operator_host_srv14)
+  match host_capacity_home_for_host(host: operator_host_srv14 as NonEmptyStr) {
+    HostCapacityHomeUnknown { host: _ } => false
+    HostCapacityHomeFound { home } => {
+      let ledger = pool_of(identity: "w-restricted-build-pool" as NonEmptyStr, ceiling: host_capacity_pool_appropriation_carrier(home: home, pool: ComputeBuildPool), replenishment: NoReplenishment, release_law: FencedResource)
+      // 7 under the provisional measurement row (butchs_rows_reach_the_derivation); 8 at 6 GiB a build.
+      slots == 7
+        && byte_size_count(b: host_capacity_build_seat(host: operator_host_srv14)) == byte_size_count(b: restricted_compile_request_footprint(limits: w_approved(), serving_residency: w_serving_measured))
+        && kibibyte_count(k: host_capacity_pool_appropriation_carrier(home: home, pool: ComputeBuildPool)) == kibibyte_count(k: seat) * slots
+        && w_ledger_after(pool: ledger, amount: seat, n: slots) != none
+        && w_ledger_after(pool: ledger, amount: seat, n: slots + 1) == none
+    }
+  }
+}
+
+// THE UNITS CARRY THE COUNT: the socket refuses the next connection past it, and root's slice holds the
+// count's worth of each per-build limit, which the start checks read back. GREEN for 8; RED: a count of
+// zero renders nothing, and one build's units are not eight's.
+test fn the_units_carry_the_count_of_builds_at_once() -> Bool {
+  let limits = w_approved()
+  let units = w_units_for(limits: limits, slots: 8)
+  let socket = w_unit_text(units: units, name: restricted_compile_socket_unit_name)
+  let service = w_unit_text(units: units, name: restricted_compile_service_template_name)
+  let slice = restricted_compile_slice_bounds(limits: limits, slots: 8)
+  count(units) == 3
+    && w_has_line(text: socket, line: "MaxConnections=8") && !w_has_line(text: socket, line: "MaxConnections=1")
+    && byte_size_count(b: slice.memory) == byte_size_count(b: limits.memory) * 8
+    && hardware_thread_count_value(t: slice.cpu) == hardware_thread_count_value(t: limits.cpu) * 8
+    && slice.tasks == limits.tasks * 8
+    && w_has_line(text: service, line: join(["ExecStartPre=/usr/bin/grep -q -x -E ", to_string(value: byte_size_count(b: slice.memory)), " /sys/fs/cgroup/gunbcbuild.slice/memory.max"], ""))
+    && w_has_line(text: service, line: join(["ExecStartPre=/usr/bin/grep -q -x -E ", to_string(value: slice.tasks), " /sys/fs/cgroup/gunbcbuild.slice/pids.max"], ""))
+    // Each unit keeps one build's own limits.
+    && w_has_line(text: service, line: join(["MemoryMax=", to_string(value: byte_size_count(b: limits.memory))], ""))
+    && (match restricted_compile_unit_texts(bundle: w_bundle, limits: limits, slots: 0) { RestrictedCompileUnitsRefused { reason: _ } => true  RestrictedCompileUnitsRendered { units: _ } => false })
+    && w_has_line(text: w_unit_text(units: w_units_for(limits: limits, slots: 1), name: restricted_compile_socket_unit_name), line: "MaxConnections=1")
+}
+
+// THE POOL IS SPLIT BETWEEN THE TWO SLICES, NEVER GIVEN TWICE: the serving account's slice holds the
+// count's serving sides and the census headroom, root's build slice the count's build units, and together
+// they are the count's footprints plus the headroom, within the ruled pool. RED: giving the serving slice
+// the whole pool, as before, would put the two slices above the pool.
+test fn the_two_slices_share_the_pool_without_counting_it_twice() -> Bool {
+  let slots = restricted_compile_slots_for_host(host: operator_host_srv14)
+  let user = byte_size_count(b: user_work_slice_memory_max_for_host(host: operator_host_srv14))
+  let build = byte_size_count(b: restricted_compile_slice_bounds(limits: w_approved(), slots: slots).memory)
+  let pool = byte_size_count(b: host_build_pool_reservation(host: operator_host_srv14))
+  user == byte_size_count(b: restricted_compile_user_slice_memory(serving_residency: w_serving_measured, slots: slots))
+    && user == (byte_size_count(b: w_serving_measured) + byte_size_count(b: user_work_serving_door_residency)) * slots + byte_size_count(b: user_work_serving_census_headroom)
+    && user + build == byte_size_count(b: restricted_compile_request_footprint(limits: w_approved(), serving_residency: w_serving_measured)) * slots + byte_size_count(b: user_work_serving_census_headroom)
+    && user + build <= pool
+    && !(pool + build <= pool)
+}
+
+// THE FREE DISK ONE ADMISSION NEEDS IS THE FLOOR FOR EVERY BUILD THAT MAY RUN AT ONCE. RED: one build's
+// floor admits a request that eight running builds could leave short.
+test fn the_disk_floor_covers_every_build_at_once() -> Bool {
+  let limits = w_approved()
+  let floor = restricted_compile_disk_floor_for(limits: limits, slots: 8)
+  let one = byte_size_count(b: limits.free_disk_floor) as Int
+  (byte_size_count(b: floor) as Int) == one * 8
+    && (match restricted_compile_disk_admission(readings: [w_disk(path: "/a", free: one * 8)], floor: floor) { RestrictedCompileDiskAdmitted => true  _ => false })
+    && (match restricted_compile_disk_admission(readings: [w_disk(path: "/a", free: one * 8 - 1)], floor: floor) { RestrictedCompileDiskBelowFloor { path: _, available: _ } => true  _ => false })
+    && (match restricted_compile_disk_admission(readings: [w_disk(path: "/a", free: one * 8 - 1)], floor: limits.free_disk_floor) { RestrictedCompileDiskAdmitted => true  _ => false })
 }
 
 // ── THE KEY ─────────────────────────────────────────────────────────────────────────────────────────
@@ -571,6 +881,57 @@ test fn w_consumption_written_by_compare_and_set() -> Bool {
        }
 }
 
+// ── THE ATTEMPT AND WHAT IS SERVED ──────────────────────────────────────────────────────────────────
+//
+// THE RESERVATION REFERENCE NAMES THE ATTEMPT. The capacity ledger refuses every reference it has ever
+// held, so two attempts of one identity must spell two references and neither may be the identity
+// alone -- the spelling the route used before, which left an identity refused forever once one request for
+// it had been charged. RED: a reference spelled from the identity alone makes the two attempts' references
+// equal and equal to the identity. The transfer unit is the attempt's for the same reason.
+test fn the_reservation_reference_names_the_attempt_not_the_identity() -> Bool {
+  let id = "8cfecebd0123456789abcdef" as NonEmptyStr
+  let one = restricted_compile_reservation_reference(identity: id, ordinal: 1)
+  let two = restricted_compile_reservation_reference(identity: id, ordinal: 2)
+  (one as String) != (two as String)
+    && (one as String) != (id as String)
+    && starts_with(s: one as String, prefix: id as String)
+    && (restricted_compile_transfer_unit(identity: id, ordinal: 1) as String) != (restricted_compile_transfer_unit(identity: id, ordinal: 2) as String)
+}
+
+fn w_is_served(e: RemoteBuildServeEnding) -> Bool {
+  match e {
+    ServeServed => true
+    _ => false
+  }
+}
+
+fn w_ending_of_stored(stored: RestrictedCompileStoreCommit) -> RemoteBuildServeEnding? {
+  match w_oid() {
+    Absent => none
+    Present { value: tree } => match w_digest(hex: "2222222222222222222222222222222222222222222222222222222222222222") {
+      Absent => none
+      Present { value: manifest } => {
+        let subject = WorkSubject { manifest: manifest, provenance: GitTreeProvenance { tree: tree } }
+        let outcome = WorkSucceeded { identity: "w-identity", outputs: [], log_path: "store:compute-work-log" }
+        Present { value: remote_build_ending_of_provide(r: restricted_compile_stored_result(identity: "w-identity", subject: subject, op: CompileEntry { entry: "dag/x.dag" }, outcome: outcome, document: "w-document", stored: stored)) }
+      }
+    }
+  }
+}
+
+// A RESULT THAT WAS NOT STORED IS NOT SERVED. A later request for the identity attaches to what the store
+// holds, so an answer of "served" for a success the store refused tells the client it has what the next
+// request cannot find. GREEN: a stored success is served. RED: the same success, not stored, is answered
+// as the host unable to serve -- the shared provider's ending for StoreUnavailable -- and the consumption
+// record says why.
+test fn an_unstored_result_is_not_served() -> Bool {
+  let refused = RestrictedCompileNotStored { detail: "the sweep could not hold family compute_work" }
+  (match w_ending_of_stored(stored: RestrictedCompileStored) { Present { value: e } => w_is_served(e: e)  Absent => false })
+    && (match w_ending_of_stored(stored: refused) { Present { value: e } => match e { ServeHostCannotServe => true  _ => false }  Absent => false })
+    && restricted_compile_stored_consumption(stored: RestrictedCompileStored) == ""
+    && string_contains(s: restricted_compile_stored_consumption(stored: refused), pattern: "the sweep could not hold family compute_work")
+}
+
 // ── THE SETUP ───────────────────────────────────────────────────────────────────────────────────────
 
 fn w_setup_account(shell_declared: Bool) -> RemoteBuildServingAccount {
@@ -585,7 +946,7 @@ fn w_setup_account(shell_declared: Bool) -> RemoteBuildServingAccount {
 fn w_setup_plan(shell_declared: Bool, keys: String?) -> List<String> {
   match restricted_compile_setup_plan_of(
     account: w_setup_account(shell_declared: shell_declared),
-    instance: remote_build_serving_instance(host: remote_build_restricted_compile_intended_host()),
+    instance: remote_build_serving_instance(host: operator_host_srv14),
     ledger: [],
     keys: keys,
     slice: user_work_slice_unit_file_for_host_ceiling(memory_max: byte_size(count: 8589934592)),

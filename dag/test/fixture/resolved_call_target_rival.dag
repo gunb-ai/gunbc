@@ -1,0 +1,35 @@
+module test.fixture.resolved_call_target_rival
+
+import v2.std.integer { Int }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// THE RIVAL SIDE OF ONE HOMONYM. Same authored spelling as
+// `test.fixture.resolved_call_target_home.resolved_target_homonym`, different sentinel, and
+// NOTHING in this module is called from the claim by that spelling. Its whole job is to be
+// PRESENT in the prepared closure, because presence is what puts the spelling in the shared
+// bare-name slot at all: `PreparedScopeIndexes::build_scope_indexes_with_module_order` writes
+// every module's bare declarations into one `fn_nodes` map, so two modules declaring one name
+// leave one body there and the winner is whoever the module walk reached first. With a single
+// occupant the slot cannot answer a load-order question, so the rival's presence is this
+// measurement's premise and `rival_is_in_the_closure` is the receipt that the premise held.
+//
+// The caller imports THIS module's other declaration, not the homonym: importing the rival's
+// homonym would put a binding on the name and change the subject from "what does the evaluator
+// reach when the checker has already answered" to "what does an explicit import bind".
+
+fn resolved_target_homonym() -> Int {
+  2
+}
+
+// THE PREMISE, AS A CLAIM CAN READ IT. Reaching this function is what drags the rival module
+// into the prepared closure, and therefore what puts the homonym's OTHER body in the shared
+// slot. If the claim that reads it goes red, the fixture has been unwired, not the evaluator.
+//
+// It answers with a Bool that the claim asserts directly, and NOT with the homonym's sentinel:
+// the rival's body has to stay reachable only through its own spelling, or the A/B in the claim
+// would be comparing a number against itself.
+fn the_rival_declares_the_other_body() -> Bool {
+  true
+}

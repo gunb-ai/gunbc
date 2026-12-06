@@ -12,13 +12,14 @@ import gunbc.fleet.fleet_known_hosts_anchor {
   SshTargetResolved, SshTargetRefused, ssh_target_wire, anchored_host_key_row,
   FleetLegKind, FleetRemoteLeg, FleetBareWordLeg, ProbeLeg, portable_remote_words,
   fleet_leg_wall_deadline, fleet_remote_leg_wall_deadline, remote_build_step_budget,
-  serving_probe_cold_answer_read, fleet_whole_receipt_step_bound,
+  AcceptedWorkLeg,
+  serving_probe_cold_answer_read, serving_request_pre_reservation_read, fleet_whole_receipt_step_bound,
 }
 import extdeps.ssh.session {
   ssh_session_exec_outcome, ssh_session_exec_result_from_service,
   SessionCompleted, SessionOverran, SessionWireInconsistent,
 }
-import std.nat { nat_to_decimal_string }
+import std.nat { Nat, nat_to_decimal_string }
 import gunbc.compute.compute_seat_term { compute_reservation_term_seconds }
 
 import extdeps.ssh.known_hosts { known_hosts_host_field }
@@ -37,6 +38,14 @@ import gunbc.compute.remote_build {
 import gunbc.compute.remote_build_hosts {
   remote_build_serving_hosts, remote_build_serving_candidate_hosts,
 }
+import gunbc.compute.remote_build {
+  RemoteRunClaims, RemoteBuildTryHost, remote_build_next_step, HostRouteDoesNotServe, remote_build_host_route_placement,
+  remote_build_request_words, remote_build_request_work, DeliverSourceBundle,
+  remote_build_execution_requirements_isolated, remote_build_dedicated_kernel_isolation,
+}
+import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
+import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, remote_build_raw_payload_words, RestrictedCompileShape, RestrictedShapeRefused }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv14 }
 import gunbc.compute.test_run {
   snapshot_commit_tree_args, compute_snapshot_author_name, compute_snapshot_author_email,
 }
@@ -44,6 +53,7 @@ import gunbc.compute.remote_build_client {
   remote_build_answer_word, remote_build_answer_text, remote_gate_step_outcome, ReattachNotOpened,
   ReattachSettledBy, ReattachWindowSpent, remote_build_reattach_json,
   RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_next_resend_admitted,
+  remote_build_request_leg_kind, RemoteBuildWaitDeadline,
   remote_build_caller_deadline, CallerDeadlinePlaced, CallerDeadlineUnplaceable,
   remote_build_cli_wait_bound, CliWaitUnbounded, CliWaitBounded, CliWaitBoundRefused,
   remote_build_reattach_window, remote_build_reattach_deadline, remote_build_resend_admitted, remote_build_walk_refusal, ReattachNotSentWithinCallerBound, remote_build_reattach_interval, remote_build_reattach_rounds,
@@ -496,9 +506,8 @@ test fn a_remote_build_dispatch_leg_arms_a_ceiling_at_the_one_authority() -> Boo
 
 // RED CONTROL -- THE PROBE IS NOT SIZED BY A FLEET-CONVERGE PROBE. ProbeLeg's ceiling comes from a 0.26 s
 // `git rev-parse HEAD` read; the far side of a remote-build probe cannot answer at all until the serving
-// interpreter has resolved its own closure, read at 240 s wall on srv1 (resolve_entry_graph_inclusive
-// ms=248554, 895 modules, max_rss 3.7 GiB) -- the same 4 minutes the client log watched with no ceiling
-// armed. So the measured cold answer must sit AT OR UNDER this route's probe ceiling and STRICTLY ABOVE
+// front door has resolved its own closure, read at up to 48 s wall on butch with eight probes at once
+// (resolve_entry_graph_inclusive about 44 s over 458 files, 1.65 GB resident). So the measured cold answer must sit AT OR UNDER this route's probe ceiling and STRICTLY ABOVE
 // ProbeLeg's: re-pointing the route at ProbeLeg turns every roster host into probe-leg-overran, which is
 // fail-closed and serves nothing, and this claim goes red the moment that re-point happens.
 test fn red_the_remote_build_probe_leg_is_not_sized_by_a_fleet_converge_probe() -> Bool {
@@ -591,6 +600,43 @@ test fn red_an_overran_work_leg_refuses_typed_and_stops_the_walk() -> Bool {
     && !match remote_gate_step_outcome(s: step) { GateVerdictOnCode => true  _ => false }
 }
 
+fn w_request_leg_wall(d: RemoteBuildWaitDeadline?, now: EpochSecs?) -> Nat {
+  second_count(s: fleet_leg_wall_deadline(kind: remote_build_request_leg_kind(deadline: d, now: now)))
+}
+
+// THE REQUEST LEG LISTENS UNTIL THE REQUEST'S DEADLINE, NEVER LESS THAN THE BUILD LEG'S SHARE. A request leg's far
+// side answers when the work it accepted ends, and an overrun of it never moves the walk on -- it only re-sends to
+// the same host inside the same deadline -- so the leg's wall is the time left to that deadline. The reading this
+// replaces hung up at HostBuildLeg's share: a serve whose answer came a minute past it was re-read only after a
+// pace of two cold resolves and a second probe and request leg. Supplied values throughout: a 1000 s start, a
+// request leg sent 60 s later, an answer due 960 s after the start. RED CONTROL: arm the request leg at HostBuildLeg
+// again (the old fixed share) and the first two arms go red -- the 960 s answer falls outside the leg; drop the
+// floor and the late arm goes red -- a request near its deadline would wait less than it did; read the deadline
+// without the caller's bound and the bounded arm goes red -- a CI caller would be held past its own timeout. The
+// fleet sink arms exactly the carried wall, so the kind is not a label the transport ignores.
+test fn the_request_leg_listens_until_the_request_deadline_and_never_less_than_the_build_share() -> Bool {
+  let started: EpochSecs = 1000
+  let sent: EpochSecs = started + 60
+  let floor = second_count(s: fleet_leg_wall_deadline(kind: remote_build_work_leg_kind()))
+  let unbounded = remote_build_wait_deadline(started: started, caller: none)
+  let bounded = remote_build_wait_deadline(started: started, caller: Present { value: started + 1740 })
+  let open = w_request_leg_wall(d: Present { value: unbounded }, now: Present { value: sent })
+  open as Int == unbounded.at - sent
+    && open as Int > (started + 960) - sent
+    && w_request_leg_wall(d: Present { value: bounded }, now: Present { value: sent }) as Int == bounded.at - sent
+    && w_request_leg_wall(d: Present { value: unbounded }, now: Present { value: unbounded.at - 10 }) == floor
+    && w_request_leg_wall(d: Present { value: unbounded }, now: Present { value: unbounded.at + 10 }) == floor
+    && w_request_leg_wall(d: Present { value: unbounded }, now: none) == floor
+    && w_request_leg_wall(d: none, now: Present { value: sent }) == floor
+    && match w_route_leg(kind: AcceptedWorkLeg { wall: second(count: open) }) {
+      Absent => false
+      Present { value: leg } => match fleet_remote_leg_wall_deadline(leg: leg) {
+        Absent => false
+        Present { value: armed } => second_count(s: armed) == open
+      }
+    }
+}
+
 // ── THE CALL `gunbc run --arg` MAKES: EVERY CLIENT CLI, REQUIRED ARGS ONLY ───────────────────────
 //
 // WHY THESE ARE EXECUTED AND NOT MERELY WRITTEN: the two shape authorities on a call -- the compile
@@ -663,14 +709,14 @@ test fn the_client_waits_one_deadline_the_seat_term_plus_the_pre_seat_budget() -
     && !remote_build_resend_admitted(now: deadline - leg + 1, deadline: deadline)
 }
 
-// THE PACE IS TWO COLD RESOLVES, DERIVED, AND THE LOOP IS VISIBLY FINITE. Each re-send costs the host a cold serving
-// resolve for its probe and another for its request, so re-sends are spaced by two of the measured cold answer reads;
-// the loop's bound is the number of such intervals the window holds. RED CONTROL: pace at one cold resolve, or at any
-// literal below two of them, and the first arm goes red; bound the loop by anything the window does not hold and the
-// second does.
-test fn the_resend_pace_is_two_cold_resolves_and_the_loop_is_bounded_by_the_window() -> Bool {
+// THE PACE IS ONE RE-SEND'S HOST COST, DERIVED, AND THE LOOP IS VISIBLY FINITE. Each re-send costs the host the probe
+// leg's cold answer and then the request leg's span before it reserves capacity, so re-sends are spaced by the sum of
+// those two readings; the loop's bound is the number of such intervals the window holds. RED CONTROL: pace at either
+// reading alone, at two probe reads (the pace before the front door), or at any literal below the sum, and the first
+// arm goes red; bound the loop by anything the window does not hold and the second does.
+test fn the_resend_pace_is_one_resends_host_cost_and_the_loop_is_bounded_by_the_window() -> Bool {
   let interval = second_count(s: remote_build_reattach_interval())
-  interval == 2 * second_count(s: serving_probe_cold_answer_read)
+  interval == second_count(s: serving_probe_cold_answer_read) + second_count(s: serving_request_pre_reservation_read)
     && remote_build_reattach_rounds() * interval <= second_count(s: remote_build_reattach_window())
     && remote_build_reattach_rounds() > 0
 }
@@ -774,4 +820,86 @@ test fn a_wait_bound_that_cannot_be_honoured_refuses_rather_than_being_dropped()
   }
   let none_declared = match remote_build_caller_deadline(started: none) { CallerDeadlinePlaced { deadline: Absent } => true  _ => false }
   refused_zero && refused_word && refused_negative && bounded && unbounded && unplaceable && placed && none_declared
+}
+
+// ── A RESTRICTED HOST IS OFFERED ONLY WHAT ITS DOOR SERVES ─────────────────────────────────────────────
+//
+// The client asks the restricted door's own predicate of the words it would send, before it touches the host. The
+// claim asserts the ROUTE, not only the answer: the words the client judged are the words the door judges, so for
+// each request below the client's verdict and the door's verdict over the same raw envelope agree.
+fn w_route_request(op_claims: Bool, dedicated: Bool) -> RemoteBuildRequest? {
+  match w_request(handler: SourceOverSshBundle) {
+    Absent => none
+    Present { value: r } => Present { value: RemoteBuildRequest {
+      snapshot: r.snapshot, source: r.source, handler: r.handler,
+      operation: if op_claims { RemoteRunClaims { entry: "dag/x.dag" as FilePath, functions: ["a_claim" as NonEmptyStr] } } else { r.operation },
+      requirements: if dedicated { remote_build_execution_requirements_isolated(architecture: none, isolation: remote_build_dedicated_kernel_isolation) } else { r.requirements },
+    } }
+  }
+}
+
+fn w_door_serves(r: RemoteBuildRequest) -> Bool {
+  let words = remote_build_request_words(r: remote_build_request_work(r: r, commit: r.snapshot.worktree_commit, delivery: DeliverSourceBundle))
+  match remote_build_restricted_request_shape(command: join(remote_build_raw_payload_words(byte_count: 1, request_words: words), " ")) {
+    RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => true
+    RestrictedShapeRefused { reason: _ } => false
+  }
+}
+
+fn w_client_offers(r: RemoteBuildRequest, host: HostIdentity) -> Bool {
+  match remote_build_host_route_placement(request: r, host: host) {
+    Absent => true
+    Present { value: HostRouteDoesNotServe { detail: _ } } => false
+    Present { value: _ } => false
+  }
+}
+
+// GREEN: the one-entry compile over shared-os is offered to the restricted host, and its door serves it. RED: a
+// claims request and a dedicated-kernel compile are not offered there, and its door would refuse both. A host on the
+// shared route is offered all three, since its route serves every request this contract can say.
+test fn a_restricted_host_is_offered_exactly_what_its_door_serves() -> Bool {
+  match w_route_request(op_claims: false, dedicated: false) {
+    Absent => false
+    Present { value: compile } => match w_route_request(op_claims: true, dedicated: false) {
+      Absent => false
+      Present { value: claims } => match w_route_request(op_claims: false, dedicated: true) {
+        Absent => false
+        Present { value: dedicated } =>
+          remote_build_host_is_restricted_compile(host: operator_host_srv14)
+            && !remote_build_host_is_restricted_compile(host: operator_host_srv3)
+            && w_client_offers(r: compile, host: operator_host_srv14) && w_door_serves(r: compile)
+            && !w_client_offers(r: claims, host: operator_host_srv14) && !w_door_serves(r: claims)
+            && !w_client_offers(r: dedicated, host: operator_host_srv14) && !w_door_serves(r: dedicated)
+            && w_client_offers(r: claims, host: operator_host_srv3)
+            && w_client_offers(r: dedicated, host: operator_host_srv3)
+            // A compile whose source goes through a GitHub ref is not the bundle request the door serves.
+            && match w_request(handler: SourceThroughGithubRef) {
+                 Absent => false
+                 Present { value: github } => !w_client_offers(r: github, host: operator_host_srv14) && w_client_offers(r: github, host: operator_host_srv3)
+               }
+      }
+    }
+  }
+}
+
+// THE ROUTE REFUSAL MOVES THE WALK ON; A REQUEST'S OWN REFUSAL STILL SETTLES IT. A host whose route does not serve
+// the request says nothing about the next host, so the next candidate is tried. A refusal the request caused is
+// unchanged: every host on one contract would refuse the same words, so it settles the walk where it was given. RED:
+// treating the route refusal as the request's own fault would stop the walk at the restricted host.
+test fn a_route_refusal_moves_the_walk_on_and_a_request_refusal_settles_it() -> Bool {
+  let roster = remote_build_pinned_candidates(pin: none)
+  let candidates = concat(roster |> filter(c => c.host == operator_host_srv14), roster |> filter(c => c.host == operator_host_srv3))
+  let route = HostRouteDoesNotServe { detail: "this host serves only the restricted compile request: not the compile operation" }
+  count(candidates) == 2
+    && remote_build_answer_moves_on(a: route)
+    && remote_build_answer_word(a: route) == "route-does-not-serve"
+    && remote_gate_step_outcome(s: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: route }] }) == GateNoHostAdmitted
+    && match remote_build_next_step(candidates: candidates, attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: route }]) {
+         RemoteBuildTryHost { candidate } => candidate.host == operator_host_srv3
+         _ => false
+       }
+    && match remote_build_next_step(candidates: candidates, attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: HostRefusedRequest { detail: "the request names an empty commit or source id" } }]) {
+         RemoteBuildAnswered { host, answer: HostRefusedRequest { detail: _ } } => host == operator_host_srv14
+         _ => false
+       }
 }

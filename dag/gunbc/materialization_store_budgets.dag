@@ -5,7 +5,9 @@ import std.cache_interface { ReplaceExisting, LeastRecentlyUsed }
 import std.types { List, NonEmptyStr }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 import std.measure { ByteSize, byte_size }
-import std.cache_identity { typed_module_artifact_kind, compute_work_artifact_kind }
+import std.cache_identity { typed_module_artifact_kind, compute_work_artifact_kind, source_subject_artifact_kind, resolved_graph_artifact_kind }
+import std.materialization_store_grant { MaterializationStoreRoot, DurableHostVolume, PersistentInstanceWorkspace, FrameJobWorkspace, WitnessScratchRoot }
+import gunbc.persistent_instance_roots { MacbookLocal, Srv2Deploy, RemoteBuildServing, RestrictedCompileServing }
 import extdeps.realization.materialization_store_local { LocalStoreFamilyBudget, local_store_budget_sum, materialization_store_local_facts_at }
 import extdeps.cache.types { CacheInterfaceCatalogFacts }
 
@@ -36,6 +38,56 @@ data materialization_store_durable_family_budgets: List<LocalStoreFamilyBudget> 
   LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: typed_module_artifact_kind, budget: materialization_store_typed_module_budget_policy },
   LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: compute_work_artifact_kind, budget: materialization_store_compute_work_budget_policy },
 ]
+
+// POLICY, NAMED AS POLICY: 256 MiB for source subject records (std.materialization_provider
+// SourceSubjectRequest) on a restricted compile host. A record is the declared paths of one submitted tree
+// plus two digests -- for this repository's own tree about 11,000 paths, well under a mebibyte -- so the
+// budget holds a few hundred distinct trees; least-recently-used ones are replaced. Not derived from a
+// reading of many records. REVISION TRIGGER: a source subject commit refused StoreCommitDidNotFit, or a
+// repeat of a recent tree missing because its record was evicted.
+data materialization_store_source_subject_budget_policy: ByteSize = byte_size(count: 268435456)
+
+// POLICY, NAMED AS POLICY: 4 GiB for resolved programs (std.materialization_provider ResolveClosureRequest;
+// gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05). One entry is the resolved program of
+// one `gunbc run` scope -- an entry and the functions it names over one read set -- so a host holds a
+// handful of scopes and replaces the least recently used. Not derived from a reading of the persisted
+// format, which has no producer yet. REVISION TRIGGER: the round-trip control on a real closure (the
+// emitter-derive change) measuring an encoded program, or a resolved-program commit refused
+// StoreCommitDidNotFit.
+data materialization_store_resolved_program_budget_policy: ByteSize = byte_size(count: 4294967296)
+
+// HELD OUT OF EVERY SCOPE'S CATALOG ON PURPOSE. A store's catalog is written into its marker and a reopen
+// with a different catalog refuses, so naming this row in materialization_store_family_budgets_for resets
+// that scope's store. The scopes that run `gunbc run` gain it in the host-wiring change, together with
+// that reset; until then the row is read by gunbc.resolved_program_materialization's admission claims only.
+data materialization_store_resolved_program_family_budget: LocalStoreFamilyBudget = LocalStoreFamilyBudget {
+  at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed },
+  family: resolved_graph_artifact_kind,
+  budget: materialization_store_resolved_program_budget_policy,
+}
+
+// WHICH FAMILIES A STORE HOLDS IS A FACT OF ITS SCOPE, decided here and nowhere else. Every store holds the
+// durable rows above. Only the restricted compile route's store also holds source subject records, because
+// only that route writes or reads them; a store that declared the family would carry a catalog row nothing
+// on it consumes. A store's catalog is written into its marker at initialization and a reopen with a
+// different catalog refuses (extdeps.realization.materialization_store_local), so every other scope's
+// catalog is exactly the durable rows, as it was before this family existed, and its marker is unchanged.
+fn materialization_store_family_budgets_for(root: MaterializationStoreRoot) -> List<LocalStoreFamilyBudget> {
+  match root {
+    PersistentInstanceWorkspace { scope } =>
+      match scope {
+        RestrictedCompileServing => concat(materialization_store_durable_family_budgets, [
+          LocalStoreFamilyBudget { at_capacity: ReplaceExisting { strategy: LeastRecentlyUsed }, family: source_subject_artifact_kind, budget: materialization_store_source_subject_budget_policy },
+        ])
+        MacbookLocal => materialization_store_durable_family_budgets
+        Srv2Deploy => materialization_store_durable_family_budgets
+        RemoteBuildServing => materialization_store_durable_family_budgets
+      }
+    DurableHostVolume => materialization_store_durable_family_budgets
+    FrameJobWorkspace { frame: _ } => materialization_store_durable_family_budgets
+    WitnessScratchRoot { root: _ } => materialization_store_durable_family_budgets
+  }
+}
 
 // The one host-wide figure: the sum of the durable root's declared family budgets.
 data materialization_store_host_ceiling_bytes: ByteSize = local_store_budget_sum(budgets: materialization_store_durable_family_budgets)
