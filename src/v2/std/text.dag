@@ -2,8 +2,8 @@ module v2.std.text
 import std.optional { Absent, Optional, Present }
 
 
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, list_append, contains, fold_list, for_all, is_empty, concat_separated, length, list_head, list_reverse, is_prefix_of, list_tail, skip }
-import std.types { Char }
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, list_append, contains, fold_list, for_all, is_empty, concat_separated, length, list_head, list_reverse, is_prefix_of, list_tail, skip, split_on }
+import std.types { Char, char_eq }
 type String = FreeMonoid<Char>
 
 type HostStringText {
@@ -63,20 +63,6 @@ fn fold_source<R>(src: String, algebra: SourceFold<R>) -> R {
   fold_source_step(acc: scalar_steps, algebra: algebra)
 }
 
-// WHY THE DELIMITER IS A FreeSemigroup AND NOT A String: an empty delimiter names no field
-// boundary, so every consumer of a host `split` inherits a degenerate arm whose answer is a
-// convention rather than a grammar. The nonempty carrier has no empty inhabitant, so that arm is
-// unwritable here rather than validated away (gunbc.design_argument::guarantee_ladder, structurally impossible).
-type StringSplitState {
-  rest: String
-  field_reversed: String
-  fields_reversed: FreeMonoid<String>
-}
-
-fn char_eq(a: Char, b: Char) -> Bool {
-  a == b
-}
-
 // THE AUTHORITY FOR STRING EQUALITY, AND WHAT IT DOES NOT YET REACH. The byte-identical copies
 // this change reaches across v2.lens collapse here. That is the whole of what this change does,
 // and it is NOT one string_eq corpus-wide: byte-identical forks survive elsewhere, several of
@@ -112,50 +98,12 @@ fn string_eq(a: String, b: String) -> Bool {
   a == b
 }
 
-fn string_split_step(state: StringSplitState, delimiter: String) -> StringSplitState {
-  if is_prefix_of(prefix: delimiter, xs: state.rest, eq: char_eq) {
-    StringSplitState {
-      rest: skip(xs: state.rest, n: length(xs: delimiter)),
-      field_reversed: Empty,
-      fields_reversed: Cons {
-        head: list_reverse(xs: state.field_reversed),
-        tail: state.fields_reversed
-      }
-    }
-  } else {
-    match state.rest {
-      Empty => state
-      Cons { head: c, tail: t } => StringSplitState {
-        rest: t,
-        field_reversed: Cons { head: c, tail: state.field_reversed },
-        fields_reversed: state.fields_reversed
-      }
-    }
-  }
-}
-
+// THE CHAR INSTANCE OF std.algebra.split_on. One split body lives in std.algebra; this is Char
+// equality applied to it. `string_replace` below still routes through here, so the split-then-join
+// replacement keeps the same single body. The delimiter stays a FreeSemigroup so the empty-delimiter
+// arm (a convention, not a grammar) has no inhabitant here -- the structural guarantee lives in split_on.
 fn string_split(source: String, delimiter: FreeSemigroup<Char>) -> FreeMonoid<String> {
-  let delimiter_text = Cons { head: delimiter.head, tail: delimiter.tail }
-  let final_state = fold_source(
-    src: source,
-    algebra: SourceFold {
-      init: fn(src) {
-        StringSplitState { rest: src, field_reversed: Empty, fields_reversed: Empty }
-      },
-      step: fn(state) {
-        string_split_step(state: state, delimiter: delimiter_text)
-      },
-      is_done: fn(state) {
-        string_is_empty(s: state.rest)
-      }
-    }
-  )
-  list_reverse(
-    xs: Cons {
-      head: list_reverse(xs: final_state.field_reversed),
-      tail: final_state.fields_reversed
-    }
-  )
+  split_on(xs: source, delimiter: delimiter, eq: char_eq)
 }
 
 fn string_join(fields: FreeMonoid<String>, separator: String) -> String {

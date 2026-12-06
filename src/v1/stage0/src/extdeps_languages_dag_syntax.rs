@@ -9,6 +9,7 @@ pub use crate::extdeps_uri::{Uri, UriScheme};
 pub use crate::std_algebra::collection_concat_shape;
 use crate::std_decl_ref::DeclField::WholeDeclaration;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
+pub use crate::std_host_text::string_split_on;
 use crate::std_syntax::BinOp::{
     Add, And, Div, Eq, Ge, Gt, Le, Lt, Mod, Mul, Ne, NullCoalesce, Or, Sub,
 };
@@ -439,14 +440,9 @@ pub fn render_line_comment_delimiter(line: String) -> String {
 pub fn render_annotation_block(text: String) -> String {
     Rc::new({
         let mut __result = Vec::new();
-        for line in Rc::new(
-            text.clone()
-                .split(&"\n".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        )
-        .iter()
-        .cloned()
+        for line in crate::std_host_text::string_split_on(text, "\n".to_string())
+            .iter()
+            .cloned()
         {
             __result.push(render_line_comment_delimiter(line.clone()));
         }

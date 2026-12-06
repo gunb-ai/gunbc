@@ -9,7 +9,7 @@ pub use crate::std_algebra::{
     collection_concat_shape, collection_join_shape, list_at_optional, string_compare_canonical,
     Ordering, TotalOrder,
 };
-pub use crate::std_host_text::chars;
+pub use crate::std_host_text::{chars, string_split_on};
 pub use crate::std_optional::Optional;
 pub use crate::std_types::{Bool, List, NonEmptyStr};
 use crate::v1_rt;
@@ -381,12 +381,7 @@ pub fn serialize_content_hash(hash: Rc<ContentHash>) -> String {
 pub fn parse_content_hash_candidate(wire: String) -> Option<Rc<ContentHash>> {
     if v1_rt::starts_with(wire.clone(), "sha256:".to_string()) {
         match v1_rt::list_get_optional(
-            &Rc::new(
-                wire.clone()
-                    .split(&"sha256:".to_string())
-                    .map(|s| s.to_string())
-                    .collect::<Vec<_>>(),
-            ),
+            &crate::std_host_text::string_split_on(wire.clone(), "sha256:".to_string()),
             1,
         ) {
             std::option::Option::None => std::option::Option::None,
@@ -398,12 +393,7 @@ pub fn parse_content_hash_candidate(wire: String) -> Option<Rc<ContentHash>> {
     } else {
         if v1_rt::starts_with(wire.clone(), "sha512:".to_string()) {
             match v1_rt::list_get_optional(
-                &Rc::new(
-                    wire.clone()
-                        .split(&"sha512:".to_string())
-                        .map(|s| s.to_string())
-                        .collect::<Vec<_>>(),
-                ),
+                &crate::std_host_text::string_split_on(wire.clone(), "sha512:".to_string()),
                 1,
             ) {
                 std::option::Option::None => std::option::Option::None,

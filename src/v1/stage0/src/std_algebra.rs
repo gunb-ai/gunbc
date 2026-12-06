@@ -3255,6 +3255,110 @@ pub fn is_suffix_of<T: Clone>(
     is_prefix_of(list_reverse(suffix), list_reverse(xs), eq)
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(bound(
+    serialize = "T: Clone + serde::Serialize",
+    deserialize = "T: Clone + serde::Deserialize<'de>"
+))]
+pub struct SplitOnState<T> {
+    pub rest: Rc<FreeMonoid<T>>,
+    pub field_reversed: Rc<FreeMonoid<T>>,
+    pub fields_reversed: Rc<FreeMonoid<Rc<FreeMonoid<T>>>>,
+    pub _phantom: std::marker::PhantomData<T>,
+}
+
+impl<T: Clone + std::fmt::Debug> std::fmt::Debug for SplitOnState<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SplitOnState")
+            .field("rest", &self.rest)
+            .field("field_reversed", &self.field_reversed)
+            .field("fields_reversed", &self.fields_reversed)
+            .finish()
+    }
+}
+
+impl<T: Clone + PartialEq> PartialEq for SplitOnState<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.rest == other.rest
+            && self.field_reversed == other.field_reversed
+            && self.fields_reversed == other.fields_reversed
+    }
+}
+
+pub fn split_on_step<T: Clone>(
+    state: Rc<SplitOnState<T>>,
+    delimiter: Rc<FreeMonoid<T>>,
+    eq: impl Fn(T, T) -> bool + Clone,
+) -> Rc<SplitOnState<T>> {
+    if is_prefix_of(delimiter.clone(), state.rest.clone(), eq) {
+        Rc::new(SplitOnState {
+            rest: skip(state.rest.clone(), length(delimiter.clone())),
+            field_reversed: Rc::new(vec![]),
+            fields_reversed: Rc::new({
+                let mut __cons_v = (*state.fields_reversed.clone()).clone();
+                __cons_v.insert(0, list_reverse(state.field_reversed.clone()));
+                __cons_v
+            }),
+            _phantom: std::marker::PhantomData,
+        })
+    } else {
+        {
+            let __fm = state.rest.clone();
+            if __fm.is_empty() {
+                state.clone()
+            } else {
+                let c = (*__fm)[0].clone();
+                let t: Rc<Vec<_>> = Rc::new(__fm.skip(1));
+                Rc::new(SplitOnState {
+                    rest: t.clone(),
+                    field_reversed: Rc::new({
+                        let mut __cons_v = (*state.field_reversed.clone()).clone();
+                        __cons_v.insert(0, c.clone());
+                        __cons_v
+                    }),
+                    fields_reversed: state.fields_reversed.clone(),
+                    _phantom: std::marker::PhantomData,
+                })
+            }
+        }
+    }
+}
+
+pub fn split_on<T: Clone>(
+    xs: Rc<FreeMonoid<T>>,
+    delimiter: Rc<FreeSemigroup<T>>,
+    eq: impl Fn(T, T) -> bool + Clone,
+) -> Rc<FreeMonoid<Rc<FreeMonoid<T>>>> {
+    {
+        let delimiter_text = Rc::new({
+            let mut __cons_v = (*delimiter.tail.clone()).clone();
+            __cons_v.insert(0, delimiter.head.clone());
+            __cons_v
+        });
+        let final_state = fold_list(
+            xs.clone(),
+            Rc::new(SplitOnState {
+                rest: xs.clone(),
+                field_reversed: Rc::new(vec![]),
+                fields_reversed: Rc::new(vec![]),
+                _phantom: std::marker::PhantomData,
+            }),
+            |acc, _| {
+                if is_empty(acc.rest.clone()) {
+                    acc.clone()
+                } else {
+                    split_on_step(acc.clone(), delimiter_text.clone(), eq.clone())
+                }
+            },
+        );
+        list_reverse(Rc::new({
+            let mut __cons_v = (*final_state.fields_reversed.clone()).clone();
+            __cons_v.insert(0, list_reverse(final_state.field_reversed.clone()));
+            __cons_v
+        }))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Less;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
