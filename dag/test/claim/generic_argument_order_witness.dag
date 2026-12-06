@@ -98,3 +98,46 @@ test fn an_inner_generic_settled_only_by_a_later_argument_refuses() -> ProcessEx
 test fn an_inner_generic_settled_by_a_later_argument_stays_accepted_when_consistent() -> ProcessExit {
   census_exit(census_verdict(census: total_blocking_census(source: inner_generic_compatible_control_source), holds: fn(n) { n == 0 }))
 }
+
+// A FOLD'S INIT IS TYPED ONCE. A fold nested in another fold's init is typed once per level: the call
+// typed a declared `fold`'s init twice (its fold-specific typing, then its argument), and a builtin fold
+// whose step is a named function the same way, so twenty levels cost 2^20 inits.
+data deep_declared_fold_in_init_source: String = "module test.claim.gar_deep_declared_fold\nimport std.types { Int, List }\nfn fold<T, A>(xs: List<T>, init: A, f: fn(A, T) -> A) -> A { init }\nfn gar_step(acc: Int, x: Int) -> Int { acc }\nfn probe() -> Int { fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: fold(xs: [1], init: 0, f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step) }\n"
+
+data deep_named_step_fold_in_init_source: String = "module test.claim.gar_deep_named_step_fold\nimport std.types { Int, List }\nfn gar_step(acc: Int, x: Int) -> Int { acc }\nfn probe() -> Int { fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: fold([1], init: 0, f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step), f: gar_step) }\n"
+
+// The builtin fold's init keeps its typing under the call's expected type: `[]` is a list of Int here.
+data named_step_fold_empty_init_source: String = "module test.claim.gar_named_step_fold_empty_init\nimport std.types { Int, List }\nfn gar_snoc_step(acc: List<Int>, x: Int) -> List<Int> { acc }\nfn probe() -> List<Int> { fold([1], init: [], f: gar_snoc_step) }\n"
+
+// A declared fold still judges its init against its step.
+data declared_fold_wrong_init_source: String = "module test.claim.gar_declared_fold_wrong_init\nimport std.types { Bool, Int, List }\nfn fold<T, A>(xs: List<T>, init: A, f: fn(A, T) -> A) -> A { init }\nfn gar_step(acc: Int, x: Int) -> Int { acc }\nfn probe() -> Int { fold(xs: [1], init: true, f: gar_step) }\n"
+
+// A LOCAL FUNCTION VALUE NAMED `fold` IS NOT THE BUILTIN. Its arguments carry no accumulator relation to the
+// call's result, so its `[]` is typed as any local callee's would be: the same call through `apply` is the control.
+data local_fold_value_empty_list_source: String = "module test.claim.gar_local_fold_value\nimport std.types { Int, List }\nfn probe(fold: fn(Int, List<Int>, Int) -> Int) -> Int { fold(1, [], 0) }\n"
+
+data local_apply_value_empty_list_source: String = "module test.claim.gar_local_apply_value\nimport std.types { Int, List }\nfn probe(apply: fn(Int, List<Int>, Int) -> Int) -> Int { apply(1, [], 0) }\n"
+
+test fn a_twenty_deep_declared_fold_in_init_is_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: deep_declared_fold_in_init_source), holds: fn(n) { n == 0 }))
+}
+
+test fn a_twenty_deep_named_step_fold_in_init_is_accepted() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: deep_named_step_fold_in_init_source), holds: fn(n) { n == 0 }))
+}
+
+test fn a_named_step_fold_types_an_empty_init_under_its_expected_type() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: named_step_fold_empty_init_source), holds: fn(n) { n == 0 }))
+}
+
+test fn a_declared_fold_whose_init_disagrees_with_its_step_refuses() -> ProcessExit {
+  census_exit(census_verdict(census: blocking_class_census(source: declared_fold_wrong_init_source, wanted_class: "TypeMismatch"), holds: fn(n) { n >= 1 }))
+}
+
+test fn a_local_function_value_named_fold_types_an_empty_list_argument_as_any_local_callee() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: local_fold_value_empty_list_source), holds: fn(n) { n == 0 }))
+}
+
+test fn a_local_function_value_named_apply_accepts_the_same_call() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: local_apply_value_empty_list_source), holds: fn(n) { n == 0 }))
+}

@@ -2,7 +2,7 @@ module test.claim.generic_lambda_parameter_binding_witness
 
 import std.types { String, Bool, Int }
 import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_verdict_all, census_exit, CensusVerdict, total_blocking_census }
+import gunbc.compile_census_probe { blocking_class_census, census_verdict, census_verdict_all, census_exit, CensusVerdict, total_blocking_census, blocking_subject_census }
 
 // A LAMBDA PARAMETER WHOSE DECLARED TYPE IS A TYPE VARIABLE MUST BIND THAT TYPE VARIABLE.
 //
@@ -65,6 +65,12 @@ data caller_instantiated_record_lambda_field_source: String = "module probe_call
 
 data caller_instantiated_record_lambda_field_miss_source: String = "module probe_caller_instantiated_record_lambda_field_miss\nimport std.types { Int }\ntype Row { n: Int }\ntype Hooks<A, B> { seed: A, run: fn(A, B) -> Int }\nfn probe() -> Hooks<Int, Row> { Hooks { seed: 1, run: fn(a, b) { b.missing } } }\n"
 
+// A CALLER'S TYPE ARGUMENT WITH AN OPEN POSITION STILL ANSWERS ITS KNOWN SHAPE. Expected as
+// Hooks<Int, BoxedRow<T>>, `b` is a BoxedRow<T> and `b.n` an Int for every T; no sibling field binds B.
+data caller_partially_open_record_lambda_field_source: String = "module probe_caller_partially_open_record_lambda_field\nimport std.types { Int }\ntype BoxedRow<T> { n: Int, item: T }\ntype Hooks<A, B> { run: fn(A, B) -> Int }\nfn probe<T>() -> Hooks<Int, BoxedRow<T>> {\n  Hooks { run: fn(a, b) { b.n } }\n}\n"
+
+data caller_partially_open_record_lambda_field_miss_source: String = "module probe_caller_partially_open_record_lambda_field_miss\nimport std.types { Int }\ntype BoxedRow<T> { n: Int, item: T }\ntype Hooks<A, B> { run: fn(A, B) -> Int }\nfn probe<T>() -> Hooks<Int, BoxedRow<T>> {\n  Hooks { run: fn(a, b) { b.missing } }\n}\n"
+
 test fn a_lambda_field_is_typed_under_the_callers_instantiation_before_its_siblings() -> ProcessExit {
   census_exit(census_verdict(census: total_blocking_census(source: caller_instantiated_record_lambda_field_source), holds: fn(n) { n == 0 }))
 }
@@ -123,4 +129,13 @@ test fn a_method_absent_from_the_bound_type_still_refuses_and_refuses_as_absent(
     blocking_verdict_for(source: lambda_absent_method_source, wanted: "MethodNotFound", holds: fn(n) { n >= 1 }),
     blocking_verdict_for(source: lambda_absent_method_source, wanted: "MethodExistenceUndecided", holds: fn(n) { n == 0 })
   ])
+}
+
+test fn a_lambda_field_keeps_a_callers_argument_whose_inner_position_is_open() -> ProcessExit {
+  census_exit(census_verdict(census: total_blocking_census(source: caller_partially_open_record_lambda_field_source), holds: fn(n) { n == 0 }))
+}
+
+// The refusal names BoxedRow: a seed that lost the receiver's type also refuses `b.missing`, but on `B`.
+test fn a_lambda_field_under_a_partially_open_argument_refuses_an_undeclared_field_of_its_known_type() -> ProcessExit {
+  census_exit(census_verdict(census: blocking_subject_census(source: caller_partially_open_record_lambda_field_miss_source, wanted_class: "InternalError", wanted_subject: "no field 'missing' on type 'BoxedRow'"), holds: fn(n) { n >= 1 }))
 }

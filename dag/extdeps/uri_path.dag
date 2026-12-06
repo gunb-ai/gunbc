@@ -38,7 +38,7 @@ fn last_path_param(template: PathTemplate) -> String? {
       ParamToken => true
       LiteralToken => false
     })
-  match params |> last {
+  match std.algebra.list_last(xs: params) {
     Present { value: tok } =>
       match tok {
         ParamToken { name: n } => Present { value: n }
@@ -81,8 +81,8 @@ type PathTemplateParseResult
   | MalformedPathTemplate { raw: String, segment: String, reason: String }
 
 fn parse_segment_tokens(seg: String) -> PathSegmentTokensResult {
-  if !(seg |> contains("{")) {
-    if seg |> contains("}") {
+  if !(std.algebra.string_contains(s: seg, pattern: "{")) {
+    if std.algebra.string_contains(s: seg, pattern: "}") {
       MalformedPathSegment { segment: seg, reason: "stray closing brace" }
     } else {
       ParsedSegmentTokens { tokens: [LiteralToken { text: seg }] }
@@ -102,7 +102,7 @@ fn parse_segment_tokens(seg: String) -> PathSegmentTokensResult {
       Absent => return MalformedPathSegment { segment: seg, reason: "internal: missing tail after opening-brace split" }
     }
     let name_and_suffix = string_split_on(s: after_open, delimiter: "}")
-    if prefix |> contains("}") || count(name_and_suffix) != 2 {
+    if std.algebra.string_contains(s: prefix, pattern: "}") || count(name_and_suffix) != 2 {
       return MalformedPathSegment { segment: seg, reason: "missing closing brace or extra closing brace" }
     }
     let param_name = match list_head(xs: name_and_suffix) {
@@ -122,7 +122,7 @@ fn parse_segment_tokens(seg: String) -> PathSegmentTokensResult {
     let suffix_tokens = if suffix != "" {
       [LiteralToken { text: suffix }]
     } else { [] }
-    if param_name == "" || suffix |> contains("{") || suffix |> contains("}") {
+    if param_name == "" || std.algebra.string_contains(s: suffix, pattern: "{") || std.algebra.string_contains(s: suffix, pattern: "}") {
       MalformedPathSegment { segment: seg, reason: "invalid parameter segment structure" }
     } else {
       ParsedSegmentTokens { tokens: concat(prefix_tokens, param_tokens, suffix_tokens) }
