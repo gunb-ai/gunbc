@@ -1697,6 +1697,7 @@ fn design_rulings() -> List<DesignRuling> {
     v1_seed_changes_permitted_and_aligned_to_v2_2026_12_03,
     restricted_compile_concurrent_builds_operator_approved_2026_12_04,
     restricted_compile_source_subject_record_operator_approved_2026_12_05,
+    restricted_compile_provisional_measurement_limits_2026_12_05,
     resolved_program_reuse_operator_ruled_2026_12_05,
     an_approved_rule_counts_2026_12_03,
     required_check_may_serve_trusted_products_2026_12_01,
@@ -2340,6 +2341,13 @@ data restricted_compile_source_subject_record_operator_approved_2026_12_05: Desi
   decided: "2026-12-05",
   governs: decl_ref(module_path: "gunbc.materialization_store_budgets", decl_name: "materialization_store_family_budgets_for"),
   provenance: "Operator, relayed by the coordinating session on 2026-12-05; the operator's own words were not relayed, so none are quoted here. APPROVED, AS RELAYED: a repeat of a restricted compile request is served through a new materialization family with a complete identity (std.materialization_provider SourceSubjectRequest: the submitted tree, the provider revision and the environment digest), reused only through std.materialization_ladder; adding it changes a store's catalog, and the operator accepted resetting the stores whose marker that changes. NARROWED, AS RELAYED, the same day: the catalog is chosen in this one authority, keyed by store scope, so only the restricted compile store's catalog changes and only that store is reset; every other scope keeps the catalog its marker already carries, which test.claim.compute.restricted_compile_source_subject_witness checks against the marker text. INTERPRETATION, NOT OPERATOR WORDS: the record holds only a completed derivation, the declared paths and the two manifest digests, and is committed only when the environment read again after the derivation is the one it was keyed under; a store whose catalog lacks the family refuses the record rather than reading it as absent. WHAT THIS DOES NOT DO: run the reset, which is scheduled with the host's install, change the compute work key, or change any other store.",
+}
+
+data restricted_compile_provisional_measurement_limits_2026_12_05: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "restricted_compile_provisional_measurement_limits_2026_12_05"),
+  decided: "2026-12-05",
+  governs: decl_ref(module_path: "gunbc.compute.restricted_compile_capacity", decl_name: "restricted_compile_approved_limits"),
+  provenance: "Operator, relayed by the coordinating session on 2026-12-05; the operator's own words were not relayed, so none are quoted here. APPROVED, AS RELAYED: the restricted compile build runs as many cargo jobs as its CPU bound, 8 (landed as gunbc.compute.restricted_compile_units restricted_compile_main_commands), and the per-build limits are measured again, because the final limits of 2026-12-04 were measured while cargo ran 2 jobs. PROVISIONAL, FOR THE MEASUREMENT RUNS ONLY, AS PROPOSED BY THE COORDINATING SESSION AND TAKEN TO THE OPERATOR WITH THIS CHANGE: per-build memory 16 GiB and tasks 4096 (their maximum), with the CPU (8 threads), the per-command time (707 s), the stop time, the returned output and the free-disk floor unchanged. The row takes effect only when the operator approves this change by merging it. INTERPRETATION, NOT OPERATOR WORDS: the tasks are raised with the memory because 42 was twice the process count measured at 2 jobs and would bound a build at 8; the derived count of builds at once follows the row, so on a host whose memory fit binds it falls for the measurement (butch, 8 to 7) and on one whose kept pool holds a single build it stays at one (srv4). WHAT THIS DOES NOT CHANGE: the plan's formula for the final limits, which replace this row once the operator approves them, or the start rule, the bundle, the host row or any accepted risk.",
 }
 
 data resolved_program_reuse_operator_ruled_2026_12_05: DesignRuling = DesignRuling {

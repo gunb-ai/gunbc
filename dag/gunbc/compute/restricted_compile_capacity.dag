@@ -46,7 +46,16 @@ data restricted_compile_reserved_threads: Int = 8
 // cargo command took 565 s, and 565 s plus 25% is 706.25 s, rounded up to 707. Builds share the host's
 // threads when they run together, so a time measured one build at a time does not bound a command that
 // runs beside seven others.
-data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: byte_size(count: 6442450944), cpu: hardware_thread_count(count: 8), tasks: 42, command_seconds: 707, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
+//
+// PROVISIONAL, FOR THE MEASUREMENT RUNS ONLY, 2026-12-05 (gunbc.design_ruling
+// restricted_compile_provisional_measurement_limits_2026_12_05). The values above were measured with cargo
+// running 2 jobs, because the build read the submitted tree's own `[build] jobs = 2`. It now runs as many jobs
+// as its CPU bound (8), so its memory and process count are no longer the measured ones. Memory is raised to
+// 16 GiB and tasks to their maximum, 4096, so the measurement is not bounded by the old values. CPU, the
+// per-command time, the stop time, the returned output and the free-disk floor are unchanged. Like the first
+// provisional row (2026-12-04, 22 GiB), these values are replaced by final limits computed from the
+// measurements by the plan's formula once the operator approves them.
+data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: byte_size(count: 17179869184), cpu: hardware_thread_count(count: 8), tasks: 4096, command_seconds: 707, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
 
 // ── HOW MANY BUILDS AT ONCE ─────────────────────────────────────────────────────────────────────────
 //
