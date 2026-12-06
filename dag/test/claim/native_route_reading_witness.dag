@@ -33,6 +33,7 @@ import gunbc.roadmap.native_route_reading {
   RunDirPath,
   SeedBinarySha256,
   SeedBuildSliceIdentity,
+  any_authority_recorded,
   derived_field_count,
   earliest_member_stage,
   eval_diagnostic_constructor,
@@ -46,6 +47,7 @@ import gunbc.roadmap.native_route_reading {
   is_not_recorded,
   latest_main_line_reading,
   latest_reading,
+  member_diagnostic_authorities,
   not_recorded,
   planning_standing_is_typed,
   planning_standing_matches,
@@ -406,7 +408,7 @@ fn all_typed_identities(rows: List<IdentityStanding>) -> List<IdentityStanding> 
 // not the standing for "where N7 sits at current origin/main".
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-data standing_of_record_stage_word: String = "resolve"
+data standing_of_record_stage_word: String = "eval"
 // The planning document's stated standing for native-seven, as a value the witness can check (see the named
 // consumer in gunbc.roadmap.native_route_reading). It is the answer the LATEST MAIN-LINE row gives, and it
 // moves when a merged change moves the wall: reading 11 (main ab4ad67b2f3) had `None` at body_lowering_fold;
@@ -646,12 +648,27 @@ data standing_of_record_stage_word: String = "resolve"
 // observe it. The causal readings built on the absences -- that nothing regressed, or that some
 // candidate cause is excluded -- are INFERENCE, are labelled as inference wherever this campaign states them,
 // and require a separate check to be asserted. The absences themselves stand as measured facts.
-data standing_of_record_anchor: NonEmptyStr = "contains"
-data standing_of_record_seq: Int = 22
+data standing_of_record_anchor: NonEmptyStr = not_recorded
+data standing_of_record_seq: Int = 23
 
 test fn witness_the_log_holds_executed_readings_and_is_recordable() -> Bool {
   all_recordable(rows: native_route_readings)
-    && !is_not_recorded(s: first_located_anchor(r: latest_witness_row()))
+    && row_carries_a_checkable_first_fact(r: latest_witness_row())
+}
+
+// A ROW MUST CARRY SOMETHING A READER CAN CHECK AGAINST THE RUN; WHICH THING IT CARRIES IS MEASUREMENT.
+// Rows 19 to 22 carried a located file refusal -- a source and a byte range the run itself reported -- and
+// demanding that was right while the route stopped at a file. Row 23's eight diagnostics all sit at a node
+// locus, so it has no located refusal at all. A claim that still demanded one would either stay red forever
+// or get deleted, and deleting it is exactly how the record loses its floor: the log would then accept a
+// latest row that carries nothing checkable. So the requirement is a disjunction, and it stays a real
+// requirement -- a row with NEITHER a located refusal NOR a credited diagnostic for every member is refused.
+// The sabotage that measures this is dropping one authority entry from row 23's table; the claim reddens.
+fn row_carries_a_checkable_first_fact(r: NativeRouteReading) -> Bool {
+  match is_not_recorded(s: first_located_anchor(r: r)) {
+    true => all_members_credited(rows: r.identities, at_seq: r.seq)
+    false => true
+  }
 }
 
 test fn witness_a_probe_is_never_a_row() -> Bool {
@@ -1270,4 +1287,144 @@ test fn witness_the_eval_arm_is_ranked_past_infer_and_words_eval() -> Bool {
   stage_rank(s: StageEvaluated) > stage_rank(s: StageInferred)
     && measurement_stage_word(s: StageEvaluated) == "eval"
     && earliest_member_stage(rows: []) == StageEvaluated
+}
+
+// (K) THE RECORDED ROW 23, ASKED OF THE LOG. Rows 19 to 22 were pinned only through the standing constants
+// above, which say one thing about the latest row. This asks about a SPECIFIC recorded row, so a later
+// reading cannot quietly restate what this run measured: the eight members, their stage, their verdict
+// strings, the ABSENCE of located refusals, the credit each member carries and the two members whose credit
+// is the infer constructor are read out of the log itself. The gate's own answer -- not typed -- is recomputed
+// here from the log, so a row whose members all reached eval while inference is visibly incomplete cannot be
+// booked as typed by editing a constant somewhere else.
+test fn witness_the_recorded_row_23_refused_at_eval_and_is_not_typed() -> Bool {
+  match reading_at_seq(seq: 23, rows: native_route_readings) {
+    Absent => false
+    Present { value: r } =>
+      count_identities(rows: r.identities) == 8
+        && r.driver_rows_bytes == 17920
+        && r.read_set_count == 168
+        && every_member_furthest(rows: r.identities, stage: StageEvaluated)
+        && every_member_verdict(rows: r.identities, verbatim: "NativeTestRefused@NativeTestStageEval")
+        && no_member_has_a_located_refusal(rows: r.identities)
+        && all_members_credited(rows: r.identities, at_seq: r.seq)
+        && credited_to(rows: member_diagnostic_authorities, at_seq: 23,
+                        declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+                        ref: infer_facts_miss_constructor)
+        && credited_to(rows: member_diagnostic_authorities, at_seq: 23,
+                        declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+                        ref: infer_facts_miss_constructor)
+        && credited_to(rows: member_diagnostic_authorities, at_seq: 23,
+                        declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+                        ref: eval_diagnostic_constructor)
+        && !reading_is_typed(r: r)
+        && !planning_standing_is_typed(node: witness_node,
+                                        rows: readings_for(node: witness_node, rows: native_route_readings))
+  }
+}
+
+// (L) EVERY READING FROM SEQ 7 ON CITES A RUN DIRECTORY AT ALL. What this CAN catch is a row whose run_dir
+// was never filled in (NOT_RECORDED), and it caught nothing today: all 23 rows name a directory. What it
+// CANNOT catch is a name that was never a directory -- seqs 1 and 6 cite well-formed paths that do not
+// exist on the host, which is why those two rows carry a cited correction note instead of an edit, and why
+// the host-side check (/session-home/n7-runs/carrier/n7-run-dir-check.py) exists. A claim cannot assert that
+// an absolute path on a fleet host exists: the same claim would then depend on which machine evaluates it,
+// and on CI it would be red for a reason that has nothing to do with the record. So existence is checked by
+// the tool at record time and its output is quoted with the row; this claim holds the floor the language can
+// honestly hold.
+test fn witness_every_row_from_7_on_cites_a_run_directory() -> Bool {
+  all_later_rows_cite_run_dir(rows: native_route_readings)
+}
+
+fn all_later_rows_cite_run_dir(rows: List<NativeRouteReading>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: r } => match r.seq >= 7 {
+      true => match is_not_recorded(s: r.run_dir as NonEmptyStr) {
+        true => false
+        false => all_later_rows_cite_run_dir(rows: rows.skip(n: 1))
+      }
+      false => all_later_rows_cite_run_dir(rows: rows.skip(n: 1))
+    }
+  }
+}
+
+// --- helpers for the recorded-row claims -------------------------------------------------------------
+fn reading_at_seq(seq: Int, rows: List<NativeRouteReading>) -> Optional<NativeRouteReading> {
+  match rows.first() {
+    Absent => Absent
+    Present { value: r } => match r.seq == seq {
+      true => Present { value: r }
+      false => reading_at_seq(seq: seq, rows: rows.skip(n: 1))
+    }
+  }
+}
+
+fn count_identities(rows: List<IdentityStanding>) -> Int {
+  match rows.first() {
+    Absent => 0
+    Present { value: _ } => 1 + count_identities(rows: rows.skip(n: 1))
+  }
+}
+
+fn every_member_furthest(rows: List<IdentityStanding>, stage: MeasurementStage) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: i } => match i.furthest == stage {
+      true => every_member_furthest(rows: rows.skip(n: 1), stage: stage)
+      false => false
+    }
+  }
+}
+
+fn every_member_verdict(rows: List<IdentityStanding>, verbatim: String) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: i } => match i.verdict == verbatim {
+      true => every_member_verdict(rows: rows.skip(n: 1), verbatim: verbatim)
+      false => false
+    }
+  }
+}
+
+fn no_member_has_a_located_refusal(rows: List<IdentityStanding>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: i } => match i.first_refusal {
+      Absent => no_member_has_a_located_refusal(rows: rows.skip(n: 1))
+      Present { value: _ } => false
+    }
+  }
+}
+
+fn all_members_credited(rows: List<IdentityStanding>, at_seq: Int) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: i } => match any_authority_recorded(rows: member_diagnostic_authorities,
+                                                          at_seq: at_seq, declaration: i.declaration) {
+      true => all_members_credited(rows: rows.skip(n: 1), at_seq: at_seq)
+      false => false
+    }
+  }
+}
+
+// CREDIT MEANS CREDITED TO A PARTICULAR DECLARATION, not merely to something: the constructor reference is
+// compared component by component and its `field` must be WholeDeclaration, so an authority pointing at a
+// field or a type parameter of the constructor does not count as authorship of the diagnostic.
+fn credited_to(
+  rows: List<MemberDiagnosticAuthority>,
+  at_seq: Int,
+  declaration: NonEmptyStr,
+  ref: DeclarationRef,
+) -> Bool {
+  match rows.first() {
+    Absent => false
+    Present { value: a } => match a.reading_seq == at_seq && a.declaration == declaration {
+      true => match a.constructor.field {
+        WholeDeclaration => a.constructor.module_path == ref.module_path
+          && a.constructor.decl_name == ref.decl_name
+        _ => false
+      }
+      false => credited_to(rows: rows.skip(n: 1), at_seq: at_seq, declaration: declaration, ref: ref)
+    }
+  }
 }
