@@ -58,6 +58,7 @@ import gunbc.compute.remote_build_client {
   remote_build_cli_wait_bound, CliWaitUnbounded, CliWaitBounded, CliWaitBoundRefused,
   remote_build_reattach_window, remote_build_reattach_deadline, remote_build_resend_admitted, remote_build_walk_refusal, ReattachNotSentWithinCallerBound, remote_build_reattach_interval, remote_build_reattach_rounds,
   remote_compile_cli, remote_test_cli, remote_gate_cli,
+  remote_build_operator_cli_dispatch, remote_build_operator_cli_not_sent_document, remote_build_cli_text_option, remote_build_client_identity_file_of,
   GateNoHostAdmitted, GateVerdictOnCode,
   remote_build_probe_leg_kind, remote_build_work_leg_kind, remote_build_work_leg_overrun_detail,
   remote_build_client_source_ref, remote_build_client_push_argv, remote_build_client_delete_argv,
@@ -671,6 +672,69 @@ test fn the_client_clis_are_callable_with_only_their_required_args() -> Bool {
       ExitFailure { code: _, reason: _ } => false
       ExitSuccess => false
     }
+}
+
+// `gunbc remote` OFFERS COMPILE AND REFUSES EVERY OTHER WORD BEFORE ANY EFFECT (its dispatch, below the entry's receipt write). The compile subject is
+// malformed, so that run stops at remote_compile_cli's own first refusal -- which proves the word reached it
+// -- before a snapshot or a host is touched. `test` and `gate` are the discriminating reds: both exist as
+// CLIs in this module, and the verb must refuse them with its own reason rather than route to them.
+test fn the_remote_verb_offers_compile_only() -> Bool {
+  let nowhere = "/nonexistent.remote-build-client-cli-witness"
+  let compile = remote_build_operator_cli_dispatch(operation: "compile", target: "not-a-dag-entry.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
+  let claims = remote_build_operator_cli_dispatch(operation: "test", target: "//dag/test/claim:x", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
+  let gate = remote_build_operator_cli_dispatch(operation: "gate", target: "//gunbc/instruments:self-host", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
+  let unknown = remote_build_operator_cli_dispatch(operation: "deploy", target: "dag/x.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
+  match compile {
+    ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote compile: entry must be a .dag file under dag/")
+    ExitFailure { code: _, reason: _ } => false
+    ExitSuccess => false
+  }
+    && match claims {
+      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote: test is not offered remotely")
+      ExitFailure { code: _, reason: _ } => false
+      ExitSuccess => false
+    }
+    && match gate {
+      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote: gate is not offered remotely")
+      ExitFailure { code: _, reason: _ } => false
+      ExitSuccess => false
+    }
+    && match unknown {
+      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "OPERATION must be compile; got deploy")
+      ExitFailure { code: _, reason: _ } => false
+      ExitSuccess => false
+    }
+}
+
+// A REFUSAL BEFORE SENDING STILL LEAVES THE LAUNCHER A RECEIPT, in the client's own document shape: not
+// served, refused at the arguments, the reason carried unchanged and nothing sent. The entry's write of it
+// is a host effect claims cannot run; `gunbc remote test x` from a worktree root is that route executed.
+test fn a_refusal_before_sending_has_a_not_sent_receipt() -> Bool {
+  let d = remote_build_operator_cli_not_sent_document(reason: "gunbc remote: OPERATION must be compile; got deploy")
+  string_contains(s: d, pattern: "\"served\": false")
+    && string_contains(s: d, pattern: "\"refused_at\": \"arguments\"")
+    && string_contains(s: d, pattern: "OPERATION must be compile; got deploy")
+    && string_contains(s: d, pattern: "\"not_sent\": []")
+}
+
+// ON THE VERB, AN OPTION THE CALLER DID NOT GIVE IS ABSENT. The launcher hands it over as "", so "" must
+// read as absent (an omitted --host walks the roster), while any other text is carried unchanged -- a
+// wrong host name still reaches remote_build_host_pin and refuses there.
+test fn the_remote_verb_reads_an_empty_option_as_absent() -> Bool {
+  remote_build_cli_text_option(text: "") == none
+    && remote_build_cli_text_option(text: "srv3") == Present { value: "srv3" }
+    && remote_build_cli_text_option(text: " ") == Present { value: " " }
+}
+
+// THE KEY WITH NO identity_file: the variable when it names one, else the operator's copy under HOME, else
+// no path at all. A blank variable is not a key path and falls through rather than naming "".
+test fn the_key_path_prefers_the_variable_then_home() -> Bool {
+  let session = "/session-home/.config/ctrl/remote-build/id_ed25519"
+  remote_build_client_identity_file_of(named: Present { value: session }, home: Present { value: "/home/op" }) == Present { value: session as NonEmptyStr }
+    && remote_build_client_identity_file_of(named: none, home: Present { value: "/home/op" }) == Present { value: "/home/op/.ssh/gunbc-remote-build" as NonEmptyStr }
+    && remote_build_client_identity_file_of(named: Present { value: "  " }, home: Present { value: "/home/op" }) == Present { value: "/home/op/.ssh/gunbc-remote-build" as NonEmptyStr }
+    && remote_build_client_identity_file_of(named: none, home: none) == none
+    && remote_build_client_identity_file_of(named: Present { value: "" }, home: Present { value: "" }) == none
 }
 
 // AN OMITTED HOST AND AN EMPTY ONE ARE DIFFERENT CALLS, and only one of them walks the roster:
