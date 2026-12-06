@@ -18559,15 +18559,19 @@ Rc::new(InferResult {
                         };
                         let call_method_args = Rc::new(v1_rt::list_skip(&call_args.clone(), 1));
                         let call_method_name = Some(func_name.clone());
-                        let call_fold_info = match sig.clone() {
-                            Some(_) => std::option::Option::None,
-                            std::option::Option::None => extract_fold_init_info(
+                        let call_fold_info = if ((sig.clone() != std::option::Option::None)
+                            || crate::v1_compiler_infer_sigs::call_target_is_locally_bound(
+                                call_target.clone(),
+                            )) {
+                            std::option::Option::None
+                        } else {
+                            extract_fold_init_info(
                                 call_method_name.clone(),
                                 call_method_args.clone(),
                                 2,
                                 scope.clone(),
                                 expected.clone(),
-                            ),
+                            )
                         };
                         let call_fold_acc_type = match call_fold_info.clone() {
                             Some(fi) => Some(fold_init_joined_with_expected(
