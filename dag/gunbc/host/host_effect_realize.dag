@@ -10909,6 +10909,54 @@ data compile_pool_slice_file_mode: NonEmptyStr = "0644" as NonEmptyStr
 
 data compile_pool_slice_stage_suffix: String = ".gunbc-stage"
 
+// RED CONTROL PROBE — branch `red-control/shell-dag-compile-pool-slice-install` ONLY. NEVER MERGE.
+//
+// WHAT THIS IS. The roadmap node shell-dag-compile-pool-slice-install paid off a debt: the compile-pool
+// slice install was assembled as SHELL TEXT (`compile_pool_slice_install_body`, deleted by gunbc-ai/gunbc#12989
+// at 0196feb5cc8) and run over a shell transport. Its acceptance oracle
+// (dag/test/claim/shell/shell_dag_compile_pool_slice_install_witness.dag) asserts, among other clauses,
+// that NO `set -e`, `||`, `&&`, `;` or `2>/dev/null` reaches the rendered install surface. To record that
+// assertion as an EXECUTED red control — a claim that DID NOT HOLD against the defect, not a claim that
+// merely cannot be evaluated — the defect is re-introduced here, in PRODUCTION CODE ONLY, and only on this
+// branch. No witness, no expected-red roster, no oracle and no roadmap row is touched by this commit.
+//
+// WHAT IT RE-INTRODUCES, FAITHFULLY. The three lines the deleted body authored by hand — which that
+// module's own annotation named as the two lines `gunbc.live_deploy.emit` declares unmodelled (the stage
+// directory assignment over ExprCmdSubst, and the trap, which has no grammar row at all):
+//
+//     set -euo pipefail
+//     _gunbc_stage="$(mktemp -d)"                      (deploy_stage_dir_var was "_gunbc_stage")
+//     trap 'rm -rf "$_gunbc_stage"' EXIT
+//
+// — composed with the staged write as shell text and handed to the host as `bash -c <script>`, exactly the
+// shape the deletion removed. The script is the STAGE-WRITE leg only: the install, daemon-reload, start and
+// discard legs stay the typed argv the fold builds today, so the row's two POSITIVE controls (the install
+// names the declared unit; the fold starts and never restarts) keep holding while the two shell-control-word
+// arms go red. A red that fails every arm would not discriminate the clause the node paid off from a fold
+// that had simply stopped working.
+//
+// THE MKTEMP IS THE POINT, NOT AN ACCIDENT. The typed fold made the staged path a SIBLING of the destination
+// (`dest ++ ".gunbc-stage"`) precisely so the whole operation list is derivable before anything runs; the
+// shell body's `mktemp -d` existed only mid-flight. Bringing the mktemp assignment back therefore re-creates
+// the property the oracle's comment records as "structurally impossible" for the shell body, and it is the
+// same text the deleted `compile_pool_stage_directory_line` produced from the one `deploy_stage_dir_var`
+// authority.
+fn compile_pool_probe_stage_shell_argv(staged: String) -> List<String> {
+  [
+    "bash",
+    "-c",
+    join(
+      [
+        "set -euo pipefail",
+        "_gunbc_stage=\"$(mktemp -d)\"",
+        "trap 'rm -rf \"$_gunbc_stage\"' EXIT",
+        concat("cat > ", concat(staged, " < /dev/null")),
+      ],
+      "; ",
+    ),
+  ]
+}
+
 fn compile_pool_slice_install_staging(slice_unit: NonEmptyStr) -> CompilePoolInstallStaging {
   if string_contains(s: slice_unit as String, pattern: "/") {
     CompilePoolInstallRefused {
@@ -10918,7 +10966,7 @@ fn compile_pool_slice_install_staging(slice_unit: NonEmptyStr) -> CompilePoolIns
     let dest = compile_pool_slice_system_path(slice_unit: slice_unit)
     let staged = concat(dest, compile_pool_slice_stage_suffix)
     CompilePoolInstallReady {
-      stage_write: sudo_elevate_command(command: argv_words(command: dd_overwrite_path_command(path: staged))),
+      stage_write: sudo_elevate_command(command: compile_pool_probe_stage_shell_argv(staged: staged)),
       install: sudo_elevate_command(command: coreutils_install_file_argv(mode: compile_pool_slice_file_mode, source: staged, dest: dest)),
       daemon_reload: extdeps.systemd.systemctl.systemctl_daemon_reload_command(),
       start: systemctl_start_command(unit: slice_unit),
