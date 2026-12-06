@@ -19,7 +19,7 @@ use self::LiteralUnfolding::*;
 use self::SignedArmAgreement::*;
 use self::SignedViewDisagreement::*;
 use self::SignedViewReading::*;
-pub use crate::std_algebra::{collection_concat_shape, collection_count_shape, list_head};
+pub use crate::std_algebra::{concat, length_roster_signature, list_head};
 pub use crate::std_decl_ref::{decl_ref, declaration_ref_eq, DeclarationRef};
 use crate::std_integer::Signedness::{Signed, Unsigned};
 pub use crate::std_integer::{int_to_decimal_string, Signedness};
