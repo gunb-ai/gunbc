@@ -2,6 +2,17 @@ module test.claim.native_route_reading_witness
 
 import std.types { String, NonEmptyStr, Bool, Int, List }
 import std.algebra { list_snoc_item, list_push }
+import std.decl_ref { DeclarationRef }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.ci.ci_layer_roots { witness_layer_roots }
+import v2.std.decl_ref_resolution_host {
+  resolve_declaration_ref_live,
+  DeclarationRefAmbiguous,
+  DeclarationRefDeclarationAbsent,
+  DeclarationRefFieldAbsent,
+  DeclarationRefModuleAbsent,
+  DeclarationRefResolved,
+}
 import gunbc.roadmap.native_route_reading {
   ArtifactSha256,
   EmittedClosureIdentity,
@@ -9,9 +20,11 @@ import gunbc.roadmap.native_route_reading {
   EveryMemberTyped,
   IdentityStanding,
   LocatedRefusal,
+  MemberDiagnosticAuthority,
   MeasurementStage,
   NoReadings,
   RefusedBeforeInfer,
+  StageEvaluated,
   StageInferred,
   StageLowered,
   StageResolved,
@@ -21,7 +34,12 @@ import gunbc.roadmap.native_route_reading {
   SeedBinarySha256,
   SeedBuildSliceIdentity,
   derived_field_count,
+  earliest_member_stage,
+  eval_diagnostic_constructor,
   first_located_anchor,
+  infer_facts_miss_constructor,
+  measurement_stage_word,
+  stage_rank,
   host_envelope,
   host_envelope_source,
   is_main_line,
@@ -33,6 +51,7 @@ import gunbc.roadmap.native_route_reading {
   planning_standing_matches,
   reading_is_recordable,
   reading_is_typed,
+  reading_is_typed_with,
   readings_for,
   standing_at_latest_any_head,
   standing_of_latest_main_line,
@@ -200,13 +219,164 @@ fn with_identities(r: NativeRouteReading, rows: List<IdentityStanding>) -> Nativ
   }
 }
 
+// CORRECTED 2026-12-06 with the gate widening: this fixture used to say
+// "NativeTestAdmitted@NativeTestStageInfer", a spelling the lane CANNOT PRODUCE -- its verdict vocabulary is
+// NativeTestPassed | NativeTestReturnedFalse | NativeTestReturnedOther | NativeTestRefused at
+// src/v2/compiler/native_test_vocabulary.dag:52, and its stage vocabulary has no Infer arm. The fail-closed
+// pass test in the carrier rejects the coinage, which is the fixture's fault and not the gate's. The member
+// now carries the lane's real passing verdict, so this fixture exercises arm (b) of the gate: a member that
+// stopped at infer but admits nothing else, and is typed because it PASSED.
 fn typed_member(i: IdentityStanding) -> IdentityStanding {
   IdentityStanding {
     member_module: i.member_module,
     declaration: i.declaration,
     furthest: StageInferred,
-    verdict: "NativeTestAdmitted@NativeTestStageInfer" as NonEmptyStr,
+    verdict: "NativeTestPassed@NativeTestStageEval" as NonEmptyStr,
     first_refusal: Absent,
+  }
+}
+
+// A MEMBER AT A GIVEN STAGE CARRYING A GIVEN VERDICT -- the two facts the widened gate reads, settable
+// independently, so a fixture can express the shapes the old gate could not tell apart.
+fn member_at(i: IdentityStanding, stage: MeasurementStage, verdict: NonEmptyStr) -> IdentityStanding {
+  IdentityStanding {
+    member_module: i.member_module,
+    declaration: i.declaration,
+    furthest: stage,
+    verdict: verdict,
+    first_refusal: Absent,
+  }
+}
+
+// A HYPOTHETICAL MIXED SHAPE -- NOT A RECORD OF READING 23. Reading 23's own driver rows put ALL EIGHT
+// members at NativeTestStageEval; this fixture puts the first `eval_members` at eval and the rest at infer,
+// which is a shape this lane has never measured. It earns its place by pinning the gate's rank arm: an
+// infer-ranked refusal holds the whole row back even when every other member cleared inference.
+fn mixed_stage_refusal_identities(rows: List<IdentityStanding>, eval_members: Int) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => match eval_members > 0 {
+      true => list_snoc_item(
+        xs: mixed_stage_refusal_identities(rows: rows.skip(n: 1), eval_members: eval_members - 1),
+        item: member_at(i: i, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr),
+      )
+      false => list_snoc_item(
+        xs: mixed_stage_refusal_identities(rows: rows.skip(n: 1), eval_members: 0),
+        item: member_at(i: i, stage: StageInferred, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr),
+      )
+    }
+  }
+}
+
+// THE AUTHORSHIP TABLE A CLAIM NEEDS, BUILT AS A FIXTURE. A claim may rewrite the members it asks about but
+// it must never write the LOG to make its own assertion pass, so these build a table that is passed to
+// reading_is_typed_with; real readings are adjudicated only against member_diagnostic_authorities.
+fn authority_for(at_seq: Int, i: IdentityStanding, ctor: DeclarationRef, locus: String) -> MemberDiagnosticAuthority {
+  MemberDiagnosticAuthority {
+    reading_seq: at_seq,
+    declaration: i.declaration,
+    constructor: ctor,
+    locus_class: locus as NonEmptyStr,
+  }
+}
+
+// Every member credited to one constructor.
+fn all_authorities(rows: List<IdentityStanding>, at_seq: Int, ctor: DeclarationRef) -> List<MemberDiagnosticAuthority> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_snoc_item(
+      xs: all_authorities(rows: rows.skip(n: 1), at_seq: at_seq, ctor: ctor),
+      item: authority_for(at_seq: at_seq, i: i, ctor: ctor, locus: "node"),
+    )
+  }
+}
+
+// THE AUTHORSHIP SHAPE READING 23 MEASURED: `miss_members` members whose diagnostic was constructed by the
+// INFER-FACTS lookup, the rest by eval's own constructor -- all eight stopped in eval either way. The two
+// groups are distinguishable in the artifact only by the correction each constructor carries
+// (ExternalContractUnknown against AmbiguousIntent), which is what made the authorship checkable at all.
+fn reading23_authorities(rows: List<IdentityStanding>, at_seq: Int, miss_members: Int) -> List<MemberDiagnosticAuthority> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => match miss_members > 0 {
+      true => list_snoc_item(
+        xs: reading23_authorities(rows: rows.skip(n: 1), at_seq: at_seq, miss_members: miss_members - 1),
+        item: authority_for(at_seq: at_seq, i: i, ctor: infer_facts_miss_constructor, locus: "node"),
+      )
+      false => list_snoc_item(
+        xs: reading23_authorities(rows: rows.skip(n: 1), at_seq: at_seq, miss_members: 0),
+        item: authority_for(at_seq: at_seq, i: i, ctor: eval_diagnostic_constructor, locus: "node"),
+      )
+    }
+  }
+}
+
+// Are every member's verdicts exactly this string? Used to pin that a TYPED row can still be a row that
+// admitted nothing -- verdict equality, never a prefix of one.
+fn member_verdicts_all_equal(rows: List<IdentityStanding>, expected: NonEmptyStr) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: i } => match i.verdict == expected {
+      true => member_verdicts_all_equal(rows: rows.skip(n: 1), expected: expected)
+      false => false
+    }
+  }
+}
+
+// DOES A RECORDED CONSTRUCTOR REFERENCE STILL NAME A REAL DECLARATION? Asked of the live index, so renaming
+// or deleting a constructor reddens the witness instead of silently disarming the gate.
+fn declaration_ref_resolves(ref: DeclarationRef) -> Bool {
+  match resolve_declaration_ref_live(ref: ref, pool_roots: witness_layer_roots) {
+    DeclarationRefResolved { declaration_identity: _ } => true
+    DeclarationRefModuleAbsent { reference: _ } => false
+    DeclarationRefDeclarationAbsent { reference: _ } => false
+    DeclarationRefFieldAbsent { reference: _ } => false
+    DeclarationRefAmbiguous { reference: _, candidates: _ } => false
+  }
+}
+
+fn all_members_at(rows: List<IdentityStanding>, stage: MeasurementStage, verdict: NonEmptyStr) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_snoc_item(xs: all_members_at(rows: rows.skip(n: 1), stage: stage, verdict: verdict), item: member_at(i: i, stage: stage, verdict: verdict))
+  }
+}
+
+fn every_member_ranked_at_or_below(rows: List<IdentityStanding>, bound: MeasurementStage) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: i } => match stage_rank(s: i.furthest) > stage_rank(s: bound) {
+      true => false
+      false => every_member_ranked_at_or_below(rows: rows.skip(n: 1), bound: bound)
+    }
+  }
+}
+
+// EVERY RECORDED ROW BELOW `bound` must answer the same way it answered before the ladder widened. The rows
+// are DATA, so the claim asks the log rather than trusting a reading of it.
+fn every_row_below_stays_untyped(rows: List<NativeRouteReading>, bound: Int) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: r } => match r.seq < bound {
+      true => match reading_is_typed(r: r) {
+        true => false
+        false => every_row_below_stays_untyped(rows: rows.skip(n: 1), bound: bound)
+      }
+      false => every_row_below_stays_untyped(rows: rows.skip(n: 1), bound: bound)
+    }
+  }
+}
+
+fn every_row_below_member_ranked_at_or_below(rows: List<NativeRouteReading>, bound: Int, limit: MeasurementStage) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: r } => match r.seq < bound {
+      true => match every_member_ranked_at_or_below(rows: r.identities, bound: limit) {
+        true => every_row_below_member_ranked_at_or_below(rows: rows.skip(n: 1), bound: bound, limit: limit)
+        false => false
+      }
+      false => every_row_below_member_ranked_at_or_below(rows: rows.skip(n: 1), bound: bound, limit: limit)
+    }
   }
 }
 
@@ -234,6 +404,8 @@ fn all_typed_identities(rows: List<IdentityStanding>) -> List<IdentityStanding> 
 // Reading 11 (2026-12-04T08:58Z, run /session-home/n7-runs/2026-12-04-native-seven-at-ab4ad67b2f3) was the
 // first reading whose tested_head is a commit of origin/main; readings 12 and 10 belong to PR heads and are
 // not the standing for "where N7 sits at current origin/main".
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
 data standing_of_record_stage_word: String = "resolve"
 // The planning document's stated standing for native-seven, as a value the witness can check (see the named
 // consumer in gunbc.roadmap.native_route_reading). It is the answer the LATEST MAIN-LINE row gives, and it
@@ -973,4 +1145,129 @@ test fn witness_the_disclosure_floor_refuses_thin_or_repeated_disclosure() -> Bo
     // a pinned row is held to its exact number, not to the floor: 3 distinct is still wrong for seq 13
     && !row_discloses_its_derived_fields(r: pinned_short)
 }
+// THE CLAIMS THAT MAKE THE WIDENING SAFE, AND THE ONES THAT MAKE IT MEANINGFUL. The gate used to be a single
+// equality against StageInferred. Widening the ladder without these would let a row of pure refusals read as
+// typed, and a rank test alone would let reading 23 -- eight members all at eval, two of them stopped because
+// INFER never produced a fact -- read as typed too. Each of these was measured able to GO RED against a
+// sabotaged gate; the sabotage is recorded in the PR, not here, because a claim that has never been red is a
+// decoration.
 
+// (A) THE SHAPE THAT FOOLED THE OLD GATE. Eight members all recorded at infer, every verdict a refusal, and
+// every one of them credited to a real constructor -- so the ONLY thing holding the row back is that a member
+// which refused IN infer has not got through inference. The pre-widening equality called this TYPED, which is
+// how a run that admitted nothing would have been reported as the stage-0 handback condition.
+test fn witness_a_row_of_infer_ranked_refusals_never_reads_as_typed() -> Bool {
+  let real = latest_witness_row()
+  let members = all_members_at(rows: real.identities, stage: StageInferred, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
+  let row = with_identities(r: real, rows: members)
+  !reading_is_typed_with(r: row, authorities: all_authorities(rows: members, at_seq: real.seq, ctor: eval_diagnostic_constructor))
+}
+
+// (B) THE SHAPE READING 23 ACTUALLY MEASURED, and the reason a rank test alone is not enough. All eight
+// members at eval with refusal verdicts -- indistinguishable from the control below except that two of them
+// were stopped by a diagnostic the INFER-FACTS lookup constructed. Those two did not get through inference:
+// infer produced no fact for a node eval needed. So the row is not typed, and the node's standing does not
+// move to EveryMemberTyped. The authorship is a DeclarationRef, not a reason string, so this holds even if
+// the reason names are reworded -- and claim (I) reddens if the constructors themselves move.
+test fn witness_reading_23s_measured_shape_is_not_typed() -> Bool {
+  let real = latest_witness_row()
+  let members = all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
+  let row = with_identities(r: real, rows: members)
+  !reading_is_typed_with(r: row, authorities: reading23_authorities(rows: members, at_seq: real.seq, miss_members: 2))
+}
+
+// (C) THE CONTROL THAT MUST GO GREEN. The same eight members, the same refusal verdicts, and every diagnostic
+// credited to eval's OWN constructor: then they did get through inference and failed afterwards, so the row
+// reads typed. This is the pair that makes (B) a measurement of authorship rather than of mood -- one argument
+// differs, and the verdict moves.
+test fn witness_a_row_refusing_only_past_infer_reads_typed() -> Bool {
+  let real = latest_witness_row()
+  let members = all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
+  let row = with_identities(r: real, rows: members)
+  reading_is_typed_with(r: row, authorities: all_authorities(rows: members, at_seq: real.seq, ctor: eval_diagnostic_constructor))
+}
+
+// (D) FAIL-CLOSED ON AUTHORSHIP. Past infer with NO authorship recorded is not typed. Claiming a member got
+// through inference while declining to name what constructed its diagnostic is the quiet upgrade this carrier
+// exists to refuse -- and because the rule runs in this direction, an emptied or lost authority table can
+// only ever make readings LESS typed, never more.
+test fn witness_an_uncredited_member_never_reads_typed() -> Bool {
+  let real = latest_witness_row()
+  let members = all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
+  let row = with_identities(r: real, rows: members)
+  !reading_is_typed_with(r: row, authorities: [])
+}
+
+// (E) TYPED NEVER IMPLIES ADMITTED. The two facts stay separate in both directions: the row that reads typed
+// under (C) is the SAME row whose eight verdicts are all refusals, so `EveryMemberTyped` in the planning
+// standing is not a handback condition and must never be read as one -- the node's stage-0 handback is gated
+// on the four typed prerequisites being accepted, not on this field. And a member whose verdict is a pass is
+// typed by the admission arm alone.
+test fn witness_typed_never_implies_admitted() -> Bool {
+  let real = latest_witness_row()
+  let refused = all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
+  let admitted = all_members_at(rows: real.identities, stage: StageResolved, verdict: "NativeTestPassed@NativeTestStageEval" as NonEmptyStr)
+  let refused_row = with_identities(r: real, rows: refused)
+  let admitted_row = with_identities(r: real, rows: admitted)
+  reading_is_typed_with(r: refused_row, authorities: all_authorities(rows: refused, at_seq: real.seq, ctor: eval_diagnostic_constructor))
+    && member_verdicts_all_equal(rows: refused, expected: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
+    && reading_is_typed_with(r: admitted_row, authorities: [])
+}
+
+// (F) A HYPOTHETICAL MIXED ROW: six past infer, two refused IN infer, all credited to real constructors. The
+// two infer-ranked refusals hold the whole row back. Never measured on this route -- it is here because the
+// universal in the node's handback ("EVERY member typed") is exactly what a single infer refusal must defeat.
+test fn witness_an_infer_ranked_refusal_holds_the_row_back() -> Bool {
+  let real = latest_witness_row()
+  let members = mixed_stage_refusal_identities(rows: real.identities, eval_members: 6)
+  let row = with_identities(r: real, rows: members)
+  !reading_is_typed_with(r: row, authorities: all_authorities(rows: members, at_seq: real.seq, ctor: eval_diagnostic_constructor))
+}
+
+// (G) NOTHING ALREADY RECORDED FLIPS. No row before 23 has any member ranked past resolve, so under the
+// widened gate each still reads untyped, exactly as it reads today. Both halves are asked OF THE LOG, not of
+// my reading of it: the rank fact and the standing fact. If someone later records a pre-23 row with a member
+// past resolve, or one that reads typed, this reds and the premise is exposed rather than remembered.
+test fn witness_no_recorded_row_before_the_widening_flips() -> Bool {
+  every_row_below_member_ranked_at_or_below(rows: native_route_readings, bound: 23, limit: StageResolved)
+    && every_row_below_stays_untyped(rows: native_route_readings, bound: 23)
+}
+
+// (H) THE PASS TEST IS AN ALLOW-LIST, NOT A REFUSAL TEST. Every non-refusal spelling that is NOT the lane's
+// passing verdict must fail, and the passing one must hold -- without it, "not a refusal" quietly becomes
+// "pass" and a build-failure string reads as typed. An unknown stage qualifier fails too, so a vocabulary the
+// lane has not minted cannot borrow the passing arm.
+test fn witness_only_the_lane_passing_verdict_reads_as_typed() -> Bool {
+  let real = latest_witness_row()
+  let at_resolve = with_identities(r: real, rows: all_members_at(rows: real.identities, stage: StageResolved, verdict: "NativeTestPassed@NativeTestStageEval" as NonEmptyStr))
+  let returned_false = with_identities(r: real, rows: all_members_at(rows: real.identities, stage: StageResolved, verdict: "NativeTestReturnedFalse@NativeTestStageEval" as NonEmptyStr))
+  let returned_other = with_identities(r: real, rows: all_members_at(rows: real.identities, stage: StageResolved, verdict: "NativeTestReturnedOther@NativeTestStageEval" as NonEmptyStr))
+  let build_failed = with_identities(r: real, rows: all_members_at(rows: real.identities, stage: StageResolved, verdict: "EmittedCompilerBuildFailed(error[E0308])" as NonEmptyStr))
+  let unknown_stage = with_identities(r: real, rows: all_members_at(rows: real.identities, stage: StageResolved, verdict: "NativeTestPassed@NativeTestStageTomorrow" as NonEmptyStr))
+  reading_is_typed_with(r: at_resolve, authorities: [])
+    && !reading_is_typed_with(r: returned_false, authorities: [])
+    && !reading_is_typed_with(r: returned_other, authorities: [])
+    && !reading_is_typed_with(r: build_failed, authorities: [])
+    && !reading_is_typed_with(r: unknown_stage, authorities: [])
+}
+
+// (I) THE AUTHORITIES ARE REFERENCES, NOT SPELLINGS -- SO THEY CAN BREAK. Both recorded constructors are
+// resolved against the live declaration index over the witness layer roots (dag plus src/v2, where both live).
+// Rename, move or delete either one and this reddens: that is the difference between typing the field and
+// quoting it. A string spelling of a declaration keeps matching after the declaration is gone, and a gate
+// that quietly stops checking anything is worse than one that fails.
+test fn witness_both_recorded_diagnostic_constructors_still_resolve() -> Bool {
+  declaration_ref_resolves(ref: eval_diagnostic_constructor)
+    && declaration_ref_resolves(ref: infer_facts_miss_constructor)
+}
+
+// (J) THE NEW ARM IS RANKED, ORDERED, AND DOES NOT CAP THE MIN-FOLD. eval sits strictly above infer; its
+// planning word is "eval", the word planning_standing_matches checks prose against; and the earliest-member
+// min-fold seeds at the TOP of the ladder, because seeding it at infer would report an all-eval row as having
+// reached "infer" -- a stage word that row never earned. That is a fabrication of progress, which is the one
+// thing this carrier was written to make impossible.
+test fn witness_the_eval_arm_is_ranked_past_infer_and_words_eval() -> Bool {
+  stage_rank(s: StageEvaluated) > stage_rank(s: StageInferred)
+    && measurement_stage_word(s: StageEvaluated) == "eval"
+    && earliest_member_stage(rows: []) == StageEvaluated
+}
