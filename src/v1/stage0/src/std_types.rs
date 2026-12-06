@@ -80,37 +80,10 @@ pub fn container_param_names_for(kind_name: String) -> Rc<Vec<String>> {
 pub fn container_param_name(kind_name: String, index: i64) -> Option<String> {
     {
         let names = container_param_names_for(kind_name);
-        match crate::std_algebra::list_head(Rc::new({
-            let mut __result = Vec::new();
-            for pair in Rc::new({
-                let mut __result = Vec::new();
-                for pair in Rc::new(
-                    names
-                        .clone()
-                        .iter()
-                        .cloned()
-                        .enumerate()
-                        .map(|(i, v)| (i as i64, v))
-                        .collect::<Vec<_>>(),
-                )
-                .iter()
-                .cloned()
-                {
-                    if (pair.0.clone() == index.clone()) {
-                        __result.push(pair);
-                    }
-                }
-                __result
-            })
-            .iter()
-            .cloned()
-            {
-                __result.push(pair.1.clone());
-            }
-            __result
-        })) {
-            Some(name) => Some(name.clone()),
-            std::option::Option::None => std::option::Option::None,
+        if (index.clone() < 0) {
+            std::option::Option::None
+        } else {
+            crate::std_algebra::list_head(crate::std_algebra::skip(names, index.clone()))
         }
     }
 }
