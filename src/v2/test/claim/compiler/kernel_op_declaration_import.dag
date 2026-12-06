@@ -94,7 +94,7 @@ test fn own_fn_concat_binds_the_local_declaration() -> Bool {
   }
 }
 
-data kodi_seed_algebra: String = "module std.algebra\n\nfn std.algebra.concat -> Int {\n  0\n}\n"
+data kodi_seed_algebra: String = "module std.algebra\n\ntype AlgebraFieldTemplate {\n  marker: Int\n}\n\ndata concat: AlgebraFieldTemplate = AlgebraFieldTemplate { marker: 0 }\n"
 
 data kodi_seed_green: String = "module p\n\nimport std.algebra { concat }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
@@ -108,7 +108,13 @@ fn kodi_seed_compiles(source: String) -> Bool {
   }
 }
 
-// SEED: builtin registry unchanged. The new import form must still typecheck.
-test fn seed_accepts_concat_with_collection_concat_shape_import() -> Bool {
+// SEED: builtin registry unchanged. The new import form must still typecheck: `p` imports the
+// identity `std.algebra.concat` (the declaring path of the roster's concat row since the import cut)
+// and calls `concat` on Strings; the answer still comes from the seed's builtin registry, keyed on the
+// realized primitive, not on the imported template -- which is what this witness exists to pin. The
+// fake std.algebra beside it needs only an importable identity of the right shape, so it declares the
+// row's carrier as a data. (Name corrected: the identity imported here is `concat`, not the retired
+// `collection_concat_shape`.)
+test fn seed_accepts_concat_with_concat_identity_import() -> Bool {
   kodi_seed_compiles(source: kodi_seed_green)
 }

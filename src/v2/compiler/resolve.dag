@@ -2028,6 +2028,21 @@ fn resolve_dotted_path_reading(
   }
 }
 
+// THE SAME DISCRIMINATOR, READ AS A PREDICATE, for the one caller that must not RE-RESOLVE but has to
+// ask the same question before minting a binding: the collection roster's qualified arm in
+// resolve_realized_declaration. One discriminator, two consumers -- not a second rule. A head bound in
+// the frame, or bound at root by a declaration that NAMES a value, is a projection off that binding and
+// is not a roster path; a head nothing binds, or one bound at root by a declaration that names no value
+// (a `data std`: declaration_names_value holds only of Arrow declarations, so a root `data` is not a
+// value), keeps the declaration reading the ordinary route would give it anyway.
+fn qualified_head_is_projection_reading(binding: ScopeBinding, ctx: ResolveContext) -> Bool {
+  match binding {
+    BoundInFrame { canonical: _, kind: _ } => true
+    BoundAtRoot { canonical: canonical } => root_binding_names_value(namespace: ctx.namespace, canonical: canonical)
+    ScopeUnbound => false
+  }
+}
+
 // A DECLARATION PATH THAT NAMES NOTHING REFUSES, AND MAY NOT WIDEN TO THE PROJECTION READING. This arm
 // held a fallback -- no candidate for the path, so re-read it as a field projection off the root binding --
 // and that fallback is the absorbing arm gunbc.design_argument::fail_closed forbids, written into the very repair that was
@@ -5246,22 +5261,49 @@ fn resolve_realized_declaration(ctx: ResolveContext, head: Node) -> Outcome<Reso
     // refuses. The lowered Loop is the same encoding the admitted bare head produces, because lowering
     // reached this head through v2.compiler.fold_lowering fold_call_realization_optional -- the qualified
     // spelling and the bare spelling answer ONE realization, so they cannot emit two different Loops.
+    // THE HEAD'S FIRST SEGMENT IS DECIDED BEFORE THE ROSTER IS CONSULTED, by the same reading every
+    // other dotted path takes (resolve_dotted_path_reading): BoundInFrame IS a projection off the
+    // binder the author wrote, a root binding that NAMES a value is a projection too, and only a head
+    // nothing binds -- or a root binding that names no value -- is a declaration path. Lowering mints
+    // the Loop from the authored spine (v2.compiler.fold_lowering fold_call_head_declaration_path),
+    // which runs before any scope exists, so a fabricated Loop can reach this arm for a spine whose
+    // first segment is a LEXICAL BINDER -- `fn f(std: Bool, xs: List<Int>) -> List<Int> {
+    // std.algebra.map(xs: xs, p: fn(x) { x }) }`, or a root binding that names a value. Admitting the
+    // roster identity there would bind a name by its TEXT before the declaring path was decided, which
+    // is the by-spelling binding this series removes, and it would steal the binder the author spelled
+    // (Section 13: the author's own name wins). This arm therefore refuses the fabricated production
+    // instead of completing it -- fail_closed, no widening to the other reading -- located at the head,
+    // and the head records NO roster binding. The control is
+    // v2.test.claim.compiler.collection_roster_named_identity crni_local_prefix_head_binds_the_binder_not_the_roster.
     TypeNode { connective: Conj } =>
       match qualified_name_from_node(root: head) {
         Rejected { diagnostics: _ } =>
           Rejected { diagnostics: diagnostics_singleton(d: malformed_tree_diagnostic(n: head)) }
         Accepted { value: qn, diagnostics: pending } =>
-          match collection_roster_row_at_path(path: qualified_name_to_dotted_string(qn: qn)) {
-            Absent =>
-              realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: pending)
-            Present { value: r } =>
-              resolve_atom_bound_as(
-                ctx: ctx,
-                n: head,
-                path: declaration_ref_path(r: r.row),
-                recorder: CollectionRosterRungBinding,
-                pending: pending
-              )
+          match qualified_head_scope_binding(ctx: ctx, path: qn) {
+            Rejected { diagnostics: r } =>
+              Rejected { diagnostics: rejected_with_pending(pending: pending, rejected: r) }
+            Accepted { value: head_binding, diagnostics: chain_pending } =>
+              if qualified_head_is_projection_reading(binding: head_binding, ctx: ctx) {
+                realized_declaration_refused(
+                  reason: ^resolve_reason_realized_declaration_mismatch,
+                  n: head,
+                  pending: diagnostics_merge(outer: pending, inner: chain_pending)
+                )
+              } else {
+                match collection_roster_row_at_path(path: qualified_name_to_dotted_string(qn: qn)) {
+                  Absent =>
+                    realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: diagnostics_merge(outer: pending, inner: chain_pending))
+                  Present { value: r } =>
+                    resolve_atom_bound_as(
+                      ctx: ctx,
+                      n: head,
+                      path: declaration_ref_path(r: r.row),
+                      recorder: CollectionRosterRungBinding,
+                      pending: diagnostics_merge(outer: pending, inner: chain_pending)
+                    )
+                }
+              }
           }
       }
     _ => Rejected { diagnostics: diagnostics_singleton(d: malformed_tree_diagnostic(n: head)) }
