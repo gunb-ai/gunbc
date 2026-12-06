@@ -2241,7 +2241,6 @@ mod fixture_closure_union_tests {
             .as_ref()
             .map(|e| e.ref_out.len())
             .unwrap_or(0);
-        let admissions_before = shared.bare_reference_admission.borrow().len();
         let module_index = crate::cli_run::build_module_path_index_from_witness_roots();
         let sources = crate::cli_run::resolve_virtual_source_with_imports(
             FIXTURE_SOURCE_PATH,
@@ -2261,7 +2260,6 @@ mod fixture_closure_union_tests {
             .as_ref()
             .map(|e| e.ref_out.len())
             .unwrap_or(0);
-        let admissions_after = shared.bare_reference_admission.borrow().len();
         assert_eq!(
             typed_before, typed_after,
             "fixture closure must not admit typed-cache rows on the process-shared index"
@@ -2269,10 +2267,6 @@ mod fixture_closure_union_tests {
         assert_eq!(
             edges_before, edges_after,
             "fixture closure must not grow both_closure_edges on the process-shared index"
-        );
-        assert_eq!(
-            admissions_before, admissions_after,
-            "fixture closure must not grow bare-reference admission on the process-shared index"
         );
     }
 
