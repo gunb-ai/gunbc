@@ -1586,13 +1586,8 @@ fn identity_member_of_step(step: DeploymentStep) -> ConvergedMember? {
         TailscaleServeMapping => none
         DeployedTreeRemoteUnit => none
         PublicationHelperPathUnit => none
-        // EACH ON ITS OWN KIND, since both ARE something else. The drain pair is a systemd unit file
-        // (two of them, installed as one obligation) and the broker front door is a Tailscale serve route;
-        // binding them as DirectoryRoot asked the release plan to verify a directory mode for facts that
-        // are neither (roadmap node deploy-release-roster-carries-every-owned-step). The path is still the
-        // step's own row, so the roster's member and this member are one string.
-        AttemptUnitDrainPathUnit => Present { value: DrainPathUnit { path: art.path } }
-        ApprovalBrokerFrontDoor => Present { value: ServeRoute { route: art.path } }
+        AttemptUnitDrainPathUnit => Present { value: DirectoryRoot { path: art.path } }
+        ApprovalBrokerFrontDoor => Present { value: DirectoryRoot { path: art.path } }
       }
       ComposeOwned { kind: ck } => match ck {
         SystemdUnit => Present { value: UnitFile }
