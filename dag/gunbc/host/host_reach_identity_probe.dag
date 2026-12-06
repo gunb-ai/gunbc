@@ -331,7 +331,7 @@ type FleetReachProbeRun {
 // verdict. The argv is spelled by the tool module that owns the tool, not hand-typed here:
 // the probe no longer decides how `hostname` or `id` get their flags.
 fn probe_reachable_with_principal(target: String, hostname_stdout: String) -> ReachProbeOutcome {
-  match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: id_user_name_argv()) {
+  match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: skip(id_user_name_argv(), n: 0)) {
     TypedArgvExecConverged { result: idr } =>
       if idr.success {
         ProbeReachable { observed_short_hostname: trim(hostname_stdout), observed_principal: trim(idr.stdout) }
