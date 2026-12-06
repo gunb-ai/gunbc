@@ -493,6 +493,7 @@ import gunbc.fleet.origin_main_revision_observe {
 }
 import extdeps.git {
   shape_git_rev_parse_head_args, shape_git_rev_parse_verify_quiet_argv, shape_git_status_porcelain_nul_args, shape_git_add_all_args,
+  shape_git_merge_no_edit_args, shape_git_merge_abort_args, shape_git_diff_unmerged_args,
   shape_git_commit_message_args, git_pathspec_literal, git_command_config_inert_args,
   git_dir_path_from_gitfile, git_untrusted_config_env_words,
   git_worktree_commondir_relative, git_dir_flag_prefix, git_work_tree_flag_prefix,
@@ -3631,6 +3632,156 @@ fn belt_spawn_admitted(
   }
 }
 
+// THE ATTEMPT'S WORKTREE DESCENDS FROM THE INSTANCE'S SOURCE HEAD BEFORE ITS WORKER RUNS (operator ruling,
+// 2026-12-06). Verification measures a candidate with the INSTANCE's binary (closing_contract_authoring_exit is
+// handed the instance's gunbc as its runner) against a checkout of the candidate head, and `gunbc test` refuses
+// StaleBinary whenever that checkout's seed build slice differs from the one the binary was built from. A first
+// attempt is added at the instance's base ref, so it starts measurable; a CONTINUED attempt (NextAttempt, Restore:
+// DispatchWorkerContinuedFrom) is added at the prior branch's head, which stays on the base its lineage was first
+// dispatched from. Once the instance moves, every candidate that lineage hands in is unmeasurable, and continuing it
+// on the same old base reproduces the refusal on the next submission -- the lab instance's five in-flight attempts
+// on 2026-12-06. And because the oracle's .dag executes from the candidate's own checkout, an old base also keeps
+// whatever exit reading that base carried (before #17510, exit 2 recorded as failed).
+//
+// THE BASE IS THE SAME AUTHORITY A FIRST ATTEMPT IS ADDED AT: instance.dispatch_base_ref, read through
+// belt_observe_target_generation, the observer the verification diff window resolves the same ref with -- so the
+// revision merged here and the target a verification diffs against are one reading of one ref. It is resolved to a
+// REVISION first and the revision is merged, so the outcome names the exact commit, not a name that may move.
+//
+// THE MERGE IS RUN THROUGH belt_commit_git, the belt's trusted git inside an attempt worktree (derived private git
+// dir, inert hooks and filters, no global or system config), so a worker-authored tree cannot turn the catch-up into
+// its own command, and the committer identity is the one the commit pass already commits with.
+//
+// A CONFLICT REFUSES THE SPAWN; IT IS NEVER RESOLVED BY TAKING A SIDE AND NEVER SKIPPED (DESIGN §5). The unmerged
+// paths are read BEFORE the merge is aborted, the abort restores the worktree to the branch head it was added at
+// (the prior attempt's committed work is untouched: nothing was dropped, nothing was rewritten), and the refusal
+// names the base revision and every conflicted path. The operator decides -- START FRESH, or resolve the merge on
+// the branch by hand and CONTINUE again. Leaving the merge in progress for the worker was the other admissible
+// arm and is NOT taken: the worker's brief is rendered before any git step runs, so a conflict could reach the
+// worker only through a second brief path, and a resumed session has no brief at all.
+//
+// A FIRST ATTEMPT TAKES THE SAME STEP and it is a no-op there (the tree was added at the very revision it would
+// merge), which is what keeps the catch-up executed on every add rather than only on the rarer continue.
+type AttemptBaseCatchUp
+  = AttemptBaseCaughtUp { base_ref: String, base_revision: String }
+  | AttemptBaseUnresolved { base_ref: String, observation: GitTargetGenerationObservation }
+  | AttemptBaseMergeConflicted { base_ref: String, base_revision: String, paths: List<String>, abort: BeltExecOutcome }
+  | AttemptBaseMergeRefused { base_ref: String, base_revision: String, detail: String }
+
+fn belt_attempt_base_catch_up(instance: HostDashboardInstance, worktree: String) -> AttemptBaseCatchUp {
+  let base_ref = instance.dispatch_base_ref as String
+  match belt_observe_target_generation(instance: instance, worktree: worktree, target: base_ref as GitRef) {
+    GitTargetGenerationObserved { generation } => {
+      let revision = git_object_id_wire_hex(oid: generation) as String
+      match belt_commit_git(instance: instance, worktree: worktree, args: shape_git_merge_no_edit_args(ref: revision)) {
+        ExecOk { stdout: _ } => AttemptBaseCaughtUp { base_ref: base_ref, base_revision: revision }
+        ExecRefused { program, reason } =>
+          AttemptBaseMergeRefused { base_ref: base_ref, base_revision: revision, detail: join(["git merge could not run (", program, "): ", reason], "") }
+        ExecFailed { program: _, exit_code, stderr } =>
+          belt_attempt_base_merge_unwound(instance: instance, worktree: worktree, base_ref: base_ref, revision: revision, exit_code: exit_code, stderr: stderr)
+      }
+    }
+    GitTargetGenerationProgramUnavailable { program, reason } =>
+      AttemptBaseUnresolved { base_ref: base_ref, observation: GitTargetGenerationProgramUnavailable { program: program, reason: reason } }
+    GitTargetGenerationExecutionFailed { program, exit_code, stdout, stderr } =>
+      AttemptBaseUnresolved { base_ref: base_ref, observation: GitTargetGenerationExecutionFailed { program: program, exit_code: exit_code, stdout: stdout, stderr: stderr } }
+    GitTargetGenerationOutputMalformed { stdout } =>
+      AttemptBaseUnresolved { base_ref: base_ref, observation: GitTargetGenerationOutputMalformed { stdout: stdout } }
+  }
+}
+
+// A MERGE THAT EXITED NONZERO: read which paths it left unmerged, THEN abort it. Unmerged paths make it a conflict;
+// none (local changes in the way, no committer identity, unrelated histories) is a merge refused for another reason.
+// Either way the abort's own outcome is carried, so a tree the abort could not restore is named, never assumed clean.
+fn belt_attempt_base_merge_unwound(instance: HostDashboardInstance, worktree: String, base_ref: String, revision: String, exit_code: Int, stderr: String) -> AttemptBaseCatchUp {
+  let unmerged = belt_commit_git(instance: instance, worktree: worktree, args: shape_git_diff_unmerged_args())
+  let abort = belt_commit_git(instance: instance, worktree: worktree, args: shape_git_merge_abort_args())
+  let paths = match unmerged {
+    ExecOk { stdout } => split(s: trim(stdout), delimiter: "\n") |> filter(p => trim(p) != "")
+    ExecFailed { program: _, exit_code: _, stderr: _ } => []
+    ExecRefused { program: _, reason: _ } => []
+  }
+  match paths.first() {
+    Present { value: _ } =>
+      AttemptBaseMergeConflicted { base_ref: base_ref, base_revision: revision, paths: paths, abort: abort }
+    Absent =>
+      AttemptBaseMergeRefused {
+        base_ref: base_ref,
+        base_revision: revision,
+        detail: join([
+          "git merge exited ", to_string(exit_code), " with no unmerged path: ", stderr,
+          "; ", belt_commit_exec_detail(step: "unmerged-path read", outcome: unmerged),
+          "; ", belt_commit_exec_detail(step: "git merge --abort", outcome: abort),
+        ], ""),
+      }
+  }
+}
+
+data belt_attempt_base_catch_up_step: String = "base-catch-up"
+
+data belt_attempt_base_conflict_step: String = "base-catch-up-conflict"
+
+// THE CATCH-UP AS A SPAWN STEP: caught up proceeds; every other arm stops the spawn at a located step whose detail
+// names the base ref, the revision and the cause. The conflict has its own step so it is matched, never parsed.
+fn belt_attempt_base_catch_up_step_outcome(catch_up: AttemptBaseCatchUp) -> BeltExecStepsOutcome {
+  match catch_up {
+    AttemptBaseCaughtUp { base_ref: _, base_revision: _ } => ExecStepsOk
+    AttemptBaseUnresolved { base_ref, observation } =>
+      ExecStepFailed {
+        step: belt_attempt_base_catch_up_step,
+        detail: join(["the instance's source head ", base_ref, " could not be resolved in the attempt worktree, so the worktree cannot be brought up to the revision the instance's binary measures: ", belt_target_generation_refusal_text(observation: observation)], ""),
+      }
+    AttemptBaseMergeRefused { base_ref, base_revision, detail } =>
+      ExecStepFailed {
+        step: belt_attempt_base_catch_up_step,
+        detail: join(["the attempt worktree could not be brought up to the instance's source head ", base_ref, " at ", base_revision, ", so the worker is not started on a base the instance's binary cannot measure: ", detail], ""),
+      }
+    AttemptBaseMergeConflicted { base_ref, base_revision, paths, abort } =>
+      ExecStepFailed {
+        step: belt_attempt_base_conflict_step,
+        detail: join([
+          "merging the instance's source head ", base_ref, " at ", base_revision, " into the attempt branch conflicts in ",
+          join(paths, ", "), "; the merge was not resolved by taking a side and the worker is not started -- ",
+          belt_commit_exec_detail(step: "git merge --abort", outcome: abort),
+          "; START FRESH, or resolve the merge on the branch and CONTINUE again",
+        ], ""),
+      }
+  }
+}
+
+fn belt_target_generation_refusal_text(observation: GitTargetGenerationObservation) -> String {
+  match observation {
+    GitTargetGenerationObserved { generation } => join(["resolved to ", git_object_id_wire_hex(oid: generation) as String], "")
+    GitTargetGenerationProgramUnavailable { program, reason } => join([program, " unavailable: ", reason], "")
+    GitTargetGenerationExecutionFailed { program, exit_code, stdout: _, stderr } => join([program, " rev-parse exited ", to_string(exit_code), ": ", stderr], "")
+    GitTargetGenerationOutputMalformed { stdout } => join(["rev-parse printed no object id: ", stdout], "")
+  }
+}
+
+// THE ADD PATH'S HOST STEPS IN ORDER: the worktree add, then the catch-up to the instance's source head, then the
+// grants and the state prepare. The catch-up runs BEFORE the grants so every file and git-entry member the merge
+// writes is covered by the grant and its readback, exactly as the add's own files are.
+fn belt_spawn_worktree_steps(instance: HostDashboardInstance, worktree: String, cmds: DispatchSpawnCommands, workdir: String) -> BeltExecStepsOutcome {
+  match belt_exec_steps(steps: [BeltExecStep { step: "worktree-add", command: cmds.worktree_add }], workdir: workdir) {
+    ExecStepFailed { step, detail } => ExecStepFailed { step: step, detail: detail }
+    ExecStepsOk =>
+      match belt_attempt_base_catch_up_step_outcome(catch_up: belt_attempt_base_catch_up(instance: instance, worktree: worktree)) {
+        ExecStepFailed { step, detail } => ExecStepFailed { step: step, detail: detail }
+        ExecStepsOk =>
+          belt_exec_steps(
+            steps: concat(
+              concat(
+                belt_worker_git_entry_grant_steps(cmds: cmds),
+                map(cmds.worker_worktree_grant, command => BeltExecStep { step: "worker-worktree-grant", command: command }),
+              ),
+              map(cmds.attempt_state_prepare, command => BeltExecStep { step: "attempt-state-prepare", command: command }),
+            ),
+            workdir: workdir,
+          )
+      }
+  }
+}
+
 fn belt_spawn_stage(
   prepared: PreparedAttemptLaunch,
   workdir: String,
@@ -3670,17 +3821,10 @@ fn belt_spawn_stage(
     match claim_written {
       WorktreeClaimNotRecorded { detail } => Present { value: SpawnFailed { node_id: node.node as String, step: "worktree-claim", detail: detail, provider: provider_wire_label, launch: launch } }
       WorktreeClaimRecorded =>
-        match belt_exec_steps(
-          steps: concat(
-            [BeltExecStep { step: "worktree-add", command: cmds.worktree_add }],
-            concat(
-              concat(
-                belt_worker_git_entry_grant_steps(cmds: cmds),
-                map(cmds.worker_worktree_grant, command => BeltExecStep { step: "worker-worktree-grant", command: command }),
-              ),
-              map(cmds.attempt_state_prepare, command => BeltExecStep { step: "attempt-state-prepare", command: command }),
-            ),
-          ),
+        match belt_spawn_worktree_steps(
+          instance: instance,
+          worktree: dispatch_worktree_path_for_instance(instance: instance, node_id: node.node, attempt_key: attempt_key),
+          cmds: cmds,
           workdir: workdir,
         ) {
           ExecStepFailed { step, detail } => Present { value: SpawnFailed { node_id: node.node as String, step: step, detail: detail, provider: provider_wire_label, launch: launch } }
