@@ -82,7 +82,7 @@ module test.claim.host.host_reach_identity_probe_argv_witness
 // eval_steps barely moves. A cost the counter cannot see is still a cost.
 
 import std.types { Bool, String, List, Char, char_eq }
-import std.algebra { skip, trim, string_contains, list_push, fold_list }
+import std.algebra { skip, trim, string_contains, Cons, Empty, list_push, fold_list }
 import std.optional { Present, Absent }
 import std.coercion { unicode_scalar_unfold, unicode_scalar_fold }
 import extdeps.filesystem.filesystem_io { Filesystem }
@@ -190,12 +190,28 @@ fn literal_step(state: LiteralScan, c: Char) -> LiteralScan {
 // growing String — std.host_text names repeated accumulator concatenation as unsuitable for the same reason), and
 // the text is encoded ONCE, after the scan, by stripped_text below.
 fn literal_scalars(text: String) -> StrippedLine {
-  let scan = fold_list(
-    xs: unicode_scalar_unfold(text),
-    empty: LiteralScan { kept: [], inside_literal: false, after_backslash: false },
-    cons: fn(state, c) { literal_step(state: state, c: c) }
-  )
-  return StrippedLine { kept: scan.kept, broke_off_in_literal: scan.inside_literal }
+  return literal_walk(scalars: unicode_scalar_unfold(text), inside_literal: false, after_backslash: false, kept: [])
+}
+
+// SHAPE MUTANT (witness only): the fold replaced by the recursion over the remaining suffix it used to be.
+fn literal_walk(scalars: List<Char>, inside_literal: Bool, after_backslash: Bool, kept: List<Char>) -> StrippedLine {
+  match scalars {
+    Empty => StrippedLine { kept: kept, broke_off_in_literal: inside_literal }
+    Cons { head: c, tail: fewer } =>
+      if after_backslash {
+        literal_walk(scalars: fewer, inside_literal: inside_literal, after_backslash: false, kept: kept)
+      } else if !inside_literal && scalar_in(scalar: c, set: quote_text) {
+        literal_walk(scalars: fewer, inside_literal: true, after_backslash: false, kept: list_push(xs: kept, item: c))
+      } else if inside_literal && scalar_in(scalar: c, set: backslash_text) {
+        literal_walk(scalars: fewer, inside_literal: true, after_backslash: true, kept: kept)
+      } else if inside_literal && scalar_in(scalar: c, set: quote_text) {
+        literal_walk(scalars: fewer, inside_literal: false, after_backslash: false, kept: list_push(xs: kept, item: c))
+      } else if inside_literal {
+        literal_walk(scalars: fewer, inside_literal: true, after_backslash: false, kept: kept)
+      } else {
+        literal_walk(scalars: fewer, inside_literal: false, after_backslash: false, kept: list_push(xs: kept, item: c))
+      }
+  }
 }
 
 fn stripped_text(stripped: StrippedLine) -> String {
@@ -314,12 +330,24 @@ type OperandScan = OperandScan {
 // re-hashes that fresh tail in the named-call memo's key on every step, which is quadratic work the claim's
 // eval_steps cannot see.
 fn operand_scalars(scalars: List<Char>) -> List<Char> {
-  let scan = fold_list(
-    xs: scalars,
-    empty: OperandScan { acc: [], depth: 0, done: false },
-    cons: fn(state, c) { operand_step(state: state, c: c) }
-  )
-  return scan.acc
+  return operand_walk(scalars: scalars, depth: 0, acc: [])
+}
+
+// SHAPE MUTANT (witness only): the fold replaced by the recursion over the remaining suffix it used to be.
+fn operand_walk(scalars: List<Char>, depth: Int, acc: List<Char>) -> List<Char> {
+  match scalars {
+    Empty => acc
+    Cons { head: c, tail: fewer } =>
+      if depth == 0 && scalar_in(scalar: c, set: operand_terminator_text) {
+        acc
+      } else if scalar_in(scalar: c, set: group_open_text) {
+        operand_walk(scalars: fewer, depth: depth + 1, acc: list_push(xs: acc, item: c))
+      } else if scalar_in(scalar: c, set: group_close_text) {
+        operand_walk(scalars: fewer, depth: depth - 1, acc: list_push(xs: acc, item: c))
+      } else {
+        operand_walk(scalars: fewer, depth: depth, acc: list_push(xs: acc, item: c))
+      }
+  }
 }
 
 // STEP (3): THE ARGV OPERAND, WHOLE. The value the leg places at `argv:`, read to its terminator and trimmed.
