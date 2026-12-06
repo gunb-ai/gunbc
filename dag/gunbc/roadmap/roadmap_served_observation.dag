@@ -59,7 +59,7 @@ import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.auth.profile_store_root { profile_store }
 import gunbc.auth.profile_projection { profile_store_roster, ProfileStoreRead, ProfileStoreUnread, PrincipalProfile }
 import gunbc.roadmap.roadmap_page { roadmap_daily_workspace_page_for_projection_observed, roadmap_daily_workspace_page_for_projection_observed_stale }
-import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, declared_roadmap_nodes }
+import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused, declared_roadmap_nodes }
 import gunbc.roadmap.roadmap_site_surface_render { site_artifact_digest }
 
 import gunbc.roadmap.roadmap_launch_admission {
@@ -360,7 +360,21 @@ fn served_observation_workflow_surface_for_instance(instance: HostDashboardInsta
 // stale or 503 unread by the freshness law, never served as current.
 // The snapshot's close standing has no surface here, as for the page's own standings read
 // (served_standings_after_snapshot_close); a leaked snapshot is listed by the instance's census.
+// A REFUSED PLAN IS A REFUSAL OF THE DOCUMENT, not a plan with no nodes. Every row's issue_page is the
+// issue route's predicate over this plan, and over a refused plan that predicate answers false for
+// every node -- a confident "the workspace renders no page" that is a reading of nothing. So the
+// document is the located 503 at step "plan", and the log is not read for rows nobody may serve.
 fn served_observation_standings_surface_for_instance(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSurface {
+  match plan {
+    RoadmapAuthorityProjectionRefused { detail } => ServedObservationSurface {
+      kind: StandingsJson, status: 503,
+      body: serialize_json(v: roadmap_standings_document_refusal_json(observed_at: observed_at, step: "plan", reason: detail)),
+    }
+    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _ } => served_observation_standings_surface_over_plan(instance: instance, plan: plan, observed_at: observed_at, identity: identity)
+  }
+}
+
+fn served_observation_standings_surface_over_plan(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSurface {
   let read = roadmap_standings_at_head_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))
   match read.result {
     StandingsAtHead { head, rows } => ServedObservationSurface {
