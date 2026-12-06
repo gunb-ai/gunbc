@@ -1817,3 +1817,73 @@ fn is_suffix_of<T>(
 ) -> Bool {
   is_prefix_of(prefix: list_reverse(xs: suffix), xs: list_reverse(xs: xs), eq: eq)
 }
+
+// SPLIT A FREE MONOID ON A NONEMPTY DELIMITER: the third member of this family, beside the prefix and
+// suffix predicates. Like them, element equality is the caller's declared parameter (there is ONE split
+// algorithm over FreeMonoid and every specialised split -- v2.std.text.string_split at Char, and the
+// host-text split in std.host_text -- calls it rather than carrying its own step); so the same
+// equality-carrier rule that forbids a second prefix predicate also forbids a second split body. The
+// delimiter is a FreeSemigroup precisely so the empty-delimiter arm -- whose answer is a convention,
+// not a grammar -- has no inhabitant here (gunbc.design_argument::guarantee_ladder, structurally impossible).
+//
+// The fold is a single pass that spends one step per scalar of `xs`: a step whose head begins the
+// delimiter consumes the whole delimiter and closes the current field, otherwise a step moves one
+// scalar into the current field. The last field is not closed by a delimiter, so the trailing reversal
+// re-emits it as the final piece. This is the body v2.std.text.string_split carried verbatim; it now
+// lives once here, generically, and the Char instance delegates.
+type SplitOnState<T> {
+  rest: FreeMonoid<T>
+  field_reversed: FreeMonoid<T>
+  fields_reversed: FreeMonoid<FreeMonoid<T>>
+}
+
+fn split_on_step<T>(
+  state: SplitOnState<T>,
+  delimiter: FreeMonoid<T>,
+  eq: fn(T, T) -> Bool
+) -> SplitOnState<T> {
+  if is_prefix_of(prefix: delimiter, xs: state.rest, eq: eq) {
+    SplitOnState {
+      rest: skip(xs: state.rest, n: length(xs: delimiter)),
+      field_reversed: Empty,
+      fields_reversed: Cons {
+        head: list_reverse(xs: state.field_reversed),
+        tail: state.fields_reversed
+      }
+    }
+  } else {
+    match state.rest {
+      Empty => state
+      Cons { head: c, tail: t } => SplitOnState {
+        rest: t,
+        field_reversed: Cons { head: c, tail: state.field_reversed },
+        fields_reversed: state.fields_reversed
+      }
+    }
+  }
+}
+
+fn split_on<T>(
+  xs: FreeMonoid<T>,
+  delimiter: FreeSemigroup<T>,
+  eq: fn(T, T) -> Bool
+) -> FreeMonoid<FreeMonoid<T>> {
+  let delimiter_text = Cons { head: delimiter.head, tail: delimiter.tail }
+  let final_state = fold_list(
+    xs: xs,
+    empty: SplitOnState { rest: xs, field_reversed: Empty, fields_reversed: Empty },
+    cons: fn(acc, _) {
+      if is_empty(xs: acc.rest) {
+        acc
+      } else {
+        split_on_step(state: acc, delimiter: delimiter_text, eq: eq)
+      }
+    }
+  )
+  list_reverse(
+    xs: Cons {
+      head: list_reverse(xs: final_state.field_reversed),
+      tail: final_state.fields_reversed
+    }
+  )
+}

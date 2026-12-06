@@ -6,7 +6,7 @@ import std.termination {
   DescentEvidence, Strict, NonIncreasing, DescentUnknown,
   TerminationProof
 }
-import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, list_push, map_lookup, list_flat_map, list_head }
+import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, list_push, map_lookup, list_flat_map, list_head, skip }
 
 type GraphEdge {
   caller: String
@@ -225,7 +225,7 @@ fn is_lexicographic_descent(evidence: List<DescentEvidence>) -> Bool {
     Present { value: e } =>
       match e {
         Strict => true
-        NonIncreasing => is_lexicographic_descent(evidence: evidence |> skip(1))
+        NonIncreasing => is_lexicographic_descent(evidence: skip(xs: evidence, n: 1))
         DescentUnknown => false
       }
   }
