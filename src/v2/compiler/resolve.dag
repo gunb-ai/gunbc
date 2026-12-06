@@ -2420,14 +2420,32 @@ fn resolve_atom_unbound_after_declarer(ctx: ResolveContext, n: Node, identity: S
       ),
       diagnostics: pending
     }
-  } else {
-    Rejected {
-      diagnostics: rejected_with_pending(
-        pending: pending,
-        rejected: unbound_symbol_diagnostics(ctx: ctx, n: n, name: identity)
-      )
+  } else
+    // THE ADMITTED KERNEL NAME, read by reference from the ONE kernel list: the plan's bare-head
+    // trichotomy (a lexical binder, an admitted kernel name, or unbound) holds at EVERY unbound
+    // fall-through, this one included. The executed n7 route found the gap: a bare kernel name in
+    // a type position of a module that does not declare it reaches the declarer's refusal first,
+    // and the declarer's refusal is about the module's own names, not about the kernel. Anything
+    // not on the list (an authored spelling, a retired primitive head, an eighth roster spelling)
+    // still keeps the typed unbound-symbol refusal below.
+    match resolve_kernel_type_atom_optional(identity: identity) {
+      Present { value: kernel } =>
+        Accepted {
+          value: resolved_atom_recorded(
+            node: canonical_atom(identity: kernel, occurrence_id: n.occurrence_id),
+            at: n,
+            binding: BoundAdmittedKernelName { identity: ResolvedToKernelSymbol { symbol: kernel } }
+          ),
+          diagnostics: pending
+        }
+      Absent =>
+        Rejected {
+          diagnostics: rejected_with_pending(
+            pending: pending,
+            rejected: unbound_symbol_diagnostics(ctx: ctx, n: n, name: identity)
+          )
+        }
     }
-  }
 }
 
 // A FRAME-BOUND REFERENCE IS MINTED BY ITS FRAME'S KIND, WHICH WAS FIXED WHEN THE FRAME WAS BUILT.
