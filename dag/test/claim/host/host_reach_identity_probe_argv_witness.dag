@@ -1,0 +1,148 @@
+module test.claim.host.host_reach_identity_probe_argv_witness
+
+// THE RED CONTROL FOR THE HAND-ARGV DISSOLUTION (roadmap shell-dag-host-reach-identity-probe).
+//
+// WHAT THE NODE DELETED. gunbc.host.host_reach_identity_probe used to spell its two remote reads by hand at
+// the call site: probe_reachable_with_principal passed ["id","-un"] and probe_ready_target_once passed
+// ["hostname"] straight into typed_argv_probe_over_ssh. Hand argv is invocation text no builder owns, and the
+// row's red_control names it: "the probe symbols carrying a literal \"id\" or \"hostname\" argv".
+//
+// WHY THE CLAIMS HERE READ THE CARRIER, AND AT THE GRAIN THEY READ IT. The argv a leg executes never comes
+// back out: the seam the legs run through (gunbc.typed_argv_exec typed_argv_probe_over_ssh) answers with the
+// remote stdout, and its only argv-sensitive behaviour is the portable-word wall, which judges whether a word
+// is shell-portable — so a carrier that handed the seam the SAME words by hand answers identically through
+// every callable interface. That makes the spelling a property of the carrier, not of any value the probe can
+// be asked for. The corpus offers no parsed-declaration reader a claim could call over a module body
+// (extdeps.languages.dag.syntax declares the grammar as DATA, not a parser; v2.std.decl_index decl_facts
+// answers declaration facts and skips test modules by design), so the only reading available is the carrier's
+// TEXT — and these arms read the argv FIELD's VALUE on each leg line, never an "id" or "hostname" token
+// anywhere in the file: a comment, a string, or a re-minted local builder that merely mentions the tool name
+// satisfies none of them, because the judgement is on what the operand at `argv:` IS.
+//
+// WHAT THIS DOES NOT RESTATE. The WORDS the probe executes are pinned once, in
+// test.claim.host.host_reach_identity_probe_witness the_probe_argv_is_spelled_by_its_tool_module_builders,
+// which holds the builders' materialized argv to the words the probe has always run (and where the row's -s
+// decision resolved to the bare read: the probe compares for exact equality against the enrolled short slot
+// label, so -s would re-derive a label it must instead read as the host reports it). A claim here typing those
+// words again would be a second copy of the fact it is meant to check. What was missing from that control —
+// and is supplied here — is the other half of the row's handback: that the probe's argv IS the builder's argv,
+// i.e. that no leg reaches around the builder.
+//
+// THE PAIR, AND WHAT IT DISCRIMINATES. GREEN: the carrier as committed — both legs present, each leg's argv
+// field carrying a builder call. RED (red-control/shell-dag-host-reach-identity-probe, red_base this branch
+// head): the two leg operands reverted to the pre-fix literals ["id","-un"] and ["hostname"], nothing else
+// touched. THE FIRST TWO ARMS SAY DID-NOT-HOLD THERE; the sibling module's builder-argv control stays GREEN on
+// the same mutant, which is what proves the mutation reached the probe's call sites and nowhere else, and the
+// two seam arms below stay green too — a hand-spelled list of portable words is admissible AT THE SEAM, which
+// is exactly why the seam cannot be where this is checked.
+
+import std.types { Bool, String, List }
+import std.algebra { skip, trim, string_contains }
+import std.optional { Present, Absent }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.tools.id { id_user_name_argv }
+import extdeps.tools.hostname { hostname_read_argv }
+import gunbc.typed_argv_exec { typed_argv_shell_safe_refusal_argv }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// STATED PLAINLY, BECAUSE THE GRAIN IS THE CLAIM. There is no parsed-declaration reader in the corpus for a
+// claim to walk a module body with, so these arms read the carrier's text. What they read is the argv FIELD's
+// VALUE at each probe leg (leg_argv_operand), never a bare token: the arms below cannot be satisfied by the
+// words "id" or "hostname" appearing in a comment or a string, only by what the leg actually hands the seam.
+data argv_reading_grain_note: String = "text at the argv field's value; no corpus decl-body reader exists to walk"
+
+data probe_carrier_path: String = "dag/gunbc/host/host_reach_identity_probe.dag"
+
+// The call the two identity legs make. A line carrying it is a leg: it is the one place in this module where
+// an argv operand becomes a remote execution.
+data probe_leg_call: String = "typed_argv_probe_over_ssh("
+
+fn carrier_lines() -> List<String> {
+  let src = Filesystem.Read(path: probe_carrier_path)
+  if !src.success { return [] }
+  return split(s: src.content, delimiter: "\n")
+}
+
+// The carrier's probe legs. Fail-closed upstream: an unreadable carrier yields NO lines, and every arm below
+// refuses on no lines rather than passing on "no forbidden spelling found". Deleting the probe module, or
+// deleting one leg, is therefore a red here rather than a vacuous green.
+fn probe_leg_lines() -> List<String> {
+  filter(carrier_lines(), line => string_contains(s: line, pattern: probe_leg_call))
+}
+
+// THE ARGV FIELD'S VALUE: the text a leg places after `argv:`, blanks trimmed, taken before any later field.
+// A leg whose operand cannot be read at all answers "" — which the arms treat as a refusal, not as clean.
+fn leg_argv_operand(line: String) -> String {
+  let parts: List<String> = split(s: line, delimiter: "argv:")
+  return match parts |> skip(n: 1) |> first {
+    Present { value: tail } => trim(s: tail)
+    Absent => ""
+  }
+}
+
+fn operand_is_id_builder(line: String) -> Bool {
+  starts_with(s: leg_argv_operand(line: line), prefix: "id_user_name_argv()")
+}
+
+fn operand_is_hostname_builder(line: String) -> Bool {
+  starts_with(s: leg_argv_operand(line: line), prefix: "hostname_read_argv()")
+}
+
+fn both_legs_present() -> Bool {
+  length(probe_leg_lines()) >= 2
+}
+
+// THE DISCRIMINATING ARM (the row's red_control, verbatim). No probe leg spells its argv operand as a list
+// literal: the value at the argv field begins with "[", not with the builder's call. The pre-fix carrier's two
+// legs carry argv: ["id", "-un"] and argv: ["hostname"], so this is RED on the tree before the fix and GREEN
+// after it. Judged per leg and on the field's value, so a hand-composed list reaches this arm whether or not
+// the file says "id" anywhere else — and a leg whose operand is unreadable is refused by the same shape test
+// ("", the unreadable answer, is not a builder call).
+test fn no_probe_leg_spells_its_argv_as_a_list_literal() -> Bool {
+  both_legs_present()
+    && !any(probe_leg_lines(), line => starts_with(s: leg_argv_operand(line: line), prefix: "["))
+}
+
+// THE JOIN THE HANDBACK NAMES, BOTH WAYS. Every leg's argv operand IS a call to the tool module that owns the
+// tool — no leg reaches around the builder to a hand list, a re-minted local, or a literal passed through a
+// helper — and BOTH builders are actually named, so neither identity read has quietly stopped asking its
+// builder. This is the half the pinned builder-argv control in
+// test.claim.host.host_reach_identity_probe_witness cannot see from the builder side alone: it holds what the
+// builders materialize, and this holds that the probe is what consumes it.
+test fn every_probe_leg_hands_its_argv_to_the_builder_that_owns_the_tool() -> Bool {
+  let legs = probe_leg_lines()
+  both_legs_present()
+    && all(legs, line => operand_is_id_builder(line: line) || operand_is_hostname_builder(line: line))
+    && any(legs, line => operand_is_id_builder(line: line))
+    && any(legs, line => operand_is_hostname_builder(line: line))
+}
+
+// POSITIVE CONTROL ON THE PRODUCTION ROUTE. The argv the probe hands its seam IS the builders' argv, and the
+// seam that judges it is the one typed_argv_probe_over_ssh runs before any transport: both builders' words
+// pass the portable-word wall, so what the carrier delegates is admissible where it is spent — a builder whose
+// flag drifted outside the allowlist would refuse the leg at this wall rather than reach ssh.
+test fn the_builders_argv_is_admissible_at_the_probes_seam() -> Bool {
+  match typed_argv_shell_safe_refusal_argv(argv: id_user_name_argv()) {
+    Present { value: _ } => false
+    Absent =>
+      match typed_argv_shell_safe_refusal_argv(argv: hostname_read_argv()) {
+        Present { value: _ } => false
+        Absent => true
+      }
+  }
+}
+
+// THE CONTROL THAT MAKES THE ONE ABOVE MEAN SOMETHING. The same seam refuses the plausible one-word spelling
+// of the same read — "id -un" as a single word, the shape a hand-composed argv falls into once program and
+// flags stop being separate operands. So the arm above is not passing because the seam never refuses; it is
+// passing because the builders hand it two portable words. It also says why the seam is not where the
+// hand-argv red lives: a hand-written ["id","-un"] list is portable, so the seam admits it — which is exactly
+// the case the two carrier arms above exist to catch.
+test fn the_seam_refuses_a_spelling_the_builders_do_not_produce() -> Bool {
+  match typed_argv_shell_safe_refusal_argv(argv: ["id -un"]) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
