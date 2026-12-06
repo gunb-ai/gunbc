@@ -1,0 +1,372 @@
+module test.claim.fleet.fleet_fan_tier_policy_witness
+
+// WITNESSES ON THE FLEET FAN TIER POLICY: the level arithmetic it stands on, and each machine shape run through
+// the real rows.
+//
+// What could go wrong, and what each claim below refuses:
+//   - the level sum adding decibels linearly, or rounding a sum DOWN (quieter than the formula);
+//   - a tier edge read as exclusive, or a datasheet level compared against a listening-position tier;
+//   - the listening offset applied in the wrong direction (a budget at 1 m below the listener's ceiling);
+//   - the allocation rule dropped, so one group spends the whole machine's budget;
+//   - a fan priced by a vendor table the lab work found running low (Noctua), or a cooler fan priced as the
+//     vendor's nearest published point instead of the band its speed falls in;
+//   - a duty above the first breach admitted;
+//   - a clock cap answered when even the lowest clock is too hot, or the bound and expected laws collapsed;
+//   - an unread fan group answered with a default duty, or written into a program;
+//   - the SoC backstop borrowing the M128-30's limits for a processor that has none;
+//   - an observed reading compared against a site-wide duty that no longer exists.
+// The expected figures are worked by hand beside each claim from the cited inputs.
+
+import std.types { Bool, Int, List, NonEmptyStr }
+import std.nat { Nat }
+import std.optional { Absent, Present }
+import std.measure { celsius, celsius_count, hertz_count, percent, percent_count, rpm, rpm_count, second, watt_count }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import extdeps.units.iec_61672 { AWeightedLevelDifference, dba_tenths, tenths_dba }
+import extdeps.fans.dynatron { dynatron_df126025bu_pwmh_catalog }
+import extdeps.fans.noctua { noctua_nf_a9_hs_pwm_catalog }
+import extdeps.cooling.dynatron { dynatron_w1_catalog }
+import product.host_identity { HostIdentity }
+import product.acoustic_ceiling {
+  AcousticCeiling,
+  AcousticTierAt,
+  AcousticTierPositionIncomparable,
+  AcrossRoomQuiet,
+  Audible,
+  DeadQuiet,
+  ExtremelyAudible,
+  FanDatasheetPosition,
+  ListeningOffset,
+  ListeningOffsetAssumed,
+  OperatorStatedTolerance,
+  SiteListeningPosition,
+  acoustic_tier_of,
+  datasheet_budget_for_listening_ceiling,
+  levels_sum,
+}
+import product.fan_noise_prior {
+  FanFrameSizeOnly,
+  FanLevelPriorBand,
+  FanVendorTableOnly,
+  fan_catalog_level_evidence,
+  fan_level_estimate_at,
+}
+import product.cooler_heat_rejection {
+  CoolerLawEstablished,
+  HeatCarried,
+  HeatCarriedTargetAllowsNoRise,
+  HeatRejectionTarget,
+  heat_carried_at_fan_speed,
+  law_from_rated_power,
+}
+import product.fan_policy_standing {
+  FanDutySteadyCurveOverCeiling,
+  FanDutyWithinCeiling,
+  FanPolicyAuthority,
+  FanPolicySample,
+  FanPolicyStanding,
+  FanDriveDuty,
+  HostPosted,
+  fan_policy_standing_of_sample,
+}
+import product.fan_tach { FanTachEndpointIdentity }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import gunbc.fleet.fleet_acoustic_intent { operator_site_tier_scale }
+import gunbc.fleet.fleet_cpu_heat_rejection { CoolerNotRated, ProcessorUnread }
+import gunbc.fleet.fleet_host_identity {
+  operator_host_6ce85c,
+  operator_host_mtcollins1,
+  operator_host_srv1,
+  operator_host_srv3,
+  operator_host_srv14,
+  operator_host_srv15,
+}
+import gunbc.fleet.fleet_fan_tier_policy {
+  CapCoolerLawGap,
+  CapProcessorUnread,
+  ChassisFans,
+  ClockFitsUnderLaw,
+  CpuClockCapDerived,
+  CpuClockCapRefused,
+  CpuCoolerFans,
+  FanGroupDutyCeiling,
+  FanGroupMembersNotRead,
+  GroupLevelPriced,
+  PassiveAcceleratorsInZone,
+  ResidenceAgainstGroupCeiling,
+  ResidenceGroupCeilingUnresolved,
+  ResidenceHeaderUnattributed,
+  ResidenceHostExcluded,
+  TierTwoUnreachableUnderLaw,
+  catalog_member,
+  group_level_at,
+  group_share_reduction_tenths,
+  host_fan_group_duties,
+  host_fan_tier_policy,
+  residence_duty_verdict,
+  speed_at_duty,
+  catalog_duty_speed_points,
+}
+import gunbc.bmc.altrad8ud_fan_program {
+  SocBackstopAtThrottle,
+  SocBackstopOperatorThreshold,
+  butch_fan_host,
+  fan_host_program,
+  soc_backstop_for,
+  srv3_fan_host,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// ── level arithmetic ───────────────────────────────────────────────────────────────────────────────
+
+// Two equal sources: +3.01 dB, read as +3.1 (rounded up). Four equal: 0+0 -> 3.1; 3.1 vs 0 is a 3 dB
+// difference -> +1.8 = 4.9; 4.9 vs 0 is 4 dB -> +1.5 = 6.4 (the formula says 6.02). A 10.0 dB gap adds 0.5
+// (formula 0.41); 20 dB adds the held one tenth. A linear sum (88.8) or a round-down (47.4 / 6.0) reds.
+test fn w_level_sum_leans_loud_and_never_adds_linearly() -> Bool {
+  let two = levels_sum(levels: [tenths_dba(count: 444), tenths_dba(count: 444)])
+  let four = levels_sum(levels: [tenths_dba(count: 0), tenths_dba(count: 0), tenths_dba(count: 0), tenths_dba(count: 0)])
+  let gap = levels_sum(levels: [tenths_dba(count: 300), tenths_dba(count: 200)])
+  let far = levels_sum(levels: [tenths_dba(count: 400), tenths_dba(count: 200)])
+  match two { Present { value: l } => dba_tenths(level: l) == 475  Absent => false }
+    && match four { Present { value: l } => dba_tenths(level: l) == 64  Absent => false }
+    && match gap { Present { value: l } => dba_tenths(level: l) == 305  Absent => false }
+    && match far { Present { value: l } => dba_tenths(level: l) == 401  Absent => false }
+    && match levels_sum(levels: []) { Absent => true  Present { value: _ } => false }
+}
+
+// The site's edges are inclusive: 25.0 is dead quiet, 25.1 is not; 32.0 is still quiet across the room, 32.1 is
+// audible; 45.1 is extremely audible. A datasheet-position level is not classified at all.
+test fn w_site_tiers_are_inclusive_and_position_bound() -> Bool {
+  match acoustic_tier_of(level: tenths_dba(count: 250), at: SiteListeningPosition, scale: operator_site_tier_scale) { AcousticTierAt { tier: DeadQuiet } => true  _ => false }
+    && match acoustic_tier_of(level: tenths_dba(count: 251), at: SiteListeningPosition, scale: operator_site_tier_scale) { AcousticTierAt { tier: AcrossRoomQuiet } => true  _ => false }
+    && match acoustic_tier_of(level: tenths_dba(count: 320), at: SiteListeningPosition, scale: operator_site_tier_scale) { AcousticTierAt { tier: AcrossRoomQuiet } => true  _ => false }
+    && match acoustic_tier_of(level: tenths_dba(count: 321), at: SiteListeningPosition, scale: operator_site_tier_scale) { AcousticTierAt { tier: Audible } => true  _ => false }
+    && match acoustic_tier_of(level: tenths_dba(count: 451), at: SiteListeningPosition, scale: operator_site_tier_scale) { AcousticTierAt { tier: ExtremelyAudible } => true  _ => false }
+    && match acoustic_tier_of(level: tenths_dba(count: 200), at: FanDatasheetPosition, scale: operator_site_tier_scale) { AcousticTierPositionIncomparable => true  _ => false }
+}
+
+// A 6.0 dB attenuation lets the fans be 6.0 dB louder at 1 m than the listener's ceiling: 32.0 -> 38.0. The
+// wrong direction gives 26.0.
+test fn w_listening_offset_raises_the_one_metre_budget_by_the_attenuation() -> Bool {
+  let ceiling = AcousticCeiling {
+    site: operator_site_tier_scale.site,
+    level: tenths_dba(count: 320),
+    position: SiteListeningPosition,
+    basis: OperatorStatedTolerance { statement: "witness fixture" },
+  }
+  let six = ListeningOffset {
+    attenuation: AWeightedLevelDifference { tenths_dba: 60 },
+    basis: ListeningOffsetAssumed { statement: "witness fixture" },
+  }
+  dba_tenths(level: datasheet_budget_for_listening_ceiling(ceiling: ceiling, offset: six)) == 380
+}
+
+// ── pricing a fan ───────────────────────────────────────────────────────────────────────────────────
+
+// Noctua's own 30.6 dB(A) table is set aside for the frame size (the lab work found Noctua's scale low);
+// Dynatron's table is the fan's evidence.
+test fn w_noctua_tables_are_priced_by_frame_and_dynatron_tables_by_vendor() -> Bool {
+  match fan_catalog_level_evidence(row: noctua_nf_a9_hs_pwm_catalog) { FanFrameSizeOnly { frame: _ } => true  _ => false }
+    && match fan_catalog_level_evidence(row: dynatron_df126025bu_pwmh_catalog) { FanVendorTableOnly { row: _ } => true  _ => false }
+}
+
+// The W1's DF126025BU-PWMH at 22 % runs 2300 + ceil(3100 x 2 / 30) = 2507 rpm. That speed is between the
+// vendor's 20 % and 50 % points, so it is priced by the 60 mm tip-speed band: pi x 60 x 2507 / 60000 = 7.88 m/s,
+// band 8, high 28.0 -- not interpolated between the vendor's 25.8 and 44.4.
+test fn w_the_w1_fan_at_22_percent_is_priced_by_its_tip_speed_band() -> Bool {
+  match speed_at_duty(points: catalog_duty_speed_points(row: dynatron_df126025bu_pwmh_catalog), duty: 22) {
+    Absent => false
+    Present { value: s } =>
+      rpm_count(s) == 2507
+        && match fan_level_estimate_at(evidence: fan_catalog_level_evidence(row: dynatron_df126025bu_pwmh_catalog), speed: s) {
+          FanLevelPriorBand { band: b, tip_speed_millimetres_per_second: _, sources: _ } => b.tip_speed_metres_per_second == 8 && dba_tenths(level: b.high) == 280
+          _ => false
+        }
+  }
+}
+
+// ── the cooler's inverse law ─────────────────────────────────────────────────────────────────────────
+
+// W1 rated-power law: R(n) = 260 x 11000 / n mK/W. At 2507 rpm, ceil(2,860,000 / 2507) = 1141 mK/W, so a 50 K
+// rise carries floor(50,000 / 1141) = 43 W. A target with no rise has no answer.
+test fn w_the_w1_carries_43_watts_at_2507_rpm_and_nothing_without_a_rise() -> Bool {
+  match law_from_rated_power(cooler: dynatron_w1_catalog, fan: dynatron_df126025bu_pwmh_catalog) {
+    CoolerLawEstablished { law } =>
+      match heat_carried_at_fan_speed(law: law, speed: rpm(2507), target: HeatRejectionTarget { inlet: celsius(count: 35), held_at: celsius(count: 85) }) {
+        HeatCarried { power: p, resistance: _, speed: _ } => watt_count(w: p) == 43
+        _ => false
+      } && match heat_carried_at_fan_speed(law: law, speed: rpm(2507), target: HeatRejectionTarget { inlet: celsius(count: 85), held_at: celsius(count: 85) }) {
+        HeatCarriedTargetAllowsNoRise { inlet: _, held_at: _ } => true
+        _ => false
+      }
+    _ => false
+  }
+}
+
+// ── the allocation rule ──────────────────────────────────────────────────────────────────────────────
+
+// Two groups each give up 3.1 dB, so a group's 1 m budget at the site is 32.0 - 3.1 = 28.9 with no offset.
+test fn w_each_group_spends_its_equal_share_of_the_site_budget() -> Bool {
+  group_share_reduction_tenths() == 31
+    && match host_fan_tier_policy(host: operator_host_srv3) {
+      Present { value: p } => dba_tenths(level: p.group_budget) == 289
+      Absent => false
+    }
+}
+
+// ── the shapes, through the real rows ────────────────────────────────────────────────────────────────
+
+// srv3 (W1 + three ARCTIC P8): CPU 22 % at 28.0; 23 % is 2610 rpm, 8.2 m/s, band 10 high 32.9 > 28.9, so 22 is
+// the last duty before the first breach. Chassis: three 80 mm P8 must stay within the 6 m/s band (three at 15.6
+// sum to 20.5); 6 m/s at 80 mm is 1432 rpm, and the P8's (5 %, 200) - (100 %, 3000) line passes it just above 46 %.
+// The machine sums to 28.0 (+) 20.5 = 28.8 at 1 m.
+// The cap: the W1 carries 43 W at 22 %. The M128-30 (250 W, 3000 MHz) at its 1000 MHz floor is bounded at
+// 250 x (0.30 + 0.70/3) = 134 W and expected at 250 x (0.15 + 0.85/27) = 46 W, both over 43, so both laws refuse.
+test fn w_srv3_holds_tier_two_at_22_and_46_percent_and_refuses_a_cap() -> Bool {
+  match host_fan_tier_policy(host: operator_host_srv3) {
+    Absent => false
+    Present { value: p } =>
+      match p.cpu { FanGroupDutyCeiling { duty: d, level: l, budget: _ } => percent_count(p: d) == 22 && dba_tenths(level: l) == 280  _ => false }
+        && match group_level_at(members: [catalog_member(row: dynatron_df126025bu_pwmh_catalog, fan_count: 1)], duty: 23) {
+          GroupLevelPriced { level: l } => dba_tenths(level: l) == 329
+          _ => false
+        }
+        && match p.chassis { FanGroupDutyCeiling { duty: d, level: l, budget: _ } => percent_count(p: d) == 46 && dba_tenths(level: l) == 205  _ => false }
+        && match p.host_level { Present { value: l } => dba_tenths(level: l) == 288  Absent => false }
+        && match p.clock_cap {
+          CpuClockCapDerived { duty: _, carried: c, bound: b, expected: x } =>
+            watt_count(w: c) == 43
+              && match b { TierTwoUnreachableUnderLaw { minimum_clock: m, power_at_minimum: w } => hertz_count(h: m) == 1000000000 && watt_count(w: w) == 134  _ => false }
+              && match x { TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: w } => watt_count(w: w) == 46  _ => false }
+          _ => false
+        }
+  }
+}
+
+// srv1 (NH-D9, two NF-A9 HS-PWM; RSV-R4000U stock fans): the noise ceilings are derived -- the NF-A9s priced by
+// their 92 mm frame -- and the cap refuses because Noctua rates the cooler by NSPR, not watts.
+test fn w_srv1_derives_its_duties_and_refuses_a_cap_on_the_unrated_cooler() -> Bool {
+  match host_fan_tier_policy(host: operator_host_srv1) {
+    Absent => false
+    Present { value: p } =>
+      match p.cpu { FanGroupDutyCeiling { duty: d, level: _, budget: _ } => percent_count(p: d) == 47  _ => false }
+        && match p.chassis { FanGroupDutyCeiling { duty: d, level: _, budget: _ } => percent_count(p: d) == 71  _ => false }
+        && match p.clock_cap {
+          CpuClockCapRefused { cause: CapCoolerLawGap { gap: CoolerNotRated { cooler_model: _, read_obligation: _ } } } => true
+          _ => false
+        }
+  }
+}
+
+// butch (W1, Q80-30, chassis fans unread): the CPU group still has its ceiling and a cap -- the expected law fits
+// at the 1500 MHz step (42 W within the W1's 43) while the bound refuses -- but the host has no duties for a
+// controller, and its program is not generated.
+test fn w_butch_unread_chassis_withholds_its_program_but_not_its_cap() -> Bool {
+  match host_fan_tier_policy(host: operator_host_srv14) {
+    Absent => false
+    Present { value: p } =>
+      match p.chassis { FanGroupMembersNotRead { read_obligation: _ } => true  _ => false }
+        && match p.clock_cap {
+          CpuClockCapDerived { duty: _, carried: _, bound: b, expected: x } =>
+            match b { TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: _ } => true  _ => false }
+              && match x { ClockFitsUnderLaw { clock: c, power: w } => hertz_count(h: c) == 1500000000 && watt_count(w: w) == 42  _ => false }
+          _ => false
+        }
+  } && match host_fan_group_duties(host: operator_host_srv14) { Absent => true  Present { value: _ } => false }
+    && match fan_host_program(host: butch_fan_host) { Absent => true  Present { value: _ } => false }
+}
+
+// bobo's processor has never been read: no cap, by the processor's own arm.
+test fn w_bobo_refuses_a_cap_on_its_unread_processor() -> Bool {
+  match host_fan_tier_policy(host: operator_host_srv15) {
+    Present { value: p } => match p.clock_cap { CpuClockCapRefused { cause: CapProcessorUnread { read_obligation: _ } } => true  _ => false }
+    Absent => false
+  }
+}
+
+// dan (EPYC 7702P, A26 or A38; three P12 Pro Reverse on FANB beside a passive T10): the CPU ceiling is the lower of
+// the two candidates', the A38's DF126025BU at 22 %; the heat carried is the lesser candidate's, 100 W; the 7702P's
+// 1500 MHz floor is expected to draw 102 W, so even the expected law refuses -- by two watts. The chassis group is
+// priced on the forward P12 Pro's lab curve and carries the passive card.
+test fn w_dan_takes_the_worse_candidate_and_refuses_a_cap_by_two_watts() -> Bool {
+  match host_fan_tier_policy(host: operator_host_6ce85c) {
+    Absent => false
+    Present { value: p } =>
+      match p.cpu { FanGroupDutyCeiling { duty: d, level: _, budget: _ } => percent_count(p: d) == 22  _ => false }
+        && match p.chassis { FanGroupDutyCeiling { duty: d, level: _, budget: _ } => percent_count(p: d) == 43  _ => false }
+        && match p.accelerators { PassiveAcceleratorsInZone { cards: _ } => true  _ => false }
+        && match p.clock_cap {
+          CpuClockCapDerived { duty: _, carried: c, bound: _, expected: x } =>
+            watt_count(w: c) == 100
+              && match x { TierTwoUnreachableUnderLaw { minimum_clock: m, power_at_minimum: w } => hertz_count(h: m) == 1500000000 && watt_count(w: w) == 102  _ => false }
+          _ => false
+        }
+  }
+}
+
+// ── what the controllers run ─────────────────────────────────────────────────────────────────────────
+
+// srv3's program rests the zone at 22 (the lower group), holds the chassis passthrough at 46, and takes both to
+// full only at the M128-30's TM1 of 105 C. butch's Q80-30 has no cited limits, so its backstop stays the
+// operator's 100 C and says so.
+test fn w_srv3_program_runs_the_policy_duties_with_a_tm1_backstop() -> Bool {
+  match soc_backstop_for(host: srv3_fan_host) { SocBackstopAtThrottle { at: t } => celsius_count(t) == 105  _ => false }
+    && match soc_backstop_for(host: butch_fan_host) { SocBackstopOperatorThreshold { at: t, read_obligation: _ } => celsius_count(t) == 100  _ => false }
+    && match fan_host_program(host: srv3_fan_host) {
+      Absent => false
+      Present { value: json } =>
+        json.contains("\"minThermalOutput\": 22")
+          && json.contains("\"inputs\": [\"FAN3\", \"FAN4\", \"FAN5\"], \"setpoint\": 46")
+          && json.contains("\"reading\": {\"0\": 0, \"1\": 105}")
+    }
+}
+
+// ── an observed reading against the policy ───────────────────────────────────────────────────────────
+
+data witness_authority: FanPolicyAuthority = FanPolicyAuthority {
+  declaration: DeclarationRef {
+    module_path: "extdeps.bmc.megarac_fan_policy",
+    decl_name: "megarac_fan_policy_standing",
+    field: WholeDeclaration
+  }
+}
+
+fn witness_standing_at(host: HostIdentity, header: NonEmptyStr, duty: Nat) -> FanPolicyStanding {
+  fan_policy_standing_of_sample(
+    host: host,
+    authority: witness_authority,
+    sample: FanPolicySample {
+      observed_at: "witness",
+      endpoint: FanTachEndpointIdentity { host: host, name: header },
+      drive: FanDriveDuty { duty: percent(count: duty) },
+      post_state: HostPosted,
+    },
+    failsafe_duty: percent(count: 100),
+    catalog_maximum: Absent,
+    at_maximum_tolerance: percent(count: 95),
+    elapsed_since_post: Present { value: second(count: 90) },
+    transition_window: second(count: 60),
+  )
+}
+
+// A 40 % reading is over srv3's CPU ceiling (22) and within its chassis ceiling (46): the header decides which.
+// An unknown header, butch's unread chassis group and an excluded host each answer their own arm.
+test fn w_an_observed_duty_is_held_to_its_own_group_ceiling() -> Bool {
+  match residence_duty_verdict(host: operator_host_srv3, header: "FAN1", standing: witness_standing_at(host: operator_host_srv3, header: "FAN1", duty: 40)) {
+    ResidenceAgainstGroupCeiling { group: CpuCoolerFans, verdict: FanDutySteadyCurveOverCeiling { duty: _, ceiling: c } } => percent_count(p: c) == 22
+    _ => false
+  } && match residence_duty_verdict(host: operator_host_srv3, header: "FAN3", standing: witness_standing_at(host: operator_host_srv3, header: "FAN3", duty: 40)) {
+    ResidenceAgainstGroupCeiling { group: ChassisFans, verdict: FanDutyWithinCeiling { duty: _, ceiling: c } } => percent_count(p: c) == 46
+    _ => false
+  } && match residence_duty_verdict(host: operator_host_srv3, header: "FAN9", standing: witness_standing_at(host: operator_host_srv3, header: "FAN9", duty: 40)) {
+    ResidenceHeaderUnattributed { header: _ } => true
+    _ => false
+  } && match residence_duty_verdict(host: operator_host_srv14, header: "FAN2", standing: witness_standing_at(host: operator_host_srv14, header: "FAN2", duty: 40)) {
+    ResidenceGroupCeilingUnresolved { group: ChassisFans } => true
+    _ => false
+  } && match residence_duty_verdict(host: operator_host_mtcollins1, header: "FAN1", standing: witness_standing_at(host: operator_host_mtcollins1, header: "FAN1", duty: 40)) {
+    ResidenceHostExcluded { reason: _ } => true
+    _ => false
+  }
+}

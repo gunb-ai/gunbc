@@ -11,6 +11,7 @@ import extdeps.cooling.types { CpuCoolerCatalogRow, CoolerPublishedResistanceCur
 import extdeps.cooling.dynatron { dynatron_w1_catalog, dynatron_a26_resistance_curve, dynatron_a38_resistance_curve }
 import extdeps.fans.types { FanCatalogRow }
 import extdeps.fans.dynatron { dynatron_df126025bu_pwmh_catalog }
+import extdeps.fans.noctua { noctua_nf_a9_hs_pwm_catalog }
 import product.node_power_envelope {
   CpuDesignWorstCase,
   CpuDesignWorstCaseAtClockCeiling,
@@ -66,10 +67,9 @@ import gunbc.fleet.cpu_freq_cap_boot_state {
 // gives: the BOUND (voltage held, the most a capped part can draw) and the EXPECTED figure. A fan curve that
 // must never let the processor past its target is sized on the bound; a reading on the host replaces both.
 //
-// The intended production consumer is the per-shape fan policy (the fleet-fan-actuation roadmap project's
-// successor to gunbc.bmc.altrad8ud_fan_program): it lands in the change that replaces the program's
-// "full at SoC 100 C" ramp with a fixed quiet duty plus a clock ceiling, and its trigger is that change. Until
-// it lands the fold is executed by test.claim.fleet.fleet_cpu_heat_rejection_witness and by nothing else.
+// Its production consumer is the per-shape tier policy, gunbc.fleet.fleet_fan_tier_policy, which reads each host's
+// processor, cooler candidates and this target to turn a quiet fan speed into a clock ceiling, and whose duties the
+// ALTRAD8UD program (gunbc.bmc.altrad8ud_fan_program) now runs.
 
 // THE TEMPERATURES THE FLEET ASKS ITS COOLERS TO HOLD: air at 35 C reaching the cooler (the ambient Dynatron
 // measures its curves at, and a warm rack's inlet) and the processor held at 85 C, 15 C under the M128-30's
@@ -80,12 +80,13 @@ data fleet_cpu_heat_rejection_target: HeatRejectionTarget = HeatRejectionTarget 
   held_at: celsius(count: 85),
 }
 
-// WHERE A HOST'S COOLER LAW COMES FROM.
+// WHERE A HOST'S COOLER LAW COMES FROM, and how many of its fan the cooler carries -- the law is the assembly's,
+// and the fan count is what a noise policy sums (gunbc.fleet.fleet_fan_tier_policy reads both).
 type CoolerLawSource
-  = FromPublishedCurve { curve: CoolerPublishedResistanceCurve }
-  | FromRatedPowerOnly { cooler: CpuCoolerCatalogRow, fan: FanCatalogRow }
-  // The cooler is known by name and its vendor prints neither a curve nor a watt rating.
-  | CoolerRatingUnpublished { cooler_model: NonEmptyStr, read_obligation: NonEmptyStr }
+  = FromPublishedCurve { curve: CoolerPublishedResistanceCurve, fan_count: Int }
+  | FromRatedPowerOnly { cooler: CpuCoolerCatalogRow, fan: FanCatalogRow, fan_count: Int }
+  // The cooler is known by name and its vendor prints neither a curve nor a watt rating; its fan is still known.
+  | CoolerRatingUnpublished { cooler_model: NonEmptyStr, fan: FanCatalogRow, fan_count: Int, read_obligation: NonEmptyStr }
 
 // WHICH COOLER A HOST CARRIES. `CoolerOneOf` is the honest state when the operator knows the set but not the
 // member: the fold takes the WORSE candidate at every step, so the answer is safe whichever is installed, and
@@ -118,10 +119,12 @@ type CpuPackagePowerAtCeilingReading {
 
 data cpu_package_power_at_ceiling_readings: List<CpuPackagePowerAtCeilingReading> = []
 
-data w1_law_source: CoolerLawSource = FromRatedPowerOnly { cooler: dynatron_w1_catalog, fan: dynatron_df126025bu_pwmh_catalog }
+data w1_law_source: CoolerLawSource = FromRatedPowerOnly { cooler: dynatron_w1_catalog, fan: dynatron_df126025bu_pwmh_catalog, fan_count: 1 }
 
 data nh_d9_amp_4926_law_source: CoolerLawSource = CoolerRatingUnpublished {
   cooler_model: "Noctua NH-D9 AMP-4926 4U" as NonEmptyStr,
+  fan: noctua_nf_a9_hs_pwm_catalog,
+  fan_count: 2,
   read_obligation: "Noctua rates coolers by its NSPR index, not in watts, and prints no thermal-resistance curve; a host reading on srv1 or srv2 -- SoC temperature minus inlet, over the apm_xgene 'CPU power', at a known duty on both NF-A9 HS-PWM fans -- grounds a law for this cooler" as NonEmptyStr,
 }
 
@@ -131,8 +134,8 @@ data nh_d9_amp_4926_law_source: CoolerLawSource = CoolerRatingUnpublished {
 // the A50 (3U) has no host bound and may sit in one unknown 3U case, which an operator read resolves.
 data epyc_two_u_cooler_candidates: HostCoolerCandidates = CoolerOneOf {
   candidates: [
-    FromPublishedCurve { curve: dynatron_a26_resistance_curve },
-    FromPublishedCurve { curve: dynatron_a38_resistance_curve },
+    FromPublishedCurve { curve: dynatron_a26_resistance_curve, fan_count: 1 },
+    FromPublishedCurve { curve: dynatron_a38_resistance_curve, fan_count: 1 },
   ],
   unresolved_because: "operator 2026-12-06: every EPYC host is assumed to carry a 2U Dynatron SP3 cooler, A26 or A38, without saying which host has which" as NonEmptyStr,
   evidence: [
@@ -245,9 +248,9 @@ type CandidateLaw
 
 fn law_for_source(source: CoolerLawSource) -> CandidateLaw {
   match source {
-    CoolerRatingUnpublished { cooler_model: m, read_obligation: o } => CandidateLawGap { gap: CoolerNotRated { cooler_model: m, read_obligation: o } }
-    FromPublishedCurve { curve: c } => candidate_from_result(result: law_from_curve(curve: c))
-    FromRatedPowerOnly { cooler: c, fan: f } => candidate_from_result(result: law_from_rated_power(cooler: c, fan: f))
+    CoolerRatingUnpublished { cooler_model: m, fan: _, fan_count: _, read_obligation: o } => CandidateLawGap { gap: CoolerNotRated { cooler_model: m, read_obligation: o } }
+    FromPublishedCurve { curve: c, fan_count: _ } => candidate_from_result(result: law_from_curve(curve: c))
+    FromRatedPowerOnly { cooler: c, fan: f, fan_count: _ } => candidate_from_result(result: law_from_rated_power(cooler: c, fan: f))
   }
 }
 
