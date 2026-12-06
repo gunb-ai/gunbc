@@ -29,7 +29,7 @@ import product.host_identity { HostIdentity }
 import product.fabric.work { isolation_material }
 import gunbc.cli_wire { CliWireResponse }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
-import gunbc.compute.host_capacity { restricted_compile_slots_for_host, host_capacity_build_seat, compute_reserve, compute_release, ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused, ComputeReleased, ComputeNothingToRelease, ComputeReleaseRefused, TermSeconds }
+import gunbc.compute.host_capacity { restricted_compile_slots_for_host, host_capacity_build_seat, compute_reserve, compute_release, ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused, ComputeReleased, ComputeNothingToRelease, ComputeReleaseContended, ComputeReleaseRefused, TermSeconds }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
 import gunbc.compute.remote_build_wire {
   RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull, ServeHostCannotServe,
@@ -921,7 +921,7 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
                 ComputeCapacityFull { wire } => remote_build_serve_answer(ending: ServeHostFull, text: concat("restricted-compile: every build slot is taken: ", wire))
                 ComputeHostBelowFloor { requested: _, available: _ } => remote_build_serve_answer(ending: ServeHostFull, text: "restricted-compile: the host is below its memory floor")
                 ComputeReservationRefused { detail } => restricted_compile_cannot_serve(text: concat("no reservation was taken: ", detail))
-                ComputeReserved { grant: _, partition: _, amount: _, store: _ } => {
+                ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => {
                   let built = restricted_compile_build(instance: instance, work: work, entry: entry, bundle: bundle, limits: limits, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, op: op, identity: identity, ordinal: ordinal, before: before, store: store, request: request)
                   let end = restricted_compile_build_end(workdir: scratch, transfer_returned: built.transfer_returned, unit: built.unit)
                   let released = match end {
@@ -930,6 +930,7 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
                       match compute_release(reservation: reservation, reason: "restricted compile ended" as NonEmptyStr) {
                         ComputeReleased { partition: _, reference: _, reason: _ } => ""
                         ComputeNothingToRelease { detail } => concat("; nothing to release: ", detail)
+                        ComputeReleaseContended { attempts: _, detail } => concat("; capacity release contended: ", detail)
                         ComputeReleaseRefused { detail } => concat("; capacity release refused: ", detail)
                       }
                   }
