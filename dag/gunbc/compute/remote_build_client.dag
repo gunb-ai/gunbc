@@ -126,11 +126,34 @@ data remote_build_client_git_program: String = "git"
 data remote_build_client_identity_file_child: String = ".ssh/gunbc-remote-build"
 data remote_build_client_job_root_child: String = "target"
 
+// WHERE THE KEY IS WHEN THE CALLER NAMES NONE. An environment that provisions its own key (a ctrl
+// session container keeps it under ~/.config, because its ~/.ssh is the operator's read-only mount)
+// says where with this variable, so the CLI is called the same way everywhere; otherwise the default
+// is the operator's copy under $HOME. An explicit identity_file still wins over both.
+data remote_build_client_identity_file_variable: String = "GUNBC_REMOTE_BUILD_IDENTITY_FILE"
+
 fn remote_build_client_identity_file() -> NonEmptyStr? {
-  match shell.Env.Get(name: "HOME" as NonEmptyStr).value {
+  remote_build_client_identity_file_of(
+    named: shell.Env.Get(name: remote_build_client_identity_file_variable as NonEmptyStr).value,
+    home: shell.Env.Get(name: "HOME" as NonEmptyStr).value,
+  )
+}
+
+// The choice, apart from the two reads, so a witness can state it: a non-blank variable names the key;
+// otherwise the operator's copy under a non-blank HOME; otherwise there is no key path.
+fn remote_build_client_identity_file_of(named: String?, home: String?) -> NonEmptyStr? {
+  match named {
+    Present { value: n } =>
+      if trim(s: n) == "" { remote_build_client_home_identity_file_of(home: home) } else { Present { value: trim(s: n) as NonEmptyStr } }
+    Absent => remote_build_client_home_identity_file_of(home: home)
+  }
+}
+
+fn remote_build_client_home_identity_file_of(home: String?) -> NonEmptyStr? {
+  match home {
     Absent => none
-    Present { value: home } =>
-      if trim(s: home) == "" { none } else { Present { value: join([trim(s: home), "/", remote_build_client_identity_file_child], "") as NonEmptyStr } }
+    Present { value: h } =>
+      if trim(s: h) == "" { none } else { Present { value: join([trim(s: h), "/", remote_build_client_identity_file_child], "") as NonEmptyStr } }
   }
 }
 
@@ -224,7 +247,7 @@ fn remote_build_client_context(attempt_raw: String, identity_file_override: Stri
           match identity_file_override {
             Present { value: path } => verify_and_prepare_context(attempt: attempt, identity_path: path)
             Absent => match remote_build_client_identity_file() {
-              Absent => FleetSshContextRefused { cause: "remote-build: HOME is unset, so the session's remote-build key has no path" }
+              Absent => FleetSshContextRefused { cause: "remote-build: no key was named (--identity-file), GUNBC_REMOTE_BUILD_IDENTITY_FILE is unset and HOME is unset, so the remote-build key has no path" }
               Present { value: path } => verify_and_prepare_context(attempt: attempt, identity_path: path as String)
             }
           }
@@ -1698,6 +1721,74 @@ fn remote_test_cli(worktree: String, pattern: String, receipt_path: String, iden
     CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc remote test", text: text) }
     CliWaitUnbounded => remote_test_cli_bounded(worktree: worktree, pattern: pattern, receipt_path: receipt_path, identity_file: identity_file, host: host, source_delivery: source_delivery, isolation: isolation)
     CliWaitBounded { bound } => remote_test_cli_bounded(worktree: worktree, pattern: pattern, receipt_path: receipt_path, identity_file: identity_file, host: host, source_delivery: source_delivery, isolation: isolation, bound: Present { value: bound })
+  }
+}
+
+// ── THE VERB ─────────────────────────────────────────────────────────────────────────────────────────
+//
+// `gunbc remote compile <dag/...dag>` -- gunbc.cli_dispatch_surface gunbc_remote_build_operation_binding
+// binds this function as the verb's operation, so the gunbc binary IS the remote-build client: no wrapper
+// picks an interpreter revision or spells an --arg list. The worktree is the directory the verb runs in,
+// which the launcher already requires to be the checkout root (its source roots are relative to it, and
+// the client's job root is too).
+//
+// COMPILE ONLY, BY DECISION, NOT BY OMISSION. The serving route the verb is for admits one-file compiles
+// and refuses every other request word; running claims there needs its own approval, and remote_test_cli /
+// remote_gate_cli stay reachable only through `gunbc run` on the route being retired. So `test` and
+// `gate` refuse here with that reason rather than reaching a route with days left. The OPERATION operand
+// stays so that admitting another word later is a row change, not a new verb. There is no
+// --source-delivery: its only other value (github) pushes a hidden ref to the public repository, which is
+// the old route's leak, so the verb always delivers the bundle over the ssh leg.
+//
+// EMPTY TEXT IS ABSENT HERE, and only here. The launcher hands every option over as text with an empty
+// default (gunbc.cli_dispatch_surface CliBootstrapOptionBinding), so an option the caller did not give
+// arrives as "". Read that as absent: an omitted --host walks the roster, an omitted --identity-file takes
+// the environment's key. The `gunbc run` route keeps its own reading -- there an empty --arg host= is a
+// pin named "" and refuses (an_omitted_host_walks_the_roster_while_an_empty_one_refuses).
+data remote_build_operator_cli_worktree: String = "."
+data remote_build_operator_cli_compile_word: String = "compile"
+
+fn remote_build_cli_text_option(text: String) -> String? {
+  if text == "" { none } else { Present { value: text } }
+}
+
+fn remote_build_operator_cli_refusal(operation: String) -> String {
+  if operation == "test" || operation == "gate" {
+    join(["gunbc remote: ", operation, " is not offered remotely: the serving route admits one-file compiles only, and running claims there is not approved. Run claims locally with `gunbc test`."], "")
+  } else {
+    concat("gunbc remote: OPERATION must be compile; got ", operation)
+  }
+}
+
+// THE VERB OWNS ITS RECEIPT ON EVERY ARM (as gunbc.fleet.fleet_converge_plan_cli
+// fleet_converge_operator_cli_entry does): the launcher prints the receipt and refuses when there is none, so
+// a refusal that never wrote one would reach the caller as "receipt unreadable" with its reason lost. The
+// client writes its own document on every arm that ran (remote_build_exit); an arm that refused before
+// sending -- a wrong operation word, a malformed entry, a bad --wait-bound or --isolation, a refused
+// snapshot -- gets the same document shape here, not sent, carrying the refusal unchanged.
+fn remote_build_operator_cli_entry(operation: String, target: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> ProcessExit {
+  let outcome = remote_build_operator_cli_dispatch(operation: operation, target: target, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, wait_bound: wait_bound)
+  match outcome {
+    ExitSuccess => outcome
+    ExitFailure { code: code, reason: why } =>
+      if Filesystem.Read(path: receipt_path).success {
+        outcome
+      } else {
+        let w = Filesystem.Write(path: receipt_path, content: remote_build_operator_cli_not_sent_document(reason: why))
+        if w.success { outcome } else { ExitFailure { code: code, reason: join([why, "; and the receipt could not be written to ", receipt_path, ": ", w.error], "") } }
+      }
+  }
+}
+
+fn remote_build_operator_cli_not_sent_document(reason: String) -> String {
+  serialize_json(v: remote_build_run_json(r: RemoteBuildNotSent { step: "arguments", detail: reason }, declined: [], failed: []))
+}
+
+fn remote_build_operator_cli_dispatch(operation: String, target: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> ProcessExit {
+  if operation == remote_build_operator_cli_compile_word {
+    remote_compile_cli(worktree: remote_build_operator_cli_worktree, entry: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
+  } else {
+    ExitFailure { code: 2, reason: remote_build_operator_cli_refusal(operation: operation) }
   }
 }
 

@@ -147,6 +147,7 @@ pub enum CliBootstrapExecutionClass {
 pub enum AdmittedBootstrapOperationIdentity {
     GunbcProductBuildBootstrapOperation,
     GunbcFleetConvergeOperation,
+    GunbcRemoteBuildOperation,
 }
 
 pub fn admitted_bootstrap_operation_declaration(
@@ -158,6 +159,9 @@ pub fn admitted_bootstrap_operation_declaration(
         }
         AdmittedBootstrapOperationIdentity::GunbcFleetConvergeOperation => {
             gunbc_fleet_converge_operation_ref()
+        }
+        AdmittedBootstrapOperationIdentity::GunbcRemoteBuildOperation => {
+            gunbc_remote_build_operation_ref()
         }
     }
 }
@@ -199,6 +203,7 @@ pub enum CliOperandValue {
     CliTargetPatternOperand,
     CliScmReadVerbOperand,
     CliProgramOperand,
+    CliRemoteBuildRequestOperand,
     CliStage0OperationAndPaths,
 }
 
@@ -384,6 +389,54 @@ pub fn gunbc_fleet_converge_operation_binding() -> Rc<CliBootstrapDagOperationBi
         receipt: Rc::new(CliBootstrapReceiptChannel {
             parameter: "receipt_path".to_string(),
             path: ".gunbc-converge-receipts".to_string(),
+        }),
+        execution_class: CliBootstrapExecutionClass::BootstrapSuccessorOperation {},
+    })
+}
+
+pub fn gunbc_remote_build_operation_ref() -> Rc<DeclarationRef> {
+    Rc::new(DeclarationRef {
+        module_path: "gunbc.compute.remote_build_client".to_string(),
+        decl_name: "remote_build_operator_cli_entry".to_string(),
+        field: Rc::new(DeclField::WholeDeclaration),
+    })
+}
+
+pub fn gunbc_remote_build_operation_binding() -> Rc<CliBootstrapDagOperationBinding> {
+    Rc::new(CliBootstrapDagOperationBinding {
+        operation: AdmittedBootstrapOperationIdentity::GunbcRemoteBuildOperation {},
+        source_roots: Rc::new(vec!["dag".to_string(), "src/v2".to_string()]),
+        public_operands: Rc::new(vec![
+            Rc::new(CliBootstrapOperandBinding {
+                parameter: "operation".to_string(),
+                operand_field: "operation".to_string(),
+            }),
+            Rc::new(CliBootstrapOperandBinding {
+                parameter: "target".to_string(),
+                operand_field: "target".to_string(),
+            }),
+        ]),
+        public_options: Rc::new(vec![
+            Rc::new(CliBootstrapOptionBinding {
+                parameter: "identity_file".to_string(),
+                option_field: "identity_file".to_string(),
+            }),
+            Rc::new(CliBootstrapOptionBinding {
+                parameter: "host".to_string(),
+                option_field: "host".to_string(),
+            }),
+            Rc::new(CliBootstrapOptionBinding {
+                parameter: "isolation".to_string(),
+                option_field: "isolation".to_string(),
+            }),
+            Rc::new(CliBootstrapOptionBinding {
+                parameter: "wait_bound".to_string(),
+                option_field: "wait_bound".to_string(),
+            }),
+        ]),
+        receipt: Rc::new(CliBootstrapReceiptChannel {
+            parameter: "receipt_path".to_string(),
+            path: ".gunbc-remote-receipts".to_string(),
         }),
         execution_class: CliBootstrapExecutionClass::BootstrapSuccessorOperation {},
     })
@@ -684,6 +737,66 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliSubcommandRow {
+    verb: "remote".to_string(),
+    variant: "Remote".to_string(),
+    doc: Rc::new(vec!["Compile one .dag entry on a remote-build serving host instead of this one:".to_string(), "`gunbc remote compile dag/<path>.dag`. Run it from the worktree root. The worktree is".to_string(), "snapshotted (no ref moves) and sent; the first roster host with a free slot serves it, a full".to_string(), "roster refuses rather than queues, and the receipt names every host tried and its answer.".to_string(), "Only `compile` is offered: running claims remotely is not approved, so use `gunbc test` locally.".to_string()]),
+    operands: Rc::new(vec![Rc::new(CliOperandRow {
+    field: "operation".to_string(),
+    placeholder: "OPERATION".to_string(),
+    value: CliOperandValue::CliRemoteBuildRequestOperand {},
+    arity: CliOperandArity::CliExactlyOneOperand {},
+    doc: Rc::new(vec!["compile (the only operation offered)".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOperandRow {
+    field: "target".to_string(),
+    placeholder: "TARGET".to_string(),
+    value: CliOperandValue::CliRemoteBuildRequestOperand {},
+    arity: CliOperandArity::CliExactlyOneOperand {},
+    doc: Rc::new(vec!["The .dag entry to compile, relative to the worktree root and under dag/".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+})]),
+    options: Rc::new(vec![Rc::new(CliOptionRow {
+    field: "identity_file".to_string(),
+    long: "identity-file".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: Some("".to_string()),
+}),
+    arity: CliOptionArity::CliRequired,
+    doc: Rc::new(vec!["SSH key for the serving hosts. Empty: $GUNBC_REMOTE_BUILD_IDENTITY_FILE when set, else $HOME/.ssh/gunbc-remote-build".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "host".to_string(),
+    long: "host".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: Some("".to_string()),
+}),
+    arity: CliOptionArity::CliRequired,
+    doc: Rc::new(vec!["Pin the request to one dispatch-roster host. Empty: walk the roster".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "isolation".to_string(),
+    long: "isolation".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: Some("".to_string()),
+}),
+    arity: CliOptionArity::CliRequired,
+    doc: Rc::new(vec!["shared-os | dedicated-kernel. Empty: shared-os".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliOptionRow {
+    field: "wait_bound".to_string(),
+    long: "wait-bound".to_string(),
+    value: Rc::new(CliOptionValue::CliTextValue {
+    text_default: Some("".to_string()),
+}),
+    arity: CliOptionArity::CliRequired,
+    doc: Rc::new(vec!["Seconds this caller will wait, from the start of the run. Empty: the whole re-attach window".to_string()]),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+})]),
+    realization: Rc::new(CliArmRealization::CliInvokesBootstrapDagOperation {
+    binding: gunbc_remote_build_operation_binding(),
+}),
+    emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
+}), Rc::new(CliSubcommandRow {
     verb: "scm".to_string(),
     variant: "Scm".to_string(),
     doc: Rc::new(vec!["Read a gunbc repository: `gunbc scm log` lists its commits,".to_string(), "`gunbc scm status` reports what is checked out and staged.".to_string(), "Both answer from the repository document alone and mutate nothing.".to_string()]),
@@ -918,6 +1031,8 @@ pub struct GunbcProductBuildBootstrapOperation;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct GunbcFleetConvergeOperation;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct GunbcRemoteBuildOperation;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CliAbsoluteLabelOperand;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CliTargetPatternOperand;
@@ -925,6 +1040,8 @@ pub struct CliTargetPatternOperand;
 pub struct CliScmReadVerbOperand;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CliProgramOperand;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CliRemoteBuildRequestOperand;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CliStage0OperationAndPaths;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
