@@ -1,0 +1,36 @@
+module v2.test.fixture.crni_projection_field_wins
+
+// THE DISCRIMINATOR FOR THE QUALIFIED DOOR (review 2026-12-06, P1). A binder named `std` whose type
+// carries a field `algebra`, which itself carries a CALLABLE field `map` -- so the authored text
+// `std.algebra.map(xs, fn(x) { x + 1 })` is BOTH a legal projection off the author's own binder and
+// the exact spine the roster's map row answers at. The two readings cannot be confused: the field
+// answers Int (7), the roster's map answers the receiver carrier (a List). A run that takes the
+// field reading compiles and answers 7; a run that lets the roster bind the spine refuses on the
+// type, because a List is not an Int. So which authority decided is OBSERVED, not argued -- and it
+// is observed the same way for a frame binder (the parameter below) and for a root binding that
+// names a value (`std_root` at the module root). This module must COMPILE: it is the control that
+// keeps the door from becoming a by-name refusal.
+
+import std.types { Bool, Int, List }
+
+type RosterBag { map: fn(List<Int>, fn(Int) -> Int) -> Int }
+
+type Std { algebra: RosterBag }
+
+data bag: RosterBag = RosterBag { map: fn(xs: List<Int>, f: fn(Int) -> Int) -> Int { 7 } }
+
+data std_root: Std = Std { algebra: bag }
+
+// The frame-bound first segment: the review's specimen, with a type that makes the projection legal.
+fn f_frame_projection(std: Std, xs: List<Int>) -> Int { std.algebra.map(xs, fn(x) { x + 1 }) }
+
+// The root-bound first segment, naming a VALUE.
+fn f_root_projection(xs: List<Int>) -> Int { std_root.algebra.map(xs, fn(x) { x + 1 }) }
+
+test fn crni_frame_projection_keeps_the_binder_reading() -> Bool {
+  f_frame_projection(std: Std { algebra: bag }, xs: [1, 2, 3]) == 7
+}
+
+test fn crni_root_value_projection_keeps_the_value_reading() -> Bool {
+  f_root_projection(xs: [1, 2, 3]) == 7
+}
