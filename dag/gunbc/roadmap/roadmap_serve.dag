@@ -74,6 +74,8 @@ import gunbc.auth.request_authentication {
   roadmap_deployment_access_policy,
   ServeActionAssignIssue,
   ServeActionCommentIssue, ServeActionCloseNode, ServeActionRetireNode,
+  ServeActionRecordNodeEvent, ServeActionRecordAcceptance,
+  FabricServiceEvidenceCtrlWriteMac, service_write_authentication_decision,
   ServeActionDispatchNode,
   ServeActionStopNode,
   ServeActionPublishNode,
@@ -81,13 +83,21 @@ import gunbc.auth.request_authentication {
   RequestAccessPath,
 }
 import gunbc.auth.session { SessionCookieAbsent, session_cookie_standing_reason }
+import gunbc.roadmap.roadmap_fabric_write {
+  FabricRecordNodeEvent, FabricRecordAcceptance, FabricWriteVerified, FabricWriteRefused,
+  fabric_write_verify, fabric_verified_value, read_roadmap_fabric_write_keyring,
+  roadmap_fabric_node_event_route_prefix, roadmap_fabric_node_event_route_suffix, roadmap_fabric_acceptance_route,
+  roadmap_fabric_node_event_kind_admitted, roadmap_fabric_node_event_kinds, fabric_node_event_note, fabric_acceptance_self_refusal, fabric_acceptance_node_refusal,
+}
+import gunbc.roadmap.roadmap_event_cli { roadmap_event_record_cli, roadmap_acceptance_record_cli }
 import extdeps.uri { Uri, uri_wire }
 import gunbc.principal_projection {
   PrincipalRef, principal_ref_label, principal_ref_parse_label, principal_ref_eq, fabric_workflow_principal,
   principal_undisplayable_marker,
 }
 import std.access { access_refusal_reason, Permit, Deny }
-import gunbc.clock_read { clock_now_probed_at }
+import gunbc.clock_read { clock_now_probed_at, clock_now_probed_at_or_unknown }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import extdeps.clock { ClockUnixMillisObserved, ClockUnixMillisRefused, clock_unix_millis_read, epoch_secs_of_millis }
 import std.algebra { trim }
 import std.types { String, Int, Bool, List, NonEmptyStr, Email, CommitSha, HttpStatus, Timestamp }
@@ -362,6 +372,8 @@ type RoadmapServeHandler
   // The operator's daily close and retire (operator ruling 2026-11-04).
   | IssueCloseHandler
   | IssueRetireHandler
+  | FabricNodeEventHandler
+  | FabricAcceptanceHandler
   | AuthSessionHandler
   | AuthLoginHandler
   | AuthGoogleCallbackHandler
@@ -440,6 +452,8 @@ fn roadmap_serve_own_route_specs() -> List<ServedRouteSpec<RoadmapServeHandler>>
     ServedRouteSpec { method: POST, raw: "/issue/\{node_id\}/comment", handler: IssueCommentHandler },
     ServedRouteSpec { method: POST, raw: "/issue/\{node_id\}/close", handler: IssueCloseHandler },
     ServedRouteSpec { method: POST, raw: "/issue/\{node_id\}/retire", handler: IssueRetireHandler },
+    ServedRouteSpec { method: POST, raw: "/fabric/node/\{node_id\}/event", handler: FabricNodeEventHandler },
+    ServedRouteSpec { method: POST, raw: "/fabric/acceptance", handler: FabricAcceptanceHandler },
     ServedRouteSpec { method: GET, raw: "/auth/session", handler: AuthSessionHandler },
     ServedRouteSpec { method: POST, raw: "/issues/query", handler: IssueQueryHandler },
     ServedRouteSpec { method: GET, raw: "/preferences/issues", handler: IssueViewPreferencesReadHandler },
@@ -1398,6 +1412,96 @@ fn serve_issue_retire_response_over(
   }
 
 
+// ── Fabric service writes (gunbc.roadmap.roadmap_fabric_write) ─────────────────────────────────────
+//
+// THE TAG IS WHAT MINTS THE SERVICE EVIDENCE: a verified fabric write is re-seated as
+// FabricServiceEvidence { FabricServiceEvidenceCtrlWriteMac } and then passes the same service-write law
+// every service route answers to (service_write_authentication_decision), so the route cannot drift from
+// it. The write is the one writer's (roadmap_event_cli), authored by the workflow principal.
+fn serve_fabric_service_security(request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>) -> RequestSecurityContext<RequestAccessPath, RequestAuthenticationEvidence> {
+  RequestSecurityContext {
+    access_path: request.security.access_path,
+    authentication: FabricServiceEvidence { kind: FabricServiceEvidenceCtrlWriteMac, authenticated_at: clock_now_probed_at_or_unknown() as String },
+  }
+}
+
+fn serve_fabric_refusal(status: Int, reason: String) -> ServeHttpResponse {
+  serve_text_response(status: status, content_type: text_plain_utf8, body: join(["fabric write refused: ", reason, "\n"], ""))
+}
+
+fn serve_fabric_writer_exit(exit: ProcessExit, done: String) -> ServeHttpResponse {
+  match exit {
+    ExitSuccess => serve_text_response(status: 200, content_type: text_plain_utf8, body: concat(done, "\n"))
+    ExitFailure { code: _, reason } => serve_fabric_refusal(status: 409, reason: reason)
+  }
+}
+
+fn serve_fabric_node_event_response_over(
+  instance: HostDashboardInstance,
+  request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>,
+  params: List<PathParamBinding>,
+) -> ServeHttpResponse {
+  let node_id = path_param_value(params: params, name: "node_id")
+  let path = join([roadmap_fabric_node_event_route_prefix, node_id, roadmap_fabric_node_event_route_suffix], "")
+  match fabric_write_verify(action: FabricRecordNodeEvent, path: path, body: request.body, keyring: read_roadmap_fabric_write_keyring(), now: clock_unix_millis_read()) {
+    FabricWriteRefused { status, reason } => serve_fabric_refusal(status: status, reason: reason)
+    FabricWriteVerified { fields, session } =>
+      match service_write_authentication_decision(route_path: path as NonEmptyStr, action: ServeActionRecordNodeEvent, security: serve_fabric_service_security(request: request)) {
+        Deny { refusal } => serve_text_response(status: 403, content_type: text_plain_utf8, body: access_refusal_reason(refusal: refusal))
+        Permit => {
+          let node = fabric_verified_value(fields: fields, name: "node")
+          let kind = fabric_verified_value(fields: fields, name: "kind")
+          if node != node_id { serve_fabric_refusal(status: 400, reason: join(["the signed node ", node, " is not the route's node ", node_id], "")) }
+          else if !roadmap_fabric_node_event_kind_admitted(kind: kind) { serve_fabric_refusal(status: 400, reason: join(["kind must be one of ", join(roadmap_fabric_node_event_kinds, "|"), "; got ", kind], "")) }
+          else {
+            serve_fabric_writer_exit(
+              exit: roadmap_event_record_cli(
+                repo_root: instance.repo_root as String, node: node, kind: kind,
+                text: fabric_node_event_note(session: session, text: fabric_verified_value(fields: fields, name: "text")),
+                author: principal_ref_label(p: fabric_workflow_principal) as String,
+                leaf_stage: fabric_verified_value(fields: fields, name: "leaf_stage"),
+                leaf_piece: fabric_verified_value(fields: fields, name: "leaf_piece"),
+                leaf_member: fabric_verified_value(fields: fields, name: "leaf_member"),
+              ),
+              done: join(["recorded: ", kind, " on ", node, " by ", principal_ref_label(p: fabric_workflow_principal) as String, " for ctrl session ", session], ""),
+            )
+          }
+        }
+      }
+  }
+}
+
+fn serve_fabric_acceptance_response_over(
+  instance: HostDashboardInstance,
+  request: ServeHttpRequest<RequestAccessPath, RequestAuthenticationEvidence>,
+) -> ServeHttpResponse {
+  let path = roadmap_fabric_acceptance_route
+  match fabric_write_verify(action: FabricRecordAcceptance, path: path, body: request.body, keyring: read_roadmap_fabric_write_keyring(), now: clock_unix_millis_read()) {
+    FabricWriteRefused { status, reason } => serve_fabric_refusal(status: status, reason: reason)
+    FabricWriteVerified { fields, session } =>
+      match service_write_authentication_decision(route_path: path as NonEmptyStr, action: ServeActionRecordAcceptance, security: serve_fabric_service_security(request: request)) {
+        Deny { refusal } => serve_text_response(status: 403, content_type: text_plain_utf8, body: access_refusal_reason(refusal: refusal))
+        Permit => match fabric_acceptance_self_refusal(fields: fields) {
+          Present { value: why } => serve_fabric_refusal(status: 403, reason: why)
+          Absent => match fabric_acceptance_node_refusal(fields: fields) {
+          Present { value: why } => serve_fabric_refusal(status: 403, reason: why)
+          Absent => {
+            let get = fn(name) { fabric_verified_value(fields: fields, name: name) }
+            serve_fabric_writer_exit(
+              exit: roadmap_acceptance_record_cli(
+                repo_root: instance.repo_root as String, receipt_line: get("receipt_line"), pr_url: get("pr_url"), head_sha: get("head_sha"),
+                author: principal_ref_label(p: fabric_workflow_principal) as String,
+                red_kind: get("red_kind"), red_at: get("red_at"), green_at: get("green_at"), red_base: get("red_base"), probe_ref: get("probe_ref"),
+              ),
+              done: join(["accepted by ", principal_ref_label(p: fabric_workflow_principal) as String, ", decided by ctrl session ", session, " for the work of ", get("worker_session")], ""),
+            )
+          }
+          }
+        }
+      }
+  }
+}
+
 fn issue_command_form_valid(body: String) -> Bool {
   issue_form_has_field(body: body, name: "expected_revision")
     && roadmap_operation_identity_valid(operation: issue_form_field(body: body, name: "key"))
@@ -1791,6 +1895,8 @@ fn roadmap_serve_invoke_over(
     IssueCommentHandler => serve_issue_comment_response_over(instance: instance, plan: plan, request: request, params: params)
     IssueCloseHandler => serve_issue_close_response_over(instance: instance, plan: plan, request: request, params: params, read: serve_close_pr_readback)
     IssueRetireHandler => serve_issue_retire_response_over(instance: instance, plan: plan, request: request, params: params)
+    FabricNodeEventHandler => serve_fabric_node_event_response_over(instance: instance, request: request, params: params)
+    FabricAcceptanceHandler => serve_fabric_acceptance_response_over(instance: instance, request: request)
     IssueQueryHandler => serve_issue_query(instance: instance, request: request)
     IssueViewPreferencesReadHandler => serve_issue_view_preferences_over(instance: instance, request: request, saving: false)
     IssueViewPreferencesSaveHandler => serve_issue_view_preferences_over(instance: instance, request: request, saving: true)
