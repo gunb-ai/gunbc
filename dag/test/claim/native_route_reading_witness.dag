@@ -1584,13 +1584,11 @@ fn authority_locus_is_node(
 }
 
 // THE NULL RESULT, ENFORCED AS ARITHMETIC RATHER THAN PROSE. Reading 24 (tested 19980c596e5, the #17423
-// ambient-table deletion) produced driver-rows.jsonl BYTE-IDENTICAL to reading 23's. A claim can say that in
-// two halves, and both are needed: the SAME verdict artifact (otherwise nothing was compared) and a DIFFERENT
-// provenance on every axis that a reused compiler would have frozen (otherwise the sameness is a stale-binary
-// artifact, not a null result). The second half is the one that matters HERE: all five provenance axes differ, so
-// the two rows are two compilations rather than one measurement written down twice. That is a statement about this
-// pair of rows, not a general rule -- a pair of identical binaries can of course produce honest identical verdicts
-// (a re-run of the same tree is exactly that), and this claim says nothing about such a pair.
+// ambient-table deletion) produced driver-rows.jsonl BYTE-IDENTICAL to reading 23's. This claim checks equal
+// verdict artifacts and the five provenance inequalities recorded for this pair -- tested head, seed binary, seed
+// build slice, emitted closure and emitted compiler, each different, so the two rows are two compilations. Those
+// inequalities describe THIS pair; they are not prerequisites for every honest null reading, and this claim says
+// nothing about a pair that shares them.
 //
 // THE COMPARISON IS READ OUT OF THE CARRIER, NOT OUT OF MEMORY. Two recorded rows are independent readings, so
 // "row N's per-member verdicts equal row N-1's recorded verdicts" is a claim a THIRD null reading reuses
@@ -1678,7 +1676,7 @@ fn null_result_against_predecessor(
           && r.read_set_sha256 == q.read_set_sha256
           && r.driver_rows_bytes == q.driver_rows_bytes
           && r.read_set_count == q.read_set_count
-          // half two: every axis a reused compiler would have frozen
+          // half two: the five provenance axes recorded as different for this pair
           && r.tested_head != q.tested_head
           && r.seed_binary_sha256 != q.seed_binary_sha256
           && r.seed_build_slice_identity != q.seed_build_slice_identity
@@ -1730,8 +1728,12 @@ fn count_authorities_for(
 }
 
 // EVERY RECORD AT seq HAS EXACTLY ONE PREDECESSOR RECORD FOR THE SAME DECLARATION, AGREEING ON EVERY FIELD THE
-// TABLE CARRIES. Read off the records themselves: no constructor or locus literal appears here, so the check
-// survives a legitimate change of either value between two honest readings and still catches a silent one.
+// TABLE CARRIES -- constructor module path, constructor declaration name, constructor field and locus_class. This
+// is an EQUALITY requirement between the two readings: if either value legitimately changes from one reading to
+// the next, the null comparison fails, and it should, because the claim is precisely that nothing moved. What
+// makes it reusable is not leniency about values -- it is that the comparison reads the recorded values off the
+// two rows instead of hardcoding their names, so it does not have to be rewritten when a value legitimately
+// moves, and it cannot be satisfied by a stale literal.
 fn every_authority_has_matching_predecessor(
   all: List<MemberDiagnosticAuthority>,
   rows: List<MemberDiagnosticAuthority>,
