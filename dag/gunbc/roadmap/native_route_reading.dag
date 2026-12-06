@@ -203,7 +203,56 @@ data infer_facts_miss_constructor: DeclarationRef = decl_ref(module_path: "v2.co
 
 // THE LOG OF AUTHORSHIPS, APPENDED LIKE THE READINGS THEMSELF. Empty until a reading's artifacts support an
 // entry: it gains one entry per member whose diagnostic the run named, keyed by (reading_seq, declaration).
-data member_diagnostic_authorities: List<MemberDiagnosticAuthority> = []
+data member_diagnostic_authorities: List<MemberDiagnosticAuthority> = [
+  MemberDiagnosticAuthority {
+    reading_seq: 23,
+    declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 23,
+    declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 23,
+    declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 23,
+    declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 23,
+    declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 23,
+    declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+    constructor: infer_facts_miss_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 23,
+    declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 23,
+    declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+    constructor: infer_facts_miss_constructor,
+    locus_class: "node" as NonEmptyStr,
+  }
+]
 
 // ONE ROW = ONE EXECUTED RUN OF ONE LABEL ON THE NATIVE ROUTE. Every identity of the label appears in
 // `identities`; a member the driver never produced a row for appears with StageNotReached, because an
@@ -634,6 +683,17 @@ fn planning_standing_is_typed(node: NonEmptyStr, rows: List<NativeRouteReading>)
 // field carries NOT_RECORDED and no value is invented to fill it.
 
 data native_route_readings: List<NativeRouteReading> = [
+  // CORRECTION NOTE 2026-12-06, written while recording reading 23. NO FIELD BELOW IS EDITED: the fields are
+  // what that reading wrote and they stay as written. What is corrected is the CITATION. The run_dir this row
+  // names does not exist on the host -- carrier/n7-run-dir-check.py reports seq 1 and seq 6 as the only two
+  // rows whose directories were never created -- and this row's own fields_derived does not name the run
+  // directory among its derived fields, which is the tell: every row from seq 7 on names the artifacts it read,
+  // and these two cannot, because no directory existed to read from. The names follow the campaign's convention
+  // exactly (<date>-native-seven-at-<first 11 hex of the tested commit>), which is why a name check cannot find
+  // this and only an existence check can -- so the tool exists, and its output is quoted with the reading
+  // rather than paraphrased. Nothing about what was measured changes: these readings predate the rule that each
+  // run gets its own directory, and their values came from the run records. What was wrong was citing a
+  // directory as though it were there. The same finding applies to seq 6.
   NativeRouteReading {
     seq: 1,
     node: "native-seven" as NonEmptyStr,
@@ -1140,6 +1200,9 @@ data native_route_readings: List<NativeRouteReading> = [
     }
     ],
   },
+  // CORRECTION NOTE 2026-12-06: this row's run_dir is the second of the two pre-seq-7 citations that name a
+  // directory never created on the host; the full finding, and why only an existence check can see it, is in
+  // the note above seq 1. No field below is edited.
   NativeRouteReading {
     seq: 6,
     node: "native-seven" as NonEmptyStr,
@@ -3350,4 +3413,86 @@ data native_route_readings: List<NativeRouteReading> = [
     }
     ],
   }
+  NativeRouteReading {
+    seq: 23,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+    tested_head: "8a1eb7fa4e1f76b204d38f282a26a86a74f57b25",
+    tested_tree: "8a1eb7fa4e1f76b204d38f282a26a86a74f57b25",
+    base: "ed1d2767a287f92e9cc5992a10b42026cfef6d01",
+    tree_class: MainLineCommit,
+    seed_binary_sha256: "478fb77f30393225bf97fb46044743c2baa3d86c4d72c1ea6fd244c2aecb33ef" as SeedBinarySha256,
+    seed_build_slice_identity: "f0e4df403944e9c9d7fa265be4eefd6eef4195c1f7599fdbbb892a0e4f9e654c" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "c3c7f30aa8bc2c4b295053fb79b7ab71dde1e3033067a5b87e0aae0972135592" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "f99a6d9f1e4e67e16451a3f16465f30b9823a5ff9a30db0ae5335f1586bbfc0a" as EmittedCompilerSha256,
+    read_set_count: 168,
+    read_set_sha256: "4dc99a3e2937fbe2878e84ecebac03ab608ca99fdca129145fab7ad12253de2e" as ArtifactSha256,
+    driver_rows_sha256: "c9633a47bedb80ac4dbd73c48acfba5be2264cffda4f0ec24ca71dfa6d0f6018" as ArtifactSha256,
+    driver_rows_bytes: 17920,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host; memory.max read 2026-12-04T08:21Z; the same cgroup served every reading of this campaign" as NonEmptyStr,
+    rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
+    run_dir: "/session-home/n7-runs/2026-12-06-native-seven-at-8a1eb7fa4e1" as RunDirPath,
+    fields_derived: ["DERIVATION OF THE FOUR DIGESTS: one fresh seed build served as seed and native compiler, the two equal by construction on this route, both 478fb77f30393225bf97fb46044743c2baa3d86c4d72c1ea6fd244c2aecb33ef; the equality is read from the run, not assumed -- FIRE-META compiler_sha256 equals seed_sha256 equals host-facts.tsv preparation_seed_identity, and seed-sha256.txt hashes the same path FIRE-META names for compiler_sha256. emitted_closure_identity c3c7f30aa8bc2c4b295053fb79b7ab71dde1e3033067a5b87e0aae0972135592 and the emitted executable f99a6d9f1e4e67e16451a3f16465f30b9823a5ff9a30db0ae5335f1586bbfc0a come from host-facts.tsv (emitted_closure_identity, executable_identity); exit_status 0 and warning_count 0 are in that same file, which also records old_route_disposition withdrawn." as NonEmptyStr, "seed_build_slice_identity f0e4df403944e9c9d7fa265be4eefd6eef4195c1f7599fdbbb892a0e4f9e654c is read from native-run.err, the line: binary fresh against this checkout's build slice: /session-home/n7-runs/2026-12-06-native-seven-at-8a1eb7fa4e1/checkout/target/release/gunbc (sha256:f0e4df403944e9c9d7fa265be4eefd6eef4195c1f7599fdbbb892a0e4f9e654c). THE PATH ON THAT LINE IS THE CHECKOUT'S gunbc, NOT THE ARTIFACT THIS ROW DIGESTS: the sentence names the checkout's build slice, so its digest belongs in SeedBuildSliceIdentity and must never be conflated with seed_binary_sha256 (478fb77f30393225bf97fb46044743c2baa3d86c4d72c1ea6fd244c2aecb33ef), which is a different quantity measured from a different file. The witness commentary on seq 22 carries how that confusion arose and its correction." as NonEmptyStr, "base=the tested commit's first parent, measured with git rev-list --parents -n1 on the tested 40-hex in the shared repository (8a1eb7fa4e1f76b204d38f282a26a86a74f57b25 ed1d2767a287f92e9cc5992a10b42026cfef6d01), with FIRE-META agreeing; tested_tree carries the commit sha following the convention of rows 14 to 22 while the git TREE object 5a605ef3190224ab9e0ed60c45c50371868e60e1 -- from git rev-parse HEAD to its tree object, and equal to FIRE-META's tested_tree_object -- is named here rather than dropped into that field. tree_class from git merge-base --is-ancestor HEAD origin/main at record time, which holds, so this row is eligible to carry the node's standing." as NonEmptyStr, "read_set_count 168 and read_set_sha256 4dc99a3e2937fbe2878e84ecebac03ab608ca99fdca129145fab7ad12253de2e are the line count and sha256sum of this run's own n7-context-files.txt. That digest EQUALS seq 22's, and the equality is a fact about the run rather than a copied value: the read set is the set of PATHS the label's closure reads, and the tested PR rewrote six call sites in two existing files without adding or removing a file. What did change is recorded separately: driver_rows_sha256 c9633a47bedb80ac4dbd73c48acfba5be2264cffda4f0ec24ca71dfa6d0f6018 and driver_rows_bytes 17920 both differ from seq 22's (18346 bytes at fa1fd950cbf5)." as NonEmptyStr, "EVERY MEMBER CARRIES EXACTLY ONE DIAGNOSTIC AND ALL 8 SIT AT A NodeLocus, so first_refusal is Absent on all 8 BY MEASUREMENT, not by omission: LocatedRefusal requires a NonEmptyStr source AND a NonEmptyStr byte_range, this run located a node and not a position in a file, and inventing either would fabricate the very position this row exists to report as absent. The diagnostic count is asserted by the generator (it walks each verdict's NonEmptyDiagnostics head/tail and refuses on anything but one), not counted by eye. The locus fact itself is carried in member_diagnostic_authorities with locus_class node." as NonEmptyStr, "THE STANDING ANCHOR BECOMES NOT_RECORDED, which is a measurement and not a gap. Rows 19 to 22 stood on a located file refusal in dag:extdeps/uri_path.dag (byte ranges 7872..7877, 7926..7931, 694..698, 2250..2258); the tested PR rewrote the substring contains sites to the fully qualified std.algebra.string_contains call and NO located refusal remains in any of the 8 verdicts, the reason resolve_reason_unbound_symbol occurs nowhere on the run, and the terminal row's file_refusal_tally is 0 on every cause. What the record can answer with from here is the pair (constructing declaration, reason) per member, carried in member_diagnostic_authorities and pinned by a witness claim over this row, so the standing cannot drift onto an anchor nobody located." as NonEmptyStr, "AUTHORSHIP IS AN ATTRIBUTION MADE AT RECORD TIME FROM THE TESTED TREE; THE ARTIFACT CARRIES reason AND correction ONLY. Measured at 8a1eb7fa4e1f76b204d38f282a26a86a74f57b25: the 6 reasons eval_rejected_runtime_binding_lookup_miss (correction Unavailable(AmbiguousIntent)) are minted by eval_diagnostic at src/v2/compiler/eval.dag:817, and the call sites at :1145, :1163, :1202 and :1948 pass that exact reason to it. The 2 reasons infer_facts_lookup_miss (correction Unavailable(ExternalContractUnknown)) are minted by infer_facts_lookup_miss_diagnostic at src/v2/compiler/infer.dag:237 and CALLED BY EVAL at src/v2/compiler/eval.dag:844 inside inferred_facts_witness_for_eval. Authored in infer and raised during eval is why the stage field alone cannot decide whether inference completed, and it is the manager's gate (iv) of 2026-12-06." as NonEmptyStr, "LOCUS SHAPES, measured out of the diagnostics' node trees, because the shape is what says which item owns a stop: the 6 eval-side refusals sit on TypeNode with connective Atom and identity dag_token_string_literal, a token-level string literal; the 2 infer-facts refusals sit on a TypeNode Conj spine whose edge labels are fold_list_node_head and fold_list_node_tail and whose atoms in order spell a QUALIFIED VARIANT PATH -- v2.std.parse_refusal_reason.ParseRefusalReason.FnExpressionBodyMissingAfterEq for empty_eq_fn_decl_refuses_holds and the same path ending DataValueMissingAfterEq for empty_eq_data_decl_refuses_holds." as NonEmptyStr, "GATE (iv) AS COMPUTED FOR THIS ROW, by the carrier and not asserted here: reading_is_typed is FALSE. 6 members pass (rank above infer, credited, no infer-facts miss) and 2 do not, the 2 carrying the infer constructor, so the row is not EveryMemberTyped and the node's standing stays on the refused branch with stage word eval. ADMISSION IS A SEPARATE FACT and comes from the terminal row of driver-rows.jsonl: admitted False, advised_files 0, file_refusal_tally 0 on every cause, lane summary refused: positive_population_empty, required_native_pass_regressed, unattributed_exclusions_present. admitted and the tally are different quantities and neither is read from the other." as NonEmptyStr, "FIRST STOP CLASSIFIED AGAINST THE PREREQUISITES, by mechanism as measured: the 6 string-literal-token runtime-binding misses belong to literal-elaboration (typed prerequisite), on the evidence of the reason together with the locus atom identity dag_token_string_literal. The 2 infer-facts misses on qualified variant paths are ROUTED BY THE MANAGER (quiet-bear-113, 2026-12-06) to declaration-identity-switchover slice 1 (owner stern-ant-257, slice worker stern-bear-657); that is an attributed and dated decision, not a conclusion drawn here. The execution stage is eval and the diagnostic constructor is infer-owned. Constructor ownership alone does not determine which component requires repair, so nothing in this row excludes native-test-verdict-realization on that ground. native-seven-names-homed is no longer the first stop: no capitalized single-home head appears anywhere on this run and no resolve_reason_unbound_symbol remains. native-test-verdict-realization is not this row's stop on the measured fact that the lane produced stage-bearing verdicts with real diagnostics for all 8 members; whether those two members' repair belongs to that item or to the routed slice is not settled here." as NonEmptyStr, "PREDICTIONS WERE SEALED BEFORE THE COMMIT WAS NAMED: /session-home/n7-runs/carrier/r23-predictions.md, sha256 066e571427295507a982bf049679d243ce2b1dcf1859925fb09ef2a776b5487f. Adjudicated against this run: P1 and P2 MISS, the sealed text expected the campaign's located file refusal to persist in dag:extdeps/uri_path.dag and it appears in none of the 8 verdicts; P3 and P5 PASS VACUOUSLY, their antecedents (a List refusal, a located refusal) are absent, and a vacuous pass is not a confirmation so it is not booked as a success; P6 PASS on the read set, with the closure identity changed from seq 22. The tested revisions are nine commits apart; this comparison does not isolate #17509 as the cause of the closure identity change. Measured at the two tested commits: 1ba3ddd0a30 to 8a1eb7fa4e1 is 9 commits and 58 changed paths, so the closure difference is observed across nine changes rather than isolated to one; P8 PASS as sealed, the row count and identity set stayed at 8 and the byte size was deliberately not predicted (17920 against seq 22's 18346)." as NonEmptyStr, "EIGHT IDENTITIES, the same 8 declaration names as rows 19 to 22, taken from this run's own driver-rows.jsonl identity keys (module plus declaration) and not from a list carried over from a previous row; the order is the order the driver emitted them." as NonEmptyStr, "tree_class(git merge-base --is-ancestor vs origin/main, record time)" as NonEmptyStr],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    }
+    ],
+  },
 ]
