@@ -6,14 +6,14 @@ module test.claim.roadmap.roadmap_attempt_continuation_witness
 // completion; a completion spawns nothing). A witness that only asserts the positive arm passes when
 // the decision is wrong in the confusable direction -- the red control is what makes it discriminate.
 
-import std.types { Bool, String, Int, NonEmptyStr, EpochSecs }
+import std.types { Bool, String, Int, NonEmptyStr, EpochSecs, List }
 import gunbc.systemd_unit_invocation_liveness { DurableHoldHolderLiveness, HolderObservedDead, HolderLivenessUnobservable }
 import gunbc.roadmap.roadmap_model {  RoadmapNodeId }
 import gunbc.roadmap.roadmap_attempt_continuation {
   PriorExecutionObservation,
   WorktreeStanding, WorktreeStands, WorktreeReaped, WorktreeUnknown,
   ContinuationPlan, StartInitial, AlreadyRunning, Resume, NextAttempt, Restore, AlreadyComplete, Refuse, ReviewRetry, HoldUntil,
-  RefuseCause, RetryExhausted, RetryLedgerUnreadable, BranchAbsent, BranchUndetermined, WorktreeUnobserved, CaptureStoreUnreadable, CaptureOwed, SegmentDamaged,
+  RefuseCause, RetryExhausted, RetryLedgerUnreadable, BranchAbsent, BranchUndetermined, WorktreeUnobserved, CaptureStoreUnreadable, CaptureOwed, SegmentDamaged, RecoveryRecordMalformed, RecoveryRecordUnreadable,
   continuation_plan,
   OperatorWorkerGone, OperatorNotConfirmed, OperatorConfirmedGone,
   BranchStanding, BranchLive, BranchGone, BranchUnknown,
@@ -21,7 +21,7 @@ import gunbc.roadmap.roadmap_attempt_continuation {
 import gunbc.roadmap.roadmap_workflow_progress {
   AttemptWorktreePresent, AttemptWorktreeAbsent, AttemptWorktreeUnobserved,
 }
-import gunbc.harness.harness_session_recovery { SessionRecovery, SessionRecoveryNone, SessionRecoveryRequestPending, SessionRecoveryPending, SessionRecoveryMalformed, PendingUpstreamBusy }
+import gunbc.harness.harness_session_recovery { SessionRecovery, SessionRecoveryNone, SessionRecoveryRequestPending, SessionRecoveryPending, SessionRecoveryMalformed, SessionRecoveryUnreadable, PendingUpstreamBusy }
 import gunbc.roadmap.roadmap_submission {
   WorkerSubmission, SubmissionReady, SubmissionBlocked, SubmissionNeedsContext,
   SubmissionCapture, submission_digest, SubmissionCaptureRootBound,
@@ -29,13 +29,15 @@ import gunbc.roadmap.roadmap_submission {
   CaptureForHead, CaptureAbsent, CaptureUnreadable, CaptureNotAttempted,
 }
 import gunbc.roadmap.roadmap_workflow_stage {
-  WorkflowSegment, WorkflowSegmentKind, WorkflowSegmentState, VerificationWorkflowSegment, ReviewWorkflowSegment, GoalAuditWorkflowSegment,
+  WorkflowSegment, WorkflowSegmentKind, WorkflowSegmentState, VerificationWorkflowSegment, ReviewWorkflowSegment, GoalAuditWorkflowSegment, SubmissionWorkflowSegment,
   WorkflowSegmentFailed, WorkflowSegmentComplete, WorkflowSegmentPending,
   WorkflowSegmentActive, WorkflowSegmentRefused, WorkflowSegmentStopped,
 }
 
 import gunbc.roadmap.roadmap_refused_retry { RefusedRetryStanding, RefusedRetryOwed, RefusedRetryExhausted, RefusedRetryOperatorOnly, RefusedRetryUnreadable }
 import gunbc.roadmap.roadmap_session_placement { SessionWorkerOrdinals }
+import gunbc.roadmap.roadmap_belt_obligation { CaptureObligationStanding, CaptureObligationOutstanding, CaptureObligationNothingRan, CaptureObligationNotOutstanding, belt_capture_obligation_standing }
+import gunbc.roadmap.roadmap_provider_events { ProviderExecutionState, ProviderEventsRefused, ProviderCompleted, ProviderFailed }
 
 // Neutral host verdict: the host reported nothing decisive (unreadable manager/boot). This is NOT
 // evidence of death, so it keeps a not-terminal worker JOINED -- fail-closed.
@@ -59,6 +61,9 @@ fn pri(
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
     worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    // a terminal worker with no commit record for its head: the obligation pass owes its capture (consulted only on
+    // a CaptureNotAttempted capture)
+    capture_obligation: CaptureObligationOutstanding,
     verification: verification,
     review: review,
     goal_audit: goal_audit,
@@ -82,6 +87,7 @@ fn pri_reaped(branch_head: BranchStanding) -> PriorExecutionObservation {
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
     worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    capture_obligation: CaptureObligationNotOutstanding,
     verification: none,
     review: none,
     goal_audit: none,
@@ -100,6 +106,7 @@ fn pri_reaped_not_terminal(standing: WorktreeStanding) -> PriorExecutionObservat
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
     worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    capture_obligation: CaptureObligationNotOutstanding,
     verification: none,
     review: none,
     goal_audit: none,
@@ -220,6 +227,7 @@ test fn worker_not_terminal_joins_the_live_attempt_never_double() -> Bool {
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
     worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    capture_obligation: CaptureObligationNotOutstanding,
     verification: none,
     review: none,
     goal_audit: none,
@@ -301,6 +309,7 @@ fn pri_standing(recovery: SessionRecovery, now: EpochSecs) -> PriorExecutionObse
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
     worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [1] },
+    capture_obligation: CaptureObligationNotOutstanding,
     verification: none,
     review: none,
     goal_audit: none,
@@ -439,6 +448,7 @@ fn pri_reaped_ledger(
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
     worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    capture_obligation: CaptureObligationNotOutstanding,
     verification: verification,
     review: review,
     goal_audit: goal_audit,
@@ -544,6 +554,7 @@ fn pri_worktree_unknown() -> PriorExecutionObservation {
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
     worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    capture_obligation: CaptureObligationNotOutstanding,
     verification: none,
     review: none,
     goal_audit: none,
@@ -577,6 +588,7 @@ fn refused_with(retry: RefusedRetryStanding) -> PriorExecutionObservation {
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
     worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    capture_obligation: CaptureObligationNotOutstanding,
     verification: segment(kind: VerificationWorkflowSegment, state: WorkflowSegmentRefused, detail: "toolchain missing"),
     review: none,
     goal_audit: none,
@@ -598,6 +610,7 @@ fn review_refused_with(retry: RefusedRetryStanding) -> PriorExecutionObservation
     prior_run_host_liveness: holder_unobservable_for_test(),
     operator_worker_gone: OperatorNotConfirmed,
     worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable (verification green, review refused, recovery-none): the fresh-ordinal slot reading is not consulted, supplied as the honest observed-empty set
+    capture_obligation: CaptureObligationNotOutstanding,
     verification: segment(kind: VerificationWorkflowSegment, state: WorkflowSegmentComplete, detail: "verified"),
     review: segment(kind: ReviewWorkflowSegment, state: WorkflowSegmentRefused, detail: "minimize-redundancy: reviewer exited 218 without a verdict"),
     goal_audit: none,
@@ -698,6 +711,7 @@ fn pri_stands_live(liveness: DurableHoldHolderLiveness, operator: OperatorWorker
     prior_run_host_liveness: liveness,
     operator_worker_gone: operator,
     worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (reaped/unknown/recovery-none/joined); the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+    capture_obligation: CaptureObligationNotOutstanding,
     verification: none,
     review: none,
     goal_audit: none,
@@ -748,4 +762,84 @@ test fn operator_confirmed_gone_is_not_joined() -> Bool {
   // A human "worker is gone" disposition takes it down the ENDED path even when the host could not be read.
   (match p { NextAttempt { reason: _, from_branch: _ } => true, Resume { reason: _, attempt_key: _, ordinal: _, causes: _ } => true, _ => false })
     && !(match p { AlreadyRunning { reason: r, attempt_key: _ } => r.contains("is live") && r.contains("JOINED") _ => false })
+}
+
+// ── A WORKER THAT NEVER STARTED OWES NO CAPTURE ──────────────────────────────────────────────────────────────
+//
+// The lab, 2026-12-06: attempt a3b722c0019fd9e1's spawn was abandoned before its placement record was written,
+// so its worker unit never started and wrote no provider event. Its provider therefore never read terminal, the
+// obligation pass owed it no capture (belt_attempt_obligation_outstanding: steps []), and CONTINUE refused
+// CaptureOwed waiting for that capture -- forever. The continuation now folds the obligation authority's own
+// verdict (belt_capture_obligation_standing), computed here from the provider and segments the lab attempt
+// carried: no event and no process (the progress fold reads that as a refused stream, "provider process
+// absent"), its submission segment pending.
+fn never_started_provider() -> ProviderExecutionState {
+  ProviderEventsRefused { activity: "provider process absent", detail: "no retained provider pane and no terminal provider event" }
+}
+
+fn submission_pending() -> List<WorkflowSegment> {
+  [WorkflowSegment { kind: SubmissionWorkflowSegment, state: WorkflowSegmentPending, detail: "the worker has not reached a terminal state, so there is no submission to capture" }]
+}
+
+fn pri_unsettled(obligation: CaptureObligationStanding, recovery: SessionRecovery) -> PriorExecutionObservation {
+  PriorExecutionObservation {
+    attempt_key: "a1",
+    branch: "roadmap/n1/a1",
+    standing: WorktreeStands { path: "/wt", capture: CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" }, recovery: recovery },
+    worker_terminal: true,
+    prior_run_host_liveness: holder_unobservable_for_test(),
+    operator_worker_gone: OperatorNotConfirmed,
+    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [0] },
+    capture_obligation: obligation,
+    verification: none,
+    review: none,
+    goal_audit: none,
+    verification_retry: RefusedRetryOperatorOnly,
+    review_retry: RefusedRetryOperatorOnly,
+    now: none,
+  }
+}
+
+fn is_capture_owed(p: ContinuationPlan) -> Bool {
+  match p {
+    Refuse { cause: CaptureOwed { reason: _ }, reason: _ } => true
+    _ => false
+  }
+}
+
+// RED at fd6716e3124 (the decision read CaptureNotAttempted + no recovery record as owed on its own reading):
+// the never-started prior refused CaptureOwed. Now its CONTINUE starts a worker -- a new attempt from the branch
+// head, which holds only what dispatch put there -- exactly as a worker that handed in nothing does.
+test fn a_never_started_worker_owes_no_capture_and_its_continue_starts_a_worker() -> Bool {
+  let standing = belt_capture_obligation_standing(provider: never_started_provider(), segments: submission_pending(), worker_never_started: true)
+  let plan = continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: SessionRecoveryNone) })
+  (match standing { CaptureObligationNothingRan => true, _ => false })
+    && continued_on(plan: plan, pattern: "without handing in a candidate")
+    && !is_capture_owed(p: plan)
+}
+
+// THE POSITIVE CONTROL: a worker whose provider reached terminal with no commit record IS owed its capture, and
+// CONTINUE waits for it -- even if the placement read claimed it never started (a provider that reached terminal
+// ran). The same prior with a still-open provider and a started unit keeps its fail-closed refusal too.
+test fn a_worker_whose_provider_reached_terminal_still_owes_its_capture() -> Bool {
+  let completed = belt_capture_obligation_standing(provider: ProviderCompleted { activity: "Agent complete" }, segments: submission_pending(), worker_never_started: false)
+  let failed_but_unplaced = belt_capture_obligation_standing(provider: ProviderFailed { activity: "provider process exited", detail: "exit 1" }, segments: submission_pending(), worker_never_started: true)
+  let started_open = belt_capture_obligation_standing(provider: never_started_provider(), segments: submission_pending(), worker_never_started: false)
+  (match completed { CaptureObligationOutstanding => true, _ => false })
+    && (match failed_but_unplaced { CaptureObligationOutstanding => true, _ => false })
+    && (match started_open { CaptureObligationNotOutstanding => true, _ => false })
+    && is_capture_owed(p: continuation_plan(obs: Present { value: pri_unsettled(obligation: completed, recovery: SessionRecoveryNone) }))
+    && is_capture_owed(p: continuation_plan(obs: Present { value: pri_unsettled(obligation: failed_but_unplaced, recovery: SessionRecoveryNone) }))
+    && is_capture_owed(p: continuation_plan(obs: Present { value: pri_unsettled(obligation: started_open, recovery: SessionRecoveryNone) }))
+}
+
+// A MALFORMED OR UNREADABLE RECOVERY RECORD STILL REFUSES, never a start: even with nothing owed to capture, the
+// record that would say how the session ended could not be read. RED at fd6716e3124: the refusal was CaptureOwed,
+// a wait on a capture the obligation pass never runs, not the located recovery-record refusal.
+test fn a_never_started_worker_with_an_unreadable_recovery_record_stays_refused() -> Bool {
+  let standing = belt_capture_obligation_standing(provider: never_started_provider(), segments: submission_pending(), worker_never_started: true)
+  let malformed = continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: SessionRecoveryMalformed { mismatch: "bad line" }) })
+  let unreadable = continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: SessionRecoveryUnreadable { detail: "EIO" }) })
+  (match malformed { Refuse { cause: RecoveryRecordMalformed { mismatch: m }, reason: _ } => m == "bad line", _ => false })
+    && (match unreadable { Refuse { cause: RecoveryRecordUnreadable { detail: d }, reason: _ } => d == "EIO", _ => false })
 }
