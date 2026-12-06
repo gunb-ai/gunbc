@@ -1,5 +1,7 @@
 module test.claim.rung_drop_standing_partition_witness
 
+import std.types { NonEmptyStr }
+
 import gunbc.rung_drop {
   authored_prose_rung_drops,
   legacy_prose_identity_roster,
@@ -11,6 +13,7 @@ import gunbc.rung_drop {
 import gunbc.rung_drop.roster { rung_drop_roster }
 import gunbc.rung_drop.standing { standing_rung_drops }
 import gunbc.rung_drop.cited_symbol_census { cited_symbol_census }
+import gunbc.rung_drop.measurement_bankruptcy { measurement_bankruptcy }
 import gunbc.rung_drop.source_root_ingest_gate_rung_drop { source_root_ingest_gate_rung_drop }
 
 // THE DEFECT THIS WITNESS EXISTS FOR, stated as the state that must stay unwritable: DESIGN.md's
@@ -44,9 +47,18 @@ import gunbc.rung_drop.source_root_ingest_gate_rung_drop { source_root_ingest_ga
 // would need the coproduct -> Bool accessor gunbc.rung_drop deliberately does not carry. So the
 // witness names the retired row and asks where it appears: absent from the derived list, present
 // exactly once in the roster it was retired in place within.
+// EACH RETIRED ROW A ROADMAP NODE IS ACCEPTED ON IS NAMED HERE, because a join on one identity proves
+// nothing about another: with only cited_symbol_census named, re-marking measurement_bankruptcy alone as
+// Standing left this claim green (gunbc acceptance of debt-rung-drop-measurement-bankruptcy-retire was
+// revoked on exactly that, event 31c7f32b013751fd).
+fn retired_row_is_partitioned(identity: NonEmptyStr) -> Bool {
+  length(xs: filter(map(standing_rung_drops(), d => d.identity), i => i == identity)) == 0
+    && length(xs: filter(map(rung_drop_roster, d => d.identity), i => i == identity)) == 1
+}
+
 test fn standing_list_excludes_every_retired_drop() -> Bool {
-  length(xs: filter(map(standing_rung_drops(), d => d.identity), i => i == cited_symbol_census.identity)) == 0
-    && length(xs: filter(map(rung_drop_roster, d => d.identity), i => i == cited_symbol_census.identity)) == 1
+  retired_row_is_partitioned(identity: cited_symbol_census.identity)
+    && retired_row_is_partitioned(identity: measurement_bankruptcy.identity)
 }
 
 // THE PROSE ARM IS ENUMERATED, AND THIS IS THE PART OF THAT CLAIM A TEST CAN CARRY. A further prose

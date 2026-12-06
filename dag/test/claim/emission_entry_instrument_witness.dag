@@ -1,5 +1,70 @@
 module test.claim.emission_entry_instrument_witness
 
+import std.types { Bool, Int, String, List, CommitSha, NonEmptyStr }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.measure { ByteSize, byte_size, byte_size_count }
+import std.algebra { string_contains }
+import std.render_repeat_string_bootstrap { repeat_string }
+import extdeps.crypto.hash { sha256_digest }
+import extdeps.rust.cargo_diagnostic {
+  CargoDiagnosticScan,
+  CargoDiagnosticsRead,
+  CargoDiagnosticStreamEmpty,
+  cargo_scan_diagnostics,
+  cargo_diagnostic_scan_refusal_reason,
+  rustc_diagnostic_row
+}
+import gunbc.emit_diagnostic_observation {
+  CaptureExtent,
+  CompiledSummaryAnchor,
+  SeveritySummaryAnchor,
+  EmitDiagnosticRead,
+  EmitDiagnosticsRead,
+  EmitSummaryAbsent,
+  EmitSummaryUnreadable,
+  EmitAnchorDuplicated,
+  EmitScopeUnconfirmed,
+  EmitOutputTruncated,
+  FilesEmitted,
+  FilesNotWritten,
+  emitted_file_count_text,
+  read_emit_diagnostics,
+  emit_blocking_count,
+  emit_diagnostic_read_refusal_reason,
+  gunbc_diagnostic_row,
+  capture_overage_bytes
+}
+import gunbc.instruments.host_prelude {
+  WitnessBinRefusalReason,
+  WitnessBinArtifactAbsent,
+  WitnessBinBuildFailed
+}
+import gunbc.instruments.emission_entry_instrument {
+  EmissionMeasurement,
+  EmissionMeasurementSubject,
+  EmissionMeasured,
+  EmissionEmitRefused,
+  EmissionSubjectUnestablished,
+  EntryScope,
+  PrimaryRootScope,
+  RustRender,
+  DagRender,
+  WorkingTreeClean,
+  SeedLinkedAssembly,
+  StageBinaries,
+  ScopeEntry,
+  ScopeNamesNoEntry,
+  RustfmtParseObservation,
+  emission_compile_args,
+  emission_measurement_completed,
+  emission_report_text,
+  emission_scope_entry,
+  emission_scope_join_key,
+  emission_scope_label,
+  emission_stage_name,
+  emission_binaries_unestablished
+}
+
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // THE INSTRUMENT'S OWN EVIDENCE. Every claim here is a controlled fixture: the input stream and
