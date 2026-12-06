@@ -4,8 +4,8 @@ import std.types { Int, List, NonEmptyStr }
 import std.optional { Absent, Present }
 import std.measure { Hertz, Watt, celsius }
 import product.host_identity { HostIdentity, host_identity_eq }
-import extdeps.cpu.types { CpuModelCatalogRow }
-import extdeps.cpu.ampere { altra_max_m12830_catalog, altra_q8030_catalog }
+import extdeps.cpu.types { CpuModelCatalogRow, CpuUsagePower, cpu_model_catalog_row_eq }
+import extdeps.cpu.ampere { altra_max_m12830_catalog, altra_max_m12830_usage_power, altra_q8030_catalog }
 import extdeps.cpu.amd { epyc_7702p_catalog }
 import extdeps.cooling.types { CpuCoolerCatalogRow, CoolerPublishedResistanceCurve }
 import extdeps.cooling.dynatron { dynatron_w1_catalog, dynatron_a26_resistance_curve, dynatron_a38_resistance_curve }
@@ -20,6 +20,8 @@ import product.node_power_envelope {
   CpuPowerReading,
   CpuPowerRefused,
   CpuPowerScaledToClock,
+  CpuRatedUsageAtClockCeiling,
+  CpuRatedUsageWorkload,
   CpuUsageEvidenceForeign,
   cpu_power,
 }
@@ -58,25 +60,29 @@ import gunbc.fleet.cpu_freq_cap_boot_state {
 }
 
 // WHAT EACH HOST'S PROCESSOR PUTS INTO ITS COOLER AT ITS CLOCK CEILING, AND WHAT FAN SPEED THAT ASKS FOR
-// (operator 2026-12-06). Three facts meet here, each owned elsewhere: the processor and its design power
+// (operator 2026-12-06). Three facts meet here, each owned elsewhere: the processor and its power -- the rated
+// usage (sustained) power where the vendor publishes one, else the design power; see cpu_rated_usage_powers --
 // (extdeps.cpu), the ceiling the host's clock is held under (gunbc.fleet.cpu_freq_cap_boot_state), and the
 // cooler's heat-rejection law (product.cooler_heat_rejection over the cooler's extdeps row). This module owns
 // only which of each a host carries, and the fold that joins them.
 //
 // The answer comes as TWO requirements, from the two power figures product.node_power_envelope's clock law
-// gives: the BOUND (voltage held, the most a capped part can draw) and the EXPECTED figure. A fan curve that
-// must never let the processor past its target is sized on the bound; a reading on the host replaces both.
+// gives: the BOUND (voltage held, the most a capped part can draw) and the EXPECTED figure. Both are reported;
+// which one a policy selects on is the policy's call (the fleet's selects on the expected figure, operator
+// 2026-12-06), and a reading on the host replaces both.
 //
 // Its production consumer is the per-shape tier policy, gunbc.fleet.fleet_fan_tier_policy, which reads each host's
 // processor, cooler candidates and this target to turn a quiet fan speed into a clock ceiling, and whose duties the
 // ALTRAD8UD program (gunbc.bmc.altrad8ud_fan_program) now runs.
 
-// THE TEMPERATURES THE FLEET ASKS ITS COOLERS TO HOLD: air at 35 C reaching the cooler (the ambient Dynatron
-// measures its curves at, and a warm rack's inlet) and the processor held at 85 C, 15 C under the M128-30's
-// 100 C maximum continuous junction temperature. A POLICY FIGURE, chosen 2026-12-06 and tunable here: a lower
-// held_at asks more of every fan, a lower inlet (a cool room) asks less.
+// THE TEMPERATURES THE FLEET ASKS ITS COOLERS TO HOLD: air at 30 C reaching the cooler and the processor held at
+// 85 C, 15 C under the M128-30's 100 C maximum continuous junction temperature. The inlet is the operator's
+// (2026-12-06): the room sits at about 25 C, and 30 adds a margin for air warmed inside the chassis before it
+// reaches the cooler -- "you can be a bit conservative, this stuff is all conservative". It was 35 C (the ambient
+// Dynatron measures its curves at) for the first cut of this row the same day. A POLICY FIGURE, tunable here: a
+// lower held_at asks more of every fan, a lower inlet (a cool room) asks less.
 data fleet_cpu_heat_rejection_target: HeatRejectionTarget = HeatRejectionTarget {
-  inlet: celsius(count: 35),
+  inlet: celsius(count: 30),
   held_at: celsius(count: 85),
 }
 
@@ -183,16 +189,43 @@ fn host_clock_ceiling(host: HostIdentity) -> Hertz? {
   }
 }
 
-fn host_cpu_load(host: HostIdentity) -> CpuLoad {
-  match host_clock_ceiling(host: host) {
-    none => CpuDesignWorstCase
-    Present { value: c } => CpuDesignWorstCaseAtClockCeiling { ceiling: c }
+// THE SUSTAINED FIGURE A COOLER CARRIES, where the vendor publishes one (product.node_power_envelope: heat is
+// anchored on the rated usage power, a supply on the design power). One row per processor that has one; a
+// processor without a row -- the EPYC 7702P, whose TDP is already AMD's sustained figure, and the Q80-30, whose
+// usage power has not been read -- is anchored on its design power.
+data cpu_rated_usage_powers: List<CpuUsagePower> = [altra_max_m12830_usage_power]
+
+fn rated_usage_power_for(cpu: CpuModelCatalogRow) -> CpuUsagePower? {
+  filter(cpu_rated_usage_powers, u => cpu_model_catalog_row_eq(a: u.subject, b: cpu)).first()
+}
+
+// THE HEAT A PROCESSOR MAKES, every core loaded, at an optional clock ceiling.
+fn cpu_heat_load(cpu: CpuModelCatalogRow, ceiling: Hertz?) -> CpuLoad {
+  match rated_usage_power_for(cpu: cpu) {
+    Present { value: u } =>
+      match ceiling {
+        none => CpuRatedUsageWorkload { usage: u }
+        Present { value: c } => CpuRatedUsageAtClockCeiling { usage: u, ceiling: c }
+      }
+    Absent =>
+      match ceiling {
+        none => CpuDesignWorstCase
+        Present { value: c } => CpuDesignWorstCaseAtClockCeiling { ceiling: c }
+      }
   }
+}
+
+fn cpu_heat_at_clock(cpu: CpuModelCatalogRow, ceiling: Hertz) -> CpuPowerReading {
+  cpu_power(cpu: cpu, load: cpu_heat_load(cpu: cpu, ceiling: Present { value: ceiling }), cap: Absent)
+}
+
+fn host_cpu_load(host: HostIdentity, cpu: CpuModelCatalogRow) -> CpuLoad {
+  cpu_heat_load(cpu: cpu, ceiling: host_clock_ceiling(host: host))
 }
 
 type HostCpuHeat
   = HeatMeasuredAtCeiling { reading: CpuPackagePowerAtCeilingReading }
-  | HeatFromDesignPower { power: CpuPowerReading, bound: Watt, expected: Watt }
+  | HeatFromCatalogPower { power: CpuPowerReading, bound: Watt, expected: Watt }
 
 type HostHeatRejectionGap
   = ProcessorNotRead { read_obligation: NonEmptyStr }
@@ -215,12 +248,12 @@ fn reading_for_host(host: HostIdentity, readings: List<CpuPackagePowerAtCeilingR
   filter(readings, r => host_identity_eq(a: r.host, b: host)).first()
 }
 
-fn heat_from_design(host: HostIdentity, cpu: CpuModelCatalogRow) -> HostCpuHeat? {
-  let reading = cpu_power(cpu: cpu, load: host_cpu_load(host: host), cap: Absent)
+fn heat_from_catalog(host: HostIdentity, cpu: CpuModelCatalogRow) -> HostCpuHeat? {
+  let reading = cpu_power(cpu: cpu, load: host_cpu_load(host: host, cpu: cpu), cap: Absent)
   match reading {
-    CpuPowerDerived { watts: w, standing: _ } => Present { value: HeatFromDesignPower { power: reading, bound: w, expected: w } }
-    CpuPowerScaledToClock { bound: b, expected: x, ceiling: _, design_standing: _, law_standing: _ } =>
-      Present { value: HeatFromDesignPower { power: reading, bound: b, expected: x } }
+    CpuPowerDerived { watts: w, standing: _ } => Present { value: HeatFromCatalogPower { power: reading, bound: w, expected: w } }
+    CpuPowerScaledToClock { bound: b, expected: x, ceiling: _, anchor_standing: _, law_standing: _ } =>
+      Present { value: HeatFromCatalogPower { power: reading, bound: b, expected: x } }
     CpuPowerRefused { utilisation: _, read_obligation: _ } => none
     CpuUsageEvidenceForeign { cpu_model: _, usage_model: _ } => none
   }
@@ -229,14 +262,14 @@ fn heat_from_design(host: HostIdentity, cpu: CpuModelCatalogRow) -> HostCpuHeat?
 fn heat_bound(heat: HostCpuHeat) -> Watt {
   match heat {
     HeatMeasuredAtCeiling { reading: r } => r.package_power
-    HeatFromDesignPower { power: _, bound: b, expected: _ } => b
+    HeatFromCatalogPower { power: _, bound: b, expected: _ } => b
   }
 }
 
 fn heat_expected(heat: HostCpuHeat) -> Watt {
   match heat {
     HeatMeasuredAtCeiling { reading: r } => r.package_power
-    HeatFromDesignPower { power: _, bound: _, expected: x } => x
+    HeatFromCatalogPower { power: _, bound: _, expected: x } => x
   }
 }
 
@@ -312,10 +345,10 @@ fn host_heat_rejection(
     ProcessorKnown { cpu: cpu } => {
       let heat = match reading_for_host(host: subject.host, readings: readings) {
         Present { value: r } => Present { value: HeatMeasuredAtCeiling { reading: r } }
-        Absent => heat_from_design(host: subject.host, cpu: cpu)
+        Absent => heat_from_catalog(host: subject.host, cpu: cpu)
       }
       match heat {
-        none => HostHeatRejectionUnresolved { host: subject.host, gap: CpuPowerNotDerived { power: cpu_power(cpu: cpu, load: host_cpu_load(host: subject.host), cap: Absent) } }
+        none => HostHeatRejectionUnresolved { host: subject.host, gap: CpuPowerNotDerived { power: cpu_power(cpu: cpu, load: host_cpu_load(host: subject.host, cpu: cpu), cap: Absent) } }
         Present { value: h } => requirements_for(subject: subject, heat: h, target: target)
       }
     }

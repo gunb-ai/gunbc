@@ -19,14 +19,14 @@ import std.types { Bool, Int, NonEmptyStr }
 import std.optional { Absent, Present }
 import std.measure { hertz, millikelvin_per_watt_count, rpm_count, watt, watt_count }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.cpu.ampere { altra_max_m12830_catalog }
+import extdeps.cpu.ampere { altra_max_m12830_catalog, altra_max_m12830_usage_power }
 import extdeps.cpu.amd { epyc_7702p_catalog }
 import extdeps.cooling.dynatron {
   dynatron_w1_catalog, dynatron_a26_resistance_curve, dynatron_a38_resistance_curve, dynatron_a50_resistance_curve,
 }
 import extdeps.fans.dynatron { dynatron_df126025bu_pwmh_catalog }
 import product.node_power_envelope {
-  CpuDesignWorstCaseAtClockCeiling, CpuPowerDerived, CpuPowerScaledToClock, cpu_power,
+  CpuDesignWorstCaseAtClockCeiling, CpuPowerDerived, CpuPowerScaledToClock, CpuRatedUsageAtClockCeiling, CpuUsageEvidenceForeign, cpu_power,
 }
 import product.cooler_heat_rejection {
   BeyondConductionFloor, CoolerLawEstablished, CoolerLawRefused, CoolerLawResult, ExceedsFanMaximum,
@@ -37,10 +37,10 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_srv1, operator_host_srv3, operator_host_srv14, operator_host_srv15, operator_host_e2d4b7,
 }
 import gunbc.fleet.fleet_cpu_heat_rejection {
-  CoolerNotRated, CpuPackagePowerAtCeilingReading, HeatFromDesignPower, HeatMeasuredAtCeiling,
+  CoolerNotRated, CpuPackagePowerAtCeilingReading, HeatFromCatalogPower, HeatMeasuredAtCeiling,
   HostCpuHeatRejection, HostHeatRejectionDerived, HostHeatRejectionUnresolved, HostCpuCoolingSubject, ProcessorKnown, ProcessorNotRead,
   epyc_two_u_cooler_candidates, fleet_cpu_heat_rejection_target, host_heat_rejection, host_heat_rejection_on,
-  w1_law_source, CoolerInstalled,
+  w1_law_source, CoolerInstalled, cpu_heat_at_clock,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -52,8 +52,26 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 //   expected 250 (0.15 + 0.85 x (2000/3000)^3)        = 250 x 0.401852           = 100.46 -> 101 W
 test fn the_m128_30_at_two_gigahertz_is_bounded_at_192_and_expected_at_101() -> Bool {
   match cpu_power(cpu: altra_max_m12830_catalog, load: CpuDesignWorstCaseAtClockCeiling { ceiling: hertz(count: 2000000000) }, cap: Absent) {
-    CpuPowerScaledToClock { bound: b, expected: x, ceiling: _, design_standing: _, law_standing: _ } =>
+    CpuPowerScaledToClock { bound: b, expected: x, ceiling: _, anchor_standing: _, law_standing: _ } =>
       watt_count(w: b) == 192 && watt_count(w: x) == 101
+    _ => false
+  }
+}
+
+// THE TWO ANCHORS DIVERGE BY DESIGN: the same law over the M128-30 at 2.0 GHz answers 192 / 101 W from the
+// 250 W design power (what a supply is sized on) and 141 / 74 W from the 183 W rated usage power (what a cooler
+// carries). The usage anchor refuses a usage figure measured on a different processor.
+test fn the_heat_anchor_is_usage_power_and_the_supply_anchor_is_design_power() -> Bool {
+  match cpu_power(cpu: altra_max_m12830_catalog, load: CpuRatedUsageAtClockCeiling { usage: altra_max_m12830_usage_power, ceiling: hertz(count: 2000000000) }, cap: Absent) {
+    CpuPowerScaledToClock { bound: b, expected: x, ceiling: _, anchor_standing: _, law_standing: _ } =>
+      watt_count(w: b) == 141 && watt_count(w: x) == 74
+    _ => false
+  } && match cpu_power(cpu: epyc_7702p_catalog, load: CpuRatedUsageAtClockCeiling { usage: altra_max_m12830_usage_power, ceiling: hertz(count: 1500000000) }, cap: Absent) {
+    CpuUsageEvidenceForeign { cpu_model: _, usage_model: _ } => true
+    _ => false
+  } && match cpu_heat_at_clock(cpu: epyc_7702p_catalog, ceiling: hertz(count: 1500000000)) {
+    // No usage row: the design power anchors the heat. 200 x (0.15 + 0.85 x 0.421875) = 101.7 -> 102 W.
+    CpuPowerScaledToClock { bound: _, expected: x, ceiling: _, anchor_standing: _, law_standing: _ } => watt_count(w: x) == 102
     _ => false
   }
 }
@@ -121,10 +139,11 @@ fn w1_speed_for(heat: Int) -> Int {
   }
 }
 
-// At the fleet's 35 C inlet / 85 C target (50 K): 101 W allows 495 mK/W -> 2860000 / 495 = 5777.8 -> 5778 rpm;
-// 300 W allows 166 mK/W -> 17229 rpm, past the fan's 11000: the remedy is less heat, never a faster fan.
-test fn the_w1_needs_5778_rpm_for_101_watts_and_cannot_carry_300() -> Bool {
-  w1_speed_for(heat: 101) == 5778 && w1_speed_for(heat: 300) == 0 - 1
+// At the fleet's 30 C inlet / 85 C target (55 K): 101 W allows 544 mK/W -> 2860000 / 544 = 5257.4 -> 5258 rpm;
+// 300 W allows 183 mK/W -> 15629 rpm, past the fan's 11000: the remedy is less heat, never a faster fan. At the
+// first cut's 35 C inlet the same 101 W asked 5778 rpm, so this claim reds if the target row moves.
+test fn the_w1_needs_5258_rpm_for_101_watts_and_cannot_carry_300() -> Bool {
+  w1_speed_for(heat: 101) == 5258 && w1_speed_for(heat: 300) == 0 - 1
 }
 
 // ── the fold over a host ──────────────────────────────────────────────────────────────────────────────
@@ -137,10 +156,11 @@ fn derived_speeds_are(r: HostCpuHeatRejection, bound: Int, expected: Int) -> Boo
   }
 }
 
-// An EPYC 7702P at its design 200 W allows 250 mK/W. Under the A26 (a = 76, b = 744000): 744000 / 174 =
-// 4275.9 -> 4276 rpm. Under the A38 (a = 90, b = 616000): 616000 / 160 = 3850 rpm. The set must answer 4276
-// -- the A26's -- because the claim is that the answer holds whichever cooler is installed. A fold that picked
-// the better candidate answers 3850 and reds here.
+// An EPYC 7702P has no rated usage row (AMD's TDP is already its sustained figure), so its 200 W design power
+// is the heat; over 55 K it allows 275 mK/W. Under the A26 (a = 76, b = 744000): 744000 / 199 = 3738.7 -> 3739
+// rpm. Under the A38 (a = 90, b = 616000): 616000 / 185 = 3329.7 -> 3330 rpm. The set must answer 3739 -- the
+// A26's -- because the claim is that the answer holds whichever cooler is installed. A fold that picked the
+// better candidate answers 3330 and reds here.
 test fn a_candidate_set_is_answered_by_its_worse_member() -> Bool {
   let subject = HostCpuCoolingSubject {
     host: operator_host_e2d4b7,
@@ -148,11 +168,11 @@ test fn a_candidate_set_is_answered_by_its_worse_member() -> Bool {
     cooler: epyc_two_u_cooler_candidates,
     bound_on: "supplied" as NonEmptyStr,
   }
-  derived_speeds_are(r: host_heat_rejection(subject: subject, readings: [], target: fleet_cpu_heat_rejection_target), bound: 4276, expected: 4276)
+  derived_speeds_are(r: host_heat_rejection(subject: subject, readings: [], target: fleet_cpu_heat_rejection_target), bound: 3739, expected: 3739)
 }
 
-// A loaded reading at the ceiling replaces both figures: srv3 at a supplied 80 W allows 625 mK/W -> 2860000 /
-// 625 = 4576 rpm for bound and expectation alike, and the heat is the reading, not the law.
+// A loaded reading at the ceiling replaces both figures: srv3 at a supplied 80 W allows 687 mK/W -> 2860000 /
+// 687 = 4163.0 -> 4164 rpm for bound and expectation alike, and the heat is the reading, not the law.
 test fn a_reading_at_the_ceiling_replaces_the_law() -> Bool {
   let subject = HostCpuCoolingSubject {
     host: operator_host_srv3,
@@ -168,21 +188,23 @@ test fn a_reading_at_the_ceiling_replaces_the_law() -> Bool {
   }
   match host_heat_rejection(subject: subject, readings: [reading], target: fleet_cpu_heat_rejection_target) {
     HostHeatRejectionDerived { host: _, heat: HeatMeasuredAtCeiling { reading: _ }, bound_requirement: b, expected_requirement: x, candidate_count: _ } =>
-      speed_of(r: b) == 4576 && speed_of(r: x) == 4576
+      speed_of(r: b) == 4164 && speed_of(r: x) == 4164
     _ => false
   }
 }
 
 // ── the real fleet rows ───────────────────────────────────────────────────────────────────────────────
 
-// THE ROUTE, over the production rows. srv3's ceiling is read from its cap record (2.0 GHz, standing), so its
-// heat is the clock law's: bound 192 W -> 50000 / 192 = 260 mK/W -> 2860000 / 260 = 11000 rpm, exactly the
-// W1 fan's maximum; expected 101 W -> 5778 rpm. A route that skipped the ceiling would size on 250 W and answer
-// ExceedsFanMaximum for the bound.
-test fn srv3_is_answered_through_its_ceiling_and_the_w1_law() -> Bool {
+// THE ROUTE, over the production rows. srv3's ceiling is read from its cap record (2.0 GHz, standing), and its
+// heat is the clock law ANCHORED ON THE M128-30's RATED USAGE POWER (183 W), not its 250 W design power:
+// bound 183 x (0.30 + 0.70 x 2/3) = 140.3 -> 141 W -> 55000 / 141 = 390 mK/W -> 7334 rpm; expected
+// 183 x (0.15 + 0.85 x 8/27) = 73.5 -> 74 W -> 743 mK/W -> 3850 rpm. A route anchored on the design power reads
+// 192 / 101 W; one that skipped the ceiling reads 183 W unscaled. Both red here.
+test fn srv3_is_answered_through_its_ceiling_the_usage_anchor_and_the_w1_law() -> Bool {
   match host_heat_rejection_on(host: operator_host_srv3) {
-    Present { value: HostHeatRejectionDerived { host: _, heat: HeatFromDesignPower { power: CpuPowerScaledToClock { bound: _, expected: _, ceiling: _, design_standing: _, law_standing: _ }, bound: _, expected: _ }, bound_requirement: b, expected_requirement: x, candidate_count: n } } =>
-      speed_of(r: b) == 11000 && speed_of(r: x) == 5778 && n == 1
+    Present { value: HostHeatRejectionDerived { host: _, heat: HeatFromCatalogPower { power: CpuPowerScaledToClock { bound: pb, expected: px, ceiling: _, anchor_standing: _, law_standing: _ }, bound: _, expected: _ }, bound_requirement: b, expected_requirement: x, candidate_count: n } } =>
+      watt_count(w: pb) == 141 && watt_count(w: px) == 74
+        && speed_of(r: b) == 7334 && speed_of(r: x) == 3850 && n == 1
     _ => false
   }
 }
@@ -200,11 +222,12 @@ test fn an_unrated_cooler_and_an_unread_processor_refuse() -> Bool {
     })
 }
 
-// butch, uncapped, at the Q80-30's 161 W row: 50000 / 161 = 310 mK/W -> 2860000 / 310 = 9225.8 -> 9226 rpm,
-// bound and expected alike (no ceiling, so no law). This is the host the fan policy has to cap.
-test fn butch_uncapped_asks_the_w1_for_9226_rpm() -> Bool {
+// butch, uncapped, at the Q80-30's 161 W row (no usage row is published for it, so the design figure is the
+// heat): 55000 / 161 = 341 mK/W -> 2860000 / 341 = 8387.1 -> 8388 rpm, bound and expected alike (no ceiling, so
+// no law). This is the host the fan policy has to cap.
+test fn butch_uncapped_asks_the_w1_for_8388_rpm() -> Bool {
   match host_heat_rejection_on(host: operator_host_srv14) {
-    Present { value: r } => derived_speeds_are(r: r, bound: 9226, expected: 9226)
+    Present { value: r } => derived_speeds_are(r: r, bound: 8388, expected: 8388)
     Absent => false
   }
 }
