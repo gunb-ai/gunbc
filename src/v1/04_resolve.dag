@@ -41,7 +41,7 @@ import v1.std.core { Unmarked,
   CardOptional, no_span,
   unit_type, string_type,
   default_ident_span, kernel_span, node_name_span, intern,
-  qualified_last_segment, resolved_node_is_kernel_identity_for_name
+  qualified_last_segment, resolved_node_is_kernel_identity_for_name, resolved_reference_is_kernel_name
 }
 
 import v1.compiler.infer_types {
@@ -329,7 +329,7 @@ fn preserve_nominal_brand_on_resolve(
   if brand_name != "" && brand_name != authored_name_at(source_indices: source_indices, node: structural)
     && !is_declared_container_alias_spelling(name: brand_name)
     && (!is_transparent_primitive_alias_rhs(structural: structural, source_indices: source_indices)
-      || resolved_node_is_kernel_identity_for_name(node: brand_decl, name: qualified_last_segment(name: brand_name))) {
+      || resolved_reference_is_kernel_name(node: brand_decl, name: qualified_last_segment(name: brand_name))) {
     with_authored_identity(identity: identity, structural: structural)
   } else { preserve_outer_optional_cardinality(outer: identity, inner: structural) }
 }
@@ -395,7 +395,7 @@ fn expand_nominal_alias_rhs_by_name(n: Node, env: TypeEnv, module_name: String) 
       if brand != "" && brand != authored_name_at(source_indices: source_indices, node: structural)
         && !is_declared_container_alias_spelling(name: brand)
         && (!is_transparent_primitive_alias_rhs(structural: structural, source_indices: source_indices)
-          || resolved_node_is_kernel_identity_for_name(node: resolved, name: qualified_last_segment(name: brand))) {
+          || resolved_reference_is_kernel_name(node: resolved, name: qualified_last_segment(name: brand))) {
         with_authored_identity(identity: n, structural: structural)
       } else if resolved.connective == NoConnective && resolved.children |> count == 0 && resolved.inferred != none {
         match resolved.inferred {
@@ -868,7 +868,7 @@ fn resolve_node_bounded(n: Node, env: TypeEnv, module_name: String, depth: Int, 
           let measure_refusal = if masked
             && type_ref_hit_ne_bind_measure_active()
             && is_kernel_type(name: type_name) == false
-            && resolved_node_is_kernel_identity_for_name(node: n, name: qualified_last_segment(name: type_name)) == false {
+            && resolved_reference_is_kernel_name(node: final_resolved, name: qualified_last_segment(name: type_name)) == false {
             match type_ref_measure_binding_authority(env: env, name: type_name) {
               TypeRefMeasureBound => []
               TypeRefMeasureUnbound => [make_error_node(diagnostic: bare_name_miss_diagnostic(env: env, name: type_name, span: n.span), module_name: module_name)]

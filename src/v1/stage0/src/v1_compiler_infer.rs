@@ -467,9 +467,10 @@ pub use crate::v1_std_core::{
     node_name_span, none_type, param_node_default_value, param_node_name_at, param_node_type_expr,
     preserve_outer_optional_cardinality, qualified_last_segment, record_lit_expr_optional,
     record_lit_named_field_value_optional, record_lit_type_name_at,
-    resolved_node_is_kernel_identity_for_name, resource_use_name_at, resource_use_resource,
-    return_value, service_config_field_for_property_name, service_config_field_property_name,
-    slice_base, slice_end, slice_start, string_type, symbol_type, type_name_compatible,
+    resolved_node_is_kernel_identity_for_name, resolved_reference_is_kernel_name,
+    resource_use_name_at, resource_use_resource, return_value,
+    service_config_field_for_property_name, service_config_field_property_name, slice_base,
+    slice_end, slice_start, string_type, symbol_type, type_name_compatible,
     type_reference_provenance, type_variable_binder_name, unaryop_operand,
     undeclared_transport_node, unit_type, variant_node_fields, with_optional_cardinality,
     with_required_cardinality, AdmitCallersEntry, CallSemantics, CallTargetIdentity, Cardinality,
@@ -6509,7 +6510,7 @@ pub fn equality_argument_by_target(n: Rc<Node>, scope: Rc<InferScope>, depth: i6
                                                     __all
                                                 }
                                             } else {
-                                                if crate::v1_std_core::resolved_node_is_kernel_identity_for_name(peeled.clone(), crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(source_indices.clone(), peeled.clone()))) {
+                                                if crate::v1_std_core::resolved_reference_is_kernel_name(peeled.clone(), crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(source_indices.clone(), peeled.clone()))) {
                                         equality_arguments_by_target(peeled.children.clone(), scope.clone(), v1_rt::int_add(depth.clone(), 1))
                                     } else {
                                         match v1_rt::map_get(&equality_extensional_container_rows(), crate::v1_std_core::qualified_last_segment(crate::v1_std_core::authored_name_at(source_indices.clone(), peeled.clone()))) {
