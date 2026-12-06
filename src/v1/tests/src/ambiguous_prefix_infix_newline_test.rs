@@ -35,14 +35,13 @@ fn explicit_subtraction_and_unary_statement_keep_their_values() {
         "an infix '-' placed before the newline must still evaluate as subtraction"
     );
 
-    // The parenthesized unary line sits in FINAL position, directly after the `let` line, so the
-    // newline adjacency the test is about is preserved: `(-1)` is still the line that follows
-    // `let a = 10`, without its value being silently dropped by the value-disposition rule. Fusion
-    // with the `let` line would yield 10(-1) (a call error) or 10 - 1; neither is Int(-1), so a
-    // passing Int(-1) witnesses the non-fused newline boundary. (The v1 checker has no active
-    // unused-named-binding refusal, so the unread `a` is admitted; if that ever changes, use a
-    // form that both keeps the adjacency and reads `a`.)
-    let explicit_unary = "module explicit_unary\nfn f() -> Int {\n  let a = 10\n  (-1)\n}\n";
+    // The parenthesized unary line sits in FINAL position, directly after a line ending in `10`,
+    // so the newline adjacency the test is about is preserved: `(-1)` is still the line that
+    // follows `... 10`, without its value being silently dropped by the value-disposition rule.
+    // The binding is `_` (not a name), so the same ruling's "named binding must be read or be `_`"
+    // clause is met too. Fusion with the line above would yield 10(-1) (a call error) or 10 - 1;
+    // neither is Int(-1), so a passing Int(-1) witnesses the non-fused newline boundary.
+    let explicit_unary = "module explicit_unary\nfn f() -> Int {\n  let _ = 10\n  (-1)\n}\n";
     assert!(
         matches!(evaluate("explicit_unary.dag", explicit_unary), Value::Int(-1)),
         "a parenthesized unary-negation statement in final position, directly after a `let` line, must not fuse with that line: it must not become 10(-1) or 10 - 1"
