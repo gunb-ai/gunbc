@@ -57,7 +57,7 @@ import gunbc.compute.work_provider_local {
   compute_output_capture_step, compute_return_outputs_over_readings,
   compute_capture_verdict_continue, capture_verdict_over_no_outputs
 }
-import v2.std.fn_index { FnArrowDecl, call_reachable_decls_from_root, fn_arrow_decl_facts_live }
+import v2.std.fn_index { FnArrowDecl }
 
 // ── supplied readings ──────────────────────────────────────────────────────────────────────────
 //
@@ -255,58 +255,4 @@ test fn no_declared_outputs_is_the_empty_return_never_a_refusal() -> Bool {
 // A positive control comes first: the walk must reach the deepest leaf at all, so no empty walk
 // passes any of this.
 
-data compute_pool_roots: List<String> = ["dag/gunbc/compute"]
 data provider_module: String = "gunbc.compute.work_provider_local"
-
-fn reached_names_from(entry: String) -> List<String> {
-  let reach = call_reachable_decls_from_root(
-    entry_module: provider_module,
-    fn_name: entry,
-    terminal_callee_symbols: [],
-    closure_modules: [provider_module],
-    decls: fn_arrow_decl_facts_live(pool_roots: compute_pool_roots, pool_files: [])
-  )
-  list_map(xs: reach.reached, f: fn(d) { d.qualified_name })
-}
-
-fn reached_contains(entry: String, fn_name: String) -> Bool {
-  any(xs: reached_names_from(entry: entry), predicate: fn(q) { q == join([provider_module, ".", fn_name], "") })
-}
-
-// POSITIVE CONTROL: the walk reaches the deepest leaf from the route, so every row below excludes a
-// REACHABLE thing from a non-empty walk.
-test fn the_capture_route_reaches_the_capture_step_through_production() -> Bool {
-  reached_contains(entry: "compute_spawn_and_collect", fn_name: "compute_output_capture_step")
-}
-
-// ONE ANSWER, FROM THE STEP: compute_return_outputs -- the one capture name, called by every
-// capture call site including compute_spawn_and_collect -- reaches the step. RED if production
-// forks its own copy of the decision, or answers without asking the step.
-test fn production_reaches_the_same_capture_fold() -> Bool {
-  reached_contains(entry: "compute_return_outputs", fn_name: "compute_output_capture_step")
-}
-
-// PRODUCTION RUNS THE TESTED CONTINUATION, NOT A COPY OF IT: the route reaches the continuation,
-// and the continuation reaches the step. If the route ever inlines its own verdict, this edge
-// changes and this row goes red -- and every behavior row above stops describing production.
-test fn the_capture_runs_through_the_shared_continuation() -> Bool {
-  reached_contains(entry: "compute_spawn_and_collect", fn_name: "compute_return_outputs")
-    && reached_contains(entry: "compute_return_outputs", fn_name: "compute_capture_verdict_continue")
-    && reached_contains(entry: "compute_capture_verdict_continue", fn_name: "compute_output_capture_step")
-}
-
-// THE EFFECTS ARE REACHED ONLY FROM THE CONTINUATION'S SUCCESS ARM: production reaches the
-// effectful readings producer, and that producer is what runs the executions. If a fold-side
-// stop-test reappeared beside the continuation, the producer would hang off it instead, and the
-// shape these rows pin (route -> continuation -> step, with the producer under the route) breaks.
-test fn the_producer_of_readings_is_what_production_runs() -> Bool {
-  reached_contains(entry: "compute_return_outputs", fn_name: "compute_capture_readings_of_output")
-    && reached_contains(entry: "compute_capture_readings_of_output", fn_name: "compute_exec")
-}
-
-// THE FOLD IS THE CONTINUATION, NOT A SECOND RULE: the hermetic fold reaches the continuation (and
-// through it the step) -- so the list rule cannot fork into two copies, one of them untested.
-test fn the_readings_fold_shares_the_continuation_with_production() -> Bool {
-  reached_contains(entry: "compute_return_outputs_over_readings", fn_name: "compute_capture_verdict_continue")
-    && reached_contains(entry: "compute_return_outputs_over_readings", fn_name: "compute_output_capture_step")
-}

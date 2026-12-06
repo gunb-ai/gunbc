@@ -6,14 +6,13 @@ module test.claim.recurring_failure_mode_citation_sightings_witness
 // referent lies OUTSIDE the text being checked. Four such referents exist here. (1) The failure-mode
 // population, which `gunbc.recurring_failure_mode.roster` derives from the row files themselves, so a row
 // whose declared identity does not match the file that declares it is absent from it. (2) The witness-deferral
-// freeze ledger, which is what actually decides whether the citation resolver runs on any cadence. (3) The
+// freeze ledger, cited by the row as a read authority. (3) The
 // shape of the tokens a run receipt carries: a short commit tree and a sha256 digest have lengths and an
 // alphabet, and those are properties of those encodings, not of this file. (4) The row's own typed fields,
 // read against each other -- its rung standing, its evidence references.
 //
 // ONE MORE REFERENT, ADDED WITH THE RESTORED-INSTRUMENT RECORD (gunbc#16641 landed): the PAIR of run records
-// the row now carries. Their entry path and function grain are joined against the freeze ledger like the first
-// record's, and the pair claim checks that both records name one entry, one binary and two different trees --
+// the row now carries. The pair claim checks that both records name one entry, one binary and two different trees --
 // which is what makes the before/after a one-line difference rather than two unrelated measurements. Be clear
 // about what that pair claim cannot do: it cannot tell whether either run happened, and it cannot tell whether
 // the trees named are real. It refuses drift between the two records only; the runs themselves live in logs.
@@ -24,8 +23,9 @@ module test.claim.recurring_failure_mode_citation_sightings_witness
 // over the receipt that holds them would notice an edit and would not notice an error, so no such claim is
 // filed. If a future pass can resolve a `DeclarationRef` at construction -- the disposition roster plus the
 // refusal gunbc#15273 extends toward -- then the citations themselves become referents and this entry gains
-// claims over them; until then the honest guard is the freeze ledger, which says the resolver is parked.
-import std.algebra { count_equal, fold_list, length, list_append }
+// claims over them. The run records are no longer joined to the freeze ledger: the resolver's live-corpus fns
+// were deleted with the host declaration-fact readers (2026-12-04), so the records are history of that entry.
+import std.algebra { count_equal, fold_list, length }
 import v2.std.text { string_all_chars_in }
 import std.decl_ref { DeclarationRef }
 import gunbc.recurring_failure_mode {
@@ -43,7 +43,6 @@ import gunbc.recurring_failure_mode.declaration_reference_cites_a_declaration_no
   declaration_reference_cites_a_declaration_nothing_resolved_restored_run,
 }
 import gunbc.recurring_failure_mode.roster { recurring_failure_mode_roster }
-import gunbc.witness.witness_deferral_freeze { frozen_path_deferrals }
 
 fn identity_is_in_the_derived_roster(identity: String) -> Bool {
   fold_list(
@@ -54,17 +53,6 @@ fn identity_is_in_the_derived_roster(identity: String) -> Bool {
 }
 
 fn strings_match(left: String, right: String) -> Bool { left == right }
-
-// The freeze ledger's own record for an entry file: the union of the function lists it carries under that
-// exact path. Empty means no freeze carries that path, which is a different fact from "frozen".
-fn frozen_functions_for(entry_file: String) -> List<String> {
-  fold_list(
-    xs: frozen_path_deferrals,
-    empty: [],
-    cons: (acc, deferral) =>
-      if deferral.entry == entry_file { list_append(left: acc, right: deferral.functions) } else { acc },
-  )
-}
 
 fn count_equal_to(items: List<String>, item: String) -> Int {
   count_equal(xs: items, item: item, eq: strings_match)
@@ -154,40 +142,6 @@ test fn the_row_is_still_below_its_ceiling() -> Bool {
   }
 }
 
-// The sighting says the resolver is parked; the freeze ledger is what makes that true, and this reads it back
-// at the grain the ledger keeps -- entry path, then function names.
-test fn the_frozen_run_sighting_names_an_entry_the_freeze_actually_carries() -> Bool {
-  length(
-    xs: frozen_functions_for(entry_file: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.entry_file),
-  ) > 0
-}
-
-test fn the_frozen_run_sighting_claims_exactly_the_functions_the_freeze_lists() -> Bool {
-  lists_agree(
-    left: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.functions,
-    right: frozen_functions_for(entry_file: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.entry_file),
-  )
-}
-
-// DISCRIMINATING PAIR against a claim that drifts from the ledger: a function the freeze does not list for
-// that entry refuses the comparison, so the carrier cannot grow a parked function of its own.
-test fn a_function_the_freeze_does_not_list_refuses_that_sighting() -> Bool {
-  let invented = [
-    "decl_ref_resolves_node_kind_authority",
-    "decl_ref_resolves_decl_ref_constructor",
-    "decl_ref_refuses_module_absent",
-    "decl_ref_refuses_declaration_absent",
-    "decl_ref_refuses_ambiguous_binding",
-    "decl_ref_refuses_named_field_absent",
-    "decl_ref_refuses_a_name_that_was_never_written",
-  ]
-  lists_agree(
-    left: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.functions,
-    right: frozen_functions_for(entry_file: "dag/test/claim/long/decl_ref_resolution_witness.dag"),
-  )
-    && !(lists_agree(left: invented, right: frozen_functions_for(entry_file: "dag/test/claim/long/decl_ref_resolution_witness.dag")))
-}
-
 test fn the_pinned_tree_and_digest_have_the_shapes_they_claim() -> Bool {
   is_short_tree_token(text_token: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.tree)
     && is_sha256_digest(digest: declaration_reference_cites_a_declaration_nothing_resolved_frozen_run.binary_digest)
@@ -240,26 +194,6 @@ test fn the_row_does_not_cite_an_authority_it_once_invented() -> Bool {
     module_path: "gunbc.hostname_allocation",
     decl_name: "allocate_unique_hostname",
   ))
-}
-
-// THE AFTER SIDE OF THE INSTRUMENT FACT (gunbc#16641 landed: one import added to the parked entry). Same
-// referent as the frozen pair above -- the freeze ledger, not this file -- and the same both-directions join.
-test fn the_restored_run_sighting_claims_exactly_the_functions_the_freeze_lists() -> Bool {
-  lists_agree(
-    left: declaration_reference_cites_a_declaration_nothing_resolved_restored_run.functions,
-    right: frozen_functions_for(entry_file: declaration_reference_cites_a_declaration_nothing_resolved_restored_run.entry_file),
-  )
-}
-
-// DISCRIMINATING PAIR on that join, written as data rather than by editing the ledger: an entry path no
-// deferral carries has an empty function list, so the same carrier joined against it must refuse. Without
-// this, a join over an empty right-hand side would pass and the claim above would mean nothing.
-test fn a_run_record_for_an_entry_no_deferral_carries_refuses_the_join() -> Bool {
-  frozen_functions_for(entry_file: "dag/test/claim/long/an_entry_no_freeze_names.dag") == []
-    && !(lists_agree(
-      left: declaration_reference_cites_a_declaration_nothing_resolved_restored_run.functions,
-      right: frozen_functions_for(entry_file: "dag/test/claim/long/an_entry_no_freeze_names.dag"),
-    ))
 }
 
 // THE PAIR RELATION between the two run records: before and after must describe one instrument, measured by

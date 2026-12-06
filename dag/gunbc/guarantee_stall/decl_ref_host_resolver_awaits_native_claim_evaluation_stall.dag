@@ -18,6 +18,10 @@ import gunbc.rung_climb { AwaitsOneGrounding, GroundingUndeclared }
 // at a binding position. The host's Ambiguous RED (decl_ref_refuses_ambiguous_binding) stays enrolled
 // as the permanent control when the host module is retired (gunbc.design_argument::guarantee_ladder (dissolution on climb)).
 //
+// THE LIVE ARM IS GONE (2026-12-04): the host resolver's corpus read (resolve_declaration_ref_live over
+// decl_facts_at) was deleted with the interpreter back doors, so the consumers below resolve over
+// declaration facts they are handed and none reads the corpus.
+//
 // WHAT EXISTS: v2.compiler.live_resolution_context, the native live-tree ResolutionContext, consumed
 // today by v2.test.claim.decl_ref_resolution_native_witness.
 //
@@ -33,14 +37,11 @@ data decl_ref_host_resolver_awaits_native_claim_evaluation_stall: GuaranteeStall
   population: BoundedPopulation {
     members: [
       "dag/gunbc/dissolution_observation",
-      "dag/gunbc/doc_graph_roots",
-      "dag/test/claim/decl_ref_keyed_read_agreement_witness",
       "dag/test/claim/documentary_refs_witness",
       "dag/test/claim/long/carrier_reference_integrity_witness",
       "dag/test/claim/long/decl_ref_resolution_witness",
+      "dag/test/claim/long/dp_m3_subject_ref_resolution_witness",
       "dag/test/claim/long/v1_complexity_capability_census_resolution (reads rel_path)",
-      "dag/test/claim/never_eliminator_witness",
-      "src/v2/lens/common/outside_modeled_guarantee_join",
     ]
   },
   next_rung_trigger: climbs_when(capability: "a claim evaluated by the seed (or by the native route that replaces it) can call v2.std.decl_ref_resolution with a ResolutionContext, and DeclarationIdentity carries the rel_path and kind the host identity carries, SUFFICIENT FOR every module above resolves its DeclarationRef citations through v2.std.decl_ref_resolution (including its Contested arm), observed as the importers of v2.std.decl_ref_resolution_host being empty, so the host module is deleted with its Ambiguous control kept enrolled")

@@ -1,21 +1,58 @@
 module test.claim.design_ruling_roster_witness
 
-import std.types { Bool, List, String }
-import v2.std.decl_index { DeclFact, DataItem, decl_facts }
+// EVERY DECLARED RULING IS ROSTERED, ported onto the parser.
+// gunbc.design_ruling declares one `data <name>: DesignRuling` row per ruling and lists them again
+// in design_rulings(); the document, the citation resolver and the ruling view read only the list,
+// so a declared row missing from it is silently uncited. The language has no declaration
+// enumeration inside a function, so the list cannot be derived; the witness on main read the
+// declaration CENSUS (`v1.interpreter.decl_facts` over the whole pool) to find the rows. That
+// whole-pool scan is cut by gunbc/roadmap/roadmap_authority.dag (item
+// `interpreter-file-lookups-read-through-the-parser`, intention
+// `gunbc.plans.interpreter_back_doors`); the question is a single-file question -- the rows and
+// the roster both live in gunbc.design_ruling -- so it moves to `v2.compiler.module_file_read`,
+// which reads that ONE file through the real parser. The roster is the module's own
+// `design_rulings()`; the roster's completeness against the whole corpus stays a whole-corpus
+// question owned by the layer-1 reflection roster items, not re-implemented here.
+//
+// WHY THIS SHAPE AND NOT A NAME FILTER. Every module-level VALUE in this AST lowers to an `Arrow`
+// (`v2.compiler.lexical_scope`: a value is named exactly when its declaration is an Arrow), so a
+// `data` row and an `fn` are both value-naming Arrows and `declaration_names_value` cannot tell
+// them apart. The data rows are the CONSTANT MEMBERS: `v2.std.node_query
+// arrow_constant_member_codomain` is Present exactly on a constant-member Arrow -- the lowering
+// that realizes `data X: T = ...` marks its Arrow with `ConstantMemberEdge` -- and Absent on a
+// computed `fn`. That exported reader, not a re-derived arrow encoding (gunbc#12625 owns the one
+// Arrow encoding), is what selects the `data _: DesignRuling` rows from the value bindings of the
+// one parsed file.
+
+import std.types { String, List, Bool }
+import std.optional { Absent, Optional, Present }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node { Node, symbol_lexeme }
+import v2.std.node_query { arrow_constant_member_codomain }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import gunbc.design_ruling { DesignRuling, design_rulings }
 
-// EVERY DECLARED RULING IS ROSTERED. gunbc.design_ruling declares one `data <name>: DesignRuling`
-// row per ruling and lists them again in design_rulings(); the document, the citation resolver and
-// the ruling view read only the list, so a declared row missing from it is silently uncited. The
-// language has no declaration enumeration inside a function, so the list cannot be derived; this
-// reads the declaration census (the live pool, not a planted copy) and joins it to the roster.
+fn is_constant_member(arrow: Node) -> Bool {
+  match arrow_constant_member_codomain(arrow: arrow) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+// The names of gunbc.design_ruling's `data _: DesignRuling` rows, read from the ONE parsed file by
+// keeping the value bindings whose Arrow is a constant member. An unreadable home or a refused
+// grammar yields no names, so the roster claim below refuses rather than passing vacuously.
 fn declared_ruling_names() -> List<String> {
-  map(
-    filter(xs: decl_facts(pool_roots: ["dag"]), predicate: fn(f) {
-      f.kind == DataItem && starts_with(s: f.qualified_name, prefix: "gunbc.design_ruling.")
-    }),
-    f => f.name,
-  )
+  match dag_prepared_grammar() {
+    Accepted { value: prepared } =>
+      match home_module_read(home: "gunbc.design_ruling", prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleParsed { bindings: bs } =>
+          map(filter(xs: bs, predicate: fn(b) { is_constant_member(arrow: b.declaration) }), b => symbol_lexeme(sym: b.name))
+        HomeModuleUnread { home: _, cause: _ } => []
+      }
+    Rejected { diagnostics: _ } => []
+  }
 }
 
 fn rostered_ruling_names(rulings: List<DesignRuling>) -> List<String> {
@@ -36,7 +73,7 @@ test fn design_ruling_every_declared_ruling_is_rostered() -> Bool {
   length(xs: unrostered_ruling_names()) == 0
 }
 
-// Control: the census is non-empty and sees the real rows, and a roster missing one name is caught.
+// Control: the read is non-empty and sees the real rows, and a roster missing one name is caught.
 test fn design_ruling_roster_control_detects_a_missing_row() -> Bool {
   let declared = declared_ruling_names()
   let short = filter(xs: rostered_ruling_names(rulings: design_rulings()), predicate: fn(n) { n != "executed_red_control_names_its_failing_commit" })

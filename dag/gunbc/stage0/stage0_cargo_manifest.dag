@@ -1,12 +1,145 @@
 module gunbc.stage0.stage0_cargo_manifest
 
-import std.types { List, String }
+import std.types { List, String, Bool, Int }
+import std.algebra { trim, string_contains }
+import std.optional { Optional, Present, Absent }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
-// Cargo [[bin]] targets are NOT hand-listed here. stage0_cargo_toml_repo_path names the manifest file and CargoManifestBinParse owns the typed parser boundary. The temporary host parser returns authored relative path facts only; gunbc.stage0.stage0_rust_host_observation owns repository-path normalization and the join to revision-addressed Git facts. CargoBin is a source role, never a maintenance disposition.
+// Cargo [[bin]] targets are NOT hand-listed here. stage0_cargo_toml_repo_path names the manifest file and CargoManifestBinParse owns the typed parser boundary. parse_stage0_cargo_manifest_bins returns authored relative path facts only; gunbc.stage0.stage0_rust_host_observation owns repository-path normalization and the join to revision-addressed Git facts. CargoBin is a source role, never a maintenance disposition.
 type CargoManifestBinParse
   = CargoManifestBinsParsed { authored_relative_paths: List<String> }
   | CargoManifestBinsParseRefused { detail: String }
+
+// THE [[bin]] PATHS OF A CARGO MANIFEST, read line by line over the subset of TOML a [[bin]] table is
+// written in. A `[[bin]]` header opens a table and any other `[` header closes it; blank and `#` lines
+// carry nothing; inside a table every line is `key = value`, and `path` must be a one-line basic string
+// with no escape. A table with no path, a path given twice or in another form, a header line that
+// mentions `bin` but is not exactly `[[bin]]`, a `bin` key in the root table, or a line inside a table
+// that is not `key = value` REFUSES, naming its line. Lines in other tables are not read, so this
+// reader judges only the bin tables, never the rest of the manifest.
+type CargoBinScan {
+  in_root: Bool
+  open: Bool
+  path: Optional<String>
+  paths: List<String>
+  refusal: Optional<String>
+  line_no: Int
+}
+
+fn parse_stage0_cargo_manifest_bins(manifest: String) -> CargoManifestBinParse {
+  let scanned = fold(
+    split(s: manifest, delimiter: "\n"),
+    init: CargoBinScan { in_root: true, open: false, path: Absent, paths: [] as List<String>, refusal: Absent, line_no: 0 },
+    f: (st, line) => cargo_bin_scan_line(st: st, line: trim(line))
+  )
+  let closed = cargo_bin_close(st: scanned)
+  match closed.refusal {
+    Present { value: why } => CargoManifestBinsParseRefused { detail: why }
+    Absent => CargoManifestBinsParsed { authored_relative_paths: closed.paths }
+  }
+}
+
+fn cargo_bin_scan_line(st: CargoBinScan, line: String) -> CargoBinScan {
+  match st.refusal {
+    Present { value: _ } => st
+    Absent => cargo_bin_read_line(
+      st: CargoBinScan { in_root: st.in_root, open: st.open, path: st.path, paths: st.paths, refusal: Absent, line_no: st.line_no + 1 },
+      line: line
+    )
+  }
+}
+
+fn cargo_bin_refuse(st: CargoBinScan, why: String) -> CargoBinScan {
+  CargoBinScan {
+    in_root: st.in_root, open: st.open, path: st.path, paths: st.paths,
+    refusal: Present { value: join(["Cargo manifest line ", to_string(value: st.line_no), ": ", why], "") },
+    line_no: st.line_no
+  }
+}
+
+fn cargo_bin_read_line(st: CargoBinScan, line: String) -> CargoBinScan {
+  if line == "" || starts_with(s: line, prefix: "#") {
+    st
+  } else if line == "[[bin]]" {
+    cargo_bin_open(st: cargo_bin_close(st: st))
+  } else if starts_with(s: line, prefix: "[") {
+    if string_contains(s: line, pattern: "bin") {
+      cargo_bin_refuse(st: st, why: "a header that names bin is read only in the form [[bin]]")
+    } else {
+      cargo_bin_leave(st: cargo_bin_close(st: st))
+    }
+  } else if st.open {
+    cargo_bin_member(st: st, line: line)
+  } else if st.in_root && (starts_with(s: line, prefix: "bin ") || starts_with(s: line, prefix: "bin=") || starts_with(s: line, prefix: "bin.")) {
+    cargo_bin_refuse(st: st, why: "a bin key in the root table is read only as [[bin]] tables")
+  } else {
+    st
+  }
+}
+
+fn cargo_bin_open(st: CargoBinScan) -> CargoBinScan {
+  match st.refusal {
+    Present { value: _ } => st
+    Absent => CargoBinScan { in_root: false, open: true, path: Absent, paths: st.paths, refusal: Absent, line_no: st.line_no }
+  }
+}
+
+fn cargo_bin_leave(st: CargoBinScan) -> CargoBinScan {
+  CargoBinScan { in_root: false, open: false, path: Absent, paths: st.paths, refusal: st.refusal, line_no: st.line_no }
+}
+
+fn cargo_bin_close(st: CargoBinScan) -> CargoBinScan {
+  if !st.open {
+    st
+  } else {
+    match st.refusal {
+      Present { value: _ } => st
+      Absent =>
+        match st.path {
+          Absent => cargo_bin_refuse(st: st, why: "[[bin]] table missing path")
+          Present { value: p } =>
+            CargoBinScan { in_root: false, open: false, path: Absent, paths: concat(st.paths, [p]), refusal: Absent, line_no: st.line_no }
+        }
+    }
+  }
+}
+
+fn cargo_bin_member(st: CargoBinScan, line: String) -> CargoBinScan {
+  match split(s: line, delimiter: "=") {
+    Empty => cargo_bin_refuse(st: st, why: "a line inside a [[bin]] table is not key = value")
+    Cons { head: key, tail: rest } =>
+      match rest {
+        Empty => cargo_bin_refuse(st: st, why: "a line inside a [[bin]] table is not key = value")
+        Cons { head: _, tail: _ } =>
+          if trim(key) != "path" {
+            st
+          } else {
+            match st.path {
+              Present { value: _ } => cargo_bin_refuse(st: st, why: "[[bin]] table names path twice")
+              Absent =>
+                match cargo_bin_basic_string(value: trim(join(rest, "="))) {
+                  Absent => cargo_bin_refuse(st: st, why: "[[bin]] path value must be a one-line TOML basic string with no escape")
+                  Present { value: p } =>
+                    CargoBinScan { in_root: false, open: true, path: Present { value: p }, paths: st.paths, refusal: Absent, line_no: st.line_no }
+                }
+            }
+          }
+      }
+  }
+}
+
+// `"text"` with nothing after it but an optional `#` comment, and no `"` or `\` inside.
+fn cargo_bin_basic_string(value: String) -> Optional<String> {
+  match split(s: value, delimiter: "\"") {
+    Cons { head: before, tail: Cons { head: inner, tail: Cons { head: after, tail: Empty } } } =>
+      if before == "" && !string_contains(s: inner, pattern: "\\") && (trim(after) == "" || starts_with(s: trim(after), prefix: "#")) {
+        Present { value: inner }
+      } else {
+        Absent
+      }
+    _ => Absent
+  }
+}
 
 data stage0_cargo_toml_repo_path: String = "src/v1/stage0/Cargo.toml"
 
