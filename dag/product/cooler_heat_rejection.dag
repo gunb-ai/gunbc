@@ -1,0 +1,338 @@
+module product.cooler_heat_rejection
+
+import std.types { Bool, Int, List, NonEmptyStr }
+import std.optional { Absent, Present }
+import std.nat { Nat, Zero, nat_ceil_div_by_succ, nat_saturating_sub }
+import std.checked_arithmetic { checked_int_to_nat }
+import std.measure {
+  Celsius,
+  MillikelvinPerWatt,
+  RevolutionsPerMinute,
+  Watt,
+  celsius_count,
+  millikelvin_per_watt,
+  millikelvin_per_watt_count,
+  rpm,
+  rpm_count,
+  watt_count,
+}
+import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
+import extdeps.cooling.types { CpuCoolerCatalogRow, CoolerPublishedResistanceCurve, CoolerResistancePoint }
+import extdeps.fans.types { FanCatalogRow, FanMaximumSpeedKnown, FanMaximumSpeedUnpublished, fan_max_speed }
+
+// HOW MUCH HEAT A COOLER SHEDS AT A FAN SPEED, as a law the repository owns (operator 2026-12-06: the same
+// treatment as fan noise -- a conservative general estimate, replaced by specific numbers where they exist).
+//
+// A cooler holds its base at (inlet + R * P): R is its thermal resistance in kelvin per watt, P the heat it
+// carries. R has two parts in series. Conduction through the base, heat pipes and fins does not care how fast
+// the fan turns; convection off the fins does, and its film coefficient rises with the air speed through
+// them, which a fan sets in proportion to its rpm. So
+//
+//   R(n) = a + b / n          a: conduction floor,  b / n: convective term at fan speed n.
+//
+// Physically the convective term goes as 1 / n^k with k between 0.5 and 0.8 for fin-channel flow. Writing it
+// with k = 1 makes it fall FASTER above the published points and RISE faster below them, so below a sheet's
+// slowest point -- where a quiet fleet actually runs -- the law over-states R, which is the conservative
+// direction. (It is also linear in 1 / n, which integer arithmetic can invert; there is no log builtin.)
+//
+// THE TWO WAYS TO GET a AND b, and they are not one claim with two precisions:
+//   - FittedToPublishedCurve: the vendor printed R at two or more speeds (Dynatron's A26, A38, A50). a and b
+//     come through the slowest and the fastest point, and then the whole line is RAISED by the largest amount
+//     any published point sits above it, so the law is never below a number the vendor printed.
+//   - DerivedFromRatedPowerOnly: the vendor printed only "supports P_r watts" (the W1). That rating is read as
+//     the cooler holding an ASSUMED rise at full fan speed, all of it convective (a = 0), so
+//     R(n) = (rise / P_r) * n_max / n. Treating the whole resistance as convective is the conservative reading:
+//     a real conduction floor would make the cooler better at low speed, not worse.
+// A curve of fewer than two points, a fan with no published maximum, or a curve that does not fall with speed
+// fixes neither a nor b, and the law refuses rather than borrowing another cooler's.
+
+// The rise a rated-power-only cooler is read as holding at its rating: the M128-30's maximum continuous
+// junction temperature (100 C, extdeps.cpu.ampere ampere_altra_max_m12830_thermal_limits) over a 35 C inlet --
+// 35 C being the ambient Dynatron states for the curves it does print. A larger assumed rise makes the cooler
+// look WORSE, which is the direction a bet should lean.
+data rated_power_only_assumed_rise_kelvin: Nat = 65
+
+data rated_power_only_law_standing: CitedFigureStanding = TranscribedUncited {
+  read_obligation: "the cooler's thermal resistance at one or more fan speeds (a vendor curve, or a host reading: base or package temperature minus inlet, over package power, at a known fan speed) -- either replaces the rated-power reading with a fitted law" as NonEmptyStr,
+}
+
+type CoolerLawEvidence
+  = FittedToPublishedCurve {
+      curve_standing: CitedFigureStanding
+      slowest_point: CoolerResistancePoint
+      fastest_point: CoolerResistancePoint
+      // How far the base was raised so no published point sits above the line, in mK/W. Zero when the two
+      // end points already bound every middle one.
+      raised_by: MillikelvinPerWatt
+    }
+  | DerivedFromRatedPowerOnly {
+      rated_power: Watt
+      assumed_rise_kelvin: Nat
+      standing: CitedFigureStanding
+    }
+
+type CoolerResistanceLaw {
+  cooler_model: NonEmptyStr
+  fan_model: NonEmptyStr
+  // a, in millikelvin per watt.
+  conduction_floor: MillikelvinPerWatt
+  // b, in millikelvin per watt times rpm: the convective term at fan speed n is b / n.
+  convective_coefficient: Nat
+  fan_floor: RevolutionsPerMinute
+  fan_maximum: RevolutionsPerMinute
+  evidence: CoolerLawEvidence
+}
+
+type CoolerLawRefusal
+  = CurveHasTooFewPoints { cooler_model: NonEmptyStr, point_count: Int }
+  | CurveDoesNotFallWithSpeed { cooler_model: NonEmptyStr }
+  | FanMaximumUnpublished { fan_model: NonEmptyStr }
+
+type CoolerLawResult
+  = CoolerLawEstablished { law: CoolerResistanceLaw }
+  | CoolerLawRefused { cause: CoolerLawRefusal }
+
+// The fan's slowest published operating speed: the floor below which a PWM duty does not take it. Read off
+// the fan row's published points (the lowest speed printed), never invented.
+fn fan_slowest_published_speed(fan: FanCatalogRow) -> RevolutionsPerMinute? {
+  match fan.published_points.first() {
+    Absent => Absent
+    Present { value: first } =>
+      Present {
+        value: fold(
+          fan.published_points,
+          init: first.speed,
+          f: (acc, point) => if rpm_count(point.speed) < rpm_count(acc) { point.speed } else { acc },
+        ),
+      }
+  }
+}
+
+fn slowest_point(points: List<CoolerResistancePoint>) -> CoolerResistancePoint? {
+  match points.first() {
+    Absent => Absent
+    Present { value: first } =>
+      Present {
+        value: fold(points, init: first, f: (acc, p) => if rpm_count(p.fan_speed) < rpm_count(acc.fan_speed) { p } else { acc }),
+      }
+  }
+}
+
+fn fastest_point(points: List<CoolerResistancePoint>) -> CoolerResistancePoint? {
+  match points.first() {
+    Absent => Absent
+    Present { value: first } =>
+      Present {
+        value: fold(points, init: first, f: (acc, p) => if rpm_count(p.fan_speed) > rpm_count(acc.fan_speed) { p } else { acc }),
+      }
+  }
+}
+
+// b / n rounded UP: a resistance is never under-stated by the rounding.
+fn convective_term(coefficient: Nat, speed: Nat) -> Nat {
+  nat_ceil_div_by_succ(a: coefficient, divisor_prev: nat_saturating_sub(a: speed, b: 1))
+}
+
+fn law_from_curve(curve: CoolerPublishedResistanceCurve) -> CoolerLawResult {
+  match fan_max_speed(row: curve.fan) {
+    FanMaximumSpeedUnpublished => CoolerLawRefused { cause: FanMaximumUnpublished { fan_model: curve.fan.model } }
+    FanMaximumSpeedKnown { speed: fan_maximum } =>
+      if count(curve.points) < 2 {
+        CoolerLawRefused { cause: CurveHasTooFewPoints { cooler_model: curve.cooler.model, point_count: count(curve.points) } }
+      } else {
+        match slowest_point(points: curve.points) {
+          none => CoolerLawRefused { cause: CurveHasTooFewPoints { cooler_model: curve.cooler.model, point_count: 0 } }
+          Present { value: slow } =>
+            match fastest_point(points: curve.points) {
+              none => CoolerLawRefused { cause: CurveHasTooFewPoints { cooler_model: curve.cooler.model, point_count: 0 } }
+              Present { value: fast } =>
+                law_through(curve: curve, slow: slow, fast: fast, fan_maximum: fan_maximum)
+            }
+        }
+      }
+  }
+}
+
+// Through the slowest and fastest points: b = (R_s - R_f) n_s n_f / (n_f - n_s), a = R_f - b / n_f. Both are
+// rounded so the line sits at or above the two points (b up, a's subtraction taken against b / n_f rounded
+// down). Then the base is raised by the largest excess of any published point over the line.
+fn law_through(
+  curve: CoolerPublishedResistanceCurve,
+  slow: CoolerResistancePoint,
+  fast: CoolerResistancePoint,
+  fan_maximum: RevolutionsPerMinute,
+) -> CoolerLawResult {
+  let rs = millikelvin_per_watt_count(r: slow.resistance)
+  let rf = millikelvin_per_watt_count(r: fast.resistance)
+  let ns = rpm_count(slow.fan_speed)
+  let nf = rpm_count(fast.fan_speed)
+  if rs <= rf || nf <= ns {
+    CoolerLawRefused { cause: CurveDoesNotFallWithSpeed { cooler_model: curve.cooler.model } }
+  } else {
+    let coefficient = nat_ceil_div_by_succ(
+      a: nat_saturating_sub(a: rs, b: rf) * ns * nf,
+      divisor_prev: nat_saturating_sub(a: nat_saturating_sub(a: nf, b: ns), b: 1),
+    )
+    let floor_before = nat_saturating_sub(a: rf, b: coefficient / nf)
+    let raise = fold(
+      curve.points,
+      init: Zero,
+      f: (acc, p) => {
+        let predicted = floor_before + convective_term(coefficient: coefficient, speed: rpm_count(p.fan_speed))
+        let excess = nat_saturating_sub(a: millikelvin_per_watt_count(r: p.resistance), b: predicted)
+        if excess > acc { excess } else { acc }
+      },
+    )
+    CoolerLawEstablished {
+      law: CoolerResistanceLaw {
+        cooler_model: curve.cooler.model,
+        fan_model: curve.fan.model,
+        conduction_floor: millikelvin_per_watt(count: floor_before + raise),
+        convective_coefficient: coefficient,
+        fan_floor: match fan_slowest_published_speed(fan: curve.fan) {
+          none => rpm(1)
+          Present { value } => value
+        },
+        fan_maximum: fan_maximum,
+        evidence: FittedToPublishedCurve {
+          curve_standing: curve.standing,
+          slowest_point: slow,
+          fastest_point: fast,
+          raised_by: millikelvin_per_watt(count: raise),
+        },
+      },
+    }
+  }
+}
+
+// R_full = rise / P_r at full fan speed, rounded UP to the mK/W; b = R_full * n_max; a = 0.
+fn law_from_rated_power(cooler: CpuCoolerCatalogRow, fan: FanCatalogRow) -> CoolerLawResult {
+  match fan_max_speed(row: fan) {
+    FanMaximumSpeedUnpublished => CoolerLawRefused { cause: FanMaximumUnpublished { fan_model: fan.model } }
+    FanMaximumSpeedKnown { speed: fan_maximum } => {
+      let rated = watt_count(w: cooler.max_design_power)
+      let full_speed_resistance = nat_ceil_div_by_succ(
+        a: rated_power_only_assumed_rise_kelvin * 1000,
+        divisor_prev: nat_saturating_sub(a: rated, b: 1),
+      )
+      CoolerLawEstablished {
+        law: CoolerResistanceLaw {
+          cooler_model: cooler.model,
+          fan_model: fan.model,
+          conduction_floor: millikelvin_per_watt(count: 0),
+          convective_coefficient: full_speed_resistance * rpm_count(fan_maximum),
+          fan_floor: match fan_slowest_published_speed(fan: fan) {
+            none => rpm(1)
+            Present { value } => value
+          },
+          fan_maximum: fan_maximum,
+          evidence: DerivedFromRatedPowerOnly {
+            rated_power: cooler.max_design_power,
+            assumed_rise_kelvin: rated_power_only_assumed_rise_kelvin,
+            standing: rated_power_only_law_standing,
+          },
+        },
+      }
+    }
+  }
+}
+
+// THE TEMPERATURES THE FAN IS ASKED TO HOLD: the air reaching the cooler and the temperature the processor is
+// to be held at. Their difference is the rise the cooler may spend. It is a policy input (gunbc.fleet owns the
+// fleet's row), not a fact about any cooler.
+type HeatRejectionTarget {
+  inlet: Celsius
+  held_at: Celsius
+}
+
+type RequiredCoolerFanSpeed
+  // The law needs this speed, between the fan's floor and its maximum.
+  = RequiredFanSpeed { speed: RevolutionsPerMinute }
+  // The law needs less than the fan's slowest published speed; the fan cannot turn slower under PWM, so the
+  // floor holds the target with margin.
+  | SatisfiedAtFanFloor { floor: RevolutionsPerMinute, required: RevolutionsPerMinute }
+  // The heat needs more than the fan's maximum: no fan speed holds the target, and the remedy is less heat (a
+  // clock or power cap), never a faster fan.
+  | ExceedsFanMaximum { required: RevolutionsPerMinute, maximum: RevolutionsPerMinute }
+  // The allowed resistance is at or below the conduction floor: even infinite airflow cannot hold the target.
+  | BeyondConductionFloor { allowed: MillikelvinPerWatt, conduction_floor: MillikelvinPerWatt }
+  // The target allows no rise at all (held_at at or below inlet), or the heat is zero; neither is a fan question.
+  | TargetAllowsNoRise { inlet: Celsius, held_at: Celsius }
+
+// Allowed R = rise * 1000 / P, rounded DOWN (a smaller allowance asks more of the fan). Required n =
+// b / (allowed - a), rounded UP.
+fn required_fan_speed(law: CoolerResistanceLaw, heat: Watt, target: HeatRejectionTarget) -> RequiredCoolerFanSpeed {
+  match checked_int_to_nat(n: celsius_count(c: target.held_at) - celsius_count(c: target.inlet)) {
+    none => TargetAllowsNoRise { inlet: target.inlet, held_at: target.held_at }
+    Present { value: rise } => required_fan_speed_for_rise(law: law, heat: heat, rise: rise, target: target)
+  }
+}
+
+fn required_fan_speed_for_rise(
+  law: CoolerResistanceLaw,
+  heat: Watt,
+  rise: Nat,
+  target: HeatRejectionTarget,
+) -> RequiredCoolerFanSpeed {
+  let p = watt_count(w: heat)
+  if rise == 0 {
+    TargetAllowsNoRise { inlet: target.inlet, held_at: target.held_at }
+  } else if p == 0 {
+    SatisfiedAtFanFloor { floor: law.fan_floor, required: rpm(0) }
+  } else {
+    let allowed = (rise * 1000) / p
+    let floor = millikelvin_per_watt_count(r: law.conduction_floor)
+    if allowed <= floor {
+      BeyondConductionFloor { allowed: millikelvin_per_watt(count: allowed), conduction_floor: law.conduction_floor }
+    } else {
+      let required = nat_ceil_div_by_succ(
+        a: law.convective_coefficient,
+        divisor_prev: nat_saturating_sub(a: nat_saturating_sub(a: allowed, b: floor), b: 1),
+      )
+      if required > rpm_count(law.fan_maximum) {
+        ExceedsFanMaximum { required: rpm(required), maximum: law.fan_maximum }
+      } else if required < rpm_count(law.fan_floor) {
+        SatisfiedAtFanFloor { floor: law.fan_floor, required: rpm(required) }
+      } else {
+        RequiredFanSpeed { speed: rpm(required) }
+      }
+    }
+  }
+}
+
+// THE WORSE OF TWO REQUIREMENTS, for a host whose cooler is one of several candidates: the answer must hold
+// whichever is installed. A requirement no fan can meet outranks one a fan can; between two speeds the faster
+// one governs; between two floors the faster floor. Different fans' rpm are compared as rpm, which is the
+// conservative reading for the speed asked of the controller -- what that speed SOUNDS like is the fan's
+// row's question, and the fan policy asks it of every candidate.
+fn requirement_rank(r: RequiredCoolerFanSpeed) -> Nat {
+  match r {
+    SatisfiedAtFanFloor { floor: _, required: _ } => 1
+    RequiredFanSpeed { speed: _ } => 2
+    ExceedsFanMaximum { required: _, maximum: _ } => 3
+    BeyondConductionFloor { allowed: _, conduction_floor: _ } => 4
+    TargetAllowsNoRise { inlet: _, held_at: _ } => 5
+  }
+}
+
+fn requirement_speed(r: RequiredCoolerFanSpeed) -> Nat {
+  match r {
+    SatisfiedAtFanFloor { floor: f, required: _ } => rpm_count(f)
+    RequiredFanSpeed { speed: s } => rpm_count(s)
+    ExceedsFanMaximum { required: q, maximum: _ } => rpm_count(q)
+    BeyondConductionFloor { allowed: _, conduction_floor: _ } => 0
+    TargetAllowsNoRise { inlet: _, held_at: _ } => 0
+  }
+}
+
+fn worse_requirement(a: RequiredCoolerFanSpeed, b: RequiredCoolerFanSpeed) -> RequiredCoolerFanSpeed {
+  let ra = requirement_rank(r: a)
+  let rb = requirement_rank(r: b)
+  if ra != rb {
+    if ra > rb { a } else { b }
+  } else if requirement_speed(r: b) > requirement_speed(r: a) {
+    b
+  } else {
+    a
+  }
+}

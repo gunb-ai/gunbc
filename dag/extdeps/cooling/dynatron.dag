@@ -3,9 +3,11 @@ module extdeps.cooling.dynatron
 import extdeps.boards.asrock_rack { asrock_altrad8ud_board_authority }
 import std.types { NonEmptyStr, List }
 import std.nat { Nat }
-import std.measure { Micrometer, micrometer, watt, rack_unit, Gram, gram, Percent, percent, RevolutionsPerMinute, rpm, MillilitrePerSecond, millilitre_per_second }
+import std.measure { Micrometer, micrometer, watt, rack_unit, Gram, gram, Percent, percent, RevolutionsPerMinute, rpm, MillilitrePerSecond, millilitre_per_second, celsius, millikelvin_per_watt }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
-import extdeps.cooling.types { CpuCoolerCatalogRow }
+import extdeps.cooling.types { CpuCoolerCatalogRow, CoolerPublishedResistanceCurve, CoolerResistancePoint, CoolerAmbientStated, CoolerAmbientUnstated }
+import extdeps.cpu.amd { amd_socket_sp3 }
+import extdeps.fans.dynatron { dynatron_df126025bu_pwmh_catalog, dynatron_df126025bh_pwm_catalog, dynatron_df128038bx_pwmg_catalog, dynatron_a26_sheet_authority }
 import extdeps.cpu.types {
   SocketedLandGrid, CpuSocket, LandGridArray }
 import extdeps.vendor.dynatron { dynatron }
@@ -77,3 +79,101 @@ data dynatron_w1_fan_duty_points_standing: CitedFigureStanding = CitedToAuthorit
 
 // First-party page read 2026-10-04; mass tolerance is not zero.
 data dynatron_w1_mass_tolerance: Gram = gram(count:10)
+
+// ---------------------------------------------------------------------------------------------
+// THE SP3 COOLERS (operator purchase record 2026-12-06: three A50, one A26, one A38). Three Dynatron
+// products, each with its own sheet, each publishing a thermal-resistance curve against fan speed -- the
+// one cooler fact a fan policy needs and the W1's page does not print.
+//
+// supported_motherboards is EMPTY on all three: Dynatron names sockets (sWRX8, sTRX4, TR4, SP3), not boards,
+// so no board population is published to carry. product.cooling_qualification therefore refuses these rows
+// on the board arm -- the honest answer for a cooler whose vendor never named the H11SSL.
+//
+// The A26 and A38 are the SAME heatsink body on their drawings (119 x 79 x 65 mm, 450 g, aluminium with
+// embedded heat pipes, a 6025 exhaust fan) with different fans: the A26's DF126025BH-PWM tops out at 8000 rpm,
+// the A38's DF126025BU-PWMH at 11000. Their curves are recorded separately all the same, because the sheets
+// measure different assemblies and only the sheet is the fact.
+// ---------------------------------------------------------------------------------------------
+
+data dynatron_a38_mirror_standing: CitedFigureStanding = TranscribedUncited {
+  read_obligation: "Read the A38 product specification from www.dynatron.co/product-page/a38 or a Dynatron-hosted PDF; the figures were read from a third-party mirror (serverflow.ru) of Dynatron's sheet on 2026-12-06." as NonEmptyStr,
+}
+
+data dynatron_a50_mirror_standing: CitedFigureStanding = TranscribedUncited {
+  read_obligation: "Read the A50 product specification (version 02/23/2023) from www.dynatron.co/product-page/a50 or a Dynatron-hosted PDF; the figures were read from a third-party mirror (serverflow.ru) of Dynatron's sheet on 2026-12-06." as NonEmptyStr,
+}
+
+// A26 sheet p.2: "Active Cooler for 2U Server and up", "Support CPU Power up to 280 Watts Heat Dissipation".
+data dynatron_a26_catalog: CpuCoolerCatalogRow = CpuCoolerCatalogRow {
+  model: "A26",
+  manufacturer: dynatron,
+  socket: amd_socket_sp3,
+  active_passive_switchable: false,
+  minimum_rack_units: rack_unit(2),
+  max_design_power: watt(280),
+  supported_motherboards: [],
+}
+
+// A38 sheet p.2: "For 2U Server and up", "Support CPU Power up to 280 Watts Heat Dissipation".
+data dynatron_a38_catalog: CpuCoolerCatalogRow = CpuCoolerCatalogRow {
+  model: "A38",
+  manufacturer: dynatron,
+  socket: amd_socket_sp3,
+  active_passive_switchable: false,
+  minimum_rack_units: rack_unit(2),
+  max_design_power: watt(280),
+  supported_motherboards: [],
+}
+
+// A50 sheet p.1: "Active Air Cooler for 3U Server and Workstation", TDP 280W, 119 x 82 x 110 mm.
+data dynatron_a50_catalog: CpuCoolerCatalogRow = CpuCoolerCatalogRow {
+  model: "A50",
+  manufacturer: dynatron,
+  socket: amd_socket_sp3,
+  active_passive_switchable: false,
+  minimum_rack_units: rack_unit(3),
+  max_design_power: watt(280),
+  supported_motherboards: [],
+}
+
+// A26 sheet p.4, "Cooling Performance vs. Fan Speed", at 35 C ambient: 0.197 C/W at 6000 rpm, 0.183 at 7000,
+// 0.166 at 8000.
+data dynatron_a26_resistance_curve: CoolerPublishedResistanceCurve = CoolerPublishedResistanceCurve {
+  cooler: dynatron_a26_catalog,
+  fan: dynatron_df126025bh_pwm_catalog,
+  ambient: CoolerAmbientStated { ambient: celsius(count: 35) },
+  points: [
+    CoolerResistancePoint { fan_speed: rpm(6000), resistance: millikelvin_per_watt(count: 197) },
+    CoolerResistancePoint { fan_speed: rpm(7000), resistance: millikelvin_per_watt(count: 183) },
+    CoolerResistancePoint { fan_speed: rpm(8000), resistance: millikelvin_per_watt(count: 166) },
+  ],
+  standing: CitedToAuthority { authority: dynatron_a26_sheet_authority },
+}
+
+// A38 sheet p.4, "Cooling Performance vs. Fan Speed", at 35 C ambient: 0.166 C/W at 8000 rpm, 0.152 at 10000,
+// 0.145 at 11000.
+data dynatron_a38_resistance_curve: CoolerPublishedResistanceCurve = CoolerPublishedResistanceCurve {
+  cooler: dynatron_a38_catalog,
+  fan: dynatron_df126025bu_pwmh_catalog,
+  ambient: CoolerAmbientStated { ambient: celsius(count: 35) },
+  points: [
+    CoolerResistancePoint { fan_speed: rpm(8000), resistance: millikelvin_per_watt(count: 166) },
+    CoolerResistancePoint { fan_speed: rpm(10000), resistance: millikelvin_per_watt(count: 152) },
+    CoolerResistancePoint { fan_speed: rpm(11000), resistance: millikelvin_per_watt(count: 145) },
+  ],
+  standing: dynatron_a38_mirror_standing,
+}
+
+// A50 sheet p.2, "Thermal Resistance vs. Fan Speed @ PWM Duty Cycle": 0.153 C/W at 4800 rpm (50 %), 0.141 at
+// 6200 (75 %), 0.121 at 8000 (100 %). No ambient is printed on this chart.
+data dynatron_a50_resistance_curve: CoolerPublishedResistanceCurve = CoolerPublishedResistanceCurve {
+  cooler: dynatron_a50_catalog,
+  fan: dynatron_df128038bx_pwmg_catalog,
+  ambient: CoolerAmbientUnstated,
+  points: [
+    CoolerResistancePoint { fan_speed: rpm(4800), resistance: millikelvin_per_watt(count: 153) },
+    CoolerResistancePoint { fan_speed: rpm(6200), resistance: millikelvin_per_watt(count: 141) },
+    CoolerResistancePoint { fan_speed: rpm(8000), resistance: millikelvin_per_watt(count: 121) },
+  ],
+  standing: dynatron_a50_mirror_standing,
+}
