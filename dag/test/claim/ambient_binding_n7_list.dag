@@ -1,0 +1,64 @@
+module test.claim.ambient_binding_n7_list
+
+import std.types { Bool, Char, Int, List }
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, length, empty_map }
+import v2.std.text { String, string_join, string_split }
+import std.coercion { unicode_scalar_fold }
+import std.resources { Filesystem }
+import v2.compiler.module_acquisition {
+  AcquiredModule,
+  AcquisitionComplete,
+  AcquisitionRefused,
+  SourceRootBinding,
+  acquire_closure_of,
+  census_acquisition_ingest
+}
+import v2.cli.repository_layout { repository_storage_layout, repository_tree_directory }
+import v2.compiler.source_authority { DagTree, SourceRootIngest, V2Tree }
+import v2.compiler.source_root_eval {
+  NativeCensusModule,
+  NativeInferCensusInferred,
+  NativeInferCensusInferRefused,
+  NativeInferCensusResolveRefused,
+  NativeInferCensusFileRefused,
+  NativeTestContext,
+  native_census_module_inference,
+  native_census_modules,
+  native_lane_file_refusal_index,
+  native_test_context_from_ingest
+}
+import v2.compiler.occurrence_resolution_census {
+  OccurrenceResolutionCensusRow,
+  occurrence_resolution_contribution,
+  occurrence_resolution_census_line
+}
+import v2.std.diagnostic { Accepted, Rejected }
+import std.algebra { list_reverse }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data n7_subject: String = "v2.test.claim.parse.expression_bodied_fn_decl_parse"
+
+fn reading_bindings() -> List<SourceRootBinding> {
+  [
+    SourceRootBinding { tree: V2Tree, host_directory: repository_tree_directory(tree: V2Tree) },
+    SourceRootBinding { tree: DagTree, host_directory: repository_tree_directory(tree: DagTree) }
+  ]
+}
+
+// THE DENOMINATOR PASS: acquire the native-seven demand closure and print its module list, in
+// acquisition order, one name per line, to /tmp/n7_module_list.tsv. No resolution, no inference.
+// The batch receipts index against THIS list so the baseline and the head run the same batches.
+test fn the_demand_closure_list_prints() -> Bool uses fs: std.resources.Filesystem {
+  match acquire_closure_of(layout: repository_storage_layout(), bindings: reading_bindings(), entries: [n7_subject]) {
+    AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+      let names = fold_list(xs: native_census_modules(ingest: census_acquisition_ingest(modules: modules, blocks: [])), empty: [], cons: fn(acc, e) { Cons { head: e.module, tail: acc } })
+      let ordered = list_reverse(xs: names)
+      let body = string_join(fields: ordered, separator: "\n")
+      let _dump = Filesystem.Write(path: "/tmp/n7_module_list.tsv", content: unicode_scalar_fold(xs: body + "\n"))
+      length(xs: ordered) >= 100
+    AcquisitionRefused { refusal: _, reads: _ } => false
+  }
+}

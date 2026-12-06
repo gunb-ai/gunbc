@@ -1,0 +1,224 @@
+module v2.test.claim.native_census.ambient_deletion_assertion
+
+// THE WITNESS WHOSE ASSERTION IS THE DELETION (manager ruling msg_4e5c849d, 2026-12-05). A receipt's
+// witness must FAIL before the change and PASS after it. v2.test.claim.native_census.ambient_deletion_pair_refused
+// does the opposite -- it passes on main and refuses at the deletion head -- so it cannot be the
+// receipt's red_at/green_at witness. This module's claim functions assert the DELETION OUTCOME: a bare
+// `join` (and a bare `flat_map`) head, handed to the resolver as fixture source through the real
+// admission door (the admission_fail_closed / mint_grammar_doors pattern, never cast past it), must
+// refuse as resolve_reason_unbound_symbol located at that head's node, while the carrier heads -- a
+// keyword constant, a minted measure atom, a bare kernel name -- bind at both rungs.
+//
+// RED AT MAIN (e20b2f32df7351109078a808e2bd1935f436d78c): the ambient primitive-authority arm still
+// stands and answers the bare heads -- join_contract/flat_map_contract rows of v2.std.primitives,
+// delivered here as an admitted root of that module's own name, which is exactly how the reading
+// delivers them for real. The refusal assertion therefore FAILS: the resolution is Accepted.
+// GREEN AT HEAD (the deletion): the arm is deleted, no surviving authority (lexical binder, kernel
+// one-list std.kernel_spelling, lex token class, language-model mint, seven-row collection roster rung
+// -- gunbc.rung_drop collection_roster_bare_heads_admitted_until_named_identities_are_qualified admits
+// the seven and ONLY the seven) answers them, and the resolution refuses at exactly the head node with
+// the typed unbound-symbol reason.
+//
+// CLOSURE BOUNDARY (ruling msg_4e5c849d): this module imports v2.compiler.name_resolve and
+// v2.compiler.normalized_tree only -- NOT v2.compiler.resolve, NOT v2.compiler.fold_lowering, NOT
+// v2.compiler.source_root_eval. The deleted-arm code and the map_introduction / realization_measurement
+// populations those imports demand stay OUT of the closure; the fixture heads are DATA (Symbol
+// identities inside constructed Nodes), never references of this module's own body. Execution tier:
+// the native pair (gunbc test of this label at each commit), the same route and receipt style as
+// v2.test.claim.native_census.ambient_deletion_pair.
+
+import std.types { Bool, Int }
+import std.algebra { Cons, Empty, FreeMonoid }
+import std.occurrence_identity { OccurrenceSynthetic }
+import v2.std.diagnostic { Accepted, None, Rejected, diagnostics_fatal, node_locus }
+import v2.compiler.name_resolve { Admission, ResolutionSubject, resolve_with_admission_grounded }
+import v2.std.cross_tree.resolution { source_root_index_empty }
+import v2.compiler.normalized_tree {
+  admit_normalized_tree, no_import_bindings, no_imported_modules,
+  no_type_declaration_kinds, no_type_declaration_modifiers
+}
+import v2.std.declaration_marker { test_marker_channel_empty }
+import v2.extdeps.languages.dag { dag_grammar_atom, dag_language_model, dag_surface_edge }
+import v2.std.node {
+  Atom, Authored, Conj, Edge, Node, NotADeclaration, Positional, Symbol, TypeNode, fold_list_node
+}
+
+// ---- fixture builders, the hand-built grain of the admission door ---------------------------------
+
+fn assert_atom(sym: Symbol) -> Node {
+  Node { kind: TypeNode { connective: Atom { identity: sym } }, children: [], occurrence_id: OccurrenceSynthetic }
+}
+
+fn assert_qn_node(segs: FreeMonoid<Symbol>) -> Node {
+  fold_list_node(xs: segs, item_node: fn(sym) { assert_atom(sym: sym) })
+}
+
+// A dag string literal as the grammar spells it: the string-literal token class carrying one
+// Authored `string_literal_value_field` edge whose target is the value atom (v2.extdeps.languages.dag
+// dag_string_literal_value_payload_optional reads exactly this shape).
+fn assert_string_literal(value: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: ^dag_token_string_literal } },
+    children: [
+      Edge {
+        label: Authored { name: ^string_literal_value_field },
+        target: assert_atom(sym: value),
+        declaration: NotADeclaration
+      }
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// A std.primitives PrimitiveContract row in the shape v2.compiler.symbol_index_fill admits and
+// v2.compiler.primitive_authority joins: the row's last positional child is its codomain atom
+// (PrimitiveContract, joined to the declaring module's path by the fill gate), and the row's own
+// `name` field under `arrow_body_edge` carries the primitive identity the arm joins on.
+fn assert_contract_row(value: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      Edge { label: Positional, target: assert_atom(sym: ^PrimitiveContract), declaration: NotADeclaration },
+      Edge {
+        label: Authored { name: ^arrow_body_edge },
+        target: Node {
+          kind: TypeNode { connective: Conj },
+          children: [
+            Edge {
+              label: Authored { name: ^name },
+              target: assert_string_literal(value: value),
+              declaration: NotADeclaration
+            }
+          ],
+          occurrence_id: OccurrenceSynthetic
+        },
+        declaration: NotADeclaration
+      }
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn assert_root(segs: FreeMonoid<Symbol>, member_name: Symbol, member: Node) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      dag_surface_edge(edge: ^dag_surface_module_header, target: dag_grammar_atom(id: ^dag_surface_module_header)),
+      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name, target: assert_qn_node(segs: segs)),
+      Edge { label: Authored { name: member_name }, target: member, declaration: NotADeclaration }
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// THE FIXTURE RESOLUTION. The subject module carries the bare head as its exported member (the mint
+// pattern: the walk resolves member atoms as declaration references); a second admitted root spells
+// std.primitives and declares the head's contract row (join_contract / flat_map_contract) the standing
+// ambient primitive-authority arm requires on main -- its gate reads the index the admission fills
+// from these roots, so main's bind happens for the same reason it does in a real reading, and the
+// deletion removes it. THE OUTCOME IS CODED, never a bool, so a refusal for a different reason or at a
+// different node can never read as the asserted one:
+//   0 = an admitted fixture tree refused (construction defect, never the claim),
+//   1 = the resolution Accepted the head,
+//   2 = Refused with the typed unbound-symbol reason at the head's own node,
+//   3 = Refused otherwise (reason or site is not the asserted one).
+fn assert_outcome(head: Symbol, contract_member: Symbol, contract_name: Symbol) -> Int {
+  let head_node = assert_atom(sym: head)
+  let subject_root = assert_root(
+    segs: Cons { head: ^amb_deletion_assertion_mod, tail: Empty },
+    member_name: ^amb_assert_export,
+    member: head_node
+  )
+  let primitives_root = assert_root(
+    segs: Cons { head: ^std, tail: Cons { head: ^primitives, tail: Empty } },
+    member_name: contract_member,
+    member: assert_contract_row(value: contract_name)
+  )
+  match admit_normalized_tree(
+    import_bindings: no_import_bindings(),
+    imported_modules: no_imported_modules(),
+    type_declaration_kinds: no_type_declaration_kinds(),
+    type_declaration_modifiers: no_type_declaration_modifiers(),
+    test_markers: test_marker_channel_empty(),
+    root: subject_root,
+    diagnostics: None
+  ) {
+    Rejected { diagnostics: _ } => 0
+    Accepted { value: subject_tree, diagnostics: _ } =>
+      match admit_normalized_tree(
+        import_bindings: no_import_bindings(),
+        imported_modules: no_imported_modules(),
+        type_declaration_kinds: no_type_declaration_kinds(),
+        type_declaration_modifiers: no_type_declaration_modifiers(),
+        test_markers: test_marker_channel_empty(),
+        root: primitives_root,
+        diagnostics: None
+      ) {
+        Rejected { diagnostics: _ } => 0
+        Accepted { value: primitives_tree, diagnostics: _ } =>
+          match resolve_with_admission_grounded(
+            lm: dag_language_model(),
+            roots: Cons { head: subject_tree, tail: Cons { head: primitives_tree, tail: Empty } },
+            admission: Admission {
+              subject: ResolutionSubject { name: Cons { head: ^amb_deletion_assertion_mod, tail: Empty } },
+              imports: Empty
+            },
+            index: source_root_index_empty(),
+            active_roots: Empty
+          ) {
+            Accepted { value: _, diagnostics: _ } => 1
+            Rejected { diagnostics: d } =>
+              if (diagnostics_fatal(d: d).reason == ^resolve_reason_unbound_symbol) &&
+                 (diagnostics_fatal(d: d).at == node_locus(node: head_node)) { 2 } else { 3 }
+          }
+      }
+  }
+}
+
+// ---- the claims ------------------------------------------------------------------------------------
+
+// RED AT MAIN, GREEN AT HEAD (the manager's (a)): the bare `join` head refuses as the typed unbound
+// refusal located at its own node. On main the primitive-authority arm binds it (join_contract of
+// std.primitives is admitted by the root above), so this claim FAILS there.
+test fn ambient_join_head_refuses_as_unbound() -> Bool {
+  assert_outcome(head: ^join, contract_member: ^join_contract, contract_name: ^join) == 2
+}
+
+// RED AT MAIN, GREEN AT HEAD (the manager's (c)): the eighth spelling. flat_map names an
+// AlgebraFieldTemplate row v2 never realizes; its flat_map_contract row is admitted by the same
+// deleted arm on main, and no surviving authority answers it at head -- the rung admits the seven and
+// only the seven.
+test fn ambient_flat_map_head_refuses_as_unbound() -> Bool {
+  assert_outcome(head: ^flat_map, contract_member: ^flat_map_contract, contract_name: ^flat_map) == 2
+}
+
+// GREEN AT BOTH RUNGS (the manager's (b)): keyword constants are classes of the language model's lex
+// rules -- grammar, not names -- so they bind before and after the deletion alike. The contract row in
+// this fixture names `introduction_row`, no head this module resolves, so no arm can answer these
+// heads on main either way: their bind is the grammar door's (head) and the canonical table's (main).
+test fn keyword_constant_heads_bind_at_both_rungs() -> Bool {
+  (assert_outcome(head: ^dag_token_kw_true, contract_member: ^join_contract, contract_name: ^introduction_row) == 1) &&
+  (assert_outcome(head: ^dag_token_kw_false, contract_member: ^join_contract, contract_name: ^introduction_row) == 1)
+}
+
+// GREEN AT BOTH RUNGS (the manager's (b)): a minted measure atom -- the identity body lowering mints
+// on every fold and loop -- is the model's own, read by identity, not admitted by any name table.
+test fn minted_measure_atom_head_binds_at_both_rungs() -> Bool {
+  (assert_outcome(head: ^dag_surface_fold_iteration_measure, contract_member: ^join_contract, contract_name: ^introduction_row) == 1) &&
+  (assert_outcome(head: ^dag_loop_measure_sym, contract_member: ^join_contract, contract_name: ^introduction_row) == 1)
+}
+
+// GREEN AT BOTH RUNGS: a bare kernel name binds through the one list (std.kernel_spelling) at head --
+// kernel names stay bare per the plan -- and through the standing kernel table on main.
+test fn bare_kernel_name_head_binds_at_both_rungs() -> Bool {
+  assert_outcome(head: ^Int, contract_member: ^join_contract, contract_name: ^introduction_row) == 1
+}
+
+// THE CONTROL THAT MAKES THE REFUSAL ASSERTIONS REAL: an atom that is neither a token class, a mint,
+// a kernel name, a binder nor a rung row refuses at BOTH rungs with the typed reason at its own node.
+// Its fixture carries a join_contract row whose name field is `introduction_row`, so the arm's join
+// declines it on main too -- without this control the unbound assertions above could pass on any
+// refusal, from any site, for any reason.
+test fn atom_no_authority_answers_refuses_at_both_rungs() -> Bool {
+  assert_outcome(head: ^amb_probe_no_authority_answers, contract_member: ^join_contract, contract_name: ^introduction_row) == 2
+}

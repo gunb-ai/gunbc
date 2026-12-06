@@ -1,0 +1,292 @@
+module test.claim.ambient_binding_census_dumper
+
+import std.types { Bool, Char, Int, List }
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, length, empty_map }
+import v2.std.text { String, string_join, string_split }
+import std.coercion { unicode_scalar_fold }
+import std.resources { Filesystem }
+import v2.compiler.module_acquisition {
+  AcquiredModule,
+  AcquisitionComplete,
+  AcquisitionRefused,
+  SourceRootBinding,
+  acquire_closure_of,
+  census_acquisition_ingest
+}
+import v2.cli.repository_layout { repository_storage_layout, repository_tree_directory }
+import v2.compiler.source_authority { DagTree, SourceRootIngest, V2Tree }
+import v2.compiler.source_root_eval {
+  NativeCensusModule,
+  NativeInferCensusInferred,
+  NativeInferCensusInferRefused,
+  NativeInferCensusResolveRefused,
+  NativeInferCensusFileRefused,
+  NativeTestContext,
+  native_census_module_inference,
+  native_census_modules,
+  native_lane_file_refusal_index,
+  native_test_context_from_ingest
+}
+import v2.compiler.occurrence_resolution_census {
+  OccurrenceResolutionCensusRow,
+  occurrence_resolution_contribution,
+  occurrence_resolution_census_line
+}
+import v2.std.diagnostic { Accepted, Rejected }
+import std.algebra { list_reverse }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data census_field_delimiter: Char = 9
+
+// THE AMBIENT-BINDING READING OVER THE NATIVE-SEVEN CLOSURE, executed on the claim route over the
+// checkout's own two repository trees. The subject is the native-seven entry module the native lane
+// names by label (v2.test.claim.census_scoped_subject pins the label <-> module correspondence); its
+// closure is acquired by demand (v2.compiler.module_acquisition acquire_closure_of), every member is
+// resolved by the production route (v2.compiler.source_root_eval native_census_module_inference), and
+// every reference occurrence resolve recorded is read through the ONE binding census
+// (v2.compiler.occurrence_resolution_census). What the reading answers: does any declaration reference
+// in the closure still bind through a stopgap table? Under gunbc.plans.names_without_imports layer 0
+// (roadmap node names-bind-to-the-unique-declaration) the answer is no, and the four AmbientBindingTable
+// arms are deleted with that verdict.
+//
+// THE READING POLICES ITSELF BY LABEL, NOT BY CONSTRUCTOR: the census label a row carries
+// (v2.compiler.occurrence_resolution_census binding_source_label) is a String, so these claims import no
+// resolver binding constructor and keep compiling after the deletion they police. A label OUTSIDE the
+// allowed set is what refuses -- an ambient answer, or any answer nobody declared -- so the claim cannot
+// be satisfied by a rename.
+
+data n7_subject: String = "v2.test.claim.parse.expression_bodied_fn_decl_parse"
+
+// THE FABRICATED BARE-HEAD SITE (dag/test/claim/ambient_binding_red_subject.dag): a primitive
+// contract head no binder answers. While AmbientPrimitiveAuthority stands it ANSWERS the site (the
+// control's red); with the arm deleted the site refuses as the typed unbound-symbol refusal.
+data red_subject_module: String = "test.claim.ambient_binding_red_subject"
+
+// THE ALLOWED ANSWERS, by census label: a lexical binder, a parameter, a type parameter, a declaration
+// the author reached (own module, import, or a qualified path), the expected type's head for an elided
+// record literal, a compiler-generated reference, and -- under the 2026-11-17 ruling that kernel names
+// stay bare -- an admitted kernel name read from the one kernel list. Nothing else answers a name.
+// (Membership is read by literal comparison at the ONE site that needs it, v2.test.claim's
+// code_point_slice_witness idiom for code-point sequences, not an annotated list.)
+fn label_is_allowed(label: FreeMonoid<Char>) -> Bool {
+  label == "lexical"
+    || label == "parameter"
+    || label == "type_parameter"
+    || label == "declared"
+    || label == "expected_type"
+    || label == "generated"
+    || label == "kernel_name"
+}
+
+fn reading_bindings() -> List<SourceRootBinding> {
+  [
+    SourceRootBinding { tree: V2Tree, host_directory: repository_tree_directory(tree: V2Tree) },
+    SourceRootBinding { tree: DagTree, host_directory: repository_tree_directory(tree: DagTree) }
+  ]
+}
+
+type AmbientReading {
+  modules: Int
+  resolved: Int
+  refused: Int
+  rows: Int
+  unlabelled_rows: Int
+  kernel_type_spelling_rows: Int
+  kernel_canonical_symbol_rows: Int
+  primitive_authority_rows: Int
+  collection_roster_rows: Int
+  lines: List<String>
+  unbound: List<String>
+}
+
+fn row_source(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
+  match string_split(source: occurrence_resolution_census_line(row: row), delimiter: FreeSemigroup { head: census_field_delimiter, tail: Empty }) {
+    Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: _, tail: Cons { head: source, tail: _ } } } } } => source
+    _ => Empty
+  }
+}
+
+type ReadingTally {
+  lines: List<String>
+  unbound: List<String>
+  rows: Int
+  unlabelled: Int
+  kt: Int
+  kc: Int
+  pa: Int
+  cr: Int
+  resolved: Int
+  refused: Int
+}
+
+// THE CARRIED CONTEXT IS THE CLOSURE INDEX (native_module_resolve_verdict, review 74212): each
+// module's step returns the context the NEXT module reads instead of re-resolving the closure.
+type ReadingStep {
+  context: NativeTestContext
+  lines: List<String>
+  unbound: List<String>
+  rows: Int
+  unlabelled: Int
+  kt: Int
+  kc: Int
+  pa: Int
+  cr: Int
+  resolved: Int
+  refused: Int
+}
+
+fn plus_if(cond: Bool, n: Int) -> Int {
+  if cond { n + 1 } else { n }
+}
+
+fn plus_unless(cond: Bool, n: Int) -> Int {
+  if cond { n } else { n + 1 }
+}
+
+// ONE PASS, NO RETENTION: each row is turned into its census line and counted the step it is
+// produced; the OccurrenceResolutionCensusRow itself is not carried in the accumulator, so the
+// reading's peak footprint is the printed text, not a doubled tree of row structures.
+fn absorb_rows(acc: ReadingStep, rows: List<OccurrenceResolutionCensusRow>) -> ReadingStep {
+  fold_list(xs: rows, empty: acc, cons: fn(a, row) {
+    let src = row_source(row: row)
+    ReadingStep {
+      context: a.context,
+      lines: Cons { head: occurrence_resolution_census_line(row: row), tail: a.lines },
+      unbound: a.unbound,
+      rows: a.rows + 1,
+      unlabelled: plus_unless(cond: label_is_allowed(label: src), n: a.unlabelled),
+      kt: plus_if(cond: src == "ambient:kernel_type_spelling", n: a.kt),
+      kc: plus_if(cond: src == "ambient:kernel_canonical_symbol", n: a.kc),
+      pa: plus_if(cond: src == "ambient:primitive_authority", n: a.pa),
+      cr: plus_if(cond: src == "ambient:collection_roster", n: a.cr),
+      resolved: a.resolved,
+      refused: a.refused,
+    }
+  })
+}
+
+fn snoc_lines(base: List<String>, add: List<String>) -> List<String> {
+  fold_list(xs: add, empty: base, cons: fn(a, r) { Cons { head: r, tail: a } })
+}
+
+fn reading_rows(modules: List<AcquiredModule>) -> ReadingTally {
+  let ingest = census_acquisition_ingest(modules: modules, blocks: [])
+  match native_test_context_from_ingest(ingest: ingest) {
+    Rejected { diagnostics: _ } => ReadingTally { lines: [], unbound: [], rows: 0, unlabelled: 0, kt: 0, kc: 0, pa: 0, cr: 0, resolved: 0, refused: 0 }
+    Accepted { value: context, diagnostics: _ } =>
+      let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
+      let entries = native_census_modules(ingest: ingest)
+      let fold = fold_list(
+        xs: entries,
+        empty: ReadingStep { context: context, lines: [], unbound: [], rows: 0, unlabelled: 0, kt: 0, kc: 0, pa: 0, cr: 0, resolved: 0, refused: 0 },
+        cons: fn(acc, entry) {
+          let step = native_census_module_inference(context: acc.context, refusal_index: refusal_index, entry: entry)
+          match step.outcome {
+            NativeInferCensusInferred { resolved: r, inferred: _, frontier: _, loci: _ } =>
+              let absorbed = absorb_rows(acc: acc, rows: occurrence_resolution_contribution(module: entry.module, tree: r, loci: empty_map()).rows)
+              ReadingStep { context: step.context, lines: absorbed.lines, unbound: absorbed.unbound, rows: absorbed.rows, unlabelled: absorbed.unlabelled, kt: absorbed.kt, kc: absorbed.kc, pa: absorbed.pa, cr: absorbed.cr, resolved: absorbed.resolved + 1, refused: absorbed.refused }
+            NativeInferCensusInferRefused { resolved: r, chain: _, loci: _ } =>
+              let absorbed = absorb_rows(acc: acc, rows: occurrence_resolution_contribution(module: entry.module, tree: r, loci: empty_map()).rows)
+              ReadingStep { context: step.context, lines: absorbed.lines, unbound: absorbed.unbound, rows: absorbed.rows, unlabelled: absorbed.unlabelled, kt: absorbed.kt, kc: absorbed.kc, pa: absorbed.pa, cr: absorbed.cr, resolved: absorbed.resolved + 1, refused: absorbed.refused }
+            // an un-resolved module prints its unbound sites (binding_unbound: module, spelling, locus)
+            // instead of binding rows: the refusal list the homing lane must clear, at site grain.
+            NativeInferCensusResolveRefused { first: _, rest: _, observation: _, partial: _, loci: _, unbound: ub } =>
+              ReadingStep { context: step.context, lines: acc.lines, unbound: snoc_lines(base: acc.unbound, add: ub), rows: acc.rows, unlabelled: acc.unlabelled, kt: acc.kt, kc: acc.kc, pa: acc.pa, cr: acc.cr, resolved: acc.resolved, refused: acc.refused + 1 }
+            NativeInferCensusFileRefused =>
+              ReadingStep { context: step.context, lines: acc.lines, unbound: acc.unbound, rows: acc.rows, unlabelled: acc.unlabelled, kt: acc.kt, kc: acc.kc, pa: acc.pa, cr: acc.cr, resolved: acc.resolved, refused: acc.refused + 1 }
+          }
+        }
+      )
+      ReadingTally { lines: fold.lines, unbound: fold.unbound, rows: fold.rows, unlabelled: fold.unlabelled, kt: fold.kt, kc: fold.kc, pa: fold.pa, cr: fold.cr, resolved: fold.resolved, refused: fold.refused }
+  }
+}
+
+fn ambient_reading() -> AmbientReading {
+  match acquire_closure_of(layout: repository_storage_layout(), bindings: reading_bindings(), entries: [n7_subject]) {
+    AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+      let tally = reading_rows(modules: modules)
+      AmbientReading {
+        modules: length(xs: modules),
+        resolved: tally.resolved,
+        refused: tally.refused,
+        rows: tally.rows,
+        unlabelled_rows: tally.unlabelled,
+        kernel_type_spelling_rows: tally.kt,
+        kernel_canonical_symbol_rows: tally.kc,
+        primitive_authority_rows: tally.pa,
+        collection_roster_rows: tally.cr,
+        lines: tally.lines,
+        unbound: tally.unbound
+      }
+    AcquisitionRefused { refusal: _, reads: _ } =>
+      AmbientReading { modules: 0, resolved: 0, refused: 0, rows: 0, unlabelled_rows: 0, kernel_type_spelling_rows: 0, kernel_canonical_symbol_rows: 0, primitive_authority_rows: 0, collection_roster_rows: 0, lines: [], unbound: [] }
+  }
+}
+
+// THE CLOSURE IS THE ONE THE REFERENCES DEMAND, AND NO SITE BINDS THROUGH A TABLE. ONE reading
+// answers the whole handback over the native-seven closure (witness_one_interface: the reading is
+// the expense, so every assertion reads it once): the acquisition reached the ~165-module demand
+// population PR 0 measured for this entry (demand_acquired_modules=166), the production resolver
+// resolved the great majority (modules the main line refuses at resolve -- today the
+// content_hash atom_identity_hash refusal owned by #17409 -- are counted, not silently dropped),
+// every recorded occurrence is answered by an allowed source, and NO row of the census fold is
+// labelled for any deleted table. The reading also DUMPS the census lines to
+// /tmp/ambient_binding_census.tsv so the receipt carries the per-label census facts.
+test fn the_native_seven_reading_binds_no_site_through_a_table() -> Bool uses fs: std.resources.Filesystem {
+  let reading = ambient_reading()
+  let body = string_join(fields: list_reverse(xs: reading.lines), separator: "\n") + "\n"
+    + string_join(fields: list_reverse(xs: reading.unbound), separator: "\n")
+  let header_node =
+    "modules" + "\t" + unicode_scalar_fold(xs: to_string(reading.modules)) + "\n"
+    + "resolved" + "\t" + unicode_scalar_fold(xs: to_string(reading.resolved)) + "\n"
+    + "refused" + "\t" + unicode_scalar_fold(xs: to_string(reading.refused)) + "\n"
+    + "rows" + "\t" + unicode_scalar_fold(xs: to_string(reading.rows)) + "\n"
+    + "unlabelled" + "\t" + unicode_scalar_fold(xs: to_string(reading.unlabelled_rows)) + "\n"
+    + "kt" + "\t" + unicode_scalar_fold(xs: to_string(reading.kernel_type_spelling_rows)) + "\n"
+    + "kc" + "\t" + unicode_scalar_fold(xs: to_string(reading.kernel_canonical_symbol_rows)) + "\n"
+    + "pa" + "\t" + unicode_scalar_fold(xs: to_string(reading.primitive_authority_rows)) + "\n"
+    + "cr" + "\t" + unicode_scalar_fold(xs: to_string(reading.collection_roster_rows)) + "\n"
+  let _dump = Filesystem.Write(path: "/tmp/ambient_binding_census.tsv", content: unicode_scalar_fold(xs: header_node + body))
+  reading.modules >= 100 &&
+    reading.resolved + reading.refused >= reading.modules - 1 &&
+    reading.resolved >= 100 &&
+    reading.unlabelled_rows == 0 &&
+    reading.kernel_type_spelling_rows == 0 &&
+    reading.kernel_canonical_symbol_rows == 0 &&
+    reading.primitive_authority_rows == 0 &&
+    reading.collection_roster_rows == 0
+}
+
+fn red_site_refuses_as_unbound() -> Bool {
+  match acquire_closure_of(layout: repository_storage_layout(), bindings: reading_bindings(), entries: [red_subject_module]) {
+    AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+      let ingest = census_acquisition_ingest(modules: modules, blocks: [])
+      match native_test_context_from_ingest(ingest: ingest) {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: context, diagnostics: _ } =>
+          let refusal_index = native_lane_file_refusal_index(refusals: context.file_refusals)
+          fold_list(
+            xs: native_census_modules(ingest: ingest),
+            empty: false,
+            cons: fn(acc, entry) {
+              acc || (entry.module == red_subject_module
+                && match native_census_module_inference(context: context, refusal_index: refusal_index, entry: entry).outcome {
+                  NativeInferCensusResolveRefused { first: f, rest: _, observation: _, partial: _, loci: _, unbound: _ } => f.head.reason == ^resolve_reason_unbound_symbol
+                  _ => false
+                })
+            }
+          )
+      }
+    AcquisitionRefused { refusal: _, reads: _ } => false
+  }
+}
+
+// THE BARE-HEAD BOUNDARY (red_control: "a bare head no lexical binder answers refuses as unbound,
+// never falls to a table"). The fabricated site's head is a primitive contract head with no binder,
+// no import, and no declaration: while the AmbientPrimitiveAuthority arm stands it binds THROUGH the
+// arm (this claim is then RED); with the arm deleted it refuses as the typed unbound-symbol refusal.
+test fn the_bare_head_no_binder_answers_refuses_as_unbound() -> Bool uses fs: std.resources.Filesystem {
+  red_site_refuses_as_unbound()
+}
