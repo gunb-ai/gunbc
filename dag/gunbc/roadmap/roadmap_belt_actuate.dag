@@ -621,6 +621,7 @@ import std.content_hash {
 import gunbc.roadmap.roadmap_belt_obligation {
   BeltAttemptObligationKind, CaptureObligation, VerifyObligation, ReviewObligation, AuditObligation, PublishObligation,
   belt_attempt_obligation_order, belt_attempt_obligation_outstanding, belt_attempt_obligation_kind_key, belt_attempt_outstanding,
+  belt_capture_obligation_standing,
   BeltInstanceObligationKind, belt_instance_obligation_kinds, belt_record_moved_obligation_kinds, belt_instance_obligation_kind_key, LaunchObligation,
   BeltOperatorAction, belt_operator_follow_up_kinds,
   belt_instance_obligation_unit_name, belt_discovery_attempt_bound, 
@@ -3112,6 +3113,7 @@ fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node
     AttemptWorktreeUnobserved { path, cause } =>
       WorktreeUnknown { path: path, cause: cause }
   }
+  let slots = session_worker_ordinals_for_attempt(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key)
   continuation_plan(
     obs: Present { value: PriorExecutionObservation {
       attempt_key: progress.attempt_key,
@@ -3135,7 +3137,10 @@ fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node
       // decision folds it. The sum carries its OWN unobservable arm: an unreadable slot set reads
       // SessionWorkerOrdinalsUnobservable and the decision FAILS CLOSED (refuses the resume), never re-deriving
       // wakes+1 -- the srv1 permanent-block fix.
-      worker_slot_ordinals: session_worker_ordinals_for_attempt(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
+      worker_slot_ordinals: slots,
+      // WHETHER CAPTURE IS OWED, relayed from the obligation pass's own authority over the same progress row it
+      // runs capture on, so CONTINUE never waits on a capture that pass will not run (a never-started worker).
+      capture_obligation: belt_capture_obligation_standing(provider: progress.provider, segments: progress.segments, worker_never_started: belt_prior_worker_never_started(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key, slots: slots)),
       standing: standing,
       // THE LEDGER SEGMENTS survive a reap (they live in the ledger, not the tree), so they are read on every path
       // -- genuinely independent of the standing, which is why they stay flat.
@@ -10479,6 +10484,39 @@ fn belt_prior_worker_unit_ended_by_seat_ledger(
           },
         )
       }
+  }
+}
+
+// DID ANY WORKER OF THIS ATTEMPT EVER START? Asked of the placement authority alone
+// (gunbc.roadmap.roadmap_session_placement session_worker_start_standing), once per slot the attempt holds:
+// true only when it holds at least one slot and EVERY held ordinal reads AttemptUnitNeverStarted. One started or
+// unreadable ordinal makes it false -- a resume that never ran does not unprove the work its base worker did. An
+// attempt with no slot is never judged (a vendor pane runs without one, so no slot is not "nothing ran"), and an
+// unreadable slot set is false: the capture standing then keeps its fail-closed reading.
+fn belt_prior_worker_never_started(instance: HostDashboardInstance, node_id: String, attempt_key: String, slots: SessionWorkerOrdinalReading) -> Bool {
+  belt_worker_never_started_over(
+    ordinals: slots,
+    start_of: o => session_worker_start_standing(observation: session_placement_observe_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key, ordinal: o)),
+  )
+}
+
+fn belt_worker_never_started_over(ordinals: SessionWorkerOrdinalReading, start_of: fn(Int) -> AttemptUnitStartStanding) -> Bool {
+  match ordinals {
+    SessionWorkerOrdinalsUnobservable { detail: _ } => false
+    SessionWorkerOrdinals { ordinals: held } =>
+      count(held) > 0 && fold(
+        held,
+        init: true,
+        f: fn(acc, o) {
+          if !acc { false } else {
+            match start_of(o) {
+              AttemptUnitNeverStarted => true
+              AttemptUnitStartRecorded => false
+              AttemptUnitStartUnread { reason: _ } => false
+            }
+          }
+        },
+      )
   }
 }
 
