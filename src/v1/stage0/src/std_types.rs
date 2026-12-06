@@ -217,6 +217,10 @@ pub type Bytes = std::vec::Vec<u8>;
 
 pub type Char = i64;
 
+pub fn char_eq(a: i64, b: i64) -> bool {
+    (a.clone() == b.clone())
+}
+
 pub type List<Element> = Vec<Element>;
 
 pub type Set<Element> = Rc<BTreeSet<Element>>;

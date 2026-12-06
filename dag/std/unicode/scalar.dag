@@ -1,6 +1,7 @@
 module std.unicode.scalar
 
 import std.algebra { Empty, list_snoc_item, collection_concat_shape, collection_join_shape }
+import std.host_text { string_split_on }
 import std.coercion { unicode_scalar_fold }
 import std.error_primitives { Result, Ok, Err }
 import std.types { Char }
@@ -84,11 +85,11 @@ data ascii_letter_pairs: List<AsciiLetterPair> = [
 ]
 
 fn ascii_lowercase(s: String) -> String {
-  fold(ascii_letter_pairs, init: s, f: (acc, p) => join(split(s: acc, delimiter: p.upper), p.lower))
+  fold(ascii_letter_pairs, init: s, f: (acc, p) => join(string_split_on(s: acc, delimiter: p.upper), p.lower))
 }
 
 fn ascii_uppercase(s: String) -> String {
-  fold(ascii_letter_pairs, init: s, f: (acc, p) => join(split(s: acc, delimiter: p.lower), p.upper))
+  fold(ascii_letter_pairs, init: s, f: (acc, p) => join(string_split_on(s: acc, delimiter: p.lower), p.upper))
 }
 
 fn ascii_uppercase_first(s: String) -> String {

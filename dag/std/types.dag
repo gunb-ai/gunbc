@@ -157,6 +157,16 @@ type Bytes
 
 type Char = Int where unicode_scalar, brand("Char")
 
+// CHAR EQUALITY, HOMED WITH ITS TYPE. Equality on Char is structural identity over the Int carrier
+// (the `where unicode_scalar` predicate admits only scalars, so no scalar is confused with another).
+// This is the one home: a split, a prefix or a suffix check over Char passes this as its `eq`
+// (v2.std.text.string_split and std.host_text.string_split_on both do). The remaining byte-identical
+// char_eq copies under v2.lens are declared residue -- each collapses per-fork when a change touches
+// its module or that module's import closure already reaches this declaration (gunbc.design_argument::single_authority).
+fn char_eq(a: Char, b: Char) -> Bool {
+  a == b
+}
+
 type List<element> = FreeMonoid<element>
 // BOTH ALIASES NAME THE FINITE CARRIER, the motion the predicate-half change (`PointwisePower`,
 // landed separately) was waiting for. A `Set` or a `Map` in a declaration position has always

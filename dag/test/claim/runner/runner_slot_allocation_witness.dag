@@ -429,8 +429,8 @@ test fn runner_slot_allocation_cpu_axis_unchanged_for_every_enrolled_host() -> B
 // same part admits twice the width, and a one-socket host of an 80-core part admits 80 -- the
 // supplied hosts are ComputeHost values, the interface this function owns.
 test fn runner_slot_allocation_RED_cpu_axis_reads_the_hosts_processors() -> Bool {
-  let two_socket = ComputeHost { identity: srv3_host.identity, baseboard: srv3_host.baseboard, bmc_intent: srv3_host.bmc_intent, processors: [CpuProcessor { cpu: fleet_intent_cpu }, CpuProcessor { cpu: fleet_intent_cpu }], memory: srv3_host.memory, storage: srv3_host.storage, network_interfaces: srv3_host.network_interfaces }
-  let one_socket_q80 = ComputeHost { identity: srv3_host.identity, baseboard: srv3_host.baseboard, bmc_intent: srv3_host.bmc_intent, processors: [CpuProcessor { cpu: CpuFacts { catalog: altra_q8030_catalog, deployment: fleet_intent_cpu.deployment } }], memory: srv3_host.memory, storage: srv3_host.storage, network_interfaces: srv3_host.network_interfaces }
+  let two_socket = ComputeHost { identity: srv3_host.identity, baseboard: srv3_host.baseboard, processors: [CpuProcessor { cpu: fleet_intent_cpu }, CpuProcessor { cpu: fleet_intent_cpu }], memory: srv3_host.memory, storage: srv3_host.storage, network_interfaces: srv3_host.network_interfaces }
+  let one_socket_q80 = ComputeHost { identity: srv3_host.identity, baseboard: srv3_host.baseboard, processors: [CpuProcessor { cpu: CpuFacts { catalog: altra_q8030_catalog, deployment: fleet_intent_cpu.deployment } }], memory: srv3_host.memory, storage: srv3_host.storage, network_interfaces: srv3_host.network_interfaces }
   cpu_admitted_slots(host: srv3_host) == altra_max_m12830_catalog.cores
     && cpu_admitted_slots(host: two_socket) == 2 * altra_max_m12830_catalog.cores
     && cpu_admitted_slots(host: one_socket_q80) == altra_q8030_catalog.cores
