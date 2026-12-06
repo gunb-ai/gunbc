@@ -2,7 +2,7 @@
 // Source module: std.host_text
 
 pub use crate::std_algebra::{
-    fold_list, list_head, list_reverse, skip, split_on, FreeMonoid, FreeSemigroup,
+    fold_list, is_prefix_of, list_head, list_reverse, skip, split_on, FreeMonoid, FreeSemigroup,
 };
 pub use crate::std_error_primitives::{
     absurd, pure_dag_seam_unreachable, pure_dag_seam_unreachable_int,
@@ -30,6 +30,10 @@ pub fn text_of_chars(scalars: Rc<Vec<i64>>) -> std::string::String {
 
 pub fn string_length(text: std::string::String) -> Nat {
     crate::std_algebra::fold_list(v1_rt::chars(&text), 0, |n, _| v1_rt::int_add(n.clone(), 1))
+}
+
+pub fn starts_with(text: std::string::String, prefix: std::string::String) -> bool {
+    crate::std_algebra::is_prefix_of(v1_rt::chars(&prefix), v1_rt::chars(&text), char_eq)
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
