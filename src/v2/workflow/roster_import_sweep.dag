@@ -484,9 +484,9 @@ type RosterLabelEdit {
 fn roster_head_rows() -> List<RosterHeadRow> {
   [
     RosterHeadRow { call: "shell_materialize_operation_argv", key: "shell_materialize_operation_argv", import_name: "shell_materialize_operation_argv", home: qualified_name_from_dotted_string(dotted: "std.operation_argv"), labels: [], head: KeepHead },
-    RosterHeadRow { call: "concat", key: "concat", import_name: "concat", home: qualified_name_from_dotted_string(dotted: "std.algebra"), labels: [], head: KeepHead },
-    RosterHeadRow { call: "count", key: "count", import_name: "length_roster_signature", home: qualified_name_from_dotted_string(dotted: "std.algebra"), labels: [], head: KeepHead },
-    RosterHeadRow { call: "map", key: "map", import_name: "map", home: qualified_name_from_dotted_string(dotted: "std.algebra"), labels: [], head: KeepHead },
+    RosterHeadRow { call: "concat", key: "concat", import_name: "collection_concat_shape", home: qualified_name_from_dotted_string(dotted: "std.algebra"), labels: [], head: KeepHead },
+    RosterHeadRow { call: "count", key: "count", import_name: "collection_count_shape", home: qualified_name_from_dotted_string(dotted: "std.algebra"), labels: [], head: KeepHead },
+    RosterHeadRow { call: "map", key: "map", import_name: "collection_map_shape", home: qualified_name_from_dotted_string(dotted: "std.algebra"), labels: [], head: KeepHead },
     RosterHeadRow { call: "join", key: "join", import_name: "collection_join_shape", home: qualified_name_from_dotted_string(dotted: "std.algebra"), labels: [], head: KeepHead },
     // list_push is FreeMonoid's own snoc (tidy-ant-251 ruling): one ambient name, one declared home std.algebra.
     RosterHeadRow { call: "list_push", key: "list_push", import_name: "list_push", home: qualified_name_from_dotted_string(dotted: "std.algebra"), labels: [], head: KeepHead },
@@ -3020,13 +3020,13 @@ fn roster_control_source(module_name: String) -> String {
 
 fn roster_control_valid_edit(module_name: String) -> RosterOutcome {
   let start = string_length(s: "module " + module_name + "\n\n")
-  RosterEdit { start: start, end: start + 27, text: "import std.algebra {Cons, length_roster_signature}", own_line: false }
+  RosterEdit { start: start, end: start + 27, text: "import std.algebra { Cons, collection_count_shape }", own_line: false }
 }
 
 fn roster_control_edit_splices() -> String {
   match roster_applied(before: roster_control_source(module_name: "c.unheld"), outcome: roster_control_valid_edit(module_name: "c.unheld")) {
     RosterApplyWritten { content: content } =>
-      if content == "module c.unheld\n\nimport std.algebra {Cons, length_roster_signature}\n\nfn f(xs: List<String>) -> Int {\n  count(xs: xs)\n}\n" { "" } else { "CONTROL-FAIL valid-edit: spliced to unexpected text\n" }
+      if content == "module c.unheld\n\nimport std.algebra { Cons, collection_count_shape }\n\nfn f(xs: List<String>) -> Int {\n  count(xs: xs)\n}\n" { "" } else { "CONTROL-FAIL valid-edit: spliced to unexpected text\n" }
     RosterApplyRefused { reason: reason } => "CONTROL-FAIL valid-edit: refused " + roster_refusal_text(reason: reason) + "\n"
   }
 }
@@ -3627,8 +3627,8 @@ fn roster_companion_underivable_control(prepared: PreparedGrammar, lex: Prepared
 // renames each `chars(s:` label to `text:` (a file with the import and the old label does not resolve), leaving a non-call
 // `s:` and a call to another function alone; pass 2 is Clean. Multibyte text after the call checks the label extents.
 fn roster_control_home_converges(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  let before = "module c.host\n\nimport std.algebra {Cons, length_roster_signature}\n\nfn f(x: String) -> Int {\n  g(s: x) + count(xs: chars(s: x)) + count(xs: chars(s: \"é😀\"))\n}\n"
-  let after = "module c.host\n\nimport std.algebra {Cons, length_roster_signature}\nimport std.host_text { chars }\n\nfn f(x: String) -> Int {\n  g(s: x) + count(xs: chars(text: x)) + count(xs: chars(text: \"é😀\"))\n}\n"
+  let before = "module c.host\n\nimport std.algebra { Cons, collection_count_shape }\n\nfn f(x: String) -> Int {\n  g(s: x) + count(xs: chars(s: x)) + count(xs: chars(s: \"é😀\"))\n}\n"
+  let after = "module c.host\n\nimport std.algebra { Cons, collection_count_shape }\nimport std.host_text { chars }\n\nfn f(x: String) -> Int {\n  g(s: x) + count(xs: chars(text: x)) + count(xs: chars(text: \"é😀\"))\n}\n"
   match roster_applied(before: before, outcome: roster_sweep_text(path: "control/host.dag", text: before, prepared: prepared, lex: lex)) {
     RosterApplyRefused { reason: r } => "CONTROL-FAIL home-converges: pass 1 refused " + roster_refusal_text(reason: r) + "\n"
     RosterApplyWritten { content: c1 } =>
@@ -3644,8 +3644,8 @@ fn roster_control_home_converges(prepared: PreparedGrammar, lex: PreparedLexRule
 // A METHOD SPELLING IS NOT THE FREE NAME: `x.chars(s: y)` beside a free `chars(s: x)` relabels only the free call (review
 // 82002's specimen). The method's label keeps `s:`.
 fn roster_control_label_method_spelling(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  let before = "module c.method\n\nimport std.algebra {Cons, length_roster_signature}\n\nfn f(x: String, y: Box) -> Int {\n  count(xs: chars(s: x)) + y.chars(s: x)\n}\n"
-  let after = "module c.method\n\nimport std.algebra {Cons, length_roster_signature}\nimport std.host_text { chars }\n\nfn f(x: String, y: Box) -> Int {\n  count(xs: chars(text: x)) + y.chars(s: x)\n}\n"
+  let before = "module c.method\n\nimport std.algebra { Cons, collection_count_shape }\n\nfn f(x: String, y: Box) -> Int {\n  count(xs: chars(s: x)) + y.chars(s: x)\n}\n"
+  let after = "module c.method\n\nimport std.algebra { Cons, collection_count_shape }\nimport std.host_text { chars }\n\nfn f(x: String, y: Box) -> Int {\n  count(xs: chars(text: x)) + y.chars(s: x)\n}\n"
   match roster_applied(before: before, outcome: roster_sweep_text(path: "control/method.dag", text: before, prepared: prepared, lex: lex)) {
     RosterApplyRefused { reason: r } => "CONTROL-FAIL label-method-spelling: refused " + roster_refusal_text(reason: r) + "\n"
     RosterApplyWritten { content: c } => if c == after { "" } else { "CONTROL-FAIL label-method-spelling: the method call's label was renamed, or the free call's was not\n" }
@@ -3707,7 +3707,7 @@ fn roster_control_d4_value_call_positive(prepared: PreparedGrammar, lex: Prepare
       // The expected text carries the LEADING NEWLINE the sweep itself emits: this specimen has no import line, so the
       // first import anchors after the parsed module header (roster_module_header_end) as its own line (#14486). Pinning
       // the text WITHOUT it would pin the pre-#14486 shape and pass only if the anchor regressed.
-      if t == "\nimport std.algebra {length_roster_signature}" { "" } else { "CONTROL-FAIL d4-value-positive: proposed [" + t + "] instead of [\nimport std.algebra {length_roster_signature}]\n" }
+      if t == "\nimport std.algebra { collection_count_shape }" { "" } else { "CONTROL-FAIL d4-value-positive: proposed [" + t + "] instead of [\nimport std.algebra { collection_count_shape }]\n" }
     RosterClean => "CONTROL-FAIL d4-value-positive: a free value-position call of a row's name swept Clean -- the free-name reading moved\n"
     RosterRefused { reason: reason } => "CONTROL-FAIL d4-value-positive: refused " + roster_refusal_text(reason: reason) + "\n"
     RosterLabelEdits { edits: edits } => "CONTROL-FAIL d4-value-positive: " + int_to_decimal_string(value: length(xs: edits)) + " label edits instead of the import\n"
@@ -3747,8 +3747,8 @@ fn roster_control_nested_call_beside_param(prepared: PreparedGrammar, lex: Prepa
 // Restored from #14338 with its result restated (review 85013): a nested free call that is also a label-carrying row,
 // beside a parameter of the same name used as a value. The free call imports and relabels; the bound value is untouched.
 fn roster_control_label_bound_occurrence(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  let before = "module c.bound\n\nimport std.algebra {Cons, length_roster_signature}\n\nfn f(x: String) -> Int {\n  count(xs: chars(s: x))\n}\n\nfn g(chars: Int) -> Int {\n  h(s: chars)\n}\n"
-  let after = "module c.bound\n\nimport std.algebra {Cons, length_roster_signature}\nimport std.host_text { chars }\n\nfn f(x: String) -> Int {\n  count(xs: chars(text: x))\n}\n\nfn g(chars: Int) -> Int {\n  h(s: chars)\n}\n"
+  let before = "module c.bound\n\nimport std.algebra { Cons, collection_count_shape }\n\nfn f(x: String) -> Int {\n  count(xs: chars(s: x))\n}\n\nfn g(chars: Int) -> Int {\n  h(s: chars)\n}\n"
+  let after = "module c.bound\n\nimport std.algebra { Cons, collection_count_shape }\nimport std.host_text { chars }\n\nfn f(x: String) -> Int {\n  count(xs: chars(text: x))\n}\n\nfn g(chars: Int) -> Int {\n  h(s: chars)\n}\n"
   match roster_applied(before: before, outcome: roster_sweep_text(path: "control/bound.dag", text: before, prepared: prepared, lex: lex)) {
     RosterApplyWritten { content: c } => if c == after { "" } else { "CONTROL-FAIL label-bound-occurrence: wrote [" + c + "]\n" }
     RosterApplyRefused { reason: r } => "CONTROL-FAIL label-bound-occurrence: refused " + roster_refusal_text(reason: r) + "\n"
@@ -3756,11 +3756,11 @@ fn roster_control_label_bound_occurrence(prepared: PreparedGrammar, lex: Prepare
 }
 
 fn roster_control_free_call_beside_let(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  roster_control_imports_for_free_call(name: "free-call-beside-let", text: "module c.guardlet\n\nfn f(x: String) -> Int {\n  count(xs: x)\n}\n\nfn k() -> Int {\n  let count = 0\n  count\n}\n", needle: "import std.algebra {length_roster_signature}", prepared: prepared, lex: lex)
+  roster_control_imports_for_free_call(name: "free-call-beside-let", text: "module c.guardlet\n\nfn f(x: String) -> Int {\n  count(xs: x)\n}\n\nfn k() -> Int {\n  let count = 0\n  count\n}\n", needle: "import std.algebra { collection_count_shape }", prepared: prepared, lex: lex)
 }
 
 fn roster_control_free_call_beside_pun(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  roster_control_imports_for_free_call(name: "free-call-beside-pun", text: "module c.guardpun\n\nfn f(v: Thing) -> Int {\n  match v {\n    Dup { count } => count\n    Other => 0\n  }\n}\n\nfn g(xs: List<Int>) -> Int {\n  count(xs: xs)\n}\n", needle: "import std.algebra {length_roster_signature}", prepared: prepared, lex: lex)
+  roster_control_imports_for_free_call(name: "free-call-beside-pun", text: "module c.guardpun\n\nfn f(v: Thing) -> Int {\n  match v {\n    Dup { count } => count\n    Other => 0\n  }\n}\n\nfn g(xs: List<Int>) -> Int {\n  count(xs: xs)\n}\n", needle: "import std.algebra { collection_count_shape }", prepared: prepared, lex: lex)
 }
 
 fn roster_control_imports_for_free_call(name: String, text: String, needle: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
@@ -3786,8 +3786,8 @@ fn roster_control_called_parameter(prepared: PreparedGrammar, lex: PreparedLexRu
 // A NESTED CALL'S LABEL IS NOT THE OUTER CALL'S: chars(s: g(s: x)) relabels only chars's own direct argument; the inner g's
 // s: is an argument of g (the stopping rule of v2.extdeps.languages.dag dag_call_direct_arg_slots).
 fn roster_control_nested_call_label(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  let before = "module c.nested\n\nimport std.algebra {Cons, length_roster_signature}\n\nfn f(x: String) -> Int {\n  count(xs: chars(s: g(s: x)))\n}\n"
-  let after = "module c.nested\n\nimport std.algebra {Cons, length_roster_signature}\nimport std.host_text { chars }\n\nfn f(x: String) -> Int {\n  count(xs: chars(text: g(s: x)))\n}\n"
+  let before = "module c.nested\n\nimport std.algebra { Cons, collection_count_shape }\n\nfn f(x: String) -> Int {\n  count(xs: chars(s: g(s: x)))\n}\n"
+  let after = "module c.nested\n\nimport std.algebra { Cons, collection_count_shape }\nimport std.host_text { chars }\n\nfn f(x: String) -> Int {\n  count(xs: chars(text: g(s: x)))\n}\n"
   match roster_applied(before: before, outcome: roster_sweep_text(path: "control/nested.dag", text: before, prepared: prepared, lex: lex)) {
     RosterApplyWritten { content: c } => if c == after { "" } else { "CONTROL-FAIL nested-call-label: the inner call's label was renamed, or the outer call's was not\n" }
     RosterApplyRefused { reason: r } => "CONTROL-FAIL nested-call-label: refused " + roster_refusal_text(reason: r) + "\n"
@@ -3798,7 +3798,7 @@ fn roster_control_nested_call_label(prepared: PreparedGrammar, lex: PreparedLexR
 // also occurs in a TYPE position, `y: chars`, which the reference-site collector records as a free site but which is not a
 // primary-expression head, so the two counts disagree and the label plan must refuse exactly label-sites-ambiguous.
 fn roster_control_label_sites_disagree(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  match roster_sweep_text(path: "control/disagree.dag", text: "module c.disagree\n\nimport std.algebra {Cons, length_roster_signature}\n\nfn f(x: String, y: chars) -> Int {\n  count(xs: chars(s: x))\n}\n", prepared: prepared, lex: lex) {
+  match roster_sweep_text(path: "control/disagree.dag", text: "module c.disagree\n\nimport std.algebra { Cons, collection_count_shape }\n\nfn f(x: String, y: chars) -> Int {\n  count(xs: chars(s: x))\n}\n", prepared: prepared, lex: lex) {
     RosterEditWithLabels { start: _, end: _, text: t, own_line: _, labels: labels } =>
       if t == "import std.host_text { chars }" && length(xs: labels) == 1 { "" } else { "CONTROL-FAIL label-sites-disagree: import [" + t + "] with " + int_to_decimal_string(value: length(xs: labels)) + " label edits, expected the chars import with exactly 1\n" }
     RosterClean => "CONTROL-FAIL label-sites-disagree: the free call head of chars no longer wants its import -- the free-name reading moved\n"
@@ -3817,7 +3817,7 @@ fn roster_control_label_sites_disagree(prepared: PreparedGrammar, lex: PreparedL
 // are unbound, not undecided). That pair of outcomes is the whole point: the imported branch is exercised where it is
 // load-bearing, and no second filter in this module decides what the authority already decided.
 fn roster_control_label_pass2_clean(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  let before = "module c.disagree\n\nimport std.algebra {Cons, length_roster_signature}\n\nfn f(x: String, y: chars) -> Int {\n  count(xs: chars(s: x))\n}\n"
+  let before = "module c.disagree\n\nimport std.algebra { Cons, collection_count_shape }\n\nfn f(x: String, y: chars) -> Int {\n  count(xs: chars(s: x))\n}\n"
   match roster_sweep_text(path: "control/disagree.dag", text: before, prepared: prepared, lex: lex) {
     RosterEditWithLabels { start: _, end: _, text: t, own_line: _, labels: labels } =>
       if t != "import std.host_text { chars }" || length(xs: labels) != 1 {
@@ -3995,7 +3995,7 @@ fn roster_control_label_local_call(prepared: PreparedGrammar, lex: PreparedLexRu
 }
 
 fn roster_control_homonym(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  match roster_sweep_text(path: "control/homonym.dag", text: "module c.homonym\n\nimport examples.decoy {concat}\n\nfn f(xs: List<String>, ys: List<String>) -> List<String> {\n  concat(a: xs, b: ys)\n}\n", prepared: prepared, lex: lex) {
+  match roster_sweep_text(path: "control/homonym.dag", text: "module c.homonym\n\nimport examples.decoy { collection_concat_shape }\n\nfn f(xs: List<String>, ys: List<String>) -> List<String> {\n  concat(a: xs, b: ys)\n}\n", prepared: prepared, lex: lex) {
     RosterRefused { reason: reason } =>
       if roster_refusal_text(reason: reason) == "shape-name-bound-elsewhere" { "" } else { "CONTROL-FAIL homonym: refused for " + roster_refusal_text(reason: reason) + "\n" }
     _ => "CONTROL-FAIL homonym: a shape name bound to another declaration was not refused as a conflict\n"
@@ -4015,10 +4015,10 @@ fn roster_control_row_scope(prepared: PreparedGrammar, lex: PreparedLexRules) ->
   let wider = "module c.rowscope.wider\n\nfn f(xs: List<String>, ys: List<String>) -> Int {\n  count(xs: concat(a: xs, b: ys))\n}\n"
   let wrong = "module c.rowscope.wrong\n\nfn g(count: Int) -> Int {\n  count\n}\n\nfn h(xs: List<String>, ys: List<String>) -> Int {\n  count(xs: concat(a: xs, b: ys))\n}\n"
   let algebra = qualified_name_from_dotted_string(dotted: "std.algebra")
-  roster_row_scope_import(name: "wider-row-set/row", text: wider, scope: OneHome { home: algebra, rows: OnlyCall { call: "count" } }, wants: "length_roster_signature", forbids: "concat", prepared: prepared, lex: lex)
-    + roster_row_scope_import(name: "wider-row-set/home", text: wider, scope: OneHome { home: algebra, rows: EveryRowOfHome }, wants: "concat", forbids: "", prepared: prepared, lex: lex)
-    + roster_row_scope_import(name: "wrong-row-refusal/row", text: wrong, scope: OneHome { home: algebra, rows: OnlyCall { call: "concat" } }, wants: "concat", forbids: "length_roster_signature", prepared: prepared, lex: lex)
-    + roster_row_scope_import(name: "wrong-row-refusal/home", text: wrong, scope: OneHome { home: algebra, rows: EveryRowOfHome }, wants: "length_roster_signature", forbids: "", prepared: prepared, lex: lex)
+  roster_row_scope_import(name: "wider-row-set/row", text: wider, scope: OneHome { home: algebra, rows: OnlyCall { call: "count" } }, wants: "collection_count_shape", forbids: "collection_concat_shape", prepared: prepared, lex: lex)
+    + roster_row_scope_import(name: "wider-row-set/home", text: wider, scope: OneHome { home: algebra, rows: EveryRowOfHome }, wants: "collection_concat_shape", forbids: "", prepared: prepared, lex: lex)
+    + roster_row_scope_import(name: "wrong-row-refusal/row", text: wrong, scope: OneHome { home: algebra, rows: OnlyCall { call: "concat" } }, wants: "collection_concat_shape", forbids: "collection_count_shape", prepared: prepared, lex: lex)
+    + roster_row_scope_import(name: "wrong-row-refusal/home", text: wrong, scope: OneHome { home: algebra, rows: EveryRowOfHome }, wants: "collection_count_shape", forbids: "", prepared: prepared, lex: lex)
 }
 
 // A SCOPE THAT SELECTS NOTHING REFUSES, it never reads as converged (side chat on #14883). Each RED goes through the real
@@ -4027,7 +4027,7 @@ fn roster_control_row_scope(prepared: PreparedGrammar, lex: PreparedLexRules) ->
 // entry reaching its files with a selecting call is executed by the inhabitance claim, not on this label.
 fn roster_control_scope_selects_its_row() -> String {
   let algebra = qualified_name_from_dotted_string(dotted: "std.algebra")
-  let count_row = RosterHeadRow { call: "count", key: "count", import_name: "length_roster_signature", home: algebra, labels: [], head: KeepHead }
+  let count_row = RosterHeadRow { call: "count", key: "count", import_name: "collection_count_shape", home: algebra, labels: [], head: KeepHead }
   roster_scope_exit_refuses(name: "misspelled-call", exit: roster_import_sweep_row_exit(paths_csv: "control/none.dag", home: "std.algebra", call: "cuont"), refusal: RefusalScopeSelectsNoRow { home: "std.algebra", selection: "call=cuont" })
     + roster_scope_exit_refuses(name: "wrong-home", exit: roster_import_sweep_row_exit(paths_csv: "control/none.dag", home: "std.host_text", call: "count"), refusal: RefusalScopeSelectsNoRow { home: "std.host_text", selection: "call=count" })
     + roster_scope_exit_refuses(name: "unknown-home", exit: roster_import_sweep_home_exit(paths_csv: "control/none.dag", home: "std.no_such_home"), refusal: RefusalScopeSelectsNoRow { home: "std.no_such_home", selection: "every-row" })
@@ -4262,7 +4262,7 @@ fn roster_control_no_import_anchor(prepared: PreparedGrammar, lex: PreparedLexRu
 }
 
 fn roster_control_present(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
-  match roster_sweep_text(path: "control/present.dag", text: "module c.present\n\nimport std.algebra {concat}\n\nfn f(xs: List<String>, ys: List<String>) -> List<String> {\n  concat(a: xs, b: ys)\n}\n", prepared: prepared, lex: lex) {
+  match roster_sweep_text(path: "control/present.dag", text: "module c.present\n\nimport std.algebra { collection_concat_shape }\n\nfn f(xs: List<String>, ys: List<String>) -> List<String> {\n  concat(a: xs, b: ys)\n}\n", prepared: prepared, lex: lex) {
     RosterClean => ""
     _ => "CONTROL-FAIL present: an existing std.algebra import was not recognised\n"
   }
@@ -4270,7 +4270,7 @@ fn roster_control_present(prepared: PreparedGrammar, lex: PreparedLexRules) -> S
 
 fn roster_control_multibyte(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
   let before = "module c.multibyte\n\n// 😀 é 日本 before the import\nimport std.algebra { Cons }\n\nfn f(xs: List<String>) -> Int {\n  count(xs: xs)\n}\n\nfn g() -> String {\n  \"tail 😀 é\"\n}\n"
-  let expected = "module c.multibyte\n\n// 😀 é 日本 before the import\nimport std.algebra {Cons, length_roster_signature}\n\nfn f(xs: List<String>) -> Int {\n  count(xs: xs)\n}\n\nfn g() -> String {\n  \"tail 😀 é\"\n}\n"
+  let expected = "module c.multibyte\n\n// 😀 é 日本 before the import\nimport std.algebra { Cons, collection_count_shape }\n\nfn f(xs: List<String>) -> Int {\n  count(xs: xs)\n}\n\nfn g() -> String {\n  \"tail 😀 é\"\n}\n"
   match roster_applied(before: before, outcome: roster_sweep_text(path: "control/multibyte.dag", text: before, prepared: prepared, lex: lex)) {
     RosterApplyWritten { content: content } =>
       if content == expected { "" } else { "CONTROL-FAIL multibyte: spliced text differs from the expected text outside or inside the extent\n" }

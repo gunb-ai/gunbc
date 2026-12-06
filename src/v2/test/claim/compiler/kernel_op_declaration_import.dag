@@ -56,7 +56,7 @@ test fn optional_mint_row_is_unchanged() -> Bool {
 
 data kodi_concat_red: String = "module p\n\nimport v2.std.collection { List }\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  concat(a, b)\n}\n"
 
-data kodi_concat_green: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra {concat}\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  concat(a, b)\n}\n"
+data kodi_concat_green: String = "module p\n\nimport v2.std.collection { List }\nimport std.algebra { concat }\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  concat(a, b)\n}\n"
 
 // NATIVE RESOLVE: last-tier roster bind deleted. Bare concat without the template identity is unbound.
 test fn native_bare_concat_without_import_is_unbound() -> Bool {
@@ -79,7 +79,7 @@ test fn native_concat_with_identity_import_binds_the_template() -> Bool {
   }
 }
 
-data kodi_own_concat: String = "module p\n\nimport std.algebra {concat}\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn f() -> Int {\n  concat(1, 2)\n}\n"
+data kodi_own_concat: String = "module p\n\nimport std.algebra { concat }\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn f() -> Int {\n  concat(1, 2)\n}\n"
 
 test fn own_fn_concat_binds_the_local_declaration() -> Bool {
   match fmi_assemble(src: kodi_own_concat) {
@@ -96,7 +96,7 @@ test fn own_fn_concat_binds_the_local_declaration() -> Bool {
 
 data kodi_seed_algebra: String = "module std.algebra\n\nfn std.algebra.concat -> Int {\n  0\n}\n"
 
-data kodi_seed_green: String = "module p\n\nimport std.algebra {concat}\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
+data kodi_seed_green: String = "module p\n\nimport std.algebra { concat }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
 fn kodi_seed_compiles(source: String) -> Bool {
   match compile_fixture(fixture: MultiModuleCompileFixture { sources: [fixture_source("std/algebra.dag", kodi_seed_algebra), fixture_source("p.dag", source)], entry: "p.dag" }) {
