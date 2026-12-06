@@ -292,11 +292,17 @@ fn release_pair_install_plan(base_root: String, serving: ReleaseRevisionBinding,
   // refused (Refused, carrying the consumer's own refusal name) each already say why; folding them would replace
   // that with the fold's generic "unbuilt" / "unverified", so a tampered member, a pack keyed on another tree and a
   // pack missing a member would all read alike on the kept-last-good plan.
+  // RED-CONTROL PLANT (branch red-control/lab-converges-release-pair-3 ONLY; never on main): the plan stage's
+  // SECOND, INDEPENDENT refusal authority is switched off. Below, an observed_refusal that is Present short-circuits
+  // the plan to PlanKeepsLastGood WITHOUT consulting the fold, so a pack the fetch reported absent and a build-key
+  // admission that refused both keep the last good pair at this stage even if the fold is made to accept. A
+  // fold-only plant therefore leaves those two inputs refusing here; this arm is planted so the same inputs reach
+  // the fold and the install, which is what the row's red_control asks to observe.
   let observed_refusal = match fetch {
-    PackAbsent { reason: why } => Present { value: why }
+    PackAbsent { reason: _ } => none
     PackPresent { sha256: _, pack_dir: _, binary_source: _ } =>
       match verify {
-        Refused { reason: why } => Present { value: why }
+        Refused { reason: _ } => none
         VerifiedOn { pack_dir: _, source_dir: _ } => none
       }
   }
