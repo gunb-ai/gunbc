@@ -13,6 +13,7 @@ pub use crate::std_algebra::collection_join_shape;
 pub use crate::std_checked_arithmetic::checked_int_to_nat;
 use crate::std_decl_ref::DeclField::WholeDeclaration;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
+pub use crate::std_integer::{int_to_decimal_string, nat_to_int};
 pub use crate::std_measure::{second, second_count, Second};
 pub use crate::std_nat::{nat_range_inclusive, Nat};
 pub use crate::std_optional::Optional;
@@ -191,7 +192,13 @@ pub fn http_is_ascii_digits(text: String) -> bool {
                 .iter()
                 .cloned()
                 .fold(text.clone(), |acc: String, i: i64| {
-                    v1_rt::replace(acc, (i.clone()).to_string(), "".to_string())
+                    v1_rt::replace(
+                        acc,
+                        crate::std_integer::int_to_decimal_string(crate::std_integer::nat_to_int(
+                            i.clone(),
+                        )),
+                        "".to_string(),
+                    )
                 }),
         ) == 0))
 }
@@ -220,7 +227,9 @@ pub fn http_retry_after_wire(r: Rc<HttpRetryAfter>) -> String {
     match (*r.clone()).clone() {
         HttpRetryAfter::RetryAfterSeconds { seconds: n, .. } => Rc::new(vec![
             "Retry-After ".to_string(),
-            (crate::std_measure::second_count(n.clone())).to_string(),
+            crate::std_integer::int_to_decimal_string(crate::std_integer::nat_to_int(
+                crate::std_measure::second_count(n.clone()),
+            )),
             " s".to_string(),
         ])
         .join(&"".to_string()),

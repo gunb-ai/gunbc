@@ -6,9 +6,12 @@ import gunbc.roadmap.native_route_reading {
   ArtifactSha256,
   EmittedClosureIdentity,
   EmittedCompilerSha256,
+  EveryMemberTyped,
   IdentityStanding,
   LocatedRefusal,
   MeasurementStage,
+  NoReadings,
+  RefusedBeforeInfer,
   StageInferred,
   StageLowered,
   StageResolved,
@@ -225,22 +228,128 @@ fn all_typed_identities(rows: List<IdentityStanding>) -> List<IdentityStanding> 
 }
 
 // THE LATEST ROW OF THE NODE, AS THE LOG ITSELF ANSWERS -- the values the planning document's standing for
-// native-seven is checked against. If the log moves and these lines still say resolve/None-at-28863,
-// the witness reds and the prose is forced to move with it.
+// native-seven is checked against. If the log moves and these lines still name the wall the log no longer
+// reports, the witness reds and the prose is forced to move with it.
 //
-// Reading 11 (2026-12-04T08:58Z, run /session-home/n7-runs/2026-12-04-native-seven-at-ab4ad67b2f3) is the
-// first reading whose tested_head is a commit of origin/main, so it is the standing of record for "where N7
-// sits at current origin/main". Reading 10's further wall (atom_identity_hash) belongs to PR #17406's head,
-// which carries the import family that main does not: main stops one stage earlier, on the unimported None
-// pattern in body_lowering_fold.dag:4305 (bytes 28863..28867).
+// Reading 11 (2026-12-04T08:58Z, run /session-home/n7-runs/2026-12-04-native-seven-at-ab4ad67b2f3) was the
+// first reading whose tested_head is a commit of origin/main; readings 12 and 10 belong to PR heads and are
+// not the standing for "where N7 sits at current origin/main".
 data standing_of_record_stage_word: String = "resolve"
 // The planning document's stated standing for native-seven, as a value the witness can check (see the named
 // consumer in gunbc.roadmap.native_route_reading). It is the answer the LATEST MAIN-LINE row gives, and it
 // moves when a merged change moves the wall: reading 11 (main ab4ad67b2f3) had `None` at body_lowering_fold;
-// reading 13 (main 6d125d2ac37, after #17406 merged) has `atom_identity_hash` at content_hash.dag:203. A stale
-// value here is not cosmetic -- witness_the_planning_standing_is_checked_against_the_latest_row turns red on it.
-data standing_of_record_anchor: NonEmptyStr = "atom_identity_hash"
-data standing_of_record_seq: Int = 11
+// reading 13 (main 6d125d2ac37, after #17406 merged) had `atom_identity_hash` at content_hash.dag:203;
+// reading 14 (2026-12-04T21:46Z, main b948de38da0, after the B1 #17425 roster row and the B2 #17409
+// declaration both merged -- run /session-home/n7-runs/2026-12-04-native-seven-at-b948de38da0) has
+// `Optional` at v2:std/compilers/sugar.dag bytes 26018..26026, reason resolve_reason_unbound_symbol, all
+// eight identities uniform at resolve with the run's terminal control row admitting nothing;
+// reading 15 (2026-12-05T01:40Z, main 8dd435a9d5b, after the #17430 Optional import fix merged -- run
+// /session-home/n7-runs/2026-12-04-native-seven-at-8dd435a9d5b-r2) moved past sugar.dag and has
+// `OccurrenceMinted` at v2:compiler/body_lowering_fold.dag bytes 363118..363134 (line 7279), reason
+// resolve_reason_unbound_symbol, fatal cause resolve_reason_declarer_refused from declarer
+// v2.compiler.normalize, again all eight identities uniform at resolve. That locus reports a Textual
+// diagnostic (no anchor field), so the anchor recorded in the row is the text at the reported byte
+// range, read from the run's own checkout, and fields_derived says so;
+// reading 16 (2026-12-05T04:54Z, main 047c840b338, after the #17445 occurrence-variant import fix merged --
+// run /session-home/n7-runs/2026-12-05-native-seven-at-047c840b338) moved PAST body_lowering_fold -- that
+// file's whole occurrence-identity reference set no longer refuses, and neither does sugar.dag -- and has
+// `string_length` at v2:std/qualified_name.dag bytes 13075..13088 (the call string_length(s: dotted) in fn
+// qualified_name_from_dotted_string, line 304), reason resolve_reason_unbound_symbol, fatal cause
+// resolve_reason_declarer_refused from declarer v2.compiler.normalize, all eight identities uniform at
+// resolve. This file has never been a stop before: the `string_length` stops at seq 1 and 5 were in
+// v2:extdeps/languages/dag, a different file. It is an exposed wall, not a regression -- seq 15 and 16
+// report the same demand index (#demand21) and the same demand digest 3457550c020e7a681#111, so the
+// demanded set is unchanged, and no .dag declares string_length(s: String) for the site to import;
+// reading 17 (2026-12-05T10:10Z, main 89bbc141463, after the #17452 text migration of
+// qualified_name_from_dotted_string onto v2.std.text authorities merged -- run
+// /session-home/n7-runs/2026-12-05-native-seven-at-89bbc141463) moved PAST v2:std/qualified_name.dag
+// ENTIRELY -- that file now produces no refusal at all, appearing in the log only as a
+// [native-context-split] ingest record -- and has `to_string` at v2:compiler/body_lowering_fold.dag
+// bytes 601989..601998 (line 12085, inside symbol_intern_lexeme(lexeme: concat(to_string(n), "xx"))),
+// reason resolve_reason_unbound_symbol, fatal cause resolve_reason_declarer_refused from declarer
+// v2.compiler.normalize, all eight identities uniform at resolve, still nothing at infer. The token
+// `to_string` has never been a stop before; the file has, twice, at earlier byte ranges (seq 6 at
+// 32986..33000 ProductionEdge, seq 15 at 363118..363134 OccurrenceMinted), so the traversal reaches
+// deeper into it than any earlier row. Attribution is by set intersection rather than narrative: the
+// tested tree is 12 commits and 70 files past seq 16's tree, but the read set is byte-identical (168
+// paths, sha256 4dc99a3e2937fbe2...) and exactly 2 of those 70 files are inside the read set --
+// src/v2/std/qualified_name.dag and src/v2/std/text.dag, both from #17452 -- so the moved stop belongs
+// to that fix alone. Two cautions recorded here because they are easy to get wrong later: the demand
+// digest (again 3457550c020e7a681#111 at #demand21) is fnv1a64-structural over the demanded module SET
+// and is NOT a content hash, so it does not say the sources are unchanged; and my pre-run prediction
+// that the next stop would be the bare `concat` at qualified_name.dag:348 was REFUTED by this run --
+// bare 3-argument concat bound natively -- so a name having no `fn` declaration in .dag and no
+// kernel_mint_declaration_rows entry does NOT entail a native refusal. A stale value here is not
+// cosmetic -- witness_the_planning_standing_is_checked_against_the_latest_row turns red on it.
+// READING 18 (main 861afd6059b, PR A / #17459 alone), 2026-12-05: the wall left
+// v2:compiler/body_lowering_fold.dag for v2:std/list_introduction.dag, bytes 4333..4341, the token
+// TypeNode -- a declared alternative of 'type NodeKind' at src/v2/std/node.dag:135-137 that the stopping
+// file's own import at :6 omits while it imports the sibling ComputationNode (whose arms at lines 82-83
+// resolve, one line below the refusing arm). The to_string / string_length(s: / Optional / Occurrence*
+// spellings are all absent from this run's log, so the seq 14-17 walls are still cleared. Attn for anyone
+// tempted to re-use the earlier classification: this stop is NOT the seed-only-builtin lane -- it has a
+// home and 293 files import that name -- so it belongs to native-seven-names-homed.
+// READING 19 (main 9ec30d16ef8, #17463 the TypeNode import, also carrying #17461 and #17462), 2026-12-05:
+// the wall left v2:std/list_introduction.dag for dag:extdeps/uri_path.dag, bytes 7872..7877, the token
+// first, at line 205 of `let path_only = match raw |> split(delimiter: "?") |> first {` -- a PIPE-FORM
+// call.
+// Unlike reading 18 the locus is SourcePortLocus, so this anchor is tool-reported, not derived from the
+// span. All eight identities stop at the same place with the same fatal cause
+// (resolve_reason_declarer_refused at node occurrence #1559 normalize); tally {'resolve': 8}.
+// ATTRIBUTION: 4 commits and 35 files past row 18, of which exactly 4 lie in the demanded read set --
+// http_semantics / literal_elaboration / operator_realization from #17461 and list_introduction from
+// #17463 -- and uri_path.dag is NOT among them, so this wall pre-existed and was EXPOSED, not regressed.
+// The seq 14-18 walls (to_string, string_length(s:, Optional, Occurrence*) are all still absent from this
+// run's log. CLASSIFICATION, and note how it differs from reading 18's: this is NOT
+// native-seven-names-homed. The refused head is lowercase and there is NO importable home -- zero
+// column-0 declarations named `first` in any .dag at this commit (checked with a pattern whose control
+// finds fn int_to_decimal_string at dag/std/integer.dag:321, because a negative from an uncontrolled
+// pattern is worthless), and nothing in the read set imports a `first`. Its only bindings are a roster
+// row (dag/std/algebra.dag:479), a primitive row (dag/std/primitives.dag:346) and a method declaration
+// (dag/std/methods.dag:24). The manager routed it to the seed-only callable builtin lane as the #17406
+// first-to-list_head rule applied to the pipe form (14 sites in uri_path.dag, my own count). Do not read
+// that as settled mechanism: the refusal is resolve_reason_unbound_symbol, and roster presence has twice
+// failed to predict native binding here (reading 17's `concat` bound natively despite the same static
+// read), so a later run refusing `first` for a different reason reclassifies it.
+// CORRECTION TO THE READING 19 DISCLOSURES, 2026-12-05 post-merge (the row itself is immutable -- a
+// row records what a run executed, so a correction is never a new row; this note is where it lives).
+// Cited by MARKER, not by line, per #gunbc.design_ruling::reference_markers_are_hashtag_form: a
+// position goes stale on the next edit above it and nothing checks it, while a marker is surfaced by
+// the required reference check when the declaration it names moves.
+// Row 19 described #std.algebra::collection_first_shape as `first`'s "roster row". Measured at run
+// commit 9ec30d16ef8 that is WRONG: it produces an AlgebraFieldTemplate, a shape-table row, and the
+// roster proper is #v2.compiler.fold_lowering::collection_roster_rows, which holds exactly SEVEN
+// rows -- fold, map, all, filter, any, concat, count -- and `first` is NOT one of them. (An eighth
+// row, sort_by, exists only inside a test claim and is not roster membership.) Row 19 also cited the
+// primitive contract by line; the declaration the row meant is #std.primitives::first_contract, whose
+// name field is "first", and #std.methods::first_method is the one row-19 citation that was already
+// right. Enumerated by call site of the roster-row constructor with a control that had to reproduce a
+// row already seen, because a grep keyed on the row-naming convention reported one row and lied.
+// What does NOT change is the classification: a lowercase head with no importable name is still not
+// the names-homed class. What does change is which class owns it, and the corrected reading matches
+// the primitive-authority account in docs/handoff/roster_homing_note.md at commit 871bfed353d on
+// branch handoff/n7-roster-none-sites -- NOT on main, which is why it is cited by branch and commit.
+// That note also reports, from a like-for-like execution on main 861afd6059b plus only the
+// list_introduction qualification, that NO ambient arm answered this site, so the wall is main-side
+// rather than deletion-introduced -- which agrees with row 19's own "exposed, not regressed" finding
+// by a second, independent route.
+// reading 19 (2026-12-05T15:44Z, main 9ec30d16ef8, after the TypeNode import #17463 merged) moved the wall
+// off v2:std/list_introduction.dag onto `first` at dag:extdeps/uri_path.dag bytes 7872..7877, and row 19
+// established from the measured tree that `first` is a lowercase seed-only callable with no importable home;
+// reading 20 (2026-12-05T19:36Z, main abb9461e876, after the 27 bare pipe-first sites were rewritten to
+// list_head by #17470 -- run /session-home/n7-runs/2026-12-05-native-seven-at-abb9461e876) reports ZERO
+// refusals anchored on first and ZERO mentioning list_head, so that rewrite bound, and the wall moves ONE
+// TOKEN DEEPER ON THE SAME LINE 205 to `split` at dag:extdeps/uri_path.dag bytes 7926..7931, same reason
+// resolve_reason_unbound_symbol, same fatal cause resolve_reason_declarer_refused, all eight identities
+// still uniform at resolve and nothing admitted. As in row 19 the locus is SourcePortLocus and the anchor is
+// TOOL-REPORTED rather than derived. `split` is the same measured class as `first`: a contract row exists
+// (data split_contract at dag/std/primitives.dag:107), a method declaration exists (data split_method at
+// dag/std/methods.dag:53) and an algebra signature row exists (dag/std/algebra.dag:1112), yet there is no
+// column-0 declaration named split anywhere in the .dag corpus to import and split is not among the seven
+// rows of data collection_roster_rows -- the same asymmetry #std.primitives::first_contract records for
+// `first`, and why a contract or method row is not a binding.
+data standing_of_record_anchor: NonEmptyStr = "split"
+data standing_of_record_seq: Int = 20
 
 test fn witness_the_log_holds_executed_readings_and_is_recordable() -> Bool {
   all_recordable(rows: native_route_readings)
@@ -290,6 +399,21 @@ test fn witness_the_planning_standing_is_checked_against_the_latest_row() -> Boo
       expected_anchor: "count" as NonEmptyStr,
     )
     && !planning_standing_is_typed(node: witness_node, rows: node_rows)
+    // THE STANDING MUST SAY WHICH ROW IT STANDS ON. `standing_of_record_seq` was decorative: measured,
+    // setting it to 14 while the log's latest main-line row is 15 left all 11 claims HELD, so the record
+    // could mis-date its own source undetected. It is now pinned to the seq of the main-line row the stage
+    // word and anchor were actually read from, so an answer and its provenance cannot drift apart.
+    && standing_seq_is_the_row_it_claims(node: witness_node, rows: node_rows)
+}
+
+// The standing's claimed seq must equal the seq of the row `standing_of_latest_main_line` derived the
+// answer from. NoReadings refuses: a standing cannot cite a row that does not exist.
+fn standing_seq_is_the_row_it_claims(node: NonEmptyStr, rows: List<NativeRouteReading>) -> Bool {
+  match standing_of_latest_main_line(rows: readings_for(node: node, rows: rows)) {
+    RefusedBeforeInfer { at_stage: _, anchor: _, latest_seq: ls } => ls == standing_of_record_seq
+    EveryMemberTyped { latest_seq: ls } => ls == standing_of_record_seq
+    NoReadings => false
+  }
 }
 
 test fn witness_the_typed_gate_is_universal_not_existential() -> Bool {

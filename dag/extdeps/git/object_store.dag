@@ -1732,217 +1732,121 @@ type GitNulQuartetDecodeOutcome
 // internal fields are SP SP TAB delimited ("<a> <b> <c>\t<d>"), never four
 // separate NUL-delimited fields — verified against real git output via
 // `git ls-files -z --stage | od -c` (one NUL total for one staged file).
-type GitNulRecordSplitState
-  = GitNulRecordSplitAwaitFirstSpace { first: List<UInt8> }
-  | GitNulRecordSplitAwaitSecondSpace {
-      first: List<UInt8>,
-      second: List<UInt8>,
-    }
-  | GitNulRecordSplitAwaitTab {
-      first: List<UInt8>,
-      second: List<UInt8>,
-      third: List<UInt8>,
-    }
-  | GitNulRecordSplitFourth {
-      first: List<UInt8>,
-      second: List<UInt8>,
-      third: List<UInt8>,
-      fourth: List<UInt8>,
-    }
-  | GitNulRecordSplitRefused { cause: GitNulQuartetRefusal }
+//
+// ONE STEP PER OCTET. The framing (NUL-terminated records) and the split inside a record are one state
+// machine, so each octet is one step: a NUL closes the record, any other octet advances its split. The
+// refusal reported is fixed by contract, not by the order the octets happen to reveal it:
+//   1. an empty record (a NUL with no octet since the last one) refuses GitNulQuartetEmptyField wherever
+//      it sits, ahead of anything a record before it got wrong;
+//   2. then a payload whose last octet is not a NUL refuses GitNulQuartetMissingTerminator;
+//   3. then the first record, in payload order, whose split refused.
+// So the first split refusal is HELD rather than returned: once one is held no later record is split, and
+// only the framing is still read, because only a framing refusal can still change the answer. `open` says
+// whether the held record (or a later one) has an octet since the last NUL.
+type GitNulQuartetFrameState
+  = GitNulQuartetFrameStart
+  | GitNulQuartetFrameFirst { rows: List<GitNulQuartet>, first: List<UInt8> }
+  | GitNulQuartetFrameSecond { rows: List<GitNulQuartet>, first: List<UInt8>, second: List<UInt8> }
+  | GitNulQuartetFrameThird { rows: List<GitNulQuartet>, first: List<UInt8>, second: List<UInt8>, third: List<UInt8> }
+  | GitNulQuartetFrameFourth { rows: List<GitNulQuartet>, first: List<UInt8>, second: List<UInt8>, third: List<UInt8>, fourth: List<UInt8> }
+  | GitNulQuartetFrameHeld { cause: GitNulQuartetRefusal, open: Bool }
+  | GitNulQuartetFrameRefused { cause: GitNulQuartetRefusal }
 
-fn git_nul_record_split_octet_step(
-  state: GitNulRecordSplitState,
+fn git_nul_quartet_frame_step(
+  state: GitNulQuartetFrameState,
   octet: UInt8,
-) -> GitNulRecordSplitState {
+) -> GitNulQuartetFrameState {
   match state {
-    GitNulRecordSplitRefused { cause } =>
-      GitNulRecordSplitRefused { cause: cause }
-    GitNulRecordSplitAwaitFirstSpace { first } =>
-      if octet == 32 {
-        if count(first) == 0 {
-          GitNulRecordSplitRefused { cause: GitNulQuartetEmptyField }
-        } else {
-          GitNulRecordSplitAwaitSecondSpace { first: first, second: [] }
-        }
-      } else {
-        GitNulRecordSplitAwaitFirstSpace {
-          first: append(first, items: [octet])
-        }
-      }
-    GitNulRecordSplitAwaitSecondSpace { first, second } =>
-      if octet == 32 {
-        if count(second) == 0 {
-          GitNulRecordSplitRefused { cause: GitNulQuartetEmptyField }
-        } else {
-          GitNulRecordSplitAwaitTab {
-            first: first,
-            second: second,
-            third: [],
-          }
-        }
-      } else {
-        GitNulRecordSplitAwaitSecondSpace {
-          first: first,
-          second: append(second, items: [octet]),
-        }
-      }
-    GitNulRecordSplitAwaitTab { first, second, third } =>
-      if octet == 9 {
-        if count(third) == 0 {
-          GitNulRecordSplitRefused { cause: GitNulQuartetEmptyField }
-        } else {
-          GitNulRecordSplitFourth {
-            first: first,
-            second: second,
-            third: third,
-            fourth: [],
-          }
-        }
-      } else {
-        GitNulRecordSplitAwaitTab {
-          first: first,
-          second: second,
-          third: append(third, items: [octet]),
-        }
-      }
-    GitNulRecordSplitFourth { first, second, third, fourth } =>
-      GitNulRecordSplitFourth {
-        first: first,
-        second: second,
-        third: third,
-        fourth: append(fourth, items: [octet]),
-      }
-  }
-}
-
-type GitNulRecordSplitOutcome
-  = GitNulRecordSplitDecoded { quartet: GitNulQuartet }
-  | GitNulRecordSplitRefusedOutcome { cause: GitNulQuartetRefusal }
-
-fn git_split_nul_record_quartet(
-  record: List<UInt8>,
-) -> GitNulRecordSplitOutcome {
-  match fold(
-    record,
-    init: GitNulRecordSplitAwaitFirstSpace { first: [] },
-    f: git_nul_record_split_octet_step,
-  ) {
-    GitNulRecordSplitRefused { cause } =>
-      GitNulRecordSplitRefusedOutcome { cause: cause }
-    GitNulRecordSplitFourth { first, second, third, fourth } =>
-      if count(fourth) == 0 {
-        GitNulRecordSplitRefusedOutcome { cause: GitNulQuartetEmptyField }
-      } else {
-        GitNulRecordSplitDecoded {
-          quartet: GitNulQuartet {
-            first: first,
-            second: second,
-            third: third,
-            fourth: fourth,
-          }
-        }
-      }
-    GitNulRecordSplitAwaitFirstSpace { first: _ } =>
-      GitNulRecordSplitRefusedOutcome {
-        cause: GitNulQuartetIncompleteRecord { field_count: 0 }
-      }
-    GitNulRecordSplitAwaitSecondSpace { first: _, second: _ } =>
-      GitNulRecordSplitRefusedOutcome {
-        cause: GitNulQuartetIncompleteRecord { field_count: 1 }
-      }
-    GitNulRecordSplitAwaitTab { first: _, second: _, third: _ } =>
-      GitNulRecordSplitRefusedOutcome {
-        cause: GitNulQuartetIncompleteRecord { field_count: 2 }
-      }
-  }
-}
-
-type GitNulQuartetRowsFoldState
-  = GitNulQuartetRowsAccumulating { rows: List<GitNulQuartet> }
-  | GitNulQuartetRowsRefused { cause: GitNulQuartetRefusal }
-
-fn git_nul_quartet_rows_step(
-  state: GitNulQuartetRowsFoldState,
-  record: List<UInt8>,
-) -> GitNulQuartetRowsFoldState {
-  match state {
-    GitNulQuartetRowsRefused { cause } =>
-      GitNulQuartetRowsRefused { cause: cause }
-    GitNulQuartetRowsAccumulating { rows } =>
-      match git_split_nul_record_quartet(record: record) {
-        GitNulRecordSplitRefusedOutcome { cause } =>
-          GitNulQuartetRowsRefused { cause: cause }
-        GitNulRecordSplitDecoded { quartet } =>
-          GitNulQuartetRowsAccumulating {
-            rows: append(rows, items: [quartet])
-          }
-      }
-  }
-}
-
-type GitNulFieldFoldState
-  = GitNulFieldsAccumulating {
-      current: List<UInt8>,
-      fields: List<List<UInt8>>,
-      terminated: Bool,
-    }
-  | GitNulFieldsRefused { cause: GitNulQuartetRefusal }
-
-fn git_nul_field_octet_step(
-  state: GitNulFieldFoldState,
-  octet: UInt8,
-) -> GitNulFieldFoldState {
-  match state {
-    GitNulFieldsRefused { cause } => GitNulFieldsRefused { cause: cause }
-    GitNulFieldsAccumulating { current, fields, terminated: _ } =>
+    GitNulQuartetFrameRefused { cause } => GitNulQuartetFrameRefused { cause: cause }
+    GitNulQuartetFrameStart =>
       if octet == 0 {
-        if count(current) == 0 {
-          GitNulFieldsRefused { cause: GitNulQuartetEmptyField }
+        GitNulQuartetFrameRefused { cause: GitNulQuartetEmptyField }
+      } else if octet == 32 {
+        GitNulQuartetFrameHeld { cause: GitNulQuartetEmptyField, open: true }
+      } else {
+        GitNulQuartetFrameFirst { rows: [], first: [octet] }
+      }
+    GitNulQuartetFrameHeld { cause, open } =>
+      if octet != 0 {
+        GitNulQuartetFrameHeld { cause: cause, open: true }
+      } else if open {
+        GitNulQuartetFrameHeld { cause: cause, open: false }
+      } else {
+        GitNulQuartetFrameRefused { cause: GitNulQuartetEmptyField }
+      }
+    GitNulQuartetFrameFirst { rows, first } =>
+      if octet == 0 {
+        if count(first) == 0 {
+          GitNulQuartetFrameRefused { cause: GitNulQuartetEmptyField }
         } else {
-          GitNulFieldsAccumulating {
-            current: [],
-            fields: append(fields, items: [current]),
-            terminated: true,
-          }
+          GitNulQuartetFrameHeld { cause: GitNulQuartetIncompleteRecord { field_count: 0 }, open: false }
+        }
+      } else if octet == 32 {
+        if count(first) == 0 {
+          GitNulQuartetFrameHeld { cause: GitNulQuartetEmptyField, open: true }
+        } else {
+          GitNulQuartetFrameSecond { rows: rows, first: first, second: [] }
         }
       } else {
-        GitNulFieldsAccumulating {
-          current: append(current, items: [octet]),
-          fields: fields,
-          terminated: false,
+        GitNulQuartetFrameFirst { rows: rows, first: append(first, items: [octet]) }
+      }
+    GitNulQuartetFrameSecond { rows, first, second } =>
+      if octet == 0 {
+        GitNulQuartetFrameHeld { cause: GitNulQuartetIncompleteRecord { field_count: 1 }, open: false }
+      } else if octet == 32 {
+        if count(second) == 0 {
+          GitNulQuartetFrameHeld { cause: GitNulQuartetEmptyField, open: true }
+        } else {
+          GitNulQuartetFrameThird { rows: rows, first: first, second: second, third: [] }
+        }
+      } else {
+        GitNulQuartetFrameSecond { rows: rows, first: first, second: append(second, items: [octet]) }
+      }
+    GitNulQuartetFrameThird { rows, first, second, third } =>
+      if octet == 0 {
+        GitNulQuartetFrameHeld { cause: GitNulQuartetIncompleteRecord { field_count: 2 }, open: false }
+      } else if octet == 9 {
+        if count(third) == 0 {
+          GitNulQuartetFrameHeld { cause: GitNulQuartetEmptyField, open: true }
+        } else {
+          GitNulQuartetFrameFourth { rows: rows, first: first, second: second, third: third, fourth: [] }
+        }
+      } else {
+        GitNulQuartetFrameThird { rows: rows, first: first, second: second, third: append(third, items: [octet]) }
+      }
+    GitNulQuartetFrameFourth { rows, first, second, third, fourth } =>
+      if octet != 0 {
+        GitNulQuartetFrameFourth { rows: rows, first: first, second: second, third: third, fourth: append(fourth, items: [octet]) }
+      } else if count(fourth) == 0 {
+        GitNulQuartetFrameHeld { cause: GitNulQuartetEmptyField, open: false }
+      } else {
+        GitNulQuartetFrameFirst {
+          rows: append(rows, items: [GitNulQuartet { first: first, second: second, third: third, fourth: fourth }]),
+          first: [],
         }
       }
   }
 }
 
 fn git_decode_nul_quartets(payload: Bytes) -> GitNulQuartetDecodeOutcome {
-  match fold(
-    bytes_octets(b: payload),
-    init: GitNulFieldsAccumulating {
-      current: [],
-      fields: [],
-      terminated: false,
-    },
-    f: git_nul_field_octet_step,
-  ) {
-    GitNulFieldsRefused { cause } =>
-      GitNulQuartetsRefused { cause: cause }
-    GitNulFieldsAccumulating { current: _, fields, terminated } =>
-      if !terminated {
+  match fold(bytes_octets(b: payload), init: GitNulQuartetFrameStart, f: git_nul_quartet_frame_step) {
+    GitNulQuartetFrameRefused { cause } => GitNulQuartetsRefused { cause: cause }
+    GitNulQuartetFrameHeld { cause, open } =>
+      if open {
         GitNulQuartetsRefused { cause: GitNulQuartetMissingTerminator }
       } else {
-        match fold(
-          fields,
-          init: GitNulQuartetRowsAccumulating { rows: [] },
-          f: git_nul_quartet_rows_step,
-        ) {
-          GitNulQuartetRowsRefused { cause } =>
-            GitNulQuartetsRefused { cause: cause }
-          GitNulQuartetRowsAccumulating { rows } =>
-            GitNulQuartetsDecoded { rows: rows }
-        }
+        GitNulQuartetsRefused { cause: cause }
       }
+    GitNulQuartetFrameFirst { rows, first } =>
+      if count(first) == 0 {
+        GitNulQuartetsDecoded { rows: rows }
+      } else {
+        GitNulQuartetsRefused { cause: GitNulQuartetMissingTerminator }
+      }
+    GitNulQuartetFrameStart => GitNulQuartetsRefused { cause: GitNulQuartetMissingTerminator }
+    GitNulQuartetFrameSecond { rows: _, first: _, second: _ } => GitNulQuartetsRefused { cause: GitNulQuartetMissingTerminator }
+    GitNulQuartetFrameThird { rows: _, first: _, second: _, third: _ } => GitNulQuartetsRefused { cause: GitNulQuartetMissingTerminator }
+    GitNulQuartetFrameFourth { rows: _, first: _, second: _, third: _, fourth: _ } => GitNulQuartetsRefused { cause: GitNulQuartetMissingTerminator }
   }
 }
 

@@ -92,15 +92,9 @@ use crate::v1_std_core::{
 };
 use serde::Serialize;
 
-// CENSUS COST COUNTERS (census cost-shape fix). One process-wide set of atomic counters at the
-// seams where a census call can pay for the corpus: (1) the module-path index entry (which used
-// to clone the whole corpus index on every cache hit -- asserted at zero by
-// tests/census_cost_step0_measurement.rs, a LOCAL cargo test: the required path runs no v1 unit
-// tests (gunbc.rung_drop v1_required_lanes_withdrawn), so the assertion holds when that file is
-// executed and is not what a green required job establishes), (2) the scratch's source-file map clone, and
-// (3) every real disk read the census's resolve path performs. Exposed as a pub fn read by an
-// in-process observer, so a receipt is process-differential (deltas around calls in one
-// process), never a claim about another process.
+/// Process-wide counts of corpus-index clones and entries, scratch-map clones and entries,
+/// disk reads and bytes, and source-identity refusals. The local census cost test brackets
+/// each series of calls with a reset and checks the counters alongside the actual diagnostics.
 pub fn compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64, u64, u64, u64) {
     (
         crate::cli_run::CENSUS_COST_INDEX_CLONES.load(std::sync::atomic::Ordering::Relaxed),
@@ -109,10 +103,6 @@ pub fn compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64, u64, 
         crate::cli_run::CENSUS_COST_SHARED_VEC_LEN.load(std::sync::atomic::Ordering::Relaxed),
         crate::cli_run::CENSUS_COST_DISK_READS.load(std::sync::atomic::Ordering::Relaxed),
         crate::cli_run::CENSUS_COST_DISK_READ_BYTES.load(std::sync::atomic::Ordering::Relaxed),
-        // The identity proof's verdict, as an OBSERVABLE: zero over warm calls is what says the
-        // read-through is actually being taken (a false refusal would silently put the ~10 s back
-        // and only show up here), and the drifted-facts RED in cli_run's own tests drives it
-        // nonzero -- which is what keeps the proof from being code that never runs.
         crate::cli_run::CENSUS_COST_IDENTITY_REFUSALS.load(std::sync::atomic::Ordering::Relaxed),
     )
 }
@@ -132,50 +122,9 @@ pub fn reset_compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64,
     )
 }
 
-/// THIS IS THE BUILTIN'S ONLY ENTRY POINT, and there is no separate uncached body. It used to be
-/// a memoized wrapper over a `pub(crate)` `_uncached` function, and BOTH halves of that split are
-/// gone: the memo is deleted (see the deletion story below), and a wrapper that only forwards is
-/// authored duplication (gunbc.design_argument::single_authority, one fact one home; the sibling `compile_dag_rust_emit_check` keeps
-/// its split for a reason this one never had -- its `_uncached` returns `EmitCheckRead`, a
-/// different type, while these two had identical signatures).
-///
-/// THE DELETION STORY, because a future reader must not re-add what is deleted here. A memo
-/// once sat on top of this function, and it was NOT arbitrary caching: it was the repair for a
-/// measured cost-shape defect (when that memo was written, the sibling `compile_dag_rust_emit_check`
-/// had a live memo and this did not, so `neither_green_source_refuses_and_neither_mis_resolves` in
-/// `test.claim.callable_candidate_ambiguity_witness` recomputed half its compiles -- 5437 ms CPU
-/// against the then-standing 5000 ms claim CPU refusal). The memo then lost its soundness
-/// precondition: it keyed on source PLUS the floor's prepared-inventory content digest, because
-/// `build_module_path_index_from_witness_roots` reads those bytes. When `run_required_floor` was
-/// deleted (in the earlier floor-residue chain-delete, not on this branch) the guard went with it
-/// and the cell stopped being consulted AT THAT POINT; what reached this PR was the residue -- a
-/// `HashMap` nobody consulted, two atomics still reporting (0, 0), and an entry point whose only
-/// job was forwarding. And the work each call redid is measured here rather than guessed: it was
-/// CPU-bound pool-cache rebuild (~10 s of a 12.9 s warm call), NOT disk -- the fixture's import
-/// closure reads 3 files and 89,436 bytes, closure-scale, identical before and after
-/// (`census_cost_step0_measurement`).
-///
-/// WHY DELETION AND NOT A RE-ARMED GUARD. The deleted key was complete ONLY under the frozen
-/// floor snapshot -- with the snapshot gone, a content-keyed memo would have to declare every
-/// input it reads (corpus bytes, floor inventory, and the process-level cache state this
-/// function now reads through), which is a stronger claim than anything here can establish.
-/// DESIGN's cache-impurity rule forbids a hit that asserts a fact about its inputs that nothing
-/// established. So the recomputation is not
-/// cached, it is DELETED at its two sources, which is the same defect class the memo was
-/// invented for and is strictly cheaper than the memo ever was: a warm census call measured
-/// 12.9 s before this change and 0.34 s after it (Step 0 series, `census_cost_step0_measurement`,
-/// which asserts the corpus-index clone count at zero -- executed locally, not on the required
-/// path; see that file's execution-locus block). Where the memo made the repeat call
-/// free by asserting its key was complete, these make the repeat call cheap by not doing the work.
-/// The `hits/misses` atomics and the memo cell went with it; nothing ever branched on them.
-///
-/// THE SIBLING IS NOT CITED AS A HEALTHY MIRROR. It is in the state this function was in: its
-/// entry point forwards to `compile_dag_rust_emit_check_uncached`, its `..._MEMO` cell is declared
-/// and `forget`-ed but never consulted, and its two atomics are read only by
-/// `compile_dag_rust_emit_check_memo_counts`. That residue is pre-existing and outside this PR's
-/// named accusation (the census's cost shape), and it is declared here rather than left for a
-/// reader to find it contradicting the asymmetry above. The sibling's split survives on its own
-/// merits (the different return type); its cache does not exist.
+/// Each call compiles the supplied source and its demand-acquired closure. The local
+/// `census_cost_step0_measurement` test measures repeated calls and checks that a
+/// virtual module sharing an existing module's name cannot change the next fixture's result.
 ///
 /// Host realization backing the `compile_dag_diagnostic_census` builtin: compile an in-memory
 /// `.dag` program through the v1 pipeline to the Rust render target (the same pipeline
@@ -203,47 +152,27 @@ pub fn compile_dag_diagnostic_census(source: &str) -> CompileDiagnosticCensus {
         || -> Result<_, FixtureRenderRefusal> {
             crate::v1_rt::with_type_ref_hit_ne_bind_measure(
                 || -> Result<_, FixtureRenderRefusal> {
-                    // THE MODULE-PATH INDEX IS LENT, NOT COPIED (CENSUS COST). This asked for the
-                    // whole corpus index as an owned map, which clones all 9003 entries out of the
-                    // thread-local memo on EVERY census call; the resolve below only ever asks it
-                    // keyed questions (`module_index.get(&module_path)`), one entry at a time.
-                    // `with_module_path_index` is the same memo, borrowed for the duration. A
-                    // re-entrant demand on the same memo would double-borrow and panic -- that is
-                    // caught here and surfaces as `NotRunnable`, so the digest equality the census
-                    // control asserts is what keeps this borrow honest, not an argument.
-                    let roots = default_source_roots();
-                    // THE COMPILE JOINS THE BORROW TOO. A caller merged after this fix removed the
-                    // index from this signature, so the compile here must take the SAME lent index
-                    // the resolve got -- threading it as a borrow, never a clone: building a second
-                    // owned index (build_module_path_index_from_witness_roots) would clone every
-                    // corpus entry per census call, exactly the cost this change deleted. The
-                    // double-borrow hazard is the one the comment above already accepts: a re-entrant
-                    // demand panics and lands in NotRunnable, and the digest-equality control is what
-                    // keeps the borrow honest.
-                    crate::cli_run::entry_resolve::with_module_path_index(&roots, |module_index| {
-                        let sources = resolve_virtual_source_with_imports(
-                            FIXTURE_SOURCE_PATH,
-                            source,
-                            module_index,
-                        )
+                    let pool = fixture_acquisition()
                         .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
-                        record_fixture_closure(&sources);
-                        // THE CENSUS RUNS ON THE COMPILED GRAPH'S DIAGNOSTICS AND REQUESTS NO
-                        // RENDER SUBJECT (mgr ruling msg_546ed998, after the #13037 floor repair
-                        // wired a render-selection demand into this route). A census asks "which
-                        // located diagnostics did the compile produce"; a render subject is not
-                        // one of its inputs, and demanding one made a parse-error fixture -- whose
-                        // own module never joins the compiled graph -- refuse the census instead of
-                        // reporting the parse diagnostics it exists to report. The route therefore
-                        // emits with an EMPTY selection: the fixed-point compile runs in full
-                        // (whole-graph checks and graph-level scans included, all before any
-                        // per-module work), and the empty selection renders no module, which is
-                        // exactly what a census needs and nothing more. It is NOT a catch of the
-                        // old refusal and a proceed, and it never widens to RenderEveryModule --
-                        // the counter below and the control test make a whole-graph census render
-                        // a refused regression rather than a slower pass.
-                        compile_fixture_rendering_nothing(sources, module_index)
-                    })
+                    let sources =
+                        resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, source, &pool)
+                            .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
+                    record_fixture_closure(&sources);
+                    // THE CENSUS RUNS ON THE COMPILED GRAPH'S DIAGNOSTICS AND REQUESTS NO
+                    // RENDER SUBJECT (mgr ruling msg_546ed998, after the #13037 floor repair
+                    // wired a render-selection demand into this route). A census asks "which
+                    // located diagnostics did the compile produce"; a render subject is not
+                    // one of its inputs, and demanding one made a parse-error fixture -- whose
+                    // own module never joins the compiled graph -- refuse the census instead of
+                    // reporting the parse diagnostics it exists to report. The route therefore
+                    // emits with an EMPTY selection: the fixed-point compile runs in full
+                    // (whole-graph checks and graph-level scans included, all before any
+                    // per-module work), and the empty selection renders no module, which is
+                    // exactly what a census needs and nothing more. It is NOT a catch of the
+                    // old refusal and a proceed, and it never widens to RenderEveryModule --
+                    // the counter below and the control test make a whole-graph census render
+                    // a refused regression rather than a slower pass.
+                    compile_fixture_rendering_nothing(sources, &pool)
                 },
             )
         },
@@ -693,488 +622,6 @@ fn project_resolved_rust_fn_signatures(
     rows
 }
 
-fn resolved_call_edges_from_graph(
-    graph: &v1_compiler_compile::ResolvedGraph,
-) -> Vec<crate::cli_run::ResolvedCallEdgeRow> {
-    use crate::cli_run::ResolvedCallEdgeRow;
-    use crate::v1_compiler_infer_service::{build_module_callees, CalleeEdge};
-    let mut edges = Vec::new();
-    for callees in build_module_callees(graph.modules.clone()).iter() {
-        for item in callees.items.iter() {
-            for edge in item.called.iter() {
-                if let CalleeEdge::ResolvedCallee { identity, .. } = &**edge {
-                    edges.push(ResolvedCallEdgeRow {
-                        caller_module: item.item_identity.owner_module_path.clone(),
-                        caller_decl: item.item_identity.decl_name.clone(),
-                        callee_module: identity.owner_module_path.clone(),
-                        callee_decl: identity.decl_name.clone(),
-                    });
-                }
-            }
-        }
-    }
-    edges
-}
-
-fn token_is_trivia(token: &crate::v1_std_core::Token) -> bool {
-    matches!(
-        token.shape,
-        crate::v1_std_core::TokenShape::ShNewline | crate::v1_std_core::TokenShape::ShEof
-    )
-}
-
-fn dag_ident_continue(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || c == b'_'
-}
-
-/// Broad raw prefilter only: exact target-leaf bytes at an identifier boundary.
-/// Not a call-form detector. `//` annotations sit between a leaf and `(` in source
-/// bytes while the tokenizer elides them and treats newline as trivia, so a `(`
-/// proximity test here is a false-negative class. `first_call_form_leaf` remains
-/// the sole call-form authority after this filter admits a file to tokenize.
-fn content_has_target_leaf_at_ident_boundary(content: &str, leaves: &HashSet<String>) -> bool {
-    let bytes = content.as_bytes();
-    for leaf in leaves {
-        let needle = leaf.as_bytes();
-        if needle.is_empty() {
-            continue;
-        }
-        let mut i = 0;
-        while i + needle.len() <= bytes.len() {
-            if &bytes[i..i + needle.len()] != needle {
-                i += 1;
-                continue;
-            }
-            let before_ok = i == 0 || !dag_ident_continue(bytes[i - 1]);
-            let after = i + needle.len();
-            let after_ok = after == bytes.len() || !dag_ident_continue(bytes[after]);
-            if before_ok && after_ok {
-                return true;
-            }
-            i += 1;
-        }
-    }
-    false
-}
-
-/// Production horizon roots are witness-layer names (`dag`, `src/v2`): callers may import
-/// across the admitted universe, so resolve uses `default_source_roots()`. A fixture pool
-/// is not a layer root; resolving it through the live-tree universe rebuilds a corpus
-/// index for a closed handful of files.
-fn resolve_roots_for_call_edge_pool(pool_roots: &[String]) -> Vec<String> {
-    if pool_roots.is_empty() {
-        return default_source_roots();
-    }
-    let layers = crate::cli_run::witness_layer_roots();
-    let horizon = pool_roots
-        .iter()
-        .all(|root| layers.iter().any(|layer| layer == root));
-    if horizon {
-        default_source_roots()
-    } else {
-        pool_roots_abs(pool_roots)
-    }
-}
-
-fn first_call_form_leaf(
-    content: &str,
-    rel: &str,
-    leaves: &HashSet<String>,
-) -> Result<Option<String>, String> {
-    let tokens = crate::v1_compiler_tokenize::tokenize(
-        content.to_string(),
-        rel.to_string(),
-        crate::extdeps_languages_dag_syntax::dag_parse_environment(),
-    );
-    if tokens
-        .iter()
-        .any(|token| token.shape == crate::v1_std_core::TokenShape::ShUnknown)
-    {
-        return Err(format!(
-            "call-form leaf guard: {rel}: tokenizer produced an unknown token"
-        ));
-    }
-    let tokens: Vec<Rc<crate::v1_std_core::Token>> = tokens.iter().cloned().collect();
-    let mut i = 0;
-    while i < tokens.len() {
-        if token_is_trivia(&tokens[i]) {
-            i += 1;
-            continue;
-        }
-        if let Some(ident) = token_ident(&tokens[i]) {
-            if leaves.contains(ident) {
-                let mut j = i + 1;
-                while j < tokens.len() && token_is_trivia(&tokens[j]) {
-                    j += 1;
-                }
-                if tokens
-                    .get(j)
-                    .map(|token| token.shape == crate::v1_std_core::TokenShape::ShLParen)
-                    .unwrap_or(false)
-                {
-                    return Ok(Some(ident.to_string()));
-                }
-            }
-        }
-        i += 1;
-    }
-    Ok(None)
-}
-
-fn compile_dag_candidate_resolved_call_edges(
-    import_modules: &[String],
-    exclude_substrings: &[String],
-    pool_roots: &[String],
-    target_leaves: &[String],
-    include_reference_forms: bool,
-) -> crate::cli_run::ResolvedCallEdgeCensus {
-    use crate::cli_run::ResolvedCallEdgeCensus;
-    if import_modules.iter().any(|m| m.trim().is_empty()) {
-        return ResolvedCallEdgeCensus::Refused {
-            cause: "candidate resolved call edges: every home module must be nonempty".to_string(),
-        };
-    }
-    compile_dag_candidate_resolved_call_edges_uncached(
-        import_modules,
-        exclude_substrings,
-        pool_roots,
-        target_leaves,
-        include_reference_forms,
-    )
-}
-
-fn collect_dag_files_complete(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
-    let entries = std::fs::read_dir(dir).map_err(|e| {
-        format!(
-            "candidate resolved call edges: cannot inspect directory {}: {e}",
-            dir.display()
-        )
-    })?;
-    for entry in entries {
-        let entry = entry.map_err(|e| {
-            format!(
-                "candidate resolved call edges: cannot read directory entry under {}: {e}",
-                dir.display()
-            )
-        })?;
-        let path = entry.path();
-        if path.is_dir() {
-            if is_cargo_target_output_dir(dir, &path) {
-                continue;
-            }
-            collect_dag_files_complete(&path, out)?;
-        } else if path.extension().and_then(|e| e.to_str()) == Some("dag") {
-            out.push(path);
-        }
-    }
-    Ok(())
-}
-
-fn significant_token_shapes(
-    tokens: &[Rc<crate::v1_std_core::Token>],
-) -> Vec<Rc<crate::v1_std_core::Token>> {
-    tokens
-        .iter()
-        .filter(|token| {
-            !matches!(
-                token.shape,
-                crate::v1_std_core::TokenShape::ShNewline | crate::v1_std_core::TokenShape::ShEof
-            )
-        })
-        .cloned()
-        .collect()
-}
-
-fn token_keyword(token: &crate::v1_std_core::Token, keyword: &str) -> bool {
-    token.shape == crate::v1_std_core::TokenShape::ShKeyword && token.text == keyword
-}
-
-fn token_ident(token: &crate::v1_std_core::Token) -> Option<&str> {
-    match token.shape {
-        crate::v1_std_core::TokenShape::ShIdent => Some(token.text.as_str()),
-        _ => None,
-    }
-}
-
-fn dotted_path_from(
-    tokens: &[Rc<crate::v1_std_core::Token>],
-    start: usize,
-) -> Option<(String, usize)> {
-    let first = token_ident(tokens.get(start)?)?;
-    let mut path = first.to_string();
-    let mut i = start + 1;
-    while i + 1 < tokens.len()
-        && tokens[i].shape == crate::v1_std_core::TokenShape::ShDot
-        && token_ident(&tokens[i + 1]).is_some()
-    {
-        path.push('.');
-        path.push_str(token_ident(&tokens[i + 1]).unwrap());
-        i += 2;
-    }
-    Some((path, i))
-}
-
-struct ReferenceFormFile {
-    rel: String,
-    module_path: String,
-    imports: Vec<String>,
-    called_leaves: HashSet<String>,
-    declared_names: HashSet<String>,
-}
-
-fn parse_reference_form_file(rel: &str, content: &str) -> Result<ReferenceFormFile, String> {
-    let Some(module_path) = extract_module_path(content) else {
-        return Err(format!(
-            "candidate resolved call edges: {rel}: no module declaration"
-        ));
-    };
-    let tokens = crate::v1_compiler_tokenize::tokenize(
-        content.to_string(),
-        rel.to_string(),
-        crate::extdeps_languages_dag_syntax::dag_parse_environment(),
-    );
-    if tokens
-        .iter()
-        .any(|token| token.shape == crate::v1_std_core::TokenShape::ShUnknown)
-    {
-        return Err(format!(
-            "candidate resolved call edges: {rel}: tokenizer produced an unknown token"
-        ));
-    }
-    let tokens = significant_token_shapes(&tokens.iter().cloned().collect::<Vec<_>>());
-    let mut imports = Vec::new();
-    let mut called_leaves = HashSet::new();
-    let mut declared_names = HashSet::new();
-    let mut i = 0;
-    while i < tokens.len() {
-        if token_keyword(&tokens[i], "import") {
-            if let Some((path, next)) = dotted_path_from(&tokens, i + 1) {
-                imports.push(path);
-                i = next;
-                continue;
-            }
-        }
-        if token_keyword(&tokens[i], "fn")
-            || token_keyword(&tokens[i], "data")
-            || token_keyword(&tokens[i], "type")
-        {
-            if let Some(name) = tokens.get(i + 1).and_then(|t| token_ident(t)) {
-                declared_names.insert(name.to_string());
-            }
-        }
-        if let Some(ident) = token_ident(&tokens[i]) {
-            if tokens.get(i + 1).map(|t| t.shape) == Some(crate::v1_std_core::TokenShape::ShLParen)
-            {
-                called_leaves.insert(ident.to_string());
-            }
-        }
-        i += 1;
-    }
-    Ok(ReferenceFormFile {
-        rel: rel.to_string(),
-        module_path,
-        imports,
-        called_leaves,
-        declared_names,
-    })
-}
-
-fn load_reference_form_pool(
-    pool_roots: &[String],
-    exclude_substrings: &[String],
-    leaf_needles: &[String],
-    require_leaf_bytes: bool,
-) -> Result<Vec<ReferenceFormFile>, String> {
-    let scan_roots = if pool_roots.is_empty() {
-        default_source_roots()
-    } else {
-        pool_roots.to_vec()
-    };
-    let abs_roots = pool_roots_abs(&scan_roots);
-    let mut files = Vec::new();
-    for (authored, abs) in scan_roots.iter().zip(abs_roots.iter()) {
-        let root_path = Path::new(abs);
-        if !root_path.is_dir() {
-            return Err(format!(
-                "candidate resolved call edges: declared root '{authored}' is not an inspectable directory"
-            ));
-        }
-        collect_dag_files_complete(root_path, &mut files)?;
-    }
-    files.sort();
-    let call_form_leaves: HashSet<String> = if require_leaf_bytes {
-        leaf_needles.iter().cloned().collect()
-    } else {
-        HashSet::new()
-    };
-    let mut loaded = Vec::new();
-    for file in files {
-        let rel = rel_path_for_layer_import(&file);
-        if is_excluded_import_path(&rel, exclude_substrings) {
-            continue;
-        }
-        let content = std::fs::read_to_string(&file).map_err(|e| {
-            format!(
-                "candidate resolved call edges: cannot read {}: {e}",
-                file.display()
-            )
-        })?;
-        if require_leaf_bytes
-            && !call_form_leaves.is_empty()
-            && !content_has_target_leaf_at_ident_boundary(&content, &call_form_leaves)
-        {
-            continue;
-        }
-        loaded.push(parse_reference_form_file(&rel, &content)?);
-    }
-    Ok(loaded)
-}
-
-fn compile_dag_candidate_resolved_call_edges_uncached(
-    import_modules: &[String],
-    exclude_substrings: &[String],
-    pool_roots: &[String],
-    target_leaves: &[String],
-    include_reference_forms: bool,
-) -> crate::cli_run::ResolvedCallEdgeCensus {
-    use crate::cli_run::ResolvedCallEdgeCensus;
-    let homes: HashSet<String> = import_modules.iter().cloned().collect();
-    let requested_leaves: HashSet<String> = target_leaves
-        .iter()
-        .filter(|leaf| !leaf.is_empty())
-        .cloned()
-        .collect();
-    let files = match load_reference_form_pool(
-        pool_roots,
-        exclude_substrings,
-        target_leaves,
-        include_reference_forms && !requested_leaves.is_empty(),
-    ) {
-        Ok(files) => files,
-        Err(cause) => return ResolvedCallEdgeCensus::Refused { cause },
-    };
-    let home_leaves: HashSet<String> = if requested_leaves.is_empty() {
-        files
-            .iter()
-            .filter(|file| homes.contains(&file.module_path))
-            .flat_map(|file| file.declared_names.iter().cloned())
-            .collect()
-    } else {
-        requested_leaves
-    };
-    let mut entries: HashSet<String> = HashSet::new();
-    for file in &files {
-        let import_hit = file.imports.iter().any(|import| homes.contains(import));
-        let home_hit = homes.contains(&file.module_path);
-        let call_hit = include_reference_forms
-            && file
-                .called_leaves
-                .intersection(&home_leaves)
-                .next()
-                .is_some();
-        let selected = if include_reference_forms {
-            call_hit
-        } else {
-            import_hit || home_hit
-        };
-        if selected {
-            entries.insert(file.rel.clone());
-        }
-    }
-    if entries.is_empty() {
-        return ResolvedCallEdgeCensus::Refused {
-            cause: "candidate resolved call edges: no importer, home, or reference-form path"
-                .to_string(),
-        };
-    }
-    // Caller horizon (`pool_roots`) selects candidate files only. When that horizon is a
-    // witness-layer root, resolution runs against the admitted live-tree universe
-    // (`witness_layer_roots` → dag ∪ src/v2) through the process-shared index. Using the
-    // horizon `dag` as resolve_roots under-resolved std.materialization_provider (it
-    // imports v2.compiler.self_host.generation). A fixture pool is not a layer root:
-    // resolve against a PRIVATE index of that subtree only. Routing fixtures through
-    // process_shared_index either rebuilds a whole-corpus slot (two-slot TLS replace) or
-    // typechecks the live-tree universe — the cost that made the alias census an
-    // enrolment_bound_without_ceiling measurement rather than a bounded inhabitance.
-    let dependency_universe = resolve_roots_for_call_edge_pool(pool_roots);
-    let layers = crate::cli_run::witness_layer_roots();
-    let live_tree_horizon = pool_roots.is_empty()
-        || pool_roots
-            .iter()
-            .all(|root| layers.iter().any(|layer| layer == root));
-    let mut entries: Vec<String> = entries.into_iter().collect();
-    entries.sort();
-    let mut edges = Vec::new();
-    let mut seen: HashSet<(String, String, String, String)> = HashSet::new();
-    let take_graph = |resolved: Result<(Rc<v1_compiler_compile::ResolvedGraph>, _), String>,
-                      entry: &str|
-     -> Result<
-        Rc<v1_compiler_compile::ResolvedGraph>,
-        crate::cli_run::ResolvedCallEdgeCensus,
-    > {
-        match resolved {
-            // THE INDEX WAS ALREADY HERE and thrown away with `_`. The refusal lines this census
-            // carries to the terminal are reader-facing, so they go through the located renderer
-            // rather than the 1-arg name that formats `{file}:{start}-{end}`.
-            Ok((graph, source_indices)) => {
-                let blocking =
-                    crate::v1_compiler_compile::interpreter_blocking_diagnostic_messages_with_source_indices(
-                        graph.diagnostics.clone(),
-                        source_indices,
-                    );
-                if !blocking.is_empty() {
-                    let detail = blocking.iter().cloned().collect::<Vec<_>>().join("; ");
-                    return Err(ResolvedCallEdgeCensus::Refused {
-                        cause: format!(
-                            "candidate resolved call edges: {entry}: blocking acquisition/import/resolution/type diagnostics: {detail}"
-                        ),
-                    });
-                }
-                Ok(graph)
-            }
-            Err(cause) => Err(ResolvedCallEdgeCensus::Refused {
-                cause: format!("candidate resolved call edges: {entry}: {cause}"),
-            }),
-        }
-    };
-    let mut push_edges = |graph: &v1_compiler_compile::ResolvedGraph| {
-        for edge in resolved_call_edges_from_graph(graph) {
-            let key = (
-                edge.caller_module.clone(),
-                edge.caller_decl.clone(),
-                edge.callee_module.clone(),
-                edge.callee_decl.clone(),
-            );
-            if seen.insert(key) {
-                edges.push(edge);
-            }
-        }
-    };
-    if live_tree_horizon {
-        for entry in entries {
-            match take_graph(
-                resolve_entry_graph_shared(&dependency_universe, &entry),
-                &entry,
-            ) {
-                Ok(graph) => push_edges(&graph),
-                Err(refused) => return refused,
-            }
-        }
-    } else {
-        let index = crate::cli_run::build_multi_entry_index(&dependency_universe);
-        for entry in entries {
-            match take_graph(
-                crate::cli_run::resolve_entry_with_index(&index, &entry),
-                &entry,
-            ) {
-                Ok(graph) => push_edges(&graph),
-                Err(refused) => return refused,
-            }
-        }
-    }
-    ResolvedCallEdgeCensus::Observed { edges }
-}
-
 pub(crate) enum ObservedOccurrenceBindingHalves {
     Ready {
         transport: Rc<crate::std_occurrence_identity::OccurrenceTransport>,
@@ -1454,7 +901,8 @@ pub(crate) fn compile_dag_rust_emit_check_uncached(
     source: &str,
     file_path: &str,
 ) -> Result<EmitCheckRead, FixtureRenderRefusal> {
-    let module_index = build_module_path_index_from_witness_roots();
+    let module_index = fixture_acquisition()
+        .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
     let sources = resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, source, &module_index)
         .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
     record_fixture_closure(&sources);
@@ -1484,81 +932,202 @@ pub(crate) fn compile_dag_rust_emit_check_uncached(
 /// The path the census and the emit check give the caller's fixture source in the source vector.
 pub(crate) const FIXTURE_SOURCE_PATH: &str = "test.dag";
 
-/// WHY A FIXTURE COMPILE NO LONGER RENDERS EVERY MODULE (floor repair C1, plan
-/// `docs/plans/floor-time-attribution-2026-10-02.md`).
-///
-/// Both fixture instruments compile the fixture's whole live import closure. That compile is
-/// their subject and is unchanged. Up to this commit they then rendered Rust for EVERY module of
-/// the closure (`RenderEveryModule`). The emit check reads ONE emitted file, and the census reads
-/// diagnostics, among them the per-module emit refusals of the modules it renders. So every
-/// closure module rendered beyond the read set was demanded by no consumer. That is gunbc.design_argument::demand_before_materialization redundant
-/// demand, not a cost to cache: rendering is a pure function of (graph, module), and a module
-/// nobody reads owes no rendering at all.
-///
-/// The render set is DERIVED from the compiled graph, never authored by the caller:
-///   * the fixture's own modules, i.e. those whose declaration is spanned in
-///     [`FIXTURE_SOURCE_PATH`] (their emit refusals are the census's subject);
-///   * for the emit check, the closure module whose emitted path IS the read path, if any.
-///
-/// So the selection cannot name a module outside the compiled closure. It is a subset of the
-/// closure's own module names, so "names an outside module" has no constructor here.
-/// Crate-level files (`Cargo.toml`, `src/lib.rs`, `src/main.rs`, ...) are emitted under every
-/// selection, so a read of one needs no module selected.
-///
-/// WHAT NARROWS, stated so no receipt claims more than this reads (gunbc.design_argument::guarantee_ladder): a corpus module
-/// in the fixture's closure is no longer rendered, so ITS per-module emit refusal no longer
-/// reaches the census rows or the emit check's hard-diagnostic gate. Whole-graph emit checks
-/// (anonymous records, effectful recursion, file-name and symbol collisions) run before
-/// selection and are unchanged. A corpus module's own emission is not a fixture claim's subject:
-/// the required floor renders every recorded closure module once per run in
-/// [`fixture_closure_union_emit_receipt`], and an emit refusal there refuses the floor.
-///
-/// REFUSES, NEVER WIDENS. If the graph holds no module spanned in the fixture source, there is
-/// no subject to render, and the answer is a typed refusal. It is never a fall back to
-/// `RenderEveryModule`, which would re-buy the work and hide the deficit (gunbc.design_argument::fail_closed, absorbing
-/// fallback).
-///
-/// The control that the selected bytes equal the full render's is
-/// [`compile_dag_render_selection_agreement`], which runs the full render for real.
-/// The witness-root module index's answer for a demanded module: Lacks when no file declares it,
-/// Unreadable when the index names a file whose bytes cannot be read now, Holds otherwise. The answer
-/// reads the bytes rather than inspecting the path, so Holds means a read succeeded. The index panics
-/// on two files for one module path when it is built, so no answer here is ambiguous.
-pub(crate) fn fixture_pool_answer(
-    module: &str,
-    pool: &HashMap<String, String>,
-) -> super::provider_acquire::PoolAnswer {
-    match pool.get(module) {
-        None => super::provider_acquire::PoolAnswer::Lacks,
-        Some(path) => match std::fs::read_to_string(process_workspace_root().join(path)) {
-            Ok(_) => super::provider_acquire::PoolAnswer::Holds,
-            Err(_) => super::provider_acquire::PoolAnswer::Unreadable,
-        },
+/// Lookup of a named corpus source and closure of supplied fixture imports.
+/// A virtual entry owns its module throughout that closure.
+pub(super) trait FixtureSources {
+    fn lookup(&self, module: &str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String>;
+    fn close(
+        &self,
+        seeds: Vec<Rc<v1_compiler_compile::SourceFile>>,
+        virtual_module: &str,
+    ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String>;
+}
+
+fn fixture_acquisition() -> Result<DemandAcquisition, String> {
+    DemandAcquisition::for_entry(
+        &default_source_roots(),
+        demand_acquire::CustomRootDuplicate::FirstRootWins,
+    )
+}
+
+impl FixtureSources for DemandAcquisition {
+    fn lookup(&self, module: &str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String> {
+        self.read_fixture_module(module)
+    }
+
+    fn close(
+        &self,
+        seeds: Vec<Rc<v1_compiler_compile::SourceFile>>,
+        virtual_module: &str,
+    ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
+        self.seeded_closure_with(seeds, &|module| {
+            if module == virtual_module {
+                return Ok(None);
+            }
+            fixture_source(self, module)
+        })
     }
 }
 
-/// A demanded provider joins an emit-check fixture with its own import closure, read from the
-/// witness-root module index the way the fixture's own imports were. A read failure is the model's
-/// Unreadable, never a prose error; a failure to close the provider's own imports is a closure error.
-pub(crate) fn fixture_pool_closure_of(
-    module: &str,
-    pool: &HashMap<String, String>,
-) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, super::provider_acquire::ClosureOfError> {
-    let Some(path) = pool.get(module) else {
-        return Err(super::provider_acquire::ClosureOfError::Unreadable);
-    };
-    // Read the way the fixture's own imports are read: the index holds workspace-relative paths,
-    // resolved against the process workspace root, never against the current directory.
-    let content = std::fs::read_to_string(process_workspace_root().join(path))
-        .map_err(|_| super::provider_acquire::ClosureOfError::Unreadable)?;
-    resolve_virtual_source_with_imports(&workspace_relative_repo_path(path), &content, pool)
-        .map_err(super::provider_acquire::ClosureOfError::Closure)
+// The provider controls can supply an indexed path whose bytes have disappeared.
+#[cfg(test)]
+impl FixtureSources for HashMap<String, String> {
+    fn lookup(&self, module: &str) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String> {
+        let Some(path) = self.get(module) else {
+            return Ok(None);
+        };
+        let ws = process_workspace_root();
+        if let Some(source) =
+            demand_acquire::read_derived_roster_module_under(&ws, module, |_| true)?
+        {
+            return Ok(Some(source));
+        }
+        let content = std::fs::read_to_string(ws.join(path)).map_err(|e| {
+            format!("fixture closure: module {module} at {path} could not be read: {e}")
+        })?;
+        Ok(Some(Rc::new(v1_compiler_compile::SourceFile {
+            path: path.clone(),
+            content,
+        })))
+    }
+
+    fn close(
+        &self,
+        seeds: Vec<Rc<v1_compiler_compile::SourceFile>>,
+        virtual_module: &str,
+    ) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
+        let session = fixture_acquisition()?;
+        session.seeded_closure_with(seeds, &|module| {
+            if module == virtual_module {
+                return Ok(None);
+            }
+            match fixture_source(self, module)? {
+                Some(source) => Ok(Some(source)),
+                None => session.read(module),
+            }
+        })
+    }
 }
 
-pub(crate) fn compile_fixture_rendering_only_what_is_read(
+fn fixture_source(
+    pool: &impl FixtureSources,
+    module: &str,
+) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String> {
+    if let Some(source) = pool.lookup(module)? {
+        return Ok(Some(source));
+    }
+    let Some(stem) = module.strip_prefix("fixture.closure.rustc_") else {
+        return Ok(None);
+    };
+    let path = format!("fixtures/fixture_closure_rustc/{stem}.dag");
+    demand_acquire::read_source_snapshot(&process_workspace_root().join(&path), &path)
+        .map(|bytes| {
+            bytes.map(|content| {
+                Rc::new(v1_compiler_compile::SourceFile {
+                    path: path.clone(),
+                    content,
+                })
+            })
+        })
+        .map_err(|e| format!("fixture closure: module {module} at {path} could not be read: {e}"))
+}
+
+/// Close the fixture's explicitly imported or qualified corpus modules. The virtual entry
+/// keeps its authored import manifest and its own parse diagnostics for the fixture compiler.
+pub(super) fn resolve_virtual_source_with_imports(
+    entry_path: &str,
+    content: &str,
+    pool: &impl FixtureSources,
+) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, String> {
+    let virtual_module = extract_module_path(content).unwrap_or_default();
+    let mut names: BTreeSet<_> = extract_import_paths(content).into_iter().collect();
+    let owns = |module: &str| !matches!(fixture_source(pool, module), Ok(None));
+    if let Ok(tree) = entry_resolve::parse_module_node_located(entry_path, content) {
+        let lines = super::pool_acquire::newline_index_for(entry_path, content);
+        if let Ok(refs) = entry_resolve::parsed_file_references_in_tree(
+            &virtual_module,
+            &mut |module| owns(module),
+            &tree,
+            &lines,
+        ) {
+            names.extend(refs.imports.iter().cloned());
+            names.extend(qualified_reference_module_paths(&refs, owns));
+        }
+    }
+    let mut seeds = Vec::new();
+    names.remove(&virtual_module);
+    for name in names {
+        if let Some(source) = fixture_source(pool, &name)? {
+            seeds.push(source);
+        }
+    }
+    let mut sources = pool.close(seeds, &virtual_module)?;
+    sources.sort_by(|a, b| a.path.cmp(&b.path));
+    sources.dedup_by(|a, b| a.path == b.path);
+    sources.push(Rc::new(v1_compiler_compile::SourceFile {
+        path: entry_path.to_owned(),
+        content: content.to_owned(),
+    }));
+    Ok(sources)
+}
+
+// Generated providers on this surface must have authored bytes. An in-memory roster
+// is a valid fixture import, but has no physical provider source.
+fn fixture_provider_source(
+    module: &str,
+    pool: &impl FixtureSources,
+) -> Result<Option<Rc<v1_compiler_compile::SourceFile>>, String> {
+    let source = pool.lookup(module)?;
+    if let Some(file) = &source {
+        if super::derived_row_roster::is_derived_roster_path(&file.path) {
+            let path = process_workspace_root().join(&file.path);
+            let content = std::fs::read_to_string(&path)
+                .map_err(|e| format!("read {}: {e}", path.display()))?;
+            return Ok(Some(Rc::new(v1_compiler_compile::SourceFile {
+                path: file.path.clone(),
+                content,
+            })));
+        }
+    }
+    Ok(source)
+}
+
+pub(super) fn fixture_pool_answer(
+    module: &str,
+    pool: &impl FixtureSources,
+) -> super::provider_acquire::PoolAnswer {
+    use super::provider_acquire::PoolAnswer;
+    match fixture_provider_source(module, pool) {
+        Ok(None) => PoolAnswer::Lacks,
+        Ok(Some(_)) => PoolAnswer::Holds,
+        Err(_) => PoolAnswer::Unreadable,
+    }
+}
+
+pub(super) fn fixture_pool_closure_of(
+    module: &str,
+    pool: &impl FixtureSources,
+) -> Result<Vec<Rc<v1_compiler_compile::SourceFile>>, super::provider_acquire::ClosureOfError> {
+    use super::provider_acquire::ClosureOfError;
+    let source = fixture_provider_source(module, pool)
+        .ok()
+        .flatten()
+        .ok_or(ClosureOfError::Unreadable)?;
+    resolve_virtual_source_with_imports(
+        &workspace_relative_repo_path(&source.path),
+        &source.content,
+        pool,
+    )
+    .map_err(ClosureOfError::Closure)
+}
+
+/// Select fixture-owned modules and the module that emits the requested path. The
+/// judgement still sees the full closure. The union floor separately renders each
+/// recorded module, and the agreement control compares against a full render.
+fn compile_fixture_rendering_only_what_is_read(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
     read_path: Option<&str>,
-    pool: &HashMap<String, String>,
+    pool: &impl FixtureSources,
 ) -> Result<Rc<v1_compiler_compile::PipelineResult>, FixtureRenderRefusal> {
     // The witness-root module index is this surface's pool for generated providers.
     let resolved = super::provider_acquire::compile_to_provider_fixed_point(
@@ -1662,9 +1231,9 @@ pub fn emit_resolved_for_target_counting(
 /// lack of a render subject. The selection is the empty one, never `RenderEveryModule`: widening
 /// would re-buy the whole-graph render cost this route exists to not-ask for, and the counter at
 /// `emit_resolved_for_target_counting` makes any such widening a control failure.
-pub(crate) fn compile_fixture_rendering_nothing(
+fn compile_fixture_rendering_nothing(
     sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
-    pool: &HashMap<String, String>,
+    pool: &impl FixtureSources,
 ) -> Result<Rc<v1_compiler_compile::PipelineResult>, FixtureRenderRefusal> {
     let resolved = super::provider_acquire::compile_to_provider_fixed_point(
         sources,
@@ -1761,7 +1330,7 @@ pub(crate) fn render_selection_agreement_receipt(
                 fx.name, fx.read_path
             )
         };
-        let module_index = build_module_path_index_from_witness_roots();
+        let module_index = fixture_acquisition().map_err(&refuse)?;
         let sources =
             resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, fx.source, &module_index)
                 .map_err(&refuse)?;
@@ -2306,7 +1875,7 @@ const FIXTURE_CLOSURE_UNION_CONTROL_PATH: &str = "dag/fixture_closure_union_cont
 pub(crate) fn fixture_closure_union_control_union(
     content: &str,
 ) -> Result<FixtureClosureUnion, String> {
-    let module_index = build_module_path_index_from_witness_roots();
+    let module_index = fixture_acquisition()?;
     let mut union = FixtureClosureUnion::default();
     for source in resolve_virtual_source_with_imports(
         FIXTURE_CLOSURE_UNION_CONTROL_PATH,

@@ -20,6 +20,7 @@ import std.repair_input_origin {
 }
 import std.primitive_projection {
   primitive_identity_runtime_name, primitive_projection_row_for_declaration,
+  ProjectionFidelity, HostRealizedSeam,
   never_type_declaration, never_eliminator_declaration, never_projection_declarations
 }
 import gunbc.rust_emitted_crate { EmittedRustCrate, EmittedCrateDependencyDemand }
@@ -226,7 +227,7 @@ import v1.compiler.infer_sigs { ResolvedFuncEnv }
 import v1.compiler.infer_items {
   ItemLookup, ItemFound, ItemLeafAmbiguous, ItemNotFound,
   ResolvedGraph, TypedModule,
-  ItemInfo, DataItem, TypeItem, OtherItem,
+  ItemInfo, DataItem, TypeItem, ResourceItem, OtherItem,
   item_kind, item_is_effectful_callee
 }
 import v1.compiler.infer_service {
@@ -6261,7 +6262,7 @@ fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, 
       && authored_name_at(source_indices: scope.type_env.source_indices, node: i) == "wire_contract")
     |> first
   let items_str = typed_module.items
-    |> map(item => emit_typed_item(item: item, module_name: authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire_contract_item: wire_contract_item, data_items: scoped_data_items, module_items: wire_context_items, imports: wire_context_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index))
+    |> map(item => emit_typed_item(item: item, module_name: authored_name(env: scope.type_env, node: m), registry: registry, scope: scope, shared_types: shared_types, emit_info: emit_info, wire_contract_item: wire_contract_item, data_items: scoped_data_items, module_items: wire_context_items, imports: wire_context_imports, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, svc_module_map: svc_module_map))
     |> join(separator: "\n\n")
   let prelude = emit_prelude(module_name: this_module_name)
   let rendered_imports = emit_imports(imports: module_imports(n: m), emit_info: emit_info, registry: registry, local_names: local_type_names, export_sets: export_sets, typed_modules: typed_modules, source_indices: scope.type_env.source_indices, module_index: module_index, supplement_items: typed_module.items, module_env: Present { value: scope.type_env }, from_module: rust_module_emit_filename(module_name: this_module_name), applied_type_argument_names: applied_type_argument_names)
@@ -8250,7 +8251,7 @@ fn rust_kernel_grounded_type_decl(module_name: String, item_text: String) -> Str
 // carry, and which therefore stay as walls: the TYPE STRUCTURE axis (Conj/Disj vs leaf vs opaque),
 // which splits one kind and keeps its predicates; and the PRESENCE of body / type_annotation, which
 // stays optional on Node, so the function and data arms match rather than unwrap.
-fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: Set<String>, emit_info: EmitGraphInfo, wire_contract_item: Node?, data_items: Map<String, List<Node>>, module_items: List<Node>, imports: List<Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex) -> String {
+fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: Set<String>, emit_info: EmitGraphInfo, wire_contract_item: Node?, data_items: Map<String, List<Node>>, module_items: List<Node>, imports: List<Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, svc_module_map: Map<String, String>) -> String {
   let env = scope.type_env
   let qualified_name = concat(module_name, ".", authored_name(env: env, node: item))
   let item_text = authored_name(env: env, node: item)
@@ -8422,7 +8423,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
             Absent => false
           }
           if is_effectful {
-            emit_func_def(name: item_text, params: item.params, inferred: resolved_type(n: item), uses: item.uses, body: fn_body, registry: registry, scope: scope, shared_types: shared_types, emit_info: fn_emit_info)
+            emit_func_def(name: item_text, params: item.params, inferred: resolved_type(n: item), uses: item.uses, body: fn_body, registry: registry, scope: scope, shared_types: shared_types, emit_info: fn_emit_info, svc_module_map: svc_module_map)
           } else {
             emit_fn_def(name: item_text, params: item.params, inferred: resolved_type(n: item), body: fn_body, registry: registry, scope: scope, shared_types: shared_types, emit_info: fn_emit_info)
           }
@@ -10451,6 +10452,43 @@ fn rust_host_seam_is_unrealized(module_path: String, name: String, body: Node, s
     && rust_runtime_primitive_has_bridge(primitive_name: rust_seam_primitive_name(module_path: module_path, name: name)) == false
 }
 
+// THE CALL ARM'S DISPOSITION, WHICH IS THE INTERPRETER'S. v1_interpreter.rs answers a recorded
+// `RuntimePrimitiveCall` with `primitive_call_disposition`: realize from the host table, or execute
+// the projected declaration, or refuse -- and the declaration is refused precisely when it is the
+// SEAM OF THE VERY PRIMITIVE being called, whose body is the bare self-call that re-enters the
+// primitive. The same predicate governs here, so the two realizations cannot disagree about which
+// records are honest: this arm is reached only when the target has NO realization for the primitive
+// (`is_rt` consulted the registry first), so emitting the seam declaration would be the silent
+// sibling of the refusal below -- a well-formed, compiling, NONTERMINATING function, the class
+// gunbc.recurring_failure_mode.host_seam_self_call_diverges_when_its_arm_is_absent names. The roster joins
+// a declaration to its primitive and carries the fidelity; a declaration nobody has rostered is its
+// own primitive's seam by name, the fallback `rust_seam_primitive_name` already uses.
+fn projected_declaration_is_the_primitives_seam(declared: DeclaredCallableIdentity, primitive_name: String) -> Bool {
+  match primitive_projection_row_for_declaration(declaration: decl_ref(module_path: declared.owner_module_path, decl_name: declared.decl_name)) {
+    Present { value: row } =>
+      match row.fidelity {
+        HostRealizedSeam => primitive_identity_runtime_name(identity: row.primitive) == primitive_name
+        _ => false
+      }
+    Absent => declared.decl_name == primitive_name
+  }
+}
+
+// THE LOCATED EMISSION REFUSAL FOR THAT RECORD, in the emitter's own refusal vehicle. It names the
+// calling module, the primitive, and the seam, because the repair is a roster decision: the primitive
+// needs a row in `extdeps.languages.rust.emit`'s `rt_function_registry` and a body in
+// `v1.runtime_rust`, or its consumers go. `compile_error!` is what the emitter uses for every other
+// "this source cannot be lowered" answer (the map-rendering refusal, the unestablished-resource
+// refusal), so whatever scans an emitted crate for `compile_error!` finds this too.
+fn unrealized_seam_emission_refusal(scope_module: String, primitive_name: String, declared: DeclaredCallableIdentity) -> String {
+  emit_rust_compile_error_expr(message: concat(
+    concat(concat("EMIT REFUSED: ", scope_module), " calls primitive "),
+    concat(concat(concat(primitive_name, " which this target does not realize; its only declaration is the seam "),
+      concat(concat(declared.owner_module_path, "."), declared.decl_name)),
+      " whose body re-enters the primitive: give it a row in extdeps.languages.rust.emit rt_function_registry and a body in v1.runtime_rust, or delete this call"))
+  )
+}
+
 // A NULLARY REALIZED SEAM BELOW THE ROSTER IS ITS OWN BRIDGE CALL. std.error_primitives is
 // imported (transitively) by every module the projection roster's own imports reach, so no
 // closure of it can contain the roster; its self-call therefore never resolves to the roster's
@@ -10813,7 +10851,8 @@ fn emit_func_def(
   registry: Map<String, ItemInfo>,
   scope: InferScope,
   shared_types: Set<String>,
-  emit_info: EmitGraphInfo
+  emit_info: EmitGraphInfo,
+  svc_module_map: Map<String, String>
 ) -> String {
 
   if function_type_params(params: params) |> count > 0 {
@@ -10824,7 +10863,7 @@ fn emit_func_def(
     Present { value: info } => info.service_names
     Absent => []
   }
-  let params_str = emit_func_params(params: params, uses: uses, service_names: service_names, shared_types: shared_types, source_indices: scope.type_env.source_indices, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
+  let params_str = emit_func_params(params: params, uses: uses, service_names: service_names, shared_types: shared_types, source_indices: scope.type_env.source_indices, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
   let ret_str = emit_func_inferred(inferred: inferred, shared_types: shared_types, source_indices: scope.type_env.source_indices, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
   let body_scope = build_params_scope(scope: with(scope, { caller_decl_name: name }), params: params)
   let si = scope.type_env.source_indices
@@ -10834,7 +10873,7 @@ fn emit_func_def(
   let use_tco = is_tco_eligible(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si)
   if use_tco {
     let value_params = emit_tco_params(params: params, generic_param_names: [], shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
-    let effect_params = emit_func_params(params: [], uses: uses, service_names: service_names, shared_types: shared_types, source_indices: si, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
+    let effect_params = emit_func_params(params: [], uses: uses, service_names: service_names, shared_types: shared_types, source_indices: si, read_only_params: emit_info.read_only_params, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env, registry: registry, svc_module_map: svc_module_map)
     let all_params = [value_params, effect_params] |> filter(part => part != "") |> join(separator: ", ")
     let loop_body = emit_typed_tco_body(texpr: body, fn_name: name, params: params, registry: registry, scope: body_scope, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
     return concat(rust_visibility_prefix(), rust_items().async_prefix, rust_items().func_keyword, " ", emit_ident(name: name, target: Rust),
@@ -10902,16 +10941,47 @@ fn emit_tco_param(param: Node, generic_param_names: List<String>, shared_types: 
   concat("mut ", emit_ident(name: tco_loop_slot_name(param_name: param_node_name_at(n: param, source_indices: source_indices)), target: Rust), rust_items().param_type_sep, ty)
 }
 
-fn emit_func_params(params: List<Node>, uses: List<Node>, service_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, read_only_params: Set<String>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn emit_func_params(params: List<Node>, uses: List<Node>, service_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, read_only_params: Set<String>, variant_to_enum: Map<String, String>, env: TypeEnv, registry: Map<String, ItemInfo>, svc_module_map: Map<String, String>) -> String {
   let param_strs = params |> map(p => emit_param(param: p, generic_param_names: [], shared_types: shared_types, source_indices: source_indices, read_only_params: read_only_params, variant_to_enum: variant_to_enum, env: env, fn_param_needs_static: false))
   let resource_strs = uses |> map(u =>
-    concat(emit_ident(name: resource_use_name_at(n: u, source_indices: source_indices), target: Rust), ": &", render_rust_type(n: resource_use_resource(n: u), shared_types: shared_types, source_indices: source_indices, emit_info: empty_emit_graph_info()))
+    let resource = resource_use_resource(n: u)
+    let rendered = render_rust_type(n: resource, shared_types: shared_types, source_indices: source_indices, emit_info: empty_emit_graph_info())
+    concat(emit_ident(name: resource_use_name_at(n: u, source_indices: source_indices), target: Rust), ": &", rust_resource_use_type_spelling(n: resource, rendered: rendered, source_indices: source_indices, env: env, registry: registry))
   )
   let service_strs = service_names |> map(sn =>
-    concat(service_var_name(service_name: sn), ": &", sanitize_service_name(name: sn))
+    concat(service_var_name(service_name: sn), ": &", rust_service_param_type_spelling(service_name: sn, svc_module_map: svc_module_map, this_module_path: env.module_path))
   )
   let all_params = concat(param_strs, resource_strs, service_strs)
   all_params |> join(separator: ", ")
+}
+
+fn rust_service_param_type_spelling(service_name: String, svc_module_map: Map<String, String>, this_module_path: String) -> String {
+  match map_get(svc_module_map, service_name) {
+    Present { value: mod_file } =>
+      if mod_file == module_to_filename(name: this_module_path) { sanitize_service_name(name: service_name) }
+      else { concat("crate::", mod_file, "::", sanitize_service_name(name: service_name)) }
+    Absent => sanitize_service_name(name: service_name)
+  }
+}
+
+fn rust_resource_use_type_spelling(n: Node, rendered: String, source_indices: Map<String, NewlineIndex>, env: TypeEnv, registry: Map<String, ItemInfo>) -> String {
+  let leaf = qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n))
+  match map_get(env.symbol_index.file_modules, n.span.file) {
+    Present { value: declaring } =>
+      if declaring == env.module_path || rendered != leaf {
+        rust_qualified_type_reference_spelling(n: n, rendered: rendered, source_indices: source_indices, env: env)
+      } else {
+        match lookup_item_by_identity(registry: registry, id: DeclaredCallableIdentity { owner_module_path: declaring, decl_name: leaf }) {
+          Present { value: info } =>
+            match info.kind {
+              ResourceItem => concat("crate::", module_to_filename(name: declaring), "::", leaf)
+              _ => rust_qualified_type_reference_spelling(n: n, rendered: rendered, source_indices: source_indices, env: env)
+            }
+          Absent => rust_qualified_type_reference_spelling(n: n, rendered: rendered, source_indices: source_indices, env: env)
+        }
+      }
+    Absent => rust_qualified_type_reference_spelling(n: n, rendered: rendered, source_indices: source_indices, env: env)
+  }
 }
 
 // AN EFFECTFUL FUNCTION'S RETURN IS RENDERED BY THE SAME AUTHORITY AS A PURE ONE'S, against the
@@ -13217,8 +13287,20 @@ fn call_target_is_unrealized_primitive(target: CallTargetIdentity) -> Bool {
       if rust_runtime_primitive_has_bridge(primitive_name: primitive_name) {
         false
       } else {
+        // A RECORD CARRYING ITS SEAM IS STILL UNREALIZED ON THIS TARGET. `04_lookup` now records
+        // the seam declaration for BOTH projected classes (one rule), so "has a projected
+        // declaration" no longer means "has something to emit": the seam's whole body is the
+        // self-call that re-enters this very primitive, and emitting it is the well-formed,
+        // compiling, NONTERMINATING function this predicate exists to keep out. The answer stays
+        // the located refusal the emitter already writes -- the definition's own body is
+        // `panic!("unrealized host seam '<name>' in <module> ... It compiles as a refusal rather
+        // than as recursion...")` (emit_fn_def above), and this arm writes the call-side twin
+        // naming the primitive and the row it needs. The interpreter refuses the same record
+        // (`primitive_call_disposition`), so the two realizations answer one way; what is NOT
+        // available on either side is the silent self-call.
         match call_target_projected_declaration(target: target) {
-          Present { value: _ } => false
+          Present { value: declared } =>
+            projected_declaration_is_the_primitives_seam(declared: declared, primitive_name: primitive_name)
           Absent => true
         }
       }
@@ -14309,7 +14391,15 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
       RuntimePrimitiveCall { primitive_name: unbridged_primitive, projected_from: projected_from } =>
         match projected_from {
           Present { value: declared } =>
-            if declared.owner_module_path == scope.module_name { emit_ident(name: declared.decl_name, target: Rust) }
+            if projected_declaration_is_the_primitives_seam(declared: declared, primitive_name: unbridged_primitive) {
+              // UNREACHABLE WHILE `call_target_is_unrealized_primitive` ANSWERS FIRST -- it routes
+              // exactly this record to the located refusal the call chain emits. The guard is here
+              // so the two can never disagree into silence: if the routing ever changes, the answer
+              // is a compile error naming the primitive and the seam, never the declaration's
+              // self-call below (`compile_error!` in a func position would carry `(args)`, so it is
+              // the shape for a branch no call reaches, not for the call's own text).
+              unrealized_seam_emission_refusal(scope_module: scope.module_name, primitive_name: unbridged_primitive, declared: declared)
+            } else if declared.owner_module_path == scope.module_name { emit_ident(name: declared.decl_name, target: Rust) }
             else { concat("crate::", module_to_filename(name: declared.owner_module_path), "::", emit_ident(name: declared.decl_name, target: Rust)) }
           Absent =>
             emit_error_expr(message: concat("primitive ", unbridged_primitive, " has no v1_rt realization and no declaration to emit"), target: Rust)

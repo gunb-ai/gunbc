@@ -3,11 +3,12 @@ import std.optional { Absent, Optional, Present }
 
 
 import std.coercion { TypeDeclarationProvenance, CorpusDeclared, KernelMinted, DeclarationIdentityAbsent }
+import std.integer { int_to_decimal_string }
 
 import std.types { List, String, Bool, Int, NonEmptyStr }
 import std.decl_ref { DeclarationRef, declaration_ref_eq }
 import std.syntax { BinOp, Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Gt, Le, Ge, And, Or, NullCoalesce }
-import std.algebra { collection_concat_shape, collection_count_shape }
+import std.algebra { collection_concat_shape, collection_count_shape, list_head }
 
 // OPERATOR REALIZATION BY EXACT OPERAND STRUCTURE (gunbc.design_argument::guarantee_ladder, the floor: an operator is
 // admitted by algebra inhabitance, but what it RENDERS AS is a fact about the operand's declaration
@@ -215,7 +216,7 @@ fn structural_ordering_for(rows: List<StructuralOrderingBinding>, carrier: Decla
   if n == 0 {
     StructuralOrderingAbsent
   } else if n == 1 {
-    match matching |> first {
+    match list_head(xs: matching) {
       Present { value: row } => StructuralOrderingFound { row: row }
       Absent => StructuralOrderingAbsent
     }
@@ -368,7 +369,7 @@ fn operator_realization_refusal_message(cause: OperatorRealizationRefusal) -> St
     OperandIdentityUnavailableAt { operator: o, facts: f } =>
       concat(
         "operator realization: host operator `", binop_label(op: o), "` on an operand whose declaration could not be read",
-        " (authored `", f.authored_name, "`, connective ", f.connective, ", children ", to_string(value: f.child_count),
+        " (authored `", f.authored_name, "`, connective ", f.connective, ", children ", int_to_decimal_string(value: f.child_count),
         ", resolved ", if f.resolved { "yes" } else { "no" }, ", provenance ", provenance_label(p: f.provenance), ")"
       )
   }

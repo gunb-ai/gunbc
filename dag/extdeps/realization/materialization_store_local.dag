@@ -60,14 +60,19 @@ import std.optional { Absent }
 import std.access { Permit, Deny }
 import std.effect_grant { Verb, Read, Write, NamespacePosition }
 import std.filesystem_path_grant { absolute_path_position }
-import std.materialization_ladder { Frame, CacheProvider, provider_row, persistent_retention, CoversIdentities, ArtifactTier, ContentKeyed }
+import std.materialization_ladder {
+  Frame, CacheProvider, provider_row, persistent_retention, CoversIdentities, ArtifactTier, ContentKeyed,
+  FrameDemand, LadderVerdict, RefusedNoProvider, materialization_ladder,
+}
 import std.artifact_store {
   ArtifactStore, ArtifactRow, StoreConstruction, StoreReady, StoreRefusedRetention,
   store_over_provider, store_refused, store_replacement_supported, store_put, StorePutOutcome, StorePutAdmitted, StorePutDidNotFit, StorePutAtCapacity, StorePutPolicyRefused,
   store_get, StoreHit, StoreMiss, store_bytes_used,
 }
 import std.cache_identity { ArtifactKindId }
-import std.measure { ByteSize, byte_size, measure_count, measure_add }
+import std.measure { ByteSize, byte_size, measure_count, measure_add, Second, second }
+import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
+import gunbc.build_cache.build_cache_instance { ProcessIdentity }
 import std.bytes { utf8_encode_bytes, bytes_octets }
 import std.durable_compare_and_set {
   cas_attempt, CasOutcome, CasCommitted, CasPreconditionFailed, CasStoreRefused,
@@ -107,7 +112,7 @@ import gunbc.process_hold_identity {
 }
 import std.durable_compare_and_set { CasGeneration, cas_generation_count }
 import std.materialization_provider {
-  ResultContentIdentity, ArtifactRequest, request_key, request_kind, evaluation_store_address,
+  ResultContentIdentity, ArtifactRequest, request_key, request_kind, request_judgment_contract, evaluation_store_address,
   Admitted, IdentityComponentsRefused, AddressedRequest, addressed_request, RequestAddressed, RequestAddressRefused
 }
 import std.materialization_store_grant {
@@ -623,6 +628,36 @@ fn local_store_family_provider(family: ArtifactKindId, budget: ByteSize, at_capa
 
 fn local_store_family_budget(budgets: List<LocalStoreFamilyBudget>, family: ArtifactKindId) -> LocalStoreFamilyBudget? {
   budgets |> filter(b => b.family == family) |> first
+}
+
+// A REQUEST'S LADDER VERDICT AGAINST THIS STORE, one authority for every consumer that memoizes through it
+// (gunbc.compute.work_provider_local compute requests; gunbc.resolved_program_materialization resolved
+// programs). The family's provider row is the store's own (local_store_family_provider over the budget
+// the root declares), so the ladder judges against exactly the bound that will hold the bytes; a family
+// the root declares no budget for has no provider and the ladder refuses. A consumer supplies only the
+// frame its requests arrive under; the demand's nature is the request family's own contract.
+fn local_store_family_providers(budgets: List<LocalStoreFamilyBudget>, family: ArtifactKindId) -> List<CacheProvider> {
+  match local_store_family_budget(budgets: budgets, family: family) {
+    Present { value: b } => [local_store_family_provider(family: family, budget: b.budget, at_capacity: b.at_capacity)]
+    Absent => []
+  }
+}
+
+fn local_store_request_demand(req: ArtifactRequest, requests_frame: Frame) -> FrameDemand {
+  FrameDemand {
+    identity: request_kind(req: req) as String,
+    site: [materialization_store_frame, requests_frame],
+    nature: request_judgment_contract(req: req).demand_nature,
+  }
+}
+
+fn local_store_ladder_verdict(budgets: List<LocalStoreFamilyBudget>, req: ArtifactRequest, requests_frame: Frame) -> LadderVerdict {
+  let family = request_kind(req: req)
+  let demand = local_store_request_demand(req: req, requests_frame: requests_frame)
+  match materialization_ladder(demands: [demand], providers: local_store_family_providers(budgets: budgets, family: family), cost_floor_exempt: []) |> first() {
+    Present { value: v } => v
+    Absent => RefusedNoProvider { identity: family as String, lca: [] }
+  }
 }
 
 // The object's size is its UTF-8 byte count, the same quantity std.materialization_object payload_part
@@ -1248,9 +1283,73 @@ fn local_store_hold_owner_process(owner: DurableHoldOwnerRef) -> ProcessHoldHold
   }
 }
 
-fn local_store_acquire_family_hold(binding: LocalStoreBinding, family: ArtifactKindId, recovered: Bool) -> LocalStoreHoldAcquisition
+fn local_store_hold_owner_of(process: ProcessIdentity, pid_namespace: NonEmptyStr) -> DurableHoldOwnerRef {
+  concat(local_store_hold_owner_prefix, process_hold_text(p: process, pid_namespace: pid_namespace)) as DurableHoldOwnerRef
+}
+
+// A HOLD LOSER RE-READS AND RETRIES; IT DOES NOT REFUSE ON THE FIRST LOOK. A family hold is held for one
+// bounded store operation -- an open's sweep, or one commit -- so a family found held by ANOTHER live
+// process, or a hold slot whose next generation another acquirer created first, is a contention that
+// ends when that operation does, not a store that cannot be written. Refusing on the first look made the
+// store unusable by several processes at once: with eight writers opening and committing together, an
+// open or a commit refused on a sweep or a commit that finished milliseconds later. So the acquirer
+// pauses and looks again, a bounded number of times, and the refusal it reports at the bound is the
+// typed one it saw last. Nothing waits while holding: a sweep that could not hold every family has
+// released the ones it took before it pauses (local_store_acquire_all). Two refusals are NOT waited out:
+// a family held by this very process, which no pause releases, and every refusal that is not contention
+// -- an unobservable or unrecoverable holder, an unwritable or undecodable slot -- which a pause cannot
+// change.
+data local_store_hold_attempts: Int = 30
+data local_store_hold_pause: Second = second(count: 1)
+
+fn local_store_hold_refusal_waits_out(refusal: LocalStoreHoldRefusal) -> Bool {
+  match refusal {
+    LocalStoreFamilyBusy { holder: h, evidence: _ } =>
+      match self_process_identity() {
+        SelfIdentified { process: me, pid_namespace: ns } => (h as String) != (local_store_hold_owner_of(process: me, pid_namespace: ns) as String)
+        SelfUnidentified { cause: _ } => false
+      }
+    LocalStoreHoldContended => true
+    LocalStoreHolderUnobservable { holder: _, cause: _ } => false
+    LocalStoreHoldRecoveryRefused { refusal: _ } => false
+    LocalStoreHoldStoreUnavailable { cause: _ } => false
+    LocalStoreHoldSlotUndecodable { detail: _ } => false
+    LocalStoreHoldKeyNotAddressable => false
+    LocalStoreHoldSelfUnidentified { cause: _ } => false
+    LocalStoreHoldWindowTooNarrow { k: _ } => false
+    LocalStoreHoldUnsettled { settlement: _ } => false
+    LocalStoreHoldStale { observed: _ } => false
+    LocalStoreHoldNamedWindowHeadMoved { named: _ } => false
+    LocalStoreHoldWrongFamily { held: _, requested: _ } => false
+  }
+}
+
+// The pause is the one place this store waits. A pause that could not be taken ends the retries with
+// the refusal already seen, never with a retry that did not wait.
+fn local_store_hold_paused() -> Bool {
+  sleep_delay_seconds_second_carrier_projection(duration: local_store_hold_pause)
+}
+
+fn local_store_acquire_family_hold_waiting_out(binding: LocalStoreBinding, family: ArtifactKindId, attempts_left: Int) -> LocalStoreHoldAcquisition
   admit_callers: [
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_with_family_of"),
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_family_hold_waiting_out"),
+  ]
+{
+  match local_store_acquire_family_hold(binding: binding, family: family, recovered: false) {
+    LocalStoreHoldAcquired { held: h } => LocalStoreHoldAcquired { held: h }
+    LocalStoreHoldRefused { refusal: r } =>
+      if attempts_left > 1 && local_store_hold_refusal_waits_out(refusal: r) && local_store_hold_paused() {
+        local_store_acquire_family_hold_waiting_out(binding: binding, family: family, attempts_left: attempts_left - 1)
+      } else {
+        LocalStoreHoldRefused { refusal: r }
+      }
+  }
+}
+
+fn local_store_acquire_family_hold(binding: LocalStoreBinding, family: ArtifactKindId, recovered: Bool) -> LocalStoreHoldAcquisition
+  admit_callers: [
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_family_hold_waiting_out"),
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_all"),
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_hold_occupied"),
   ]
@@ -1263,7 +1362,7 @@ fn local_store_acquire_family_hold(binding: LocalStoreBinding, family: ArtifactK
       match self_process_identity() {
         SelfUnidentified { cause: c } => LocalStoreHoldRefused { refusal: LocalStoreHoldSelfUnidentified { cause: c } }
         SelfIdentified { process: me, pid_namespace: ns } => {
-          let owner = concat(local_store_hold_owner_prefix, process_hold_text(p: me, pid_namespace: ns)) as DurableHoldOwnerRef
+          let owner = local_store_hold_owner_of(process: me, pid_namespace: ns)
           let key = local_store_hold_key(family: family)
           match local_store_settle_slot(binding: binding, key: key) {
             LocalStoreSlotSettled => local_store_acquire_settled(binding: binding, family: family, key: key, owner: owner, window: window, recovered: recovered)
@@ -1398,7 +1497,7 @@ fn local_store_with_family_of<T>(binding: LocalStoreBinding, family: ArtifactKin
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_held_session"),
   ]
 {
-  match local_store_acquire_family_hold(binding: binding, family: family, recovered: false) {
+  match local_store_acquire_family_hold_waiting_out(binding: binding, family: family, attempts_left: local_store_hold_attempts) {
     LocalStoreHoldRefused { refusal: r } => LocalStoreBracketRefused { refusal: r }
     LocalStoreHoldAcquired { held: h } => {
       let value = run(h)
@@ -1770,6 +1869,28 @@ type LocalStoreSweep
   = LocalStoreSwept { removed: List<String>, delete_refused: List<LocalStoreDeleteAttempt>, releases: List<LocalStoreHoldRelease> }
   | LocalStoreSweepUnavailable { refusal: LocalStoreSweepRefusal }
 
+// WHY AN OPEN'S SWEEP DID NOT CLEAR THE STORE, as text, and the one place it becomes text: the family and the
+// hold refusal when a family could not be held, the index refusal when an index could not be read, the
+// listing when the root could not be listed, and the names whose deletes were refused. A consumer that
+// renders "unavailable" without this has discarded the only evidence of which of these it was.
+fn local_store_sweep_text(sweep: LocalStoreSweep) -> String {
+  match sweep {
+    LocalStoreSwept { removed: _, delete_refused: d, releases: _ } =>
+      concat("the sweep could not delete ", join(d |> map(t => t.name), ", "))
+    LocalStoreSweepUnavailable { refusal: r } => match r {
+      LocalStoreSweepHoldRefused { family: f, refusal: h, released: _ } =>
+        join(["the sweep could not hold family ", f as String, ": ", local_store_hold_refusal_text(refusal: h)], "")
+      LocalStoreSweepIndexRefused { family: f, refusal: i } =>
+        join(["the sweep could not read family ", f as String, "'s index: ", local_store_index_refusal_text(refusal: i)], "")
+      LocalStoreSweepListingRefused { listing: l } => match l {
+        FilesystemDirectoryListed(_) => "the sweep's listing was refused"
+        FilesystemDirectoryListingRefused { directory: p, error: e } => join(["the sweep could not list ", p as String, ": ", e], "")
+        FilesystemDirectorySubjectRefused { directory: p, cause: c } => join(["the sweep could not list ", p, ": ", c], "")
+      }
+    }
+  }
+}
+
 type LocalStoreIndexedNames
   = LocalStoreIndexedNamesRead { names: List<String> }
   | LocalStoreIndexedNamesRefused { family: ArtifactKindId, refusal: LocalStoreIndexRefusal }
@@ -1805,7 +1926,7 @@ type LocalStoreAllFamiliesHeld sole_constructor {
 
 fn local_store_acquire_all(binding: LocalStoreBinding) -> LocalStoreAllHeld
   admit_callers: [
-    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep"),
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_all_waiting_out"),
   ]
 {
   fold(binding.budgets, init: LocalStoreAllHeldAcquired { all: LocalStoreAllFamiliesHeld { binding: binding, held: [] } }, f: (acc, b) => match acc {
@@ -1817,6 +1938,37 @@ fn local_store_acquire_all(binding: LocalStoreBinding) -> LocalStoreAllHeld
   })
 }
 
+// THE SWEEP WAITS OUT CONTENTION HOLDING NOTHING: a refused acquire of every family has already released
+// the families it took, so the pause holds none and another writer can finish. A release that did not land
+// is not retried past -- this process may still hold that family, and looking again would only find it.
+fn local_store_acquire_all_waiting_out(binding: LocalStoreBinding, attempts_left: Int) -> LocalStoreAllHeld
+  admit_callers: [
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_sweep"),
+    decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_acquire_all_waiting_out"),
+  ]
+{
+  match local_store_acquire_all(binding: binding) {
+    LocalStoreAllHeldAcquired { all: a } => LocalStoreAllHeldAcquired { all: a }
+    LocalStoreAllHeldRefused { family: f, refusal: r, released: rs } =>
+      if attempts_left > 1 && local_store_hold_refusal_waits_out(refusal: r) && (rs |> all(x => local_store_hold_release_landed(outcome: x))) && local_store_hold_paused() {
+        local_store_acquire_all_waiting_out(binding: binding, attempts_left: attempts_left - 1)
+      } else {
+        LocalStoreAllHeldRefused { family: f, refusal: r, released: rs }
+      }
+  }
+}
+
+fn local_store_hold_release_landed(outcome: LocalStoreHoldRelease) -> Bool {
+  match outcome {
+    LocalStoreHoldReleased => true
+    LocalStoreHoldReleaseNotEligible { refusal: _ } => false
+    LocalStoreHoldReleaseNamedWindowHeadMoved { named: _ } => false
+    LocalStoreHoldReleaseLost => false
+    LocalStoreHoldReleaseStoreUnavailable { cause: _ } => false
+    LocalStoreHoldReleaseKeyNotAddressable => false
+  }
+}
+
 fn local_store_sweep(binding: LocalStoreBinding) -> LocalStoreSweep
   admit_callers: [
     decl_ref(module_path: "extdeps.realization.materialization_store_local", decl_name: "local_store_open"),
@@ -1825,7 +1977,7 @@ fn local_store_sweep(binding: LocalStoreBinding) -> LocalStoreSweep
   let root = binding.root
   let budgets = binding.budgets
   let root_path = local_store_binding_path(b: binding)
-  match local_store_acquire_all(binding: binding) {
+  match local_store_acquire_all_waiting_out(binding: binding, attempts_left: local_store_hold_attempts) {
     LocalStoreAllHeldRefused { family: f, refusal: r, released: rs } => LocalStoreSweepUnavailable { refusal: LocalStoreSweepHoldRefused { family: f, refusal: r, released: rs } }
     LocalStoreAllHeldAcquired { all: a } => {
       let swept = local_store_sweep_held(all: a)

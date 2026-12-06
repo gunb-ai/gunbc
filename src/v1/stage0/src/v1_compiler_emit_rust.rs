@@ -35,7 +35,7 @@ pub use crate::std_literal_elaboration::{kernel_grounding_for, kernel_mint_owner
 pub use crate::std_measure::{millisecond_count};
 pub use crate::std_occurrence_identity::{authored_occurrence_of, NodeOccurrenceIdentity};
 pub use crate::std_operator_realization::{OperatorRealization, OperandRealization, OperandShapeFacts, OperandDeclaration, StructuralOrderingBinding, OrderingTest, OperandDemand, operator_realization_for, operator_realization_refusal_message, operand_demand, binop_label, HostRealizationReason};
-pub use crate::std_primitive_projection::{primitive_identity_runtime_name, primitive_projection_row_for_declaration, never_type_declaration, never_eliminator_declaration, never_projection_declarations};
+pub use crate::std_primitive_projection::{primitive_identity_runtime_name, primitive_projection_row_for_declaration, ProjectionFidelity, never_type_declaration, never_eliminator_declaration, never_projection_declarations};
 pub use crate::std_repair_input_origin::{repair_input_origin_candidates, repair_input_origin_compatibility_names, qualified_item_emit_surface_compatibility_names};
 pub use crate::std_serialization::{CoproductWireContract, VariantEncoding, VariantNaming};
 pub use crate::std_syntax::{LiteralValue, BinOp, AlgebraFieldKind};
@@ -91,6 +91,7 @@ use crate::std_operator_realization::OperandDemand::{DemandsBothOperands, Demand
 use crate::std_operator_realization::OperandRealization::{HostNumericOperand, StructuralOperand, OperandIdentityUnavailable, HostRealizedOperand};
 use crate::std_operator_realization::OperatorRealization::{HostOperator, StructuralEquality, StructuralComparison, OperatorRealizationRefused};
 use crate::std_operator_realization::OrderingTest::{OrderingIs, OrderingIsNot};
+use crate::std_primitive_projection::ProjectionFidelity::{HostRealizedSeam};
 use crate::std_serialization::VariantEncoding::*;
 use crate::std_serialization::VariantNaming::*;
 use crate::std_syntax::AlgebraFieldKind::*;
@@ -121,7 +122,7 @@ use crate::v1_compiler_infer_env::BareOccurrenceBinding::{BareOccurrenceDeclared
 use crate::v1_compiler_infer_env::GlobalBareLookupState::{GlobalBareUniqueBinding, GlobalBareAmbiguousBinding};
 use crate::v1_compiler_infer_env::TypeReferenceDeclarationReading::{TypeReferenceNamesDeclaration, TypeReferenceIsKernelType};
 use crate::v1_compiler_infer_env::UnitVariantPhantomLookup::{UnitVariantPhantomPresent, UnitVariantPhantomAbsent, UnitVariantPhantomEvidenceUnavailable};
-use crate::v1_compiler_infer_items::ItemKind::{DataItem, TypeItem, OtherItem};
+use crate::v1_compiler_infer_items::ItemKind::{DataItem, TypeItem, ResourceItem, OtherItem};
 use crate::v1_compiler_infer_items::ItemLookup::{ItemFound, ItemLeafAmbiguous, ItemNotFound};
 use crate::v1_compiler_infer_service::ServiceEndpointSupply::{EndpointOperationParameter, EndpointLiteral, EndpointModuleDataLiteral, EndpointModuleExpression, EndpointParameterNameUnbound};
 use crate::v1_compiler_languages::VisibilitySpec::{KeywordVisibility};
@@ -11586,6 +11587,7 @@ pub fn emit_module_full(
                     export_sets.clone(),
                     typed_modules.clone(),
                     module_index.clone(),
+                    svc_module_map.clone(),
                 ));
             }
             __result
@@ -16836,6 +16838,7 @@ pub fn emit_typed_item(
     export_sets: Rc<HashMap<String, Rc<HashMap<String, bool>>>>,
     typed_modules: Rc<Vec<Rc<TypedModule>>>,
     module_index: Rc<ModuleIndex>,
+    svc_module_map: Rc<HashMap<String, String>>,
 ) -> String {
     {
         let env = scope.type_env.clone();
@@ -17232,6 +17235,7 @@ pub fn emit_typed_item(
                             scope.clone(),
                             shared_types.clone(),
                             fn_emit_info.clone(),
+                            svc_module_map,
                         )
                     } else {
                         emit_fn_def(
@@ -21027,6 +21031,36 @@ pub fn rust_host_seam_is_unrealized(
             == false))
 }
 
+pub fn projected_declaration_is_the_primitives_seam(
+    declared: Rc<DeclaredCallableIdentity>,
+    primitive_name: String,
+) -> bool {
+    match crate::std_primitive_projection::primitive_projection_row_for_declaration(
+        crate::std_decl_ref::decl_ref(
+            declared.owner_module_path.clone(),
+            declared.decl_name.clone(),
+        ),
+    ) {
+        Some(row) => match (*row.fidelity.clone()).clone() {
+            ProjectionFidelity::HostRealizedSeam => {
+                (crate::std_primitive_projection::primitive_identity_runtime_name(
+                    row.primitive.clone(),
+                ) == primitive_name.clone())
+            }
+            _ => false,
+        },
+        std::option::Option::None => (declared.decl_name.clone() == primitive_name.clone()),
+    }
+}
+
+pub fn unrealized_seam_emission_refusal(
+    scope_module: String,
+    primitive_name: String,
+    declared: Rc<DeclaredCallableIdentity>,
+) -> String {
+    emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat("EMIT REFUSED: ".to_string(), scope_module.clone()), " calls primitive ".to_string()), v1_rt::concat(v1_rt::concat(v1_rt::concat(primitive_name.clone(), " which this target does not realize; its only declaration is the seam ".to_string()), v1_rt::concat(v1_rt::concat(declared.owner_module_path.clone(), ".".to_string()), declared.decl_name.clone())), " whose body re-enters the primitive: give it a row in extdeps.languages.rust.emit rt_function_registry and a body in v1.runtime_rust, or delete this call".to_string())))
+}
+
 pub fn emit_fn_def(
     name: String,
     params: Rc<Vec<Rc<Node>>>,
@@ -22004,6 +22038,7 @@ pub fn emit_func_def(
     scope: Rc<InferScope>,
     shared_types: Rc<BTreeSet<String>>,
     emit_info: Rc<EmitGraphInfo>,
+    svc_module_map: Rc<HashMap<String, String>>,
 ) -> String {
     {
         if ((function_type_params(params.clone()).len() as i64) > 0) {
@@ -22029,6 +22064,8 @@ pub fn emit_func_def(
             emit_info.read_only_params.clone(),
             emit_info.variant_to_enum.clone(),
             scope.type_env.clone(),
+            registry.clone(),
+            svc_module_map.clone(),
         );
         let ret_str = emit_func_inferred(
             inferred,
@@ -22084,6 +22121,8 @@ pub fn emit_func_def(
                     emit_info.read_only_params.clone(),
                     emit_info.variant_to_enum.clone(),
                     scope.type_env.clone(),
+                    registry.clone(),
+                    svc_module_map.clone(),
                 );
                 let all_params = Rc::new({
                     let mut __result = Vec::new();
@@ -22438,6 +22477,8 @@ pub fn emit_func_params(
     read_only_params: Rc<BTreeSet<String>>,
     variant_to_enum: Rc<HashMap<String, String>>,
     env: Rc<TypeEnv>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+    svc_module_map: Rc<HashMap<String, String>>,
 ) -> String {
     {
         let param_strs = Rc::new({
@@ -22459,24 +22500,34 @@ pub fn emit_func_params(
         let resource_strs = Rc::new({
             let mut __result = Vec::new();
             for u in uses.iter().cloned() {
-                __result.push(v1_rt::concat(
-                    v1_rt::concat(
-                        crate::v1_compiler_emit::emit_ident(
-                            crate::v1_std_core::resource_use_name_at(
-                                u.clone(),
-                                source_indices.clone(),
-                            ),
-                            RenderTarget::Rust,
-                        ),
-                        ": &".to_string(),
-                    ),
-                    render_rust_type(
-                        crate::v1_std_core::resource_use_resource(u.clone()),
+                __result.push({
+                    let resource = crate::v1_std_core::resource_use_resource(u.clone());
+                    let rendered = render_rust_type(
+                        resource.clone(),
                         shared_types.clone(),
                         source_indices.clone(),
                         crate::v1_compiler_infer_emit_info::empty_emit_graph_info(),
-                    ),
-                ));
+                    );
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            crate::v1_compiler_emit::emit_ident(
+                                crate::v1_std_core::resource_use_name_at(
+                                    u.clone(),
+                                    source_indices.clone(),
+                                ),
+                                RenderTarget::Rust,
+                            ),
+                            ": &".to_string(),
+                        ),
+                        rust_resource_use_type_spelling(
+                            resource.clone(),
+                            rendered.clone(),
+                            source_indices.clone(),
+                            env.clone(),
+                            registry.clone(),
+                        ),
+                    )
+                });
             }
             __result
         });
@@ -22488,7 +22539,11 @@ pub fn emit_func_params(
                         crate::v1_compiler_emit_core_support::service_var_name(sn.clone()),
                         ": &".to_string(),
                     ),
-                    crate::v1_compiler_emit_core_support::sanitize_service_name(sn.clone()),
+                    rust_service_param_type_spelling(
+                        sn.clone(),
+                        svc_module_map.clone(),
+                        env.module_path.clone(),
+                    ),
                 ));
             }
             __result
@@ -22498,6 +22553,104 @@ pub fn emit_func_params(
             service_strs.clone(),
         );
         all_params.clone().join(&", ".to_string())
+    }
+}
+
+pub fn rust_service_param_type_spelling(
+    service_name: String,
+    svc_module_map: Rc<HashMap<String, String>>,
+    this_module_path: String,
+) -> String {
+    match v1_rt::map_get(&svc_module_map, service_name.clone()) {
+        Some(mod_file) => {
+            if (mod_file.clone()
+                == crate::gunbc_rust_emitted_edge::module_to_filename(this_module_path))
+            {
+                crate::v1_compiler_emit_core_support::sanitize_service_name(service_name.clone())
+            } else {
+                v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat("crate::".to_string(), mod_file.clone()),
+                        "::".to_string(),
+                    ),
+                    crate::v1_compiler_emit_core_support::sanitize_service_name(
+                        service_name.clone(),
+                    ),
+                )
+            }
+        }
+        std::option::Option::None => {
+            crate::v1_compiler_emit_core_support::sanitize_service_name(service_name.clone())
+        }
+    }
+}
+
+pub fn rust_resource_use_type_spelling(
+    n: Rc<Node>,
+    rendered: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    env: Rc<TypeEnv>,
+    registry: Rc<HashMap<String, Rc<ItemInfo>>>,
+) -> String {
+    {
+        let leaf = crate::v1_std_core::qualified_last_segment(
+            crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone()),
+        );
+        match v1_rt::map_get(&env.symbol_index.file_modules.clone(), n.span.file.clone()) {
+            Some(declaring) => {
+                if ((declaring.clone() == env.module_path.clone())
+                    || (rendered.clone() != leaf.clone()))
+                {
+                    rust_qualified_type_reference_spelling(
+                        n.clone(),
+                        rendered.clone(),
+                        source_indices.clone(),
+                        env.clone(),
+                    )
+                } else {
+                    match crate::v1_compiler_emit::lookup_item_by_identity(
+                        registry,
+                        Rc::new(DeclaredCallableIdentity {
+                            owner_module_path: declaring.clone(),
+                            decl_name: leaf.clone(),
+                        }),
+                    ) {
+                        Some(info) => match info.kind.clone() {
+                            ItemKind::ResourceItem => v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        "crate::".to_string(),
+                                        crate::gunbc_rust_emitted_edge::module_to_filename(
+                                            declaring.clone(),
+                                        ),
+                                    ),
+                                    "::".to_string(),
+                                ),
+                                leaf.clone(),
+                            ),
+                            _ => rust_qualified_type_reference_spelling(
+                                n.clone(),
+                                rendered.clone(),
+                                source_indices.clone(),
+                                env.clone(),
+                            ),
+                        },
+                        std::option::Option::None => rust_qualified_type_reference_spelling(
+                            n.clone(),
+                            rendered.clone(),
+                            source_indices.clone(),
+                            env.clone(),
+                        ),
+                    }
+                }
+            }
+            std::option::Option::None => rust_qualified_type_reference_spelling(
+                n.clone(),
+                rendered.clone(),
+                source_indices.clone(),
+                env.clone(),
+            ),
+        }
     }
 }
 
@@ -27317,7 +27470,10 @@ pub fn call_target_is_unrealized_primitive(target: Rc<CallTargetIdentity>) -> bo
                 false
             } else {
                 match call_target_projected_declaration(target.clone()) {
-                    Some(_) => false,
+                    Some(declared) => projected_declaration_is_the_primitives_seam(
+                        declared.clone(),
+                        primitive_name.clone(),
+                    ),
                     std::option::Option::None => true,
                 }
             }
@@ -29818,27 +29974,38 @@ pub fn emit_typed_call(
                     ..
                 } => match projected_from.clone() {
                     Some(declared) => {
-                        if (declared.owner_module_path.clone() == scope.module_name.clone()) {
-                            crate::v1_compiler_emit::emit_ident(
-                                declared.decl_name.clone(),
-                                RenderTarget::Rust,
+                        if projected_declaration_is_the_primitives_seam(
+                            declared.clone(),
+                            unbridged_primitive.clone(),
+                        ) {
+                            unrealized_seam_emission_refusal(
+                                scope.module_name.clone(),
+                                unbridged_primitive.clone(),
+                                declared.clone(),
                             )
                         } else {
-                            v1_rt::concat(
-                                v1_rt::concat(
-                                    v1_rt::concat(
-                                        "crate::".to_string(),
-                                        crate::gunbc_rust_emitted_edge::module_to_filename(
-                                            declared.owner_module_path.clone(),
-                                        ),
-                                    ),
-                                    "::".to_string(),
-                                ),
+                            if (declared.owner_module_path.clone() == scope.module_name.clone()) {
                                 crate::v1_compiler_emit::emit_ident(
                                     declared.decl_name.clone(),
                                     RenderTarget::Rust,
-                                ),
-                            )
+                                )
+                            } else {
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            "crate::".to_string(),
+                                            crate::gunbc_rust_emitted_edge::module_to_filename(
+                                                declared.owner_module_path.clone(),
+                                            ),
+                                        ),
+                                        "::".to_string(),
+                                    ),
+                                    crate::v1_compiler_emit::emit_ident(
+                                        declared.decl_name.clone(),
+                                        RenderTarget::Rust,
+                                    ),
+                                )
+                            }
                         }
                     }
                     std::option::Option::None => crate::v1_compiler_emit::emit_error_expr(

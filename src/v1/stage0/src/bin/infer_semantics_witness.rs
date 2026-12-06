@@ -2131,7 +2131,21 @@ fn assert_builtin_call_target(name: &str) {
     match &*outcome {
         v1_compiler::v1_compiler_infer_sigs::CallTargetOutcome::BuiltinCallableResolved {
             primitive_name,
-        } => assert_eq!(primitive_name, name),
+            declared,
+        } => {
+            assert_eq!(primitive_name, name);
+            // THE NEW FIELD IS EMPTY HERE ON PURPOSE, AND THAT IS THE ASSERTION. This witness calls
+            // with an empty inference scope, so the census the builtin arm now consults finds no
+            // declaration -- the outcome stays a bare primitive, which is what the interpreter is
+            // allowed to realize from its host table or refuse, located. A head WITH a declaration in
+            // scope carries it instead, and that is the half
+            // `test.claim.imported_seam_builtin_record_witness` pins at the call.
+            assert!(
+                declared.is_none(),
+                "{name} classified as a builtin with a declaration {declared:?} in an EMPTY scope -- \
+                 the census is not reading the site"
+            );
+        }
         other => {
             panic!("{name} must be BuiltinCallableResolved before census fallback, not {other:?}")
         }

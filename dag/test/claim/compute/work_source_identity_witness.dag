@@ -297,3 +297,29 @@ test fn an_outcome_documents_subject_manifest_is_the_digests_wire_text() -> Bool
     }
   }
 }
+
+// THE LIST RULE IS THE WHOLE ADMISSION THE SOURCE DIGEST HAS (gunbc.fabric.fabric_source_snapshot
+// snapshot_manifest_identity, which no longer derives the per-file fabric refs its one consumer discarded).
+// A clean list is digested and counted; a path listed twice, a path outside the composition and a path that
+// is not an admitted relative path each refuse, naming why. RED CONTROL: digest the list without the rule
+// and the three refusal arms go red -- the duplicate would be hashed twice into one identity, the outside
+// path keyed into the declared source, and the escaping path accepted as a member.
+test fn the_source_digest_refuses_what_the_list_rule_refuses_and_counts_what_it_admits() -> Bool {
+  let duplicated = concat(clean_files(), [file(directory: "dag", name: "a.dag", content: "module a")])
+  let outside = concat(clean_files(), [file(directory: "docs", name: "n.md", content: "x")])
+  let escaping = concat(clean_files(), [file(directory: "dag/..", name: "b.dag", content: "module b")])
+  match compute_source_digest(composition: work_declared_source, files: clean_files()) {
+    SourceDigestRefused { detail: _ } => false
+    SourceDigested { digest: _, files: n } => n == 3
+  }
+    && w_digest_refused_with(files: duplicated, text: "appears twice")
+    && w_digest_refused_with(files: outside, text: "is outside the declared composition")
+    && w_digest_refused_with(files: escaping, text: "is not an admitted relative path")
+}
+
+fn w_digest_refused_with(files: List<SnapshotSourceFile>, text: String) -> Bool {
+  match compute_source_digest(composition: work_declared_source, files: files) {
+    SourceDigestRefused { detail } => string_contains(s: detail, pattern: text)
+    SourceDigested { digest: _, files: _ } => false
+  }
+}

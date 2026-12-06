@@ -2,19 +2,22 @@ module extdeps.posix.sh_invocation
 
 import extdeps.exec.program { ProgramIdentity, uncataloged_program }
 
-import std.types { String, NonEmptyStr, List, Int }
+import std.types { String, NonEmptyStr, List, Int, Bool }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.uri { Uri, Https }
 import extdeps.exec.command { ArgvCommand, argv_command }
-import extdeps.posix.shell_command_language { PosixShellName }
+import extdeps.posix.shell_command_language { PosixShellName, posix_char_in, posix_name_continue_chars }
+import std.optional { Optional, Present, Absent }
+import std.algebra { Cons, Empty, list_append }
+import std.coercion { unicode_scalar_unfold }
 import v2.std.diagnostic { Outcome, Accepted, Rejected }
 import v2.std.node { Node }
-import v2.workflow.bash_emit { bash_emit_stmts }
+import v2.workflow.bash_emit { bash_emit_stmts, bash_emit_stmt }
 import v2.extdeps.languages.bash_build {
   bash_build_word_lit, bash_build_word_var, bash_build_word_cmdsubst, bash_build_command_with_words,
   bash_build_word_double_quoted, bash_build_word_kinded, bash_build_word_positional,
-  bash_build_word_positional_all,
+  bash_build_word_positional_all, bash_build_word_bare, bash_build_word_var_bare, bash_build_quoted_text,
   bash_build_assign, bash_build_exit, bash_build_or_else, bash_build_command_from_lits,
   bash_build_and_then, bash_build_with_redir_from_file, bash_build_with_redir_to_file,
   bash_build_word_concat_from_nodes,
@@ -312,6 +315,110 @@ fn posix_sh_export_from_file_then_exec_command(
         ),
       }
     Rejected { diagnostics: _ } => PosixShExportExecEmitRefused { name: name.spelling }
+  }
+}
+
+// EXEC A COMMAND WITH ONE MORE OPERAND, COMPOSED WHEN THE SHELL RUNS from inert text and environment
+// variables: `sh -c 'exec "$@" "<text>$NAME<text>..."' sh <command...>`. The command arrives as the
+// positional parameters after the `sh` that becomes $0, so none of its words is spliced into the program.
+// The operand is ONE double-quoted word: its text parts are inert quoted text
+// (v2.extdeps.languages.bash_build bash_build_quoted_text, which refuses "$", "`", '"', "!" and "") and
+// each variable is a checked PosixShellName expanded inside the same quotes, so the operand stays one
+// argument whatever the values hold. A variable that is unset expands to the empty string (XCU 2.6.2).
+//
+// ITS CONSUMER IS A VALUE ONLY THE RUNNING PROCESS'S ENVIRONMENT HOLDS: a systemd stop command reads the
+// manager's stop variables this way (extdeps.systemd.service_exec exec_stop_operand_command_line_full_privileges),
+// because the manager's own command-line substitution of them does not survive a daemon-reload of a
+// transient unit. The program is ONE statement on ONE line (v2.workflow.bash_emit bash_emit_stmt), and every
+// word in it is bare or double-quoted, so the program carries no single quote and no backslash.
+//
+// TEXT THAT WOULD EXTEND THE NAME BEFORE IT IS REFUSED. "$NAME" ends at the first character outside the
+// name alphabet (XBD 3.235), so text that begins with a letter, digit or "_" right after a variable would be
+// read as more of its name -- a different variable, expanded silently. The emitter has no braced expansion
+// to separate them, so that pair refuses rather than renders.
+type PosixShOperandPart
+  = PosixShOperandText { text: String }
+  | PosixShOperandVariable { name: PosixShellName }
+
+type PosixShExecWithOperand
+  = PosixShExecWithOperandReady { command: ArgvCommand }
+  | PosixShExecWithOperandRefused { reason: NonEmptyStr }
+
+data posix_sh_exec_builtin: String = "exec"
+
+type PosixShExecWithOperandProgram
+  = PosixShExecWithOperandProgramReady { program: NonEmptyStr }
+  | PosixShExecWithOperandProgramRefused { reason: NonEmptyStr }
+
+type PosixShOperandScan
+  = PosixShOperandScanning { nodes: List<Node>, after_variable: Bool }
+  | PosixShOperandScanRefused { reason: String }
+
+fn posix_sh_text_extends_name(text: String) -> Bool {
+  match unicode_scalar_unfold(s: text) {
+    Empty => false
+    Cons { head: first, tail: _ } => posix_char_in(alphabet: posix_name_continue_chars, c: first)
+  }
+}
+
+fn posix_sh_operand_scan_step(acc: PosixShOperandScan, part: PosixShOperandPart) -> PosixShOperandScan {
+  match acc {
+    PosixShOperandScanRefused { reason } => PosixShOperandScanRefused { reason: reason }
+    PosixShOperandScanning { nodes, after_variable } =>
+      match part {
+        PosixShOperandText { text } =>
+          if text == "" {
+            PosixShOperandScanning { nodes: nodes, after_variable: after_variable }
+          } else if after_variable && posix_sh_text_extends_name(text: text) {
+            PosixShOperandScanRefused { reason: join(["operand text would be read as more of the variable name before it: ", text], "") }
+          } else {
+            match bash_build_quoted_text(text: text) {
+              Present { value: n } => PosixShOperandScanning { nodes: list_append(left: nodes, right: [n]), after_variable: false }
+              Absent => PosixShOperandScanRefused { reason: join(["operand text carries a character a double-quoted shell word would interpret: ", text], "") }
+            }
+          }
+        PosixShOperandVariable { name } =>
+          match bash_build_word_var_bare(name: name.spelling as String) {
+            Present { value: n } => PosixShOperandScanning { nodes: list_append(left: nodes, right: [n]), after_variable: true }
+            Absent => PosixShOperandScanRefused { reason: join(["operand variable is not a shell name: ", name.spelling as String], "") }
+          }
+      }
+  }
+}
+
+fn posix_sh_exec_with_operand_program(operand: List<PosixShOperandPart>) -> PosixShExecWithOperandProgram {
+  match fold(operand, init: PosixShOperandScanning { nodes: [], after_variable: false }, f: (acc, p) => posix_sh_operand_scan_step(acc: acc, part: p)) {
+    PosixShOperandScanRefused { reason } => PosixShExecWithOperandProgramRefused { reason: reason as NonEmptyStr }
+    PosixShOperandScanning { nodes, after_variable: _ } =>
+      match bash_build_word_double_quoted(parts: nodes) {
+        Absent => PosixShExecWithOperandProgramRefused { reason: "the operand is empty: it has no text and no variable" as NonEmptyStr }
+        Present { value: word } =>
+          match bash_build_word_bare(text: posix_sh_exec_builtin) {
+            Absent => PosixShExecWithOperandProgramRefused { reason: "the exec builtin is not a bare word" as NonEmptyStr }
+            Present { value: exec_word } =>
+              match bash_emit_stmt(stmt: bash_build_command_with_words(words: [exec_word, posix_sh_positional_all(which: "@"), word])) {
+                Accepted { value: program, diagnostics: _ } => PosixShExecWithOperandProgramReady { program: program as NonEmptyStr }
+                Rejected { diagnostics: _ } => PosixShExecWithOperandProgramRefused { reason: "the exec-with-operand program did not emit" as NonEmptyStr }
+              }
+          }
+      }
+  }
+}
+
+fn posix_sh_exec_with_operand_command(command: List<String>, operand: List<PosixShOperandPart>) -> PosixShExecWithOperand {
+  match command.first() {
+    Absent => PosixShExecWithOperandRefused { reason: "an empty command has no program to exec" as NonEmptyStr }
+    Present { value: _ } =>
+      match posix_sh_exec_with_operand_program(operand: operand) {
+        PosixShExecWithOperandProgramRefused { reason } => PosixShExecWithOperandRefused { reason: reason }
+        PosixShExecWithOperandProgramReady { program } =>
+          PosixShExecWithOperandReady {
+            command: argv_command(
+              program: posix_sh_program(),
+              arguments: concat(["-c", program as String, posix_sh_program_name as String], command),
+            ),
+          }
+      }
   }
 }
 
