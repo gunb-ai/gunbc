@@ -15937,6 +15937,38 @@ pub fn arg_has_name(
     }
 }
 
+pub fn fold_init_method_arg_index(
+    method_args: Rc<Vec<Rc<Node>>>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> i64 {
+    match Rc::new({
+        let mut __result = Vec::new();
+        for p in Rc::new(
+            method_args
+                .clone()
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(i, v)| (i as i64, v))
+                .collect::<Vec<_>>(),
+        )
+        .iter()
+        .cloned()
+        {
+            if arg_has_name(p.1.clone(), "init".to_string(), source_indices.clone()) {
+                __result.push(p);
+            }
+        }
+        __result
+    })
+    .first()
+    .cloned()
+    {
+        Some(p) => p.0.clone(),
+        std::option::Option::None => 0,
+    }
+}
+
 pub fn extract_fold_init_info(
     method_name: Option<String>,
     method_args: Rc<Vec<Rc<Node>>>,
@@ -15948,25 +15980,15 @@ pub fn extract_fold_init_info(
         let is_fold = method_name_is(method_name, "fold".to_string());
         if (is_fold.clone() && ((method_args.clone().len() as i64) >= min_args.clone())) {
             {
-                let init_arg = match Rc::new({
-                    let mut __result = Vec::new();
-                    for a in method_args.iter().cloned() {
-                        if arg_has_name(
-                            a.clone(),
-                            "init".to_string(),
+                let init_arg = method_args
+                    .clone()
+                    .get(
+                        (fold_init_method_arg_index(
+                            method_args.clone(),
                             scope.type_env.source_indices.clone(),
-                        ) {
-                            __result.push(a);
-                        }
-                    }
-                    __result
-                })
-                .first()
-                .cloned()
-                {
-                    Some(a) => Some(a.clone()),
-                    std::option::Option::None => method_args.clone().first().cloned(),
-                };
+                        )) as usize,
+                    )
+                    .cloned();
                 match init_arg.clone() {
                     Some(ia) => {
                         let init_result = infer_expr(
@@ -16789,11 +16811,18 @@ pub struct ScheduledCallArgumentFold {
     pub subst: Rc<HashMap<String, Rc<Node>>>,
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SettledCallArgument {
+    pub index: i64,
+    pub result: Rc<ArgInferResult>,
+}
+
 pub fn infer_call_arguments_generic(
     call_args: Rc<Vec<Rc<Node>>>,
     arg_formal_correspondence: Rc<CallArgumentFormalCorrespondence>,
     formals: Rc<Vec<Rc<ResolvedFormal>>>,
     generic_names: Rc<Vec<String>>,
+    already_settled: Option<Rc<SettledCallArgument>>,
     scope: Rc<InferScope>,
 ) -> Rc<ArgGenericFoldState> {
     {
@@ -16814,40 +16843,64 @@ pub fn infer_call_arguments_generic(
                 subst: v1_rt::rc_empty_map::<String, Rc<Node>>(),
             }),
             |st: Rc<ScheduledCallArgumentFold>, pair: (i64, Rc<Node>)| {
-                if is_lambda_expr(crate::v1_std_core::arg_value(pair.1.clone())) {
+                let presettled = match already_settled.clone() {
+                    Some(s) => {
+                        if (s.index.clone() == pair.0.clone()) {
+                            Some(s.result.clone())
+                        } else {
+                            std::option::Option::None
+                        }
+                    }
+                    std::option::Option::None => std::option::Option::None,
+                };
+                if (presettled.clone() != std::option::Option::None) {
                     Rc::new(ScheduledCallArgumentFold {
                         slots: v1_rt::concat(
                             st.slots.clone(),
                             Rc::new(vec![Rc::new(ScheduledCallArgument {
                                 index: pair.0.clone(),
                                 arg: pair.1.clone(),
-                                settled: std::option::Option::None,
+                                settled: presettled.clone(),
                             })]),
                         ),
                         subst: st.subst.clone(),
                     })
                 } else {
-                    {
-                        let step = infer_generic_call_argument(
-                            pair.1.clone(),
-                            pair.0.clone(),
-                            arg_formal_correspondence.clone(),
-                            formals.clone(),
-                            generic_names.clone(),
-                            st.subst.clone(),
-                            scope.clone(),
-                        );
+                    if is_lambda_expr(crate::v1_std_core::arg_value(pair.1.clone())) {
                         Rc::new(ScheduledCallArgumentFold {
                             slots: v1_rt::concat(
                                 st.slots.clone(),
                                 Rc::new(vec![Rc::new(ScheduledCallArgument {
                                     index: pair.0.clone(),
                                     arg: pair.1.clone(),
-                                    settled: Some(step.result.clone()),
+                                    settled: std::option::Option::None,
                                 })]),
                             ),
-                            subst: step.subst.clone(),
+                            subst: st.subst.clone(),
                         })
+                    } else {
+                        {
+                            let step = infer_generic_call_argument(
+                                pair.1.clone(),
+                                pair.0.clone(),
+                                arg_formal_correspondence.clone(),
+                                formals.clone(),
+                                generic_names.clone(),
+                                st.subst.clone(),
+                                scope.clone(),
+                            );
+                            Rc::new(ScheduledCallArgumentFold {
+                                slots: v1_rt::concat(
+                                    st.slots.clone(),
+                                    Rc::new(vec![Rc::new(ScheduledCallArgument {
+                                        index: pair.0.clone(),
+                                        arg: pair.1.clone(),
+                                        settled: Some(step.result.clone()),
+                                    })]),
+                                ),
+                                subst: step.subst.clone(),
+                            })
+                        }
                     }
                 }
             },
@@ -18496,13 +18549,20 @@ Rc::new(InferResult {
                         };
                         let call_method_args = Rc::new(v1_rt::list_skip(&call_args.clone(), 1));
                         let call_method_name = Some(func_name.clone());
-                        let call_fold_info = extract_fold_init_info(
-                            call_method_name.clone(),
-                            call_method_args.clone(),
-                            2,
-                            scope.clone(),
-                            expected.clone(),
-                        );
+                        let call_fold_info = if ((sig.clone() != std::option::Option::None)
+                            || crate::v1_compiler_infer_sigs::call_target_is_locally_bound(
+                                call_target.clone(),
+                            )) {
+                            std::option::Option::None
+                        } else {
+                            extract_fold_init_info(
+                                call_method_name.clone(),
+                                call_method_args.clone(),
+                                2,
+                                scope.clone(),
+                                expected.clone(),
+                            )
+                        };
                         let call_fold_acc_type = match call_fold_info.clone() {
                             Some(fi) => Some(fold_init_joined_with_expected(
                                 crate::v1_compiler_infer_types::resolved_type(
@@ -18630,11 +18690,25 @@ Rc::new(InferResult {
                                             value_params,
                                             scope.type_env.source_indices.clone(),
                                         );
+                                    let settled_fold_init = match call_fold_info.clone() {
+                                        Some(fi) => Some(Rc::new(SettledCallArgument {
+                                            index: v1_rt::int_add(
+                                                fold_init_method_arg_index(
+                                                    call_method_args.clone(),
+                                                    scope.type_env.source_indices.clone(),
+                                                ),
+                                                1,
+                                            ),
+                                            result: fi.clone(),
+                                        })),
+                                        std::option::Option::None => std::option::Option::None,
+                                    };
                                     infer_call_arguments_generic(
                                         call_args.clone(),
                                         call_arg_formal_correspondence,
                                         resolved_formals.clone(),
                                         generic_names,
+                                        settled_fold_init,
                                         scope.clone(),
                                     )
                                 }

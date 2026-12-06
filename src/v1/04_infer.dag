@@ -10218,13 +10218,19 @@ fn arg_has_name(arg: Node, name: String, source_indices: Map<String, NewlineInde
   if n == none { false } else { n.value == name }
 }
 
+// WHICH ARGUMENT IS A FOLD'S INIT: the one labelled `init`, else the first after the receiver. One rule, read
+// by the init's typing (extract_fold_init_info) and by the call route that must not type it again.
+fn fold_init_method_arg_index(method_args: List<Node>, source_indices: Map<String, NewlineIndex>) -> Int {
+  match method_args |> enumerate |> filter(p => arg_has_name(arg: p.second, name: "init", source_indices: source_indices)) |> first {
+    Present { value: p } => p.first
+    Absent => 0
+  }
+}
+
 fn extract_fold_init_info(method_name: String?, method_args: List<Node>, min_args: Int, scope: InferScope, expected: Node?) -> ArgInferResult? {
   let is_fold = method_name_is(opt: method_name, expected: "fold")
   if is_fold && method_args |> count >= min_args {
-    let init_arg = match method_args |> filter(a => arg_has_name(arg: a, name: "init", source_indices: scope.type_env.source_indices)) |> first {
-      Present { value: a } => Present { value: a }
-      Absent => method_args |> first
-    }
+    let init_arg = method_args |> skip(fold_init_method_arg_index(method_args: method_args, source_indices: scope.type_env.source_indices)) |> first
     match init_arg {
       Present { value: ia } =>
         let init_result = infer_expr(texpr: arg_value(n: ia), scope: scope, expected: expected)
@@ -10637,6 +10643,11 @@ type ScheduledCallArgument { index: Int, arg: Node, settled: ArgInferResult? }
 
 type ScheduledCallArgumentFold { slots: List<ScheduledCallArgument>, subst: Map<String, Node> }
 
+// An argument the call already typed before its arguments are scheduled: a builtin fold's init, which
+// extract_fold_init_info types under the call's expected type. The schedule takes it as settled and binds
+// nothing from it, so it is typed once (a nested fold in its init would otherwise double per level).
+type SettledCallArgument { index: Int, result: ArgInferResult }
+
 // A GENERIC CALL'S ARGUMENTS ARE INFERRED ONCE EACH, NON-LAMBDA ARGUMENTS FIRST. This is the schedule
 // v2.compiler.infer keeps (infer_application_schedules_before_callbacks, infer_callback_argument_frame): every
 // argument that is not a lambda is inferred in authored order and binds the call's generics; then every lambda
@@ -10651,9 +10662,15 @@ type ScheduledCallArgumentFold { slots: List<ScheduledCallArgument>, subst: Map<
 // x: 1, r: true)` judges the body against fn(Int) -> Bool and refuses the mismatch, and a lambda written
 // before the argument that fixes its parameter now solves the generic its return determines. The results
 // keep authored order; the call's correspondence is read, never rebuilt.
-fn infer_call_arguments_generic(call_args: List<Node>, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<ResolvedFormal>, generic_names: List<String>, scope: InferScope) -> ArgGenericFoldState {
+fn infer_call_arguments_generic(call_args: List<Node>, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<ResolvedFormal>, generic_names: List<String>, already_settled: SettledCallArgument?, scope: InferScope) -> ArgGenericFoldState {
   let settled = fold(call_args |> enumerate, init: ScheduledCallArgumentFold { slots: [], subst: empty_map() }, f: (st, pair) =>
-    if is_lambda_expr(e: arg_value(n: pair.second)) {
+    let presettled = match already_settled {
+      Present { value: s } => if s.index == pair.first { Present { value: s.result } } else { none }
+      Absent => none
+    }
+    if presettled != none {
+      ScheduledCallArgumentFold { slots: concat(st.slots, [ScheduledCallArgument { index: pair.first, arg: pair.second, settled: presettled }]), subst: st.subst }
+    } else if is_lambda_expr(e: arg_value(n: pair.second)) {
       ScheduledCallArgumentFold { slots: concat(st.slots, [ScheduledCallArgument { index: pair.first, arg: pair.second, settled: none }]), subst: st.subst }
     } else {
       let step = infer_generic_call_argument(a: pair.second, argument_index: pair.first, arg_formal_correspondence: arg_formal_correspondence, formals: formals, generic_names: generic_names, subst: st.subst, scope: scope)
@@ -11690,7 +11707,15 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       let has_lambda = call_args |> any(a => is_lambda_expr(e: arg_value(n: a)))
       let call_method_args = call_args |> skip(1)
       let call_method_name = Present { value: func_name }
-      let call_fold_info = extract_fold_init_info(method_name: call_method_name, method_args: call_method_args, min_args: 2, scope: scope, expected: expected)
+      // A FOLD'S INIT IS TYPED ONCE. Its fold-specific typing (under the call's expected type) is read only
+      // by the routes with no signature: the lambda route below and the method bridge. A declared `fold` has a
+      // signature, so its arguments are typed by the generic route alone; a builtin fold whose step is not a
+      // lambda reaches the generic route with its init already settled. A locally bound callee also has no
+      // signature, but a local function value named `fold` is not the builtin: its arguments bear no
+      // accumulator relation to the call's result, so it gets no fold typing and is typed as any local callee.
+      let call_fold_info = if sig != none || call_target_is_locally_bound(outcome: call_target) { none } else {
+        extract_fold_init_info(method_name: call_method_name, method_args: call_method_args, min_args: 2, scope: scope, expected: expected)
+      }
       let call_fold_acc_type: Node? = match call_fold_info {
         Present { value: fi } => Present { value: fold_init_joined_with_expected(init_type: resolved_type(n: arg_value(n: fi.typed_arg)), expected: expected, scope: scope) }
         Absent => none
@@ -11745,7 +11770,11 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         // build sits in the scope where its consumer runs, so no path computes a correspondence nobody
         // reads -- the failure and lambda paths run no generic fold and build none.
         let call_arg_formal_correspondence = build_call_argument_formal_correspondence(arguments: call_args, value_params: value_params, source_indices: scope.type_env.source_indices)
-        infer_call_arguments_generic(call_args: call_args, arg_formal_correspondence: call_arg_formal_correspondence, formals: resolved_formals, generic_names: generic_names, scope: scope)
+        let settled_fold_init = match call_fold_info {
+          Present { value: fi } => Present { value: SettledCallArgument { index: fold_init_method_arg_index(method_args: call_method_args, source_indices: scope.type_env.source_indices) + 1, result: fi } }
+          Absent => none
+        }
+        infer_call_arguments_generic(call_args: call_args, arg_formal_correspondence: call_arg_formal_correspondence, formals: resolved_formals, generic_names: generic_names, already_settled: settled_fold_init, scope: scope)
       }
       let arg_infer_results = payload_arm_tag_reference_waiver_results(func_name: func_name, callee_is_body_binding: call_target_is_locally_bound(outcome: call_target), results: arg_call.results, scope: scope)
 
