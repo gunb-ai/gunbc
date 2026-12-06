@@ -1805,6 +1805,52 @@ fn eval_callee_body_refusal_reason(form: ArrowBodyForm) -> Symbol {
 // re-resolved: eval is a consumer of resolution's answer here, never a second naming
 // authority. A callee that is not a declaration reference (a lambda) yields Absent and
 // its formals stay on the lexical route.
+// A HOST-REALIZED-SEAM SELF-CALL, TOLD FROM AST SHAPE ALONE -- NO PROJECTION IMPORT, NO OP LIST.
+// A std.primitive_projection HostRealizedSeam body is one self-call and nothing else (std.host_text.chars,
+// std.bytes.bytes_octets/utf8_encode_bytes carry that body; their host bridge is emitted, keyed by the
+// declaration). A body whose whole content is a single call back to the SAME declaration it lives in is
+// therefore the seam marker; it is not a .dag computation to walk -- walking it recurses forever, and a
+// valueless answer at the bottom is the fabricated value both the evaluator and eval.dag's binding arm
+// forbid. This is a SELF relation (the declaration references itself), read off the paths resolution already
+// answered, so eval stays a consumer of resolution's answer (the comment above eval_transform_node), not a
+// second naming authority: it compares the callee's own declaring path to the body's call head's declaring
+// path. A genuine recursive .dag function is NOT caught: its top body node is a branch/match/fold, not a
+// bare call to itself. Detection deliberately does NOT import std.primitive_projection and keeps no list of
+// which spellings the host realizes -- the identity-keyed seam authority that would replace the spelling
+// rt_function_registry is gunbc.recurring_failure_mode
+// ::host_seam_realization_is_keyed_by_primitive_spelling's unbuilt ceiling (its own plan, not this change).
+fn eval_callee_body_is_host_seam_self_call(callee_reference: Node, body: Node) -> Bool {
+  match declaration_reference_path_optional(node: callee_reference) {
+    Absent => false
+    Present { value: callee_path } =>
+      if !eval_transform_has_callee_reference(node: body) {
+        false
+      } else {
+        match eval_transform_callee_edge(node: body) {
+          Accepted { value: head_edge, diagnostics: _ } =>
+            match declaration_reference_path_optional(node: head_edge.target) {
+              Present { value: head_path } =>
+                qualified_name_to_dotted_string(qn: head_path)
+                  == qualified_name_to_dotted_string(qn: callee_path)
+              Absent => false
+            }
+          Rejected { diagnostics: _ } => false
+        }
+      }
+  }
+}
+
+// THE ONE CONSTRUCTOR for the refusal: a typed, located reason naming the seam declaration, with no value.
+// eval must NOT recurse into the self-call and must NOT return a fabricated RuntimeValue here.
+fn eval_host_realized_seam_refusal(callee_reference: Node) -> Outcome<RuntimeValue> {
+  outcome_rejected(
+    d: eval_diagnostic(
+      reason: ^eval_rejected_host_realized_seam_self_call_unrealized,
+      node: callee_reference
+    )
+  )
+}
+
 fn eval_transform_node(
   node: Node,
   args: List<RuntimeValue>,
@@ -1841,7 +1887,9 @@ fn eval_transform_node(
                   match find_arrow_body_child(root: callee_target) {
                     Accepted { value: body, diagnostics: _ } =>
                       let body_form = classify_arrow_body_form(target: body)
-                      if eval_arrow_admits_callee_dispatch(arrow: callee_target)
+                      if eval_callee_body_is_host_seam_self_call(callee_reference: callee_edge.target, body: body) {
+                        eval_host_realized_seam_refusal(callee_reference: callee_edge.target)
+                      } else if eval_arrow_admits_callee_dispatch(arrow: callee_target)
                         && arrow_body_admits_eval_entry(form: body_form) {
                         bind_outcome(
                           o: eval_bind_arrow_params(
