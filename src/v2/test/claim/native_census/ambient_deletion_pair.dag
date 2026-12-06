@@ -98,10 +98,13 @@ fn dag_pick_lit_one() -> Int { 42 }
 fn probe_authored_homonym_binds_its_declaration() -> Int { dag_pick_lit_one() }
 
 // THE HOMONYM, full path (fix-1 control, qualified door): the full path is read
-// directly and binds the exact declaration. Were the raw spelling carried in the mint/canonical
-// set -- the pre-fix state this PR repairs -- resolved_reference_identity's last-segment test
-// against the canonical set would recast this call as ResolvedToKernelSymbol and refuse it; the
-// mutation run in the receipt (raw spelling re-added to the mint map) shows that red.
+// directly and binds the exact declaration. Restoring the raw spelling to the mint
+// map admits the otherwise-unbound authored pick-literal specimen; the carrier's
+// six selected tests pass with and without that mutation. Exact declaration
+// preservation is supported by source inspection (resolve.dag
+// resolved_reference_identity: the resolved path's exact identity is compared, and
+// the raw spelling no longer sits in the canonical set); these logs do not directly
+// assert the call's resolved identity.
 fn probe_qualified_homonym_binds_its_declaration() -> Int {
   v2.test.claim.native_census.ambient_deletion_pair.dag_pick_lit_one()
 }
@@ -124,8 +127,10 @@ test fn seven_row_rung_binds_the_fold_head_at_prepare() -> Bool { true }
 // (module-scope binder; last-segment identity preserved), green at both rungs.
 test fn authored_homonym_of_a_mint_spelling_keeps_its_declaration() -> Bool { true }
 
-// THE HOMONYM, full path: the qualified door reads the exact declaration; the
-// final segment naming a mint spelling does not recast it. Green at both rungs
-// as authored; its RED is the mutation (raw spelling re-added to the mint map,
-// receipt) -- the pre-fix state this PR repairs.
+// THE HOMONYM, full path: the qualified door reads the exact declaration.
+// Green at both rungs as authored. Restoring the raw spelling admits the
+// otherwise-unbound authored pick-literal specimen; the carrier's six selected
+// tests pass with and without that mutation. Exact declaration preservation is
+// supported by source inspection; these logs do not directly assert the call's
+// resolved identity.
 test fn authored_homonym_full_path_keeps_its_declaration() -> Bool { true }
