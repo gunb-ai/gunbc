@@ -663,9 +663,9 @@ fn prepare_emitted_compiler_for_entry(
     // THE FAULT EXPERIMENT IS SKIPPED ONLY WHEN THE WORKFLOW SAYS SO, and says so in the log. The
     // input is `gunbc.emitted_subject_build_gate` `native_fault_experiment_env_name`, set by
     // `gunbc.witness.compiler_gate_workflow` from the event: pull_request passes `skip_pull_request`,
-    // and every other event passes `run` (merge_group, push to main, workflow_dispatch). Absent or
-    // any other value RUNS it. The skip is the declared drop `gunbc.rung_drop`
-    // `native_fault_experiment_off_pull_requests`.
+    // and every other event passes `run` (including merge_group, push to main, workflow_dispatch
+    // and schedule). Absent or any other value RUNS it. The skip is the declared drop
+    // `gunbc.rung_drop` `native_fault_experiment_off_pull_requests`.
     let experiment = if std::env::var(FAULT_EXPERIMENT_ENV).ok().as_deref()
         == Some(FAULT_EXPERIMENT_SKIP_VALUE)
     {
@@ -673,7 +673,7 @@ fn prepare_emitted_compiler_for_entry(
             "v2-native-route: DISCRIMINATING RED SKIPPED — GUNBC_NATIVE_FAULT_EXPERIMENT=skip_pull_request \
              (pull_request run; declared drop native_fault_experiment_off_pull_requests). The emit, \
              build, census pair, door, refusal and filesystem controls still run; the faulted build \
-             runs on every other event: merge_group, push to main and workflow_dispatch."
+             runs on every other event, including merge_group, push to main and workflow_dispatch."
         );
         super::emitted_closure_compile_host::FaultExperiment::Skipped {
             reason: "GUNBC_NATIVE_FAULT_EXPERIMENT=skip_pull_request".to_string(),
