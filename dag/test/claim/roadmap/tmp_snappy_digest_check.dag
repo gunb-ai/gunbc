@@ -1,0 +1,198 @@
+module test.claim.roadmap.tmp_snappy_digest_check
+
+// TEMPORARY (session snappy-heron-619, work item node://adhoc-5a672c0a-7ea, review round 3): executed
+// check of the criteria_digest of the two rows this pull request touches — the filed
+// emitted-container-heads-take-full-paths and the pre-existing import-grammar-and-lines-deleted, whose
+// handback now carries the licensed container-import absence — computed by the ledger's OWN
+// roadmap_criteria_digest over the rows as parsed from dag/gunbc/roadmap/roadmap_authority.dag, plus the
+// evidence that each digest is a function of its criteria alone. Deleted before the commit.
+
+import std.algebra { list_head }
+import std.content_hash { Fnv1a64Structural, content_hash_atom, content_hash_eq_structural, fnv1a64_structural_hex_digest }
+import std.optional { Present, Absent }
+import std.types { Bool, List, NonEmptyStr, String }
+import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, RoadmapNodeIdentity, line_ticket, node_criteria_digest, roadmap_criteria_digest }
+import gunbc.roadmap.roadmap_status { TicketFields, TicketUpdate }
+
+data new_row_id: String = "emitted-container-heads-take-full-paths"
+data pr7_row_id: String = "import-grammar-and-lines-deleted"
+data new_row_digest_hex: String = "ad667c4eb10311b1"
+data pr7_row_digest_hex: String = "2210046c55ea7f0c"
+
+fn sentinel() -> Fnv1a64Structural { content_hash_atom(value: "sentinel-never-a-row-digest" as NonEmptyStr) }
+
+fn from_hex(hex: String) -> Fnv1a64Structural {
+  match fnv1a64_structural_hex_digest(hex: hex) {
+    Present { value } => value
+    Absent => sentinel()
+  }
+}
+
+fn rows_with(id: String) -> List<RoadmapNode> {
+  filter(declared_roadmap_nodes(), n => n.node == id)
+}
+
+fn digest_of(rn: RoadmapNode) -> Fnv1a64Structural {
+  match node_criteria_digest(rn: rn) {
+    Present { value } => value
+    Absent => sentinel()
+  }
+}
+
+fn one_row(id: String) -> RoadmapNode? {
+  list_head(xs: rows_with(id: id))
+}
+
+fn empty_ticket() -> TicketFields {
+  TicketFields {
+    headline: "",
+    brief: "",
+    displaced_cost: "",
+    current_state: "",
+    first_slice: "",
+    red_control: "",
+    out_of_scope: "",
+    handback: "",
+    updates: [] as List<TicketUpdate>,
+    authored_on: "",
+    last_verified_on: "",
+  }
+}
+
+fn ticket_of(rn: RoadmapNode) -> TicketFields {
+  match line_ticket(item: rn.line) {
+    Present { value } => value
+    Absent => empty_ticket()
+  }
+}
+
+fn copied_ticket(t: TicketFields) -> TicketFields {
+  TicketFields {
+    headline: t.headline,
+    brief: t.brief,
+    displaced_cost: t.displaced_cost,
+    current_state: t.current_state,
+    first_slice: t.first_slice,
+    red_control: t.red_control,
+    out_of_scope: t.out_of_scope,
+    handback: t.handback,
+    updates: [] as List<TicketUpdate>,
+    authored_on: "",
+    last_verified_on: "",
+  }
+}
+
+fn moved_handback(t: TicketFields) -> TicketFields {
+  TicketFields {
+    headline: t.headline,
+    brief: t.brief,
+    displaced_cost: t.displaced_cost,
+    current_state: t.current_state,
+    first_slice: t.first_slice,
+    red_control: t.red_control,
+    out_of_scope: t.out_of_scope,
+    handback: concat(t.handback, " x"),
+    updates: [] as List<TicketUpdate>,
+    authored_on: "",
+    last_verified_on: "",
+  }
+}
+
+fn moved_row(rn: RoadmapNode) -> RoadmapNode {
+  RoadmapNode {
+    identity: "rn_AAAAAAAAAAAAAAAAAAAAAAAAAA" as RoadmapNodeIdentity,
+    node: "a-different-slug-in-a-different-position" as NonEmptyStr as RoadmapNodeId,
+    line: rn.line,
+    carriers: rn.carriers,
+    dispatch: rn.dispatch,
+    execution: rn.execution,
+    owner: rn.owner,
+    parent: rn.parent,
+  }
+}
+
+test fn each_row_is_declared_once() -> Bool {
+  fold(rows_with(id: new_row_id), init: 0, f: fn(acc, n) { acc + 1 }) == 1
+    && fold(rows_with(id: pr7_row_id), init: 0, f: fn(acc, n) { acc + 1 }) == 1
+}
+
+test fn the_new_rows_digest_is_the_pinned_value() -> Bool {
+  match one_row(id: new_row_id) {
+    Present { value } => content_hash_eq_structural(left: digest_of(rn: value), right: from_hex(hex: new_row_digest_hex))
+    Absent => false
+  }
+}
+
+test fn the_pr7_rows_digest_is_the_pinned_value() -> Bool {
+  match one_row(id: pr7_row_id) {
+    Present { value } => content_hash_eq_structural(left: digest_of(rn: value), right: from_hex(hex: pr7_row_digest_hex))
+    Absent => false
+  }
+}
+
+test fn the_two_rows_do_not_share_a_digest() -> Bool {
+  match one_row(id: new_row_id) {
+    Present { value } => {
+      let mine = digest_of(rn: value)
+      match one_row(id: pr7_row_id) {
+        Present { value: other } => if content_hash_eq_structural(left: mine, right: digest_of(rn: other)) { false } else { true }
+        Absent => false
+      }
+    }
+    Absent => false
+  }
+}
+
+test fn each_digest_survives_a_rewritten_identity_and_slug() -> Bool {
+  match one_row(id: new_row_id) {
+    Present { value } => {
+      let a = content_hash_eq_structural(left: digest_of(rn: value), right: digest_of(rn: moved_row(rn: value)))
+      match one_row(id: pr7_row_id) {
+        Present { value: other } => a && content_hash_eq_structural(left: digest_of(rn: other), right: digest_of(rn: moved_row(rn: other)))
+        Absent => false
+      }
+    }
+    Absent => false
+  }
+}
+
+test fn each_digest_survives_a_field_by_field_copy_of_its_criteria() -> Bool {
+  match one_row(id: new_row_id) {
+    Present { value } => {
+      let a = content_hash_eq_structural(left: digest_of(rn: value), right: roadmap_criteria_digest(t: copied_ticket(t: ticket_of(rn: value))))
+      match one_row(id: pr7_row_id) {
+        Present { value: other } => a && content_hash_eq_structural(left: digest_of(rn: other), right: roadmap_criteria_digest(t: copied_ticket(t: ticket_of(rn: other))))
+        Absent => false
+      }
+    }
+    Absent => false
+  }
+}
+
+test fn each_digest_moves_when_its_criteria_move() -> Bool {
+  match one_row(id: new_row_id) {
+    Present { value } => {
+      let changed = roadmap_criteria_digest(t: moved_handback(t: ticket_of(rn: value)))
+      let a = if content_hash_eq_structural(left: digest_of(rn: value), right: changed) { false } else { true }
+      match one_row(id: pr7_row_id) {
+        Present { value: other } => {
+          let changed2 = roadmap_criteria_digest(t: moved_handback(t: ticket_of(rn: other)))
+          a && (if content_hash_eq_structural(left: digest_of(rn: other), right: changed2) { false } else { true })
+        }
+        Absent => false
+      }
+    }
+    Absent => false
+  }
+}
+
+test fn the_pr7_handback_no_longer_claims_the_removal_happens_nowhere_else() -> Bool {
+  match one_row(id: pr7_row_id) {
+    Present { value } => {
+      let t = ticket_of(rn: value)
+      if contains(haystack: t.handback, needle: "HERE and not before") { false } else { true }
+    }
+    Absent => false
+  }
+}
