@@ -163,7 +163,7 @@ fn ccr_map_records_reading() -> CcrMapRecordsReading {
     Accepted { value: tree, diagnostics: _ } =>
       CcrMapRecordsReading {
         reads_field: fmi_no_projection_refusal(o: fmi_infer_tree(tree: tree)),
-        binds_row: ccr_tree_realizes(tree: tree, row: "std.algebra.collection_map_shape"),
+        binds_row: ccr_tree_realizes(tree: tree, row: "std.algebra.map"),
         step_conses: ccr_tree_map_step_conses(tree: tree),
         iterates_right_to_left: ccr_tree_iterates_right_to_left(tree: tree)
       }
@@ -175,19 +175,19 @@ fn ccr_map_undeclared_field_reason() -> Symbol {
 }
 
 fn ccr_piped_map_binds_its_row() -> Bool {
-  ccr_assembled_realizes(src: ccr_map_piped, row: "std.algebra.collection_map_shape")
+  ccr_assembled_realizes(src: ccr_map_piped, row: "std.algebra.map")
 }
 
 fn ccr_all_binds_its_row() -> Bool {
-  ccr_assembled_realizes(src: ccr_all_records, row: "std.algebra.collection_all_shape")
+  ccr_assembled_realizes(src: ccr_all_records, row: "std.algebra.all")
 }
 
 fn ccr_filter_binds_its_row() -> Bool {
-  ccr_assembled_realizes(src: ccr_filter_records, row: "std.algebra.collection_filter_shape")
+  ccr_assembled_realizes(src: ccr_filter_records, row: "std.algebra.filter")
 }
 
 fn ccr_any_binds_its_row() -> Bool {
-  ccr_assembled_realizes(src: ccr_any_records, row: "std.algebra.collection_any_shape")
+  ccr_assembled_realizes(src: ccr_any_records, row: "std.algebra.any")
 }
 
 fn ccr_filter_named_predicate_refuses() -> Bool {
@@ -256,8 +256,8 @@ test fn ccr_filter_with_a_named_predicate_refuses() -> Bool {
 // filter conses the kept member, so it is order-preserving only right to left, like map; any joins with ||
 // and runs left to right with all.
 test fn ccr_filter_and_any_directions() -> Bool {
-  ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.collection_filter_shape"), want_right: true)
-    && ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.collection_any_shape"), want_right: false)
+  ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.filter"), want_right: true)
+    && ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.any"), want_right: false)
 }
 
 // (3e) MAP'S DIRECTION, read the way the roster allows before the Phase A binding frontier closes:
@@ -292,8 +292,8 @@ test fn ccr_map_loop_iterates_right_to_left() -> Bool {
 // The same reader at supplied realized paths: the authored fold and all run left to right; fold_list and
 // fold_list_right, which share one encoding, are told apart by their realized declarations.
 test fn ccr_fold_and_all_iterate_left_to_right() -> Bool {
-  ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.collection_fold_shape"), want_right: false)
-    && ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.collection_all_shape"), want_right: false)
+  ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.fold"), want_right: false)
+    && ccr_direction_is(d: fold_realized_path_iteration_direction(path: "std.algebra.all"), want_right: false)
 }
 
 test fn ccr_fold_list_and_fold_list_right_are_told_apart() -> Bool {
@@ -303,7 +303,7 @@ test fn ccr_fold_list_and_fold_list_right_are_told_apart() -> Bool {
 
 // A path that names no collection fold derives no direction, rather than a default.
 test fn ccr_a_non_fold_path_has_no_direction() -> Bool {
-  match fold_realized_path_iteration_direction(path: "std.algebra.collection_map_shape_not") {
+  match fold_realized_path_iteration_direction(path: "std.algebra.map_not") {
     Absent => true
     Present { value: _ } => false
   }

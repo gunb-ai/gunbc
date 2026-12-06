@@ -23,7 +23,7 @@ data stu_literal_src: String = "module p\n\nfn f(x: String) -> String {\n  \"hel
 data stu_eval_src: String = "module p\n\ndata k: String = \"k\"\n\nfn f() -> String {\n  \"a\{k\}b\"\n}\n\nfn consume_f() -> String {\n  f()\n}\n"
 
 // REAL-ROUTE CONTROL: the module declares BOTH a local concat and a local collection_concat_shape.
-// A template must still bind std.algebra.collection_concat_shape. An authored call of the declaration
+// A template must still bind std.algebra.concat. An authored call of the declaration
 // spelling binds the local (the old bare-atom operator would have been captured the same way).
 data stu_shadow_src: String = "module p\n\nfn concat(a: Int, b: Int) -> Int {\n  a\n}\n\nfn collection_concat_shape(a: Int, b: Int) -> Int {\n  a\n}\n\ndata k: String = \"k\"\n\nfn f() -> String {\n  \"a\{k\}b\"\n}\n\nfn g() -> Int {\n  collection_concat_shape(1, 2)\n}\n"
 
@@ -43,7 +43,7 @@ fn stu_count_paths(root: Node, dotted: String) -> Int {
 fn stu_binds_concat_row(root: Node) -> Bool {
   fold(node_subtree_nodes(root: root), init: false, f: fn(acc, n) {
     acc || (match declaration_reference_path_optional(node: n) {
-      Present { value: p } => qualified_name_to_dotted_string(qn: p) == "std.algebra.collection_concat_shape"
+      Present { value: p } => qualified_name_to_dotted_string(qn: p) == "std.algebra.concat"
       Absent => false
     })
   })
@@ -137,7 +137,7 @@ test fn a_template_binds_the_roster_row_beside_local_concat_spellings() -> Bool 
   match fmi_assemble(src: stu_shadow_src) {
     Rejected { diagnostics: _ } => false
     Accepted { value: tree, diagnostics: _ } =>
-      (stu_count_paths(root: tree.root, dotted: "std.algebra.collection_concat_shape") >= 1)
+      (stu_count_paths(root: tree.root, dotted: "std.algebra.concat") >= 1)
         && (fmi_reason(o: fmi_infer_tree(tree: tree)) == ^accepted)
   }
 }
@@ -149,6 +149,6 @@ test fn an_authored_collection_concat_shape_binds_the_local_not_the_roster() -> 
     Rejected { diagnostics: _ } => false
     Accepted { value: tree, diagnostics: _ } =>
       (stu_count_paths(root: tree.root, dotted: "p.collection_concat_shape") >= 1)
-        && (stu_count_paths(root: tree.root, dotted: "std.algebra.collection_concat_shape") >= 1)
+        && (stu_count_paths(root: tree.root, dotted: "std.algebra.concat") >= 1)
   }
 }

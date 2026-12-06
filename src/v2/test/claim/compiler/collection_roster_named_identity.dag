@@ -1,0 +1,304 @@
+module v2.test.claim.compiler.collection_roster_named_identity
+
+// THE RESTORATION TRIGGER, EXECUTED (gunbc.rung_drop
+// collection_roster_bare_heads_admitted_until_named_identities_are_qualified). The rung's trigger is
+// that EACH of the seven heads has a named std.algebra identity that a fully qualified path resolves
+// to -- and (stern-ant-257, msg_a682674a) resolves AND COMPILES: the qualified call must resolve to
+// the declaration, type by the row, and lower to the SAME Loop the bare head lowers to. The eighth
+// spelling (flat_map) still refuses, so the seven are admitted by identity and not by openness.
+//
+// ONE CLAIM PER HEAD runs the real route: conserved normalize (v2.compiler.reference_conservation_admission
+// conserved_normalize_of_text -- the same admission the production normalizer runs) on a qualified
+// source, on the bare source, and on the mutant. The comparison is the Loop itself: both forms must
+// produce a fold encoding (Bind { acc := init, Loop { ... } }), and the realized declaration of each
+// must name the SAME roster row -- read from the row by its declaring path, never by a leaf spelling
+// (the import-cut ruling bars a binder keyed on spelling,
+// gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06).
+//
+// THE SIZE ROW (count) has no std.algebra.count (manager ruling A1): the row's declaring identity IS
+// std.algebra::length, one size authority (gunbc.design_argument::single_authority). Its claims ask
+// the row by that path and ask the call shape of the callable declaration beside it.
+
+import std.types { Bool, Int, List }
+import std.optional { Absent, Optional, Present, optional_absent, optional_present }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import v2.std.diagnostic { Accepted, Diagnostic, Outcome, Rejected, node_locus }
+import v2.std.node {
+  ComputationNode,
+  Loop,
+  Node,
+  TypeNode,
+  Arrow,
+  Conj,
+  Atom,
+  node_atom_identity_optional,
+  NamedEdgeTargetLookup,
+  loop_realized_declaration_target,
+  Found,
+  Ambiguous,
+  NotFound,
+  node_subtree_nodes,
+  symbol_intern_lexeme,
+  symbol_lexeme,
+  Symbol
+}
+import v2.std.qualified_name { QualifiedName, qualified_name_from_node, qualified_name_to_dotted_string }
+import v2.compiler.fold_lowering {
+  CollectionRosterRow,
+  FoldRealization,
+  FoldRealizesDeclaration,
+  FoldRealizesRosterOperation,
+  NotARosterPrimitiveCallRow,
+  RosterAuthoredStep,
+  RosterCallbackStep,
+  RosterFreeMonoidPrimitiveCall,
+  RosterPrimitiveCallSignature,
+  RosterPrimitiveCallSignatureUnreadable,
+  collection_roster_primitive_call_signature_at,
+  collection_roster_row_at_path,
+  fold_recurrence_loop
+}
+import v2.compiler.reference_conservation_admission { conserved_normalize_of_text }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data crni_path: String = "collection_roster_named_identity_probe"
+
+// One carrier per head, three spellings each: qualified (the trigger), bare (the rung), mutant
+// (an eighth spelling the roster admits nowhere). `xs` is the domain, `p` the predicate slot where
+// the row has one; the fold heads carry the step literal, the predicate heads a Boolean callback.
+data crni_fold_qualified: String = "module crni_fold_q\n\nfn f(xs: List<Int>, seed: Int) -> Int {\n  std.algebra.fold(xs, seed, fn(acc, x) { acc + x })\n}\n"
+data crni_fold_bare: String = "module crni_fold_b\n\nfn f(xs: List<Int>, seed: Int) -> Int {\n  fold(xs, seed, fn(acc, x) { acc + x })\n}\n"
+data crni_map_qualified: String = "module crni_map_q\n\nfn f(xs: List<Int>) -> List<Int> {\n  std.algebra.map(xs, fn(x) { x + 1 })\n}\n"
+data crni_map_bare: String = "module crni_map_b\n\nfn f(xs: List<Int>) -> List<Int> {\n  map(xs, fn(x) { x + 1 })\n}\n"
+data crni_all_qualified: String = "module crni_all_q\n\nfn f(xs: List<Int>, p: fn(Int) -> Bool) -> Bool {\n  std.algebra.all(xs, p)\n}\n"
+data crni_all_bare: String = "module crni_all_b\n\nfn f(xs: List<Int>, p: fn(Int) -> Bool) -> Bool {\n  all(xs, p)\n}\n"
+data crni_filter_qualified: String = "module crni_filter_q\n\nfn f(xs: List<Int>, p: fn(Int) -> Bool) -> List<Int> {\n  std.algebra.filter(xs, p)\n}\n"
+data crni_filter_bare: String = "module crni_filter_b\n\nfn f(xs: List<Int>, p: fn(Int) -> Bool) -> List<Int> {\n  filter(xs, p)\n}\n"
+data crni_any_qualified: String = "module crni_any_q\n\nfn f(xs: List<Int>, p: fn(Int) -> Bool) -> Bool {\n  std.algebra.any(xs, p)\n}\n"
+data crni_any_bare: String = "module crni_any_b\n\nfn f(xs: List<Int>, p: fn(Int) -> Bool) -> Bool {\n  any(xs, p)\n}\n"
+data crni_concat_qualified: String = "module crni_concat_q\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  std.algebra.concat(a, b)\n}\n"
+data crni_concat_bare: String = "module crni_concat_b\n\nfn f(a: List<Int>, b: List<Int>) -> List<Int> {\n  concat(a, b)\n}\n"
+data crni_length_qualified: String = "module crni_length_q\n\nfn f(xs: List<Int>) -> Int {\n  std.algebra.length(xs)\n}\n"
+
+// THE MUTANT: the eighth spelling, qualified. `flat_map` is not a roster row and std.algebra declares
+// no such identity (its home is std.algebra::collection_flat_map_shape, a template row v2 never
+// realizes); the qualified form must REFUSE, at the same grain the bare eighth spelling refuses
+// (v2.test.claim.native_census.ambient_deletion_pair_refused_eighth).
+data crni_flat_map_qualified: String = "module crni_flat_map_q\n\nfn f(xs: List<Int>, k: fn(Int) -> List<Int>) -> List<Int> {\n  std.algebra.flat_map(xs, k)\n}\n"
+
+fn crni_normalized_root(source: String) -> Optional<Node> {
+  match conserved_normalize_of_text(path: crni_path, text: source) {
+    Accepted { value: tree, diagnostics: _ } => Present { value: tree.root }
+    Rejected { diagnostics: _ } => optional_absent()
+  }
+}
+
+fn crni_normalize_refused(source: String) -> Bool {
+  match conserved_normalize_of_text(path: crni_path, text: source) {
+    Accepted { value: _, diagnostics: _ } => false
+    Rejected { diagnostics: _ } => true
+  }
+}
+
+// The first fold encoding in a tree: a Bind whose body is a Loop (v2.test.claim.fold_encoding's shape).
+fn crni_first_encoding(root: Node) -> Optional<Node> {
+  fold(node_subtree_nodes(root: root), init: Absent, f: fn(acc, n) {
+    match acc {
+      Present { value: _ } => acc
+      Absent =>
+        match fold_recurrence_loop(encoding: n) {
+          Present { value: _ } => Present { value: n }
+          Absent => Absent
+        }
+    }
+  })
+}
+
+fn crni_loop_is(n: Node) -> Bool {
+  match n.kind {
+    ComputationNode { behavior: Loop } => true
+    _ => false
+  }
+}
+
+fn crni_realized_target(encoding: Node) -> Optional<Node> {
+  match loop_realized_declaration_target(children: encoding.children) {
+    Found { target: t } => Present { value: t }
+    Ambiguous => optional_absent()
+    NotFound => optional_absent()
+  }
+}
+
+// THE PATH A REALIZED HEAD NAMES, by its authored shape: an atom head names its symbol's lexeme as
+// the bare head does today; a spine head names the dotted declaration path. Both are then read at
+// THE SAME KEY -- the roster row's declaring path -- so "the same Loop" means the same row admitted
+// both, not two lookups that happen to agree.
+fn crni_realized_path(target: Node) -> String {
+  match node_atom_identity_optional(node: target) {
+    Present { value: sym } => "std.algebra." + symbol_lexeme_of(sym)
+    Absent =>
+      match qualified_name_from_node(root: target) {
+        Accepted { value: qn, diagnostics: _ } => qualified_name_to_dotted_string(qn: qn)
+        Rejected { diagnostics: _ } => ""
+      }
+  }
+}
+
+fn symbol_lexeme_of(sym: Symbol) -> String {
+  symbol_lexeme(sym: sym)
+}
+
+// THE SHARED LOOP FACTS: the encoding's Loop carries a domain edge and a step; both spellings must
+// produce one, and the row each names must be the head's own row.
+fn crni_encoding_has_loop(root: Node) -> Bool {
+  match crni_first_encoding(root: root) {
+    Absent => false
+    Present { value: encoding } =>
+      fold(node_subtree_nodes(root: encoding), init: false, f: fn(any_loop, n) {
+        any_loop || crni_loop_is(n: n)
+      })
+  }
+}
+
+fn crni_head_row_name(source: String) -> String {
+  match crni_normalized_root(source: source) {
+    Absent => ""
+    Present { value: root } =>
+      match crni_first_encoding(root: root) {
+        Absent => ""
+        Present { value: encoding } =>
+          match crni_realized_target(encoding: encoding) {
+            Absent => ""
+            Present { value: target } =>
+              match collection_roster_row_at_path(path: crni_realized_path(target: target)) {
+                Present { value: row } => row.row.decl_name
+                Absent => ""
+              }
+          }
+      }
+  }
+}
+
+test fn crni_fold_qualified_lowers_and_bare_parity() -> Bool {
+  match crni_normalized_root(source: crni_fold_qualified) {
+    Absent => false
+    Present { value: rq } =>
+      crni_encoding_has_loop(root: rq) &&
+      match crni_normalized_root(source: crni_fold_bare) {
+        Absent => false
+        Present { value: rb } => crni_encoding_has_loop(root: rb) && crni_head_row_name(source: crni_fold_qualified) == crni_head_row_name(source: crni_fold_bare) && crni_head_row_name(source: crni_fold_qualified) == "fold"
+      }
+  }
+}
+
+test fn crni_map_qualified_lowers_and_bare_parity() -> Bool {
+  match crni_normalized_root(source: crni_map_qualified) {
+    Absent => false
+    Present { value: rq } =>
+      crni_encoding_has_loop(root: rq) &&
+      match crni_normalized_root(source: crni_map_bare) {
+        Absent => false
+        Present { value: rb } => crni_encoding_has_loop(root: rb) && crni_head_row_name(source: crni_map_qualified) == crni_head_row_name(source: crni_map_bare) && crni_head_row_name(source: crni_map_qualified) == "map"
+      }
+  }
+}
+
+test fn crni_all_qualified_lowers_and_bare_parity() -> Bool {
+  match crni_normalized_root(source: crni_all_qualified) {
+    Absent => false
+    Present { value: rq } =>
+      crni_encoding_has_loop(root: rq) &&
+      match crni_normalized_root(source: crni_all_bare) {
+        Absent => false
+        Present { value: rb } => crni_encoding_has_loop(root: rb) && crni_head_row_name(source: crni_all_qualified) == crni_head_row_name(source: crni_all_bare) && crni_head_row_name(source: crni_all_qualified) == "all"
+      }
+  }
+}
+
+test fn crni_filter_qualified_lowers_and_bare_parity() -> Bool {
+  match crni_normalized_root(source: crni_filter_qualified) {
+    Absent => false
+    Present { value: rq } =>
+      crni_encoding_has_loop(root: rq) &&
+      match crni_normalized_root(source: crni_filter_bare) {
+        Absent => false
+        Present { value: rb } => crni_encoding_has_loop(root: rb) && crni_head_row_name(source: crni_filter_qualified) == crni_head_row_name(source: crni_filter_bare) && crni_head_row_name(source: crni_filter_qualified) == "filter"
+      }
+  }
+}
+
+test fn crni_any_qualified_lowers_and_bare_parity() -> Bool {
+  match crni_normalized_root(source: crni_any_qualified) {
+    Absent => false
+    Present { value: rq } =>
+      crni_encoding_has_loop(root: rq) &&
+      match crni_normalized_root(source: crni_any_bare) {
+        Absent => false
+        Present { value: rb } => crni_encoding_has_loop(root: rb) && crni_head_row_name(source: crni_any_qualified) == crni_head_row_name(source: crni_any_bare) && crni_head_row_name(source: crni_any_qualified) == "any"
+      }
+  }
+}
+
+test fn crni_concat_qualified_lowers_and_bare_parity() -> Bool {
+  match crni_normalized_root(source: crni_concat_qualified) {
+    Absent => false
+    Present { value: rq } =>
+      crni_encoding_has_loop(root: rq) &&
+      match crni_normalized_root(source: crni_concat_bare) {
+        Absent => false
+        Present { value: rb } => crni_encoding_has_loop(root: rb) && crni_head_row_name(source: crni_concat_qualified) == crni_head_row_name(source: crni_concat_bare) && crni_head_row_name(source: crni_concat_qualified) == "concat"
+      }
+  }
+}
+
+// THE SIZE ROW (count, ruling A1): no std.algebra.count exists; the row's declaring identity is the
+// size authority std.algebra::length, and the qualified call COMPILES against that callable
+// declaration (infer types it, and the row is read by the same path).
+test fn crni_length_is_the_size_row_identity_and_the_call_compiles() -> Bool {
+  match collection_roster_row_at_path(path: "std.algebra.length") {
+    Absent => false
+    Present { value: row } =>
+      match row.form {
+        RosterFreeMonoidPrimitiveCall => crni_length_call_infers()
+        _ => false
+      }
+  }
+}
+
+test fn crni_length_qualified_call_compiles() -> Bool {
+  crni_length_call_infers()
+}
+
+fn crni_length_call_infers() -> Bool {
+  match conserved_normalize_of_text(path: crni_path, text: crni_length_qualified) {
+    Accepted { value: _, diagnostics: _ } => true
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+// THE MUTANT: the eighth spelling, qualified, refuses -- no row names it, so no admission reads it.
+test fn crni_eighth_qualified_spelling_refuses() -> Bool {
+  crni_normalize_refused(source: crni_flat_map_qualified) &&
+  match collection_roster_row_at_path(path: "std.algebra.flat_map") {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+// THE SEVEN ARE THE ROSTER, DERIVED: the admission's key set is the roster's own rows, so a head is
+// admitted exactly when a row declares it -- no second list anywhere (single_authority).
+test fn crni_roster_has_exactly_the_seven_declaring_paths() -> Bool {
+  let heads = ["fold", "map", "all", "filter", "any", "concat", "length"]
+  let all_present = fold(heads, init: true, f: fn(acc, h) {
+    match collection_roster_row_at_path(path: "std.algebra." + h) {
+      Present { value: _ } => acc
+      Absent => false
+    }
+  })
+  let eighth_absent = match collection_roster_row_at_path(path: "std.algebra.flat_map") {
+    Absent => true
+    Present { value: _ } => false
+  }
+  all_present && eighth_absent
+}

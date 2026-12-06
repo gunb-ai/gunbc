@@ -9,7 +9,7 @@ import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceId, Occurrenc
 import v2.std.provenance { node_occurrence_id_optional }
 import std.integer { int_to_decimal_string, Signedness, Signed, Unsigned }
 import v2.std.kind { Kind, RosterKindIndex, TypeDenotationKind, kind_denoted_by_node, kind_node, roster_kind_index, roster_kind_index_lookup }
-import std.algebra { Cons, Empty, FreeMonoid, contains, fold_list, is_empty, length, list_map, list_snoc_item, list_sort_by_key, int_total_order, list_tail, skip, zip_map, empty_map, list_at_optional, map_insert, map_lookup, map_support_keys, collection_concat_shape, collection_count_shape }
+import std.algebra {Cons, Empty, FreeMonoid, contains, fold_list, is_empty, length, list_map, list_snoc_item, list_sort_by_key, int_total_order, list_tail, skip, zip_map, empty_map, list_at_optional, map_insert, map_lookup, map_support_keys, concat, length_roster_signature}
 import v2.std.bounded_lattice_completeness {
   infer_bounded_lattice_consumer_gate,
   partial_bounded_lattice_instances_in_tree
@@ -1448,6 +1448,22 @@ fn infer_reference_facts_or_frontier(
   }
 }
 
+// WHETHER A PATH NAMES A CALLABLE THE INDEX CAN READ. A declared fn answers its Arrow; a `data` (an
+// AlgebraFieldTemplate, a contract row) does not, and neither does a path the index does not carry.
+// This is the discriminator between the two ways a reference at a roster row's path is typed: a path that
+// names a real callable declaration is typed by THAT declaration -- it is what the author reached -- and
+// only a path whose declaration is the row's own signature template is typed by the row.
+fn infer_indexed_declaration_is_callable(resolved: ResolvedTree, path: QualifiedName) -> Bool {
+  match infer_resolved_lookup(resolved: resolved, path: path) {
+    Absent => false
+    Present { value: declared } =>
+      match infer_operator_arrow(operator: declared) {
+        Present { value: _ } => true
+        Absent => false
+      }
+  }
+}
+
 fn infer_declaration_reference_facts(
   n: Node,
   resolved: ResolvedTree,
@@ -1457,10 +1473,21 @@ fn infer_declaration_reference_facts(
     Absent =>
       inferred_facts_not_derived(site: DeclarationReferenceWithoutPath, node: n, descent: Holds { value: descent_proof })
     Present { value: path } =>
-      match collection_roster_primitive_call_signature_at(path: qualified_name_to_dotted_string(qn: path)) {
-        NotARosterPrimitiveCallRow => infer_declaration_reference_facts_indexed(n: n, resolved: resolved, path: path, descent_proof: descent_proof)
-        RosterPrimitiveCallSignature { arrow: callable } => infer_roster_reference_facts(lookup: RosterPrimitiveCallSignature { arrow: callable }, n: n, descent_proof: descent_proof)
-        RosterPrimitiveCallSignatureUnreadable => infer_roster_reference_facts(lookup: RosterPrimitiveCallSignatureUnreadable, n: n, descent_proof: descent_proof)
+      // THE DECLARATION ANSWERS WHEN IT IS A CALLABLE; THE ROW ANSWERS WHEN THE DECLARATION IS ITS OWN
+      // SIGNATURE. The roster's rows now declare at the operations' paths in std.algebra, and one of those
+      // paths -- std.algebra.length, the size authority the count row derives from -- is also an ordinary
+      // fn the corpus calls everywhere with LABELLED arguments. Typing that call by the row's anonymous
+      // signature would refuse a call the declaration plainly declares; typing a reference to a template
+      // row by the template value would refuse a call the roster realizes. The two are told apart by what
+      // stands at the path, which is the fact, not by how the head was spelled.
+      if infer_indexed_declaration_is_callable(resolved: resolved, path: path) {
+        infer_declaration_reference_facts_indexed(n: n, resolved: resolved, path: path, descent_proof: descent_proof)
+      } else {
+        match collection_roster_primitive_call_signature_at(path: qualified_name_to_dotted_string(qn: path)) {
+          NotARosterPrimitiveCallRow => infer_declaration_reference_facts_indexed(n: n, resolved: resolved, path: path, descent_proof: descent_proof)
+          RosterPrimitiveCallSignature { arrow: callable } => infer_roster_reference_facts(lookup: RosterPrimitiveCallSignature { arrow: callable }, n: n, descent_proof: descent_proof)
+          RosterPrimitiveCallSignatureUnreadable => infer_roster_reference_facts(lookup: RosterPrimitiveCallSignatureUnreadable, n: n, descent_proof: descent_proof)
+        }
       }
   }
 }
@@ -12013,7 +12040,7 @@ fn infer_callee_declaration_from_declarations(declarations: SymbolIndex, callee_
 }
 
 // A ROSTER PRIMITIVE-CALL HEAD IS NOT AN INDEXED FN. Resolve mints a DeclarationReference to the
-// row's path (std.algebra.collection_concat_shape) so infer can type the call from the roster
+// row's path (std.algebra.concat) so infer can type the call from the roster
 // signature; that path names the template VALUE, not a callable with an admit_callers clause, and
 // the subject's symbol index often does not even contain it (one-module fixtures). Asking the
 // admission wall to resolve that mark in the index is the wrong authority: it refuses

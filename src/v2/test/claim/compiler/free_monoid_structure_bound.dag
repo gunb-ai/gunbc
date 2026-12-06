@@ -34,12 +34,12 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // per gunbc.design_argument::single_authority's witness rule; so does the resolve-kind control (a supplied binder set, the shape the roster
 // synthesizes and resolve never sees).
 
-data fmb_kernel: String = "module p\n\nimport std.algebra { collection_concat_shape }\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
+data fmb_kernel: String = "module p\n\nimport std.algebra {concat}\n\nfn f(a: String, b: String) -> String {\n  concat(a, b)\n}\n"
 
 fn fmb_binds_row(tree: ResolvedTree) -> Bool {
   fold(node_subtree_nodes(root: tree.root), init: false, f: fn(acc, n) {
     acc || (match declaration_reference_path_optional(node: n) {
-      Present { value: p } => qualified_name_to_dotted_string(qn: p) == "std.algebra.collection_concat_shape"
+      Present { value: p } => qualified_name_to_dotted_string(qn: p) == "std.algebra.concat"
       Absent => false
     })
   })
