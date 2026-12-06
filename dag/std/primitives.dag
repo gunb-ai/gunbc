@@ -80,6 +80,17 @@ data starts_with_contract: PrimitiveContract = {
   carrier_cost: CarrierInsensitive
 }
 
+// The declared home's separator join (std.host_text concat_separated). Same cost shape as
+// `join_contract` above -- one pass over the fields, the output sized from their lengths -- because
+// this seam is realized by that one join, not by a fold that copies its accumulator per step.
+data concat_separated_contract: PrimitiveContract = {
+  name: "concat_separated",
+  work: "n + total_length",
+  output_size: "total_length + (n - 1) * sep_length",
+  certainty: Proven,
+  carrier_cost: CarrierInsensitive
+}
+
 data ends_with_contract: PrimitiveContract = {
   name: "ends_with",
   work: "m",
@@ -710,6 +721,7 @@ fn primitive_contract_roster() -> List<PrimitiveContract> {
     substring_contract,
     string_contains_contract,
     starts_with_contract,
+    concat_separated_contract,
     ends_with_contract,
     trim_contract,
     concat_contract,

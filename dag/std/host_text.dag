@@ -269,6 +269,22 @@ fn chars_to_string(chars: List<Int>, start: Int, end: Int) -> String {
   pure_dag_seam_unreachable_string()
 }
 
+// THE SEPARATOR JOIN OVER HOST TEXT (the join the ambient `join` spelling means; see
+// gunbc.primitive_egress.dispositions_text, whose `join` census row names THIS declaration as its
+// authority). The realization is the runtime's one separator join (`v1_rt::concat_separated`, delegating
+// to the `VecJoin` impl in v1.runtime_rust): one pass over the fields with the output reserved once.
+// Host realization authority: std.primitive_projection primitive_concat_separated, a HostRealizedSeam
+// row, with its rt_function_registry row and its std.primitives contract row.
+//
+// WHY THE BODY BELOW IS DEAD ON A REALIZING TARGET, AND WHY IT STAYS. The row makes the host join the
+// realization, so a realizing target never reaches this body; heal however builds from main's mirrors,
+// which have no row yet, and a self-call here would therefore emit as Rust recursion. The fold is what
+// those builds emit: it is TOTAL and it answers the same values the join does (no fields give the empty
+// text, one field gives that field with no separator -- pinned by the runtime's own test). It is NOT an
+// admissible realization: `concat(concat(acc, separator), field)` copies the whole accumulator on every
+// step, O(n * total_length) where the join is O(total_length) (the same non-admissibility text_of_chars
+// records for a .dag fold over from_code_point and concat). TRIGGER: once the row is baked on main, a
+// follow-up replaces this body with the self-call, as at chars, text_of_chars and starts_with.
 fn concat_separated(fields: FreeMonoid<String>, separator: String) -> String {
   match fields {
     Empty => ""
