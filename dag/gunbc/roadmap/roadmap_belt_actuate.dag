@@ -424,6 +424,7 @@ import gunbc.roadmap.roadmap_dispatch_destination {
   dispatch_spawn_origin_json,
 }
 import gunbc.roadmap.roadmap_validation_oracle { ValidationRefusalCause,
+  validation_command_exit_verdict,
   ValidationOracleRef,
   OracleObservation,
   OraclePinScope,
@@ -9580,6 +9581,10 @@ fn belt_run_bounded_validation_units(
                   workdir: worktree,
                 )
               }
+              let passed_command = if prior == "" { wire } else { join([prior, "; ", wire], "") }
+              // One reading of the exit for both arms (gunbc.roadmap.roadmap_validation_oracle
+              // validation_command_exit_verdict): a nonzero status is a FAILED verdict only when the command's
+              // own vocabulary says an observation did not hold; its "no observation" refuses instead.
               match exec_outcome {
                 ExecOk { stdout } =>
                   BeltValidationRun {
@@ -9591,14 +9596,14 @@ fn belt_run_bounded_validation_units(
                       stderr: "",
                       computation: none,
                     }),
-                    verdict: ValidationPassed {
-                      command: if prior == "" {
-                        wire
-                      } else {
-                        join([prior, "; ", wire], "")
-                      },
+                    verdict: validation_command_exit_verdict(
+                      validation: validation,
+                      command: command,
+                      passed_command: passed_command,
                       oracle_identity: oracle_identity,
-                    },
+                      exit_code: 0,
+                      stderr: "",
+                    ),
                   }
                 ExecFailed { program: _, exit_code, stderr } =>
                   BeltValidationRun {
@@ -9610,11 +9615,14 @@ fn belt_run_bounded_validation_units(
                       stderr: stderr,
                       computation: none,
                     }),
-                    verdict: ValidationFailed {
-                      command: wire,
+                    verdict: validation_command_exit_verdict(
+                      validation: validation,
+                      command: command,
+                      passed_command: passed_command,
+                      oracle_identity: oracle_identity,
                       exit_code: exit_code,
-                      detail: stderr,
-                    },
+                      stderr: stderr,
+                    ),
                   }
                 ExecRefused { program, reason } =>
                   BeltValidationRun {

@@ -1,6 +1,6 @@
 module test.claim.roadmap.roadmap_closing_contract_authoring_witness
 
-import std.types { Bool, String, NonEmptyStr, FilePath, Int }
+import std.types { Bool, String, NonEmptyStr, FilePath, Int, List }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_execution_contract {
@@ -24,6 +24,7 @@ import gunbc.roadmap.roadmap_execution_contract {
   ValidationCommandSubjectUnnameable,
   PublicWorktreeLayout,
   PathsUnrestricted,
+  ModeledValidationCommand,
 }
 import gunbc.ensure { EnsureObserveOnly }
 import gunbc.roadmap.roadmap_validation_oracle {
@@ -33,8 +34,17 @@ import gunbc.roadmap.roadmap_validation_oracle {
   OracleMissing,
   OracleAmbiguous,
   OracleDependsOnUnpinnedOracle,
+  ValidationVerdict,
+  ValidationNotRun,
+  ValidationPassed,
+  ValidationFailed,
+  ValidationRefused,
+  validation_command_exit_verdict,
+  validation_refusal_cause_key,
+  validation_refusal_cause_detail,
 }
-import std.content_hash { content_hash_atom }
+import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import std.content_hash { content_hash_atom, as_content_hash_structural }
 import gunbc.roadmap.roadmap_closing_contract_authoring {
   ClosingContractAuthoringVerdict,
   ClosingContractAuthored,
@@ -47,6 +57,9 @@ import gunbc.roadmap.roadmap_closing_contract_authoring {
   closing_contract_verdict_for_observed,
   closing_contract_authoring_verdict,
   closing_contract_authored,
+  closing_contract_witness_run_of_exit,
+  closing_contract_execution_verdict_of_runs,
+  closing_contract_execution_exit,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -255,5 +268,132 @@ test fn the_validation_projects_the_target_into_its_argv() -> Bool {
         == "run --source-root dag --source-root src/v2 --entry dag/gunbc/roadmap/roadmap_closing_contract_authoring.dag --function closing_contract_authoring_exit --arg target=example-node --arg runner=/opt/gunbc/bin/gunbc"
     ValidationCommandCapabilityUnrealized => false
     ValidationCommandSubjectUnnameable { entry: _, function: _, reason: _ } => false
+  }
+}
+
+// A RUNNER THAT OBSERVED NOTHING IS NOT A CANDIDATE THAT FAILED (srv1 lab, 2026-12-06). The Verify step ran a
+// closing-contract validation against a lab binary built from a different build slice than the candidate
+// checkout; `gunbc test` refused every witness as StaleBinary and exited 2, the driver folded that into "did not
+// pass" and exited 1, and Verify recorded the candidate FAILED. Both links are asked here at their own
+// interfaces with the runner's outcome SUPPLIED as a value (gunbc.design_argument::single_authority, a witness
+// discriminates at one interface): the driver's classification of one child exit and its process exit, and the
+// Verify step's reading of the driver's exit. The routes are real: closing_contract_execute_oracle hands the
+// child's exit to closing_contract_witness_run_of_exit, and the belt's validation fold hands every command exit to
+// validation_command_exit_verdict. The executing inhabitance of the child route is
+// test.claim.roadmap.roadmap_closing_contract_execution_witness.
+
+fn stale_runner_stderr() -> String {
+  "memory-cgroup-bind: not requested\ngunbc test: REFUSED cause=StaleBinary — /lab/bin/gunbc: it was built from build slice sha256:aaaa and this checkout's build slice is sha256:bbbb; rebuild before measuring"
+}
+
+fn closing_validation() -> ValidationOperation {
+  ClosingContractAuthoringValidation { target: "example-node" as NonEmptyStr }
+}
+
+fn closing_command() -> ModeledValidationCommand {
+  ModeledValidationCommand {
+    label: "closing-contract-authoring" as NonEmptyStr,
+    program: "/lab/bin/gunbc" as FilePath,
+    args: ["run", "--entry", "dag/gunbc/roadmap/roadmap_closing_contract_authoring.dag", "--function", "closing_contract_authoring_exit", "--arg", "target=example-node"],
+  }
+}
+
+fn verify_verdict_for_exit(validation: ValidationOperation, exit_code: Int, stderr: String) -> ValidationVerdict {
+  validation_command_exit_verdict(
+    validation: validation,
+    command: closing_command(),
+    passed_command: "earlier; this",
+    oracle_identity: as_content_hash_structural(structural: content_hash_atom(value: "example-oracle" as NonEmptyStr)),
+    exit_code: exit_code,
+    stderr: stderr,
+  )
+}
+
+fn driver_exit_for_child_exits(exits: List<Int>, stderr: String) -> ProcessExit {
+  closing_contract_execution_exit(
+    verdict: closing_contract_execution_verdict_of_runs(
+      target: target(),
+      runs: map(exits, code => closing_contract_witness_run_of_exit(oracle: resolving_oracle(), exit_code: code, stderr: stderr)),
+    ),
+  )
+}
+
+fn exit_code_of(e: ProcessExit) -> Int {
+  match e {
+    ExitSuccess => 0
+    ExitFailure { code, reason: _ } => code
+  }
+}
+
+// THE DISCRIMINATING RED: a child that exited 2 must leave the driver exiting 2 (no observation), not 1.
+test fn a_witness_runner_that_observed_nothing_leaves_the_driver_unobserved() -> Bool {
+  let e = driver_exit_for_child_exits(exits: [2], stderr: stale_runner_stderr())
+  exit_code_of(e: e) == 2 && match e {
+    ExitSuccess => false
+    ExitFailure { code: _, reason } => string_contains(s: reason, pattern: "cause=StaleBinary")
+  }
+}
+
+// THE DISCRIMINATING RED at the next link: the driver's exit 2 is a Verify REFUSAL carrying the runner's cause,
+// never the failed verdict and never a pass.
+test fn a_verify_command_that_observed_nothing_refuses_rather_than_fails() -> Bool {
+  match verify_verdict_for_exit(validation: closing_validation(), exit_code: 2, stderr: stale_runner_stderr()) {
+    ValidationRefused { cause } =>
+      validation_refusal_cause_key(cause: cause) == "command-refused"
+        && string_contains(s: validation_refusal_cause_detail(cause: cause), pattern: "cause=StaleBinary")
+    ValidationFailed { command: _, exit_code: _, detail: _ } => false
+    ValidationPassed { command: _, oracle_identity: _ } => false
+    ValidationNotRun => false
+  }
+}
+
+// A status the claim route never produces (here a SIGKILL'd child) is no observation either.
+test fn a_verify_status_outside_the_claim_vocabulary_refuses() -> Bool {
+  match verify_verdict_for_exit(validation: closing_validation(), exit_code: 137, stderr: "") {
+    ValidationRefused { cause } => validation_refusal_cause_key(cause: cause) == "command-refused"
+    ValidationFailed { command: _, exit_code: _, detail: _ } => false
+    ValidationPassed { command: _, oracle_identity: _ } => false
+    ValidationNotRun => false
+  }
+}
+
+// CONTROLS. An observation that did not hold still fails, at both links ...
+test fn a_witness_that_did_not_hold_still_fails_the_driver() -> Bool {
+  exit_code_of(e: driver_exit_for_child_exits(exits: [1], stderr: "FAIL example_holds")) == 1
+}
+
+test fn a_verify_command_whose_observation_did_not_hold_still_fails() -> Bool {
+  match verify_verdict_for_exit(validation: closing_validation(), exit_code: 1, stderr: "FAIL example_holds") {
+    ValidationFailed { command: _, exit_code, detail } => exit_code == 1 && detail == "FAIL example_holds"
+    ValidationRefused { cause: _ } => false
+    ValidationPassed { command: _, oracle_identity: _ } => false
+    ValidationNotRun => false
+  }
+}
+
+// ... a definite failure dominates an unobserved sibling, so the refusal can never mask one ...
+test fn a_witness_that_did_not_hold_dominates_an_unobserved_one() -> Bool {
+  exit_code_of(e: driver_exit_for_child_exits(exits: [2, 1], stderr: "")) == 1
+}
+
+// ... a held observation passes at both links ...
+test fn a_witness_that_held_passes_the_driver_and_verify() -> Bool {
+  exit_code_of(e: driver_exit_for_child_exits(exits: [0], stderr: "")) == 0
+    && match verify_verdict_for_exit(validation: closing_validation(), exit_code: 0, stderr: "") {
+      ValidationPassed { command, oracle_identity: _ } => command == "earlier; this"
+      ValidationFailed { command: _, exit_code: _, detail: _ } => false
+      ValidationRefused { cause: _ } => false
+      ValidationNotRun => false
+    }
+}
+
+// ... and the reading is the command's own vocabulary, not a blanket "2 refuses": cargo's statuses are not the
+// claim route's, so a nonzero cargo exit stays a failure.
+test fn a_cargo_status_is_not_read_in_the_claim_vocabulary() -> Bool {
+  match verify_verdict_for_exit(validation: CargoFmtValidation, exit_code: 2, stderr: "diff") {
+    ValidationFailed { command: _, exit_code, detail: _ } => exit_code == 2
+    ValidationRefused { cause: _ } => false
+    ValidationPassed { command: _, oracle_identity: _ } => false
+    ValidationNotRun => false
   }
 }
