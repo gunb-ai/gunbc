@@ -397,7 +397,21 @@ type CollectionRosterRow {
   form: CollectionRosterForm
 }
 
-fn collection_roster_row(t: AlgebraFieldTemplate, decl_name: String, form: CollectionRosterForm) -> CollectionRosterRow {
+// A ROSTER ROW TAKES ITS DECLARING PATH FROM ITS OWN TEMPLATE. The head is the template's token interned
+// and the declaring path is that same token at its module -- one statement, so a row cannot name a path
+// its operation does not live at (gunbc.design_argument::single_authority: no token is stated twice where
+// one could drift from the other).
+fn collection_roster_row(t: AlgebraFieldTemplate, form: CollectionRosterForm) -> CollectionRosterRow {
+  collection_roster_row_declared_as(t: t, decl_name: t.name, form: form)
+}
+
+// THE ONLY CONSTRUCTOR THAT MAY NAME AN IDENTITY OTHER THAN THE TEMPLATE'S OWN TOKEN, and the roster uses
+// it exactly once: the SIZE row. The signature it is typed by is std.algebra.length_roster_signature, whose
+// `name` is the legacy bare spelling the seven-head rung still admits, while the operation it realizes is the
+// one size authority `length` (import-cut ruling decision A1 -- there is no std.algebra.count). Stating the
+// difference at the one place it exists is the point; a second constructor-free path would have let any row
+// claim a path by coincidence of two strings.
+fn collection_roster_row_declared_as(t: AlgebraFieldTemplate, decl_name: String, form: CollectionRosterForm) -> CollectionRosterRow {
   CollectionRosterRow {
     head: symbol_intern_lexeme(lexeme: t.name),
     template: t,
@@ -410,7 +424,7 @@ fn collection_roster_row(t: AlgebraFieldTemplate, decl_name: String, form: Colle
 // classifying a head is a symbol comparison. fold_family_realization runs at every call site body
 // lowering meets, and building templates and comparing lexemes there was a per-call-site cost on the
 // native route's context phase (gunbc#12550 census).
-data collection_concat_roster_row: CollectionRosterRow = collection_roster_row(t: concat, decl_name: "concat", form: RosterFreeMonoidPrimitiveCall)
+data collection_concat_roster_row: CollectionRosterRow = collection_roster_row(t: concat, form: RosterFreeMonoidPrimitiveCall)
 
 // THE ONE ROSTER, DERIVED FROM THE OPERATIONS IT ADMITS. Each row's template is the std.algebra declaration
 // at the operation's OWN path (std.algebra.fold, std.algebra.map, std.algebra.all, std.algebra.filter,
@@ -424,13 +438,13 @@ data collection_concat_roster_row: CollectionRosterRow = collection_roster_row(t
 // its own drop gunbc.rung_drop collection_count_result_stated_int_until_declared_results_are_judged, trigger
 // unchanged and moving with the row.
 data collection_roster_rows: List<CollectionRosterRow> = [
-  collection_roster_row(t: fold, decl_name: "fold", form: RosterAuthoredStep),
-  collection_roster_row(t: map, decl_name: "map", form: RosterCallbackStep { realization: CallbackMapsToCons }),
-  collection_roster_row(t: all, decl_name: "all", form: RosterCallbackStep { realization: CallbackAllByAnd }),
-  collection_roster_row(t: filter, decl_name: "filter", form: RosterCallbackStep { realization: CallbackFiltersByCondition }),
-  collection_roster_row(t: any, decl_name: "any", form: RosterCallbackStep { realization: CallbackAnyByOr }),
+  collection_roster_row(t: fold, form: RosterAuthoredStep),
+  collection_roster_row(t: map, form: RosterCallbackStep { realization: CallbackMapsToCons }),
+  collection_roster_row(t: all, form: RosterCallbackStep { realization: CallbackAllByAnd }),
+  collection_roster_row(t: filter, form: RosterCallbackStep { realization: CallbackFiltersByCondition }),
+  collection_roster_row(t: any, form: RosterCallbackStep { realization: CallbackAnyByOr }),
   collection_concat_roster_row,
-  collection_roster_row(t: length_roster_signature, decl_name: "length", form: RosterFreeMonoidPrimitiveCall)
+  collection_roster_row_declared_as(t: length_roster_signature, decl_name: "length", form: RosterFreeMonoidPrimitiveCall)
 ]
 
 data collection_fold_head: Symbol = symbol_intern_lexeme(lexeme: fold.name)
