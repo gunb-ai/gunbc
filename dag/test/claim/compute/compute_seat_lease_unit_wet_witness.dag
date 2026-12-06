@@ -163,13 +163,13 @@ fn paused_attempt_cell(root: String) -> Bool {
         ComputeCapacityStoreUnready { area: _, detail: _ } => false
         ComputeCapacityStoreReady { store } => {
           let a = compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-A" as NonEmptyStr, now: now - 10, term: TermUntil { expires_at: e }, ceiling: whole)
-          let a_ok = match a { ComputeReserved { grant: g, partition: _, amount: _, store: _ } => g.expires_at == e  _ => false }
+          let a_ok = match a { ComputeReserved { grant: g, partition: _, amount: _, store: _, writers: _ } => g.expires_at == e  _ => false }
           let b_early = match compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-B-early" as NonEmptyStr, now: e - 1, term: TermUntil { expires_at: e + 600 }, ceiling: whole) {
             ComputeCapacityFull { wire: _ } => true
             _ => false
           }
           let b_ok = match compute_seat(subject: subject, store: store, request: whole, reference: "lease-wet-B" as NonEmptyStr, now: e, term: TermUntil { expires_at: e + 600 }, ceiling: whole) {
-            ComputeReserved { grant: _, partition: _, amount: _, store: _ } => true
+            ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => true
             _ => false
           }
           let identity = unit_identity(stem: "leasewetA", now: now)

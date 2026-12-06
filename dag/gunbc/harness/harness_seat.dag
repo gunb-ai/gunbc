@@ -36,7 +36,7 @@ import gunbc.fabric.fabric_storage_client { FabricStorageBinding }
 import gunbc.fabric.fabric_event_log {
   HeadExpectation, event_log_refusal_wire, SeatStoreRefused, SeatStandingStoreRefused, HeadObserved, HeadObservationRefused, event_log_observe_head, EventAppended,
   EventAppendStale, EventAppendRefused, event_log_append, SeatGranted, SeatFull, SeatContended,
-  SeatAcquireRefused, fabric_seat_acquire, seat_acquisition_wire, SeatRoomObserved, SeatFullObserved, SeatStandingUnobserved,
+  SeatAcquireRefused, fabric_seat_acquire, seat_acquisition_wire, head_loss_wire, SeatRoomObserved, SeatFullObserved, SeatStandingUnobserved,
   fabric_seat_observe, PartitionRead, PartitionReadOk, PartitionReadRefused, event_log_read_partition,
   RedemptionReading, RedemptionReadAt, RedemptionReadRefused, fabric_redemption_read,
 }
@@ -1092,8 +1092,8 @@ fn harness_acquire_on(candidate: HarnessCandidate, class: ServingCoTenancyClass,
           harness_fence_grant(candidate: candidate, class: class, store: store, partition: partition, shape: shape, grant: g, seat: seat, now: now)
         SeatFull { wire: w, attempts_used: _ } =>
           AcquisitionLost { key: candidate.key, detail: seat_bind_detail(replica: candidate.replica, text: w) }
-        SeatContended { attempts: a } =>
-          AcquisitionLost { key: candidate.key, detail: seat_bind_detail(replica: candidate.replica, text: join(["the seat compare-and-set was contended ", to_string(a), " times"], "")) }
+        SeatContended { attempts: a, lost: l } =>
+          AcquisitionLost { key: candidate.key, detail: seat_bind_detail(replica: candidate.replica, text: join(["the seat compare-and-set was contended ", to_string(a), " times; the last: ", head_loss_wire(loss: l)], "")) }
         SeatAcquireRefused { step: st, reason: why, attempts_used: _ } =>
           AcquisitionRefused { detail: seat_bind_detail(replica: candidate.replica, text: join([st, ": ", why], "")) }
         SeatStoreRefused { cause: c, attempts_used: _ } =>

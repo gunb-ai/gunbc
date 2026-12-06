@@ -15,11 +15,13 @@ import gunbc.compute.host_capacity { TermSeconds,
   ComputeCapacityLedger, ComputeBuildPool, compute_capacity_slots, compute_root_directory, compute_capacity_directories, host_capacity_subject_in, compute_capacity_subject, compute_capacity_root, compute_capacity_root_carrier, compute_root, compute_memory_partition, compute_memory_ceiling,
   HostMemoryObservation, HostMemoryObserved, HostMemoryUnobserved, observe_host_memory,
   ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
-  compute_reserve_on, compute_reserve_against, compute_release, ComputeRelease, ComputeNothingToRelease, ComputeReleased, ComputeReleaseRefused,
+  compute_reserve_on, compute_reserve_against, compute_release, ComputeRelease, ComputeNothingToRelease, ComputeReleased, ComputeReleaseContended, ComputeReleaseRefused,
   ComputeCapacityStanding, ComputeCapacityStandingRead, ComputeCapacityStandingUnread, compute_capacity_standing_on,
+  compute_release_of, host_capacity_seat_writers,
   AgentSessionPool, compute_seat, compute_capacity_store, ComputeCapacityStoreReady, ComputeCapacityStoreUnready, compute_memory_root_pool, compute_partition_read_budget,
 }
-import gunbc.fabric.fabric_event_log { fabric_seat_observe, SeatRoomObserved, SeatFullObserved, SeatStandingUnobserved, SeatStandingStoreRefused }
+import gunbc.fabric.fabric_event_log { fabric_seat_observe, SeatRoomObserved, SeatFullObserved, SeatStandingUnobserved, SeatStandingStoreRefused, SeatReleaseContended, HeadLoss }
+import product.capacity.event_chain { EventId, HeadAt }
 import gunbc.fabric.fabric_event_log_host { now_epoch_seconds }
 import std.optional { Present, Absent }
 
@@ -102,7 +104,7 @@ fn subject_at(root: String) -> ComputeCapacitySubject {
 
 fn reserved_amount(r: ComputeReservation) -> Int {
   match r {
-    ComputeReserved { grant: _, partition: _, amount: a, store: _ } => kibibyte_count(k: a)
+    ComputeReserved { grant: _, partition: _, amount: a, store: _, writers: _ } => kibibyte_count(k: a)
     ComputeCapacityFull { wire: _ } => 0
     ComputeHostBelowFloor { requested: _, available: _ } => 0
     ComputeReservationRefused { detail: _ } => 0
@@ -112,7 +114,7 @@ fn reserved_amount(r: ComputeReservation) -> Int {
 fn is_capacity_full(r: ComputeReservation) -> Bool {
   match r {
     ComputeCapacityFull { wire: w } => string_contains(s: w, pattern: "pool-full")
-    ComputeReserved { grant: _, partition: _, amount: _, store: _ } => false
+    ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
     ComputeHostBelowFloor { requested: _, available: _ } => false
     ComputeReservationRefused { detail: _ } => false
   }
@@ -121,7 +123,7 @@ fn is_capacity_full(r: ComputeReservation) -> Bool {
 fn is_ledger_refusal(r: ComputeReservation) -> Bool {
   match r {
     ComputeReservationRefused { detail: d } => string_contains(s: d, pattern: "the capacity ledger refused the acquire")
-    ComputeReserved { grant: _, partition: _, amount: _, store: _ } => false
+    ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
     ComputeCapacityFull { wire: _ } => false
     ComputeHostBelowFloor { requested: _, available: _ } => false
   }
@@ -131,6 +133,7 @@ fn released(r: ComputeRelease) -> Bool {
   match r {
     ComputeReleased { partition: _, reference: _, reason: _ } => true
     ComputeNothingToRelease { detail: _ } => false
+    ComputeReleaseContended { attempts: _, detail: _ } => false
     ComputeReleaseRefused { detail: _ } => false
   }
 }
@@ -139,6 +142,7 @@ fn nothing_to_release(r: ComputeRelease) -> Bool {
   match r {
     ComputeReleased { partition: _, reference: _, reason: _ } => false
     ComputeNothingToRelease { detail: _ } => true
+    ComputeReleaseContended { attempts: _, detail: _ } => false
     ComputeReleaseRefused { detail: _ } => false
   }
 }
@@ -147,6 +151,7 @@ fn release_refused(r: ComputeRelease) -> Bool {
   match r {
     ComputeReleased { partition: _, reference: _, reason: _ } => false
     ComputeNothingToRelease { detail: _ } => false
+    ComputeReleaseContended { attempts: _, detail: _ } => false
     ComputeReleaseRefused { detail: _ } => true
   }
 }
@@ -202,7 +207,7 @@ test fn a_request_the_machine_cannot_back_refuses_below_the_live_floor() -> Bool
   match compute_reserve_against(subject: subject, appropriation: app, request: req, reference: "wet-floor" as NonEmptyStr, term: TermSeconds { seconds: 60 }, total: total, available: available) {
     ComputeHostBelowFloor { requested: rq, available: av } =>
       kibibyte_count(k: rq) == 26 * one_gibibyte_in_kibibytes && kibibyte_count(k: av) == 4 * one_gibibyte_in_kibibytes
-    ComputeReserved { grant: _, partition: _, amount: _, store: _ } => false
+    ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
     ComputeCapacityFull { wire: _ } => false
     ComputeReservationRefused { detail: _ } => false
   }
@@ -218,7 +223,7 @@ test fn an_appropriation_larger_than_the_machine_refuses_rather_than_admitting()
   let req = kibibyte(count: one_gibibyte_in_kibibytes)
   match compute_reserve_against(subject: subject, appropriation: app, request: req, reference: "wet-oversized" as NonEmptyStr, term: TermSeconds { seconds: 60 }, total: total, available: total) {
     ComputeReservationRefused { detail: d } => string_contains(s: d, pattern: "never backed by the machine")
-    ComputeReserved { grant: _, partition: _, amount: _, store: _ } => false
+    ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
     ComputeCapacityFull { wire: _ } => false
     ComputeHostBelowFloor { requested: _, available: _ } => false
   }
@@ -371,7 +376,7 @@ test fn the_real_reservation_route_admits_exactly_what_the_reading_backs() -> Bo
     HostMemoryUnobserved { detail: _ } =>
       match reserved {
         ComputeReservationRefused { detail: d } => string_contains(s: d, pattern: "could not be observed")
-        ComputeReserved { grant: _, partition: _, amount: _, store: _ } => false
+        ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
         ComputeCapacityFull { wire: _ } => false
         ComputeHostBelowFloor { requested: _, available: _ } => false
       }
@@ -381,7 +386,7 @@ test fn the_real_reservation_route_admits_exactly_what_the_reading_backs() -> Bo
       } else {
         match reserved {
           ComputeHostBelowFloor { requested: rq, available: _ } => kibibyte_count(k: rq) == 1024
-          ComputeReserved { grant: _, partition: _, amount: _, store: _ } => false
+          ComputeReserved { grant: _, partition: _, amount: _, store: _, writers: _ } => false
           ComputeCapacityFull { wire: _ } => false
           ComputeReservationRefused { detail: _ } => false
         }
@@ -433,7 +438,7 @@ fn expiry_frees(subject: ComputeCapacitySubject, app: Kibibyte, req: Kibibyte, n
     ComputeCapacityStoreUnready { area: _, detail: _ } => false
     ComputeCapacityStoreReady { store: store } =>
       match compute_seat(subject: subject, store: store, request: req, reference: reference, now: now, term: TermSeconds { seconds: 60 }, ceiling: app) {
-        ComputeReserved { grant: g, partition: _, amount: _, store: _ } =>
+        ComputeReserved { grant: g, partition: _, amount: _, store: _, writers: _ } =>
           g.expires_at == now + 60
             && headroom_at(subject: subject, app: app, at: g.expires_at - 1) == kibibyte_count(k: app) - kibibyte_count(k: req)
             && (if expect_freed {
@@ -443,5 +448,22 @@ fn expiry_frees(subject: ComputeCapacitySubject, app: Kibibyte, req: Kibibyte, n
                })
         _ => false
       }
+  }
+}
+
+// A RELEASE THAT LOST THE HEAD AT EVERY ATTEMPT REACHES THE STEP THAT ENDS THE REQUEST AS ITS OWN ARM.
+// Supplied at compute_release_of's interface: the ledger's contended answer, carrying the head that beat its
+// last attempt. Before this arm it was a ComputeReleaseRefused, which reads as a ledger that said no; the
+// seat is in fact still charged and comes back at its term, and the text says so and names the winner.
+// The real path to it is the lockstep release in test.claim.fabric.fabric_event_log_wet_witness, under the
+// same bound this module derives.
+test fn a_release_contended_at_its_bound_is_its_own_arm_and_says_the_seat_returns_at_its_term() -> Bool {
+  let lost = HeadLoss { expected: HeadAt { id: "event-before" as EventId }, won: "event-that-won" as EventId }
+  match compute_release_of(partition: "compute-memory-witness" as PartitionId, reason: "done" as NonEmptyStr, released: SeatReleaseContended { attempts: host_capacity_seat_writers(seats: 8), lost: lost }) {
+    ComputeReleaseContended { attempts: n, detail: d } =>
+      n == host_capacity_seat_writers(seats: 8) && string_contains(s: d, pattern: "returns at its term") && string_contains(s: d, pattern: "event-that-won")
+    ComputeReleased { partition: _, reference: _, reason: _ } => false
+    ComputeNothingToRelease { detail: _ } => false
+    ComputeReleaseRefused { detail: _ } => false
   }
 }
