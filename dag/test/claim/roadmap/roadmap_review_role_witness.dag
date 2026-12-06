@@ -14,6 +14,7 @@ import gunbc.roadmap.roadmap_review_role {
   CriterionReviewerExitedWithoutVerdict, CriterionReviewerSignaledWithoutVerdict, CriterionReviewerUnobserved, CriterionReviewerRunning, CriterionAwaitingReviewer,
   CriterionUndecodable, CriterionUnreadable,
   standing_ended_without_verdict, review_refusal_cause_class,
+  review_reconcile_standings, review_rerun_refusal_reason, review_refusal_withholding, standing_is_unfinished,
   review_receipt_is_approval, review_receipt_present_is_approval, review_carried_approval, review_round_indices_below,
 }
 import gunbc.roadmap.roadmap_refused_retry { RefusalCauseClass, RefusalCauseInfrastructure, RefusalCauseCandidate }
@@ -324,6 +325,81 @@ test fn review_refusal_unobserved_or_silent_or_cannot_judge_or_empty_is_candidat
     && review_refusal_cause_class(standings: [CriterionAwaitingReviewer { key: "a" }]) == RefusalCauseCandidate
     && review_refusal_cause_class(standings: [CriterionCannotJudge { key: "a", reason: "cannot judge" }]) == RefusalCauseCandidate
     && review_refusal_cause_class(standings: [] as List<CriterionStanding>) == RefusalCauseCandidate
+}
+
+// AN ENVIRONMENT END WAITS FOR THE CRITERIA THAT HAVE NOT ENDED (srv1 lab
+// roadmap-diagnostic-empty-text-naming-closing-contract a6759d6959e607a4, 2026-12-05). The round's cohort
+// admission launched 12 of 19 criteria; 5 approved, 7 reviewers ended at a 504/429 provider front, and 7
+// were never launched. The fold refused the review at the first death, Refused settled the review
+// obligation, so the 7 were never launched and the refusal was classified over standings that never
+// finished -- CONTINUE joined and review resume refused, each pointing at the other. The standings are
+// supplied here at the fold's interface; RED on the pre-fix fold, which returns Refused for the lab shape.
+test fn an_environment_end_waits_for_the_criteria_that_have_not_ended() -> Bool {
+  let approved = CriterionApproved { key: "fail-closed", summary: "ok" }
+  let ended = CriterionReviewerExitedWithoutVerdict { key: "minimize-redundancy", exit_code: 1 }
+  let unlaunched = CriterionAwaitingReviewer { key: "conformance-observability" }
+  let running = CriterionReviewerRunning { key: "consumption" }
+  let lab = review_reconcile_standings(standings: [approved, ended, unlaunched])
+  let with_running = review_reconcile_standings(standings: [approved, ended, running, unlaunched])
+  (match lab.state { WorkflowSegmentPending => true  _ => false })
+    && string_contains(s: lab.detail, pattern: "conformance-observability: awaiting reviewer")
+    && string_contains(s: lab.detail, pattern: "minimize-redundancy: reviewer exited 1 without a verdict")
+    && (match with_running.state { WorkflowSegmentActive => true  _ => false })
+    // CONTROL: once every criterion has ended, the same environment end refuses -- and that refusal is
+    // the environment class the resume re-runs.
+    && (match review_reconcile_standings(standings: [approved, ended]).state { WorkflowSegmentRefused => true  _ => false })
+    && review_refusal_cause_class(standings: [approved, ended]) == RefusalCauseInfrastructure
+    // CONTROLS: a block that already decides the class still refuses at once, and changes still fail at
+    // once, whatever has not ended beside them.
+    && (match review_reconcile_standings(standings: [CriterionCannotJudge { key: "single-authority", reason: "x" }, ended, unlaunched]).state { WorkflowSegmentRefused => true  _ => false })
+    && (match review_reconcile_standings(standings: [CriterionReviewerUnobserved { key: "single-authority", reason: "no record" }, unlaunched]).state { WorkflowSegmentRefused => true  _ => false })
+    && (match review_reconcile_standings(standings: [CriterionChangesRequested { key: "single-authority", reasons: [] as List<ReviewReason> }, ended, unlaunched]).state { WorkflowSegmentFailed => true  _ => false })
+}
+
+// CONTINUE AND REVIEW RESUME READ ONE FACT. Continuation reads the review SEGMENT and then the class;
+// resume reads the class alone. They agree only if every environment class is a Refused segment and
+// every Refused segment classified as the candidate's is withheld by a criterion that has ENDED (spoke or
+// could not be read) -- never by one the belt still owes. Checked over every pairing of the standings
+// the lab state mixed, plus the speaking and unreadable ones.
+test fn the_environment_class_and_the_refused_segment_agree() -> Bool {
+  let kinds = [
+    CriterionApproved { key: "a", summary: "ok" },
+    CriterionReviewerExitedWithoutVerdict { key: "b", exit_code: 1 },
+    CriterionReviewerSignaledWithoutVerdict { key: "c", signal: 9 },
+    CriterionAwaitingReviewer { key: "d" },
+    CriterionReviewerRunning { key: "e" },
+    CriterionCannotJudge { key: "f", reason: "x" },
+    CriterionUnreadable { key: "g", detail: "eio" },
+    CriterionReviewerUnobserved { key: "h", reason: "no record" },
+  ]
+  let mixes = flat_map(kinds, x => map(kinds, y => [x, y]))
+  all(mixes, m => {
+    let refused = match review_reconcile_standings(standings: m).state { WorkflowSegmentRefused => true  _ => false }
+    let environment = review_refusal_cause_class(standings: m) == RefusalCauseInfrastructure
+    (!environment || refused) && (!refused || environment || !any(review_refusal_withholding(standings: m), s => standing_is_unfinished(s: s)))
+  })
+}
+
+// THE RESUME'S REFUSAL NAMES WHAT WITHHOLDS THE RE-RUN, read from the same partition as the class. The
+// lab shape is withheld by an unlaunched criterion, so it must say the review is not finished and name
+// it -- never "a reviewer produced a verdict". CONTROLS: a reviewer that spoke is named as speaking; an
+// unreadable verdict is named as unreadable; an environment-only refusal has nothing withholding it.
+test fn a_review_rerun_refusal_names_what_withholds_it() -> Bool {
+  let approved = CriterionApproved { key: "fail-closed", summary: "ok" }
+  let ended = CriterionReviewerExitedWithoutVerdict { key: "minimize-redundancy", exit_code: 1 }
+  let lab = review_rerun_refusal_reason(standings: [approved, ended, CriterionAwaitingReviewer { key: "conformance-observability" }])
+  let spoke = review_rerun_refusal_reason(standings: [approved, ended, CriterionChangesRequested { key: "single-authority", reasons: [] as List<ReviewReason> }])
+  let unread = review_rerun_refusal_reason(standings: [ended, CriterionUndecodable { key: "single-authority", reason: "bad json" }])
+  string_contains(s: lab, pattern: "not finished")
+    && string_contains(s: lab, pattern: "conformance-observability: awaiting reviewer")
+    && !string_contains(s: lab, pattern: "spoke")
+    && !string_contains(s: lab, pattern: "minimize-redundancy")
+    && string_contains(s: spoke, pattern: "spoke about the candidate")
+    && string_contains(s: spoke, pattern: "single-authority: changes requested")
+    && !string_contains(s: spoke, pattern: "not finished")
+    && string_contains(s: unread, pattern: "could not be read")
+    && string_contains(s: unread, pattern: "single-authority: verdict undecodable")
+    && count(review_refusal_withholding(standings: [approved, ended])) == 0
 }
 
 test fn the_approval_predicate_is_precise() -> Bool {
