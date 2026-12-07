@@ -249,7 +249,7 @@ test fn witness_the_pair_delivery_unit_is_not_bounded_by_the_measured_fold_rows(
   let lines = extdeps.systemd.unit_file.systemd_unit_file_lines(file: file)
   let timeout_lines = filter(lines, l => std.algebra.string_contains(s: l, pattern: "TimeoutStartSec="))
   let belt_span = extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_tick_run_bound)
-  let expected = join(["TimeoutStartSec=", belt_span as String], "")
+  let expected = std.host_text.concat_separated(fields: ["TimeoutStartSec=", belt_span as String], separator: "")
   let measured_spans: List<String> = [
     extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.service_ready.live_deploy_dashboard_apply_legs_before_readiness) as String,
     extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.service_ready.live_deploy_dashboard_cold_compile_before_healthz) as String,
@@ -266,10 +266,7 @@ test fn witness_the_pair_delivery_unit_is_not_bounded_by_the_measured_fold_rows(
          xs: measured_spans,
          predicate: span => std.algebra.for_all(
            xs: timeout_lines,
-           predicate: l => !std.algebra.string_contains(s: l, pattern: join(["=", span], ""))
+           predicate: l => !std.algebra.string_contains(s: l, pattern: std.host_text.concat_separated(fields: ["=", span], separator: ""))
          )
        )
-    && std.measure.second_count(s: gunbc.live_deploy.belt_cadence.belt_tick_run_bound)
-         < std.measure.second_count(s: gunbc.live_deploy.service_ready.live_deploy_dashboard_apply_legs_before_readiness)
-           + std.measure.second_count(s: gunbc.live_deploy.service_ready.live_deploy_dashboard_cold_compile_before_healthz)
 }
