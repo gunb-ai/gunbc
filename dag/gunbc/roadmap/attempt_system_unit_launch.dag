@@ -99,8 +99,9 @@ import gunbc.cli_invoke {
 import gunbc.executor_privileged_operation {
   gunbc_entry_run_argv,
 }
+import gunbc.host.user_session_runtime { user_session_unit_setenv, user_session_runtime_dir }
 import gunbc.roadmap.roadmap_dashboard_instance {
-  dashboard_instance_worker_user,
+  dashboard_instance_worker_user, srv1_dashboard_lab_id,
   HostDashboardInstance, srv1_live_dashboard_instance,
   dashboard_instance_for_instance_root,
   DashboardInstanceForInstanceRoot, DashboardInstanceInstanceRootUnknown,
@@ -423,7 +424,27 @@ data attempt_system_unit_launch_manager_route: UnitLaunchManagerRoute = UnitRunO
 // (gunbc.roadmap.dispatch_worker_unit_confinement dispatch_worker_git_trust_environment). Each setting is one
 // --setenv.
 fn attempt_system_unit_worker_environment(instance: HostDashboardInstance, plan: DispatchWorkerUnitPlan) -> List<SystemdSetenvBinding> {
-  map(dispatch_worker_git_trust_environment(instance: instance, attempt_worktree: plan.attempt_worktree), g => SystemdSetenvBinding { name: g.name, value: g.value })
+  concat(
+    map(dispatch_worker_git_trust_environment(instance: instance, attempt_worktree: plan.attempt_worktree), g => SystemdSetenvBinding { name: g.name, value: g.value }),
+    attempt_system_unit_lab_worker_session_environment(instance: instance),
+  )
+}
+
+// LAB ONLY (lab/revert-17412, 2026-12-07; reverted with the Srv1Lab store arm, when lab workers validate
+// remotely): a srv1 lab worker compiles and tests in its own process, and its compute provider talks to its
+// user manager (`systemd-run --user` for the seat, `systemctl --user show` for the seat's end). A system unit
+// started with User= inherits neither XDG_RUNTIME_DIR nor DBUS_SESSION_BUS_ADDRESS, so every such call failed
+// "Failed to connect to bus" and every worker test ended refused_by_infrastructure. The worker unit carries its
+// user's session bindings (gunbc.host.user_session_runtime), so every user-manager call in the worker reaches
+// the manager. The uid is the lab service user's (briansrls, 1000): the launcher knows the user by name only.
+data attempt_system_unit_lab_worker_uid: Int = 1000
+
+fn attempt_system_unit_lab_worker_session_environment(instance: HostDashboardInstance) -> List<SystemdSetenvBinding> {
+  if (instance.instance_id as String) == (srv1_dashboard_lab_id as String) {
+    user_session_unit_setenv(runtime_dir: user_session_runtime_dir(uid: attempt_system_unit_lab_worker_uid))
+  } else {
+    []
+  }
 }
 
 fn attempt_system_unit_systemd_run_command_of(
