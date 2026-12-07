@@ -1226,7 +1226,17 @@ test fn witness_a_row_of_infer_ranked_refusals_never_reads_as_typed() -> Bool {
   let real = latest_witness_row()
   let members = all_members_at(rows: real.identities, stage: StageInferred, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
   let row = with_identities(r: real, rows: members)
-  !reading_is_typed_with(r: row, authorities: all_authorities(rows: members, at_seq: real.seq, ctor: eval_diagnostic_constructor))
+  // THE GROUNDING LOG IS SUPPLIED, NOT WITHHELD. Before the grounding arm existed this control failed for the
+  // reason it names. Now a refusal needs positive grounding too, so leaving the log empty would fail it for a
+  // SECOND, unrelated reason and the claim would no longer isolate its named prerequisite -- it would pass for
+  // the wrong cause, which is the failure mode that put the pass arm in the wrong branch in the first place.
+  // With positive evidence for all eight members, the ONLY thing holding this row back is that a member which
+  // refused IN infer has not got through inference.
+  !reading_is_typed_with_grounding(
+    r: row,
+    authorities: all_authorities(rows: members, at_seq: real.seq, ctor: eval_diagnostic_constructor),
+    groundings: all_groundings(rows: members, at_seq: real.seq),
+  )
 }
 
 // (B) THE SHAPE READING 23 ACTUALLY MEASURED, and the reason a rank test alone is not enough. All eight
@@ -1241,12 +1251,20 @@ test fn witness_reading_23s_measured_shape_is_not_typed() -> Bool {
   let real = latest_witness_row()
   let members = all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
   let row = with_identities(r: real, rows: members)
-  !reading_is_typed_with(r: row, authorities: reading23_authorities(rows: members, at_seq: real.seq, miss_members: 2))
+  // As in (A): positive grounding for every member, so the named prerequisite -- an infer-facts-miss
+  // constructor in the authorship table -- is the SOLE blocker. A positive grounding entry must not be able to
+  // override the miss, and control 8 pins that separately.
+  !reading_is_typed_with_grounding(
+    r: row,
+    authorities: reading23_authorities(rows: members, at_seq: real.seq, miss_members: 2),
+    groundings: all_groundings(rows: members, at_seq: real.seq),
+  )
     // THE SINGLE BLOCKER. One infer-facts miss among eight past-infer members is enough: the handback says
     // EVERY member typed, so the universal must not survive one counterexample.
-    && !reading_is_typed_with(
+    && !reading_is_typed_with_grounding(
          r: row,
-         authorities: reading23_authorities(rows: members, at_seq: real.seq, miss_members: 1)
+         authorities: reading23_authorities(rows: members, at_seq: real.seq, miss_members: 1),
+         groundings: all_groundings(rows: members, at_seq: real.seq),
        )
 }
 
@@ -1282,7 +1300,14 @@ test fn witness_an_uncredited_member_never_reads_typed() -> Bool {
   let real = latest_witness_row()
   let members = all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
   let row = with_identities(r: real, rows: members)
-  !reading_is_typed_with(r: row, authorities: [])
+  // The grounding log is full here, so an EMPTY AUTHORSHIP TABLE is the only arm that can fail: with both logs
+  // empty the claim would hold for the grounding reason and stop testing what its name promises. The other half
+  // -- an empty grounding table with a full authorship table -- is the pair inside control (C).
+  !reading_is_typed_with_grounding(
+    r: row,
+    authorities: [],
+    groundings: all_groundings(rows: members, at_seq: real.seq),
+  )
 }
 
 // (E) TYPED NEVER IMPLIES ADMITTED. The two facts stay separate in both directions: the row that reads typed
@@ -1319,9 +1344,18 @@ test fn witness_an_infer_ranked_refusal_holds_the_row_back() -> Bool {
   let row = with_identities(r: real, rows: members)
   let one = mixed_stage_refusal_identities(rows: real.identities, eval_members: 7)
   let one_row = with_identities(r: real, rows: one)
-  !reading_is_typed_with(r: row, authorities: all_authorities(rows: members, at_seq: real.seq, ctor: eval_diagnostic_constructor))
+  // Grounding supplied for every member on both halves, so the stage arm is the sole blocker on both.
+  !reading_is_typed_with_grounding(
+    r: row,
+    authorities: all_authorities(rows: members, at_seq: real.seq, ctor: eval_diagnostic_constructor),
+    groundings: all_groundings(rows: members, at_seq: real.seq),
+  )
     // THE SINGLE BLOCKER, on the stage axis this time: seven at eval, one refused IN infer.
-    && !reading_is_typed_with(r: one_row, authorities: all_authorities(rows: one, at_seq: real.seq, ctor: eval_diagnostic_constructor))
+    && !reading_is_typed_with_grounding(
+      r: one_row,
+      authorities: all_authorities(rows: one, at_seq: real.seq, ctor: eval_diagnostic_constructor),
+      groundings: all_groundings(rows: one, at_seq: real.seq),
+    )
 }
 
 // (G) NOTHING ALREADY RECORDED FLIPS. No row before 23 has any member ranked past resolve, so under the
@@ -1679,11 +1713,13 @@ fn authority_locus_is_node(
 // typed -- and those are the oracle on row 24 itself, not the comparison between rows.
 //
 // WHY THE PASSING BRANCH IS ASSERTED RATHER THAN ASSUMED. None of the eight members passed, so none reaches the
-// typed gate through its passing branch. The 6 read TYPED through the NON-passing branch: stage past infer, an
-// authority recorded, and the recorded CONSTRUCTOR is v2.compiler.eval.eval_diagnostic -- the constructor, whose
-// reason field carries eval_rejected_runtime_binding_lookup_miss; the reason is not the constructor and the two
-// are not interchangeable. The 2 are held back because their recorded constructor is
-// v2.compiler.infer.infer_facts_lookup_miss_diagnostic. no_member_passed decides the passing branch by calling
+// typed gate through its passing branch. UNDER THE FORMER INSTRUMENT the 6 read TYPED through the NON-passing
+// branch: stage past infer, an authority recorded, and the recorded CONSTRUCTOR is v2.compiler.eval.eval_diagnostic
+// -- the constructor, whose reason field carries eval_rejected_runtime_binding_lookup_miss; the reason is not the
+// constructor and the two are not interchangeable. The 2 were held back because their recorded constructor is
+// v2.compiler.infer.infer_facts_lookup_miss_diagnostic. UNDER THE REVISED INSTRUMENT those 6 are no longer
+// certified either: their grounding was never retained, and absence withholds. The measured record is untouched;
+// what changed is what the instrument is entitled to conclude from it. no_member_passed decides the passing branch by calling
 // the carrier's production verdict_is_pass on each member's verdict, so a re-spelled or substituted verdict
 // cannot quietly move a member onto the passing branch, and there is no second spelling list here to drift.
 test fn witness_the_recorded_row_24_is_a_null_result_measured_against_row_23() -> Bool {
@@ -2171,7 +2207,8 @@ test fn witness_the_recorded_row_25_moved_six_members_and_held_the_pair() -> Boo
 // NO TYPED ASSERTION APPEARS HERE, AND THAT IS A DECISION WITH A REASON IN IT. Every member of this row
 // is credited to eval_diagnostic_constructor and every one is StageEvaluated, so the carrier's own gate
 // would answer typed for all eight; but the reason all eight refuse is eval_rejected_grounding_not_derived,
-// minted because the refused node's own recorded facts say GroundingNotDerived { site: MatchFrontier }.
+// minted from a predicate that is false for both GroundingNotDerived and GroundingNoValue and carries no
+// site, so it establishes neither the variant nor the MatchFrontier site; that diagnosis is the sibling lane's.
 // Whether gate (iv)'s 'no recorded infer miss' should count such a refusal as an infer miss is under review
 // above this campaign, and a claim that asserted either answer now would freeze a ruling that has not been
 // made. So this claim says what the run measured and leaves the standing to the row that will carry it.
@@ -2265,6 +2302,145 @@ fn stop_moved_against_predecessor_26(
           && r.driver_rows_bytes == 531330
           && q.driver_rows_bytes == 516688
           && r.driver_rows_bytes > q.driver_rows_bytes
+          // HALF ZERO: THE POPULATION IS PINED, NOT ASSUMED. Eight members that all agree with each other on
+          // stage and verdict can still be the WRONG EIGHT: a member recredited to a module that never contained
+          // it, or one member duplicated to keep the count at eight while a seventh identity silently vanishes.
+          // Neither is visible in the aggregate checks the claim adds, so the roster is compared against the
+          // predecessor's -- the pair legitimately moved WITHIN eval, so the eight identities themselves did not
+          // move -- and pinned against a module literal that no predecessor can vouch for, plus a no-duplicates
+          // arm that a predecessor comparison cannot express.
+          && count_identities(rows: r.identities) == 8
+          && count_identities(rows: r.identities) == count_identities(rows: q.identities)
+          && identity_standings_agree(a: r.identities, b: q.identities)
+          && every_member_in_module(rows: r.identities, module: n7_member_module)
+          && every_declaration_appears_once(rows: r.identities)
+          // HALF THREE: THE AUTHORITY MAP, PINED ON ITS OWN. Rows 24 and 25 compare their authorship table with
+          // the PREDECESSOR'S; this pair legitimately changed constructors (infer-facts-miss to eval), so there
+          // is nothing to compare against and the eight records have to be pinned directly. Eight records at seq
+          // 26, exactly one per member, each naming the eval constructor as a WHOLE declaration with locus_class
+          // 'node', no declaration twice, and no record for a declaration no member carries -- which is what
+          // catches an appended ninth record under a third constructor: the count is arithmetic, not a judgement.
+          && authority_count_at(rows: authorities, at_seq: at_seq) == 8
+          && authority_count_at(rows: authorities, at_seq: at_seq) == count_identities(rows: r.identities)
+          && every_member_has_one_eval_node_authority(
+               rows: authorities,
+               at_seq: at_seq,
+               population: r.identities,
+             )
+          && no_authority_names_an_absent_member(
+               rows: authorities,
+               at_seq: at_seq,
+               population: r.identities,
+             )
+          && no_duplicate_authority(all: authorities, rows: authorities, at_seq: at_seq, prior_seq: at_seq)
+    }
+  }
+}
+
+// THE MODULE THE EIGHT IDENTITIES WERE MEASURED IN, as a literal. No predecessor row can vouch for it: if both
+// rows agreed on a wrong module, agreeing with the predecessor would be agreement with an error.
+data n7_member_module: NonEmptyStr = "v2.test.claim.parse.expression_bodied_fn_decl_parse"
+
+fn every_member_in_module(rows: List<IdentityStanding>, module: NonEmptyStr) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: i } => match i.member_module == module {
+      true => every_member_in_module(rows: rows.skip(n: 1), module: module)
+      false => false
+    }
+  }
+}
+
+// NO IDENTITY DUPLICATED TO KEEP THE COUNT AT EIGHT. Counts alone pass this test; positions do not.
+fn every_declaration_appears_once(rows: List<IdentityStanding>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: i } => match count_declarations_named(rows: rows, declaration: i.declaration) == 1 {
+      true => every_declaration_appears_once(rows: rows.skip(n: 1))
+      false => false
+    }
+  }
+}
+
+fn count_declarations_named(rows: List<IdentityStanding>, declaration: NonEmptyStr) -> Int {
+  match rows.first() {
+    Absent => 0
+    Present { value: i } => match i.declaration == declaration {
+      true => 1 + count_declarations_named(rows: rows.skip(n: 1), declaration: declaration)
+      false => count_declarations_named(rows: rows.skip(n: 1), declaration: declaration)
+    }
+  }
+}
+
+// ONE RECORD PER MEMBER, AND IT IS EVAL'S, WHOLE-DECLARATION, AT A NODE.
+fn every_member_has_one_eval_node_authority(
+  rows: List<MemberDiagnosticAuthority>,
+  at_seq: Int,
+  population: List<IdentityStanding>,
+) -> Bool {
+  match population.first() {
+    Absent => true
+    Present { value: m } => match count_authorities_for(rows: rows, at_seq: at_seq, declaration: m.declaration) == 1
+      && credited_to(rows: rows, at_seq: at_seq, declaration: m.declaration, ref: eval_diagnostic_constructor)
+      && every_authority_locus_is_node(rows: rows, at_seq: at_seq, declaration: m.declaration) {
+      true => every_member_has_one_eval_node_authority(
+        rows: rows,
+        at_seq: at_seq,
+        population: population.skip(n: 1),
+      )
+      false => false
+    }
+  }
+}
+
+fn every_authority_locus_is_node(
+  rows: List<MemberDiagnosticAuthority>,
+  at_seq: Int,
+  declaration: NonEmptyStr,
+) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: a } => match a.reading_seq == at_seq && a.declaration == declaration {
+      true => match a.locus_class == ("node" as NonEmptyStr) {
+        true => every_authority_locus_is_node(
+          rows: rows.skip(n: 1),
+          at_seq: at_seq,
+          declaration: declaration,
+        )
+        false => false
+      }
+      false => every_authority_locus_is_node(rows: rows.skip(n: 1), at_seq: at_seq, declaration: declaration)
+    }
+  }
+}
+
+fn no_authority_names_an_absent_member(
+  rows: List<MemberDiagnosticAuthority>,
+  at_seq: Int,
+  population: List<IdentityStanding>,
+) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: a } => match a.reading_seq == at_seq {
+      true => match population_carries_declaration(rows: population, declaration: a.declaration) {
+        true => no_authority_names_an_absent_member(
+          rows: rows.skip(n: 1),
+          at_seq: at_seq,
+          population: population,
+        )
+        false => false
+      }
+      false => no_authority_names_an_absent_member(rows: rows.skip(n: 1), at_seq: at_seq, population: population)
+    }
+  }
+}
+
+fn population_carries_declaration(rows: List<IdentityStanding>, declaration: NonEmptyStr) -> Bool {
+  match rows.first() {
+    Absent => false
+    Present { value: i } => match i.declaration == declaration {
+      true => true
+      false => population_carries_declaration(rows: rows.skip(n: 1), declaration: declaration)
     }
   }
 }
@@ -2532,11 +2708,139 @@ test fn witness_the_grounding_association_is_checked_in_full() -> Bool {
 // correctness, or that the earlier rows are correctly untyped -- those are the controls above and the
 // planning-standing claim, and confusing the two is how a regression suite starts certifying its own silence.
 test fn witness_no_earlier_reading_gained_grounding_evidence() -> Bool {
-  let real = latest_witness_row()
+  // NO latest-seq CONJUNCT HERE, AND DELIBERATELY SO. Whether the newest row is number 26 is the planning-
+  // standing claim's business; a historical no-backfill claim that also asserted it would go red the moment row
+  // 27 is appended, which is legitimate progress, and a claim that goes red on progress gets deleted rather than
+  // fixed. This one must keep holding for every row 27, 28, ...
   grounding_entries_at_or_below(rows: member_grounding_evidence, bound: 25) == 0
-    // AND THE HISTORICAL AUTHORSHIP LOG STILL CARRIES WHAT IT CARRIED: the 25-row table's own size is pinned
-    // by the recordability claims, so an edit to history would not survive here either.
-    && real.seq == 26
+    // AND THE HISTORICAL READING ITSELF IS STILL THERE, UNDER THE NUMBER IT MEASURED AT. Deleting or renumbering
+    // a historical row is the other way a 'no back-fill' claim can be made to pass by accident; the emptiness
+    // conjunct alone would then be true of a table with nothing in it. Pinned at 25, not at the latest, so row 27
+    // landing cannot redden it.
+    && match reading_at_seq(seq: 25, rows: native_route_readings) {
+         Present { value: r25 } => r25.seq == 25
+         Absent => false
+       }
+}
+
+// CONTROL 10. THE LEGACY AUTHORITY KEY CANNOT NAME THE MEMBER WHEN TWO MODULES SHARE A LEAF, SO THE GATE
+// WITHHOLDS. The record is keyed by (reading_seq, declaration) and carries no member module, so for two members
+// `a::same` and `b::same` ONE record at (seq, 'same') satisfies BOTH: both find an authorship, neither finds an
+// infer-facts miss, and -- now that both carry a correctly keyed positive grounding entry -- both would be
+// certified by every arm but this one. The reading would then be typed on an association that cannot say whose
+// diagnostic it recorded. This is a PRE-EXISTING hole, not a new one: no reading in rows 1-26 has two members
+// sharing a declaration leaf, so nothing recorded is inflated by it, and no historical literal is touched to
+// close it. The repair is to withhold certification until a fully keyed authority representation exists.
+//
+// CONTROL 11 IS ITS PAIR, and it matters as much: the same builder with DISTINCT leaves must certify. Without
+// it, control 10 could be holding for a reason unrelated to ambiguity -- an empty authority table, say -- and I
+// would be reporting a hole I had not demonstrated the boundary of.
+test fn witness_a_shared_leaf_across_two_modules_withholds_certification() -> Bool {
+  let real = latest_witness_row()
+  let population = shared_leaf_pair(
+    rows: real.identities,
+    left_module: n7_member_module,
+    right_module: other_n7_like_module,
+    leaf: shared_leaf_declaration,
+  )
+  let row = with_identities(r: real, rows: population)
+  // ONE record for the colliding leaf, exactly the counterexample; positive grounding for BOTH members, keyed
+  // correctly per member, so the grounding arm cannot be what is holding the row back.
+  !reading_is_typed_with_grounding(
+    r: row,
+    authorities: one_authority(rows: population, at_seq: real.seq, ctor: eval_diagnostic_constructor),
+    groundings: all_groundings(rows: population, at_seq: real.seq),
+  )
+}
+
+// CONTROL 11. THE BOUNDARY: distinct leaves, one record each, same everything else -- certified.
+test fn witness_distinct_leaves_with_positive_grounding_certify() -> Bool {
+  let real = latest_witness_row()
+  let population = shared_leaf_pair(
+    rows: real.identities,
+    left_module: n7_member_module,
+    right_module: other_n7_like_module,
+    leaf: distinct_left_leaf,
+  )
+  let population_named = relabel_second_leaf(rows: population, leaf: distinct_right_leaf)
+  let row = with_identities(r: real, rows: population_named)
+  reading_is_typed_with_grounding(
+    r: row,
+    authorities: all_authorities(rows: population_named, at_seq: real.seq, ctor: eval_diagnostic_constructor),
+    groundings: all_groundings(rows: population_named, at_seq: real.seq),
+  )
+    // AND THE CONTRAST IS THE LEAF, NOT THE COUNT: one record for a pair that shares it is what control 10
+    // refuses, so the two claims differ in the leaf and in nothing else the gate reads.
+    && count_identities(rows: population) == 2
+    && count_identities(rows: population_named) == 2
+    && population_carries_declaration(rows: population, declaration: shared_leaf_declaration)
+    && !population_carries_declaration(rows: population_named, declaration: shared_leaf_declaration)
+}
+
+data other_n7_like_module: NonEmptyStr = "v2.test.claim.parse.expression_bodied_fn_decl_parse_sibling"
+data shared_leaf_declaration: NonEmptyStr = "a_leaf_two_modules_share_refuses_holds"
+data distinct_left_leaf: NonEmptyStr = "a_leaf_one_refuses_holds"
+data distinct_right_leaf: NonEmptyStr = "a_leaf_two_refuses_holds"
+
+fn member_with_leaf(i: IdentityStanding, module: NonEmptyStr, declaration: NonEmptyStr) -> IdentityStanding {
+  IdentityStanding {
+    member_module: module,
+    declaration: declaration,
+    furthest: i.furthest,
+    verdict: i.verdict,
+    first_refusal: i.first_refusal,
+  }
+}
+
+// THE FIRST TWO MEASURED MEMBERS, REBUILT as two members in two different modules carrying one shared
+// declaration leaf. Their stage and verdict come from the measured row, so the fixture is a refusal past infer by
+// construction and not by assertion.
+fn shared_leaf_pair(
+  rows: List<IdentityStanding>,
+  left_module: NonEmptyStr,
+  right_module: NonEmptyStr,
+  leaf: NonEmptyStr,
+) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: a } => match rows.skip(n: 1).first() {
+      Absent => []
+      Present { value: b } => list_snoc_item(
+        xs: list_snoc_item(
+          xs: [],
+          item: member_with_leaf(i: b, module: right_module, declaration: leaf),
+        ),
+        item: member_with_leaf(i: a, module: left_module, declaration: leaf),
+      )
+    }
+  }
+}
+
+fn relabel_second_leaf(rows: List<IdentityStanding>, leaf: NonEmptyStr) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: a } => match rows.skip(n: 1).first() {
+      Absent => rows
+      Present { value: b } => list_snoc_item(
+        xs: [ a ],
+        item: member_with_leaf(i: b, module: b.member_module, declaration: leaf),
+      )
+    }
+  }
+}
+
+fn one_authority(
+  rows: List<IdentityStanding>,
+  at_seq: Int,
+  ctor: DeclarationRef,
+) -> List<MemberDiagnosticAuthority> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_snoc_item(
+      xs: [],
+      item: authority_for(at_seq: at_seq, i: i, ctor: ctor, locus: "node"),
+    )
+  }
 }
 
 // THE COMPARISON, DERIVED. Both rows come from the carrier by seq; a missing row on either side is FALSE, never
