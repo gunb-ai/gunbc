@@ -59,6 +59,8 @@ import std.process { ExitSuccess, ProcessExit, exit_failure }
 import std.algebra {
   empty_map,
   fold_list,
+  FreeMonoid,
+  list_snoc_item,
   map_insert,
   length,
   list_map,
@@ -66,6 +68,10 @@ import std.algebra {
   map_support_keys,
   string_total_order,
 }
+import v2.compiler.normalized_tree { normalized_tree_imported_modules }
+import v2.compiler.program_assembly { LocatedNormalizedTree, located_module_roots_from_source_root_ingest }
+import v2.std.qualified_name { qualified_name_to_dotted_string }
+import v2.extdeps.languages.dag { dag_language_model }
 import std.realization_measurement { observed_peak_resident_bytes, trace_mark }
 import std.optional { Absent, Present }
 import std.content_hash { content_hash_of_value, serialize_content_hash, sha256_hex_of_text }
@@ -92,6 +98,7 @@ import v2.compiler.source_authority_read {
 }
 import v2.compiler.symbol_index_fill { symbol_index_fill_module_root }
 import v2.std.symbol_index { empty_symbol_index }
+import v2.compiler.reference_site_collector { ReferenceSite, collect_module_reference_sites }
 import v2.lens.module_graph {
   LocatedModuleRoot,
   ModuleDeclarationFact,
@@ -103,11 +110,13 @@ import v2.lens.module_graph {
   empty_reference_derived_edge_fold,
   empty_symbol_index,
   located_roots_from_source_root_ingest,
+  module_declaration_facts_at_live,
   module_declaration_facts_live,
   outcome_from_reference_derived_edge_fold,
   reference_derived_path_excluded,
   reference_derived_path_under_roots,
   reference_derived_pool_from_located_roots,
+  site_is_import_syntax_mention,
   source_refs_from_declared,
 }
 import v2.cli.repository_layout { repository_tree_of_root_argument }
@@ -350,8 +359,8 @@ fn parse_over(roots: List<String>) -> ProcessExit {
 // ---------------------------------------------------------------- ONE CARRIER AT A TIME
 // trees_only: the located roots folded into Map<String, Node> and nothing else. No index, no roster,
 // no qn_by_path. Its peak is what the syntax carrier alone demands.
-fn trees_only(roots: List<String>) -> ProcessExit {
-  match corpus_inputs(roots: roots) {
+fn trees_only(roots: List<String>, keep: List<String>) -> ProcessExit {
+  match corpus_inputs_filtered(roots: roots, exclude: residency_exclude, keep: keep) {
     Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the corpus refused before any pool existed")
     Accepted { value: inputs, diagnostics: _ } => {
       let trees = fold_list(
@@ -372,8 +381,8 @@ fn trees_only(roots: List<String>) -> ProcessExit {
 
 // index_only: the same population folded into the SymbolIndex through the producer's own fill step,
 // with no trees map. Its peak, against trees_only's, attributes the residency to a named carrier.
-fn index_only(roots: List<String>) -> ProcessExit {
-  match corpus_inputs(roots: roots) {
+fn index_only(roots: List<String>, keep: List<String>) -> ProcessExit {
+  match corpus_inputs_filtered(roots: roots, exclude: residency_exclude, keep: keep) {
     Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the corpus refused before any pool existed")
     Accepted { value: inputs, diagnostics: _ } => {
       let index = fold_list(
@@ -435,34 +444,44 @@ fn producer_over_filtered(
 ) -> ProcessExit {
   match corpus_inputs_filtered(roots: roots, exclude: exclude, keep: keep) {
     Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the corpus refused before any pool existed")
-    Accepted { value: inputs, diagnostics: _ } => {
-      let pool = reference_derived_pool_from_located_roots(items: inputs.items)
-      let _pool_peak = mark_peak(stage: "pool")
-      let _lines = mark_pool(pool: pool, items: inputs.items)
-      let fold = fold_list(
-        xs: filter(
-          xs: inputs.declared,
-          predicate: fn(fact) { reference_derived_path_under_roots(path: fact.path, roots: roots) }
-        ),
-        empty: outcome_accepted(value: empty_reference_derived_edge_fold),
-        cons: fn(acc, fact) {
-          append_outcome_edge_folds(acc: acc, more: emit_reference_edges_for_importer(fact: fact, pool: pool))
-        }
-      )
-      let edges_outcome = bind_outcome(o: fold, f: outcome_from_reference_derived_edge_fold)
-      match edges_outcome {
-        Rejected { diagnostics: d } => {
-          let _stage_line = mark(field: "refused_stage", value: "importer_edge_fold")
-          let _cause_line = mark(field: "refused_cause", value: diagnostics_reason_lexemes(diagnostics: d))
-          exit_failure(reason: "rdpr: the importer edge fold refused; the projection is not measurable")
-        }
-        Accepted { value: edges, diagnostics: _ } => {
-          let _edges_line = mark(field: "edges", value: to_string(value: length(xs: edges)))
-          let _digest_line = mark(field: "edge_digest", value: edge_projection_digest(edges: edges))
-          let _fold_peak = mark_peak(stage: "edge_fold")
-          ExitSuccess
-        }
-      }
+    Accepted { value: inputs, diagnostics: _ } =>
+      pool_and_fold(roots: roots, facts: inputs.declared, items: inputs.items)
+  }
+}
+
+// THE PRODUCER, OVER A POPULATION THAT SOMEBODY ELSE DISCOVERED. Shared by the root-derived legs and
+// by the keyed-door closure leg, so the pool and the edge projection are computed by ONE code path and
+// a subject change cannot silently change the measurement.
+fn pool_and_fold(
+  roots: List<String>,
+  facts: List<ModuleDeclarationFact>,
+  items: List<LocatedModuleRoot>
+) -> ProcessExit {
+  let pool = reference_derived_pool_from_located_roots(items: items)
+  let _pool_peak = mark_peak(stage: "pool")
+  let _lines = mark_pool(pool: pool, items: items)
+  let fold = fold_list(
+    xs: filter(
+      xs: facts,
+      predicate: fn(fact) { reference_derived_path_under_roots(path: fact.path, roots: roots) }
+    ),
+    empty: outcome_accepted(value: empty_reference_derived_edge_fold),
+    cons: fn(acc, fact) {
+      append_outcome_edge_folds(acc: acc, more: emit_reference_edges_for_importer(fact: fact, pool: pool))
+    }
+  )
+  let edges_outcome = bind_outcome(o: fold, f: outcome_from_reference_derived_edge_fold)
+  match edges_outcome {
+    Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "importer_edge_fold")
+      let _cause_line = mark(field: "refused_cause", value: diagnostics_reason_lexemes(diagnostics: d))
+      exit_failure(reason: "rdpr: the importer edge fold refused; the projection is not measurable")
+    }
+    Accepted { value: edges, diagnostics: _ } => {
+      let _edges_line = mark(field: "edges", value: to_string(value: length(xs: edges)))
+      let _digest_line = mark(field: "edge_digest", value: edge_projection_digest(edges: edges))
+      let _fold_peak = mark_peak(stage: "edge_fold")
+      ExitSuccess
     }
   }
 }
@@ -583,27 +602,27 @@ fn parse_full() -> ProcessExit {
 }
 
 fn trees_lens() -> ProcessExit {
-  trees_only(roots: lens_roots)
+  trees_only(roots: lens_roots, keep: [])
 }
 
 fn trees_v2() -> ProcessExit {
-  trees_only(roots: v2_roots)
+  trees_only(roots: v2_roots, keep: [])
 }
 
 fn trees_full() -> ProcessExit {
-  trees_only(roots: full_roots)
+  trees_only(roots: full_roots, keep: [])
 }
 
 fn index_lens() -> ProcessExit {
-  index_only(roots: lens_roots)
+  index_only(roots: lens_roots, keep: [])
 }
 
 fn index_v2() -> ProcessExit {
-  index_only(roots: v2_roots)
+  index_only(roots: v2_roots, keep: [])
 }
 
 fn index_full() -> ProcessExit {
-  index_only(roots: full_roots)
+  index_only(roots: full_roots, keep: [])
 }
 
 fn producer_lens() -> ProcessExit {
@@ -629,4 +648,375 @@ fn producer_manifest() -> ProcessExit {
 
 fn parse_manifest() -> ProcessExit {
   parse_over_manifest()
+}
+
+// The one-carrier-at-a-time attribution on the SAME eleven files the edge digest is certified over,
+// where the whole subject fits the machine: what does the syntax carrier alone demand, and what does
+// the keyed declaration index alone demand.
+fn trees_manifest() -> ProcessExit {
+  trees_only(roots: governed_dag_roots, keep: manifest_corpus)
+}
+
+fn index_manifest() -> ProcessExit {
+  index_only(roots: governed_dag_roots, keep: manifest_corpus)
+}
+
+// ============================================================ THE KEYED-DOOR CLOSURE SUBJECT
+// WHY THIS EXISTS, AND WHY IT IS THE MEASUREMENT THAT MATTERS ON THIS NODE. The producer pays for a
+// WHOLE-TREE CENSUS before it holds anything at all. Over pool root "dag" the census of
+// module_declaration_facts_live carried the process to 3556716544 peak bytes for a subject that was
+// then narrowed to eleven files (leg producer_manifest, head ad0b1e7a46473c0a6abbb02914b255f0b4cfff9a,
+// binary 9eb9e2698974e2f3523a60b99b4c24c5039579c11f7ea7e897d3d975d0f098a1). The pool's OWN carriers at
+// that moment were 364 syntax nodes and 33 index entries. So the smallest residency change on this
+// node is not the pool's shape: it is DISCOVERY.
+//
+// Production already has a keyed door for exactly this question. v2.lens.module_graph::
+// module_declaration_facts_at_live is answered natively by cli_run::entry_resolve::
+// module_declaration_fact_at through cli_run::keyed_module_lookup -- "the keyed form derives the path
+// from the name and reads no other pool file" -- and the census it replaced is on record in its own
+// seed-growth row (gunbc.keyed_module_lookup_seed_growth: "the first keyed call lexed, parsed and
+// retained every pool file (~8.3 GiB, 16 s on the private composed pool of 10164 files)"). This leg
+// walks the subject through THAT door, transitively, and never enumerates a tree. It is not a new
+// by-spelling binder (series gunbc.plans.names_without_imports): the module name goes in, the declared
+// ROW comes out, the door is pre-existing and admitted, and it is differentially verified against the
+// census by keyed_reads_equal_the_whole_pool_census. What is new here is only WHO ASKS IT: the
+// reference-derived producer's own population, discovered by following its import closure.
+//
+// THE SUBJECT IS THEN PINNED BY INVOCATION, NOT BY A TYPED LIST. Every file the closure reaches is
+// printed as closure_file=; a demanded module the door cannot answer is printed as closure_unresolved=
+// and fails the leg, so an incomplete subject cannot be certified as complete.
+data closure_roots: List<String> = ["dag"]
+
+data closure_round_limit: Int = 12
+
+// The seed, named by MODULE rather than by path: the keyed door is keyed by module. These are the
+// eleven fixture modules of manifest_corpus (their headers read `module test.fixture.reference_derived_graph.<name>`),
+// i.e. the producer's own discriminating population -- one provider plus ten consumers, each isolating
+// one mention shape. Not a convenience pick: it is the population the producer's existing claims and
+// its pre-existing instrument (dag/gunbc/instruments/reference_derived_graph.dag) are written over.
+data closure_seed_modules: List<String> = [
+  "test.fixture.reference_derived_graph.provider",
+  "test.fixture.reference_derived_graph.consumer_reference_only",
+  "test.fixture.reference_derived_graph.consumer_import_only",
+  "test.fixture.reference_derived_graph.consumer_call_only",
+  "test.fixture.reference_derived_graph.consumer_callee_only",
+  "test.fixture.reference_derived_graph.consumer_type_only",
+  "test.fixture.reference_derived_graph.consumer_type_imported",
+  "test.fixture.reference_derived_graph.consumer_type_bare_local",
+  "test.fixture.reference_derived_graph.consumer_field_bare_local",
+  "test.fixture.reference_derived_graph.consumer_body_value",
+  "test.fixture.reference_derived_graph.consumer_both",
+]
+
+type ClosureWalk {
+  facts: List<ModuleDeclarationFact>
+  items: List<LocatedModuleRoot>
+  visited_modules: List<String>
+  visited_paths: List<String>
+  pending_modules: List<String>
+  unresolved: List<String>
+  rounds: Int
+  cap_hit: Bool
+}
+
+fn string_member(xs: List<String>, needle: String) -> Bool {
+  fold_list(
+    xs: xs,
+    empty: false,
+    cons: fn(found, item) { found || (item == needle) }
+  )
+}
+
+fn snoc_strings(base: List<String>, more: List<String>) -> List<String> {
+  fold_list(xs: more, empty: base, cons: fn(acc, item) { list_snoc_item(xs: acc, item: item) })
+}
+
+fn snoc_facts(base: List<ModuleDeclarationFact>, more: List<ModuleDeclarationFact>) -> List<ModuleDeclarationFact> {
+  fold_list(xs: more, empty: base, cons: fn(acc, item) { list_snoc_item(xs: acc, item: item) })
+}
+
+fn snoc_items(base: List<LocatedModuleRoot>, more: List<LocatedModuleRoot>) -> List<LocatedModuleRoot> {
+  fold_list(xs: more, empty: base, cons: fn(acc, item) { list_snoc_item(xs: acc, item: item) })
+}
+
+fn first_fact(rows: List<ModuleDeclarationFact>) -> ModuleDeclarationFact {
+  fold_list(
+    xs: rows,
+    empty: ModuleDeclarationFact { module: "", path: "" },
+    cons: fn(acc, row) { if acc.path == "" { row } else { acc } }
+  )
+}
+
+// The import targets a located normalized tree demands, from PRODUCTION'S OWN IMPORT AUTHORITY:
+// normalize captures every import clause into NormalizedTree.imported_modules
+// (v2.compiler.normalized_tree::normalized_tree_imported_modules, one CapturedImportTarget per clause,
+// its `target` the QualifiedName the clause names). This is the authority resolution itself consults,
+// and it costs no extra read or parse of anything outside the population.
+//
+// WHY NOT THE REFERENCE-SITE COLLECTOR, WHICH IS WHERE I FIRST LOOKED. The collector walks the
+// NORMALIZED tree, and import statements are consumed before that tree exists:
+// src/v2/compiler/reference_site_collector.dag ~L397-406 records that its import classifier "could not
+// be inhabited by any input" and that "an import-only spelling in the fixture reaches neither list". So
+// v2.lens.module_graph::site_is_import_syntax_mention -- the predicate the edge fold subtracts with --
+// is a subtraction over a population the collector cannot produce. This leg MEASURED that: over the
+// eleven fixture files the collector yields the reference sites the edge fold turns into 7 edges, and
+// ZERO import-syntax mentions (collector_import_sites_total=0, leg closure_probe). The fail-closed
+// property that comment claims is therefore enforced upstream, where imports are consumed, not by that
+// subtraction. Reported as a finding; it is not my carrier to repair.
+//
+// WHY NOT import_resolution_facts_live EITHER (attempted, executed, refused): it takes importer_roots
+// as source-root DIRECTORIES and panics the process on a file path --
+// "anchor_source_root: source root is not a directory: .../provider.dag --source-root names a directory
+// to walk, not a file" (cli_run.rs:2442, rc=101, leg closure_probe at head 9b3bb5c9304, binary
+// 5ac881c8608726ad5071df0118abc633d2ec98d4f464b6daea4982a809633ffc). A native free_call that panics on
+// a bad root argument instead of refusing is itself a finding; narrowing a closure per FILE is not
+// available through that door, which is a second reason the normalized tree is the right authority here.
+fn import_targets_from_located(xs: FreeMonoid<LocatedNormalizedTree>) -> List<String> {
+  fold_list(
+    xs: xs,
+    empty: [],
+    cons: fn(acc, located) {
+      fold_list(
+        xs: normalized_tree_imported_modules(tree: located.tree),
+        empty: acc,
+        cons: fn(inside, target) {
+          let name = qualified_name_to_dotted_string(qn: target.target)
+          if string_member(xs: inside, needle: name) {
+            inside
+          } else {
+            list_snoc_item(xs: inside, item: name)
+          }
+        }
+      )
+    }
+  )
+}
+
+// What the reference-site collector reports as import syntax, counted, so the claim above is a number
+// and not a reading of a comment.
+fn collector_import_site_total(items: List<LocatedModuleRoot>) -> Int {
+  fold_list(
+    xs: items,
+    empty: 0,
+    cons: fn(total, item) {
+      let collected = collect_module_reference_sites(root: item.root)
+      total + fold_list(
+        xs: collected.sites,
+        empty: 0,
+        cons: fn(count, site) {
+          if site_is_import_syntax_mention(site: site) { count + 1 } else { count }
+        }
+      )
+    }
+  )
+}
+
+// One round: answer every pending module through the keyed door, ingest+locate ONLY the new files
+// (nothing is parsed twice), then read the import targets those new files name.
+fn closure_round(walk: ClosureWalk) -> Outcome<ClosureWalk> {
+  let new_facts = fold_list(
+    xs: walk.pending_modules,
+    empty: [],
+    cons: fn(acc, module_qn) {
+      if string_member(xs: walk.visited_modules, needle: module_qn) {
+        acc
+      } else {
+        let rows = module_declaration_facts_at_live(pool_roots: closure_roots, module_path: module_qn)
+        if length(xs: rows) == 0 {
+          acc
+        } else {
+          let row = first_fact(rows: rows)
+          if string_member(xs: walk.visited_paths, needle: row.path) {
+            acc
+          } else {
+            list_snoc_item(xs: acc, item: row)
+          }
+        }
+      }
+    }
+  )
+  let _file_lines = list_map(xs: new_facts, f: fn(fact) { mark(field: "closure_file", value: fact.path) })
+  let unresolved_here = fold_list(
+    xs: walk.pending_modules,
+    empty: [],
+    cons: fn(acc, module_qn) {
+      if string_member(xs: walk.visited_modules, needle: module_qn) {
+        acc
+      } else {
+        let rows = module_declaration_facts_at_live(pool_roots: closure_roots, module_path: module_qn)
+        if length(xs: rows) == 0 {
+          list_snoc_item(xs: acc, item: module_qn)
+        } else {
+          acc
+        }
+      }
+    }
+  )
+  let _unresolved_lines = list_map(xs: unresolved_here, f: fn(name) { mark(field: "closure_unresolved", value: name) })
+  let refs: List<SourceRef> = list_map(
+    xs: new_facts,
+    f: fn(fact) {
+      match repository_tree_of_root_argument(argument: fact.path) {
+        Present { value: tree } => source_ref_for_observed_storage_path(path: fact.path, source_root: tree)
+        Absent => source_ref_for_observed_storage_path(path: fact.path, source_root: V2Tree)
+      }
+    }
+  )
+  match source_root_ingest_from_source_refs(refs: refs) {
+    Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "closure_ingest")
+      let _cause_line = mark(field: "refused_cause", value: diagnostics_reason_lexemes(diagnostics: d))
+      outcome_rejected(d: diagnostics_fatal(d: d))
+    }
+    Accepted { value: ingest, diagnostics: _ } =>
+      match located_roots_from_source_root_ingest(ingest: ingest) {
+        Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "closure_locate")
+          let _cause_line = mark(field: "refused_cause", value: diagnostics_reason_lexemes(diagnostics: d))
+          outcome_rejected(d: diagnostics_fatal(d: d))
+        }
+        Accepted { value: items, diagnostics: _ } =>
+          match located_module_roots_from_source_root_ingest(ingest: ingest, lm: dag_language_model()) {
+            Rejected { diagnostics: d } => {
+              let _stage_line = mark(field: "refused_stage", value: "closure_import_capture")
+              let _cause_line = mark(field: "refused_cause", value: diagnostics_reason_lexemes(diagnostics: d))
+              outcome_rejected(d: diagnostics_fatal(d: d))
+            }
+            Accepted { value: located_trees, diagnostics: _ } => {
+          let _collector_line = mark(
+            field: "collector_import_sites_total",
+            value: to_string(value: collector_import_site_total(items: items))
+          )
+          let next_pending = fold_list(
+            xs: import_targets_from_located(xs: located_trees),
+            empty: [],
+            cons: fn(acc, spelling) {
+              if string_member(xs: walk.visited_modules, needle: spelling)
+                || string_member(xs: walk.pending_modules, needle: spelling)
+                || string_member(xs: acc, needle: spelling) {
+                acc
+              } else {
+                list_snoc_item(xs: acc, item: spelling)
+              }
+            }
+          )
+          let _round_peak = mark(
+            field: concat("peak_bytes_after_closure_round_", to_string(value: walk.rounds)),
+            value: to_string(value: observed_peak_resident_bytes())
+          )
+          outcome_accepted(
+            value: ClosureWalk {
+              facts: snoc_facts(base: walk.facts, more: new_facts),
+              items: snoc_items(base: walk.items, more: items),
+              visited_modules: snoc_strings(base: walk.visited_modules, more: walk.pending_modules),
+              visited_paths: snoc_strings(
+                base: walk.visited_paths,
+                more: list_map(xs: new_facts, f: fn(fact) { fact.path })
+              ),
+              pending_modules: next_pending,
+              unresolved: snoc_strings(base: walk.unresolved, more: unresolved_here),
+              rounds: walk.rounds + 1,
+              cap_hit: false
+            }
+          )
+            }
+          }
+        }
+  }
+}
+
+fn closure_fixpoint(walk: ClosureWalk) -> Outcome<ClosureWalk> {
+  if length(xs: walk.pending_modules) == 0 {
+    outcome_accepted(value: walk)
+  } else {
+    if walk.rounds >= closure_round_limit {
+      let _cap_line = mark(field: "closure_cap_hit", value: to_string(value: walk.rounds))
+      outcome_accepted(value: ClosureWalk {
+        facts: walk.facts,
+        items: walk.items,
+        visited_modules: walk.visited_modules,
+        visited_paths: walk.visited_paths,
+        pending_modules: walk.pending_modules,
+        unresolved: walk.unresolved,
+        rounds: walk.rounds,
+        cap_hit: true
+      })
+    } else {
+      match closure_round(walk: walk) {
+        Rejected { diagnostics: d } => outcome_rejected(d: diagnostics_fatal(d: d))
+        Accepted { value: next, diagnostics: _ } => closure_fixpoint(walk: next)
+      }
+    }
+  }
+}
+
+fn closure_walk_from_seed() -> Outcome<ClosureWalk> {
+  closure_fixpoint(
+    walk: ClosureWalk {
+      facts: [],
+      items: [],
+      visited_modules: [],
+      visited_paths: [],
+      pending_modules: closure_seed_modules,
+      unresolved: [],
+      rounds: 0,
+      cap_hit: false
+    }
+  )
+}
+
+fn closure_summary(walk: ClosureWalk) -> Bool {
+  let _subject_line = mark(field: "subject", value: "closure:reference_derived_graph_fixture_plus_import_closure")
+  let _roots_line = mark(field: "pool_roots", value: join(closure_roots, ","))
+  let _seed_line = mark(field: "closure_seed_modules", value: to_string(value: length(xs: closure_seed_modules)))
+  let _rounds_line = mark(field: "closure_rounds", value: to_string(value: walk.rounds))
+  let _facts_line = mark(field: "declared_modules", value: to_string(value: length(xs: walk.facts)))
+  let _items_line = mark(field: "located_roots", value: to_string(value: length(xs: walk.items)))
+  let _nodes_line = mark(field: "located_roots_subtree_nodes", value: to_string(value: retained_tree_nodes(items: walk.items)))
+  let _unresolved_line = mark(field: "closure_unresolved_count", value: to_string(value: length(xs: walk.unresolved)))
+  let _pending_line = mark(field: "closure_pending_count", value: to_string(value: length(xs: walk.pending_modules)))
+  true
+}
+
+// THE SUBJECT, ENUMERATED. Prints the closure the producer's own imports demand, answered through the
+// keyed door only. Fails if the door cannot answer a demanded module or if the round cap is hit: an
+// incomplete subject must not be reportable as a subject.
+fn closure_probe() -> ProcessExit {
+  match closure_walk_from_seed() {
+    Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the closure walk refused")
+    Accepted { value: walk, diagnostics: _ } => {
+      let _summary = closure_summary(walk: walk)
+      let _peak = mark_peak(stage: "closure_walk")
+      if walk.cap_hit {
+        exit_failure(reason: "rdpr: the closure walk hit the round cap; the subject is not enumerated")
+      } else {
+        if length(xs: walk.unresolved) > 0 {
+          exit_failure(reason: "rdpr: a demanded module was not answered by the keyed door")
+        } else {
+          if length(xs: walk.facts) < length(xs: closure_seed_modules) {
+            exit_failure(reason: "rdpr: the keyed door answered fewer modules than the seed names")
+          } else {
+            ExitSuccess
+          }
+        }
+      }
+    }
+  }
+}
+
+// THE CERTIFICATION SUBJECT: the same keyed walk, then the production pool and the production edge
+// fold over everything the walk reached.
+fn producer_closure() -> ProcessExit {
+  match closure_walk_from_seed() {
+    Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the closure walk refused")
+    Accepted { value: walk, diagnostics: _ } => {
+      let _summary = closure_summary(walk: walk)
+      if walk.cap_hit || (length(xs: walk.unresolved) > 0) {
+        let _stage_line = mark(field: "refused_stage", value: "closure_walk")
+        exit_failure(reason: "rdpr: the closure subject is incomplete; the projection is not measurable")
+      } else {
+        pool_and_fold(roots: closure_roots, facts: walk.facts, items: walk.items)
+      }
+    }
+  }
 }
