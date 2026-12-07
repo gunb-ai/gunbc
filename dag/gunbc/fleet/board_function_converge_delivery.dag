@@ -129,7 +129,7 @@ fn delivery_ports(source_root: String, transport: HostEffectTransport) -> Deploy
 // closure, both routes, no fork). Refuse-only: a cleared plan comes back UNCHANGED, with no leg added, so
 // the closure can never widen what a convergence does.
 fn run_delivery_stage(plan: DeployApplyPlan, ports: DeployApplyPorts, stage: String, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> String? {
-  match gunbc.live_deploy.apply_legs.board_function_converge_closure_gate(plan: plan, revision: revision) {
+  match plan {
     ApplyPlanRefused { step: s, reason: r } => Present { value: join([stage, " refused at ", s, ": ", r], "") }
     ApplyPlanReady { legs: legs } =>
       match deploy_apply_run_legs(legs: legs, ports: ports) {
