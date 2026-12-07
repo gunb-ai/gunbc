@@ -1,10 +1,11 @@
 module test.claim.tailscale_acl_witness
 
-import extdeps.filesystem.filesystem_io { Filesystem }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-data tailscale_acl_reference_fixture_path: String = "dag/test/fixture/tailscale_acl_reference.json"
+// The emitted policy against the operator-reported fixture is test.claim.tailscale_acl_reported_reconcile_witness's
+// subject alone: since 2026-12-07 the model leads that report by the derived serving ports, and that witness
+// states the lead exactly. A second byte-equality here would assert the opposite of the first.
 
 fn witness_operator_policy_row_counts() -> Bool {
   let policy = operator_tailscale_acl_policy
@@ -39,11 +40,6 @@ fn witness_security_spine() -> Bool {
   operator_acl_security_spine_holds(policy: operator_tailscale_acl_policy)
 }
 
-fn witness_emit_matches_reference_fixture() -> Bool {
-  let read = Filesystem.Read(path: tailscale_acl_reference_fixture_path)
-  read.success && (expected_tailscale_acl_json() == read.content)
-}
-
 fn witness_dusk_serving_api_only() -> Bool {
   let wider = TailscaleAclPolicy {
     grants: operator_tailscale_acl_policy.grants.append(TailscaleGrant {
@@ -72,7 +68,6 @@ test fn tailscale_acl_witnesses() -> Bool {
     && witness_dashboard_cutover_ip_transient()
     && witness_ssh_principal_spine()
     && witness_security_spine()
-    && witness_emit_matches_reference_fixture()
     && witness_dashboard_tag_not_ci_in_acl_model()
     && witness_dusk_serving_api_only()
 }
