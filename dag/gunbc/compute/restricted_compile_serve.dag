@@ -64,7 +64,7 @@ import gunbc.compute.work_provider_local {
 }
 import gunbc.compute.restricted_compile_units {
   RestrictedCompileBundle, restricted_compile_bundle_root, restricted_compile_bundle_rustc, restricted_compile_bundle_cargo,
-  restricted_compile_bundle_manifest, restricted_compile_transfer_command, restricted_compile_unit_texts,
+  restricted_compile_bundle_manifest, restricted_compile_transfer_command, restricted_compile_transfer_seconds, restricted_compile_unit_texts,
   RestrictedCompileUnitsRendered, RestrictedCompileUnitsRefused, RestrictedCompileUnitText,
   restricted_compile_request_dir_member, restricted_compile_end_marker_variables, restricted_compile_slice_unit_name,
   restricted_compile_start_step_label, restricted_compile_start_step_names, restricted_compile_tree_receipt_member, restricted_compile_unit_temporary_roots,
@@ -911,7 +911,7 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
           match restricted_compile_attempt(
             records_root: restricted_compile_records_root(instance: instance) as NonEmptyStr,
             identity: identity as NonEmptyStr,
-            reserve: reference => compute_reserve(instance: instance, reference: reference, term: TermSeconds { seconds: match checked_int_to_nat(n: 3 * limits.command_seconds + limits.stop_seconds) { Present { value: n } => n  Absent => 0 } }, request: restricted_compile_reservation_request(host: instance.host_identity as HostIdentity)),
+            reserve: reference => compute_reserve(instance: instance, reference: reference, term: TermSeconds { seconds: match checked_int_to_nat(n: restricted_compile_transfer_seconds(limits: limits)) { Present { value: n } => n  Absent => 0 } }, request: restricted_compile_reservation_request(host: instance.host_identity as HostIdentity)),
           ) {
             RestrictedCompileAttemptUnopened { reason } => restricted_compile_cannot_serve(text: concat("no attempt was opened, so no reservation was taken: ", reason))
             RestrictedCompileAttemptOpened { ordinal, reference: _, reservation } =>
@@ -1073,9 +1073,11 @@ fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWo
   let made = compute_exec(program: env, workdir: scratch, args: ["mkdir", "-m", "0700", request_dir])
   let wrote_identity = Filesystem.Write(path: concat(request_dir, "/identity"), content: restricted_compile_identity_file_text(build_manifest_hex: build_manifest.hex as NonEmptyStr))
   let wrote_path = Filesystem.Write(path: concat(request_dir, "/path"), content: restricted_compile_path_file_text(entry: entry))
+  // A COMPILE REQUEST NAMES NO CLAIM: its claims file is empty, so root's claim line runs nothing.
+  let wrote_claims = Filesystem.Write(path: concat(request_dir, "/claims"), content: "")
   let wrote_receipt = Filesystem.Write(path: join([src, "/", restricted_compile_tree_receipt_member()], ""), content: restricted_compile_tree_receipt_text(commit_hex: git_object_id_wire_hex(oid: work.commit), build_manifest_hex: build_manifest.hex as NonEmptyStr))
   let wrote_list = Filesystem.Write(path: list_path, content: restricted_compile_member_list_text(members: members))
-  if !(match made { ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_identity.success || !wrote_path.success || !wrote_receipt.success || !wrote_list.success {
+  if !(match made { ComputeExecOk { stdout: _, stderr: _ } => true  _ => false }) || !wrote_identity.success || !wrote_path.success || !wrote_claims.success || !wrote_receipt.success || !wrote_list.success {
     restricted_compile_source_unprepared(identity: identity, subject: subject, op: op, detail: "the request files could not be written")
   } else {
     let create = argv_words(command: tar_create_from_list_fixed_metadata_command(archive: archive, from_directory: src, member_list: list_path, mode: restricted_compile_archive_mode as String))
