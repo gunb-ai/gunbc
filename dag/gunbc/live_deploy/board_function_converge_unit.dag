@@ -1,7 +1,6 @@
 module gunbc.live_deploy.board_function_converge_unit
 
 import std.types { List, NonEmptyStr, String }
-import std.algebra { list_map }
 import std.measure { ByteSize, byte_size, second, second_count }
 import product.host_identity { HostIdentity, host_identity_eq }
 import extdeps.systemd.unit_file {
@@ -17,9 +16,6 @@ import gunbc.executor_privileged_operation { gunbc_entry_run_argv }
 import gunbc.live_deploy.release_locus {
   ReleaseRevisionBinding, HelperLocus, helper_locus_dir, helper_locus_member_path,
   release_locus_tree_subdirs, approval_broker_helper_root_principal,
-}
-import gunbc.live_deploy.deploy_artifact_closure {
-  ArtifactReadSet, Declared, DeclaredRead, ReadKind, FileContent, TreeContent, declared_paths,
 }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 import gunbc.runner.runner_unit { runner_unit_template_name, runner_unit_dropin_path }
@@ -65,7 +61,7 @@ data board_function_converge_function: String = "board_function_converge_cli"
 // argv and the declaration cannot disagree about where the sources sit.
 fn board_function_converge_source_roots(revision: ReleaseRevisionBinding) -> List<String> {
   let locus = board_function_converge_locus()
-  list_map(xs: release_locus_tree_subdirs, f: sub => helper_locus_member_path(locus: locus, revision: revision, name: sub))
+  std.algebra.list_map(xs: release_locus_tree_subdirs, f: sub => helper_locus_member_path(locus: locus, revision: revision, name: sub))
 }
 
 // THE CONVERGE UNIT'S READ OF RECORD, declared in the unit's OWN module in the closure's own vocabulary
@@ -90,12 +86,12 @@ fn board_function_converge_source_roots(revision: ReleaseRevisionBinding) -> Lis
 // install's OWN authorities (helper_snapshot_executables, release_locus_tree_subdirs) in
 // gunbc.live_deploy.apply_legs helper_snapshot_owned_artifacts; agreement between the two sides is the
 // property the closure checks, and the controls keep it from being vacuous in either direction.
-fn board_function_converge_unit_read_set(revision: ReleaseRevisionBinding) -> ArtifactReadSet {
+fn board_function_converge_unit_read_set(revision: ReleaseRevisionBinding) -> gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet {
   let locus = board_function_converge_locus()
-  Declared {
+  gunbc.live_deploy.deploy_artifact_closure.Declared {
     reads: concat(
-      left: declared_paths(paths: [helper_locus_member_path(locus: locus, revision: revision, name: gunbc_release_bin_name)], kind: FileContent),
-      right: declared_paths(paths: board_function_converge_source_roots(revision: revision), kind: TreeContent),
+      left: gunbc.live_deploy.deploy_artifact_closure.declared_paths(paths: [helper_locus_member_path(locus: locus, revision: revision, name: gunbc_release_bin_name)], kind: gunbc.live_deploy.deploy_artifact_closure.FileContent),
+      right: gunbc.live_deploy.deploy_artifact_closure.declared_paths(paths: board_function_converge_source_roots(revision: revision), kind: gunbc.live_deploy.deploy_artifact_closure.TreeContent),
     ),
   }
 }
