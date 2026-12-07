@@ -2265,17 +2265,51 @@ data pinned_manifest_edge_digest: String = "fd434918ca778c96146d09251f511779f249
 
 data pinned_manifest_edge_count: Int = 7
 
+// The accepted EMPTY projection: zero edges digest the empty string, so `0 | e3b0c442...` is what "nothing
+// to fold" prints. It is a different verdict from a refusal, and the pair is kept deliberately: a fold that
+// answers "cannot answer" and "nothing to do" with the same row has lost a fact the caller needs.
+data pinned_empty_projection: String = "0|e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
 // The counterfactuals, in the order they run. `intact` is the twin and the gate.
-// The released arms only. `intact` is NOT in this list: it runs first, outside the fold, and its row is
-// the gate every released row hangs from -- a fold that swallowed the gate row into a list of rows and
-// then hunted for it is a place for the gate to be lost.
-data r2_probe_released_labels: List<String> = [
-  "validated_roots_released",
-  "namespaces_released",
-  "closure_declarations_released",
-  "modifier_channel_released",
-  "symbol_index_released"
+// WHICH CARRIER A PROBE EMPTIES, AS A TYPE. The selector used to be a String, and that was a live defect
+// rather than a style point: resolve_with_trees_released asked for "trees_released" while the released arms
+// knew only "validated_roots_released", and an unrecognised label fell through the `else` of every field
+// test -- which copies each field UNCHANGED. The leg therefore ran the INTACT context and printed a row
+// wearing a counterfactual's name, and nothing in the program could tell. Under a sum type the behaviour
+// selector is an identifier checked where the type is declared, every arm is written out at the match, and
+// there is no branch that means "leave it as production built it" except the one named ContextIntact, which
+// a leg must ask for by name. What remains a String is only the PRINT FIELD NAME, which selects nothing.
+type R2CarrierRelease
+  = ContextIntact
+  | ValidatedRootsReleased
+  | NamespacesReleased
+  | ClosureDeclarationsReleased
+  | ModifierChannelReleased
+  | SymbolIndexReleased
+
+// The released arms only. `ContextIntact` is NOT in this list: the intact row runs first, outside the fold,
+// and it is the gate every released row hangs from -- a fold that swallowed the gate row into a list of rows
+// and then hunted for it is a place for the gate to be lost.
+data r2_context_releases: List<R2CarrierRelease> = [
+  ValidatedRootsReleased,
+  NamespacesReleased,
+  ClosureDeclarationsReleased,
+  ModifierChannelReleased,
+  SymbolIndexReleased
 ]
+
+// The print name for a release. Display only: it selects no behaviour, so a leg that misspells it prints a
+// mislabelled row, and a leg that misspells a RELEASE no longer compiles.
+fn r2_release_label(arm: R2CarrierRelease) -> String {
+  match arm {
+    ContextIntact => "intact"
+    ValidatedRootsReleased => "validated_roots_released"
+    NamespacesReleased => "namespaces_released"
+    ClosureDeclarationsReleased => "closure_declarations_released"
+    ModifierChannelReleased => "modifier_channel_released"
+    SymbolIndexReleased => "symbol_index_released"
+  }
+}
 
 type R2Population {
   importers: List<v2.lens.module_graph.ModuleDeclarationFact>,
@@ -2350,57 +2384,99 @@ fn pool_with_context(
   }
 }
 
-// ONE FIELD EMPTIED, every other field left exactly as production built it. Explicit copies again: a
-// ResolutionContext that grows a field must fail here rather than leave a probe claiming to release
+// ONE FIELD EMPTIED, every other field copied explicitly, and ONE ARM PER RELEASE: the field a release
+// names is the only field that arm changes, so a release cannot become "intact" by falling off the end, and
+// a ResolutionContext that grows a field must fail HERE rather than leave a probe claiming to release
 // something it kept.
+//
+// WHAT THESE ARMS ARE AND ARE NOT. Each empties ONE field of the production context over the located
+// population; none of them removes every trace of the other modules' syntax from what the resolve can read.
+// `closure_declarations` in the Absent arm is REBUILT on demand from the retained located roots
+// (v2.compiler.name_resolve closure_declarations_demand), a namespace entry holds the admitted subject
+// roots, the context's SymbolIndex holds Nodes, and resolve reads roots.by_name on the membership path
+// (v2.compiler.name_resolve subject_member_kind_channel). So a row below that reproduces the pinned
+// projection after emptying one field is an OBSERVATION about that field's substitution, not proof that the
+// fold does not read it -- "is this carrier read at all?" is a static consumer-trace question, answered by
+// reading the call sites, and it is not what these rows answer.
 fn released_context(
-  probe: String,
+  arm: R2CarrierRelease,
   ctx: v2.compiler.name_resolve.ResolutionContext
 ) -> v2.compiler.name_resolve.ResolutionContext {
-  let validated_after = if probe == "validated_roots_released" {
-    v2.compiler.name_resolve.ValidatedModuleRoots {
-      roots: std.algebra.Empty,
-      by_name: std.algebra.empty_map(),
-      test_code: ctx.roots.test_code,
-      blocked_members: std.algebra.Empty
-    }
-  } else {
-    ctx.roots
-  }
   // Typed explicitly: `std.algebra.empty_map()` alone leaves the key and value types unresolved, and an
   // empty map whose key type is inferred from the wrong side would silently release the wrong carrier.
   let empty_namespaces: Map<v2.std.qualified_name.QualifiedName, v2.compiler.name_resolve.NamespaceProviderEntry> = std.algebra.empty_map()
-  let namespaces_after = if probe == "namespaces_released" {
-    empty_namespaces
-  } else {
-    ctx.namespaces
-  }
-  let closure_after = if probe == "closure_declarations_released" {
-    std.optional.Absent {}
-  } else {
-    ctx.closure_declarations
-  }
-  let modifier_after = if probe == "modifier_channel_released" {
-    v2.compiler.body_lowering_fold.type_declaration_modifiers_covering_no_modules()
-  } else {
-    ctx.type_declaration_modifiers
-  }
-  let symbol_index_after = if probe == "symbol_index_released" {
-    v2.std.symbol_index.empty_symbol_index()
-  } else {
-    ctx.symbol_index
-  }
-  v2.compiler.name_resolve.ResolutionContext {
-    lm: ctx.lm,
-    roots: validated_after,
-    symbol_index: symbol_index_after,
-    index: ctx.index,
-    active_roots: ctx.active_roots,
-    policy: ctx.policy,
-    namespaces: namespaces_after,
-    namespaces_built: ctx.namespaces_built,
-    closure_declarations: closure_after,
-    type_declaration_modifiers: modifier_after
+  match arm {
+    ContextIntact => ctx
+    ValidatedRootsReleased =>
+      v2.compiler.name_resolve.ResolutionContext {
+        lm: ctx.lm,
+        roots: v2.compiler.name_resolve.ValidatedModuleRoots {
+          roots: std.algebra.Empty,
+          by_name: std.algebra.empty_map(),
+          test_code: ctx.roots.test_code,
+          blocked_members: std.algebra.Empty
+        },
+        symbol_index: ctx.symbol_index,
+        index: ctx.index,
+        active_roots: ctx.active_roots,
+        policy: ctx.policy,
+        namespaces: ctx.namespaces,
+        namespaces_built: ctx.namespaces_built,
+        closure_declarations: ctx.closure_declarations,
+        type_declaration_modifiers: ctx.type_declaration_modifiers
+      }
+    NamespacesReleased =>
+      v2.compiler.name_resolve.ResolutionContext {
+        lm: ctx.lm,
+        roots: ctx.roots,
+        symbol_index: ctx.symbol_index,
+        index: ctx.index,
+        active_roots: ctx.active_roots,
+        policy: ctx.policy,
+        namespaces: empty_namespaces,
+        namespaces_built: ctx.namespaces_built,
+        closure_declarations: ctx.closure_declarations,
+        type_declaration_modifiers: ctx.type_declaration_modifiers
+      }
+    ClosureDeclarationsReleased =>
+      v2.compiler.name_resolve.ResolutionContext {
+        lm: ctx.lm,
+        roots: ctx.roots,
+        symbol_index: ctx.symbol_index,
+        index: ctx.index,
+        active_roots: ctx.active_roots,
+        policy: ctx.policy,
+        namespaces: ctx.namespaces,
+        namespaces_built: ctx.namespaces_built,
+        closure_declarations: std.optional.Absent {},
+        type_declaration_modifiers: ctx.type_declaration_modifiers
+      }
+    ModifierChannelReleased =>
+      v2.compiler.name_resolve.ResolutionContext {
+        lm: ctx.lm,
+        roots: ctx.roots,
+        symbol_index: ctx.symbol_index,
+        index: ctx.index,
+        active_roots: ctx.active_roots,
+        policy: ctx.policy,
+        namespaces: ctx.namespaces,
+        namespaces_built: ctx.namespaces_built,
+        closure_declarations: ctx.closure_declarations,
+        type_declaration_modifiers: v2.compiler.body_lowering_fold.type_declaration_modifiers_covering_no_modules()
+      }
+    SymbolIndexReleased =>
+      v2.compiler.name_resolve.ResolutionContext {
+        lm: ctx.lm,
+        roots: ctx.roots,
+        symbol_index: v2.std.symbol_index.empty_symbol_index(),
+        index: ctx.index,
+        active_roots: ctx.active_roots,
+        policy: ctx.policy,
+        namespaces: ctx.namespaces,
+        namespaces_built: ctx.namespaces_built,
+        closure_declarations: ctx.closure_declarations,
+        type_declaration_modifiers: ctx.type_declaration_modifiers
+      }
   }
 }
 
@@ -2409,13 +2485,15 @@ fn released_context(
 // as refused -- from B1 on, a resolve that cannot answer names the unreadable root instead of returning
 // zero edges, so "the carrier was needed" and "there were no edges" cannot be confused.
 fn r2_probe(
-  label: String,
+  field: String,
+  arm: R2CarrierRelease,
   roots: List<String>,
   facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
   pool: v2.lens.module_graph.ReferenceDerivedPool,
   ctx: v2.compiler.name_resolve.ResolutionContext
 ) -> String {
-  let probed_pool = pool_with_context(pool: pool, ctx: released_context(probe: label, ctx: ctx))
+  let label = field
+  let probed_pool = pool_with_context(pool: pool, ctx: released_context(arm: arm, ctx: ctx))
   let fold = fold_with_pool(roots: roots, facts: facts, pool: probed_pool)
   match fold {
     v2.std.diagnostic.Rejected { diagnostics: d } => {
@@ -2451,7 +2529,12 @@ fn r2_context_of(
 // LEG (a). The split the on-record prediction names, at the population the fold resolves over: the
 // retained syntax (pool.trees keys and the nodes behind the located roots) versus the keyed declaration
 // index (SymbolIndex.entries and its sibling channels), plus the same rows for the retained context.
-// VmHWM is stepped at every checkpoint, so growth attributes to a named carrier rather than to the run.
+// VmHWM is stepped at every checkpoint. READ WHAT THAT DOES AND DOES NOT SAY: each row is the process
+// high-water AT that point, and a difference between two consecutive checkpoints is NOT an upper bound on
+// what the stage between them retains -- a transient cost (a parse that is released before the next
+// checkpoint) and a retained one (a map that is kept) look identical in that column. The checkpoint rows
+// name a stage worth investigating next; they do not attribute memory to a named carrier, and the split
+// this leg actually reports is the structural one printed beside them (keys, entries, nodes).
 // The leg REFUSES unless the population reproduces the pinned edge projection.
 fn retained_nodes_split() -> std.process.ProcessExit {
   match r2_population() {
@@ -2537,7 +2620,8 @@ fn context_forced_arms() -> std.process.ProcessExit {
           // THE GATE RUNS FIRST AND OUTSIDE THE FOLD, and nothing below it executes unless it reproduces
           // the pinned projection.
           let intact_row = r2_probe(
-            label: "intact",
+field: "intact",
+            arm: ContextIntact,
             roots: manifest_importer_roots,
             facts: pop.importers,
             pool: pool,
@@ -2551,13 +2635,14 @@ fn context_forced_arms() -> std.process.ProcessExit {
             std.process.exit_failure(reason: "rdpr: the intact probe did not reproduce edges=7 / fd434918ca; no released-field row is readable")
           } else {
             let rows = std.algebra.fold_list(
-              xs: r2_probe_released_labels,
+              xs: r2_context_releases,
               empty: [],
-              cons: fn(acc, label) {
+              cons: fn(acc, arm) {
                 std.algebra.list_snoc_item(
                   xs: acc,
                   item: r2_probe(
-                    label: label,
+                    field: r2_release_label(arm: arm),
+                    arm: arm,
                     roots: manifest_importer_roots,
                     facts: pop.importers,
                     pool: pool,
@@ -2578,12 +2663,22 @@ fn context_forced_arms() -> std.process.ProcessExit {
   }
 }
 
-// LEG (c). The counterfactual that decides R2's question, standing alone: with validated module roots
-// emptied the fold's resolve sees NO other module's syntax -- only the importer's own located tree, the
-// keyed index and the import map. If it prints the pinned digest, edges need no population syntax and
-// the smallest residency change is the one the node asks for; if it refuses, the fold needs the
-// population trees and the question becomes what to precompute instead. Both rows are legitimate
-// results, so this leg reports rather than gates; the gate lives in the intact rows above.
+// LEG (c). One substitution, standing alone: the importer's resolve runs over a context whose VALIDATED
+// ROOTS and `by_name` have been emptied -- one arm of `released_context`, named by a typed R2CarrierRelease
+// rather than by a label string, because the label form of this leg asked for a carrier name the released
+// arms did not know and silently ran the INTACT context while printing a counterfactual's row.
+//
+// WHAT THE ROW IS AND IS NOT. It is the projection the fold produces with that ONE field substituted:
+// edges and digest if it accepts, the refusal's reason lexemes if it does not. It is NOT a demonstration
+// that the resolve reads no other module's syntax: it does not remove every trace of the other modules
+// from what the resolver can consult. `closure_declarations` in its Absent arm is REBUILT from the retained
+// located roots (v2.compiler.name_resolve closure_declarations_demand), a namespace entry holds the
+// admitted subject roots, the context's SymbolIndex holds Nodes, and resolve reaches roots.by_name on the
+// membership path (v2.compiler.name_resolve subject_member_kind_channel). So "an accepted digest here says
+// edges need no population syntax" is not established by this row, and neither is the reverse: whether a
+// carrier is READ at all is a static consumer-trace question, answered at the call sites, and this leg
+// answers nothing else. Both rows are legitimate results, so this leg reports rather than gates; the gate
+// lives in the intact rows above.
 fn resolve_with_trees_released() -> std.process.ProcessExit {
   match r2_population() {
     v2.std.diagnostic.Rejected { diagnostics: d } => {
@@ -2606,13 +2701,14 @@ fn resolve_with_trees_released() -> std.process.ProcessExit {
         }
         v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
           let row = r2_probe(
-            label: "trees_released",
+field: "trees_released",
+            arm: ValidatedRootsReleased,
             roots: manifest_importer_roots,
             facts: pop.importers,
             pool: pool,
             ctx: ctx
           )
-          let _row_line = mark(field: "r2_trees_released_row", value: row)
+          let _row_line = mark(field: "r2_validated_roots_released_row", value: row)
           std.process.ExitSuccess
         }
       }
@@ -2644,7 +2740,8 @@ fn resolve_with_intact_context() -> std.process.ProcessExit {
         }
         v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
           let row = r2_probe(
-            label: "intact_twin",
+field: "intact_twin",
+            arm: ContextIntact,
             roots: manifest_importer_roots,
             facts: pop.importers,
             pool: pool,
@@ -2682,14 +2779,36 @@ fn resolve_with_intact_context() -> std.process.ProcessExit {
 //     twin of discovery_refusal_names_provider: fewer than seven edges or a refusal is the pass, and the
 //     intact row above is its accepted twin. `excluded_items` is printed so a filter that excluded
 //     nothing cannot masquerade as a pass.
-data r2_pool_probe_labels: List<String> = [
-  "accepted_zero",
-  "pool_trees_released",
-  "pool_index_released",
-  "pool_roster_released",
-  "pool_qn_by_path_released",
-  "pool_all_carriers_released"
+// The pool mutants, as a TYPE for the same reason as R2CarrierRelease: the behaviour a mutant performs
+// must be an identifier the compiler can check, not a string whose unrecognised value silently means "leave
+// the carrier in place". What stays a String is only the print field name and the expectation text.
+type R2PoolRelease
+  = AcceptedZeroFacts
+  | PoolTreesReleased
+  | PoolIndexReleased
+  | PoolRosterReleased
+  | PoolQnByPathReleased
+  | PoolAllCarriersReleased
+
+data r2_pool_releases: List<R2PoolRelease> = [
+  AcceptedZeroFacts,
+  PoolTreesReleased,
+  PoolIndexReleased,
+  PoolRosterReleased,
+  PoolQnByPathReleased,
+  PoolAllCarriersReleased
 ]
+
+fn r2_pool_release_label(arm: R2PoolRelease) -> String {
+  match arm {
+    AcceptedZeroFacts => "accepted_zero"
+    PoolTreesReleased => "pool_trees_released"
+    PoolIndexReleased => "pool_index_released"
+    PoolRosterReleased => "pool_roster_released"
+    PoolQnByPathReleased => "pool_qn_by_path_released"
+    PoolAllCarriersReleased => "pool_all_carriers_released"
+  }
+}
 
 data r2_provider_relative_path: String = "dag/test/fixture/reference_derived_graph/provider.dag"
 
@@ -2704,33 +2823,54 @@ fn r2_empty_path_qn_map() -> Map<String, v2.std.qualified_name.QualifiedName> {
 // One POOL carrier emptied, everything else copied explicitly -- the same discipline as released_context,
 // so a ReferenceDerivedPool that grows a field stops this file compiling instead of quietly keeping the
 // field a probe claims to release.
-fn pool_releasing(what: String, pool: v2.lens.module_graph.ReferenceDerivedPool) -> v2.lens.module_graph.ReferenceDerivedPool {
-  let trees_after = if what == "pool_trees_released" || what == "pool_all_carriers_released" {
-    r2_empty_path_node_map()
-  } else {
-    pool.trees
-  }
-  let index_after = if what == "pool_index_released" || what == "pool_all_carriers_released" {
-    v2.std.symbol_index.empty_symbol_index()
-  } else {
-    pool.index
-  }
-  let roster_after = if what == "pool_roster_released" || what == "pool_all_carriers_released" {
-    std.algebra.Empty
-  } else {
-    pool.roster
-  }
-  let qn_after = if what == "pool_qn_by_path_released" || what == "pool_all_carriers_released" {
-    r2_empty_path_qn_map()
-  } else {
-    pool.qn_by_path
-  }
-  v2.lens.module_graph.ReferenceDerivedPool {
-    index: index_after,
-    trees: trees_after,
-    roster: roster_after,
-    qn_by_path: qn_after,
-    context: pool.context
+fn pool_releasing(
+  arm: R2PoolRelease,
+  pool: v2.lens.module_graph.ReferenceDerivedPool
+) -> v2.lens.module_graph.ReferenceDerivedPool {
+  match arm {
+    // Handed the facts to fold, mutating nothing: this arm exists so "the fold is not reading the facts it
+    // is handed" is a row with a mutant of its own rather than an absence.
+    AcceptedZeroFacts => pool
+    PoolTreesReleased =>
+      v2.lens.module_graph.ReferenceDerivedPool {
+        index: pool.index,
+        trees: r2_empty_path_node_map(),
+        roster: pool.roster,
+        qn_by_path: pool.qn_by_path,
+        context: pool.context
+      }
+    PoolIndexReleased =>
+      v2.lens.module_graph.ReferenceDerivedPool {
+        index: v2.std.symbol_index.empty_symbol_index(),
+        trees: pool.trees,
+        roster: pool.roster,
+        qn_by_path: pool.qn_by_path,
+        context: pool.context
+      }
+    PoolRosterReleased =>
+      v2.lens.module_graph.ReferenceDerivedPool {
+        index: pool.index,
+        trees: pool.trees,
+        roster: std.algebra.Empty,
+        qn_by_path: pool.qn_by_path,
+        context: pool.context
+      }
+    PoolQnByPathReleased =>
+      v2.lens.module_graph.ReferenceDerivedPool {
+        index: pool.index,
+        trees: pool.trees,
+        roster: pool.roster,
+        qn_by_path: r2_empty_path_qn_map(),
+        context: pool.context
+      }
+    PoolAllCarriersReleased =>
+      v2.lens.module_graph.ReferenceDerivedPool {
+        index: v2.std.symbol_index.empty_symbol_index(),
+        trees: r2_empty_path_node_map(),
+        roster: std.algebra.Empty,
+        qn_by_path: r2_empty_path_qn_map(),
+        context: pool.context
+      }
   }
 }
 
@@ -2760,32 +2900,74 @@ fn consumers_only_population() -> v2.std.diagnostic.Outcome<ConsumersOnlyPopulat
   match r2_population() {
     v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: "r2_consumers_only_population", diagnostics: d)
     v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } =>
-      v2.std.diagnostic.outcome_accepted(
-        value: ConsumersOnlyPopulation {
-          importers: filter(
-            xs: pop.importers,
-            predicate: fn(fact) {
-              fact.path != r2_provider_path()
-            }
-          ),
-          items: filter(
-            xs: pop.items,
-            predicate: fn(item) {
-              item.path != r2_provider_path()
-            }
+      match r2_reduced_from(pop: pop, stage: "r2_reduced_from_full") {
+        v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: "r2_reduced_from_full", diagnostics: d)
+        v2.std.diagnostic.Accepted { value: reduced, diagnostics: _ } =>
+          v2.std.diagnostic.outcome_accepted(
+            value: ConsumersOnlyPopulation { importers: reduced.importers, items: reduced.items }
           )
+      }
+  }
+}
+
+// THE ONE REDUCER. Filters the provider out of a population that was ALREADY located, prints the three
+// sizes, and refuses unless the exclusion removed exactly one located root and one importer fact. Both the
+// membership pair and the resolver-door pair go through here, so "provider absent" means the same operation
+// in both, and neither pays for a second locate to say it.
+fn r2_reduced_from(
+  pop: R2Population,
+  stage: String
+) -> v2.std.diagnostic.Outcome<R2Population> {
+  let reduced = R2Population {
+    importers: filter(
+      xs: pop.importers,
+      predicate: fn(fact) {
+        fact.path != r2_provider_path()
+      }
+    ),
+    items: filter(
+      xs: pop.items,
+      predicate: fn(item) {
+        item.path != r2_provider_path()
+      }
+    )
+  }
+  let excluded_items = std.algebra.length(xs: pop.items) - std.algebra.length(xs: reduced.items)
+  let excluded_facts = std.algebra.length(xs: pop.importers) - std.algebra.length(xs: reduced.importers)
+  let _full_line = mark(field: "r2_reduced_full_size", value: to_string(value: std.algebra.length(xs: pop.items)))
+  let _reduced_line = mark(field: "r2_reduced_size", value: to_string(value: std.algebra.length(xs: reduced.items)))
+  let _excluded_line = mark(
+    field: "r2_reduced_excluded_count",
+    value: concat(concat(concat(to_string(value: excluded_items), " items / "), to_string(value: excluded_facts)), " facts")
+  )
+  if excluded_items != 1 || excluded_facts != 1 {
+    refused(
+      stage: stage,
+      diagnostics: v2.std.diagnostic.diagnostics_singleton(
+        d: v2.std.diagnostic.Diagnostic {
+          reason: ^r2_provider_exclusion_not_exactly_one,
+          at: v2.std.diagnostic.Textual { file: ^r2_provider_exclusion_not_exactly_one, extent: v2.std.diagnostic.WholeFile },
+          correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
         }
       )
+    )
+  } else {
+    v2.std.diagnostic.outcome_accepted(value: reduced)
   }
 }
 
 // THE DECISIVE PAIR, as its own leg so the pool-carrier control stays pure. With the provider dropped from
-// the located population, B1's fail-closed arm must make the fold REFUSE; that refusal is what makes the
-// release rows meaningful. Each release row is compared against the intact row IN THE SAME PROCESS over the
-// SAME pool: a release that turns the refusal into an accepted projection shows the carrier is load-bearing
-// for the fail-closed path (its membership must survive any residency change); a release that leaves the
-// refusal shows this consumer's fail-closed path does not read that carrier. The leg REFUSES when the intact
-// row does not refuse -- a pair whose control does not fail is vacuous, and I do not publish vacuous pairs.
+// the located population, B1's fail-closed arm must make the fold REFUSE; the intact refusal is the control
+// and the released rows are the observations. Each released row is compared against the intact row IN THE
+// SAME PROCESS over the SAME pool, and the comparison is on the VERDICT ONLY: an intact refusal plus
+// released refusals says the substitutions did not turn the refusal into a projection, which is the
+// membership fact this pair is about. It does NOT say the three refusals are the same refusal -- the rows
+// print the reason lexemes of the fold's head diagnostic, and equal lexemes are not equal missing identities
+// (three refusals naming the same class can name three different unreadable roots). A release that turns the
+// refusal into an accepted projection names the substituted carrier as load-bearing for the fail-closed
+// path, and the leg reports that as its verdict rather than passing it off as a clean result. The leg
+// REFUSES when the intact row does not refuse: a pair whose control does not fail is vacuous, and I do not
+// publish vacuous pairs.
 fn fail_closed_membership_pair() -> std.process.ProcessExit {
   match consumers_only_population() {
     v2.std.diagnostic.Rejected { diagnostics: d } => {
@@ -2808,21 +2990,24 @@ fn fail_closed_membership_pair() -> std.process.ProcessExit {
         }
         v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
           let intact = r2_probe(
-            label: "consumers_only_intact",
+field: "consumers_only_intact",
+            arm: ContextIntact,
             roots: manifest_importer_roots,
             facts: pop.importers,
             pool: pool,
             ctx: ctx
           )
           let nb = r2_probe(
-            label: "validated_roots_released",
+field: "validated_roots_released",
+            arm: ValidatedRootsReleased,
             roots: manifest_importer_roots,
             facts: pop.importers,
             pool: pool,
             ctx: ctx
           )
           let ns = r2_probe(
-            label: "namespaces_released",
+field: "namespaces_released",
+            arm: NamespacesReleased,
             roots: manifest_importer_roots,
             facts: pop.importers,
             pool: pool,
@@ -2885,11 +3070,16 @@ fn r2_resolved_row<A>(o: v2.std.diagnostic.Outcome<A>) -> String {
 //   provider present + released accepted   -> the resolve does not read the population's trees on the
 //                                             success path (corroborates the intact fold rows one level down)
 //   provider absent + intact refused       -> the fail-closed refusal is the resolver's, not the fold's
-//   provider absent + released refused     -> expected; the interesting part is whether the REASON still
-//                                             names the provider module (then population MEMBERSHIP, i.e. the
-//                                             keys, is what carries the refusal) or names something else
-//                                             (then the release changed the resolve's semantics and the tree
-//                                             VALUES are consulted on the refusal path too)
+//   provider absent + released refused     -> expected. The rows print VERDICTS AND REASON STRINGS ONLY:
+//                                             two rows printing the same lexeme (e.g.
+//                                             resolve_reason_unbound_symbol) are two refusals that render
+//                                             alike, NOT evidence that they are the same refusal or that
+//                                             they name the same missing identity. What the pair does
+//                                             establish is the split of verdicts across the four cells and
+//                                             that a refusal at the resolver's own door is the resolver's,
+//                                             naming its own reason -- which the fold, on the path above it,
+//                                             discards (this is the P3 row: the fold's own refusal carried
+//                                             only its class, never this lexeme).
 fn resolve_cause_pair() -> std.process.ProcessExit {
   let subject_path = "dag/test/fixture/reference_derived_graph/consumer_body_value.dag"
   match r2_population() {
@@ -2899,7 +3089,13 @@ fn resolve_cause_pair() -> std.process.ProcessExit {
       std.process.exit_failure(reason: "rdpr: the full population refused")
     }
     v2.std.diagnostic.Accepted { value: full, diagnostics: _ } =>
-      match consumers_only_population() {
+      // ONE locate, not two. The reduced case is DERIVED BY FILTERING the population located just above:
+      // this leg used to call r2_population() a second time for it, which paid for the whole locate twice and
+      // left the two cells of the pair measured over two separate productions that could have drifted apart
+      // between the calls with no row showing it. r2_reduced_from prints full_size / reduced_size /
+      // excluded_count and refuses unless the exclusion removed exactly the provider -- a filter that
+      // excluded nothing is the same case twice wearing a different name, not a reduced case.
+      match r2_reduced_from(pop: full, stage: "r2_reduced_from_full") {
         v2.std.diagnostic.Rejected { diagnostics: d } => {
           let _stage_line = mark(field: "refused_stage", value: "r2_consumers_only_population")
           let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
@@ -2942,7 +3138,7 @@ fn resolve_cause_pair() -> std.process.ProcessExit {
                           )
                           let _a_line = mark(field: "r2_resolve_provider_present_intact", value: a_row)
                           let b_ctx = v2.std.diagnostic.outcome_accepted(
-                            value: released_context(probe: "validated_roots_released", ctx: full_ctx)
+                            value: released_context(arm: ValidatedRootsReleased, ctx: full_ctx)
                           )
                           let b_row = r2_resolved_row(
                             o: v2.compiler.name_resolve.resolve_in_context(context: b_ctx, admission: admission).resolved
@@ -2956,7 +3152,7 @@ fn resolve_cause_pair() -> std.process.ProcessExit {
                           )
                           let _c_line = mark(field: "r2_resolve_provider_absent_intact", value: c_row)
                           let d_ctx = v2.std.diagnostic.outcome_accepted(
-                            value: released_context(probe: "validated_roots_released", ctx: reduced_ctx)
+                            value: released_context(arm: ValidatedRootsReleased, ctx: reduced_ctx)
                           )
                           let d_row = r2_resolved_row(
                             o: v2.compiler.name_resolve.resolve_in_context(context: d_ctx, admission: admission).resolved
@@ -2987,21 +3183,35 @@ fn resolve_cause_pair() -> std.process.ProcessExit {
   }
 }
 
-fn pool_probe_expectation(label: String) -> String {
-  if label == "accepted_zero" {
-    "expected=accepted_0"
-  } else {
-    if label == "pool_all_carriers_released" {
-      "expected=not_7"
-    } else {
-      if label == "provider_absent_from_pool" {
-        "expected=not_7_or_refused"
-      } else {
-        "expected=informative"
-      }
-    }
+// What each arm was DESIGNED to distinguish, printed beside the row. Three of these are ENFORCED (the leg
+// refuses unless they hold) because their failure means the whole control is measuring nothing; the single
+// pool-carrier releases are informative rows, since their outcome is the observation the residency question
+// is about and stipulating it would be reading a conclusion into the instrument.
+fn pool_probe_expectation(arm: R2PoolRelease) -> String {
+  match arm {
+    AcceptedZeroFacts => "enforced=accepted_0_empty_digest"
+    PoolTreesReleased => "informative"
+    PoolIndexReleased => "informative"
+    PoolRosterReleased => "informative"
+    PoolQnByPathReleased => "informative"
+    PoolAllCarriersReleased => "enforced=not_intact"
   }
 }
+
+// The three stipulations the leg holds itself to, plus the provider-removal arm's own.
+type R2ProbeAccumulation {
+  rows: List<String>,
+  violations: List<String>
+}
+
+fn r2_enforce(satisfied: Bool, stipulation: String, into: List<String>) -> List<String> {
+  if satisfied {
+    into
+  } else {
+    std.algebra.list_snoc_item(xs: into, item: stipulation)
+  }
+}
+
 
 // THE CONTROL LEG. One locate, one pool, then the rows. The intact row still gates: if it drifts, nothing
 // below it means anything.
@@ -3029,53 +3239,107 @@ fn pool_carrier_forced_arms() -> std.process.ProcessExit {
         let _drift_line = mark(field: "refused_stage", value: "r2_control_intact_drift")
         std.process.exit_failure(reason: "rdpr: the intact control did not reproduce edges=7 / fd434918ca")
       } else {
-        let _rows = std.algebra.fold_list(
-          xs: r2_pool_probe_labels,
-          empty: [],
-          cons: fn(acc, label) {
-            let facts_for_probe = if label == "accepted_zero" { [] } else { pop.importers }
-            let pool_for_probe = pool_releasing(what: label, pool: pool)
+        // THE MUTANT ARMS. Enforced, not merely printed: a control that states what it expected and
+        // continues whatever happened is a control in name only, and this leg's whole job is to show the fold
+        // is wired to the carriers it claims to probe.
+        let probes = std.algebra.fold_list(
+          xs: r2_pool_releases,
+          empty: R2ProbeAccumulation { rows: [], violations: [] },
+          cons: fn(acc, arm) {
+            let facts_for_probe = match arm {
+              AcceptedZeroFacts => []
+              _ => pop.importers
+            }
             let row = row_from_fold(fold_with_pool(
               roots: manifest_importer_roots,
               facts: facts_for_probe,
-              pool: pool_for_probe
+              pool: pool_releasing(arm: arm, pool: pool)
             ))
+            let label = r2_pool_release_label(arm: arm)
             let _row_line = mark(
               field: concat("r2_control_", label),
-              value: concat(concat(pool_probe_expectation(label: label), " observed="), row)
+              value: concat(concat(pool_probe_expectation(arm: arm), " observed="), row)
             )
             let _peak = mark_peak(stage: concat("r2_control_", label))
-            std.algebra.list_snoc_item(xs: acc, item: row)
+            let violations_with_this = match arm {
+              AcceptedZeroFacts =>
+                r2_enforce(
+                  satisfied: row == pinned_empty_projection,
+                  stipulation: "folding NO importer facts must give the accepted empty projection (0 | e3b0c442...): a row still printing seven edges means the fold is not reading the facts it is handed, and every 'release changed nothing' row in this file would be a measurement of nothing",
+                  into: acc.violations
+                )
+              PoolAllCarriersReleased =>
+                r2_enforce(
+                  satisfied: row != expected_intact,
+                  stipulation: "emptying EVERY pool carrier must not reproduce the intact projection (7 | fd434918ca): if it does, no released-field row in this file is a measurement of anything",
+                  into: acc.violations
+                )
+              _ => acc.violations
+            }
+            R2ProbeAccumulation {
+              rows: std.algebra.list_snoc_item(xs: acc.rows, item: row),
+              violations: violations_with_this
+            }
           }
         )
-        // The provider-absent row: the pool is REBUILT from the located items minus the provider, because
-        // `trees` cannot be pruned by value at runtime. excluded_items is printed so a filter that
-        // excluded nothing cannot be read as a pass.
-        let items_without_provider = filter(
-          xs: pop.items,
-          predicate: fn(item) { item.path != r2_provider_relative_path }
+        // THE POOL-WIRING CONTROL: the provider removed from the POPULATION the fold runs over -- from the
+        // located items AND from the importer facts. This is the pool-level twin of
+        // discovery_refusal_names_provider: discovery succeeds, one module is taken out of what the fold is
+        // given, and the fold must REFUSE rather than quietly project fewer edges. It used to fold
+        // `pop.importers` unchanged over the reduced population, which meant the refusal it printed was the
+        // PROVIDER'S OWN absence as an importer -- a different question, and one that let the consumers'
+        // unattributable mentions go untested. The provider is no longer an importer here, so the refusal can
+        // only be the consumers' references to a module the population cannot answer.
+        //
+        // r2_reduced_from is the same reducer the membership pair and the resolver-door pair use: it prints
+        // full_size / reduced_size / excluded_count and refuses unless exactly one located root and one
+        // importer fact were removed -- a filter that excluded nothing is not a reduced case.
+        let reduced_violations0 = match r2_reduced_from(pop: pop, stage: "r2_control_provider_reduced") {
+          v2.std.diagnostic.Rejected { diagnostics: d } =>
+            std.algebra.list_snoc_item(
+              xs: probes.violations,
+              item: concat(
+                "the provider removal did not produce a reduced population: ",
+                v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)
+              )
+            )
+          v2.std.diagnostic.Accepted { value: reduced, diagnostics: _ } => {
+            let provider_pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: reduced.items)
+            let _provider_pool_peak = mark_peak(stage: "r2_control_provider_pool")
+            let provider_absent_row = row_from_fold(fold_with_pool(
+              roots: manifest_importer_roots,
+              facts: reduced.importers,
+              pool: provider_pool
+            ))
+            let _pa_line = mark(
+              field: "r2_control_provider_removed_from_population",
+              value: concat("enforced=refused observed=", provider_absent_row)
+            )
+            let _pa_peak = mark_peak(stage: "r2_control_provider_absent")
+            r2_enforce(
+              satisfied: string_contains(s: provider_absent_row, pattern: "refused:"),
+              stipulation: "with the provider removed from the population the fold folds over, the fold must REFUSE: an accepted projection (fewer edges, or seven) means a reference whose owner is gone projected nothing instead of refusing -- the fail-open this node exists to close",
+              into: probes.violations
+            )
+          }
+        }
+        let _violation_count_line = mark(
+          field: "r2_control_violations",
+          value: to_string(value: std.algebra.length(xs: reduced_violations0))
         )
-        let _excluded_line = mark(
-          field: "r2_control_provider_absent_excluded_items",
-          value: concat(
-            to_string(value: std.algebra.length(xs: pop.items) - std.algebra.length(xs: items_without_provider)),
-            ""
+        if std.algebra.length(xs: reduced_violations0) == 0 {
+          std.process.ExitSuccess
+        } else {
+          let _violation_lines = std.algebra.fold_list(
+            xs: reduced_violations0,
+            empty: true,
+            cons: fn(acc, violation) {
+              mark(field: "r2_control_violation", value: violation)
+            }
           )
-        )
-        let provider_absent_pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(
-          items: items_without_provider
-        )
-        let provider_absent_row = row_from_fold(fold_with_pool(
-          roots: manifest_importer_roots,
-          facts: pop.importers,
-          pool: provider_absent_pool
-        ))
-        let _pa_line = mark(
-          field: "r2_control_provider_absent_from_pool",
-          value: concat(concat(pool_probe_expectation(label: "provider_absent_from_pool"), " observed="), provider_absent_row)
-        )
-        let _pa_peak = mark_peak(stage: "r2_control_provider_absent")
-        std.process.ExitSuccess
+          let _stage_line = mark(field: "refused_stage", value: "r2_control_wiring")
+          std.process.exit_failure(reason: "rdpr: a pool-wiring control did not hold; see the r2_control_violation rows")
+        }
       }
     }
   }
