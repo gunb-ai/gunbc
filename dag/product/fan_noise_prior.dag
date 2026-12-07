@@ -14,6 +14,9 @@ import extdeps.fans.types {
   fan_sound_pressure_at,
 }
 import extdeps.external_authority { ExternalAuthority, CitedFigureStanding }
+import extdeps.vendor { Vendor }
+import extdeps.hardware { Hardware }
+import extdeps.vendor.noctua { noctua }
 import extdeps.uri { Uri, Https }
 
 // A FAN'S LEVEL WHEN NOTHING PUBLISHED ANSWERS AT ITS SPEED, as a stated estimate rather than a refusal.
@@ -24,10 +27,10 @@ import extdeps.uri { Uri, Https }
 // specific fan first. This module is that default and the one route that chooses between it and a
 // fan's own figures. It is gunbc's estimate, not an upstream fact, so it lives here rather than in extdeps.
 //
-// ITS PRODUCTION CONSUMER IS A DECLARED FRONTIER: the per-machine-shape noise-tier check the same ruling
-// asks for, which prices every installed fan through fan_level_estimate_at. Until that lands, the claims
-// in test.claim.fan_noise_prior_witness are its executing readers, through the real fleet evidence row
-// gunbc.fleet.fleet_fan_level_evidence supermicro_h11ssl_unit1_fanb_level_evidence.
+// ITS PRODUCTION CONSUMER is the per-machine-shape tier policy the same ruling asks for,
+// gunbc.fleet.fleet_fan_tier_policy, which prices every installed fan through fan_level_estimate_at --
+// dan's FANB fans through the real fleet evidence row gunbc.fleet.fleet_fan_level_evidence
+// supermicro_h11ssl_unit1_fanb_level_evidence -- and whose group duties the ALTRAD8UD program runs.
 //
 // WHY TIP SPEED. The default is keyed on blade tip speed, pi x diameter x rpm, rather than on a
 // size-by-speed grid, because tip speed collapses the sizes onto one band: across 32 speed curves
@@ -231,5 +234,34 @@ fn fan_level_estimate_at(evidence: FanLevelEvidence, speed: RevolutionsPerMinute
     }
     FanLabMeasuredSeries { row, points, source } => lab_estimate(row: row, points: points, source: source, speed: speed)
     FanFrameSizeOnly { frame } => prior_estimate(frame: frame, speed: speed)
+  }
+}
+
+// WHICH EVIDENCE A CATALOGUED FAN'S OWN TABLE COUNTS AS. A vendor's table is the fan's evidence unless that vendor's
+// rated scale is one the lab measurements above found running low, and then the table is set aside for the frame
+// size alone: the same finding that keeps Noctua's ratings out of the bands keeps a Noctua rating from pricing a
+// Noctua fan below what the band says a fan of its size and speed sounds like. One list, so the exclusion that
+// shapes the bands and the exclusion that prices an installed fan cannot drift apart.
+data fan_vendor_scales_rated_below_lab: List<Vendor<Hardware>> = [noctua]
+
+fn fan_catalog_level_evidence(row: FanCatalogRow) -> FanLevelEvidence {
+  if fold(fan_vendor_scales_rated_below_lab, init: false, f: (acc, v) => acc || v == row.manufacturer) {
+    FanFrameSizeOnly { frame: row.frame_size }
+  } else {
+    FanVendorTableOnly { row: row }
+  }
+}
+
+// THE LOUDER READING EACH ESTIMATE ALLOWS, as one level to sum and compare: a vendor or lab level as printed, a
+// lab bracket's upper point, and a default band's high end. A speed past the table's top row has no level and
+// answers none -- a fan that fast is past every curve the bands were read from.
+fn fan_level_upper(estimate: FanLevelEstimate) -> AWeightedSoundPressureLevel? {
+  match estimate {
+    FanLevelVendorPublished { level } => Present { value: level }
+    FanLevelLabMeasured { level, source: _ } => Present { value: level }
+    FanLevelBetweenLabMeasured { at_least: _, at_most, source: _ } => Present { value: at_most }
+    FanLevelBelowLabMeasured { at_most, source: _ } => Present { value: at_most }
+    FanLevelPriorBand { band, tip_speed_millimetres_per_second: _, sources: _ } => Present { value: band.high }
+    FanLevelBeyondPriorTable { tip_speed_millimetres_per_second: _ } => Absent
   }
 }

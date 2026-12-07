@@ -1,0 +1,150 @@
+module test.claim.compute.restricted_compile_claims_witness
+
+import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
+import std.optional { Present, Absent }
+import gunbc.compute.work_request { WorkOutcome, WorkSucceeded, WorkFailed }
+import gunbc.compute.remote_build { RemoteClaimModule, remote_build_claim_module_operation }
+import gunbc.compute.remote_build_wire { remote_build_restricted_words_refusal }
+import gunbc.compute.restricted_compile_serve {
+  RestrictedClaimRunMember, RestrictedClaimModuleDecided, RestrictedClaimRunOutcomes, RestrictedClaimRunNoResult, RestrictedClaimRunDecided,
+  restricted_claim_run_outcomes, restricted_claim_outcome_is_stored, restricted_claim_attempt_identity,
+}
+
+// THE CLAIMS ANSWER, READ FROM SUPPLIED BODIES (gunbc.design_ruling
+// restricted_compile_hermetic_claims_operator_approved_2026_12_07). The subject is ONE interface,
+// gunbc.compute.restricted_compile_serve restricted_claim_run_outcomes: what a unit's body and ending decide. The
+// bodies are spelled as `gunbc test` prints them (target_invocation_host.rs claim_route_fold), after build output
+// that the reader must not mistake for a verdict. The real path -- root's unit running the real claim line -- is
+// the launch check's on each reinstalled host, which the ruling requires before the host serves claims; the
+// claim line's argv itself is run through the real xargs by
+// test.claim.compute.restricted_compile_operation_lines_wet_witness.
+
+fn w_member(entry: String, functions: List<String>, labels: List<String>, identity: String) -> RestrictedClaimRunMember {
+  RestrictedClaimRunMember {
+    entry: entry,
+    op: remote_build_claim_module_operation(claim_module: RemoteClaimModule { entry: entry as FilePath, functions: map(functions, f => f as NonEmptyStr) }),
+    identity: identity,
+    labels: labels,
+  }
+}
+
+fn w_members() -> List<RestrictedClaimRunMember> {
+  [
+    w_member(entry: "dag/test/claim/a_witness.dag", functions: ["f", "g"], labels: ["//test/claim/a_witness:f", "//test/claim/a_witness:g"], identity: "identity-a"),
+    w_member(entry: "dag/test/claim/b_witness.dag", functions: ["h"], labels: ["//test/claim/b_witness:h"], identity: "identity-b"),
+  ]
+}
+
+data w_build_output: String = "   Compiling v1-compiler v0.1.0\n    Finished `release` profile [optimized] target(s)\n✓ compile.frontend done in 10 seconds"
+data w_af_held: String = "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1"
+data w_ag_held: String = "//test/claim/a_witness:g HELD outcome=Pass eval_steps=3 cpu_ms=1"
+data w_ag_failed: String = "//test/claim/a_witness:g DID-NOT-HOLD outcome=Fail eval_steps=3 cpu_ms=1"
+data w_bh_held: String = "//test/claim/b_witness:h HELD outcome=Pass eval_steps=3 cpu_ms=1"
+data w_bh_unobserved: String = "//test/claim/b_witness:h UNOBSERVED outcome=HostEffectRefused detail=\"NewOwnerOnly\" eval_steps=10 cpu_ms=8"
+
+fn w_body(lines: List<String>) -> String {
+  join(concat([w_build_output], lines), "\n")
+}
+
+fn w_outcomes(lines: List<String>, service_result: String, exit_code: String, exit_status: String) -> RestrictedClaimRunOutcomes {
+  restricted_claim_run_outcomes(members: w_members(), body: w_body(lines: lines), service_result: service_result, exit_code: exit_code, exit_status: exit_status)
+}
+
+fn w_is_no_result(o: RestrictedClaimRunOutcomes) -> Bool {
+  match o {
+    RestrictedClaimRunNoResult { reason: _ } => true
+    RestrictedClaimRunDecided { modules: _ } => false
+  }
+}
+
+// One module's outcome as a word: "stored", "failed:<exit>", or "other".
+fn w_outcome_word(o: WorkOutcome) -> String {
+  match o {
+    WorkSucceeded { identity: _, outputs: _, log_path: _ } => if restricted_claim_outcome_is_stored(o: o) { "stored" } else { "succeeded-not-stored" }
+    WorkFailed { identity: _, exit_code, log_path: _ } => concat("failed:", to_string(value: exit_code))
+    _ => "other"
+  }
+}
+
+fn w_decided_words(o: RestrictedClaimRunOutcomes) -> String {
+  match o {
+    RestrictedClaimRunNoResult { reason } => concat("no-result: ", reason)
+    RestrictedClaimRunDecided { modules } => join(map(modules, m => join([m.member.entry, w_outcome_word(o: m.outcome), to_string(value: count(m.verdicts))], " ")), "; ")
+  }
+}
+
+// GREEN: a unit that ended successfully with every claim held decides each module as a stored success, with its own
+// claims; the build's output before the lines is not read as a verdict.
+test fn every_claim_held_under_success_stores_each_module() -> Bool {
+  w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
+    == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag stored 1"
+}
+
+// RED: one claim that did not hold, under xargs' 123, makes its module WorkFailed with the claim route's exit 1 and
+// leaves it unstored; the other module, whose claims all held, is still stored. An unobserved claim gives exit 2.
+test fn a_claim_that_did_not_hold_fails_its_module_and_is_not_stored() -> Bool {
+  w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_bh_held], service_result: "exit-code", exit_code: "exited", exit_status: "123"))
+    == "dag/test/claim/a_witness.dag failed:1 2; dag/test/claim/b_witness.dag stored 1"
+    && w_decided_words(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_unobserved], service_result: "exit-code", exit_code: "exited", exit_status: "123"))
+      == "dag/test/claim/a_witness.dag stored 2; dag/test/claim/b_witness.dag failed:2 1"
+}
+
+// RED: a label answered twice, a label not answered, and a located line for a label the request did not derive are
+// each no result -- never a verdict, so nothing is stored.
+test fn a_label_answered_twice_or_not_at_all_is_no_result() -> Bool {
+  w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
+    && w_is_no_result(o: w_outcomes(lines: [w_af_held, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
+    && w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held, "//test/claim/c_witness:k HELD outcome=Pass eval_steps=1 cpu_ms=1"], service_result: "success", exit_code: "exited", exit_status: "0"))
+}
+
+// RED: a run killed by a signal or by the out-of-memory killer is no result even with every line present, and so
+// is xargs' own failure (124 to 127). CONTROL: the same lines under success decide.
+test fn a_killed_claim_run_is_no_result() -> Bool {
+  let lines = [w_af_held, w_ag_held, w_bh_held]
+  w_is_no_result(o: w_outcomes(lines: lines, service_result: "signal", exit_code: "killed", exit_status: "KILL"))
+    && w_is_no_result(o: w_outcomes(lines: lines, service_result: "oom-kill", exit_code: "killed", exit_status: "KILL"))
+    && w_is_no_result(o: w_outcomes(lines: lines, service_result: "timeout", exit_code: "killed", exit_status: "TERM"))
+    && w_is_no_result(o: w_outcomes(lines: lines, service_result: "exit-code", exit_code: "exited", exit_status: "125"))
+    && !w_is_no_result(o: w_outcomes(lines: lines, service_result: "success", exit_code: "exited", exit_status: "0"))
+}
+
+// RED: an ending that disagrees with the lines -- success with a claim that did not hold, or 123 with every claim
+// held -- is no result.
+test fn an_ending_that_disagrees_with_the_lines_is_no_result() -> Bool {
+  w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_failed, w_bh_held], service_result: "success", exit_code: "exited", exit_status: "0"))
+    && w_is_no_result(o: w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held], service_result: "exit-code", exit_code: "exited", exit_status: "123"))
+}
+
+// GREEN: the attempt identity names the SET of module runs: the same identities in another order are one attempt,
+// and a changed member is another.
+test fn the_attempt_identity_is_the_set_of_member_identities() -> Bool {
+  let ab = restricted_claim_attempt_identity(identities: ["identity-a", "identity-b"])
+  ab == restricted_claim_attempt_identity(identities: ["identity-b", "identity-a"])
+    && ab != restricted_claim_attempt_identity(identities: ["identity-a", "identity-c"])
+    && ab != restricted_claim_attempt_identity(identities: ["identity-a"])
+    && ab != restricted_claim_attempt_identity(identities: ["identity-aidentity-b"])
+}
+
+// THE DOOR'S SHAPE NOW ADMITS A CLAIMS REQUEST (gunbc.compute.remote_build_wire remote_build_restricted_words_refusal,
+// read by the door and by the client). GREEN: two modules with their functions. RED: a function before any module,
+// a module outside dag/, a module with nothing after it, a compile of eight words, and the gate verb.
+fn w_words(operation: List<String>) -> List<String> {
+  concat(["remote-build-v2", "abc", "src1", "bundle", "shared-os"], operation)
+}
+
+fn w_admitted(operation: List<String>) -> Bool {
+  match remote_build_restricted_words_refusal(words: w_words(operation: operation)) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+test fn the_restricted_shape_admits_a_claims_request_and_nothing_wider() -> Bool {
+  w_admitted(operation: ["claims", "dag/test/claim/a_witness.dag", "f", "g", "dag/test/claim/b_witness.dag", "h"])
+    && w_admitted(operation: ["compile", "dag/x.dag"])
+    && !w_admitted(operation: ["claims", "f", "dag/test/claim/a_witness.dag"])
+    && !w_admitted(operation: ["claims", "src/test/claim/a_witness.dag", "f"])
+    && !w_admitted(operation: ["claims", "dag/test/claim/a_witness.dag"])
+    && !w_admitted(operation: ["compile", "dag/x.dag", "dag/y.dag"])
+    && !w_admitted(operation: ["gate", "//test/claim:all"])
+}

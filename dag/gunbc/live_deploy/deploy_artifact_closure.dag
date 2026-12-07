@@ -77,9 +77,15 @@ import std.list { list_member }
 // HOW A READ IS SATISFIED -- matched on (kind, path), never on the path string alone (manager ruling):
 //   FileContent          an executable/file CONTENT; covered by an install-file leg's typed dest.
 //   DirectoryExists a directory's EXISTENCE; covered by an install-directory leg's typed dest.
-//   TreeContent     the CONTENTS of a converged tree at a root; covered ONLY by a ConvergedBy owner
-//                   (an enabled converger unit whose declared output is that root) -- an install-directory
-//                   mkdir does NOT satisfy it (mkdir proves existence, not content: a silent widen).
+//   TreeContent     the CONTENTS of a converged tree at a root; covered ONLY by that tree's PUBLISHER --
+//                   an enabled converger unit whose declared output is that root
+//                   (gunbc.live_deploy.apply_legs plan_kept_owned_artifacts / TreePublication), or the leg
+//                   that lays the tree itself (gunbc.live_deploy.apply_legs helper_snapshot_owned_artifacts,
+//                   the root-helper snapshot install, which removes the locus and re-lays it from a
+//                   digest-verified source). An install-directory mkdir does NOT satisfy it (mkdir proves
+//                   existence, not content: a silent widen), and neither does a path credited by the unit
+//                   that reads it: the credit comes from the publisher's own named members, never from a
+//                   copy of the read (fleet-converge-artifact-closure review).
 type ReadKind
   = FileContent
   | DirectoryExists
@@ -174,7 +180,10 @@ fn render_read_kind(kind: ReadKind) -> String {
 
 // Render one halt cause, naming the read KIND and how it is satisfied. The TreeContent wording is
 // deliberately honest about the rung it establishes (guarantee_ladder): a converger that runs this deploy
-// proves a converger unit RUNS for the tree, NOT that the tree content is present when a reader starts;
+// proves a converger unit RUNS for the tree -- and since fleet-converge-artifact-closure the other honest
+// publisher is the install leg that lays the tree (gunbc.live_deploy.apply_legs
+// helper_snapshot_owned_artifacts), which is named too so the refusal never claims "no publisher" when the
+// plan simply installs nothing -- NOT that the tree content is present when a reader starts;
 // reader ordering (each reader After=/Requires= its converger) is a separate obligation this gate does not
 // establish. A ConvergerKindUnknown names the converger whose [Service] kind could not be decided from a
 // unit of record: the gate refuses it fail-closed rather than assuming a kind.
@@ -184,7 +193,7 @@ fn render_deploy_halt_cause(cause: DeployHaltCause) -> String {
       match k {
         FileContent => join(["missing artifact [", art, "] read by [", loc, "]: no install-file leg writes it"], "")
         DirectoryExists => join(["missing directory [", art, "] read by [", loc, "]: no install-directory leg creates it"], "")
-        TreeContent => join(["tree content at [", art, "] read by [", loc, "]: no enabled converger unit declares producing this tree (a covered TreeContent proves a converger is ENABLED for the tree, NOT that its content is present when a reader starts)"], "")
+        TreeContent => join(["tree content at [", art, "] read by [", loc, "]: no enabled converger unit and no tree-publishing install leg declares producing this tree (a covered TreeContent proves a publisher is COMMITTED to the tree -- a converger enabled for it, or the install leg that lays it -- NOT that its content is present when a reader starts)"], "")
       }
     UnclosedRead { located: loc } => join(["unclosed read by [", loc, "]: its read set is not yet modeled, so the gate cannot confirm any install leg provides it"], "")
     ConvergerKindUnknown { unit: u } => join(["converger [", u, "]: no unit of record, so its [Service] kind cannot be decided; the tree-content ownership it would confer is refused (fail-closed), never assumed"], "")

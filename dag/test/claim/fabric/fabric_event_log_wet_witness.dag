@@ -6,7 +6,11 @@ import std.fabric_storage { fabric_object_ref_of_wire, FabricObjectFetched, Fabr
 import product.capacity.event_chain { PartitionId, EventId, ChainEvent, HeadExpectation, HeadAbsent, HeadAt, ChainWalked, ChainIncomplete, ChainBudgetExhausted }
 import product.capacity.pool_events { PoolEvent, PoolAcquired, PoolReleased, pool_event_wire_text }
 import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageLocalFiles }
-import gunbc.fabric.fabric_storage_file_store { fabric_storage_file_get, fabric_storage_slots }
+import gunbc.fabric.fabric_storage_file_store { fabric_storage_file_get, fabric_storage_slots, FabricStorageOperations }
+import extdeps.filesystem.filesystem_io {
+  Filesystem, filesystem_listing_observation, filesystem_listing_entry_names,
+  FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused,
+}
 import test.claim.fabric.fabric_storage_fixture { fabric_wet_run, fabric_fixture_instance }
 import gunbc.fabric.fabric_event_log {
   event_log_append, EventAppended, EventAppendStale, EventAppendRefused,
@@ -223,6 +227,53 @@ test fn eight_lockstep_writers_on_eight_free_seats_are_all_granted_within_the_de
     let outcomes = lockstep_acquire(store: FabricStorageLocalFiles { operations: ops }, bound: host_capacity_seat_writers(seats: lockstep_seats))
     map(outcomes, o => acquisition_word(a: o))
       == ["granted@1", "granted@2", "granted@3", "granted@4", "granted@5", "granted@6", "granted@7", "granted@8"]
+  })
+}
+
+// EVERY OBJECT THE STORE HOLDS AFTER CONTENTION IS ON THE PARTITION'S CHAIN (gunbc.recurring_failure_mode
+// an_object_is_written_before_the_compare_and_set_that_commits_it). The same eight lockstep writers under the
+// derived bound -- the seat path, production's loop over a real store -- and then the objects area is listed
+// and compared, by identity, with the chain the partition read walks from its head. The lockstep schedule
+// loses 7 + 6 + ... + 1 = 28 times, and in every one of them the head had moved before the store read it,
+// which is the population the store can answer without writing.
+//
+// THE RED: an append that stores the object before it learns the head moved -- the put-then-advance
+// composition this replaced -- leaves one object per loss, so the objects area holds 36 names against a
+// chain of 8 and the identity join fails. THE CONTROL: the chain itself must be the eight grants, walked
+// whole, so a store that stored nothing (or a read that returned nothing) cannot pass by matching empty
+// against empty.
+fn held_object_names(ops: FabricStorageOperations) -> List<String>? {
+  let listing = Filesystem.List(path: ops.objects as String)
+  match filesystem_listing_observation(directory: ops.objects as String, success: listing.success, entries: listing.entries, error: listing.error) {
+    FilesystemDirectorySubjectRefused { directory: _, cause: _ } => none
+    FilesystemDirectoryListingRefused { directory: _, error: _ } => none
+    FilesystemDirectoryListed(listed) => Present { value: map(filesystem_listing_entry_names(listing: listed), n => trim(s: n)) }
+  }
+}
+
+test fn contended_seat_acquires_leave_no_object_off_the_partition_chain_by_real_execution() -> Bool {
+  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    let store = FabricStorageLocalFiles { operations: ops }
+    let granted = map(lockstep_acquire(store: store, bound: host_capacity_seat_writers(seats: lockstep_seats)), o => acquisition_word(a: o))
+      == ["granted@1", "granted@2", "granted@3", "granted@4", "granted@5", "granted@6", "granted@7", "granted@8"]
+    let chain = match event_log_read_partition(store: store, partition: witness_partition(), budget: 64) {
+      PartitionReadRefused { cause: _ } => none
+      PartitionReadOk { head: _, walk: w } => match w {
+        ChainWalked { oldest_first: xs } => Present { value: map(xs, x => x.id as String) }
+        ChainIncomplete { missing: _, newest_first_so_far: _ } => none
+        ChainBudgetExhausted { at: _ } => none
+      }
+    }
+    match chain {
+      Absent => false
+      Present { value: ids } =>
+        match held_object_names(ops: ops) {
+          Absent => false
+          Present { value: held } =>
+            granted && length(ids) == 8 && length(held) == length(ids)
+              && all(held, h => any(ids, i => i == h)) && all(ids, i => any(held, h => h == i))
+        }
+    }
   })
 }
 

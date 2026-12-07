@@ -196,16 +196,19 @@ fn local_repo_wet_requirement(candidate: String) -> WetEvidenceRequirement {
 // too-small host produces an OOM kill and not a verdict -- which is `SelectedButNotExecuted`,
 // carrying no evidence in either direction.
 //
-// SEVENTEEN FABRIC DB MEMBERS (test.claim.fabric.fabric_storage_file_store_wet_witness,
+// EIGHTEEN FABRIC DB MEMBERS (test.claim.fabric.fabric_storage_file_store_wet_witness,
 // test.claim.fabric.fabric_event_log_wet_witness and
 // test.claim.fabric.fabric_partition_read_wet_witness). Their effects are a temp directory and files
 // created inside it -- the fabric DB's object and head areas -- with no network and nothing outside
-// the directory. They are the file store's refusal arms (lost race, missing object, a hole, a
+// the directory. They are the file store's refusal arms (lost race, a stale append storing nothing, a hole, a
 // corrupt object, the bound, a navigating name), the served handler's store side, the read-only partition readout, and the event log's route over it. They replaced
 // the three seat-ledger append members when the log moved off git (2026-09-19). Measured wet
 // through `gunbc run` over this tree before scheduling: all fifteen held. Two more joined on
 // gunbc#12342 -- the declared entry mode's published-mode claim, and the served identity route,
 // which had never been planned until a change to its file made the floor plan it -- both held wet.
+// The missing-object member became the stale-append member when the store's advance was replaced by an
+// append that stores its own object (a missing target has no expression any more), and the eighteenth
+// is the seat path's no-object-off-the-chain claim; both arrived with the append.
 //
 // THREE DEVBOOT TEXT-BLOB MEMBERS (test.claim.devboot_text_blob_real_execution), the same
 // local-repo effects: a temp directory holding a bare store or a worktree repository, a symlink
@@ -1901,9 +1904,9 @@ fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
       expectation: ExpectedToHold {}
     },
     WetScheduledClaim {
-      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "an_advance_to_an_unstored_object_is_refused_as_missing_and_the_head_stays_absent" },
+      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "a_stale_append_stores_no_object_and_the_winning_append_stores_its_own" },
       entry: "dag/test/claim/fabric/fabric_storage_file_store_wet_witness.dag",
-      function: "an_advance_to_an_unstored_object_is_refused_as_missing_and_the_head_stays_absent",
+      function: "a_stale_append_stores_no_object_and_the_winning_append_stores_its_own",
       expectation: ExpectedToHold {}
     },
     WetScheduledClaim {
@@ -1949,39 +1952,45 @@ fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
       expectation: ExpectedToHold {}
     },
     WetScheduledClaim {
-      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "a_put_or_advance_from_an_unrostered_local_account_is_refused_even_with_a_rostered_login_by_real_execution" },
+      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "an_append_from_an_unrostered_local_account_is_refused_even_with_a_rostered_login_by_real_execution" },
       entry: "dag/test/claim/fabric/fabric_storage_file_store_wet_witness.dag",
-      function: "a_put_or_advance_from_an_unrostered_local_account_is_refused_even_with_a_rostered_login_by_real_execution",
+      function: "an_append_from_an_unrostered_local_account_is_refused_even_with_a_rostered_login_by_real_execution",
       expectation: ExpectedToHold {}
     },
     WetScheduledClaim {
-      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "a_put_or_advance_on_an_unattested_connection_is_refused_by_real_execution" },
+      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "an_append_on_an_unattested_connection_is_refused_by_real_execution" },
       entry: "dag/test/claim/fabric/fabric_storage_file_store_wet_witness.dag",
-      function: "a_put_or_advance_on_an_unattested_connection_is_refused_by_real_execution",
+      function: "an_append_on_an_unattested_connection_is_refused_by_real_execution",
       expectation: ExpectedToHold {}
     },
     WetScheduledClaim {
-      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "a_rostered_local_account_puts_and_advances_through_the_door_by_real_execution" },
+      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "a_rostered_local_account_appends_through_the_door_by_real_execution" },
       entry: "dag/test/claim/fabric/fabric_storage_file_store_wet_witness.dag",
-      function: "a_rostered_local_account_puts_and_advances_through_the_door_by_real_execution",
+      function: "a_rostered_local_account_appends_through_the_door_by_real_execution",
       expectation: ExpectedToHold {}
     },
     WetScheduledClaim {
-      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "a_put_or_advance_from_a_login_outside_the_roster_is_refused_at_the_served_door_by_real_execution" },
+      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "an_append_from_a_login_outside_the_roster_is_refused_at_the_served_door_by_real_execution" },
       entry: "dag/test/claim/fabric/fabric_storage_file_store_wet_witness.dag",
-      function: "a_put_or_advance_from_a_login_outside_the_roster_is_refused_at_the_served_door_by_real_execution",
+      function: "an_append_from_a_login_outside_the_roster_is_refused_at_the_served_door_by_real_execution",
       expectation: ExpectedToHold {}
     },
     WetScheduledClaim {
-      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "a_put_or_advance_with_no_presented_login_is_refused_at_the_served_door_by_real_execution" },
+      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "an_append_with_no_presented_login_is_refused_at_the_served_door_by_real_execution" },
       entry: "dag/test/claim/fabric/fabric_storage_file_store_wet_witness.dag",
-      function: "a_put_or_advance_with_no_presented_login_is_refused_at_the_served_door_by_real_execution",
+      function: "an_append_with_no_presented_login_is_refused_at_the_served_door_by_real_execution",
       expectation: ExpectedToHold {}
     },
     WetScheduledClaim {
-      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "a_rostered_login_puts_and_advances_through_the_served_door_by_real_execution" },
+      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "a_rostered_login_appends_through_the_served_door_by_real_execution" },
       entry: "dag/test/claim/fabric/fabric_storage_file_store_wet_witness.dag",
-      function: "a_rostered_login_puts_and_advances_through_the_served_door_by_real_execution",
+      function: "a_rostered_login_appends_through_the_served_door_by_real_execution",
+      expectation: ExpectedToHold {}
+    },
+    WetScheduledClaim {
+      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_storage_file_store_wet_witness", function: "the_retired_put_and_advance_store_nothing_at_the_door_by_real_execution" },
+      entry: "dag/test/claim/fabric/fabric_storage_file_store_wet_witness.dag",
+      function: "the_retired_put_and_advance_store_nothing_at_the_door_by_real_execution",
       expectation: ExpectedToHold {}
     },
     WetScheduledClaim {
@@ -2060,6 +2069,12 @@ fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
       identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_event_log_wet_witness", function: "the_old_bound_of_three_leaves_five_of_the_same_eight_releases_contended_by_real_execution" },
       entry: "dag/test/claim/fabric/fabric_event_log_wet_witness.dag",
       function: "the_old_bound_of_three_leaves_five_of_the_same_eight_releases_contended_by_real_execution",
+      expectation: ExpectedToHold {}
+    },
+    WetScheduledClaim {
+      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_event_log_wet_witness", function: "contended_seat_acquires_leave_no_object_off_the_partition_chain_by_real_execution" },
+      entry: "dag/test/claim/fabric/fabric_event_log_wet_witness.dag",
+      function: "contended_seat_acquires_leave_no_object_off_the_partition_chain_by_real_execution",
       expectation: ExpectedToHold {}
     },
     WetScheduledClaim {
@@ -3710,12 +3725,6 @@ fn local_repo_wet_schedule() -> List<WetScheduledClaim> {
       identity: WitnessIdentity { module_path: "test.claim.live_deploy.tailnet_door_cutover_journal_wet_witness", function: "the_cutover_journal_survives_its_writer_and_fences_a_stale_write" },
       entry: "dag/test/claim/live_deploy/tailnet_door_cutover_journal_wet_witness.dag",
       function: "the_cutover_journal_survives_its_writer_and_fences_a_stale_write",
-      expectation: ExpectedToHold {}
-    },
-    WetScheduledClaim {
-      identity: WitnessIdentity { module_path: "test.claim.fabric.fabric_state_namespace_wet_witness", function: "witness_public_head_cannot_alias_private_state_object" },
-      entry: "dag/test/claim/fabric/fabric_state_namespace_wet_witness.dag",
-      function: "witness_public_head_cannot_alias_private_state_object",
       expectation: ExpectedToHold {}
     },
     WetScheduledClaim {

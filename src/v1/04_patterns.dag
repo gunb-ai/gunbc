@@ -296,6 +296,21 @@ fn constructor_owner_is_std_optional(owner: Node, env: TypeEnv) -> Bool {
   }
 }
 
+// THE SCRUTINEE'S std.optional IDENTITY, CARRIER FIRST. An applied or aliased scrutinee can carry
+// Node.declaration where the span-matching derivation is blind (use-site span), so the carrier is
+// consulted before the declaring derivation; neither answering is NOT std.optional -- under the
+// series rule this question is identity, never the authored spelling.
+fn scrutinee_is_std_optional_identity(n: Node, env: TypeEnv) -> Bool {
+  match n.declaration {
+    Present { value: d } => declaration_is_std_optional(d: d)
+    Absent =>
+      match declaration_ref_of_declaration_node(decl: n, source_indices: env.source_indices, env: env) {
+        Present { value: d } => declaration_is_std_optional(d: d)
+        Absent => false
+      }
+  }
+}
+
 fn qualified_constructor_is_std_optional(variant_name: String, env: TypeEnv) -> Bool {
   if contains(variant_name, ".") {
     match symbol_index_lookup(index: env.symbol_index, qualified_name: variant_name) {
@@ -328,6 +343,45 @@ fn variant_not_found_result(scrut: Node, variant_name: String, site: SourceSpan,
 // is where the bound NODE comes from once admission succeeds -- the scrutinee
 // when it carries that variant; a coproduct or T? scrutinee that does not refuses,
 // and only a scrutinee the lookup did not expand takes the declaration.
+// A QUALIFIED CONSTRUCTOR HEAD MUST BIND THE SCRUTINEE'S OWN DECLARATION. The author of a full path
+// asked for identity, so neither a leaf match nor a missing identity is an answer: a head with no
+// declaring identity refuses, and a scrutinee with no declaring identity (a type parameter) facing a
+// qualified arm refuses too -- measured population 0 across the 5 std closures and the #17456 witness
+// roster (every qualified arm there sits on a concrete declaration: LiteralSourceKind, Signedness,
+// and the Optional-shaped arms below), so nothing legitimate reaches the refusal. The one admitted
+// disagreement is #17456's repaired sugar: canonical std.optional::Optional constructors (identity,
+// via constructor_owner_is_std_optional -- not the leaf spelling) at an optional-cardinality
+// scrutinee; that population binds as Present/Absent sugar, exactly as the branch below implements.
+// Bare arms keep today's leaf path; that population belongs to the later import-cut slices.
+fn qualified_head_identity_agrees(resolved: Node, scrut_node: Node, variant_name: String, env: TypeEnv) -> Bool {
+  let expanded = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
+  let leaf = qualified_last_segment(name: variant_name)
+  let optional_sugar_repair = expanded.return_cardinality == CardOptional
+    && constructor_owner_is_std_optional(owner: resolved, env: env)
+    && (leaf == "Present" || leaf == "Absent")
+  if optional_sugar_repair {
+    true
+  } else {
+    match declaration_ref_of_declaration_node(decl: resolved, source_indices: env.source_indices, env: env) {
+      Present { value: head_ref } =>
+        // THE SCRUTINEE'S CARRIED IDENTITY FIRST. An applied generic record (Box<Int>) carries its
+        // declaration with the USE-SITE span, so the span-matching derivation cannot see it; the
+        // carrier is what resolution recorded. Only when no identity is carried does the declaring
+        // derivation run, and a scrutinee with neither refuses -- an absent identity is a refusal,
+        // never a fallback to leaf matching.
+        match scrut_node.declaration {
+          Present { value: scrut_ref } => declaration_ref_eq(a: head_ref, b: scrut_ref)
+          Absent =>
+            match declaration_ref_of_declaration_node(decl: scrut_node, source_indices: env.source_indices, env: env) {
+              Present { value: scrut_ref } => declaration_ref_eq(a: head_ref, b: scrut_ref)
+              Absent => false
+            }
+        }
+      Absent => false
+    }
+  }
+}
+
 fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: SourceSpan, module_name: String, env: TypeEnv, field_binding_count: Int) -> NodeLookupResult {
   match scrut {
     PatternLookupBlocked =>
@@ -339,11 +393,15 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
       if contains(variant_name, ".") {
         match symbol_index_lookup(index: env.symbol_index, qualified_name: variant_name) {
           Present { value: resolved } =>
-            if (resolved.connective == Disj) {
+            // QUALIFIED CONSTRUCTOR HEADS BIND BY DECLARATION IDENTITY, not by spelling (helper below;
+            // gunbc.declaration-identity-switchover, manager rulings on (a)).
+            if !qualified_head_identity_agrees(resolved: resolved, scrut_node: scrut_node, variant_name: variant_name, env: env) {
+              variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
+            } else if (resolved.connective == Disj) {
               match find_variant_child_keyed(n: resolved, variant_name: variant_name, source_indices: source_indices) {
                 Present { value: variant_child } =>
                   let expanded_scrut = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
-                  if expanded_scrut.return_cardinality == CardOptional && authored_name_at(source_indices: source_indices, node: expanded_scrut) != "Optional" {
+                  if expanded_scrut.return_cardinality == CardOptional && !scrutinee_is_std_optional_identity(n: expanded_scrut, env: env) {
                     if constructor_owner_is_std_optional(owner: resolved, env: env) && qualified_last_segment(name: variant_name) == "Present" {
                       node_lookup_resolved(node: synthesize_optional_present_variant(scrut: expanded_scrut))
                     } else if constructor_owner_is_std_optional(owner: resolved, env: env) && qualified_last_segment(name: variant_name) == "Absent" {
@@ -363,6 +421,11 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
                 Absent =>
                   variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
               }
+            } else if field_binding_count == 0 {
+              // WRONG-KIND HEAD: a qualified arm whose head resolves to a non-variant declaration and
+              // carries no field bindings is not a record destructure; it is a constructor written
+              // under a kind that has no constructors. Refuse, where today it passed through.
+              variant_not_found_result(scrut: scrut_node, variant_name: variant_name, site: site, module_name: module_name, source_indices: source_indices)
             } else {
               node_lookup_resolved(node: resolved)
             }
@@ -375,7 +438,16 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
       if scrut_node.connective == NoConnective && scrut_node.children |> count == 0 && scrut_opt == false {
         node_lookup_failed(diagnostics: [])
       } else {
-        let optional_cardinality_subject = scrut_opt && authored_name_at(source_indices: source_indices, node: scrut_node) != "Optional"
+        // THE CANONICAL OPTIONAL IS IDENTIFIED BY DECLARATION IDENTITY (the kernel mint's own ref,
+        // read through the scrutinee's declaring declaration), never by the leaf spelling "Optional":
+        // a foreign declaration named Optional is not the canonical carrier and must be matched
+        // against its OWN constructors (manager ruling on (a), adjustment 2 -- this mirrors
+        // constructor_owner_is_std_optional, which already reads identity).
+        let scrut_is_canonical_optional = match declaration_ref_of_declaration_node(decl: scrut_node, source_indices: source_indices, env: env) {
+          Present { value: d } => declaration_is_std_optional(d: d)
+          Absent => false
+        }
+        let optional_cardinality_subject = scrut_opt && !scrut_is_canonical_optional
         let witness_subject = is_witness_type_name(name: authored_name_at(source_indices: source_indices, node: scrut_node)) && scrut_node.children |> count == 1
         if optional_cardinality_subject && variant_name == "Present" {
           node_lookup_resolved(node: synthesize_optional_present_variant(scrut: scrut_node))
@@ -388,7 +460,7 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
         } else {
           let scrut_name = authored_name_at(source_indices: source_indices, node: scrut_node)
 
-          let optional_coproduct_subject = scrut_name == "Optional"
+          let optional_coproduct_subject = scrut_is_canonical_optional
             && (variant_name == "Present" || variant_name == "Absent")
           let direct_match = find_variant_child_keyed(n: scrut_node, variant_name: variant_name, source_indices: source_indices)
 

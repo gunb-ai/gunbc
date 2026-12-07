@@ -17,7 +17,6 @@ import std.literal_elaboration { LiteralElaboration }
 import std.operator_realization { OperandDeclaration }
 import std.target_representation { VariantParentIdentity }
 import std.decl_ref { DeclarationRef }
-import std.kernel_spelling { kernel_spelling_holds_home }
 import std.generated_provider { GeneratedProviderUnavailableCause, generated_provider_unavailable_message }
 import std.induction { SubValueRelation }
 import std.occurrence_identity {
@@ -300,7 +299,7 @@ type ExprData
   | ExprLet
   | ExprRecordLit { parent_enum: String? }
   | ExprListLit
-  | ExprBinOp { op: BinOp, algebra_field: AlgebraFieldKind?, operand: OperandDeclaration?, derived: DeclarationRef? }
+  | ExprBinOp { op: BinOp, algebra_field: AlgebraFieldKind?, operand: OperandDeclaration? }
   | ExprUnaryOp { op: UnaryOpKind }
   | ExprLambda
   | ExprStringInterp
@@ -2723,7 +2722,7 @@ fn resolved_reference_is_kernel_name(node: Node, name: String) -> Bool {
     true
   } else {
     match node.declaration {
-      Present { value: d } => kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String))
+      Present { value: d } => std.kernel_spelling.kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String))
       Absent => false
     }
   }

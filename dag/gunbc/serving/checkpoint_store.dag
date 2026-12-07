@@ -7,7 +7,7 @@ import std.optional { Present, Absent }
 import std.fabric_storage {
   FabricObject, FabricHeadReading, FabricHeadAbsent, FabricHeadAt,
   FabricHeadExpectation, FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
-  FabricObjectStored, FabricPutRefused, FabricClosureRead, FabricClosureRefused,
+  FabricClosureRead, FabricClosureRefused,
   FabricClosureBudgetExhausted, fabric_head_admits, FabricStorageFault,
 }
 import std.durable_compare_and_set { CasGeneration, cas_generation_first, cas_generation_successor, CasSuccessorGeneration, CasSuccessorExhausted }
@@ -32,7 +32,7 @@ import extdeps.realization.materialization_store_local {
 import gunbc.fabric.fabric_storage_client {
   FabricStorageBinding, FabricStorageLocalFiles, FabricStorageDoorSocket, FabricStorageServed,
   FabricStorageBindingUnplaced, FabricStorageBindingRefused,
-  fabric_storage_closure, fabric_storage_put, fabric_storage_advance,
+  fabric_storage_closure, fabric_storage_append,
 }
 import extdeps.languages.json.emit { json_array, json_string, serialize_json }
 
@@ -187,14 +187,10 @@ fn checkpoint_advance(store: CheckpointStore, name: NonEmptyStr, prior: FabricHe
     decl_ref(module_path: "gunbc.serving.checkpoint_store", decl_name: "checkpoint_set_owner"),
   ]
 {
-  match fabric_storage_put(binding: store.metadata, object: object) {
-    FabricPutRefused { fault: f } => CheckpointRefused { cause: CheckpointMetadataUnavailable { fault: f } }
-    FabricObjectStored { object: target } => match fabric_storage_advance(binding: store.metadata, name: name,
-      expected: retained_expectation(reading: prior), target: target) {
-      FabricHeadAdvanced { object: o, generation: g } => CheckpointReady { value: FabricHeadAt { object: o, generation: g } }
-      FabricHeadMoved { expected: _, observed: _ } => CheckpointRefused { cause: CheckpointStaleHead }
-      FabricHeadAdvanceRefused { fault: f } => CheckpointRefused { cause: CheckpointMetadataUnavailable { fault: f } }
-    }
+  match fabric_storage_append(binding: store.metadata, name: name, expected: retained_expectation(reading: prior), object: object) {
+    FabricHeadAdvanced { object: o, generation: g } => CheckpointReady { value: FabricHeadAt { object: o, generation: g } }
+    FabricHeadMoved { expected: _, observed: _ } => CheckpointRefused { cause: CheckpointStaleHead }
+    FabricHeadAdvanceRefused { fault: f } => CheckpointRefused { cause: CheckpointMetadataUnavailable { fault: f } }
   }
 }
 
