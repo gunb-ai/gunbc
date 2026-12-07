@@ -3065,3 +3065,71 @@ test fn witness_the_ambiguity_fixtures_refuse_whatever_the_latest_row_says() -> 
          groundings: all_groundings(rows: distinct, at_seq: real.seq),
        )
 }
+
+
+// (M) THE LOG IS APPEND-ONLY, AND HERE THAT IS A MECHANICAL PROPERTY, NOT A PROMISE IN A COMMENT. Every
+// other claim in this file reads ONE row or compares two NAMED rows. None of them asks what the LOG is
+// shaped like -- and the log is hand-maintained by one worker, so the failure mode the item forbids
+// ("update the ticket, never rewrite earlier notes") is precisely the failure a claim can catch: a seq
+// edited, skipped, or a row put in the wrong position. Nothing below hardcodes how many readings exist, so
+// appending the next reading keeps this true; only tampering with history makes it false.
+//
+// Uniqueness of seq is NOT restated as its own conjunct on purpose: the step rule below already implies it
+// (every row one more than its predecessor means the seqs strictly increase). Restating it would be an
+// oracle no sabotage can reach, which is the thing the side chat has correctly beaten me for twice.
+test fn witness_the_log_appends_without_rewriting_or_reordering() -> Bool {
+  seqs_start_at_one(rows: native_route_readings)
+    && seqs_step_by_one(rows: native_route_readings)
+    && standing_names_the_positionally_last_row(rows: native_route_readings)
+}
+
+// The first stored row is seq 1, so the log has not lost its head. An EMPTY log answers false rather than
+// vacuously true: this claim is about the log that exists.
+fn seqs_start_at_one(rows: List<NativeRouteReading>) -> Bool {
+  match rows.first() {
+    Absent => false
+    Present { value: r } => r.seq == 1
+  }
+}
+
+// Every row's seq is exactly one more than the row stored before it: false under a skipped seq, under a
+// duplicated seq, and under a row moved out of order -- three ways history breaks, none of which needs a
+// row count.
+fn seqs_step_by_one(rows: List<NativeRouteReading>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: r } => match rows.skip(n: 1).first() {
+      Absent => true
+      Present { value: next } => match next.seq == r.seq + 1 {
+        true => seqs_step_by_one(rows: rows.skip(n: 1))
+        false => false
+      }
+    }
+  }
+}
+
+// THE HAND-EDITED POINTER IS ALSO CHECKED BY POSITION. The overlap is stated rather than hidden: a
+// FORGOTTEN BUMP of `standing_of_record_seq` is already caught elsewhere, and measured so -- the sabotage
+// that leaves the log ending at the previous row while the pointer says one less reddens this claim AND
+// `witness_the_planning_standing_is_checked_against_the_latest_row`. What ONLY this conjunct catches is
+// ORDER. The standing is derived from the rows by MAXIMUM seq, so a log whose rows were REORDERED keeps
+// that comparison true while no longer describing the row stored LAST. This is the only claim in this file
+// that reads the list positionally at all, which is why the conjunct earns its place next to the overlap.
+fn standing_names_the_positionally_last_row(rows: List<NativeRouteReading>) -> Bool {
+  standing_of_record_seq == last_stored_seq(rows: rows)
+}
+
+// ORIGIN AND RE-EXECUTION. This block was written on 2026-12-06 at e8c505f5262, where the suite held 28
+// claims and the four sabotages below were executed (duplicate seq, skipped seq, forgotten pointer bump,
+// head deleted). It is carried onto the log as merged at 974ba18a434 -- rows 1..26, 42 claims -- rather than
+// rewritten, and the four sabotages are re-executed at this head; the receipt for the current head is the one
+// that counts, and the earlier one is named here as history.
+fn last_stored_seq(rows: List<NativeRouteReading>) -> Int {
+  match rows.first() {
+    Absent => 0
+    Present { value: r } => match rows.skip(n: 1).first() {
+      Absent => r.seq
+      Present { value: _ } => last_stored_seq(rows: rows.skip(n: 1))
+    }
+  }
+}
