@@ -125,6 +125,27 @@ data lens_roots: List<String> = ["src/v2/lens"]
 
 data residency_exclude: List<String> = []
 
+// THE POOL ROOT MUST NAME A GOVERNED TREE (src/v2 or dag), not a subdirectory: production's mint runs
+// repository_tree_of_root_argument on the POOL root and refuses with declared_module_source_root_undetermined
+// for anything that is not a governed tree directory (still-cat-267 executed this at head a4b33b084ce).
+// So every grain here is a governed pool root plus production's OWN narrowing lever -- exclude_substrings,
+// a plain substring filter that the mint never validates -- and never a subdirectory pool root.
+data governed_pool_roots: List<String> = ["src/v2"]
+
+// The named equivalence corpus: the governed src/v2 population minus every subtree except cli and
+// native_lane_fixture, i.e. ten authored files, named by the exclusion that keeps them. This is the
+// corpus the edge digest is certified over on the .dag route; the full authored pair is certified only
+// through the native control, because the in-interpreter parse fold costs ~57 MB and >=12 s per file
+// (measured at head 0e799792750, leg parse_lens) and 10,729 files does not fit any cap we have.
+data named_exclude: List<String> = [
+  "src/v2/lens",
+  "src/v2/std",
+  "src/v2/compiler",
+  "src/v2/workflow",
+  "src/v2/extdeps",
+  "src/v2/test",
+]
+
 data instrument_prefix: String = "[rdpr]"
 
 fn mark(field: String, value: String) -> Bool {
@@ -202,10 +223,17 @@ fn refused(stage: String, diagnostics: NonEmptyDiagnostics) -> Outcome<CorpusInp
 // The producer's own composition, with the ref-minting step on OBSERVED content hashes (see header).
 // The roots arrive as a parameter so the same code measures every grain.
 fn corpus_inputs(roots: List<String>) -> Outcome<CorpusInputs> {
+  corpus_inputs_filtered(roots: roots, exclude: residency_exclude)
+}
+
+fn corpus_inputs_filtered(roots: List<String>, exclude: List<String>) -> Outcome<CorpusInputs> {
   let declared = filter(
     xs: module_declaration_facts_live(pool_roots: roots),
-    predicate: fn(fact) { !reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude) }
+    predicate: fn(fact) { !reference_derived_path_excluded(path: fact.path, exclude_substrings: exclude) }
   )
+  let _roots_line = mark(field: "pool_roots", value: join(roots, ","))
+  let _declared_line = mark(field: "declared_modules", value: to_string(value: length(xs: declared)))
+  let _declared_peak = mark_peak(stage: "declared")
   let refs: List<SourceRef> = list_map(
     xs: declared,
     f: fn(fact) {
@@ -215,21 +243,26 @@ fn corpus_inputs(roots: List<String>) -> Outcome<CorpusInputs> {
       }
     }
   )
+  let _refs_line = mark(field: "source_refs_observed", value: to_string(value: length(xs: refs)))
+  let _mint_peak = mark_peak(stage: "mint")
   match source_root_ingest_from_source_refs(refs: refs) {
     Rejected { diagnostics: d } => refused(stage: "source_root_ingest_from_source_refs", diagnostics: d)
-    Accepted { value: ingest, diagnostics: _ } =>
+    Accepted { value: ingest, diagnostics: _ } => {
+      let _ingest_peak = mark_peak(stage: "ingest")
       match located_roots_from_source_root_ingest(ingest: ingest) {
         Rejected { diagnostics: d } => refused(stage: "located_roots_from_source_root_ingest", diagnostics: d)
-        Accepted { value: items, diagnostics: _ } =>
+        Accepted { value: items, diagnostics: _ } => {
+          let _items_line = mark(field: "located_roots", value: to_string(value: length(xs: items)))
+          let _nodes_line = mark(
+            field: "located_roots_subtree_nodes",
+            value: to_string(value: retained_tree_nodes(items: items))
+          )
+          let _roots_peak = mark_peak(stage: "located_roots")
           outcome_accepted(value: CorpusInputs { declared: declared, items: items })
+        }
       }
+    }
   }
-}
-
-fn mark_corpus(inputs: CorpusInputs) -> Bool {
-  let _declared_line = mark(field: "declared_modules", value: to_string(value: length(xs: inputs.declared)))
-  let _items_line = mark(field: "located_roots", value: to_string(value: length(xs: inputs.items)))
-  true
 }
 
 // ---------------------------------------------------------------- THE FRONT END, ALONE
@@ -240,7 +273,6 @@ fn parse_over(roots: List<String>) -> ProcessExit {
   match corpus_inputs(roots: roots) {
     Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the corpus refused before any pool existed")
     Accepted { value: inputs, diagnostics: _ } => {
-      let _marked = mark_corpus(inputs: inputs)
       let _nodes_line = mark(
         field: "located_roots_subtree_nodes",
         value: to_string(value: retained_tree_nodes(items: inputs.items))
@@ -258,7 +290,6 @@ fn trees_only(roots: List<String>) -> ProcessExit {
   match corpus_inputs(roots: roots) {
     Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the corpus refused before any pool existed")
     Accepted { value: inputs, diagnostics: _ } => {
-      let _marked = mark_corpus(inputs: inputs)
       let trees = fold_list(
         xs: inputs.items,
         empty: empty_map(),
@@ -281,7 +312,6 @@ fn index_only(roots: List<String>) -> ProcessExit {
   match corpus_inputs(roots: roots) {
     Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the corpus refused before any pool existed")
     Accepted { value: inputs, diagnostics: _ } => {
-      let _marked = mark_corpus(inputs: inputs)
       let index = fold_list(
         xs: inputs.items,
         empty: empty_symbol_index(),
@@ -317,11 +347,14 @@ fn index_only(roots: List<String>) -> ProcessExit {
 // ---------------------------------------------------------------- THE PRODUCER
 // Same helpers, same composition order as production's load_reference_derived_pool plus the importer
 // fold of reference_derived_resolution_facts, so what is measured is the subject and not a lookalike.
-fn producer_over(roots: List<String>) -> ProcessExit {
-  match corpus_inputs(roots: roots) {
+fn producer_over_named() -> ProcessExit {
+  producer_over_filtered(roots: governed_pool_roots, exclude: named_exclude)
+}
+
+fn producer_over_filtered(roots: List<String>, exclude: List<String>) -> ProcessExit {
+  match corpus_inputs_filtered(roots: roots, exclude: exclude) {
     Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the corpus refused before any pool existed")
     Accepted { value: inputs, diagnostics: _ } => {
-      let _marked = mark_corpus(inputs: inputs)
       let pool = reference_derived_pool_from_located_roots(items: inputs.items)
       let _pool_peak = mark_peak(stage: "pool")
       let _lines = mark_pool(pool: pool, items: inputs.items)
@@ -502,4 +535,9 @@ fn producer_v2() -> ProcessExit {
 
 fn producer_full() -> ProcessExit {
   producer_over(roots: full_roots)
+}
+
+
+fn producer_named() -> ProcessExit {
+  producer_over_named()
 }
