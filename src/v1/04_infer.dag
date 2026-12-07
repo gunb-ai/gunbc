@@ -4581,7 +4581,8 @@ type EqualityAdmission {
 // WHAT A PLANNED `==` CALLS. A site realizes as ONE call of one declared function on its two operands, the
 // convention std.operator_realization StructuralComparison uses for a declared comparison: the routed function
 // itself when the operand is a routed declaration (NodeOccurrence), else the derived equality the operand
-// type's declaring module synthesized for it (equality_synthesized_items). Derived equality is per
+// type's declaring module synthesized for it (the equality row of the realization pass, via
+// equality_synthesized_for). Derived equality is per
 // declaration, so a root that is a container or an optional has no single function: it refuses, and the
 // author compares element-wise (std.algebra zip_eq, std.optional optional_eq, std.algebra map_values_eq),
 // each element's `==` then lowering here. A plan naming a generic declaration, or one the checker could not
@@ -12782,7 +12783,39 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
             _ => []
           }
       }
-      let bo_texpr = make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprBinOp { op: op, algebra_field: binop_info.algebra_field, operand: operand_declaration_of_type(rt: resolved_type(n: left_typed), scope: scope, fuel: 8), derived: eq_admission.derived }, children: [left_typed, right_typed], inferred: Present { value: Resolved { node: binop_info.result_type } }, span: span)
+      // The derived-equality REDIRECT (ruling 2026-12-03, back-door deletion): when the Eq/Ne
+// decision is `AdmittedByDerived`, the checker replaces the binop node with an ORDINARY
+// positional call to the synthesized `equality_derived_<T>` module fn, keyed by
+// `SourceDeclarationCall{owner_module_path, decl_name}` in `call_semantics` — the SAME
+// identity the emitter's `emit_typed_call_expr` and the interpreter's `recorded_read` resolve
+// through (qualified), so eval and emit both run an ORDINARY function and the interpreter
+// holds NO derived-equality intercept and no node carries a `derived` field. A `Ne` is the
+// ordinary negation of that call, exactly as the emitter rendered it. Only Eq and Ne ever
+// reach `AdmittedByDerived` (checked: `derived`'s sole producer is the Eq/Ne path), so this
+// `Present` arm is exactly the derived pair; every other binop keeps the ordinary ExprBinOp.
+let bo_texpr = match eq_admission.derived {
+  Present { value: eq_fn } =>
+    let eq_arg_nodes = [left_typed, right_typed] |> map(a => make_arg_node(occurrence_identity: OccurrenceSynthetic, name: none, value: a, span: span, name_span: span))
+    let eq_call = make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
+      name: eq_fn.decl_name as String,
+      expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: SourceDeclarationCall { owner_module_path: eq_fn.module_path as String, decl_name: eq_fn.decl_name as String } } }, descent_evidence: none },
+      children: eq_arg_nodes,
+      inferred: Present { value: Resolved { node: binop_info.result_type } },
+      span: span,
+      // THE CALLEE'S NAME SPAN IS SYNTHETIC, NOT THE BINOP'S SOURCE SPAN. The non-Rust emitters
+      // (v1_compiler_emit::emit_typed_call_unified, the Go/Python route) render the callee from the
+      // name that `expr_call_func_at` reads through `authored_name_at`, which reads SOURCE TEXT
+      // whenever the span's file is indexed: with the binop's own `span` here it read the operator
+      // text '=='/'!=' and emitted `==(a, b)`. The Rust emitter and the interpreter resolve the
+      // recorded `SourceDeclarationCall` target, so they were unaffected -- which is exactly why the
+      // defect reached only the unified route. A synthetic name span names the module that HOLDS the
+      // synthesized `equality_derived_<T>` (its SourceDeclarationCall owner, eq_fn.module_path), so
+      // `authored_name_at` falls to the node's own name (`eq_fn.decl_name`) rather than source text.
+      // The expression's `span` above is kept unchanged for diagnostics.
+      name_span: equality_synthetic_span(module_name: eq_fn.module_path as String, name: eq_fn.decl_name as String))
+    if (op == Ne) { make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprUnaryOp { op: Not }, children: [eq_call], inferred: Present { value: Resolved { node: binop_info.result_type } }, span: span) } else { eq_call }
+  Absent => make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprBinOp { op: op, algebra_field: binop_info.algebra_field, operand: operand_declaration_of_type(rt: resolved_type(n: left_typed), scope: scope, fuel: 8) }, children: [left_typed, right_typed], inferred: Present { value: Resolved { node: binop_info.result_type } }, span: span)
+}
       InferResult {
         typed: bo_texpr,
         emissions: infer_emissions_concat_all(chunks: [left_emissions, right_emissions, infer_emissions_of_diagnostics(diagnostics: concat(eq_wall_diags, refinement_diags))])
@@ -21762,7 +21795,7 @@ fn grounded_binop(op: BinOp, left: Node, k: Int, result_type: Node?, occurrence_
   }
   make_expr_node(
     occurrence_identity: occurrence_identity,
-    expr_data: ExprBinOp { op: op, algebra_field: info.algebra_field, operand: Present { value: view.operand }, derived: none },
+    expr_data: ExprBinOp { op: op, algebra_field: info.algebra_field, operand: Present { value: view.operand } },
     children: [left, grounded_int_literal(k: k, occurrence_identity: OccurrenceSynthetic, span: span)],
     inferred: Present { value: Resolved { node: rt } },
     span: span
@@ -21776,7 +21809,7 @@ fn grounded_reflect(c: Int, subject: Node, carrier_type: Node, result_type: Node
   let info = infer_arithmetic_binop_type_node(op: Sub, left_type: carrier_type, source_indices: ctx.env.source_indices)
   make_expr_node(
     occurrence_identity: occurrence_identity,
-    expr_data: ExprBinOp { op: Sub, algebra_field: info.algebra_field, operand: Present { value: view.operand }, derived: none },
+    expr_data: ExprBinOp { op: Sub, algebra_field: info.algebra_field, operand: Present { value: view.operand } },
     children: [grounded_int_literal(k: c, occurrence_identity: OccurrenceSynthetic, span: span), subject],
     inferred: Present { value: Resolved { node: result_type } },
     span: span
@@ -22442,10 +22475,114 @@ fn ground_kernel_views(items: List<Node>, env: TypeEnv, module_name: String) -> 
 // for a routed member, and std.optional optional_eq / std.algebra zip_eq / std.algebra map_values_eq for
 // an optional, sequence or map member. A coproduct matches both operands on the same arm. Only the
 // declaring module synthesizes for a declaration (3c: one derived equality per Node-reaching declaration,
-// the type's own derived capability, used or not). The v2 front end owes the same semantics.
-fn equality_synthesized_items(items: List<Node>, module_name: String, env: TypeEnv) -> List<Node> {
-  let scope = equality_synthesis_scope(env: env, module_name: module_name)
-  items |> flat_map(item => equality_synthesized_for(item: item, scope: scope))
+// the type's own derived capability, used or not). The v2 front end owes the same semantics. This
+// synthesis is now performed by the equality row of the pass below: the driver enumerates one key per
+// eligible declared type THIS module owns, and the row's synthesize calls equality_synthesized_for
+// (its plan walker) once per key, yielding one equality_derived_<Decl> item each. The former direct
+// equality_synthesized_items wrapper is gone -- equality reaches the module only through the pass.
+
+// THE SHARED COMPILER-REALIZED REALIZATION PASS.
+// One pass, keyed by the callee's RESOLVED DeclarationRef, that turns a reflection call the
+// compiler can answer from facts it already resolved into an ordinary synthesized function item
+// in the declaring module. The interpreter and the Rust emitter both consume the SAME synthesized
+// item (it is merged into the module's realized items before analyze_item), so the two agree by
+// construction -- this is the derived-equality shape (gunbc.instruments.derived_equality_routes_native),
+// generalized: equality is row 1 (EqualityRow, keyed by the eligible declared types THIS module owns;
+// its plan walker equality_synthesized_for unchanged);
+// coproduct nullary inhabitants is row 2; the module-graph program closure adds a row keyed by a
+// declaration with NO type argument. Each row's synthesize builds the per-instance item from facts
+// already in the resolved graph; refusals for a statically-known mismatch are located, raised at
+// synthesis (as EqualityRootRefused is today), not deferred to a run-time Rejected value.
+// A call realizes only when a row's callee actually resolves in THIS program: the per-row synthesis
+// is gated on that, so compiling an unrelated program pays nothing here. Rows are consulted before
+// the v4_bridge/HostRealizedSeam arm for the same resolved DeclarationRef, so a row's author can
+// keep the old handler alive while proving parity, then delete it. Do NOT widen std.host_seam_realization
+// with these rows: registered primitive literal and compiler-synthesized item are two realization
+// kinds under one keying principle (declaration-identity realization); their rosters stay separate.
+fn compiler_realized_synthesized_items(items: List<Node>, module_name: String, env: TypeEnv) -> List<Node> {
+  let scope = RealizeScope { module_name: module_name, entry: "", pool_roots: [], env: env }
+  // Equality is row 1. It has no reflection callee, so its keys are enumerated from what THIS module
+  // DECLARES: one key per eligible type-decl item. The pass then iterates keys and synthesizes one
+  // item each (RealizeOutcome.Synthesized is a single Node), so a module's emitted text never depends
+  // on which importers consume it. This replaces the former direct equality_synthesized_items call.
+  let equality_keys = items |> filter(item => (item.connective == Conj || item.connective == Disj) && item.transport == none)
+  let equality_rows = equality_keys |> map(item => EqualityRow { key: item })
+  let rows = concat(equality_rows, compiler_realization_rows())
+  rows |> flat_map(row =>
+    match synthesize_realization(row: row, scope: scope) {
+      Synthesized { item: synthesized_item, realized_ref: _ } => [synthesized_item]
+      Refused { reason: _ } => []
+    }
+  )
+}
+
+// A row of the shared realization pass. One mechanism, one synthesized item per key: the pass
+// iterates a row's keys and synthesizes ONE item each (RealizeOutcome.Synthesized carries a single
+// Node). Each row declares how ITS keys are enumerated, and enumeration reads only what the module
+// being compiled can see -- so a module's emitted text never depends on which importers consume it.
+//   EqualityRow: keys are the eligible types THIS module declares; each yields one equality_derived_<T>.
+//     Derived equality has no reflection callee, so it keys on the resolved declaration item (T),
+//     not a callee ref; cross-module callers still call the declaring module's function, as before.
+//   TypeArgumentRow: keyed by the callee's RESOLVED DeclarationRef, never by spelling; keys are this
+//     module's call sites of that callee (coproduct nullary inhabitants), each read from a TYPE argument.
+//   ArgumentFreeRow: keyed by the callee's RESOLVED DeclarationRef; one key per program (the running
+//     program's source closure, read via entry + pool_roots, NO type argument).
+// Each row's author fills the matching arm of synthesize_realization; the interpreter and the Rust
+// emitter then consume the one synthesized item, so they agree by construction.
+type RealizeRow
+  = EqualityRow { key: Node }
+  | TypeArgumentRow { key: DeclarationRef }
+  | ArgumentFreeRow { key: DeclarationRef }
+
+// The result of one row's synthesize. Synthesized carries the ordinary function item to merge (it
+// is analyzed like any declaration) and the DeclarationRef the call site is redirected to. Refused
+// is a LOCATED, compile-time refusal raised at synthesis -- a statically-known mismatch (a payload
+// -carrying arm, a non-coproduct, a type_name that disagrees with T) is refused here, never deferred
+// to a run-time Rejected value. reason is the located diagnostic text carried to the call's span.
+type RealizeOutcome
+  = Synthesized { item: Node, realized_ref: DeclarationRef }
+  | Refused { reason: String }
+
+// The inputs a synthesize may read: the declaring module, its type environment (an equality row
+// reads its type facts from here), and the entry + pool roots that let a fact with no type argument
+// call the compiler's own closure routine (program_source_closure) over the resolved program. A
+// synthesize body NEVER re-derives an edge relation: it calls the compiler's single definition
+// through these inputs.
+type RealizeScope {
+  module_name: String
+  entry: String
+  pool_roots: List<String>
+  env: TypeEnv
+}
+
+// The static roster of callee-keyed rows (TypeArgumentRow / ArgumentFreeRow). Empty until their
+// authors add them; each new row is gated on its callee resolving in THIS program, so an unrelated
+// compile pays nothing. (The equality row is NOT listed here: it has no callee, so the driver
+// enumerates one EqualityRow key per eligible type THIS module declares -- see the pass above.)
+fn compiler_realization_rows() -> List<RealizeRow> {
+  []
+}
+
+// Dispatch a row to its synthesize. The scaffold returns Refused for every not-yet-authored row (so
+// adding a row without authoring its arm cannot silently synthesize a wrong item); an author fills
+// the arm that matches their row and returns Synthesized { item, realized_ref }.
+fn synthesize_realization(row: RealizeRow, scope: RealizeScope) -> RealizeOutcome {
+  match row {
+    // Equality row: one equality_derived_<T> for a declared type T THIS module owns. The key is the
+    // resolved declaration item; synthesis reuses the derived-equality plan walker verbatim, so the
+    // emitted body is identical to the former direct path. A type whose plan is not synthesizable is
+    // Refused here and skipped by the driver -- an unroutable type gets no function, exactly as before.
+    EqualityRow { key: item } =>
+      match equality_synthesized_for(item: item, scope: equality_synthesis_scope(env: scope.env, module_name: scope.module_name)) |> first {
+        Absent => Refused { reason: concat("derived equality not synthesizable for a declared type in ", scope.module_name) }
+        Present { value: synthesized_item } => Synthesized {
+          item: synthesized_item,
+          realized_ref: decl_ref(module_path: scope.module_name, decl_name: equality_derived_name(decl_name: authored_name_at(source_indices: scope.env.source_indices, node: item)))
+        }
+      }
+    TypeArgumentRow { key: _ } => Refused { reason: concat("compiler-realized type-argument row pending author in ", scope.module_name) }
+    ArgumentFreeRow { key: _ } => Refused { reason: concat("compiler-realized argument-free row pending author in ", scope.module_name) }
+  }
 }
 
 fn equality_synthesis_scope(env: TypeEnv, module_name: String) -> InferScope {
@@ -22545,7 +22682,7 @@ fn equality_synth_bool(m: String, value: Bool) -> Node {
 }
 
 fn equality_synth_binop(m: String, op: BinOp, l: Node, r: Node) -> Node {
-  make_expr_node(occurrence_identity: OccurrenceSynthetic, expr_data: ExprBinOp { op: op, algebra_field: none, operand: none, derived: none }, children: [l, r], inferred: none, span: equality_synthetic_span(module_name: m, name: "=="))
+  make_expr_node(occurrence_identity: OccurrenceSynthetic, expr_data: ExprBinOp { op: op, algebra_field: none, operand: none }, children: [l, r], inferred: none, span: equality_synthetic_span(module_name: m, name: "=="))
 }
 
 // A QUALIFIED CALL in the shape the parser gives `a.b.f(x, y)`: a method call named by the last segment
@@ -22701,7 +22838,7 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
   }
 
   let resolved_module_name = authored_name_at(source_indices: source_indices, node: resolved.module)
-  let synthesized_items = equality_synthesized_items(items: realized_items, module_name: resolved_module_name, env: env)
+  let synthesized_items = compiler_realized_synthesized_items(items: realized_items, module_name: resolved_module_name, env: env)
   let contributions = map(concat(realized_items, synthesized_items), item =>
     analyze_item(item: item, env: env, module_name: resolved_module_name)
   )

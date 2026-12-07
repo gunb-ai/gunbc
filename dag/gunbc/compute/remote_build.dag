@@ -6,6 +6,10 @@ import std.measure {
 }
 import std.optional { Present, Absent }
 import std.algebra { trim, skip }
+import gunbc.instruments.claim_operand {
+  ClaimModulePackage, ClaimModuleUnnameable, claim_module_package,
+  ClaimOperand, ClaimOperandUnnameable, claim_identity_operand,
+}
 import std.retry_law {
   RetryHint,
 }
@@ -17,7 +21,7 @@ import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
 import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
 import gunbc.typed_argv_exec { typed_argv_portable_argv_token }
 import gunbc.compute.work_request {
-  WorkOperation, CompileEntry,
+  WorkOperation, CompileEntry, RunClaims,
   WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
@@ -44,6 +48,7 @@ import gunbc.compute.remote_build_wire {
   remote_build_ending_of_answer,
   remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_compile_word,
   remote_build_entry_admitted, remote_build_restricted_words_refusal,
+  remote_build_claims_word, remote_build_claims_module_limit, remote_build_claims_function_limit,
 }
 import product.fabric.work {
   ExecutionRequirements, Shape, HardRequirements, CapacityClass, ControlPlaneCapacity,
@@ -99,18 +104,40 @@ import gunbc.fabric.fabric_executor_class {
 
 // ── WHAT IS ASKED FOR ────────────────────────────────────────────────────────────────────────────────
 //
-// THE ONE OPERATION A REMOTE REQUEST MAY CARRY is a compile of one entry, the operation the restricted compile
-// route serves (gunbc.design_ruling restricted_compile_start_rule_operator_approved_2026_12_01). It maps onto
-// gunbc.compute.work_request WorkOperation below, so the provider sees exactly the operation the local route
-// would have sent. The claim-run and gate-subject operations left with the old route
+// THE OPERATIONS A REMOTE REQUEST MAY CARRY: a compile of one entry, the operation the restricted compile route
+// serves (gunbc.design_ruling restricted_compile_start_rule_operator_approved_2026_12_01), and a hermetic claim run
+// over one or more witness modules (gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07).
+// Each maps onto gunbc.compute.work_request WorkOperation below, so the provider sees exactly the operations the local
+// route would have sent. The gate-subject operation left with the old route
 // (gunbc.design_ruling remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04).
+//
+// A CLAIM RUN NAMES MODULES, NOT LABELS. Each module is a witness file and the test functions asked of it, the
+// same pair the local route sends (gunbc.compute.test_selection planned_functions_joined); the serving side
+// derives the labels it runs from them (gunbc.instruments.claim_operand claim_identity_operand), so no word a
+// client sends is ever handed to the claim route as an operand.
 type RemoteBuildOperation
   = RemoteCompileEntry { entry: FilePath }
+  | RemoteRunClaims { modules: List<RemoteClaimModule> }
 
-fn remote_build_work_operation(op: RemoteBuildOperation) -> WorkOperation {
+type RemoteClaimModule {
+  entry: FilePath
+  functions: List<NonEmptyStr>
+}
+
+// ONE WORK OPERATION PER MODULE: a claim run is stored per module under the local route's own key, so the
+// request's modules are the provider's units and the batch is only how they reach one process.
+fn remote_build_work_operations(op: RemoteBuildOperation) -> List<WorkOperation> {
   match op {
-    RemoteCompileEntry { entry } => CompileEntry { entry: entry }
+    RemoteCompileEntry { entry } => [CompileEntry { entry: entry }]
+    RemoteRunClaims { modules } => map(modules, m => remote_build_claim_module_operation(claim_module: m))
   }
+}
+
+// HERMETIC, WITH NO DIFF WINDOW, BY CONSTRUCTION. No request word carries a mode, a fixture store or a window, so a
+// remote claim run is the hermetic run of its module's functions and nothing else (gunbc.design_ruling
+// restricted_compile_hermetic_claims_operator_approved_2026_12_07: no wet, record or fixture-store modes).
+fn remote_build_claim_module_operation(claim_module: RemoteClaimModule) -> WorkOperation {
+  RunClaims { entry: claim_module.entry, functions: join(map(claim_module.functions, name => name as String), ",") as NonEmptyStr, hermetic: true, window: none }
 }
 
 // ── HOW THE SOURCE REACHES THE SERVING HOST ──────────────────────────────────────────────────────────
@@ -297,15 +324,22 @@ fn remote_build_execution_requirements_isolated(architecture: Architecture?, iso
 // reason (',' is outside the portable set).
 //
 //   remote-build-v2 <commit hex> <source ref id> <delivery> <isolation> compile <entry>
+//   remote-build-v2 <commit hex> <source ref id> <delivery> <isolation> claims <entry> <function> [<function> ...] [<entry> <function> ...] ...
 //
 // <delivery> is bundle (remote_build_delivery_bundle_word); <isolation> is shared-os (remote_build_isolation_of_word).
 // The protocol word moved to v2 with them, so a v1 host refuses these words rather than reading either as an
-// operation (gunbc.compute.remote_build_wire remote_build_protocol_word). The claims and gate operations left
-// with the old route; a request naming either is an unknown operation.
+// operation (gunbc.compute.remote_build_wire remote_build_protocol_word). The gate operation left with the old
+// route; a request naming it is an unknown operation. In a claims request a word with a '/' opens a module and
+// every other word is a function of the module before it: a function word is a label target, and the label
+// authority admits no '/' in one (extdeps.bazel.label parse_target_name), so the grouping is unambiguous.
 
 fn remote_build_operation_words(op: RemoteBuildOperation) -> List<String> {
   match op {
     RemoteCompileEntry { entry } => [remote_build_compile_word as String, entry as String]
+    RemoteRunClaims { modules } =>
+      fold(modules, init: [remote_build_claims_word as String], f: fn(acc, m) {
+        concat(acc, concat([m.entry as String], map(m.functions, name => name as String)))
+      })
   }
 }
 
@@ -338,6 +372,11 @@ type RemoteBuildRequestRefusal
   | RequestOperationUnknown { word: String }
   | RequestEntryOutsideCorpus { entry: String }
   | RequestCompileTakesOneEntry { word_count: Int }
+  | RequestClaimsNameNoFunction { entry: String }
+  | RequestClaimsEntryNotAClaimModule { entry: String, reason: String }
+  | RequestClaimsFunctionUnnameable { entry: String, function: String, reason: String }
+  | RequestClaimsDuplicate { entry: String, function: String? }
+  | RequestClaimsOverLimit { modules: Int, functions: Int }
 
 type RemoteBuildRequestDecode
   = RemoteBuildWorkDecoded { work: RemoteBuildWork }
@@ -409,7 +448,9 @@ type RemoteBuildOperationDecode
 fn remote_build_decode_operation(words: List<String>) -> RemoteBuildOperationDecode {
   let verb = remote_build_word_at(words: words, i: 0)
   let entry = remote_build_word_at(words: words, i: 1)
-  if verb != (remote_build_compile_word as String) {
+  if verb == (remote_build_claims_word as String) {
+    remote_build_decode_claims(operands: words |> skip(n: 1))
+  } else if verb != (remote_build_compile_word as String) {
     RemoteBuildOperationRefused { cause: RequestOperationUnknown { word: verb } }
   } else if !remote_build_entry_admitted(entry: entry) {
     RemoteBuildOperationRefused { cause: RequestEntryOutsideCorpus { entry: entry } }
@@ -417,6 +458,100 @@ fn remote_build_decode_operation(words: List<String>) -> RemoteBuildOperationDec
     RemoteBuildOperationDecoded { operation: RemoteCompileEntry { entry: entry as FilePath } }
   } else {
     RemoteBuildOperationRefused { cause: RequestCompileTakesOneEntry { word_count: count(words) } }
+  }
+}
+
+// ONE FUNCTION WORD, TAGGED WITH THE MODULE THAT OPENED ITS GROUP.
+type RemoteClaimWord {
+  entry: String
+  function: String
+}
+
+type RemoteClaimGrouping {
+  entry: String
+  words: List<RemoteClaimWord>
+}
+
+fn remote_build_word_opens_claim_module(word: String) -> Bool {
+  count(split(s: word, delimiter: "/")) > 1
+}
+
+// THE CLAIMS OPERANDS, READ INTO MODULES, or the first reason they are not a claim run. Every check is the
+// request's own fault and is answered before anything is reserved; the order is cheapest first, so an
+// oversized request is refused by its count before any module is judged. A module is a claim module only when
+// the claim route can address it (gunbc.instruments.claim_operand claim_module_package), and each function only
+// when its label is one the label authority parses (claim_identity_operand): the serving side runs exactly the
+// labels these derive.
+fn remote_build_decode_claims(operands: List<String>) -> RemoteBuildOperationDecode {
+  let entries = operands |> filter(w => remote_build_word_opens_claim_module(word: w))
+  let tagged = (fold(operands, init: RemoteClaimGrouping { entry: "", words: [] }, f: fn(acc, w) {
+    if remote_build_word_opens_claim_module(word: w) {
+      RemoteClaimGrouping { entry: w, words: acc.words }
+    } else {
+      RemoteClaimGrouping { entry: acc.entry, words: concat(acc.words, [RemoteClaimWord { entry: acc.entry, function: w }]) }
+    }
+  })).words
+  let opening = remote_build_word_at(words: operands, i: 0)
+  if !remote_build_word_opens_claim_module(word: opening) {
+    // A function before any module, or no operand at all: the first operand is where an entry belongs.
+    RemoteBuildOperationRefused { cause: RequestEntryOutsideCorpus { entry: opening } }
+  } else if count(entries) > remote_build_claims_module_limit || count(tagged) > remote_build_claims_function_limit {
+    RemoteBuildOperationRefused { cause: RequestClaimsOverLimit { modules: count(entries), functions: count(tagged) } }
+  } else {
+    match entries |> filter(e => !remote_build_entry_admitted(entry: e)) |> first {
+      Present { value: outside } => RemoteBuildOperationRefused { cause: RequestEntryOutsideCorpus { entry: outside } }
+      Absent =>
+        match entries |> filter(e => count(entries |> filter(x => x == e)) > 1) |> first {
+          Present { value: repeated } => RemoteBuildOperationRefused { cause: RequestClaimsDuplicate { entry: repeated, function: none } }
+          Absent => remote_build_decode_claim_modules(entries: entries, tagged: tagged)
+        }
+    }
+  }
+}
+
+fn remote_build_claim_module_refusal(entry: String, tagged: List<RemoteClaimWord>) -> RemoteBuildRequestRefusal? {
+  let functions = tagged |> filter(t => t.entry == entry) |> map(t => t.function)
+  match claim_module_package(entry: entry) {
+    ClaimModuleUnnameable { entry: _, reason } => Present { value: RequestClaimsEntryNotAClaimModule { entry: entry, reason: reason } }
+    ClaimModulePackage { package_path: _ } =>
+      if count(functions) == 0 {
+        Present { value: RequestClaimsNameNoFunction { entry: entry } }
+      } else {
+        match functions |> filter(name => count(functions |> filter(other => other == name)) > 1) |> first {
+          Present { value: repeated } => Present { value: RequestClaimsDuplicate { entry: entry, function: Present { value: repeated } } }
+          Absent => {
+            let no_refusal: RemoteBuildRequestRefusal? = none
+            fold(functions, init: no_refusal, f: fn(acc, name) {
+              match acc {
+                Present { value: _ } => acc
+                Absent =>
+                  match claim_identity_operand(entry: entry, function: name) {
+                    ClaimOperand { label: _ } => no_refusal
+                    ClaimOperandUnnameable { entry: _, function: _, reason } => Present { value: RequestClaimsFunctionUnnameable { entry: entry, function: name, reason: reason } }
+                  }
+              }
+            })
+          }
+        }
+      }
+  }
+}
+
+fn remote_build_decode_claim_modules(entries: List<String>, tagged: List<RemoteClaimWord>) -> RemoteBuildOperationDecode {
+  let no_refusal: RemoteBuildRequestRefusal? = none
+  let refusal = fold(entries, init: no_refusal, f: fn(acc, e) {
+    match acc {
+      Present { value: _ } => acc
+      Absent => remote_build_claim_module_refusal(entry: e, tagged: tagged)
+    }
+  })
+  match refusal {
+    Present { value: cause } => RemoteBuildOperationRefused { cause: cause }
+    Absent =>
+      RemoteBuildOperationDecoded { operation: RemoteRunClaims { modules: entries |> map(e => RemoteClaimModule {
+        entry: e as FilePath,
+        functions: tagged |> filter(t => t.entry == e) |> map(t => t.function as NonEmptyStr),
+      }) } }
   }
 }
 
@@ -429,9 +564,20 @@ fn remote_build_request_refusal_text(cause: RemoteBuildRequestRefusal) -> String
     RequestSourceRefInvalid { text } => concat("the source ref id is not one portable word without '/': ", text)
     RequestDeliveryUnknown { word } => concat("unknown source delivery (bundle): ", word)
     RequestIsolationUnknown { word } => concat("unknown isolation (shared-os): ", word)
-    RequestOperationUnknown { word } => concat("unknown operation (compile): ", word)
+    RequestOperationUnknown { word } => concat("unknown operation (compile or claims): ", word)
     RequestEntryOutsideCorpus { entry } => concat("the entry is not a .dag file under dag/ without '.' or '..' segments: ", entry)
     RequestCompileTakesOneEntry { word_count } => concat("compile takes exactly one entry; operation words: ", to_string(value: word_count))
+    RequestClaimsNameNoFunction { entry } => concat("a claims request names no function of the module ", entry)
+    RequestClaimsEntryNotAClaimModule { entry, reason } => join(["the claims module ", entry, " is not addressable on the claim route: ", reason], "")
+    RequestClaimsFunctionUnnameable { entry, function, reason } => join(["the function ", function, " of ", entry, " has no claim label: ", reason], "")
+    RequestClaimsDuplicate { entry, function } => match function {
+      Present { value: name } => join(["the function ", name, " is named twice for ", entry], "")
+      Absent => concat("the claims module is named twice: ", entry)
+    }
+    RequestClaimsOverLimit { modules, functions } => join([
+      "a claims request names at most ", to_string(value: remote_build_claims_module_limit), " modules and ", to_string(value: remote_build_claims_function_limit),
+      " functions; saw ", to_string(value: modules), " and ", to_string(value: functions),
+    ], "")
   }
 }
 

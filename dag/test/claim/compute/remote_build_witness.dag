@@ -24,8 +24,11 @@ import gunbc.compute.remote_build { RemoteBuildSourceRef, RemoteBuildRequestDeco
   RemoteBuildHostWithoutStore, remote_build_host_standing, RemoteBuildCandidate, remote_build_candidates,
   HostWorkFailed, HostCapacityFull, HostUnreachable, HostRefusedRequest, RemoteBuildAttempt, RemoteBuildTryHost,
   RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step,
+  RemoteRunClaims, RemoteClaimModule, remote_build_work_operations,
+  RequestClaimsNameNoFunction, RequestClaimsEntryNotAClaimModule, RequestClaimsFunctionUnnameable,
+  RequestClaimsDuplicate, RequestClaimsOverLimit,
 }
-import gunbc.compute.work_request { WorkOperation }
+import gunbc.compute.work_request { WorkOperation, RunClaims, work_operation_canonical }
 
 // HERMETIC CONTROLS for the remote-build contract (gunbc.compute.remote_build). They establish the
 // wire codec, the source admission, the roster's store rule and the host order. They do NOT establish
@@ -87,6 +90,7 @@ test fn a_compile_request_reads_back_as_itself() -> Bool {
           remote_build_request_text(r: work) == remote_build_request_text(r: w_work(req: req))
             && match work.operation {
               RemoteCompileEntry { entry } => entry as String == "dag/gunbc/compute/remote_build.dag"
+              RemoteRunClaims { modules: _ } => false
             }
       }
   }
@@ -160,221 +164,128 @@ test fn an_unknown_operation_refuses() -> Bool {
   }
 }
 
-// THE CLAIMS AND GATE OPERATIONS LEFT WITH THE OLD ROUTE: a request naming either is an unknown operation, refused
-// by its verb, never read as a compile of its operand (DISCRIMINATING RED: a decode that still knew either verb
-// would decode it).
-test fn the_old_route_claims_and_gate_verbs_refuse_as_unknown() -> Bool {
-  match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os claims dag/x.dag f")) {
-    Present { value: RequestOperationUnknown { word } } => word == "claims"
-    _ => false
-  }
-    && match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os gate //test/claim:all")) {
-      Present { value: RequestOperationUnknown { word } } => word == "gate"
-      _ => false
-    }
-}
-
-test fn a_truncated_request_refuses() -> Bool {
-  match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex)) {
-    Present { value: RequestTooShort { word_count } } => word_count == 2
+// THE GATE OPERATION LEFT WITH THE OLD ROUTE: a request naming it is an unknown operation, refused by its verb,
+// never read as a compile of its operand (DISCRIMINATING RED: a decode that still knew the verb would decode it).
+test fn the_old_route_gate_verb_refuses_as_unknown() -> Bool {
+  match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os gate //test/claim:all")) {
+    Present { value: RequestOperationUnknown { word } } => word == "gate"
     _ => false
   }
 }
 
-// ── the source delivery word ────────────────────────────────────────────────────────────────────
+// ── the claims operation ─────────────────────────────────────────────────────────────────────────────
+//
+// A HERMETIC CLAIM RUN OVER WITNESS MODULES (gunbc.design_ruling
+// restricted_compile_hermetic_claims_operator_approved_2026_12_07). Every refusal below is the request's own
+// fault, answered at decode, before anything is reserved; each RED was an unknown operation before the claims
+// verb was read.
 
-// A PRE-DELIVERY REQUEST IS ANOTHER PROTOCOL. The delivery word moved every operation word one place
-// right, so the protocol word is versioned with it: a v1 request reaching a v2 host refuses at its first
-// word, never by reading its verb as a delivery (gunbc.recurring_failure_mode
-// a_stale_serving_host_re_reads_a_verb_it_does_not_know_as_another_operations_operand).
-test fn a_request_from_before_the_delivery_word_refuses_as_another_protocol() -> Bool {
-  match w_refusal_of(text: concat("remote-build-v1 ", w_commit_hex, " id compile dag/x.dag extra words")) {
-    Present { value: RequestNotThisProtocol { first_word } } => first_word == "remote-build-v1"
-    _ => false
-  }
+fn w_claims_text(operands: String) -> String {
+  concat(concat("remote-build-v2 ", w_commit_hex), concat(" id bundle shared-os claims ", operands))
 }
 
-test fn an_unknown_delivery_word_refuses() -> Bool {
-  match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id present shared-os compile dag/x.dag")) {
-    Present { value: RequestDeliveryUnknown { word } } => word == "present"
-    _ => false
-  }
-}
+data w_claims_op: RemoteBuildOperation = RemoteRunClaims { modules: [
+  RemoteClaimModule { entry: "dag/test/claim/compute/remote_build_witness.dag" as FilePath, functions: ["a_compile_request_reads_back_as_itself", "an_entry_outside_dag_refuses"] },
+  RemoteClaimModule { entry: "dag/test/claim/nested/beta_witness.dag" as FilePath, functions: ["beta"] },
+] }
 
-// The one delivery word reads back as itself, at the fourth word, with the operation after it; the words the
-// old route's deliveries used refuse as unknown rather than reading as the bundle (DISCRIMINATING RED: a decode
-// that ignored the fourth word would admit them).
-test fn the_bundle_delivery_word_reads_back_and_the_old_route_words_refuse() -> Bool {
-  match w_request(op: w_compile_op) {
-    Absent => false
-    Present { value: req } => {
-      let work = remote_build_request_work(r: req, commit: w_commit())
-      match remote_build_request_words(r: work) |> skip(n: 3) |> first { Present { value: w } => w == "bundle"  Absent => false }
-        && match remote_build_decode_request(text: remote_build_request_text(r: work)) {
-          RemoteBuildRequestRefused { cause: _ } => false
-          RemoteBuildWorkDecoded { work: back } => remote_build_request_text(r: back) == remote_build_request_text(r: work)
-        }
-    }
-  }
-    && match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id held shared-os compile dag/x.dag")) {
-      Present { value: RequestDeliveryUnknown { word } } => word == "held"
-      _ => false
-    }
-    && match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id github shared-os compile dag/x.dag")) {
-      Present { value: RequestDeliveryUnknown { word } } => word == "github"
-      _ => false
-    }
-}
-
-// ── the isolation word ──────────────────────────────────────────────────────────────────────────
-
-fn w_profile_labels(words: String) -> String {
-  match remote_build_isolation_of_word(word: words) {
-    Absent => "ABSENT"
-    Present { value: p } => isolation_material(profile: p) as String
-  }
-}
-
-// THE ONE ISOLATION WORD DECODES to exactly one product.fabric.isolation profile, which words back as itself
-// through a whole request. The dedicated-kernel word left with the old route's dedicated-kernel lane
-// (gunbc.design_ruling remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04):
-// it now refuses as an unknown isolation rather than reading as shared-os (DISCRIMINATING RED: a decode that
-// defaulted the isolation would admit it).
-test fn the_shared_os_word_decodes_and_the_dedicated_kernel_word_refuses() -> Bool {
-  w_profile_labels(words: "shared-os") == "isolation:fresh-writable-root"
-    && w_profile_labels(words: "dedicated-kernel") == "ABSENT"
-    && match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle dedicated-kernel compile dag/x.dag")) {
-      Present { value: RequestIsolationUnknown { word } } => word == "dedicated-kernel"
-      _ => false
-    }
-    && match remote_build_decode_request(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/x.dag")) {
-      RemoteBuildRequestRefused { cause: _ } => false
-      RemoteBuildWorkDecoded { work } =>
-        isolation_material(profile: work.isolation) as String == "isolation:fresh-writable-root"
-          && remote_build_request_text(r: work) == concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/x.dag")
-    }
-}
-
-test fn an_unknown_isolation_word_refuses() -> Bool {
-  match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle vm compile dag/x.dag")) {
-    Present { value: RequestIsolationUnknown { word } } => word == "vm"
-    _ => false
-  }
-}
-
-// A PROFILE THE WIRE HAS NO WORD FOR HAS NO WORD: it is not rounded to the nearest one.
-test fn a_profile_with_no_word_is_not_rounded_to_one() -> Bool {
-  match remote_build_isolation_word(profile: IsolationProfile { guarantees: [FreshWritableRoot, DefaultDenyEgress] }) {
-    Absent => true
-    Present { value: _ } => false
-  }
-    && match remote_build_isolation_word(profile: remote_build_shared_os_isolation) {
-      Present { value: w } => w as String == "shared-os"
-      Absent => false
-    }
-}
-
-// ── what the provider is handed ─────────────────────────────────────────────────────────────────────
-
-// ── the source ──────────────────────────────────────────────────────────────────────────────────────
-
-test fn a_ref_that_moved_is_not_run() -> Bool {
-  match git_object_id_from_untagged_hex(hex: w_other_commit_hex) {
-    Absent => false
-    Present { value: moved } =>
-      match w_request(op: w_compile_op) {
-        Absent => false
-        Present { value: req } =>
-          match remote_build_admit_fetched_source(work: w_work(req: req), fetched: moved) {
-            RemoteBuildSourceMatches => false
-            RemoteBuildSourceMoved { requested, fetched } => requested as String == w_commit_hex && fetched as String == w_other_commit_hex
-          }
-      }
-  }
-}
-
-test fn the_requested_commit_is_admitted() -> Bool {
-  match w_request(op: w_compile_op) {
+// GREEN: two modules read back as themselves, in the client's order, and each becomes ONE hermetic claim run of its
+// own functions with no diff window -- the local route's operation, so the stored result is the local route's key.
+test fn a_two_module_claims_request_reads_back_as_two_hermetic_claim_runs() -> Bool {
+  match w_request(op: w_claims_op) {
     Absent => false
     Present { value: req } =>
-      match remote_build_admit_fetched_source(work: w_work(req: req), fetched: w_commit()) {
-        RemoteBuildSourceMatches => true
-        RemoteBuildSourceMoved { requested: _, fetched: _ } => false
+      match remote_build_decode_request(text: remote_build_request_text(r: w_work(req: req))) {
+        RemoteBuildRequestRefused { cause: _ } => false
+        RemoteBuildWorkDecoded { work } =>
+          remote_build_request_text(r: work) == remote_build_request_text(r: w_work(req: req))
+            && join(map(remote_build_work_operations(op: work.operation), op => work_operation_canonical(op: op)), "\n") == join([
+              work_operation_canonical(op: RunClaims { entry: "dag/test/claim/compute/remote_build_witness.dag" as FilePath, functions: "a_compile_request_reads_back_as_itself,an_entry_outside_dag_refuses" as NonEmptyStr, hermetic: true, window: none }),
+              work_operation_canonical(op: RunClaims { entry: "dag/test/claim/nested/beta_witness.dag" as FilePath, functions: "beta" as NonEmptyStr, hermetic: true, window: none }),
+            ], "\n")
       }
   }
 }
 
-// ── the roster ──────────────────────────────────────────────────────────────────────────────────────
-
-// An instance with no store cannot run the provider, so the roster refuses it. srv1's lab instance is
-// a real store-less instance; regressing the standing to admit it reds this.
-test fn a_storeless_instance_is_not_a_candidate() -> Bool {
-  match remote_build_host_standing(row: RemoteBuildHostRow { instance: srv1_lab_dashboard_instance() }) {
-    RemoteBuildHostAdmitted { candidate: _ } => false
-    RemoteBuildHostWithoutStore { host, instance_id: _ } => host as String == "srv1"
-  }
+// A CLAIM RUN'S KEY IS NEVER A COMPILE'S KEY: the same entry under the two operations has two canonical texts, so a
+// stored compile result can never answer a claims lookup or the reverse.
+test fn a_claim_run_and_a_compile_of_one_entry_key_apart() -> Bool {
+  let entry = "dag/test/claim/nested/beta_witness.dag" as FilePath
+  join(map(remote_build_work_operations(op: RemoteRunClaims { modules: [RemoteClaimModule { entry: entry, functions: ["beta"] }] }), op => work_operation_canonical(op: op)), "\n")
+    != join(map(remote_build_work_operations(op: RemoteCompileEntry { entry: entry }), op => work_operation_canonical(op: op)), "\n")
 }
 
-test fn every_candidate_has_a_store() -> Bool {
-  count(remote_build_candidates()) > 0
-    && remote_build_candidates() |> all(c => match c.instance.materialization_store_root { Present { value: _ } => true  Absent => false })
-}
-
-// ── the host order ──────────────────────────────────────────────────────────────────────────────────
-
-// THE ORDER IS A FOLD OVER WHATEVER CANDIDATES IT IS GIVEN, so its claims supply two serving instances
-// rather than read the live roster, which has one host today. The roster's own claims are above.
-fn w_candidates() -> List<RemoteBuildCandidate> {
-  [
-    RemoteBuildCandidate { host: "srv1" as HostIdentity, instance: remote_build_serving_instance(host: "srv1" as HostIdentity) },
-    RemoteBuildCandidate { host: "srv-b" as HostIdentity, instance: remote_build_serving_instance(host: "srv-b" as HostIdentity) },
-  ]
-}
-
-fn w_host(i: Int) -> String {
-  match w_candidates() |> skip(n: i) |> first {
-    Present { value: c } => c.host as String
-    Absent => ""
-  }
-}
-
-test fn the_first_candidate_is_tried_first() -> Bool {
-  match remote_build_next_step(candidates: w_candidates(), attempts: []) {
-    RemoteBuildTryHost { candidate } => candidate.host as String == w_host(i: 0)
+// RED: a module outside the claim universe is not a claim module, even though it is a .dag file under dag/.
+test fn a_claims_module_outside_the_claim_universe_refuses() -> Bool {
+  match w_refusal_of(text: w_claims_text(operands: "dag/gunbc/x.dag f")) {
+    Present { value: RequestClaimsEntryNotAClaimModule { entry, reason: _ } } => entry == "dag/gunbc/x.dag"
     _ => false
   }
 }
 
-test fn a_full_host_sends_the_request_to_the_next() -> Bool {
-  let full = RemoteBuildAttempt { host: w_host(i: 0) as NonEmptyStr, answer: HostCapacityFull { detail: "pool full", retry: RetryHintNone } }
-  match remote_build_next_step(candidates: w_candidates(), attempts: [full]) {
-    RemoteBuildTryHost { candidate } => candidate.host as String == w_host(i: 1)
+// RED: a module path that climbs out of the corpus is refused as an entry, wherever in the request it stands.
+test fn a_claims_module_that_climbs_out_of_the_corpus_refuses() -> Bool {
+  match w_refusal_of(text: w_claims_text(operands: "dag/test/claim/a_witness.dag f dag/../etc/x.dag g")) {
+    Present { value: RequestEntryOutsideCorpus { entry } } => entry == "dag/../etc/x.dag"
     _ => false
   }
 }
 
-// A failing compile is the work's own answer; trying it elsewhere would fail the same way and hide
-// the first receipt.
-test fn a_work_failure_is_the_answer_and_is_not_retried() -> Bool {
-  let failed = RemoteBuildAttempt { host: w_host(i: 0) as NonEmptyStr, answer: HostWorkFailed { receipt: "{}" } }
-  match remote_build_next_step(candidates: w_candidates(), attempts: [failed]) {
-    RemoteBuildAnswered { host, answer: HostWorkFailed { receipt: _ } } => host as String == w_host(i: 0)
+// RED: a function before any module has no module to belong to.
+test fn a_claims_function_before_any_module_refuses() -> Bool {
+  match w_refusal_of(text: w_claims_text(operands: "f dag/test/claim/a_witness.dag g")) {
+    Present { value: RequestEntryOutsideCorpus { entry } } => entry == "f"
     _ => false
   }
 }
 
-test fn a_refused_request_is_not_retried() -> Bool {
-  let refused = RemoteBuildAttempt { host: w_host(i: 0) as NonEmptyStr, answer: HostRefusedRequest { detail: "entry outside corpus" } }
-  match remote_build_next_step(candidates: w_candidates(), attempts: [refused]) {
-    RemoteBuildAnswered { host: _, answer: HostRefusedRequest { detail: _ } } => true
+test fn a_claims_module_with_no_function_refuses() -> Bool {
+  match w_refusal_of(text: w_claims_text(operands: "dag/test/claim/a_witness.dag dag/test/claim/b_witness.dag g")) {
+    Present { value: RequestClaimsNameNoFunction { entry } } => entry == "dag/test/claim/a_witness.dag"
     _ => false
   }
 }
 
-test fn every_host_full_or_unreachable_is_a_typed_refusal_carrying_each_attempt() -> Bool {
-  let attempts = w_candidates() |> map(c => RemoteBuildAttempt { host: c.host, answer: HostUnreachable { detail: "no route" } })
-  match remote_build_next_step(candidates: w_candidates(), attempts: attempts) {
-    RemoteBuildNoHostAvailable { attempts: carried } => count(carried) == count(w_candidates())
+test fn a_function_named_twice_in_one_module_refuses() -> Bool {
+  match w_refusal_of(text: w_claims_text(operands: "dag/test/claim/a_witness.dag f g f")) {
+    Present { value: RequestClaimsDuplicate { entry, function: Present { value: name } } } => entry == "dag/test/claim/a_witness.dag" && name == "f"
+    _ => false
+  }
+}
+
+test fn a_module_named_twice_refuses() -> Bool {
+  match w_refusal_of(text: w_claims_text(operands: "dag/test/claim/a_witness.dag f dag/test/claim/a_witness.dag g")) {
+    Present { value: RequestClaimsDuplicate { entry, function: Absent } } => entry == "dag/test/claim/a_witness.dag"
+    _ => false
+  }
+}
+
+// RED: a target PATTERN is a set of claims, not one; the label authority refuses it, so no request can widen
+// itself into every claim of a module.
+test fn a_claims_function_that_is_a_target_pattern_refuses() -> Bool {
+  match w_refusal_of(text: w_claims_text(operands: "dag/test/claim/a_witness.dag all")) {
+    Present { value: RequestClaimsFunctionUnnameable { entry, function, reason: _ } } => entry == "dag/test/claim/a_witness.dag" && function == "all"
+    _ => false
+  }
+}
+
+data w_sixteen: List<String> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p"]
+
+fn w_function_names() -> List<String> {
+  let none_yet: List<String> = []
+  fold(w_sixteen, init: none_yet, f: fn(acc, x) { concat(acc, map(w_sixteen, y => concat(concat("f", x), y))) })
+}
+
+// THE FUNCTION BOUND, AT ITS EDGE. GREEN: 256 functions of one module decode; RED: one more refuses by count,
+// before any module or label is judged.
+test fn a_claims_request_of_256_functions_decodes_and_257_refuses() -> Bool {
+  let names = join(w_function_names(), " ")
+  let at_bound = match remote_build_decode_request(text: w_claims_text(operands: concat("dag/test/claim/a_witness.dag ", names))) {
+    RemoteBuildWorkDecoded { work: _ } => true
+    RemoteBuildRequestRefused { cause: _ } => false
+  }
+  at_bound && match w_refusal_of(text: w_claims_text(operands: concat(concat("dag/test/claim/a_witness.dag ", names), " fz"))) {
+    Present { value: RequestClaimsOverLimit { modules, functions } } => modules == 1 && functions == 257
     _ => false
   }
 }

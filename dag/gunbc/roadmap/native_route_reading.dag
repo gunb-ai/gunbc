@@ -3,6 +3,12 @@ module gunbc.roadmap.native_route_reading
 import std.types { String, NonEmptyStr, Bool, Int, List, CommitSha, commit_sha_text_holds, string_non_empty }
 import std.algebra { list_snoc_item }
 import std.decl_ref { DeclarationRef, decl_ref, WholeDeclaration }
+// THE GROUNDING SITE VOCABULARY IS IMPORTED, NOT RE-DECLARED. The site that left a node on the grounding
+// frontier is owned by v2.compiler.inferred_tree::NotDerivedSite, one arm per producer of
+// GroundingNotDerived, so a new producer must add an arm THERE. A parallel vocabulary here would drift
+// the first time a site is added or renamed on the compiler side, and would let a roadmap record claim a
+// site the compiler cannot produce (gunbc.design_argument::single_authority).
+import v2.compiler.inferred_tree { NotDerivedSite }
 
 // A TYPED READING OF ONE LABEL ON THE NATIVE ROUTE, AT ONE HEAD.
 //
@@ -180,6 +186,28 @@ type IdentityStanding {
 // v2.std.decl_ref_resolution_host, and the witness claim
 // witness_both_recorded_diagnostic_constructors_still_resolve reds when a constructor moves -- which is the
 // whole point of typing the field rather than quoting it.
+//
+// TWO NAMES IN THAT PARAGRAPH ARE STALE; IT IS LEFT AS WRITTEN (appended 2026-12-07, jolly-eagle-502).
+// The typing argument stands -- both constructor fields are DeclarationRefs, and a claim reds when either
+// stored REFERENCE changes: its shape, or the module path or declaration name the record carries. But the corpus-reading arm of v2.std.decl_ref_resolution_host is gone: no claim in
+// this file resolves a reference against the corpus any more. That loss is not new with this reading; it is
+// recorded in dag/gunbc/guarantee_stall/decl_ref_host_resolver_awaits_native_claim_evaluation_stall.dag,
+// whose row dated 2026-12-04 says "THE LIVE ARM IS GONE" and that consumers resolve over facts they are
+// handed. The check was retargeted rather than dropped: the claim formerly named
+// witness_both_recorded_diagnostic_constructors_still_resolve is now
+// witness_the_recorded_constructors_are_pinned_by_declaration_reference, and it pins each recorded
+// constructor by its reference SHAPE and its stored component values -- the whole-declaration field, the module
+// path and the declaration name the record carries -- which catches a record rewritten away from the
+// constructor it was measured against. WHAT IT DOES NOT DO, STATED RATHER THAN IMPLIED: it does not establish
+// that a declaration of that name is PRESENT anywhere in the corpus, and it cannot detect deletion or rename of
+// the underlying declaration, because nothing in this label resolves a reference against the corpus any more.
+// Retiring the unavailable live resolver is only defensible with that loss of coverage stated plainly, which is
+// what this paragraph is for; the PR body says the same thing. Restoring the corpus-side half is that stall
+// row's work, not this gate's. The arm has
+// been on both sides of that claim: 44337646f22 (2026-12-04, "Delete the host declaration-fact readers")
+// removed it, reading 25's schema commit 0f80781acef (#17522) put it back so the constructor check could
+// resolve, and 3839fd3e9b7 (#17517, landed 2026-12-07T02:51:02Z) removed it again while this file's import
+// still named it -- which is what left every claim in the witness UNOBSERVED on main until this reading.
 type MemberDiagnosticAuthority {
   reading_seq: Int
   declaration: NonEmptyStr
@@ -347,6 +375,54 @@ data member_diagnostic_authorities: List<MemberDiagnosticAuthority> = [
     declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
     constructor: eval_diagnostic_constructor,
     locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 26,
+    declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 26,
+    declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 26,
+    declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 26,
+    declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 26,
+    declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 26,
+    declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 26,
+    declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 26,
+    declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
   }
 ]
 
@@ -436,14 +512,22 @@ fn identities_all_named(rows: List<IdentityStanding>) -> Bool {
 }
 
 // THE TYPED GATE, SAID EXACTLY: a member is TYPED when it GOT THROUGH INFERENCE, and a reading is typed only
-// when EVERY member is. Three facts establish it, and nothing else does -- and the third is why a stage alone
-// is not enough:
+// when EVERY member is. FOUR facts establish it for a refusing member, and nothing else does -- and the last
+// two are why a stage alone is not enough:
 //   (a) the member's recorded stage is RANKED PAST infer, so the route ran infer to completion; AND
 //   (b) none of its diagnostics was CONSTRUCTED BY AN INFER-FACTS LOOKUP: an infer_facts_lookup_miss raised
 //       during eval means infer produced no fact for a node eval needed, which is direct evidence about
 //       inference, not about admission. Authorship is read from the DeclarationRef of the constructing
 //       declaration, never from a reason string; and
-//   (c) or else the member's verdict is one of the lane's PASSING verdicts: it ran and said true, so it
+//   (c) for a REFUSING member, its legacy authority key (reading_seq, declaration) identifies EXACTLY ONE
+//       member of the reading, so the record being relied on can name the member it is about; two members in
+//       different modules sharing a declaration leaf is ambiguous and WITHHOLDS -- see the comment at the call
+//       site; AND
+//   (d) for a refusing member, its grounding is POSITIVELY RECORDED as derived, correctly keyed to its reading
+//       sequence, its member module AND its declaration. Constructor authorship answers WHO SPOKE; it does not
+//       answer WHETHER THE NODE WAS GROUNDED. Absence, a duplicate, a well-formed not-derived and a decided
+//       no-value all withhold here. A passing member needs neither (c) nor (d);
+//   (e) or else the member's verdict is one of the lane's PASSING verdicts: it ran and said true, so it
 //       refused nothing. This is ADMISSION, a separate fact from how far the ladder says the member got, and
 //       the two are no longer conflated. It is a DISJUNCTION with (a) and (b), not their fallback: a passing
 //       member carries no diagnostic, so requiring an authorship for it would ask for a record of a thing that
@@ -460,8 +544,8 @@ fn identities_all_named(rows: List<IdentityStanding>) -> Bool {
 // witness_reading_23s_measured_shape_is_not_typed keep both false readings from coming back.
 //
 // FAIL-CLOSED ON AUTHORSHIP, SAID EXACTLY AS THE CODE ACHIEVES IT: for a member ranked past infer, the gate
-// asks only that AT LEAST ONE attribution exists for it and that NONE of the recorded ones is an infer-facts
-// miss. It does NOT establish that every diagnostic the member reported has an entry: dropping an infer entry
+// asks that AT LEAST ONE attribution exists for it, that NONE of the recorded ones is an infer-facts miss,
+// that its legacy key name exactly one member, and that its grounding be positively recorded as derived. It does NOT establish that every diagnostic the member reported has an entry: dropping an infer entry
 // next to a surviving eval entry would flip false to true, because the miss test is over the entries that are
 // there, not over the diagnostics that were. Claiming a member got through inference while declining to say
 // who constructed its diagnostic is still the quiet upgrade this carrier refuses, and an emptied or dropped
@@ -469,17 +553,42 @@ fn identities_all_named(rows: List<IdentityStanding>) -> Bool {
 // RECORD-LEVEL evidence obligation, carried by the claims that every member of a row is credited at that row's
 // own seq, not by this function. Do not read this function as checking coverage.
 fn reading_is_typed(r: NativeRouteReading) -> Bool {
-  reading_is_typed_with(r: r, authorities: member_diagnostic_authorities)
+  reading_is_typed_with_grounding(
+    r: r,
+    authorities: member_diagnostic_authorities,
+    groundings: member_grounding_evidence,
+  )
+}
+
+// THE FIXTURE-DRIVEN SIBLING THAT STILL READS THE REAL GROUNDING LOG. A witness may rewrite the members and the
+// authorships it is asking about, but it may NOT hand this name its own grounding evidence -- that would let a
+// claim supply the very thing it is supposed to be checked for. Claims that exercise the grounding arm call
+// reading_is_typed_with_grounding, where the fixture is visible in the argument list.
+fn reading_is_typed_with(r: NativeRouteReading, authorities: List<MemberDiagnosticAuthority>) -> Bool {
+  reading_is_typed_with_grounding(r: r, authorities: authorities, groundings: member_grounding_evidence)
 }
 
 // THE SAME GATE, WITH THE AUTHORSHIP TABLE GIVEN AS AN ARGUMENT. Real readings are adjudicated only against
 // the log (the wrapper above); this sibling exists so a claim can drive the gate with fixture authorships
 // without appending to the log -- a witness may rewrite the members it is asking about, but it must not be
 // able to write the record to make its own assertion pass.
-fn reading_is_typed_with(r: NativeRouteReading, authorities: List<MemberDiagnosticAuthority>) -> Bool {
+// THE FULL GATE, WITH BOTH EVIDENCE LOGS SUPPLIED. This is the honest spelling of 'exercise the gate on a
+// fixture': a claim that hands the gate its own grounding evidence is testing a fixture, not the record, and
+// says so at the call site.
+fn reading_is_typed_with_grounding(
+  r: NativeRouteReading,
+  authorities: List<MemberDiagnosticAuthority>,
+  groundings: List<MemberGroundingEvidence>,
+) -> Bool {
   match r.identities.first() {
     Absent => false
-    Present { value: _ } => every_member_typed(rows: r.identities, at_seq: r.seq, authorities: authorities)
+    Present { value: _ } => every_member_typed(
+      rows: r.identities,
+      at_seq: r.seq,
+      authorities: authorities,
+      groundings: groundings,
+      population: r.identities,
+    )
   }
 }
 
@@ -487,11 +596,25 @@ fn every_member_typed(
   rows: List<IdentityStanding>,
   at_seq: Int,
   authorities: List<MemberDiagnosticAuthority>,
+  groundings: List<MemberGroundingEvidence>,
+  population: List<IdentityStanding>,
 ) -> Bool {
   match rows.first() {
     Absent => true
-    Present { value: i } => match member_is_typed(i: i, at_seq: at_seq, authorities: authorities) {
-      true => every_member_typed(rows: rows.skip(n: 1), at_seq: at_seq, authorities: authorities)
+    Present { value: i } => match member_is_typed(
+      i: i,
+      at_seq: at_seq,
+      authorities: authorities,
+      groundings: groundings,
+      population: population,
+    ) {
+      true => every_member_typed(
+        rows: rows.skip(n: 1),
+        at_seq: at_seq,
+        authorities: authorities,
+        groundings: groundings,
+        population: population,
+      )
       false => false
     }
   }
@@ -501,6 +624,8 @@ fn member_is_typed(
   i: IdentityStanding,
   at_seq: Int,
   authorities: List<MemberDiagnosticAuthority>,
+  groundings: List<MemberGroundingEvidence>,
+  population: List<IdentityStanding>,
 ) -> Bool {
   match verdict_is_pass(verbatim: i.verdict) {
     // ADMISSION FIRST. A member whose verdict is the lane's passing verdict refused nothing, so there is no
@@ -511,13 +636,58 @@ fn member_is_typed(
       // Refused, and the route ran past infer: typed IFF somebody is named for the diagnostic AND nobody named
       // constructed it out of an infer-facts lookup.
       false => false
-      true => match any_authority_recorded(rows: authorities, at_seq: at_seq, declaration: i.declaration) {
+      true => match authority_key_names_one_member(population: population, value: i) {
+        // THE LEGACY ASSOCIATION IS AMBIGUOUS BY CONSTRUCTION, AND THAT WITHHOLDS CERTIFICATION. The authority
+        // record is keyed by (reading_seq, declaration) and carries NO member module, so it cannot distinguish
+        // two members that share a declaration leaf in different modules: one record for (seq, 'same') then
+        // satisfies BOTH members, and the reading would certify on an association that cannot name whose
+        // diagnostic it claimed to record. This is pre-existing -- no reading in rows 1-26 has two members
+        // sharing a leaf, so nothing recorded is inflated by it -- but a gate being strengthened must not
+        // certify through a hole it can see. The bounded repair is to withhold, not to invent a key: when a
+        // fully keyed authority representation exists this arm can be retired. The test runs against the WHOLE
+        // population, never the advancing tail: a twin already consumed by the recursion still makes the key
+        // ambiguous, which is why 'population' is a parameter of this gate at all. All members of one reading
+        // share reading_seq, so the seq half of the key is constant here and the leaf decides.
+        false => false
+        true => match any_authority_recorded(rows: authorities, at_seq: at_seq, declaration: i.declaration) {
         false => false
         true => match any_authority_is_infer_facts_miss(rows: authorities, at_seq: at_seq, declaration: i.declaration) {
           true => false
-          false => true
+          // THE THIRD CONDITION IS NOT REDUNDANT WITH THE FIRST TWO, AND THAT IS THE POINT OF THE CHANGE. An
+          // eval-authored refusal over a node whose grounding was never derived satisfies the first two exactly
+          // as a genuine past-infer failure does, because eval mints its refusal from a predicate that is false
+          // for both underived variants. Constructor authorship answers WHO SPOKE; it does not answer WHETHER
+          // THE NODE WAS GROUNDED, and the old gate conflated them. Absence, NotRecorded, a duplicate
+          // association and a well-formed not-derived all withhold here.
+          false => grounding_evidence_is_positive(
+                     rows: groundings,
+                     at_seq: at_seq,
+                     member_module: i.member_module,
+                     declaration: i.declaration,
+                   )
         }
       }
+    }
+    }
+  }
+}
+
+// EXACTLY ONE MEMBER OF THE POPULATION MAY CARRY THIS MEMBER'S LEGACY AUTHORITY KEY. See the comment at the
+// call site: this is a withholding condition on the association's ability to name the member, not a judgement
+// about the route.
+fn authority_key_names_one_member(population: List<IdentityStanding>, value: IdentityStanding) -> Bool {
+  match count_members_sharing_authority_key(population: population, value: value) == 1 {
+    true => true
+    false => false
+  }
+}
+
+fn count_members_sharing_authority_key(population: List<IdentityStanding>, value: IdentityStanding) -> Int {
+  match population.first() {
+    Absent => 0
+    Present { value: m } => match m.declaration == value.declaration {
+      true => 1 + count_members_sharing_authority_key(population: population.skip(n: 1), value: value)
+      false => count_members_sharing_authority_key(population: population.skip(n: 1), value: value)
     }
   }
 }
@@ -551,6 +721,97 @@ fn any_authority_is_infer_facts_miss(
       false => any_authority_is_infer_facts_miss(rows: rows.skip(n: 1), at_seq: at_seq, declaration: declaration)
     }
   }
+}
+
+// THE EVIDENCE LOOKUP: EXACTLY ONE ENTRY, AND IT MUST SAY 'DERIVED'. Three ways to fail, all closed: NOTHING
+// recorded (absence is NotRecorded, which withholds); MORE THAN ONE entry for one member, which means the
+// association cannot be trusted and is refused rather than resolved by whichever entry the list reaches first;
+// or one entry whose judgment is not Derived -- including a well-formed NotDerived carrying a real site, which
+// is the compiler telling the truth about the node rather than a member that cleared inference.
+fn grounding_evidence_is_positive(
+  rows: List<MemberGroundingEvidence>,
+  at_seq: Int,
+  member_module: NonEmptyStr,
+  declaration: NonEmptyStr,
+) -> Bool {
+  match grounding_entry_count(rows: rows, at_seq: at_seq, member_module: member_module, declaration: declaration) {
+    1 => grounding_first_entry_is_derived(
+           rows: rows,
+           at_seq: at_seq,
+           member_module: member_module,
+           declaration: declaration,
+         )
+    _ => false
+  }
+}
+
+fn grounding_entry_count(
+  rows: List<MemberGroundingEvidence>,
+  at_seq: Int,
+  member_module: NonEmptyStr,
+  declaration: NonEmptyStr,
+) -> Int {
+  match rows.first() {
+    Absent => 0
+    Present { value: e } => match grounding_entry_names(e: e, at_seq: at_seq, member_module: member_module, declaration: declaration) {
+      true => 1 + grounding_entry_count(
+                rows: rows.skip(n: 1),
+                at_seq: at_seq,
+                member_module: member_module,
+                declaration: declaration,
+              )
+      false => grounding_entry_count(
+                 rows: rows.skip(n: 1),
+                 at_seq: at_seq,
+                 member_module: member_module,
+                 declaration: declaration,
+               )
+    }
+  }
+}
+
+fn grounding_first_entry_is_derived(
+  rows: List<MemberGroundingEvidence>,
+  at_seq: Int,
+  member_module: NonEmptyStr,
+  declaration: NonEmptyStr,
+) -> Bool {
+  match rows.first() {
+    Absent => false
+    Present { value: e } => match grounding_entry_names(e: e, at_seq: at_seq, member_module: member_module, declaration: declaration) {
+      true => match e.judgment {
+        GroundingObservedDerived => true
+        GroundingObservedNotDerived { site: _ } => false
+        GroundingObservedNoValue => false
+      }
+      false => grounding_first_entry_is_derived(
+                 rows: rows.skip(n: 1),
+                 at_seq: at_seq,
+                 member_module: member_module,
+                 declaration: declaration,
+               )
+    }
+  }
+}
+
+// THE ASSOCIATION, CHECKED IN FULL. An entry keyed on another module's same-named declaration is not evidence
+// for this member, and an entry whose citation is empty is refused. WHAT THE CHECK IS, EXACTLY: the citation
+// field is required to be NONEMPTY -- a string that names something. It is a shape check on the record, not a
+// visit to the filesystem: this gate does not establish that the named artifact EXISTS, nor that it is the
+// artifact associated with the relevant node, nor that the citation is complete. Those three are RECORDING
+// obligations on whoever appends an entry, discharged by the retained run directory and disclosed in the
+// witness's disclosure note; closing them properly needs the same host read-authority capability that pins
+// other labels behind their own filesystem_read head, and this PR does not build one.
+fn grounding_entry_names(
+  e: MemberGroundingEvidence,
+  at_seq: Int,
+  member_module: NonEmptyStr,
+  declaration: NonEmptyStr,
+) -> Bool {
+  e.reading_seq == at_seq
+    && e.member_module == member_module
+    && e.declaration == declaration
+    && string_non_empty(value: e.evidence)
 }
 
 fn authority_names(a: MemberDiagnosticAuthority, at_seq: Int, declaration: NonEmptyStr) -> Bool {
@@ -777,6 +1038,52 @@ fn planning_standing_is_typed(node: NonEmptyStr, rows: List<NativeRouteReading>)
 // line; the run's driver-rows.jsonl for the per-member verdicts; n7-context-files.txt for the read set.
 // Where an artifact was lost (the earliest runs reused one run directory before each run got its own) the
 // field carries NOT_RECORDED and no value is invented to fill it.
+
+// WHICH GROUNDING JUDGMENT INFERENCE ACTUALLY MADE AT THE NODE A REFUSAL IS ABOUT, per member per reading.
+//
+// WHY THIS TABLE EXISTS. The typed gate's non-passing branch used to ask one question -- who CONSTRUCTED the
+// diagnostic -- and answered 'past infer' from eval's authorship alone. That is not evidence about grounding.
+// eval mints eval_rejected_grounding_not_derived from ONE predicate (inferred_facts_grounding_derived) that
+// returns false for BOTH GroundingNotDerived { node, site } AND GroundingNoValue { node }, so the reason a
+// member carries establishes neither which variant occurred nor any site; reading 'not on the exclusion list'
+// as 'grounding was derived' certified members no artifact ever showed to be grounded. Positive evidence
+// needs a place to live that is not a reason string.
+//
+// APPENDED, NOT ABSORBED, FOR THE SAME REASON AS THE AUTHORSHIP TABLE ABOVE. A .dag data literal must supply
+// every field of every entry, so giving MemberDiagnosticAuthority a grounding field would rewrite every
+// historical authority record -- records whose driver retained no such judgment, and which must not acquire
+// one now. Here ABSENCE of an entry for (reading_seq, member_module, declaration) means NotRecorded and
+// withholds certification, while presence means somebody inspected a retained artifact of that run and can
+// say what it showed. Absence and 'inspected, undecidable' are the same answer to the gate on purpose: neither
+// is a derivation, and the reading's own prose is where the difference is explained.
+//
+// THE JUDGMENTS MIRROR THE COMPILER'S OWN, AND no-value KEEPS ITS OWN CASE. Before this table there were two
+// answers and a decided no-value was indistinguishable from an unresolved frontier -- which is how a made-up
+// judgment reads as ignorance. No-value is a sibling case, never a site under not-derived, exactly as
+// src/v2/compiler/inferred_tree.dag makes GroundingNoValue a sibling arm of NodeGrounding rather than a site:
+// under the not-derived arm the default is the counted frontier, so folding it in would turn a decided answer
+// back into counted ignorance.
+type MemberGroundingJudgment
+  = GroundingObservedDerived
+  | GroundingObservedNotDerived { site: NotDerivedSite }
+  | GroundingObservedNoValue
+
+type MemberGroundingEvidence {
+  reading_seq: Int
+  // THE FULL MEMBER IDENTITY, module AND declaration. Keyed on the declaration alone, an entry could attach to
+  // a same-named declaration in another module and satisfy the evidence requirement for the wrong member.
+  member_module: NonEmptyStr
+  declaration: NonEmptyStr
+  judgment: MemberGroundingJudgment
+  // WHICH RETAINED ARTIFACT OF THAT RUN ESTABLISHES THE JUDGMENT, and how. 'Derived' must mean an OBSERVED,
+  // ASSOCIATED grounding judgment -- not the absence of a disqualifying reason string. grounding_entry_names
+  // refuses an entry whose citation is EMPTY; that is a nonempty-citation check on the record, not a check that
+  // the named artifact exists or that it is the one tied to the relevant node. Existence, association and
+  // completeness are recording obligations, disclosed rather than enforced here.
+  evidence: NonEmptyStr
+}
+
+data member_grounding_evidence: List<MemberGroundingEvidence> = []
 
 data native_route_readings: List<NativeRouteReading> = [
   // CORRECTION NOTE 2026-12-06, written while recording reading 23. NO FIELD BELOW IS EDITED: the fields are
@@ -3706,6 +4013,99 @@ data native_route_readings: List<NativeRouteReading> = [
         "ENVELOPE, AND WHAT THE PEAK COUNTERS DO NOT PROVE: the run's own log records memory.max=25769803776, memory.swap.max=8589934592 (swap PERMITTED, which is not the same as swap used) and a post-build utilization sample reading swap=0/8191 MiB used; after the run the same session cgroup reads memory.swap.peak=0 and memory.swap.current=0, so no swap was used, and the CI rule that treats any swap use as a refusal is satisfied by counters rather than by the phrase. The log's memory.peak_before and memory.peak_after are BOTH 25769803776, equal to the cap: that is the cgroup's cumulative high-water mark, already at the cap before this run started and unmoved by it, so it is NOT evidence that this run alone stayed under 24 GiB, and no such claim is made. The log line process-tree peak RSS = 0 KiB is a broken reading of that instrument, not evidence that nothing ran -- the route process was observed live during heal-check." as NonEmptyStr,
         "MEASUREMENT DISCIPLINE FOR THIS ROW, INCLUDING THE PART THAT COST A RUN: a first attempt at this trigger was REFUSED BY ITS OWN GATE (FIRE-META route_exit=96, measured_from missing checkout-agrees) because I passed an 11-character sha to the fire script, whose VOID guards compare my argument as a STRING against what the tree records, so an abbreviation misfires while the measurement itself is sound. A run whose own FIRE-META reports VOID is not recordable, so it was not explained away: the sha was re-supplied in full 40-hex form into a fresh single-use run directory and this row is recorded from THAT run only, with the refused directory retained as evidence. The refused attempt's driver-rows hash to the same 377ed9d04524 digest as the recorded run, which shows the fault was the gate's string comparison and not the measurement. The fire script now refuses any sha that is not 40 lowercase hex resolving to a commit in the shared repo. Separately, a verification hazard was found and closed while reading old rows: every run directory names its checkout directory the same, and git keys worktrees by that basename, so an older run's checkout can end up with a .git pointer registered to a LATER run -- row 24's checkout answers git rev-parse HEAD with this row's sha while its files still hash to row 24's blobs. Row provenance is therefore verified against the shared object DB (the tested tree object and the first parent) and by re-hashing the run's own seed binary, and a historical run's rev-parse HEAD is reported as an observation rather than used as a control." as NonEmptyStr,
         "CLASSIFICATION OF THE EIGHT FIRST STOPS, AND THE STANDING. The six: the execution stage is eval and the diagnostic constructor is eval-owned, and constructor ownership alone does not determine which component requires repair -- the capability that is missing is eval admitting a Match-shaped arrow body, which belongs to the Match evaluation lane currently carried by tidy-wren-636 (PR 17543 for the entry wall, then a separate PR after a design ruling for the free type variable in the closure binder of g_tokenize_parse arm 2). The pair: their diagnostic is an INFER-OWNED DIAGNOSTIC CONSTRUCTOR RAISED DURING EVAL -- minted by the infer-facts lookup while the member executes in eval, which is a statement about which component owns the diagnostic, not a claim that the member stopped in an infer stage. What moves them is stern-bear-657's slice, and it is described by what it does: eval's REFERENCE-CARRIER LEAF HANDLING, which consumes the facts already recorded at the reference carrier and avoids descending into that carrier's identity spine (the implementation calls eval_structural_node_for_eval on the carrier). It does NOT publish infer facts, and this row does not describe it as doing so. Neither group's cause is mine to fix; both are routed to the owning item through the manager. THE TYPED GATE AND ROADMAP ACCEPTANCE ARE DIFFERENT QUESTIONS AND ARE STATED SEPARATELY. On the gate: the six eval-attributed members satisfy the NONPASSING branch of gate (iv), the two infer-owned diagnostic records are what keep the WHOLE ROW UNTYPED, and NO member passed. On acceptance: of the four prerequisites that gate typed standing (declaration-provider-outcomes, literal-elaboration, shared-check-lets-and-matches, native-seven-names-homed) ZERO are accepted, and native-test-verdict-realization gates execution separately, so the standing of this row is NOT TYPED and N7 stage 0 is not taken. 'Zero of four prerequisites accepted' is a roadmap acceptance status; it is NOT the computation member_is_typed performs on this row, and the two facts are not derived from each other. Nothing in this row uses a certification word, and heal reached FixedPoint on the tested commit before this entry was written." as NonEmptyStr
+    ],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 26,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+    tested_head: "d7b73aeee9c8082a3103a5b12bea4cda90f3290b",
+    tested_tree: "d7b73aeee9c8082a3103a5b12bea4cda90f3290b",
+    base: "d95462cdf1cac77cb6738bf07a725347cc6b6297",
+    tree_class: MainLineCommit,
+    seed_binary_sha256: "4b3e03207dec666b623f3784831fe47a4b04750310ddf460fd5591332d86fe61" as SeedBinarySha256,
+    seed_build_slice_identity: "649e1218c17d4fb8b8c9d466474b0ec15841602c1536c3210b3f1ae4c721bb9a" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "f0c901c2a5c302ab8b8fc51dd1dc453e0c2393691de39332131f3721b05cfa47" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "e60c393e31179727d7639579e8306aa567e8a2030230fa9f88b0d2bf691a0c2c" as EmittedCompilerSha256,
+    read_set_count: 168,
+    read_set_sha256: "4dc99a3e2937fbe2878e84ecebac03ab608ca99fdca129145fab7ad12253de2e" as ArtifactSha256,
+    driver_rows_sha256: "22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700" as ArtifactSha256,
+    driver_rows_bytes: 531330,
+    envelope: host_envelope,
+    envelope_source: "cgroup v2 leaf on the fleet host (hostname 72cb3674d6d0, 128 cores). The run's own log records memory.max=25769803776, memory.swap.max=8589934592 (swap PERMITTED), and a post-build utilization sample in the same log reads swap=2/8191 MiB -- a figure belonging to the ctrl-side build recorded alongside this run, not to this reading, so it is not quoted as this run's; the envelope entry in fields_derived says the same thing, and the two agree by construction. Read again after the run at record time in the same session cgroup: memory.swap.peak=0 and memory.swap.current=0, so NO swap was used -- the CI rule treats swap USE as a refusal, and these are counters, not the phrase. The log's memory.peak_before=25769803776 and memory.peak_after=25769803776 are equal to the cap: this is the cgroup's cumulative high-water mark, already at the cap before this run started and unmoved by it, so it is NOT evidence that this run alone reached or stayed under 24 GiB. The log's 'process-tree peak RSS = 0 KiB' is a broken reading of this instrument, not evidence that nothing ran (the route process was observed live during heal-check)." as NonEmptyStr,
+    rustc_identity: "rustc 1.100.1 (20ddd0171 2026-11-25); binary: rustc; commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf; commit-date: 2026-11-25; host: aarch64-unknown-linux-gnu; release: 1.100.1; LLVM version: 23.1.5" as NonEmptyStr,
+    run_dir: "2026-12-07-native-seven-at-d7b73aeee9c" as RunDirPath,
+    fields_derived: [
+      "PROVENANCE, READ FROM THIS RUN'S OWN ARTIFACTS AT RECORD TIME, NOT FROM NOTES: base=d95462cdf1cac77cb6738bf07a725347cc6b6297 (FIRE-META base, the merge commit's first parent); tested_head=tested_tree=d7b73aeee9c8082a3103a5b12bea4cda90f3290b (a commit sha, not a git tree object); git tree object db9a624c1d8783f69f806327f425429b0a9cf108, materialized for this run by carrier/fire-reading.sh and checked against the object DB by that script's tree-materialisation step, whose report THIS run captured into its own fire report at the time it ran. That is the whole of the evidence for this field, and it is stated as evidence-of-its-own-time because THE INSTRUMENT IS GONE: the checkout tool was lost with the run directory when this worker's container restarted at 05:55Z on 2026-12-07, its bytes were not recovered, and no copy of it survives. The value above is quoted from what the run wrote, not from anything re-executed later. A re-fire on 2026-12-07 re-materialised the same commit by the same method through a script retained at /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/refire-r26.sh (sha256 5bb862dba1a3c27594e57c7753b881e02b7cc5457e4d41a3c6f9151c6d6bc7ba, lines 60 to 86) and got the same object, which corroborates the method; it does not supply this field's evidence, because a check re-executed against a record cannot become the record's own evidence. It materialises the tested commit by git archive piped to tar, git init, git add -A -f and compares git write-tree against the commit's own tree object (TREE-MATCH OK, entries=12296 checked=12296 symlinks=2, one checkout whose name is unique per run). seed_binary_sha256 == the route's compiler = 4b3e03207dec666b623f3784831fe47a4b04750310ddf460fd5591332d86fe61 (seed-build.log Finished release profile in 6m 08s); seed_build_slice_identity=649e1218c17d4fb8b8c9d466474b0ec15841602c1536c3210b3f1ae4c721bb9a (the digest on native-run.err's line 'binary fresh against this checkout's build slice:', which is a SLICE digest, not a second digest of the binary -- the four quantities are four types for exactly this reason); emitted_closure_identity=f0c901c2a5c302ab8b8fc51dd1dc453e0c2393691de39332131f3721b05cfa47; emitted_compiler_sha256=e60c393e31179727d7639579e8306aa567e8a2030230fa9f88b0d2bf691a0c2c; read set 168 files, sha256 4dc99a3e2937fbe2878e84ecebac03ab608ca99fdca129145fab7ad12253de2e; driver_rows_sha256=22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700 at 531330 bytes over 9 lines (8 members + TERMINAL). The seed binary, host facts and fire metadata behind the values just listed were hashed and read back by that same fire script while they were on disk, and this row quotes what it wrote then. The script's bytes were lost with the run directory, as said above, so this field too rests on its own contemporaneous receipt rather than on any instrument still available. The 2026-12-07 re-fire re-hashed the seed binary and re-read host-facts.tsv and FIRE-META through the retained script at the same path and sha256, and reported the agreements and differences listed in the re-fire entry below; that belongs to the re-fire, and it is corroboration of this record, not this record's evidence. ONE PROVENANCE AXIS DID NOT MOVE, AND IT IS SAID HERE RATHER THAN HIDDEN: seed_build_slice_identity is 649e1218c17d.. in row 25 AND here. It identifies the checkout's build slice, not a compilation, so two distinct compilations can share it; the four axes that DO establish two distinct compilations (tested_head, seed binary, emitted closure, emitted compiler) all differ from row 25.",
+      "ALL EIGHT MOVED -- THE FIRST READING IN THIS CAMPAIGN IN WHICH NOTHING STAYED. The population is the same EIGHT identities set-equal to rows 23, 24 and 25 (compared as a set of declaration names in module v2.test.claim.parse.expression_bodied_fn_decl_parse, not as a count), and all eight now carry verdict NativeTestRefused@NativeTestStageEval with reason eval_rejected_grounding_not_derived on a NodeLocus whose node is ComputationNode { behavior: Match } -- positional child 0 a Transform (the scrutinee), children 1 and 2 Conj (the two arms), occurrence OccurrenceSynthetic, which is why the route's own verdict line prints '@ <synthetic node occurrence>'. Per member: n_diag = 1 (the diagnostics list is a head with an empty tail), first_refusal Absent. The absence of any LOCATED refusal is measured, not inferred: the string SourceLocus does not occur anywhere in this run's driver-rows.jsonl. A node locus is not a file position, so the standing's anchor stays not_recorded. Two absences are measured too: resolve_reason_unbound_symbol occurs 0 times and runtime_match_unimplemented occurs 0 times across the nine rows and the route's stderr. The reason tally read off the rows is {'eval_rejected_grounding_not_derived': 8}; there was no pass, so no member reached any pass spelling.",
+      "SEALED PREDICTIONS SCORED PER MEMBER, against the seal written and hashed 2026-12-07T00:45Z (the retained copy at /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/seals/r26-seal-17543.md, sha256 9017b76be74c6c107284782dc726e704a499c3efa4ddc17cbc1b8ae8954f101a) plus amendment 1 (851f492ab69d2dd120ad4e13dcc207f8889b70c54cfe478aa3385cfab9a9131d) and amendment 2 (33c71c6d80da353c4ee14a20ad38bfe3b2afebb7a2683446394c395952081611), all three written BEFORE any merge sha was named for this trigger; their digests were re-verified before this row was written, and the documents themselves are pinned rather than remembered: they lived under the reading owner's working copy at /session-home/n7-runs/carrier/, were destroyed with the container at 05:55Z together with the run directory, and were recovered on 2026-12-07 by extracting the original heredoc tool calls from this session's retained transcript and re-hashing the bodies -- each recovered copy hashes to exactly the digest recorded above, so the retained copies are byte-identical to what was sealed and a reviewer can re-hash them at those paths (the README beside them records the recovery and the transcript line numbers). Item 1 (exactly 8, set-equal to rows 23-25): HIT. THE SIX (braced_fn_decl_still_parses_holds, braced_fn_decl_survives_normalize_holds, expression_bodied_fn_decl_parses_holds, expression_bodied_fn_decl_survives_normalize_holds, expression_bodied_literal_fn_decl_parses_holds, expression_bodied_literal_fn_decl_survives_normalize_holds): arm 2a HIT -- each LOST eval_rejected_unsupported_callee (row 25 located it on TypeNode { connective: Arrow }) and each now stops at eval_rejected_grounding_not_derived on the Match body node. The MatchFrontier / callback-binder reading of that stop is the SIBLING LANE's attribution, credited to them; what this row establishes is the reason string and the locus, not the grounding variant or site. The next stop is an INFER-owned question either way, and this row routes it instead of taking it. Arm 2a' NOT TAKEN, and that is a measured fact worth more than the arm that was: runtime_match_unimplemented appears 0 times in the rows and 0 times in the route's stderr, so the wall did NOT move past grounding onto the default Match chooser wired at src/v2/program.dag:358 (data runtime_match_unimplemented at src/v2/std/runtime.dag:521, runtime_reject_match_arm at :523/:530); the chooser question stays unexercised by this label. 2b, 2c and 2d are not applicable: no member kept unsupported_callee, no member moved to an unnamed reason, no member passed. THE PAIR (empty_eq_fn_decl_refuses_holds, empty_eq_data_decl_refuses_holds): NEITHER 3a NOR 3b -- they lost infer_facts_lookup_miss (row 25 recorded it on TypeNode { connective: Conj }), so 3b is refuted, but they carry eval_rejected_grounding_not_derived on the Match node rather than the eval_rejected_unsupported_callee that 3a named, so 3a is refuted too. Amendment 2's INTERACTION RULE governs instead: with both slices in the tree all eight moved past unsupported_callee at once, and 3c (the pair lose infer_facts_lookup_miss) is satisfied. Item 4 (no Prepare or Resolve regression, zero new unbound symbols): HIT, all eight furthest StageEvaluated and zero unbound-symbol mentions. Item 5 (anything that stays is recorded as staying): nothing stayed, and that is recorded instead. Items 6 to 9 (identities as measured and re-hashed; envelope quoted with swap USE stated; heal FixedPoint executed before any certification word; fire called with the full 40-character sha and no VOID route_exit): each honored below.",
+      "GROWTH IS ACCOUNTED FOR ARITHMETICALLY, LINE BY LINE, NOT BY A TOTAL. Excluding newlines, the six moved lines went 83749, 83755, 83754, 83766, 83762, 83774 at row 25 to 65443, 65449, 65448, 65460, 65456, 65468 here -- each one smaller by EXACTLY 18306 bytes, which is a single uniform substitution (the 307-behavior Arrow spine locus replaced by the 239-behavior Match spine locus, identical shape in all six) rather than six unrelated edits. The pair went 3188 -> 65440 (+62252) and 3183 -> 65442 (+62259): they became full-spine rows, which is what reaching a real locus costs, and their new sizes sit BELOW the six's range. TERMINAL went 7748 -> 7715 (-33). Sum: 6 x (-18306) + 62252 + 62259 + (-33) = +14642, and the file is 516679 + 9 newlines = 516688 at row 25 against 531321 + 9 = 531330 here. The pair's two deltas are NOT equal to each other (62252 vs 62259) because their two predecessor lines were 5 bytes apart; the deltas track the predecessors, which is the check that this is one mechanism and not two.",
+      "ATTRIBUTION IS AN INFERENCE AND IS LABELLED AS ONE. Ten commits lie between row 25's tested commit bb2b0be1eceedb29e71d4fce0c889e3b4af76ec1 and this row's d7b73aeee9c8082a3103a5b12bea4cda90f3290b: d7b73aeee9c (#17543, the trigger), d95462cdf1c (#17537), 84fad011956 (#17530, stern-bear-657's fully-qualified-reference leaf), fb0dcdd8f12 (#17532), 713192078bf (#17541), a4a7d2b8f12 (#17505), 8939c876c47 (#17540), 84c669f9cf1 (#17496), 803f024c1bf (#17535) and 2037357b16c (#17531, my own row-24 recording). The trigger's mechanism is read from its own diff, not from its prose: eval_runtime_node_is_control_transfer answers true for Match and dispatches to eval_match_node_eval, admitting a ComputationBody { Match } callee body on the callee route in the one authority, opening an existing control-transfer route; Value admission was NOT touched by that PR and stayed out of its scope, so nothing about Value is claimed to have changed. THAT IS WHY THE SIX MOVED. THE PAIR'S MOVE IS NOT ISOLABLE BY THIS READING, AND I DO NOT CREDIT IT TO ANYBODY: #17530 (84fad011956) is named here as an intervening commit, but #17543 pre-empts the exact wall where stern-bear-657's slice would have shown its effect -- the reason his 3a arm predicted for the pair, eval_rejected_unsupported_callee, occurs ZERO times in this run -- so while both are in the tree his contribution cannot be separated at this label. His own measured rows for the pair (rows 8b8b243106be.. at 677811 B on his head e6d773ec02f) were taken WITHOUT #17543 and are superseded for this label by this reading; they remain his evidence for his slice, and this row does not re-report them as its own.",
+      "CLASSIFICATION OF THE EIGHT FIRST STOPS, AND WHO OWNS THE CAUSE. The execution stage is eval and the diagnostic constructor is eval-owned for all eight (eval_diagnostic_constructor on every authority record below), but constructor ownership does not say which component needs repair. The MINT is eval's own inferred_facts_for_eval at src/v2/compiler/eval.dag:848-856 at the tested sha: an entry EXISTS in the inferred tree for that node, and eval refuses because !inferred_facts_grounding_derived(facts). The CAUSE is infer-side: infer_match_frontier (src/v2/compiler/infer.dag:3621-3633) records GroundingNotDerived { site: MatchFrontier } for the Match node when the read of some arm body's type comes back Absent, emitting one infer_match_arm_body_type_underived_diagnostic per such body (infer.dag:~3596) -- 'a match typed from a subset of its arms would be a claim about the arms nobody checked'. Classified against the five prerequisites by their OWN recorded scope text in gunbc.roadmap.roadmap_decomposition, not by their names: this belongs to shared-check-lets-and-matches, whose stage-0 leaf says 'reconcile the two match frontier diagnostics with constructor inference' and whose findings_family says 'one remaining shared-inhabitance or constructor/frontier cause ... distinguish stale expectation from missing typing'. It is NOT literal-elaboration (its scope is literal, map and fold-operand forms, and no literal-form refusal appears in this run), NOT native-seven-names-homed (zero unbound symbols), NOT native-test-verdict-realization (that gates the executed lane, and these verdicts are already NativeTestRefused). Against declaration-provider-outcomes it is NOT established either way, and the limit is disclosed rather than smoothed: this run surfaces exactly ONE diagnostic per member (empty tail): WHICH arm body is underived is NOT established by this run and this row does not claim to have established it. The two arm bodies in question are a Rejected { diagnostics } variant construction and a bind_outcome(...) call in g_tokenize_parse (src/v2/test/claim/parse/expression_bodied_fn_decl_parse.dag, matching on dag_prepared_grammar()). THE CAUSE BELOW IS ANOTHER LANE'S MEASURED DIAGNOSIS, CITED AS SUCH AND NOT AS THIS ROW'S OBSERVATION: tidy-wren-636, who owns the fix PR in progress on this, measured that bind_outcome's callback-formal binder has no site-keyed binder_types row (infer_callback_formal_frame), so token_stream is left ungrounded, the inner match is therefore underived, and the outer match lands at MatchFrontier -- the class bind_and_match_binders_not_typed_from_their_dependency_sibling. This row contributes the population, the locus and the arithmetic; the mechanism is his, recorded here because the row must say where the next step belongs. Routing is the manager's; I opened none of it, and I ran nothing in tidy-wren-636's lane.",
+      "ENVELOPE, AND WHAT THE PEAK COUNTERS DO NOT PROVE: the run's own log records memory.max=25769803776 and memory.swap.max=8589934592 -- swap was PERMITTED, which is a different statement from swap being used. Read again after the run in the same session cgroup, memory.swap.peak=0 and memory.swap.current=0, so NO swap was used, which is what the CI rule cares about; the ctrl-build utilization sample beside it reads swap=2/8191 MiB and belongs to the ctrl-side build, not to this reading, so it is not quoted as this run's. memory.peak_before and memory.peak_after both equal 25769803776, the cap: that is the cgroup's cumulative high-water mark, already at the cap before this run started and unmoved by it, so it is NOT evidence that this run alone stayed under 24 GiB. The route's own cost partition reports peak_rss_bytes=4592640000 for the driver, which is the largest RSS figure this run actually attributes to itself. memory.events reports max=12852 with oom=0 and oom_kill=0, so the cgroup pressed its ceiling without ever being forced to kill.",
+      "MEASUREMENT DISCIPLINE, INCLUDING A REFUSAL THAT COST NO RUN: the first attempt at this trigger was refused BY ITS OWN GATE before any run directory was created, because I launched the fire without HEAL_MODE=in-run; for a commit already on main there is no push-event heal lane, so gate F found no heal-generated-artifacts run on d7b73aeee9c and fire-reading.sh exited 2. That is the harness refusing to measure under the wrong mode, not a measurement to explain: its gate report is preserved at /session-home/n7-runs/2026-12-07-native-seven-at-d7b73aeee9c.gate.attempt1-HEAL_MODE-default-ci and the accepted run is the only row produced. The accepted fire took the FULL 40-character sha (an abbreviation misfires the harness's VOID guards, which compare the argument as a STRING, and produced route_exit=96 over a sound measurement in this campaign's row-25 attempt), its FIRE-META records head as the full 40 hex with measured_from=shared-repo-by-sha;checkout-agrees and route_exit=0, and heal-check: FixedPoint mirrors=179 artifacts=11 was EXECUTED on this commit (heal-check.log rc=0 in the run dir) before any certification word was written anywhere in this row. THE TWO EXIT CODES MEAN DIFFERENT THINGS: FIRE-META route_exit=0 is launcher completion; the native route's own result was ROUTE_RC=2, the expected refusing outcome for a label whose members refuse, and neither number is offered as proof of the other. The verdict behind the recorded artifact is NATIVE_ROUTE ... -> VERDICT NativeTestRefused with the verdict summary line and nine rows.",
+      "THE TYPED QUESTION FOR THIS ROW IS DELIBERATELY NOT ANSWERED HERE, AND HERE IS WHY, IN THE ORDER THE FACTS COME IN. Measured from this run: zero members passed; all eight are credited to eval_diagnostic_constructor at reading_seq 26; every member is StageEvaluated; and the reason every one of them carries is eval_rejected_grounding_not_derived. WHAT THAT REASON ESTABLISHES, AND WHAT IT DOES NOT: eval mints it from a predicate that is false for BOTH GroundingNotDerived and GroundingNoValue, and it carries no NotDerivedSite, so this reading establishes neither the variant nor the site. Measured from the carrier's source as it stands at this base: member_is_typed asks only whether the route ran past infer and whether somebody authored the diagnostic, so it answers true for all eight here, and standing_of_latest_main_line would therefore yield EveryMemberTyped. This row records NEITHER standing. A reading whose every refusal says in its own reason that inference did not derive the node it refused on is the one case where the word typed would misdescribe the measurement, and the caveat next to it would not repair that -- it would only put a sentence next to an inflated field. THE SETTLED ACCOUNT, AND IT IS WHAT THE PR NOW SAYS: all eight members refuse during eval; no member passed; the retained reading does not establish the grounding variant or site, so no grounding evidence is recorded for this row; and the revised instrument therefore WITHHOLDS typed certification from every member. The claim witness_the_recorded_row_26_moved_all_eight_members_onto_their_match_body asserts not-typed, and the row's planning standing is the instrument's own non-typed answer, not a word I chose. The MatchFrontier / callback-binder diagnosis belongs to the SIBLING LANE and is credited to them; this row does not claim it as something it measured. SUPERSESSION, so the file is not read against itself: an earlier draft of this entry asserted that the reason was minted because the node's own recorded facts said GroundingNotDerived with the MatchFrontier site, and recorded the ruling on gate (iv)'s infer-miss question as pending. That draft is withdrawn here -- it claimed a variant and a site the retained artifacts do not establish, and the ruling has since come back and is implemented in this same PR. Independent of all of the above and not waiting on anything: N7 stage 0 needs all four typed prerequisites (declaration-provider-outcomes, literal-elaboration, shared-check-lets-and-matches, native-seven-names-homed) ACCEPTED, acceptance is recorded by the manager and not computed here, and 0 of the 4 were accepted when this row was written. Row 25's two infer_facts_miss_constructor records are what held that row untyped; they are absent here, which is the whole mechanical difference between the two rows on that question.",
+      "RE-FIRE AFTER THIS ROW'S RUN DIRECTORY WAS DESTROYED, 2026-12-07, EXECUTED BY THE READING'S OWNER; THE RECORDED VALUES ABOVE ARE UNCHANGED AND THIS ENTRY IS THE WHOLE OF WHAT WAS ADDED. The original run dir /session-home/n7-runs/2026-12-07-native-seven-at-d7b73aeee9c was destroyed when this worker's container restarted at 05:55Z (the session home persists only its bind-mounted subdirs), and the campaign tools this row cites lived under that same lost path. THE RETAINED EVIDENCE IS NOW THE RE-FIRE at /tmp/n7-harness/2026-12-07-native-seven-refire-at-d7b73aeee9c, run on the same tested commit by the same method: archive materialization re-verified by git write-tree == sha-caret-tree object (TREE-MATCH OK entries=12296 checked=12296 symlinks=2, tree object db9a624c1d8783f69f806327f425429b0a9cf108 -- the SAME object the original fire recorded), a fresh seed build from that tree, the heal check EXECUTED in-run to heal-check: FixedPoint mirrors=179 artifacts=11, and the native route run once over the label. WHICH AXES REPRODUCED -- measured by the comparator /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/tools/compare_refire.py (sha256 58a0c9f2160cc48317f822fc05760bd15f46b70823362996a886ad58acfeaa6c) against this row read out of the committed carrier rather than out of notes, field by field over all 23 the row type records. FOUR of the 23 differ and are named individually below -- the seed binary digest, the read-set count, the read-set digest and the run directory -- each classified there as a single-run fact or as an axis not re-verified. No aggregate ratio is quoted: a ratio hides which axis is which, and one of the four is an axis this author could not re-derive at all. seq, node, label, basis, tree_class, run_verdict 8x NativeTestRefused@NativeTestStageEval, tested_head, tested_tree, base, the within-run seed==compiler self-consistency, seed_build_slice_identity 649e1218c17d4fb8b8c9d466474b0ec15841602c1536c3210b3f1ae4c721bb9a, emitted_closure_identity f0c901c2a5c302ab8b8fc51dd1dc453e0c2393691de39332131f3721b05cfa47, emitted_compiler_sha256 e60c393e31179727d7639579e8306aa567e8a2030230fa9f88b0d2bf691a0c2c, driver_rows_sha256 22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700 at 531330 bytes (byte-exact), rustc_identity, and both envelope caps memory.max=25769803776 and memory.swap.max=8589934592; and the population itself, 8 identities set-equal to those above, every one StageEvaluated, NativeTestRefused@NativeTestStageEval, reason eval_rejected_grounding_not_derived, at a NodeLocus. WHICH DID NOT, STATED RATHER THAN HIDDEN -- three fields. (a) seed_binary_sha256: THE ORIGINAL BINARY IS UNAVAILABLE -- the binaries behind the recorded value died with the run dir -- AND THE REPORTED REBUILDS DID NOT REPRODUCE ITS DIGEST. Three builds of this one commit gave three different shas -- 7461fdae76f981ac8a97960e83714d149db84d68063491c079dec26d56f1b223 under the repo's pinned channel (rust-toolchain.toml channel 1.93.0, what CI builds), e37cc0388e5353e4f459db30fb5c6b235b053a0e0ae6260be2a25eff7e7fc8ae under host stable rustc 1.100.1 (20ddd0171 2026-11-25) with RUST_MIN_STACK=33554432, which is the toolchain this re-fire used and the identity this row's rustc_identity names, and the recorded 4b3e03207dec666b623f3784831fe47a4b04750310ddf460fd5591332d86fe61 from the destroyed run, whose binary is unavailable: the rebuilds reported here did not reproduce it, and three differing builds -- two of them under different toolchains -- establish only that a binary digest names a build, not that reproducing it is impossible. So this row's earlier phrase that seed_binary_sha256 == the route's compiler is equality WITHIN one run, where one binary served as both seed and native compiler; it is NOT evidence of cross-run reproducibility and is restated here so no reader takes it that way. What that leaves intact matters too: the emitted closure identity and the emitted compiler identity both reproduced, so the compilation this row reports is reproduced even though the re-fire cannot identify the host-side binary of the original. (b) and (c) read_set_count 168 and read_set_sha256 4dc99a3e2937fbe2878e84ecebac03ab608ca99fdca129145fab7ad12253de2e: the generator was the lost fire script's read-set step, which dag/gunbc/instruments/frontier_ingestion_probe.dag and the capitals enumerator consume as the authoritative N7 read set; 168 and 4dc99a3e2937fbe2878e84ecebac03ab608ca99fdca129145fab7ad12253de2e STAND as the original record of what the original run read; they are not disputed and were not edited. The axis is NOT RE-VERIFIED, which is a different statement: my reconstruction /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/tools/readset.py (sha256 7ffdd6c59fa82a1e3c1726cbe8770f41e5beafe5e8b1b36fa146262a3acf79ed), recovered from the session transcript after the loss, yields 164 entries at sha256 c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4 in the same root-prefixed token format, with every import resolving and the closure saturated under the rules I could name -- adding modules demanded by qualified references adds none, and the union over the sibling claim modules of the label's directory gives 280. INSTRUMENTS ARE PINNED BY PATH AND DIGEST, AND THEY DELIBERATELY DO NOT LIVE IN THE CORPUS. Every tool this row relies on is named by its absolute path on durable storage plus its sha256, and none of them is a repo file: .gitignore keeps the repo's Python local-dev rule ('*.py') out of the committed substrate on purpose, and a hand-authored Python instrument inside the corpus is the presumed-scaffold shape the design ruling warns against, so the pin is a path plus a digest instead of a corpus path. Two consequences, stated rather than smoothed. First, no bare carrier/... path anywhere in this campaign names a repo file; where rows 23 to 25 write carrier/..., they name the reading owner's local working copy -- those rows are history and stay exactly as recorded, and this row's path-plus-digest form is how the looseness is replaced going forward, not by editing them. Second, from r27 on every instrument a row relies on is stowed at its durable path and named with its sha256 IN THE ROW before the row is written, so an axis can be re-derived by someone who does not trust this worker's memory. THIS AXIS IS THEREFORE NOT RE-VERIFIED, which is not the same as disputed: the recorded values stand as what the original run produced. TWO INSTRUMENT FAULTS OF MINE ARE RECORDED HERE BECAUSE THEY COST A PASS EACH AND WOULD COST THE NEXT READER THE SAME: my first re-fire pass VOIDED itself because its FixedPoint guard tested stdout while the verdict lives in target/heal-check/run.*/report.txt, and the first read set came out 2 entries because the module resolver never stripped the root segment, so v2.compiler.normalize was looked up under src/v2/v2/. Both are fixed in the retained harness. GOING FORWARD, per the manager's ruling of 2026-12-07: readings are built with the repo's pinned toolchain and record rustc_identity from that build -- rows 1 to 26 record host stable 1.100.1, which is a measured fact about those rows and not an error to rewrite -- and each reading's binaries are kept until its row merges: this re-fire's binary is preserved at /tmp/n7-harness/binaries/gunbc-e37cc0388e5353e4f459db30fb5c6b235b053a0e0ae6260be2a25eff7e7fc8ae and the receipts are mirrored to /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/.",
     ],
     identities: [
     IdentityStanding {
