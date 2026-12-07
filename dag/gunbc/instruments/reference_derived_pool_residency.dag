@@ -2848,6 +2848,145 @@ fn fail_closed_membership_pair() -> std.process.ProcessExit {
   }
 }
 
+
+fn r2_located_root(
+  path: String,
+  items: List<v2.lens.module_graph.LocatedModuleRoot>
+) -> Optional<v2.std.node.Node> {
+  std.algebra.fold_list(
+    xs: items,
+    empty: std.optional.Absent {},
+    cons: fn(acc, item) {
+      if item.path == path {
+        std.optional.Present { value: item.root }
+      } else {
+        acc
+      }
+    }
+  )
+}
+
+fn r2_resolved_row<A>(o: v2.std.diagnostic.Outcome<A>) -> String {
+  match o {
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => "accepted"
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      concat("refused:", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+  }
+}
+
+// THE DECISIVE 2x2, at the RESOLVER's own door. The fold collapses a refused resolve into
+// `reference_derived_graph_unreadable_roots` and DISCARDS the resolver's reason, so the fail-closed pair
+// above can show that all three arms refuse but cannot show WHY. This leg calls
+// v2.compiler.name_resolve.resolve_in_context directly on one consumer's admission, over two populations
+// (provider present / provider absent from the located population) and two context states (intact /
+// validated roots + by_name emptied), and prints the resolver's own reason lexemes.
+//
+// What each outcome would mean, stated before running it:
+//   provider present + released accepted   -> the resolve does not read the population's trees on the
+//                                             success path (corroborates the intact fold rows one level down)
+//   provider absent + intact refused       -> the fail-closed refusal is the resolver's, not the fold's
+//   provider absent + released refused     -> expected; the interesting part is whether the REASON still
+//                                             names the provider module (then population MEMBERSHIP, i.e. the
+//                                             keys, is what carries the refusal) or names something else
+//                                             (then the release changed the resolve's semantics and the tree
+//                                             VALUES are consulted on the refusal path too)
+fn resolve_cause_pair() -> std.process.ProcessExit {
+  let subject_path = "dag/test/fixture/reference_derived_graph/consumer_body_value.dag"
+  match r2_population() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "r2_population")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the full population refused")
+    }
+    v2.std.diagnostic.Accepted { value: full, diagnostics: _ } =>
+      match consumers_only_population() {
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "r2_consumers_only_population")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          std.process.exit_failure(reason: "rdpr: the consumers-only population refused")
+        }
+        v2.std.diagnostic.Accepted { value: reduced, diagnostics: _ } => {
+          match r2_located_root(path: subject_path, items: reduced.items) {
+            std.optional.Absent {} =>
+              std.process.exit_failure(reason: "rdpr: the subject consumer is not in the consumers-only population")
+            std.optional.Present { value: subject_root } =>
+              match v2.lens.reference_deps.admission_from_module_root(root: subject_root) {
+                v2.std.diagnostic.Rejected { diagnostics: d } => {
+                  let _stage_line = mark(field: "refused_stage", value: "r2_admission")
+                  let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+                  std.process.exit_failure(reason: "rdpr: the consumer's admission refused; nothing to resolve")
+                }
+                v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } => {
+                  let full_pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: full.items)
+                  let reduced_pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: reduced.items)
+                  let _pool_peak = mark_peak(stage: "r2_resolve_pools")
+                  match r2_context_of(pool: full_pool) {
+                    v2.std.diagnostic.Rejected { diagnostics: d } => {
+                      let _stage_line = mark(field: "refused_stage", value: "r2_full_pool_context")
+                      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+                      std.process.exit_failure(reason: "rdpr: the full pool's context refused")
+                    }
+                    v2.std.diagnostic.Accepted { value: full_ctx, diagnostics: _ } =>
+                      match r2_context_of(pool: reduced_pool) {
+                        v2.std.diagnostic.Rejected { diagnostics: d } => {
+                          let _stage_line = mark(field: "refused_stage", value: "r2_reduced_pool_context")
+                          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+                          std.process.exit_failure(reason: "rdpr: the reduced pool's context refused")
+                        }
+                        v2.std.diagnostic.Accepted { value: reduced_ctx, diagnostics: _ } => {
+                          let a_row = r2_resolved_row(
+                            o: v2.compiler.name_resolve.resolve_in_context(
+                              context: full_pool.context,
+                              admission: admission
+                            ).resolved
+                          )
+                          let _a_line = mark(field: "r2_resolve_provider_present_intact", value: a_row)
+                          let b_ctx = v2.std.diagnostic.outcome_accepted(
+                            value: released_context(probe: "validated_roots_released", ctx: full_ctx)
+                          )
+                          let b_row = r2_resolved_row(
+                            o: v2.compiler.name_resolve.resolve_in_context(context: b_ctx, admission: admission).resolved
+                          )
+                          let _b_line = mark(field: "r2_resolve_provider_present_roots_released", value: b_row)
+                          let c_row = r2_resolved_row(
+                            o: v2.compiler.name_resolve.resolve_in_context(
+                              context: reduced_pool.context,
+                              admission: admission
+                            ).resolved
+                          )
+                          let _c_line = mark(field: "r2_resolve_provider_absent_intact", value: c_row)
+                          let d_ctx = v2.std.diagnostic.outcome_accepted(
+                            value: released_context(probe: "validated_roots_released", ctx: reduced_ctx)
+                          )
+                          let d_row = r2_resolved_row(
+                            o: v2.compiler.name_resolve.resolve_in_context(context: d_ctx, admission: admission).resolved
+                          )
+                          let _d_line = mark(field: "r2_resolve_provider_absent_roots_released", value: d_row)
+                          let _resolve_peak = mark_peak(stage: "r2_resolve_cause_pair")
+                          if a_row != "accepted" {
+                            std.process.exit_failure(
+                              reason: "rdpr: the control arm (provider present, intact context) did not accept"
+                            )
+                          } else {
+                            if c_row == "accepted" {
+                              std.process.exit_failure(
+                                reason: "rdpr: the provider-absent arm accepted; the resolver's fail-closed path is not observable here"
+                              )
+                            } else {
+                              std.process.ExitSuccess
+                            }
+                          }
+                        }
+                      }
+                  }
+                }
+              }
+          }
+        }
+      }
+  }
+}
+
 fn pool_probe_expectation(label: String) -> String {
   if label == "accepted_zero" {
     "expected=accepted_0"
