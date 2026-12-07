@@ -31,6 +31,7 @@ import v2.std.type_binder { type_alias_wrapper, type_binder_set_children, type_o
 import v2.std.symbol_index { SymbolIndex, empty_symbol_index, symbol_index_insert }
 import v2.std.inhabitance { InhabitanceFormal, TypeVariableInstance }
 import v2.std.diagnostic { Accepted, Rejected }
+import std.optional { Present, Absent, optional_present, optional_absent }
 import v2.std.qualified_name { declaration_reference_node, qualified_name_from_dotted_string }
 import v2.compiler.infer {
   InhabitanceFormalArg,
@@ -253,41 +254,51 @@ fn cgbi_phantom_body() -> Node {
 }
 
 // Does `settled` bind `binder` exactly to `instance`? Instance inspection, not Matched/Mismatch --
-// the reviewer's requirement: a binding that changed (Flip) or was fabricated (W) shows here.
-fn cgbi_binds(settled: List<TypeVariableInstance>, binder: Symbol, instance: Node) -> Bool {
-  fold(settled, init: false, f: fn(found, inst) {
-    found || (inst.binder == binder && node_same_occurrence(a: inst.instance, b: instance))
-  })
+// the reviewer's requirement: a binding that changed (Flip) or was fabricated (W) shows here. Absent
+// (fact construction was refused, settlement never reached) is NOT a binding, so a positive fails.
+fn cgbi_binds(settled: Optional<List<TypeVariableInstance>>, binder: Symbol, instance: Node) -> Bool {
+  match settled {
+    Absent => false
+    Present { value: insts } => fold(insts, init: false, f: fn(found, inst) {
+      found || (inst.binder == binder && node_same_occurrence(a: inst.instance, b: instance))
+    })
+  }
 }
 
 // Does `settled` leave `binder` entirely unbound? (Negative control: a fabricated instance fails this.)
-fn cgbi_binds_nothing(settled: List<TypeVariableInstance>, binder: Symbol) -> Bool {
-  fold(settled, init: true, f: fn(clear, inst) { clear && (inst.binder != binder) })
+// CRITICALLY: Absent means settlement was NEVER REACHED (the fact construction was refused); a negative
+// must NOT pass on it -- that would let a broken fixture pass vacuously. So Absent => false here too.
+fn cgbi_binds_nothing(settled: Optional<List<TypeVariableInstance>>, binder: Symbol) -> Bool {
+  match settled {
+    Absent => false
+    Present { value: insts } => fold(insts, init: true, f: fn(clear, inst) { clear && (inst.binder != binder) })
+  }
 }
 
 // Build one pairs-list settlement: the arg node carries a Derived fact of `produced`, matched against
-// the formal `formal`; return the settled instances for the caller's `type_params`.
-fn cgbi_settle(formal: Node, produced: Node, type_params: List<Symbol>, declarations: SymbolIndex, bindings: SymbolIndex) -> List<TypeVariableInstance> {
+// the formal `formal`; return the settled instances for the caller's `type_params`. Absent means the
+// fact construction was REFUSED -- the negative controls must fail on it, never pass vacuously.
+fn cgbi_settle(formal: Node, produced: Node, type_params: List<Symbol>, declarations: SymbolIndex, bindings: SymbolIndex) -> Optional<List<TypeVariableInstance>> {
   let o_node = cgbi_atom(id: ^cgbi_o_arg)
   match inferred_facts_from_derived_type(
     node: o_node,
     derived_type: produced,
     descent: infer_descent_witness_for_node(n: o_node)
   ) {
-    Rejected { diagnostics: _ } => Empty
+    Rejected { diagnostics: _ } => optional_absent()
     Accepted { value: facts, diagnostics: _ } =>
       let entries = map_insert(m: empty_map(), key: o_node, value: [facts])
       let pair = InhabitanceFormalArg {
         formal: InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal },
         arg: o_node
       }
-      infer_settled_actual_instances(
+      optional_present(value: infer_settled_actual_instances(
         pairs: [pair],
         entries: entries,
         type_params: type_params,
         declarations: declarations,
         bindings: bindings
-      )
+      ))
   }
 }
 
@@ -504,7 +515,7 @@ test fn close_constructor_use_variable_through_nested_alias() -> Bool {
   let produced = cgbi_inst(name: "v2.std.diagnostic.Box", args: [cgbi_inst(name: "v2.std.diagnostic.Alias", args: [cgbi_atom(id: u_ctor)])])
   let declared = cgbi_inst(name: "v2.std.diagnostic.Box", args: [cgbi_inst(name: "v2.std.diagnostic.Inner", args: [int_ty])])
   let closed = infer_close_produced_at_declared(declared: declared, produced: produced, instances: Empty, declarations: declarations, bindings: bindings)
-  cgbi_binds(settled: closed, binder: u_ctor, instance: int_ty)
+  cgbi_binds(settled: optional_present(value: closed), binder: u_ctor, instance: int_ty)
 }
 
 // (4) TWO-ALIAS ERASURE CANNOT FABRICATE AN INSTANCE. `type P<U> = Int` and `type W<T> = P<T>`: W denotes
@@ -547,4 +558,35 @@ test fn folded_phantom_compose_keeps_real_binding() -> Bool {
   let produced = cgbi_inst(name: "v2.std.diagnostic.Compose", args: [int_ty, mw8])
   let settled = cgbi_settle(formal: formal, produced: produced, type_params: [^cgbi_a], declarations: declarations, bindings: bindings)
   cgbi_binds(settled: settled, binder: ^cgbi_a, instance: int_ty)
+}
+
+// (6) AN ERASING ALIAS HIDDEN INSIDE A COPRODUCT ALTERNATIVE IS NOT INFORMATION. `type P<U> = Int` and
+// `type W<T> = P<T> | ...` -- W's body IS a Disj (so the coproduct guard fires, unlike the top-level
+// `W<T> = P<T>` of control (4), which never reaches the Disj path). A binder that appears ONLY under the
+// erasing alias P inside an alternative contributes nothing: P<T> collapses to Int, so T does not survive
+// and the additive correspondence must bind NOTHING. The survivorship scan reads the DEEPLY-normalized body
+// (infer_assessment_normalize_deep descends into the Disj alternatives), where P<T> has become Int. A scan
+// of the RAW Disj would still see T inside P<T> and fabricate A := Int -- the exact blocker the side chat
+// traced, which control (4) could not catch because it normalizes away before the Disj branch.
+test fn coproduct_erasing_alias_in_alternative_binds_nothing() -> Bool {
+  let w_path = qualified_name_from_dotted_string("v2.std.diagnostic.W")
+  let p_path = qualified_name_from_dotted_string("v2.std.diagnostic.P")
+  let int_ty = cgbi_atom(id: ^cgbi_int)
+  // W's right-hand side: a single-alternative Disj whose alternative is the erasing alias applied to T.
+  let w_body = Node {
+    kind: TypeNode { connective: Disj },
+    children: [Edge { label: Positional, target: cgbi_inst(name: "v2.std.diagnostic.P", args: [cgbi_atom(id: ^cgbi_a)]), declaration: NotADeclaration }],
+    occurrence_id: OccurrenceSynthetic
+  }
+  let build = fn(idx) {
+    let with_p = symbol_index_insert(index: idx, qualified_path: p_path, resolved: type_alias_wrapper(binders: cgbi_binder_conj(), aliased: int_ty))
+    symbol_index_insert(index: with_p, qualified_path: w_path, resolved: type_alias_wrapper(binders: cgbi_binder_conj(), aliased: w_body))
+  }
+  let declarations = build(empty_symbol_index())
+  let bindings = build(empty_symbol_index())
+  let formal_w_a = cgbi_inst(name: "v2.std.diagnostic.W", args: [cgbi_atom(id: ^cgbi_a)])
+  let produced_w_int = cgbi_inst(name: "v2.std.diagnostic.W", args: [int_ty])
+  let settled = cgbi_settle(formal: formal_w_a, produced: produced_w_int, type_params: [^cgbi_a], declarations: declarations, bindings: bindings)
+  // Absent (settlement never reached) FAILS this negative -- construction failure can no longer pass vacuously.
+  cgbi_binds_nothing(settled: settled, binder: ^cgbi_a)
 }

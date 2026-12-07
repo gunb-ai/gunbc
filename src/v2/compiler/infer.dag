@@ -5106,22 +5106,11 @@ fn infer_type_alias_normalized_at(t: Node, bodies: SymbolIndex, bindings: Symbol
 // restore the alias-argument <-> parameter correspondence: pair the original instantiation's arguments at each
 // position whose alias binder SURVIVES the normalized right-hand side (infer_coproduct_pair_positions), seeded
 // from base's instances, contributing nothing on a failed position (never turning a Matched into a refusal).
-// A parameter the normalized right-hand side erases (`type P<T> = Int`, and one alias deeper `W<T> = P<T>`) is
-// not paired -- binding it would fabricate an instance the alias's own semantics denies.
+// A parameter the normalized right-hand side erases is not paired -- binding it would fabricate an instance
+// the alias's own semantics denies: erased at the top (`type P<T> = Int`, `W<T> = P<T>`) OR hidden inside a
+// coproduct alternative (`W<T> = Left { value: P<T> } | Right` with `P<U> = Int`), which the survivorship scan
+// reads only after re-normalizing every position (infer_assessment_normalize_deep).
 fn infer_match_generic_formal_or_carrier(formal: Node, produced: Node, type_params: List<Symbol>, instances: List<TypeVariableInstance>, declarations: SymbolIndex, bindings: SymbolIndex) -> InferFormalMatch {
-  // THE TRANSPARENCY AUTHORITY RUNS FIRST; THE MATCHER ONLY ADDS WHAT UNFOLDING LOSES. `base` is the
-  // existing alias-normalized / refinement-carrier match, run FIRST for every input, so every decision it
-  // already makes is preserved verbatim: structural binding by the instantiated right-hand side's argument
-  // order (so `Flip<X, Y> = C<Y, X>` binds A := Bool, not Int), recursive normalization through
-  // instantiation children (so `Box<Alias<A>>` vs `Box<Inner<Int>>` still binds A := Int), the refinement
-  // carrier hop, and the aliases the authority deliberately keeps FOLDED (a Phantom-bodied constraint
-  // alias keeps its head and arguments). The ONE correspondence unfolding erases is a generic TYPE ALIAS
-  // whose body is a COPRODUCT (`type Outcome<T> = Accepted { value: T, .. } | Rejected { .. }`): two
-  // instantiations of the SAME alias head both normalize to the same Disj and infer_match_generic_formal
-  // has no arm that pairs two alternatives -- it falls through the connective catch-all and binds NOTHING.
-  // Only there, and only additively on top of the authority's Matched result, do we restore the
-  // alias-argument <-> parameter correspondence. A ShapeMismatch from the authority (heads / arity / carrier)
-  // is preserved untouched -- the additive path never turns an admission into a refusal.
   let base = infer_match_normalized_or_carrier(formal: formal, produced: produced, type_params: type_params, instances: instances, declarations: declarations, bindings: bindings)
   if infer_is_type_instantiation(node: formal) && infer_is_type_instantiation(node: produced) {
     let head = infer_type_head_and_args(t: formal).head
@@ -5143,9 +5132,8 @@ fn infer_match_generic_formal_or_carrier(formal: Node, produced: Node, type_para
   }
 }
 
-// The prior match: alias-normalize both sides, match, then fall back to the refinement carrier of the
-// produced type. Reached when the heads differ (or a side is not an instantiation), and as the fallback
-// when a same-head pairing does not match, so no previously-admitted shape is lost.
+// Runs first for every input: normalizes both sides, matches them, then consults the produced refinement's
+// declared carrier on mismatch.
 fn infer_match_normalized_or_carrier(formal: Node, produced: Node, type_params: List<Symbol>, instances: List<TypeVariableInstance>, declarations: SymbolIndex, bindings: SymbolIndex) -> InferFormalMatch {
   let formal_n = infer_type_alias_normalized_at(t: formal, bodies: declarations, bindings: bindings)
   let produced_n = infer_type_alias_normalized_at(t: produced, bodies: declarations, bindings: bindings)
@@ -5167,14 +5155,41 @@ fn infer_is_type_instantiation(node: Node) -> Bool {
   }
 }
 
+// Contribution assessment ONLY: fully normalize a type through transparent aliases for the survivorship scan,
+// descending into EVERY child (including Disj alternatives and their field types) -- unlike
+// infer_type_alias_normalized_at, whose `connective: _` arm stops at a Disj and never sees inside an
+// alternative. A transparent (non-Phantom) alias at any position is unfolded by the SAME authority
+// (infer_type_alias_unfolded_at), so an erasing alias nested inside a coproduct alternative (`Left { value:
+// P<T> }` with `P<U> = Int`) collapses and its binder disappears from the scan. Scoped to the coproduct
+// contribution assessment; not a widening of the normalizer any other caller sees.
+fn infer_assessment_normalize_deep(t: Node, declarations: SymbolIndex, bindings: SymbolIndex) -> Node {
+  match infer_kernel_value_type_optional(t: t) {
+    Present { value: k } => k
+    Absent =>
+      match infer_type_alias_unfolded_at(t: t, bodies: declarations, bindings: bindings) {
+        Present { value: unfolded } => infer_assessment_normalize_deep(t: unfolded, declarations: declarations, bindings: bindings)
+        Absent =>
+          Node {
+            kind: t.kind,
+            children: fold(t.children, init: Empty, f: fn(acc, e) {
+              list_snoc_item(xs: acc, item: Edge { label: e.label, target: infer_assessment_normalize_deep(t: e.target, declarations: declarations, bindings: bindings), declaration: e.declaration })
+            }),
+            occurrence_id: t.occurrence_id
+          }
+      }
+  }
+}
+
 // Present(flags) exactly when the head resolves to a transparent alias the authority UNFOLDS to a COPRODUCT.
 // A Phantom-bodied alias (which the authority deliberately KEEPS FOLDED -- `type Compose<..> = Phantom`
 // retains its head and arguments) and any alias whose normalized right-hand side is not a Disj are Absent,
 // leaving those shapes entirely to the normalized authority: `Flip<X, Y> = C<Y, X>` binds by the right-hand
 // side order, `P<U> = Int` and `W<T> = P<T>` (with `P<U> = Int`) erase their parameter and bind nothing, and
-// `Compose<..> = Phantom` keeps its arguments. flags[i] is true when the i-th binder occurs in the NORMALIZED
-// right-hand side, so a parameter whose contribution a nested alias erases (W's `P<T> -> Int`) is not paired --
-// read from the normalized form, not the syntactic one, so a second alias of erasure is still caught.
+// `Compose<..> = Phantom` keeps its arguments. flags[i] is true when the i-th binder occurs in the DEEPLY-
+// NORMALIZED right-hand side (infer_assessment_normalize_deep, which descends into coproduct alternatives and
+// their field types), so a parameter whose contribution any nested alias erases -- at the top (W's `P<T> ->
+// Int`) or hidden inside an alternative (`Left { value: P<T> }` with `P<U> = Int`) -- is not paired; the scan
+// reads the re-normalized form, not the syntactic one, so erasure one or more aliases deep is still caught.
 fn infer_coproduct_pair_positions(head: Node, declarations: SymbolIndex, bindings: SymbolIndex) -> Optional<List<Bool>> {
   match declaration_denotation_of_type(t: head) {
     Absent => optional_absent()
@@ -5192,8 +5207,17 @@ fn infer_coproduct_pair_positions(head: Node, declarations: SymbolIndex, binding
                     let rhs = infer_type_alias_normalized_at(t: aliased, bodies: declarations, bindings: bindings)
                     match rhs.kind {
                       TypeNode { connective: Disj } =>
+                        // Scan the DEEPLY-normalized body, not the raw Disj. infer_type_alias_normalized_at
+                        // stops at the Disj (its `connective: _` arm does not descend alternatives), so a
+                        // transparent-erasing alias hidden inside an alternative -- `type W<T> = Left { value:
+                        // P<T> } | Right` with `type P<U> = Int` -- would still show the binder syntactically
+                        // and fabricate `A := Int`. Re-normalizing every position with the SAME transparency
+                        // policy erases `P<T> -> Int` before the scan, so a contribution the alias's own
+                        // semantics denies is withheld; a binder that survives (Outcome's `Accepted { value: T
+                        // }`) is still counted.
+                        let rhs_deep = infer_assessment_normalize_deep(t: rhs, declarations: declarations, bindings: bindings)
                         optional_present(value: fold(binder_conj_names(conj: binders), init: Empty, f: fn(acc, binder) {
-                          list_snoc_item(xs: acc, item: inhabitance_node_mentions_type_variable(n: rhs, type_variables: [binder]))
+                          list_snoc_item(xs: acc, item: inhabitance_node_mentions_type_variable(n: rhs_deep, type_variables: [binder]))
                         }))
                       TypeNode { connective: _ } => optional_absent()
                       ComputationNode { behavior: _ } => optional_absent()
