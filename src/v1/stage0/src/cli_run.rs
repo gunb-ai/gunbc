@@ -2308,18 +2308,60 @@ pub(crate) fn declared_workspace_root_from(cwd: &Path, source_roots: &[String]) 
     DeclaredBase::Named(cwd.to_path_buf())
 }
 
-/// Every RELATIVE source root must resolve under the base that was bound, whichever rule named it.
+/// AN ABSOLUTE PATH ARGUMENT OUTSIDE THE WORKSPACE ROOT IS REFUSED WHILE IT IS STILL AN ARGUMENT.
+///
+/// Every module a run reads is keyed by its path relative to the bound workspace root, and an
+/// absolute spelling outside that root has none. Admitted, it travelled until module-graph keying
+/// asked `repo_relative_path_normalized` for that spelling and the process died there: exit 101,
+/// `panicked at`, no phase, nothing naming the argument -- for `--source-root` and `--entry`
+/// alike (gunbc.recurring_failure_mode `absolute_extra_source_root_panics_instead_of_typed_refusal`).
+/// The panic there is right for a CORPUS path, where an unanchorable key is a broken invariant;
+/// the argument is an INPUT, and an input is refused with a typed cause naming the path and the
+/// root (gunbc.design_argument::fail_closed).
+///
+/// THE PREDICATE IS CONTAINMENT IN THE BOUND ROOT, the same one `repo_relative_path` applies, and
+/// it is asked over an explicit base so the rule is measurable without the process-global bind.
+/// A RELATIVE spelling is not judged here: relative roots are keyed against the root they are
+/// joined to, and their own admission is `source_roots_admitted_under`.
+pub(crate) fn absolute_argument_outside_workspace(
+    base: &Path,
+    flag: &str,
+    given: &str,
+) -> Option<String> {
+    let spelled = Path::new(given);
+    if !spelled.is_absolute() || spelled.starts_with(base) {
+        return None;
+    }
+    Some(format!(
+        "{flag} {given} is outside the workspace root {}.\n  \
+         cause: every module the run reads is keyed by its path relative to the workspace root, \
+         and an absolute path outside it has no such key.\n  \
+         remedy: name a path under {}, or run from the checkout that contains {given}.",
+        base.display(),
+        base.display()
+    ))
+}
+
+/// Every source root must lie under the base that was bound, whichever rule named it.
 ///
 /// This is the (C) separation applied to the discovered arm as well: a misspelled root under a
 /// discoverable checkout previously reached `anchor_source_root` and PANICKED at exit 101, naming
 /// the right directory in a message with no exit contract. It now refuses here, typed, before any
-/// module is read -- and it does NOT refuse an absolute root, because `anchor_source_root` owns a
-/// re-anchoring rule for absolute spellings baked by another runner's checkout (sccache) and
-/// second-guessing it here would refuse invocations that legitimately work.
-fn relative_roots_resolve_under(base: &Path, source_roots: &[String]) -> Result<(), String> {
+/// module is read. An ABSOLUTE root is held to containment in the bound root
+/// (`absolute_argument_outside_workspace`); it was once exempted on the ground that
+/// `anchor_source_root` re-anchors absolute spellings baked by another runner's checkout, but
+/// that rule strips `workspace_root()`, which is no longer baked at compile time and is derived
+/// from this process's own checkout -- the tree discovery binds -- so a spelling it re-anchors
+/// already lies under the bound root. What the exemption still admitted was an absolute root in
+/// ANOTHER tree, and every such root reached the keying panic.
+fn source_roots_admitted_under(base: &Path, source_roots: &[String]) -> Result<(), String> {
     for root in source_roots {
         let spelled = Path::new(root);
         if spelled.is_absolute() {
+            if let Some(refusal) = absolute_argument_outside_workspace(base, "--source-root", root)
+            {
+                return Err(refusal);
+            }
             continue;
         }
         if !base.join(spelled).is_dir() {
@@ -2415,7 +2457,7 @@ pub fn bind_process_workspace_root(
             },
         },
     };
-    relative_roots_resolve_under(&root, source_roots)?;
+    source_roots_admitted_under(&root, source_roots)?;
     let _ = PROCESS_WORKSPACE_ROOT.set((root.clone(), basis));
     bind_checkout_root(root.clone());
     Ok((root, basis))
@@ -6218,6 +6260,123 @@ mod entry_admission_tests {
             "an absent file and a file outside the root are different facts"
         );
         assert!(cause.contains("does not exist"), "{cause}");
+    }
+
+    /// THE SAME OUT-OF-TREE PATH AS A DEPENDENCY ROOT, the position the primary-root guard does
+    /// not read. RED on the pre-fix code: the compile passed root admission and panicked in
+    /// `repo_relative_path_normalized` while keying the module graph.
+    #[test]
+    fn a_dependency_root_in_another_tree_refuses_at_root_admission() {
+        let outside = std::env::temp_dir().join(format!(
+            "gunbc_dependency_root_admission_probe_{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&outside).expect("fixture dir");
+        std::fs::write(outside.join("probe.dag"), "module probe\n").expect("fixture write");
+        let outside_root = outside.to_string_lossy().into_owned();
+        let run = compile_entry_emission(
+            &["dag".to_string(), outside_root.clone()],
+            &ws("fixtures/v2_emission_gate/green/subject.dag"),
+            false,
+            crate::v1_compiler_artifact::RenderTarget::Rust,
+        );
+        let _ = std::fs::remove_dir_all(&outside);
+        let (phase, cause) = cause_of(&run);
+        assert_eq!(phase, "root-admission", "cause: {cause}");
+        assert!(
+            cause.contains(&outside_root)
+                && cause.contains(&process_workspace_root().display().to_string()),
+            "the refusal must name the root and the workspace root: {cause}"
+        );
+    }
+}
+
+/// AN ABSOLUTE `--source-root` OR `--entry` IN ANOTHER TREE IS REFUSED BY THE RUN ROUTE, NOT A
+/// PANIC (gunbc.recurring_failure_mode `absolute_extra_source_root_panics_instead_of_typed_refusal`).
+///
+/// RED on the pre-fix code: `load_entry_for_functions` -- the one execution route `gunbc run`, the
+/// bootstrap operation rows and the instrument readers share -- accepted both and died in
+/// `repo_relative_path_normalized` while keying the module graph, exit 101 under the CLI. The
+/// admission predicate is asserted over an explicit base as well, with the in-tree positives that
+/// keep it from being a function that refuses every absolute path.
+#[cfg(test)]
+mod run_route_path_admission_tests {
+    use super::*;
+
+    fn outside_tree(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "gunbc_run_route_admission_{tag}_{}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("fixture dir");
+        std::fs::write(
+            dir.join("probe.dag"),
+            "module run_route_admission_probe\n\nfn probe() -> Bool {\n  true\n}\n",
+        )
+        .expect("fixture write");
+        dir
+    }
+
+    fn refusal_of(source_roots: &[String], entry: &str) -> String {
+        match load_entry_for_functions(
+            source_roots,
+            entry,
+            &["probe"],
+            v1_interpreter::ExecutionMode::Hermetic,
+        ) {
+            Ok(_) => panic!("a path in another tree must not load"),
+            Err(cause) => cause,
+        }
+    }
+
+    #[test]
+    fn the_run_route_refuses_a_root_and_an_entry_in_another_tree_instead_of_panicking() {
+        let outside = outside_tree("root");
+        let root = outside.to_string_lossy().into_owned();
+        let entry = outside.join("probe.dag").to_string_lossy().into_owned();
+        let workspace = process_workspace_root().display().to_string();
+
+        let by_root = refusal_of(&["dag".to_string(), root.clone()], &entry);
+        assert!(
+            by_root.starts_with(&format!(
+                "--source-root {root} is outside the workspace root"
+            )) && by_root.contains(&workspace),
+            "the root must be refused by name, against the root it was measured from: {by_root}"
+        );
+
+        // THE ENTRY HALF, with every root admitted, so the entry is what refuses.
+        let by_entry = refusal_of(&["dag".to_string()], &entry);
+        let _ = std::fs::remove_dir_all(&outside);
+        assert!(
+            by_entry.starts_with(&format!("--entry {entry} is outside the workspace root"))
+                && by_entry.contains(&workspace),
+            "the entry must be refused by name: {by_entry}"
+        );
+    }
+
+    #[test]
+    fn source_root_admission_holds_absolute_roots_to_the_bound_root() {
+        let base = process_workspace_root();
+        let outside = outside_tree("bind");
+        let root = outside.to_string_lossy().into_owned();
+        let refused = source_roots_admitted_under(&base, &["dag".to_string(), root.clone()])
+            .expect_err("an absolute root in another tree must refuse at the bind");
+        let _ = std::fs::remove_dir_all(&outside);
+        assert!(
+            refused.starts_with(&format!(
+                "--source-root {root} is outside the workspace root"
+            )),
+            "{refused}"
+        );
+        // POSITIVES: the in-tree absolute spelling and the relative one both admit, so the rule is
+        // containment and not absoluteness.
+        let in_tree = base.join("dag").to_string_lossy().into_owned();
+        source_roots_admitted_under(&base, &[in_tree, "src/v2".to_string()])
+            .expect("an absolute root under the bound root admits");
+        assert!(
+            absolute_argument_outside_workspace(&base, "--entry", "dag/x.dag").is_none(),
+            "a relative entry is keyed against the root it is joined to, not judged here"
+        );
     }
 }
 
@@ -14329,6 +14488,19 @@ pub fn load_entry_for_functions(
     ),
     String,
 > {
+    // THE PATHS ARE ADMITTED HERE, AT THE ONE EXECUTION ROUTE, because every caller of it --
+    // `gunbc run`, the bootstrap operation rows, the instrument readers -- hands it paths, and
+    // only `gunbc run` passes its roots through `bind_process_workspace_root` first. An absolute
+    // entry or root in another tree otherwise reached the module-graph keying panic. For
+    // `gunbc run` the root half is already decided by the bind and answers `None` here.
+    let workspace = process_workspace_root();
+    if let Some(refusal) = source_roots
+        .iter()
+        .find_map(|root| absolute_argument_outside_workspace(&workspace, "--source-root", root))
+        .or_else(|| absolute_argument_outside_workspace(&workspace, "--entry", entry_file))
+    {
+        return Err(refusal);
+    }
     let resolve_started = std::time::Instant::now();
     let requested: Vec<_> = functions
         .iter()

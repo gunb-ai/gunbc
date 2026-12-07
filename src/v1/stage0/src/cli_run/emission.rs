@@ -1,11 +1,12 @@
 //! One resolved compilation supplies both its ordered source snapshots and its render targets.
 
 use super::{
-    admit_source_root, compile_not_executed, demand_acquire, new_multi_entry_index_shell,
-    pre_entry_phase, primary_root_subject_closure, process_workspace_root, render_target_name,
-    repo_relative_path, try_build_module_index, try_build_module_index_primary_precedence,
-    try_process_shared_index, try_process_shared_index_for_pool, CompileDisposition,
-    CompileRequest, CompileRun, CompileSubject, IndexResidency, TargetEmission,
+    absolute_argument_outside_workspace, admit_source_root, compile_not_executed, demand_acquire,
+    new_multi_entry_index_shell, pre_entry_phase, primary_root_subject_closure,
+    process_workspace_root, render_target_name, repo_relative_path, try_build_module_index,
+    try_build_module_index_primary_precedence, try_process_shared_index,
+    try_process_shared_index_for_pool, CompileDisposition, CompileRequest, CompileRun,
+    CompileSubject, IndexResidency, TargetEmission,
 };
 use crate::v1_compiler_compile::{self, ResolvedPipelineResult, SourceFile};
 use crate::v1_std_core::NewlineIndex;
@@ -127,6 +128,18 @@ pub(super) fn prepare(
                 ),
             );
         }
+    }
+    // A DEPENDENCY ROOT OUTSIDE THE WORKSPACE REFUSES HERE TOO. The guard above reads only the
+    // primary root, so the same out-of-tree path given as a SECOND `--source-root` passed it and
+    // panicked in `repo_relative_path_normalized` while keying the module graph: one path, a
+    // refusal in one position and a panic in the other (gunbc.recurring_failure_mode
+    // `absent_reads_identically_to_never_looked`). The containment rule is the one every run
+    // route asks, `absolute_argument_outside_workspace`; a relative dependency root is keyed
+    // against the root it is joined to and is not judged by it.
+    if let Some(cause) = source_roots.iter().find_map(|root| {
+        absolute_argument_outside_workspace(&process_workspace_root(), "--source-root", root)
+    }) {
+        return stopped("root-admission", cause);
     }
     let options = v1_compiler_compile::default_compile_pipeline_options();
     let (sources, resolved) = match &request.subject {
