@@ -36,29 +36,6 @@ module gunbc.instruments.reference_derived_edge_projection
 // HOW TO RUN (one process per leg, so the peak belongs to the leg):
 //   gunbc run --source-root dag --source-root src/v2 \
 //     --entry dag/gunbc/instruments/reference_derived_edge_projection.dag --function manifest
-import std.types { List, String }
-import std.process { ExitSuccess, ProcessExit, exit_failure }
-import std.algebra { fold_list, length, list_map, list_sort_by_key, string_total_order }
-import gunbc.instruments.reference_derived_projection_support {
-  mark_peak_under,
-  mark_under,
-  refused_demands_under,
-}
-import v2.std.diagnostic {
-  Accepted,
-  NonEmptyDiagnostics,
-  Outcome,
-  Rejected,
-  diagnostics_reason_lexemes,
-}
-import v2.lens.module_graph {
-  ModuleDependencyEdge,
-  reference_derived_resolution_facts,
-}
-import gunbc.instruments.reference_derived_pool_residency {
-  edge_projection_digest,
-  edge_row,
- }
 
 data projection_prefix: String = "[rdep]"
 
@@ -69,51 +46,51 @@ data governed_dag_roots: List<String> = ["dag"]
 data no_projection_excludes: List<String> = []
 
 fn mark(field: String, value: String) -> Bool {
-  mark_under(prefix: projection_prefix, field: field, value: value)
+  gunbc.instruments.reference_derived_projection_support.mark_under(prefix: projection_prefix, field: field, value: value)
 }
 
 fn mark_peak(stage: String) -> Bool {
-  mark_peak_under(prefix: projection_prefix, stage: stage)
+  gunbc.instruments.reference_derived_projection_support.mark_peak_under(prefix: projection_prefix, stage: stage)
 }
 
-fn refused_demands(diagnostics: NonEmptyDiagnostics) -> Bool {
-  refused_demands_under(prefix: projection_prefix, diagnostics: diagnostics)
+fn refused_demands(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> Bool {
+  gunbc.instruments.reference_derived_projection_support.refused_demands_under(prefix: projection_prefix, diagnostics: diagnostics)
 }
 
 // THE LEG. Every row of the projection, in sorted order, then the digest. A refusal is printed with
 // its cause and each demanded subject, and fails: an empty projection and a refused projection must
 // never look the same in a log.
-fn manifest() -> ProcessExit {
+fn manifest() -> std.process.ProcessExit {
   let _prefix_line = mark(field: "instrument", value: projection_prefix)
   let _roots_line = mark(field: "pool_roots", value: "dag")
   let _importer_roots_line = mark(field: "importer_roots", value: "dag/test/fixture/reference_derived_graph")
-  let edges_outcome = reference_derived_resolution_facts(
+  let edges_outcome = v2.lens.module_graph.reference_derived_resolution_facts(
     pool_roots: governed_dag_roots,
     importer_roots: manifest_importer_roots,
     exclude_substrings: no_projection_excludes
   )
   let _peak = mark_peak(stage: "producer_route")
   match edges_outcome {
-    Rejected { diagnostics: d } => {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
       let _stage_line = mark(field: "refused_stage", value: "reference_derived_resolution_facts")
-      let _cause_line = mark(field: "refused_cause", value: diagnostics_reason_lexemes(diagnostics: d))
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
       let _demand_lines = refused_demands(diagnostics: d)
-      exit_failure(reason: "rdep: the production route refused; the projection is not measurable")
+      std.process.exit_failure(reason: "rdep: the production route refused; the projection is not measurable")
     }
-    Accepted { value: edges, diagnostics: _ } => {
-      let _edges_line = mark(field: "edges", value: to_string(value: length(xs: edges)))
-      let sorted = list_sort_by_key(
-        xs: list_map(xs: edges, f: edge_row),
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => {
+      let _edges_line = mark(field: "edges", value: to_string(value: std.algebra.length(xs: edges)))
+      let sorted = std.algebra.list_sort_by_key(
+        xs: std.algebra.list_map(xs: edges, f: gunbc.instruments.reference_derived_pool_residency.edge_row),
         key: fn(row) { row },
-        order: string_total_order()
+        order: std.algebra.string_total_order()
       )
-      let _row_lines = fold_list(
+      let _row_lines = std.algebra.fold_list(
         xs: sorted,
         empty: true,
         cons: fn(acc, row) { mark(field: "edge_row", value: row) }
       )
-      let _digest_line = mark(field: "edge_digest", value: edge_projection_digest(edges: edges))
-      ExitSuccess
+      let _digest_line = mark(field: "edge_digest", value: gunbc.instruments.reference_derived_pool_residency.edge_projection_digest(edges: edges))
+      std.process.ExitSuccess
     }
   }
 }

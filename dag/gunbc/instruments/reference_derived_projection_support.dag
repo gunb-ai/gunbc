@@ -20,34 +20,20 @@ module gunbc.instruments.reference_derived_projection_support
 //
 // THE PREFIX IS THE INSTRUMENT'S, NOT THE PRIMITIVE'S: each instrument prints under its own tag so a
 // log can be attributed to its leg file, while the numbers come from this one read.
-import std.realization_measurement { observed_peak_resident_bytes, trace_mark }
-import std.types { Bool, Int, String }
-import v2.std.diagnostic {
-  DeclarationLocus,
-  Diagnostic,
-  InvariantPortLocus,
-  NodeLocus,
-  NonEmptyDiagnostics,
-  SourcePortLocus,
-  Textual,
-}
-import std.algebra { fold_list }
-import v2.std.node { symbol_lexeme }
-import v2.std.qualified_name { qualified_name_to_dotted_string }
 
 data rdpr_prefix: String = "[rdpr]"
 
 data rdep_prefix: String = "[rdep]"
 
 fn mark_under(prefix: String, field: String, value: String) -> Bool {
-  let _emitted = trace_mark(label: concat(concat(concat(prefix, " "), field), concat("=", value)))
+  let _emitted = std.realization_measurement.trace_mark(label: concat(concat(concat(prefix, " "), field), concat("=", value)))
   true
 }
 
 // The process high-water at this instant, monotone, so a leg reads it once per stage and the DELTA is
 // that stage's demand. No mark here claims to be a structure's size.
 fn peak_bytes() -> Int {
-  observed_peak_resident_bytes()
+  std.realization_measurement.observed_peak_resident_bytes()
 }
 
 fn mark_peak_under(prefix: String, stage: String) -> Bool {
@@ -59,19 +45,19 @@ fn mark_peak_under(prefix: String, stage: String) -> Bool {
 // demand (v2.lens.module_graph unanswerable_demand_diagnostic). Rendering the reason alone says a demand
 // failed; rendering the demand says which corpus entry is missing - the difference between a finding and
 // a mystery, and the reason the producer carries the name in the locus rather than in prose.
-fn diagnostic_demand(d: Diagnostic) -> String {
+fn diagnostic_demand(d: v2.std.diagnostic.Diagnostic) -> String {
   match d.at {
-    DeclarationLocus { declaration: qn } => qualified_name_to_dotted_string(qn: qn)
-    Textual { file: sym, extent: _ } => symbol_lexeme(sym: sym)
-    SourcePortLocus { anchor: _, file: sym, extent: _ } => symbol_lexeme(sym: sym)
-    InvariantPortLocus { anchor: _, invariant: sym } => symbol_lexeme(sym: sym)
-    NodeLocus { anchor: _ } => "node_locus"
+    v2.std.diagnostic.DeclarationLocus { declaration: qn } => v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)
+    v2.std.diagnostic.Textual { file: sym, extent: _ } => v2.std.node.symbol_lexeme(sym: sym)
+    v2.std.diagnostic.SourcePortLocus { anchor: _, file: sym, extent: _ } => v2.std.node.symbol_lexeme(sym: sym)
+    v2.std.diagnostic.InvariantPortLocus { anchor: _, invariant: sym } => v2.std.node.symbol_lexeme(sym: sym)
+    v2.std.diagnostic.NodeLocus { anchor: _ } => "node_locus"
   }
 }
 
-fn refused_demands_under(prefix: String, diagnostics: NonEmptyDiagnostics) -> Bool {
+fn refused_demands_under(prefix: String, diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> Bool {
   let _head_line = mark_under(prefix: prefix, field: "refused_demand", value: diagnostic_demand(d: diagnostics.head))
-  fold_list(
+  std.algebra.fold_list(
     xs: diagnostics.tail,
     empty: true,
     cons: fn(acc, d) {
