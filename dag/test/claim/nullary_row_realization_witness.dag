@@ -3,11 +3,15 @@ module test.claim.nullary_row_realization_witness
 import std.types { Bool, Int, List, String }
 import std.optional { Absent, Present }
 import gunbc.compile_diagnostic_census {
+  CensusKey,
   CompileDiagnosticCensusRow,
   census_blocking_rows,
   census_rows_of_class,
   census_total_count,
   census_count_at_key,
+  census_histogram,
+  census_histogram_count,
+  census_histogram_keys_all_offset,
   censuses_differ_by_exactly_the_target_key,
   compile_dag_rust_emit_check
 }
@@ -133,6 +137,74 @@ data type_parameter_subject: String = "coproduct_nullary_inhabitants"
 // ONE CLAIM SHAPE, FOUR TIMES: the probe refuses at exactly its own key, and at nothing else the control
 // does not also carry. The differential carries both sides -- it asserts the target separately from the
 // histogram walk, so it refuses when the target is absent from BOTH censuses.
+//
+// THE ONE SANCTIONED ASYMMETRY, MEASURED AT THIS HEAD RATHER THAN WAIVED. An ACCEPTED call synthesizes
+// its arm list INTO THE CALLING MODULE from the arms' RESOLVED declaration identity (the manager ruling:
+// never the caller's import scope), so the synthesized `fn coproduct_nullary_inhabitants_RustCapability`
+// references each arm WITHOUT a listing in the probe's imports -- and the census records one advisory
+// `UnlistedVariantValueUse` row per spelled arm, plus one for the `Outcome` module's `None` arm that the
+// synthesized `Accepted { value: [...], diagnostics: None }` carries. That row set is the SIGNATURE of
+// the realization, not noise to ignore: the control must carry one advisory for EVERY declared arm of
+// RustCapability (the arm-spelling presence check below), and a refused probe may add NOTHING but its
+// own refusal key -- an arm missing from the synthesized list, an arm extra to the declaration, or a
+// refusal row beside the target each fails the claim, on the presence check or on the histogram equality.
+// MEASURED: all four refused probes carry exactly one red-only key (their own refusal) against this
+// control; the control's only extras are the seventeen arm-spelling advisories transcribed below.
+data unlisted_variant_class: String = "UnlistedVariantValueUse"
+
+// THE DECLARED ARMS OF RustCapability (extdeps.languages.rust.capabilities, declaration order) PLUS the
+// `Outcome` module's `None` arm the synthesized body names. Transcribed from the declarations; a rename
+// that skips this list fails the presence check, which is the point.
+data rust_capability_arms: List<String> = [
+  "RustDebug",
+  "RustClone",
+  "RustCopy",
+  "RustPartialEq",
+  "RustEq",
+  "RustPartialOrd",
+  "RustOrd",
+  "RustHash",
+  "RustSerialize",
+  "RustDeserialize",
+  "RustAdd",
+  "RustSub",
+  "RustMul",
+  "RustDiv",
+  "RustRem",
+  "RustNeg",
+]
+
+// The arm advisories the control must carry: the sixteen declared arms plus the `Outcome` module's
+// `None` arm the synthesized `Accepted { value: [...], diagnostics: None }` names.
+data rust_capability_arm_spellings: List<String> = list_snoc_item(xs: rust_capability_arms, item: "None")
+
+fn is_arm_spelling_advisory(r: CompileDiagnosticCensusRow) -> Bool {
+  r.diagnostic_class == unlisted_variant_class
+    && !r.blocking
+    && fold(
+      rust_capability_arm_spellings,
+      init: false,
+      f: (acc, name) => acc || r.subject_name == name
+    )
+}
+
+// EVERY DECLARED ARM MUST BE SPOKEN: the control census carries one UnlistedVariantValueUse advisory for
+// each name above. This is the census-side twin of the emit claim, and the same ruling witnessed twice.
+fn arm_spellings_all_present(rows: List<CompileDiagnosticCensusRow>) -> Bool {
+  fold(
+    rust_capability_arm_spellings,
+    init: true,
+    f: (acc, name) =>
+      acc
+        && census_count_at_key(
+          rows: rows,
+          diagnostic_class: unlisted_variant_class,
+          subject_name: name,
+          blocking: false
+        ) >= 1
+    )
+}
+
 fn refuses_at_exactly(
   red_source: String,
   target_class: String,
@@ -150,12 +222,28 @@ fn refuses_at_exactly(
             subject_name: target_subject,
             blocking: true
           ) == 1
-            && censuses_differ_by_exactly_the_target_key(
-              red: red.rows,
-              green: green.rows,
-              target_class: target_class,
-              target_subject: target_subject
+            && census_count_at_key(
+              rows: green.rows,
+              diagnostic_class: target_class,
+              subject_name: target_subject,
+              blocking: true
+            ) == 0
+            && census_histogram_keys_all_offset(
+              left: census_histogram(rows: red.rows |> filter(r => !is_arm_spelling_advisory(r: r))),
+              right: census_histogram(rows: green.rows |> filter(r => !is_arm_spelling_advisory(r: r))),
+              offset: k =>
+                if (k
+                  == CensusKey {
+                    diagnostic_class: target_class,
+                    subject_name: target_subject,
+                    blocking: true,
+                  }) {
+                  1
+                } else {
+                  0
+                }
             )
+            && arm_spellings_all_present(rows: green.rows)
       }
   }
 }
@@ -167,7 +255,7 @@ fn refuses_at_exactly(
 test fn witness_nullary_row_synthesizes_the_named_item_in_the_calling_module() -> Bool {
   compile_dag_rust_emit_check(
     source: all_nullary_probe_source(),
-    file_path: "nullary_row/probe.dag",
+    file_path: "src/nullary_row_probe.rs",
     includes: ["coproduct_nullary_inhabitants_RustCapability"],
     excludes: []
   )
@@ -178,7 +266,7 @@ test fn witness_nullary_row_synthesizes_the_named_item_in_the_calling_module() -
 test fn witness_nullary_row_synthesizes_a_same_module_named_sum() -> Bool {
   compile_dag_rust_emit_check(
     source: local_sum_probe_source(),
-    file_path: "nullary_row/probe.dag",
+    file_path: "src/nullary_row_probe.rs",
     includes: ["coproduct_nullary_inhabitants_NullaryRowLocalSum"],
     excludes: []
   )
@@ -310,7 +398,7 @@ test fn witness_synthesis_and_refusal_are_the_same_rows_apart() -> Bool {
   }
     && compile_dag_rust_emit_check(
       source: all_nullary_probe_source(),
-      file_path: "nullary_row/probe.dag",
+      file_path: "src/nullary_row_probe.rs",
       includes: ["coproduct_nullary_inhabitants_RustCapability"],
       excludes: []
     )
@@ -360,16 +448,41 @@ fn nullary_row_rust_capability_discriminant(value: RustCapability) -> Symbol {
   ^RustDebug
 }
 
+fn discriminant_listed(sym: Symbol, inhabitants: List<Symbol>) -> Bool {
+  fold(inhabitants, init: false, f: (acc, d) => acc || d == sym)
+}
+
+// THE LIST, NOT JUST ITS LENGTH: every declared arm appears as a value of the returned list -- read off
+// each value's own discriminant, which is the arm's identity carried by the value itself. A length alone
+// would let a list of duplicated or invented values pass; this does not.
 test fn witness_nullary_row_executes_a_same_module_sum() -> Bool {
   match coproduct_nullary_inhabitants(type_name: ^NullaryRowExecutedSum, discriminant_of: nullary_row_executed_discriminant) {
-    Accepted { value: inhabitants, diagnostics: _ } => count(inhabitants) == 3
+    Accepted { value: inhabitants, diagnostics: _ } =>
+      count(inhabitants) == 3
+        && fold(
+          [^ExecutedFirst, ^ExecutedSecond, ^ExecutedThird],
+          init: true,
+          f: (acc, arm) =>
+            acc && discriminant_listed(sym: arm, inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) }))
+        )
     Rejected { diagnostics: _ } => false
   }
 }
 
 test fn witness_nullary_row_executes_the_imported_sum() -> Bool {
   match coproduct_nullary_inhabitants(type_name: ^RustCapability, discriminant_of: nullary_row_rust_capability_discriminant) {
-    Accepted { value: inhabitants, diagnostics: _ } => count(inhabitants) == 16
+    Accepted { value: inhabitants, diagnostics: _ } =>
+      count(inhabitants) == 16
+        && fold(
+          rust_capability_arms,
+          init: true,
+          f: (acc, name) =>
+            acc
+              && discriminant_listed(
+                sym: symbol_from_name(name: name),
+                inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) })
+              )
+        )
     Rejected { diagnostics: _ } => false
   }
 }
