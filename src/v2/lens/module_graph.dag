@@ -44,9 +44,7 @@ import v2.compiler.reference_site_collector {
   collect_module_reference_sites
 }
 import v2.compiler.resolution_provenance {
-  FileDependencyProvenance,
-  ReferenceSite,
-  module_dependencies_from_sites
+  ReferenceSite
 }
 import v2.compiler.source_authority {
   SourceRef,
@@ -232,6 +230,11 @@ type ReferenceDerivedPool {
   trees: Map<String, Node>
   roster: FreeMonoid<QualifiedName>
   qn_by_path: Map<String, QualifiedName>
+  // Built ONCE over the located population and retained for the fold (manager msg_04e4256d):
+  // per-importer contexts would re-parse/re-normalize the demanded closure N times, which the
+  // demand-minimization law ranks worse than retaining one. Its peak is the declared .dag-route
+  // gap; still-crab-611's R1/R2 shrinks what the context retains toward the name side.
+  context: Outcome<v2.compiler.name_resolve.ResolutionContext>
 }
 
 // record_declarations rides beside the root for the same reason ModuleBindingSource carries it:
@@ -240,6 +243,11 @@ type ReferenceDerivedPool {
 type LocatedModuleRoot {
   path: String
   root: Node
+  // The located NormalizedTree, present on the production locate route and absent on the parse-only
+  // differential arm (which never normalizes) and on synthetic fold inputs. The pool builds its ONE
+  // resolution context from the present trees; a root the fold RESOLVES is reached through `root`
+  // (admission + resolve take a Node), so an absent tree costs only context membership, never resolve.
+  tree: Optional<v2.compiler.normalized_tree.NormalizedTree>
   record_declarations: FreeMonoid<Symbol>
   resource_declarations: FreeMonoid<Symbol>
 }
@@ -351,6 +359,7 @@ fn located_roots_from_source_root_ingest(
               item: LocatedModuleRoot {
                 path: item.path,
                 root: item.tree.root,
+                tree: Present { value: item.tree },
                 record_declarations: normalized_tree_record_declarations(t: item.tree),
                 resource_declarations: normalized_tree_resource_declarations(t: item.tree)
               }
@@ -403,19 +412,60 @@ fn snoc_reference_edge_unique(
   }
 }
 
-fn edges_from_provenance_owners(
+// Route 2 spine read: every declaration_reference_path_optional on the resolved tree. Imports are
+// consumed before resolve, so an import clause is not a declaration_reference node -- an unused
+// import contributes nothing here (observed: consumer_import_only resolves to no owner). This is
+// why route 2 needs no import-syntax exclusion of its own.
+fn resolved_reference_paths(n: Node, acc: List<QualifiedName>) -> List<QualifiedName> {
+  let here = match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+    Present { value: p } => list_snoc_item(xs: acc, item: p)
+    Absent => acc
+  }
+  fold(n.children, init: here, f: fn(a, e) { resolved_reference_paths(n: e.target, acc: a) })
+}
+
+// The importer's reference-derived dependency set: the distinct module owners of its resolved
+// references, self excluded, in first-seen order, by dotted name.
+fn resolved_owner_dotted(
+  resolved_root: Node,
+  roster: FreeMonoid<QualifiedName>,
+  self_qn: QualifiedName
+) -> List<String> {
+  fold_list(
+    xs: resolved_reference_paths(n: resolved_root, acc: []),
+    empty: [],
+    cons: fn(acc, p) {
+      match v2.std.qualified_name.qualified_name_owning_module(roster: roster, target: p) {
+        Present { value: owner } =>
+          if owner == self_qn {
+            acc
+          } else {
+            let dotted = qualified_name_to_dotted_string(qn: owner)
+            if contains(xs: acc, item: dotted, eq: string_eq) {
+              acc
+            } else {
+              list_snoc_item(xs: acc, item: dotted)
+            }
+          }
+        Absent => acc
+      }
+    }
+  )
+}
+
+fn edges_from_resolved_owners(
   rel_path: String,
-  provenance: FileDependencyProvenance
+  owners: List<String>
 ) -> List<ModuleDependencyEdge> {
   fold_list(
-    xs: provenance.dependencies,
+    xs: owners,
     empty: no_reference_derived_edges,
-    cons: fn(acc, owner) {
+    cons: fn(acc, o) {
       snoc_reference_edge_unique(
         acc: acc,
         edge: ModuleDependencyEdge {
           path: rel_path,
-          target_module: qualified_name_to_dotted_string(qn: owner),
+          target_module: o,
           target_declared: true
         }
       )
@@ -496,19 +546,61 @@ fn reference_edges_for_located_root_sites(
         unreadable_roots: collected.unreadable_roots
       }
     Present { value: module_qn } =>
-      ReferenceDerivedEdgeFold {
-        edges: edges_from_provenance_owners(
-          rel_path: path,
-          provenance: module_dependencies_from_sites(
-            index: pool.index,
-            roster: pool.roster,
-            module_qn: module_qn,
-            sites: collected.sites
-          )
-        ),
-        unreadable_roots: collected.unreadable_roots
+      // Route 2: resolve the importer with the REAL resolver against the ONE retained context,
+      // read declaration_reference_path_optional off the RESOLVED nodes, and let the resolved tree
+      // go. resolution_provenance (module_dependencies_from_sites) is no longer consulted here.
+      // A refused resolve or an unreadable importer is counted, not a silent zero: it yields no
+      // edges here while collected.unreadable_roots still carries the root (reference_derived_edge_fold_is_total
+      // answers false and the production Outcome refuses) -- same contract as the absent arm above.
+      match map_lookup_where_rejected_unreachable(m: pool.trees, key: path) {
+        Absent =>
+          ReferenceDerivedEdgeFold {
+            edges: no_reference_derived_edges,
+            unreadable_roots: collected.unreadable_roots
+          }
+        Present { value: root } =>
+          match v2.lens.reference_deps.admission_from_module_root(root: root) {
+            Accepted { value: admission, diagnostics: _ } =>
+              match v2.compiler.name_resolve.resolve_in_context(context: pool.context, admission: admission).resolved {
+                Accepted { value: resolved, diagnostics: _ } =>
+                  ReferenceDerivedEdgeFold {
+                    edges: edges_from_resolved_owners(
+                      rel_path: path,
+                      owners: resolved_owner_dotted(resolved_root: resolved.root, roster: pool.roster, self_qn: module_qn)
+                    ),
+                    unreadable_roots: collected.unreadable_roots
+                  }
+                Rejected { diagnostics: _ } =>
+                  // A resolve that REFUSED (an importer whose qualified reference names a module
+                  // outside the located population) is NOT a legitimate zero: fail it closed by
+                  // counting the importer unreadable, so reference_derived_edge_fold_is_total answers
+                  // false and the production Outcome refuses, rather than silently emitting no edge.
+                  ReferenceDerivedEdgeFold {
+                    edges: no_reference_derived_edges,
+                    unreadable_roots: list_snoc_item(
+                      xs: collected.unreadable_roots,
+                      item: UnreadableModuleRoot { locus: v2.std.diagnostic.node_locus(node: root) }
+                    )
+                  }
+              }
+            Rejected { diagnostics: _ } =>
+              ReferenceDerivedEdgeFold {
+                edges: no_reference_derived_edges,
+                unreadable_roots: collected.unreadable_roots
+              }
+          }
       }
   }
+}
+
+fn no_reference_derived_context() -> Outcome<v2.compiler.name_resolve.ResolutionContext> {
+  outcome_rejected(
+    d: Diagnostic {
+      reason: ^reference_derived_pool_empty,
+      at: Textual { file: ^reference_derived_pool_empty, extent: WholeFile },
+      correction: Unavailable { reason: ExternalContractUnknown }
+    }
+  )
 }
 
 fn empty_reference_derived_pool() -> ReferenceDerivedPool {
@@ -516,14 +608,40 @@ fn empty_reference_derived_pool() -> ReferenceDerivedPool {
     index: empty_symbol_index(),
     trees: empty_map(),
     roster: Empty,
-    qn_by_path: empty_map()
+    qn_by_path: empty_map(),
+    context: no_reference_derived_context()
+  }
+}
+
+// ONE resolution context over the located population, built once and retained on the pool
+// (manager msg_04e4256d). active_roots is Empty: the located trees are the whole world, so resolve
+// never re-reads a file. The fold resolves each importer against this same context.
+fn reference_derived_resolution_context(
+  roots: FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>
+) -> Outcome<v2.compiler.name_resolve.ResolutionContext> {
+  // ONE shared closure for the whole located population, prepared once through the resolver's own
+  // authority before the pool is reused across importers. resolve_in_context consults
+  // closure_declarations_demand, which short-circuits on a Present closure -- so populating it here
+  // makes every importer's resolve O(1) in the closure rather than re-walking the population per
+  // importer (the N x (N+1) walk name_resolve documents). This is a call into the resolver, not a copy
+  // of its closure-building code.
+  match v2.compiler.name_resolve.resolution_context(
+    lm: dag_language_model(),
+    roots: roots,
+    index: v2.std.cross_tree.resolution.source_root_index_empty(),
+    active_roots: Empty,
+    policy: v2.std.resolution_policy.default_name_resolution_policy()
+  ) {
+    Accepted { value: ctx, diagnostics: _ } =>
+      outcome_accepted(value: v2.compiler.name_resolve.closure_declarations_demand(shared: ctx).context)
+    Rejected { diagnostics: d } => Rejected { diagnostics: d }
   }
 }
 
 fn reference_derived_pool_from_located_roots(
   items: List<LocatedModuleRoot>
 ) -> ReferenceDerivedPool {
-  fold_list(
+  let base = fold_list(
     xs: items,
     empty: empty_reference_derived_pool(),
     cons: fn(pool, item) {
@@ -538,7 +656,8 @@ fn reference_derived_pool_from_located_roots(
             ),
             trees: map_insert(m: pool.trees, key: item.path, value: item.root),
             roster: pool.roster,
-            qn_by_path: pool.qn_by_path
+            qn_by_path: pool.qn_by_path,
+            context: pool.context
           }
         Accepted { value: module_qn, diagnostics: _ } =>
           ReferenceDerivedPool {
@@ -550,11 +669,29 @@ fn reference_derived_pool_from_located_roots(
             ),
             trees: map_insert(m: pool.trees, key: item.path, value: item.root),
             roster: list_snoc_item(xs: pool.roster, item: module_qn),
-            qn_by_path: map_insert(m: pool.qn_by_path, key: item.path, value: module_qn)
+            qn_by_path: map_insert(m: pool.qn_by_path, key: item.path, value: module_qn),
+            context: pool.context
           }
       }
     }
   )
+  let roots = fold_list(
+    xs: items,
+    empty: Empty,
+    cons: fn(acc, item) {
+      match item.tree {
+        Present { value: tree } => list_snoc_item(xs: acc, item: tree)
+        Absent => acc
+      }
+    }
+  )
+  ReferenceDerivedPool {
+    index: base.index,
+    trees: base.trees,
+    roster: base.roster,
+    qn_by_path: base.qn_by_path,
+    context: reference_derived_resolution_context(roots: roots)
+  }
 }
 
 fn reference_derived_edges_from_located_roots(
@@ -603,6 +740,21 @@ fn emit_reference_edges_for_importer(
         )
       )
   }
+}
+
+// The consumer seam for the whole-support-population / single-importer split (manager msg_a4950ed1,
+// item 3): build the ONE pool over the complete support population (which must INCLUDE std.types so the
+// folded importer's std.types references resolve under NamespaceOnlyY), then fold ONLY the named importer
+// through emit_reference_edges_for_importer. The support population is never folded as importers -- folding
+// std.types itself would refuse on its own std.optional/std.algebra references and poison the fold.
+fn reference_derived_edges_for_importer_over_population(
+  population: List<LocatedModuleRoot>,
+  importer_path: String
+) -> Outcome<ReferenceDerivedEdgeFold> {
+  emit_reference_edges_for_importer(
+    fact: ModuleDeclarationFact { module: "", path: importer_path },
+    pool: reference_derived_pool_from_located_roots(items: population)
+  )
 }
 
 fn append_outcome_edge_folds(
