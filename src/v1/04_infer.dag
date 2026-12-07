@@ -12782,7 +12782,29 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
             _ => []
           }
       }
-      let bo_texpr = make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprBinOp { op: op, algebra_field: binop_info.algebra_field, operand: operand_declaration_of_type(rt: resolved_type(n: left_typed), scope: scope, fuel: 8), derived: eq_admission.derived }, children: [left_typed, right_typed], inferred: Present { value: Resolved { node: binop_info.result_type } }, span: span)
+      // The derived-equality REDIRECT (ruling 2026-12-03, back-door deletion): when the Eq/Ne
+// decision is `AdmittedByDerived`, the checker replaces the binop node with an ORDINARY
+// positional call to the synthesized `equality_derived_<T>` module fn, keyed by
+// `SourceDeclarationCall{owner_module_path, decl_name}` in `call_semantics` — the SAME
+// identity the emitter's `emit_typed_call_expr` and the interpreter's `recorded_read` resolve
+// through (qualified), so eval and emit both run an ORDINARY function and the interpreter
+// holds NO derived-equality intercept and no node carries a `derived` field. A `Ne` is the
+// ordinary negation of that call, exactly as the emitter rendered it. Only Eq and Ne ever
+// reach `AdmittedByDerived` (checked: `derived`'s sole producer is the Eq/Ne path), so this
+// `Present` arm is exactly the derived pair; every other binop keeps the ordinary ExprBinOp.
+let bo_texpr = match eq_admission.derived {
+  Present { value: eq_fn } =>
+    let eq_arg_nodes = [left_typed, right_typed] |> map(a => make_arg_node(occurrence_identity: OccurrenceSynthetic, name: none, value: a, span: span, name_span: span))
+    let eq_call = make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
+      name: eq_fn.decl_name as String,
+      expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: SourceDeclarationCall { owner_module_path: eq_fn.module_path as String, decl_name: eq_fn.decl_name as String } } }, descent_evidence: none },
+      children: eq_arg_nodes,
+      inferred: Present { value: Resolved { node: binop_info.result_type } },
+      span: span,
+      name_span: span)
+    if (op == Ne) { make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprUnaryOp { op: Not }, children: [eq_call], inferred: Present { value: Resolved { node: binop_info.result_type } }, span: span) } else { eq_call }
+  Absent => make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprBinOp { op: op, algebra_field: binop_info.algebra_field, operand: operand_declaration_of_type(rt: resolved_type(n: left_typed), scope: scope, fuel: 8) }, children: [left_typed, right_typed], inferred: Present { value: Resolved { node: binop_info.result_type } }, span: span)
+}
       InferResult {
         typed: bo_texpr,
         emissions: infer_emissions_concat_all(chunks: [left_emissions, right_emissions, infer_emissions_of_diagnostics(diagnostics: concat(eq_wall_diags, refinement_diags))])
@@ -21762,7 +21784,7 @@ fn grounded_binop(op: BinOp, left: Node, k: Int, result_type: Node?, occurrence_
   }
   make_expr_node(
     occurrence_identity: occurrence_identity,
-    expr_data: ExprBinOp { op: op, algebra_field: info.algebra_field, operand: Present { value: view.operand }, derived: none },
+    expr_data: ExprBinOp { op: op, algebra_field: info.algebra_field, operand: Present { value: view.operand } },
     children: [left, grounded_int_literal(k: k, occurrence_identity: OccurrenceSynthetic, span: span)],
     inferred: Present { value: Resolved { node: rt } },
     span: span
@@ -21776,7 +21798,7 @@ fn grounded_reflect(c: Int, subject: Node, carrier_type: Node, result_type: Node
   let info = infer_arithmetic_binop_type_node(op: Sub, left_type: carrier_type, source_indices: ctx.env.source_indices)
   make_expr_node(
     occurrence_identity: occurrence_identity,
-    expr_data: ExprBinOp { op: Sub, algebra_field: info.algebra_field, operand: Present { value: view.operand }, derived: none },
+    expr_data: ExprBinOp { op: Sub, algebra_field: info.algebra_field, operand: Present { value: view.operand } },
     children: [grounded_int_literal(k: c, occurrence_identity: OccurrenceSynthetic, span: span), subject],
     inferred: Present { value: Resolved { node: result_type } },
     span: span
@@ -22620,7 +22642,7 @@ fn equality_synth_bool(m: String, value: Bool) -> Node {
 }
 
 fn equality_synth_binop(m: String, op: BinOp, l: Node, r: Node) -> Node {
-  make_expr_node(occurrence_identity: OccurrenceSynthetic, expr_data: ExprBinOp { op: op, algebra_field: none, operand: none, derived: none }, children: [l, r], inferred: none, span: equality_synthetic_span(module_name: m, name: "=="))
+  make_expr_node(occurrence_identity: OccurrenceSynthetic, expr_data: ExprBinOp { op: op, algebra_field: none, operand: none }, children: [l, r], inferred: none, span: equality_synthetic_span(module_name: m, name: "=="))
 }
 
 // A QUALIFIED CALL in the shape the parser gives `a.b.f(x, y)`: a method call named by the last segment
