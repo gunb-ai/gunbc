@@ -2,6 +2,12 @@ module test.claim.checkpoint_identity_keying_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // Executing floor migration of src/v1/tests/claim/checkpoint_identity_keying_witness_test.dag
@@ -139,17 +145,8 @@ fn checkpoint_identity_keying_cross_decl_source() -> String {
 fn checkpoint_identity_keying_int_table_present_bypass_source() -> String {
   "module test.claim.checkpoint_identity_keying_int_table_present_bypass\nimport v2.std.integer { Int }\n\ntype Wrapper {\n  field: Int\n}\n"
 }
-
-// w_table_present_name_renders_from_the_table has no test fn: see
-// checkpoint_identity_keying_int_table_present_cost_note. Retained as the honest specification
-// of the assertion that executed and passed before removal for real, measured cost.
-fn w_table_present_name_renders_from_the_table() -> Bool {
-  compile_dag_rust_emit_check(
-    checkpoint_identity_keying_table_present_source(),
-    "src/test_claim_checkpoint_identity_keying_table_present.rs",
-    ["i64"],
-    []
-  )
+fn w_table_present_name_renders_from_the_table() -> CompileFixtureRow {
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(checkpoint_identity_keying_table_present_source())), "src/test_claim_checkpoint_identity_keying_table_present.rs", ["i64"], [])
 }
 
 // SINCE THE Nat DE-FORK (operator ruling A, 2026-09-30) std.nat Nat is the inductive declaration,
@@ -157,18 +154,12 @@ fn w_table_present_name_renders_from_the_table() -> Bool {
 // positions -- so the field now renders the realization itself. The subject is unchanged: the std
 // declaration, which no Rust checkpoint row names, still realizes natively, and neither an enum
 // path nor a shared-layer wrap appears where its field is declared.
-fn w_table_absent_name_realizes_natively_for_the_std_declaration() -> Bool {
-  compile_dag_rust_emit_check(
-    checkpoint_identity_keying_table_absent_native_source(),
-    "src/test_claim_checkpoint_identity_keying_table_absent_native.rs",
-    ["pub field: i64"],
-    ["Nat::", "Rc<Nat>"]
-  )
+fn w_table_absent_name_realizes_natively_for_the_std_declaration() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(checkpoint_identity_keying_table_absent_native_source()))
 }
 
-test fn table_absent_name_realizes_natively_for_the_std_declaration() -> Bool {
-  w_table_absent_name_realizes_natively_for_the_std_declaration()
-}
+test data table_absent_name_realizes_natively_for_the_std_declaration: CompileFixtureRow =
+  row_with_emitted_text(w_table_absent_name_realizes_natively_for_the_std_declaration(), "src/test_claim_checkpoint_identity_keying_table_absent_native.rs", ["pub field: i64"], ["Nat::", "Rc<Nat>"])
 
 // same_spelling_different_declaration_does_not_realize_natively has NO test fn here: see
 // checkpoint_identity_keying_migration_note. Its fixture (checkpoint_identity_keying_cross_decl_source)

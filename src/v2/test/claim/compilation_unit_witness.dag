@@ -56,6 +56,12 @@ import v2.std.node {
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import v2.std.node_query { binder_edge }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data witness_mod_a: ModuleId = "mod.a" as NonEmptyStr
@@ -352,28 +358,16 @@ test fn witness_partition_fold_outcome_ok_on_triangle() -> Bool {
 // literal carrying a field its declaration does not have must NOT compile clean, while the same
 // literal without it must. Both poles execute.
 
-fn w_extra_derived_field_is_unwritable() -> Bool {
-  !compile_dag_rust_emit_check(
-    "module cuartifact_extra\n\nimport std.types { NonEmptyStr, String }\n\ntype UnitId = NonEmptyStr where brand(\"UnitId\")\n\ntype Unit {\n  id: UnitId\n}\n\nfn mismatched() -> Unit {\n  Unit { id: \"unit-a\" as UnitId, artifact: \"unit-b\" as UnitId }\n}\n",
-    "src/cuartifact_extra.rs",
-    [],
-    []
-  )
+fn w_extra_derived_field_is_unwritable() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module cuartifact_extra\n\nimport std.types { NonEmptyStr, String }\n\ntype UnitId = NonEmptyStr where brand(\"UnitId\")\n\ntype Unit {\n  id: UnitId\n}\n\nfn mismatched() -> Unit {\n  Unit { id: \"unit-a\" as UnitId, artifact: \"unit-b\" as UnitId }\n}\n"))
 }
 
-fn w_declared_fields_only_compiles_clean() -> Bool {
-  compile_dag_rust_emit_check(
-    "module cuartifact_ok\n\nimport std.types { NonEmptyStr, String }\n\ntype UnitId = NonEmptyStr where brand(\"UnitId\")\n\ntype Unit {\n  id: UnitId\n}\n\nfn consistent() -> Unit {\n  Unit { id: \"unit-a\" as UnitId }\n}\n",
-    "src/cuartifact_ok.rs",
-    ["fn consistent"],
-    []
-  )
+fn w_declared_fields_only_compiles_clean() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module cuartifact_ok\n\nimport std.types { NonEmptyStr, String }\n\ntype UnitId = NonEmptyStr where brand(\"UnitId\")\n\ntype Unit {\n  id: UnitId\n}\n\nfn consistent() -> Unit {\n  Unit { id: \"unit-a\" as UnitId }\n}\n"))
 }
 
-test fn mismatched_artifact_identity_is_unwritable() -> Bool {
-  w_extra_derived_field_is_unwritable()
-}
+test data mismatched_artifact_identity_is_unwritable: CompileFixtureRow =
+  row_with_emitted_text(w_extra_derived_field_is_unwritable(), "src/cuartifact_extra.rs", [], [])
 
-test fn declared_fields_only_is_the_accepted_control() -> Bool {
-  w_declared_fields_only_compiles_clean()
-}
+test data declared_fields_only_is_the_accepted_control: CompileFixtureRow =
+  row_with_emitted_text(w_declared_fields_only_compiles_clean(), "src/cuartifact_ok.rs", ["fn consistent"], [])

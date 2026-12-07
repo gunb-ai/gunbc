@@ -2,6 +2,12 @@ module test.claim.trait_bound_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // gunbc dashboard node://adhoc-d30225a0-531. This witness does NOT import
@@ -57,18 +63,12 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // trigger's body into the fixpoint's own predicate set would be a scope-widening refactor of an
 // unrelated, working mechanism to save one union call, not a genuine fork closed by union.
 
-fn w_current_defect_reproduces_bare_generic_no_clone_impl() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fn_clone_bound_witness.rc_match_scrutinee\ntype Choice<N>\n  = Holds { value: N }\n  | Empty\n\nfn describe<N>(c: Choice<N>) -> String {\n  match c {\n    Holds { value: v } => \"holds\"\n    Empty => \"empty\"\n  }\n}\n",
-    "src/fn_clone_bound_witness_rc_match_scrutinee.rs",
-    ["fn describe<N: Clone>("],
-    ["fn describe<N>("]
-  )
+fn w_current_defect_reproduces_bare_generic_no_clone_impl() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.rc_match_scrutinee\ntype Choice<N>\n  = Holds { value: N }\n  | Empty\n\nfn describe<N>(c: Choice<N>) -> String {\n  match c {\n    Holds { value: v } => \"holds\"\n    Empty => \"empty\"\n  }\n}\n"))
 }
 
-test fn current_defect_reproduces_bare_generic_no_clone_impl() -> Bool {
-  w_current_defect_reproduces_bare_generic_no_clone_impl()
-}
+test data current_defect_reproduces_bare_generic_no_clone_impl: CompileFixtureRow =
+  row_with_emitted_text(w_current_defect_reproduces_bare_generic_no_clone_impl(), "src/fn_clone_bound_witness_rc_match_scrutinee.rs", ["fn describe<N: Clone>("], ["fn describe<N>("])
 
 // gunbc dashboard node://adhoc-574e999b-39c, Row 1b. Proves
 // v1_call_forwarding_clone_bound_param_names / v1_call_forwarding_bound_wrapper_param_names
@@ -101,28 +101,16 @@ test fn current_defect_reproduces_bare_generic_no_clone_impl() -> Bool {
 // fixture emitted `fn cached_stage_governed<A, B>(`, and it now emits
 // `fn cached_stage_governed<A: Clone, B: Clone>(`.
 
-fn w_call_forwarding_derives_clone_bound_from_callee() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fn_clone_bound_witness.call_forwarding\ntype CacheProbe<B>\n  = Miss\n  | Hit { value: B }\n\nfn resolve_probe<A, B>(probe: CacheProbe<B>, stage: fn(A) -> B, x: A) -> B {\n  match probe {\n    Hit { value: hit } => hit\n    Miss => stage(x)\n  }\n}\n\nfn cached_stage<A, B>(lookup: fn(A) -> CacheProbe<B>, stage: fn(A) -> B) -> fn(A) -> B {\n  fn(x) {\n    resolve_probe(probe: lookup(x), stage: stage, x: x)\n  }\n}\n",
-    "src/fn_clone_bound_witness_call_forwarding.rs",
-    ["fn cached_stage<A: Clone, B: Clone>("],
-    ["fn cached_stage<A, B>("]
-  )
+fn w_call_forwarding_derives_clone_bound_from_callee() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.call_forwarding\ntype CacheProbe<B>\n  = Miss\n  | Hit { value: B }\n\nfn resolve_probe<A, B>(probe: CacheProbe<B>, stage: fn(A) -> B, x: A) -> B {\n  match probe {\n    Hit { value: hit } => hit\n    Miss => stage(x)\n  }\n}\n\nfn cached_stage<A, B>(lookup: fn(A) -> CacheProbe<B>, stage: fn(A) -> B) -> fn(A) -> B {\n  fn(x) {\n    resolve_probe(probe: lookup(x), stage: stage, x: x)\n  }\n}\n"))
 }
 
-test fn call_forwarding_derives_clone_bound_from_callee() -> Bool {
-  w_call_forwarding_derives_clone_bound_from_callee()
+test data call_forwarding_derives_clone_bound_from_callee: CompileFixtureRow =
+  row_with_emitted_text(w_call_forwarding_derives_clone_bound_from_callee(), "src/fn_clone_bound_witness_call_forwarding.rs", ["fn cached_stage<A: Clone, B: Clone>("], ["fn cached_stage<A, B>("])
+
+fn w_call_forwarding_reaches_match_wrapped_body() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.call_forwarding_match_wrapped\ntype CacheProbe<B>\n  = Miss\n  | Hit { value: B }\n\nfn resolve_probe<A, B>(probe: CacheProbe<B>, stage: fn(A) -> B, x: A) -> B {\n  match probe {\n    Hit { value: hit } => hit\n    Miss => stage(x)\n  }\n}\n\nfn cached_stage_governed<A, B>(governed: Bool, lookup: fn(A) -> CacheProbe<B>, stage: fn(A) -> B) -> fn(A) -> B {\n  fn(x) {\n    match governed {\n      true => resolve_probe(probe: lookup(x), stage: stage, x: x)\n      false => stage(x)\n    }\n  }\n}\n"))
 }
 
-fn w_call_forwarding_reaches_match_wrapped_body() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fn_clone_bound_witness.call_forwarding_match_wrapped\ntype CacheProbe<B>\n  = Miss\n  | Hit { value: B }\n\nfn resolve_probe<A, B>(probe: CacheProbe<B>, stage: fn(A) -> B, x: A) -> B {\n  match probe {\n    Hit { value: hit } => hit\n    Miss => stage(x)\n  }\n}\n\nfn cached_stage_governed<A, B>(governed: Bool, lookup: fn(A) -> CacheProbe<B>, stage: fn(A) -> B) -> fn(A) -> B {\n  fn(x) {\n    match governed {\n      true => resolve_probe(probe: lookup(x), stage: stage, x: x)\n      false => stage(x)\n    }\n  }\n}\n",
-    "src/fn_clone_bound_witness_call_forwarding_match_wrapped.rs",
-    ["fn cached_stage_governed<A: Clone, B: Clone>("],
-    ["fn cached_stage_governed<A, B>("]
-  )
-}
-
-test fn call_forwarding_reaches_match_wrapped_body() -> Bool {
-  w_call_forwarding_reaches_match_wrapped_body()
-}
+test data call_forwarding_reaches_match_wrapped_body: CompileFixtureRow =
+  row_with_emitted_text(w_call_forwarding_reaches_match_wrapped_body(), "src/fn_clone_bound_witness_call_forwarding_match_wrapped.rs", ["fn cached_stage_governed<A: Clone, B: Clone>("], ["fn cached_stage_governed<A, B>("])

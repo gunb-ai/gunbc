@@ -1,5 +1,11 @@
 module test.claim.qualified_spelling_identity_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // THE EMITTER CONTRACT, IN THE DIRECTION THE CORPUS IS MOVING. Same resolved declaration, different
 // authored spelling, must produce the same Rust. Its converse is the container-head law already
 // recorded here — same leaf, different resolved identity, different Rust — and both are one
@@ -37,28 +43,16 @@ module test.claim.qualified_spelling_identity_witness
 // cost-shape defect is fixed regardless of the realized n, and this one measured 10x the roster
 // worst.
 
-fn w_qualified_field_value_takes_the_shared_layer() -> Bool {
-  compile_dag_rust_emit_check(
-    "module qualspell_qual_probe_mod\n\nimport test.fixture.qualspell_provider \{ QualspellHolder \}\n\nfn qualspell_qual_hold(loc: String) -> test.fixture.qualspell_provider.QualspellHolder \{\n  test.fixture.qualspell_provider.QualspellHolder \{\n    uri: test.fixture.qualspell_provider.QualspellUri \{\n      scheme: test.fixture.qualspell_provider.QualspellHttps\n      locator: loc\n    \}\n  \}\n\}\n",
-    "src/qualspell_qual_probe_mod.rs",
-    ["uri: Rc::new(QualspellUri \{"],
-    ["uri: QualspellUri \{"]
-  )
+fn w_qualified_field_value_takes_the_shared_layer() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module qualspell_qual_probe_mod\n\nimport test.fixture.qualspell_provider \{ QualspellHolder \}\n\nfn qualspell_qual_hold(loc: String) -> test.fixture.qualspell_provider.QualspellHolder \{\n  test.fixture.qualspell_provider.QualspellHolder \{\n    uri: test.fixture.qualspell_provider.QualspellUri \{\n      scheme: test.fixture.qualspell_provider.QualspellHttps\n      locator: loc\n    \}\n  \}\n\}\n"))
 }
 
-fn w_bare_field_value_is_unchanged() -> Bool {
-  compile_dag_rust_emit_check(
-    "module qualspell_bare_probe_mod\n\nimport test.fixture.qualspell_provider \{ QualspellHolder, QualspellUri, QualspellHttps \}\n\nfn qualspell_bare_hold(loc: String) -> QualspellHolder \{\n  QualspellHolder \{\n    uri: QualspellUri \{\n      scheme: QualspellHttps\n      locator: loc\n    \}\n  \}\n\}\n",
-    "src/qualspell_bare_probe_mod.rs",
-    ["uri: Rc::new(QualspellUri \{"],
-    ["uri: QualspellUri \{"]
-  )
+fn w_bare_field_value_is_unchanged() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module qualspell_bare_probe_mod\n\nimport test.fixture.qualspell_provider \{ QualspellHolder, QualspellUri, QualspellHttps \}\n\nfn qualspell_bare_hold(loc: String) -> QualspellHolder \{\n  QualspellHolder \{\n    uri: QualspellUri \{\n      scheme: QualspellHttps\n      locator: loc\n    \}\n  \}\n\}\n"))
 }
 
-test fn qualified_spelling_takes_the_shared_layer() -> Bool {
-  w_qualified_field_value_takes_the_shared_layer()
-}
+test data qualified_spelling_takes_the_shared_layer: CompileFixtureRow =
+  row_with_emitted_text(w_qualified_field_value_takes_the_shared_layer(), "src/qualspell_qual_probe_mod.rs", ["uri: Rc::new(QualspellUri \{"], ["uri: QualspellUri \{"])
 
-test fn bare_spelling_shared_layer_is_unchanged() -> Bool {
-  w_bare_field_value_is_unchanged()
-}
+test data bare_spelling_shared_layer_is_unchanged: CompileFixtureRow =
+  row_with_emitted_text(w_bare_field_value_is_unchanged(), "src/qualspell_bare_probe_mod.rs", ["uri: Rc::new(QualspellUri \{"], ["uri: QualspellUri \{"])

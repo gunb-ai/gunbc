@@ -2,6 +2,12 @@ module test.claim.lambda_capture_clone_required_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // Executing floor witness, discriminating causation (not population), for v1.compiler.ownership
@@ -40,28 +46,16 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // NOT the inner Rc clone at deref_clone call sites (deep-swift-570's territory, disjoint mechanism
 // and disjoint lowering site).
 
-fn w_direct_single_use_param_moves_bare() -> Bool {
-  compile_dag_rust_emit_check(
-    "module lambda_capture_witness.direct\n\ntype Widget {\n  tag: String\n}\n\nfn identity_direct(w: Widget) -> Widget {\n  w\n}\n",
-    "src/lambda_capture_witness_direct.rs",
-    ["fn identity_direct", "struct Widget"],
-    ["w.clone()"]
-  )
+fn w_direct_single_use_param_moves_bare() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module lambda_capture_witness.direct\n\ntype Widget {\n  tag: String\n}\n\nfn identity_direct(w: Widget) -> Widget {\n  w\n}\n"))
 }
 
-fn w_lambda_captured_single_use_param_requires_clone() -> Bool {
-  compile_dag_rust_emit_check(
-    "module lambda_capture_witness.lambda_capture\n\ntype Widget {\n  tag: String\n}\n\nfn identity_lambda(w: Widget) -> fn(Int) -> Widget {\n  fn(u) { w }\n}\n",
-    "src/lambda_capture_witness_lambda_capture.rs",
-    ["fn identity_lambda", "struct Widget", "w.clone()"],
-    []
-  )
+fn w_lambda_captured_single_use_param_requires_clone() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module lambda_capture_witness.lambda_capture\n\ntype Widget {\n  tag: String\n}\n\nfn identity_lambda(w: Widget) -> fn(Int) -> Widget {\n  fn(u) { w }\n}\n"))
 }
 
-test fn direct_single_use_param_no_clone_positive() -> Bool {
-  w_direct_single_use_param_moves_bare()
-}
+test data direct_single_use_param_no_clone_positive: CompileFixtureRow =
+  row_with_emitted_text(w_direct_single_use_param_moves_bare(), "src/lambda_capture_witness_direct.rs", ["fn identity_direct", "struct Widget"], ["w.clone()"])
 
-test fn lambda_captured_single_use_param_clone_required_regression() -> Bool {
-  w_lambda_captured_single_use_param_requires_clone()
-}
+test data lambda_captured_single_use_param_clone_required_regression: CompileFixtureRow =
+  row_with_emitted_text(w_lambda_captured_single_use_param_requires_clone(), "src/lambda_capture_witness_lambda_capture.rs", ["fn identity_lambda", "struct Widget", "w.clone()"], [])

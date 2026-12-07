@@ -29,6 +29,12 @@ import std.types { Bool, Int, String, List }
 import std.optional { Absent, Present }
 import std.process { ProcessExit, exit_failure, ExitSuccess }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // THE ARMS. The three minus arms are the distinguishing ones (measured RED under the historical
 // binding, D2 invocation 83b6b361-8dd2-475e-9aba-1e165f8c6c15):
 //   -1 - 2      old: -(1 - 2) = 1    new: (-1) - 2 = -3
@@ -87,13 +93,8 @@ test fn unary_prefix_value_arms_hold() -> ProcessExit {
 // returned false because the fixture was REFUSED would fail the positive arms, so a green here is
 // evidence emission happened, not of a vacuous substring miss.
 
-fn emit_probe(module_name: String, emit_path: String, params: String, ret: String, body: String, includes: List<String>, excludes: List<String>) -> Bool {
-  compile_dag_rust_emit_check(
-    concat("module ", module_name, "\n\nfn probe_case(", params, ") -> ", ret, " {\n  ", body, "\n}\n"),
-    emit_path,
-    includes,
-    excludes
-  )
+fn emit_probe(module_name: String, emit_path: String, params: String, ret: String, body: String, includes: List<String>, excludes: List<String>) -> CompileFixtureRow {
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(concat("module ", module_name, "\n\nfn probe_case(", params, ") -> ", ret, " {\n  ", body, "\n}\n"))), emit_path, includes, excludes)
 }
 
 test fn unary_prefix_emitted_text_follows_the_tree() -> ProcessExit {

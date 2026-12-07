@@ -2,6 +2,12 @@ module test.claim.arrow_field_argument_adaptation_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // Executing witness for v1.compiler.emit_rust rust_call_arg_function_value_adapt. An arrow-typed
@@ -11,20 +17,8 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // emitter-debt list). The RED is a field-access argument at an arrow parameter, which must be wrapped
 // in the forwarding closure; the control is a literal closure argument, which must stay unwrapped.
 
-test fn arrow_field_argument_is_adapted_to_the_fn_parameter() -> Bool {
-  compile_dag_rust_emit_check(
-    "module arrow_field_witness.field\n\ntype Projection {\n  observe: fn(Int) -> Int\n}\n\nfn apply_once(x: Int, f: fn(Int) -> Int) -> Int {\n  f(x)\n}\n\nfn via_projection(x: Int, p: Projection) -> Int {\n  apply_once(x: x, f: p.observe)\n}\n",
-    "src/arrow_field_witness_field.rs",
-    ["let __adapt_f = p.observe"],
-    []
-  )
-}
+test data arrow_field_argument_is_adapted_to_the_fn_parameter: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module arrow_field_witness.field\n\ntype Projection {\n  observe: fn(Int) -> Int\n}\n\nfn apply_once(x: Int, f: fn(Int) -> Int) -> Int {\n  f(x)\n}\n\nfn via_projection(x: Int, p: Projection) -> Int {\n  apply_once(x: x, f: p.observe)\n}\n")), "src/arrow_field_witness_field.rs", ["let __adapt_f = p.observe"], [])
 
-test fn literal_closure_argument_stays_unwrapped() -> Bool {
-  compile_dag_rust_emit_check(
-    "module arrow_field_witness.literal\n\nfn apply_once(x: Int, f: fn(Int) -> Int) -> Int {\n  f(x)\n}\n\nfn via_literal(x: Int) -> Int {\n  apply_once(x: x, f: fn(y) { y + 1 })\n}\n",
-    "src/arrow_field_witness_literal.rs",
-    ["apply_once("],
-    ["__adapt_f"]
-  )
-}
+test data literal_closure_argument_stays_unwrapped: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module arrow_field_witness.literal\n\nfn apply_once(x: Int, f: fn(Int) -> Int) -> Int {\n  f(x)\n}\n\nfn via_literal(x: Int) -> Int {\n  apply_once(x: x, f: fn(y) { y + 1 })\n}\n")), "src/arrow_field_witness_literal.rs", ["apply_once("], ["__adapt_f"])

@@ -2,6 +2,12 @@ module test.claim.hash_checkpoint_retired_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data hash_checkpoint_retired_witness_note: String = "PERMANENT REGRESSION CONTROL for the retired Hash checkpoint row (extdeps.languages.rust.types rust_checkpoint_hash_row_retired_note). While the row stood, a declaration spelled Hash realized as v1_rt::Hash, which is `pub type Hash = String` in the seed. The corpus declares exactly one such type, v2.std.node.Hash = Fnv1a64Structural, whose public record constructors are DELETED so that its `where lower_hex_16` refinement IS the construction wall -- so realizing it as a bare String alias rendered the carrier away and took a gunbc.design_argument::guarantee_ladder construction rung with it, silently. The live specimen was the emitted 05_eval closure: v2_std_node.rs carried `pub type Hash = v1_rt::Hash` while functions in the same file returned Rc<Fnv1a64Structural>, disagreeing at 70 distinct E0308 sites.
@@ -12,15 +18,9 @@ WHY BEHAVIOURAL RATHER THAN A DIRECT CALL. Asserting rust_scalar_checkpoint_refe
 
 Dissolve-on: when lookup_checkpoint is re-keyed from a bare String to a resolved declaration identity, the spelling stops being the key and this fixture imports the authority instead."
 
-fn w_hash_spelling_is_not_realized_as_the_seed_string_alias() -> Bool {
-  compile_dag_rust_emit_check(
-    "module hash_retired.probe\n\ntype Hash { digest: String }\n\nfn hash_retired_probe(h: Hash) -> Hash {\n  h\n}\n",
-    "src/hash_retired_probe.rs",
-    ["struct Hash"],
-    ["v1_rt::Hash", "type Hash = String"]
-  )
+fn w_hash_spelling_is_not_realized_as_the_seed_string_alias() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module hash_retired.probe\n\ntype Hash { digest: String }\n\nfn hash_retired_probe(h: Hash) -> Hash {\n  h\n}\n"))
 }
 
-test fn hash_spelling_is_not_realized_as_the_seed_string_alias() -> Bool {
-  w_hash_spelling_is_not_realized_as_the_seed_string_alias()
-}
+test data hash_spelling_is_not_realized_as_the_seed_string_alias: CompileFixtureRow =
+  row_with_emitted_text(w_hash_spelling_is_not_realized_as_the_seed_string_alias(), "src/hash_retired_probe.rs", ["struct Hash"], ["v1_rt::Hash", "type Hash = String"])

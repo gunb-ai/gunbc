@@ -2,6 +2,12 @@ module test.claim.map_key_alias_hop_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data map_key_alias_hop_witness_note: String = "Executing floor witness for the alias-hop arm landed in v1.compiler.trait_derive_emit (v1_item_alias_hop_type_exprs, folded into v1_item_field_type_exprs per map_key_alias_hop_gap_note, gunbc#8736) -- reached indirectly through v1.compiler.coercion lookup_checkpoint, itself a thin derivation of type_realization_decision, the decision this witness was originally justified by (v1.compiler.coercion's own type_realization_decision comment names this exact gap; map_key_alias_hop_reconciliation_note in trait_derive_emit.dag records that this branch's own map-key-only implementation of the same arm was dropped in favor of the landed fold-in once the two were confirmed behaviorally identical). map_key_derive_requirement_witness.dag already covers the FIELD-position propagation half; this file covers the ALIAS-leaf half that field propagation cannot reach, because a bare-leaf alias item has no fields for v1_item_field_type_exprs to walk directly.
@@ -12,28 +18,16 @@ NEGATIVE (w_realized_alias_does_not_hop): same shape, but K is spelled with a na
 
 Both fixtures compile through compile_dag_rust_emit_check, so this is green-by-execution against the real emitter (gunbc.design_argument::fail_closed), not a re-derivation of v1_item_alias_hop_type_exprs's own formula."
 
-fn w_structural_alias_hop_follows_to_its_target() -> Bool {
-  compile_dag_rust_emit_check(
-    "module map_key_alias_hop_witness.structural\n\ntype AliasedPayload {\n  tag: Int\n}\n\ntype StructuralKeyAlias = AliasedPayload\n\ntype AliasHopTable {\n  entries: Map<StructuralKeyAlias, Int>\n}\n",
-    "src/map_key_alias_hop_witness_structural.rs",
-    ["Eq, std::hash::Hash)]\npub struct AliasedPayload"],
-    []
-  )
+fn w_structural_alias_hop_follows_to_its_target() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module map_key_alias_hop_witness.structural\n\ntype AliasedPayload {\n  tag: Int\n}\n\ntype StructuralKeyAlias = AliasedPayload\n\ntype AliasHopTable {\n  entries: Map<StructuralKeyAlias, Int>\n}\n"))
 }
 
-fn w_realized_alias_does_not_hop() -> Bool {
-  compile_dag_rust_emit_check(
-    "module map_key_alias_hop_witness.realized\n\ntype RealizedAliasPayload {\n  tag: Int\n}\n\ntype Bytes = RealizedAliasPayload\n\ntype AliasHopRealizedTable {\n  entries: Map<Bytes, Int>\n}\n",
-    "src/map_key_alias_hop_witness_realized.rs",
-    ["pub struct RealizedAliasPayload"],
-    ["std::hash::Hash"]
-  )
+fn w_realized_alias_does_not_hop() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module map_key_alias_hop_witness.realized\n\ntype RealizedAliasPayload {\n  tag: Int\n}\n\ntype Bytes = RealizedAliasPayload\n\ntype AliasHopRealizedTable {\n  entries: Map<Bytes, Int>\n}\n"))
 }
 
-test fn structural_alias_hop_follows_to_its_target() -> Bool {
-  w_structural_alias_hop_follows_to_its_target()
-}
+test data structural_alias_hop_follows_to_its_target: CompileFixtureRow =
+  row_with_emitted_text(w_structural_alias_hop_follows_to_its_target(), "src/map_key_alias_hop_witness_structural.rs", ["Eq, std::hash::Hash)]\npub struct AliasedPayload"], [])
 
-test fn realized_alias_does_not_hop() -> Bool {
-  w_realized_alias_does_not_hop()
-}
+test data realized_alias_does_not_hop: CompileFixtureRow =
+  row_with_emitted_text(w_realized_alias_does_not_hop(), "src/map_key_alias_hop_witness_realized.rs", ["pub struct RealizedAliasPayload"], ["std::hash::Hash"])

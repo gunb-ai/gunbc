@@ -2,6 +2,12 @@ module test.claim.data_row_shared_layer_authority_witness
 
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 // ReadsLiveTree, and it is declared even though it COSTS admission rather than buying it. Every
@@ -73,29 +79,11 @@ fn shared_required_data_row_source() -> String {
   "module dslreq\n\ntype DslNode = DslNode { child: DslNode? }\n\ndata dsl_req: DslNode = DslNode { child: none }\n"
 }
 
-test fn w_shared_optional_data_row_carries_the_optional() -> Bool {
-  compile_dag_rust_emit_check(
-    shared_optional_data_row_source(),
-    "src/dslshared.rs",
-    ["pub fn dsl_opt() -> Option<Rc<DslNode>> {", "static CACHED: Option<Rc<DslNode>> = {"],
-    ["pub fn dsl_opt() -> Rc<DslNode> {", "pub fn dsl_opt() -> DslNode {"]
-  )
-}
+test data w_shared_optional_data_row_carries_the_optional: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(shared_optional_data_row_source())), "src/dslshared.rs", ["pub fn dsl_opt() -> Option<Rc<DslNode>> {", "static CACHED: Option<Rc<DslNode>> = {"], ["pub fn dsl_opt() -> Rc<DslNode> {", "pub fn dsl_opt() -> DslNode {"])
 
-test fn w_unshared_optional_data_row_unchanged() -> Bool {
-  compile_dag_rust_emit_check(
-    unshared_optional_data_row_source(),
-    "src/dslplain.rs",
-    ["pub fn dsl_plain_opt() -> Option<DslPlain> {"],
-    ["pub fn dsl_plain_opt() -> Option<Rc<DslPlain>> {", "pub fn dsl_plain_opt() -> Rc<"]
-  )
-}
+test data w_unshared_optional_data_row_unchanged: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(unshared_optional_data_row_source())), "src/dslplain.rs", ["pub fn dsl_plain_opt() -> Option<DslPlain> {"], ["pub fn dsl_plain_opt() -> Option<Rc<DslPlain>> {", "pub fn dsl_plain_opt() -> Rc<"])
 
-test fn w_shared_required_data_row_unchanged() -> Bool {
-  compile_dag_rust_emit_check(
-    shared_required_data_row_source(),
-    "src/dslreq.rs",
-    ["pub fn dsl_req() -> Rc<DslNode> {"],
-    ["pub fn dsl_req() -> Option<Rc<DslNode>> {", "pub fn dsl_req() -> DslNode {"]
-  )
-}
+test data w_shared_required_data_row_unchanged: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(shared_required_data_row_source())), "src/dslreq.rs", ["pub fn dsl_req() -> Rc<DslNode> {"], ["pub fn dsl_req() -> Option<Rc<DslNode>> {", "pub fn dsl_req() -> DslNode {"])

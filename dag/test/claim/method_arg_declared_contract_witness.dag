@@ -1,5 +1,11 @@
 module test.claim.method_arg_declared_contract_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_refused,
+  single_module_fixture
+}
 // PERMANENT REGRESSION CONTROL for #8592 (infer_method_args_with_fold: infer each argument against
 // the declared parameter contract, never the receiver element type). Landed per dashboard node
 // adhoc-28a6f804-3cd, reconciling #8572 and #8579.
@@ -56,11 +62,5 @@ fn method_arg_declared_contract_fixture_source() -> String {
 // declared Int parameter contract, so a NonEmptyStr-typed argument at the index
 // position was silently accepted -- a String masquerading as a list index, never
 // refused. Fixed, the same call is a real, located type mismatch and must refuse.
-test fn w_method_arg_infers_against_declared_contract_not_element_type_test() -> Bool {
-  !compile_dag_rust_emit_check(
-    method_arg_declared_contract_fixture_source(),
-    "src/argfix_probe.rs",
-    [],
-    []
-  )
-}
+test data w_method_arg_infers_against_declared_contract_not_element_type_test: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(method_arg_declared_contract_fixture_source())), "src/argfix_probe.rs")

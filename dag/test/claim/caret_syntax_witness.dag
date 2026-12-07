@@ -1,5 +1,11 @@
 module test.claim.caret_syntax_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // Migrated from src/v1/tests/claim/caret_parse_smoke_test.dag (dead witness tree triage, dashboard
 // node adhoc-9b80ec49-d63). That file's tokenizer/token-stream/parse-tree tests
 // (w_caret_tokenizes_as_sh_caret, w_caret_paren_tokenizes_as_caret_then_lparen,
@@ -33,24 +39,11 @@ fn caret_emit_disc_source() -> String {
 // function literally spelled '^' if the caret-sugar production ever regressed;
 // that shows up as a located "function '^'" diagnostic, which makes compile
 // fail and compile_dag_rust_emit_check return false.
-test fn w_caret_paren_let_binding_compiles_clean_test() -> Bool {
-  compile_dag_rust_emit_check(caret_probe5b_source(), "src/caret_probe5b.rs", [], [])
-}
+test data w_caret_paren_let_binding_compiles_clean_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(caret_probe5b_source())), "src/caret_probe5b.rs", [], [])
 
-test fn w_caret_ident_emits_as_symbol_literal_test() -> Bool {
-  compile_dag_rust_emit_check(
-    caret_emit_tag_source(),
-    "src/caret_emit_tag.rs",
-    ["\"caret_emit_tag\""],
-    []
-  )
-}
+test data w_caret_ident_emits_as_symbol_literal_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(caret_emit_tag_source())), "src/caret_emit_tag.rs", ["\"caret_emit_tag\""], [])
 
-test fn w_caret_paren_emits_as_discriminant_sugar_test() -> Bool {
-  compile_dag_rust_emit_check(
-    caret_emit_disc_source(),
-    "src/caret_emit_disc.rs",
-    ["CaretAlpha"],
-    ["compile_error"]
-  )
-}
+test data w_caret_paren_emits_as_discriminant_sugar_test: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(caret_emit_disc_source())), "src/caret_emit_disc.rs", ["CaretAlpha"], ["compile_error"])
