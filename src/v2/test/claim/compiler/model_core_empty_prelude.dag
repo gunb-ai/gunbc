@@ -1,0 +1,140 @@
+// model_core answers under the EMPTY PRELUDE (import-cut series, gunbc.plans.names_without_imports).
+//
+// WHY THIS GUARD EXISTS, EXECUTED. While the collection-roster witness (#17519) was moved onto the
+// production acquisition route, its 23 claims all refused at prepare with one shared cause, located:
+// resolve_reason_unbound_symbol @ v2:std/model_core.dag 4096..4108 on a BARE `discriminant` call whose
+// only binding was the ambient arm -- the name is declared at dag/std/reflection.dag and model_core's
+// imports do not carry it. Production compiles model_core only because ambient still answers; under the
+// import-cut's empty prelude it does not, and this file -- a corpus file, not a fixture -- was the first
+// executed proof of that. The homing rewrite gives every such call its FULL PATH to its unchanged
+// declaration (std.reflection.discriminant), adding no import.
+//
+// THE CLAIM, in two parts, both read from the real stages: (1) the module tokenizes, parses and
+// normalizes under dag_language_model_surface_empty_prelude; (2) its FULL acquisition closure -- the real
+// dependency graph v2.compiler.module_acquisition walks, read from disk -- resolves under that prelude
+// with no fatal reason. A reintroduced ambient-only name in this file refuses this claim, so the homing
+// cannot rot back.
+
+module v2.test.claim.compiler.model_core_empty_prelude
+
+import std.types { Bool, List, String }
+import std.algebra { Cons, Empty }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.optional { Absent, Optional, Present }
+import v2.cli.repository_layout { repository_storage_layout, repository_tree_directory }
+import v2.compiler.module_acquisition {
+  Acquisition,
+  AcquisitionComplete,
+  AcquisitionRefused,
+  AcquiredModule,
+  SourceRootBinding,
+  acquire_closure_of
+}
+import v2.compiler.source_authority { DagTree, SourceRootIngest, V2Tree }
+import v2.std.diagnostic { Accepted, None, Outcome, Rejected, diagnostics_fatal_reason }
+import v2.compiler.normalized_tree { NormalizedTree }
+import v2.compiler.name_resolve { Admission, ResolutionSubject, resolve_with_admission }
+import v2.compiler.tokenize { tokenize }
+import v2.compiler.parse { parse }
+import v2.compiler.normalize { normalize }
+import v2.extdeps.languages.dag { dag_language_model_surface_empty_prelude }
+
+// ---- READING THE REAL TREE -------------------------------------------------
+// The read is the acquisition authority's, not this module's: the claim route binds no filesystem
+// spelling in a tested module (measured in #17519: five probe modules, every disposition and both read
+// spellings, all refused on the read head itself). acquire_closure_of is the same route
+// v2.test.claim.native_census.ambient_inhabittance reads the repository through. A refusal here becomes
+// an empty module list, and the claims below refuse loudly rather than passing on silence.
+
+fn mc_bindings() -> List<SourceRootBinding> {
+  [
+    SourceRootBinding { tree: V2Tree, host_directory: repository_tree_directory(tree: V2Tree) },
+    SourceRootBinding { tree: DagTree, host_directory: repository_tree_directory(tree: DagTree) }
+  ]
+}
+
+fn mc_closure(name: String) -> List<AcquiredModule> {
+  match acquire_closure_of(
+    layout: repository_storage_layout(),
+    bindings: mc_bindings(),
+    entries: [name]
+  ) {
+    AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } => modules
+    AcquisitionRefused { refusal: _, reads: _ } => Empty
+  }
+}
+
+fn mc_normalized(text: String, file: Symbol) -> Outcome<NormalizedTree> {
+  let lm = dag_language_model_surface_empty_prelude()
+  match tokenize(text: text, file: file, rules: lm.lex) {
+    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    Accepted { value: tokens, diagnostics: _ } =>
+      match parse(tokens: tokens, grammar: lm.grammar) {
+        Rejected { diagnostics: r } => Rejected { diagnostics: r }
+        Accepted { value: tree, diagnostics: _ } =>
+          match normalize(parse_tree: tree) {
+            Rejected { diagnostics: r } => Rejected { diagnostics: r }
+            Accepted { value: normalized, diagnostics: d } => Accepted { value: normalized, diagnostics: d }
+          }
+      }
+  }
+}
+
+fn mc_entry_text(modules: List<AcquiredModule>, wanted: String) -> String {
+  match modules {
+    Empty => ""
+    Cons { head: m, tail: more } => if m.name == wanted { m.content } else { mc_entry_text(modules: more, wanted: wanted) }
+  }
+}
+
+// Peers: every closure module EXCEPT the entry, so the entry is the root exactly once.
+fn mc_peer_trees(modules: List<AcquiredModule>, entry: String, acc: List<NormalizedTree>) -> Outcome<List<NormalizedTree>> {
+  match modules {
+    Empty => Accepted { value: acc, diagnostics: None }
+    Cons { head: m, tail: more } =>
+      if m.name == entry {
+        mc_peer_trees(modules: more, entry: entry, acc: acc)
+      } else {
+        match mc_normalized(text: m.content, file: ^mc_peer) {
+          Rejected { diagnostics: r } => Rejected { diagnostics: r }
+          Accepted { value: normalized, diagnostics: _ } =>
+            mc_peer_trees(modules: more, entry: entry, acc: Cons { head: normalized, tail: acc })
+        }
+      }
+  }
+}
+
+// ---- THE TWO VERDICTS ------------------------------------------------------
+
+test fn mc_model_core_normalizes_under_empty_prelude() -> Bool {
+  match mc_normalized(text: mc_entry_text(modules: mc_closure(name: "v2.std.model_core"), wanted: "v2.std.model_core"), file: ^model_core) {
+    Accepted { value: _, diagnostics: _ } => true
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn mc_model_core_closure_resolves_under_empty_prelude() -> Bool {
+  let modules = mc_closure(name: "v2.std.model_core")
+  let entry_src = mc_entry_text(modules: modules, wanted: "v2.std.model_core")
+  match mc_normalized(text: entry_src, file: ^model_core) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: entry, diagnostics: _ } =>
+      match mc_peer_trees(modules: modules, entry: "v2.std.model_core", acc: Empty) {
+        Rejected { diagnostics: _ } => false
+        Accepted { value: peers, diagnostics: _ } =>
+          match resolve_with_admission(
+            lm: dag_language_model_surface_empty_prelude(),
+            roots: Cons { head: entry, tail: peers },
+            admission: Admission {
+              subject: ResolutionSubject {
+                name: Cons { head: ^v2, tail: Cons { head: ^std, tail: Cons { head: ^model_core, tail: Empty } } }
+              },
+              imports: Empty
+            }
+          ) {
+            Rejected { diagnostics: d } => false
+            Accepted { value: _, diagnostics: _ } => true
+          }
+      }
+  }
+}
