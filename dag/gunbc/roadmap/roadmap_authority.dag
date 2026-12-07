@@ -6977,6 +6977,69 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       parent: in_project(project: "fleet-fan-actuation", contribution: "Third family, after the ALTRAD8UD path and the fleet fold are green."),
     ),
     roadmap_node(
+      identity: "rn_B3NTPW8AJACXHDX0H4J5D4YTCK",
+      id: "fleet-update-channels",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/plans/fleet_update_channels.dag"),
+      line: ticket(t: level_fields(
+          headline: "Every package channel on a fleet host is declared, and coupled updates arrive through a sequenced wave rather than everywhere at once",
+          boundary: "Primitive path (operator 2026-12-07: updates should arrive without a hand rollout, and must not break the fleet in one coordinated hour): one coupled package family, the NVIDIA driver on the GPU hosts, read per host, held from unattended-upgrades, and moved host by host through a converge wave that drains, installs the declared version, reboots, reads back and stops at the first refusal. The proving run is the next NVIDIA driver release reaching every GPU host through that wave with no hand step, and a planted readback failure on the first host stopping the wave before the second. The channel census, the four-class classification and the operator decisions are in gunbc.plans.fleet_update_channels.",
+          approach: "Members in order, primitive path first: (1) the read, as an axis of the existing host truth read; (2) the hold, written and read back through converge; (3) the wave. Nothing else starts before (3) is green. Notes, not path: the other coupled families (DKMS against kernels, docker with the container toolkit, tailscale, the CUDA repository's competing driver packaging), the noble-updates backlog, a cohort stagger for the restart-safe channel, needrestart deferral for serving units, an exit-18 arm in extdeps.nvidia.system_management_interface.",
+          red_control: "A GPU host whose installed NVIDIA userspace differs from its loaded kernel module, or from its declared version, is reported divergent by the read and is not admitted; deleting the hold makes the read report the driver as selected by the next unattended run; a wave whose first host fails readback leaves the second host untouched.",
+          displaced_cost: "srv3 served nothing for about 1.7 days and srv4's engine was one restart from the same state, after unattended-upgrades replaced the driver userspace under a loaded module on 2026-12-04 and 2026-12-05. On 2026-09-11 the same daily run, through needrestart, restarted every CI runner mid-job. The same security set lands on every host in the same hour, so each such package is a fleet-wide incident rather than one host's, and each repair so far covered one consumer of one package.",
+          handback: "The read's receipt over every GPU host, the hold's readback, and one wave receipt that names each host, its before and after versions, its reboot and its readback."
+        )),
+      parent: in_project(project: "fabric-application-authority", contribution: "The fabric places work on observed fleet facts; a host whose driver changed under its loaded module without anyone reading it is an unobserved fact."),
+    ),
+    roadmap_node(
+      identity: "rn_S82DRJWH1JX1PC7DYST9HV6QSE",
+      id: "fleet-update-channel-read",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/fleet/fleet_host_truth_read.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "The host truth read reports each GPU host's NVIDIA driver channel: installed, loaded, candidate and held",
+        boundary: "One new axis of gunbc.fleet.fleet_host_truth_read::HostTruthAxis for the driver family: installed userspace version, loaded kernel module version (/proc/driver/nvidia/version), candidate version and its origin, and whether the family is held or blacklisted from unattended-upgrades, compared against a declared version per host class. It reads; it changes nothing. extdeps.package_managers.dpkg's decoded state carries neither version nor hold today, so that decode grows rather than a second dpkg reader appearing.",
+        displaced_cost: "The 2026-12-05 mismatch was found by reading nvidia-smi by hand after srv3 had served nothing for most of two days. Nothing in the repository could have said that srv3 and srv4 were one restart away from failing.",
+        first_slice: "The axis and its typed divergence arms (module behind userspace, installed differs from declared, not held), each distinguishable from the read not having run, with one planted-divergence and one agreeing control per arm, reusing the per-host legs the host truth read already uses.",
+        red_control: "A recorded read with userspace 595.112.07 and module 595.91.07 is reported as module behind userspace; the same read with the module line missing refuses as unread, never agrees.",
+        out_of_scope: "Any write to a host; families other than the NVIDIA driver; john, h11 and ken beyond reporting them unread until they are reachable.",
+        handback: "The axis, its controls, and one read receipt over srv1, srv3, srv4 and butch."
+      ) },
+      parent: in_project(project: "fleet-update-channels", contribution: "Path step 1: what is installed, loaded and about to arrive, read before anything is held or moved."),
+    ),
+    roadmap_node(
+      identity: "rn_55HKRG4E2N3YM17R9AZ065QSX2",
+      id: "nvidia-driver-held-from-unattended",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/plans/fleet_update_channels.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "Converge holds the NVIDIA driver family out of unattended-upgrades on every GPU host and reads the hold back",
+        boundary: "The unattended-upgrades configuration surface modeled as an upstream extdeps module (the way extdeps.needrestart models needrestart): Allowed-Origins, Package-Blacklist and Automatic-Reboot. Converge writes one Package-Blacklist file for the driver family through gunbc.typed_remote_file_write::converge_typed_remote_file and reads it back through apt-config dump; the read of fleet-update-channel-read then shows the family held. Security patching of every other package continues unchanged.",
+        displaced_cost: "Today the blacklist is empty on every host, so the next driver release repeats 2026-12-05 on every GPU host in the same hour.",
+        first_slice: "Operator decision 1 of gunbc.plans.fleet_update_channels (how long a security release of the driver may wait for the wave) first; then the extdeps module, the desired file, and its converge mode with readback.",
+        red_control: "Removing the file by hand makes the read report the family as not held; a host where the write is refused reports refused, never held.",
+        out_of_scope: "Holding any other family; moving any version; apt-mark hold as a second mechanism beside the blacklist.",
+        handback: "The extdeps module, the converge mode, and readback receipts from every GPU host."
+      ) },
+      parent: in_project(project: "fleet-update-channels", contribution: "Path step 2: the driver stops arriving unsequenced."),
+    ),
+    roadmap_node(
+      identity: "rn_2516WNPZ4NQMSJC02HZ5QWACZ5",
+      id: "nvidia-driver-update-wave",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/fleet/fleet_converge_workflow.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "One converge wave moves the GPU hosts, one at a time, to the next declared NVIDIA driver version and stops at the first refused readback",
+        boundary: "Per host, in the declared canary order: drain (runners through gunbc.runner.runner_slot_actuation, serving through gunbc.compute.host_occupancy), install the exact declared versions with apt.PackageManager.InstallExactNonRemoving, reboot through extdeps.systemd.systemctl, then read back: module equals userspace, nvidia-smi exits 0, the power cap is realized again (gunbc.fleet.gpu_power_cap_converge, since a reload or reboot resets limits and clock locks), declared units active. Only then is the host admitted and the next one started.",
+        displaced_cost: "Without the wave, holding the driver means a person rolls it out by hand, which is the cost the operator named; without the hold, it rolls out by itself everywhere at once, which is the breakage the operator named.",
+        first_slice: "Operator decisions 2, 3 and 6 of gunbc.plans.fleet_update_channels (reboot windows, canary order, who triggers the wave) first; then the mode over one host with the declared version equal to the installed one (a no-op that still drains, reads back and admits), then a real move.",
+        red_control: "A planted readback failure on the first host leaves it drained and reported, and the second host is never touched; a wave over hosts already at the declared version changes nothing.",
+        out_of_scope: "Kernel, docker, tailscale and noble-updates waves (notes on the plan until this is green); qualification runs beyond the readback.",
+        handback: "One wave receipt moving every GPU host to the next driver release, and the stopped-wave control's receipt."
+      ) },
+      parent: in_project(project: "fleet-update-channels", contribution: "Path step 3, and the proving run of the project."),
+    ),
+    roadmap_node(
       identity: "rn_H1TH1ZJTFQNC5G2Q7YHJ7RMZZF",
       id: "dimm-temperature-limits-need-a-citation",
       owner: "fleet",
@@ -11475,6 +11538,8 @@ fn declared_roadmap_edges() -> List<RoadmapEdge> {
     edge(child: "edge-concurrent-install-offers", parent: "install-holds-one-store-and-edge-reconciles-attempts"),
     edge(child: "redfish-boot-once-live-route", parent: "boot-once-one-judgment"),
     edge(child: "fleet-truth-read-producers-cover-all-five-axes", parent: "fleet-truth-per-host-read"),
+    edge(child: "nvidia-driver-held-from-unattended", parent: "fleet-update-channel-read"),
+    edge(child: "nvidia-driver-update-wave", parent: "nvidia-driver-held-from-unattended"),
     edge(child: "fleet-truth-rosters-consume-the-read", parent: "fleet-truth-per-host-read"),
     edge(child: "fleet-truth-unit-orphans-closed", parent: "fleet-truth-per-host-read"),
     edge(child: "fleet-truth-serving-leaf-caps-joined-to-working-set", parent: "fleet-truth-per-host-read"),

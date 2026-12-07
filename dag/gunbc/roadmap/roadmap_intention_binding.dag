@@ -57,6 +57,7 @@ data demand_graph_minimization_intention: String = "gunbc.plans.demand_graph_min
 data native_build_pays_once_per_fact_intention: String = "gunbc.plans.native_build_pays_once_per_fact"
 data interpreter_back_doors_intention: String = "gunbc.plans.interpreter_back_doors"
 data pipeline_runs_in_seconds_intention: String = "gunbc.plans.pipeline_runs_in_seconds"
+data fleet_update_channels_intention: String = "gunbc.plans.fleet_update_channels"
 
 data roadmap_intention_bindings: List<IntentionBinding> = [
   // #gunbc.plans.pipeline_runs_in_seconds::pipeline_runs_in_seconds_plan. Layers are prerequisite depth.
@@ -344,6 +345,10 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "fleet-truth-enrolled-key-roster-closed", module_path: desired_state_follows_the_machine_intention, plan: "desired_state_follows_the_machine_plan", layer: 1),
   serves(node: "fleet-truth-prefix-cache-sized-to-population", module_path: desired_state_follows_the_machine_intention, plan: "desired_state_follows_the_machine_plan", layer: 1),
   serves(node: "fleet-truth-declared-incompleteness-refuses-use", module_path: desired_state_follows_the_machine_intention, plan: "desired_state_follows_the_machine_plan", layer: 1),
+  // gunbc.plans.fleet_update_channels (operator, 2026-12-07): the NVIDIA driver channel read, held and moved by a wave.
+  serves(node: "fleet-update-channel-read", module_path: fleet_update_channels_intention, plan: "fleet_update_channels_plan", layer: 0),
+  serves(node: "nvidia-driver-held-from-unattended", module_path: fleet_update_channels_intention, plan: "fleet_update_channels_plan", layer: 1),
+  serves(node: "nvidia-driver-update-wave", module_path: fleet_update_channels_intention, plan: "fleet_update_channels_plan", layer: 2),
   // The declared-relationship intention keeps these identities and prerequisite edges.
   serves(node: "derived-type-argument-inhabitance-root", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
   serves(node: "nonempty-str-becomes-a-checked-nominal", module_path: derived_types_keep_their_name_intention, plan: "derived_types_keep_their_name_plan", layer: 0),
@@ -398,6 +403,7 @@ type IntentionTerminals {
 }
 
 data intention_terminals: List<IntentionTerminals> = [
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.fleet_update_channels", decl_name: "fleet_update_channels_plan"), terminals: [nid(s: "nvidia-driver-update-wave")] },
   // pipeline_runs_in_seconds: every bound item reaches the CI redesign along prerequisite edges, except the claim-run
   // cut, which ends its own line.
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.pipeline_runs_in_seconds", decl_name: "pipeline_runs_in_seconds_plan"), terminals: [nid(s: "ci-redesigned-around-cost"), nid(s: "claim-run-fixed-cost")] },
