@@ -37,8 +37,8 @@ import gunbc.compute.remote_build_wire { RemoteBuildServeEnding, ServeServed, Re
   remote_build_restricted_request_shape, remote_build_wall_of_arguments,
 }
 import gunbc.compute.remote_build {
-  RemoteBuildWork, RemoteCompileEntry, RemoteBuildWorkDecoded, RemoteBuildRequestRefused,
-  remote_build_decode_request, remote_build_request_refusal_text, remote_build_work_operation,
+  RemoteBuildWork, RemoteCompileEntry, RemoteRunClaims, RemoteBuildWorkDecoded, RemoteBuildRequestRefused,
+  remote_build_decode_request, remote_build_request_refusal_text,
 }
 import gunbc.compute.remote_build_serve {
   RemoteBuildWall, remote_build_candidate_for_host, remote_build_serve_ledger_owner,
@@ -570,7 +570,10 @@ fn restricted_compile_serve_cli(host: String, leg_ceiling: String, accept_instan
 // must agree on the commit, the source and the entry.
 fn restricted_compile_work_admitted(work: RemoteBuildWork, entry: String) -> Bool {
   isolation_material(profile: work.isolation) == isolation_material(profile: compute_shared_os_isolation)
-    && match work.operation { RemoteCompileEntry { entry: e } => (e as String) == entry }
+    && match work.operation {
+      RemoteCompileEntry { entry: e } => (e as String) == entry
+      RemoteRunClaims { modules: _ } => false
+    }
 }
 
 fn restricted_compile_serve_request(instance: HostDashboardInstance, wall: RemoteBuildWall, staged_payload: String?, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> CliWireResponse {
