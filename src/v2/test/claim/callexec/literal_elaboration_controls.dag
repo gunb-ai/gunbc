@@ -1,0 +1,256 @@
+module v2.test.claim.callexec.literal_elaboration_controls
+
+// LITERAL-ELABORATION REDS AND CONTROLS (roadmap node://literal-elaboration).
+//
+// WHERE THESE LIVE, AND WHY NOT IN THE FRONTIER CLAIM. The natural home for a string-literal eval control
+// is v2.test.claim.compiler.string_template_unlowered, but at this head its members refuse at
+// NativeTestStagePrepare: resolve_reason_unbound_symbol on `fold` at v2:std/map_introduction.dag, with the
+// declarer refused being the tree assembler it imports (fmi_assemble). A control that does not reach eval
+// is decoration (the manager's word). So these members build NO tree at all -- they drive the eval atom arm
+// DIRECTLY (the same single-interface style v2.test.claim.callexec.declaration_reference_eval
+// cref_a_parameter_reference_with_no_binding_refuses_holds established for eval_parameter_reference_value):
+// each supplies one node and the empty environment to v2.compiler.eval eval_type_node_atom, or to the one
+// seam-refusal constructor. This avoids every tree builder (cref_assemble, fmi_assemble,
+// assemble_program_from_ingest) whose closure hits the prepare-stage `fold` name-homing boundary that is off
+// limits to this item.
+//
+// WHAT THE ATOM ARM IS. v2.compiler.eval eval_type_node_atom sends a TypeNode Atom through
+// v2.extdeps.runtimes.v2_evaluator v2_eval_is_literal_shaped_node (which projects v2.extdeps.languages.dag
+// dag_node_is_eval_literal_atom, whose payload arm is dag_node_carries_literal_value_payload): a
+// payload-bearing literal atom is admitted and realized by v2_eval_represent_literal; a non-literal atom
+// falls to eval_runtime_binding_lookup and, on miss, refuses with ^eval_rejected_runtime_binding_lookup_miss
+// rather than answering a value fabricated from its spelling (the defect eval.dag's binding arm forbids).
+
+import v2.extdeps.languages.dag { dag_string_literal_node, dag_symbol_literal_node }
+import v2.compiler.eval {
+  empty_evaluation_environment,
+  eval_callee_body_is_host_seam_self_call,
+  eval_host_realized_seam_refusal,
+  eval_type_node_atom
+}
+import v2.std.runtime { RuntimePrimitive, RuntimePrimitiveValue, RuntimeValuesEqual, runtime_value_equality }
+import v2.std.integer { integer_u8_to_byte }
+import v2.extdeps.runtimes.v2_evaluator { v2_evaluator_interpretation }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, locus_eq, node_locus }
+import v2.std.node {
+  Atom,
+  ComputationNode,
+  Edge,
+  Node,
+  NotADeclaration,
+  Positional,
+  Transform,
+  TypeNode,
+  host_text_type_node,
+  symbol_type_node,
+  symbol_eq
+}
+import v2.std.qualified_name { declaration_reference_node }
+import std.occurrence_identity { OccurrenceSynthetic }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// RED -- A STRING LITERAL ATOM EVALUATES TO ITS OWN TEXT, AND THE TEXT IS THE UTF-8 OCTETS, NOT ITS SPELLING.
+// dag_string_literal_node builds the atom the grammar lexeme-stamps with its decoded text (token class
+// dag_token_string_literal, payload on the string_literal_value_field terminal). Through the eval atom arm this
+// node is now a value-bearing literal (dag_node_carries_literal_value_payload: the string payload is Present)
+// and is realized as host text by v2_eval_represent_literal reading that payload -- NOT sent to the binding
+// lookup. The expected octets below are written literally (0xC3 0xA9 = U+00E9 "é"); they are NOT computed through
+// v2_eval_host_text_runtime_value or std.bytes utf8_encode_bytes, so a repair that produced the wrong encoding
+// -- or fabricated a value from the class spelling -- turns this red. Before the literal generalization this
+// exact atom went to eval_runtime_binding_lookup and refused with ^eval_rejected_runtime_binding_lookup_miss,
+// the measured stop of the 6 identities in v2.test.claim.parse.expression_bodied_fn_decl_parse.
+test fn an_empty_string_literal_evaluates_to_empty_host_text_holds() -> Bool {
+  match eval_type_node_atom(
+    node: dag_string_literal_node(value: "", occurrence_id: OccurrenceSynthetic),
+    interpretation: v2_evaluator_interpretation(),
+    environment: empty_evaluation_environment()
+  ) {
+    Accepted { value: value, diagnostics: _ } =>
+      match runtime_value_equality(
+        a: value,
+        b: RuntimePrimitive { value: RuntimePrimitiveValue { primitive_type: host_text_type_node(), bytes: [] } }
+      ) {
+        RuntimeValuesEqual => true
+        _ => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn an_accented_string_literal_evaluates_to_its_utf8_octets_holds() -> Bool {
+  match eval_type_node_atom(
+    node: dag_string_literal_node(value: "é", occurrence_id: OccurrenceSynthetic),
+    interpretation: v2_evaluator_interpretation(),
+    environment: empty_evaluation_environment()
+  ) {
+    Accepted { value: value, diagnostics: _ } =>
+      match runtime_value_equality(
+        a: value,
+        b: RuntimePrimitive {
+          value: RuntimePrimitiveValue {
+            primitive_type: host_text_type_node(),
+            bytes: [integer_u8_to_byte(value: 195), integer_u8_to_byte(value: 169)]
+          }
+        }
+      ) {
+        RuntimeValuesEqual => true
+        _ => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+// EQUAL BYTES, DIFFERENT TYPE. "hi" and ^hi carry the SAME UTF-8 octets (0x68 0x69) but must evaluate to
+// DIFFERENT primitive types: host text versus Symbol. A byte is not a type -- reading a string's bytes as a
+// symbol (or vice versa) is the second-representation defect these rows name.
+test fn a_string_literal_and_a_symbol_literal_share_octets_and_differ_in_type_holds() -> Bool {
+  let string_text = eval_type_node_atom(
+    node: dag_string_literal_node(value: "hi", occurrence_id: OccurrenceSynthetic),
+    interpretation: v2_evaluator_interpretation(),
+    environment: empty_evaluation_environment()
+  )
+  let symbol_text = eval_type_node_atom(
+    node: dag_symbol_literal_node(
+      name: Node {
+        kind: TypeNode { connective: Atom { identity: ^hi } },
+        children: [],
+        occurrence_id: OccurrenceSynthetic
+      },
+      occurrence_id: OccurrenceSynthetic
+    ),
+    interpretation: v2_evaluator_interpretation(),
+    environment: empty_evaluation_environment()
+  )
+  match string_text {
+    Accepted { value: sv, diagnostics: _ } =>
+      match symbol_text {
+        Accepted { value: rv, diagnostics: _ } =>
+          match runtime_value_equality(
+            a: sv,
+            b: RuntimePrimitive {
+              value: RuntimePrimitiveValue {
+                primitive_type: host_text_type_node(),
+                bytes: [integer_u8_to_byte(value: 104), integer_u8_to_byte(value: 105)]
+              }
+            }
+          ) {
+            RuntimeValuesEqual =>
+              match runtime_value_equality(
+                a: rv,
+                b: RuntimePrimitive {
+                  value: RuntimePrimitiveValue {
+                    primitive_type: symbol_type_node(),
+                    bytes: [integer_u8_to_byte(value: 104), integer_u8_to_byte(value: 105)]
+                  }
+                }
+              ) {
+                RuntimeValuesEqual => true
+                _ => false
+              }
+            _ => false
+          }
+        Rejected { diagnostics: _ } => false
+      }
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+// CONTROL A0 -- A PAYLOAD-LESS CARET ATOM IS NOT A SYMBOL VALUE. A childless atom bearing the caret class tag
+// carries no decoded payload, so it is not a value-bearing literal atom: it falls to the binding lookup and
+// refuses with the binding-lookup miss, never a value fabricated from the class spelling.
+test fn a_payload_less_caret_atom_still_refuses_holds() -> Bool {
+  match eval_type_node_atom(
+    node: Node {
+      kind: TypeNode { connective: Atom { identity: ^dag_token_caret } },
+      children: [],
+      occurrence_id: OccurrenceSynthetic
+    },
+    interpretation: v2_evaluator_interpretation(),
+    environment: empty_evaluation_environment()
+  ) {
+    Accepted { value: _, diagnostics: _ } => false
+    Rejected { diagnostics: ds } => symbol_eq(a: ds.head.reason, b: ^eval_rejected_runtime_binding_lookup_miss)
+  }
+}
+
+// CONTROL A1 -- THE CLASS STAMP IS NOT A VALUE. A childless atom bearing the string-literal class tag carries
+// no decoded payload, so it is not a value-bearing literal atom: it is not admitted, falls to the binding
+// lookup, and refuses with the binding-lookup miss -- never a value fabricated from the class spelling. If a
+// repair patched the lookup to render the tag as text, this row goes red.
+test fn a_payload_less_string_literal_atom_still_refuses_holds() -> Bool {
+  match eval_type_node_atom(
+    node: Node {
+      kind: TypeNode { connective: Atom { identity: ^dag_token_string_literal } },
+      children: [],
+      occurrence_id: OccurrenceSynthetic
+    },
+    interpretation: v2_evaluator_interpretation(),
+    environment: empty_evaluation_environment()
+  ) {
+    Accepted { value: _, diagnostics: _ } => false
+    Rejected { diagnostics: ds } => symbol_eq(a: ds.head.reason, b: ^eval_rejected_runtime_binding_lookup_miss)
+  }
+}
+
+// CONTROL A2 -- AN UNBOUND NAME STILL REFUSES. The discriminating half of the brief: a bare atom that is a
+// name, not a value-bearing literal, in an environment holding no binding for it, still refuses at eval with
+// the binding-lookup miss. Admitting payload-bearing literals must not turn the Atom arm into a machine that
+// answers every atom; this is the fail-open guard.
+test fn an_unbound_name_atom_still_refuses_holds() -> Bool {
+  match eval_type_node_atom(
+    node: Node {
+      kind: TypeNode { connective: Atom { identity: ^lec_no_such_binding } },
+      children: [],
+      occurrence_id: OccurrenceSynthetic
+    },
+    interpretation: v2_evaluator_interpretation(),
+    environment: empty_evaluation_environment()
+  ) {
+    Accepted { value: _, diagnostics: _ } => false
+    Rejected { diagnostics: ds } => symbol_eq(a: ds.head.reason, b: ^eval_rejected_runtime_binding_lookup_miss)
+  }
+}
+
+// A self-call body: a Transform call whose callee head is a reference to the same declaration the caller
+// resolves to. Built the way v2.test.claim.callexec.declaration_reference_eval builds a call node, so the
+// guard reads it through its one callee-edge reader.
+fn lec_self_call_body(head: Symbol) -> Node {
+  Node {
+    kind: ComputationNode { behavior: Transform },
+    children: [
+      Edge {
+        label: Positional,
+        target: declaration_reference_node(qn: [^p, head], occurrence_id: OccurrenceSynthetic),
+        declaration: NotADeclaration
+      }
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// CONTROL B1 -- THE SHAPE GUARD DECIDES ON THE CALLEE'S OWN PATH. eval_callee_body_is_host_seam_self_call
+// answers true when a callee's body is a bare call back to the callee (the HostRealizedSeam self-call shape)
+// and false when the body calls a different declaration. It is the one classifier v2.compiler.eval uses at
+// the point eval's dynamic walk reaches a callee; it only ever precedes a refusal, so a misread fails closed.
+test fn the_seam_self_call_guard_decides_on_the_callee_path_holds() -> Bool {
+  let seam_reference = declaration_reference_node(qn: [^p, ^seam], occurrence_id: OccurrenceSynthetic)
+  eval_callee_body_is_host_seam_self_call(callee_reference: seam_reference, body: lec_self_call_body(head: ^seam))
+    && !eval_callee_body_is_host_seam_self_call(callee_reference: seam_reference, body: lec_self_call_body(head: ^other))
+}
+
+// CONTROL B2 -- THE ONE REFUSAL CONSTRUCTOR MINTS THE TYPED, LOCATED REASON AND RETURNS NO VALUE. When eval
+// reaches a callee whose body is a HostRealizedSeam self-call, it does NOT recurse and does NOT fabricate a
+// value: eval_host_realized_seam_refusal refuses with the typed reason at the callee declaration. This is the
+// RED handed to the identity-keyed host-seam realization plan (gunbc.plans.host_seams_realize_by_identity,
+// work item adhoc-f30cf7a7-d28): until that arm lands, a seam-shaped callee refuses here.
+test fn the_host_seam_refusal_mints_a_located_typed_reason_holds() -> Bool {
+  let callee_reference = declaration_reference_node(qn: [^p, ^seam], occurrence_id: OccurrenceSynthetic)
+  match eval_host_realized_seam_refusal(callee_reference: callee_reference) {
+    Accepted { value: _, diagnostics: _ } => false
+    Rejected { diagnostics: ds } =>
+      symbol_eq(a: ds.head.reason, b: ^eval_rejected_host_realized_seam_self_call_unrealized)
+        && locus_eq(a: ds.head.at, b: node_locus(node: callee_reference))
+  }
+}

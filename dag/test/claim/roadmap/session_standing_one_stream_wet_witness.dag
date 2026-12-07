@@ -1,6 +1,7 @@
 module test.claim.roadmap.session_standing_one_stream_wet_witness
 
 import std.types { Bool, String, List, NonEmptyStr, Int, FilePath }
+import std.optional { Present, Absent }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io { Filesystem }
 import gunbc.deployment_risk { deployment_id }
@@ -11,15 +12,24 @@ import gunbc.roadmap.roadmap_attempt_state_store {
 }
 import gunbc.roadmap.roadmap_model { RoadmapNodeId }
 import gunbc.roadmap.roadmap_belt_actuate {
-  belt_prior_attempt_recovery, belt_attempt_provider_stream,
+  belt_prior_attempt_recovery, belt_attempt_provider_stream, belt_attempt_worker_terminal, belt_worker_never_started_over,
   provider_event_projection_readable, provider_event_projection_events,
 }
-import gunbc.roadmap.roadmap_belt_obligation { belt_attempt_outstanding }
+import gunbc.roadmap.roadmap_belt_obligation { belt_attempt_outstanding, belt_capture_obligation_standing, CaptureObligationStanding, CaptureObligationNothingRan }
+import gunbc.roadmap.roadmap_attempt_continuation {
+  PriorExecutionObservation, WorktreeStands, OperatorNotConfirmed, ContinuationPlan, NextAttempt, continuation_plan,
+}
+import gunbc.roadmap.roadmap_submission { CaptureNotAttempted }
+import gunbc.roadmap.roadmap_session_placement { SessionWorkerOrdinals }
+import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitNeverStarted }
+import gunbc.roadmap.roadmap_refused_retry { RefusedRetryOperatorOnly }
+import gunbc.systemd_unit_invocation_liveness { HolderLivenessUnobservable }
+import gunbc.worker_lifecycle { WorkerProcessAbsent }
 import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress, workflow_attempt_progress }
 import gunbc.roadmap.roadmap_provider_events { ProviderRunning, ProviderCompleted, ProviderEventsRefused }
-import gunbc.harness.harness_session_recovery { SessionRecovery, SessionRecoveryRequestPending }
+import gunbc.harness.harness_session_recovery { SessionRecovery, SessionRecoveryRequestPending, SessionRecoveryNone }
 import test.claim.roadmap.roadmap_belt_obligation_witness {
-  standing_node, standing_key, standing_evidence, lab_stream, lab_pending_line, malformed_pending_line, recovery_word, keys,
+  standing_node, standing_key, standing_evidence, standing_evidence_with_process, lab_stream, lab_pending_line, malformed_pending_line, recovery_word, keys,
 }
 
 // A RE-DELIVERED ROUND THAT COMPLETED OWES ITS CAPTURE, AND THE CONTINUATION AGREES -- OVER THE REAL ROUTE.
@@ -131,4 +141,82 @@ test fn a_malformed_lifecycle_line_refuses_in_both_readers_through_the_real_proj
       _ => false
     })
     && r.outstanding == ""
+}
+
+// A WORKER THAT NEVER STARTED OWES NO CAPTURE, AND CONTINUE STARTS A WORKER -- OVER THE REAL ROUTE. The lab,
+// 2026-12-06: attempt a3b722c0019fd9e1's spawn was abandoned before its placement record was written, so its unit
+// never started. The attempt store holds the empty event stream the attempt state is published with; the real
+// projection and raw read run over it, the real progress fold reconciles it with the absent process (#17527 reads a
+// closed slot with no record as never started, which the process observer reports as WorkerProcessAbsent), the
+// obligation pass's own predicate owes nothing (its `steps: []`), and that same authority's standing is what the
+// continuation folds. The placement reading is supplied at its interface (one slot, never started); its real reader
+// is session_placement_wet_witness's subject. RED at fd6716e3124: the plan refused CaptureOwed -- a wait on a
+// capture this very route shows is never owed.
+type NeverStartedRouteReading {
+  setup: Bool
+  continuation: SessionRecovery
+  progress: WorkflowAttemptProgress
+  outstanding: String
+  capture: CaptureObligationStanding
+  plan: ContinuationPlan
+}
+
+fn never_started_route_read() -> NeverStartedRouteReading {
+  let root = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_never_started.XXXXXX").path
+  let inst = standing_instance(root: root)
+  let prov = attempt_state_provision(instance: inst, node: standing_node, attempt_key: standing_key)
+  let made_worker = shell.Mkdir.Parents(path: attempt_state_provision_directory(provision: prov, directory: AttemptDirectoryWorker) as FilePath).success
+  let made_repo = shell.Mkdir.Parents(path: inst.repo_root).success
+  let wrote = Filesystem.Write(path: attempt_log_provision_path(provision: prov, member: AttemptWorkerEvents), content: "").success
+  let stream = belt_attempt_provider_stream(instance: inst, node_id: standing_node as RoadmapNodeId, attempt_key: standing_key)
+  let continuation = belt_prior_attempt_recovery(instance: inst, node_id: standing_node as RoadmapNodeId, attempt_key: standing_key)
+  let progress = workflow_attempt_progress(evidence: standing_evidence_with_process(stream: stream, process: WorkerProcessAbsent))
+  let capture = belt_capture_obligation_standing(
+    provider: progress.provider,
+    segments: progress.segments,
+    worker_never_started: belt_worker_never_started_over(ordinals: SessionWorkerOrdinals { ordinals: [0] }, start_of: o => AttemptUnitNeverStarted),
+  )
+  let plan = continuation_plan(obs: Present { value: PriorExecutionObservation {
+    attempt_key: standing_key,
+    branch: "dispatch/session-standing-node-a5e5510e5e5510e55",
+    worker_terminal: belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process),
+    prior_run_host_liveness: HolderLivenessUnobservable { cause: "no held unit ever started" as NonEmptyStr },
+    operator_worker_gone: OperatorNotConfirmed,
+    worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [0] },
+    capture_obligation: capture,
+    standing: WorktreeStands { path: "/wt/session-standing", capture: CaptureNotAttempted { reason: "the belt's commit step has not run for this attempt" }, recovery: continuation },
+    verification: none,
+    review: none,
+    goal_audit: none,
+    verification_retry: RefusedRetryOperatorOnly,
+    review_retry: RefusedRetryOperatorOnly,
+    now: none,
+  } })
+  let removed = shell.Remove.RecursiveForce(path: root).success
+  NeverStartedRouteReading {
+    setup: made_worker && made_repo && wrote && removed && provider_event_projection_readable(observation: stream.events),
+    continuation: continuation,
+    progress: progress,
+    outstanding: keys(kinds: belt_attempt_outstanding(provider: progress.provider, segments: progress.segments)),
+    capture: capture,
+    plan: plan,
+  }
+}
+
+test fn a_never_started_worker_owes_no_capture_and_continue_starts_a_worker_through_the_real_route() -> Bool {
+  let r = never_started_route_read()
+  r.setup
+    && recovery_word(r: r.continuation) == "none"
+    // THE ROUTE: the progress fold read no event and no process as the refused stream the lab showed, not as a
+    // terminal provider -- so the obligation pass owes nothing, exactly the lab's `steps: []`.
+    && (match r.progress.provider {
+      ProviderEventsRefused { activity, detail: _ } => activity == "provider process absent"
+      _ => false
+    })
+    && r.outstanding == ""
+    && (match r.capture { CaptureObligationNothingRan => true, _ => false })
+    && (match r.plan {
+      NextAttempt { reason: _, from_branch } => from_branch == "dispatch/session-standing-node-a5e5510e5e5510e55"
+      _ => false
+    })
 }

@@ -19,6 +19,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
   belt_obligation_hold_decision, BeltObligationMayStart, BeltObligationIsHeld, BeltObligationHoldUnread,
   belt_prior_attempt_recovery_from_exact, BeltAttemptProviderStream, ProviderEventProjectionObserved,
   provider_event_projection_readable, provider_event_projection_events, provider_event_projection_error,
+  belt_worker_never_started_over,
 }
 import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptEvidence, WorkflowAttemptProgress, workflow_attempt_progress, AttemptWorktreePresent }
 import gunbc.roadmap.roadmap_workflow_command { WorkflowModeledStateObserved }
@@ -27,14 +28,14 @@ import gunbc.roadmap.roadmap_publish { PublicationSubjectUnobserved, ReceiptSour
 import gunbc.roadmap.roadmap_submission { CaptureNotAttempted }
 import gunbc.roadmap.roadmap_fanin { IntegrationReceiptAbsent }
 import gunbc.roadmap.roadmap_review_function { review_report_absent }
-import gunbc.roadmap.roadmap_session_placement { SessionPlacementAbsent }
-import gunbc.worker_lifecycle { WorkerProcessExited }
+import gunbc.roadmap.roadmap_session_placement { SessionPlacementAbsent, SessionWorkerOrdinals, SessionWorkerOrdinalsUnobservable }
+import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessExited }
 import gunbc.harness.harness_session_recovery {
   session_event_request_pending, session_event_request_redelivered, PendingUpstreamBusy, SessionValidated,
   SessionRecovery, SessionRecoveryNone, SessionRecoveryRequestPending, SessionRecoveryPending, SessionRecoveryMalformed, SessionRecoveryUnreadable,
 }
 import extdeps.filesystem.filesystem_io { FilesystemExactPathRead, FilesystemExactPathUnreadable, FilesystemPermissionDenied }
-import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitActive, AttemptUnitAbsent, AttemptUnitFinished, AttemptUnitUnreadable }
+import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitActive, AttemptUnitAbsent, AttemptUnitFinished, AttemptUnitUnreadable, AttemptUnitStartStanding, AttemptUnitNeverStarted, AttemptUnitStartRecorded, AttemptUnitStartUnread }
 import gunbc.live_deploy.emit { live_deploy_belt_exit_path_unit_file, live_deploy_belt_exit_drain_service_unit_file }
 import gunbc.live_deploy.spec { deployment_belt_exit_drain_service_unit_name, deployment_owned_steps, DeploymentArtifactStep }
 import gunbc.live_deploy.desired { deployment_spec_srv1 }
@@ -213,6 +214,10 @@ data malformed_pending_line: String = "{\"type\": \"turn.request_pending\", \"ca
 // Everything but the provider stream is supplied: this interface is the provider's standing, and the fields
 // beside it (no head, the commit step not yet run for this attempt, no receipts) are the lab attempts' state.
 fn standing_evidence(stream: BeltAttemptProviderStream, exit_code: Int) -> WorkflowAttemptEvidence {
+  standing_evidence_with_process(stream: stream, process: WorkerProcessExited { exit_code: exit_code, last_command: "" })
+}
+
+fn standing_evidence_with_process(stream: BeltAttemptProviderStream, process: WorkerProcessEvidence) -> WorkflowAttemptEvidence {
   WorkflowAttemptEvidence {
     node_id: standing_node,
     attempt_key: standing_key,
@@ -227,7 +232,7 @@ fn standing_evidence(stream: BeltAttemptProviderStream, exit_code: Int) -> Workf
     provider_events: provider_event_projection_events(observation: stream.events),
     provider_events_error: provider_event_projection_error(observation: stream.events),
     session_recovery: stream.recovery,
-    process: WorkerProcessExited { exit_code: exit_code, last_command: "" },
+    process: process,
     validation_summary: "gunbc test",
     verification_subject: VerificationSubjectUnobserved { reason: "this fixture has no attempt head" },
     verification_selection: SelectionAbsent,
@@ -339,4 +344,24 @@ test fn an_unreadable_raw_stream_refuses_and_owes_nothing() -> Bool {
     ProviderEventsRefused { activity, detail: _ } => activity == "session recovery record unreadable"
     _ => false
   }) && keys(kinds: belt_attempt_outstanding(provider: progress.provider, segments: progress.segments)) == ""
+}
+
+// ── WHETHER ANY WORKER OF AN ATTEMPT EVER STARTED ────────────────────────────────────────────────────────────
+//
+// The belt's fold over the placement authority's per-slot start readings, supplied here as values (the real
+// reader, session_worker_start_standing over a real slot store, is session_placement_wet_witness's subject).
+// Only an attempt that holds slots, every one of them never started, reads true: a started base worker under a
+// never-ran resume is work that may exist, no slot is not "nothing ran" (a vendor pane has none), and an
+// unreadable slot set or start record establishes nothing.
+fn start_reading(o: Int, started: List<Int>, unread: List<Int>) -> AttemptUnitStartStanding {
+  if any(started, s => s == o) { AttemptUnitStartRecorded } else if any(unread, u => u == o) { AttemptUnitStartUnread { reason: "the record could not be read" } } else { AttemptUnitNeverStarted }
+}
+
+test fn only_an_attempt_whose_every_held_worker_never_started_reads_nothing_ran() -> Bool {
+  belt_worker_never_started_over(ordinals: SessionWorkerOrdinals { ordinals: [0] }, start_of: o => start_reading(o: o, started: [], unread: []))
+    && belt_worker_never_started_over(ordinals: SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => start_reading(o: o, started: [], unread: []))
+    && !belt_worker_never_started_over(ordinals: SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => start_reading(o: o, started: [0], unread: []))
+    && !belt_worker_never_started_over(ordinals: SessionWorkerOrdinals { ordinals: [0] }, start_of: o => start_reading(o: o, started: [], unread: [0]))
+    && !belt_worker_never_started_over(ordinals: SessionWorkerOrdinals { ordinals: [] }, start_of: o => start_reading(o: o, started: [], unread: []))
+    && !belt_worker_never_started_over(ordinals: SessionWorkerOrdinalsUnobservable { detail: "the slot store could not be listed" }, start_of: o => start_reading(o: o, started: [], unread: []))
 }
