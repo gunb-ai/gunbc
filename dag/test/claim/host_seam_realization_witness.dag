@@ -723,3 +723,40 @@ test fn the_string_op_override_fires_only_for_the_single_seam_row() -> Bool {
     projection_rows: [string_contains_seam_row()])
   selected == true && lone_modeled == false && wrong_declaration == false
 }
+
+// THE HOST-TEXT FAMILY IS REALIZED END TO END, WITH ITS POPULATION TAKEN FROM THE ROSTER, NOT THE INVENTORY.
+// The family is selected by MODULE -- `std.host_text` and `std.bytes`. That is a population selector inside a
+// claim, not a realization decision, and it is not a match over op-name spellings, which is what this plan
+// deletes. The declarations come from `std.primitive_projection`, the authority; the bridge comes from the Rust
+// target's identity join over `rust_host_bridge_shapes`. The ORDER of those two sources is what makes this claim
+// worth having: because the population is the roster's, a seam row that arrives WITHOUT its inventory row cannot
+// quietly remove itself from the check. That is the shape a rebase takes when another PR lands a host-text seam
+// first and its inventory row is lost in the resolution -- the case in which a deleted hand list would otherwise
+// let the primitive fall through to a refusal while nothing at generation said so. Population today: 13
+// declarations, 10 in `std.host_text` and 3 in `std.bytes`, every one realized; the non-empty guard is what
+// stops an accidental empty selection from passing vacuously. If a future member is deliberately unbridged -- one
+// of the 18 the roadmap node host-seams-realized-or-refused-at-emission owns -- that PR must say why here as
+// well as there, because a family member without a bridge is a defect in this family's standing.
+fn host_text_family_declaration(declaration: DeclarationRef) -> Bool {
+  declaration.module_path == "std.host_text" || declaration.module_path == "std.bytes"
+}
+
+fn family_realized_count(declarations: List<DeclarationRef>) -> Int {
+  fold(declarations, init: 0, f: fn(n, d) {
+    match rust_host_seam_bridge_by_declaration(declaration: d) {
+      Present { value: bridge } => if bridge.bridge_name == "" { n } else { n + 1 }
+      Absent => n
+    }
+  })
+}
+
+test fn every_host_text_family_seam_realizes_its_bridge_by_identity() -> Bool {
+  let family = primitive_projection_roster()
+    |> filter(row => host_text_family_declaration(declaration: row.declaration))
+    |> map(row => row.declaration)
+  let seams = fold(family, init: [], f: fn(acc, d) {
+    if host_seam_declaration_is_host_realized(declaration: d) { concat(acc, [d]) } else { acc }
+  })
+  let total = fold(seams, init: 0, f: fn(n, d) { n + 1 })
+  total > 0 && family_realized_count(declarations: seams) == total
+}
