@@ -3065,3 +3065,58 @@ test fn witness_the_ambiguity_fixtures_refuse_whatever_the_latest_row_says() -> 
          groundings: all_groundings(rows: distinct, at_seq: real.seq),
        )
 }
+
+
+// (M) THE LOG'S SEQUENCES ARE CONTIGUOUS IN STORAGE ORDER -- A MECHANICAL PROPERTY, NOT A PROMISE IN A
+// COMMENT. Every other claim in this file reads ONE row, or compares two NAMED rows, or derives something
+// from the MAXIMUM seq. None of them asks whether the stored rows form one unbroken run in the order they
+// are stored, and the log is hand-maintained by one worker, so that is the failure a claim can catch here.
+// What this claim establishes, and does not:
+//   IT ESTABLISHES  the first stored row is seq 1, and every row carries exactly one more than the row
+//                    stored before it. So a seq skipped, a seq duplicated, or a row carried out of order
+//                    each redden it -- the existing pointer check derives the standing from the MAXIMUM seq
+//                    and is insensitive to all three.
+//   IT DOES NOT    establish append-only content. An old row whose verdict, digest or attribution was
+//                    rewritten while keeping its seq leaves this predicate exactly as it found it, and a
+//                    coordinated truncation plus renumbering leaves no earlier snapshot to compare against.
+//                    Historical-content preservation is a separate obligation and is not claimed here.
+// The hand-edited `standing_of_record_seq` deliberately keeps its existing main-line authority and is not
+// compared to the tail of the log here: the log legitimately stores `PrHeadNotOnMain` readings as evidence
+// about proposed trees, and appending one must not displace the standing of main, so tail-of-log and
+// pointer are different quantities by design (`witness_the_planning_standing_is_checked_against_the_latest_row`
+// is where the pointer is checked).
+//
+// Uniqueness of seq is NOT restated as its own conjunct on purpose: the step rule already implies it (every
+// row one more than its predecessor means the seqs strictly increase). Restating it would be an oracle no
+// sabotage can reach, which is the thing the side chat has correctly beaten me for twice. Nothing below
+// hardcodes how many readings exist, so appending the next reading keeps this true.
+test fn witness_the_log_has_contiguous_sequences_in_storage_order() -> Bool {
+  seqs_start_at_one(rows: native_route_readings)
+    && seqs_step_by_one(rows: native_route_readings)
+}
+
+// The first stored row is seq 1, so the log has not lost its head. This conjunct is not redundant with the
+// step rule: dropping the head row leaves the survivors still stepping by one, so only this one sees it. An
+// EMPTY log answers false rather than vacuously true: this claim is about the log that exists.
+fn seqs_start_at_one(rows: List<NativeRouteReading>) -> Bool {
+  match rows.first() {
+    Absent => false
+    Present { value: r } => r.seq == 1
+  }
+}
+
+// Every row's seq is exactly one more than the row stored before it: false under a skipped seq, under a
+// duplicated seq, and under a row carried out of order -- three ways the run breaks, none of which needs a
+// row count.
+fn seqs_step_by_one(rows: List<NativeRouteReading>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: r } => match rows.skip(n: 1).first() {
+      Absent => true
+      Present { value: next } => match next.seq == r.seq + 1 {
+        true => seqs_step_by_one(rows: rows.skip(n: 1))
+        false => false
+      }
+    }
+  }
+}
