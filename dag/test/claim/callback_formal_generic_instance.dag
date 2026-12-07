@@ -11,7 +11,8 @@ module test.claim.callback_formal_generic_instance
 
 import std.types { Bool, String }
 import std.occurrence_identity { OccurrenceSynthetic }
-import std.algebra { Cons, Empty, empty_map, map_insert }
+import std.algebra { Cons, Empty, empty_map, map_insert, list_snoc_item, length }
+import v2.std.anonymous_binder { fresh_constructor_use_variable }
 import v2.std.node {
   Atom,
   Authored,
@@ -26,14 +27,15 @@ import v2.std.node {
   TypeNode,
   node_same_occurrence,
 }
-import v2.std.type_binder { type_alias_wrapper, type_binder_set_children }
-import v2.std.symbol_index { empty_symbol_index, symbol_index_insert }
+import v2.std.type_binder { type_alias_wrapper, type_binder_set_children, type_opaque_wrapper }
+import v2.std.symbol_index { SymbolIndex, empty_symbol_index, symbol_index_insert }
 import v2.std.inhabitance { InhabitanceFormal, TypeVariableInstance }
 import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.qualified_name { declaration_reference_node, qualified_name_from_dotted_string }
 import v2.compiler.infer {
   InhabitanceFormalArg,
   infer_descent_witness_for_node,
+  infer_close_produced_at_declared,
   infer_settled_actual_instances,
   infer_generic_formal_pair_is_shape_mismatch,
   inferred_facts_from_derived_type,
@@ -120,7 +122,8 @@ fn cgbi_binder_conj() -> Node {
 
 // The alias right-hand side: a coproduct (Disj) that MENTIONS A, mirroring `type Outcome<T> = Accepted
 // { value: T, .. } | Rejected { .. }`. Base alias-normalizes Outcome<A> to this Disj and cannot pair two
-// alternatives (binds nothing); the head-first fix pairs at the Instantiation level before unfolding.
+// alternatives (binds nothing); the additive coproduct correspondence pairs the Instantiation arguments on
+// top of that Matched and recovers the binding.
 fn cgbi_aliased() -> Node {
   Node {
     kind: TypeNode { connective: Disj },
@@ -131,7 +134,7 @@ fn cgbi_aliased() -> Node {
 
 // THE DISCRIMINATOR (real index): Outcome RESOLVES as a generic alias to a coproduct. With Outcome in
 // both the bindings and declarations indexes, base alias-normalizes formal and actual to Disj and binds
-// nothing (refuses); the head-first fix pairs the Instantiation arguments before unfolding and binds
+// nothing (refuses); the additive coproduct correspondence pairs the Instantiation arguments and binds
 // A := TokenStream. This is what the empty-index positive above cannot show.
 test fn settled_instance_binds_a_when_alias_resolves() -> Bool {
   let a_var = cgbi_atom(id: ^cgbi_a)
@@ -208,6 +211,87 @@ fn cgbi_instantiation_of(name: String, payload: Node) -> Node {
   }
 }
 
+// A generic head as an Instantiation over arbitrary arity: children = [head, arg0, arg1, ...].
+fn cgbi_inst(name: String, args: List<Node>) -> Node {
+  let head_edge = Edge { label: Positional, target: cgbi_head_named(name: name), declaration: NotADeclaration }
+  Node {
+    kind: TypeNode { connective: Instantiation },
+    children: fold(args, init: [head_edge], f: fn(acc, a) {
+      list_snoc_item(xs: acc, item: Edge { label: Positional, target: a, declaration: NotADeclaration })
+    }),
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// A multi-binder Conj carrying the declared order edge for `names`.
+fn cgbi_binder_conj_multi(names: List<Symbol>, src: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: type_binder_set_children(
+      binders: fold(names, init: Empty, f: fn(acc, nm) {
+        list_snoc_item(xs: acc, item: Edge { label: Authored { name: nm }, target: cgbi_atom(id: nm), declaration: NotADeclaration })
+      }),
+      source: cgbi_atom(id: src)
+    ),
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// An OPAQUE generic carrier (data-like): binders, no body, so normalize KEEPS it folded -- the role C,
+// Box, Inner, MachineWidth play in the structural controls.
+fn cgbi_opaque(index: SymbolIndex, name: String, binders: Node) -> SymbolIndex {
+  symbol_index_insert(index: index, qualified_path: qualified_name_from_dotted_string(name), resolved: type_opaque_wrapper(binders: binders))
+}
+
+// A transparent alias: binders + right-hand side body, stored at `name`.
+fn cgbi_alias(index: SymbolIndex, name: String, binders: Node, body: Node) -> SymbolIndex {
+  symbol_index_insert(index: index, qualified_path: qualified_name_from_dotted_string(name), resolved: type_alias_wrapper(binders: binders, aliased: body))
+}
+
+fn cgbi_phantom_body() -> Node {
+  declaration_reference_node(qn: qualified_name_from_dotted_string("std.constructors.Phantom"), occurrence_id: OccurrenceSynthetic)
+}
+
+// Does `settled` bind `binder` exactly to `instance`? Instance inspection, not Matched/Mismatch --
+// the reviewer's requirement: a binding that changed (Flip) or was fabricated (W) shows here.
+fn cgbi_binds(settled: List<TypeVariableInstance>, binder: Symbol, instance: Node) -> Bool {
+  fold(settled, init: false, f: fn(found, inst) {
+    found || (inst.binder == binder && node_same_occurrence(a: inst.instance, b: instance))
+  })
+}
+
+// Does `settled` leave `binder` entirely unbound? (Negative control: a fabricated instance fails this.)
+fn cgbi_binds_nothing(settled: List<TypeVariableInstance>, binder: Symbol) -> Bool {
+  fold(settled, init: true, f: fn(clear, inst) { clear && (inst.binder != binder) })
+}
+
+// Build one pairs-list settlement: the arg node carries a Derived fact of `produced`, matched against
+// the formal `formal`; return the settled instances for the caller's `type_params`.
+fn cgbi_settle(formal: Node, produced: Node, type_params: List<Symbol>, declarations: SymbolIndex, bindings: SymbolIndex) -> List<TypeVariableInstance> {
+  let o_node = cgbi_atom(id: ^cgbi_o_arg)
+  match inferred_facts_from_derived_type(
+    node: o_node,
+    derived_type: produced,
+    descent: infer_descent_witness_for_node(n: o_node)
+  ) {
+    Rejected { diagnostics: _ } => Empty
+    Accepted { value: facts, diagnostics: _ } =>
+      let entries = map_insert(m: empty_map(), key: o_node, value: [facts])
+      let pair = InhabitanceFormalArg {
+        formal: InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal },
+        arg: o_node
+      }
+      infer_settled_actual_instances(
+        pairs: [pair],
+        entries: entries,
+        type_params: type_params,
+        declarations: declarations,
+        bindings: bindings
+      )
+  }
+}
+
+
 // A one-binder Conj carrying its declared order edge for [binder].
 fn cgbi_binder_conj_with(binder: Symbol, src: Symbol) -> Node {
   Node {
@@ -220,12 +304,12 @@ fn cgbi_binder_conj_with(binder: Symbol, src: Symbol) -> Node {
   }
 }
 
-// PHANTOM-POSITION NEGATIVE CONTROL: `type P<T> = Int` -- the parameter T does NOT occur in the alias
-// right-hand side, so position 0 of P carries no type information. Matching formal P<A> against a
-// Derived produced P<Int> must NOT bind A := Int (a phantom position would fabricate an instance). The
-// head-first pairing flags position 0 un-pairable (infer_alias_argument_pairings: binder T absent from
-// the RHS) and binds nothing for A. If the phantom guard were removed, the pairing would bind A := Int
-// and this control would fail -- so it pins the guard, not merely "A not in Int".
+// INFORMATION-FREE-POSITION NEGATIVE CONTROL: `type P<T> = Int` -- the parameter T contributes nothing; P
+// denotes Int regardless of its argument. Matching formal P<A> against a Derived produced P<Int> must NOT
+// bind A := Int. Under the normalize-first matcher the coproduct correspondence is NOT even engaged here:
+// P's body normalizes to the Int atom (not a Disj), so infer_coproduct_pair_positions defers and the
+// authority unfolds P<A> and P<Int> both to Int and learns no instance. Binding A := Int would fabricate an
+// instance the alias's own semantics denies. (The two-alias control below extends this one alias deeper.)
 test fn phantom_alias_position_binds_nothing() -> Bool {
   let a_var = cgbi_atom(id: ^cgbi_a)
   let int_ty = cgbi_atom(id: ^cgbi_int)
@@ -262,11 +346,12 @@ test fn phantom_alias_position_binds_nothing() -> Bool {
   }
 }
 
-// POSITIVE SIBLING to the phantom control (makes it non-vacuous): `type P2<T> = T` -- the parameter T
-// DOES occur in the right-hand side, so position 0 is a real carrier. Matching formal P2<A> against a
-// Derived produced P2<Int> must bind A := Int. This proves the head-first pairing path engages for a
-// P-shaped alias at all; the phantom control's non-binding is therefore due to the guard, not a
-// fall-through that would bind nothing for every alias.
+// POSITIVE SIBLING to the information-free control (makes it non-vacuous): `type P2<T> = T` -- the
+// parameter T is the whole right-hand side, so position 0 is a real carrier. Matching formal P2<A> against a
+// Derived produced P2<Int> binds A := Int. NOTE (reviewer): the normalize-first authority derives this
+// binding on its own (P2<A> unfolds to A, P2<Int> unfolds to Int, A := Int follows) -- so this control shows
+// the authority handles a transparent-identity alias, not the newly recovered coproduct correspondence. The
+// populated-index Disj control (settled_instance_binds_a_when_alias_resolves) is the discriminator for that.
 test fn real_alias_position_pairs_when_param_in_rhs() -> Bool {
   let a_var = cgbi_atom(id: ^cgbi_a)
   let int_ty = cgbi_atom(id: ^cgbi_int)
@@ -304,18 +389,17 @@ test fn real_alias_position_pairs_when_param_in_rhs() -> Bool {
   }
 }
 
-// HEAD-FIRST FALLBACK CONTROL (the comment/code agreement the reviewer found). `Outcome` is indexed as a
-// generic alias to a coproduct, so formal Outcome<Foo<A>> and produced Outcome<Int> are the SAME head and
-// position 0 is REAL (T occurs in the Outcome right-hand side). Head-first pairing pairs the real slot,
-// recursing on Foo<A> vs Int -- a structural MISMATCH. The PRIOR normalized path, by contrast, unfolded
-// both Outcome instantiations to the SAME coproduct and matched Disj-vs-Disj through the catch-all, which
-// returned Matched (bound nothing) -- i.e. it ADMITTED the pair, which the judge would have turned into a
-// refusal only if the matcher returned ShapeMismatch. The fallback in infer_pair_instantiation_arguments
-// defers that mismatch to the normalized/carrier authority, so the pair STAYS admitted: NOT a shape
-// mismatch. Run against the no-fallback commit this control refuses (the reviewer's regression); against
-// main and against the fallback head it holds. It witnesses admission, so it never presents the fix as
-// fabricating a binding -- the normalized path binds nothing here either.
-test fn same_head_coproduct_pair_with_mismatched_argument_is_admitted() -> Bool {
+// SAME-HEAD COPRODUCT PAIR, MISMATCHED ARGUMENT -> MATCHER RESULT IS NOT A SHAPE MISMATCH. `Outcome` is
+// indexed as a generic alias to a coproduct, so formal Outcome<Foo<A>> and produced Outcome<Int> are the SAME
+// head and position 0 is real (T occurs in the Outcome right-hand side). The authority first matches both
+// unfolded to the SAME Disj through the connective catch-all, which returns Matched and binds nothing; the
+// additive correspondence then pairs the real slot Foo<A> vs Int, that recursive match mismatches, and the
+// fold CONTRIBUTES NOTHING (it never turns the authority's Matched into a refusal). So the matcher result is
+// Matched, NOT InferFormalShapeMismatch. This witnesses the MATCHER RESULT ONLY -- not full application
+// admission: infer_judge_generic_formal subsequently runs infer_judge_declared_position, whose InhabitanceRefused
+// arm can still refuse; to witness admission, observe that judgment entry. Paired with
+// genuine_cross_head_instantiation_mismatch_is_refused, it shows the accessor is not simply always-false.
+test fn same_head_coproduct_pair_with_mismatched_argument_returns_matched_matcher_result() -> Bool {
   let outcome_path = qualified_name_from_dotted_string("v2.std.diagnostic.Outcome")
   let alias_node = type_alias_wrapper(binders: cgbi_binder_conj(), aliased: cgbi_aliased())
   let declarations = symbol_index_insert(index: empty_symbol_index(), qualified_path: outcome_path, resolved: alias_node)
@@ -333,9 +417,10 @@ test fn same_head_coproduct_pair_with_mismatched_argument_is_admitted() -> Bool 
 }
 
 // NON-VACUITY of the accessor: a genuine cross-head instantiation pair (Foo<Int> vs Bar<Int>, neither an
-// indexed alias) is a real shape mismatch the normalized path also refuses, so the accessor above is not
-// merely always-false. This pins that same_head_coproduct_pair_with_mismatched_argument_is_admitted holds
-// because the fallback admits it, not because the matcher never reports a mismatch.
+// indexed alias) is a real shape mismatch the authority also refuses, so the accessor above is not merely
+// always-false. This pins that same_head_coproduct_pair_with_mismatched_argument_returns_matched_matcher_result
+// returns a non-mismatch because the additive correspondence preserves the authority's Matched, not because
+// the matcher never reports a mismatch.
 test fn genuine_cross_head_instantiation_mismatch_is_refused() -> Bool {
   let int_ty = cgbi_atom(id: ^cgbi_int)
   let formal_foo_int = cgbi_instantiation_of(name: "v2.std.diagnostic.Foo", payload: int_ty)
@@ -348,4 +433,118 @@ test fn genuine_cross_head_instantiation_mismatch_is_refused() -> Bool {
     declarations: empty_symbol_index(),
     bindings: empty_symbol_index()
   )
+}
+
+// ============================================================================================
+// REVIEW-DRIVEN CONTROLS (side chat REQUEST_CHANGES). Each inspects the RETURNED INSTANCES, not a
+// Matched/ShapeMismatch bit, because the inverted matcher's contract is WHICH bindings it derives.
+// The transparency authority (normalize-first) is the decision maker; the coproduct correspondence is
+// additive. A syntactic / head-first-first matcher regresses exactly these, which is why they exist.
+// ============================================================================================
+
+// (1) HEAD-FIRST CHANGES A BINDING. `type Flip<X, Y> = C<Y, X>` (C a non-alias generic carrier). The
+// authority normalizes Flip<A, A> to C<A, A> and Flip<Int, Bool> to C<Bool, Int> (substituting X:=Int,
+// Y:=Bool into C<Y, X>), so the structural match binds A := Bool (position 0 of C), NOT A := Int. A
+// head-first pairing over the declared binder order would have bound A := Int. This control asserts the
+// authority's answer and the negative of the regression together.
+test fn flip_alias_binds_by_right_hand_side_order_not_binder_order() -> Bool {
+  let build = fn(idx) {
+    cgbi_alias(
+      index: cgbi_opaque(index: idx, name: "v2.std.diagnostic.C", binders: cgbi_binder_conj_multi(names: [^cgbi_x, ^cgbi_y], src: ^cgbi_c_binders_src)),
+      name: "v2.std.diagnostic.Flip",
+      binders: cgbi_binder_conj_multi(names: [^cgbi_x, ^cgbi_y], src: ^cgbi_flip_binders_src),
+      body: cgbi_inst(name: "v2.std.diagnostic.C", args: [cgbi_atom(id: ^cgbi_y), cgbi_atom(id: ^cgbi_x)])
+    )
+  }
+  let declarations = build(empty_symbol_index())
+  let bindings = build(empty_symbol_index())
+  let int_ty = cgbi_atom(id: ^cgbi_int)
+  let bool_ty = cgbi_atom(id: ^cgbi_bool)
+  let formal_flip_aa = cgbi_inst(name: "v2.std.diagnostic.Flip", args: [cgbi_atom(id: ^cgbi_a), cgbi_atom(id: ^cgbi_a)])
+  let produced_flip_ib = cgbi_inst(name: "v2.std.diagnostic.Flip", args: [int_ty, bool_ty])
+  let settled = cgbi_settle(formal: formal_flip_aa, produced: produced_flip_ib, type_params: [^cgbi_a], declarations: declarations, bindings: bindings)
+  // The authority binds A := Bool; a head-first binder-order pairing would have bound A := Int.
+  cgbi_binds(settled: settled, binder: ^cgbi_a, instance: bool_ty) && !cgbi_binds(settled: settled, binder: ^cgbi_a, instance: int_ty)
+}
+
+// (2) NESTED-ALIAS SETTLEMENT THROUGH A NON-ALIAS HEAD. `Box` / `Inner` opaque carriers, `type Alias<T> =
+// Inner<T>`. formal Box<Alias<A>> vs produced Box<Inner<Int>>. The authority normalizes THROUGH the Box
+// children (Alias<A> -> Inner<A>), so the structural match binds A := Int. The head-first / non-alias
+// branch matched the RAW Box<Alias<A>> against Box<Inner<Int>>, compared Alias with Inner, and lost the
+// binding (ShapeMismatch) -- the exact regression item 2 named.
+test fn nested_alias_under_non_alias_head_still_binds() -> Bool {
+  let build = fn(idx) {
+    let with_inner = cgbi_opaque(index: idx, name: "v2.std.diagnostic.Inner", binders: cgbi_binder_conj_multi(names: [^cgbi_u], src: ^cgbi_inner_binders_src))
+    let with_box = cgbi_opaque(index: with_inner, name: "v2.std.diagnostic.Box", binders: cgbi_binder_conj_multi(names: [^cgbi_u], src: ^cgbi_box_binders_src))
+    cgbi_alias(index: with_box, name: "v2.std.diagnostic.Alias", binders: cgbi_binder_conj_multi(names: [^cgbi_u], src: ^cgbi_alias_binders_src), body: cgbi_inst(name: "v2.std.diagnostic.Inner", args: [cgbi_atom(id: ^cgbi_u)]))
+  }
+  let declarations = build(empty_symbol_index())
+  let bindings = build(empty_symbol_index())
+  let int_ty = cgbi_atom(id: ^cgbi_int)
+  let formal = cgbi_inst(name: "v2.std.diagnostic.Box", args: [cgbi_inst(name: "v2.std.diagnostic.Alias", args: [cgbi_atom(id: ^cgbi_a)])])
+  let produced = cgbi_inst(name: "v2.std.diagnostic.Box", args: [cgbi_inst(name: "v2.std.diagnostic.Inner", args: [int_ty])])
+  let settled = cgbi_settle(formal: formal, produced: produced, type_params: [^cgbi_a], declarations: declarations, bindings: bindings)
+  cgbi_binds(settled: settled, binder: ^cgbi_a, instance: int_ty)
+}
+
+// (3) CLOSING WITH A CONSTRUCTOR-USE VARIABLE. infer_close_produced_at_declared matches produced against
+// declared through the SAME matcher, on an OPEN (constructor-use) variable. produced Box<Alias<U_ctor>> vs
+// declared Box<Inner<Int>> must close U_ctor := Int. The head-first / non-alias branch closed on RAW types
+// and lost the closure (item 2's third bullet); the normalize-first matcher recovers it.
+test fn close_constructor_use_variable_through_nested_alias() -> Bool {
+  let build = fn(idx) {
+    let with_inner = cgbi_opaque(index: idx, name: "v2.std.diagnostic.Inner", binders: cgbi_binder_conj_multi(names: [^cgbi_u], src: ^cgbi_inner_binders_src))
+    let with_box = cgbi_opaque(index: with_inner, name: "v2.std.diagnostic.Box", binders: cgbi_binder_conj_multi(names: [^cgbi_u], src: ^cgbi_box_binders_src))
+    cgbi_alias(index: with_box, name: "v2.std.diagnostic.Alias", binders: cgbi_binder_conj_multi(names: [^cgbi_u], src: ^cgbi_alias_binders_src), body: cgbi_inst(name: "v2.std.diagnostic.Inner", args: [cgbi_atom(id: ^cgbi_u)]))
+  }
+  let declarations = build(empty_symbol_index())
+  let bindings = build(empty_symbol_index())
+  let int_ty = cgbi_atom(id: ^cgbi_int)
+  let u_ctor = fresh_constructor_use_variable(use_id: 7, label: ^cgbi_ctor_u)
+  let produced = cgbi_inst(name: "v2.std.diagnostic.Box", args: [cgbi_inst(name: "v2.std.diagnostic.Alias", args: [cgbi_atom(id: u_ctor)])])
+  let declared = cgbi_inst(name: "v2.std.diagnostic.Box", args: [cgbi_inst(name: "v2.std.diagnostic.Inner", args: [int_ty])])
+  let closed = infer_close_produced_at_declared(declared: declared, produced: produced, instances: Empty, declarations: declarations, bindings: bindings)
+  cgbi_binds(settled: closed, binder: u_ctor, instance: int_ty)
+}
+
+// (4) TWO-ALIAS ERASURE CANNOT FABRICATE AN INSTANCE. `type P<U> = Int` and `type W<T> = P<T>`: W denotes
+// Int regardless of its argument. formal W<A> vs produced W<Int> must bind NOTHING for A. The normalized
+// survivorship guard sees W's body P<T> NORMALIZE to Int (no T survives), so the coproduct path is not even
+// engaged and the authority (which unfolds W<A> and W<Int> both to Int) learns no instance. A syntactic
+// guard saw T in the surface `P<T>` and fabricated A := Int -- the same information-free case one alias
+// deeper, which the P<T> = Int control alone did not exclude.
+test fn two_alias_erasure_binds_nothing() -> Bool {
+  let build = fn(idx) {
+    let with_p = cgbi_alias(index: idx, name: "v2.std.diagnostic.P", binders: cgbi_binder_conj_multi(names: [^cgbi_u], src: ^cgbi_p_binders_src), body: cgbi_atom(id: ^cgbi_int))
+    cgbi_alias(index: with_p, name: "v2.std.diagnostic.W", binders: cgbi_binder_conj_multi(names: [^cgbi_u], src: ^cgbi_w_binders_src), body: cgbi_inst(name: "v2.std.diagnostic.P", args: [cgbi_atom(id: ^cgbi_u)]))
+  }
+  let declarations = build(empty_symbol_index())
+  let bindings = build(empty_symbol_index())
+  let int_ty = cgbi_atom(id: ^cgbi_int)
+  let formal_w_a = cgbi_inst(name: "v2.std.diagnostic.W", args: [cgbi_atom(id: ^cgbi_a)])
+  let produced_w_int = cgbi_inst(name: "v2.std.diagnostic.W", args: [int_ty])
+  let settled = cgbi_settle(formal: formal_w_a, produced: produced_w_int, type_params: [^cgbi_a], declarations: declarations, bindings: bindings)
+  cgbi_binds_nothing(settled: settled, binder: ^cgbi_a)
+}
+
+// (5) A DELIBERATELY-FOLDED PHANTOM ALIAS KEEPS ITS REAL BINDINGS. `type Compose<Algebra, MachineConstraint>
+// = Phantom` is kept folded by the transparency authority (a Phantom body is not transparent), so formal
+// Compose<A, MachineWidth<8>> vs produced Compose<Int, MachineWidth<8>> binds A := Int from argument 0. The
+// syntactic phantom guard found neither binder in the bare Phantom right-hand side, produced [false, false],
+// skipped both positions and returned NO binding -- dropping a real instance the authority derives. Here the
+// authority keeps Compose folded and the structural match binds A.
+test fn folded_phantom_compose_keeps_real_binding() -> Bool {
+  let build = fn(idx) {
+    let with_mw = cgbi_opaque(index: idx, name: "v2.std.diagnostic.MachineWidth", binders: cgbi_binder_conj_multi(names: [^cgbi_bits], src: ^cgbi_mw_binders_src))
+    cgbi_alias(index: with_mw, name: "v2.std.diagnostic.Compose", binders: cgbi_binder_conj_multi(names: [^cgbi_algebra, ^cgbi_mc], src: ^cgbi_compose_binders_src), body: cgbi_phantom_body())
+  }
+  let declarations = build(empty_symbol_index())
+  let bindings = build(empty_symbol_index())
+  let int_ty = cgbi_atom(id: ^cgbi_int)
+  let eight = cgbi_atom(id: ^cgbi_eight)
+  let mw8 = cgbi_inst(name: "v2.std.diagnostic.MachineWidth", args: [eight])
+  let formal = cgbi_inst(name: "v2.std.diagnostic.Compose", args: [cgbi_atom(id: ^cgbi_a), mw8])
+  let produced = cgbi_inst(name: "v2.std.diagnostic.Compose", args: [int_ty, mw8])
+  let settled = cgbi_settle(formal: formal, produced: produced, type_params: [^cgbi_a], declarations: declarations, bindings: bindings)
+  cgbi_binds(settled: settled, binder: ^cgbi_a, instance: int_ty)
 }
