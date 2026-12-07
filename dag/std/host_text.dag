@@ -1,7 +1,7 @@
 module std.host_text
 
 import std.types { Char, List, char_eq }
-import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, is_prefix_of, list_head, list_reverse, skip, split_on }
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, fold_list_right, is_prefix_of, list_head, list_reverse, skip, split_on }
 import std.nat { Nat, Zero, Succ }
 import std.optional { Absent, Optional, Present }
 import std.error_primitives { absurd, pure_dag_seam_unreachable, pure_dag_seam_unreachable_int, pure_dag_seam_unreachable_string }
@@ -341,9 +341,9 @@ fn concat_separated(fields: FreeMonoid<String>, separator: String) -> String {
 // answers correctly wherever it is reached. TRIGGER: the row baked on main; a follow-up replaces it with
 // the self-call.
 fn text_concat(left: HostText, right: HostText) -> HostText {
-  text_of_chars(scalars: fold_list(
-    xs: list_reverse(xs: chars(text: left)),
+  text_of_chars(scalars: fold_list_right(
+    xs: chars(text: left),
     empty: chars(text: right),
-    cons: fn(c, acc) { Cons { head: c, tail: acc } }
+    snoc: fn(acc, c) { Cons { head: c, tail: acc } }
   ))
 }
