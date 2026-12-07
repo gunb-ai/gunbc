@@ -72,7 +72,12 @@ import v2.compiler.normalized_tree { normalized_tree_imported_modules }
 import v2.compiler.program_assembly { LocatedNormalizedTree, located_module_roots_from_source_root_ingest }
 import v2.std.qualified_name { qualified_name_to_dotted_string }
 import v2.extdeps.languages.dag { dag_language_model }
-import std.realization_measurement { observed_peak_resident_bytes, trace_mark }
+import gunbc.instruments.reference_derived_projection_support {
+  mark_peak_under,
+  mark_under,
+  refused_demands_under,
+}
+import std.realization_measurement { observed_peak_resident_bytes }
 import std.optional { Absent, Present }
 import std.content_hash { content_hash_of_value, serialize_content_hash, sha256_hex_of_text }
 import v2.std.diagnostic {
@@ -105,6 +110,7 @@ import v2.lens.module_graph {
   ModuleDependencyEdge,
   ReferenceDerivedPool,
   append_outcome_edge_folds,
+  declared_facts_closing_import_modules,
   dependency_resolution_facts_live,
   emit_reference_edges_for_importer,
   empty_reference_derived_edge_fold,
@@ -115,6 +121,7 @@ import v2.lens.module_graph {
   outcome_from_reference_derived_edge_fold,
   reference_derived_path_excluded,
   reference_derived_path_under_roots,
+  reference_derived_resolution_facts,
   reference_derived_pool_from_located_roots,
   site_is_import_syntax_mention,
   source_refs_from_declared,
@@ -182,6 +189,17 @@ data manifest_corpus: List<String> = [
   "dag/test/fixture/reference_derived_graph/consumer_both.dag",
 ]
 
+// The importer side of the pinned subject: the same eleven files the manifest names, reached by
+// root rather than by membership list, which is what the production route's importer_roots argument
+// means. The POOL root is separate and is the governed tree, because the mint validates the pool
+// root and a subdirectory pool root refuses (v2.lens.module_graph source_refs_from_declared,
+// repository_tree_of_root_argument).
+data manifest_importer_roots: List<String> = ["dag/test/fixture/reference_derived_graph"]
+
+data manifest_subject_label: String = "manifest:reference_derived_graph_fixture"
+
+data no_facts: List<ModuleDeclarationFact> = []
+
 fn in_manifest(path: String) -> Bool {
   fold_list(
     xs: manifest_corpus,
@@ -192,19 +210,17 @@ fn in_manifest(path: String) -> Bool {
 
 data instrument_prefix: String = "[rdpr]"
 
+// Both of these are the shared read in gunbc.instruments.reference_derived_projection_support, under
+// THIS instrument's tag. The measurement is the DELTA between consecutive peaks, and a delta is only
+// comparable when both sides perform the identical read - so neither the read nor its spelling is
+// restated here.
 fn mark(field: String, value: String) -> Bool {
-  let _emitted = trace_mark(
-    label: concat(concat(concat(instrument_prefix, " "), field), concat("=", value))
-  )
-  true
+  mark_under(prefix: instrument_prefix, field: field, value: value)
 }
 
 // VmHWM at this checkpoint: the process high-water so far, not this structure's size.
 fn mark_peak(stage: String) -> Bool {
-  mark(
-    field: concat("peak_bytes_after_", stage),
-    value: to_string(value: observed_peak_resident_bytes())
-  )
+  mark_peak_under(prefix: instrument_prefix, stage: stage)
 }
 
 fn count_keys<K, V>(m: Map<K, V>) -> Int {
@@ -255,6 +271,12 @@ type CorpusInputs {
 // A refusal is PRINTED, not swallowed. An instrument that reports "nothing to measure" without
 // naming which stage refused and why is a measurement that fails closed in the wrong direction: the
 // reader cannot tell a corpus problem from an instrument bug.
+// One diagnostic per unanswerable demand, each rendered by the shared renderer - its subject is a
+// v2.std.diagnostic Locus::DeclarationLocus naming the demanded module - under this instrument's tag.
+fn refused_demands(diagnostics: NonEmptyDiagnostics) -> Bool {
+  refused_demands_under(prefix: instrument_prefix, diagnostics: diagnostics)
+}
+
 fn refused(stage: String, diagnostics: NonEmptyDiagnostics) -> Outcome<CorpusInputs> {
   let _stage_line = mark(field: "refused_stage", value: stage)
   let _cause_line = mark(
@@ -813,7 +835,10 @@ fn collector_import_site_total(items: List<LocatedModuleRoot>) -> Int {
 
 // One round: answer every pending module through the keyed door, ingest+locate ONLY the new files
 // (nothing is parsed twice), then read the import targets those new files name.
-fn closure_round(walk: ClosureWalk) -> Outcome<ClosureWalk> {
+// needs_items=false is the PROBE form: the located-module-root fold (which is a second parse of every
+// file, because module_graph's wrapper calls program_assembly's fold and then drops the tree) is only
+// needed by the legs that build a pool. A probe that is enumerating a subject pays ONE parse per file.
+fn closure_round(walk: ClosureWalk, needs_items: Bool) -> Outcome<ClosureWalk> {
   let new_facts = fold_list(
     xs: walk.pending_modules,
     empty: [],
@@ -869,7 +894,11 @@ fn closure_round(walk: ClosureWalk) -> Outcome<ClosureWalk> {
       outcome_rejected(d: diagnostics_fatal(d: d))
     }
     Accepted { value: ingest, diagnostics: _ } =>
-      match located_roots_from_source_root_ingest(ingest: ingest) {
+      match if needs_items {
+        located_roots_from_source_root_ingest(ingest: ingest)
+      } else {
+        outcome_accepted(value: [])
+      } {
         Rejected { diagnostics: d } => {
           let _stage_line = mark(field: "refused_stage", value: "closure_locate")
           let _cause_line = mark(field: "refused_cause", value: diagnostics_reason_lexemes(diagnostics: d))
@@ -925,7 +954,7 @@ fn closure_round(walk: ClosureWalk) -> Outcome<ClosureWalk> {
   }
 }
 
-fn closure_fixpoint(walk: ClosureWalk) -> Outcome<ClosureWalk> {
+fn closure_fixpoint(walk: ClosureWalk, needs_items: Bool) -> Outcome<ClosureWalk> {
   if length(xs: walk.pending_modules) == 0 {
     outcome_accepted(value: walk)
   } else {
@@ -942,16 +971,17 @@ fn closure_fixpoint(walk: ClosureWalk) -> Outcome<ClosureWalk> {
         cap_hit: true
       })
     } else {
-      match closure_round(walk: walk) {
+      match closure_round(walk: walk, needs_items: needs_items) {
         Rejected { diagnostics: d } => outcome_rejected(d: diagnostics_fatal(d: d))
-        Accepted { value: next, diagnostics: _ } => closure_fixpoint(walk: next)
+        Accepted { value: next, diagnostics: _ } => closure_fixpoint(walk: next, needs_items: needs_items)
       }
     }
   }
 }
 
-fn closure_walk_from_seed() -> Outcome<ClosureWalk> {
+fn closure_walk_from_seed(needs_items: Bool) -> Outcome<ClosureWalk> {
   closure_fixpoint(
+    needs_items: needs_items,
     walk: ClosureWalk {
       facts: [],
       items: [],
@@ -982,7 +1012,7 @@ fn closure_summary(walk: ClosureWalk) -> Bool {
 // keyed door only. Fails if the door cannot answer a demanded module or if the round cap is hit: an
 // incomplete subject must not be reportable as a subject.
 fn closure_probe() -> ProcessExit {
-  match closure_walk_from_seed() {
+  match closure_walk_from_seed(needs_items: false) {
     Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the closure walk refused")
     Accepted { value: walk, diagnostics: _ } => {
       let _summary = closure_summary(walk: walk)
@@ -1004,10 +1034,81 @@ fn closure_probe() -> ProcessExit {
   }
 }
 
+// ---------------------------------------------------------------- THE EQUIVALENCE LEG
+// Run this leg at TWO heads with the SAME binary (the corpus is read from the working tree, so the
+// tree line beside the verdict is what differs): the head before the residency change and the head
+// after it. It calls the PRODUCTION route - v2.lens.module_graph reference_derived_resolution_facts
+// - over the pinned subject and prints the edge projection itself, row by row in sorted order and
+// then digested. Comparing the two runs is the equivalence control: production code on both sides,
+// not a reproduction of the producer inside this instrument, and the rows (not only the digest) are
+// printed so a difference names itself instead of only showing up as a hash.
+//
+// The subject is printed from the production discovery
+// (v2.lens.module_graph declared_facts_closing_import_modules) - eleven fixture files plus every
+// module their own demands made loadable, enumerated by the keyed door rather than guessed - so the
+// pinned population in the PR body is what the producer actually walked, not what this file lists.
+fn facts_manifest() -> ProcessExit {
+  let importers = filter(
+    xs: module_declaration_facts_live(pool_roots: manifest_importer_roots),
+    predicate: fn(fact) { in_manifest(path: fact.path) }
+  )
+  let _subject_line = mark(field: "subject", value: concat(manifest_subject_label, ":production_route"))
+  let _importers_line = mark(field: "importers", value: to_string(value: length(xs: importers)))
+  let discovered = declared_facts_closing_import_modules(
+    importers: importers,
+    pool_roots: governed_dag_roots
+  )
+  match discovered {
+    Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "declared_facts_closing_import_modules")
+      let _cause_line = mark(field: "refused_cause", value: diagnostics_reason_lexemes(diagnostics: d))
+      let _demand_lines = refused_demands(diagnostics: d)
+      exit_failure(reason: "rdpr: the production discovery refused; the subject is not enumerated")
+    }
+    Accepted { value: facts, diagnostics: _ } => {
+      let _population_line = mark(field: "subject_files", value: to_string(value: length(xs: facts)))
+      let _subject_rows = fold_list(
+        xs: facts,
+        empty: true,
+        cons: fn(acc, fact) { mark(field: "subject_file", value: fact.path) }
+      )
+      let _discovery_peak = mark_peak(stage: "discovery")
+      let edges_outcome = reference_derived_resolution_facts(
+        pool_roots: governed_dag_roots,
+        importer_roots: manifest_importer_roots,
+        exclude_substrings: residency_exclude
+      )
+      let _route_peak = mark_peak(stage: "producer_route")
+      match edges_outcome {
+        Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "reference_derived_resolution_facts")
+          let _cause_line = mark(field: "refused_cause", value: diagnostics_reason_lexemes(diagnostics: d))
+          let _demand_lines = refused_demands(diagnostics: d)
+          exit_failure(reason: "rdpr: the production route refused; the projection is not measurable")
+        }
+        Accepted { value: edges, diagnostics: _ } => {
+          let _edges_line = mark(field: "facts_edges", value: to_string(value: length(xs: edges)))
+          let sorted = list_sort_by_key(
+            xs: list_map(xs: edges, f: edge_row),
+            key: fn(row) { row },
+            order: string_total_order()
+          )
+          let _row_lines = fold_list(
+            xs: sorted,
+            empty: true,
+            cons: fn(acc, row) { mark(field: "facts_edge_row", value: row) }
+          )
+          let _digest_line = mark(field: "facts_edge_digest", value: edge_projection_digest(edges: edges))
+          ExitSuccess
+        }
+      }
+    }
+  }
+}
 // THE CERTIFICATION SUBJECT: the same keyed walk, then the production pool and the production edge
 // fold over everything the walk reached.
 fn producer_closure() -> ProcessExit {
-  match closure_walk_from_seed() {
+  match closure_walk_from_seed(needs_items: true) {
     Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the closure walk refused")
     Accepted { value: walk, diagnostics: _ } => {
       let _summary = closure_summary(walk: walk)
@@ -1019,4 +1120,62 @@ fn producer_closure() -> ProcessExit {
       }
     }
   }
+}
+
+// ---------------------------------------------------------------- THE KEYED DOOR, PROBED DIRECTLY
+// Which authority is silent, isolated. The producer's discovery asks the keyed door
+// (v2.lens.module_graph module_declaration_facts_at_live -> v1_compiler.cli_run.keyed_module_lookup)
+// for one module at a time; the discovery leg can only tell that a demand was unanswered, not whether
+// the door, the layout, or the name is at fault. This leg asks the SAME door for named modules and
+// prints what it returns, and prints what the census says the same files declare, so a refusal is
+// attributed to an authority rather than narrated.
+data probe_names: List<String> = [
+  "std.types",
+  "std.optional",
+  "test.fixture.reference_derived_graph.provider",
+  "test.fixture.reference_derived_graph.consumer_both",
+]
+
+fn keyed_probe() -> ProcessExit {
+  let _root_line = mark(field: "probe_pool_roots", value: "dag")
+  let _door_lines = fold_list(
+    xs: probe_names,
+    empty: true,
+    cons: fn(acc, name) {
+      let facts = module_declaration_facts_at_live(pool_roots: governed_dag_roots, module_path: name)
+      let _n = mark(
+        field: concat("door_answered_", name),
+        value: concat(
+          to_string(value: length(xs: facts)),
+          concat(" ", probe_fact_paths(facts: facts))
+        )
+      )
+      true
+    }
+  )
+  let census = module_declaration_facts_live(pool_roots: manifest_importer_roots)
+  let _census_line = mark(field: "census_fixture_rows", value: to_string(value: length(xs: census)))
+  let _rows = fold_list(
+    xs: census,
+    empty: true,
+    cons: fn(acc, fact) {
+      mark(field: "census_row", value: concat(fact.path, concat(" -> ", fact.module)))
+    }
+  )
+  let _peak = mark_peak(stage: "keyed_probe")
+  ExitSuccess
+}
+
+fn probe_fact_paths(facts: List<ModuleDeclarationFact>) -> String {
+  fold_list(
+    xs: facts,
+    empty: "",
+    cons: fn(acc, fact) {
+      if acc == "" {
+        fact.path
+      } else {
+        concat(concat(acc, ","), fact.path)
+      }
+    }
+  )
 }

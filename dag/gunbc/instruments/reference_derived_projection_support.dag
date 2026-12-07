@@ -1,0 +1,81 @@
+module gunbc.instruments.reference_derived_projection_support
+//
+// THE MEASUREMENT PLUMBING SHARED BY THE REFERENCE-DERIVED INSTRUMENTS. Two instruments read the same
+// producer and must print the same kind of line, and the equivalence control between them runs at TWO
+// heads (before = main, after = the rewrite, one binary, the corpus read from the working tree).
+// Plumbing that lives inside one instrument forces the other to import an instrument whose legs may not
+// compile at the head being measured - which is how a control silently stops being a control. So the
+// head-independent parts live HERE, and they depend on no carrier symbol that a head might not yet
+// export: the peak read, its marking, and the rendering of a refusal's subject. The edge projection
+// itself stays in dag/gunbc/instruments/reference_derived_pool_residency.dag (edge_row,
+// edge_projection_digest - ONE implementation, which is also the one the closure lane imports), because
+// that is the number whose equality is the claim.
+//
+// WHY A MARK IS A MEASUREMENT AND NOT A LOG LINE. Each mark is one v2.std.realization_measurement
+// trace_mark on the process's own high-water mark (observed_peak_resident_bytes -> VmHWM from
+// /proc/self/status: a monotone PROCESS peak, not a structure's size, and this binary registers no
+// allocation provider). A carrier's demand is therefore attributed by the DELTA between marks, taken
+// across legs that differ in exactly one carrier, one process per leg. Deltas are only comparable if
+// both sides perform the identical read, so the read lives once, here.
+//
+// THE PREFIX IS THE INSTRUMENT'S, NOT THE PRIMITIVE'S: each instrument prints under its own tag so a
+// log can be attributed to its leg file, while the numbers come from this one read.
+import std.realization_measurement { observed_peak_resident_bytes, trace_mark }
+import std.types { Bool, Int, String }
+import v2.std.diagnostic {
+  DeclarationLocus,
+  Diagnostic,
+  InvariantPortLocus,
+  NodeLocus,
+  NonEmptyDiagnostics,
+  SourcePortLocus,
+  Textual,
+}
+import std.algebra { fold_list }
+import v2.std.node { symbol_lexeme }
+import v2.std.qualified_name { qualified_name_to_dotted_string }
+
+data rdpr_prefix: String = "[rdpr]"
+
+data rdep_prefix: String = "[rdep]"
+
+fn mark_under(prefix: String, field: String, value: String) -> Bool {
+  let _emitted = trace_mark(label: concat(concat(concat(prefix, " "), field), concat("=", value)))
+  true
+}
+
+// The process high-water at this instant, monotone, so a leg reads it once per stage and the DELTA is
+// that stage's demand. No mark here claims to be a structure's size.
+fn peak_bytes() -> Int {
+  observed_peak_resident_bytes()
+}
+
+fn mark_peak_under(prefix: String, stage: String) -> Bool {
+  mark_under(prefix: prefix, field: concat("peak_bytes_after_", stage), value: to_string(value: peak_bytes()))
+}
+
+// A refusal's SUBJECT, rendered. v2.std.diagnostic Locus::DeclarationLocus carries a demanded module as
+// the qualified name it is, and the reference-derived discovery emits one diagnostic per unanswerable
+// demand (v2.lens.module_graph unanswerable_demand_diagnostic). Rendering the reason alone says a demand
+// failed; rendering the demand says which corpus entry is missing - the difference between a finding and
+// a mystery, and the reason the producer carries the name in the locus rather than in prose.
+fn diagnostic_demand(d: Diagnostic) -> String {
+  match d.at {
+    DeclarationLocus { declaration: qn } => qualified_name_to_dotted_string(qn: qn)
+    Textual { file: sym, extent: _ } => symbol_lexeme(sym: sym)
+    SourcePortLocus { anchor: _, file: sym, extent: _ } => symbol_lexeme(sym: sym)
+    InvariantPortLocus { anchor: _, invariant: sym } => symbol_lexeme(sym: sym)
+    NodeLocus { anchor: _ } => "node_locus"
+  }
+}
+
+fn refused_demands_under(prefix: String, diagnostics: NonEmptyDiagnostics) -> Bool {
+  let _head_line = mark_under(prefix: prefix, field: "refused_demand", value: diagnostic_demand(d: diagnostics.head))
+  fold_list(
+    xs: diagnostics.tail,
+    empty: true,
+    cons: fn(acc, d) {
+      mark_under(prefix: prefix, field: "refused_demand", value: diagnostic_demand(d: d))
+    }
+  )
+}
