@@ -18,6 +18,8 @@ import gunbc.target_binding {
 import std.types { String, Bool, List }
 import std.execution_mode { ExecutionMode, Hermetic, Wet, Record }
 import std.integer { Int }
+import std.optional { Present, Absent }
+import std.algebra { skip }
 import extdeps.bazel.target_pattern {
   TargetPattern, SingleTarget, PackageTargets, SubtreeTargets,
   TargetPatternParsed, TargetPatternRefused, TargetPatternRefusal,
@@ -476,6 +478,88 @@ type ClaimRouteVerdict
   = ClaimHeld
   | ClaimDidNotHold
   | ClaimUnobserved
+
+// THE LOCATED LINE, AS `gunbc test` PRINTS ONE PER CLAIM (target_invocation_host.rs claim_route_fold):
+//   '<label> <VERDICT> outcome=<kind> [cause=<tok>] [code=<n>] [at=<f:l:c>] [detail="..."] eval_steps=<n> cpu_ms=<n>'
+// The vocabulary below is the contract's: the three verdict words the route prints through
+// `evaluated_claim_verdict`, and the closed outcome kinds -- the eleven `ClaimOutcome` arms named by
+// `claim_outcome_kind`, the three `ClaimMemberOutcome::Unresolved` arms the route renders, and
+// `OperandSelectedNothing`, the line the route prints for an operand that selected no claim (keyed by the operand,
+// verdict UNOBSERVED). A kind outside the set is not a verdict; every reader refuses it.
+data claim_route_verdict_word_held: String = "HELD"
+data claim_route_verdict_word_did_not_hold: String = "DID-NOT-HOLD"
+data claim_route_verdict_word_unobserved: String = "UNOBSERVED"
+
+data claim_route_outcome_kind_pass: String = "Pass"
+data claim_route_outcome_kind_fail: String = "Fail"
+data claim_route_outcome_kind_not_bool: String = "NotBool"
+data claim_route_outcome_kind_runtime_error: String = "RuntimeError"
+data claim_route_outcome_kind_budget_interrupted: String = "BudgetInterrupted"
+data claim_route_outcome_kind_completed_over_budget: String = "CompletedOverBudget"
+data claim_route_outcome_kind_host_tool_unresolved: String = "HostToolUnresolved"
+data claim_route_outcome_kind_host_effect_refused: String = "HostEffectRefused"
+data claim_route_outcome_kind_panicked: String = "Panicked"
+data claim_route_outcome_kind_not_attempted: String = "NotAttempted"
+data claim_route_outcome_kind_exit_failure: String = "ExitFailure"
+data claim_route_outcome_kind_entry_missing: String = "EntryMissing"
+data claim_route_outcome_kind_closure_diagnostics: String = "ClosureDiagnostics"
+data claim_route_outcome_kind_resolve_infrastructure: String = "ResolveInfrastructure"
+data claim_route_outcome_kind_operand_selected_nothing: String = "OperandSelectedNothing"
+
+data claim_route_outcome_kinds: List<String> = [
+  claim_route_outcome_kind_pass, claim_route_outcome_kind_fail, claim_route_outcome_kind_not_bool,
+  claim_route_outcome_kind_runtime_error, claim_route_outcome_kind_budget_interrupted,
+  claim_route_outcome_kind_completed_over_budget, claim_route_outcome_kind_host_tool_unresolved,
+  claim_route_outcome_kind_host_effect_refused, claim_route_outcome_kind_panicked,
+  claim_route_outcome_kind_not_attempted, claim_route_outcome_kind_exit_failure,
+  claim_route_outcome_kind_entry_missing, claim_route_outcome_kind_closure_diagnostics,
+  claim_route_outcome_kind_resolve_infrastructure, claim_route_outcome_kind_operand_selected_nothing,
+]
+
+fn claim_route_verdict_word(verdict: ClaimRouteVerdict) -> String {
+  match verdict {
+    ClaimHeld => claim_route_verdict_word_held
+    ClaimDidNotHold => claim_route_verdict_word_did_not_hold
+    ClaimUnobserved => claim_route_verdict_word_unobserved
+  }
+}
+
+fn claim_route_verdict_of_word(word: String) -> ClaimRouteVerdict? {
+  if word == claim_route_verdict_word_held { Present { value: ClaimHeld } }
+  else if word == claim_route_verdict_word_did_not_hold { Present { value: ClaimDidNotHold } }
+  else if word == claim_route_verdict_word_unobserved { Present { value: ClaimUnobserved } }
+  else { none }
+}
+
+// ONE CLAIM'S LOCATED LINE, READ BY ITS STRUCTURED FIELDS. The label, the verdict word and the `outcome=` field
+// are the first three space-delimited tokens (a label never contains a space, and every structured field precedes
+// the quoted `detail`), so reading them by position is exact and `detail` can never shadow one. A line whose
+// second token is not a verdict word, or whose third is not `outcome=` with a closed kind, is not a located line:
+// Absent, never a guessed verdict.
+type ClaimRouteLocatedLine {
+  label: String
+  verdict: ClaimRouteVerdict
+  outcome: String
+}
+
+fn claim_route_located_line(line: String) -> ClaimRouteLocatedLine? {
+  let tokens = split(s: line, delimiter: " ")
+  let label = match tokens |> first { Present { value: t } => t  Absent => "" }
+  let verdict_word = match tokens |> skip(n: 1) |> first { Present { value: t } => t  Absent => "" }
+  let outcome_word = match tokens |> skip(n: 2) |> first { Present { value: t } => t  Absent => "" }
+  let outcome_parts = split(s: outcome_word, delimiter: "=")
+  let outcome = match outcome_parts |> skip(n: 1) |> first { Present { value: k } => k  Absent => "" }
+  if label == "" || count(outcome_parts) != 2 || (match outcome_parts |> first { Present { value: key } => key != "outcome"  Absent => true }) {
+    none
+  } else if !any(claim_route_outcome_kinds, k => k == outcome) {
+    none
+  } else {
+    match claim_route_verdict_of_word(word: verdict_word) {
+      Absent => none
+      Present { value: verdict } => Present { value: ClaimRouteLocatedLine { label: label, verdict: verdict, outcome: outcome } }
+    }
+  }
+}
 
 type ClaimRouteTally {
   did_not_hold: Bool
