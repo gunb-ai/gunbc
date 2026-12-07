@@ -2241,13 +2241,7 @@ fn deploy_gate_installed_paths(legs: List<DeployApplyLeg>, broker_base_root: Str
 // stated at gunbc.live_deploy.deploy_artifact_closure ReadKind).
 fn helper_snapshot_owned_artifacts(locus: HelperLocus, revision: ReleaseRevisionBinding) -> List<OwnedArtifact> {
   let dir = gunbc.live_deploy.release_locus.helper_locus_dir(locus: locus, revision: revision)
-  concat(
-    left: [OwnedArtifact { path: dir, kind: DirectoryExists }],
-    right: concat(
-      left: std.algebra.list_map(xs: gunbc.live_deploy.release_locus.helper_snapshot_executables, f: ex => OwnedArtifact { path: join([dir, "/", ex], ""), kind: FileContent }),
-      right: std.algebra.list_map(xs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, f: sub => OwnedArtifact { path: gunbc.live_deploy.release_locus.helper_locus_member_path(locus: locus, revision: revision, name: sub), kind: TreeContent }),
-    ),
-  )
+  [OwnedArtifact { path: dir, kind: DirectoryExists }]
 }
 
 fn approval_broker_tree_owned_artifacts(broker_base_root: String, revision: ReleaseRevisionBinding) -> List<OwnedArtifact> {
