@@ -2753,28 +2753,49 @@ test fn witness_a_shared_leaf_across_two_modules_withholds_certification() -> Bo
   )
 }
 
-// CONTROL 11. THE BOUNDARY: distinct leaves, one record each, same everything else -- certified.
+// CONTROL 11. THE BOUNDARY: the same builder, DISTINCT leaves, one authority record each -- certified. It
+// matters as much as control 10: without it, control 10 could be holding for a reason unrelated to ambiguity
+// (an empty authority table, say), and I would be reporting a hole whose boundary I had not demonstrated. The
+// two claims differ in the leaf and in nothing else the gate reads.
+//
+// THE FIXTURE IS BUILT IN THE ORDER THE CLAIM STATES IT, AND THE CLAIM SAYS WHAT IT ASSUMES. An earlier draft
+// of this control reused the shared-leaf builder and relabelled the second member afterwards; its head was the
+// RIGHT member, its two members both started on the shared leaf, and the claim then asserted facts about the
+// population the builder had never produced. It read red for the wrong reason and I nearly called that the
+// gate's fault. An unexercised fixture builder is as much a claim as its assertions are, so the shape is now
+// asserted here as well: two members, head first, and the two leaves each present exactly once.
 test fn witness_distinct_leaves_with_positive_grounding_certify() -> Bool {
   let real = latest_witness_row()
-  let population = shared_leaf_pair(
+  let population = pair_of_refusers(
     rows: real.identities,
     left_module: n7_member_module,
+    left_leaf: distinct_left_leaf,
     right_module: other_n7_like_module,
-    leaf: distinct_left_leaf,
+    right_leaf: distinct_right_leaf,
   )
-  let population_named = relabel_second_leaf(rows: population, leaf: distinct_right_leaf)
-  let row = with_identities(r: real, rows: population_named)
+  let row = with_identities(r: real, rows: population)
   reading_is_typed_with_grounding(
     r: row,
-    authorities: all_authorities(rows: population_named, at_seq: real.seq, ctor: eval_diagnostic_constructor),
-    groundings: all_groundings(rows: population_named, at_seq: real.seq),
+    authorities: all_authorities(rows: population, at_seq: real.seq, ctor: eval_diagnostic_constructor),
+    groundings: all_groundings(rows: population, at_seq: real.seq),
   )
-    // AND THE CONTRAST IS THE LEAF, NOT THE COUNT: one record for a pair that shares it is what control 10
-    // refuses, so the two claims differ in the leaf and in nothing else the gate reads.
     && count_identities(rows: population) == 2
-    && count_identities(rows: population_named) == 2
-    && population_carries_declaration(rows: population, declaration: shared_leaf_declaration)
-    && !population_carries_declaration(rows: population_named, declaration: shared_leaf_declaration)
+    && count_declarations_named(rows: population, declaration: distinct_left_leaf) == 1
+    && count_declarations_named(rows: population, declaration: distinct_right_leaf) == 1
+    && !population_carries_declaration(rows: population, declaration: shared_leaf_declaration)
+    // THE CONTRAST WITH CONTROL 10, PINED: the shared-leaf population from that claim DOES carry the colliding
+    // leaf, twice, and this one never does.
+    && count_declarations_named(
+         rows: pair_of_refusers(
+           rows: real.identities,
+           left_module: n7_member_module,
+           left_leaf: shared_leaf_declaration,
+           right_module: other_n7_like_module,
+           right_leaf: shared_leaf_declaration,
+         ),
+         declaration: shared_leaf_declaration,
+       )
+       == 2
 }
 
 data other_n7_like_module: NonEmptyStr = "v2.test.claim.parse.expression_bodied_fn_decl_parse_sibling"
@@ -2792,14 +2813,15 @@ fn member_with_leaf(i: IdentityStanding, module: NonEmptyStr, declaration: NonEm
   }
 }
 
-// THE FIRST TWO MEASURED MEMBERS, REBUILT as two members in two different modules carrying one shared
-// declaration leaf. Their stage and verdict come from the measured row, so the fixture is a refusal past infer by
-// construction and not by assertion.
-fn shared_leaf_pair(
+// THE FIRST TWO MEASURED MEMBERS, REBUILT as two members in two given modules carrying the two given
+// declaration leaves, IN THE ORDER STATED: head is the left member. Their stage and verdict come from the
+// measured row, so a fixture built here is a refusal past infer by construction, not by assertion.
+fn pair_of_refusers(
   rows: List<IdentityStanding>,
   left_module: NonEmptyStr,
+  left_leaf: NonEmptyStr,
   right_module: NonEmptyStr,
-  leaf: NonEmptyStr,
+  right_leaf: NonEmptyStr,
 ) -> List<IdentityStanding> {
   match rows.first() {
     Absent => []
@@ -2808,25 +2830,28 @@ fn shared_leaf_pair(
       Present { value: b } => list_snoc_item(
         xs: list_snoc_item(
           xs: [],
-          item: member_with_leaf(i: b, module: right_module, declaration: leaf),
+          item: member_with_leaf(i: a, module: left_module, declaration: left_leaf),
         ),
-        item: member_with_leaf(i: a, module: left_module, declaration: leaf),
+        item: member_with_leaf(i: b, module: right_module, declaration: right_leaf),
       )
     }
   }
 }
 
-fn relabel_second_leaf(rows: List<IdentityStanding>, leaf: NonEmptyStr) -> List<IdentityStanding> {
-  match rows.first() {
-    Absent => []
-    Present { value: a } => match rows.skip(n: 1).first() {
-      Absent => rows
-      Present { value: b } => list_snoc_item(
-        xs: [ a ],
-        item: member_with_leaf(i: b, module: b.member_module, declaration: leaf),
-      )
-    }
-  }
+// CONTROL 10'S SHAPE: the same builder with ONE leaf on both members.
+fn shared_leaf_pair(
+  rows: List<IdentityStanding>,
+  left_module: NonEmptyStr,
+  right_module: NonEmptyStr,
+  leaf: NonEmptyStr,
+) -> List<IdentityStanding> {
+  pair_of_refusers(
+    rows: rows,
+    left_module: left_module,
+    left_leaf: leaf,
+    right_module: right_module,
+    right_leaf: leaf,
+  )
 }
 
 fn one_authority(
