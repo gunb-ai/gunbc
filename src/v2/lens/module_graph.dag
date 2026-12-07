@@ -1,7 +1,7 @@
 module v2.lens.module_graph
 
 import std.types { List, Map }
-import v2.compiler.normalized_tree { normalized_tree_imported_modules, normalized_tree_record_declarations, normalized_tree_resource_declarations }
+import v2.compiler.normalized_tree { normalized_tree_record_declarations, normalized_tree_resource_declarations }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
@@ -16,12 +16,8 @@ import std.optional {
 }
 import v2.std.diagnostic {
   Accepted,
-  DeclarationLocus,
   Diagnostic,
   ExternalContractUnknown,
-  NonEmptyDiagnostics,
-  diagnostics_singleton,
-  non_empty_diagnostics_append,
   Outcome,
   Rejected,
   Textual,
@@ -34,7 +30,6 @@ import v2.std.diagnostic {
 import v2.std.node { Node, Symbol, symbol_eq }
 import v2.std.qualified_name {
   QualifiedName,
-  qualified_name_from_dotted_string,
   qualified_name_to_dotted_string
 }
 import v2.std.symbol_index {
@@ -54,14 +49,10 @@ import v2.compiler.resolution_provenance {
 import v2.compiler.source_authority {
   SourceRef,
   SourceRootIngest,
-  SourceRootRef,
   source_ref_for_storage_path
 }
 import v2.cli.repository_layout { repository_tree_of_root_argument }
-import v2.compiler.source_authority_read {
-  source_ref_for_observed_storage_path,
-  source_root_ingest_from_source_refs,
-}
+import v2.compiler.source_authority_read { source_root_ingest_from_source_refs }
 import v2.compiler.symbol_index_fill { symbol_index_fill_module_root }
 import v2.extdeps.languages.dag {
   dag_language_model,
@@ -317,7 +308,7 @@ fn discovering_pool_root(path: String, pool_roots: List<String>) -> Optional<Str
 fn source_refs_from_declared_minted(
   declared: List<ModuleDeclarationFact>,
   pool_roots: List<String>,
-  mint: fn(String, SourceRootRef) -> SourceRef
+  mint: fn(String, v2.std.cross_tree.import_model.SourceRootRef) -> SourceRef
 ) -> Outcome<List<SourceRef>> {
   fold_list(
     xs: declared,
@@ -389,7 +380,7 @@ fn observed_source_refs_from_declared(
     declared: declared,
     pool_roots: pool_roots,
     mint: fn(path, source_root) {
-      source_ref_for_observed_storage_path(path: path, source_root: source_root)
+      v2.compiler.source_authority_read.source_ref_for_observed_storage_path(path: path, source_root: source_root)
     }
   )
 }
@@ -922,7 +913,7 @@ fn located_import_demands(
                   empty: no_module_names,
                   cons: fn(acc, item) {
                     fold_list(
-                      xs: normalized_tree_imported_modules(tree: item.tree),
+                      xs: v2.compiler.normalized_tree.normalized_tree_imported_modules(tree: item.tree),
                       empty: acc,
                       cons: fn(inner, target) {
                         list_snoc_item(
@@ -1025,7 +1016,7 @@ fn facts_of_module_names(
 fn unanswerable_demand_diagnostic(name: String) -> Diagnostic {
   Diagnostic {
     reason: ^reference_derived_closure_demand_unanswerable,
-    at: DeclarationLocus { declaration: qualified_name_from_dotted_string(dotted: name) },
+    at: v2.std.diagnostic.DeclarationLocus { declaration: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: name) },
     correction: Unavailable { reason: ExternalContractUnknown }
   }
 }
@@ -1033,7 +1024,7 @@ fn unanswerable_demand_diagnostic(name: String) -> Diagnostic {
 fn closure_load_refused_diagnostic(name: String) -> Diagnostic {
   Diagnostic {
     reason: ^reference_derived_closure_load_refused,
-    at: DeclarationLocus { declaration: qualified_name_from_dotted_string(dotted: name) },
+    at: v2.std.diagnostic.DeclarationLocus { declaration: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: name) },
     correction: Unavailable { reason: ExternalContractUnknown }
   }
 }
@@ -1045,11 +1036,11 @@ fn closure_demand_unanswerable(names: FreeMonoid<String>) -> Outcome<List<Module
       Rejected {
         diagnostics: fold_list(
           xs: rest,
-          empty: diagnostics_singleton(d: unanswerable_demand_diagnostic(name: first_name)),
+          empty: v2.std.diagnostic.diagnostics_singleton(d: unanswerable_demand_diagnostic(name: first_name)),
           cons: fn(acc, name) {
-            non_empty_diagnostics_append(
+            v2.std.diagnostic.non_empty_diagnostics_append(
               a: acc,
-              b: diagnostics_singleton(d: unanswerable_demand_diagnostic(name: name))
+              b: v2.std.diagnostic.diagnostics_singleton(d: unanswerable_demand_diagnostic(name: name))
             )
           }
         )
@@ -1081,7 +1072,7 @@ fn closure_refusal(
     Empty => outcome_rejected(d: unanswerable_demand_diagnostic(name: ""))
     Cons { head: first_diagnostic, tail: rest } =>
       Rejected {
-        diagnostics: NonEmptyDiagnostics { head: first_diagnostic, tail: rest }
+        diagnostics: v2.std.diagnostic.NonEmptyDiagnostics { head: first_diagnostic, tail: rest }
       }
   }
 }
