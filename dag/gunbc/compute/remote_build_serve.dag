@@ -362,9 +362,15 @@ fn remote_build_receipt_joined(document: String, join: RemoteBuildRealizationJoi
 }
 
 fn remote_build_serve_settled(instance: HostDashboardInstance, result: ProvideResult, join: RemoteBuildRealizationJoin) -> CliWireResponse {
-  let work_ending = remote_build_ending_of_provide(r: result)
-  match work_ending {
-    ServeServed => match remote_build_receipt_joined(document: provide_result_document(r: result), join: join) {
+  remote_build_serve_document_settled(instance: instance, ending: remote_build_ending_of_provide(r: result), document: provide_result_document(r: result), join: join)
+}
+
+// A SETTLED ANSWER, FROM ITS ENDING AND ITS DOCUMENT: a served document is joined with the realization and the serve
+// binary's identity; any other ending is answered with the document as it is. One provider result's document, or the
+// restricted compile route's claims document (gunbc.compute.restricted_compile_serve restricted_compile_claims_answer).
+fn remote_build_serve_document_settled(instance: HostDashboardInstance, ending: RemoteBuildServeEnding, document: String, join: RemoteBuildRealizationJoin) -> CliWireResponse {
+  match ending {
+    ServeServed => match remote_build_receipt_joined(document: document, join: join) {
       ReceiptRefused { cause } => remote_build_serve_answer(ending: ServeRequestRefused, text: concat("realization receipt: ", cause))
       ReceiptAugmented { document: joined } => remote_build_serve_identity_answer(
         ending: ServeServed,
@@ -372,7 +378,7 @@ fn remote_build_serve_settled(instance: HostDashboardInstance, result: ProvideRe
         identity: read_serve_binary_identity(serve_binary: instance.serve_binary as String),
       )
     }
-    _ => remote_build_serve_answer(ending: work_ending, text: provide_result_document(r: result))
+    _ => remote_build_serve_answer(ending: ending, text: document)
   }
 }
 // THE SERVING BINARY'S IDENTITY, read from the sidecar the converge step writes beside the binary.
