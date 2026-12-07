@@ -803,3 +803,41 @@ test fn a_generic_body_headed_by_its_parameter_refuses_by_name() -> Bool {
     )
     && refused_under_the_carriers_name(readings: generic_readings, carrier_decl: "Box")
 }
+
+// 15. A SHARED DECLARATION IS READ ONCE. Two fields of one carrier, both occurrences bound by the caller's
+// resolver to the SAME DeclarationRef. The path guard alone (the head at the REQUEST_CHANGES) walked both
+// occurrences into Entry and emitted it TWICE: under repeated sharing that is exponential path expansion, and
+// the reading list -- which the qualification judges item by item -- grows with the number of paths rather
+// than with the number of declarations. The sibling guard in v2.lens.reference_derived_residency_reading
+// declaration_already_read checks the emissions on identity as well as the path, so this is the falsifier for
+// the regression: one reading for the shared declaration, and the pair's own verdict does not depend on how
+// many fields pointed at it.
+test fn a_declaration_shared_by_two_fields_is_read_once() -> Bool {
+  let shared = bounded_entry_declaration()
+  let readings = readings_of(
+    decl_name: "Pair",
+    decl: two_entry_declaration(),
+    environment: v2.lens.reference_derived_residency_reading.declaration_environment([
+      entry(
+        holder: "Pair",
+        field: ^first,
+        module_path: "v2.lens.module_graph",
+        decl_name: "SharedEntry",
+        decl: shared,
+      ),
+      entry(
+        holder: "Pair",
+        field: ^second,
+        module_path: "v2.lens.module_graph",
+        decl_name: "SharedEntry",
+        decl: shared,
+      ),
+    ]),
+  )
+  // TWO readings, not three: the pair, and the shared declaration ONCE. named_reading_satisfies asserts
+  // exactly-one match itself, so a second SharedEntry reading fails this claim rather than passing it.
+  (count_of(readings: readings) == 2)
+    && named_reading_satisfies(decl_name: "SharedEntry", readings: readings, p: is_recognised)
+    && named_reading_satisfies(decl_name: "Pair", readings: readings, p: is_recognised)
+    && qualified_at_both_boundaries(readings: readings)
+}

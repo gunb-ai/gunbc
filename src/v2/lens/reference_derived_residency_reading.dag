@@ -595,11 +595,31 @@ fn readable_declaration(carrier: DeclarationRef, decl: Node) -> ReadableDeclarat
   ReadableDeclaration { carrier: carrier, decl: decl }
 }
 
-// THE TRANSITIVE CLOSURE, ON IDENTITY. `entered` carries the DeclarationRefs already stepped into on this
-// path, so a self-referential or mutually-recursive pair of carriers terminates: each step enters a ref that
-// was not entered before, from a finite set of bindings, and an already-entered ref contributes nothing
-// further -- its contributions were folded in when it was first entered. It is a ref list, not a spelling
-// list, so two homonymous declarations are two entries and neither can stand in for the other.
+fn carrier_of(readable: ReadableDeclaration) -> DeclarationRef {
+  readable.carrier
+}
+
+// THE ONE DEDUPE PREDICATE, ON IDENTITY. Two guards, because they stop two different things, and the
+// head before this one lost the second while fixing the first.
+// `entered` is the PATH guard: it stops a self-referential or mutually-recursive pair of carriers from
+// descending forever. `emitted` is the SIBLING guard: the same declaration can be reached twice from one
+// carrier through two different field occurrences (`type Pair { first: Entry, second: Entry }` with both
+// occurrences bound to the same Entry), and a path-only guard walks it twice, emits two readings for it,
+// and expands exponentially under repeated sharing. Both are checked before anything is appended or
+// descended, so one declaration contributes exactly one reading and one descent however many occurrences
+// name it. Both lists are DeclarationRef lists, never spelling lists: two homonymous declarations are two
+// entries, and neither can stand in for the other.
+fn declaration_already_read(
+  target: DeclarationRef,
+  entered: List<DeclarationRef>,
+  emitted: List<ReadableDeclaration>
+) -> Bool {
+  std.decl_ref.declaration_ref_in_list(target: target, refs: entered)
+    || std.decl_ref.declaration_ref_in_list(target: target, refs: std.algebra.list_map(xs: emitted, f: carrier_of))
+}
+
+// THE TRANSITIVE CLOSURE, ON IDENTITY: one reading and one descent per reached DeclarationRef, however
+// many occurrences name it and however the carriers reference each other. See declaration_already_read.
 fn reached_readable(
   seed: List<ReadableDeclaration>,
   environment: DeclarationEnvironment,
@@ -612,7 +632,7 @@ fn reached_readable(
         match binding_for(environment: environment, occurrence: occurrence) {
           Absent => acc
           Present { value: b } =>
-            if std.decl_ref.declaration_ref_in_list(target: b.declaration, refs: entered) {
+            if declaration_already_read(target: b.declaration, entered: entered, emitted: acc) {
               acc
             } else {
               let child = readable_declaration(carrier: b.declaration, decl: b.decl)
