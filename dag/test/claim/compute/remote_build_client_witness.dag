@@ -45,7 +45,7 @@ import gunbc.compute.remote_build {
 }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
 import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, remote_build_raw_payload_words, RestrictedCompileShape, RestrictedShapeRefused }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3, operator_host_srv14 }
 import gunbc.compute.test_run {
   snapshot_commit_tree_args, compute_snapshot_author_name, compute_snapshot_author_email,
 }
@@ -919,8 +919,9 @@ fn w_client_offers(r: RemoteBuildRequest, host: HostIdentity) -> Bool {
 }
 
 // GREEN: the one-entry compile over shared-os is offered to the restricted host, and its door serves it. RED: a
-// claims request and a dedicated-kernel compile are not offered there, and its door would refuse both. A host on the
-// shared route is offered all three, since its route serves every request this contract can say.
+// claims request and a dedicated-kernel compile are not offered there, and its door would refuse both. A host off
+// the restricted row is offered all three, since its route serves every request this contract can say: srv1, a
+// shared-route candidate, since every rostered host is now on the restricted row.
 test fn a_restricted_host_is_offered_exactly_what_its_door_serves() -> Bool {
   match w_route_request(op_claims: false, dedicated: false) {
     Absent => false
@@ -930,16 +931,16 @@ test fn a_restricted_host_is_offered_exactly_what_its_door_serves() -> Bool {
         Absent => false
         Present { value: dedicated } =>
           remote_build_host_is_restricted_compile(host: operator_host_srv14)
-            && !remote_build_host_is_restricted_compile(host: operator_host_srv3)
+            && !remote_build_host_is_restricted_compile(host: operator_host_srv1)
             && w_client_offers(r: compile, host: operator_host_srv14) && w_door_serves(r: compile)
             && !w_client_offers(r: claims, host: operator_host_srv14) && !w_door_serves(r: claims)
             && !w_client_offers(r: dedicated, host: operator_host_srv14) && !w_door_serves(r: dedicated)
-            && w_client_offers(r: claims, host: operator_host_srv3)
-            && w_client_offers(r: dedicated, host: operator_host_srv3)
+            && w_client_offers(r: claims, host: operator_host_srv1)
+            && w_client_offers(r: dedicated, host: operator_host_srv1)
             // A compile whose source goes through a GitHub ref is not the bundle request the door serves.
             && match w_request(handler: SourceThroughGithubRef) {
                  Absent => false
-                 Present { value: github } => !w_client_offers(r: github, host: operator_host_srv14) && w_client_offers(r: github, host: operator_host_srv3)
+                 Present { value: github } => !w_client_offers(r: github, host: operator_host_srv14) && w_client_offers(r: github, host: operator_host_srv1)
                }
       }
     }
