@@ -410,7 +410,21 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
         ParsedExpectation::Refusal { rendered_path, .. }
         | ParsedExpectation::UnnamedRefusal { rendered_path } => Some(rendered_path.as_str()),
     };
-    let readout = match compile_fixture_check_readout(&source, FIXTURE_SOURCE_PATH, read_path) {
+    // PROBE (red-control/adhoc-efc7037e-b8d, node emit-check-fixtures-are-compiled-by-the-test-
+    // runner): the compile is still performed, but its RESULT IS DISCARDED and replaced by a clean
+    // compile whose emitted file is empty. Everything the rows assert is then decided by something
+    // other than the compiler under test -- which is exactly the failure this item exists to make
+    // impossible, so every row that held at the head must go did-not-hold here.
+    let readout =
+        compile_fixture_check_readout(&source, FIXTURE_SOURCE_PATH, read_path).map(|_| {
+            FixtureCheckReadout::Compiled {
+                files: read_path
+                    .into_iter()
+                    .map(|path| (path.to_string(), String::new()))
+                    .collect(),
+            }
+        });
+    let readout = match readout {
         Ok(readout) => readout,
         Err(refusal) => {
             return CheckVerdict::Refused(FixtureCheckRefusal::CompileRefused {
