@@ -8,7 +8,13 @@ import std.optional { Optional, Present, Absent }
 import std.removal_tombstone { RemovalTombstone, RemovalVerdict, RemovalHolds, RemovedModuleStillExists, RemovedModuleUnobservable, RemovalCommitDoesNotResolve, RemovalCommitUnobservable, ModuleObservation, ModulePresent, ModuleAbsent, ModuleUnobservable, CommitObservation, CommitResolves, CommitDoesNotResolve, CommitUnobservable, removal_tombstone_verdict }
 import v2.lens.module_impact_query { ModuleIdentity }
 import gunbc.source_layout { layout_module_storage_path }
-import v2.lens.module_graph { ModuleDeclarationFact, module_declaration_facts_live }
+import v2.lens.module_graph {
+  ModuleDeclarationReading,
+  ModuleDeclarationNotThere,
+  ModuleDeclarationRead,
+  ModuleDeclarationUnreadable,
+  module_declaration_reading,
+}
 import gunbc.compile_census_probe { total_blocking_census, census_delta_verdict, CensusHeld, CensusDisagreed, CensusUnobserved }
 import gunbc.rung_drop { rung_drop_population, RungDrop, RungDropStanding, Standing, Retired, Superseded, Dissolved, TypedDeclaration, EndedTypedDeclaration, RetiredTypedDeclaration, NotYetCounted, MembersNeverEnumeratedBeforeRetirement, rung_drop_population_at_retirement, rung_drop_population_label, rung_drop_declaration_message, RungDropPopulation, Enumerated, DeletedWithoutReplacement }
 import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
@@ -261,23 +267,31 @@ fn fixture_tombstone() -> RemovalTombstone {
   tombstone_over(modules: FreeSemigroup { head: ModuleIdentity { name: "fixture.gone" }, tail: [] })
 }
 
-fn module_looked_up(name: String, modules: List<ModuleDeclarationFact>) -> ModuleObservation {
+// THE OBSERVER ASKS THE TREE ABOUT ONE MODULE, BY NAME (the keyed route:
+// v2.lens.module_graph module_declaration_reading, which reads the one file the name derives through
+// the compiler's front end). It used to take the whole host corpus census and search it for the path the
+// layout derives -- a whole-pool read standing behind a question about one named module, deleted with
+// gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated.
+//
+// The three keyed answers keep this witness's own three verdicts, including the one that makes it honest:
+// an UNREADABLE module is ModuleUnobservable -- a typed verdict that never Holds -- and NOT ModuleAbsent,
+// so a read that failed cannot let a tombstone stand over a module the observer could not see. The
+// name-to-path law is still CHECKED rather than assumed: the reading carries the path the layout derived,
+// and a fact whose path disagrees with the derived path is ModuleAbsent, exactly as the census search
+// refused a fact that did not match it.
+fn module_looked_up(name: String, reading: ModuleDeclarationReading) -> ModuleObservation {
   match layout_module_storage_path(module: name) {
     Absent => ModuleUnobservable
-    Present { value: path } => if length(xs: modules) == 0 {
-      ModuleUnobservable
-    } else if length(xs: filter(modules, m => m.path == path)) > 0 {
-      ModulePresent
-    } else {
-      ModuleAbsent
+    Present { value: path } => match reading {
+      ModuleDeclarationRead { fact: f } => if f.path == path { ModulePresent } else { ModuleAbsent }
+      ModuleDeclarationNotThere { module_name: _, cause: _ } => ModuleAbsent
+      ModuleDeclarationUnreadable { module_name: _, cause: _ } => ModuleUnobservable
     }
   }
 }
 
-data tombstone_pool_roots: List<String> = ["dag", "src/v2"]
-
 fn tree_module_observer(m: ModuleIdentity) -> ModuleObservation {
-  module_looked_up(name: m.name, modules: module_declaration_facts_live(pool_roots: tombstone_pool_roots))
+  module_looked_up(name: m.name, reading: module_declaration_reading(module_name: m.name))
 }
 
 fn commit_not_observable(c: CommitSha) -> CommitObservation { CommitUnobservable }
