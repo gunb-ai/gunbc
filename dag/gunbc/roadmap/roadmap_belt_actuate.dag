@@ -6063,8 +6063,10 @@ fn attempt_process_for_node(
         pane.session_name == session_name)
       match matched.first() {
         Absent => {
-          // The currently-held worker is the highest ordinal this attempt holds (a resume replaces the base
-          // worker as the live one). Observing only the first placement would read a running resumed worker
+          // The currently-held worker is the highest ordinal this attempt holds that is not proven never
+          // started (a resume that may have started its unit replaces the base worker as the live one; one
+          // whose slot closed with no placement record replaced nothing -- session_current_worker_ordinal).
+          // Observing only the first placement would read a running resumed worker
           // as no-process and let the continuation launch a duplicate beside it -- the same miss the terminal
           // fold closes, on the process channel. When the census cannot be read there is NO safe name to
           // observe: fall to WorkerProcessUnobserved, never to the base unit, so the continuation refuses
