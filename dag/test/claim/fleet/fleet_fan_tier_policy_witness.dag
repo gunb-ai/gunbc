@@ -11,8 +11,10 @@ module test.claim.fleet.fleet_fan_tier_policy_witness
 //   - a fan priced by a vendor table the lab work found running low (Noctua), or a cooler fan priced as the
 //     vendor's nearest published point instead of the band its speed falls in;
 //   - a duty above the first breach admitted;
-//   - a clock cap answered when even the lowest clock is too hot, or the bound and expected laws collapsed;
-//   - an unread fan group answered with a default duty, or written into a program;
+//   - a clock cap selected on the bound law instead of the expected one, answered when even the lowest clock is
+//     too hot, or a heat anchored on design power where a sustained figure is published;
+//   - an unnamed fan group left unpriced instead of priced as generic fans, or a group with no ceiling answered
+//     with a default duty;
 //   - the SoC backstop borrowing the M128-30's limits for a processor that has none;
 //   - an observed reading compared against a site-wide duty that no longer exists.
 // The expected figures are worked by hand beside each claim from the cited inputs.
@@ -20,7 +22,7 @@ module test.claim.fleet.fleet_fan_tier_policy_witness
 import std.types { Bool, Int, List, NonEmptyStr }
 import std.nat { Nat }
 import std.optional { Absent, Present }
-import std.measure { celsius, celsius_count, hertz_count, percent, percent_count, rpm, rpm_count, second, watt_count }
+import std.measure { celsius, celsius_count, hertz_count, millikelvin_per_watt_count, percent, percent_count, rpm, rpm_count, second, watt_count }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.units.iec_61672 { AWeightedLevelDifference, dba_tenths, tenths_dba }
 import extdeps.fans.dynatron { dynatron_df126025bu_pwmh_catalog }
@@ -72,7 +74,7 @@ import product.fan_policy_standing {
 import product.fan_tach { FanTachEndpointIdentity }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import gunbc.fleet.fleet_acoustic_intent { operator_site_tier_scale }
-import gunbc.fleet.fleet_cpu_heat_rejection { CoolerNotRated, ProcessorUnread }
+import gunbc.fleet.fleet_cpu_heat_rejection { CoolerNotRated, ProcessorUnread, fleet_cpu_heat_rejection_target }
 import gunbc.fleet.fleet_host_identity {
   operator_host_6ce85c,
   operator_host_mtcollins1,
@@ -103,6 +105,8 @@ import gunbc.fleet.fleet_fan_tier_policy {
   group_share_reduction_tenths,
   host_fan_group_duties,
   host_fan_tier_policy,
+  host_selected_clock_cap,
+  residence_against,
   residence_duty_verdict,
   speed_at_duty,
   catalog_duty_speed_points,
@@ -188,13 +192,14 @@ test fn w_the_w1_fan_at_22_percent_is_priced_by_its_tip_speed_band() -> Bool {
 
 // ── the cooler's inverse law ─────────────────────────────────────────────────────────────────────────
 
-// W1 rated-power law: R(n) = 260 x 11000 / n mK/W. At 2507 rpm, ceil(2,860,000 / 2507) = 1141 mK/W, so a 50 K
-// rise carries floor(50,000 / 1141) = 43 W. A target with no rise has no answer.
-test fn w_the_w1_carries_43_watts_at_2507_rpm_and_nothing_without_a_rise() -> Bool {
+// W1 rated-power law: R(n) = 260 x 11000 / n mK/W. At 2507 rpm, ceil(2,860,000 / 2507) = 1141 mK/W, so the
+// fleet's 55 K rise (30 C inlet, 85 C held) carries floor(55,000 / 1141) = 48 W. The first cut's 35 C inlet
+// carried 43. A target with no rise has no answer.
+test fn w_the_w1_carries_48_watts_at_2507_rpm_and_nothing_without_a_rise() -> Bool {
   match law_from_rated_power(cooler: dynatron_w1_catalog, fan: dynatron_df126025bu_pwmh_catalog) {
     CoolerLawEstablished { law } =>
-      match heat_carried_at_fan_speed(law: law, speed: rpm(2507), target: HeatRejectionTarget { inlet: celsius(count: 35), held_at: celsius(count: 85) }) {
-        HeatCarried { power: p, resistance: _, speed: _ } => watt_count(w: p) == 43
+      match heat_carried_at_fan_speed(law: law, speed: rpm(2507), target: fleet_cpu_heat_rejection_target) {
+        HeatCarried { power: p, resistance: r, speed: _ } => watt_count(w: p) == 48 && millikelvin_per_watt_count(r: r) == 1141
         _ => false
       } && match heat_carried_at_fan_speed(law: law, speed: rpm(2507), target: HeatRejectionTarget { inlet: celsius(count: 85), held_at: celsius(count: 85) }) {
         HeatCarriedTargetAllowsNoRise { inlet: _, held_at: _ } => true
@@ -221,9 +226,12 @@ test fn w_each_group_spends_its_equal_share_of_the_site_budget() -> Bool {
 // the last duty before the first breach. Chassis: three 80 mm P8 must stay within the 6 m/s band (three at 15.6
 // sum to 20.5); 6 m/s at 80 mm is 1432 rpm, and the P8's (5 %, 200) - (100 %, 3000) line passes it just above 46 %.
 // The machine sums to 28.0 (+) 20.5 = 28.8 at 1 m.
-// The cap: the W1 carries 43 W at 22 %. The M128-30 (250 W, 3000 MHz) at its 1000 MHz floor is bounded at
-// 250 x (0.30 + 0.70/3) = 134 W and expected at 250 x (0.15 + 0.85/27) = 46 W, both over 43, so both laws refuse.
-test fn w_srv3_holds_tier_two_at_22_and_46_percent_and_refuses_a_cap() -> Bool {
+// The cap: the W1 carries 48 W at 22 %. The M128-30's heat is anchored on its 183 W rated usage power (not the
+// 250 W design power). SELECTED, on the expected law: 1500 MHz is 183 x (0.15 + 0.85 x 0.125) = 46.9 -> 47 W,
+// within 48; 1600 MHz is 183 x (0.15 + 0.85 x 0.1517) = 51.0 -> 52 W, over. EVIDENCE, on the bound law: even
+// the 1000 MHz floor is 183 x (0.30 + 0.70/3) = 97.6 -> 98 W, so the bound refuses. A selection made on the bound
+// law, or a heat anchored on 250 W (expected 64 W at 1500, 46 W at the floor), reds here.
+test fn w_srv3_holds_tier_two_at_22_and_46_percent_and_selects_1500_megahertz() -> Bool {
   match host_fan_tier_policy(host: operator_host_srv3) {
     Absent => false
     Present { value: p } =>
@@ -235,13 +243,15 @@ test fn w_srv3_holds_tier_two_at_22_and_46_percent_and_refuses_a_cap() -> Bool {
         && match p.chassis { FanGroupDutyCeiling { duty: d, level: l, budget: _ } => percent_count(p: d) == 46 && dba_tenths(level: l) == 205  _ => false }
         && match p.host_level { Present { value: l } => dba_tenths(level: l) == 288  Absent => false }
         && match p.clock_cap {
-          CpuClockCapDerived { duty: _, carried: c, bound: b, expected: x } =>
-            watt_count(w: c) == 43
-              && match b { TierTwoUnreachableUnderLaw { minimum_clock: m, power_at_minimum: w } => hertz_count(h: m) == 1000000000 && watt_count(w: w) == 134  _ => false }
-              && match x { TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: w } => watt_count(w: w) == 46  _ => false }
+          CpuClockCapDerived { duty: _, carried: c, selected: x, bound_evidence: b } =>
+            watt_count(w: c) == 48
+              && match x { ClockFitsUnderLaw { clock: f, power: w } => hertz_count(h: f) == 1500000000 && watt_count(w: w) == 47  _ => false }
+              && match b { TierTwoUnreachableUnderLaw { minimum_clock: m, power_at_minimum: w } => hertz_count(h: m) == 1000000000 && watt_count(w: w) == 98  _ => false }
           _ => false
         }
-  }
+  } && match host_selected_clock_cap(host: operator_host_srv3) { Present { value: f } => hertz_count(h: f) == 1500000000  Absent => false }
+    // srv1 keeps the operator's 2.0 GHz ruling: its cooler is unrated, so the policy selects nothing for it.
+    && match host_selected_clock_cap(host: operator_host_srv1) { Absent => true  Present { value: _ } => false }
 }
 
 // srv1 (NH-D9, two NF-A9 HS-PWM; RSV-R4000U stock fans): the noise ceilings are derived -- the NF-A9s priced by
@@ -259,22 +269,24 @@ test fn w_srv1_derives_its_duties_and_refuses_a_cap_on_the_unrated_cooler() -> B
   }
 }
 
-// butch (W1, Q80-30, chassis fans unread): the CPU group still has its ceiling and a cap -- the expected law fits
-// at the 1500 MHz step (42 W within the W1's 43) while the bound refuses -- but the host has no duties for a
-// controller, and its program is not generated.
-test fn w_butch_unread_chassis_withholds_its_program_but_not_its_cap() -> Bool {
+// butch (W1, Q80-30, chassis fans unnamed): the chassis is priced as three generic 120 mm fans on the assumed
+// (30 %, 360) - (100 %, 1200) line, so it gets a ceiling and the host gets duties and a program. Three at 79 %
+// (1032 rpm, 6.5 m/s at 120 mm) sum to 20.5 within 28.9; 80 % breaches. The Q80-30 has no usage row, so its 161 W
+// design power is the heat: 1600 MHz is 161 x (0.15 + 0.85 x 0.1517) = 44.9 -> 45 W within the W1's 48; 1700 is
+// 50 W, over. The bound refuses at the floor (86 W).
+test fn w_butch_generic_chassis_gets_duties_a_program_and_a_1600_megahertz_cap() -> Bool {
   match host_fan_tier_policy(host: operator_host_srv14) {
     Absent => false
     Present { value: p } =>
-      match p.chassis { FanGroupMembersNotRead { read_obligation: _ } => true  _ => false }
+      match p.chassis { FanGroupDutyCeiling { duty: d, level: l, budget: _ } => percent_count(p: d) == 79 && dba_tenths(level: l) == 205  _ => false }
         && match p.clock_cap {
-          CpuClockCapDerived { duty: _, carried: _, bound: b, expected: x } =>
-            match b { TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: _ } => true  _ => false }
-              && match x { ClockFitsUnderLaw { clock: c, power: w } => hertz_count(h: c) == 1500000000 && watt_count(w: w) == 42  _ => false }
+          CpuClockCapDerived { duty: _, carried: _, selected: x, bound_evidence: b } =>
+            match b { TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: w } => watt_count(w: w) == 86  _ => false }
+              && match x { ClockFitsUnderLaw { clock: c, power: w } => hertz_count(h: c) == 1600000000 && watt_count(w: w) == 45  _ => false }
           _ => false
         }
-  } && match host_fan_group_duties(host: operator_host_srv14) { Absent => true  Present { value: _ } => false }
-    && match fan_host_program(host: butch_fan_host) { Absent => true  Present { value: _ } => false }
+  } && match host_fan_group_duties(host: operator_host_srv14) { Present { value: _ } => true  Absent => false }
+    && match fan_host_program(host: butch_fan_host) { Present { value: json } => json.contains("\"setpoint\": 79")  Absent => false }
 }
 
 // bobo's processor has never been read: no cap, by the processor's own arm.
@@ -286,10 +298,12 @@ test fn w_bobo_refuses_a_cap_on_its_unread_processor() -> Bool {
 }
 
 // dan (EPYC 7702P, A26 or A38; three P12 Pro Reverse on FANB beside a passive T10): the CPU ceiling is the lower of
-// the two candidates', the A38's DF126025BU at 22 %; the heat carried is the lesser candidate's, 100 W; the 7702P's
-// 1500 MHz floor is expected to draw 102 W, so even the expected law refuses -- by two watts. The chassis group is
-// priced on the forward P12 Pro's lab curve and carries the passive card.
-test fn w_dan_takes_the_worse_candidate_and_refuses_a_cap_by_two_watts() -> Bool {
+// the two candidates', the A38's DF126025BU at 22 %; the heat carried is the lesser candidate's, 110 W over the
+// 55 K rise (it was 100 W over the first cut's 50 K). The 7702P has no usage row (AMD's TDP is sustained), so its
+// 200 W design power is the heat, and its 1500 MHz floor is expected at 102 W -- within 110, so the selection is
+// the floor; the bound (165 W at the floor) refuses. The chassis group is priced on the forward P12 Pro's lab
+// curve and carries the passive card.
+test fn w_dan_takes_the_worse_candidate_and_selects_its_1500_megahertz_floor() -> Bool {
   match host_fan_tier_policy(host: operator_host_6ce85c) {
     Absent => false
     Present { value: p } =>
@@ -297,9 +311,10 @@ test fn w_dan_takes_the_worse_candidate_and_refuses_a_cap_by_two_watts() -> Bool
         && match p.chassis { FanGroupDutyCeiling { duty: d, level: _, budget: _ } => percent_count(p: d) == 43  _ => false }
         && match p.accelerators { PassiveAcceleratorsInZone { cards: _ } => true  _ => false }
         && match p.clock_cap {
-          CpuClockCapDerived { duty: _, carried: c, bound: _, expected: x } =>
-            watt_count(w: c) == 100
-              && match x { TierTwoUnreachableUnderLaw { minimum_clock: m, power_at_minimum: w } => hertz_count(h: m) == 1500000000 && watt_count(w: w) == 102  _ => false }
+          CpuClockCapDerived { duty: _, carried: c, selected: x, bound_evidence: b } =>
+            watt_count(w: c) == 110
+              && match x { ClockFitsUnderLaw { clock: f, power: w } => hertz_count(h: f) == 1500000000 && watt_count(w: w) == 102  _ => false }
+              && match b { TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: w } => watt_count(w: w) == 165  _ => false }
           _ => false
         }
   }
@@ -351,7 +366,8 @@ fn witness_standing_at(host: HostIdentity, header: NonEmptyStr, duty: Nat) -> Fa
 }
 
 // A 40 % reading is over srv3's CPU ceiling (22) and within its chassis ceiling (46): the header decides which.
-// An unknown header, butch's unread chassis group and an excluded host each answer their own arm.
+// An unknown header, a group with no ceiling and an excluded host each answer their own arm. butch's chassis
+// header, once unread, now answers against its generic fans' 79 %.
 test fn w_an_observed_duty_is_held_to_its_own_group_ceiling() -> Bool {
   match residence_duty_verdict(host: operator_host_srv3, header: "FAN1", standing: witness_standing_at(host: operator_host_srv3, header: "FAN1", duty: 40)) {
     ResidenceAgainstGroupCeiling { group: CpuCoolerFans, verdict: FanDutySteadyCurveOverCeiling { duty: _, ceiling: c } } => percent_count(p: c) == 22
@@ -363,6 +379,9 @@ test fn w_an_observed_duty_is_held_to_its_own_group_ceiling() -> Bool {
     ResidenceHeaderUnattributed { header: _ } => true
     _ => false
   } && match residence_duty_verdict(host: operator_host_srv14, header: "FAN2", standing: witness_standing_at(host: operator_host_srv14, header: "FAN2", duty: 40)) {
+    ResidenceAgainstGroupCeiling { group: ChassisFans, verdict: FanDutyWithinCeiling { duty: _, ceiling: c } } => percent_count(p: c) == 79
+    _ => false
+  } && match residence_against(group: ChassisFans, ceiling: FanGroupMembersNotRead { read_obligation: "supplied" }, standing: witness_standing_at(host: operator_host_srv3, header: "FAN3", duty: 40)) {
     ResidenceGroupCeilingUnresolved { group: ChassisFans } => true
     _ => false
   } && match residence_duty_verdict(host: operator_host_mtcollins1, header: "FAN1", standing: witness_standing_at(host: operator_host_mtcollins1, header: "FAN1", duty: 40)) {
