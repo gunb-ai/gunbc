@@ -454,9 +454,7 @@ pub fn v1_map_key_propagate_round(
                         source_indices.clone(),
                         crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
                             type_decl_items.clone(),
-                            type_name.clone(),
                             item.clone(),
-                            source_indices.clone(),
                         ),
                     )
                     .iter()
@@ -2224,9 +2222,7 @@ pub fn v1_field_type_expr_ord_propagated_for_param(
                 source_indices.clone(),
                 crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
                     type_decl_items.clone(),
-                    identity.clone(),
                     decl.clone(),
-                    source_indices.clone(),
                 ),
             ),
             source_indices.clone(),
@@ -4240,9 +4236,7 @@ pub fn v1_clone_bound_round_for_item(
                 source_indices.clone(),
                 crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
                     type_decl_items.clone(),
-                    type_name.clone(),
                     item.clone(),
-                    source_indices.clone(),
                 ),
             ) {
                 v1_clone_bound_round_add(acc.clone(), type_name.clone(), param_name.clone())
@@ -4391,9 +4385,7 @@ pub fn v1_clone_bounded_type_params(
                     source_indices.clone(),
                     crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
                         type_decl_items.clone(),
-                        type_name.clone(),
                         item.clone(),
-                        source_indices.clone(),
                     ),
                 ),
                 std::option::Option::None => acc.clone(),
@@ -4469,9 +4461,7 @@ pub fn v1_clone_impl_required_type_params(
                     source_indices.clone(),
                     crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
                         type_decl_items.clone(),
-                        type_name.clone(),
                         item.clone(),
-                        source_indices.clone(),
                     ),
                 ),
                 std::option::Option::None => acc.clone(),
@@ -4559,13 +4549,10 @@ pub fn v1_item_wf_propagated_clone_bounded_param_names(
 ) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for g in v1_item_clone_bounded_param_names(
-            item_identity.clone(),
-            generic_param_names,
-            bounds.clone(),
-        )
-        .iter()
-        .cloned()
+        for g in
+            v1_item_clone_bounded_param_names(item_identity, generic_param_names, bounds.clone())
+                .iter()
+                .cloned()
         {
             if v1_item_param_wf_needs_clone(
                 g.clone(),
@@ -4575,9 +4562,7 @@ pub fn v1_item_wf_propagated_clone_bounded_param_names(
                 source_indices.clone(),
                 crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
                     type_decl_items.clone(),
-                    item_identity.clone(),
                     item.clone(),
-                    source_indices.clone(),
                 ),
             ) {
                 __result.push(g);
@@ -4719,9 +4704,7 @@ pub fn v1_map_key_bounded_type_params(
                     source_indices.clone(),
                     crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
                         type_decl_items.clone(),
-                        type_name.clone(),
                         item.clone(),
-                        source_indices.clone(),
                     ),
                 ),
                 std::option::Option::None => acc.clone(),

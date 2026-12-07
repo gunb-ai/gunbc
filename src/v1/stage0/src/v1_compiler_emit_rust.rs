@@ -7307,9 +7307,7 @@ pub fn v1_map_key_seed_type_exprs(
                                 source_indices.clone(),
                                 crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
                                     type_decl_items.clone(),
-                                    type_name.clone(),
                                     item.clone(),
-                                    source_indices.clone(),
                                 ),
                             )
                         }
@@ -17837,9 +17835,7 @@ pub fn emit_item_clone_bound_refusal(
                     source_indices.clone(),
                     crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
                         emit_info.type_decl_items.clone(),
-                        item_name.clone(),
                         item.clone(),
-                        source_indices.clone(),
                     ),
                 ),
                 emit_info.type_decl_items.clone(),
@@ -17864,9 +17860,7 @@ pub fn emit_item_clone_bound_refusal(
                         source_indices.clone(),
                         crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
                             emit_info.type_decl_items.clone(),
-                            item_name.clone(),
                             item.clone(),
-                            source_indices.clone(),
                         ),
                     );
                     if (head.clone() == "".to_string()) {

@@ -891,13 +891,8 @@ pub fn type_decl_identity_of_declaration(
     }
 }
 
-pub fn type_decl_declaring_module(
-    index: Rc<TypeDeclIndex>,
-    name: String,
-    item: Rc<Node>,
-    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
-) -> String {
-    match type_decl_identity_of_declaration(index.clone(), item) {
+pub fn type_decl_declaring_module(index: Rc<TypeDeclIndex>, item: Rc<Node>) -> String {
+    match type_decl_identity_of_declaration(index, item) {
         Some(identity) => {
             let segments = Rc::new(
                 identity
@@ -916,19 +911,7 @@ pub fn type_decl_declaring_module(
                 .join(&".".to_string())
             }
         }
-        std::option::Option::None => match v1_rt::map_get(
-            &index.leaf_owners.clone(),
-            crate::v1_std_core::qualified_last_segment(name),
-        )
-        .as_deref()
-        .cloned()
-        {
-            Some(LeafOwner::SingleOwner {
-                module: owner_module,
-                ..
-            }) => owner_module.clone(),
-            _ => "".to_string(),
-        },
+        std::option::Option::None => "".to_string(),
     }
 }
 
