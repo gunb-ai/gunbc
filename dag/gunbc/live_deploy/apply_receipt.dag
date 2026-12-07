@@ -6,7 +6,7 @@ import std.algebra { trim, length }
 import std.optional { Optional, Present, Absent }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import std.content_hash { content_hash_atom, content_hash_tagged_structural }
-import extdeps.languages.json.emit { JsonValue, JsonArray, JsonString, json_kv, json_string, json_object, json_array, serialize_json }
+import extdeps.languages.json.emit { JsonValue, JsonArray, JsonString, JsonBool, JsonNumber, json_kv, json_string, json_bool, json_int, json_object, json_array, serialize_json }
 import extdeps.languages.json.parse {
   parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
   json_object_unique_member,
@@ -27,6 +27,16 @@ import gunbc.actions_run_binding {
   actions_variable_read,
   actions_variable_trimmed,
   ActionsVariablePresent, ActionsVariableAbsent,
+}
+import gunbc.running_release_identity {
+  RunningReleaseIdentified, RunningReleaseUnidentified,
+  observe_running_release_identity,
+}
+import gunbc.roadmap.roadmap_site_surface_types {
+  HealthzEffectiveRead, HealthzBodyRead, HealthzAnsweredUnhealthy, HealthzProbeRefused,
+}
+import gunbc.live_deploy.service_ready {
+  live_deploy_service_ready_poll_max_attempts,
 }
 
 // THE DASHBOARD TRANSACTION'S TYPED RECEIPT. gunbc.live_deploy.apply live_deploy_apply_prod_role_wet
@@ -886,6 +896,306 @@ fn assert_dashboard_deploy_receipts() -> ProcessExit {
   match verdict {
     AssertAdmitted { kind, name } => ExitSuccess
     _ => exit_failure(reason: dashboard_receipt_assert_verdict_text(verdict: verdict))
+  }
+}
+
+
+// ═════════════════════ LOST-RUNNER DEPLOY RECONCILIATION (deploy-reconcile-lost-runner-receipt) ═════════════════════
+// THE FRONTIER OPENED BY deploy-apply-deadline-covers-cold-start, given a home with a trigger.
+//
+// THE ASYMMETRY THIS SECTION HONOURS. When the runner SURVIVES, the deploy job's own always()
+// receipt assertion (fleet_converge_dashboard_receipt_assert_step) runs and reports the absent
+// document as AssertZeroReceipts -- an inside observer already holds the verdict. When the runner is
+// LOST, NO step of that job runs at all: no document and no verdict exist inside it, and an absent
+// document carries NO information about the target. The two cases both present as "an empty receipt
+// directory plus a non-success conclusion," so they cannot be told apart from the receipt directory
+// alone -- the discriminator is whether the JOB RECORD shows the post steps ran. The trigger below
+// reads that; it never reads a cause from the absence, and it never re-issues the deploy to find out
+// (DESIGN, the Google worked example: OutcomeUnknown resolves only by later observation, never by
+// re-issuing the mutation).
+//
+// THE OUTCOME IS NEVER FABRICATED, THE OBSERVATION NEVER INVENTS A CAUSE. For the lost-runner case
+// the ONLY durable fact available is an observation made OUTSIDE the deploy job of what the target
+// SERVES -- the revision healthz reports -- which establishes that the target subsequently served
+// that revision WITHOUT saying whether the interrupted attempt's own apply succeeded (that stays
+// UNKNOWN, exactly as run 45322329169 left it). The observation type and its record therefore carry
+// the observed revision, whether healthz answered, and the poll count -- and NO cause field. A record
+// that tried to attribute a cause refuses at the record site (lost_runner_observation_record_decode).
+// The empty receipt directory stays AssertZeroReceipts (unknown-admitting, not an apply failure); if
+// the observation document were misplaced INTO the receipt directory it refuses as
+// AssertUnreadableReceipt through classify_dashboard_receipt_document, never as AssertMultipleReceipts
+// (which needs two documents there) -- which is why the record's site is OUTSIDE the receipt directory
+// (lost_runner_observation_record_path_for).
+
+// THE SUPPLIED RUN RECORD. The three facts the trigger reads are exactly the ones the workflow can
+// hand an observer without re-deciding anything: the receipt-directory document count, the deploy
+// step's conclusion (carried under live_deploy_deploy_conclusion_env_name), and whether the job's
+// post steps ran. The trigger fn is pure on these, so its witnesses never touch a file or the network.
+type LostRunnerRunRecord {
+  receipt_document_count: Int
+  deploy_step_conclusion: String
+  job_shows_post_steps: Bool
+}
+
+// THE THREE ANSWERS, and each is a claim about WHO OBSERVES -- not about what the deploy decided.
+//   LostRunnerReconcile       -- no post step ran: no inside observer exists, so an outside
+//                                observation must be recorded; the absent document carries no target fact.
+//   SurvivingObserverRecords  -- a post step ran: the always() receipt assertion already refused the
+//                                empty directory as AssertZeroReceipts inside the job; nothing outside needs to.
+//   NotThisCase { reason }    -- a document exists (the transaction recorded itself), or the empty
+//                                directory is paired with a success conclusion (the fold exited without
+//                                deciding, which the job's own assertion refuses) -- not an interrupted runner.
+type LostRunnerReconcileTrigger
+  = LostRunnerReconcile
+  | SurvivingObserverRecords
+  | NotThisCase { reason: String }
+
+fn lost_runner_reconcile_trigger_text(t: LostRunnerReconcileTrigger) -> String {
+  match t {
+    LostRunnerReconcile => "lost-runner reconciliation: the deploy job shows no post steps, so no inside observer exists; the empty receipt directory carries no information about the target and an outside observation of what the serve reports must be recorded"
+    SurvivingObserverRecords => "surviving-observer: the deploy job's always() receipt assertion already reported the empty directory as AssertZeroReceipts inside the job; no outside observation is owed"
+    NotThisCase { reason } => join(["not this case: ", reason], "")
+  }
+}
+
+// THE TRIGGER, pure on the supplied record. It fires (lost-runner / surviving-observer) exactly on a
+// zero-document, interrupted run, and splits those two on whether any post step ran -- the same split
+// the boundary names ("When the runner is lost, no step of that job runs at all"). A document present
+// is never this case (the transaction minted one; the job's own assertion owns its verdict); an empty
+// directory under a success conclusion is the fold exiting without deciding, not a lost runner.
+fn reconcile_lost_runner_deploy_receipt(record: LostRunnerRunRecord) -> LostRunnerReconcileTrigger {
+  if record.receipt_document_count > 0 {
+    NotThisCase { reason: join(["the receipt directory holds ", to_string(record.receipt_document_count), " document(s); the transaction recorded itself and the job's own receipt assertion owns its verdict"], "") }
+  } else if !record.job_shows_post_steps {
+    LostRunnerReconcile
+  } else if record.deploy_step_conclusion == "cancelled" || record.deploy_step_conclusion == "failed" {
+    SurvivingObserverRecords
+  } else {
+    NotThisCase { reason: join(["the receipt directory is empty but the deploy step concluded '", record.deploy_step_conclusion, "' with post steps present; the always() receipt assertion already refuses this as AssertZeroReceipts, which is a fold that exited without deciding -- not an interrupted runner"], "") }
+  }
+}
+
+// THE TARGET OBSERVATION: what the serve REPORTS, and nothing more. No cause field -- an observation
+// establishes that the target serves a revision, it never states why the deploy was interrupted, and
+// a field for a cause would invite exactly that fabrication. observed_revision is "" only when the
+// serve gave no readable revision (it did not answer, or answered without an identity); that is the
+// honest absence, not a mismatch promoted into an outcome.
+type LostRunnerTargetObservation {
+  observed_revision: String
+  healthz_answered: Bool
+  poll_count: Int
+}
+
+// THE READ REUSES THE READINESS PATH, ADDING NO SECOND READER OR POLL POLICY. It consumes the very
+// HealthzEffectiveRead the readiness reader produces (gunbc.live_deploy.readiness live_deploy_healthz_get_for_url)
+// and the SAME identity-observation primitive that healthz_body_verdict climbs through
+// (gunbc.running_release_identity observe_running_release_identity), so there is no second body parser.
+// It deliberately does NOT call healthz_body_verdict: that verdict compares against an expected
+// revision and its mismatch is an APPLY decision, which is precisely what must not be fabricated here
+// (the node and DESIGN, OutcomeUnknown). We report the observed revision; whether it matches a
+// candidate is a question for a decision site that owns that comparison, not for a reconciliation observer.
+// poll_count is supplied by the poll driver, which is bounded by the ONE poll policy
+// (gunbc.live_deploy.service_ready live_deploy_service_ready_poll_bound / live_deploy_service_ready_poll_max_attempts);
+// minting a record past that bound refuses below, so the observer can never claim a poll the policy disadmits.
+fn observe_lost_runner_target(read: HealthzEffectiveRead, poll_count: Int) -> LostRunnerTargetObservation {
+  match read {
+    HealthzBodyRead { body: body } =>
+      match observe_running_release_identity(healthz_body: body) {
+        RunningReleaseIdentified { observation: obs } =>
+          LostRunnerTargetObservation { observed_revision: obs.revision as String, healthz_answered: true, poll_count: poll_count }
+        RunningReleaseUnidentified { cause: _ } =>
+          LostRunnerTargetObservation { observed_revision: "", healthz_answered: true, poll_count: poll_count }
+      }
+    HealthzAnsweredUnhealthy { status: _, detail: _ } =>
+      LostRunnerTargetObservation { observed_revision: "", healthz_answered: true, poll_count: poll_count }
+    HealthzProbeRefused { probe_error: _ } =>
+      LostRunnerTargetObservation { observed_revision: "", healthz_answered: false, poll_count: poll_count }
+  }
+}
+
+// THE DURABLE OBSERVATION RECORD, written OUTSIDE the receipt directory so the receipt assertion never
+// counts it. Its schema is its own, so it is decodable by NEITHER the apply decoder nor the refusal
+// decoder: if it were misplaced INTO the receipt directory, classify_dashboard_receipt_document would
+// refuse it as AssertUnreadableReceipt (both decoders' reasons named) -- the proof that the correct
+// site is outside, and the reason AssertMultipleReceipts (which needs two documents there) is the
+// wrong name for a single misplacement.
+data live_deploy_lost_runner_observation_schema: String = "live-deploy-lost-runner-observation/v1"
+
+// OUTSIDE the receipt directory. The receipt directory is target/live-deploy-<instance_id>-receipt
+// (live_deploy_apply_receipt_dir_for); this record lives in its OWN sibling directory and is never
+// listed by assert_dashboard_deploy_receipts, which lists only the receipt directory.
+fn lost_runner_observation_record_path_for(instance_id: String) -> String {
+  join(["target/live-deploy-lost-runner-observation-", instance_id, "/live_deploy_lost_runner_observation.json"], "")
+}
+
+type LostRunnerObservationRecord {
+  schema: String
+  target: String
+  instance_id: String
+  observed_revision: String
+  healthz_answered: Bool
+  poll_count: Int
+  completed_at: String
+  observation_identity: String
+}
+
+fn lost_runner_observation_identity_text(r: LostRunnerObservationRecord) -> String {
+  let answered_word = if r.healthz_answered { "answered" } else { "unanswered" }
+  join([
+    r.schema, "|", r.target, "|", r.instance_id, "|", r.observed_revision, "|",
+    answered_word, "|",
+    to_string(r.poll_count), "|", r.completed_at,
+  ], "")
+}
+
+fn lost_runner_observation_identity_hex(r: LostRunnerObservationRecord) -> String {
+  content_hash_tagged_structural(
+    tag: "live-deploy-lost-runner-observation-v1" as NonEmptyStr,
+    payload: content_hash_atom(value: lost_runner_observation_identity_text(r: r) as NonEmptyStr),
+  ).digest as String
+}
+
+fn lost_runner_observation_record_json(r: LostRunnerObservationRecord) -> JsonValue {
+  json_object(members: [
+    json_kv(key: "schema", value: json_string(s: live_deploy_lost_runner_observation_schema)),
+    json_kv(key: "target", value: json_string(s: r.target)),
+    json_kv(key: "instance_id", value: json_string(s: r.instance_id)),
+    json_kv(key: "observed_revision", value: json_string(s: r.observed_revision)),
+    json_kv(key: "healthz_answered", value: json_bool(b: r.healthz_answered)),
+    json_kv(key: "poll_count", value: json_int(n: r.poll_count)),
+    json_kv(key: "completed_at", value: json_string(s: r.completed_at)),
+    json_kv(key: "observation_identity", value: json_string(s: r.observation_identity)),
+  ])
+}
+
+// THE MINT, and THE POLL-BOUND GUARD. The poll count the observer claims must be one the single poll
+// policy admits -- an observation is not a licence to assert more polls than the bound allows, so this
+// is the consumer of live_deploy_service_ready_poll_max_attempts. minting past the bound refuses rather
+// than recording a fabricated poll. The identity is minted last, over the members.
+type LostRunnerObservationMint
+  = LostRunnerObservationMinted { record: LostRunnerObservationRecord }
+  | LostRunnerObservationRefused { reason: String }
+
+fn mint_lost_runner_observation_record(target: String, instance_id: String, observation: LostRunnerTargetObservation, completed_at: String) -> LostRunnerObservationMint {
+  let max_attempts = live_deploy_service_ready_poll_max_attempts()
+  if observation.poll_count < 0 {
+    LostRunnerObservationRefused { reason: "a lost-runner observation cannot carry a negative poll count" }
+  } else if observation.poll_count > max_attempts {
+    LostRunnerObservationRefused { reason: join(["the observation claims poll_count ", to_string(observation.poll_count), " past the poll policy's maximum of ", to_string(max_attempts), "; no observation may be recorded beyond what the poll bound admits"], "") }
+  } else {
+    let unsigned = LostRunnerObservationRecord {
+      schema: live_deploy_lost_runner_observation_schema,
+      target: target,
+      instance_id: instance_id,
+      observed_revision: observation.observed_revision,
+      healthz_answered: observation.healthz_answered,
+      poll_count: observation.poll_count,
+      completed_at: completed_at,
+      observation_identity: "",
+    }
+    LostRunnerObservationMinted { record: LostRunnerObservationRecord {
+      schema: unsigned.schema,
+      target: unsigned.target,
+      instance_id: unsigned.instance_id,
+      observed_revision: unsigned.observed_revision,
+      healthz_answered: unsigned.healthz_answered,
+      poll_count: unsigned.poll_count,
+      completed_at: unsigned.completed_at,
+      observation_identity: lost_runner_observation_identity_hex(r: unsigned),
+    } }
+  }
+}
+
+// THE RECORD SITE. It requires the schema and every member, verifies the identity, and -- the point of
+// (2) -- REFUSES any document that carries a "cause" member: an observation names what the target
+// reports, never why the deploy was interrupted, so a constructed attempt to attribute a cause is
+// rejected HERE, not absorbed. This is where the no-cause discipline is enforced on the wire.
+fn lost_runner_observation_carries_cause(doc: JsonValue) -> Bool {
+  match json_object_unique_member(v: doc, key: "cause") {
+    JsonMemberFound { value: _ } => true
+    JsonMemberDuplicated { count: _ } => true
+    JsonMemberAbsent => false
+    JsonMemberNotAnObject => false
+  }
+}
+
+fn lost_runner_observation_bool_member(doc: JsonValue, key: String) -> Bool? {
+  match json_object_unique_member(v: doc, key: key) {
+    JsonMemberFound { value: JsonBool { value: b } } => Present { value: b }
+    _ => none
+  }
+}
+
+fn lost_runner_observation_int_member(doc: JsonValue, key: String) -> Int? {
+  match json_object_unique_member(v: doc, key: key) {
+    JsonMemberFound { value: JsonNumber { lexeme: l } } => parse_int(s: l as String)
+    _ => none
+  }
+}
+
+type LostRunnerObservationRecordDecode
+  = LostRunnerObservationRecordDecoded { record: LostRunnerObservationRecord }
+  | LostRunnerObservationRecordUnreadable { reason: String }
+
+fn lost_runner_observation_record_decode(raw: String) -> LostRunnerObservationRecordDecode {
+  match parse_json_document(s: raw) {
+    JsonDocumentUnreadable { gap: gap } =>
+      LostRunnerObservationRecordUnreadable { reason: join(["lost-runner observation record is ", json_document_gap_text(gap: gap)], "") }
+    JsonDocumentParsed { value: doc } =>
+      match json_required_string_member(doc: doc, key: "schema") {
+        JsonStringMemberRefused { reason: r } => LostRunnerObservationRecordUnreadable { reason: r }
+        JsonStringMemberFound { value: schema } =>
+          if schema != live_deploy_lost_runner_observation_schema {
+            LostRunnerObservationRecordUnreadable { reason: join(["lost-runner observation record schema is not ", live_deploy_lost_runner_observation_schema, ": ", schema], "") }
+          } else if lost_runner_observation_carries_cause(doc: doc) {
+            LostRunnerObservationRecordUnreadable { reason: "the observation record carries a 'cause' member; a target observation names what the serve reports and never a cause for the interrupted deploy" }
+          } else {
+            match json_required_string_member(doc: doc, key: "target") {
+              JsonStringMemberRefused { reason: r } => LostRunnerObservationRecordUnreadable { reason: r }
+              JsonStringMemberFound { value: target } =>
+                match json_required_string_member(doc: doc, key: "instance_id") {
+                  JsonStringMemberRefused { reason: r } => LostRunnerObservationRecordUnreadable { reason: r }
+                  JsonStringMemberFound { value: instance_id } =>
+                    match json_required_string_member(doc: doc, key: "observed_revision") {
+                      JsonStringMemberRefused { reason: r } => LostRunnerObservationRecordUnreadable { reason: r }
+                      JsonStringMemberFound { value: observed_revision } =>
+                        match lost_runner_observation_bool_member(doc: doc, key: "healthz_answered") {
+                          Absent => LostRunnerObservationRecordUnreadable { reason: "healthz_answered is missing or is not a boolean" }
+                          Present { value: healthz_answered } =>
+                            match lost_runner_observation_int_member(doc: doc, key: "poll_count") {
+                              Absent => LostRunnerObservationRecordUnreadable { reason: "poll_count is missing or is not an integer" }
+                              Present { value: poll_count } =>
+                                match json_required_string_member(doc: doc, key: "completed_at") {
+                                  JsonStringMemberRefused { reason: r } => LostRunnerObservationRecordUnreadable { reason: r }
+                                  JsonStringMemberFound { value: completed_at } =>
+                                    match json_required_string_member(doc: doc, key: "observation_identity") {
+                                      JsonStringMemberRefused { reason: r } => LostRunnerObservationRecordUnreadable { reason: r }
+                                      JsonStringMemberFound { value: claimed } => {
+                                        let record = LostRunnerObservationRecord {
+                                          schema: schema,
+                                          target: target,
+                                          instance_id: instance_id,
+                                          observed_revision: observed_revision,
+                                          healthz_answered: healthz_answered,
+                                          poll_count: poll_count,
+                                          completed_at: completed_at,
+                                          observation_identity: claimed,
+                                        }
+                                        if claimed != lost_runner_observation_identity_hex(r: record) {
+                                          LostRunnerObservationRecordUnreadable { reason: "lost-runner observation record identity does not match its members" }
+                                        } else {
+                                          LostRunnerObservationRecordDecoded { record: record }
+                                        }
+                                      }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+          }
+      }
   }
 }
 
