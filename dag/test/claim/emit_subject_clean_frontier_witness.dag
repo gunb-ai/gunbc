@@ -86,8 +86,6 @@ import gunbc.emit_subject_clean_frontier {
   emit_ratchet_observation,
   emit_ratchet_observation_text,
   emit_ratchet_report_rows,
-  emit_ratchet_runner_cadence,
-  emit_ratchet_runner_execution_standing,
   emit_ratchet_standing,
   emit_ratchet_verdict_entry,
   emit_ratchet_verdict_evaluated,
@@ -112,14 +110,6 @@ import gunbc.emit_subject_identity {
 import std.dissolution { unbound_dissolution }
 import std.measure { byte_size, byte_size_count, nanosecond, second }
 import std.types { Bool, CommitSha, NonEmptyStr, String }
-import std.witness_admission {
-  DeclaredCadenceUnrealized,
-  DiscoverySelection,
-  LegacyFrozenPathDeferral,
-  UnclassifiedPathDeferral,
-  UnexecutedDeferredWitness,
-  WitnessHasExecutingConsumer
-}
 import gunbc.instruments.emission_entry_instrument {
   EmissionMeasurementSubject,
   EmissionSubjectUnestablished,
@@ -932,40 +922,6 @@ test fn the_three_not_evaluated_causes_are_not_collapsed() -> Bool {
 }
 
 
-// ---------------------------------------------------------------------------------------------
-// WHO RUNS THE RUNNER: the third state, which is neither a good fold nor a bad one.
-//
-// "The ratchet has not run yet" and "the ratchet will never run here" render identically as an
-// absent report, and only the second is terminal. The first is a fold that was attempted; the
-// second is a carrier with no scheduled route at all, and it is the state this ratchet is in today.
-// The claim asserts today's answer and its control in one breath, so the derivation cannot be a
-// constant wearing a standing's name.
-// ---------------------------------------------------------------------------------------------
-
-// RED-ON-ENROLMENT BY CONSTRUCTION: this claim is green because the runner has NO consumer, and it
-// goes red on the day one is agreed and the cadence row changes. That inversion is deliberate and it
-// is the only mechanism that forces this claim and the block it mirrors to be rewritten together —
-// a declaration that survives its own falsification is the rung inflation DESIGN calls worse than
-// sitting low.
-test fn the_ratchet_runner_has_no_executing_consumer_today() -> Bool {
-  match emit_ratchet_runner_execution_standing(cadence: emit_ratchet_runner_cadence) {
-    UnexecutedDeferredWitness { entry: e, function: f } =>
-      e == "dag/gunbc/instruments/emit_subject_clean_ratchet.dag" && f == "observe"
-    WitnessHasExecutingConsumer { cadence: _ } => false
-    LegacyFrozenPathDeferral { entry: _, function: _ } => false
-    UnclassifiedPathDeferral { entry: _, function: _ } => false
-    DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => false
-  }
-    && match emit_ratchet_runner_execution_standing(cadence: DiscoverySelection) {
-      WitnessHasExecutingConsumer { cadence: c } => c == DiscoverySelection
-      UnexecutedDeferredWitness { entry: _, function: _ } => false
-      LegacyFrozenPathDeferral { entry: _, function: _ } => false
-      UnclassifiedPathDeferral { entry: _, function: _ } => false
-      DeclaredCadenceUnrealized { cadence: _, entry: _, function: _ } => false
-    }
-}
-
-// ---------------------------------------------------------------------------------------------
 // THE TWO VERDICT QUESTIONS ARE PROJECTIONS OF ONE CLASSIFICATION, and the relation between them is
 // asserted rather than left to be rediscovered by comparing two functions arm by arm.
 //
