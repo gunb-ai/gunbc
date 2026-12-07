@@ -47,8 +47,9 @@ fn vm_guest_image_path(digest: Digest) -> FilePath {
 // is not byte-reproducible, so its bytes are a one-build receipt while its recipe is its identity
 // (gunbc.compute.toolchain_guest_image toolchain_guest_recipe). The directory holds the image and its install receipt,
 // which records the bytes' sha256 and the instant the image was installed -- the instant every other recipe here was
-// superseded. The converge builds and installs it (gunbc.compute.remote_build_serving_converge) and removes a recipe
-// directory once nothing can still reference it.
+// superseded. Its builder installs it and removes a recipe directory once nothing can still reference it; that
+// builder was the old route's serving converge until 2026-12-06, and the next one is the restoration trigger of
+// gunbc.rung_drop.dedicated_kernel_dependency_build_on_the_shared_os.
 fn vm_toolchain_guest_root() -> FilePath {
   concat(vm_host_root as String, "/toolchain") as FilePath
 }

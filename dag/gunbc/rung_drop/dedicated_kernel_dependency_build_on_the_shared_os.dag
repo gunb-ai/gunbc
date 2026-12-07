@@ -13,9 +13,10 @@ import gunbc.guarantee_rung { OutsideTheLadder, Mitigatable }
 // WHAT IS WITHHELD. The request names DedicatedKernel, and the operation honours it. The dependency build does not:
 // cargo runs the requested tree's build scripts (build.rs) and proc macros on the serving host's own kernel, as the
 // serving account. So DedicatedKernel holds for the operation and not for the closure the operation consumes, and a
-// reader who took "dedicated-kernel" to mean "no code from this tree ran on the host" would be wrong. The served
-// receipt says which ran where (gunbc.compute.remote_build_serve remote_build_realization_members): the operation's
-// realization, and the build as its own request with its identity and the shared-OS profile.
+// reader who took "dedicated-kernel" to mean "no code from this tree ran on the host" would be wrong. Until
+// 2026-12-06 the remote-build served receipt said which ran where; that route no longer issues a dedicated-kernel
+// request, and its receipt carries the operation's realization only (gunbc.compute.remote_build_serve
+// remote_build_realization_members).
 //
 // THE PREVIOUS RUNG IS NONE. Before this change no dedicated-kernel realization existed and every such request was
 // refused at admission, so no guarantee was held to drop from; OutsideTheLadder says that (the same encoding the
@@ -39,7 +40,7 @@ data dedicated_kernel_dependency_build_on_the_shared_os: RungDrop = RungDrop {
       replacement: "gunbc.compute.work_provider_local compute_dependency_build_isolation, a constant of the provider, so the operation's key stays complete; the build runs inside the dedicated kernel once a toolchain guest exists (roadmap node rn_KRJPB36D8MVG4AB50S60YJNX7P, dedicated-kernel-dependency-build-in-the-vm, in gunbc.roadmap.roadmap_authority)",
     },
     population: Enumerated { members: FreeSemigroup {
-      head: "every dedicated-kernel request whose operation depends on the seed build (gunbc.compute.remote_build remote_build_dependency_rule RemoteBuildBuildsTheSeedFirst), today RemoteCompileEntry, while the inputs are the operator's own tree: requests submitted under an admitted client key",
+      head: "every dedicated-kernel request to the provider whose operation depends on the seed build, while the inputs are the operator's own tree. SHRUNK 2026-12-06: the remote-build route was the only requester of a dedicated-kernel provide, and its dedicated-kernel isolation left with the old route (gunbc.design_ruling remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04), so no route issues such a request at this head; the provider's arm (gunbc.compute.work_provider_local compute_select_realization) stands, and a new requester re-enters this population",
       tail: [],
     } },
     restoration_trigger: "THE CAPABILITY: BuildGunbcBinaries realized with DedicatedKernel -- a toolchain guest under which the provider's seed build of a dedicated-kernel request runs inside a microVM, so no code from the requested tree runs on the serving host's kernel, and compute_dependency_build_isolation for such a request is the dedicated-kernel profile. SUFFICIENT FOR: a dedicated-kernel compile served by a host whose receipt names its dependency build as realized by dedicated-kernel, with the build's key carrying DedicatedKernel. A guest image that carries a rust toolchain does not retire this row by existing, and neither does PR-3 landing as an artifact: the row is retired when the dependency build of a dedicated-kernel request runs in the VM, and by nothing else.",
