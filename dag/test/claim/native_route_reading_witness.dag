@@ -3018,75 +3018,51 @@ fn count_authorities_with_constructor(
 //       having simply stopped working?
 // (c) is the arm that keeps (b) honest: an untyped answer bought by breaking the fixture is worthless.
 test fn witness_the_ambiguity_fixtures_refuse_whatever_the_latest_row_says() -> Bool {
+  let real = latest_witness_row()
+  // THE WORST CASE: every member of the latest row rewritten to the PASSING verdict at eval. This is the
+  // future reading that would have broken the controls silently before the builder was normalised.
   let passing_source =
-    all_members_at(
-      rows: latest_witness_row().identities,
-      stage: StageEvaluated,
-      verdict: n7_passing_verdict,
+    all_members_at(rows: real.identities, stage: StageEvaluated, verdict: n7_passing_verdict)
+  let shared =
+    shared_leaf_pair(
+      rows: passing_source,
+      left_module: n7_member_module,
+      right_module: other_n7_like_module,
+      leaf: shared_leaf_declaration,
     )
-  in
-    // (a) the builder's shape is its own, not the source's
-    count_identities(rows: shared_leaf_pair(rows: passing_source)) == 2
-    && every_member_furthest(rows: shared_leaf_pair(rows: passing_source), stage: StageEvaluated)
-    && member_verdicts_all_equal(rows: shared_leaf_pair(rows: passing_source), expected: n7_refusing_verdict)
-    && no_member_has_a_located_refusal(rows: shared_leaf_pair(rows: passing_source))
-    && count_identities(rows: pair_of_refusers(rows: passing_source, first_module: n7_member_module, first_declaration: "empty_eq_data_decl_refuses_holds", second_module: n7_borrowed_member_module, second_declaration: "empty_eq_fn_decl_refuses_holds")) == 2
-    && every_member_furthest(
-         rows: pair_of_refusers(
-           rows: passing_source,
-           first_module: n7_member_module,
-           first_declaration: "empty_eq_data_decl_refuses_holds",
-           second_module: n7_borrowed_member_module,
-           second_declaration: "empty_eq_fn_decl_refuses_holds",
-         ),
-         stage: StageEvaluated,
-       )
-    && member_verdicts_all_equal(
-         rows: pair_of_refusers(
-           rows: passing_source,
-           first_module: n7_member_module,
-           first_declaration: "empty_eq_data_decl_refuses_holds",
-           second_module: n7_borrowed_member_module,
-           second_declaration: "empty_eq_fn_decl_refuses_holds",
-         ),
-         expected: n7_refusing_verdict,
-       )
-    // (b) the shared-leaf case built from an ALL-PASSING source still fails the gate
+  let distinct =
+    pair_of_refusers(
+      rows: passing_source,
+      left_module: n7_member_module,
+      left_leaf: distinct_left_leaf,
+      right_module: other_n7_like_module,
+      right_leaf: distinct_right_leaf,
+    )
+  let shared_row = with_identities(r: real, rows: shared)
+  let distinct_row = with_identities(r: real, rows: distinct)
+  // (a) THE BUILDER'S SHAPE IS ITS OWN, NOT THE SOURCE'S. Both populations come out StageEvaluated, refused,
+  // and with no located refusal -- although every member they were built from passed.
+  count_identities(rows: shared) == 2
+    && every_member_furthest(rows: shared, stage: StageEvaluated)
+    && member_verdicts_all_equal(rows: shared, expected: n7_refusing_verdict)
+    && no_member_has_a_located_refusal(rows: shared)
+    && count_identities(rows: distinct) == 2
+    && every_member_furthest(rows: distinct, stage: StageEvaluated)
+    && member_verdicts_all_equal(rows: distinct, expected: n7_refusing_verdict)
+    && no_member_has_a_located_refusal(rows: distinct)
+    // (b) THE SHARED-LEAF CASE STILL FAILS, from an all-passing source, with positive grounding for both
+    // members and one authority record for the colliding leaf -- the same counterexample as control 10, built
+    // on members that all passed.
     && !reading_is_typed_with_grounding(
-         reading_seq: 26,
-         rows: shared_leaf_pair(rows: passing_source),
-         authorities: [
-           one_authority(
-             authority_seq: 26,
-             member_declaration: "empty_eq_data_decl_refuses_holds",
-             diagnostic_constructor: eval_diagnostic_constructor,
-           ),
-         ],
-         groundings: all_groundings(rows: shared_leaf_pair(rows: passing_source)),
+         r: shared_row,
+         authorities: one_authority(rows: shared, at_seq: real.seq, ctor: eval_diagnostic_constructor),
+         groundings: all_groundings(rows: shared, at_seq: real.seq),
        )
-    // (c) and the distinct-leaf case built from that same all-passing source still certifies
+    // (c) AND THE DISTINCT-LEAF CASE STILL CERTIFIES from that same all-passing source, which is what makes (b)
+    // a statement about the key and not about a fixture that had stopped working.
     && reading_is_typed_with_grounding(
-         reading_seq: 26,
-         rows: pair_of_refusers(
-           rows: passing_source,
-           first_module: n7_member_module,
-           first_declaration: "empty_eq_data_decl_refuses_holds",
-           second_module: n7_borrowed_member_module,
-           second_declaration: "empty_eq_fn_decl_refuses_holds",
-         ),
-         authorities: all_authorities(rows: pair_of_refusers(
-           rows: passing_source,
-           first_module: n7_member_module,
-           first_declaration: "empty_eq_data_decl_refuses_holds",
-           second_module: n7_borrowed_member_module,
-           second_declaration: "empty_eq_fn_decl_refuses_holds",
-         )),
-         groundings: all_groundings(rows: pair_of_refusers(
-           rows: passing_source,
-           first_module: n7_member_module,
-           first_declaration: "empty_eq_data_decl_refuses_holds",
-           second_module: n7_borrowed_member_module,
-           second_declaration: "empty_eq_fn_decl_refuses_holds",
-         )),
+         r: distinct_row,
+         authorities: all_authorities(rows: distinct, at_seq: real.seq, ctor: eval_diagnostic_constructor),
+         groundings: all_groundings(rows: distinct, at_seq: real.seq),
        )
 }
