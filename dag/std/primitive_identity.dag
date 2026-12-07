@@ -24,9 +24,9 @@ import std.induction { CostBound, cost_constant, cost_linear, cost_log }
 import std.decl_ref { DeclarationRef, DeclField, WholeDeclaration, NamedField, decl_ref, decl_field_ref, declaration_ref_eq }
 import std.primitives { primitive_contract_roster, builtin_registry_surface_names }
 import std.types { Bool, Int, List, NonEmptyStr, String }
-import extdeps.languages.rust.emit { RuntimeFunction, rt_function_registry }
+import extdeps.languages.rust.emit { RustHostBridgeShape, rust_host_bridge_shapes }
 import std.primitive_projection {
-  PrimitiveIdentity, primitive_identity_slug,
+  PrimitiveIdentity, primitive_identity_slug, primitive_identity_runtime_name,
   ProjectionFidelity, HostRealizedSeam, ModeledProjection, DivergentProjection,
   PrimitiveProjection, PrimitiveProjectionAnswer,
   DeclarationProjectsPrimitive, DeclarationProjectsNoPrimitive, DeclarationPrimitiveUndisposed,
@@ -73,7 +73,7 @@ import std.primitive_projection {
 // primitive_d0_open_denominator_receipt. Dissolve-on:
 // feature:primitive-realization-single-authority.
 
-data primitive_d0_derived_surface_drift_audit_note: String = "Derived-surface drift audit (review 45947 class): AlgebraTemplate — CLOSED, all_algebra_field_templates flat_maps all_algebra_profiles (2c9c01351). EmitHandler — single authority, rt_function_registry with derived rt_functions/rt_ref_map_functions projections (no parallel roster). BuiltinRegistry — OPEN parallel enumeration: builtin_registry_surface_names hand list beside builtin_function_registry Map (witness cannot map_keys Node at runtime; builtin_registry_surface_names_note). PrimitiveContractRow — OPEN parallel enumeration: primitive_contract_roster hand list beside *_contract data rows (primitive_contract_roster_note). D0 mutation control on those two surfaces discovers drift only when the hand list is updated, not when the primary authority grows alone."
+data primitive_d0_derived_surface_drift_audit_note: String = "Derived-surface drift audit (review 45947 class): AlgebraTemplate — CLOSED, all_algebra_field_templates flat_maps all_algebra_profiles (2c9c01351). EmitHandler — single authority, rust_host_bridge_shapes (extdeps.languages.rust.emit), keyed by PrimitiveIdentity; the seam decision itself is generated in std.host_seam_realization from std.primitive_projection rows, so the roster answers shape, never realizability (gunbc.plans.host_seams_realize_by_identity). BuiltinRegistry — OPEN parallel enumeration: builtin_registry_surface_names hand list beside builtin_function_registry Map (witness cannot map_keys Node at runtime; builtin_registry_surface_names_note). PrimitiveContractRow — OPEN parallel enumeration: primitive_contract_roster hand list beside *_contract data rows (primitive_contract_roster_note). D0 mutation control on those two surfaces discovers drift only when the hand list is updated, not when the primary authority grows alone."
 
 // Typed located counted denominator (rung-honesty receipt): derived_surface_authority_count=5
 // (BuiltinRegistry, PrimitiveContractRow, AlgebraTemplate, EmitHandler, InterpreterDispatch);
@@ -695,7 +695,7 @@ fn algebra_contains_template_name(name: String) -> Bool {
 }
 
 fn emit_contains_symbol(sym: String) -> Bool {
-  rt_function_registry |> any(entry => entry.name == sym)
+  rust_host_bridge_shapes |> any(entry => primitive_identity_runtime_name(identity: entry.primitive) == sym)
 }
 
 fn contract_contains_name(name: String) -> Bool {
@@ -720,7 +720,7 @@ fn primitive_algebra_surface_symbols() -> List<String> {
 }
 
 fn primitive_emit_surface_symbols() -> List<String> {
-  rt_function_registry |> map(entry => entry.name)
+  rust_host_bridge_shapes |> map(entry => primitive_identity_runtime_name(identity: entry.primitive))
 }
 
 
@@ -776,7 +776,7 @@ fn primitive_emit_surface_rows() -> List<PrimitiveSurfaceRow> {
       surface_row(
         authority: EmitHandler,
         authored_symbol: sym,
-        authority_ref: decl_ref(module_path: "extdeps.languages.rust.emit", decl_name: "rt_function_registry"),
+        authority_ref: decl_ref(module_path: "extdeps.languages.rust.emit", decl_name: "rust_host_bridge_shapes"),
         primitive: primitive_identity_for_symbol(authority: EmitHandler, authored_symbol: sym),
         provenance: DerivedFromAuthority,
       )
@@ -1831,7 +1831,7 @@ type PrimitiveRuntimeBodyCheck
   | PrimitiveRuntimeBodiesUnreadable { line: Int, detail: String }
 
 fn primitive_runtime_body_check_in(
-  registry: List<RuntimeFunction>,
+  registry: List<RustHostBridgeShape>,
   census: PrimitiveRuntimeBodyCensus,
 ) -> PrimitiveRuntimeBodyCheck {
   match census {
@@ -1843,7 +1843,8 @@ fn primitive_runtime_body_check_in(
           rows: rows, authority: RuntimeBody, authored_symbol: entry.bridge_name
         ))
         |> map(entry => PrimitiveRuntimeBodyViolation {
-          authored_symbol: entry.name, bridge_name: entry.bridge_name
+          authored_symbol: primitive_identity_runtime_name(identity: entry.primitive),
+          bridge_name: entry.bridge_name
         })
       if count(missing) == 0 { PrimitiveRuntimeBodiesComplete }
       else { PrimitiveRuntimeBodiesMissing { violations: missing } }
