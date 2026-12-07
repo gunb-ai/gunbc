@@ -162,7 +162,9 @@ test fn each_instance_declares_the_store_its_lifetime_admits() -> Bool {
           WitnessScratchRoot { root: _ } => false
         }
     }
-    && store_root_undeclared(root: srv1_lab_dashboard_instance().materialization_store_root)
+    // LAB-ONLY: the srv1 lab declares its persistent instance store (main keeps it undeclared; reverted when
+    // remote builds run claim tests).
+    && store_root_is(root: srv1_lab_dashboard_instance().materialization_store_root, persistent: true)
     && store_root_undeclared(root: srv2_preview_dashboard_instance().materialization_store_root)
     && store_root_undeclared(root: srv2_lab_dashboard_instance().materialization_store_root)
     && store_root_is(root: witness_hermetic_instance().materialization_store_root, persistent: false)

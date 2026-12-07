@@ -14,9 +14,14 @@ type PersistentInstanceScope
   | Srv2Deploy
   | RemoteBuildServing
   | RestrictedCompileServing
+  | Srv1Lab
 
 data materialization_store_persistent_macbook_scope: String = "/Users/briansrls/.local/share/gunbc-macbook-local"
 data materialization_store_persistent_srv2_scope: String = "/home/briansrls/.local/share/gunbc-srv2-deploy"
+// LAB-ONLY (lab/revert-17412, operator 2026-12-07): the srv1 lab's instance root, which is also its store's
+// scope, so lab workers can run their acceptance claims on srv1. Main keeps the lab row at `none`; this arm
+// is reverted when remote builds run claim tests (operator 2026-12-04: lab workers validate remotely).
+data materialization_store_persistent_srv1_lab_scope: String = "/opt/gunbc-lab/codex-provider-feedback-v0"
 // The remote-build account's own instance root (gunbc.compute.remote_build_serving_identity remote_build_serving_instance),
 // under that account's home and the same path on every serving host: one host's store is that host's, so
 // equal paths on two machines are two stores, as the srv1 and srv2 /home trees already are.
@@ -37,5 +42,6 @@ fn persistent_instance_scope_root(scope: PersistentInstanceScope) -> String {
     Srv2Deploy => materialization_store_persistent_srv2_scope
     RemoteBuildServing => materialization_store_persistent_remote_build_scope()
     RestrictedCompileServing => materialization_store_persistent_restricted_compile_scope()
+    Srv1Lab => materialization_store_persistent_srv1_lab_scope
   }
 }
