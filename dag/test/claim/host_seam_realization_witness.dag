@@ -55,6 +55,7 @@ import std.host_seam_realization {
   host_seam_declaration_ambiguity,
   host_seam_declaration_is_ambiguous,
   host_seam_declaration_is_host_realized,
+  host_seam_matching_host_row_count,
   host_seam_matching_row_count,
   host_seam_realization_for_declaration,
   host_seam_realization_rows,
@@ -212,8 +213,8 @@ test fn distinct_declarations_sharing_one_primitive_are_not_a_conflict() -> Bool
     seam_row_for(primitive_name: "string_length", declaration: utf8_length)]
   one_row_count(rows: family, declaration: text_length)
     && one_row_count(rows: family, declaration: utf8_length)
-    && host_seam_declaration_is_host_realized(declaration: text_length)
-    && host_seam_declaration_is_host_realized(declaration: utf8_length)
+    && host_seam_matching_host_row_count(rows: family, declaration: text_length) == 1
+    && host_seam_matching_host_row_count(rows: family, declaration: utf8_length) == 1
 }
 
 // AN ADMITTED DECLARATION IS NOT AMBIGUOUS, and its ambiguity count is the single row the roster
