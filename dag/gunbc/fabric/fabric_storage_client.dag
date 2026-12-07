@@ -21,7 +21,7 @@ import gunbc.fabric.fabric_storage_wire {
   FabricIdentityRead, FabricIdentityUnproxied, FabricIdentityReadRefused, fabric_storage_unwire_identity,
 }
 import gunbc.fabric.fabric_storage_file_store {
-  FabricStorageOperations, fabric_storage_file_head, fabric_storage_file_put, fabric_storage_file_advance, fabric_storage_file_closure,
+  FabricStorageOperations, fabric_storage_file_head, fabric_storage_file_put, fabric_storage_file_append, fabric_storage_file_closure,
 }
 
 // THE FABRIC DB AS A CALLER REACHES IT: std.fabric_storage's four operations, each bound to one of
@@ -172,18 +172,24 @@ fn fabric_storage_put(binding: FabricStorageBinding, object: FabricObject) -> Fa
   }
 }
 
-fn fabric_storage_advance(binding: FabricStorageBinding, name: NonEmptyStr, expected: FabricHeadExpectation, target: FabricObjectRef) -> FabricHeadAdvance {
+// THE APPEND'S REQUEST: the head line, then the object's canonical preimage, which is self-delimiting
+// and may itself contain spaces and newlines, so it is carried whole after the first newline.
+fn append_request_text(name: NonEmptyStr, expected: FabricHeadExpectation, object: FabricObject) -> String {
+  join([name as String, " ", expectation_request_words(expected: expected), "\n", fabric_object_preimage(object: object) as String], "")
+}
+
+fn fabric_storage_append(binding: FabricStorageBinding, name: NonEmptyStr, expected: FabricHeadExpectation, object: FabricObject) -> FabricHeadAdvance {
   match binding {
     FabricStorageBindingUnplaced => FabricHeadAdvanceRefused { fault: FabricStoreUnreachable { detail: fabric_storage_unplaced_detail } }
     FabricStorageBindingRefused { detail: d } => FabricHeadAdvanceRefused { fault: FabricStoreUnreachable { detail: d } }
-    FabricStorageLocalFiles { operations: ops } => fabric_storage_file_advance(root: ops, name: name, expected: expected, target: target)
+    FabricStorageLocalFiles { operations: ops } => fabric_storage_file_append(root: ops, name: name, expected: expected, object: object)
     FabricStorageDoorSocket { socket: k, route_prefix: route } =>
-      match door_post(socket: k, route_prefix: route, operation: "advance", request: join([name as String, " ", expectation_request_words(expected: expected), " ", fabric_object_ref_wire(object: target) as String], "")) {
+      match door_post(socket: k, route_prefix: route, operation: "append", request: append_request_text(name: name, expected: expected, object: object)) {
         ServedFault { fault: f } => FabricHeadAdvanceRefused { fault: f }
         ServedAnswered { body: b } => fabric_storage_unwire_advance(text: b)
       }
     FabricStorageServed { endpoint: e } =>
-      match served_post(endpoint: e, operation: "advance", request: join([name as String, " ", expectation_request_words(expected: expected), " ", fabric_object_ref_wire(object: target) as String], "")) {
+      match served_post(endpoint: e, operation: "append", request: append_request_text(name: name, expected: expected, object: object)) {
         ServedFault { fault: f } => FabricHeadAdvanceRefused { fault: f }
         ServedAnswered { body: b } => fabric_storage_unwire_advance(text: b)
       }

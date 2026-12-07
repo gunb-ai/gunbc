@@ -3,7 +3,7 @@ module test.claim.retained_checkpoint_store_witness
 import std.types { Bool, String, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.render_repeat_string_bootstrap { repeat_string }
-import std.fabric_storage { FabricHeadReading, FabricHeadAbsent, FabricHeadExpectation, FabricObject, FabricObjectStored, FabricHeadAdvanced }
+import std.fabric_storage { FabricHeadReading, FabricHeadAbsent, FabricHeadExpectation, FabricObject, FabricHeadAdvanced }
 import std.fabric_blob { FabricBlobAddress, FabricBlobRead, FabricBlobReadRefused, read_staged_fabric_blob, fabric_blob_reading_digest }
 import std.retained_materialization { RetainedOwner, RetainedOpen, RetainedClosed, RetainedRegistry, retained_expectation, retained_owner_object, retained_owner_decode, retained_registry_object, retained_registry_decode }
 import std.durable_compare_and_set { cas_generation_first }
@@ -25,7 +25,7 @@ import test.claim.fabric.fabric_storage_fixture {
   fabric_wet_scenario, FabricWetScenarioReady, FabricWetScenarioUnready, fabric_wet_store,
   FabricWetStoreReady, FabricWetStoreUnready, fabric_fixture_instance,
 }
-import gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles, fabric_storage_put, fabric_storage_advance }
+import gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles, fabric_storage_append }
 import gunbc.serving.checkpoint_store {
   CheckpointStore, CheckpointResult, CheckpointReady, CheckpointRefused, CheckpointWriteRefused,
   CheckpointLocalRetentionRefused,
@@ -119,13 +119,10 @@ fn malformed_registry_blocks_cleanup(store: CheckpointStore, source: NonEmptyStr
     Absent => false
     Present { value: _ } => match checkpoint_registry(store: store) {
       CheckpointRefused { cause: _ } => false
-      CheckpointReady { value: registry } => match fabric_storage_put(binding: store.metadata, object: FabricObject { links: [], body: "{}" }) {
-        FabricObjectStored { object: malformed } => match fabric_storage_advance(binding: store.metadata, name: store.registry,
-          expected: retained_expectation(reading: registry.reading), target: malformed) {
-          FabricHeadAdvanced { object: _, generation: _ } => refused(result: checkpoint_collect(store: store))
-            && store_lookup_is_hit(l: local_store_lookup(capability: store.blobs, req: FabricBlobRequest { address: address }))
-          _ => false
-        }
+      CheckpointReady { value: registry } => match fabric_storage_append(binding: store.metadata, name: store.registry,
+        expected: retained_expectation(reading: registry.reading), object: FabricObject { links: [], body: "{}" }) {
+        FabricHeadAdvanced { object: _, generation: _ } => refused(result: checkpoint_collect(store: store))
+          && store_lookup_is_hit(l: local_store_lookup(capability: store.blobs, req: FabricBlobRequest { address: address }))
         _ => false
       }
     }

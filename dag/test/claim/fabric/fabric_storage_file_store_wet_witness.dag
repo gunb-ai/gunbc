@@ -29,7 +29,7 @@ import gunbc.fabric.fabric_storage_client { served_reply_from, ServedAnswered, S
 import gunbc.fabric.fabric_storage_file_store { fabric_storage_slots, fabric_store_declared_root, fabric_store_area_paths,
 
   FabricStorageOperations, fabric_store_open, FabricStoreReady, FabricStoreUnready,
-  fabric_storage_file_put, fabric_storage_file_get, fabric_storage_file_head, fabric_storage_file_advance, fabric_storage_file_closure, fabric_storage_object_path,
+  fabric_storage_file_put, fabric_storage_file_get, fabric_storage_file_head, fabric_storage_file_append, fabric_storage_file_closure, fabric_storage_object_path,
 }
 
 // Wet controls for the file-backed fabric DB: a throwaway temp directory, no network. This is the
@@ -57,19 +57,20 @@ fn event(body: NonEmptyStr, parent: FabricObject?) -> FabricObject {
   }
 }
 
-// THE INHABITANCE CLAIM: a three-event chain appended through put + advance is read back whole by
-// the closure walk, from files, newest first -- the route the P0-B hole broke.
+// THE INHABITANCE CLAIM: a three-event chain appended through the store's append is read back whole
+// by the closure walk, from files, newest first -- the route the P0-B hole broke. No object is put
+// beforehand: the append stores the object it publishes, so the walk reading every one is the
+// evidence that a head is never published over a hole.
 test fn a_chain_appended_through_the_store_is_read_back_whole_by_the_closure() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
   let a = event(body: "a", parent: none)
   let b = event(body: "b", parent: Present { value: a })
   let c = event(body: "c", parent: Present { value: b })
-  let put_all = [fabric_storage_file_put(root: s, object: a), fabric_storage_file_put(root: s, object: b), fabric_storage_file_put(root: s, object: c)]
-  let stored = length(filter(put_all, p => match p { FabricObjectStored { object: _ } => true  FabricPutRefused { fault: _ } => false })) == 3
-  let adv1 = fabric_storage_file_advance(root: s, name: "group-a", expected: ExpectHeadAbsent, target: fabric_object_ref_of(object: a))
-  let adv2 = fabric_storage_file_advance(root: s, name: "group-a", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, target: fabric_object_ref_of(object: b))
-  let adv3 = fabric_storage_file_advance(root: s, name: "group-a", expected: ExpectHeadAt { object: fabric_object_ref_of(object: b) }, target: fabric_object_ref_of(object: c))
+  let adv1 = fabric_storage_file_append(root: s, name: "group-a", expected: ExpectHeadAbsent, object: a)
+  let adv2 = fabric_storage_file_append(root: s, name: "group-a", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, object: b)
+  let adv3 = fabric_storage_file_append(root: s, name: "group-a", expected: ExpectHeadAt { object: fabric_object_ref_of(object: b) }, object: c)
+  let stored = all([adv1, adv2], x => match x { FabricHeadAdvanced { object: _, generation: _ } => true  _ => false })
   let advanced = match adv3 { FabricHeadAdvanced { object: _, generation: g } => cas_generation_count(g: g) == 3  _ => false }
   let walked = match fabric_storage_file_closure(root: s, name: "group-a", bound: 16) {
     FabricClosureRead { reading: _, newest_first: xs } =>
@@ -88,26 +89,37 @@ test fn an_advance_against_a_moved_head_is_a_lost_race_naming_the_winner() -> Bo
   let a = event(body: "a", parent: none)
   let b = event(body: "b", parent: Present { value: a })
   let b2 = event(body: "b2", parent: Present { value: a })
-  let _p = [fabric_storage_file_put(root: s, object: a), fabric_storage_file_put(root: s, object: b), fabric_storage_file_put(root: s, object: b2)]
-  let _1 = fabric_storage_file_advance(root: s, name: "p", expected: ExpectHeadAbsent, target: fabric_object_ref_of(object: a))
-  let _2 = fabric_storage_file_advance(root: s, name: "p", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, target: fabric_object_ref_of(object: b))
-  match fabric_storage_file_advance(root: s, name: "p", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, target: fabric_object_ref_of(object: b2)) {
+  let _1 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: a)
+  let _2 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, object: b)
+  match fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, object: b2) {
     FabricHeadMoved { expected: _, observed: o } => match o { FabricHeadAt { object: w, generation: _ } => fabric_object_ref_eq(a: w, b: fabric_object_ref_of(object: b))  FabricHeadAbsent => false }
     _ => false
   }
   } )
   }
 
-// MISSING OBJECT: a head is never pointed at an object the store does not hold.
-test fn an_advance_to_an_unstored_object_is_refused_as_missing_and_the_head_stays_absent() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+// A WRITER THAT HAS ALREADY LOST LEAVES NOTHING BEHIND (gunbc.recurring_failure_mode
+// an_object_is_written_before_the_compare_and_set_that_commits_it). b2 is built over a, the head b has
+// already moved past, so no attempt can ever commit it; the store reads the head before it writes, so
+// the stale append stores no object. THE RED: an append that stores the object first and asks second --
+// the put-then-advance composition this replaced -- leaves b2's object in the store and fails
+// stale_left_nothing. THE CONTROL: the same store holds b, the winner's object, so an append that
+// stored nothing at all would fail too.
+test fn a_stale_append_stores_no_object_and_the_winning_append_stores_its_own() -> Bool { fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
 
   let s = ops
-  let refused = match fabric_storage_file_advance(root: s, name: "p", expected: ExpectHeadAbsent, target: fabric_object_ref_of(object: event(body: "never-put", parent: none))) {
-    FabricHeadAdvanceRefused { fault: f } => match f { FabricObjectMissing { object: _ } => true  _ => false }
+  let a = event(body: "a", parent: none)
+  let b = event(body: "b", parent: Present { value: a })
+  let b2 = event(body: "b2", parent: Present { value: a })
+  let _1 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: a)
+  let _2 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, object: b)
+  let lost = match fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, object: b2) {
+    FabricHeadMoved { expected: _, observed: _ } => true
     _ => false
   }
-  let still_absent = match fabric_storage_file_head(root: s, name: "p") { FabricHeadObserved { reading: FabricHeadAbsent } => true  _ => false }
-  refused && still_absent
+  let stale_left_nothing = object_absent(s: s, o: b2)
+  let winner_stored = !object_absent(s: s, o: b)
+  lost && stale_left_nothing && winner_stored
   } )
   }
 
@@ -118,8 +130,7 @@ test fn a_closure_over_a_hole_refuses_with_the_missing_object() -> Bool { fabric
   let s = ops
   let a = event(body: "a", parent: none)
   let b = event(body: "b", parent: Present { value: a })
-  let _p = fabric_storage_file_put(root: s, object: b)
-  let _1 = fabric_storage_file_advance(root: s, name: "p", expected: ExpectHeadAbsent, target: fabric_object_ref_of(object: b))
+  let _1 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: b)
   match fabric_storage_file_closure(root: s, name: "p", bound: 16) {
     FabricClosureRefused { fault: f } => match f { FabricObjectMissing { object: m } => fabric_object_ref_eq(a: m, b: fabric_object_ref_of(object: a))  _ => false }
     _ => false
@@ -146,8 +157,8 @@ test fn a_closure_longer_than_its_bound_refuses_rather_than_truncating() -> Bool
   let s = ops
   let a = event(body: "a", parent: none)
   let b = event(body: "b", parent: Present { value: a })
-  let _p = [fabric_storage_file_put(root: s, object: a), fabric_storage_file_put(root: s, object: b)]
-  let _1 = fabric_storage_file_advance(root: s, name: "p", expected: ExpectHeadAbsent, target: fabric_object_ref_of(object: b))
+  let _1 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: a)
+  let _2 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAt { object: fabric_object_ref_of(object: a) }, object: b)
   match fabric_storage_file_closure(root: s, name: "p", bound: 1) {
     FabricClosureBudgetExhausted { at: _, bound: _ } => true
     _ => false
@@ -186,14 +197,13 @@ test fn a_lost_race_through_the_served_handler_decodes_as_the_same_lost_race_by_
     let s = f.store.ops
     let a = event(body: "a", parent: none)
     let b = event(body: "b", parent: Present { value: a })
-    let _p = [fabric_storage_file_put(root: s, object: a), fabric_storage_file_put(root: s, object: b)]
-    let _1 = fabric_storage_file_advance(root: s, name: "p", expected: ExpectHeadAbsent, target: fabric_object_ref_of(object: a))
-    let reply = fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/advance", body: join(["p absent ", fabric_object_ref_wire(object: fabric_object_ref_of(object: b)) as String], ""), login: fixture_writer as String, peer: "root")
+    let _1 = fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: a)
+    let reply = fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/append", body: join(["p absent\n", fabric_object_preimage(object: b) as String], ""), login: fixture_writer as String, peer: "root")
     match served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
       ServedFault { fault: _ } => false
       ServedAnswered { body: text } =>
         match fabric_storage_unwire_advance(text: text) {
-          FabricHeadMoved { expected: _, observed: o } => match o { FabricHeadAt { object: w, generation: _ } => fabric_object_ref_eq(a: w, b: fabric_object_ref_of(object: a))  FabricHeadAbsent => false }
+          FabricHeadMoved { expected: _, observed: o } => object_absent(s: s, o: b) && match o { FabricHeadAt { object: w, generation: _ } => fabric_object_ref_eq(a: w, b: fabric_object_ref_of(object: a))  FabricHeadAbsent => false }
           _ => false
         }
     }
@@ -278,7 +288,7 @@ test fn a_declared_entry_mode_is_the_published_mode_of_objects_and_heads() -> Bo
   let a = event(body: "a", parent: none)
   let put = match fabric_storage_file_put(root: s, object: a) { FabricObjectStored { object: _ } => true  FabricPutRefused { fault: _ } => false }
   let object_mode = observed_mode_octal(path: fabric_storage_object_path(root: s, object: fabric_object_ref_of(object: a)))
-  let head_mode = match fabric_storage_file_advance(root: s, name: "p", expected: ExpectHeadAbsent, target: fabric_object_ref_of(object: a)) {
+  let head_mode = match fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: a) {
     FabricHeadAdvanced { object: _, generation: g } => observed_mode_octal(path: cas_file_slot_path(root: s.heads, key: "p", generation: g))
     _ => "not advanced"
   }
@@ -304,8 +314,8 @@ fn served_put(f: FabricFixture, peer: String, login: String, o: FabricObject) ->
   }
 }
 
-fn served_advance_absent(f: FabricFixture, peer: String, login: String, o: FabricObject) -> FabricHeadAdvance {
-  let reply = fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/advance", body: join(["p absent ", fabric_object_ref_wire(object: fabric_object_ref_of(object: o)) as String], ""), login: login, peer: peer)
+fn served_append_absent(f: FabricFixture, peer: String, login: String, o: FabricObject) -> FabricHeadAdvance {
+  let reply = fabric_fixture_served(f: f, rosters: fixture_rosters(), path: "/fabric-storage/append", body: join(["p absent\n", fabric_object_preimage(object: o) as String], ""), login: login, peer: peer)
   match served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
     ServedFault { fault: f } => FabricHeadAdvanceRefused { fault: f }
     ServedAnswered { body: text } => fabric_storage_unwire_advance(text: text)
@@ -334,9 +344,8 @@ test fn a_put_or_advance_from_a_login_outside_the_roster_is_refused_at_the_serve
     let a = event(body: "a", parent: none)
     let outsider_put = served_put(f: f, peer: "root", login: "stranger@example.ts.net", o: a)
     let outsider_left_nothing = object_absent(s: s, o: a)
-    let _stored = fabric_storage_file_put(root: s, object: a)
-    let outsider_advance = served_advance_absent(f: f, peer: "root", login: "stranger@example.ts.net", o: a)
-    put_writer_refused(p: outsider_put) && outsider_left_nothing && advance_writer_refused(a: outsider_advance) && head_absent(s: s)
+    let outsider_advance = served_append_absent(f: f, peer: "root", login: "stranger@example.ts.net", o: a)
+    put_writer_refused(p: outsider_put) && outsider_left_nothing && advance_writer_refused(a: outsider_advance) && object_absent(s: s, o: a) && head_absent(s: s)
   })
 }
 
@@ -346,9 +355,8 @@ test fn a_put_or_advance_with_no_presented_login_is_refused_at_the_served_door_b
     let a = event(body: "a", parent: none)
     let absent_put = served_put(f: f, peer: "root", login: "", o: a)
     let absent_left_nothing = object_absent(s: s, o: a)
-    let _stored = fabric_storage_file_put(root: s, object: a)
-    let absent_advance = served_advance_absent(f: f, peer: "root", login: "", o: a)
-    put_writer_refused(p: absent_put) && absent_left_nothing && advance_writer_refused(a: absent_advance) && head_absent(s: s)
+    let absent_advance = served_append_absent(f: f, peer: "root", login: "", o: a)
+    put_writer_refused(p: absent_put) && absent_left_nothing && advance_writer_refused(a: absent_advance) && object_absent(s: s, o: a) && head_absent(s: s)
   })
 }
 
@@ -357,7 +365,7 @@ test fn a_rostered_login_puts_and_advances_through_the_served_door_by_real_execu
     let s = f.store.ops
     let a = event(body: "a", parent: none)
     let put = match served_put(f: f, peer: "root", login: fixture_writer as String, o: a) { FabricObjectStored { object: _ } => true  FabricPutRefused { fault: _ } => false }
-    let advanced = match served_advance_absent(f: f, peer: "root", login: fixture_writer as String, o: a) { FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
+    let advanced = match served_append_absent(f: f, peer: "root", login: fixture_writer as String, o: a) { FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
     put && advanced && head_absent(s: s) == false
   })
 }
@@ -392,7 +400,7 @@ test fn a_put_or_advance_by_a_principal_the_store_areas_do_not_admit_is_refused_
   let control = match fabric_storage_file_put(root: s, object: a) { FabricObjectStored { object: _ } => true  FabricPutRefused { fault: _ } => false }
   let withdrawn = shell.Chmod.RecursiveReadOnly(path: (s.objects as String) as FilePath).success && shell.Chmod.RecursiveReadOnly(path: (s.heads as String) as FilePath).success
   let put_refused = match fabric_storage_file_put(root: s, object: b) { FabricPutRefused { fault: _ } => true  FabricObjectStored { object: _ } => false }
-  let advance_refused = match fabric_storage_file_advance(root: s, name: "p", expected: ExpectHeadAbsent, target: fabric_object_ref_of(object: a)) { FabricHeadAdvanceRefused { fault: _ } => true  _ => false }
+  let advance_refused = match fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: a) { FabricHeadAdvanceRefused { fault: _ } => true  _ => false }
   let uid = shell.Id.UserId()
   let is_root = trim(s: uid.stdout) == "0"
   let arm_holds = if is_root {
@@ -421,7 +429,7 @@ test fn a_put_or_advance_into_store_areas_that_refuse_every_principal_is_a_typed
   let cleared = shell.Remove.RecursiveForce(path: objects).success && shell.Remove.RecursiveForce(path: heads).success
   let placed = Filesystem.Write(path: objects, content: planted).success && Filesystem.Write(path: heads, content: planted).success
   let put_refused = match fabric_storage_file_put(root: s, object: b) { FabricPutRefused { fault: _ } => true  FabricObjectStored { object: _ } => false }
-  let advance_refused = match fabric_storage_file_advance(root: s, name: "p", expected: ExpectHeadAbsent, target: fabric_object_ref_of(object: a)) { FabricHeadAdvanceRefused { fault: _ } => true  _ => false }
+  let advance_refused = match fabric_storage_file_append(root: s, name: "p", expected: ExpectHeadAbsent, object: a) { FabricHeadAdvanceRefused { fault: _ } => true  _ => false }
   let objects_after = Filesystem.Read(path: objects)
   let heads_after = Filesystem.Read(path: heads)
   control && cleared && placed && put_refused && advance_refused
@@ -441,9 +449,8 @@ test fn a_put_or_advance_from_an_unrostered_local_account_is_refused_even_with_a
     let a = event(body: "a", parent: none)
     let forged_put = served_put(f: f, peer: "stranger", login: fixture_writer as String, o: a)
     let left_nothing = object_absent(s: s, o: a)
-    let _stored = fabric_storage_file_put(root: s, object: a)
-    let forged_advance = served_advance_absent(f: f, peer: "stranger", login: fixture_writer as String, o: a)
-    put_writer_refused(p: forged_put) && left_nothing && advance_writer_refused(a: forged_advance) && head_absent(s: s)
+    let forged_advance = served_append_absent(f: f, peer: "stranger", login: fixture_writer as String, o: a)
+    put_writer_refused(p: forged_put) && left_nothing && advance_writer_refused(a: forged_advance) && object_absent(s: s, o: a) && head_absent(s: s)
   })
 }
 
@@ -453,9 +460,8 @@ test fn a_put_or_advance_on_an_unattested_connection_is_refused_by_real_executio
     let a = event(body: "a", parent: none)
     let put = served_put(f: f, peer: "", login: fixture_writer as String, o: a)
     let left_nothing = object_absent(s: s, o: a)
-    let _stored = fabric_storage_file_put(root: s, object: a)
-    let advance = served_advance_absent(f: f, peer: "", login: fixture_writer as String, o: a)
-    put_writer_refused(p: put) && left_nothing && advance_writer_refused(a: advance) && head_absent(s: s)
+    let advance = served_append_absent(f: f, peer: "", login: fixture_writer as String, o: a)
+    put_writer_refused(p: put) && left_nothing && advance_writer_refused(a: advance) && object_absent(s: s, o: a) && head_absent(s: s)
   })
 }
 
@@ -464,7 +470,7 @@ test fn a_rostered_local_account_puts_and_advances_through_the_door_by_real_exec
     let s = f.store.ops
     let a = event(body: "a", parent: none)
     let put = match served_put(f: f, peer: fixture_local_writer as String, login: "", o: a) { FabricObjectStored { object: _ } => true  FabricPutRefused { fault: _ } => false }
-    let advanced = match served_advance_absent(f: f, peer: fixture_local_writer as String, login: "", o: a) { FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
+    let advanced = match served_append_absent(f: f, peer: fixture_local_writer as String, login: "", o: a) { FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
     put && advanced && head_absent(s: s) == false
   })
 }

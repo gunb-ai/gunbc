@@ -1,6 +1,6 @@
 module gunbc.fabric.fabric_storage_serve
 
-import gunbc.fabric.fabric_storage_protocol { fabric_storage_closure_bound_cap, text_response, ok, words, trim_line, word, head_name, malformed, fabric_storage_respond, AdvanceRequest, advance_request }
+import gunbc.fabric.fabric_storage_protocol { fabric_storage_closure_bound_cap, text_response, ok, words, trim_line, word, head_name, malformed, fabric_storage_respond, AppendRequest, append_request }
 import gunbc.fabric.fabric_storage_state_serve { fabric_storage_state_serve_over }
 
 import gunbc.fabric.fabric_storage_state_auth { FabricStateRequestVerified, FabricStateRequestRefused }
@@ -50,7 +50,7 @@ import gunbc.fabric.fabric_storage_placement {
 // reached two ways: through `tailscale serve`, which proxies to it as root and names the tailnet
 // user in Tailscale-User-Login, and directly by the placed host's own writers, whose account the
 // kernel attests (`gunbc serve --unix-socket` hands the handler `peer_user`). THE WRITER WALL: a
-// put or advance is admitted only for a proxied login in gunbc.fabric.fabric_writer_roster's served roster
+// put or append is admitted only for a proxied login in gunbc.fabric.fabric_writer_roster's served roster
 // or a local peer in the door directory's roster -- the header is believed only from the proxy --
 // and an absent login, an unrostered login or account, and an unattested peer are refused as a
 // typed store outcome (FabricWriterRefused) that touches no file. Reads (head, closure) and the
@@ -64,11 +64,12 @@ import gunbc.fabric.fabric_storage_placement {
 
 // Transport identity and protected-envelope admission are separate required gates. The
 // protocol implementation remains shared, including its single closure-bound authority.
-// THE WRITE A REQUEST ASKS FOR, read off its operation and body before anything is stored. An advance whose
-// body names no head is still asked about as an advance of the empty name, so a partition writer is refused
-// rather than passed to the protocol's malformed-request answer.
+// THE WRITE A REQUEST ASKS FOR, read off its operation and body before anything is stored. An append moves a
+// head, so it is asked about as an advance of the head its first line names; one whose body names no head is
+// still asked about as an advance of the empty name, so a partition writer is refused rather than passed to
+// the protocol's malformed-request answer.
 fn fabric_door_write_of(operation: String, body: String) -> FabricDoorWrite {
-  if operation == "advance" {
+  if operation == "append" {
     let n = word(ws: words(text: body), i: 0)
     DoorWriteAdvance { head: if n == "" { "-" as NonEmptyStr } else { n as NonEmptyStr } }
   } else { DoorWritePut }
@@ -80,7 +81,7 @@ fn fabric_served_storage_respond(store: FabricStorage, rosters: FabricDoorRoster
   else { match fabric_door_write_admission_over(logins: rosters.logins, locals: rosters.locals, principal: principal, write: fabric_door_write_of(operation: operation, body: body)) {
     FabricDoorWriterRefused { refusal } => if operation == "put" {
       ok(body: fabric_storage_wire_put(put: FabricPutRefused { fault: FabricWriterRefused { refusal: refusal } }))
-    } else if operation == "advance" {
+    } else if operation == "append" {
       ok(body: fabric_storage_wire_advance(advance: FabricHeadAdvanceRefused { fault: FabricWriterRefused { refusal: refusal } }))
     } else { fabric_storage_respond(store: FabricPublicNamespace { store: store }, operation: operation, body: body, tailscale_identity: "") }
     FabricDoorWriterAdmitted { principal: _ } =>

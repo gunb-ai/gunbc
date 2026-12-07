@@ -297,34 +297,64 @@ fn fabric_storage_cas_expectation(reading: FabricHeadReading) -> CasExpectation 
   }
 }
 
-// ADVANCING A HEAD: the target must be a stored, verified object; the head read must admit the
-// writer's expectation (else the head moved -- a lost race, carrying both sides); then the slot's
-// generation compare-and-set decides the winner against every concurrent writer. A precondition the
-// CAS refuses is re-read so the outcome names what beat this writer, and a re-read that cannot
-// observe refuses with its own cause rather than inventing a winner.
-fn fabric_storage_file_advance(root: FabricStorageOperations, name: NonEmptyStr, expected: FabricHeadExpectation, target: FabricObjectRef) -> FabricHeadAdvance {
-  match fabric_storage_file_get(root: root, object: target) {
-    FabricObjectGetRefused { fault: f } => FabricHeadAdvanceRefused { fault: f }
-    FabricObjectFetched { stored: _ } =>
-      match fabric_storage_file_head(root: root, name: name) {
-        FabricHeadReadRefused { fault: f } => FabricHeadAdvanceRefused { fault: f }
-        FabricHeadObserved { reading: observed } =>
-          if !fabric_head_admits(expected: expected, observed: observed) {
-            FabricHeadMoved { expected: expected, observed: observed }
-          } else {
-            match admit_cas_attempt_for_derived_payload(key: name, expected: fabric_storage_cas_expectation(reading: observed), proposed: fabric_object_ref_wire(object: target)) {
-              DerivedPayloadKeyNotSlotAddressable { key: k } => FabricHeadAdvanceRefused { fault: FabricHeadNameRefused { name: k } }
-              DerivedPayloadAdmitted { verified: v } =>
-                match file_compare_and_set(root: root.heads, publication: fabric_storage_head_publication(root: root), verified: v) {
-                  CasCommitted { committed: c } => FabricHeadAdvanced { object: target, generation: c.generation }
-                  CasStoreRefused { cause: c } => FabricHeadAdvanceRefused { fault: FabricStoreRefused { cause: c } }
-                  CasPreconditionFailed { expected: _, observed: _ } =>
-                    match fabric_storage_file_head(root: root, name: name) {
-                      FabricHeadReadRefused { fault: f } => FabricHeadAdvanceRefused { fault: f }
-                      FabricHeadObserved { reading: now } => FabricHeadMoved { expected: expected, observed: now }
-                    }
-                }
-            }
+// APPENDING A SUCCESSOR: THE STORE DECIDES THE RACE BEFORE IT WRITES. One operation takes the head's
+// name, the writer's expectation and the OBJECT the head is to move to, never a ref to bytes the
+// writer stored earlier. It reads the head first, and an expectation the head no longer admits is
+// answered FabricHeadMoved having written nothing; only an admitted expectation puts the object, and
+// the slot's generation compare-and-set then decides the winner against every concurrent writer.
+//
+// WHY THE OBJECT IS NOT PUT FIRST (gunbc.recurring_failure_mode
+// an_object_is_written_before_the_compare_and_set_that_commits_it). The operation this replaces took a
+// ref, and the store refused to point a head at an object it did not hold, so every writer had to put
+// before it could ask -- and a writer's object is built over the head it read (an event links to its
+// parent), so the object of an attempt that loses can never be committed by any later attempt. Every
+// lost race left one object no head reaches, written by a writer the store could have told it had
+// already lost: the head read below is the one that answered FabricHeadMoved, it was simply taken
+// after the write instead of before it.
+//
+// THE HOLE STAYS UNWRITABLE, AND NOW BY CONSTRUCTION. A head is never published over an object the
+// store does not hold because the object the commit names is the one this operation just stored --
+// no caller supplies a ref, so there is no missing target to refuse.
+//
+// WHAT REMAINS IS THE STORE'S OWN WINDOW, STATED. A writer admitted by the read below whose commit is
+// beaten by another writer committing between that read and the compare-and-set has stored an object
+// it cannot commit. That population is bounded by commits landing inside one store operation rather
+// than inside a writer's whole read-fold-write round trip, and the row named above carries it with its
+// ceiling and trigger. The re-read on a refused precondition names what beat this writer.
+fn fabric_storage_file_append(root: FabricStorageOperations, name: NonEmptyStr, expected: FabricHeadExpectation, object: FabricObject) -> FabricHeadAdvance {
+  match fabric_storage_file_head(root: root, name: name) {
+    FabricHeadReadRefused { fault: f } => FabricHeadAdvanceRefused { fault: f }
+    FabricHeadObserved { reading: observed } =>
+      if !fabric_head_admits(expected: expected, observed: observed) {
+        FabricHeadMoved { expected: expected, observed: observed }
+      } else {
+        match fabric_storage_file_put(root: root, object: object) {
+          FabricPutRefused { fault: f } => FabricHeadAdvanceRefused { fault: f }
+          FabricObjectStored { object: target } => fabric_storage_file_commit(root: root, name: name, expected: expected, observed: observed, target: target)
+        }
+      }
+  }
+}
+
+// THE COMPARE-AND-SET OF AN ADMITTED APPEND, over the reading that admitted it and the object the
+// append stored. Its target is a ref, and the only ref it may be handed is the one
+// fabric_storage_file_append just stored, so the append is its only admitted caller: a second
+// caller would be the advance-to-a-ref this replaced, back under another name.
+fn fabric_storage_file_commit(root: FabricStorageOperations, name: NonEmptyStr, expected: FabricHeadExpectation, observed: FabricHeadReading, target: FabricObjectRef) -> FabricHeadAdvance
+  admit_callers: [
+    decl_ref(module_path: "gunbc.fabric.fabric_storage_file_store", decl_name: "fabric_storage_file_append"),
+  ]
+{
+  match admit_cas_attempt_for_derived_payload(key: name, expected: fabric_storage_cas_expectation(reading: observed), proposed: fabric_object_ref_wire(object: target)) {
+    DerivedPayloadKeyNotSlotAddressable { key: k } => FabricHeadAdvanceRefused { fault: FabricHeadNameRefused { name: k } }
+    DerivedPayloadAdmitted { verified: v } =>
+      match file_compare_and_set(root: root.heads, publication: fabric_storage_head_publication(root: root), verified: v) {
+        CasCommitted { committed: c } => FabricHeadAdvanced { object: target, generation: c.generation }
+        CasStoreRefused { cause: c } => FabricHeadAdvanceRefused { fault: FabricStoreRefused { cause: c } }
+        CasPreconditionFailed { expected: _, observed: _ } =>
+          match fabric_storage_file_head(root: root, name: name) {
+            FabricHeadReadRefused { fault: f } => FabricHeadAdvanceRefused { fault: f }
+            FabricHeadObserved { reading: now } => FabricHeadMoved { expected: expected, observed: now }
           }
       }
   }

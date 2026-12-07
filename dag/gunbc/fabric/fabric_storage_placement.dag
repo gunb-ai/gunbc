@@ -25,7 +25,7 @@ import gunbc.fabric.fabric_storage_file_store {
   FabricStorageOperations, FabricStoreStanding, FabricStoreReady, FabricStoreUnready,
   fabric_store_open, fabric_store_declared_root, fabric_store_area_paths,
   fabric_storage_slots, fabric_storage_state_slots,
-  fabric_storage_file_head, fabric_storage_file_put, fabric_storage_file_advance, fabric_storage_file_closure,
+  fabric_storage_file_head, fabric_storage_file_put, fabric_storage_file_append, fabric_storage_file_closure,
 }
 import std.fabric_storage { FabricObject, FabricObjectRef, FabricHeadExpectation, FabricHeadRead, FabricPut, FabricHeadAdvance, FabricClosureRead }
 import std.nat { Nat }
@@ -501,8 +501,8 @@ fn fabric_namespace_put(namespace: FabricStorageNamespace, object: FabricObject)
   fabric_storage_file_put(root: fabric_namespace_ops(namespace: namespace), object: object)
 }
 
-fn fabric_namespace_advance(namespace: FabricStorageNamespace, name: NonEmptyStr, expected: FabricHeadExpectation, target: FabricObjectRef) -> FabricHeadAdvance {
-  fabric_storage_file_advance(root: fabric_namespace_ops(namespace: namespace), name: name, expected: expected, target: target)
+fn fabric_namespace_append(namespace: FabricStorageNamespace, name: NonEmptyStr, expected: FabricHeadExpectation, object: FabricObject) -> FabricHeadAdvance {
+  fabric_storage_file_append(root: fabric_namespace_ops(namespace: namespace), name: name, expected: expected, object: object)
 }
 
 fn fabric_namespace_closure(namespace: FabricStorageNamespace, name: NonEmptyStr, bound: Nat) -> FabricClosureRead {
