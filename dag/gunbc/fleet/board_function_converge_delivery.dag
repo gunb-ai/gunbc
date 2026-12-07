@@ -115,8 +115,21 @@ fn delivery_ports(source_root: String, transport: HostEffectTransport) -> Deploy
   }
 }
 
-fn run_delivery_stage(plan: DeployApplyPlan, ports: DeployApplyPorts, stage: String) -> String? {
-  match plan {
+// THE PLAN-TO-DISPATCH COMPOSITION, AND THE ONE PLACE THE FLEET CONVERGENCE CONSULTS ITS ARTIFACT
+// CLOSURE. This is where a leg becomes a command on a host, so it is where the closure must stand: every
+// unit the staged plan ENABLES has to have its read of record among the artifacts these very legs install,
+// or the stage is refused with the unit and the artifact named, before deploy_apply_run_legs is called at
+// all -- no systemctl enable, no daemon-reload, no write, and no leg dispatched (the control
+// test.claim.live_deploy.board_function_converge_artifact_closure_witness
+// the_fleet_dispatch_refuses_a_convergence_whose_unit_reads_what_no_leg_installs_before_any_enable_is_dispatched
+// is RED if this consult is removed, because its recording port then reports the enable it was supposed to
+// prevent). The decision itself is not a fleet invention: board_function_converge_closure_gate hands the
+// rows and the installed set to gunbc.live_deploy.deploy_artifact_closure deploy_gate, the same decider the
+// deploy route's deploy_artifact_closure_gate consults (gunbc.design_argument::root_generalization -- one
+// closure, both routes, no fork). Refuse-only: a cleared plan comes back UNCHANGED, with no leg added, so
+// the closure can never widen what a convergence does.
+fn run_delivery_stage(plan: DeployApplyPlan, ports: DeployApplyPorts, stage: String, revision: gunbc.live_deploy.release_locus.ReleaseRevisionBinding) -> String? {
+  match gunbc.live_deploy.apply_legs.board_function_converge_closure_gate(plan: plan, revision: revision) {
     ApplyPlanRefused { step: s, reason: r } => Present { value: join([stage, " refused at ", s, ": ", r], "") }
     ApplyPlanReady { legs: legs } =>
       match deploy_apply_run_legs(legs: legs, ports: ports) {
@@ -144,13 +157,13 @@ fn deliver_to_host(host: HostIdentity, transport: HostEffectTransport, source_ro
   match arch_refusal(who: "the subject", arch: read_machine_arch(transport: transport)) {
     Present { value: why } => join(["refused before any write: ", why], "")
     Absent =>
-      match run_delivery_stage(plan: board_function_converge_install_plan(host: host, revision: revision, stage: BoardFunctionConvergeUngatedStage), ports: ports, stage: "ungated stage") {
+      match run_delivery_stage(plan: board_function_converge_install_plan(host: host, revision: revision, stage: BoardFunctionConvergeUngatedStage), ports: ports, stage: "ungated stage", revision: revision) {
         Present { value: why } => join(["FAILED (workloads left ungated and running): ", why], "")
         Absent =>
           match admission_latch_standing(transport: transport) {
             Present { value: why } => join(["REFUSED (workloads left ungated and running): ", why], "")
             Absent =>
-              match run_delivery_stage(plan: board_function_converge_install_plan(host: host, revision: revision, stage: BoardFunctionConvergeGateStage), ports: ports, stage: "gate stage") {
+              match run_delivery_stage(plan: board_function_converge_install_plan(host: host, revision: revision, stage: BoardFunctionConvergeGateStage), ports: ports, stage: "gate stage", revision: revision) {
                 Present { value: why } => join(["FAILED after the converge read back: ", why], "")
                 Absent => "DELIVERED: converge read back and the gate is installed"
               }

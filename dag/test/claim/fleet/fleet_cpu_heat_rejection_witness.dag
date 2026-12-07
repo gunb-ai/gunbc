@@ -229,16 +229,18 @@ test fn a_reading_at_the_ceiling_replaces_the_law() -> Bool {
 
 // ── the real fleet rows ───────────────────────────────────────────────────────────────────────────────
 
-// THE ROUTE, over the production rows. srv3's ceiling is read from its cap record (2.0 GHz, standing), and its
-// heat is the clock law ANCHORED ON THE M128-30's RATED USAGE POWER (183 W), not its 250 W design power:
-// bound 183 x (0.30 + 0.70 x 2/3) = 140.3 -> 141 W -> 55000 / 141 = 390 mK/W -> 7334 rpm; expected
-// 183 x (0.15 + 0.85 x 8/27) = 73.5 -> 74 W -> 743 mK/W -> 3850 rpm. A route anchored on the design power reads
-// 192 / 101 W; one that skipped the ceiling reads 183 W unscaled. Both red here.
+// THE ROUTE, over the production rows. srv3's ceiling is read from its cap record (1.5 GHz, standing since the
+// operator applied the fan tier policy's cap on 2026-12-07), and its heat is the clock law ANCHORED ON THE
+// M128-30's RATED USAGE POWER (183 W), not its 250 W design power: bound 183 x (0.30 + 0.70 x 1/2) = 118.95 ->
+// 119 W -> 55000 / 119 = 462 mK/W -> 6191 rpm; expected 183 x (0.15 + 0.85 x 1/8) = 46.9 -> 47 W -> 1170 mK/W ->
+// 2445 rpm -- under the 2507 rpm the policy's 22 % duty gives, which is the policy's selection read back through
+// this fold. A route still reading the 2.0 GHz ceiling answers 141 / 74 W; one anchored on the design power reads
+// 163 / 65 W; one that skipped the ceiling reads 183 W unscaled. All red here.
 test fn srv3_is_answered_through_its_ceiling_the_usage_anchor_and_the_w1_law() -> Bool {
   match host_heat_rejection_on(host: operator_host_srv3) {
     Present { value: HostHeatRejectionDerived { host: _, heat: HeatFromCatalogPower { power: CpuPowerScaledToClock { bound: pb, expected: px, ceiling: _, anchor_standing: _, law_standing: _ }, bound: _, expected: _ }, bound_requirement: b, expected_requirement: x, candidate_count: n } } =>
-      watt_count(w: pb) == 141 && watt_count(w: px) == 74
-        && speed_of(r: b) == 7334 && speed_of(r: x) == 3850 && n == 1
+      watt_count(w: pb) == 119 && watt_count(w: px) == 47
+        && speed_of(r: b) == 6191 && speed_of(r: x) == 2445 && n == 1
     _ => false
   }
 }
@@ -256,12 +258,13 @@ test fn an_unrated_cooler_and_an_unread_processor_refuse() -> Bool {
     })
 }
 
-// butch, uncapped, at the Q80-30's 161 W row (no usage row is published for it, so the design figure is the
-// heat): 55000 / 161 = 341 mK/W -> 2860000 / 341 = 8387.1 -> 8388 rpm, bound and expected alike (no ceiling, so
-// no law). This is the host the fan policy has to cap.
-test fn butch_uncapped_asks_the_w1_for_8388_rpm() -> Bool {
+// butch at its 1.6 GHz ceiling (its first cap, applied 2026-12-07 from the fan tier policy), on the Q80-30's 161 W
+// row (no usage row is published for it, so the design figure anchors the heat): bound 161 x (0.30 + 0.70 x 8/15) =
+// 108.4 -> 109 W -> 55000 / 109 = 504 mK/W -> 5675 rpm; expected 161 x (0.15 + 0.85 x 512/3375) = 44.9 -> 45 W ->
+// 1222 mK/W -> 2341 rpm. Uncapped, it asked 8388 rpm for both; a fold that missed butch's new cap row reds here.
+test fn butch_at_its_1600_megahertz_cap_asks_the_w1_for_5675_and_2341_rpm() -> Bool {
   match host_heat_rejection_on(host: operator_host_srv14) {
-    Present { value: r } => derived_speeds_are(r: r, bound: 8388, expected: 8388)
+    Present { value: r } => derived_speeds_are(r: r, bound: 5675, expected: 2341)
     Absent => false
   }
 }

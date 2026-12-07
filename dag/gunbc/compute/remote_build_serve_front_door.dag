@@ -18,7 +18,7 @@ import gunbc.compute.remote_build_wire {
   remote_build_staged_hand_off_arguments, remote_build_ssh_command_variable, remote_build_capacity_body,
   remote_build_capacity_retry_floor, remote_build_raw_payload_capability, remote_build_request_envelope,
   RemoteBuildRawEnvelope, RemoteBuildEnvelopeRefused, remote_build_wall_of_arguments, remote_build_start_by,
-  remote_build_restricted_request_shape, RestrictedCompileShape,
+  remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedClaimsShape,
   RestrictedShapeRefused,
 }
 import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
@@ -167,13 +167,13 @@ fn remote_build_serve_front_door_turn(
       Present { value: raw } =>
         if remote_build_leg_is_probe(raw: raw) {
           remote_build_restricted_probe_answer(host: host, principal: principal)
-        } else if (match remote_build_restricted_request_shape(command: raw) { RestrictedShapeRefused { reason: _ } => true  RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => false }) {
+        } else if (match remote_build_restricted_request_shape(command: raw) { RestrictedShapeRefused { reason: _ } => true  RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => false  RestrictedClaimsShape { commit_word: _, source_word: _, operands: _, byte_count: _ } => false }) {
           // THE RESTRICTED SHAPE IS CHECKED BEFORE CAPACITY. A restricted compile host serves one request
           // shape (gunbc.compute.remote_build_wire remote_build_restricted_request_shape); anything else is
           // refused here, as the request's own fault, before the ledger is asked or a child is booted.
           FrontDoorAnswer {
             ending: ServeRequestRefused,
-            detail: concat("remote-build: this host serves only the restricted compile request: ", match remote_build_restricted_request_shape(command: raw) { RestrictedShapeRefused { reason } => reason  RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => "" }),
+            detail: concat("remote-build: this host serves only the restricted compile request: ", match remote_build_restricted_request_shape(command: raw) { RestrictedShapeRefused { reason } => reason  RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => ""  RestrictedClaimsShape { commit_word: _, source_word: _, operands: _, byte_count: _ } => "" }),
           }
         } else {
           // THE PRE-HAND-OFF ADMISSION, asked before anything is booted and consulted before
