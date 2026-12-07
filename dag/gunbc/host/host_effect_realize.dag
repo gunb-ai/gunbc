@@ -6771,13 +6771,13 @@ fn tree_path_compare(a: String, b: String) -> Ordering {
 }
 
 fn sort_tree_file_hashes(entries: List<TreeFileHash>) -> List<TreeFileHash> {
-  // The native `sort_by` kernel (std.primitives::sort_by) -- a stable sort over the canonical
-  // content order of the key -- so interpreted depth is constant in the entry count. It applies
-  // the same bytewise String order as gunbc.host.host_effect_realize::tree_path_compare (the fold's
-  // single declared path order, used by the metadata merge walk), so the fed tree-hash lines, and
-  // the digest built on them, are unchanged. The agreement between the native order and
-  // tree_path_compare is pinned by test.claim.runner.tree_hash_sort_equivalence.
-  entries |> sort_by(e => tree_file_hash_path(e))
+  // PROBE MUTANT (red-control/deploy-intent-owns-artifact-closure, roadmap node
+  // deploy-intent-owns-artifact-closure, red_control 1: "Two installs of the same revision produce
+  // the same receipt digest"). THE CANONICAL SORT IS REMOVED, nothing else. The key is a CONSTANT,
+  // so the stable native sort returns the entries in the order `find` happened to walk the tree --
+  // exactly srv1 lab bug 6 (two installs of ONE revision printing two receipts). The witness is
+  // untouched; only this production line differs from main.
+  entries |> sort_by(e => if string_length(s: tree_file_hash_path(e)) > 0 { "" } else { "" })
 }
 
 // `<hex>  <path>` lines of sha256sum, the path rebased from the absolute `root` onto `sub`/<relative>.

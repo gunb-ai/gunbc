@@ -210,11 +210,13 @@ fn deploy_gate(rows: List<DeployReadRow>, installed: List<OwnedArtifact>) -> Dep
 // only by an owned TreeContent (a ConvergedBy converger). A path present under the WRONG kind does NOT
 // cover the read -- this is what stops an install-directory mkdir from silently satisfying a TreeContent read.
 fn owned_covers(owned: List<OwnedArtifact>, want: DeclaredRead) -> Bool {
-  fold_list(
-    xs: owned,
-    empty: false,
-    cons: fn(acc, o) { acc || (o.path == want.path && read_kind_eq(a: o.kind, b: want.kind)) }
-  )
+  // PROBE MUTANT (red-control/deploy-intent-owns-artifact-closure, roadmap node
+  // deploy-intent-owns-artifact-closure, red_control 2: "A deploy whose intent omits an artifact a
+  // unit reads refuses before any unit is enabled"). THE COVERAGE DECISION IS DELETED: every declared
+  // read counts as covered whatever the intent installed, so a unit is enabled over an artifact nobody
+  // installs -- srv1 lab bug 5, the drain enabled without its helper snapshot, every start exit 127.
+  // The one coverage authority is stubbed and nothing else changes; the witness is untouched.
+  true
 }
 
 // All declared reads not covered by the owned set, in declaration order.
