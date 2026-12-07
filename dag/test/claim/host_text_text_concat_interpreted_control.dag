@@ -1,0 +1,44 @@
+module test.claim.host_text_text_concat_interpreted_control
+
+import std.host_text { text_concat }
+import std.types { Bool }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// Control for the host realization of std.host_text.text_concat: binary concatenation of two host
+// texts, the operation the ambient bare spelling reaches through the runtime's generic concat
+// over impl V2Concat for String. The declaration carries a HostRealizedSeam projection row in
+// std.primitive_projection, so its meaning authority is the bridge -- the row that already exists
+// in extdeps.languages.rust.emit rt_function_registry for that name, which is the same bridge the
+// bare spelling lowers to today, so bare and qualified agree by construction -- and NOT the
+// temporary total body, which joins the two fields with the empty separator and is dead on a
+// realizing target. These six cases reach the declaration through the import and pin the bridge's
+// answers at the boundaries the ruling named: empty left, empty right, both empty, order kept, and
+// text whose separators and bodies are multi-octet. At main, before the declaration exists, every
+// case here refuses at prepare with resolve_reason_unbound_symbol on the text_concat head, which is the
+// other half of what this file measures.
+
+test fn an_empty_left_leaves_the_right_holds() -> Bool {
+  text_concat(left: "", right: "b") == "b"
+}
+
+test fn an_empty_right_leaves_the_left_holds() -> Bool {
+  text_concat(left: "a", right: "") == "a"
+}
+
+test fn two_empty_texts_concatenate_to_the_empty_text_holds() -> Bool {
+  text_concat(left: "", right: "") == ""
+}
+
+test fn order_is_kept_holds() -> Bool {
+  text_concat(left: "one", right: "two") == "onetwo"
+}
+
+test fn non_ascii_on_the_right_survives_holds() -> Bool {
+  text_concat(left: "ab", right: "\u{00E9}") == "ab\u{00E9}"
+}
+
+test fn multi_octet_text_on_the_left_survives_holds() -> Bool {
+  text_concat(left: "a\u{2192}", right: "b") == "a\u{2192}b"
+}

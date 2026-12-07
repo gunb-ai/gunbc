@@ -308,3 +308,42 @@ fn concat_separated(fields: FreeMonoid<String>, separator: String) -> String {
     Cons { head: first, tail: rest } => fold_list(xs: rest, empty: first, cons: fn(acc, field) { concat(concat(acc, separator), field) })
   }
 }
+
+// THE CONCATENATION OF TWO HOST TEXTS (native-seven seed-only class, ad hoc under quiet-bear-113,
+// 2026-12-07): left followed by right, the answer the seed's own runtime gives the ambient spelling --
+// src/v1/runtime_rust.dag's v1_rt::concat, its impl V2Concat for String. Host text only, the same ruling
+// as string_length, starts_with and concat_separated above: the carriers at the call sites are the kernel
+// String this module is the home of (dag/extdeps/languages/json/emit.dag spells bare String and imports no
+// String authority at all), so the structural FreeMonoid twin is the wrong carrier and fails the emitted
+// cargo build with E0308 -- the class measured on #17516 with string_substring. std.algebra declares no
+// String monoid and this module declared no binary concatenation, so this mints no duplicate.
+//
+// WHY THE DECLARATION IS NOT NAMED concat. This very module spells bare concat on the kernel carrier, in
+// concat_separated's fold below, which builds its answer as concat of an accumulator with a separator and
+// a field. A module-scope declaration of that name would rebind those calls to a HostText operation and
+// fork the carrier INSIDE the home whose whole purpose is to close that fork -- the E0308 class again, one
+// line away. So the operation is declared as text_concat and the BRIDGE KEEPS THE SYMBOL IT ALREADY HAS:
+// extdeps.languages.rust.emit's rust_host_bridge_shapes row for the identity below names bridge_name
+// concat, passes_by_ref false, which is the bridge the bare spelling reaches today. No new bridge symbol is
+// minted, so there is nothing to collide with v1_rt's generic concat for V1. Call sites spell the full path
+// std.host_text.text_concat, so the roster's bare concat rung -- std.algebra's, counted over
+// v2.compiler.fold_lowering's roster table -- is unaffected either way.
+//
+// A HOST SEAM LIKE THE THREE ABOVE: the realization binds by THIS declaration's identity. Its realization
+// authority is the same three tables concat_separated records: std.primitive_projection primitive_text_concat
+// (the HostRealizedSeam row), extdeps.languages.rust.emit rust_host_bridge_shapes (the shape row keyed by
+// that PrimitiveIdentity, bridge_name concat), and gunbc.v1.v1_interpreter_primitive_surface's arm
+// v4_bridge.host_text_text_concat in the std.host_text family.
+// THE BODY IS DEAD ON A REALIZING TARGET and stays total because heal builds from main's mirrors, which
+// carry no primitive_text_concat row yet -- a self-call would emit as Rust recursion. It crosses to the
+// scalar sequence on both sides through the declared crossing (chars, text_of_chars) and lays the two
+// halves down in the order it was handed them, which is exactly their concatenation, so the dead body also
+// answers correctly wherever it is reached. TRIGGER: the row baked on main; a follow-up replaces it with
+// the self-call.
+fn text_concat(left: HostText, right: HostText) -> HostText {
+  text_of_chars(scalars: fold_list(
+    xs: list_reverse(xs: chars(text: left)),
+    empty: chars(text: right),
+    cons: fn(c, acc) { Cons { head: c, tail: acc } }
+  ))
+}
