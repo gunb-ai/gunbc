@@ -2,12 +2,32 @@ module gunbc.recurring_failure_mode.string_interpolation_read_as_literal_text_by
 
 import std.types { NonEmptyStr }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { CurrentRungUnstatedAfterClimb, RecurringFailureMode, RungUnread }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
 
 data string_interpolation_read_as_literal_text_by_v2: RecurringFailureMode = RecurringFailureMode {
   identity: "string_interpolation_read_as_literal_text_by_v2" as NonEmptyStr,
 
-  rung: RungUnread { cause: CurrentRungUnstatedAfterClimb },
+  // Read at the literal-elaboration climb (main 8a1eb7fa4e1, then the literal-elaboration head ca80982350a). v2.compiler.eval now
+  //   realizes a payload-bearing string literal to host text, so eval can read a literal's text as text
+  //   (a mitigating step for this row's harm). The ceiling stays StructurallyGuaranteed: the full crossing
+  //   is a literal that lowers to a literal carrying its text (the kernel-String lane), not made here.
+  //   Below ceiling and only Mitigatable because the INTERPOLATION route this row is chiefly about -- the
+  //   template concat chain -- is NOT reached by the native run: the frontier claim
+  //   v2.test.claim.compiler.string_template_unlowered refuses at NativeTestStagePrepare on the
+  //   map_introduction `fold` declarer refusal (calm-eagle-895's block, gated on #17519 plus neat-pike-903's
+  //   seed follow-up), so an interpolated template evaluating to text is unproven; when that fold block
+  //   clears the frontier becomes executable and this row can rise.
+  rung: RungRead {
+    found_at: FoundBelowTheLadder,
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "a literal carries its text on TWO separate lanes that must not be conflated. Host-text lane: kernel String IS host text, and eval now realizes a payload-bearing string literal to a host_text value (v2.extdeps.runtimes.v2_evaluator::v2_eval_host_text_runtime_value). Structural lane: a consumer that needs characters reads the declared structural unfold v2.std.text.String (FreeMonoid<Char>), a different type reached by a different projection, not the host-text value. The frontier is the second lane being reachable for a literal, not only the plain-literal eval arm.",
+    },
+  },
 
   receipts: [
     "**FOUND: a string literal that interpolates a name in v1 was read by v2 as the literal bytes of that name** (INVALID STATE: `\"\{repository_path}\"` in a .dag source. The seed tokenizer (v1.compiler.tokenize scan_string_body) ends the string body at the interpolation start and reads `repository_path` as a reference. Until XL-2, the v2 lexer's string rule (v2.extdeps.languages.dag dag_string_literal_lex_rule, body dag_string_body_element_pattern) had no interpolation arm, so the same source was one string literal whose text contained the braces. HARM: one spelling, two meanings across the two compilers, the meaning fork of gunbc.design_argument::single_authority. DISTINGUISHING FACTS: the escape `\\{` is a literal brace in both compilers, so only an unescaped brace differed.)",
@@ -25,6 +45,7 @@ data string_interpolation_read_as_literal_text_by_v2: RecurringFailureMode = Rec
     "RUNG FOUND AT (original class): below the floor -- silent. CEILING: structurally guaranteed. The interpolation split and the unicode-escape prefix are both lex-decidable. NEXT-RUNG TRIGGER for any remaining escape/hole fork: a documented numeric escape that still opens a hole, or a hole opener that v1 opens and v2 does not.",
 
     "RECOGNITION RULE: a v2 string token stream disagrees with v1 scan_string_body on whether a brace starts interpolation, including a brace that v1 consumed as the unicode-escape prefix.",
+    "NATIVE RUN 2026-12-06 (literal-elaboration, main 8a1eb7fa4e1, then the literal-elaboration head ca80982350a): the eval consumer can now read a literal's text as text -- v2.compiler.eval realizes a payload-bearing string literal to a host_text value (v2.extdeps.runtimes.v2_evaluator::v2_eval_host_text_runtime_value), executed by the native run of //v2/test/claim/parse/expression_bodied_fn_decl_parse:all where the string-literal members no longer refuse at the binding lookup. This row's INTERPOLATION route is NOT reached by the run: the frontier claim v2.test.claim.compiler.string_template_unlowered (whose a_lowered_template_refuses_at_v2_eval is the positive control this row awaits) refuses at NativeTestStagePrepare on the map_introduction `fold` declarer refusal -- calm-eagle-895's block, gated on #17519 plus neat-pike-903's seed follow-up -- so an interpolated template evaluating to text is unproven at this head; the fold block clearing is the frontier's trigger to become executable again.",
   ],
 
   evidence: [

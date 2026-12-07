@@ -201,6 +201,37 @@ fn belt_attempt_obligation_outstanding(kind: BeltAttemptObligationKind, provider
   }
 }
 
+// WHERE ONE ATTEMPT'S CAPTURE OBLIGATION STANDS -- the verdict of belt_attempt_obligation_outstanding for
+// CaptureObligation, handed to the continuation (gunbc.roadmap.roadmap_attempt_continuation
+// PriorExecutionObservation capture_obligation) so "is this attempt's capture owed" has ONE answer. The
+// continuation used to read an unsettled commit record as owed on its own; for a worker whose unit never
+// started that disagreed with this predicate, which never owes capture to a provider that never reached
+// terminal: the obligation pass ran no capture and CONTINUE waited for it forever (the lab, 2026-12-06).
+//   CaptureObligationOutstanding    -- the predicate holds: the commit lane owes this capture and will run it.
+//   CaptureObligationNothingRan     -- the predicate does not hold AND the attempt's worker unit positively
+//                                      never started: no process ran, so nothing was written that a capture
+//                                      could hold, and nothing will ever be owed.
+//   CaptureObligationNotOutstanding -- the predicate does not hold, and nothing establishes that no worker
+//                                      ran (a provider still open, a refused stream, a settled submission).
+type CaptureObligationStanding
+  = CaptureObligationOutstanding
+  | CaptureObligationNothingRan
+  | CaptureObligationNotOutstanding
+
+// `worker_never_started` is the placement authority's positive reading that every worker unit this attempt
+// holds a slot for never started (gunbc.roadmap.roadmap_belt_actuate belt_prior_worker_never_started). It is
+// a Bool here so this module stays free of the dispatch closure; the belt is its only producer. A provider
+// that reached terminal ran, whatever the placement says, so it never reads NothingRan.
+fn belt_capture_obligation_standing(provider: ProviderExecutionState, segments: List<WorkflowSegment>, worker_never_started: Bool) -> CaptureObligationStanding {
+  if belt_attempt_obligation_outstanding(kind: CaptureObligation, provider: provider, segments: segments) {
+    CaptureObligationOutstanding
+  } else if worker_never_started && !belt_provider_terminal(provider: provider) {
+    CaptureObligationNothingRan
+  } else {
+    CaptureObligationNotOutstanding
+  }
+}
+
 // AFTER `ran` HAS RUN, ONLY WHAT LIES STRICTLY DOWNSTREAM OF IT IS NEXT. The chain never re-invokes
 // the kind that just ran or anything before it: an obligation that ran and is still unsettled (a
 // capture that found nothing to commit, a verify still deferred) is waiting on something outside

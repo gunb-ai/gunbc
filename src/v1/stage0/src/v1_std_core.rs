@@ -56,6 +56,7 @@ pub use crate::std_generated_provider::{
 };
 pub use crate::std_induction::SubValueRelation;
 use crate::std_induction::SubValueRelation::*;
+pub use crate::std_kernel_spelling::kernel_spelling_holds_home;
 pub use crate::std_literal_elaboration::LiteralElaboration;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
 use crate::std_occurrence_identity::OccurrenceTransportRefusal::{
@@ -4714,6 +4715,26 @@ pub fn resolved_node_is_kernel_identity_for_name(node: Rc<Node>, name: String) -
     match node.ident_span.clone() {
         Some(sp) => (sp.file.clone() == kernel_span(name).file.clone()),
         std::option::Option::None => false,
+    }
+}
+
+pub fn resolved_reference_is_kernel_name(node: Rc<Node>, name: String) -> bool {
+    {
+        let is_mint = match node.ident_span.clone() {
+            Some(sp) => (sp.file.clone() == kernel_span(name).file.clone()),
+            std::option::Option::None => false,
+        };
+        if is_mint.clone() {
+            true
+        } else {
+            match node.declaration.clone() {
+                Some(d) => crate::std_kernel_spelling::kernel_spelling_holds_home(
+                    d.module_path.clone(),
+                    d.decl_name.clone(),
+                ),
+                std::option::Option::None => false,
+            }
+        }
     }
 }
 

@@ -117,7 +117,7 @@ import extdeps.systemd.unit_file { serialize_systemd_drop_in }
 import extdeps.systemd.systemctl { systemctl_reload_or_restart_argv }
 import extdeps.sudo.visudo { visudo_check_command }
 import std.measure { Second, watt_count }
-import gunbc.live_deploy.member_identity { plan_reloads_manager, plan_restarts_process }
+import gunbc.live_deploy.member_identity { plan_reloads_manager, plan_restarts_process, plan_reasserts_drain_path_unit, plan_reasserts_serve_route, DrainPathUnit, ServeRoute }
 import gunbc.live_deploy.emit {
   live_deploy_serve_unit_emission, LiveDeployServeUnitEmitted, LiveDeployServeUnitOidcReadbackRefused,
   LiveDeployServeUnitGrammarRefused,
@@ -1271,6 +1271,20 @@ fn attempt_helper_snapshot_closure(intent: DeploymentIntent) -> Optional<Attempt
   }
 }
 
+// THE KEEP ARM OF THE DRAIN STEP: the writes are the plan's to skip, the trigger's lifecycle is not. See
+// the AttemptUnitDrainPathUnit arm of deploy_apply_upsert_plan for why a KEEP still converges the `.path`,
+// and why it names no `.service`.
+fn deploy_apply_attempt_drain_keep_plan(spec: DeploymentSpec, plan: ReleaseEffectPlan) -> DeployApplyPlan {
+  match attempt_helper_snapshot_closure(
+    intent: DeploymentIntent { instance_id: spec.instance_id as String, revision: RevisionBoundAtEmission { revision: plan.target.revision } },
+  ) {
+    Absent =>
+      ApplyPlanRefused { step: "attempt-unit-drain", reason: join(["live-deploy apply refused: the attempt-unit drain has no HostDashboardInstance for instance ", spec.instance_id as String, " -- no roster row, so no locus to verify; enabling a drain unit whose snapshot cannot be witnessed is the 127-after-enable this plan exists to refuse"], "") }
+    Present { value: _ } =>
+      ApplyPlanReady { legs: apply_enable_restart_legs(step: "attempt-unit-drain", unit: deployment_attempt_unit_drain_path_unit_name(names: spec.names)) }
+  }
+}
+
 fn deploy_apply_attempt_drain_plan(spec: DeploymentSpec, revision: ReleaseRevisionBinding) -> DeployApplyPlan {
   match attempt_helper_snapshot_closure(
     intent: DeploymentIntent { instance_id: spec.instance_id as String, revision: revision },
@@ -1802,15 +1816,43 @@ fn deploy_apply_upsert_plan(kind: UpsertArtifactKind, path: NonEmptyStr, spec: D
     ServeBinary => deploy_apply_executable_plan(spec: spec, plan: plan, source_root: source_root)
     PublicationHelperPathUnit => ApplyPlanReady { legs: deploy_apply_publication_legs(spec: spec, path: path) }
     BeltEventPathUnit => ApplyPlanReady { legs: deploy_apply_belt_legs(spec: spec, path: path) }
-    AttemptUnitDrainPathUnit => deploy_apply_attempt_drain_plan(spec: spec, revision: RevisionBoundAtEmission { revision: plan.target.revision })
+    // THE DRAIN STEP LAYS ITS WRITES ONLY WHEN THE PLAN RE-ASSERTED THE PAIR. The pair is a
+    // release-consumer member now (roadmap node deploy-release-roster-carries-every-owned-step): the
+    // observer read its two unit documents and the launcher snapshot it watches, so an unchanged redeploy
+    // of the same revision installs neither unit nor snapshot and the artifact gate is satisfied by the
+    // KEEP row's coverage.
+    //
+    // BUT A KEEP NEVER SKIPS THE TRIGGER'S LIFECYCLE. What the member observed is the CONTENT of the two
+    // unit files and the presence of the snapshot -- it observed nothing about the `.path` unit's state in
+    // the unit manager, so files that match say nothing about whether the trigger is enabled or running.
+    // Skipping these legs on a KEEP left a stopped, disabled or failed `.path` unrepaired forever: nothing
+    // else in the deploy starts it, and an idle drain is not an idle deploy -- every attempt's teardown
+    // waits on the path unit firing. So the KEEP arm lays exactly the enable and the restart on the `.path`
+    // (the trigger is the `.path`; the `.service` it starts is a oneshot and being idle is its normal
+    // state, which is why this arm names no `.service`). The witness
+    // the_kept_drain_pair_still_converges_the_path_unit_lifecycle holds the arm: remove these legs and it
+    // goes red while every file-level claim stays green.
+    AttemptUnitDrainPathUnit =>
+      if plan_reasserts_drain_path_unit(plan: plan, path: path) {
+        deploy_apply_attempt_drain_plan(spec: spec, revision: RevisionBoundAtEmission { revision: plan.target.revision })
+      } else {
+        deploy_apply_attempt_drain_keep_plan(spec: spec, plan: plan)
+      }
     DeployedTreeRemoteUnit => ApplyPlanReady { legs: deploy_apply_tree_remote_legs(spec: spec, path: path) }
     TailscaleServeMapping =>
       match deployment_tailnet_door_socket(names: spec.names) {
         Present { value: _ } => ApplyPlanReady { legs: [] }
         Absent => ApplyPlanReady { legs: [host_provision(fact: HostMemberObservedUnconverged { member: path }, leg: apply_serve_route_leg(step: "tailscale-serve-mapping", endpoint: spec.names.tailscale_serve_endpoint))] }
       }
+    // AND SO DOES THE FRONT DOOR'S ROUTE SET: the observer read what `tailscale serve status` answers at
+    // every key the release mounts and the release those routes front, so a kept front door contributes
+    // no mount legs at all.
     ApprovalBrokerFrontDoor =>
-      ApplyPlanReady { legs: map(deployment_approval_broker_front_door_endpoints(), e => host_provision(fact: HostMemberObservedUnconverged { member: path }, leg: apply_serve_route_leg(step: "approval-broker-front-door", endpoint: e))) }
+      if plan_reasserts_serve_route(plan: plan, route: path) {
+        ApplyPlanReady { legs: map(deployment_approval_broker_front_door_endpoints(), e => host_provision(fact: HostMemberObservedUnconverged { member: path }, leg: apply_serve_route_leg(step: "approval-broker-front-door", endpoint: e))) }
+      } else {
+        ApplyPlanReady { legs: [] }
+      }
   }
 }
 
@@ -2074,28 +2116,27 @@ fn kept_member_owned(member: ConvergedMember, spec: DeploymentSpec, instance: Ho
     // Its identity_member_of_step binding (DirectoryRoot) names the member, not the covered content;
     // what a KEEP proves is that the observer found the member's DESIRED identity in place, which for
     // this member is the launcher snapshot the fold mints.
-    DirectoryRoot { path } =>
-      if (path as String) == deployment_attempt_unit_drain_path_unit_path(names: spec.names) {
-        let locus = attempt_system_unit_launcher_locus(instance: instance)
-        [OwnedArtifact { path: helper_locus_dir(locus: locus, revision: revision), kind: DirectoryExists }]
-      // The broker front door's read-of-record (deploy_artifact_read_sets ApprovalBrokerFrontDoor) is its
-      // unit file's own directives: WorkingDirectory (the release locus dir) + argv[0] (its release
-      // executables) via the broker-tree fold, and the required EnvironmentFile (the deployed digest env
-      // file) via the digest-env-file leg's fold. Same two authorities the write legs use.
-      } else if (path as String) == tailscale_serve_route_member_path(endpoint: approval_broker_approve_front_door(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port)) {
-        let broker_root = spec.approval_broker.repo_root as String
-        let env = [OwnedArtifact { path: device_crypto_deployed_digest_env_file_path(root: broker_root, revision: revision), kind: FileContent }]
-        let tree = approval_broker_tree_owned_artifacts(broker_base_root: broker_root, revision: revision)
-        list_append(left: tree, right: env)
-      } else {
-        [OwnedArtifact { path: path as String, kind: DirectoryExists }]
-      }
-    // The drain path unit and the broker front door do NOT ride the release roster today (member_identity's
-    // roster comment; roadmap node deploy-release-roster-carries-every-owned-step), so a KEEP row naming them
-    // only exists once the plan's verifier carries them -- the controls below pass them through the roster
-    // the plan mints. When such a row exists, its reads (the launcher snapshot dir; the broker release tree
-    // and its digest env file) are covered by the SAME folds the write legs use, above. Meanwhile this is
-    // fail-closed: without the row the read halts; a KEEP claim can cover only what its verifier carried.
+    DirectoryRoot { path } => [OwnedArtifact { path: path as String, kind: DirectoryExists }]
+    // THE DRAIN PAIR'S KEEP COVERS the launcher snapshot directory its helper-snapshot leg installs --
+    // helper_locus_dir over attempt_system_unit_launcher_locus, the SAME fold the read-of-record
+    // enumerates (deploy_artifact_read_sets AttemptUnitDrainPathUnit) and the same fold the install leg
+    // lays. What the KEEP proves is that the observer found the member's DESIRED identity in place, and
+    // that desired identity names this path's standing (member_identity's ReadStanding): a KEEP may cover
+    // only what its verifier carried, which is why the observation asks the path and not just the bytes.
+    DrainPathUnit { path: _ } => {
+      let locus = attempt_system_unit_launcher_locus(instance: instance)
+      [OwnedArtifact { path: helper_locus_dir(locus: locus, revision: revision), kind: DirectoryExists }]
+    }
+    // THE FRONT DOOR'S KEEP COVERS its unit file's own directives: WorkingDirectory (the release locus
+    // dir) + argv[0] (its release executables) via the broker-tree fold, and the required EnvironmentFile
+    // (the deployed digest env file) via the digest-env-file leg's fold -- the same two authorities the
+    // write legs use, and the same paths the observation walked before it minted the KEEP.
+    ServeRoute { route: _ } => {
+      let broker_root = spec.approval_broker.repo_root as String
+      let env = [OwnedArtifact { path: device_crypto_deployed_digest_env_file_path(root: broker_root, revision: revision), kind: FileContent }]
+      let tree = approval_broker_tree_owned_artifacts(broker_base_root: broker_root, revision: revision)
+      list_append(left: tree, right: env)
+    }
     _ => []
   }
 }

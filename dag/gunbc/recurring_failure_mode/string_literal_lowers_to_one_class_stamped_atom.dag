@@ -2,12 +2,36 @@ module gunbc.recurring_failure_mode.string_literal_lowers_to_one_class_stamped_a
 
 import std.types { NonEmptyStr }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.recurring_failure_mode { CurrentRungUnstatedAfterClimb, RecurringFailureMode, RungUnread }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundBelowTheLadder, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
 
 data string_literal_lowers_to_one_class_stamped_atom: RecurringFailureMode = RecurringFailureMode {
   identity: "string_literal_lowers_to_one_class_stamped_atom" as NonEmptyStr,
 
-  rung: RungUnread { cause: CurrentRungUnstatedAfterClimb },
+  // Read at the literal-elaboration climb (main 8a1eb7fa4e1, then this item's head). Before: a
+  //   TypeNode Atom stamped dag_token_string_literal already carried the decoded literal payload, but eval's
+  //   admission predicate did not recognize it as a literal, so evaluation fell through to the binding lookup
+  //   as if it were a name and refused it eval_rejected_runtime_binding_lookup_miss. What is EXECUTED is only the N7 native
+  //   observation: with eval realizing the literal, the 6 string-literal members of
+  //   //v2/test/claim/parse/expression_bodied_fn_decl_parse:all moved off that lookup miss on the native
+  //   route. That is a positive observation, not a gate -- the discriminating RED (a payload-less atom of
+  //   an admitted class still refuses) and the accepted positive control (a string literal evaluates to its
+  //   text) are the direct-call controls in v2.test.claim.callexec.literal_elaboration_controls, and they
+  //   did NOT execute: they refuse at NativeTestStagePrepare on pre-existing name-homing resolve gaps off
+  //   this item. So per rung honesty (gunbc.design_argument::guarantee_ladder) the rung stays Mitigatable
+  //   -- a mitigation, not a mechanically enforced guarantee. The ceiling is StructurallyGuaranteed: the
+  //   crossing is a literal that lowers to a literal carrying its text and scalars (or a structural
+  //   FreeMonoid<Char> exposing characters), the kernel-String-lane authority, not made here.
+  rung: RungRead {
+    found_at: FoundBelowTheLadder,
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: StructurallyGuaranteed,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "the direct-call controls of v2.test.claim.callexec.literal_elaboration_controls execute natively -- the accepted positive control (a string literal evaluates to its host text) plus the discriminating RED (a payload-less atom of an admitted class still refuses) -- once the v2.std.map_introduction fold and the eval.dag QualifiedName prepare stops clear; at that point a gate reliably blocks the invalid state and the rung may rise from Mitigatable.",
+    },
+  },
 
   receipts: [
     "a string literal lowers to one class-stamped atom: v2 lowers every string literal to the same childless atom, `dag_token_string_literal`. The terminal is class-stamped, so the authored text is not in the tree, and `\"abc\"` and `\"xyz\"` lower to one node. It is the class the caret symbol had before MQ-1 PR-2 (gunbc.recurring_failure_mode caret_symbol_has_no_lowered_form, reference_conservation_population_omits_class_stamped_terminals), for strings.",
@@ -20,6 +44,7 @@ data string_literal_lowers_to_one_class_stamped_atom: RecurringFailureMode = Rec
 
     "CLIMBED BY gunbc#12759 (sleek-owl-120), THE TRIGGER'S CAPABILITY. A string literal now lowers to the string-literal atom with its decoded value as one named payload (`v2.extdeps.languages.dag` `dag_string_literal_node`, `string_literal_value_field`), so two literals with different text are two nodes. #12760's literal arm reads that value (`DagCanonicalStringLiteral { value }` through `dag_string_literal_value_symbol_optional`), and infer types the payload atom as host text by its own family (`InferStringValuePayload`), never as a digit. jolly-boar-246's map-literal key rows, which could not flip on the collapsed atom, flip with #12759 plus #12760 (measured by claim_batch). RESIDUAL, A DIFFERENT OBSTACLE: a string literal at a v2.std.text String (FreeMonoid<Char>) position still REFUSES instead of unfolding, because v2 infer does not peel an alias to its body at a use site, so it cannot recognize that destination as the unfold row's FreeMonoid over Char (`gunbc.structural_realization_bindings` `literal_homomorphism_rows`). That refusal is located and never an admit, and it is a STOPGAP: the lawful route is the unfold, not a refusal (neat-boar-16's ruling on #12760). Its trigger is gunbc#12809 (v2 String literal typed through the declared unfold, in the one judge infer_judge_declared_position), which is parked on #12726 PR2 and #12506. That PR resolves the annotation's declaration through its alias to the row's destination and elaborates the literal through UnicodeScalarSequenceUnfold, and v2.test.claim.body_let_annotation bla_host_text_literal_at_structural_string_refuses flips from a refusal to an unfold control. Every corpus site this stopgap newly refuses is listed on #12760.",
     "RESIDUAL CLIMBED, 2026-10-13: v2 infer elaborates a string literal at a declared type whose alias-normalized (head, element) a literal_homomorphism_rows row names, through the same std.literal_elaboration elaborate_literal_at the integer arm uses (v2.compiler.infer infer_string_literal_at, reached from infer_literal_elaborates_at at every declared position: argument, declared return, record field, let annotation). Alias normalization (infer_type_alias_normalized) is the peel #12809 waited on. The refusal row flipped to an unfold control as this row's trigger said: v2.test.claim.body_let_annotation bla_host_text_literal_at_structural_string_crosses_by_the_unfold (judged exactly as an Int literal at Int; red with the arm removed), with two reds beside it -- FreeMonoid over Int and FreeMonoid over a homonym Char have no row and still refuse. A host-text VALUE at the structural String is unchanged (bla_host_text_value_at_structural_string_is_never_matched).",
+    "NATIVE RUN 2026-12-06 (literal-elaboration, main 8a1eb7fa4e1, then the literal-elaboration head ca80982350a): the harm this row names -- eval refusing a literal for the text -- is climbed at the eval consumer. A native test run of //v2/test/claim/parse/expression_bodied_fn_decl_parse:all with the eval literal arm in place moved all 6 string-literal members OFF eval_rejected_runtime_binding_lookup_miss at Atom 'dag_token_string_literal' (the reading-23 locus) to eval_rejected_unsupported_callee, so a string-literal atom now evaluates to its value rather than going to the binding lookup. No member passed: the 6 next stop at the g_tokenize_parse callee whose body is a ComputationBody Match arm, which v2.compiler.eval's arrow_body_admits_eval_entry refuses to enter (a separate capability, not this class). The direct-call controls -- a string literal evaluating to its host text; a payload-less atom and an unbound name still refusing -- are authored in v2.test.claim.callexec.literal_elaboration_controls; that claim refuses at NativeTestStagePrepare on a pre-existing name-homing resolve gap unrelated to this class, so the controls are not executed at this head.",
   ],
 
   evidence: [

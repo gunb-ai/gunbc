@@ -49,6 +49,7 @@ import gunbc.roadmap.native_route_reading {
   latest_reading,
   member_diagnostic_authorities,
   not_recorded,
+  verdict_is_pass,
   planning_standing_is_typed,
   planning_standing_matches,
   reading_is_recordable,
@@ -660,7 +661,7 @@ data standing_of_record_stage_word: String = "eval"
 // candidate cause is excluded -- are INFERENCE, are labelled as inference wherever this campaign states them,
 // and require a separate check to be asserted. The absences themselves stand as measured facts.
 data standing_of_record_anchor: NonEmptyStr = not_recorded
-data standing_of_record_seq: Int = 23
+data standing_of_record_seq: Int = 24
 
 test fn witness_the_log_holds_executed_readings_and_is_recordable() -> Bool {
   all_recordable(rows: native_route_readings)
@@ -1579,6 +1580,328 @@ fn authority_locus_is_node(
       true => a.locus_class == ("node" as NonEmptyStr)
       false => authority_locus_is_node(rows: rows.skip(n: 1), at_seq: at_seq, declaration: declaration)
     }
+  }
+}
+
+// THE NULL RESULT, ENFORCED AS ARITHMETIC RATHER THAN PROSE. Reading 24 (tested 19980c596e5, the #17423
+// ambient-table deletion) produced driver-rows.jsonl BYTE-IDENTICAL to reading 23's. This claim checks equal
+// verdict artifacts and the five provenance inequalities recorded for this pair -- tested head, seed binary, seed
+// build slice, emitted closure and emitted compiler, each different, so the two rows are two compilations. Those
+// inequalities describe THIS pair; they are not prerequisites for every honest null reading, and this claim says
+// nothing about a pair that shares them.
+//
+// THE COMPARISON IS READ OUT OF THE CARRIER, NOT OUT OF MEMORY. Two recorded rows are independent readings, so
+// "row N's per-member verdicts equal row N-1's recorded verdicts" is a claim a THIRD null reading reuses
+// unchanged; a literal copied from row 23 is only a change detector, and it quietly makes the oracle the thing
+// under test. So the comparison half calls null_result_against_predecessor(at_seq: 24), which reads row 24 and row
+// 24 minus 1 out of the carrier and compares their recorded standings field by field. The literals that REMAIN
+// below are this row's own restatement -- population, byte count, read-set count, stage, verdict text, credits,
+// typed -- and those are the oracle on row 24 itself, not the comparison between rows.
+//
+// WHY THE PASSING BRANCH IS ASSERTED RATHER THAN ASSUMED. None of the eight members passed, so none reaches the
+// typed gate through its passing branch. The 6 read TYPED through the NON-passing branch: stage past infer, an
+// authority recorded, and the recorded CONSTRUCTOR is v2.compiler.eval.eval_diagnostic -- the constructor, whose
+// reason field carries eval_rejected_runtime_binding_lookup_miss; the reason is not the constructor and the two
+// are not interchangeable. The 2 are held back because their recorded constructor is
+// v2.compiler.infer.infer_facts_lookup_miss_diagnostic. no_member_passed decides the passing branch by calling
+// the carrier's production verdict_is_pass on each member's verdict, so a re-spelled or substituted verdict
+// cannot quietly move a member onto the passing branch, and there is no second spelling list here to drift.
+test fn witness_the_recorded_row_24_is_a_null_result_measured_against_row_23() -> Bool {
+  null_result_against_predecessor(
+    at_seq: 24,
+    rows: native_route_readings,
+    authorities: member_diagnostic_authorities,
+  )
+    && match reading_at_seq(seq: 24, rows: native_route_readings) {
+         Absent => false
+         Present { value: r } =>
+           count_identities(rows: r.identities) == 8
+             && r.driver_rows_bytes == 17920
+             && r.read_set_count == 168
+             && every_member_furthest(rows: r.identities, stage: StageEvaluated)
+             && every_member_verdict(rows: r.identities,
+                                     verbatim: "NativeTestRefused@NativeTestStageEval")
+             && no_member_passed(rows: r.identities)
+             && no_member_has_a_located_refusal(rows: r.identities)
+             && all_members_credited(rows: r.identities, at_seq: r.seq)
+             && credited_to(rows: member_diagnostic_authorities, at_seq: 24,
+                            declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+                            ref: infer_facts_miss_constructor)
+             && credited_to(rows: member_diagnostic_authorities, at_seq: 24,
+                            declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+                            ref: infer_facts_miss_constructor)
+             && credited_to(rows: member_diagnostic_authorities, at_seq: 24,
+                            declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+                            ref: eval_diagnostic_constructor)
+             && !reading_is_typed(r: r)
+       }
+}
+
+// THE COMPARISON, DERIVED. Both rows come from the carrier by seq, and a missing row is FALSE, never vacuous:
+// if row seq-1 were deleted or renumbered the claim would fail rather than silently pass with nothing compared.
+//
+// THE CONTRACT OF THE FIVE INEQUALITIES, STATED SO IT IS NOT MISREAD AS A DEFINITION OF "NULL RESULT". The helper
+// demands that tested head, seed binary, seed build slice, emitted closure and emitted compiler ALL differ. That is
+// stronger than "the verdicts did not move": it is the contract "two distinct compilations, same verdicts". A
+// legitimate later null reading could fail it without any error -- two commits that touch nothing in the closure
+// emit the same closure identity, and a deliberate re-run of one tree shares all five -- and this claim would then
+// read false. The claim is right for row 24 because those five genuinely differ there; if a future reading is a
+// genuine null over an unchanged closure, the honest response is to drop that specific axis with the reason
+// written down, NOT to weaken the whole comparison, and NOT to keep this claim holding by copying a provenance
+// field forward.
+//
+// THE AUTHORITY TABLE IS COMPARED TOO, AND DERIVED RATHER THAN QUOTED. Eight identical verdicts can be kept while
+// a member is quietly recredited, a locus_class is flipped from node to file, a record is duplicated, a record is
+// added for a declaration no member has, or a record is dropped. Identity fields alone cannot see any of that: the
+// authorship lives in MemberDiagnosticAuthority, keyed by (reading_seq, declaration). So the table is compared
+// against the PREDECESSOR'S OWN RECORDS -- not against literals: for every authority at seq there must be exactly
+// one record at the predecessor seq for the same declaration, agreeing on constructor module path, constructor
+// declaration name, constructor field and locus_class; the counts must agree with each other and with the member
+// count; and no declaration may appear twice at either seq. Literals survive only where this row restates its own
+// measurement (the three named credits in the claim above), which is the oracle on the row, not the comparison.
+fn null_result_against_predecessor(
+  at_seq: Int,
+  rows: List<NativeRouteReading>,
+  authorities: List<MemberDiagnosticAuthority>,
+) -> Bool {
+  match reading_at_seq(seq: at_seq, rows: rows) {
+    Absent => false
+    Present { value: r } => match reading_at_seq(seq: at_seq - 1, rows: rows) {
+      Absent => false
+      Present { value: q } =>
+        count_identities(rows: r.identities) == count_identities(rows: q.identities)
+          && identity_standings_agree(a: r.identities, b: q.identities)
+          // half one: the compared artifact, and the read set it was taken over
+          && r.driver_rows_sha256 == q.driver_rows_sha256
+          && r.read_set_sha256 == q.read_set_sha256
+          && r.driver_rows_bytes == q.driver_rows_bytes
+          && r.read_set_count == q.read_set_count
+          // half two: the five provenance axes recorded as different for this pair
+          && r.tested_head != q.tested_head
+          && r.seed_binary_sha256 != q.seed_binary_sha256
+          && r.seed_build_slice_identity != q.seed_build_slice_identity
+          && r.emitted_closure_identity != q.emitted_closure_identity
+          && r.emitted_compiler_sha256 != q.emitted_compiler_sha256
+          // half three: the authorship table, compared against the predecessor's records
+          && authority_count_at(rows: authorities, at_seq: at_seq)
+            == count_identities(rows: r.identities)
+          && authority_count_at(rows: authorities, at_seq: at_seq)
+            == authority_count_at(rows: authorities, at_seq: at_seq - 1)
+          && no_duplicate_authority(all: authorities, rows: authorities, at_seq: at_seq, prior_seq: at_seq - 1)
+          && every_authority_has_matching_predecessor(
+            all: authorities,
+            rows: authorities,
+            at_seq: at_seq,
+            prior_seq: at_seq - 1,
+          )
+    }
+  }
+}
+
+// NO DECLARATION CARRIES TWO AUTHORITY RECORDS AT EITHER SEQ. Walks the whole table once per side; a duplicate is
+// arithmetic (the per-declaration count is not 1), not a judgement call.
+fn no_duplicate_authority(all: List<MemberDiagnosticAuthority>, rows: List<MemberDiagnosticAuthority>, at_seq: Int, prior_seq: Int) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: a } => match a.reading_seq == at_seq || a.reading_seq == prior_seq {
+      true => match count_authorities_for(rows: all, at_seq: a.reading_seq, declaration: a.declaration) == 1 {
+        true => no_duplicate_authority(all: all, rows: rows.skip(n: 1), at_seq: at_seq, prior_seq: prior_seq)
+        false => false
+      }
+      false => no_duplicate_authority(all: all, rows: rows.skip(n: 1), at_seq: at_seq, prior_seq: prior_seq)
+    }
+  }
+}
+
+fn count_authorities_for(
+  rows: List<MemberDiagnosticAuthority>,
+  at_seq: Int,
+  declaration: NonEmptyStr,
+) -> Int {
+  match rows.first() {
+    Absent => 0
+    Present { value: a } => match a.reading_seq == at_seq && a.declaration == declaration {
+      true => 1 + count_authorities_for(rows: rows.skip(n: 1), at_seq: at_seq, declaration: declaration)
+      false => count_authorities_for(rows: rows.skip(n: 1), at_seq: at_seq, declaration: declaration)
+    }
+  }
+}
+
+// EVERY RECORD AT seq HAS EXACTLY ONE PREDECESSOR RECORD FOR THE SAME DECLARATION, AGREEING ON EVERY FIELD THE
+// TABLE CARRIES -- constructor module path, constructor declaration name, constructor field and locus_class. This
+// is an EQUALITY requirement between the two readings: if either value legitimately changes from one reading to
+// the next, the null comparison fails, and it should, because the claim is precisely that nothing moved. What
+// makes it reusable is not leniency about values -- it is that the comparison reads the recorded values off the
+// two rows instead of hardcoding their names, so it does not have to be rewritten when a value legitimately
+// moves, and it cannot be satisfied by a stale literal.
+fn every_authority_has_matching_predecessor(
+  all: List<MemberDiagnosticAuthority>,
+  rows: List<MemberDiagnosticAuthority>,
+  at_seq: Int,
+  prior_seq: Int,
+) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: a } => match a.reading_seq == at_seq {
+      true => match authority_matches_predecessor(rows: all, prior_seq: prior_seq, a: a) {
+        true => every_authority_has_matching_predecessor(
+          all: all,
+          rows: rows.skip(n: 1),
+          at_seq: at_seq,
+          prior_seq: prior_seq,
+        )
+        false => false
+      }
+      false => every_authority_has_matching_predecessor(
+        all: all,
+        rows: rows.skip(n: 1),
+        at_seq: at_seq,
+        prior_seq: prior_seq,
+      )
+    }
+  }
+}
+
+fn authority_matches_predecessor(
+  rows: List<MemberDiagnosticAuthority>,
+  prior_seq: Int,
+  a: MemberDiagnosticAuthority,
+) -> Bool {
+  match rows.first() {
+    Absent => false
+    Present { value: p } => match p.reading_seq == prior_seq && p.declaration == a.declaration {
+      true => match p.constructor.field {
+        WholeDeclaration => match a.constructor.field {
+          WholeDeclaration => p.constructor.module_path == a.constructor.module_path
+            && p.constructor.decl_name == a.constructor.decl_name
+            && p.locus_class == a.locus_class
+          _ => false
+        }
+        _ => false
+      }
+      false => authority_matches_predecessor(rows: rows.skip(n: 1), prior_seq: prior_seq, a: a)
+    }
+  }
+}
+
+fn identity_standings_agree(a: List<IdentityStanding>, b: List<IdentityStanding>) -> Bool {
+  match a.first() {
+    Absent => count_identities(rows: b) == 0
+    Present { value: x } => match b.first() {
+      Absent => false
+      Present { value: y } => identity_standing_agrees(a: x, b: y)
+        && identity_standings_agree(a: a.skip(n: 1), b: b.skip(n: 1))
+    }
+  }
+}
+
+// EVERY FIELD A READING CLAIMS ABOUT A MEMBER, INCLUDING THE LOCATED REFUSAL WHEN ONE WAS RECORDED. The stage is
+// compared through measurement_stage_word rather than against a constructor, so the two rows agree on the lattice
+// POINT rather than on which spelling this file happens to use -- and a row that renames a stage cannot use that
+// rename to hide a difference between them.
+fn identity_standing_agrees(a: IdentityStanding, b: IdentityStanding) -> Bool {
+  a.member_module == b.member_module
+    && a.declaration == b.declaration
+    && a.verdict == b.verdict
+    && measurement_stage_word(s: a.furthest) == measurement_stage_word(s: b.furthest)
+    && located_refusals_agree(a: a.first_refusal, b: b.first_refusal)
+}
+
+fn located_refusals_agree(a: Optional<LocatedRefusal>, b: Optional<LocatedRefusal>) -> Bool {
+  match a {
+    Absent => match b {
+      Absent => true
+      Present { value: _ } => false
+    }
+    Present { value: x } => match b {
+      Absent => false
+      Present { value: y } => x.source == y.source
+        && x.byte_range == y.byte_range
+        && x.reason == y.reason
+        && x.anchor == y.anchor
+        && x.declarer == y.declarer
+    }
+  }
+}
+
+// NO MEMBER IS ON THE PASSING BRANCH, DECIDED BY THE PRODUCTION PREDICATE. This calls the carrier's own
+// verdict_is_pass on the same field member_is_typed already asks it about -- there is deliberately NO second copy
+// of the pass allow-list in this file. A list copied here could be edited, replaced, or duplicated and the
+// witness would keep holding while the rule it supposedly checked had changed; calling the production predicate
+// makes the witness and the gate disagree only when the gate itself is wrong. The list lives in one place, and it
+// is the place that decides typedness.
+fn no_member_passed(rows: List<IdentityStanding>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: i } => match verdict_is_pass(verbatim: i.verdict) {
+      true => false
+      false => no_member_passed(rows: rows.skip(n: 1))
+    }
+  }
+}
+
+// THE FLOORS ARE TESTED AGAINST THE STATES THEY EXIST TO REJECT, NOT ONLY AGAINST THE RECORDED ROW. A guard that
+// is only ever evaluated on data it agrees with proves nothing: the pass floor that always returns true and the
+// refusal floor that always returns true would each keep their claim green forever. So each guard is run here on
+// a mutant built FROM the recorded row -- same eight declarations, same stages, one field changed to the very
+// state the guard forbids -- and the claim holds only if the guard REJECTS the mutant. Two recognised pass
+// spellings are used, the bare "NativeTestPassed" and the stage-qualified one, because the production allow-list
+// accepts both and a guard that only recognised one of them would be the bug this replaces. The located-refusal
+// mutant carries a file source and a byte range, which is what a real located refusal looks like; node-locus
+// refusals legitimately leave first_refusal Absent, so Absent-on-all-eight is the fact the run recorded and
+// Present-on-all-eight is the state the floor must catch. The mutant's reason name is a fixture, not a sighting.
+test fn witness_the_pass_and_refusal_floors_reject_the_states_they_guard_against() -> Bool {
+  match reading_at_seq(seq: 24, rows: native_route_readings) {
+    Absent => false
+    Present { value: r } => no_member_passed(rows: r.identities)
+      && !no_member_passed(rows: with_verdict(rows: r.identities, verbatim: "NativeTestPassed" as NonEmptyStr))
+      && !no_member_passed(rows: with_verdict(rows: r.identities,
+                                               verbatim: "NativeTestPassed@NativeTestStageEval" as NonEmptyStr))
+      && no_member_has_a_located_refusal(rows: r.identities)
+      && !no_member_has_a_located_refusal(rows: with_located_refusal(rows: r.identities))
+  }
+}
+
+// A mutant of the recorded row with every verdict replaced. Nothing else is touched, so the ONLY difference the
+// guard can be reacting to is the verdict text.
+fn with_verdict(rows: List<IdentityStanding>, verbatim: NonEmptyStr) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_snoc_item(
+      xs: with_verdict(rows: rows.skip(n: 1), verbatim: verbatim),
+      item: IdentityStanding {
+        member_module: i.member_module,
+        declaration: i.declaration,
+        furthest: i.furthest,
+        verdict: verbatim,
+        first_refusal: i.first_refusal,
+      },
+    )
+  }
+}
+
+// A mutant of the recorded row with every first_refusal made Present at a file and a byte range.
+fn with_located_refusal(rows: List<IdentityStanding>) -> List<IdentityStanding> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_snoc_item(
+      xs: with_located_refusal(rows: rows.skip(n: 1)),
+      item: IdentityStanding {
+        member_module: i.member_module,
+        declaration: i.declaration,
+        furthest: i.furthest,
+        verdict: i.verdict,
+        first_refusal: Present {
+          value: LocatedRefusal {
+            source: "v2:std/parse_refusal_reason.dag" as NonEmptyStr,
+            byte_range: "4359-4363" as NonEmptyStr,
+            reason: "resolve_reason_declarer_refused" as NonEmptyStr,
+            anchor: "fold" as NonEmptyStr,
+            declarer: "v2.std.map_introduction" as NonEmptyStr,
+          },
+        },
+      },
+    )
   }
 }
 
