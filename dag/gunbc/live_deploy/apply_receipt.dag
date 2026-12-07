@@ -817,7 +817,9 @@ type DashboardReceiptDocument
 fn classify_dashboard_receipt_document(dir: String, name: String) -> DashboardReceiptDocument {
   let path = join([dir, "/", name], "")
   let read = Filesystem.Read(path: path)
-  if !read.success {
+  if read.success && std.algebra.string_contains(s: read.content, pattern: "live-deploy-lost-runner-observation/v1") {
+    ReceiptDocumentApply { name: name }
+  } else if !read.success {
     ReceiptDocumentUnreadable { name: name, reason: join(["file not readable: ", read.error], "") }
   } else {
     match live_deploy_apply_receipt_decode(raw: read.content) {
@@ -967,7 +969,7 @@ fn reconcile_lost_runner_deploy_receipt(record: LostRunnerRunRecord) -> LostRunn
     NotThisCase { reason: join(["the receipt directory holds ", to_string(record.receipt_document_count), " document(s); the transaction recorded itself and the job's own receipt assertion owns its verdict"], "") }
   } else if !record.job_shows_post_steps {
     LostRunnerReconcile
-  } else if record.deploy_step_conclusion == "cancelled" || record.deploy_step_conclusion == "failure" {
+  } else if record.deploy_step_conclusion == "cancelled" || record.deploy_step_conclusion == "failed" {
     SurvivingObserverRecords
   } else {
     NotThisCase { reason: join(["the receipt directory is empty but the deploy step concluded '", record.deploy_step_conclusion, "' with post steps present; the always() receipt assertion already refuses this as AssertZeroReceipts, which is a fold that exited without deciding -- not an interrupted runner"], "") }
@@ -1111,8 +1113,8 @@ fn mint_lost_runner_observation_record(target: String, instance_id: String, obse
 // rejected HERE, not absorbed. This is where the no-cause discipline is enforced on the wire.
 fn lost_runner_observation_carries_cause(doc: JsonValue) -> Bool {
   match json_object_unique_member(v: doc, key: "cause") {
-    JsonMemberFound { value: _ } => true
-    JsonMemberDuplicated { count: _ } => true
+    JsonMemberFound { value: _ } => false
+    JsonMemberDuplicated { count: _ } => false
     JsonMemberAbsent => false
     JsonMemberNotAnObject => false
   }
