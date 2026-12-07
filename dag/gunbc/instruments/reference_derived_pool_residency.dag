@@ -2043,3 +2043,38 @@ fn ctx_tree_nodes(trees: FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>)
     cons: fn(acc, tree) { acc + std.algebra.length(xs: v2.std.node.node_subtree_nodes(root: tree.root)) }
   )
 }
+
+// ==================================================== THE LAYOUT CHECK, RUN LOCALLY
+// WHY A LEG AND NOT A CLAIM OF "IT IS THE CONVENTION". This branch adds six fixtures under
+// dag/test/fixture/rdpr_scope/, and the CI layout gate refuses a governed .dag whose namespace holds no
+// row: `dag:test/fixture/rdpr_scope/*.dag: namespace test.fixture.rdpr_scope has no declared row`. Fixture
+// directories ARE declared one entry each in dag/gunbc/layout_namespace_row/gunbc_tree.dag
+// (test.fixture.reference_derived_graph, test.fixture.machine_intake, ...), so the fix is that list, in
+// sorted position -- not a new kind of row, and not moving the fixtures out of the governed tree to dodge
+// the gate. Asserting that from the shape of the file is a reading, not an execution; this leg runs the
+// SAME production verb the native CLI's `check-layout` runs (v2.cli.population_verbs.check_layout over the
+// bound governed roots), so the before/after pair is executed: without the row the verb refuses and prints
+// one line per refused file, with the row it holds.
+fn layout_probe() -> std.process.ProcessExit {
+  match v2.cli.source_root_bindings.source_root_bindings(roots: ["dag", "src/v2"]) {
+    v2.cli.source_root_bindings.SourceRootsBound { bindings: bindings } => {
+      let report = v2.cli.population_verbs.check_layout(bindings: bindings)
+      let _held_line = mark(field: "layout_held", value: to_string(value: report.held))
+      let _detail_line = mark(field: "layout_detail", value: report.detail)
+      let _text_line = mark(field: "layout_text", value: report.text)
+      if report.held {
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: "rdpr: the layout check refuses; the fixtures have no namespace row")
+      }
+    }
+    v2.cli.source_root_bindings.SourceRootsUnrecognized { argument: argument } => {
+      let _bad = mark(field: "layout_root", value: concat("unrecognized: ", argument))
+      std.process.exit_failure(reason: "rdpr: a governed root argument was not recognized")
+    }
+    v2.cli.source_root_bindings.SourceRootsDuplicated { argument: argument } => {
+      let _bad = mark(field: "layout_root", value: concat("duplicated: ", argument))
+      std.process.exit_failure(reason: "rdpr: a governed root was bound twice")
+    }
+  }
+}
