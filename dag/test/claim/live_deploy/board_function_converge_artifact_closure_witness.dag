@@ -1,0 +1,578 @@
+module test.claim.live_deploy.board_function_converge_artifact_closure_witness
+
+// Roadmap node: fleet-converge-artifact-closure (node://adhoc-bfaefd9e-f4e, identity
+//   rn_5Y4YAYGG7Y4EVCDN7T9XT1Z89P, dag/gunbc/roadmap/roadmap_authority.dag).
+//   red_control (this witness): "A fleet convergence whose enabled units read an artifact it does not
+//   install refuses before enabling any of them, naming the unit and the artifact; RED on main."
+//
+//   This is the fleet-convergence half of the closure the sibling node landed for the deploy route
+//   (deploy-intent-owns-artifact-closure, test.claim.live_deploy.deploy_artifact_closure_witness, #16504
+//   /#16587). It REUSES that closure -- gunbc.live_deploy.deploy_artifact_closure deploy_gate is the one
+//   decider both routes answer through (gunbc.design_argument::root_generalization); a second fleet-only
+//   verdict fold here would be the fork the node forbids.
+//
+//   THREE THINGS ARE UNDER TEST, and each is tested at the boundary that can actually falsify it
+//   (review of #17556, REQUEST_CHANGES items 1-3 -- every one of them is a control below, not a comment):
+//
+//   1. THE RUNG IS CONTENT. The converge unit execs a binary and runs the seed interpreter over sources
+//      inside its snapshot, so its read of record is FileContent at the binary and TreeContent at each
+//      source root -- never the existence of the directory that holds them. The control that holds this
+//      rung is NOT "the gate refuses when the install leg is absent" (an empty install-directory leg at
+//      the same path would satisfy a DirectoryExists read and pass): it is
+//      the_fleet_dispatch_refuses_an_empty_directory_standing_where_the_unit_reads_content, which leaves a
+//      typed directory install at exactly the snapshot path and still requires the refusal.
+//
+//   2. THE CONSULTATION IS AT PLAN-TO-DISPATCH, NOT BESIDE THE ASSEMBLY. The controls in section
+//      "THE PRODUCTION CONSULTATION" call the fleet route's OWN composition
+//      (gunbc.fleet.board_function_converge_delivery run_delivery_stage) with supplied effect ports. So
+//      deleting the consult -- whether from that composition or from anywhere else on the route -- turns
+//      them red: they assert BOTH the located refusal AND, through a port that reports the argv it was
+//      handed, that no enable command was dispatched. Their positive twin asserts the genuine convergence
+//      does reach its enable leg through the same composition, so "nothing dispatched" cannot be earned
+//      by a composition that dispatches nothing at all.
+//
+//   3. NO POSITIVE MASKS A REFUSAL. Every positive here matches the ACTUAL DeployApplyPlan the production
+//      builder returns and returns false on ApplyPlanRefused; none of them runs legs through a helper that
+//      turns a refusal into an empty list and then re-wraps it as ready.
+//
+//   CONTROLS (true = PASS, false = reject): each returns true when the guarantee holds.
+
+import std.types { List, String }
+import std.optional { Optional }
+
+data revision_text: String = "0123456789abcdef0123456789abcdef01234567"
+
+// THE STEP THE CLOSURE REFUSES AT, spelled ONCE here and asserted everywhere. It is the step
+// board_function_converge_closure_gate names; a refusal from anywhere else (the unit's own admission, a
+// leg's failure) does not satisfy a control that asks the closure to have decided.
+data gate_step: String = "board-function-converge-artifact-gate"
+
+// WHAT A RECORDING PORT WRITES WHEN IT IS HANDED THE CONVERGE UNIT's systemctl enable. The controls that
+// require nothing dispatched assert this string is ABSENT; its positive twin asserts it is PRESENT, so the
+// absence can never be bought with a composition that dispatches nothing.
+data enable_marker: String = "CLAIM-ENABLE-WAS-DISPATCHED"
+
+fn rev() -> gunbc.live_deploy.release_locus.ReleaseRevisionBinding {
+  gunbc.live_deploy.release_locus.RevisionBoundAtEmission { revision: revision_text }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────────
+// THE UNIT'S OWN READ AUTHORITY, consumed unchanged. Nothing in this file spells a snapshot path: the
+// binary path and the source roots are TAKEN from gunbc.live_deploy.board_function_converge_unit's
+// declaration, so if the unit's argv moves, the artifact these controls demand moves with it -- and a
+// control that kept demanding the old path would go red rather than quietly check nothing.
+// ─────────────────────────────────────────────────────────────────────────────────
+
+// (kind, path) is how the shared closure matches a read against what is owned; the witness compares the
+// SAME way, so it can never pass a claim the decider would fail (or fail one it would pass).
+fn kind_matches(a: gunbc.live_deploy.deploy_artifact_closure.ReadKind, b: gunbc.live_deploy.deploy_artifact_closure.ReadKind) -> std.types.Bool {
+  match a {
+    gunbc.live_deploy.deploy_artifact_closure.FileContent => match b { gunbc.live_deploy.deploy_artifact_closure.FileContent => true, _ => false }
+    gunbc.live_deploy.deploy_artifact_closure.DirectoryExists => match b { gunbc.live_deploy.deploy_artifact_closure.DirectoryExists => true, _ => false }
+    gunbc.live_deploy.deploy_artifact_closure.TreeContent => match b { gunbc.live_deploy.deploy_artifact_closure.TreeContent => true, _ => false }
+  }
+}
+
+fn unit_reads() -> gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet {
+  gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_read_set(revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev())
+}
+
+fn unit_declared_reads() -> List<gunbc.live_deploy.deploy_artifact_closure.DeclaredRead> {
+  match test.claim.live_deploy.board_function_converge_artifact_closure_witness.unit_reads() {
+    gunbc.live_deploy.deploy_artifact_closure.Declared { reads: rs } => rs
+    _ => []
+  }
+}
+
+fn read_path(r: gunbc.live_deploy.deploy_artifact_closure.DeclaredRead) -> String {
+  match r { gunbc.live_deploy.deploy_artifact_closure.DeclaredRead { path: p, kind: _ } => p }
+}
+
+fn read_kind(r: gunbc.live_deploy.deploy_artifact_closure.DeclaredRead) -> gunbc.live_deploy.deploy_artifact_closure.ReadKind {
+  match r { gunbc.live_deploy.deploy_artifact_closure.DeclaredRead { path: _, kind: k } => k }
+}
+
+// The binary the unit EXECStarts, as the unit declares it -- the FileContent member of its own read set.
+fn unit_binary_path() -> String {
+  match test.claim.live_deploy.board_function_converge_artifact_closure_witness.first_or_none(rs: test.claim.live_deploy.board_function_converge_artifact_closure_witness.unit_declared_reads(), k: gunbc.live_deploy.deploy_artifact_closure.FileContent) {
+    std.optional.Present { value: p } => p
+    std.optional.Absent => ""
+  }
+}
+
+fn first_or_none(rs: List<gunbc.live_deploy.deploy_artifact_closure.DeclaredRead>, k: gunbc.live_deploy.deploy_artifact_closure.ReadKind) -> Optional<String> {
+  match rs {
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: h, tail: rest } =>
+      if test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_kind(r: h) == k { std.optional.Present { value: test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_path(r: h) } } else { test.claim.live_deploy.board_function_converge_artifact_closure_witness.first_or_none(rs: rest, k: k) }
+  }
+}
+
+// The paths the unit's read of record demands, as a list -- used to name the artifact in a refusal and to
+// check what the owned fold credits, without ever spelling a path here.
+fn unit_read_paths() -> List<String> {
+  std.algebra.list_map(xs: test.claim.live_deploy.board_function_converge_artifact_closure_witness.unit_declared_reads(), f: r => test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_path(r: r))
+}
+
+// ─────────────────────────────────────────────────────────────────────────────────
+// THE PLAN THE FLEET ROUTE RUNS, from the production builder. srv2 runs no live deployment, so the only
+// route that ever brings this unit up there is gunbc.fleet.board_function_converge_delivery -- and the
+// legs below are THAT plan's legs, never hand-built ones.
+// ─────────────────────────────────────────────────────────────────────────────────
+
+fn fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeStage) -> gunbc.live_deploy.apply_legs.DeployApplyPlan {
+  gunbc.live_deploy.apply_legs.board_function_converge_install_plan(host: gunbc.fleet.fleet_host_identity.operator_host_srv2, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev(), stage: stage)
+}
+
+// THE REAL READY LEGS, OR NOTHING: this helper exists only for controls whose subject is a plan the
+// builder REFUSED. Every positive matches test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(...) directly and returns false on a refusal -- the
+// refusal-erasing helper this file used to carry (ApplyPlanRefused => []) is exactly what let a production
+// refusal masquerade as an empty ready plan (review item 3), so it is gone and the comment that used it is
+// the control that keeps it gone.
+fn ready_legs(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan) -> List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  match plan {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } => legs
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => []
+  }
+}
+
+fn is_snapshot_install(leg: gunbc.live_deploy.apply_legs.DeployApplyLeg) -> std.types.Bool {
+  match leg {
+    gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { action: gunbc.live_deploy.apply_legs.HelperSnapshotInstall } => true
+    _ => false
+  }
+}
+
+fn snapshot_leg(legs: List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> Optional<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  match legs {
+    std.algebra.Empty => std.optional.Absent
+    std.algebra.Cons { head: h, tail: rest } => if test.claim.live_deploy.board_function_converge_artifact_closure_witness.is_snapshot_install(leg: h) { std.optional.Present { value: h } } else { test.claim.live_deploy.board_function_converge_artifact_closure_witness.snapshot_leg(legs: rest) }
+  }
+}
+
+// THE SNAPSHOT PATH AS THE PLAN'S OWN LEG NAMES IT: the leg's typed locus folded through the one mint the
+// realization installs through (helper_locus_dir). Not a path spelled here.
+fn plan_snapshot_dir(legs: List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> String {
+  match test.claim.live_deploy.board_function_converge_artifact_closure_witness.snapshot_leg(legs: legs) {
+    std.optional.Present { value: l } => match l {
+      gunbc.live_deploy.apply_legs.ApplyLegRootHelperSnapshot { locus: locus, revision: r } => gunbc.live_deploy.release_locus.helper_locus_dir(locus: locus, revision: r)
+      _ => ""
+    }
+    std.optional.Absent => ""
+  }
+}
+
+fn enables(legs: List<gunbc.live_deploy.apply_legs.DeployApplyLeg>, unit: std.types.NonEmptyStr) -> std.types.Bool {
+  any(legs, l => match l {
+    gunbc.live_deploy.apply_legs.ApplyLegSystemctl { step: _, action: a, unit: u } => a == gunbc.live_deploy.apply_legs.Enable && u == unit
+    _ => false
+  })
+}
+
+// THE SAME PLAN, WITHOUT THE LEG THAT PUBLISHES THE UNIT'S READ. Everything else -- enable, reload,
+// retire -- is the plan's own rows, so the only difference is the artifact the unit reads.
+fn without_snapshot_install(legs: List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  match legs {
+    std.algebra.Empty => []
+    std.algebra.Cons { head: l, tail: rest } =>
+      let more = test.claim.live_deploy.board_function_converge_artifact_closure_witness.without_snapshot_install(legs: rest)
+      if test.claim.live_deploy.board_function_converge_artifact_closure_witness.is_snapshot_install(leg: l) { more } else { std.algebra.list_append(left: [l], right: more) }
+  }
+}
+
+// THE REVIEW'S COUNTEREXAMPLE, BUILT WITH THE PRODUCTION TYPED CONSTRUCTOR ONLY: the snapshot install is
+// gone and an ordinary root-owned install-DIRECTORY leg stands at exactly the path it occupied. That leg
+// is credited by the shared fold with DirectoryExists alone, so if this plan is admitted, the closure has
+// let an empty directory stand in for the binary the unit execs and the sources it loads.
+fn directory_standing_where_the_snapshot_was(legs: List<gunbc.live_deploy.apply_legs.DeployApplyLeg>) -> List<gunbc.live_deploy.apply_legs.DeployApplyLeg> {
+  let dir = test.claim.live_deploy.board_function_converge_artifact_closure_witness.plan_snapshot_dir(legs: legs)
+  std.algebra.list_append(
+    left: test.claim.live_deploy.board_function_converge_artifact_closure_witness.without_snapshot_install(legs: legs),
+    right: [gunbc.live_deploy.apply_legs.apply_root_directory_leg(
+      step: "claim-snapshot-directory-only",
+      mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerOnly),
+      group: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal,
+      path: dir as std.types.NonEmptyStr,
+    )],
+  )
+}
+
+// ─────────────────────────────────────────────────────────────────────────────────
+// THE RECORDING EFFECT PORTS. Supplied to the SAME runner production calls (the transport has no mock
+// arm; effectful ports enter as function values -- gunbc.design_argument::witness_one_interface). Only
+// one port is interesting: the command port, which reports -- by failing with enable_marker -- the moment
+// it is handed the converge unit's systemctl enable. Everything else succeeds, so a plan the closure
+// cleared can run all the way to its enable leg: the absence of a dispatch is therefore evidence about
+// the closure, not about a runner that could not run.
+// ─────────────────────────────────────────────────────────────────────────────────
+
+fn observed_ok() -> gunbc.host.host_effect_realize.RunArgvTransportOutcome {
+  gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: gunbc.host.host_effect_realize.ShellExecObserved { exit_code: 0, success: true, stdout: "", stderr: "" } }
+}
+
+fn observed_marker() -> gunbc.host.host_effect_realize.RunArgvTransportOutcome {
+  gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: gunbc.host.host_effect_realize.ShellExecObserved { exit_code: 97, success: false, stdout: "", stderr: test.claim.live_deploy.board_function_converge_artifact_closure_witness.enable_marker } }
+}
+
+fn is_converge_enable(command: extdeps.exec.command.ArgvCommand) -> std.types.Bool {
+  let words = extdeps.exec.command.argv_words(command: command)
+  any(words, w => w == "enable") && any(words, w => w == (gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name as String))
+}
+
+// The ports whose legs this plan must never reach answer in the runner's own language: Optional<String>,
+// where Absent is "the leg ran" and a Present is the refusal text. Named with its type spelled, the same
+// way the neighbouring apply-run witness spells its port answers -- a Present payload left unstamped is
+// refused at the census, and a port that could not be stamped would be a port nobody can trust.
+fn no_refusal() -> Optional<String> {
+  none
+}
+
+fn port_refusal(reason: String) -> Optional<String> {
+  std.optional.Present { value: reason }
+}
+
+fn claim_ports() -> gunbc.host.host_effect_realize.DeployApplyPorts {
+  gunbc.host.host_effect_realize.DeployApplyPorts {
+    command: fn(c) { if test.claim.live_deploy.board_function_converge_artifact_closure_witness.is_converge_enable(command: c) { test.claim.live_deploy.board_function_converge_artifact_closure_witness.observed_marker() } else { test.claim.live_deploy.board_function_converge_artifact_closure_witness.observed_ok() } },
+    provisioned: fn(f) { gunbc.live_deploy.provisioned_host_fact.ProvisionedFactHolds },
+    stdin: fn(c, p) { test.claim.live_deploy.board_function_converge_artifact_closure_witness.observed_ok() },
+    ensure_directory: fn(t) { gunbc.owned_directory.OwnedDirectoryEnsureRefused { target: t, reason: "the converge plan ensures no owned directory" } },
+    state_directories: fn(r) { test.claim.live_deploy.board_function_converge_artifact_closure_witness.no_refusal() },
+    root_helper_snapshot: fn(l, sp, r, a) { test.claim.live_deploy.board_function_converge_artifact_closure_witness.no_refusal() },
+    broker_tree: fn(r) { test.claim.live_deploy.board_function_converge_artifact_closure_witness.port_refusal(reason: "the converge plan installs no broker tree") },
+    dependency: fn(d) { test.claim.live_deploy.board_function_converge_artifact_closure_witness.port_refusal(reason: "the converge plan has no dependency step") },
+    retract: gunbc.host.host_effect_realize.DeployRetractPorts {
+      command: fn(c) { test.claim.live_deploy.board_function_converge_artifact_closure_witness.observed_ok() },
+      remove: fn(t) { std.realization_reconcile.Converged { evidence: gunbc.host.host_effect_realize.RemovedNoOp { path: "/claim/unused" as std.types.NonEmptyStr }, applied: t } },
+      load: fn(u) { gunbc.systemctl_show_read.SystemdPropertyCaptured { value: extdeps.systemd.systemd_unit_load_state_not_found_wire as String } },
+    },
+    object_source: fn() { extdeps.git.partial_clone.ObjectSourceCanServe { source: "/claim/source" as std.types.NonEmptyStr } },
+  }
+}
+
+// THE PRODUCTION COMPOSITION, with the recording ports: what the fleet route does with a plan between
+// building it and dispatching it. A control that goes through here cannot be satisfied by asking the gate
+// helper nicely -- it observes what the route hands the runner.
+fn dispatch(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan) -> Optional<String> {
+  gunbc.fleet.board_function_converge_delivery.run_delivery_stage(plan: plan, ports: test.claim.live_deploy.board_function_converge_artifact_closure_witness.claim_ports(), stage: "ungated stage", revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev())
+}
+
+fn dispatched(verdict: Optional<String>) -> std.types.Bool {
+  match verdict {
+    std.optional.Present { value: why } => contains(why, test.claim.live_deploy.board_function_converge_artifact_closure_witness.enable_marker)
+    std.optional.Absent => false
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────────
+// POSITIVE CONTROLS ON THE PRODUCTION ROUTE. The gate refuses, so the live plans must CLEAR it: an
+// over-refusing gate is as loud a bug as the hole it closes (it turns a convergence into a CI outage).
+// Each matches the builder's ACTUAL verdict -- a refusal fails the control (review item 3).
+// ─────────────────────────────────────────────────────────────────────────────────
+
+test fn the_fleet_ungated_plan_clears_the_closure_and_still_enables_its_unit() -> std.types.Bool {
+  let plan = test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeUngatedStage)
+  match plan {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: r } => false
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } =>
+      test.claim.live_deploy.board_function_converge_artifact_closure_witness.enables(legs: legs, unit: gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name)
+        && any(legs, l => test.claim.live_deploy.board_function_converge_artifact_closure_witness.is_snapshot_install(leg: l))
+        && length(test.claim.live_deploy.board_function_converge_artifact_closure_witness.unit_read_paths()) > 0
+  }
+}
+
+test fn the_deploy_full_stage_plan_clears_the_closure_too() -> std.types.Bool {
+  // The same builder serves the deploy's converge family (deploy_apply_board_function_converge_plan),
+  // which the deploy chain dispatches behind its own consult of the same decider. srv1's deploy must not
+  // start refusing because the fleet route grew a closure.
+  match test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeFullStage) {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: r } => false
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } =>
+      test.claim.live_deploy.board_function_converge_artifact_closure_witness.enables(legs: legs, unit: gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name)
+        && any(legs, l => test.claim.live_deploy.board_function_converge_artifact_closure_witness.is_snapshot_install(leg: l))
+  }
+}
+
+test fn a_stage_that_enables_nothing_needs_no_closure_and_proceeds() -> std.types.Bool {
+  // The gate stage carries drop-ins and a reload only: no enable leg, so no read of an artifact to close.
+  // Refusing it would gate the gate. THE POINT OF THIS CONTROL IS HOW IT ASKS: it matches the production
+  // GateStage verdict itself, so if that stage ever starts refusing, the control goes RED -- it cannot be
+  // satisfied by wrapping the (empty) legs a refusal-erasing helper produced back into ApplyPlanReady.
+  let plan = test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeGateStage)
+  match plan {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: s, reason: r } => false
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } =>
+      !test.claim.live_deploy.board_function_converge_artifact_closure_witness.enables(legs: legs, unit: gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name)
+        && !any(legs, l => test.claim.live_deploy.board_function_converge_artifact_closure_witness.is_snapshot_install(leg: l))
+        && length(gunbc.live_deploy.apply_legs.board_function_converge_enable_rows(legs: legs, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev())) == 0
+        && match gunbc.live_deploy.apply_legs.board_function_converge_closure_gate(plan: plan, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev()) {
+             gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: out } => length(out) == length(legs)
+             gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
+           }
+  }
+}
+
+test fn the_gate_never_widens_a_plan_it_allows() -> std.types.Bool {
+  // Refuse-only: the Proceed arm hands back the plan's OWN legs, so clearing the closure adds no leg.
+  // Fed the builder's REAL plan (not legs re-wrapped after a refusal) so a widening is visible.
+  let plan = test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeUngatedStage)
+  match plan {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } =>
+      match gunbc.live_deploy.apply_legs.board_function_converge_closure_gate(plan: plan, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev()) {
+        gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: out } => length(out) == length(legs)
+        gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
+      }
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────────
+// THE RUNG IS CONTENT (review item 1). Two controls, one on each side of the shared model: what the unit
+// DECLARES, and what the install is CREDITED with. Together they are what an "existence" reading of the
+// snapshot could never satisfy -- a plan that mkdirs the snapshot path declares the same path and fails.
+// ─────────────────────────────────────────────────────────────────────────────────
+
+test fn the_units_read_of_record_is_content_never_the_directory_around_it() -> std.types.Bool {
+  let reads = test.claim.live_deploy.board_function_converge_artifact_closure_witness.unit_declared_reads()
+  // Non-empty, and NOT one of them is bare existence: the unit execs a binary and loads sources, so a read
+  // satisfied by a mkdir is a silent widen (gunbc.live_deploy.deploy_artifact_closure ReadKind).
+  length(reads) > 0
+    && all(reads, r => match test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_kind(r: r) { gunbc.live_deploy.deploy_artifact_closure.DirectoryExists => false, _ => true })
+    // The binary it ExecStarts is demanded as FILE CONTENT, and the source roots as TREE CONTENT -- the
+    // kinds the shared model has for those two obligations, taken from the unit's own declaration.
+    && any(reads, r => test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_kind(r: r) == gunbc.live_deploy.deploy_artifact_closure.FileContent && contains(test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_path(r: r), "/"))
+    && all(gunbc.live_deploy.board_function_converge_unit.board_function_converge_source_roots(revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev()), root =>
+         any(reads, r => test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_kind(r: r) == gunbc.live_deploy.deploy_artifact_closure.TreeContent && test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_path(r: r) == root))
+}
+
+test fn the_snapshot_install_is_credited_with_content_and_a_bare_mkdir_with_existence_alone() -> std.types.Bool {
+  // THE OWNED SIDE, from the shared fold the deploy route's gate also consults (leg_installed_paths). The
+  // snapshot install is credited with the content the tree install publishes -- every path the unit reads,
+  // at the read's OWN kind. The install-directory leg, at exactly the same path, is credited with
+  // DirectoryExists alone, so it covers none of the unit's reads. Both halves are required: if the fold
+  // ever credits a mkdir with content, the counterexample control below stops being a counterexample.
+  let legs = test.claim.live_deploy.board_function_converge_artifact_closure_witness.ready_legs(plan: test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeUngatedStage))
+  let reads = test.claim.live_deploy.board_function_converge_artifact_closure_witness.unit_declared_reads()
+  let snapshot_owned = match test.claim.live_deploy.board_function_converge_artifact_closure_witness.snapshot_leg(legs: legs) {
+    std.optional.Present { value: l } => gunbc.live_deploy.apply_legs.leg_installed_paths(leg: l, broker_base_root: gunbc.live_deploy.board_function_converge_unit.board_function_converge_helpers_root)
+    std.optional.Absent => []
+  }
+  let dir_owned = gunbc.live_deploy.apply_legs.leg_installed_paths(
+    leg: gunbc.live_deploy.apply_legs.apply_root_directory_leg(
+      step: "claim-snapshot-directory-only",
+      mode: gunbc.managed_directory.declared_directory_mode(m: gunbc.managed_directory.DirectoryOwnerOnly),
+      group: gunbc.live_deploy.release_locus.approval_broker_helper_root_principal,
+      path: test.claim.live_deploy.board_function_converge_artifact_closure_witness.plan_snapshot_dir(legs: legs) as std.types.NonEmptyStr,
+    ),
+    broker_base_root: gunbc.live_deploy.board_function_converge_unit.board_function_converge_helpers_root,
+  )
+  all(reads, r => any(snapshot_owned, o => o.path == test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_path(r: r) && test.claim.live_deploy.board_function_converge_artifact_closure_witness.kind_matches(a: o.kind, b: test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_kind(r: r))))
+    && all(reads, r => !any(dir_owned, o => o.path == test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_path(r: r) && test.claim.live_deploy.board_function_converge_artifact_closure_witness.kind_matches(a: o.kind, b: test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_kind(r: r))))
+    && any(dir_owned, o => o.path == test.claim.live_deploy.board_function_converge_artifact_closure_witness.plan_snapshot_dir(legs: legs) && test.claim.live_deploy.board_function_converge_artifact_closure_witness.kind_matches(a: o.kind, b: gunbc.live_deploy.deploy_artifact_closure.DirectoryExists))
+}
+
+// ─────────────────────────────────────────────────────────────────────────────────
+// THE PRODUCTION CONSULTATION (review item 2). These drive the fleet route's OWN plan-to-dispatch
+// composition with supplied effect ports. They are the controls that make the consultation load-bearing:
+// remove it -- from run_delivery_stage, or from wherever a later revision puts it -- and the plan reaches
+// the runner, the command port is handed the enable, and the control is RED. Their twin proves the runner
+// really does dispatch that enable when the closure clears the plan, so the refusal controls cannot be
+// satisfied by a route that dispatches nothing at all.
+// ─────────────────────────────────────────────────────────────────────────────────
+
+test fn the_fleet_dispatch_refuses_a_convergence_whose_unit_reads_what_no_leg_installs_before_any_enable_is_dispatched() -> std.types.Bool {
+  // THE NODE'S RED CONTROL, AT THE DISPATCH BOUNDARY: the real fleet plan with the leg that publishes the
+  // unit's read removed (the enable leg retained). The route must refuse -- located at the closure's step,
+  // naming the unit and every artifact it reads -- and must hand the runner NOTHING.
+  let legs = test.claim.live_deploy.board_function_converge_artifact_closure_witness.ready_legs(plan: test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeUngatedStage))
+  let withheld = test.claim.live_deploy.board_function_converge_artifact_closure_witness.without_snapshot_install(legs: legs)
+  // The counterfactual is still an ENABLE, and it still lacks the artifact: otherwise this only proves an
+  // empty plan halts.
+  test.claim.live_deploy.board_function_converge_artifact_closure_witness.enables(legs: withheld, unit: gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name)
+    && !any(withheld, l => test.claim.live_deploy.board_function_converge_artifact_closure_witness.is_snapshot_install(leg: l))
+    && match test.claim.live_deploy.board_function_converge_artifact_closure_witness.dispatch(plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: withheld }) {
+         std.optional.Present { value: why } =>
+           contains(why, test.claim.live_deploy.board_function_converge_artifact_closure_witness.gate_step)
+             && contains(why, gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name as String)
+             && all(test.claim.live_deploy.board_function_converge_artifact_closure_witness.unit_read_paths(), p => contains(why, p))
+             && !test.claim.live_deploy.board_function_converge_artifact_closure_witness.dispatched(verdict: std.optional.Present { value: why })
+         std.optional.Absent => false
+       }
+}
+
+test fn the_fleet_dispatch_refuses_an_empty_directory_standing_where_the_unit_reads_content() -> std.types.Bool {
+  // THE RUNG, DECIDED BY THE ROUTE RATHER THAN BY A COMMENT. Same plan, snapshot install removed, and an
+  // ordinary TYPED install-directory leg put back at exactly the path it occupied -- the review's
+  // counterexample, built with production constructors only. A closure that reads the unit's obligation as
+  // "that directory exists" admits this plan and dispatches the enable; the control demands the refusal,
+  // naming the unit and the CONTENT it is missing.
+  let legs = test.claim.live_deploy.board_function_converge_artifact_closure_witness.ready_legs(plan: test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeUngatedStage))
+  let substituted = test.claim.live_deploy.board_function_converge_artifact_closure_witness.directory_standing_where_the_snapshot_was(legs: legs)
+  test.claim.live_deploy.board_function_converge_artifact_closure_witness.enables(legs: substituted, unit: gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name)
+    && !any(substituted, l => test.claim.live_deploy.board_function_converge_artifact_closure_witness.is_snapshot_install(leg: l))
+    && any(substituted, l => match l {
+         gunbc.live_deploy.apply_legs.ApplyLegInstallDirectory { dest: d } => d == (test.claim.live_deploy.board_function_converge_artifact_closure_witness.plan_snapshot_dir(legs: legs) as std.types.NonEmptyStr)
+         _ => false
+       })
+    && match test.claim.live_deploy.board_function_converge_artifact_closure_witness.dispatch(plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: substituted }) {
+         std.optional.Present { value: why } =>
+           contains(why, test.claim.live_deploy.board_function_converge_artifact_closure_witness.gate_step)
+             && contains(why, gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name as String)
+             && all(test.claim.live_deploy.board_function_converge_artifact_closure_witness.unit_read_paths(), p => contains(why, p))
+             && !test.claim.live_deploy.board_function_converge_artifact_closure_witness.dispatched(verdict: std.optional.Present { value: why })
+         std.optional.Absent => false
+       }
+}
+
+test fn the_fleet_dispatch_delivers_the_genuine_convergence_and_reaches_its_enable_leg() -> std.types.Bool {
+  // THE TWIN THAT KEEPS THE REFUSAL CONTROLS HONEST. Same composition, same ports, the plan the builder
+  // really returns: the closure must not refuse it, and the enable leg must actually be DISPATCHED -- the
+  // command port reports it. Without this, "no enable was dispatched" could be earned by a route that runs
+  // no legs at all, or by ports that refuse everything.
+  match test.claim.live_deploy.board_function_converge_artifact_closure_witness.dispatch(plan: test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeUngatedStage)) {
+    std.optional.Present { value: why } => test.claim.live_deploy.board_function_converge_artifact_closure_witness.dispatched(verdict: std.optional.Present { value: why }) && !contains(why, test.claim.live_deploy.board_function_converge_artifact_closure_witness.gate_step)
+    std.optional.Absent => false
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────────
+// THE DECISION ITSELF, at the decider's own boundary. The controls above prove the route asks; these prove
+// the answer is the sibling closure's, in the deploy route's own dialect, per artifact -- so a fleet
+// decision that drifted from the deploy's would show up here and not only at the route.
+// ─────────────────────────────────────────────────────────────────────────────────
+
+test fn a_fleet_convergence_that_omits_a_read_artifact_is_refused_before_enabling() -> std.types.Bool {
+  let withheld = test.claim.live_deploy.board_function_converge_artifact_closure_witness.without_snapshot_install(legs: test.claim.live_deploy.board_function_converge_artifact_closure_witness.ready_legs(plan: test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeUngatedStage)))
+  test.claim.live_deploy.board_function_converge_artifact_closure_witness.enables(legs: withheld, unit: gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name)
+    && !any(withheld, l => test.claim.live_deploy.board_function_converge_artifact_closure_witness.is_snapshot_install(leg: l))
+    && match gunbc.live_deploy.apply_legs.board_function_converge_closure_gate(plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: withheld }, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev()) {
+         gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: step, reason: reason } =>
+           step == test.claim.live_deploy.board_function_converge_artifact_closure_witness.gate_step
+             && contains(reason, gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name as String)
+             && all(test.claim.live_deploy.board_function_converge_artifact_closure_witness.unit_read_paths(), p => contains(reason, p))
+             && contains(reason, "before any enable leg runs")
+         gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
+       }
+}
+
+test fn the_refusal_names_each_missing_artifact_by_what_is_missing_not_just_where() -> std.types.Bool {
+  // Each read is named at ITS OWN kind, by the deploy route's OWN renderer -- so a fleet refusal reads like
+  // a deploy refusal, not a second dialect, and "the snapshot" cannot come back as one undifferentiated
+  // path: the binary is missing as executable/file content, the source roots as tree content.
+  let withheld = test.claim.live_deploy.board_function_converge_artifact_closure_witness.without_snapshot_install(legs: test.claim.live_deploy.board_function_converge_artifact_closure_witness.ready_legs(plan: test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeUngatedStage)))
+  match gunbc.live_deploy.apply_legs.board_function_converge_closure_gate(plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: withheld }, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev()) {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: reason } =>
+      contains(reason, "missing artifact [")
+        && contains(reason, test.claim.live_deploy.board_function_converge_artifact_closure_witness.unit_binary_path())
+        && contains(reason, "no install-file leg writes it")
+        && contains(reason, "tree content at [")
+        && all(gunbc.live_deploy.board_function_converge_unit.board_function_converge_source_roots(revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev()), root => contains(reason, root))
+        && contains(reason, "read by [")
+        && contains(reason, gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name)
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
+  }
+}
+
+test fn an_enable_leg_naming_an_unmodeled_unit_is_refused_by_name_not_ignored() -> std.types.Bool {
+  // FAIL-CLOSED ARM. An enable leg naming some unit this route declares no read of record for must NOT
+  // inherit a pass by omission: it is an UnclosedRead, and the refusal names the unit. That is the
+  // guarantee the deploy adapter gets from a total match over OwnedArtifactKind, held here too.
+  let legs = std.algebra.list_append(
+    left: test.claim.live_deploy.board_function_converge_artifact_closure_witness.ready_legs(plan: test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeUngatedStage)),
+    right: [gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "some-other-enable", action: gunbc.live_deploy.apply_legs.Enable, unit: "gunbc-some-other.service" as std.types.NonEmptyStr)],
+  )
+  match gunbc.live_deploy.apply_legs.board_function_converge_closure_gate(plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs }, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev()) {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: step, reason: reason } =>
+      step == test.claim.live_deploy.board_function_converge_artifact_closure_witness.gate_step && contains(reason, "unclosed read by [gunbc-some-other.service]")
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
+  }
+}
+
+test fn the_fleet_gate_refuses_a_plan_carrying_a_broker_tree_leg() -> std.types.Bool {
+  // The owned set is the deploy route's OWN fold (leg_installed_paths), whose one arm needing a
+  // caller-owned root is the broker tree. This route lays no broker tree, so such a leg is undecided here
+  // -- refused, with no base root invented to check it against. This control is what makes "the base root
+  // this route passes is never read" verified rather than assumed.
+  let legs = std.algebra.list_append(left: test.claim.live_deploy.board_function_converge_artifact_closure_witness.ready_legs(plan: test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeUngatedStage)), right: [gunbc.live_deploy.apply_legs.ApplyLegBrokerTree { revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev() }])
+  match gunbc.live_deploy.apply_legs.board_function_converge_closure_gate(plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs }, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev()) {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: step, reason: reason } =>
+      step == test.claim.live_deploy.board_function_converge_artifact_closure_witness.gate_step && contains(reason, "approval-broker tree leg") && contains(reason, "refuse, never invent")
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────────
+// THE ROWS COME FROM WHAT THE PLAN DOES. One row per enable leg, located at the unit the leg names,
+// reading the artifact the unit's OWN module declares -- so a gate-local unit list or a re-spelled path
+// cannot be what the gate is checking (single_authority; the node's handback: the enable authority per
+// unit and the read declarations).
+// ─────────────────────────────────────────────────────────────────────────────────
+
+test fn the_rows_are_the_plan_enable_legs_with_the_units_declared_read() -> std.types.Bool {
+  let legs = test.claim.live_deploy.board_function_converge_artifact_closure_witness.ready_legs(plan: test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeUngatedStage))
+  let rows = gunbc.live_deploy.apply_legs.board_function_converge_enable_rows(legs: legs, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev())
+  length(rows) == 1
+    && all(rows, r => match r {
+         gunbc.live_deploy.deploy_artifact_closure.ReadRow { located: loc, reads: reads } =>
+           loc == (gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name as String) && test.claim.live_deploy.board_function_converge_artifact_closure_witness.reads_are_the_units_own(reads: reads)
+         _ => false
+       })
+}
+
+// The row's read set must be the UNIT's declaration, item for item -- same paths, same kinds, same count.
+// An adapter that quietly dropped the TreeContent source roots (leaving only the binary), or added a path
+// of its own, breaks this control.
+fn reads_are_the_units_own(reads: gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet) -> std.types.Bool {
+  let declared = test.claim.live_deploy.board_function_converge_artifact_closure_witness.unit_declared_reads()
+  match reads {
+    gunbc.live_deploy.deploy_artifact_closure.Declared { reads: rs } =>
+      length(rs) == length(declared)
+        && all(rs, r => any(declared, d => test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_path(r: r) == test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_path(r: d) && test.claim.live_deploy.board_function_converge_artifact_closure_witness.kind_matches(a: test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_kind(r: r), b: test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_kind(r: d))))
+        && all(declared, d => any(rs, r => test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_path(r: r) == test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_path(r: d) && test.claim.live_deploy.board_function_converge_artifact_closure_witness.kind_matches(a: test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_kind(r: r), b: test.claim.live_deploy.board_function_converge_artifact_closure_witness.read_kind(r: d))))
+    _ => false
+  }
+}
+
+test fn a_reload_leg_alone_produces_no_row() -> std.types.Bool {
+  // Rows follow ENABLE legs, not any systemctl leg: what must be installed is what a unit is brought up
+  // to run, and a plan that only reloads brings nothing up.
+  let legs = [gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "converge-reload", action: gunbc.live_deploy.apply_legs.Reload, unit: gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name)]
+  length(gunbc.live_deploy.apply_legs.board_function_converge_enable_rows(legs: legs, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev())) == 0
+}
+
+test fn two_enable_legs_produce_two_rows_and_each_unit_decides_its_own_row() -> std.types.Bool {
+  let legs = [
+    gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "a-enable", action: gunbc.live_deploy.apply_legs.Enable, unit: gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name),
+    gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "b-enable", action: gunbc.live_deploy.apply_legs.Enable, unit: "gunbc-another.service" as std.types.NonEmptyStr),
+  ]
+  let rows = gunbc.live_deploy.apply_legs.board_function_converge_enable_rows(legs: legs, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev())
+  length(rows) == 2
+    && all(rows, r => match r {
+         gunbc.live_deploy.deploy_artifact_closure.ReadRow { located: loc, reads: reads } =>
+           if loc == (gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name as String) {
+             test.claim.live_deploy.board_function_converge_artifact_closure_witness.reads_are_the_units_own(reads: reads)
+           } else {
+             loc == "gunbc-another.service" && match reads { gunbc.live_deploy.deploy_artifact_closure.NotYetModeled { reason: _ } => true, _ => false }
+           }
+         _ => false
+       })
+}
+
+test fn the_undeclared_unit_halts_while_the_declared_one_proceeds() -> std.types.Bool {
+  // The two halves decide separately, so the halt is the unit's and not the plan's shape: the fleet plan
+  // on its own proceeds, and one undeclared enable leg is what turns it into a halt.
+  let plan = test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeUngatedStage)
+  let proceeds = match plan {
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs } =>
+      match gunbc.live_deploy.apply_legs.board_function_converge_closure_gate(plan: plan, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev()) {
+        gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => true
+        gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
+      }
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: _ } => false
+  }
+  let halted = match gunbc.live_deploy.apply_legs.board_function_converge_closure_gate(plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: [gunbc.live_deploy.apply_legs.apply_systemctl_leg(step: "x-enable", action: gunbc.live_deploy.apply_legs.Enable, unit: "gunbc-unlisted.service" as std.types.NonEmptyStr)] }, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev()) {
+    gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: _, reason: reason } => contains(reason, "gunbc-unlisted.service")
+    gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
+  }
+  proceeds && halted
+}
