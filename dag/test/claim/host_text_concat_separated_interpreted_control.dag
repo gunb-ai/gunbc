@@ -43,3 +43,36 @@ test fn empty_fields_join_too_holds() -> Bool {
 test fn a_multi_octet_separator_joins_holds() -> Bool {
   concat_separated(fields: ["a", "b", "c"], separator: "\u{2192}") == "a\u{2192}b\u{2192}c"
 }
+
+// BOUNDARY CONTRACT, measured at this head with one module per row, so a refused row drops only
+// itself. The seed handler reads two arguments: fields, a FreeMonoid, and separator, a String.
+// Five rows are refused by the checker before the declaration is reached, so no .dag program can
+// be written for them and no claim is offered here. The checker's own words, quoted:
+//   concat_separated(fields: 42, separator: "; ")
+//     value does not inhabit its declared type at the direct call argument for parameter 'fields':
+//     declared 'Node(FreeMonoid<Primitive(String)>)', produced 'Primitive(Int)'
+//   concat_separated(fields: ["a", "b"], separator: 42)
+//     type mismatch: expected 'Primitive(String)', got 'Primitive(Int)'
+//   concat_separated(fields: ["a", "b"], separator: [";", ";"])
+//     value does not inhabit its declared type at the direct call argument for parameter
+//     'separator': declared 'Primitive(String)', produced 'Container(List,Primitive(String))'
+//   concat_separated(separator: "; ")
+//     call shape mismatch calling 'concat_separated': missing required argument 'fields'
+//     (0 of 1 required argument(s) supplied)
+//   concat_separated(fields: ["a", "b"])
+//     call shape mismatch calling 'concat_separated': missing required argument 'separator'
+//     (1 of 2 required argument(s) supplied)
+// Two ill-typed programs DO reach the handler, and both refuse there instead of answering. Neither
+// can be pinned by a claim: a claim whose call raises is reported UNOBSERVED, and the dialect has
+// no total predicate over an eval TypeError -- concat_separated returns HostText, not a Maybe.
+//   concat_separated(fields: "not a list", separator: "; ")
+//     type error: concat_separated field at index 0 expects a string argument, got Int
+//     (a Str inhabits the list position because the kernel spells text as scalars, so the case
+//     reaches the element check rather than being refused at the call)
+//   concat_separated(fields: ["x", 42], separator: "; ")
+//     type error: concat_separated field at index 1 expects a string argument, got Int
+// Both read the same before and after the fail-closed fix, and the element check names the index
+// and the offending type: it never drops or replaces the element. What the fix covers is the arms
+// those programs cannot reach -- a fields argument absent from the argument list, or present as a
+// value that is not a FreeMonoid at all -- which the handler now refuses outright instead of
+// reading as the empty list, and which the checker refuses on every way measured of writing them.
