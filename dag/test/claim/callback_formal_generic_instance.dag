@@ -35,6 +35,7 @@ import v2.compiler.infer {
   InhabitanceFormalArg,
   infer_descent_witness_for_node,
   infer_settled_actual_instances,
+  infer_generic_formal_pair_is_shape_mismatch,
   inferred_facts_from_derived_type,
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
@@ -301,4 +302,50 @@ test fn real_alias_position_pairs_when_param_in_rhs() -> Bool {
         found || (inst.binder == ^cgbi_a && node_same_occurrence(a: inst.instance, b: int_ty))
       })
   }
+}
+
+// HEAD-FIRST FALLBACK CONTROL (the comment/code agreement the reviewer found). `Outcome` is indexed as a
+// generic alias to a coproduct, so formal Outcome<Foo<A>> and produced Outcome<Int> are the SAME head and
+// position 0 is REAL (T occurs in the Outcome right-hand side). Head-first pairing pairs the real slot,
+// recursing on Foo<A> vs Int -- a structural MISMATCH. The PRIOR normalized path, by contrast, unfolded
+// both Outcome instantiations to the SAME coproduct and matched Disj-vs-Disj through the catch-all, which
+// returned Matched (bound nothing) -- i.e. it ADMITTED the pair, which the judge would have turned into a
+// refusal only if the matcher returned ShapeMismatch. The fallback in infer_pair_instantiation_arguments
+// defers that mismatch to the normalized/carrier authority, so the pair STAYS admitted: NOT a shape
+// mismatch. Run against the no-fallback commit this control refuses (the reviewer's regression); against
+// main and against the fallback head it holds. It witnesses admission, so it never presents the fix as
+// fabricating a binding -- the normalized path binds nothing here either.
+test fn same_head_coproduct_pair_with_mismatched_argument_is_admitted() -> Bool {
+  let outcome_path = qualified_name_from_dotted_string("v2.std.diagnostic.Outcome")
+  let alias_node = type_alias_wrapper(binders: cgbi_binder_conj(), aliased: cgbi_aliased())
+  let declarations = symbol_index_insert(index: empty_symbol_index(), qualified_path: outcome_path, resolved: alias_node)
+  let bindings = symbol_index_insert(index: empty_symbol_index(), qualified_path: outcome_path, resolved: alias_node)
+  let formal_outcome_foo_a = cgbi_outcome_of(payload: cgbi_instantiation_of(name: "v2.std.diagnostic.Foo", payload: cgbi_atom(id: ^cgbi_a)))
+  let produced_outcome_int = cgbi_outcome_of(payload: cgbi_atom(id: ^cgbi_int))
+  !infer_generic_formal_pair_is_shape_mismatch(
+    formal: formal_outcome_foo_a,
+    produced: produced_outcome_int,
+    type_params: [^cgbi_a],
+    instances: [],
+    declarations: declarations,
+    bindings: bindings
+  )
+}
+
+// NON-VACUITY of the accessor: a genuine cross-head instantiation pair (Foo<Int> vs Bar<Int>, neither an
+// indexed alias) is a real shape mismatch the normalized path also refuses, so the accessor above is not
+// merely always-false. This pins that same_head_coproduct_pair_with_mismatched_argument_is_admitted holds
+// because the fallback admits it, not because the matcher never reports a mismatch.
+test fn genuine_cross_head_instantiation_mismatch_is_refused() -> Bool {
+  let int_ty = cgbi_atom(id: ^cgbi_int)
+  let formal_foo_int = cgbi_instantiation_of(name: "v2.std.diagnostic.Foo", payload: int_ty)
+  let produced_bar_int = cgbi_instantiation_of(name: "v2.std.diagnostic.Bar", payload: int_ty)
+  infer_generic_formal_pair_is_shape_mismatch(
+    formal: formal_foo_int,
+    produced: produced_bar_int,
+    type_params: [^cgbi_a],
+    instances: [],
+    declarations: empty_symbol_index(),
+    bindings: empty_symbol_index()
+  )
 }

@@ -5183,7 +5183,7 @@ fn infer_pair_instantiation_arguments(formal: Node, produced: Node, pair_positio
     infer_match_normalized_or_carrier(formal: formal, produced: produced, type_params: type_params, instances: instances, declarations: declarations, bindings: bindings)
   } else {
     let slots = zip_map(a: pair_positions, b: zip_map(a: f.args, b: p.args, f: fn(fa, pa) { InferTypePair { formal: fa, produced: pa } }), f: fn(real, pair) { MatchArgSlot { real: real, pair: pair } })
-    fold(slots, init: InferFormalMatched { instances: instances }, f: fn(acc, slot) {
+    let paired = fold(slots, init: InferFormalMatched { instances: instances }, f: fn(acc, slot) {
       match acc {
         InferFormalShapeMismatch => acc
         InferFormalMatched { instances: so_far } =>
@@ -5194,6 +5194,32 @@ fn infer_pair_instantiation_arguments(formal: Node, produced: Node, pair_positio
           }
       }
     })
+    // A real slot whose recursive match does not structurally match falls back to the prior
+    // alias-normalized / refinement-carrier authority, exactly as the header comment promises and as the
+    // pre-change path behaved for a same-head pair. Head-first pairing is a STRICT REFINEMENT of the old
+    // path: it is kept only when it matches (it can only bind MORE than the old Disj-vs-Disj no-op); on
+    // any real-slot mismatch the whole pair defers to infer_match_normalized_or_carrier, so no shape the
+    // old path admitted (including a refinement-carrier hop on the whole produced type) becomes a
+    // rejection. Falling back discards any partial bindings from earlier slots -- a partial binding that
+    // later mismatches was not a sound instantiation, so deferring wholesale is the sound choice.
+    match paired {
+      InferFormalShapeMismatch =>
+        infer_match_normalized_or_carrier(formal: formal, produced: produced, type_params: type_params, instances: instances, declarations: declarations, bindings: bindings)
+      InferFormalMatched { instances: matched } => InferFormalMatched { instances: matched }
+    }
+  }
+}
+
+// TEST-SUPPORT ACCESSOR: does a raw generic-formal match of `formal` against `produced` end in a shape
+// mismatch (which the judge turns into application_argument_does_not_inhabit) rather than an -- possibly
+// binding-less -- match? Exposed as a kernel Bool so a claim can witness that a same-head coproduct-alias
+// pair the prior normalized path admitted STAYS admitted even when a head-first real-slot argument
+// structurally mismatches (the head-first fallback of infer_pair_instantiation_arguments), without
+// exposing the private InferFormalMatch. Returns the same answer as matching infer_match_generic_formal_or_carrier.
+fn infer_generic_formal_pair_is_shape_mismatch(formal: Node, produced: Node, type_params: List<Symbol>, instances: List<TypeVariableInstance>, declarations: SymbolIndex, bindings: SymbolIndex) -> Bool {
+  match infer_match_generic_formal_or_carrier(formal: formal, produced: produced, type_params: type_params, instances: instances, declarations: declarations, bindings: bindings) {
+    InferFormalShapeMismatch => true
+    InferFormalMatched { instances: _ } => false
   }
 }
 
