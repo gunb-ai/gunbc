@@ -61,6 +61,8 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_approved_kernel_release, restricted_compile_approved_net_dev, restricted_compile_approved_systemd_version, restricted_compile_empty_root,
   restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved,
 }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_times, RestrictedCompileTimesDerived, RestrictedCompileTimesRefused }
+import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes }
 
 // THE RESTRICTED COMPILE ROUTE'S SETUP AND CHECK MODES. Neither turns the route on.
 //
@@ -233,7 +235,7 @@ data restricted_compile_root_file_mode_text: String = "0644"
 // THE PLAN FOR ONE HOST. It is derivable only on a host the restricted row names: off the row, the host's
 // serving account, instance and ledger owner are still the remote-build account's, and a plan built from
 // them would set up the wrong account.
-fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>) -> RestrictedCompileSetupPlan {
+fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBundle, units: List<RestrictedCompileUnitText>, times: RemoteBuildRenderedTimes) -> RestrictedCompileSetupPlan {
   if !remote_build_host_is_restricted_compile(host: host) {
     RestrictedCompileSetupUnplannable { reason: concat("the host is not on the restricted compile row, so its serving account is not the restricted one yet: ", host as String) }
   } else {
@@ -241,7 +243,7 @@ fn restricted_compile_setup_plan(host: HostIdentity, bundle: RestrictedCompileBu
       account: remote_build_serving_account(host: host),
       instance: remote_build_serving_instance(host: host),
       ledger: host_capacity_home_directories_admitted(host: host),
-      keys: serving_forced_command_line(host: host),
+      keys: serving_forced_command_line(host: host, times: times),
       slice: user_work_slice_unit_file_for_host_ceiling(memory_max: user_work_slice_memory_max_for_host(host: host)),
       bundle: bundle,
       units: units,
@@ -645,25 +647,34 @@ fn restricted_compile_setup_cli(host: String, mode: String = "print", serve_bina
   if !restricted_compile_host_admitted(host: host) {
     restricted_compile_mode_refused(reason: concat("restricted-compile setup: not an intended restricted compile host: ", host))
   } else {
-    match restricted_compile_standing() {
-      RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused, the route is not approved: ", reason))
-      RestrictedCompileApproved { bundle, limits } =>
-        match restricted_compile_unit_texts(bundle: bundle, limits: limits, slots: restricted_compile_slots_for_host(host: host as HostIdentity)) {
-          RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused: ", reason))
-          RestrictedCompileUnitsRendered { units } => {
-            let plan = restricted_compile_setup_plan(host: host as HostIdentity, bundle: bundle, units: units)
-            match restricted_compile_setup_mode_of(word: mode) {
-              RestrictedCompileSetupModeUnknown { word } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: mode is print or apply, not: ", word))
-              RestrictedCompileSetupPrint => CliWirePrintable { bytes: concat(restricted_compile_setup_text(host: host as HostIdentity, bundle: bundle, units: units, plan: plan), "\n"), exit: ExitSuccess }
-              RestrictedCompileSetupApply =>
-                match plan {
-                  RestrictedCompileSetupUnplannable { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup apply: refused: ", reason))
-                  RestrictedCompileSetupPlanned { steps } => restricted_compile_apply(steps: steps, serve_binary_source: serve_binary)
-                }
-            }
+    match restricted_compile_times() {
+      RestrictedCompileTimesRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused, the time rule does not derive the limits: ", reason))
+      RestrictedCompileTimesDerived { times } => restricted_compile_setup_standing(host: host, mode: mode, serve_binary: serve_binary, times: times)
+    }
+  }
+}
+
+// THE SETUP WITH THE TIME RULE'S TIMES (gunbc.compute.restricted_compile_time_rule), rendered into the units and
+// the forced command, so both follow a clock change at the next setup.
+fn restricted_compile_setup_standing(host: String, mode: String, serve_binary: String, times: RemoteBuildRenderedTimes) -> CliWireResponse {
+  match restricted_compile_standing() {
+    RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused, the route is not approved: ", reason))
+    RestrictedCompileApproved { bundle, limits } =>
+      match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: restricted_compile_slots_for_host(host: host as HostIdentity)) {
+        RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: refused: ", reason))
+        RestrictedCompileUnitsRendered { units } => {
+          let plan = restricted_compile_setup_plan(host: host as HostIdentity, bundle: bundle, units: units, times: times)
+          match restricted_compile_setup_mode_of(word: mode) {
+            RestrictedCompileSetupModeUnknown { word } => restricted_compile_mode_refused(reason: concat("restricted-compile setup: mode is print or apply, not: ", word))
+            RestrictedCompileSetupPrint => CliWirePrintable { bytes: concat(restricted_compile_setup_text(host: host as HostIdentity, bundle: bundle, units: units, plan: plan), "\n"), exit: ExitSuccess }
+            RestrictedCompileSetupApply =>
+              match plan {
+                RestrictedCompileSetupUnplannable { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile setup apply: refused: ", reason))
+                RestrictedCompileSetupPlanned { steps } => restricted_compile_apply(steps: steps, serve_binary_source: serve_binary)
+              }
           }
         }
-    }
+      }
   }
 }
 
@@ -762,27 +773,36 @@ fn restricted_compile_check_cli(host: String) -> CliWireResponse {
   if !restricted_compile_host_admitted(host: host) {
     restricted_compile_mode_refused(reason: concat("restricted-compile check: not an intended restricted compile host: ", host))
   } else {
-    match restricted_compile_standing() {
-      RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the route is not approved: ", reason))
-      RestrictedCompileApproved { bundle, limits } =>
-        match restricted_compile_unit_texts(bundle: bundle, limits: limits, slots: restricted_compile_slots_for_host(host: host as HostIdentity)) {
-          RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused: ", reason))
-          RestrictedCompileUnitsRendered { units } => {
-            let installed = map(units, u => restricted_compile_read_optional(path: join([restricted_compile_unit_install_directory, "/", u.name as String], "")))
-            let dropins = map(units, u => restricted_compile_dropin_present(path: join([restricted_compile_unit_install_directory, "/", u.name as String, ".d"], "")))
-            let findings = concat(concat(
-              restricted_compile_unit_findings(units: units, installed: installed, dropins_present: dropins),
-              restricted_compile_reload_findings(units: units, need_reload: map(units, u => restricted_compile_need_reload(unit: u.name))),
-            ), [restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: restricted_compile_approved_systemd_version()))])
-            let text = restricted_compile_findings_text(findings: findings)
-            if all(findings, f => f.holds) {
-              CliWirePrintable { bytes: concat(text, "\n"), exit: ExitSuccess }
-            } else {
-              CliWirePrintable { bytes: concat(text, "\n"), exit: ExitFailure { code: 1, reason: "restricted-compile check: a finding does not hold" } }
-            }
+    match restricted_compile_times() {
+      RestrictedCompileTimesRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the time rule does not derive the limits: ", reason))
+      RestrictedCompileTimesDerived { times } => restricted_compile_check_standing(host: host, times: times)
+    }
+  }
+}
+
+// THE CHECK WITH THE TIME RULE'S TIMES (gunbc.compute.restricted_compile_time_rule): the installed units must equal
+// the ones rendered with them.
+fn restricted_compile_check_standing(host: String, times: RemoteBuildRenderedTimes) -> CliWireResponse {
+  match restricted_compile_standing() {
+    RestrictedCompileUnapproved { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused, the route is not approved: ", reason))
+    RestrictedCompileApproved { bundle, limits } =>
+      match restricted_compile_unit_texts(bundle: bundle, limits: limits, command_seconds: times.command_seconds as Int, slots: restricted_compile_slots_for_host(host: host as HostIdentity)) {
+        RestrictedCompileUnitsRefused { reason } => restricted_compile_mode_refused(reason: concat("restricted-compile check: refused: ", reason))
+        RestrictedCompileUnitsRendered { units } => {
+          let installed = map(units, u => restricted_compile_read_optional(path: join([restricted_compile_unit_install_directory, "/", u.name as String], "")))
+          let dropins = map(units, u => restricted_compile_dropin_present(path: join([restricted_compile_unit_install_directory, "/", u.name as String, ".d"], "")))
+          let findings = concat(concat(
+            restricted_compile_unit_findings(units: units, installed: installed, dropins_present: dropins),
+            restricted_compile_reload_findings(units: units, need_reload: map(units, u => restricted_compile_need_reload(unit: u.name))),
+          ), [restricted_compile_systemd_finding(running: restricted_compile_running_systemd(), approved: restricted_compile_read_optional(path: restricted_compile_approved_systemd_version()))])
+          let text = restricted_compile_findings_text(findings: findings)
+          if all(findings, f => f.holds) {
+            CliWirePrintable { bytes: concat(text, "\n"), exit: ExitSuccess }
+          } else {
+            CliWirePrintable { bytes: concat(text, "\n"), exit: ExitFailure { code: 1, reason: "restricted-compile check: a finding does not hold" } }
           }
         }
-    }
+      }
   }
 }
 
@@ -796,10 +816,10 @@ fn restricted_compile_check_cli(host: String) -> CliWireResponse {
 // not a serving candidate or the render itself refuses. The candidate is constructed from the host's serving
 // instance directly, NOT via the roster-gated remote_build_candidates(), so a not-yet-rostered candidate still
 // renders, and a host outside the candidate row is refused (never silently Met).
-fn serving_forced_command_line(host: HostIdentity) -> String? {
+fn serving_forced_command_line(host: HostIdentity, times: RemoteBuildRenderedTimes) -> String? {
   match remote_build_host_is_serving_candidate(host: host) {
     false => Absent
-    true => match remote_build_render_entry(candidate: RemoteBuildCandidate { host: host, instance: remote_build_serving_instance(host: host) }) {
+    true => match remote_build_render_entry(candidate: RemoteBuildCandidate { host: host, instance: remote_build_serving_instance(host: host) }, times: times) {
       RemoteBuildEntryRendered { entries } => Present { value: join(map(entries, e => authorized_key_entry_line(e: e)), "\n") }
       _ => Absent
     }

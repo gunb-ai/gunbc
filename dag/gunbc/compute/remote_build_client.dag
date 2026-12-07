@@ -25,6 +25,7 @@ import std.retry_law { RetryHint, RetryHintNone, RetryHintDelay, RetryHintUnreso
 import std.nat { Nat, nat_to_decimal_string }
 import std.integer { int_to_decimal_string }
 import std.checked_arithmetic { checked_int_to_nat }
+import gunbc.compute.restricted_compile_time_rule { restricted_compile_request_seconds, RestrictedCompileSecondsDerived }
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_object, json_kv, json_string, json_array, json_bool, serialize_json }
 import product.host_identity { HostIdentity }
 import product.fabric.work { ExecutionRequirements, isolation_material }
@@ -65,7 +66,7 @@ import gunbc.compute.remote_build {
   remote_build_host_placement, remote_build_host_route_placement, remote_build_any_host_admits, remote_build_admissible_hosts,
   remote_build_execution_requirements,
   RemoteBuildAttempt, RemoteBuildStep, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step,
-  remote_build_pre_seat_budget, remote_build_reattach_opens, remote_build_reattach_reading,
+  remote_build_reattach_opens, remote_build_reattach_reading,
   RemoteBuildReattachReading, ReattachStillRunning, ReattachBehindCapacity, ReattachSettled,
   RemoteBuildOperationDecode,
   remote_build_probe_from_exit, remote_build_probe_answer, remote_build_answer_from_exit,
@@ -701,6 +702,33 @@ fn remote_build_walk(context: FleetSshExecutionContext, worktree: String, reques
   RemoteBuildWalked { step: remote_build_next_step(candidates: candidates, attempts: state.attempts), deliveries: state.deliveries }
 }
 
+// ── THE PRE-SEAT BUDGET ──────────────────────────────────────────────────────────────────────────────
+//
+// A REQUEST IS A FUNCTION CALL UNDER A LEASE (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30).
+// Its work's term is the seat's own, so the client's patience bounds nothing on the host. What the host still
+// bounds is the time BEFORE the first seat is taken: a request that has not reached its seat within this budget of
+// the front door's accept refuses to start (gunbc.compute.remote_build_serve remote_build_start_admitted).
+//
+// ITS VALUE IS THE TIME RULE'S CLIENT REQUEST CEILING (gunbc.design_ruling
+// restricted_compile_time_limits_are_a_rule_2026_12_07; gunbc.compute.restricted_compile_time_rule
+// restricted_compile_request_seconds), replacing the 900 s request-leg share it used to read
+// (gunbc.fleet.fleet_known_hosts_anchor HostBuildLeg). The host receives the same value as its forced command's
+// leg_ceiling word, rendered by setup; the client derives it here from the same rule.
+//
+// THE SKEW CASE: the two agree only while client and host are at the same revision of the rule's facts. A client
+// whose window is longer than the host's installed ceiling can re-send after the host's work was evicted, and so
+// start a second production; one whose window is shorter ends outcome-unknown sooner. The named follow-up that
+// removes the skew is the host returning its rendered ceiling in its probe answer, which the client then reads.
+// A rule that refuses (a host with no clock, or above the lease maximum) adds nothing: the window is the seat's term
+// alone, which errs toward ending sooner, never toward a duplicate, and setup refuses on that host anyway.
+fn remote_build_pre_seat_budget() -> Second {
+  match restricted_compile_request_seconds() {
+    RestrictedCompileSecondsDerived { seconds, clock: _ } =>
+      match checked_int_to_nat(n: seconds) { Present { value: n } => second(count: n)  Absent => second(count: 0) }
+    _ => second(count: 0)
+  }
+}
+
 // ── THE RE-ATTACH WINDOW ─────────────────────────────────────────────────────────────────────────────
 //
 // A REQUEST IS A FUNCTION CALL UNDER A LEASE (gunbc.design_ruling remote_build_work_outlives_its_client_2026_11_30):
@@ -711,8 +739,8 @@ fn remote_build_walk(context: FleetSshExecutionContext, worktree: String, reques
 // still in flight.
 //
 // THE CLIENT'S WHOLE WAIT IS ONE DEADLINE: the seat's term (gunbc.compute.compute_seat_term
-// compute_reservation_term_seconds, the term a remote build's seat is granted) plus the declared pre-seat budget
-// (gunbc.compute.remote_build remote_build_pre_seat_budget, the same quantity the host's start-by bound spends),
+// compute_reservation_term_seconds, the term a remote build's seat is granted) plus the pre-seat budget
+// (remote_build_pre_seat_budget below, the same rule the host's start-by bound is rendered from),
 // measured from a clock read no later than the first accept. Past it the work has either stored its answer or been
 // evicted by its lease, so a re-send could only start a second production, which is why every re-send happens
 // inside it: a re-send starts only when a whole attempt (probe and request legs) still fits before the deadline.

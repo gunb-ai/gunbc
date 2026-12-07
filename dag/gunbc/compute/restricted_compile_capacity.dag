@@ -5,7 +5,6 @@ import std.optional { Optional, Present, Absent }
 import std.measure {
   ByteSize, byte_size, byte_size_count, HardwareThreadCount, hardware_thread_count, hardware_thread_count_value,
   measure_add, measure_sub, measure_fit_count_floor, measure_scale_fraction_ceil, MeasureDifference, MeasureSubtrahendExceedsMinuend,
-  Hertz, hertz_count, ClockTickCount, clock_tick_count, clock_tick_count_value,
 }
 import std.nat { Nat, nat_min, nat_ceil_div }
 import std.list { first_where }
@@ -13,9 +12,6 @@ import std.checked_arithmetic { checked_int_to_nat }
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_intent { fleet_intent_known_hosts, compute_host_cpu_threads, CpuThreadsMeasured, CpuThreadsCensusUnread }
 import gunbc.live_deploy.serving_child_observations { user_work_request_footprint_of, user_work_serving_census_headroom }
-import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_intended_hosts }
-import gunbc.fleet.fleet_fan_tier_policy { host_selected_clock_cap, cooling_subject_for }
-import gunbc.fleet.fleet_cpu_heat_rejection { ProcessorKnown, ProcessorUnread }
 
 // WHAT ONE RESTRICTED COMPILE REQUEST HOLDS, AND HOW MANY A HOST RUNS AT ONCE. This is the capacity half of
 // the restricted compile route (gunbc.compute.restricted_compile_units renders the units, and
@@ -27,12 +23,13 @@ import gunbc.fleet.fleet_cpu_heat_rejection { ProcessorKnown, ProcessorUnread }
 // ── THE LIMITS ──────────────────────────────────────────────────────────────────────────────────────
 //
 // ONE BUILD'S LIMITS. Their maximums and the rule that the final values may only be lower live with the
-// units (gunbc.compute.restricted_compile_units restricted_compile_limit_maximums).
+// units (gunbc.compute.restricted_compile_units restricted_compile_limit_maximums). The per-command time is not
+// one of them: it is the time rule's, derived at setup (gunbc.compute.restricted_compile_time_rule) and supplied
+// to the units and the serving child beside these, so it follows a clock change at the next setup.
 type RestrictedCompileLimits {
   memory: RestrictedCompileMemoryLimit
   cpu: HardwareThreadCount
   tasks: Int
-  command_seconds: Int
   stop_seconds: Int
   output_bytes: Int
   free_disk_floor: ByteSize
@@ -75,125 +72,6 @@ data restricted_compile_measured_memory_peak: ByteSize = byte_size(count: 424468
 // THE THREADS THE ROUTE HOLDS BACK ON EVERY HOST: no build, and no number of builds, takes them.
 data restricted_compile_reserved_threads: Int = 8
 
-// ── THE TIME LIMITS: A RULE OVER REPO FACTS ─────────────────────────────────────────────────────────
-//
-// gunbc.design_ruling restricted_compile_time_limits_are_a_rule_2026_12_07. Both time limits are the work one
-// cold build does, in clock cycles, divided by the clock of the slowest intended host, times one margin:
-//   build unit time (per command)  = margin x build_work / clock
-//   client request ceiling         = margin x (setup_work + build_work) / clock
-// The slowest host is taken because root installs one unit text on every intended host, as the CPU ceiling
-// does (gunbc.compute.restricted_compile_units restricted_compile_cpu_ceiling). A host without a clock refuses
-// rather than guess. Neither result may exceed the lease-derived per-command maximum, which lives with the units
-// (gunbc.compute.restricted_compile_units restricted_compile_limit_maximums) because the lease's term and margin
-// sit above this module: the units refuse a build unit time above it through the limits' maximums, and refuse a
-// request ceiling above it in restricted_compile_client_request_seconds.
-
-// THE ONE MARGIN. It covers builds running at once (eight at once on butch took 1.4x one alone) and run-to-run
-// variance; nothing else is added for contention.
-data restricted_compile_time_margin: Nat = 2
-
-// ONE RECORDED READ OF A BUILD'S WORK, IN CLOCK CYCLES (seconds x clock). The read names the instrument and the
-// run that produced it. It changes only when the build itself changes -- the toolchain or the approved bundle --
-// never to tune a limit.
-type RestrictedCompileWorkRead {
-  cycles: ClockTickCount
-  read: NonEmptyStr
-}
-
-data restricted_compile_build_work: RestrictedCompileWorkRead = RestrictedCompileWorkRead {
-  cycles: clock_tick_count(count: 699000000000),
-  read: "the build unit's span (acquire of its cgroup to its end, sampled from the cgroup) of three cold builds one at a time on srv4 at its 2.0 GHz cap, 2026-12-07 (run srv4-cutover/headroom b1-b3: 346, 349 and 353 s, mean 349.3 s), times 2.0 GHz. Bundle v1-8e666aeb6e9b, cargo 8 jobs. The largest of three hosts' reads: butch at 3.0 GHz (butch-concurrency/run3, 212.3 s, 637 Gcycles) and butch under its 1.6 GHz cap (butch-concurrency/run8-cap, 344 s, 550 Gcycles); spread 1.27x. The count falls as the clock falls, so dividing it by a lower clock errs long, the safe side for a timeout. Re-read only when the toolchain or the approved bundle changes.",
-}
-
-data restricted_compile_setup_work: RestrictedCompileWorkRead = RestrictedCompileWorkRead {
-  cycles: clock_tick_count(count: 902000000000),
-  read: "a request's wall before and after its build unit (the client's whole wall less the unit's span) of the same three srv4 builds at 2.0 GHz, 2026-12-07 (run srv4-cutover/headroom b1-b3: 457.8, 446.1 and 449.4 s, mean 451.1 s), times 2.0 GHz. It is what a client really waits through outside the build: the probe, the transfer over the network and the front door, on a host carrying runner load. The largest read: butch, driven on the host itself with no network transfer, read 459 to 477 Gcycles (butch-concurrency/run3 at 3.0 GHz, run8-cap at 1.6 GHz), against srv4's 902. The count falls as the clock falls, so dividing it by a lower clock errs long, the safe side. Re-read only when the toolchain, the approved bundle or the request route changes.",
-}
-
-// THE CLOCK A HOST IS HELD TO: the fan tier policy's selected cap when it has one, else the processor's nominal
-// clock from its catalog row. Neither -- no cap and no known processor -- is no clock.
-fn restricted_compile_host_clock(host: HostIdentity) -> Hertz? {
-  match host_selected_clock_cap(host: host) {
-    Present { value: cap } => Present { value: cap }
-    Absent =>
-      match cooling_subject_for(host: host) {
-        Absent => Absent
-        Present { value: s } =>
-          match s.processor {
-            ProcessorKnown { cpu } => Present { value: cpu.nominal_sustained_per_thread_hz }
-            ProcessorUnread { read_obligation: _ } => Absent
-          }
-      }
-  }
-}
-
-// THE SLOWEST CLOCK AMONG HOSTS, or the first host with no clock, or no host at all.
-type RestrictedCompileClock
-  = RestrictedCompileSlowestClock { host: HostIdentity, clock: Hertz }
-  | RestrictedCompileHostUnclocked { host: HostIdentity }
-  | RestrictedCompileNoHost
-
-fn restricted_compile_slowest_clock(hosts: List<HostIdentity>) -> RestrictedCompileClock {
-  fold(hosts, init: RestrictedCompileNoHost, f: (acc, h) => restricted_compile_slower(acc: acc, host: h, clock: restricted_compile_host_clock(host: h)))
-}
-
-fn restricted_compile_slower(acc: RestrictedCompileClock, host: HostIdentity, clock: Hertz?) -> RestrictedCompileClock {
-  match acc {
-    RestrictedCompileHostUnclocked { host: _ } => acc
-    _ =>
-      match clock {
-        Absent => RestrictedCompileHostUnclocked { host: host }
-        Present { value: c } =>
-          match acc {
-            RestrictedCompileSlowestClock { host: _, clock: held } =>
-              if hertz_count(h: c) < hertz_count(h: held) { RestrictedCompileSlowestClock { host: host, clock: c } } else { acc }
-            _ => RestrictedCompileSlowestClock { host: host, clock: c }
-          }
-      }
-  }
-}
-
-type RestrictedCompileSeconds
-  = RestrictedCompileSecondsDerived { seconds: Int, clock: RestrictedCompileClock }
-  | RestrictedCompileSecondsUnclocked { clock: RestrictedCompileClock }
-  | RestrictedCompileSecondsAboveLeaseMaximum { seconds: Int, maximum: Int }
-
-// margin x cycles / clock, rounded up.
-fn restricted_compile_seconds_at(cycles: ClockTickCount, clock: RestrictedCompileClock) -> RestrictedCompileSeconds {
-  match clock {
-    RestrictedCompileSlowestClock { host: _, clock: c } =>
-      match nat_ceil_div(a: restricted_compile_time_margin * clock_tick_count_value(t: cycles), b: hertz_count(h: c)) {
-        Absent => RestrictedCompileSecondsUnclocked { clock: clock }
-        Present { value: s } => RestrictedCompileSecondsDerived { seconds: s as Int, clock: clock }
-      }
-    _ => RestrictedCompileSecondsUnclocked { clock: clock }
-  }
-}
-
-fn restricted_compile_build_seconds() -> RestrictedCompileSeconds {
-  restricted_compile_seconds_at(
-    cycles: restricted_compile_build_work.cycles,
-    clock: restricted_compile_slowest_clock(hosts: remote_build_restricted_compile_intended_hosts()),
-  )
-}
-
-fn restricted_compile_request_seconds() -> RestrictedCompileSeconds {
-  restricted_compile_seconds_at(
-    cycles: clock_tick_count(count: clock_tick_count_value(t: restricted_compile_setup_work.cycles) + clock_tick_count_value(t: restricted_compile_build_work.cycles)),
-    clock: restricted_compile_slowest_clock(hosts: remote_build_restricted_compile_intended_hosts()),
-  )
-}
-
-// A REFUSED DERIVATION IS ZERO SECONDS, WHICH NO CONSUMER ADMITS: a zero per-command time fails the limits'
-// maximums (gunbc.compute.restricted_compile_units restricted_compile_limits_within_maximums), and a zero
-// request ceiling admits no request at the front door. The typed cause stays readable from the derivation.
-fn restricted_compile_seconds_value(s: RestrictedCompileSeconds) -> Int {
-  match s {
-    RestrictedCompileSecondsDerived { seconds, clock: _ } => seconds
-    _ => 0
-  }
-}
-
 // THE FINAL LIMITS, OPERATOR-APPROVED 2026-12-04, from three measured builds on the host by the plan's
 // formula: memory is the highest peak plus 25%, rounded up to a GiB; the per-command time is the slowest
 // build plus 25%; tasks are twice the highest process count; the returned output is four times the largest
@@ -221,10 +99,10 @@ fn restricted_compile_seconds_value(s: RestrictedCompileSeconds) -> Int {
 // unchanged. The per-command time is measured one build at a time; builds at once each keep their own CPU
 // quota within the host's CPU budget (the count below), so it is not shared down the way the 2-job time of
 // 2026-12-05 was. A burst of the derived count at once on the host is the check that it holds.
-// THE PER-COMMAND TIME IS DERIVED SINCE 2026-12-07 (gunbc.design_ruling
-// restricted_compile_time_limits_are_a_rule_2026_12_07), replacing the 434 s above: it is the time rule's build
-// unit time (restricted_compile_build_seconds), and a refused derivation is zero, which the maximums refuse.
-data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: restricted_compile_memory_limit_for_peak(peak: restricted_compile_measured_memory_peak), cpu: hardware_thread_count(count: 8), tasks: 126, command_seconds: restricted_compile_seconds_value(s: restricted_compile_build_seconds()), stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
+// THE PER-COMMAND TIME LEFT THIS ROW ON 2026-12-07 (gunbc.design_ruling
+// restricted_compile_time_limits_are_a_rule_2026_12_07): the 434 s above is replaced by the time rule's build unit
+// time (gunbc.compute.restricted_compile_time_rule restricted_compile_build_seconds), derived at setup.
+data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: restricted_compile_memory_limit_for_peak(peak: restricted_compile_measured_memory_peak), cpu: hardware_thread_count(count: 8), tasks: 126, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
 
 // ── HOW MANY BUILDS AT ONCE ─────────────────────────────────────────────────────────────────────────
 //

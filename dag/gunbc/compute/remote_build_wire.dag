@@ -3,7 +3,7 @@ module gunbc.compute.remote_build_wire
 import std.types { String, Bool, Int, List, NonEmptyStr, EpochSecs, checked_int_to_epoch_secs }
 import std.measure { Second, second, second_count }
 import std.integer { int_to_decimal_string }
-import std.nat { nat_to_decimal_string }
+import std.nat { Nat, nat_to_decimal_string }
 import std.checked_arithmetic { checked_int_to_nat }
 import std.retry_law { RetryHint, retry_no_hint, retry_hint_from_delta, retry_hint_unresolved }
 import std.algebra { trim, skip, list_append }
@@ -298,13 +298,24 @@ data remote_build_restricted_serve_entry_file: NonEmptyStr = "dag/gunbc/compute/
 data remote_build_restricted_serve_cli_function: NonEmptyStr = "restricted_compile_serve_cli"
 
 // THE HOST-SIDE WALL-BOUND ARGUMENTS. The leg ceiling rides in the FORCED COMMAND (the front door's own
-// argv), not in SSH_ORIGINAL_COMMAND, so it is host-declared from the same authority the client arms its
-// leg with (gunbc.fleet.fleet_known_hosts_anchor fleet_leg_wall_deadline, HostBuildLeg) and an old client
-// cannot bypass it; changing the ceiling needs a reconverge to reach authorized_keys. The door reads the
+// argv), not in SSH_ORIGINAL_COMMAND, so it is host-declared from the same rule the client arms its
+// window with (gunbc.compute.restricted_compile_time_rule restricted_compile_request_seconds) and an old client
+// cannot bypass it; changing the ceiling reaches authorized_keys at the next setup. The door reads the
 // ceiling from its argv and stamps the accept instant from its own host clock, then hands both to the
 // request entry, which runs the granted unit under the remaining budget. They are named here once so the
 // renderer, the door and the request entry spell the same argument and no one re-types it.
 data remote_build_leg_ceiling_argument: NonEmptyStr = "leg_ceiling"
+// THE PER-COMMAND TIME rides beside the ceiling the same way: setup derives it (gunbc.compute.restricted_compile_time_rule)
+// and renders it into the forced command, the door hands it to the request entry, and the request entry renders
+// and checks its units with it -- so the request path reads a supplied value and never loads the rule.
+data remote_build_command_seconds_argument: NonEmptyStr = "command_seconds"
+
+// THE TWO TIMES SETUP RENDERS INTO THE FORCED COMMAND: the request's pre-seat ceiling and the per-command time,
+// both the time rule's (gunbc.design_ruling restricted_compile_time_limits_are_a_rule_2026_12_07).
+type RemoteBuildRenderedTimes {
+  leg_ceiling: Second
+  command_seconds: Nat
+}
 data remote_build_accept_instant_argument: NonEmptyStr = "accept_instant"
 
 fn remote_build_run_words(
@@ -328,7 +339,7 @@ fn remote_build_run_words(
 // the serving binary and the checkout as arguments -- the same two facts the authorized_keys line itself
 // spells today, which the door needs because it is the one that runs the request entry -- while the
 // entry and function the child runs stay fixed data here.
-fn remote_build_serve_front_door_run_words(serve_binary: NonEmptyStr, repo_root: NonEmptyStr, host: String, leg_ceiling: NonEmptyStr) -> List<NonEmptyStr> {
+fn remote_build_serve_front_door_run_words(serve_binary: NonEmptyStr, repo_root: NonEmptyStr, host: String, leg_ceiling: NonEmptyStr, command_seconds: NonEmptyStr) -> List<NonEmptyStr> {
   list_append(
     remote_build_run_words(
       serve_binary: serve_binary,
@@ -341,6 +352,7 @@ fn remote_build_serve_front_door_run_words(serve_binary: NonEmptyStr, repo_root:
       "--arg", concat("serve_binary=", serve_binary as String) as NonEmptyStr,
       "--arg", concat("repo_root=", repo_root as String) as NonEmptyStr,
       "--arg", concat(remote_build_leg_ceiling_argument as String, "=", leg_ceiling as String) as NonEmptyStr,
+      "--arg", concat(remote_build_command_seconds_argument as String, "=", command_seconds as String) as NonEmptyStr,
     ],
   )
 }
@@ -374,7 +386,7 @@ fn remote_build_ending_of_answer(stdout: String) -> RemoteBuildServeEnding? {
 }
 
 // THE HOST-SIDE START-BY BOUND, carried from the front door. The ceiling is the request's pre-seat budget
-// (gunbc.compute.remote_build remote_build_pre_seat_budget), carried as the std.measure Second it is minted in
+// (the time rule's client request ceiling, rendered by setup as RemoteBuildRenderedTimes leg_ceiling), carried as the std.measure Second it is minted in
 // and projected to a count only in the forced command's word; the accept instant is the door's own host-clock
 // reading at the moment it accepted, carried as std.types EpochSecs -- a host-clock instant is never a bare Int
 // (gunbc.spark.awaited_incarnation, review 76436). Both are host-local (no cross-host skew).
@@ -443,7 +455,7 @@ type RemoteBuildHandOff {
 // inherited SSH_ORIGINAL_COMMAND). The request entry subtracts the elapsed wait from the ceiling at each
 // unit launch and runs the granted unit under what remains.
 // THE ENTRY A REQUEST IS HANDED TO is the restricted compile entry, fixed data above, never from the request.
-fn remote_build_serve_hand_off(serve_binary: NonEmptyStr, repo_root: NonEmptyStr, host: String, leg_ceiling: NonEmptyStr, accept_instant: NonEmptyStr) -> RemoteBuildHandOff {
+fn remote_build_serve_hand_off(serve_binary: NonEmptyStr, repo_root: NonEmptyStr, host: String, leg_ceiling: NonEmptyStr, command_seconds: NonEmptyStr, accept_instant: NonEmptyStr) -> RemoteBuildHandOff {
   let words = remote_build_run_words(
     serve_binary: serve_binary,
     repo_root: repo_root,
@@ -453,6 +465,7 @@ fn remote_build_serve_hand_off(serve_binary: NonEmptyStr, repo_root: NonEmptyStr
   )
   let bound_arguments: List<String> = [
     "--arg", concat(remote_build_leg_ceiling_argument as String, "=", leg_ceiling as String) as String,
+    "--arg", concat(remote_build_command_seconds_argument as String, "=", command_seconds as String) as String,
     "--arg", concat(remote_build_accept_instant_argument as String, "=", accept_instant as String) as String,
   ]
   match first(words) {

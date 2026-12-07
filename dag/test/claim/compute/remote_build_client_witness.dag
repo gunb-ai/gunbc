@@ -31,7 +31,7 @@ import gunbc.compute.remote_build {
   remote_build_execution_requirements,
   HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildAnswered, RemoteBuildNoHostAvailable, RemoteBuildAttempt,
   HostLegOverran, HostOutcomeUnknown, remote_build_answer_moves_on,
-  HostWorkInFlight, HostRefusedRequest, remote_build_pre_seat_budget, remote_build_reattach_opens, remote_build_reattach_reading,
+  HostWorkInFlight, HostRefusedRequest, remote_build_reattach_opens, remote_build_reattach_reading,
   ReattachStillRunning, ReattachBehindCapacity, ReattachSettled,
   RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
 }
@@ -52,6 +52,7 @@ import gunbc.compute.test_run {
   snapshot_commit_tree_args, compute_snapshot_author_name, compute_snapshot_author_email,
 }
 import gunbc.compute.remote_build_client {
+  remote_build_pre_seat_budget,
   remote_build_answer_word, remote_build_answer_text, ReattachNotOpened,
   ReattachSettledBy, ReattachWindowSpent, remote_build_reattach_json,
   RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_next_resend_admitted,
@@ -636,6 +637,9 @@ test fn the_client_waits_one_deadline_the_seat_term_plus_the_pre_seat_budget() -
   let leg = second_count(s: remote_build_step_budget()) as Int
   let deadline = remote_build_reattach_deadline(started: 1000)
   window == compute_reservation_term_seconds + second_count(s: remote_build_pre_seat_budget())
+    // The budget is the time rule's client request ceiling for today's facts (gunbc.design_ruling
+    // restricted_compile_time_limits_are_a_rule_2026_12_07), the value setup renders into each host's forced command.
+    && second_count(s: remote_build_pre_seat_budget()) == 2135
     && deadline == 1000 + (window as Int)
     && remote_build_resend_admitted(now: deadline - leg, deadline: deadline)
     && !remote_build_resend_admitted(now: deadline - leg + 1, deadline: deadline)

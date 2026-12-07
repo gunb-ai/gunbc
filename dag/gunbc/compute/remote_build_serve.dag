@@ -41,12 +41,12 @@ import gunbc.compute.remote_build_wire {
   RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull,
   ServeWorkInFlight, ServeHostCannotServe, ServeReady, remote_build_serve_exit_code,
   remote_build_serve_header, remote_build_serve_answer,
-  remote_build_serve_front_door_run_words,
+  remote_build_serve_front_door_run_words, RemoteBuildRenderedTimes,
   remote_build_request_envelope, RemoteBuildRawEnvelope, RemoteBuildEnvelopeRefused,
   remote_build_retained_snapshot_ref,
 }
 import gunbc.compute.remote_build {
-  RemoteBuildWork, remote_build_pre_seat_budget,
+  RemoteBuildWork,
   remote_build_source_ref_name, remote_build_work_operation,
   RemoteBuildSourceMatches, RemoteBuildSourceMoved, remote_build_admit_fetched_source,
   RemoteBuildCandidate, remote_build_candidates,
@@ -501,33 +501,33 @@ fn remote_build_ending_of_provide(r: ProvideResult) -> RemoteBuildServeEnding {
 // request was refused "no workspace root" before the serving function ran (observed on srv1,
 // 2026-11-15, by the first live probe). The directory and the words are rendered by that module's one
 // quoting rule, never spliced as shell text here (review 95657).
-fn remote_build_forced_command_words(candidate: RemoteBuildCandidate) -> List<NonEmptyStr> {
-  // THE HOST-DECLARED START-BY BUDGET RIDES IN THE FORCED COMMAND, taken from the one authority the client
-  // also adds to its re-attach window (gunbc.compute.remote_build remote_build_pre_seat_budget). It is rendered
-  // here, at converge time, into the authorized_keys line -- so an old client cannot bypass it, and changing
-  // the budget needs a reconverge to reach the installed line. The word keeps its name, leg_ceiling, because
-  // the budget is today that leg's ceiling and renaming the installed word would force a reconverge for no
-  // change in value.
+fn remote_build_forced_command_words(candidate: RemoteBuildCandidate, times: RemoteBuildRenderedTimes) -> List<NonEmptyStr> {
+  // THE HOST-DECLARED TIMES RIDE IN THE FORCED COMMAND: the start-by budget and the per-command time, both the
+  // time rule's (gunbc.compute.restricted_compile_time_rule), which setup derives and supplies here, so the
+  // installed line follows a clock change at the next setup and an old client cannot bypass either. The client
+  // adds the same rule's ceiling to its re-attach window. The word keeps its name, leg_ceiling, because the
+  // budget is that leg's ceiling.
   remote_build_serve_front_door_run_words(
     serve_binary: candidate.instance.serve_binary as NonEmptyStr,
     repo_root: candidate.instance.repo_root as NonEmptyStr,
     host: candidate.host as String,
-    leg_ceiling: nat_to_decimal_string(value: second_count(s: remote_build_pre_seat_budget())) as NonEmptyStr,
+    leg_ceiling: nat_to_decimal_string(value: second_count(s: times.leg_ceiling)) as NonEmptyStr,
+    command_seconds: nat_to_decimal_string(value: times.command_seconds) as NonEmptyStr,
   )
 }
 
-fn remote_build_forced_command_text(candidate: RemoteBuildCandidate) -> NonEmptyStr {
+fn remote_build_forced_command_text(candidate: RemoteBuildCandidate, times: RemoteBuildRenderedTimes) -> NonEmptyStr {
   emit_remote_shell_in_directory(c: ShellCommandInDirectory {
     directory: candidate.instance.repo_root as NonEmptyStr,
-    command: ShellSimpleCommand { words: remote_build_forced_command_words(candidate: candidate), redirections: [] },
+    command: ShellSimpleCommand { words: remote_build_forced_command_words(candidate: candidate, times: times), redirections: [] },
   })
 }
 
 // The rendered text sits inside the authorized_keys command="..." value, so a word whose quoting needs
 // a backslash (one holding a single quote) or a double quote has no forced command and the host is
 // reported unrenderable (extdeps.ssh.keys authorized_key_forced_command).
-fn remote_build_forced_command(candidate: RemoteBuildCandidate) -> AuthorizedKeyForcedCommand? {
-  authorized_key_forced_command(text: remote_build_forced_command_text(candidate: candidate) as String)
+fn remote_build_forced_command(candidate: RemoteBuildCandidate, times: RemoteBuildRenderedTimes) -> AuthorizedKeyForcedCommand? {
+  authorized_key_forced_command(text: remote_build_forced_command_text(candidate: candidate, times: times) as String)
 }
 
 // CONSUMPTION (gunbc.design_argument::consumption): a declared frontier. The installer is the host
@@ -538,8 +538,8 @@ fn remote_build_forced_command(candidate: RemoteBuildCandidate) -> AuthorizedKey
 // THE PRIMITIVE: one (candidate, key) pair renders one AuthorizedKeyEntry with restrict + forced command.
 // The serving account's authorized_keys is the admitted list rendered through this primitive and NOTHING
 // ELSE — no hand-added keys (gunbc.design_ruling::remote_build_ssh_dispatch_is_an_admitted_scaffold).
-fn remote_build_authorized_entry(candidate: RemoteBuildCandidate, client_key: RemoteBuildClientKey) -> AuthorizedKeyEntry? {
-  match remote_build_forced_command(candidate: candidate) {
+fn remote_build_authorized_entry(candidate: RemoteBuildCandidate, client_key: RemoteBuildClientKey, times: RemoteBuildRenderedTimes) -> AuthorizedKeyEntry? {
+  match remote_build_forced_command(candidate: candidate, times: times) {
     Absent => none
     Present { value: c } => Present { value: AuthorizedKeyEntry { options: [RestrictOption, ForcedCommandOption { command: c }], key: client_key.public_key } }
   }
@@ -547,11 +547,11 @@ fn remote_build_authorized_entry(candidate: RemoteBuildCandidate, client_key: Re
 
 // Render every admitted key for a given candidate host. Returns none (the candidate is unrenderable) when
 // the forced command itself cannot be built; otherwise the list has one entry per admitted key.
-fn remote_build_admitted_entries(candidate: RemoteBuildCandidate) -> Optional<List<AuthorizedKeyEntry>> {
-  match remote_build_forced_command(candidate: candidate) {
+fn remote_build_admitted_entries(candidate: RemoteBuildCandidate, times: RemoteBuildRenderedTimes) -> Optional<List<AuthorizedKeyEntry>> {
+  match remote_build_forced_command(candidate: candidate, times: times) {
     Absent => none
     Present { value: _ } => {
-      let entries = map(remote_build_admitted_client_keys, k => remote_build_authorized_entry(candidate: candidate, client_key: k))
+      let entries = map(remote_build_admitted_client_keys, k => remote_build_authorized_entry(candidate: candidate, client_key: k, times: times))
       let rendered = flat_map(entries, e => match e { Absent => [], Present { value: v } => [v] })
       Present { value: rendered }
     }
@@ -570,8 +570,8 @@ type RemoteBuildRenderedEntry
   = RemoteBuildEntryRendered { candidate: RemoteBuildCandidate, entries: List<AuthorizedKeyEntry> }
   | RemoteBuildEntryUnrenderable { candidate: RemoteBuildCandidate }
 
-fn remote_build_render_entry(candidate: RemoteBuildCandidate) -> RemoteBuildRenderedEntry {
-  match remote_build_admitted_entries(candidate: candidate) {
+fn remote_build_render_entry(candidate: RemoteBuildCandidate, times: RemoteBuildRenderedTimes) -> RemoteBuildRenderedEntry {
+  match remote_build_admitted_entries(candidate: candidate, times: times) {
     Absent => RemoteBuildEntryUnrenderable { candidate: candidate }
     Present { value: es } => RemoteBuildEntryRendered { candidate: candidate, entries: es }
   }

@@ -10,9 +10,6 @@ import std.retry_law {
   RetryHint,
 }
 import product.host_identity { HostIdentity }
-import std.checked_arithmetic { checked_int_to_nat }
-import gunbc.compute.restricted_compile_capacity { restricted_compile_seconds_value }
-import gunbc.compute.restricted_compile_units { restricted_compile_client_request_seconds }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex, git_object_id_eq }
 import extdeps.ssh.keys { SshPublicKey, Ed25519 }
 import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
@@ -647,30 +644,6 @@ fn remote_build_next_step(candidates: List<RemoteBuildCandidate>, attempts: List
         Absent => RemoteBuildNoHostAvailable { attempts: attempts }
       }
   }
-}
-
-// ── THE PRE-SEAT BUDGET, AND WHAT A RE-SEND IS WAITING FOR ───────────────────────────────────────────
-//
-// A REQUEST IS A FUNCTION CALL UNDER A LEASE (gunbc.design_ruling
-// remote_build_work_outlives_its_client_2026_11_30). Its work's term is the seat's own
-// (gunbc.compute.compute_seat_term compute_seat_term, which takes no request deadline), so the client's patience
-// bounds nothing on the host. What the host still bounds is the time BEFORE the first seat is taken: a request
-// that has not reached its seat within this budget of the front door's accept refuses to start
-// (gunbc.compute.remote_build_serve remote_build_start_admitted), which is what keeps a request held for hours
-// in a queue from launching work nobody can still attach to. The client adds the SAME quantity to its one wait
-// (gunbc.compute.remote_build_client remote_build_reattach_window), so the host's start-by bound and the
-// client's window are one budget read twice, never two figures that can drift.
-//
-// ITS VALUE IS THE CLIENT REQUEST CEILING OF THE TIME RULE (gunbc.design_ruling
-// restricted_compile_time_limits_are_a_rule_2026_12_07; gunbc.compute.restricted_compile_units
-// restricted_compile_client_request_seconds): the margin times a request's recorded work outside and inside its
-// build, over the slowest intended host's clock, refused above the lease-derived per-command maximum. It replaces
-// the 900 s request-leg share it used to read (gunbc.fleet.fleet_known_hosts_anchor HostBuildLeg). The forced
-// command carries it as its leg_ceiling word, so a changed value reaches an installed host at its next setup. A
-// refused derivation is zero, which the entry parses as no bound and refuses (gunbc.compute.remote_build_wire
-// remote_build_wall_of_arguments).
-fn remote_build_pre_seat_budget() -> Second {
-  second(count: match checked_int_to_nat(n: restricted_compile_seconds_value(s: restricted_compile_client_request_seconds())) { Present { value: n } => n  Absent => 0 })
 }
 
 // A WALK THAT SETTLED ON A HOST WHERE THE WORK MAY STILL BE RUNNING OPENS A RE-ATTACH WINDOW AT THAT HOST.
