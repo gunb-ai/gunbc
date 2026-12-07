@@ -1,7 +1,8 @@
 module gunbc.roadmap.roadmap_belt_commit
 
-import std.types { String, NonEmptyStr, List }
-import gunbc.roadmap.roadmap_provider_events { ProviderExecutionState, ProviderNotStarted, ProviderStarting, ProviderAwaitingSeat, ProviderRunning, ProviderCompleted, ProviderFailed, ProviderBudgetSpent, ProviderEventsRefused }
+import std.types { String, NonEmptyStr, List, Bool }
+import gunbc.roadmap.roadmap_provider_events { ProviderExecutionState }
+import gunbc.roadmap.roadmap_belt_obligation { belt_worker_ended }
 import gunbc.roadmap.roadmap_submission {
   SubmissionObservation,
   SubmissionCapture,
@@ -98,18 +99,14 @@ fn belt_commit_decision_for_terminal(
   }
 }
 
-fn belt_commit_decision(provider: ProviderExecutionState, node_id: String, attempt_key: String, entries_nul: String, submission: SubmissionObservation, captures: List<SubmissionCapture>) -> BeltCommitDecision {
-  match provider {
-    ProviderNotStarted => CommitNotNeeded { reason: "provider not completed" }
-    ProviderStarting { activity: _ } => CommitNotNeeded { reason: "provider not completed" }
-    ProviderAwaitingSeat { detail: _ } => CommitNotNeeded { reason: "provider not completed" }
-    ProviderRunning { activity: _ } => CommitNotNeeded { reason: "provider not completed" }
-    ProviderCompleted { activity: _ } =>
-      belt_commit_decision_for_terminal(node_id: node_id, attempt_key: attempt_key, entries_nul: entries_nul, submission: submission, captures: captures)
-    ProviderFailed { activity: _, detail: _ } =>
-      belt_commit_decision_for_terminal(node_id: node_id, attempt_key: attempt_key, entries_nul: entries_nul, submission: submission, captures: captures)
-    ProviderBudgetSpent { activity: _, detail: _ } =>
-      belt_commit_decision_for_terminal(node_id: node_id, attempt_key: attempt_key, entries_nul: entries_nul, submission: submission, captures: captures)
-    ProviderEventsRefused { activity: _, detail: _ } => CommitNotNeeded { reason: "provider not completed" }
+// THE CAPTURE CORE ACTS ON THE SAME "WORKER ENDED" READING THE OBLIGATION PASS OWES CAPTURE ON
+// (gunbc.roadmap.roadmap_belt_obligation belt_worker_ended): a terminal provider, or a run known gone with no
+// recovery record holding its session open. Reading the provider alone here would run an owed capture and record
+// nothing, so the commit step would settle a gone worker's head without ever committing its work.
+fn belt_commit_decision(provider: ProviderExecutionState, run_gone_session_ended: Bool, node_id: String, attempt_key: String, entries_nul: String, submission: SubmissionObservation, captures: List<SubmissionCapture>) -> BeltCommitDecision {
+  if belt_worker_ended(provider: provider, run_gone_session_ended: run_gone_session_ended) {
+    belt_commit_decision_for_terminal(node_id: node_id, attempt_key: attempt_key, entries_nul: entries_nul, submission: submission, captures: captures)
+  } else {
+    CommitNotNeeded { reason: "provider not completed" }
   }
 }
