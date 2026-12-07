@@ -1,13 +1,18 @@
 module product.acoustic_ceiling
 
 import std.types { Bool, Int, List, NonEmptyStr }
-import std.measure { FanCount, Percent, PublishedLevelCount, fan_count_value, measure_le }
-import extdeps.units.iec_61672 { AWeightedLevelDifference, AWeightedSoundPressureLevel, dba_le, dba_level_minus }
-import extdeps.fans.types {
-  FanCatalogRow,
-  FanPublishedOperatingPoint,
-  fan_published_level_count,
+import std.optional { Absent, Present }
+import extdeps.units.iec_61672 {
+  AWeightedLevelDifference,
+  AWeightedSoundPressureLevel,
+  dba_difference_tenths,
+  dba_le,
+  dba_level_minus,
+  dba_tenths,
+  tenths_dba,
 }
+import extdeps.external_authority { ExternalAuthority }
+import extdeps.uri { Uri, Https }
 import product.placement_supply { SiteIdentity }
 
 // A CEILING ON HOW LOUD A SITE MAY GET, OWNED ABOVE ANY FLEET AND ABOVE ANY FAN.
@@ -46,20 +51,6 @@ type AcousticReferencePosition
 type AcousticCeilingBasis
   = OperatorStatedTolerance { statement: NonEmptyStr }
   | MeasuredAtPosition { instrument: NonEmptyStr }
-
-// A DUTY CEILING CARRIES ITS BASIS OR IT IS JUST A NUMBER.
-//
-// The acoustic ceiling above is stated in dB(A) at a position. A SITE may also state its bound in
-// DUTY, which is what an operator can actually say without an instrument -- and the moment it is a
-// bare Percent it is indistinguishable from a datasheet figure to anybody reading it later.
-// gunbc#11623 declared the percent and the basis as two rows side by side and said exactly that in
-// prose; review 69156 found no production route reading the basis, so the claim was unrealized and
-// the number did travel alone. Pairing them in one carrier is the construction that prose was
-// asking for: there is no way to consume the duty without the basis arriving with it.
-type SiteDutyCeiling {
-  duty: Percent
-  basis: AcousticCeilingBasis
-}
 
 type AcousticCeiling {
   site: SiteIdentity
@@ -104,92 +95,149 @@ fn acoustic_level_against_ceiling(
   }
 }
 
-// DERIVING A DUTY CEILING FROM AN ACOUSTIC ONE, WITHOUT INVENTING A CURVE.
-//
-// A controller is set in duty, and a person hears dBA. The bridge between them is the fan's own
-// published table, and extdeps.fans.types deliberately refuses to interpolate between published
-// points because doing so needs a logarithm this substrate has no builtin for. This function
-// inherits that refusal rather than working around it: it selects the HIGHEST published duty whose
-// published level is at or below the ceiling, and if the table offers no such point it refuses.
-//
-// WHY THE HIGHEST AND NOT THE LOWEST. The ceiling is a bound, not a target. Answering with the
-// quietest point would silently also answer a cooling question nobody asked, and would starve a
-// machine of airflow it could have had inside the same acoustic budget.
-//
-// WHAT THIS DOES NOT ESTABLISH, and the reason the refusal arm names the count: the derived duty is
-// admissible for ONE fan at the datasheet position. A chassis with six of them is louder than one of
-// them, and combining levels is a power-domain fold with no builtin here - so a multi-fan site
-// ceiling may not be discharged by this function, and DutyCeilingMultipleFansUnpriced says so
-// instead of returning a number that would be wrong by the fan count.
-type DutyCeilingResult
-  = DutyCeilingPublished { duty: Percent, level: AWeightedSoundPressureLevel }
-  | DutyCeilingNoPublishedPointWithin { published_level_count: PublishedLevelCount }
-  | DutyCeilingPositionIncomparable
-  | DutyCeilingMultipleFansUnpriced { fan_count: FanCount }
 
-fn published_point_within_ceiling(
-  point: FanPublishedOperatingPoint,
-  ceiling: AcousticCeiling,
-) -> Bool {
-  match point.sound_pressure {
-    none => false
-    Present { value: level } => dba_le(a: level, b: ceiling.level)
-  }
+// THE FOUR TIERS AN OCCUPANT HEARS, as a scale a site states once (operator ruling 2026-12-06): dead quiet; quiet
+// across the room, "barely audible across a quiet room, like a breeze"; audible, "loud across the room"; and
+// extremely audible. A tier is a perceptual band, so the scale carries the position it is stated at and how it
+// came to be, exactly as a single ceiling does -- and a level read at another position is refused against it, not
+// compared. The three upper edges are the whole scale: the fourth tier is everything above the third edge.
+type AcousticTier
+  = DeadQuiet
+  | AcrossRoomQuiet
+  | Audible
+  | ExtremelyAudible
+
+type AcousticTierScale {
+  site: SiteIdentity
+  dead_quiet_at_most: AWeightedSoundPressureLevel
+  across_room_quiet_at_most: AWeightedSoundPressureLevel
+  audible_at_most: AWeightedSoundPressureLevel
+  position: AcousticReferencePosition
+  basis: AcousticCeilingBasis
 }
 
-fn higher_duty_point(
-  a: FanPublishedOperatingPoint,
-  b: FanPublishedOperatingPoint,
-) -> FanPublishedOperatingPoint {
-  if measure_le(a: a.duty, b: b.duty) { b } else { a }
-}
+type AcousticTierReading
+  = AcousticTierAt { tier: AcousticTier }
+  | AcousticTierPositionIncomparable
 
-fn points_within_ceiling(
-  row: FanCatalogRow,
-  ceiling: AcousticCeiling,
-) -> List<FanPublishedOperatingPoint> {
-  filter(row.published_points, p => published_point_within_ceiling(point: p, ceiling: ceiling))
-}
-
-// THE none ARM TAKES THE ROW SO IT CANNOT FABRICATE A ZERO. It is unreachable today - every caller
-// arrives through points_within_ceiling, which admits only points whose sound_pressure is Present -
-// but an unreachable arm that reports "this row publishes no levels" about a row that publishes
-// three is a wrong answer waiting for the filter to change, and the count is the one fact that arm
-// exists to carry. Taking the row means the refusal reports the row's real evidence size whether or
-// not anybody ever reaches it.
-fn duty_ceiling_of_result(
-  row: FanCatalogRow,
-  point: FanPublishedOperatingPoint,
-) -> DutyCeilingResult {
-  match point.sound_pressure {
-    none => DutyCeilingNoPublishedPointWithin { published_level_count: fan_published_level_count(row: row) }
-    Present { value: level } => DutyCeilingPublished { duty: point.duty, level: level }
-  }
-}
-
-// ONE FAN, ONE DATASHEET POSITION. The fan_count parameter is required rather than defaulted so a
-// caller with six fans cannot reach the single-fan answer by omission.
-fn duty_ceiling_for_fan(
-  row: FanCatalogRow,
-  ceiling: AcousticCeiling,
-  fan_count: FanCount,
-) -> DutyCeilingResult {
-  if !acoustic_positions_match(a: FanDatasheetPosition, b: ceiling.position) {
-    DutyCeilingPositionIncomparable
-  } else if fan_count_value(c: fan_count) != 1 {
-    DutyCeilingMultipleFansUnpriced { fan_count: fan_count }
+fn acoustic_tier_of(level: AWeightedSoundPressureLevel, at: AcousticReferencePosition, scale: AcousticTierScale) -> AcousticTierReading {
+  if !acoustic_positions_match(a: at, b: scale.position) {
+    AcousticTierPositionIncomparable
+  } else if dba_le(a: level, b: scale.dead_quiet_at_most) {
+    AcousticTierAt { tier: DeadQuiet }
+  } else if dba_le(a: level, b: scale.across_room_quiet_at_most) {
+    AcousticTierAt { tier: AcrossRoomQuiet }
+  } else if dba_le(a: level, b: scale.audible_at_most) {
+    AcousticTierAt { tier: Audible }
   } else {
-    let within = points_within_ceiling(row: row, ceiling: ceiling)
-    if within.length() == 0 {
-      DutyCeilingNoPublishedPointWithin { published_level_count: fan_published_level_count(row: row) }
-    } else {
-      match within.first() {
-        Absent => DutyCeilingNoPublishedPointWithin { published_level_count: fan_published_level_count(row: row) }
-        Present { value: head } => duty_ceiling_of_result(
-          row: row,
-          point: fold(within.skip(n: 1), init: head, f: (acc, p) => higher_duty_point(a: acc, b: p)),
-        )
-      }
-    }
+    AcousticTierAt { tier: ExtremelyAudible }
+  }
+}
+
+// ONE TIER'S UPPER EDGE AS A CEILING the comparison above can take. Extremely audible has no upper edge, and
+// asking for its ceiling answers none rather than an invented maximum.
+fn acoustic_tier_ceiling(scale: AcousticTierScale, tier: AcousticTier) -> AcousticCeiling? {
+  match tier {
+    DeadQuiet => Present { value: AcousticCeiling { site: scale.site, level: scale.dead_quiet_at_most, position: scale.position, basis: scale.basis } }
+    AcrossRoomQuiet => Present { value: AcousticCeiling { site: scale.site, level: scale.across_room_quiet_at_most, position: scale.position, basis: scale.basis } }
+    Audible => Present { value: AcousticCeiling { site: scale.site, level: scale.audible_at_most, position: scale.position, basis: scale.basis } }
+    ExtremelyAudible => Absent
+  }
+}
+
+// THE DECLARED CROSSING FROM THE DATASHEET POSITION TO THE LISTENING POSITION. The comparison above refuses a
+// datasheet level against a listening-position ceiling, and that refusal stands: this is the one NAMED route
+// across, and it carries how its figure was reached. A fan's 1 m free-air level reaches the occupant reduced by
+// the chassis around it and the distance and room between, and that reduction is a number someone assumed or
+// measured -- never a property of the fan. Attenuation is the amount subtracted: zero claims the occupant hears
+// the 1 m free-air figure, the loudest reading, which is why an unmeasured site starts there.
+type ListeningOffsetBasis
+  = ListeningOffsetAssumed { statement: NonEmptyStr }
+  | ListeningOffsetMeasured { instrument: NonEmptyStr, observed_on: NonEmptyStr }
+
+type ListeningOffset {
+  attenuation: AWeightedLevelDifference
+  basis: ListeningOffsetBasis
+}
+
+// Level at the listener = 1 m free-air level minus the attenuation.
+fn level_at_listening_position(datasheet_level: AWeightedSoundPressureLevel, offset: ListeningOffset) -> AWeightedSoundPressureLevel {
+  tenths_dba(count: dba_tenths(level: datasheet_level) - dba_difference_tenths(d: offset.attenuation))
+}
+
+// The 1 m free-air level that reaches the listener at exactly `ceiling`: the inverse crossing, so a budget stated
+// at the listener can be spent on fans whose figures are stated at 1 m.
+fn datasheet_budget_for_listening_ceiling(ceiling: AcousticCeiling, offset: ListeningOffset) -> AWeightedSoundPressureLevel {
+  tenths_dba(count: dba_tenths(level: ceiling.level) + dba_difference_tenths(d: offset.attenuation))
+}
+
+// COMBINING LEVELS WITHOUT A LOGARITHM. Two incoherent sources at L1 >= L2 combine to
+// L1 + 10 log10(1 + 10^(-(L1 - L2) / 10)) dB: the increment depends only on the difference, so it is a table
+// indexed by whole decibels of difference, which integer arithmetic can read. Each row is that formula's value,
+// in tenths, ROUNDED UP; the difference is rounded DOWN to the whole decibel before the lookup, and a smaller
+// difference adds more. Both roundings lean loud, so a sum read here is never below the true one (two equal
+// sources add 3.1 dB against 3.01; four add 6.4 against 6.02). Past the last row the increment is held at one
+// tenth rather than dropped, for the same reason.
+//
+// N equal sources are NOT a second table: folding the same level N times through this one gives their sum, so
+// "N fans" and "these fans" cannot disagree.
+type LevelAdditionRow {
+  difference_whole_db: Int
+  increment_tenths_db: Int
+}
+
+type LevelAdditionTable {
+  rows: List<LevelAdditionRow>
+  increment_beyond_tenths_db: Int
+  formula_authority: ExternalAuthority
+}
+
+data level_addition_table: LevelAdditionTable = LevelAdditionTable {
+  rows: [
+    LevelAdditionRow { difference_whole_db: 0, increment_tenths_db: 31 },
+    LevelAdditionRow { difference_whole_db: 1, increment_tenths_db: 26 },
+    LevelAdditionRow { difference_whole_db: 2, increment_tenths_db: 22 },
+    LevelAdditionRow { difference_whole_db: 3, increment_tenths_db: 18 },
+    LevelAdditionRow { difference_whole_db: 4, increment_tenths_db: 15 },
+    LevelAdditionRow { difference_whole_db: 5, increment_tenths_db: 12 },
+    LevelAdditionRow { difference_whole_db: 6, increment_tenths_db: 10 },
+    LevelAdditionRow { difference_whole_db: 7, increment_tenths_db: 8 },
+    LevelAdditionRow { difference_whole_db: 8, increment_tenths_db: 7 },
+    LevelAdditionRow { difference_whole_db: 9, increment_tenths_db: 6 },
+    LevelAdditionRow { difference_whole_db: 10, increment_tenths_db: 5 },
+    LevelAdditionRow { difference_whole_db: 11, increment_tenths_db: 4 },
+    LevelAdditionRow { difference_whole_db: 12, increment_tenths_db: 3 },
+    LevelAdditionRow { difference_whole_db: 13, increment_tenths_db: 3 },
+    LevelAdditionRow { difference_whole_db: 14, increment_tenths_db: 2 },
+    LevelAdditionRow { difference_whole_db: 15, increment_tenths_db: 2 },
+    LevelAdditionRow { difference_whole_db: 16, increment_tenths_db: 2 },
+  ],
+  increment_beyond_tenths_db: 1,
+  formula_authority: ExternalAuthority { uri: Uri { scheme: Https, locator: "en.wikipedia.org/wiki/Sound_pressure" } },
+}
+
+fn level_increment_tenths(difference_tenths: Int) -> Int {
+  let whole = difference_tenths / 10
+  match filter(level_addition_table.rows, r => r.difference_whole_db == whole).first() {
+    Present { value: row } => row.increment_tenths_db
+    Absent => level_addition_table.increment_beyond_tenths_db
+  }
+}
+
+fn level_add(a: AWeightedSoundPressureLevel, b: AWeightedSoundPressureLevel) -> AWeightedSoundPressureLevel {
+  let ta = dba_tenths(level: a)
+  let tb = dba_tenths(level: b)
+  if ta >= tb {
+    tenths_dba(count: ta + level_increment_tenths(difference_tenths: ta - tb))
+  } else {
+    tenths_dba(count: tb + level_increment_tenths(difference_tenths: tb - ta))
+  }
+}
+
+// The sum of a list of levels; an empty list has no level, and answers none rather than a silent zero dB(A).
+fn levels_sum(levels: List<AWeightedSoundPressureLevel>) -> AWeightedSoundPressureLevel? {
+  match levels.first() {
+    Absent => Absent
+    Present { value: head } => Present { value: fold(levels.skip(n: 1), init: head, f: (acc, l) => level_add(a: acc, b: l)) }
   }
 }

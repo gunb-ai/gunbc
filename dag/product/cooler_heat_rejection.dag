@@ -14,6 +14,7 @@ import std.measure {
   millikelvin_per_watt_count,
   rpm,
   rpm_count,
+  watt,
   watt_count,
 }
 import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
@@ -334,5 +335,37 @@ fn worse_requirement(a: RequiredCoolerFanSpeed, b: RequiredCoolerFanSpeed) -> Re
     b
   } else {
     a
+  }
+}
+
+// THE INVERSE QUESTION: AT A FAN SPEED THE NOISE BUDGET ALLOWS, HOW MUCH HEAT DOES THE COOLER CARRY AND STILL HOLD
+// THE TARGET? P = rise / R(n), with R(n) = a + b / n rounded UP and P rounded DOWN, so the cooler is never credited
+// with more than the law allows. A speed outside the fan's published range is clamped into it first: under PWM the
+// fan does not turn slower than its floor, and the law says nothing past its maximum. A target with no rise has no
+// answer, and says so.
+type HeatCarriedAtFanSpeed
+  = HeatCarried { power: Watt, resistance: MillikelvinPerWatt, speed: RevolutionsPerMinute }
+  | HeatCarriedTargetAllowsNoRise { inlet: Celsius, held_at: Celsius }
+  // A law whose resistance reads zero at this speed sets no bound; it is refused rather than divided by.
+  | HeatCarriedLawHasNoResistance { cooler_model: NonEmptyStr }
+
+fn heat_carried_at_fan_speed(law: CoolerResistanceLaw, speed: RevolutionsPerMinute, target: HeatRejectionTarget) -> HeatCarriedAtFanSpeed {
+  let asked = rpm_count(speed)
+  let floor_rpm = rpm_count(law.fan_floor)
+  let top_rpm = rpm_count(law.fan_maximum)
+  let n = if asked < floor_rpm { floor_rpm } else if asked > top_rpm { top_rpm } else { asked }
+  match checked_int_to_nat(n: celsius_count(c: target.held_at) - celsius_count(c: target.inlet)) {
+    none => HeatCarriedTargetAllowsNoRise { inlet: target.inlet, held_at: target.held_at }
+    Present { value: rise } =>
+      if rise == 0 || n == 0 {
+        HeatCarriedTargetAllowsNoRise { inlet: target.inlet, held_at: target.held_at }
+      } else {
+        let r = millikelvin_per_watt_count(r: law.conduction_floor) + convective_term(coefficient: law.convective_coefficient, speed: n)
+        if r == 0 {
+          HeatCarriedLawHasNoResistance { cooler_model: law.cooler_model }
+        } else {
+          HeatCarried { power: watt(count: (rise * 1000) / r), resistance: millikelvin_per_watt(count: r), speed: rpm(n) }
+        }
+      }
   }
 }
