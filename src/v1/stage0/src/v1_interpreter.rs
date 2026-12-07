@@ -13118,6 +13118,8 @@ macro_rules! v1_bridge_family_arms {
                 // (which answers the same values, but copies its accumulator once per field).
                 arm "v4_bridge.host_text_concat_separated" { "concat_separated" } =>
                     eval_host_text_concat_separated(&$args, $node, $ctx, $env),
+                arm "v4_bridge.host_text_text_concat" { "text_concat" } =>
+                    eval_host_text_text_concat(&$args, $node, $ctx, $env),
             }
             // std.machine_word machine_word_native_operate: a HostRealizedSeam reached by DECLARATION
             // (same admission as std.host_text above). The operator rows are v1_rt's, the same table the
@@ -13231,6 +13233,33 @@ fn eval_host_text_concat_separated(
         &Rc::new(parts.into()),
         separator,
     )))
+}
+
+/// `std.host_text.text_concat(left, right)`: host realization of the projected binary join, in the
+/// same std.host_text family block as chars / text_of_chars / char_at / concat_separated. Its
+/// arguments arrive bound to the declaration's formals through `bind_call_arguments` and are read
+/// by formal name through `formal_binding`, never by position. Both are decoded as host text and the
+/// answer is `v1_rt::concat` -- the same authority the emitted form reaches through
+/// extdeps.languages.rust.emit's registry row (name `text_concat`, bridge name `concat`) -- so the
+/// seed and the emitted Rust cannot disagree on a join. A missing or non-text argument refuses with
+/// a `TypeError` naming `text_concat`; two empty texts are the empty join, not a refusal, and the
+/// declaration's dead fold body is never entered.
+fn eval_host_text_text_concat(
+    args: &[(Option<String>, Value)],
+    node: &Rc<Node>,
+    ctx: &InterpContext,
+    env: &Rc<Env>,
+) -> InterpResult<Value> {
+    let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
+    let left = expect_str_free_monoid(
+        formal_binding(&facts, &bindings, args, "left").as_ref(),
+        "text_concat left",
+    )?;
+    let right = expect_str_free_monoid(
+        formal_binding(&facts, &bindings, args, "right").as_ref(),
+        "text_concat right",
+    )?;
+    Ok(str_value(v1_rt::concat::<String>(left, right)))
 }
 
 /// std.host_text.char_at, the host seam the declaration reaches (operator ruling H4, same admission
