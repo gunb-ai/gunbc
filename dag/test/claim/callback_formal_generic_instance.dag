@@ -1,0 +1,125 @@
+module test.claim.callback_formal_generic_instance
+
+// REGRESSION CONTROL for the generic higher-order callback instance gap (node://literal-elaboration
+// slice: a generic call whose function-valued actual's parameter type must come from a sibling
+// non-function actual). At the settlement interface (infer_settled_actual_instances) we SUPPLY the
+// values the real path should have produced: a pairs list whose non-function actual `o:` carries a
+// Derived fact of type Outcome<TokenStream>, against the formal `o: Outcome<A>`. The application
+// type_params are [A]. The instance fold must bind A := TokenStream. This is the (y) discriminator:
+// if the matcher binds A here, the production gap is the o: facts not being readable in `entries`
+// at callback-framing time (x), not a matcher miss.
+
+import std.types { Bool }
+import std.occurrence_identity { OccurrenceSynthetic }
+import std.algebra { Cons, Empty, empty_map, map_insert }
+import v2.std.node {
+  Atom,
+  Edge,
+  Instantiation,
+  NotADeclaration,
+  Node,
+  Positional,
+  Symbol,
+  TypeNode,
+  node_same_occurrence,
+}
+import v2.std.symbol_index { empty_symbol_index }
+import v2.std.inhabitance { InhabitanceFormal, TypeVariableInstance }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.qualified_name { declaration_reference_node, qualified_name_from_dotted_string }
+import v2.compiler.infer {
+  InhabitanceFormalArg,
+  infer_descent_witness_for_node,
+  infer_settled_actual_instances,
+  inferred_facts_from_derived_type,
+}
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// The Outcome head reference, built the way lowering builds a generic data instantiation head.
+fn cgbi_outcome_head() -> Node {
+  declaration_reference_node(
+    qn: qualified_name_from_dotted_string("v2.std.diagnostic.Outcome"),
+    occurrence_id: OccurrenceSynthetic
+  )
+}
+
+// Outcome<payload>: an Instantiation TypeNode whose first child is the Outcome head reference and
+// whose remaining positional children are the type arguments. Mirrors the lowering shape (a
+// TypeNode/Instantiation whose positional children are [head, arg]).
+fn cgbi_outcome_of(payload: Node) -> Node {
+  Node {
+    kind: TypeNode { connective: Instantiation },
+    children: [
+      Edge { label: Positional, target: cgbi_outcome_head(), declaration: NotADeclaration },
+      Edge { label: Positional, target: payload, declaration: NotADeclaration },
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn cgbi_atom(id: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: id } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// POSITIVE: the supplied Derived Outcome<TokenStream> against formal Outcome<A> binds A := TokenStream.
+test fn settled_instance_binds_a_to_token_stream() -> Bool {
+  let a_var = cgbi_atom(id: ^cgbi_a)
+  let token_stream_ty = cgbi_atom(id: ^cgbi_token_stream)
+  let o_node = cgbi_atom(id: ^cgbi_o_arg)
+  let formal_outcome_a = cgbi_outcome_of(payload: a_var)
+  let produced_outcome_ts = cgbi_outcome_of(payload: token_stream_ty)
+  match inferred_facts_from_derived_type(
+    node: o_node,
+    derived_type: produced_outcome_ts,
+    descent: infer_descent_witness_for_node(n: o_node)
+  ) {
+    // Construction failure is a loud fail, never a silent pass.
+    Rejected { diagnostics: _ } => false
+    Accepted { value: facts, diagnostics: _ } =>
+      let entries = map_insert(m: empty_map(), key: o_node, value: [facts])
+      let pair = InhabitanceFormalArg {
+        formal: InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_outcome_a },
+        arg: o_node
+      }
+      let settled = infer_settled_actual_instances(
+        pairs: [pair],
+        entries: entries,
+        type_params: [^cgbi_a],
+        declarations: empty_symbol_index(),
+        bindings: empty_symbol_index()
+      )
+      // A must appear bound to the supplied token-stream type node.
+      fold(settled, init: false, f: fn(found, inst) {
+        found || (inst.binder == ^cgbi_a && node_same_occurrence(a: inst.instance, b: token_stream_ty))
+      })
+  }
+}
+
+// NEGATIVE CONTROL: with no Derived fact for the actual, the fold binds nothing -- it does not
+// fabricate an instance for A. (Guards against a false-positive above from a wildcard match.)
+test fn unsettled_actual_binds_nothing() -> Bool {
+  let a_var = cgbi_atom(id: ^cgbi_a)
+  let token_stream_ty = cgbi_atom(id: ^cgbi_token_stream)
+  let o_node = cgbi_atom(id: ^cgbi_o_arg)
+  let formal_outcome_a = cgbi_outcome_of(payload: a_var)
+  let pair = InhabitanceFormalArg {
+    formal: InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_outcome_a },
+    arg: o_node
+  }
+  let settled = infer_settled_actual_instances(
+    pairs: [pair],
+    entries: empty_map(),
+    type_params: [^cgbi_a],
+    declarations: empty_symbol_index(),
+    bindings: empty_symbol_index()
+  )
+  !fold(settled, init: false, f: fn(found, inst) {
+    found || (inst.binder == ^cgbi_a)
+  })
+}
