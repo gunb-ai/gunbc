@@ -1860,6 +1860,21 @@ fn classify_arrow_body_form(target: Node) -> ArrowBodyForm {
 // route that evaluates a constant (v2.compiler.eval eval_constant_member_body, keyed on v2.std.node
 // ConstantMemberEdge) could never run. A declaration reference that is not a constant still refuses at
 // the USE, with ^eval_rejected_runtime_binding_lookup_miss raised by eval_type_node_atom's own arm.
+//
+// MATCH IS ADMITTED, AND IT IS THE SAME STORY ONE BEHAVIOR LATER. The 'ComputationBody { behavior: Match }
+// => false' arm is original to gunbc#8242 (ABF-1: the ArrowBodyForm classifier), which refused a Match body
+// by FORM at a time when no route evaluated one -- honest then. The gate is the ONE AUTHORITY, so the flip is
+// made here, not as an eval-local exception beside it. WHAT THIS CHANGE OPENS: Match bodies may enter the
+// existing control-transfer evaluator (v2.compiler.eval eval_runtime_node_is_control_transfer answers true
+// for Match, so eval_runtime_control_node dispatches it to eval_match_node_eval -- the same control-transfer
+// route the already-admitted Branch and Bind use). That route checks inferred facts, evaluates the scrutinee,
+// and asks the installed chooser. The default v2 chooser still refuses with runtime_match_unimplemented. This
+// change removes the callee body-form barrier; successful Match evaluation and arm binding remain
+// unestablished. A refusal past this gate is located inside the callee subtree, not about the body's form.
+//
+// VALUE ADMISSION REMAINS UNCHANGED AND OUTSIDE THIS MATCH-ONLY SLICE. This change does not establish the
+// semantics required to admit Value-bodied callees, so the Value arm keeps its prior answer; whether and how
+// a Value body should enter a route is a separate question from this Match-only change.
 fn arrow_body_admits_eval_entry(form: ArrowBodyForm) -> Bool {
   match form {
     UnsupportedArrowBody => false
@@ -1874,7 +1889,12 @@ fn arrow_body_admits_eval_entry(form: ArrowBodyForm) -> Bool {
     ComputationBody { behavior: Branch } => true
     ComputationBody { behavior: Loop } => true
     ComputationBody { behavior: Bind } => true
-    ComputationBody { behavior: Match } => false
+    // Admitted: a Match body may enter the existing control-transfer route (eval_runtime_control_node ->
+    // eval_match_node_eval), which checks inferred facts, evaluates the scrutinee, and asks the installed
+    // chooser; the default v2 chooser still refuses with runtime_match_unimplemented, so arm selection and
+    // completion are not established here. Was 'false' since its introduction in gunbc#8242, a form wall left
+    // standing after the route existed.
+    ComputationBody { behavior: Match } => true
   }
 }
 
