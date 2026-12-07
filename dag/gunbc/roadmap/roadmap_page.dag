@@ -213,7 +213,7 @@ fn finish_line_progress_markup() -> Fragment {
           txt(concat("acceptance carrier refused: ", detail)),
         ]),
       ])
-    FrontierSetsProjected { accepted: accepted_ids, withheld: _ } =>
+    FrontierSetsProjected { accepted: accepted_ids, withheld: _, receipt_mismatched: _ } =>
       finish_line_progress_markup_for_accepted(accepted_ids: accepted_ids)
   }
 }
@@ -1384,9 +1384,10 @@ fn page_tree(
   edges: List<RoadmapEdge>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> PageTree {
   PageTree {
-    rows: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld),
+    rows: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
     children: roadmap_primary_children_index(nodes: nodes, edges: edges),
   }
 }
@@ -1418,7 +1419,7 @@ fn node_li(rn: RoadmapNode, tree: PageTree, merged: List<Int>, fuel: Int, launch
 fn nodes_ul(items: List<RoadmapNode>, nodes: List<RoadmapNode>, edges: List<RoadmapEdge>, merged: List<Int>, fuel: Int, launch: LaunchRowContext) -> Fragment {
   nodes_ul_in(
     items: items,
-    tree: page_tree(nodes: nodes, edges: edges, accepted: launch.accepted, withheld: launch.withheld),
+    tree: page_tree(nodes: nodes, edges: edges, accepted: launch.accepted, withheld: launch.withheld, receipt_mismatched: launch.receipt_mismatched),
     merged: merged, fuel: fuel, launch: launch,
   )
 }
@@ -1428,7 +1429,7 @@ fn nodes_ul_in(items: List<RoadmapNode>, tree: PageTree, merged: List<Int>, fuel
 }
 
 fn group_markup(g: SectionGroup, merged: List<Int>, launch: LaunchRowContext) -> List<Fragment> {
-  let tree = page_tree(nodes: g.nodes, edges: g.edges, accepted: launch.accepted, withheld: launch.withheld)
+  let tree = page_tree(nodes: g.nodes, edges: g.edges, accepted: launch.accepted, withheld: launch.withheld, receipt_mismatched: launch.receipt_mismatched)
   let tops = g.nodes |> filter(n => count(roadmap_parent_ids_in(parents: tree.rows.parents, node: n.node)) == 0)
   let ul = nodes_ul_in(items: tops, tree: tree, merged: merged, fuel: roadmap_page_max_depth(), launch: launch)
   if g.label == "" {
@@ -2780,7 +2781,7 @@ dispatch_client_script()
 fn issue_detail_nodes(proj: RoadmapAuthorityProjection) -> List<RoadmapNode> {
   match proj {
     RoadmapAuthorityProjectionRefused { detail: _ } => []
-    RoadmapAuthorityProjected { doc, accepted: _, withheld: _ } => doc_all_nodes(doc: doc)
+    RoadmapAuthorityProjected { doc, accepted: _, withheld: _, receipt_mismatched: _ } => doc_all_nodes(doc: doc)
   }
 }
 
@@ -2819,16 +2820,16 @@ fn issue_detail_page_for(
         proj: proj, attempts: attempts, attempts_refused: attempts_refused,
         standings: standings, launch: launch, stale_nodes: stale_nodes, profiles: profiles,
       memberships: memberships)
-    RoadmapAuthorityProjected { doc, accepted: accepted, withheld: withheld } =>
+    RoadmapAuthorityProjected { doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
       let nodes = doc_all_nodes(doc: doc)
       let edges = doc_all_edges(doc: doc)
       let ctx = page_launch_context(
         doc: doc, merged: authored_merged_prs(), launch: launch,
-        accepted: accepted, withheld: withheld,
+        accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
       )
       let observation = observation_impact_view(workflow_refused: attempts_refused)
       let obs = RowObservations {
-        graph: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld),
+        graph: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
         merged: authored_merged_prs(), attempts: attempts, attempts_refused: attempts_refused, standings: standings, launch: ctx, stale_nodes: stale_nodes, profiles: profiles }
       match (filter(nodes, n => (n.node as String) == node_id)).first() {
         Absent =>
@@ -3046,13 +3047,15 @@ fn page_launch_context(
   launch: LaunchHostStanding,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> LaunchRowContext {
   LaunchRowContext {
     standing: launch,
-    graph: launch_graph_of_document(doc: doc, accepted: accepted, withheld: withheld),
+    graph: launch_graph_of_document(doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
     merged: merged,
     accepted: accepted,
     withheld: withheld,
+    receipt_mismatched: receipt_mismatched,
   }
 }
 
@@ -3061,6 +3064,7 @@ fn daily_workspace_view_of_for_accepted(
   merged: List<Int>,
   accepted_ids: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
   attempts: List<WorkflowAttemptProgress>,
   attempts_refused: String?,
   standings: RoadmapStandings,
@@ -3072,9 +3076,9 @@ fn daily_workspace_view_of_for_accepted(
   let edges = doc_all_edges(doc: doc)
   let observation = observation_impact_view(workflow_refused: attempts_refused)
   let ctx = page_launch_context(
-    doc: doc, merged: merged, launch: launch, accepted: accepted_ids, withheld: withheld,
+    doc: doc, merged: merged, launch: launch, accepted: accepted_ids, withheld: withheld, receipt_mismatched: receipt_mismatched,
   )
-  let graph = row_graph(nodes: nodes, edges: edges, accepted: accepted_ids, withheld: withheld)
+  let graph = row_graph(nodes: nodes, edges: edges, accepted: accepted_ids, withheld: withheld, receipt_mismatched: receipt_mismatched)
   let obs = RowObservations { graph: graph, merged: merged, attempts: attempts, attempts_refused: attempts_refused, standings: standings, launch: ctx, stale_nodes: stale_nodes, profiles: profiles }
   let rows = map(nodes, rn => observed_row_view(rn: rn, obs: obs))
   let ready_count = count(rows |> filter(r =>
@@ -3096,6 +3100,7 @@ fn roadmap_daily_workspace_page_impl_for_accepted(
   merged: List<Int>,
   accepted_ids: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
   main_prefix: List<Fragment>,
   attempts: List<WorkflowAttemptProgress>,
   attempts_refused: String?,
@@ -3105,7 +3110,7 @@ fn roadmap_daily_workspace_page_impl_for_accepted(
  profiles: List<PrincipalProfile>,
   memberships: List<RoadmapMembership> = roadmap_memberships()) -> Fragment {
   roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(
-    doc: doc, merged: merged, accepted_ids: accepted_ids, withheld: withheld, main_prefix: main_prefix,
+    doc: doc, merged: merged, accepted_ids: accepted_ids, withheld: withheld, receipt_mismatched: receipt_mismatched, main_prefix: main_prefix,
     attempts: attempts, attempts_refused: attempts_refused, standings: standings, launch: launch,
     stale_nodes: stale_nodes, profiles: profiles, memberships: memberships, stylesheet: roadmap_styles())
 }
@@ -3115,6 +3120,7 @@ fn roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(
   merged: List<Int>,
   accepted_ids: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
   main_prefix: List<Fragment>,
   attempts: List<WorkflowAttemptProgress>,
   attempts_refused: String?,
@@ -3129,6 +3135,7 @@ fn roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(
     merged: merged,
     accepted_ids: accepted_ids,
     withheld: withheld,
+    receipt_mismatched: receipt_mismatched,
     attempts: attempts,
     attempts_refused: attempts_refused, standings: standings,
     launch: launch,
@@ -3177,9 +3184,10 @@ fn roadmap_page_impl_with_stylesheet(
   stylesheet: SiteStyles,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> Fragment {
   let ctx = page_launch_context(
-    doc: doc, merged: merged, launch: launch, accepted: accepted, withheld: withheld,
+    doc: doc, merged: merged, launch: launch, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
   )
   let lead = map(doc.lead_lanes, s => section_markup(s: s, merged: merged, launch: ctx))
   let secs = map(doc.sections, s => section_markup(s: s, merged: merged, launch: ctx))
@@ -3202,8 +3210,9 @@ fn roadmap_page_impl(
   launch: LaunchHostStanding,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> Fragment {
-  roadmap_page_impl_with_stylesheet(doc: doc, merged: merged, main_prefix: main_prefix, launch: launch, stylesheet: roadmap_styles(), accepted: accepted, withheld: withheld)
+  roadmap_page_impl_with_stylesheet(doc: doc, merged: merged, main_prefix: main_prefix, launch: launch, stylesheet: roadmap_styles(), accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
 }
 
 // The supplied-stylesheet seam a row claim renders through. It is the same page fold; only the head's
@@ -3215,8 +3224,9 @@ fn roadmap_page_launch_with_stylesheet(
   stylesheet: SiteStyles,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> Fragment {
-  roadmap_page_impl_with_stylesheet(doc: doc, merged: merged, main_prefix: [], launch: launch, stylesheet: stylesheet, accepted: accepted, withheld: withheld)
+  roadmap_page_impl_with_stylesheet(doc: doc, merged: merged, main_prefix: [], launch: launch, stylesheet: stylesheet, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
 }
 
 fn roadmap_page(
@@ -3224,8 +3234,9 @@ fn roadmap_page(
   merged: List<Int>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> Fragment {
-  roadmap_page_impl(doc: doc, merged: merged, main_prefix: [], launch: launch_host_unobserved_static_render(), accepted: accepted, withheld: withheld)
+  roadmap_page_impl(doc: doc, merged: merged, main_prefix: [], launch: launch_host_unobserved_static_render(), accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
 }
 
 fn roadmap_page_launch(
@@ -3234,8 +3245,9 @@ fn roadmap_page_launch(
   launch: LaunchHostStanding,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> Fragment {
-  roadmap_page_impl(doc: doc, merged: merged, main_prefix: [], launch: launch, accepted: accepted, withheld: withheld)
+  roadmap_page_impl(doc: doc, merged: merged, main_prefix: [], launch: launch, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
 }
 
 // roadmap_page_for_doc exists so a claim about how a TICKET ROW renders can be written without a
@@ -3249,6 +3261,7 @@ fn roadmap_page_for_doc(
   doc: RoadmapDocument,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> Fragment {
   roadmap_page_impl(
     doc: doc,
@@ -3258,7 +3271,7 @@ fn roadmap_page_for_doc(
       finish_line_progress_markup(),
     ],
     launch: launch_host_unobserved_static_render(),
-    accepted: accepted, withheld: withheld,
+    accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
   )
 }
 
@@ -3313,8 +3326,9 @@ fn roadmap_page_for_projection_launch_with_stylesheet(
         // the empty lists are the absence the refusal itself states, not a log read that came up empty.
         accepted: [],
         withheld: [],
+        receipt_mismatched: [],
       )
-    RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld } =>
+    RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
       roadmap_page_impl_with_stylesheet(
         doc: doc,
         merged: authored_merged_prs(),
@@ -3326,6 +3340,7 @@ fn roadmap_page_for_projection_launch_with_stylesheet(
         stylesheet: stylesheet,
         accepted: accepted,
         withheld: withheld,
+        receipt_mismatched: receipt_mismatched,
       )
   }
 }
@@ -3346,7 +3361,7 @@ fn roadmap_page_for_projection_launch_with_stylesheet(
 // own "the event carrier is not consulted" already claimed and did not deliver.
 
 fn roadmap_daily_workspace_page(doc: RoadmapDocument, merged: List<Int>, memberships: List<RoadmapMembership> = roadmap_memberships()) -> Fragment {
-  roadmap_daily_workspace_page_impl_for_accepted(doc: doc, merged: merged, accepted_ids: [], withheld: [], main_prefix: [], attempts: [], attempts_refused: none, standings: StandingsUnobserved { reason: "static render: the event carrier is not consulted" }, launch: launch_host_unobserved_static_render(), stale_nodes: [], profiles: [],
+  roadmap_daily_workspace_page_impl_for_accepted(doc: doc, merged: merged, accepted_ids: [], withheld: [], receipt_mismatched: [], main_prefix: [], attempts: [], attempts_refused: none, standings: StandingsUnobserved { reason: "static render: the event carrier is not consulted" }, launch: launch_host_unobserved_static_render(), stale_nodes: [], profiles: [],
       memberships: memberships)
 }
 
@@ -3354,12 +3369,12 @@ fn roadmap_daily_workspace_page(doc: RoadmapDocument, merged: List<Int>, members
 // roadmap_page_launch_with_stylesheet): the same page fold with only the head's style text handed in.
 // A claim that asserts on the stylesheet itself reads roadmap_css or its rule blocks directly.
 fn roadmap_daily_workspace_page_launch_with_stylesheet(doc: RoadmapDocument, merged: List<Int>, launch: LaunchHostStanding, memberships: List<RoadmapMembership>, stylesheet: SiteStyles) -> Fragment {
-  roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(doc: doc, merged: merged, accepted_ids: [], withheld: [], main_prefix: [], attempts: [], attempts_refused: none, standings: StandingsUnobserved { reason: "static render: the event carrier is not consulted" }, launch: launch, stale_nodes: [], profiles: [],
+  roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(doc: doc, merged: merged, accepted_ids: [], withheld: [], receipt_mismatched: [], main_prefix: [], attempts: [], attempts_refused: none, standings: StandingsUnobserved { reason: "static render: the event carrier is not consulted" }, launch: launch, stale_nodes: [], profiles: [],
       memberships: memberships, stylesheet: stylesheet)
 }
 
 fn roadmap_daily_workspace_page_launch(doc: RoadmapDocument, merged: List<Int>, launch: LaunchHostStanding, memberships: List<RoadmapMembership> = roadmap_memberships()) -> Fragment {
-  roadmap_daily_workspace_page_impl_for_accepted(doc: doc, merged: merged, accepted_ids: [], withheld: [], main_prefix: [], attempts: [], attempts_refused: none, standings: StandingsUnobserved { reason: "static render: the event carrier is not consulted" }, launch: launch, stale_nodes: [], profiles: [],
+  roadmap_daily_workspace_page_impl_for_accepted(doc: doc, merged: merged, accepted_ids: [], withheld: [], receipt_mismatched: [], main_prefix: [], attempts: [], attempts_refused: none, standings: StandingsUnobserved { reason: "static render: the event carrier is not consulted" }, launch: launch, stale_nodes: [], profiles: [],
       memberships: memberships)
 
 }
@@ -3425,6 +3440,7 @@ fn roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
         merged: [],
         accepted_ids: [],
         withheld: [],
+        receipt_mismatched: [],
         main_prefix: [
           roadmap_authority_refusal_markup(detail: detail),
         ],
@@ -3436,12 +3452,13 @@ fn roadmap_daily_workspace_page_for_projection_observed_stale_with_stylesheet(
         profiles: profiles,
         memberships: memberships,
         stylesheet: stylesheet)
-    RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld } =>
+    RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
       roadmap_daily_workspace_page_impl_for_accepted_with_stylesheet(
         doc: doc,
         merged: authored_merged_prs(),
         accepted_ids: accepted,
         withheld: withheld,
+        receipt_mismatched: receipt_mismatched,
         main_prefix: [
         ],
         attempts: attempts,
@@ -3531,11 +3548,11 @@ fn issue_assign_selector(p: EventPrincipal, profiles: List<PrincipalProfile>) ->
 fn issue_query_snapshot_for_projection(proj: RoadmapAuthorityProjection, attempts: List<WorkflowAttemptProgress>, attempts_refused: String?, standings: RoadmapStandings, launch: LaunchHostStanding, stale_nodes: List<String>, profiles: List<PrincipalProfile>) -> String? {
   match proj {
     RoadmapAuthorityProjectionRefused { detail: _ } => none
-    RoadmapAuthorityProjected { doc, accepted, withheld } => {
+    RoadmapAuthorityProjected { doc, accepted, withheld, receipt_mismatched } => {
       let members = roadmap_memberships()
       let index = membership_index(memberships: members)
       let deps = issue_dependency_index(edges: doc_all_edges(doc: doc))
-      let ws = daily_workspace_view_of_for_accepted(doc: doc, merged: authored_merged_prs(), accepted_ids: accepted, withheld: withheld, attempts: attempts, attempts_refused: attempts_refused, standings: standings, launch: launch, stale_nodes: stale_nodes, profiles: profiles, memberships: members, include_all: true)
+      let ws = daily_workspace_view_of_for_accepted(doc: doc, merged: authored_merged_prs(), accepted_ids: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched, attempts: attempts, attempts_refused: attempts_refused, standings: standings, launch: launch, stale_nodes: stale_nodes, profiles: profiles, memberships: members, include_all: true)
       let encoded: List<String> = fold(ws.table, init: [] as List<String>, f: (acc, row) => {
         let view = row.view
         match try_serialize_html_source(node: issue_line_li(row: row, observation: ws.observation, memberships: index, dependencies: deps)) {

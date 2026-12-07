@@ -1,0 +1,348 @@
+module test.claim.roadmap.roadmap_receipt_mismatch_scope_witness
+
+// A LIVE RECEIPT THAT DOES NOT MATCH ITS DECLARED ROW REFUSES THAT NODE, NOT THE PLAN (operator ruling
+// 2026-12-06). Before this, gunbc.roadmap.roadmap_authority frontier_sets_projection answered
+// FrontierSetsProjectionRefused { "live-receipt-does-not-match-declared-node:<node>" } for the whole plan,
+// so one row edited after its acceptance -- or one instance whose declared rows lag the shared log --
+// refused the active nodes, the edges, dispatch, review planning and /standings.json for every node.
+//
+// Each claim answers for one interface. The join (gunbc.roadmap.roadmap_model
+// live_receipts_join_declared_nodes) over planted nodes; the frontier over a scenario log, through the
+// log's own emitter, decoder and fold -- the producer that EMITS receipt_mismatched, so it is this
+// module's inhabitance claim; the dispatcher's admission gate and the spawner's Ready over the canary
+// graph with the set SUPPLIED; one route claim from the scenario's authority projection to the
+// dispatcher's readiness gate, so the supplied set is also shown to reach the gate on the real path;
+// and /standings.json's rows over a supplied plan. The positive controls are the same calls over a clean
+// log or an empty set.
+
+import std.types { String, Bool, List, NonEmptyStr }
+import gunbc.roadmap.roadmap_model {
+  RoadmapNode, RoadmapNodeId, RoadmapEdge,
+  live_receipts_join_declared_nodes, node_criteria_digest,
+  LiveReceiptDeclarationJoin, LiveReceiptsJoinDeclared, LiveReceiptJoinsRetiredNode,
+  LiveReceiptJoinsUndeclaredNode, LiveReceiptJoinsAmbiguousDeclaredNode,
+  section_group,
+}
+import gunbc.roadmap.roadmap_authority {
+  declared_roadmap_nodes,
+  RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused,
+  FrontierSetsProjection, FrontierSetsProjected, FrontierSetsProjectionRefused,
+}
+import gunbc.roadmap.roadmap_document { RoadmapDocument, RoadmapSection }
+import gunbc.roadmap.roadmap_event_log { RoadmapEventEnvelope, AcceptanceRecordedEvent, NodeOpen, roadmap_node_standing_key }
+import gunbc.roadmap.roadmap_spawner { spawn_frontier, node_readiness_in_graph }
+import gunbc.roadmap.roadmap_readiness { NodeReadiness, ReadyToDispatch, NotReady, ReadinessGap, GapDependencies, GapAcceptanceReceiptMismatch }
+import gunbc.roadmap.roadmap_launch_admission {
+  LaunchGraphStanding, LaunchGraphProjected, LaunchGraphUnobserved,
+  launch_graph_of_document, launch_graph_of_projection,
+  launch_admission, LaunchAdmission, LaunchAdmitted, LaunchRefused, LaunchNotReady,
+}
+import gunbc.roadmap.roadmap_spawn_mode { Operator, ManualReady }
+import gunbc.roadmap.roadmap_launch_canary {
+  roadmap_launch_canary_child_identity, roadmap_launch_canary_parent_node_id, roadmap_launch_canary_child_node_id,
+  roadmap_launch_canary_edge, roadmap_launch_canary_execution_contract,
+}
+import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_rows, RoadmapStandingsDocumentRow }
+import gunbc.roadmap.roadmap_lineage { lineage_lookup }
+import test.claim.roadmap.roadmap_launch_canary_witness { canary_node, canary_parent, canary_doc }
+import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_standing_clear }
+import test.claim.roadmap.roadmap_authority {
+  tnid, tchash, receipt_fixture, scenario_event, scenario_envelopes, scenario_acceptance_kind,
+  scenario_evidence, scenario_frontier, scenario_authority,
+}
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+fn ids_text(ids: List<RoadmapNodeId>) -> List<String> { map(ids, id => id as String) }
+
+fn has_id(ids: List<RoadmapNodeId>, id: String) -> Bool { any(ids, x => (x as String) == id) }
+
+// ─── THE JOIN, over declared nodes ─────────────────────────────────────────────────────────────────
+
+fn declared_one(id: String) -> List<RoadmapNode> {
+  filter(declared_roadmap_nodes(), n => (n.node as String) == id)
+}
+
+fn matching_receipt(rn: RoadmapNode) -> List<gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt> {
+  match node_criteria_digest(rn: rn) {
+    Absent => []
+    Present { value: d } => [receipt_fixture(node: rn.node as String, digest: d)]
+  }
+}
+
+fn stale_receipt(id: String) -> gunbc.roadmap.roadmap_model.RoadmapAcceptanceReceipt {
+  receipt_fixture(node: id, digest: tchash(s: "0000000000000000"))
+}
+
+// One receipt matches its row, one does not: the join answers JOINED, naming only the one that does
+// not. On the base it answered LiveReceiptDoesNotMatchDeclaredNode for the whole join.
+test fn the_join_carries_a_mismatched_receipt_per_node() -> Bool {
+  let nodes = concat(declared_one(id: "namespace-occurrence-transport"), declared_one(id: "v2-self-grounding-frontier"))
+  let matched = match first(declared_one(id: "namespace-occurrence-transport")) {
+    Absent => []
+    Present { value: n } => matching_receipt(rn: n)
+  }
+  count(nodes) == 2 && count(matched) == 1
+    && (match live_receipts_join_declared_nodes(
+      receipts: concat(matched, [stale_receipt(id: "v2-self-grounding-frontier")]),
+      nodes: nodes,
+      retired: [],
+    ) {
+      LiveReceiptsJoinDeclared { mismatched } => ids_text(ids: mismatched) == ["v2-self-grounding-frontier"]
+      LiveReceiptJoinsRetiredNode { node: _ } => false
+      LiveReceiptJoinsUndeclaredNode { node: _ } => false
+      LiveReceiptJoinsAmbiguousDeclaredNode { node: _ } => false
+    })
+}
+
+// The arms the ruling did NOT scope still refuse the whole join: a receipt on a node no row declares
+// refuses even beside a per-node mismatch.
+test fn the_join_still_refuses_a_receipt_on_an_undeclared_node() -> Bool {
+  match live_receipts_join_declared_nodes(
+    receipts: [stale_receipt(id: "v2-self-grounding-frontier"), stale_receipt(id: "no-row-declares-this-node")],
+    nodes: declared_one(id: "v2-self-grounding-frontier"),
+    retired: [],
+  ) {
+    LiveReceiptJoinsUndeclaredNode { node } => (node as String) == "no-row-declares-this-node"
+    LiveReceiptsJoinDeclared { mismatched: _ } => false
+    LiveReceiptJoinsRetiredNode { node: _ } => false
+    LiveReceiptJoinsAmbiguousDeclaredNode { node: _ } => false
+  }
+}
+
+// ─── THE FRONTIER, over a scenario log (the producer's inhabitance claim) ─────────────────────────
+
+data scenario_accepted_node: String = "namespace-occurrence-transport"
+data scenario_mismatched_node: String = "v2-self-grounding-frontier"
+data scenario_dependent_node: String = "v2-translate-underived-refusal"
+
+fn stale_acceptance_kind(id: String) -> gunbc.roadmap.roadmap_event_log.RoadmapEventKind {
+  AcceptanceRecordedEvent { receipt: stale_receipt(id: id), evidence: scenario_evidence() }
+}
+
+// The scenario: one node accepted against its current row, one accepted against a row it no longer has.
+fn mismatch_scenario() -> List<RoadmapEventEnvelope>? {
+  scenario_envelopes(label: tnid(s: "receipt-mismatch-scope"), events: [
+    scenario_event(node: tnid(s: scenario_accepted_node), parent: Absent, kind: scenario_acceptance_kind(id: tnid(s: scenario_accepted_node))),
+    scenario_event(node: tnid(s: scenario_mismatched_node), parent: Absent, kind: stale_acceptance_kind(id: scenario_mismatched_node)),
+  ])
+}
+
+// The control scenario: the same accepted node, and no receipt at all for the other.
+fn clean_scenario() -> List<RoadmapEventEnvelope>? {
+  scenario_envelopes(label: tnid(s: "receipt-mismatch-scope-clean"), events: [
+    scenario_event(node: tnid(s: scenario_accepted_node), parent: Absent, kind: scenario_acceptance_kind(id: tnid(s: scenario_accepted_node))),
+  ])
+}
+
+// THE RED ON THE BASE: the frontier refused with live-receipt-does-not-match-declared-node. Here it
+// projects; the mismatched node is carried, typed and by name, in receipt_mismatched; it is not
+// accepted; and the accepted and withheld sets are EXACTLY the clean log's -- every other node projects
+// as if the stale receipt were absent.
+test fn one_mismatched_receipt_refuses_its_node_and_the_plan_still_projects() -> Bool {
+  match mismatch_scenario() {
+    Absent => false
+    Present { value: envs } => match clean_scenario() {
+      Absent => false
+      Present { value: clean } => match scenario_frontier(envs: envs) {
+        FrontierSetsProjectionRefused { detail: _ } => false
+        FrontierSetsProjected { accepted, withheld, receipt_mismatched } => match scenario_frontier(envs: clean) {
+          FrontierSetsProjectionRefused { detail: _ } => false
+          FrontierSetsProjected { accepted: clean_accepted, withheld: clean_withheld, receipt_mismatched: _ } =>
+            ids_text(ids: receipt_mismatched) == [scenario_mismatched_node]
+              && !has_id(ids: accepted, id: scenario_mismatched_node)
+              && has_id(ids: accepted, id: scenario_accepted_node)
+              && ids_text(ids: accepted) == ids_text(ids: clean_accepted)
+              && ids_text(ids: withheld) == ids_text(ids: clean_withheld)
+        }
+      }
+    }
+  }
+}
+
+// POSITIVE CONTROL: a clean log projects with no per-node refusal and its acceptance read as before.
+test fn a_clean_log_projects_with_no_receipt_refusal() -> Bool {
+  match clean_scenario() {
+    Absent => false
+    Present { value: clean } => match scenario_frontier(envs: clean) {
+      FrontierSetsProjectionRefused { detail: _ } => false
+      FrontierSetsProjected { accepted, withheld: _, receipt_mismatched } =>
+        count(receipt_mismatched) == 0 && has_id(ids: accepted, id: scenario_accepted_node)
+    }
+  }
+}
+
+fn readiness_has_receipt_gap(r: NodeReadiness) -> Bool {
+  match r {
+    ReadyToDispatch => false
+    NotReady { missing } => any(missing, g => match g {
+      GapAcceptanceReceiptMismatch => true
+      _ => false
+    })
+  }
+}
+
+fn readiness_blocked_by(r: NodeReadiness, id: String) -> Bool {
+  match r {
+    ReadyToDispatch => false
+    NotReady { missing } => any(missing, g => match g {
+      GapDependencies { blockers } => any(blockers, b => b == id)
+      _ => false
+    })
+  }
+}
+
+fn readiness_of(graph: LaunchGraphStanding, id: String) -> NodeReadiness? {
+  match graph {
+    LaunchGraphUnobserved { detail: _ } => none
+    LaunchGraphProjected { nodes: _, edges: _, readiness } => match lineage_lookup(index: readiness.lineage, id: id) {
+      Absent => none
+      Present { value: n } => Present { value: node_readiness_in_graph(node: n, graph: readiness, merged: []) }
+    }
+  }
+}
+
+// THE ROUTE: the scenario's authority projection -> the dispatcher's graph (launch_graph_of_projection,
+// the production route) -> the one readiness gate. The mismatched node is on the plan and refused by
+// its acceptance gap; the node that depends on it is held by it; neither is read as open.
+test fn the_dispatch_gate_refuses_the_mismatched_node_and_holds_its_dependent_on_the_real_route() -> Bool {
+  match mismatch_scenario() {
+    Absent => false
+    Present { value: envs } => {
+      let graph = launch_graph_of_projection(proj: scenario_authority(envs: envs))
+      match readiness_of(graph: graph, id: scenario_mismatched_node) {
+        Absent => false
+        Present { value: own } => match readiness_of(graph: graph, id: scenario_dependent_node) {
+          Absent => false
+          Present { value: dependent } =>
+            readiness_has_receipt_gap(r: own)
+              && readiness_blocked_by(r: dependent, id: scenario_mismatched_node)
+              && !readiness_has_receipt_gap(r: dependent)
+        }
+      }
+    }
+  }
+}
+
+// ─── THE DISPATCHER AND THE SPAWNER, over the canary graph with the set supplied ──────────────────
+
+fn parent_id() -> String { roadmap_launch_canary_parent_node_id() as String }
+fn child_id() -> String { roadmap_launch_canary_child_node_id() as String }
+
+fn contracted_child() -> RoadmapNode {
+  canary_node(
+    identity: roadmap_launch_canary_child_identity,
+    id: roadmap_launch_canary_child_node_id(),
+    execution: roadmap_launch_canary_execution_contract(),
+  )
+}
+
+fn canary_pair_doc() -> RoadmapDocument {
+  canary_doc(nodes: [canary_parent(), contracted_child()], edges: [roadmap_launch_canary_edge()])
+}
+
+fn decide(g: LaunchGraphStanding, node_id: String) -> LaunchAdmission {
+  launch_admission(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), graph: g, merged: [], node_id: node_id, reserved: 0)
+}
+
+fn refused_with_receipt_gap(a: LaunchAdmission) -> Bool {
+  match a {
+    LaunchAdmitted { identity: _ } => false
+    LaunchRefused { refusal } => match refusal {
+      LaunchNotReady { missing } => any(missing, g => match g { GapAcceptanceReceiptMismatch => true _ => false })
+      _ => false
+    }
+  }
+}
+
+fn refused_on_dependency(a: LaunchAdmission, parent: String) -> Bool {
+  match a {
+    LaunchAdmitted { identity: _ } => false
+    LaunchRefused { refusal } => match refusal {
+      LaunchNotReady { missing } => any(missing, g => match g { GapDependencies { blockers } => any(blockers, b => b == parent) _ => false })
+      _ => false
+    }
+  }
+}
+
+fn admitted(a: LaunchAdmission) -> Bool {
+  match a {
+    LaunchAdmitted { identity: _ } => true
+    LaunchRefused { refusal: _ } => false
+  }
+}
+
+// The mismatched node is refused at the dispatcher's readiness gate, by its acceptance gap; the
+// positive control is the same gate with the set empty, which admits it.
+test fn the_dispatcher_refuses_a_node_whose_receipt_does_not_match() -> Bool {
+  refused_with_receipt_gap(a: decide(
+    g: launch_graph_of_document(doc: canary_pair_doc(), accepted: [], withheld: [], receipt_mismatched: [tnid(s: parent_id())]),
+    node_id: parent_id()))
+    && admitted(a: decide(
+      g: launch_graph_of_document(doc: canary_pair_doc(), accepted: [], withheld: [], receipt_mismatched: []),
+      node_id: parent_id()))
+}
+
+// A node depending on the mismatched node's acceptance is not admitted: it waits on it, by name. The
+// mutation control is the carrier this change did NOT use: had the node been WITHHELD instead, its
+// edge would drop and the dependent would be admitted -- which is why the refusal is a set of its own.
+test fn a_dependent_of_a_mismatched_node_is_not_admitted() -> Bool {
+  let contracted_only = canary_doc(nodes: [canary_parent(), contracted_child()], edges: [roadmap_launch_canary_edge()])
+  refused_on_dependency(
+    a: decide(g: launch_graph_of_document(doc: contracted_only, accepted: [], withheld: [], receipt_mismatched: [tnid(s: parent_id())]), node_id: child_id()),
+    parent: parent_id())
+    && admitted(a: decide(g: launch_graph_of_document(doc: canary_doc(nodes: [contracted_child()], edges: []), accepted: [], withheld: [tnid(s: parent_id())], receipt_mismatched: []), node_id: child_id()))
+}
+
+// The spawner's Ready (what the belt tick hands the gate) leaves out the mismatched node and its
+// dependent, and an unrelated mismatch leaves the parent Ready.
+test fn the_spawner_does_not_list_a_mismatched_node_or_its_dependent_as_ready() -> Bool {
+  let held = spawn_frontier(doc: canary_pair_doc(), merged: [], accepted: [], withheld: [], receipt_mismatched: [tnid(s: parent_id())])
+  let unrelated = spawn_frontier(doc: canary_pair_doc(), merged: [], accepted: [], withheld: [], receipt_mismatched: [tnid(s: child_id())])
+  !any(held.ready, n => (n.node as String) == parent_id())
+    && !any(held.ready, n => (n.node as String) == child_id())
+    && any(unrelated.ready, n => (n.node as String) == parent_id())
+}
+
+// ─── /standings.json, over a supplied plan ───────────────────────────────────────────────────────
+
+fn standings_pair() -> List<RoadmapNode> {
+  filter(declared_roadmap_nodes(), n => (n.node as String) == "2-scm-git-upstream-model" || (n.node as String) == "2-scm-mercurial-upstream-model")
+}
+
+fn plan_with_git_mismatched() -> RoadmapAuthorityProjection {
+  RoadmapAuthorityProjected {
+    doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [RoadmapSection {
+      title: "witness",
+      elements: [section_group(label: "", nodes: standings_pair(), edges: [])],
+    }] },
+    accepted: [],
+    withheld: [],
+    receipt_mismatched: [tnid(s: "2-scm-git-upstream-model")],
+  }
+}
+
+fn standings_row(rows: List<RoadmapStandingsDocumentRow>, node: String) -> RoadmapStandingsDocumentRow? {
+  first(filter(rows, r => r.node == node))
+}
+
+// The node the plan refused per node is served as that refusal, never as the log's standing; the
+// other node is served exactly as the log answers it.
+test fn standings_render_the_per_node_acceptance_refusal() -> Bool {
+  let rows = roadmap_standings_document_rows(declared: standings_pair(), rows: [], plan: plan_with_git_mismatched())
+  match standings_row(rows: rows, node: "2-scm-git-upstream-model") {
+    Absent => false
+    Present { value: git } => match standings_row(rows: rows, node: "2-scm-mercurial-upstream-model") {
+      Absent => false
+      Present { value: hg } =>
+        git.standing_key == "acceptance_receipt_mismatched"
+          && (match git.acceptance_refusal {
+            Present { value: d } => d == "live-receipt-does-not-match-declared-node:2-scm-git-upstream-model"
+            Absent => false
+          })
+          && hg.standing_key == roadmap_node_standing_key(s: NodeOpen)
+          && (match hg.acceptance_refusal { Present { value: _ } => false Absent => true })
+    }
+  }
+}

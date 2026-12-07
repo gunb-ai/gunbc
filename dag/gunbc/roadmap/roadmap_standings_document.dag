@@ -25,12 +25,20 @@ module gunbc.roadmap.roadmap_standings_document
 // declares nor the log has spoken of is listed too (open, by the log's rule), so the document
 // names every node the workspace renders.
 //
+// A NODE WHOSE ACCEPTANCE THE PLAN REFUSED PER NODE (a live receipt that does not match its declared
+// row: gunbc.roadmap.roadmap_authority FrontierSetsProjected receipt_mismatched) is rendered as that
+// refusal, not as the log's standing. The log folds the recorded acceptance into an accepted standing,
+// and the plan this document is served beside has just refused to read it as one; serving the log's key
+// would tell the dashboard a node is accepted that the plan holds undetermined. So the row's standing_key
+// is acceptance_receipt_mismatched and acceptance_refusal names the cause, while every other row is
+// exactly the log's. Before this, the same receipt refused the whole plan and so the whole document.
+//
 // A LOG THAT CANNOT BE READ IS A REFUSAL, LOCATED -- the step and the reason -- and never an empty
 // list (gunbc.design_argument::fail_closed).
 
 import std.types { String, Bool, List, NonEmptyStr }
-import gunbc.roadmap.roadmap_model { RoadmapNode }
-import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId }
+import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjection, RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
 import gunbc.roadmap.roadmap_page { issue_detail_node_exists, issue_detail_nodes }
 import gunbc.roadmap.roadmap_event_log {
   NodeStandingRow, StandingsObserved, roadmap_node_standing_key, standing_for_node, NodeOpen,
@@ -55,13 +63,42 @@ type ServedReleaseIdentity {
 //     ReleaseBoundToTree arm in roadmap_belt_tick_cli::belt_served_observation_exit), so they are two different
 //     machine facts that cannot disagree -- never a prose line, never a re-spelling of the other. A reader can
 //     tell WHICH bound pair produced these standings without hashing the locus -- the readback the delivery leg owes.
-data roadmap_standings_document_schema: String = "roadmap-standings/v3"
+// v4: a row whose acceptance the served plan refused per node carries standing_key
+//     acceptance_receipt_mismatched and an acceptance_refusal member naming the cause; no other row changes.
+data roadmap_standings_document_schema: String = "roadmap-standings/v4"
+
+data roadmap_standings_receipt_mismatched_key: String = "acceptance_receipt_mismatched"
 
 type RoadmapStandingsDocumentRow {
   node: String
   standing_key: String
   declared: Bool
   issue_page: Bool
+  acceptance_refusal: String?
+}
+
+// The nodes whose acceptance the plan refused per node. A refused plan never reaches the rows (the
+// surface refuses the whole document at step "plan"), and states no per-node refusal of its own.
+fn plan_receipt_mismatched(plan: RoadmapAuthorityProjection) -> List<RoadmapNodeId> {
+  match plan {
+    RoadmapAuthorityProjectionRefused { detail: _ } => []
+    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched } => receipt_mismatched
+  }
+}
+
+fn plan_acceptance_refusal(mismatched: List<RoadmapNodeId>, node: String) -> String? {
+  if any(mismatched, id => (id as String) == node) {
+    Present { value: join(["live-receipt-does-not-match-declared-node:", node], "") }
+  } else {
+    none
+  }
+}
+
+fn standing_key_under_plan(refusal: String?, log_key: String) -> String {
+  match refusal {
+    Present { value: _ } => roadmap_standings_receipt_mismatched_key
+    Absent => log_key
+  }
 }
 
 // Declared nodes first, in declaration order; then the log's undeclared nodes in log order; then the
@@ -70,14 +107,19 @@ type RoadmapStandingsDocumentRow {
 
 fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeStandingRow>, plan: RoadmapAuthorityProjection) -> List<RoadmapStandingsDocumentRow> {
   let observed = StandingsObserved { rows: rows }
-  let declared_rows = map(declared, n => RoadmapStandingsDocumentRow {
-    node: n.node as String,
-    standing_key: match standing_for_node(standings: observed, node_id: n.node as String) {
-      Present { value: s } => roadmap_node_standing_key(s: s)
-      Absent => roadmap_node_standing_key(s: NodeOpen)
-    },
-    declared: true,
-    issue_page: issue_detail_node_exists(proj: plan, node_id: n.node as String),
+  let mismatched = plan_receipt_mismatched(plan: plan)
+  let declared_rows = map(declared, n => {
+    let refusal = plan_acceptance_refusal(mismatched: mismatched, node: n.node as String)
+    RoadmapStandingsDocumentRow {
+      node: n.node as String,
+      standing_key: standing_key_under_plan(refusal: refusal, log_key: match standing_for_node(standings: observed, node_id: n.node as String) {
+        Present { value: s } => roadmap_node_standing_key(s: s)
+        Absent => roadmap_node_standing_key(s: NodeOpen)
+      }),
+      declared: true,
+      issue_page: issue_detail_node_exists(proj: plan, node_id: n.node as String),
+      acceptance_refusal: refusal,
+    }
   })
   let undeclared_rows = map(
     filter(rows, r => !any(declared, n => (n.node as String) == r.node_id)),
@@ -86,6 +128,7 @@ fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeS
       standing_key: roadmap_node_standing_key(s: r.standing),
       declared: false,
       issue_page: issue_detail_node_exists(proj: plan, node_id: r.node_id),
+      acceptance_refusal: none,
     })
   let plan_only_rows = map(
     filter(issue_detail_nodes(proj: plan), p =>
@@ -95,6 +138,7 @@ fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeS
       standing_key: roadmap_node_standing_key(s: NodeOpen),
       declared: false,
       issue_page: issue_detail_node_exists(proj: plan, node_id: p.node as String),
+      acceptance_refusal: none,
     })
   concat(concat(declared_rows, undeclared_rows), plan_only_rows)
 }
@@ -119,12 +163,15 @@ fn roadmap_standings_document_json(log_head: NonEmptyStr, observed_at: String, d
     json_kv(key: "release_identity", value: json_string(s: identity.surface.digest as String)),
     json_kv(key: "standings", value: json_array(elements: map(
       roadmap_standings_document_rows(declared: declared, rows: rows, plan: plan),
-      r => json_object(members: [
+      r => json_object(members: concat([
         json_kv(key: "node", value: json_string(s: r.node)),
         json_kv(key: "standing_key", value: json_string(s: r.standing_key)),
         json_kv(key: "declared", value: json_bool(b: r.declared)),
         json_kv(key: "issue_page", value: json_bool(b: r.issue_page)),
-      ])))),
+      ], match r.acceptance_refusal {
+        Present { value: detail } => [json_kv(key: "acceptance_refusal", value: json_string(s: detail))]
+        Absent => []
+      }))))),
   ])
 }
 

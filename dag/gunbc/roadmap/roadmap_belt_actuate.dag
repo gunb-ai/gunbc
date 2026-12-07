@@ -5362,12 +5362,12 @@ fn belt_run_once_admitted_in(
       }
     // accepted and withheld go to the frontier rather than being dropped here: which work is still on
     // the plan is the projection's answer, and the spawner must apply the same one (its plan_edges).
-    RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld } =>
+    RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
       belt_tick_for_instance(
         instance: instance,
         state: instance.belt_spawn_mode,
         frontier: spawn_frontier(
-          doc: doc, merged: authored_merged_prs(), accepted: accepted, withheld: withheld,
+          doc: doc, merged: authored_merged_prs(), accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
         ),
         cap: belt_capacity_of_instance(instance),
         spawn_workdir: spawn_workdir,
@@ -11774,7 +11774,7 @@ fn belt_lookup_node(node_id: String) -> BeltNodeLookup {
   match roadmap_plan_projection() {
     RoadmapAuthorityProjectionRefused { detail: detail } =>
       AuthorityProjectionRefused { detail: detail }
-    RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _ } =>
+    RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _, receipt_mismatched: _ } =>
       belt_find_node_in(nodes: doc_all_nodes(doc: doc), node_id: node_id)
   }
 }
@@ -12032,10 +12032,10 @@ fn belt_launch_host_standing_for_page_over(
   let pre = belt_launch_host_standing(instance: instance)
   match plan {
     RoadmapAuthorityProjectionRefused { detail: _ } => pre
-    RoadmapAuthorityProjected { doc, accepted, withheld } => {
+    RoadmapAuthorityProjected { doc, accepted, withheld, receipt_mismatched } => {
       // The sets go in: the page-session probe asks the same gate the dispatcher asks, and a child whose
       // parent the log closed would otherwise be held back here while the spawner lists it.
-      let graph = launch_graph_of_document(doc: doc, accepted: accepted, withheld: withheld)
+      let graph = launch_graph_of_document(doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
       let merged = authored_merged_prs()
       match belt_page_sessions_need(standing: pre, graph: graph, merged: merged, nodes: doc_all_nodes(doc: doc)) {
         PageSessionsNeeded { first_node_id: _ } => belt_launch_host_standing_complete(instance: instance, standing: pre)
