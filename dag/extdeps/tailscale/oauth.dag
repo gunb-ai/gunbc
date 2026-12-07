@@ -1,0 +1,168 @@
+module extdeps.tailscale.oauth
+
+import std.types { Bool, Int, List, NonEmptyStr, Secret, String }
+import std.measure { Second, second }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Uri, Https }
+import extdeps.uri.percent_encoding { uri_percent_encode_component, UriPercentComponentEncoded, UriPercentComponentRefused }
+import extdeps.languages.json.parse {
+  parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
+  json_field_string, json_field_int, FieldAbsent, FieldRead, FieldMalformed,
+}
+
+// TAILSCALE'S OAUTH CLIENTS, the credential a program uses to call the Tailscale API without a person's API
+// key: https://tailscale.com/kb/1215/oauth-clients (last validated Jun 30 2026). The scope table is upstream's
+// trust-credentials reference, https://tailscale.com/docs/reference/trust-credentials. This module holds the
+// upstream SHAPE only -- the token endpoint, the client-credentials form, the scope vocabulary and what each
+// scope requires, and the token response -- and no fleet fact: which scopes and tags THIS fleet's client holds
+// is gunbc.tailscale_tailnet_admin_credential's.
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "tailscale.com/kb/1215/oauth-clients"
+  }
+}
+
+data tailscale_trust_credentials_reference: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "tailscale.com/docs/reference/trust-credentials"
+  }
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.tailscale.oauth",
+      decl_name: "tailscale_oauth_token_endpoint",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [tailscale_trust_credentials_reference]
+}
+
+// THE TOKEN ENDPOINT and the grant: the KB's own example posts `client_id` and `client_secret` to this URL as a
+// form, under the OAuth 2.0 client-credentials grant (RFC 6749 4.4.2, whose request body is
+// application/x-www-form-urlencoded).
+data tailscale_oauth_token_endpoint: NonEmptyStr = "https://api.tailscale.com/api/v2/oauth/token"
+
+data tailscale_oauth_client_credentials_grant_type: NonEmptyStr = "client_credentials"
+
+// "An API access token expires after one hour." ... "This time cannot be modified." (KB 1215).
+data tailscale_oauth_access_token_lifetime: Second = second(count: 3600)
+
+// ── The scope vocabulary, as upstream spells it ─────────────────────────────────────────────────
+//
+// Only the scopes a consumer in this repository names are modeled; the table has more. Each quote is the
+// trust-credentials reference's description of the scope:
+//   policy_file               "access to read, validate, and modify the tailnet policy file"
+//   policy_file:read          "access to read and validate the tailnet policy file"
+//   devices:core              "access to read the list of all devices in the tailnet, authorize or remove
+//                              machines, and manipulate tags on devices"
+//   devices:core:read         "access to read devices in the tailnet"
+//   devices:posture_attributes "access to read or modify device posture attributes"
+type TailscaleOAuthScope
+  = PolicyFile
+  | PolicyFileRead
+  | DevicesCore
+  | DevicesCoreRead
+  | DevicesPostureAttributes
+
+fn tailscale_oauth_scope_wire(scope: TailscaleOAuthScope) -> NonEmptyStr {
+  match scope {
+    PolicyFile => "policy_file" as NonEmptyStr
+    PolicyFileRead => "policy_file:read" as NonEmptyStr
+    DevicesCore => "devices:core" as NonEmptyStr
+    DevicesCoreRead => "devices:core:read" as NonEmptyStr
+    DevicesPostureAttributes => "devices:posture_attributes" as NonEmptyStr
+  }
+}
+
+// WHAT A SCOPE REQUIRES BESIDE ITSELF. policy_file: "devices:posture_attributes and devices:core:read are
+// required when using this scope." devices:core needs one or more tags at creation instead
+// (tailscale_oauth_scope_requires_tags), and lists no required scope. The read-only policy scope's own
+// requirement (devices:posture_attributes:read) is not modeled because no consumer names that scope.
+fn tailscale_oauth_scope_requires(scope: TailscaleOAuthScope) -> List<TailscaleOAuthScope> {
+  match scope {
+    PolicyFile => [DevicesCoreRead, DevicesPostureAttributes]
+    PolicyFileRead => [DevicesCoreRead]
+    DevicesCore => []
+    DevicesCoreRead => []
+    DevicesPostureAttributes => []
+  }
+}
+
+// "You must select one or more tags when you create a credential with the devices:core scope."
+fn tailscale_oauth_scope_requires_tags(scope: TailscaleOAuthScope) -> Bool {
+  match scope {
+    DevicesCore => true
+    PolicyFile => false
+    PolicyFileRead => false
+    DevicesCoreRead => false
+    DevicesPostureAttributes => false
+  }
+}
+
+fn tailscale_oauth_scope_in(xs: List<TailscaleOAuthScope>, scope: TailscaleOAuthScope) -> Bool {
+  any(xs, x => tailscale_oauth_scope_wire(scope: x) == tailscale_oauth_scope_wire(scope: scope))
+}
+
+// THE SCOPE SET A CLIENT MUST BE CREATED WITH to hold `wanted`: each wanted scope followed by what it requires,
+// each scope once, in first-seen order. One level suffices because no required scope requires another.
+fn tailscale_oauth_scopes_to_create(wanted: List<TailscaleOAuthScope>) -> List<TailscaleOAuthScope> {
+  fold(
+    concat(wanted, flat_map(wanted, s => tailscale_oauth_scope_requires(scope: s))),
+    init: [],
+    f: (acc, s) => if tailscale_oauth_scope_in(xs: acc, scope: s) { acc } else { concat(acc, [s]) },
+  )
+}
+
+// ── The token request and its answer ─────────────────────────────────────────────────────────
+
+// THE FORM BODY, percent-encoded field by field. Absent when either value cannot be encoded, so the caller
+// refuses rather than posting a body upstream would read differently from what was meant.
+fn tailscale_oauth_client_credentials_form(client_id: NonEmptyStr, client_secret: Secret) -> String? {
+  match uri_percent_encode_component(value: client_id) {
+    UriPercentComponentRefused { cause: _ } => none
+    UriPercentComponentEncoded(id_encoded) =>
+      match uri_percent_encode_component(value: (client_secret as String) as NonEmptyStr) {
+        UriPercentComponentRefused { cause: _ } => none
+        UriPercentComponentEncoded(secret_encoded) =>
+          Present { value: join([
+            "grant_type=", tailscale_oauth_client_credentials_grant_type as String,
+            "&client_id=", id_encoded as String,
+            "&client_secret=", secret_encoded as String,
+          ], "") }
+      }
+  }
+}
+
+// THE TOKEN RESPONSE: the access token and its lifetime in seconds. A response without a token, or whose
+// body is not JSON, is unreadable -- never a token of the empty string.
+type TailscaleOAuthTokenReading
+  = TailscaleOAuthTokenIssued { access_token: Secret, expires_in: Int }
+  | TailscaleOAuthTokenUnreadable { cause: NonEmptyStr }
+
+fn tailscale_oauth_token_of(body: String) -> TailscaleOAuthTokenReading {
+  match parse_json_document(s: body) {
+    JsonDocumentUnreadable { gap: g } =>
+      TailscaleOAuthTokenUnreadable { cause: concat("the token response is not JSON: ", json_document_gap_text(gap: g)) as NonEmptyStr }
+    JsonDocumentParsed { value: doc } =>
+      match json_field_string(obj: doc, key: "access_token") {
+        FieldAbsent => TailscaleOAuthTokenUnreadable { cause: "the token response carries no access_token" as NonEmptyStr }
+        FieldMalformed { cause: c } => TailscaleOAuthTokenUnreadable { cause: concat("the token response's access_token is malformed: ", c) as NonEmptyStr }
+        FieldRead { value: token } =>
+          if token == "" {
+            TailscaleOAuthTokenUnreadable { cause: "the token response's access_token is empty" as NonEmptyStr }
+          } else {
+            match json_field_int(obj: doc, key: "expires_in") {
+              FieldRead { value: n } => TailscaleOAuthTokenIssued { access_token: token as Secret, expires_in: n }
+              FieldAbsent => TailscaleOAuthTokenUnreadable { cause: "the token response carries no expires_in" as NonEmptyStr }
+              FieldMalformed { cause: c } => TailscaleOAuthTokenUnreadable { cause: concat("the token response's expires_in is malformed: ", c) as NonEmptyStr }
+            }
+          }
+      }
+  }
+}

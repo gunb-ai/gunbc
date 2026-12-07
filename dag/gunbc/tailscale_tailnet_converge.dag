@@ -1,0 +1,513 @@
+module gunbc.tailscale_tailnet_converge
+
+// THE TAILNET CONVERGE'S DECISIONS: the policy plan and its readback, and the device-tags plan and its readback.
+// Every function here is pure over values the run supplies (gunbc.tailscale_tailnet_converge_run reads the
+// tailnet and acts); nothing here reads a credential, a clock or the network, so each decision is witnessed by
+// supplying its inputs.
+//
+// THE POLICY IS COMPARED AS A JSON DOCUMENT, NOT AS BYTES. The emitted policy is
+// gunbc.tailscale_operator_acl::expected_tailscale_acl_json; the live one is the tailnet's own rendering of the
+// policy file (extdeps.tailscale.acl_api GetPolicyFile, as JSON). The two agree in content and differ in
+// whitespace and possibly in member order, so both are parsed and every object's members are put in key order
+// before they are compared. A byte comparison would report a difference on every read and say nothing.
+//
+// THE DEVICE TAGS ARE DERIVED, NEVER LISTED. A host's desired tags are its role's projection
+// (gunbc.tailscale_fleet_auth_key::tailscale_desired_tags_for_participation) and its device is found by its
+// MagicDNS name (gunbc.fleet.fleet_tailnet::tailnet_host_from), so the plan has no per-host table to drift.
+
+import std.types { Bool, Int, List, NonEmptyStr, String }
+import std.optional { Absent, Present }
+import std.unicode.scalar { ascii_lowercase }
+import std.content_hash { ContentHash, content_hash_of_value, serialize_content_hash }
+import std.effect_grant { NamespacePosition, ServiceOpTree, Write }
+import std.scoped_authorization { AttemptIdentity, AuthorizationScope, AuthorizationRequest, AuthorizedAction }
+import extdeps.languages.json.emit {
+  JsonValue, JsonKeyValue, JsonNull, JsonBool, JsonNumber, JsonString, JsonArray, JsonObject, serialize_json,
+}
+import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text }
+import extdeps.tailscale.device_api { TailscaleApiDevice }
+import product.host_identity { HostIdentity }
+import gunbc.fleet.fleet_enrollment { FleetParticipation, HostEnrollmentIntent }
+import gunbc.fleet.fleet_tailnet { tailnet_host_from }
+import gunbc.tailscale_fleet_auth_key { tailscale_desired_tags_for_participation }
+
+// ── The policy as a document ────────────────────────────────────────────────────────────────
+
+// Every object's members in key order, recursively; arrays keep their order, because a policy's rule order is
+// the policy's own.
+fn tailnet_policy_canonical(v: JsonValue) -> JsonValue {
+  match v {
+    JsonObject { members: ms } =>
+      JsonObject { members: sort_by(map(ms, m => JsonKeyValue { key: m.key, value: tailnet_policy_canonical(v: m.value) }), m => m.key) }
+    JsonArray { elements: es } => JsonArray { elements: map(es, e => tailnet_policy_canonical(v: e)) }
+    JsonNull => JsonNull
+    JsonBool { value: b } => JsonBool { value: b }
+    JsonNumber { lexeme: lx } => JsonNumber { lexeme: lx }
+    JsonString { value: s } => JsonString { value: s }
+  }
+}
+
+type TailnetPolicyDocument
+  = TailnetPolicyReadable { members: List<JsonKeyValue> }
+  | TailnetPolicyUnreadable { cause: NonEmptyStr }
+
+// A policy file is one JSON object. Anything else is unreadable, never an empty policy.
+fn tailnet_policy_document(text: String) -> TailnetPolicyDocument {
+  match parse_json_document(s: text) {
+    JsonDocumentUnreadable { gap: g } => TailnetPolicyUnreadable { cause: concat("not a JSON document: ", json_document_gap_text(gap: g)) as NonEmptyStr }
+    JsonDocumentParsed { value: v } =>
+      match tailnet_policy_canonical(v: v) {
+        JsonObject { members: ms } => TailnetPolicyReadable { members: ms }
+        JsonNull => TailnetPolicyUnreadable { cause: "the document is null, not a policy object" as NonEmptyStr }
+        JsonBool { value: _ } => TailnetPolicyUnreadable { cause: "the document is a bool, not a policy object" as NonEmptyStr }
+        JsonNumber { lexeme: _ } => TailnetPolicyUnreadable { cause: "the document is a number, not a policy object" as NonEmptyStr }
+        JsonString { value: _ } => TailnetPolicyUnreadable { cause: "the document is a string, not a policy object" as NonEmptyStr }
+        JsonArray { elements: _ } => TailnetPolicyUnreadable { cause: "the document is an array, not a policy object" as NonEmptyStr }
+      }
+  }
+}
+
+// The canonical text of a readable policy: the bytes its digest is taken over.
+fn tailnet_policy_canonical_text(members: List<JsonKeyValue>) -> String {
+  serialize_json(v: JsonObject { members: members })
+}
+
+fn tailnet_policy_digest(members: List<JsonKeyValue>) -> NonEmptyStr {
+  serialize_content_hash(hash: content_hash_of_value(value: tailnet_policy_canonical_text(members: members) as NonEmptyStr))
+}
+
+// ── The difference, member by member ────────────────────────────────────────────────────────
+//
+// A top-level member is the unit an operator reads (grants, ssh, nodeAttrs, tagOwners). Inside a changed member
+// the difference is shown as the member's own units -- an array's elements, an object's members, or the value
+// itself -- present on one side and not the other. A member whose units agree but whose canonical text does not
+// differs in order or multiplicity; it is still a difference, with nothing to add or remove.
+type TailnetPolicyMemberDiff
+  = TailnetPolicyMemberAdded { key: String, emitted: String }
+  | TailnetPolicyMemberRemoved { key: String, live: String }
+  | TailnetPolicyMemberChanged { key: String, adds: List<String>, removes: List<String> }
+
+fn tailnet_policy_units(v: JsonValue) -> List<String> {
+  match v {
+    JsonArray { elements: es } => map(es, e => serialize_json(v: e))
+    JsonObject { members: ms } => map(ms, m => serialize_json(v: JsonObject { members: [m] }))
+    JsonNull => [serialize_json(v: v)]
+    JsonBool { value: _ } => [serialize_json(v: v)]
+    JsonNumber { lexeme: _ } => [serialize_json(v: v)]
+    JsonString { value: _ } => [serialize_json(v: v)]
+  }
+}
+
+fn tailnet_policy_member_value(members: List<JsonKeyValue>, key: String) -> JsonValue? {
+  match filter(members, m => m.key == key).first() {
+    Present { value: m } => Present { value: m.value }
+    Absent => none
+  }
+}
+
+fn tailnet_policy_units_not_in(xs: List<String>, ys: List<String>) -> List<String> {
+  filter(xs, x => !any(ys, y => y == x))
+}
+
+fn tailnet_policy_member_diff(key: String, emitted: JsonValue?, live: JsonValue?) -> List<TailnetPolicyMemberDiff> {
+  match emitted {
+    Absent => match live {
+      Absent => []
+      Present { value: l } => [TailnetPolicyMemberRemoved { key: key, live: serialize_json(v: l) }]
+    }
+    Present { value: e } => match live {
+      Absent => [TailnetPolicyMemberAdded { key: key, emitted: serialize_json(v: e) }]
+      Present { value: l } =>
+        if serialize_json(v: e) == serialize_json(v: l) {
+          []
+        } else {
+          [TailnetPolicyMemberChanged {
+            key: key,
+            adds: tailnet_policy_units_not_in(xs: tailnet_policy_units(v: e), ys: tailnet_policy_units(v: l)),
+            removes: tailnet_policy_units_not_in(xs: tailnet_policy_units(v: l), ys: tailnet_policy_units(v: e)),
+          }]
+        }
+    }
+  }
+}
+
+// Every key either side holds, the emitted side's first, each once.
+fn tailnet_policy_keys(emitted: List<JsonKeyValue>, live: List<JsonKeyValue>) -> List<String> {
+  fold(
+    concat(map(emitted, m => m.key), map(live, m => m.key)),
+    init: [],
+    f: (acc, k) => if any(acc, a => a == k) { acc } else { concat(acc, [k]) },
+  )
+}
+
+fn tailnet_policy_diff(emitted: List<JsonKeyValue>, live: List<JsonKeyValue>) -> List<TailnetPolicyMemberDiff> {
+  flat_map(tailnet_policy_keys(emitted: emitted, live: live), k =>
+    tailnet_policy_member_diff(
+      key: k,
+      emitted: tailnet_policy_member_value(members: emitted, key: k),
+      live: tailnet_policy_member_value(members: live, key: k),
+    ))
+}
+
+// ── The policy plan ─────────────────────────────────────────────────────────────────────────
+
+type TailnetPolicyPlan
+  = TailnetPolicyInSync { digest: NonEmptyStr }
+  | TailnetPolicyDiffers { emitted_digest: NonEmptyStr, live_digest: NonEmptyStr, changes: List<TailnetPolicyMemberDiff> }
+  | TailnetPolicyEmittedUnreadable { cause: NonEmptyStr }
+  | TailnetPolicyLiveUnreadable { cause: NonEmptyStr }
+
+fn tailnet_policy_plan(emitted: String, live: String) -> TailnetPolicyPlan {
+  match tailnet_policy_document(text: emitted) {
+    TailnetPolicyUnreadable { cause: c } => TailnetPolicyEmittedUnreadable { cause: c }
+    TailnetPolicyReadable { members: e } =>
+      match tailnet_policy_document(text: live) {
+        TailnetPolicyUnreadable { cause: c } => TailnetPolicyLiveUnreadable { cause: c }
+        TailnetPolicyReadable { members: l } =>
+          match tailnet_policy_diff(emitted: e, live: l) {
+            Empty =>
+              if tailnet_policy_canonical_text(members: e) == tailnet_policy_canonical_text(members: l) {
+                TailnetPolicyInSync { digest: tailnet_policy_digest(members: e) }
+              } else {
+                TailnetPolicyDiffers { emitted_digest: tailnet_policy_digest(members: e), live_digest: tailnet_policy_digest(members: l), changes: [] }
+              }
+            Cons { head: _, tail: _ } =>
+              TailnetPolicyDiffers {
+                emitted_digest: tailnet_policy_digest(members: e),
+                live_digest: tailnet_policy_digest(members: l),
+                changes: tailnet_policy_diff(emitted: e, live: l),
+              }
+          }
+      }
+  }
+}
+
+fn tailnet_policy_member_diff_lines(d: TailnetPolicyMemberDiff) -> List<String> {
+  match d {
+    TailnetPolicyMemberAdded { key: k, emitted: e } => [join(["+ ", k, " (absent on the tailnet): ", e], "")]
+    TailnetPolicyMemberRemoved { key: k, live: l } => [join(["- ", k, " (not in the emitted policy): ", l], "")]
+    TailnetPolicyMemberChanged { key: k, adds: a, removes: r } =>
+      concat(
+        concat(
+          [join(["~ ", k, if (count(a) == 0) && (count(r) == 0) { " (same members, different order or multiplicity)" } else { "" }], "")],
+          map(a, x => concat("    + ", x)),
+        ),
+        map(r, x => concat("    - ", x)),
+      )
+  }
+}
+
+// THE PRINTED PLAN: one header line naming the verdict, then the difference. `+` is what the apply would add to
+// the tailnet, `-` what it would take away.
+fn tailnet_policy_plan_lines(plan: TailnetPolicyPlan) -> List<String> {
+  match plan {
+    TailnetPolicyInSync { digest: d } => [join(["tailnet-policy=in-sync digest=", d as String], "")]
+    TailnetPolicyDiffers { emitted_digest: e, live_digest: l, changes: cs } =>
+      concat(
+        [join(["tailnet-policy=differs emitted_digest=", e as String, " live_digest=", l as String], "")],
+        flat_map(cs, c => tailnet_policy_member_diff_lines(d: c)),
+      )
+    TailnetPolicyEmittedUnreadable { cause: c } => [join(["tailnet-policy=refused the emitted policy is unreadable: ", c as String], "")]
+    TailnetPolicyLiveUnreadable { cause: c } => [join(["tailnet-policy=refused the live policy is unreadable: ", c as String], "")]
+  }
+}
+
+// ── The policy write: what is approved, what admits the write, what the readback must show ──────
+
+// THE APPROVED SUBJECT names both documents by digest: the policy that will be written AND the live policy it
+// replaces, so an approval cannot be spent on a tailnet that changed after the operator read the plan.
+type TailnetPolicyWriteApproval {
+  emitted_digest: NonEmptyStr
+  live_digest: NonEmptyStr
+  execution_revision: NonEmptyStr
+}
+
+data tailnet_policy_write_resource: NamespacePosition = NamespacePosition {
+  tree: ServiceOpTree { service: "tailscale" },
+  path: ["tailnet", "acl"],
+}
+
+data tailnet_policy_write_scope: AuthorizationScope = AuthorizationScope {
+  verb: Write,
+  resource: tailnet_policy_write_resource,
+  action: "tailscale.tailnet.acl.set" as AuthorizedAction,
+}
+
+fn tailnet_policy_write_intent_text(a: TailnetPolicyWriteApproval) -> String {
+  join(["tailnet-policy-set emitted_digest=", a.emitted_digest as String, " replacing live_digest=", a.live_digest as String, " execution_revision=", a.execution_revision as String], "")
+}
+
+fn tailnet_policy_write_intent_hash(a: TailnetPolicyWriteApproval) -> ContentHash {
+  content_hash_of_value(value: tailnet_policy_write_intent_text(a: a) as NonEmptyStr)
+}
+
+fn tailnet_policy_write_request(
+  approval: TailnetPolicyWriteApproval,
+  escalation_id: NonEmptyStr,
+  attempt: AttemptIdentity,
+) -> AuthorizationRequest<TailnetPolicyWriteApproval> {
+  AuthorizationRequest {
+    escalation_id: escalation_id,
+    scopes: [tailnet_policy_write_scope],
+    subject: approval,
+    purpose: join([
+      "Write the emitted tailnet policy to Tailscale (replaces the whole policy file; reversible by writing the prior policy back): ",
+      tailnet_policy_write_intent_text(a: approval),
+    ], "") as NonEmptyStr,
+    attempt: attempt,
+    intent_hash: tailnet_policy_write_intent_hash(a: approval),
+    destructive: false,
+  }
+}
+
+// THE WRITE IS ADMITTED ONLY OVER THE DOCUMENTS THAT WERE APPROVED, read again at the instant before it: the
+// emitted policy must still be the approved one, and the live policy must still be the one it replaces.
+type TailnetPolicyWriteAdmission
+  = TailnetPolicyWriteAdmitted
+  | TailnetPolicyWriteRefused { cause: NonEmptyStr }
+
+fn tailnet_policy_write_admission(approved: TailnetPolicyWriteApproval, emitted: String, live_now: String) -> TailnetPolicyWriteAdmission {
+  match tailnet_policy_plan(emitted: emitted, live: live_now) {
+    TailnetPolicyEmittedUnreadable { cause: c } => TailnetPolicyWriteRefused { cause: concat("the emitted policy is unreadable: ", c as String) as NonEmptyStr }
+    TailnetPolicyLiveUnreadable { cause: c } => TailnetPolicyWriteRefused { cause: concat("the live policy is unreadable: ", c as String) as NonEmptyStr }
+    TailnetPolicyInSync { digest: _ } => TailnetPolicyWriteRefused { cause: "the live policy already equals the emitted policy; nothing to write" as NonEmptyStr }
+    TailnetPolicyDiffers { emitted_digest: e, live_digest: l, changes: _ } =>
+      if (e as String) != (approved.emitted_digest as String) {
+        TailnetPolicyWriteRefused { cause: join(["the emitted policy is ", e as String, ", not the approved ", approved.emitted_digest as String], "") as NonEmptyStr }
+      } else if (l as String) != (approved.live_digest as String) {
+        TailnetPolicyWriteRefused { cause: join(["the tailnet policy changed since the plan was approved: it is ", l as String, ", the approval replaces ", approved.live_digest as String], "") as NonEmptyStr }
+      } else {
+        TailnetPolicyWriteAdmitted
+      }
+  }
+}
+
+type TailnetPolicyReadback
+  = TailnetPolicyReadBackMatches { digest: NonEmptyStr }
+  | TailnetPolicyReadBackMismatch { changes: List<TailnetPolicyMemberDiff> }
+  | TailnetPolicyReadBackUnreadable { cause: NonEmptyStr }
+
+// THE READBACK IS AN INDEPENDENT READ compared to the emitted policy -- never the write's own answer.
+fn tailnet_policy_readback(emitted: String, read_back: String) -> TailnetPolicyReadback {
+  match tailnet_policy_plan(emitted: emitted, live: read_back) {
+    TailnetPolicyInSync { digest: d } => TailnetPolicyReadBackMatches { digest: d }
+    TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: cs } => TailnetPolicyReadBackMismatch { changes: cs }
+    TailnetPolicyEmittedUnreadable { cause: c } => TailnetPolicyReadBackUnreadable { cause: c }
+    TailnetPolicyLiveUnreadable { cause: c } => TailnetPolicyReadBackUnreadable { cause: c }
+  }
+}
+
+// ── Devices: found by MagicDNS name ─────────────────────────────────────────────────────────
+
+// A DNS name compares without case (RFC 4343) and with or without its root label's trailing dot (RFC 1034 3.1).
+fn tailnet_dns_name_key(name: String) -> String {
+  let lowered = ascii_lowercase(s: name)
+  if ends_with(s: lowered, suffix: ".") { substring(s: lowered, start: 0, end: string_length(s: lowered) - 1) } else { lowered }
+}
+
+type TailnetDeviceLookup
+  = TailnetDeviceFound { device: TailscaleApiDevice }
+  | TailnetDeviceAbsent { name: NonEmptyStr }
+  | TailnetDeviceAmbiguous { name: NonEmptyStr, node_ids: List<String> }
+
+fn tailnet_device_lookup(devices: List<TailscaleApiDevice>, name: NonEmptyStr) -> TailnetDeviceLookup {
+  let matched = filter(devices, d => tailnet_dns_name_key(name: d.name) == tailnet_dns_name_key(name: name as String))
+  match matched {
+    Empty => TailnetDeviceAbsent { name: name }
+    Cons { head: d, tail: rest } =>
+      match rest {
+        Empty => TailnetDeviceFound { device: d }
+        Cons { head: _, tail: _ } => TailnetDeviceAmbiguous { name: name, node_ids: map(matched, m => m.node_id) }
+      }
+  }
+}
+
+// ── Tags: desired against current ───────────────────────────────────────────────────────────
+
+fn tailnet_device_tags_of(tags: List<String>?) -> List<String> {
+  match tags {
+    Present { value: ts } => ts
+    Absent => []
+  }
+}
+
+// A tag list is a set upstream: the write replaces the list and order carries nothing.
+fn tailnet_tags_equal_as_sets(a: List<String>, b: List<String>) -> Bool {
+  all(a, x => any(b, y => y == x)) && all(b, y => any(a, x => x == y))
+}
+
+fn tailnet_desired_tags(participation: List<FleetParticipation>) -> List<String> {
+  map(tailscale_desired_tags_for_participation(participation: participation), t => t as String)
+}
+
+// ONE ENROLLED HOST AND ITS ROLE. The run derives these from the enrolment roster; a witness supplies them.
+type TailnetTagSubject {
+  host: HostIdentity
+  participation: List<FleetParticipation>
+}
+
+type TailnetHostTagsPlan
+  = TailnetHostTagsInSync { host: HostIdentity, name: NonEmptyStr, node_id: String, tags: List<String> }
+  | TailnetHostTagsChange { host: HostIdentity, name: NonEmptyStr, node_id: String, current: List<String>, desired: List<String> }
+  | TailnetHostNoTailnetName { host: HostIdentity }
+  | TailnetHostNoDevice { host: HostIdentity, name: NonEmptyStr }
+  | TailnetHostAmbiguousDevice { host: HostIdentity, name: NonEmptyStr, node_ids: List<String> }
+
+// THE SUBJECTS, ONE PER HOST OF THE POPULATION, each carrying the union of its enrolments' participation. The
+// population is the caller's (the run passes gunbc.tailscale_join_converge::tailscale_join_population, the one
+// authority for which hosts owe tailnet membership); an enrolment roster may name a host twice, and a host's
+// role is every participation it is enrolled for.
+fn tailnet_tag_subjects(hosts: List<HostIdentity>, intents: List<HostEnrollmentIntent>) -> List<TailnetTagSubject> {
+  map(hosts, h => TailnetTagSubject {
+    host: h,
+    participation: flat_map(filter(intents, e => e.host == h), e => e.participation),
+  })
+}
+
+fn tailnet_host_tags_plan(subject: TailnetTagSubject, devices: List<TailscaleApiDevice>) -> TailnetHostTagsPlan {
+  match tailnet_host_from(machine: subject.host) {
+    Absent => TailnetHostNoTailnetName { host: subject.host }
+    Present { value: name } =>
+      match tailnet_device_lookup(devices: devices, name: name) {
+        TailnetDeviceAbsent { name: n } => TailnetHostNoDevice { host: subject.host, name: n }
+        TailnetDeviceAmbiguous { name: n, node_ids: ids } => TailnetHostAmbiguousDevice { host: subject.host, name: n, node_ids: ids }
+        TailnetDeviceFound { device: d } => {
+          let current = tailnet_device_tags_of(tags: d.tags)
+          let desired = tailnet_desired_tags(participation: subject.participation)
+          if tailnet_tags_equal_as_sets(a: current, b: desired) {
+            TailnetHostTagsInSync { host: subject.host, name: name, node_id: d.node_id, tags: current }
+          } else {
+            TailnetHostTagsChange { host: subject.host, name: name, node_id: d.node_id, current: current, desired: desired }
+          }
+        }
+      }
+  }
+}
+
+fn tailnet_device_tags_plan(subjects: List<TailnetTagSubject>, devices: List<TailscaleApiDevice>) -> List<TailnetHostTagsPlan> {
+  map(subjects, s => tailnet_host_tags_plan(subject: s, devices: devices))
+}
+
+// A HOST THE PLAN CANNOT RESOLVE TO EXACTLY ONE DEVICE IS A REFUSAL FOR THAT HOST, counted and printed -- never a
+// host left out of the plan.
+fn tailnet_host_tags_plan_refused(p: TailnetHostTagsPlan) -> Bool {
+  match p {
+    TailnetHostTagsInSync { host: _, name: _, node_id: _, tags: _ } => false
+    TailnetHostTagsChange { host: _, name: _, node_id: _, current: _, desired: _ } => false
+    TailnetHostNoTailnetName { host: _ } => true
+    TailnetHostNoDevice { host: _, name: _ } => true
+    TailnetHostAmbiguousDevice { host: _, name: _, node_ids: _ } => true
+  }
+}
+
+fn tailnet_tags_text(tags: List<String>) -> String {
+  concat(concat("[", join(tags, ",")), "]")
+}
+
+fn tailnet_host_tags_plan_line(p: TailnetHostTagsPlan) -> String {
+  match p {
+    TailnetHostTagsInSync { host: h, name: n, node_id: id, tags: t } =>
+      join(["tailnet-tags host=", h as String, " name=", n as String, " node_id=", id, " in-sync tags=", tailnet_tags_text(tags: t)], "")
+    TailnetHostTagsChange { host: h, name: n, node_id: id, current: c, desired: d } =>
+      join(["tailnet-tags host=", h as String, " name=", n as String, " node_id=", id, " change current=", tailnet_tags_text(tags: c), " desired=", tailnet_tags_text(tags: d)], "")
+    TailnetHostNoTailnetName { host: h } =>
+      join(["tailnet-tags host=", h as String, " refused: the host has no canonical registry name, so it has no tailnet name"], "")
+    TailnetHostNoDevice { host: h, name: n } =>
+      join(["tailnet-tags host=", h as String, " refused: no device on the tailnet is named ", n as String], "")
+    TailnetHostAmbiguousDevice { host: h, name: n, node_ids: ids } =>
+      join(["tailnet-tags host=", h as String, " refused: ", to_string(count(ids)), " devices are named ", n as String, " (node ids ", join(ids, ","), ")"], "")
+  }
+}
+
+// ── The tag write: what is approved, what admits each write, what the readback must show ────────
+
+type TailnetTagChange {
+  name: NonEmptyStr
+  node_id: NonEmptyStr
+  current: List<String>
+  desired: List<String>
+}
+
+fn tailnet_tag_changes(plans: List<TailnetHostTagsPlan>) -> List<TailnetTagChange> {
+  flat_map(plans, p => match p {
+    TailnetHostTagsChange { host: _, name: n, node_id: id, current: c, desired: d } =>
+      if id == "" { [] } else { [TailnetTagChange { name: n, node_id: id as NonEmptyStr, current: c, desired: d }] }
+    TailnetHostTagsInSync { host: _, name: _, node_id: _, tags: _ } => []
+    TailnetHostNoTailnetName { host: _ } => []
+    TailnetHostNoDevice { host: _, name: _ } => []
+    TailnetHostAmbiguousDevice { host: _, name: _, node_ids: _ } => []
+  })
+}
+
+type TailnetDeviceTagsWriteApproval {
+  changes: List<TailnetTagChange>
+  execution_revision: NonEmptyStr
+}
+
+data tailnet_device_tags_write_resource: NamespacePosition = NamespacePosition {
+  tree: ServiceOpTree { service: "tailscale" },
+  path: ["device", "tags"],
+}
+
+data tailnet_device_tags_write_scope: AuthorizationScope = AuthorizationScope {
+  verb: Write,
+  resource: tailnet_device_tags_write_resource,
+  action: "tailscale.device.tags.set" as AuthorizedAction,
+}
+
+fn tailnet_tag_change_text(c: TailnetTagChange) -> String {
+  join([c.name as String, " node_id=", c.node_id as String, " ", tailnet_tags_text(tags: c.current), " -> ", tailnet_tags_text(tags: c.desired)], "")
+}
+
+fn tailnet_device_tags_write_intent_text(a: TailnetDeviceTagsWriteApproval) -> String {
+  join(["tailnet-device-tags-set ", join(map(a.changes, c => tailnet_tag_change_text(c: c)), "; "), " execution_revision=", a.execution_revision as String], "")
+}
+
+fn tailnet_device_tags_write_intent_hash(a: TailnetDeviceTagsWriteApproval) -> ContentHash {
+  content_hash_of_value(value: tailnet_device_tags_write_intent_text(a: a) as NonEmptyStr)
+}
+
+// DESTRUCTIVE when any change tags a device that carries no tag today: that device is user-owned, and tagging
+// it removes the user identity, which only a re-authentication on the device restores
+// (extdeps.tailscale.device_api, citing KB 1068). The operator sees that on the request.
+fn tailnet_device_tags_write_untags_a_user(a: TailnetDeviceTagsWriteApproval) -> Bool {
+  any(a.changes, c => count(c.current) == 0)
+}
+
+fn tailnet_device_tags_write_request(
+  approval: TailnetDeviceTagsWriteApproval,
+  escalation_id: NonEmptyStr,
+  attempt: AttemptIdentity,
+) -> AuthorizationRequest<TailnetDeviceTagsWriteApproval> {
+  AuthorizationRequest {
+    escalation_id: escalation_id,
+    scopes: [tailnet_device_tags_write_scope],
+    subject: approval,
+    purpose: join([
+      "Set the role-derived Tailscale tags on fleet devices (each write replaces the device's tag list",
+      if tailnet_device_tags_write_untags_a_user(a: approval) { "; a currently untagged device loses its user ownership, which only re-authenticating on it restores" } else { "" },
+      "): ",
+      tailnet_device_tags_write_intent_text(a: approval),
+    ], "") as NonEmptyStr,
+    attempt: attempt,
+    intent_hash: tailnet_device_tags_write_intent_hash(a: approval),
+    destructive: tailnet_device_tags_write_untags_a_user(a: approval),
+  }
+}
+
+// EACH WRITE IS ADMITTED ONLY OVER THE TAGS THAT WERE APPROVED AS CURRENT, read again just before it.
+fn tailnet_tag_write_admitted(change: TailnetTagChange, current_now: List<String>) -> Bool {
+  tailnet_tags_equal_as_sets(a: change.current, b: current_now)
+}
+
+type TailnetTagsReadback
+  = TailnetTagsReadBackMatches
+  | TailnetTagsReadBackMismatch { desired: List<String>, read_back: List<String> }
+
+fn tailnet_device_tags_readback(desired: List<String>, read_back: List<String>) -> TailnetTagsReadback {
+  if tailnet_tags_equal_as_sets(a: desired, b: read_back) {
+    TailnetTagsReadBackMatches
+  } else {
+    TailnetTagsReadBackMismatch { desired: desired, read_back: read_back }
+  }
+}

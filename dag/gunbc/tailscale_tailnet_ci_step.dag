@@ -1,0 +1,47 @@
+module gunbc.tailscale_tailnet_ci_step
+
+// THE TAILNET CONVERGE'S FOUR RUN STEPS, one target each (gunbc.tailscale_tailnet_converge_run). The plans run
+// the fold with no prelude: they read the tailnet and file nothing. The applies file one approval each, so they
+// run behind the shared submission-key prelude every approval-submitting step runs
+// (gunbc.auth.approval_ci_step gunbc_ci_submission_key_invoke). Every fold writes its own receipt, so no step
+// asks the run-step script for one.
+
+import std.types { String }
+import gunbc.ci.ci_layer_roots { witness_layer_roots }
+import gunbc.ci.ci_run_step_target { gunbc_run_step_target, GunbcRunStepTarget }
+import gunbc.auth.approval_ci_step { gunbc_ci_submission_key_invoke }
+import v2.std.diagnostic { Outcome }
+import v2.workflow.gunbc_invoke_step_emit { gunbc_run_step_script_for_target }
+
+data gunbc_ci_tailnet_policy_plan_target: GunbcRunStepTarget = gunbc_run_step_target(
+  module: "gunbc.tailscale_tailnet_converge_run",
+  function: "tailnet_policy_plan_wet",
+)
+data gunbc_ci_tailnet_policy_apply_target: GunbcRunStepTarget = gunbc_run_step_target(
+  module: "gunbc.tailscale_tailnet_converge_run",
+  function: "tailnet_policy_apply_wet",
+)
+data gunbc_ci_tailnet_device_tags_plan_target: GunbcRunStepTarget = gunbc_run_step_target(
+  module: "gunbc.tailscale_tailnet_converge_run",
+  function: "tailnet_device_tags_plan_wet",
+)
+data gunbc_ci_tailnet_device_tags_apply_target: GunbcRunStepTarget = gunbc_run_step_target(
+  module: "gunbc.tailscale_tailnet_converge_run",
+  function: "tailnet_device_tags_apply_wet",
+)
+
+fn gunbc_ci_tailnet_policy_plan_invoke() -> Outcome<String> {
+  gunbc_run_step_script_for_target(source_roots: witness_layer_roots, target: gunbc_ci_tailnet_policy_plan_target, receipt_rel: none)
+}
+
+fn gunbc_ci_tailnet_policy_apply_invoke() -> Outcome<String> {
+  gunbc_ci_submission_key_invoke(stem: "tailnet-policy-apply", target: gunbc_ci_tailnet_policy_apply_target)
+}
+
+fn gunbc_ci_tailnet_device_tags_plan_invoke() -> Outcome<String> {
+  gunbc_run_step_script_for_target(source_roots: witness_layer_roots, target: gunbc_ci_tailnet_device_tags_plan_target, receipt_rel: none)
+}
+
+fn gunbc_ci_tailnet_device_tags_apply_invoke() -> Outcome<String> {
+  gunbc_ci_submission_key_invoke(stem: "tailnet-device-tags-apply", target: gunbc_ci_tailnet_device_tags_apply_target)
+}

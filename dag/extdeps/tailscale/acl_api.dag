@@ -10,6 +10,8 @@ import extdeps.transports.rest { RestResult }
 import extdeps.external_authority { ExternalModelScope, ExternalSubjectRef }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
+// Tailscale's API reference page; the machine-readable form of the same surface is the OpenAPI document the
+// API serves at https://api.tailscale.com/api/v2?outputOpenapiSchema=true (`version: v2`), cited below.
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
@@ -17,12 +19,18 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
-// The subject is the service, not a payload type: tailscale.AclAdmin is the module's bound
-// realization of Tailscale's ACL Admin API (GetPolicy reads GET /api/v2/tailnet/{tailnet}/acl,
-// UpsertPolicy writes PUT /api/v2/tailnet/{tailnet}/acl), which is the upstream surface this
-// module models. TailscaleAclApiError is this module's own error shape carried in the service's
-// response map, not the upstream.
+data tailscale_api_openapi_document: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "api.tailscale.com/api/v2?outputOpenapiSchema=true"
+  }
+}
 
+// The subject is the service, not a payload type: tailscale.AclAdmin is the module's bound realization of the
+// policy-file operations of Tailscale's API v2 -- operationId getPolicyFile (GET /api/v2/tailnet/{tailnet}/acl)
+// as a `transport rest` operation, and setPolicyFile (POST to the same path) as the URL and header line below,
+// for the reason given there. TailscaleAclApiError is this module's own error shape carried in the service's
+// response map, not the upstream.
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   subject: ExternalSubjectRef {
     declaration: DeclarationRef {
@@ -32,12 +40,44 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: []
+  further_citations: [tailscale_api_openapi_document]
 }
+
+// THE {tailnet} PATH PARAMETER'S DEFAULT-TAILNET SPELLING, upstream's own: "you can optionally use the value `-`
+// as the tailnet ID" (https://tailscale.com/kb/1215/oauth-clients), which addresses the default tailnet of the
+// access token making the call. A token minted from an OAuth client belongs to the client's tailnet.
+data tailscale_api_default_tailnet: NonEmptyStr = "-"
 
 type TailscaleAclApiError {
   message: String
-  status: HttpStatus
+}
+
+// THE API'S CREDENTIAL HEADER: an access token, OAuth-minted or an API key, rides `Authorization: Bearer`
+// (https://tailscale.com/kb/1215/oauth-clients). One line, for a caller that hands curl a header FILE so the
+// token is never an argv word (gunbc.credential_argv_exposure).
+fn tailscale_api_authorization_header_line(token: Secret) -> String {
+  join(["Authorization: Bearer ", token as String, "\n"], "")
+}
+
+// THE POLICY FILE IS THE BODY, NOT A MEMBER OF ONE. getPolicyFile answers with the policy document itself,
+// "encoded as JSON if `application/json` is requested, otherwise HuJSON" -- so the read asks for JSON and keeps
+// the body as text for the caller to parse.
+//
+// setPolicyFile IS A POST, NOT A PUT, AND ITS BODY IS THE DOCUMENT. A 400 is "ACL validation or test error":
+// the tailnet refuses a policy that does not validate, so a malformed document is refused upstream and never
+// half-applied. A 412 answers an If-Match that did not match. The `transport rest` realization admits only a
+// RECORD body ({ field: value }) and so cannot send a whole document as the body, so this module declares the
+// write's URL and the caller posts the document from a file through the extdeps.http.client handler
+// (PostJsonFromFileWithHeaderFile, curl --data @file, Content-Type application/json, the bearer in a header
+// file) -- the same shape, the peer handler of extdeps.http.client's own layering note.
+//
+// NO If-Match IS SENT, a stated limit, not an oversight: upstream offers it as "a safety mechanism to avoid
+// overwriting other users' updates", carrying the ETag a GET returned in a RESPONSE HEADER, and the GET's
+// `transport rest` realization surfaces only the status and the body. The caller's guard against a concurrent
+// edit is to re-read the policy immediately before the write and refuse when it differs from the one its plan
+// was approved over (gunbc.tailscale_tailnet_converge), then to read the write back.
+fn tailscale_policy_file_url(tailnet: NonEmptyStr) -> NonEmptyStr {
+  join(["https://api.tailscale.com/api/v2/tailnet/", tailnet as String, "/acl"], "") as NonEmptyStr
 }
 
 service tailscale.AclAdmin {
@@ -47,48 +87,27 @@ service tailscale.AclAdmin {
     auth_input: api_key
   }
 
-  operation GetPolicy {
+  operation GetPolicyFile {
     requires Network
     input {
       api_key: Secret
       tailnet: NonEmptyStr
     }
     output {
-      policy_json: String from "acl"
-      etag: String?
+      policy: String
     }
     readonly
-    transport rest { method: GET, path: "/api/v2/tailnet/\{tailnet\}/acl" }
+    transport rest {
+      method: GET,
+      path: "/api/v2/tailnet/\{tailnet\}/acl",
+      headers: { "Accept": "application/json" },
+      response_format: Text
+    }
     response {
       200 => String
       401 => TailscaleAclApiError
       403 => TailscaleAclApiError
       404 => TailscaleAclApiError
-      5xx => TailscaleAclApiError
-    }
-  }
-
-  operation UpsertPolicy {
-    requires Network
-    input {
-      api_key: Secret
-      tailnet: NonEmptyStr
-      policy_json: String
-    }
-    output {
-      policy_json: String from "acl"
-    }
-
-    transport rest {
-      method: PUT,
-      path: "/api/v2/tailnet/\{tailnet\}/acl",
-      body: { acl: policy_json }
-    }
-    response {
-      200 => String
-      401 => TailscaleAclApiError
-      403 => TailscaleAclApiError
-      409 => TailscaleAclApiError
       5xx => TailscaleAclApiError
     }
   }
