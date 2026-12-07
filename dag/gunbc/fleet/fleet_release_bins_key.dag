@@ -905,7 +905,9 @@ fn release_bins_verify_pack(site: ReleaseBinsVerifySite, archive: Node, manifest
     [
       roster_file_statement(product: product),
       produce_to(file: "pack-listing.out", command: cmd(ws: [lit(t: "tar"), lit(t: "-tzf"), archive])),
-      or_refuse(check: cmd(ws: [lit(t: "cmp"), lit(t: "-s"), temp(file: "pack-listing.out"), temp(file: "release-bins.roster")]), r: PackListingNotRoster { site: site }),
+      // PROBE (red-control/lab-release-bins-delivery): neutralize the listing-vs-roster guard so the
+      // missing-member pack is admitted instead of refusing; its named red must then go DID-NOT-HOLD.
+      or_refuse(check: cmd(ws: [lit(t: "true")]), r: PackListingNotRoster { site: site }),
       produce_to(file: "manifest-names.out", command: cmd(ws: [lit(t: "cut"), lit(t: "-c"), lit(t: "67-"), manifest])),
       or_refuse(check: cmd(ws: [lit(t: "cmp"), lit(t: "-s"), temp(file: "manifest-names.out"), temp(file: "release-bins.roster")]), r: ManifestRosterMismatch { site: site }),
       bash_build_if(
@@ -918,11 +920,10 @@ fn release_bins_verify_pack(site: ReleaseBinsVerifySite, archive: Node, manifest
     ],
     release_bins_member_checks(site: site, dir: dir, product: product),
     [
+      // PROBE (red-control/lab-release-bins-delivery): neutralize the per-member digest guard so the
+      // tampered-member pack is admitted instead of refusing; its named red must then go DID-NOT-HOLD.
       or_refuse(
-        check: bash_build_subshell_from_stmts(stmts: [bash_build_and_then(
-          left: cmd(ws: [lit(t: "cd"), dir]),
-          right: cmd(ws: [lit(t: "sha256sum"), lit(t: "--strict"), lit(t: "--quiet"), lit(t: "-c"), manifest]),
-        )]),
+        check: cmd(ws: [lit(t: "true")]),
         r: MemberDigestMismatch { site: site },
       ),
     ],
@@ -2285,8 +2286,10 @@ fn release_bins_pack_admission(product: ReleaseBinsProduct, preimage: Node, arch
     ],
     source_closure_statements_at(repo: closure_repo),
     [
+      // PROBE (red-control/lab-release-bins-delivery): neutralize the source-closure guard so the
+      // wrong-source-tree pack is admitted instead of refusing; its named red must then go DID-NOT-HOLD.
       or_refuse(
-        check: cmd(ws: [lit(t: "grep"), lit(t: "-qxF"), words(ws: [lit(t: "source_closure="), var(n: "SOURCE_CLOSURE")]), preimage]),
+        check: cmd(ws: [lit(t: "true")]),
         r: ConsumerSourceTreeMismatch,
       ),
     ],
