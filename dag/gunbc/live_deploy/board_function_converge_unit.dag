@@ -1,6 +1,7 @@
 module gunbc.live_deploy.board_function_converge_unit
 
 import std.types { List, NonEmptyStr, String }
+import std.algebra { list_map }
 import std.measure { ByteSize, byte_size, second, second_count }
 import product.host_identity { HostIdentity, host_identity_eq }
 import extdeps.systemd.unit_file {
@@ -14,7 +15,11 @@ import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
 import gunbc.cli_invoke { admit_named_argument, NamedArgumentAdmission, NamedArgumentAdmitted, NamedArgumentNameEmpty, NamedArgumentNameHoldsSeparator }
 import gunbc.executor_privileged_operation { gunbc_entry_run_argv }
 import gunbc.live_deploy.release_locus {
-  ReleaseRevisionBinding, HelperLocus, helper_locus_dir, release_locus_tree_subdirs, approval_broker_helper_root_principal,
+  ReleaseRevisionBinding, HelperLocus, helper_locus_dir, helper_locus_member_path,
+  release_locus_tree_subdirs, approval_broker_helper_root_principal,
+}
+import gunbc.live_deploy.deploy_artifact_closure {
+  ArtifactReadSet, Declared, DeclaredRead, ReadKind, FileContent, TreeContent, declared_paths,
 }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
 import gunbc.runner.runner_unit { runner_unit_template_name, runner_unit_dropin_path }
@@ -53,26 +58,46 @@ fn board_function_converge_locus() -> HelperLocus {
 data board_function_converge_entry: String = "dag/gunbc/fleet/board_function_converge.dag"
 data board_function_converge_function: String = "board_function_converge_cli"
 
-// THE CONVERGE UNIT'S READ-OF-RECORD, exported from the unit's OWN module so the artifact closure
-// consumes it and never re-spells the path (single_authority; the same shape as
-// gunbc.roadmap.attempt_system_unit_launch attempt_unit_drain_read_paths is for the attempt-unit
-// drain, which is the sibling this node reuses rather than forks). The unit's ExecStart runs the seed
-// interpreter out of its revision-bound root-owned snapshot -- the directory below -- so that dir is
-// BOTH what the unit reads AND what the converge plan's root-helper-snapshot install leg writes: the
-// leg's spine is this same board_function_converge_locus. One authority (board_function_converge_locus
-// folded through helper_locus_dir) is the source of the read AND of the owned artifact, so the plan
-// that owns the unit's read and the unit's read of itself cannot disagree -- a list re-spelled beside
-// the unit could, which is what this node's closure exists to make impossible.
+// THE SOURCE ROOTS THE SEED INTERPRETER LOADS MODULES FROM, as the argv itself names them: the release
+// tree's own layout (gunbc.live_deploy.release_locus release_locus_tree_subdirs) hung off this host's
+// snapshot directory by the ONE member mint (helper_locus_member_path). board_function_converge_argv
+// renders its --source_roots through this fold and the read of record below declares through it, so the
+// argv and the declaration cannot disagree about where the sources sit.
+fn board_function_converge_source_roots(revision: ReleaseRevisionBinding) -> List<String> {
+  let locus = board_function_converge_locus()
+  list_map(xs: release_locus_tree_subdirs, f: sub => helper_locus_member_path(locus: locus, revision: revision, name: sub))
+}
+
+// THE CONVERGE UNIT'S READ OF RECORD, declared in the unit's OWN module in the closure's own vocabulary
+// (the way gunbc.live_deploy.deploy_artifact_read_sets deployment_artifact_read_set declares reads for
+// deploy kinds -- the node's instruction), so the fleet closure consumes it and never re-spells a path
+// (single_authority). Every path is composed by the same folds board_function_converge_argv renders its
+// ExecStart from, so this is the argv's own obligation, read back as an obligation.
 //
-// THE RUNG, stated honestly: the read of record is the DIRECTORY the unit ExecStarts from. The files
-// inside it that the argv names -- the binary at <dir>/<gunbc_release_bin_name> (board_function_converge_argv)
-// and the entry at <dir>/<board_function_converge_entry> -- are laid by that one install leg, which
-// digests every file and the binary on the host and writes its receipt last, so a torn transfer is
-// refused by the leg rather than run (gunbc.fleet.board_function_converge_delivery, stage 1). The
-// closure names the snapshot dir the unit starts in, not each byte inside it -- the same rung the
-// drain's read of record stands on.
-fn board_function_converge_unit_read_paths(revision: ReleaseRevisionBinding) -> List<String> {
-  [helper_locus_dir(locus: board_function_converge_locus(), revision: revision)]
+// THE RUNG IS CONTENT, NEVER EXISTENCE -- and this is where this unit stands ABOVE the attempt-unit drain
+// whose snapshot read the sibling closure reused. The drain starts a script by path; THIS unit execs a
+// binary out of the snapshot and runs the seed interpreter over sources inside it, so its argv names a
+// BINARY and SOURCE ROOTS, and a directory standing where they stand is not the artifact. Hence:
+//   * FileContent at <snapshot>/<gunbc_release_bin_name> -- the file ExecStart runs (board_function_converge_argv).
+//   * TreeContent at each source root -- the CONTENTS the interpreter loads, which is the shared model's
+//     own kind for exactly that (gunbc.live_deploy.deploy_artifact_closure ReadKind), chosen over
+//     DirectoryExists because mkdir proves existence, not content: a plan that installs an empty directory
+//     at the snapshot path satisfies neither of these reads, which is this node's red control.
+// The entry file the argv names sits under one of those source roots, so the TreeContent read of its root
+// is what carries it: naming it as its own FileContent read would force the INSTALL to enumerate a
+// unit-specific file, and an install that owns whatever its unit claims to read is a second inventory that
+// can never disagree -- the vacuity this node's review named. What the install owns comes instead from the
+// install's OWN authorities (helper_snapshot_executables, release_locus_tree_subdirs) in
+// gunbc.live_deploy.apply_legs helper_snapshot_owned_artifacts; agreement between the two sides is the
+// property the closure checks, and the controls keep it from being vacuous in either direction.
+fn board_function_converge_unit_read_set(revision: ReleaseRevisionBinding) -> ArtifactReadSet {
+  let locus = board_function_converge_locus()
+  Declared {
+    reads: concat(
+      left: declared_paths(paths: [helper_locus_member_path(locus: locus, revision: revision, name: gunbc_release_bin_name)], kind: FileContent),
+      right: declared_paths(paths: board_function_converge_source_roots(revision: revision), kind: TreeContent),
+    ),
+  }
 }
 
 // THE MEMORY BOUND IS THE UNIT'S OWN, sized from a measured run of this entry. On srv1, 2026-11-02, the entry
@@ -104,9 +129,9 @@ fn board_function_converge_argv(host: HostIdentity, revision: ReleaseRevisionBin
           concat(
             gunbc_entry_run_argv(
               workspace_root: dir as NonEmptyStr,
-              binary: join([dir, "/", gunbc_release_bin_name], "") as NonEmptyStr,
-              source_roots: map(release_locus_tree_subdirs, sub => join([dir, "/", sub], "") as NonEmptyStr),
-              entry: join([dir, "/", board_function_converge_entry], "") as NonEmptyStr,
+              binary: helper_locus_member_path(locus: board_function_converge_locus(), revision: revision, name: gunbc_release_bin_name) as NonEmptyStr,
+              source_roots: map(board_function_converge_source_roots(revision: revision), sub => sub as NonEmptyStr),
+              entry: helper_locus_member_path(locus: board_function_converge_locus(), revision: revision, name: board_function_converge_entry) as NonEmptyStr,
               function: board_function_converge_function as NonEmptyStr,
             ),
             ["--arg" as NonEmptyStr, join([arg.name, "=", arg.value], "") as NonEmptyStr],

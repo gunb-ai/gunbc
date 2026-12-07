@@ -77,9 +77,15 @@ import std.list { list_member }
 // HOW A READ IS SATISFIED -- matched on (kind, path), never on the path string alone (manager ruling):
 //   FileContent          an executable/file CONTENT; covered by an install-file leg's typed dest.
 //   DirectoryExists a directory's EXISTENCE; covered by an install-directory leg's typed dest.
-//   TreeContent     the CONTENTS of a converged tree at a root; covered ONLY by a ConvergedBy owner
-//                   (an enabled converger unit whose declared output is that root) -- an install-directory
-//                   mkdir does NOT satisfy it (mkdir proves existence, not content: a silent widen).
+//   TreeContent     the CONTENTS of a converged tree at a root; covered ONLY by that tree's PUBLISHER --
+//                   an enabled converger unit whose declared output is that root
+//                   (gunbc.live_deploy.apply_legs plan_kept_owned_artifacts / TreePublication), or the leg
+//                   that lays the tree itself (gunbc.live_deploy.apply_legs helper_snapshot_owned_artifacts,
+//                   the root-helper snapshot install, which removes the locus and re-lays it from a
+//                   digest-verified source). An install-directory mkdir does NOT satisfy it (mkdir proves
+//                   existence, not content: a silent widen), and neither does a path credited by the unit
+//                   that reads it: the credit comes from the publisher's own named members, never from a
+//                   copy of the read (fleet-converge-artifact-closure review).
 type ReadKind
   = FileContent
   | DirectoryExists
