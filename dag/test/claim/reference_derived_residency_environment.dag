@@ -31,6 +31,17 @@ module test.claim.reference_derived_residency_environment
 // the seam -- a leg that assembles an environment from a real population resolves them through the keyed
 // door, and this file cannot tell the difference because it does not do the resolving.
 
+// SYNTHETIC CARRIERS CARRY A SYNTHETIC IDENTITY. Every declaration in this file is hand-built by a
+// fixture builder, so every DeclarationRef mints a name that no real module owns. It used to mint them
+// under module_path "v2.lens.module_graph" and, worse, under the real carrier's own name
+// "ReferenceDerivedPool" -- so a leg could report a verdict about the producer of
+// reference_derived_pool_from_located_roots while never having read its declaration, and after the keyed
+// declaration index was deleted from that carrier the synthetic wrapper kept asserting a member the real
+// one no longer has. A hand-built reading is legitimate HERE, where it says so; the real carrier's shape is
+// certified by INVOCATION over the parsed declaration, in
+// dag/gunbc/instruments/reference_derived_pool_residency.dag::carrier_shape.
+data synthetic_carrier_module: String = "test.fixture.synthetic_index_carrier"
+
 // THE FIXTURES, borrowed from the shipped form-one claim module so both forms of the reading are read
 // against byte-identical declarations: `trees_like_declaration`/`symbol_index_like_declaration`/
 // `name_table_declaration` there are the same records the pre-existing claims assert on.
@@ -118,7 +129,7 @@ fn entry(
   decl: v2.std.node.Node
 ) -> v2.lens.reference_derived_residency_reading.FieldDeclarationBinding {
   v2.lens.reference_derived_residency_reading.field_binding(
-    carrier: std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: holder),
+    carrier: std.decl_ref.decl_ref(module_path: synthetic_carrier_module, decl_name: holder),
     field: field,
     declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name),
     decl: decl,
@@ -134,7 +145,7 @@ fn alias_entry(
   decl: v2.std.node.Node
 ) -> v2.lens.reference_derived_residency_reading.FieldDeclarationBinding {
   v2.lens.reference_derived_residency_reading.alias_body_binding(
-    carrier: std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: holder),
+    carrier: std.decl_ref.decl_ref(module_path: synthetic_carrier_module, decl_name: holder),
     declaration: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name),
     decl: decl,
   )
@@ -156,7 +167,7 @@ fn readings_of(
   environment: v2.lens.reference_derived_residency_reading.DeclarationEnvironment
 ) -> List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading> {
   v2.lens.reference_derived_residency_reading.carrier_readings_from_type_decl(
-    carrier: std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: decl_name),
+    carrier: std.decl_ref.decl_ref(module_path: synthetic_carrier_module, decl_name: decl_name),
     decl: decl,
     environment: environment,
   )
@@ -247,7 +258,7 @@ fn refused_at_construction_peak_by(
 ) -> Bool {
   match gunbc.namespace_cut.namespace_reference_derived_residency_qualification.qualify_bounded_realization(
     reading: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProductionLifecycleReading {
-      subject: std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: "load_reference_derived_pool"),
+      subject: std.decl_ref.decl_ref(module_path: "test.fixture.synthetic_index_carrier", decl_name: "build_synthetic_index_carrier"),
       constructed: readings,
       retained_at_return: readings,
     },
@@ -276,7 +287,7 @@ fn refused_under_the_carriers_name(
 ) -> Bool {
   match gunbc.namespace_cut.namespace_reference_derived_residency_qualification.qualify_bounded_realization(
     reading: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProductionLifecycleReading {
-      subject: std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: "load_reference_derived_pool"),
+      subject: std.decl_ref.decl_ref(module_path: "test.fixture.synthetic_index_carrier", decl_name: "build_synthetic_index_carrier"),
       constructed: readings,
       retained_at_return: readings,
     },
@@ -302,7 +313,7 @@ fn qualified_at_both_boundaries(
 ) -> Bool {
   match gunbc.namespace_cut.namespace_reference_derived_residency_qualification.qualify_bounded_realization(
     reading: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProductionLifecycleReading {
-      subject: std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: "load_reference_derived_pool"),
+      subject: std.decl_ref.decl_ref(module_path: "test.fixture.synthetic_index_carrier", decl_name: "build_synthetic_index_carrier"),
       constructed: readings,
       retained_at_return: readings,
     },
@@ -316,13 +327,13 @@ fn qualified_at_both_boundaries(
 // refuses on that spelling, and no second reading is minted for a declaration nobody supplied.
 test fn an_atom_absent_from_the_environment_stays_unrecognised() -> Bool {
   let readings = readings_of(
-    decl_name: "ReferenceDerivedPool",
+    decl_name: "SyntheticIndexWrapper",
     decl: wrapper_like_declaration(),
     environment: no_environment(),
   )
   (count_of(readings: readings) == 1)
     && named_reading_satisfies(
-      decl_name: "ReferenceDerivedPool",
+      decl_name: "SyntheticIndexWrapper",
       readings: readings,
       p: fn(r) { is_unrecognised_as(r: r, expected: ^SymbolIndex) },
     )
@@ -333,11 +344,11 @@ test fn an_atom_absent_from_the_environment_stays_unrecognised() -> Bool {
 // wrapper AND on the nested carrier, which is now present as its OWN reading under its OWN name.
 test fn the_same_carrier_is_recognised_once_its_nested_declaration_is_in_the_environment() -> Bool {
   let readings = readings_of(
-    decl_name: "ReferenceDerivedPool",
+    decl_name: "SyntheticIndexWrapper",
     decl: wrapper_like_declaration(),
     environment: environment_of(
       entries: [entry(
-        holder: "ReferenceDerivedPool",
+        holder: "SyntheticIndexWrapper",
         field: ^index,
         module_path: "v2.std.symbol_index",
         decl_name: "SymbolIndex",
@@ -346,7 +357,7 @@ test fn the_same_carrier_is_recognised_once_its_nested_declaration_is_in_the_env
     ),
   )
   (count_of(readings: readings) == 2)
-    && named_reading_satisfies(decl_name: "ReferenceDerivedPool", readings: readings, p: is_recognised)
+    && named_reading_satisfies(decl_name: "SyntheticIndexWrapper", readings: readings, p: is_recognised)
     && named_reading_satisfies(decl_name: "SymbolIndex", readings: readings, p: is_recognised)
 }
 
@@ -355,11 +366,11 @@ test fn the_same_carrier_is_recognised_once_its_nested_declaration_is_in_the_env
 // environment having been consulted -- is what the authority refuses on.
 test fn the_nested_whole_population_index_still_refuses_under_its_own_name() -> Bool {
   let readings = readings_of(
-    decl_name: "ReferenceDerivedPool",
+    decl_name: "SyntheticIndexWrapper",
     decl: wrapper_like_declaration(),
     environment: environment_of(
       entries: [entry(
-        holder: "ReferenceDerivedPool",
+        holder: "SyntheticIndexWrapper",
         field: ^index,
         module_path: "v2.std.symbol_index",
         decl_name: "SymbolIndex",
@@ -389,11 +400,11 @@ test fn the_nested_whole_population_index_still_refuses_under_its_own_name() -> 
 // regardless (claim 3).
 test fn a_wrapper_reports_the_syntax_its_nested_declaration_holds() -> Bool {
   let readings = readings_of(
-    decl_name: "ReferenceDerivedPool",
+    decl_name: "SyntheticIndexWrapper",
     decl: wrapper_like_declaration(),
     environment: environment_of(
       entries: [entry(
-        holder: "ReferenceDerivedPool",
+        holder: "SyntheticIndexWrapper",
         field: ^index,
         module_path: "v2.std.symbol_index",
         decl_name: "SymbolIndex",
@@ -401,11 +412,11 @@ test fn a_wrapper_reports_the_syntax_its_nested_declaration_holds() -> Bool {
       )]
     ),
   )
-  named_reading_satisfies(decl_name: "ReferenceDerivedPool", readings: readings, p: is_syntax_over_whole_pool)
+  named_reading_satisfies(decl_name: "SyntheticIndexWrapper", readings: readings, p: is_syntax_over_whole_pool)
     // And the authority agrees on the whole list, blaming the WRAPPER: it reports its first failure in list
     // order, and the wrapper is first because it holds the syntax transitively. Claim 3 asks the same
     // question of the nested reading alone so the index is refused on its own fields as well.
-    && refused_at_construction_peak_by(readings: readings, carrier_decl: "ReferenceDerivedPool")
+    && refused_at_construction_peak_by(readings: readings, carrier_decl: "SyntheticIndexWrapper")
 }
 
 // 5. THE ACCEPTED TWIN OF 3 AND 4: the same shape, with the nested declaration carrying a DIGEST per key
@@ -413,11 +424,11 @@ test fn a_wrapper_reports_the_syntax_its_nested_declaration_holds() -> Bool {
 // pool (which is allowed and is the point), and the qualifier admits it at both boundaries.
 test fn an_environment_answered_bounded_producer_qualifies_at_both_boundaries() -> Bool {
   let readings = readings_of(
-    decl_name: "ReferenceDerivedPool",
+    decl_name: "SyntheticIndexWrapper",
     decl: wrapper_like_declaration(),
     environment: environment_of(
       entries: [entry(
-        holder: "ReferenceDerivedPool",
+        holder: "SyntheticIndexWrapper",
         field: ^index,
         module_path: "v2.std.symbol_index",
         decl_name: "SymbolIndex",
@@ -436,7 +447,7 @@ test fn an_environment_answered_bounded_producer_qualifies_at_both_boundaries() 
 test fn an_atom_inside_a_reached_declaration_outside_the_environment_still_refuses() -> Bool {
   let env = environment_of(
     entries: [entry(
-      holder: "ReferenceDerivedPool",
+      holder: "SyntheticIndexWrapper",
       field: ^index,
       module_path: "v2.std.symbol_index",
       decl_name: "SymbolIndex",
@@ -444,13 +455,13 @@ test fn an_atom_inside_a_reached_declaration_outside_the_environment_still_refus
     )]
   )
   let readings = readings_of(
-    decl_name: "ReferenceDerivedPool",
+    decl_name: "SyntheticIndexWrapper",
     decl: wrapper_like_declaration(),
     environment: env,
   )
   (count_of(readings: readings) == 2)
     && named_reading_satisfies(
-      decl_name: "ReferenceDerivedPool",
+      decl_name: "SyntheticIndexWrapper",
       readings: readings,
       p: fn(r) { is_unrecognised_as(r: r, expected: ^Mystery) },
     )
@@ -462,7 +473,7 @@ test fn an_atom_inside_a_reached_declaration_outside_the_environment_still_refus
     && (
       std.algebra.length(
         xs: v2.lens.reference_derived_residency_reading.missing_occurrence_rows_for(
-          carrier: std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: "ReferenceDerivedPool"),
+          carrier: std.decl_ref.decl_ref(module_path: synthetic_carrier_module, decl_name: "SyntheticIndexWrapper"),
           decl: wrapper_like_declaration(),
           environment: env,
         )
@@ -475,22 +486,22 @@ test fn an_atom_inside_a_reached_declaration_outside_the_environment_still_refus
 // first, and mints no reading for a question that has two answers.
 test fn an_environment_that_answers_a_spelling_twice_does_not_answer_it() -> Bool {
   let readings = readings_of(
-    decl_name: "ReferenceDerivedPool",
+    decl_name: "SyntheticIndexWrapper",
     decl: wrapper_like_declaration(),
     environment: environment_of(
       entries: [
         entry(
-          holder: "ReferenceDerivedPool",
+          holder: "SyntheticIndexWrapper",
           field: ^index,
           module_path: "v2.std.symbol_index",
           decl_name: "SymbolIndex",
           decl: name_table_declaration(),
         ),
         entry(
-          holder: "ReferenceDerivedPool",
+          holder: "SyntheticIndexWrapper",
           field: ^index,
-          module_path: "v2.lens.module_graph",
-          decl_name: "OtherIndex",
+          module_path: synthetic_carrier_module,
+          decl_name: "SyntheticOtherIndex",
           decl: whole_pool_index_declaration(),
         ),
       ]
@@ -498,7 +509,7 @@ test fn an_environment_that_answers_a_spelling_twice_does_not_answer_it() -> Boo
   )
   (count_of(readings: readings) == 1)
     && named_reading_satisfies(
-      decl_name: "ReferenceDerivedPool",
+      decl_name: "SyntheticIndexWrapper",
       readings: readings,
       p: fn(r) { is_unrecognised_as(r: r, expected: ^SymbolIndex) },
     )
@@ -514,14 +525,14 @@ test fn a_cycle_between_two_carriers_terminates_and_reports_both() -> Bool {
       entry(
         holder: "CycleRight",
         field: ^left,
-        module_path: "v2.lens.module_graph",
+        module_path: "test.fixture.synthetic_index_carrier",
         decl_name: "CycleLeft",
         decl: cycle_left_declaration(),
       ),
       entry(
         holder: "CycleLeft",
         field: ^right,
-        module_path: "v2.lens.module_graph",
+        module_path: "test.fixture.synthetic_index_carrier",
         decl_name: "CycleRight",
         decl: cycle_right_declaration(),
       ),
@@ -597,14 +608,14 @@ fn pair_environment(
     entry(
       holder: "Pair",
       field: ^first,
-      module_path: "v2.lens.module_graph",
+      module_path: synthetic_carrier_module,
       decl_name: "BoundedEntry",
       decl: first_decl,
     ),
     entry(
       holder: "Pair",
       field: ^second,
-      module_path: "v2.lens.module_graph",
+      module_path: synthetic_carrier_module,
       decl_name: "SyntaxEntry",
       decl: second_decl,
     ),
@@ -624,7 +635,7 @@ test fn an_answer_for_one_occurrence_does_not_answer_its_homonym() -> Bool {
       entry(
         holder: "Pair",
         field: ^first,
-        module_path: "v2.lens.module_graph",
+        module_path: synthetic_carrier_module,
         decl_name: "BoundedEntry",
         decl: bounded_entry_declaration(),
       ),
@@ -821,14 +832,14 @@ test fn a_declaration_shared_by_two_fields_is_read_once() -> Bool {
       entry(
         holder: "Pair",
         field: ^first,
-        module_path: "v2.lens.module_graph",
+        module_path: synthetic_carrier_module,
         decl_name: "SharedEntry",
         decl: shared,
       ),
       entry(
         holder: "Pair",
         field: ^second,
-        module_path: "v2.lens.module_graph",
+        module_path: synthetic_carrier_module,
         decl_name: "SharedEntry",
         decl: shared,
       ),
