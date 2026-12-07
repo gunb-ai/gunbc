@@ -78,7 +78,7 @@ data verdict_fold_cause_markers: List<String> = [
 fn zero_document_text(conclusion: String) -> String {
   gunbc.live_deploy.apply_receipt.dashboard_receipt_assert_verdict_text(
     verdict: gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(
-      dir: absent_receipt_scratch_dir,
+      dir: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.absent_receipt_scratch_dir,
       listed_success: true,
       listing_error: "",
       listing: "",
@@ -95,8 +95,8 @@ fn no_marker(text: String, markers: List<String>) -> std.types.Bool {
 // any document, and both outcomes named UNKNOWN. RED where a conclusion lets the verdict drop the
 // conclusion it was given, stop calling itself a refusal, or assert a known outcome.
 test fn witness_zero_document_verdict_reports_only_observed_facts_on_every_conclusion() -> std.types.Bool {
-  std.algebra.for_all(xs: conclusions_the_workflow_supplies, predicate: conclusion => {
-    let text = zero_document_text(conclusion: conclusion)
+  std.algebra.for_all(xs: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.conclusions_the_workflow_supplies, predicate: conclusion => {
+    let text = test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.zero_document_text(conclusion: conclusion)
     std.algebra.string_contains(s: text, pattern: "dashboard receipt assertion refused")
       && std.algebra.string_contains(s: text, pattern: "listed successfully")
       && std.algebra.string_contains(s: text, pattern: "holds no receipt document")
@@ -111,10 +111,10 @@ test fn witness_zero_document_verdict_reports_only_observed_facts_on_every_concl
 // transaction ran", and not the external termination this module's own first cut claimed. RED for
 // either direction of over-attribution, on any of the three conclusions.
 test fn witness_zero_document_verdict_never_attributes_a_cause_or_an_outcome() -> std.types.Bool {
-  std.algebra.for_all(xs: conclusions_the_workflow_supplies, predicate: conclusion => {
-    let text = zero_document_text(conclusion: conclusion)
-    no_marker(text: text, markers: verdict_fold_cause_markers)
-      && no_marker(text: text, markers: verdict_target_state_markers)
+  std.algebra.for_all(xs: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.conclusions_the_workflow_supplies, predicate: conclusion => {
+    let text = test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.zero_document_text(conclusion: conclusion)
+    test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.no_marker(text: text, markers: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.verdict_fold_cause_markers)
+      && test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.no_marker(text: text, markers: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.verdict_target_state_markers)
   })
 }
 
@@ -129,13 +129,13 @@ fn every_verdict_arm() -> List<gunbc.live_deploy.apply_receipt.DashboardReceiptA
     gunbc.live_deploy.apply_receipt.AssertUnreadableReceipt { name: "c.json", reason: "neither decoder read it" },
     gunbc.live_deploy.apply_receipt.AssertConclusionMismatch { kind: "apply", conclusion: "failure" },
     gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(
-      dir: absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "success"
+      dir: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "success"
     ),
     gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(
-      dir: absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "failure"
+      dir: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "failure"
     ),
     gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(
-      dir: absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "cancelled"
+      dir: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "cancelled"
     ),
   ]
 }
@@ -145,10 +145,10 @@ fn every_verdict_arm() -> List<gunbc.live_deploy.apply_receipt.DashboardReceiptA
 // rendered -- including the arms that are not about absence, which is where a partial fix would leave it.
 test fn witness_no_verdict_arm_carries_the_unbounded_minting_claim() -> std.types.Bool {
   std.algebra.for_all(
-    xs: every_verdict_arm(),
-    predicate: a => no_marker(
+    xs: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.every_verdict_arm(),
+    predicate: a => test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.no_marker(
       text: gunbc.live_deploy.apply_receipt.dashboard_receipt_assert_verdict_text(verdict: a),
-      markers: verdict_fold_cause_markers
+      markers: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.verdict_fold_cause_markers
     )
   )
 }
@@ -159,10 +159,10 @@ test fn witness_no_verdict_arm_carries_the_unbounded_minting_claim() -> std.type
 // AssertAdmitted, or where the refusal stops being a refusal.
 test fn witness_zero_document_verdict_is_never_an_apply_outcome() -> std.types.Bool {
   let on_success = gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(
-    dir: absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "success"
+    dir: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "success"
   )
   let on_failure = gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(
-    dir: absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "failure"
+    dir: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "failure"
   )
   match on_success {
     gunbc.live_deploy.apply_receipt.AssertZeroReceipts { conclusion } =>
@@ -185,7 +185,7 @@ test fn witness_zero_document_verdict_is_never_an_apply_outcome() -> std.types.B
 // carries the standing, so the probe that removes that standing from production cannot be answered by a
 // witness that refuses to compile.
 test fn witness_absent_receipt_read_is_handed_to_the_named_frontier() -> std.types.Bool {
-  let text = zero_document_text(conclusion: "cancelled")
+  let text = test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.zero_document_text(conclusion: "cancelled")
   std.algebra.string_contains(s: text, pattern: "deploy-reconcile-lost-runner-receipt")
     && std.algebra.string_contains(s: text, pattern: "zero receipt documents")
     && std.algebra.string_contains(s: text, pattern: "cancelled or failed")
@@ -194,28 +194,34 @@ test fn witness_absent_receipt_read_is_handed_to_the_named_frontier() -> std.typ
 }
 
 // 6. THE TWO CASES ARE TOLD APART IN THE TEXT, AND NEITHER SPEAKS FOR THE TARGET. (i) The observer that
-// survived -- this step running -- reports the absence and nothing more. (ii) The lost runner, a job
-// record with no post steps, has no inside observer at all, so no arm of this verdict type may be read
-// as the target's outcome. CREDITED SCOPE, stated so it is not over-read: this is a claim about the
-// EMITTED handoff. It does not construct a job record or execute a lost-runner decision; that obligation
-// belongs to roadmap frontier deploy-reconcile-lost-runner-receipt, whose trigger this text names.
+// survived -- this step running -- reports the absence and nothing more. (ii) The lost runner: if it is
+// lost BEFORE the receipt assertion and upload, those later observations do not run; earlier deploy
+// steps may already have run, a remote mutation among them, so nothing inside the job may be read as
+// the target's outcome and the read is handed outside. CREDITED SCOPE, stated so it is not over-read:
+// this is a claim about the EMITTED handoff. It does not construct a job record or execute a
+// lost-runner decision; that obligation belongs to roadmap frontier
+// deploy-reconcile-lost-runner-receipt, whose trigger this text names.
 test fn witness_the_two_absence_cases_are_distinguished_in_the_text() -> std.types.Bool {
-  let text = zero_document_text(conclusion: "cancelled")
+  let text = test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.zero_document_text(conclusion: "cancelled")
   std.algebra.string_contains(s: text, pattern: "surviving observer")
-    && std.algebra.string_contains(s: text, pattern: "when the runner is lost instead")
-    && std.algebra.string_contains(s: text, pattern: "no step of the deploy job runs at all")
+    && std.algebra.string_contains(s: text, pattern: "if the runner is lost before the receipt assertion and upload")
+    && std.algebra.string_contains(s: text, pattern: "those later observations do not run")
+    && std.algebra.string_contains(s: text, pattern: "earlier deploy steps may already have run")
+    && std.algebra.string_contains(s: text, pattern: "remains unknown until an outside observer reads it")
     && std.algebra.for_all(
-         xs: conclusions_the_workflow_supplies,
-         predicate: conclusion => no_marker(text: zero_document_text(conclusion: conclusion), markers: verdict_target_state_markers)
+         xs: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.conclusions_the_workflow_supplies,
+         predicate: conclusion => test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.no_marker(text: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.zero_document_text(conclusion: conclusion), markers: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.verdict_target_state_markers)
        )
 }
 
 // 7. THE WAIT IS SIZED TO OBSERVE THE COST IT WAITS THROUGH. The poll bound is at least the measured
-// restart-to-observed-answer window at the revision the cancelled fold carried, and it is DERIVED from
-// the calibration by the margin factor rather than set equal to it (a bound equal to the expectation has
-// zero margin by construction). RED where the window outgrows the bound, or where the bound stops being
-// derived. This claim is one of the two readers of the measured rows; it is the node's surviving
-// readiness relation.
+// restart-to-observed-answer window at the revision the cancelled fold carried, and it stands in the
+// stated arithmetic relation to the calibration: bound == expected_startup * margin with margin > 1, so
+// a bound equal to the expectation (zero margin by construction) refuses. RED where the window outgrows
+// the bound, or where that relation stops holding. SCOPE, stated so it is not over-read: the claim
+// verifies the relation among the three declared rows; it does not establish how any of them was
+// authored -- a bound written as a literal that happens to equal the product satisfies it. This is one
+// of the two readers of the measured rows; it is the node's surviving readiness relation.
 test fn witness_readiness_poll_bound_covers_the_measured_cold_compile_window() -> std.types.Bool {
   let bound = std.measure.second_count(s: gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_bound)
   let window = std.measure.second_count(s: gunbc.live_deploy.service_ready.live_deploy_dashboard_cold_compile_before_healthz)
@@ -254,7 +260,7 @@ test fn witness_the_pair_delivery_unit_is_not_bounded_by_the_measured_fold_rows(
       )
     ) as String,
   ]
-  length(timeout_lines) == 1
+  std.algebra.length(xs: timeout_lines) == 1
     && std.algebra.for_all(xs: timeout_lines, predicate: l => (l as String) == expected)
     && std.algebra.for_all(
          xs: measured_spans,
