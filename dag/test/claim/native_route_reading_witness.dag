@@ -2087,6 +2087,100 @@ test fn witness_the_recorded_row_25_moved_six_members_and_held_the_pair() -> Boo
        }
 }
 
+// ROW 26, THE READING AT d7b73aeee9c (#17543, a ComputationBody { Match } callee body admitted on the
+// callee route). Written against this run's own artifacts, and deliberately ASYMMETRIC with row 25's
+// claim: row 25 recorded six members moving and a pair staying, so it pinned two members to the
+// infer-facts constructor and counted 6 and 2. Here nothing stayed, so this claim pins ALL EIGHT to the
+// eval constructor, counts 8 and 0, and reads the pair's move off the two rows of the authority table
+// rather than off a sentence -- the pair is the only part of this reading whose cause is contested, so it
+// is the part that must not rest on prose.
+//
+// NO TYPED ASSERTION APPEARS HERE, AND THAT IS A DECISION WITH A REASON IN IT. Every member of this row
+// is credited to eval_diagnostic_constructor and every one is StageEvaluated, so the carrier's own gate
+// would answer typed for all eight; but the reason all eight refuse is eval_rejected_grounding_not_derived,
+// minted because the refused node's own recorded facts say GroundingNotDerived { site: MatchFrontier }.
+// Whether gate (iv)'s 'no recorded infer miss' should count such a refusal as an infer miss is under review
+// above this campaign, and a claim that asserted either answer now would freeze a ruling that has not been
+// made. So this claim says what the run measured and leaves the standing to the row that will carry it.
+test fn witness_the_recorded_row_26_moved_all_eight_members_onto_their_match_body() -> Bool {
+  stop_moved_against_predecessor_26(
+    at_seq: 26,
+    rows: native_route_readings,
+    authorities: member_diagnostic_authorities,
+  )
+    && match reading_at_seq(seq: 26, rows: native_route_readings) {
+         Absent => false
+         Present { value: r } =>
+           count_identities(rows: r.identities) == 8
+             && r.driver_rows_bytes == 531330
+             && r.read_set_count == 168
+             && every_member_furthest(rows: r.identities, stage: StageEvaluated)
+             && every_member_verdict(rows: r.identities,
+                                     verbatim: "NativeTestRefused@NativeTestStageEval")
+             && no_member_passed(rows: r.identities)
+             && no_member_has_a_located_refusal(rows: r.identities)
+             && all_members_credited(rows: r.identities, at_seq: r.seq)
+             && count_authorities_with_constructor(rows: member_diagnostic_authorities, at_seq: 26,
+                                                   ctor: eval_diagnostic_constructor) == 8
+             // ZERO, STATED AS A COUNT AND NOT AS A SENTENCE. Row 25's pair carried this constructor; if
+             // either of them were quietly recredited back to it, this arm reddens even though the eight
+             // identities and their standings would be untouched.
+             && count_authorities_with_constructor(rows: member_diagnostic_authorities, at_seq: 26,
+                                                   ctor: infer_facts_miss_constructor) == 0
+             && credited_to(rows: member_diagnostic_authorities, at_seq: 26,
+                            declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+                            ref: eval_diagnostic_constructor)
+             && credited_to(rows: member_diagnostic_authorities, at_seq: 26,
+                            declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+                            ref: eval_diagnostic_constructor)
+             // THE PAIR'S MOVE, DERIVED FROM BOTH ROWS OF THE TABLE. Each of the two is credited to the
+             // infer-facts constructor at 25 and to the eval constructor at 26. Read together those two
+             // arms are the movement; neither alone claims anything, which is why both are pinned.
+             && credited_to(rows: member_diagnostic_authorities, at_seq: 25,
+                            declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+                            ref: infer_facts_miss_constructor)
+             && credited_to(rows: member_diagnostic_authorities, at_seq: 25,
+                            declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+                            ref: infer_facts_miss_constructor)
+       }
+}
+
+// THE ROW-26 COMPARISON, SAID APART FROM THE GENERIC ONE ON PURPOSE. stop_moved_against_predecessor
+// (below, and left exactly as row 25's review approved it) requires FIVE provenance axes to differ
+// between a row and its predecessor. Four of them do here. The fifth, seed_build_slice_identity, does
+// not: it is 649e1218c17d4fb8b8c9d466474b0ec15841602c1536c3210b3f1ae4c721bb9a in row 25 and in this row,
+// because it identifies the CHECKOUT'S BUILD SLICE -- the digest on the route's line "binary fresh
+// against this checkout's build slice" -- and not a compilation. Two distinct compilations can share one
+// slice, and the four axes that do carry the distinction all differ here: tested_head, the seed binary,
+// the emitted closure and the emitted compiler. Rather than delete the axis or force it to differ, this
+// comparison PINS its equality as a measured fact, so the claim states what was observed and reddens if
+// the observation stops being true.
+fn stop_moved_against_predecessor_26(
+  at_seq: Int,
+  rows: List<NativeRouteReading>,
+  authorities: List<MemberDiagnosticAuthority>,
+) -> Bool {
+  match reading_at_seq(seq: at_seq, rows: rows) {
+    Absent => false
+    Present { value: r } => match reading_at_seq(seq: at_seq - 1, rows: rows) {
+      Absent => false
+      Present { value: q } =>
+        r.driver_rows_sha256 != q.driver_rows_sha256
+          && r.driver_rows_bytes != q.driver_rows_bytes
+          && r.read_set_sha256 == q.read_set_sha256
+          && r.read_set_count == q.read_set_count
+          && r.tested_head != q.tested_head
+          && r.seed_binary_sha256 != q.seed_binary_sha256
+          && r.emitted_closure_identity != q.emitted_closure_identity
+          && r.emitted_compiler_sha256 != q.emitted_compiler_sha256
+          && r.seed_build_slice_identity == q.seed_build_slice_identity
+          && r.driver_rows_bytes == 531330
+          && q.driver_rows_bytes == 516688
+          && r.driver_rows_bytes > q.driver_rows_bytes
+    }
+  }
+}
+
 // THE COMPARISON, DERIVED. Both rows come from the carrier by seq; a missing row on either side is FALSE, never
 // vacuous. Every value compared is read off the two recorded rows, so no literal here can go stale and none can be
 // satisfied by copying a value forward -- copying a field forward breaks the inequality half instead.
