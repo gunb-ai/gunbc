@@ -29,6 +29,8 @@ use self::LiteralBoundary::*;
 use self::NonTextKernel::*;
 use self::OptionalDeclarationReading::*;
 use self::PeanoPatternReading::*;
+use self::RealizeOutcome::*;
+use self::RealizeRow::*;
 use self::RefinementInhabitance::*;
 use self::RuntimeKeyReader::*;
 use self::ServiceConfigFieldJudgment::*;
@@ -41326,6 +41328,94 @@ pub fn equality_synthesized_items(
     }
 }
 
+pub fn compiler_realized_synthesized_items(
+    items: Rc<Vec<Rc<Node>>>,
+    module_name: String,
+    env: Rc<TypeEnv>,
+) -> Rc<Vec<Rc<Node>>> {
+    {
+        let equality_items = equality_synthesized_items(items, module_name.clone(), env);
+        let scope = Rc::new(RealizeScope {
+            module_name: module_name.clone(),
+            entry: "".to_string(),
+            pool_roots: Rc::new(vec![]),
+        });
+        let row_items = Rc::new({
+            let mut __result = Vec::new();
+            for row in compiler_realization_rows().iter().cloned() {
+                __result.extend(
+                    (*match (*synthesize_realization(row.clone(), scope.clone())).clone() {
+                        RealizeOutcome::Synthesized {
+                            item: synthesized_item,
+                            ..
+                        } => Rc::new(vec![synthesized_item.clone()]),
+                        RealizeOutcome::Refused { reason: _, .. } => Rc::new(vec![]),
+                    })
+                    .iter()
+                    .cloned(),
+                );
+            }
+            __result
+        });
+        v1_rt::concat(equality_items.clone(), row_items.clone())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum RealizeRow {
+    TypeArgumentRow { key: Rc<DeclarationRef> },
+    ArgumentFreeRow { key: Rc<DeclarationRef> },
+}
+impl RealizeRow {
+    pub fn key(&self) -> Rc<DeclarationRef> {
+        match self {
+            RealizeRow::TypeArgumentRow { key: __val, .. } => __val.clone(),
+            RealizeRow::ArgumentFreeRow { key: __val, .. } => __val.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum RealizeOutcome {
+    Synthesized {
+        item: Rc<Node>,
+        realized_ref: Rc<DeclarationRef>,
+    },
+    Refused {
+        reason: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct RealizeScope {
+    pub module_name: String,
+    pub entry: String,
+    pub pool_roots: Rc<Vec<String>>,
+}
+
+pub fn compiler_realization_rows() -> Rc<Vec<Rc<RealizeRow>>> {
+    Rc::new(vec![])
+}
+
+pub fn synthesize_realization(row: Rc<RealizeRow>, scope: Rc<RealizeScope>) -> Rc<RealizeOutcome> {
+    match (*row.clone()).clone() {
+        RealizeRow::TypeArgumentRow { key: _, .. } => Rc::new(RealizeOutcome::Refused {
+            reason: v1_rt::concat(
+                "compiler-realized type-argument row pending author in ".to_string(),
+                scope.module_name.clone(),
+            ),
+        }),
+        RealizeRow::ArgumentFreeRow { key: _, .. } => Rc::new(RealizeOutcome::Refused {
+            reason: v1_rt::concat(
+                "compiler-realized argument-free row pending author in ".to_string(),
+                scope.module_name.clone(),
+            ),
+        }),
+    }
+}
+
 pub fn equality_synthesis_scope(env: Rc<TypeEnv>, module_name: String) -> Rc<InferScope> {
     Rc::new(InferScope {
         type_env: env.clone(),
@@ -42067,7 +42157,7 @@ pub fn typecheck_module_demanded(
         }
         let resolved_module_name =
             crate::v1_std_core::authored_name_at(source_indices.clone(), resolved.module.clone());
-        let synthesized_items = equality_synthesized_items(
+        let synthesized_items = compiler_realized_synthesized_items(
             realized_items.clone(),
             resolved_module_name.clone(),
             env.clone(),
