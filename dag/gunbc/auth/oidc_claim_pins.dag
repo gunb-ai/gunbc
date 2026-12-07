@@ -143,39 +143,3 @@ fn fleet_converge_development_workflow_claim_pins() -> List<OidcClaimPin> {
     oidc_equals(claim: "event_name", value: workflow_dispatch_event_name),
   ]
 }
-
-// THE HOSTED-RUNNER SHADOW GATE'S PRIVILEGED PINS (manager ruling 2026-11-20, with the finding relayed
-// by gentle-crab-832 recorded as the reason): this repository by numeric identity, the shadow-gate
-// workflow FILE at reviewed main, ref refs/heads/main, event workflow_dispatch. The event+ref pins are
-// what narrow the population -- a WORKFLOW-PATH pin alone does NOT: on pull_request, workflow_ref names
-// the PR's OWN copy of the workflow, so a same-repository writer who opens a pull request edits the
-// pinned file and the path pin admits them anyway. Only the dispatch-at-reviewed-main surface is admitted:
-// a pull_request or merge_group run is refused the token, so PR-authored code never holds the gate's
-// credentials. Fork pull requests receive no OIDC token under any shape. The gap this closes (and leaves
-// OPEN as a capability gap: gunbc.integration_concern) is that the shadow verdict then exists only on
-// dispatched runs at main, not on PRs.
-//
-// THE WORKFLOW THESE PINS NAME WAS DELETED (gunbc.design_ruling
-// hosted_runner_shadow_gate_deleted_with_the_old_remote_build_route_2026_12_04). Its path stays here as the
-// provider's deployed condition, an external fact, because the provider, its service account and the secrets they
-// read are torn down together with the old remote-build route, not before; until then the condition names a file that
-// no longer exists at main, so no run can satisfy it and the credential is unreachable.
-data shadow_gate_deleted_workflow_path: NonEmptyStr = ".github/workflows/hosted-runner-shadow-gate.yml"
-
-fn shadow_gate_workflow_ref_at_main() -> String {
-  join([
-    gunbc_repository.full_name as String, "/",
-    shadow_gate_deleted_workflow_path as String,
-    "@refs/heads/", gunbc_default_branch_name
-  ], "")
-}
-
-fn shadow_gate_workflow_claim_pins() -> List<OidcClaimPin> {
-  [
-    oidc_equals(claim: "repository_id", value: to_string(gunbc_repository_numeric_identity.repository_id)),
-    oidc_equals(claim: "repository_owner_id", value: to_string(gunbc_repository_numeric_identity.owner_id)),
-    oidc_equals(claim: "workflow_ref", value: shadow_gate_workflow_ref_at_main()),
-    oidc_equals(claim: "ref", value: concat("refs/heads/", gunbc_default_branch_name)),
-    oidc_equals(claim: "event_name", value: workflow_dispatch_event_name),
-  ]
-}

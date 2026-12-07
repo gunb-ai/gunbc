@@ -172,19 +172,18 @@ type ExecutorExecutionClass {
 //   authored now rather than when it rejoins: srv1 left the dispatch roster (remote_build_serving_hosts)
 //   and is returning as soon as its stale-seat proof reads back, and a host with no row here is refused
 //   as unclassified the moment it is placed on.
-// - srv3, srv4: OBSERVED BY THE SERVING ROUTE ITSELF. Each host settled the executor's uploaded serve
-//   binary, and gunbc.compute.remote_build_serving_converge::converge_install_binary installs an uploaded
-//   binary ONLY when the arch read on the host equals the executor's -- on disagreement it leaves the
-//   write unhandled rather than installing. An installed, serving arm64 binary is therefore a reading of
-//   what the host executes, not an assumption: srv1, srv3 and srv4 were each converged from their own
-//   executor lane with host = the machine served (runs 44656574939, 44660458690, 44658646391, recorded at
-//   gunbc.compute.remote_build_serving_converge::remote_build_serving_converge_ci_wet), and srv4 served a
-//   compile on 2026-11-21. Corroborating, and no longer load-bearing: the
-//   gunbc.fleet.fleet_physical_inventory::fleet_processor_expectations rows naming
-//   extdeps.cpu.ampere::altra_max_m12830_catalog, and for srv3 the
+// - srv3, srv4: OBSERVED ON THE HOST. Until 2026-12-06 each row cited the old serving converge's install
+//   step, which installed an uploaded arm64 serve binary only when the arch read on the host equalled the
+//   executor's (runs 44660458690 and 44658646391). That converge left with the old route (gunbc.design_ruling
+//   remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04), so each
+//   row now cites a read of its own host that survives it. srv3: the
 //   gunbc.runner.runner_host_deploy::runner_host_gpu_container_toolchain_rows row putting it on
-//   extdeps.container.docker_ce::docker_ce_apt_repo_noble_arm64 -- the arm64 pocket of a repository with
-//   no x86 packages, measured on the host 2026-10-25.
+//   extdeps.container.docker_ce::docker_ce_apt_repo_noble_arm64 -- the arm64 pocket of a repository with no x86
+//   packages, installed and run on the host 2026-10-25. srv4: the restricted compile builds measured on it (run
+//   directory srv4-cutover, gunbc.compute.restricted_compile_capacity::restricted_compile_measured_memory_peak),
+//   whose bundle is aarch64-only. Corroborating, not load-bearing: the
+//   gunbc.fleet.fleet_physical_inventory::fleet_processor_expectations rows naming
+//   extdeps.cpu.ampere::altra_max_m12830_catalog.
 // - host-e2d4b7 (ken): gunbc.machine_intake::h11ssl_x86_bringup_frontier -- the fleet's one Supermicro
 //   H11SSL unit, admitted through the x86_64 UEFI spellings of extdeps.toolchain.types::Architecture;
 //   the same fact gunbc.integration_concern.fleet_converge_arm64_label_blocks_x86_executor_host and
@@ -199,10 +198,8 @@ type ExecutorExecutionClass {
 //   although it has never been on the DISPATCH roster because it is on the CANDIDATE roster
 //   (gunbc.compute.remote_build_hosts::remote_build_serving_candidate_hosts), and the next PR in this
 //   lane -- ken's native serve build, sequenced directly behind this one -- reads THIS row to choose
-//   between uploading a serve binary and building one on the host. It does not do so yet: today's
-//   converge decides from the host's own uname read against the pinned executor arch
-//   (#gunbc.compute.remote_build_serving_converge::converge_install_binary), so nothing here changes
-//   serving behaviour at this head.
+//   between uploading a serve binary and building one on the host. That converge left with the old route
+//   before it did, so nothing here changes serving behaviour.
 //   The row is authored now, with the standing its evidence actually has, because when that PR lands an
 //   unclassified srv2 would turn today's upload into a refusal -- a regression dressed as safety.
 //
@@ -227,14 +224,14 @@ data executor_execution_class_roster: List<ExecutorExecutionClass> = [
     host: operator_host_srv3,
     architecture: Aarch64,
     standing: ExecutionClassObserved {
-      evidence: decl_ref(module_path: "gunbc.compute.remote_build_serving_converge", decl_name: "converge_install_binary"),
+      evidence: decl_ref(module_path: "gunbc.runner.runner_host_deploy", decl_name: "runner_host_gpu_container_toolchain_rows"),
     },
   },
   ExecutorExecutionClass {
     host: operator_host_srv4,
     architecture: Aarch64,
     standing: ExecutionClassObserved {
-      evidence: decl_ref(module_path: "gunbc.compute.remote_build_serving_converge", decl_name: "converge_install_binary"),
+      evidence: decl_ref(module_path: "gunbc.compute.restricted_compile_capacity", decl_name: "restricted_compile_measured_memory_peak"),
     },
   },
   ExecutorExecutionClass {
@@ -244,24 +241,15 @@ data executor_execution_class_roster: List<ExecutorExecutionClass> = [
       evidence: decl_ref(module_path: "gunbc.machine_intake.h11ssl_x86_bringup_frontier", decl_name: "h11ssl_x86_bringup_frontier"),
     },
   },
-  // - srv14 (butch): OBSERVED, FROM THE ON-HOST ARCH READ THIS ROW'S EXPECTED STANDING NAMED AS ITS GROUND.
-  //   The read is the serving route's own `uname -m` leg (gunbc.compute.remote_build_serving_converge
-  //   serving_leg_arch), judged by gunbc.compute.remote_build_serving_setup::serving_assess, which mints a
-  //   host.arch ExpectedMismatch whenever the projected read differs from this row. Settle converge run
-  //   46222110898 (executor srv1, subject srv14, at b5c1a735c2a, after #17269) applied the upload pair --
-  //   binary:/home/gunbc-build/.local/share/gunbc-remote-build/bin/gunbc -- and re-read the host settled with
-  //   host.arch Established{"aarch64"} => NO-DEVIATION; observe run 46231015835 at c436b77cfbf read it again,
-  //   all items met, host.arch aarch64. The evidence is that READ, not the upload: since RB-M3 the upload/native
-  //   choice is made FROM this row (converge_install_binary), so an installed binary alone would cite the row
-  //   back to itself. The Expected row cited extdeps.cpu.ampere::altra_max_m12830_catalog by analogy with srv4's
-  //   board; butch's own lscpu read (gunbc.fleet.fleet_intent::srv14_cpu, 80 CPUs) is an
-  //   extdeps.cpu.ampere::altra_q8030_catalog Q80-30, so that citation was wrong, and an Observed row carries no
-  //   catalog, so the flip retires it.
+  // - srv14 (butch): OBSERVED, FROM ITS OWN lscpu READ (gunbc.fleet.fleet_intent::srv14_cpu, 2026-11-10: Model name
+  //   Neoverse-N1, 80 CPUs) -- an extdeps.cpu.ampere::altra_q8030_catalog Q80-30. Until 2026-12-06 the row cited the
+  //   old serving converge's assessment of its host.arch read (settle run 46222110898, observe run 46231015835, both
+  //   aarch64); that converge left with the old route, and the lscpu read is the on-host read that survives it.
   ExecutorExecutionClass {
     host: operator_host_srv14,
     architecture: Aarch64,
     standing: ExecutionClassObserved {
-      evidence: decl_ref(module_path: "gunbc.compute.remote_build_serving_setup", decl_name: "serving_assess"),
+      evidence: decl_ref(module_path: "gunbc.fleet.fleet_intent", decl_name: "srv14_cpu"),
     },
   },
 ]
@@ -311,16 +299,9 @@ fn host_execution_architecture(
 // the roster through admit_execution_class, which walks it with host_execution_architecture above; the
 // only call site of THIS entry point is the witness. THE FRONTIER, NAMED AS A ROW AND NOT A BRANCH:
 // roadmap row `remote-build-ken-native-serve-admission` (milestone RB-M3, dag/gunbc/roadmap/
-// roadmap_authority.dag -- both that row and the plan below land with PR #16859), whose plan is
-// gunbc.plans.remote_build_bandwidth section 2; its trigger is that
-// row's implementation landing, which will call this lookup from
-// #gunbc.compute.remote_build_serving_converge::converge_install_binary (choosing the upload arm against
-// a native-build arm) and from #gunbc.compute.remote_build_serving_setup::serving_assess (comparing the
-// host's own uname read against the row, as a check that refuses when they disagree and never as a second
-// source). The implementation is in flight on session/lively-owl-722 and is sequenced directly behind this
-// PR; it is cited as the proof the frontier is real, not as the frontier itself. Until it lands, the
-// converge on main still decides from the uname read alone, which is why nothing here changes serving
-// behaviour at this head. It is published rather than left private because
+// roadmap_authority.dag), whose plan is gunbc.plans.remote_build_bandwidth section 2. Its consumer was the old
+// serving converge, which left with the old route before it called this lookup. It is published rather than
+// left private because
 // the alternative is the fork this module exists to prevent: a second module walking
 // executor_execution_class_roster by hand, giving a second answer to one question.
 fn executor_host_architecture(host: HostIdentity) -> HostArchitecture {
