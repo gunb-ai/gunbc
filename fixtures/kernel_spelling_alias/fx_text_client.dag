@@ -4,9 +4,13 @@ module fixtures.kernel_spelling_alias.fx_text_client
 // `v2.std.text String = FreeMonoid<Char>` is NOT one of std.kernel_spelling's String homes
 // (the homes are v2.std.node::String and std.host_text::HostText), so neither its declaration
 // emission nor a full-path reference to it may collapse to the host text carrier.
-//   take_text   full-path reference to v2.std.text.String -> named declaration (FreeMonoid)
-//               (RED on 4ce92866998: the identity gate was missing at the declaration/env
-//               entrances and this emitted the host `String`)
+//   take_text   full-path reference to v2.std.text.String -> the named declaration's structural
+//               carrier (NON-REGRESSION CONTROL: aliases render structurally, so this line is
+//               identical on main, on the ungated head 4ce92866998, and on the fixed head -- it is
+//               NOT a RED. The RED this fixture carries is the DECLARATION emission in
+//               v2/std/text.rs: at 4ce92866998 with the structural guard deleted and no identity
+//               gate at the declaration entrance it emitted
+//               `pub type String = std::string::String;`)
 //   use_kernel  bare `String`                              -> host String (accepted twin)
 
 fn take_text(s: v2.std.text.String) -> v2.std.text.String { s }

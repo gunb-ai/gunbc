@@ -551,6 +551,26 @@ fn type_decl_identity_of_declaration(index: TypeDeclIndex, decl: Node) -> String
   }
 }
 
+// THE DECLARING MODULE OF AN INDEX ITEM, recovered from the identity the INDEX holds -- never from
+// the item's span file, and never dropped. A caller that fetched an item from by_identity by an
+// owner-qualified identity owes the emitter that identity: v1.compiler.coercion declaration_realization
+// reads the declaring module off item.declaration, which a PARSED alias item does not carry (its
+// declaration is none, its ident_span is real), so an entrance that drops the identity silently
+// reclassifies a corpus-declared alias as identity-absent and realizes it from the bare-name row --
+// the same identity-vs-spelling split the kernel-home gate closes elsewhere (b1, side chat P1a).
+fn type_decl_declaring_module(index: TypeDeclIndex, name: String, item: Node, source_indices: Map<String, NewlineIndex>) -> String {
+  match type_decl_identity_of_declaration(index: index, decl: item) {
+    Present { value: identity } =>
+      let segments = identity |> split(delimiter: ".")
+      if (segments |> count) < 2 { "" } else { segments |> take(n: (segments |> count) - 1) |> join(separator: ".") }
+    Absent =>
+      match map_get(index.leaf_owners, qualified_last_segment(name: name)) {
+        Present { value: SingleOwner { module: owner_module } } => owner_module
+        _ => ""
+      }
+  }
+}
+
 fn type_decl_index_with_qualified_names(index: TypeDeclIndex, qualified_names: SymbolIndex) -> TypeDeclIndex {
   TypeDeclIndex { by_identity: index.by_identity, identity_by_declaring_span: index.identity_by_declaring_span, leaf_owners: index.leaf_owners, identities_by_leaf: index.identities_by_leaf, qualified_names: qualified_names }
 }

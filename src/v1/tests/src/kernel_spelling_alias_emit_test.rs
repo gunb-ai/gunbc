@@ -20,7 +20,7 @@
 //!       scalars AND its resolved declaring module must be that name's `std.kernel_spelling` home --
 //!       reached through the re-export chain when the module only re-exports it. So a user type named
 //!       `Bool` is imported rather than silently dropped as if it were the kernel, a re-export of the
-//!       kernel's own `Bool` (std.logic re-exporting std.types Bool) still counts as the builtin, and
+//!       kernel's own `Bool` (v2.std.logic re-exports std.types Bool) still counts as the builtin, and
 //!       the fifteen-row question `resolved_reference_is_kernel_name` answers is kept out of emission
 //!       decisions that were never asking about Witness, the containers, or the optionals.
 //!
@@ -134,11 +134,14 @@ fn red_user_bool_by_full_path_must_not_collapse_to_kernel_primitive() {
 }
 
 // THE v2.std.text String CONTROL (side-chat P2 on 4ce92866998, CONFIRMED). The identity gate was
-// missing at the declaration-side entrance (v1.compiler.coercion declaration_realization) and the
-// env-resolved reference entrance (v1.compiler.emit_rust type_reference_realization_in_env), so with
+// missing at the declaration-side entrance (v1.compiler.coercion declaration_realization), so with
 // the structural guard deleted, `v2.std.text type String = FreeMonoid<Char>` -- not a String home --
-// emitted `pub type String = std::string::String;` and a full-path reference to it rendered the host
-// carrier. Accepted twin: the bare `String` (the kernel's own) still emits the host carrier.
+// emitted `pub type String = std::string::String;` (RED at 4ce92866998 only: main's binary and the
+// fixed binary both emit `pub type String = Rc<Vec<i64>>;`, receipts in the PR run comment). The
+// full-path REFERENCE (take_text) is a NON-REGRESSION CONTROL, not a RED: aliases render
+// structurally, so it emits the named declaration's structural carrier on ALL THREE binaries
+// (main, 4ce92866998, fixed). Accepted twin: the bare `String` (the kernel's own) still emits the
+// host carrier.
 
 fn emit_text_pair() -> (String, String) {
     std::env::set_current_dir(workspace_root()).expect("cwd");
@@ -213,21 +216,22 @@ fn red_v2_std_text_string_declaration_must_not_collapse_to_host_string() {
 }
 
 #[test]
-fn red_full_path_text_reference_must_not_collapse_to_host_string() {
+fn non_regression_full_path_text_reference_keeps_structural_carrier() {
     let (client, _text_file) = emit_text_pair();
     let sig = signature(&client, "take_text");
-    // The named realization renders v2.std.text.String through its declared structure --
-    // FreeMonoid<Char> expands to its structural carrier (Rc<Vec<i64>>) exactly as the declaration
-    // itself renders. The RED is the HOST carrier: `String` / `std::string::String` at this
-    // signature is the collapse (main's binary emits it there). Requiring the literal text
-    // `FreeMonoid` here would assert a rendering that gunbc does not do (aliases render structurally).
+    // NON-REGRESSION CONTROL (not a RED): aliases render structurally, so this signature is the
+    // named declaration's structural carrier (FreeMonoid<Char> expands to Rc<Vec<i64>>) on ALL
+    // THREE binaries -- main, the ungated head 4ce92866998, and the fixed head (receipts in the PR
+    // run comment). It guards the reference route against the host collapse that the DECLARATION
+    // side showed at 4ce92866998. Requiring the literal text `FreeMonoid` here would assert a
+    // rendering that gunbc does not do (aliases render structurally).
     assert!(
         !sig.contains("std::string::String") && !sig.contains(": String)") && !sig.contains("-> String"),
-        "RED: a full-path reference to v2.std.text.String must NOT render the host String carrier; got: {sig}"
+        "control: a full-path reference to v2.std.text.String must NOT render the host String carrier; got: {sig}"
     );
     assert!(
         sig.contains("Rc<") || sig.contains("Vec<"),
-        "RED twin-check: the full-path reference must render the named declaration's structural carrier; got: {sig}"
+        "control twin-check: the full-path reference must render the named declaration's structural carrier; got: {sig}"
     );
 }
 
@@ -238,5 +242,74 @@ fn accepted_twin_bare_string_still_emits_host_carrier() {
     assert!(
         sig.contains("String") && !sig.contains("FreeMonoid"),
         "accepted twin `use_kernel` (bare kernel String) must still emit the host carrier; got: {sig}"
+    );
+}
+
+// THE ALIAS-HOP ENTRANCE (side chat P1a on 89cdfa2e26a). v1_item_alias_hop_type_exprs asks
+// v1.compiler.coercion declaration_realization whether a bare-leaf TYPE ALIAS has a native Rust
+// realization -- and its map-key caller fetched the alias item FROM TypeDeclIndex BY its
+// owner-qualified identity, then DROPPED it. A parsed alias carries declaration: none, so the
+// entrance read the alias as identity-ABSENT and the bare-name checkpoint row answered Realized:
+// the right-hand-side hop was skipped and the keyed-map key derives never reached the struct.
+// The control below pins the population: a STRUCTURAL alias with a KERNEL-SPELLED name
+// (`type String = StringKeyPair`, foreign home -- not a std.kernel_spelling String row) in keyed-map
+// KEY position. It keeps its RHS traversal and the Eq/Hash the keyed map imposes.
+
+fn emit_alias() -> String {
+    std::env::set_current_dir(workspace_root()).expect("cwd");
+    let roots = vec![
+        "dag".to_string(),
+        "src/v2".to_string(),
+        "fixtures/kernel_spelling_alias".to_string(),
+    ];
+    let run = compile_entry_emission(
+        &roots,
+        "fixtures/kernel_spelling_alias/fx_alias.dag",
+        true,
+        RenderTarget::Rust,
+    );
+    let emission = run.emissions.first().unwrap_or_else(|| {
+        panic!(
+            "the alias control entry must reach emission; disposition: {}",
+            run.measurement_line("kernel-spelling-alias-hop-probe")
+        )
+    });
+    emission
+        .result
+        .files
+        .iter()
+        .find(|f| f.path.contains("fx_alias"))
+        .unwrap_or_else(|| {
+            panic!(
+                "the alias control module must emit a file; emitted paths: {:?}",
+                emission
+                    .result
+                    .files
+                    .iter()
+                    .map(|f| f.path.clone())
+                    .collect::<Vec<_>>()
+            )
+        })
+        .content
+        .clone()
+}
+
+#[test]
+fn red_kernel_spelled_structural_alias_keeps_rhs_traversal_and_key_derives() {
+    let text = emit_alias();
+    let marker = "struct StringKeyPair";
+    let start = text.find(marker).unwrap_or_else(|| {
+        panic!("the alias right-hand side must emit as a named struct; file:\n{text}")
+    });
+    let head_start = text[..start]
+        .rfind("#[derive")
+        .unwrap_or_else(|| panic!("no derive attribute precedes `{marker}`; file:\n{text}"));
+    let derives = &text[head_start..start];
+    // RED pre-fix: the alias hop was skipped (identity dropped at the entrance), so these derives
+    // never propagated from the keyed-map key position onto the right-hand side.
+    assert!(
+        derives.contains("Eq") && derives.contains("Hash"),
+        "RED: a structural alias with a kernel-spelled name in keyed-map key position must carry \
+         the Eq/Hash key derives onto its right-hand side; derives before `{marker}`: {derives}"
     );
 }

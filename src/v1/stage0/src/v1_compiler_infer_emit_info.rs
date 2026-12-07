@@ -891,6 +891,47 @@ pub fn type_decl_identity_of_declaration(
     }
 }
 
+pub fn type_decl_declaring_module(
+    index: Rc<TypeDeclIndex>,
+    name: String,
+    item: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> String {
+    match type_decl_identity_of_declaration(index.clone(), item) {
+        Some(identity) => {
+            let segments = Rc::new(
+                identity
+                    .clone()
+                    .split(&".".to_string())
+                    .map(|s| s.to_string())
+                    .collect::<Vec<_>>(),
+            );
+            if ((segments.clone().len() as i64) < 2) {
+                "".to_string()
+            } else {
+                Rc::new(v1_rt::list_take(
+                    &segments.clone(),
+                    v1_rt::int_sub((segments.clone().len() as i64), 1),
+                ))
+                .join(&".".to_string())
+            }
+        }
+        std::option::Option::None => match v1_rt::map_get(
+            &index.leaf_owners.clone(),
+            crate::v1_std_core::qualified_last_segment(name),
+        )
+        .as_deref()
+        .cloned()
+        {
+            Some(LeafOwner::SingleOwner {
+                module: owner_module,
+                ..
+            }) => owner_module.clone(),
+            _ => "".to_string(),
+        },
+    }
+}
+
 pub fn type_decl_index_with_qualified_names(
     index: Rc<TypeDeclIndex>,
     qualified_names: Rc<SymbolIndex>,

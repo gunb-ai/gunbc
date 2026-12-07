@@ -42,8 +42,8 @@ use crate::v1_compiler_infer_emit_info::TypeDeclResolution::{
     TypeDeclKernelSpellingUndecided, TypeDeclLeafAmbiguous, TypeDeclNotDeclared, TypeDeclResolved,
 };
 pub use crate::v1_compiler_infer_emit_info::{
-    resolve_type_decl_leaf, resolve_type_decl_reference, type_decl_identities_of_leaf,
-    TypeDeclIndex, TypeDeclResolution,
+    resolve_type_decl_leaf, resolve_type_decl_reference, type_decl_declaring_module,
+    type_decl_identities_of_leaf, TypeDeclIndex, TypeDeclResolution,
 };
 pub use crate::v1_compiler_infer_types::{
     child_type_node, is_coproduct_type, node_is_element_collection,
@@ -449,27 +449,36 @@ pub fn v1_map_key_propagate_round(
                 acc.clone()
             } else {
                 match v1_rt::map_get(&type_decl_items.by_identity.clone(), type_name.clone()) {
-                    Some(item) => v1_item_field_type_exprs(item.clone(), source_indices.clone())
-                        .iter()
-                        .cloned()
-                        .fold(
-                            acc.clone(),
-                            |inner: Rc<MapKeyRequirementRound>, te: Rc<Node>| {
-                                v1_type_expr_head_declared_identities(
-                                    te.clone(),
-                                    type_decl_items.clone(),
-                                    source_indices.clone(),
-                                )
-                                .iter()
-                                .cloned()
-                                .fold(
-                                    inner,
-                                    |deep: Rc<MapKeyRequirementRound>, head: String| {
-                                        v1_map_key_round_add(deep, head.clone())
-                                    },
-                                )
-                            },
+                    Some(item) => v1_item_field_type_exprs(
+                        item.clone(),
+                        source_indices.clone(),
+                        crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
+                            type_decl_items.clone(),
+                            type_name.clone(),
+                            item.clone(),
+                            source_indices.clone(),
                         ),
+                    )
+                    .iter()
+                    .cloned()
+                    .fold(
+                        acc.clone(),
+                        |inner: Rc<MapKeyRequirementRound>, te: Rc<Node>| {
+                            v1_type_expr_head_declared_identities(
+                                te.clone(),
+                                type_decl_items.clone(),
+                                source_indices.clone(),
+                            )
+                            .iter()
+                            .cloned()
+                            .fold(
+                                inner,
+                                |deep: Rc<MapKeyRequirementRound>, head: String| {
+                                    v1_map_key_round_add(deep, head.clone())
+                                },
+                            )
+                        },
+                    ),
                     std::option::Option::None => acc.clone(),
                 }
             }
@@ -2132,10 +2141,11 @@ pub fn v1_set_enum_partial_eq_impl(
 pub fn v1_item_own_set_affected_param_names(
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    declaring_module: String,
 ) -> Rc<Vec<String>> {
     v1_set_element_params(
         crate::v1_std_core::item_generic_param_names(item.clone(), source_indices.clone()),
-        v1_item_field_type_exprs(item.clone(), source_indices.clone()),
+        v1_item_field_type_exprs(item.clone(), source_indices.clone(), declaring_module),
         source_indices.clone(),
     )
 }
@@ -2196,7 +2206,7 @@ pub fn v1_field_type_expr_ord_propagated_for_param(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     match (*crate::v1_compiler_infer_emit_info::resolve_type_decl_reference(
-        type_decl_items,
+        type_decl_items.clone(),
         type_expr.clone(),
         source_indices.clone(),
     ))
@@ -2205,11 +2215,20 @@ pub fn v1_field_type_expr_ord_propagated_for_param(
         TypeDeclResolution::TypeDeclNotDeclared => false,
         TypeDeclResolution::TypeDeclKernelSpellingUndecided { leaf: _, .. } => false,
         TypeDeclResolution::TypeDeclLeafAmbiguous { leaf: _, .. } => false,
-        TypeDeclResolution::TypeDeclResolved { decl, .. } => v1_ord_propagated_zip_loop(
+        TypeDeclResolution::TypeDeclResolved { identity, decl, .. } => v1_ord_propagated_zip_loop(
             param_name,
             decl.params.clone(),
             type_expr.children.clone(),
-            v1_item_own_set_affected_param_names(decl.clone(), source_indices.clone()),
+            v1_item_own_set_affected_param_names(
+                decl.clone(),
+                source_indices.clone(),
+                crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
+                    type_decl_items.clone(),
+                    identity.clone(),
+                    decl.clone(),
+                    source_indices.clone(),
+                ),
+            ),
             source_indices.clone(),
         ),
     }
@@ -3885,6 +3904,7 @@ pub fn v1_type_expr_wf_needs_clone_param(
 pub fn v1_item_alias_hop_type_exprs(
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    declaring_module: String,
 ) -> Rc<Vec<Rc<Node>>> {
     if crate::v1_compiler_emit_core_support::is_type_alias_item(
         item.clone(),
@@ -3898,7 +3918,7 @@ pub fn v1_item_alias_hop_type_exprs(
                     item.clone(),
                     dag_name,
                     RenderTarget::Rust,
-                    "".to_string(),
+                    declaring_module,
                 ),
             ) {
                 Some(_) => Rc::new(vec![]),
@@ -3917,6 +3937,7 @@ pub fn v1_item_alias_hop_type_exprs(
 pub fn v1_item_field_type_exprs(
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    declaring_module: String,
 ) -> Rc<Vec<Rc<Node>>> {
     if crate::v1_compiler_infer_types::is_coproduct_type(item.clone()) {
         Rc::new({
@@ -3947,7 +3968,7 @@ pub fn v1_item_field_type_exprs(
                 __result
             })
         } else {
-            v1_item_alias_hop_type_exprs(item.clone(), source_indices)
+            v1_item_alias_hop_type_exprs(item.clone(), source_indices, declaring_module)
         }
     }
 }
@@ -3996,10 +4017,11 @@ pub fn v1_item_param_wf_needs_clone(
     bounds: Rc<HashMap<String, Rc<BTreeSet<String>>>>,
     type_decl_items: Rc<TypeDeclIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    declaring_module: String,
 ) -> bool {
     {
         let mut __found = false;
-        for te in v1_item_field_type_exprs(item, source_indices.clone())
+        for te in v1_item_field_type_exprs(item, source_indices.clone(), declaring_module)
             .iter()
             .cloned()
         {
@@ -4144,11 +4166,12 @@ pub fn v1_item_clone_undecided_head(
     item: Rc<Node>,
     type_decl_items: Rc<TypeDeclIndex>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    declaring_module: String,
 ) -> String {
     {
         let item_generic_params =
             v1_item_generic_param_name_set(item.clone(), source_indices.clone());
-        v1_item_field_type_exprs(item.clone(), source_indices.clone())
+        v1_item_field_type_exprs(item.clone(), source_indices.clone(), declaring_module)
             .iter()
             .cloned()
             .fold("".to_string(), |acc: String, te: Rc<Node>| {
@@ -4215,6 +4238,12 @@ pub fn v1_clone_bound_round_for_item(
                 acc.bounds.clone(),
                 type_decl_items.clone(),
                 source_indices.clone(),
+                crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
+                    type_decl_items.clone(),
+                    type_name.clone(),
+                    item.clone(),
+                    source_indices.clone(),
+                ),
             ) {
                 v1_clone_bound_round_add(acc.clone(), type_name.clone(), param_name.clone())
             } else {
@@ -4229,12 +4258,14 @@ pub fn v1_clone_bound_seed_for_item(
     type_name: String,
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    declaring_module: String,
 ) -> Rc<CloneBoundRound> {
     if crate::v1_compiler_infer_types::is_coproduct_type(item.clone()) {
         round
     } else {
         {
-            let field_type_exprs = v1_item_field_type_exprs(item.clone(), source_indices.clone());
+            let field_type_exprs =
+                v1_item_field_type_exprs(item.clone(), source_indices.clone(), declaring_module);
             item.params.clone().iter().cloned().fold(
                 round,
                 |acc: Rc<CloneBoundRound>, p: Rc<Node>| {
@@ -4358,6 +4389,12 @@ pub fn v1_clone_bounded_type_params(
                     type_name.clone(),
                     item.clone(),
                     source_indices.clone(),
+                    crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
+                        type_decl_items.clone(),
+                        type_name.clone(),
+                        item.clone(),
+                        source_indices.clone(),
+                    ),
                 ),
                 std::option::Option::None => acc.clone(),
             },
@@ -4386,9 +4423,11 @@ pub fn v1_clone_impl_seed_for_item(
     type_name: String,
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    declaring_module: String,
 ) -> Rc<CloneBoundRound> {
     {
-        let field_type_exprs = v1_item_field_type_exprs(item.clone(), source_indices.clone());
+        let field_type_exprs =
+            v1_item_field_type_exprs(item.clone(), source_indices.clone(), declaring_module);
         item.params.clone().iter().cloned().fold(
             round.clone(),
             |acc: Rc<CloneBoundRound>, p: Rc<Node>| {
@@ -4428,6 +4467,12 @@ pub fn v1_clone_impl_required_type_params(
                     type_name.clone(),
                     item.clone(),
                     source_indices.clone(),
+                    crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
+                        type_decl_items.clone(),
+                        type_name.clone(),
+                        item.clone(),
+                        source_indices.clone(),
+                    ),
                 ),
                 std::option::Option::None => acc.clone(),
             },
@@ -4514,10 +4559,13 @@ pub fn v1_item_wf_propagated_clone_bounded_param_names(
 ) -> Rc<Vec<String>> {
     Rc::new({
         let mut __result = Vec::new();
-        for g in
-            v1_item_clone_bounded_param_names(item_identity, generic_param_names, bounds.clone())
-                .iter()
-                .cloned()
+        for g in v1_item_clone_bounded_param_names(
+            item_identity.clone(),
+            generic_param_names,
+            bounds.clone(),
+        )
+        .iter()
+        .cloned()
         {
             if v1_item_param_wf_needs_clone(
                 g.clone(),
@@ -4525,6 +4573,12 @@ pub fn v1_item_wf_propagated_clone_bounded_param_names(
                 bounds.clone(),
                 type_decl_items.clone(),
                 source_indices.clone(),
+                crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
+                    type_decl_items.clone(),
+                    item_identity.clone(),
+                    item.clone(),
+                    source_indices.clone(),
+                ),
             ) {
                 __result.push(g);
             }
@@ -4601,13 +4655,15 @@ pub fn v1_map_key_bound_seed_for_item(
     type_name: String,
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    declaring_module: String,
 ) -> Rc<CloneBoundRound> {
     {
         let names = Rc::new({
             let mut __result = Vec::new();
-            for te in v1_item_field_type_exprs(item.clone(), source_indices.clone())
-                .iter()
-                .cloned()
+            for te in
+                v1_item_field_type_exprs(item.clone(), source_indices.clone(), declaring_module)
+                    .iter()
+                    .cloned()
             {
                 __result.extend(
                     (*v1_map_key_nested_names_in_type_expr(te.clone(), source_indices.clone()))
@@ -4661,6 +4717,12 @@ pub fn v1_map_key_bounded_type_params(
                     type_name.clone(),
                     item.clone(),
                     source_indices.clone(),
+                    crate::v1_compiler_infer_emit_info::type_decl_declaring_module(
+                        type_decl_items.clone(),
+                        type_name.clone(),
+                        item.clone(),
+                        source_indices.clone(),
+                    ),
                 ),
                 std::option::Option::None => acc.clone(),
             },
