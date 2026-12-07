@@ -1,0 +1,512 @@
+module v2.compiler.occurrence_transport_assembly
+
+// THE V2-SIDE OCCURRENCE TRANSPORT ASSEMBLY (roadmap node namespace-reference-derived-closure,
+// ad hoc node [adhoc->occurrence-transport-producer], manager-signed slice 1).
+//
+// This module PROJECTS an OccurrenceTransport from what the ORDINARY V2 COMPILE ROUTE ALREADY MINTS.
+// Occurrence identities are minted DURING PARSE -- v2.compiler.parse.parse_module_prepared_seeded is
+// seeded and records parse facts per occurrence id (v2.compiler.parse.parse_fact_log_push) whose spans
+// ride out as the artifact's SpanIndex (v2.compiler.parse.parse_artifact_span_index) -- and allocated
+// inside normalize (v2.compiler.normalize.normalize_with -> allocate_pending_occurrences). NOTHING HERE
+// MINTS AN ID: every row answers for an authored occurrence through the ONE keying rule,
+// std.occurrence_identity.authored_occurrence_of, and synthesized nodes (OccurrenceSynthetic) carry no
+// authored answer. Manager condition 3 makes their absence LOUD: a DeclaresAt edge, a declaration
+// ancestor, or a collector reference site with no authored occurrence -- or with no recorded source
+// extent -- is a TYPED REFUSAL of the whole assembly, never a dropped row
+// (gunbc.design_argument::single_authority; gunbc.design_argument::fail_closed).
+//
+// NO SECOND BUILDER: this file assembles the plain data rows of std.occurrence_identity.OccurrenceTransport
+// and hands validation to the EXISTING authorities std.occurrence_identity.occurrence_transport_index_build
+// and std.occurrence_identity.occurrence_transport_validate (reached through
+// std.occurrence_binding_resolve.resolve_reference_occurrence_binding). A same-occurrence role clash is
+// refused THERE (WrongOccurrenceRole), not filtered here.
+//
+// NO SECOND CLASSIFIER: declaration categories come from the single authority
+// v2.std.symbol_index.symbol_index_candidate_category (which delegates to
+// v2.std.symbol_index.type_decl_member_occurrence_category); this file never maps a node shape to a
+// category itself. Reference categories: no .dag authority decides the reference-side category (the one
+// arbiter of admissibility, std.occurrence_identity.occurrence_category_binding_verdict, legislates which
+// reference categories EXIST, and the supplied-candidates path of
+// std.occurrence_binding_resolve.resolve_reference_occurrence_binding_validated does not branch on the
+// reference row's category). RULE R-REF-CAT-1 is therefore the one new rule in this file, named as such:
+// a collected reference site is projected as std.occurrence_identity.LexicalValueOccurrence -- the
+// reference arm of occurrence_category_binding_verdict that admits value, callable and constructor
+// declarations -- until an index-backed consumer needs finer reference kinds, which must come through an
+// AUTHORITY, not by widening this rule.
+//
+// The v1 walker (src/v1/gunbc/occurrence_binding_parser_walk.dag) was consulted for ROW SHAPE ONLY, per
+// the manager's ruling; the scheme here is the .dag model's own (std.occurrence_identity laws, incl.
+// occurrence_identity_acceptance_law_rebuilt_reference). The native sidecar stays a differential oracle.
+//
+// The module root's own occurrence is deliberately NOT projected: the transport describes authored names
+// INSIDE the module; the module's own identity row belongs to the population (pool/index), not the file.
+//
+// NO IMPORT LINES (series rule gunbc.plans.names_without_imports): every name by full path.
+
+type OccurrenceAssemblyRefusal
+  = MissingAuthoredOccurrence { role: String, path: String }
+  | MissingSourceExtent { occurrence_value: Int, role: String }
+  | UnknownReferencePosition { spelling: String }
+  | CollectorUnreadableRoot { count: Int }
+
+type OccurrenceAssembly
+  = Assembled {
+      transport: std.occurrence_identity.OccurrenceTransport
+      rows_walked: Int
+      rows_projected: Int
+    }
+  | Refused { refusals: List<OccurrenceAssemblyRefusal> }
+
+// A pre-split row: declarations and references share the shape and split at the end, so a role clash
+// reaches the existing validate instead of being filtered here.
+type AssemblyRow {
+  occurrence: std.occurrence_identity.OccurrenceId
+  containment: std.occurrence_identity.OccurrenceContainmentPath
+  category: std.occurrence_identity.OccurrenceCategory
+  diagnostic_span: std.types.SourceSpan
+  authored_name: String
+  is_declaration: Bool
+}
+
+type AssemblyWalk
+  = WalkRows { rows: List<AssemblyRow> }
+  | WalkRefused { refusals: List<OccurrenceAssemblyRefusal> }
+
+// THE ENTRY. tree: ScopedNormalizedTree.tree from v2.compiler.normalize.normalize_scoped over THIS
+// source; spans: the same source's parse-artifact SpanIndex; index: the production SymbolIndex of the
+// population the pool built; module_qn: this source's own dotted module name -- the root of every
+// candidate path built below.
+fn assemble_occurrence_transport(
+  tree: v2.compiler.normalized_tree.NormalizedTree,
+  spans: v2.std.provenance.SpanIndex,
+  index: v2.std.symbol_index.SymbolIndex,
+  module_qn: v2.std.qualified_name.QualifiedName
+) -> OccurrenceAssembly {
+  // The SCOPED collector: each site carries the occurrence of the node the mention was read at ("the
+  // identity a consumer joins to its own tree's node"), so a row keys to the mention's own authored
+  // node rather than to a label path that a duplicated authored label could make ambiguous.
+  let collection =
+    v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(
+      root: tree.root,
+      imported: []
+    )
+  let unreadable_count = count_unreadable(roots: collection.unreadable_roots)
+  match walk_declarations(
+    node: tree.root,
+    path: module_qn,
+    ancestors: [],
+    spans: spans,
+    index: index
+  ) {
+    v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } => v2.compiler.occurrence_transport_assembly.Refused { refusals: r }
+    v2.compiler.occurrence_transport_assembly.WalkRows { rows: drows } =>
+      if unreadable_count == 0 {
+          match walk_references(sites: collection.sites, root: tree.root, spans: spans) {
+            v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } => v2.compiler.occurrence_transport_assembly.Refused { refusals: r }
+            v2.compiler.occurrence_transport_assembly.WalkRows { rows: rrows } =>
+              // One row per authored occurrence identity. normalize rewrites PRESERVE identity
+              // (rebuilt-reference-identity-preservation), so a rewrite clone shares its source token's
+              // id; occurrence_identity_transport_row_laws (DuplicateAuthoredOccurrenceIdentity) admits
+              // one row per id. First row wins, declarations before references, so a clone of a declared
+              // token projects as its declaration and a re-used annotation token never double-counts.
+              // rows_walked vs rows_projected makes every dropped clone visible, never silent.
+              let kept = dedup_rows(rows: concat(drows, rrows))
+              v2.compiler.occurrence_transport_assembly.Assembled {
+                rows_walked: count(concat(drows, rrows)),
+                rows_projected: count(kept),
+                transport: std.occurrence_identity.OccurrenceTransport {
+                  index: std.occurrence_identity.OccurrenceIndex {
+                    entries: map(
+                      xs: kept,
+                      f: fn(row) {
+                        std.occurrence_identity.OccurrenceIndexEntry {
+                          projection: std.occurrence_identity.OccurrenceProjection {
+                            occurrence: row.occurrence,
+                            authored_name: row.authored_name,
+                            diagnostic_span: row.diagnostic_span
+                          },
+                          containment: row.containment
+                        }
+                      }
+                    )
+                  },
+                  declarations: map(
+                    xs: keep_is(rows: kept, want: true),
+                    f: fn(row) {
+                      std.occurrence_identity.DeclarationOccurrence {
+                        occurrence: row.occurrence,
+                        containment: row.containment,
+                        category: row.category,
+                        diagnostic_span: row.diagnostic_span
+                      }
+                    }
+                  ),
+                  references: map(
+                    xs: keep_is(rows: kept, want: false),
+                    f: fn(row) {
+                      std.occurrence_identity.ReferenceOccurrence {
+                        occurrence: row.occurrence,
+                        containment: row.containment,
+                        category: row.category,
+                        diagnostic_span: row.diagnostic_span
+                      }
+                    }
+                  )
+                }
+              }
+          }
+      } else {
+        v2.compiler.occurrence_transport_assembly.Refused {
+          refusals: [v2.compiler.occurrence_transport_assembly.CollectorUnreadableRoot { count: unreadable_count }]
+        }
+      }
+  }
+}
+
+fn count_unreadable(roots: List<v2.compiler.reference_site_collector.UnreadableModuleRoot>) -> Int {
+  fold(roots, init: 0, f: fn(n, _r) { n + 1 })
+}
+
+// --- declaration walk ---------------------------------------------------------------------------
+
+// Descends every child edge. A DeclaresAt edge contributes a row AND extends the containment chain for
+// its subtree; a NotADeclaration edge recurses without extending it (lowering-built shapes stay visible).
+// The candidate path for the single category authority is module_qn ++ the Authored labels on the way,
+// including the declaration's own label -- the path the production index was filled under.
+fn walk_declarations(
+  node: v2.std.node.Node,
+  path: v2.std.qualified_name.QualifiedName,
+  ancestors: List<std.occurrence_identity.OccurrenceId>,
+  spans: v2.std.provenance.SpanIndex,
+  index: v2.std.symbol_index.SymbolIndex
+) -> AssemblyWalk {
+  fold(
+    node.children,
+    init: v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] },
+    f: fn(acc, edge) {
+      match acc {
+        v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } => v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r }
+        v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows } =>
+          match edge.declaration {
+            v2.std.node.DeclaresAt { occurrence: ident } =>
+              match std.occurrence_identity.authored_occurrence_of(identity: ident) {
+                std.optional.Absent => v2.compiler.occurrence_transport_assembly.WalkRefused {
+                  refusals: [v2.compiler.occurrence_transport_assembly.MissingAuthoredOccurrence {
+                    role: "declaration",
+                    path: v2.std.qualified_name.qualified_name_to_dotted_string(qn: path)
+                  }]
+                }
+                std.optional.Present { value: occ } =>
+                  match span_of(spans: spans, id: occ, role: "declaration") {
+                    std.optional.Absent => v2.compiler.occurrence_transport_assembly.WalkRefused {
+                      refusals: [v2.compiler.occurrence_transport_assembly.MissingSourceExtent {
+                        occurrence_value: occ.value,
+                        role: "declaration"
+                      }]
+                    }
+                    std.optional.Present { value: span } =>
+                      match walk_declarations(
+                        node: edge.target,
+                        path: qn_push(path: path, edge_label: edge.label),
+                        ancestors: concat(ancestors, [occ]),
+                        spans: spans,
+                        index: index
+                      ) {
+                        v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } => v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r }
+                        v2.compiler.occurrence_transport_assembly.WalkRows { rows: sub } =>
+                          v2.compiler.occurrence_transport_assembly.WalkRows {
+                            rows: concat(
+                              concat(rows, sub),
+                              [AssemblyRow {
+                                occurrence: occ,
+                                containment: std.occurrence_identity.OccurrenceContainmentPath {
+                                  ancestors: ancestors,
+                                  terminal: occ
+                                },
+                                category: v2.std.symbol_index.symbol_index_candidate_category(
+                                  index: index,
+                                  candidate: v2.std.symbol_index.LexicalBindingCandidate {
+                                    path: qn_push(path: path, edge_label: edge.label),
+                                    node: edge.target
+                                  }
+                                ),
+                                diagnostic_span: span,
+                                authored_name: label_name(label: edge.label),
+                                is_declaration: true
+                              }]
+                            )
+                          }
+                      }
+                  }
+              }
+            v2.std.node.NotADeclaration =>
+              match walk_declarations(
+                node: edge.target,
+                path: qn_push(path: path, edge_label: edge.label),
+                ancestors: ancestors,
+                spans: spans,
+                index: index
+              ) {
+                v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } => v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r }
+                v2.compiler.occurrence_transport_assembly.WalkRows { rows: sub } => v2.compiler.occurrence_transport_assembly.WalkRows { rows: concat(rows, sub) }
+              }
+          }
+      }
+    }
+  )
+}
+
+// --- reference walk -----------------------------------------------------------------------------
+
+// Sites come from the single collector authority (v2.compiler.reference_site_collector), positions
+// resolved against the same tree the sites were collected from. Each position step descends by edge
+// label; declaration ancestors extend the containment chain (and REFUSE, fail-closed, if unauthored);
+// the terminal node's authored occurrence is the reference occurrence.
+fn walk_references(
+  sites: List<v2.compiler.reference_site_collector.ScopedReferenceSite>,
+  root: v2.std.node.Node,
+  spans: v2.std.provenance.SpanIndex
+) -> AssemblyWalk {
+  fold(
+    sites,
+    init: v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] },
+    f: fn(acc, scoped) {
+      match acc {
+        v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } => v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r }
+        v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows } =>
+          match reference_row_for_site(scoped: scoped, root: root, spans: spans) {
+            v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } => v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r }
+            v2.compiler.occurrence_transport_assembly.WalkRows { rows: one } => v2.compiler.occurrence_transport_assembly.WalkRows { rows: concat(rows, one) }
+          }
+      }
+    }
+  )
+}
+
+// THE ROW FOR ONE COLLECTED MENTION. The site's own occurrence is the key: the tree is searched for
+// the node that BEARS it (the identity laws make one authored occurrence answer for one node), and the
+// containment chain is the DeclaresAt occurrences along that path. A mention no node of this tree
+// bears is a typed refusal (UnknownReferencePosition), never a row minted from the path alone
+// (gunbc.design_argument::fail_closed) -- a mislocated mention is a fabricated plausible answer.
+fn reference_row_for_site(
+  scoped: v2.compiler.reference_site_collector.ScopedReferenceSite,
+  root: v2.std.node.Node,
+  spans: v2.std.provenance.SpanIndex
+) -> AssemblyWalk {
+  let spelling =
+    v2.std.qualified_name.qualified_name_to_dotted_string(qn: scoped.site.spelling)
+  match std.occurrence_identity.authored_occurrence_of(identity: scoped.occurrence) {
+    std.optional.Absent => v2.compiler.occurrence_transport_assembly.WalkRefused {
+      refusals: [v2.compiler.occurrence_transport_assembly.MissingAuthoredOccurrence {
+        role: "reference",
+        path: spelling
+      }]
+    }
+    std.optional.Present { value: occ } =>
+      match locate_bearer(node: root, bearer: scoped.occurrence, ancestors: []) {
+        v2.compiler.occurrence_transport_assembly.LocateRefused { refusal: refusal } =>
+          v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: [refusal] }
+        v2.compiler.occurrence_transport_assembly.NotFound => v2.compiler.occurrence_transport_assembly.WalkRefused {
+          refusals: [v2.compiler.occurrence_transport_assembly.UnknownReferencePosition { spelling: spelling }]
+        }
+        v2.compiler.occurrence_transport_assembly.Found { ancestors: ancestors } =>
+          match span_of(spans: spans, id: occ, role: "reference") {
+            std.optional.Absent => v2.compiler.occurrence_transport_assembly.WalkRefused {
+              refusals: [v2.compiler.occurrence_transport_assembly.MissingSourceExtent {
+                occurrence_value: occ.value,
+                role: "reference"
+              }]
+            }
+            std.optional.Present { value: span } => v2.compiler.occurrence_transport_assembly.WalkRows {
+              rows: [AssemblyRow {
+                occurrence: occ,
+                containment: std.occurrence_identity.OccurrenceContainmentPath {
+                  ancestors: ancestors,
+                  terminal: occ
+                },
+                // RULE R-REF-CAT-1 (named in the header): the reference arm of
+                // occurrence_category_binding_verdict that admits value, callable and constructor
+                // declarations; the supplied-candidates resolve path does not branch on it.
+                category: std.occurrence_identity.LexicalValueOccurrence,
+                diagnostic_span: span,
+                authored_name: spelling,
+                is_declaration: false
+              }]
+            }
+          }
+      }
+  }
+}
+
+type LocateResult
+  = Found { ancestors: List<std.occurrence_identity.OccurrenceId> }
+  | NotFound
+  | LocateRefused { refusal: OccurrenceAssemblyRefusal }
+
+// The bearer search descends EVERY edge, extending the chain at each authored DeclaresAt. A synthetic
+// DeclaresAt on the path does not refuse the SEARCH -- it refuses only if the bearer lives under it
+// (condition 3: the defect is real only where the mention's own ancestry carries it).
+fn locate_bearer(
+  node: v2.std.node.Node,
+  bearer: std.occurrence_identity.NodeOccurrenceIdentity,
+  ancestors: List<std.occurrence_identity.OccurrenceId>
+) -> LocateResult {
+  if node.occurrence_id == bearer {
+    v2.compiler.occurrence_transport_assembly.Found { ancestors: ancestors }
+  } else {
+    fold(
+      node.children,
+      init: v2.compiler.occurrence_transport_assembly.NotFound,
+      f: fn(acc, edge) {
+        match acc {
+          v2.compiler.occurrence_transport_assembly.Found { ancestors: _ } => acc
+          v2.compiler.occurrence_transport_assembly.LocateRefused { refusal: _ } => acc
+          v2.compiler.occurrence_transport_assembly.NotFound =>
+            match edge.declaration {
+              v2.std.node.DeclaresAt { occurrence: ident } =>
+                match std.occurrence_identity.authored_occurrence_of(identity: ident) {
+                  std.optional.Present { value: occ } =>
+                    enter_bearer(
+                      edge: edge,
+                      bearer: bearer,
+                      ancestors: concat(ancestors, [occ])
+                    )
+                  std.optional.Absent =>
+                    match enter_bearer(edge: edge, bearer: bearer, ancestors: ancestors) {
+                      v2.compiler.occurrence_transport_assembly.Found { ancestors: _ } => v2.compiler.occurrence_transport_assembly.LocateRefused {
+                        refusal: v2.compiler.occurrence_transport_assembly.MissingAuthoredOccurrence {
+                          role: "reference-ancestor",
+                          path: label_name(label: edge.label)
+                        }
+                      }
+                      other => other
+                    }
+                }
+              v2.std.node.NotADeclaration =>
+                enter_bearer(edge: edge, bearer: bearer, ancestors: ancestors)
+            }
+        }
+      }
+    )
+  }
+}
+
+fn enter_bearer(
+  edge: v2.std.node.Edge,
+  bearer: std.occurrence_identity.NodeOccurrenceIdentity,
+  ancestors: List<std.occurrence_identity.OccurrenceId>
+) -> LocateResult {
+  locate_bearer(node: edge.target, bearer: bearer, ancestors: ancestors)
+}
+
+// --- shared helpers ------------------------------------------------------------------------------
+
+// The three-valued source extent, fail-closed: only a recorded Textual ByteRange answers. WholeFile or
+// a non-textual locus on an authored name means the route did not record THIS occurrence's range -- the
+// caller turns Absent into a typed MissingSourceExtent refusal (manager condition 3), never a skip.
+fn span_of(
+  spans: v2.std.provenance.SpanIndex,
+  id: std.occurrence_identity.OccurrenceId,
+  role: String
+) -> std.optional.Optional<std.types.SourceSpan> {
+  match v2.std.provenance.span_index_extent(index: spans, id: id) {
+    std.optional.Present { value: recorded } =>
+      match recorded {
+        v2.std.provenance.SourceExtentKnown { locus: locus } =>
+          match locus {
+            v2.std.diagnostic.Textual { file: file, extent: extent } =>
+              match extent {
+                v2.std.diagnostic.ByteRange { start: start, end: end } =>
+                  std.optional.Present {
+                    value: std.types.SourceSpan {
+                      file: v2.std.node.symbol_lexeme(sym: file) as std.types.FilePath,
+                      start: start,
+                      end: end
+                    }
+                  }
+                _ => std.optional.Absent
+              }
+            _ => std.optional.Absent
+          }
+        _ => std.optional.Absent
+      }
+    std.optional.Absent => std.optional.Absent
+  }
+}
+
+fn label_name(label: v2.std.node.EdgeLabel) -> String {
+  match label {
+    v2.std.node.Authored { name: name } => v2.std.node.symbol_lexeme(sym: name)
+    _ => ""
+  }
+}
+
+// APPEND, dotted order preserved: QualifiedName is head-first (module, ..., leaf), so the new segment
+// goes to the TAIL -- reverse, cons, reverse. Structural labels contribute no segment.
+fn qn_push(
+  path: v2.std.qualified_name.QualifiedName,
+  edge_label: v2.std.node.EdgeLabel
+) -> v2.std.qualified_name.QualifiedName {
+  match edge_label {
+    v2.std.node.Authored { name: name } =>
+      std.algebra.list_reverse(
+        xs: std.algebra.Cons { head: name, tail: std.algebra.list_reverse(xs: path) }
+      )
+    _ => path
+  }
+}
+
+fn dedup_rows(rows: List<AssemblyRow>) -> List<AssemblyRow> {
+  first_wins(
+    kept: first_wins(kept: [], rows: keep_is(rows: rows, want: true)),
+    rows: keep_is(rows: rows, want: false)
+  )
+}
+
+fn first_wins(
+  kept: List<AssemblyRow>,
+  rows: List<AssemblyRow>
+) -> List<AssemblyRow> {
+  fold(
+    rows,
+    init: kept,
+    f: fn(acc, row) {
+      if has_occurrence(rows: acc, value: row.occurrence.value) {
+        acc
+      } else {
+        concat(acc, [row])
+      }
+    }
+  )
+}
+
+fn has_occurrence(rows: List<AssemblyRow>, value: Int) -> Bool {
+  fold(
+    rows,
+    init: false,
+    f: fn(acc, row) {
+      if acc {
+        true
+      } else {
+        row.occurrence.value == value
+      }
+    }
+  )
+}
+
+fn keep_is(
+  rows: List<AssemblyRow>,
+  want: Bool
+) -> List<AssemblyRow> {
+  fold(
+    rows,
+    init: [],
+    f: fn(acc, row) {
+      if row.is_declaration == want {
+        concat(acc, [row])
+      } else {
+        acc
+      }
+    }
+  )
+}
