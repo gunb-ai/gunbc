@@ -91,8 +91,9 @@ fn guest_layer_input_matches_pin(artifact_path: String, artifact: GuestBaseArtif
 //
 // THE IMAGE A DEDICATED-KERNEL BUILD BOOTS: the layer alone, with no job state. The compute VM boots it with
 // init=/bin/sh over its command drive (gunbc.compute.vm vm_boot_args), read-only, so nothing in it runs but the
-// command. It is BUILT ON THE SERVING HOST from pinned inputs (gunbc.compute.remote_build_serving_converge), never
-// downloaded from a CI run: every input is pinned upstream, so the host needs no artifact store and no GitHub run.
+// command. It is BUILT ON THE HOST from pinned inputs, never downloaded from a CI run (its builder was the old
+// route's serving converge, deleted 2026-12-06; the next builder is the restoration trigger of
+// gunbc.rung_drop.dedicated_kernel_dependency_build_on_the_shared_os): every input is pinned upstream, so the host needs no artifact store and no GitHub run.
 fn toolchain_guest_tree_commands(root: String, tree: String, rust_dist_dir: String, toolchain: List<ArgvCommand>) -> List<ArgvCommand> {
   toolchain_layer_install_commands(root: root, tree: tree, rust_dist_dir: rust_dist_dir, toolchain: toolchain)
     + toolchain_layer_check_commands(tree: tree)
@@ -168,8 +169,12 @@ fn toolchain_guest_recipe() -> ToolchainGuestRecipe {
   }
 }
 
-// THE BUILD'S ENTRY, as the converge invokes it on the host with `gunbc run` (gunbc.cli_invoke): this module and the
+// THE BUILD'S ENTRY, as a builder invokes it on the host with `gunbc run` (gunbc.cli_invoke): this module and the
 // function below, read from the host's own checkout so the host computes the recipe from the same source.
+// DECLARED FRONTIER since 2026-12-06: the invoker (the old route's serving converge) left with that route; the named
+// next consumer is the toolchain guest builder that discharges the restoration trigger of
+// gunbc.rung_drop.dedicated_kernel_dependency_build_on_the_shared_os (roadmap node
+// dedicated-kernel-dependency-build-in-the-vm).
 data toolchain_guest_build_entry: String = "dag/gunbc/compute/toolchain_guest_image.dag"
 data toolchain_guest_build_function: String = "toolchain_guest_image_build_wet"
 data toolchain_guest_build_root_argument: String = "root"

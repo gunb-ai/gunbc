@@ -5,17 +5,27 @@ import std.optional { Present, Absent }
 import std.algebra { skip }
 import std.retry_law { RetryHintNone }
 import product.host_identity { HostIdentity }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_null_sha1_object_id, git_object_id_eq }
+import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_null_sha1_object_id }
 import product.fabric.work { isolation_material }
 import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DefaultDenyEgress }
-import gunbc.compute.work_request { WorkOperation, RunClaims, CompileEntry, BuildGunbcBinaries }
 import gunbc.roadmap.roadmap_dashboard_instance { srv1_lab_dashboard_instance }
 import gunbc.compute.remote_build_serving_identity {
   RemoteBuildHostRow, remote_build_serving_instance,
 }
-import gunbc.compute.remote_build {
-  RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteBuildSourceRef, remote_build_source_ref, remote_build_source_ref_name, RemoteBuildRequest, RemoteBuildWork, remote_build_request_work, RemoteBuildRunSnapshot, SourceOverSshBundle, SourceThroughGithubRef, remote_build_source_handler, RemoteBuildSourceDelivery, DeliverSourceBundle, DeliverHeldSnapshot, DeliverGithubRef, RequestDeliveryUnknown, RequestIsolationUnknown, remote_build_request_words, remote_build_isolation_of_word, remote_build_isolation_word, remote_build_dedicated_kernel_isolation, remote_build_execution_requirements_isolated, RemoteBuildHeldSnapshot, RemoteBuildHeldReading, HeldSnapshotsRead, HeldSnapshotsUnreadable, remote_build_held_snapshots_of_body, remote_build_execution_requirements, remote_build_request_text, remote_build_decode_request, RemoteBuildRequestDecode, RemoteBuildWorkDecoded, RemoteBuildRequestRefused, RemoteBuildRequestRefusal, RequestNotThisProtocol, RequestWordNotPortable, RequestTooShort, RequestCommitNotAnObjectId, RequestSourceRefInvalid, RequestOperationUnknown, RequestEntryOutsideCorpus, RequestCompileTakesOneEntry, RequestClaimsNameNoFunction, remote_build_work_operation, RemoteBuildSourceAdmission, RemoteBuildSourceMatches, RemoteBuildSourceMoved, remote_build_admit_fetched_source, RemoteBuildHostStanding, RemoteBuildHostAdmitted, RemoteBuildHostWithoutStore, remote_build_host_standing, RemoteBuildCandidate, remote_build_candidates, RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostCapacityFull, HostUnreachable, HostRefusedRequest, RemoteBuildAttempt, RemoteBuildStep, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step,
+import gunbc.compute.remote_build { RemoteBuildSourceRef, RemoteBuildRequestDecode, RemoteBuildSourceAdmission, RemoteBuildHostStanding, RemoteBuildHostAnswer, HostServed, RemoteBuildStep,
+  RemoteBuildOperation, RemoteCompileEntry, remote_build_source_ref, remote_build_source_ref_name,
+  RemoteBuildRequest, RemoteBuildWork, remote_build_request_work, RemoteBuildRunSnapshot, RequestDeliveryUnknown,
+  RequestIsolationUnknown, remote_build_request_words, remote_build_isolation_of_word, remote_build_isolation_word,
+  remote_build_shared_os_isolation, remote_build_execution_requirements, remote_build_request_text,
+  remote_build_decode_request, RemoteBuildWorkDecoded, RemoteBuildRequestRefused, RemoteBuildRequestRefusal,
+  RequestNotThisProtocol, RequestWordNotPortable, RequestTooShort, RequestCommitNotAnObjectId,
+  RequestSourceRefInvalid, RequestOperationUnknown, RequestEntryOutsideCorpus, RequestCompileTakesOneEntry,
+  RemoteBuildSourceMatches, RemoteBuildSourceMoved, remote_build_admit_fetched_source, RemoteBuildHostAdmitted,
+  RemoteBuildHostWithoutStore, remote_build_host_standing, RemoteBuildCandidate, remote_build_candidates,
+  HostWorkFailed, HostCapacityFull, HostUnreachable, HostRefusedRequest, RemoteBuildAttempt, RemoteBuildTryHost,
+  RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step,
 }
+import gunbc.compute.work_request { WorkOperation }
 
 // HERMETIC CONTROLS for the remote-build contract (gunbc.compute.remote_build). They establish the
 // wire codec, the source admission, the roster's store rule and the host order. They do NOT establish
@@ -38,7 +48,7 @@ fn w_request(op: RemoteBuildOperation) -> RemoteBuildRequest? {
   match remote_build_source_ref(id: "clever-raven-401.1") {
     Present { value: source } => Present { value: RemoteBuildRequest {
       snapshot: RemoteBuildRunSnapshot { worktree_commit: w_commit(), tree: w_other_commit(), parentless: w_other_commit() },
-      source: source, handler: SourceOverSshBundle, operation: op, requirements: remote_build_execution_requirements(architecture: none),
+      source: source, operation: op, requirements: remote_build_execution_requirements(architecture: none),
     } }
     Absent => none
   }
@@ -53,10 +63,9 @@ fn w_other_commit() -> GitObjectId {
 
 // ONE LEG'S WORK: the request projected onto the commit and delivery that leg names.
 fn w_work(req: RemoteBuildRequest) -> RemoteBuildWork {
-  remote_build_request_work(r: req, commit: w_commit(), delivery: DeliverSourceBundle)
+  remote_build_request_work(r: req, commit: w_commit())
 }
 
-data w_claims_op: RemoteBuildOperation = RemoteRunClaims { entry: "dag/test/claim/compute/remote_build_witness.dag", functions: ["first_claim", "second_claim"] }
 data w_compile_op: RemoteBuildOperation = RemoteCompileEntry { entry: "dag/gunbc/compute/remote_build.dag" }
 
 fn w_refusal_of(text: String) -> RemoteBuildRequestRefusal? {
@@ -68,20 +77,6 @@ fn w_refusal_of(text: String) -> RemoteBuildRequestRefusal? {
 
 // ── the codec ────────────────────────────────────────────────────────────────────────────────────────
 
-test fn a_claims_request_reads_back_as_itself() -> Bool {
-  match w_request(op: w_claims_op) {
-    Absent => false
-    Present { value: req } => {
-      let text = remote_build_request_text(r: w_work(req: req))
-      text == concat("remote-build-v2 ", w_commit_hex, " clever-raven-401.1 bundle shared-os claims dag/test/claim/compute/remote_build_witness.dag first_claim second_claim")
-        && match remote_build_decode_request(text: text) {
-          RemoteBuildRequestRefused { cause: _ } => false
-          RemoteBuildWorkDecoded { work } => remote_build_request_text(r: work) == text
-        }
-    }
-  }
-}
-
 test fn a_compile_request_reads_back_as_itself() -> Bool {
   match w_request(op: w_compile_op) {
     Absent => false
@@ -92,9 +87,6 @@ test fn a_compile_request_reads_back_as_itself() -> Bool {
           remote_build_request_text(r: work) == remote_build_request_text(r: w_work(req: req))
             && match work.operation {
               RemoteCompileEntry { entry } => entry as String == "dag/gunbc/compute/remote_build.dag"
-              RemoteRunClaims { entry: _, functions: _ } => false
-              // A gate request is a different operation; a compile request must not read back as one.
-              RemoteGateSubject { label: _ } => false
             }
       }
   }
@@ -154,13 +146,6 @@ test fn another_protocol_refuses() -> Bool {
   }
 }
 
-test fn a_claims_request_with_no_function_refuses() -> Bool {
-  match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os claims dag/x.dag")) {
-    Present { value: RequestClaimsNameNoFunction } => true
-    _ => false
-  }
-}
-
 test fn compile_with_extra_words_refuses() -> Bool {
   match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/x.dag dag/y.dag")) {
     Present { value: RequestCompileTakesOneEntry { word_count } } => word_count == 3
@@ -173,6 +158,20 @@ test fn an_unknown_operation_refuses() -> Bool {
     Present { value: RequestOperationUnknown { word } } => word == "build"
     _ => false
   }
+}
+
+// THE CLAIMS AND GATE OPERATIONS LEFT WITH THE OLD ROUTE: a request naming either is an unknown operation, refused
+// by its verb, never read as a compile of its operand (DISCRIMINATING RED: a decode that still knew either verb
+// would decode it).
+test fn the_old_route_claims_and_gate_verbs_refuse_as_unknown() -> Bool {
+  match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os claims dag/x.dag f")) {
+    Present { value: RequestOperationUnknown { word } } => word == "claims"
+    _ => false
+  }
+    && match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os gate //test/claim:all")) {
+      Present { value: RequestOperationUnknown { word } } => word == "gate"
+      _ => false
+    }
 }
 
 test fn a_truncated_request_refuses() -> Bool {
@@ -202,63 +201,29 @@ test fn an_unknown_delivery_word_refuses() -> Bool {
   }
 }
 
-// Every delivery reads back as itself, at the fourth word, with the operation after it.
-fn w_delivery_reads_back(delivery: RemoteBuildSourceDelivery, word: String) -> Bool {
+// The one delivery word reads back as itself, at the fourth word, with the operation after it; the words the
+// old route's deliveries used refuse as unknown rather than reading as the bundle (DISCRIMINATING RED: a decode
+// that ignored the fourth word would admit them).
+test fn the_bundle_delivery_word_reads_back_and_the_old_route_words_refuse() -> Bool {
   match w_request(op: w_compile_op) {
     Absent => false
     Present { value: req } => {
-      let work = remote_build_request_work(r: req, commit: w_commit(), delivery: delivery)
-      match remote_build_request_words(r: work) |> skip(n: 3) |> first { Present { value: w } => w == word  Absent => false }
+      let work = remote_build_request_work(r: req, commit: w_commit())
+      match remote_build_request_words(r: work) |> skip(n: 3) |> first { Present { value: w } => w == "bundle"  Absent => false }
         && match remote_build_decode_request(text: remote_build_request_text(r: work)) {
           RemoteBuildRequestRefused { cause: _ } => false
           RemoteBuildWorkDecoded { work: back } => remote_build_request_text(r: back) == remote_build_request_text(r: work)
         }
     }
   }
-}
-
-test fn each_delivery_word_reads_back_as_itself() -> Bool {
-  w_delivery_reads_back(delivery: DeliverSourceBundle, word: "bundle")
-    && w_delivery_reads_back(delivery: DeliverHeldSnapshot, word: "held")
-    && w_delivery_reads_back(delivery: DeliverGithubRef, word: "github")
-}
-
-// THE DEFAULT HANDLER IS THE BUNDLE, and a handler name nobody declared refuses rather than becoming it.
-test fn the_default_source_handler_is_the_bundle_and_an_unknown_one_refuses() -> Bool {
-  match remote_build_source_handler(text: none) { Present { value: SourceOverSshBundle } => true  _ => false }
-    && match remote_build_source_handler(text: Present { value: "github" }) { Present { value: SourceThroughGithubRef } => true  _ => false }
-    && match remote_build_source_handler(text: Present { value: "r2" }) { Absent => true  Present { value: _ } => false }
-}
-
-// THE READY PROBE'S SNAPSHOT LISTING. Lines read in the host's order; the header line and anything not
-// a snapshot line are not snapshots.
-test fn a_ready_listing_reads_its_snapshots_in_order() -> Bool {
-  match remote_build_held_snapshots_of_body(body: join([
-    "remote-build: the front door is ready on srv4",
-    join(["snapshot ", w_other_commit_hex, " ", w_commit_hex], ""),
-    join(["snapshot ", w_commit_hex, " ", w_other_commit_hex], ""),
-  ], "\n")) {
-    HeldSnapshotsUnreadable { line: _ } => false
-    HeldSnapshotsRead { held } =>
-      count(held) == 2
-        && match held |> first { Present { value: h } => git_object_id_eq(left: h.commit, right: w_other_commit()) && git_object_id_eq(left: h.tree, right: w_commit())  Absent => false }
-  }
-}
-
-test fn an_empty_listing_holds_nothing() -> Bool {
-  match remote_build_held_snapshots_of_body(body: "remote-build: the front door is ready on srv4") {
-    HeldSnapshotsRead { held } => count(held) == 0
-    HeldSnapshotsUnreadable { line: _ } => false
-  }
-}
-
-// A SNAPSHOT LINE THE CLIENT CANNOT READ REFUSES. Skipping it would turn a held snapshot into a full
-// re-send, which is the silent widening a failure arm may not do.
-test fn an_unreadable_snapshot_line_refuses_rather_than_being_skipped() -> Bool {
-  match remote_build_held_snapshots_of_body(body: join(["remote-build: ready", "snapshot not-a-commit tree"], "\n")) {
-    HeldSnapshotsUnreadable { line } => line == "snapshot not-a-commit tree"
-    HeldSnapshotsRead { held: _ } => false
-  }
+    && match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id held shared-os compile dag/x.dag")) {
+      Present { value: RequestDeliveryUnknown { word } } => word == "held"
+      _ => false
+    }
+    && match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id github shared-os compile dag/x.dag")) {
+      Present { value: RequestDeliveryUnknown { word } } => word == "github"
+      _ => false
+    }
 }
 
 // ── the isolation word ──────────────────────────────────────────────────────────────────────────
@@ -270,20 +235,23 @@ fn w_profile_labels(words: String) -> String {
   }
 }
 
-// BOTH WORDS DECODE, each to exactly one product.fabric.isolation profile, and each profile words back as
-// itself through a whole request.
-test fn both_isolation_words_decode_to_their_profiles() -> Bool {
+// THE ONE ISOLATION WORD DECODES to exactly one product.fabric.isolation profile, which words back as itself
+// through a whole request. The dedicated-kernel word left with the old route's dedicated-kernel lane
+// (gunbc.design_ruling remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04):
+// it now refuses as an unknown isolation rather than reading as shared-os (DISCRIMINATING RED: a decode that
+// defaulted the isolation would admit it).
+test fn the_shared_os_word_decodes_and_the_dedicated_kernel_word_refuses() -> Bool {
   w_profile_labels(words: "shared-os") == "isolation:fresh-writable-root"
-    && w_profile_labels(words: "dedicated-kernel") == "isolation:fresh-writable-root,dedicated-kernel"
-    && match remote_build_decode_request(text: concat("remote-build-v2 ", w_commit_hex, " id bundle dedicated-kernel compile dag/x.dag")) {
-      RemoteBuildRequestRefused { cause: _ } => false
-      RemoteBuildWorkDecoded { work } =>
-        isolation_material(profile: work.isolation) as String == "isolation:fresh-writable-root,dedicated-kernel"
-          && remote_build_request_text(r: work) == concat("remote-build-v2 ", w_commit_hex, " id bundle dedicated-kernel compile dag/x.dag")
+    && w_profile_labels(words: "dedicated-kernel") == "ABSENT"
+    && match w_refusal_of(text: concat("remote-build-v2 ", w_commit_hex, " id bundle dedicated-kernel compile dag/x.dag")) {
+      Present { value: RequestIsolationUnknown { word } } => word == "dedicated-kernel"
+      _ => false
     }
     && match remote_build_decode_request(text: concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/x.dag")) {
       RemoteBuildRequestRefused { cause: _ } => false
-      RemoteBuildWorkDecoded { work } => isolation_material(profile: work.isolation) as String == "isolation:fresh-writable-root"
+      RemoteBuildWorkDecoded { work } =>
+        isolation_material(profile: work.isolation) as String == "isolation:fresh-writable-root"
+          && remote_build_request_text(r: work) == concat("remote-build-v2 ", w_commit_hex, " id bundle shared-os compile dag/x.dag")
     }
 }
 
@@ -300,51 +268,13 @@ test fn a_profile_with_no_word_is_not_rounded_to_one() -> Bool {
     Absent => true
     Present { value: _ } => false
   }
-    && match remote_build_isolation_word(profile: remote_build_dedicated_kernel_isolation) {
-      Present { value: w } => w as String == "dedicated-kernel"
+    && match remote_build_isolation_word(profile: remote_build_shared_os_isolation) {
+      Present { value: w } => w as String == "shared-os"
       Absent => false
-    }
-}
-
-// THE PROFILE RIDES INTO THE WORK'S IDENTITY. Two requests that differ only in isolation derive different
-// isolation frames (product.fabric.work isolation_material), so a result produced under one is never the
-// result of the other; and the request's words carry the request's own profile.
-test fn the_isolation_profile_rides_the_requirements_into_identity_and_the_words() -> Bool {
-  let shared = remote_build_execution_requirements(architecture: none)
-  let dedicated = remote_build_execution_requirements_isolated(architecture: none, isolation: remote_build_dedicated_kernel_isolation)
-  isolation_material(profile: shared.isolation) as String != isolation_material(profile: dedicated.isolation) as String
-    && match remote_build_source_ref(id: "iso.1") {
-      Absent => false
-      Present { value: source } => {
-        let req = RemoteBuildRequest {
-          snapshot: RemoteBuildRunSnapshot { worktree_commit: w_commit(), tree: w_commit(), parentless: w_commit() },
-          source: source, handler: SourceOverSshBundle, operation: w_compile_op, requirements: dedicated,
-        }
-        match remote_build_request_words(r: remote_build_request_work(r: req, commit: w_commit(), delivery: DeliverSourceBundle)) |> skip(n: 4) |> first {
-          Present { value: w } => w == "dedicated-kernel"
-          Absent => false
-        }
-      }
     }
 }
 
 // ── what the provider is handed ─────────────────────────────────────────────────────────────────────
-
-test fn a_claims_request_reaches_the_provider_as_the_local_route_sends_it() -> Bool {
-  match remote_build_work_operation(op: w_claims_op) {
-    RunClaims { entry, functions, hermetic, window } =>
-      entry as String == "dag/test/claim/compute/remote_build_witness.dag"
-        && functions as String == "first_claim,second_claim"
-        && hermetic
-        && match window { Present { value: _ } => false  Absent => true }
-    CompileEntry { entry: _ } => false
-    BuildGunbcBinaries { profile: _, bins: _ } => false
-    // The gate operation reaches the provider as an ADMISSION, not as an attached binary: there is no
-    // binary in it to name, and any arm that claimed one would be describing the dependent route this
-    // operation is not allowed to take.
-    TestGateSubject { label: _ } => false
-  }
-}
 
 // ── the source ──────────────────────────────────────────────────────────────────────────────────────
 

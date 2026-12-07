@@ -1,12 +1,12 @@
 module test.claim.compute.restricted_compile_source_subject_wet_witness
 
 import extdeps.shell
-import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.types { String, Bool, List, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.content_hash { Sha256Digest, sha256_hex_digest }
 import std.materialization_provider { ArtifactRequest, SourceSubjectRequest }
 import std.materialization_store_grant { MaterializationStoreRoot, PersistentInstanceWorkspace, WitnessScratchRoot }
-import gunbc.persistent_instance_roots { RestrictedCompileServing, RemoteBuildServing }
+import gunbc.persistent_instance_roots { RestrictedCompileServing, Srv2Deploy }
 import gunbc.materialization_store_budgets { materialization_store_family_budgets_for }
 import extdeps.git.object_store { git_object_id_from_untagged_hex }
 import gunbc.compute.work_provider_local { ComputeStore }
@@ -106,7 +106,7 @@ test fn a_committed_subject_is_found_under_its_key_and_under_no_other_by_real_ex
 // route that answered absent there would re-derive forever and record nothing, silently.
 test fn a_store_whose_catalog_lacks_the_family_refuses_read_and_commit_by_real_execution() -> Bool {
   let root_path = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_srcsubj.XXXXXX").path
-  let store = ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: materialization_store_family_budgets_for(root: PersistentInstanceWorkspace { scope: RemoteBuildServing }) }
+  let store = ComputeStore { root: WitnessScratchRoot { root: root_path }, budgets: materialization_store_family_budgets_for(root: PersistentInstanceWorkspace { scope: Srv2Deploy }) }
   let verdict = match fixture_subject() {
     Absent => false
     Present { value: subject } =>

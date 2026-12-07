@@ -4,9 +4,9 @@ import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { string_contains, skip, take_prefix }
 import std.bytes { utf8_encode_bytes }
-import std.measure { byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value, HardwareThreadCount }
+import std.measure { kibibyte_from_byte_size_floor, byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value, HardwareThreadCount }
 import std.nat { Nat, nat_range_inclusive, nat_to_decimal_string }
-import std.measure { kibibyte_count, kibibyte_from_byte_size_floor, Kibibyte, ByteSize, Memory, Kibi }
+import std.measure { kibibyte_count, Kibibyte, ByteSize, Memory, Kibi }
 import product.capacity.pool { Pool, pool_of, pool_acquire, NoReplenishment, PoolAdvanced, PoolRefused }
 import std.resource_release_law { FencedResource }
 import gunbc.fleet.fleet_host_identity { operator_host_srv14 }
@@ -18,7 +18,6 @@ import gunbc.compute.host_capacity {
   user_work_slice_memory_max_for_host,
 }
 import std.content_hash { Sha256Digest, sha256_hex_digest, content_hash_of_value }
-import std.checked_arithmetic { checked_int_to_nat }
 import gunbc.durable_cas_file_store { admit_cas_attempt_for_derived_payload, DerivedPayloadKeyNotSlotAddressable, DerivedPayloadAdmitted }
 import std.durable_compare_and_set { CasExpectation, ExpectSlotAbsent, ExpectSlotGeneration, CasReadableAbsent, CasReadablePresent, CasSlotVersion, cas_generation_count }
 import extdeps.git.object_store { GitObjectFormatSha1, GitObjectId, git_object_id_from_untagged_hex }
@@ -64,8 +63,9 @@ import gunbc.compute.restricted_compile_serve {
   restricted_compile_environment_preimage,
 }
 import gunbc.compute.remote_build_serve { ServeIdentityAbsent, ServeIdentityObserved, ServeIdentityRefused, remote_build_ending_of_provide }
+import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel }
 import gunbc.compute.remote_build {
-  RemoteBuildWork, RemoteBuildSourceDelivery, DeliverSourceBundle, DeliverHeldSnapshot, RemoteCompileEntry, RemoteRunClaims,
+  RemoteBuildWork, RemoteCompileEntry,
   remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation,
 }
 import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedShapeRefused, remote_build_raw_payload_words, RemoteBuildServeEnding, ServeServed, ServeHostCannotServe }
@@ -88,6 +88,7 @@ import gunbc.auth.authorization_pattern_selection {
   ApprovedRuleGrant, NoWitnessDischarge,
 }
 import std.human_intervention { EveryOperatorRequest }
+import std.checked_arithmetic { checked_int_to_nat }
 
 // THE RESTRICTED COMPILE ROUTE'S PURE WITNESSES. Each claim has a discriminating red beside its positive
 // control. What these cannot show -- the units' behaviour under a real systemd, the socket, the sandbox,
@@ -219,9 +220,9 @@ test fn the_per_build_start_selects_the_approved_rule_grant() -> Bool {
 //
 // THE PAIRING FOR THE DOOR'S SUPPLIED REQUESTS (remote_build_serve_front_door_witness supplies the words
 // it checks): the client's own request builder, through the client's own raw envelope, yields the one
-// shape a restricted host admits for a bundle-delivered shared-os compile -- and the same builder's held
-// snapshot and claim-run requests do not.
-fn w_client_shape(delivery: RemoteBuildSourceDelivery, compile: Bool) -> Bool {
+// shape a restricted host admits for a shared-os compile -- and the same builder over any other isolation
+// profile does not (its isolation has no word, so no shape is admitted).
+fn w_client_shape(isolation: IsolationProfile) -> Bool {
   match w_oid() {
     Absent => false
     Present { value: commit } =>
@@ -229,8 +230,8 @@ fn w_client_shape(delivery: RemoteBuildSourceDelivery, compile: Bool) -> Bool {
         Absent => false
         Present { value: source } => {
           let work = RemoteBuildWork {
-            commit: commit, source: source, delivery: delivery, isolation: remote_build_shared_os_isolation,
-            operation: if compile { RemoteCompileEntry { entry: "dag/x.dag" } } else { RemoteRunClaims { entry: "dag/x.dag", functions: ["f"] } },
+            commit: commit, source: source, isolation: isolation,
+            operation: RemoteCompileEntry { entry: "dag/x.dag" },
           }
           match remote_build_restricted_request_shape(command: join(remote_build_raw_payload_words(byte_count: 4096, request_words: remote_build_request_words(r: work)), " ")) {
             RestrictedCompileShape { commit_word: _, source_word: _, entry, byte_count } => entry == "dag/x.dag" && byte_count == 4096
@@ -242,10 +243,9 @@ fn w_client_shape(delivery: RemoteBuildSourceDelivery, compile: Bool) -> Bool {
 }
 
 test fn the_clients_own_compile_request_is_the_admitted_shape() -> Bool {
-  w_client_shape(delivery: DeliverSourceBundle, compile: true)
-    // RED: the same builder's held snapshot request, and its claim run
-    && !w_client_shape(delivery: DeliverHeldSnapshot, compile: true)
-    && !w_client_shape(delivery: DeliverSourceBundle, compile: false)
+  w_client_shape(isolation: remote_build_shared_os_isolation)
+    // RED: the same builder over a dedicated-kernel profile
+    && !w_client_shape(isolation: IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel] })
 }
 
 // ── THE UNITS ───────────────────────────────────────────────────────────────────────────────────────

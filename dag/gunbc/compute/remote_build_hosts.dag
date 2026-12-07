@@ -4,14 +4,13 @@ import std.types { Bool, List, NonEmptyStr, String }
 import extdeps.access.posix { PosixUser }
 import gunbc.fleet.fleet_posix_accounts {
   FleetPosixGroup,
-  fleet_posix_remote_build_user, fleet_posix_remote_build_supplementary_groups, fleet_posix_remote_build_home,
   fleet_posix_restricted_compile_user, fleet_posix_restricted_compile_supplementary_groups, fleet_posix_restricted_compile_home,
 }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv4, operator_host_srv14 }
 
 // THE HOSTS THAT SERVE REMOTE BUILDS, AS THE ONE ROW BOTH SIDES OF THE SHARE READ. A serving host runs
-// the remote-build account (gunbc.fleet.fleet_posix_accounts fleet_posix_remote_build_user) beside the
+// the restricted compile account (gunbc.fleet.fleet_posix_accounts fleet_posix_restricted_compile_user) beside the
 // operator's service user, and both reserve memory in the host's ONE capacity ledger. Two facts follow from
 // this module's rows, and each is read at its own row rather than restated:
 //   - gunbc.compute.host_capacity host_capacity_home_for_host resolves that host's ledger to the host-scoped
@@ -39,8 +38,8 @@ import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2,
 // srv1's existing home and creates the others.
 //
 // WHO IS LISTED, AND ON WHAT EVIDENCE. srv1 -- its home already existed (its dashboard instance lives at
-// /opt/gunbc, so it does not migrate). srv3 and srv4 -- admitted once the serving converger
-// (gunbc.compute.remote_build_serving_converge) had created their account, ledger home, store, checkout,
+// /opt/gunbc, so it does not migrate). srv3 and srv4 -- admitted once the old route's serving converger
+// (deleted 2026-12-06; its successor is gunbc.compute.restricted_compile_setup) had created their account, ledger home, store, checkout,
 // rustup, toolchain and serve binary and re-observed each host settled. Listing them carves one CI runner
 // slot on each into its build pool (gunbc.runner.runner_slot_desired host_build_pool_reservation): they
 // carry no dashboard instance to hold their own reservation. srv2 is NOT listed: its runner is down and its
@@ -109,7 +108,7 @@ import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2,
 // the pool and no count, so admission converts it by the capacity ruling's standing rule into six
 // footprint-sized seats (gunbc.compute.host_capacity ruled_pool_seat_count_from_footprint), and the slice
 // follows the pool. Its CI width stays the ruled zero (#17005). Reachability from the node that issues a
-// pinned client compile to butch:22 is that compile's own precondition (remote-build-butch-serves), not a
+// pinned client compile to butch:22 is that compile's own precondition, not a
 // roster gate, exactly as ken's tailnet SSH gap is not.
 fn remote_build_serving_hosts() -> List<HostIdentity> {
   [
@@ -121,11 +120,12 @@ fn remote_build_serving_hosts() -> List<HostIdentity> {
 // THE CANDIDATE ROW: WHICH HOSTS THE SERVING SETUP IS PROVISIONED ON. Deliberately NOT the live dispatch gate
 // above (-> remote_build_host_rows -> the fabric roster), which admits a host only after its serving setup has
 // converged: admitting a host before its /opt/gunbc/compute/capacity home, store and account exist is fail-open
-// (review 95791). The serving setup's OBSERVE arm must still read a host that is not yet rostered, so it takes
-// its candidate set from THIS row: the hosts it will, in the apply arm, converge and then admit to the live
-// roster one-by-one (each only after its home/store/account are created and read back).
+// (review 95791). The restricted compile setup must still render a host that is not yet rostered, so it takes
+// its candidate set from THIS row (gunbc.compute.restricted_compile_setup serving_forced_command_line): the hosts
+// it sets up and that are then admitted to the live roster one-by-one (each only after its home/store/account
+// are created and read back).
 //
-// IT MOVED HERE FROM gunbc.compute.remote_build_serving_setup ON 2026-11-20 so the two rows of one distinction
+// IT MOVED HERE FROM the old route's serving setup module (deleted 2026-12-06) ON 2026-11-20 so the two rows of one distinction
 // are read in one module, and because host_capacity cannot import the setup module (the setup reaches
 // host_capacity) yet must answer the ledger-posture question from one row rather than from a copy of it.
 //
@@ -138,6 +138,11 @@ fn remote_build_serving_hosts() -> List<HostIdentity> {
 fn remote_build_serving_candidate_hosts() -> List<HostIdentity> {
   // ken (operator_host_e2d4b7) left this row with the dispatch row above (KEN RETIRED): the serving route is
   // withdrawn from him by ruling, and his account, home and ledger are dealt with by the host change that follows.
+  //
+  // srv1 and srv2 left this row on 2026-12-06 (gunbc.design_ruling
+  // remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06). Both were already off
+  // the dispatch row; they stayed here only because the old route's account was provisioned on them. Their ledgers
+  // are no longer group-shared for that account; the account itself is removed by a host change.
   //
   // butch (operator_host_srv14) joined the CANDIDATE set first, on the footing ken had then: admitted for the
   // OBSERVE/CONVERGE arms so a peer executor (srv1) could create its /opt/gunbc/compute/capacity serving home.
@@ -152,7 +157,7 @@ fn remote_build_serving_candidate_hosts() -> List<HostIdentity> {
   // known_hosts anchor materialized + content-verified, 'enrolled host=srv14
   // endpoint=butch.tailecbe08.ts.net provenance=scanned-first-contact' -- proving it joined and is reachable;
   // the boot_states rows are the retirement read.
-  [operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14]
+  [operator_host_srv3, operator_host_srv4, operator_host_srv14]
 }
 
 // IS THE SERVING ROUTE PROVISIONED ON THIS HOST, whatever its dispatch standing? The question the ledger
@@ -205,8 +210,11 @@ fn remote_build_host_is_restricted_compile(host: HostIdentity) -> Bool {
 }
 
 // WHICH ACCOUNT SERVES A HOST, AND WHICH GROUPS IT HOLDS -- ONE ANSWER for the principal check, the
-// client's login and the serving instance. A restricted compile host is served by the restricted compile
-// account; every other serving host by the remote-build account, unchanged.
+// client's login and the serving instance. Every serving host is served by the restricted compile account:
+// the remote-build account that served the old route left with it (gunbc.design_ruling
+// remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04). A host off
+// the restricted row is refused at its door (gunbc.compute.remote_build_serve_front_door), so no request is
+// served under this account on such a host.
 type RemoteBuildServingAccount {
   user: PosixUser
   home: String
@@ -214,11 +222,7 @@ type RemoteBuildServingAccount {
 }
 
 fn remote_build_serving_account(host: HostIdentity) -> RemoteBuildServingAccount {
-  if remote_build_host_is_restricted_compile(host: host) {
-    RemoteBuildServingAccount { user: fleet_posix_restricted_compile_user, home: fleet_posix_restricted_compile_home(), groups: fleet_posix_restricted_compile_supplementary_groups }
-  } else {
-    RemoteBuildServingAccount { user: fleet_posix_remote_build_user, home: fleet_posix_remote_build_home(), groups: fleet_posix_remote_build_supplementary_groups }
-  }
+  RemoteBuildServingAccount { user: fleet_posix_restricted_compile_user, home: fleet_posix_restricted_compile_home(), groups: fleet_posix_restricted_compile_supplementary_groups }
 }
 
 fn remote_build_serving_login(host: HostIdentity) -> NonEmptyStr {
