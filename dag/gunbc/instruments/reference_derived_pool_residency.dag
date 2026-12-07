@@ -543,24 +543,40 @@ fn sentinel() -> std.process.ProcessExit {
   std.process.ExitSuccess
 }
 
-fn read_one(acc: Int, ref: v2.compiler.source_authority.SourceRef) -> Int {
+// A ref can fail the content-verifying read for TWO different reasons, with two different owners, and
+// collapsing them is how a census defect gets reported as an authority defect (or vice versa).
+// SourceRefReadHashMismatch means the mint lied about the bytes - that is the A2 defect class, and the
+// only one this instrument's twin pair is about. SourceRefFilesystemReadRefused means the row has no
+// file at all: the census (module_declaration_facts_live) emits ModuleDeclarationFacts whose name-derived
+// path does not exist on disk (executed at head 315ead9ca6c: 5 such rows, all named `roster.dag` under a
+// directory that has other roster_* files - dag/gunbc/guarantee_stall, dag/gunbc/integration_concern,
+// dag/gunbc/layout_namespace_row, dag/gunbc/recurring_failure_mode, dag/gunbc/rung_drop). That is the
+// population defect session still-cat-267 named from the fold side; this leg counts and prints it rather
+// than letting it fail the mint claim.
+type ReadTally {
+  hash_mismatch: Int
+  missing_file: Int
+}
+
+data no_read_tally: ReadTally = ReadTally { hash_mismatch: 0, missing_file: 0 }
+
+fn read_tally(acc: ReadTally, ref: v2.compiler.source_authority.SourceRef) -> ReadTally {
   match v2.compiler.source_authority_read.dag_source_read_result_from_ref(ref: ref) {
     v2.compiler.source_authority_read.SourceRefReadHashMismatch { ref: r, expected: e, observed: o } => {
       let _mismatch_line = mark(
         field: "read_mismatch",
         value: concat(
           concat(
-            concat(concat(concat(r.path, " expected="), std.content_hash.serialize_content_hash(hash: e) as String), " observed="),
-            std.content_hash.serialize_content_hash(hash: o) as String
+            concat(concat(r.path, " expected="), std.content_hash.serialize_content_hash(hash: e) as String), " observed="
           ),
-          ""
+          std.content_hash.serialize_content_hash(hash: o) as String
         )
       )
-      acc + 1
+      ReadTally { hash_mismatch: acc.hash_mismatch + 1, missing_file: acc.missing_file }
     }
     v2.compiler.source_authority_read.SourceRefFilesystemReadRefused { ref: r, error: err } => {
-      let _refused_line = mark(field: "read_refused", value: concat(concat(r.path, " error="), err))
-      acc + 1
+      let _refused_line = mark(field: "census_phantom_row", value: concat(concat(r.path, " error="), err))
+      ReadTally { hash_mismatch: acc.hash_mismatch, missing_file: acc.missing_file + 1 }
     }
     v2.compiler.source_authority_read.SourceRefReadAccepted { witness: _, observed_hash: _ } => acc
   }
@@ -588,12 +604,16 @@ fn read_check() -> std.process.ProcessExit {
     }
     v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } => {
       let _refs_line = mark(field: "source_refs", value: to_string(value: std.algebra.length(xs: refs)))
-      let bad = std.algebra.fold_list(xs: refs, empty: 0, cons: fn(acc, ref) { read_one(acc: acc, ref: ref) })
-      let _bad_line = mark(field: "read_refusals", value: to_string(value: bad))
-      if bad > 0 {
-        std.process.exit_failure(reason: "rdpr: the production mint is not the observed mint; every read refused")
+      let tally = std.algebra.fold_list(xs: refs, empty: no_read_tally, cons: fn(acc, ref) { read_tally(acc: acc, ref: ref) })
+      let _hash_line = mark(field: "read_hash_mismatches", value: to_string(value: tally.hash_mismatch))
+      let _missing_line = mark(field: "census_phantom_rows", value: to_string(value: tally.missing_file))
+      if tally.hash_mismatch > 0 {
+        std.process.exit_failure(reason: "rdpr: the production mint is not the observed mint; a ref lied about its bytes")
       } else {
-        let _twin = mark(field: "accepted_twin", value: "production default mints observed; zero read refusals")
+        let _twin = mark(
+          field: "accepted_twin",
+          value: "production default mints observed; zero hash mismatches over the governed census"
+        )
         std.process.ExitSuccess
       }
     }
@@ -621,13 +641,20 @@ fn read_check_placeholder() -> std.process.ProcessExit {
     v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } => {
       let refs_total = std.algebra.length(xs: refs)
       let _refs_line = mark(field: "source_refs", value: to_string(value: refs_total))
-      let bad = std.algebra.fold_list(xs: refs, empty: 0, cons: fn(acc, ref) { read_one(acc: acc, ref: ref) })
-      let _bad_line = mark(field: "read_refusals", value: to_string(value: bad))
-      if refs_total > 0 && bad == refs_total {
-        let _red = mark(field: "red_control", value: "every placeholder-minted ref refused; the observed mint is what makes the twin pass")
+      let tally = std.algebra.fold_list(xs: refs, empty: no_read_tally, cons: fn(acc, ref) { read_tally(acc: acc, ref: ref) })
+      let _hash_line = mark(field: "read_hash_mismatches", value: to_string(value: tally.hash_mismatch))
+      let _missing_line = mark(field: "census_phantom_rows", value: to_string(value: tally.missing_file))
+      // Every ref whose file EXISTS must hash-refuse under the placeholder mint. The phantom census rows
+      // fail earlier for a different reason (no file at all) and are counted apart, so they cannot dilute
+      // this assertion in either direction.
+      if tally.hash_mismatch > 0 && tally.hash_mismatch == refs_total - tally.missing_file {
+        let _red = mark(
+          field: "red_control",
+          value: "every existing ref minted with the placeholder was refused on content; the observed mint is what makes the twin pass"
+        )
         std.process.ExitSuccess
       } else {
-        std.process.exit_failure(reason: "rdpr: the placeholder mint did not refuse every read; the RED control is void")
+        std.process.exit_failure(reason: "rdpr: the placeholder mint did not refuse every existing ref; the RED control is void")
       }
     }
   }
