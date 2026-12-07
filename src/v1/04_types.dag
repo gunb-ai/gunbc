@@ -310,7 +310,7 @@ fn reground_alias_carrier_identity(n: Node, source_indices: Map<String, NewlineI
 // adds no second resolved-declaration reader. The declaring identity is read from the AUTHORED full
 // path the reference names (the path minus the leaf), NOT from n.declaration's pointer: resolve can
 // mis-stamp a foreign homonym onto a same-named std declaration (measured), so the authored path is the
-// identity request and the home authority answers it. This does not repair that upstream declaration
+// identity request and the home membership test answers it. This does not repair that upstream declaration
 // mis-stamp; it simply does not trust it. There is NO fallback to the leaf spelling for a
 // dotted head -- an author who wrote a full path asked for identity, and a dotted head that names no
 // container home is not a container. BARE heads keep today's leaf path (that population is PR5/6's);
@@ -325,12 +325,12 @@ fn dotted_head_holds_std_types_container_home(n: Node, source_indices: Map<Strin
     if !(leaf == "List" || leaf == "Map" || leaf == "Set") {
       false
     } else {
-      // The module is the one the AUTHOR named (path minus leaf), read through the home authority.
+      // The module is the one the AUTHOR named (path minus leaf), supplied to the home membership test.
       // It is NOT read from n.declaration's pointer: resolve can stamp a homonym's declaration to a
       // same-named std declaration (measured: a foreign `foo.mod.List` carried std.types as its
       // declaration module), and trusting that pointer handed the foreign head the container lowering
-      // (Vec) instead of its own record. The authored path is the identity request; the home authority
-      // answers it. Together the leaf test (the std.types trio) and the home test admit exactly
+      // (Vec) instead of its own record. The authored path is the identity request; the home membership
+      // test answers it. Together the leaf test (the std.types trio) and the home test admit exactly
       // std.types::{List,Map,Set}: a foreign foo.List fails the home test, and the broader
       // container_type_arity family -- Witness (v2.std.witness) and the algebra carriers (FreeMonoid,
       // FinitePowerSet, ...), all keyed on the BARE name -- is NOT admitted here. This node names the
