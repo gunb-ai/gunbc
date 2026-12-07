@@ -1692,3 +1692,147 @@ fn qualification_invocation() -> std.process.ProcessExit {
       }
     }
 }
+
+// ================================================ THE SCOPED-READING CONTROL (review stern-ant-257 on #17561, item 1)
+// WHAT IT HOLDS FIXED. One dotted chain, `test.fixture.rdpr_scope.wellformed_helper.marker_field` (and its
+// unreadable sibling `gunbc.guarantee_stall.roster.row_field`), written in two subjects that differ ONLY in
+// whether an enclosing binder owns the head: `projection_subject` takes a PARAMETER named `test` and
+// projects off it, `unbound_subject` references the same chain with nothing binding `test`. The layout is
+// the fixed third side: the helper module exists, is absent, or is one of the census's five phantom rows
+// (answered by name, refused on load). Discovery is run PRODUCTION-SIDE over each seed alone, and the
+// subject list it returns is the reading.
+//
+// WHY THE PAIRING, AND WHAT A SINGLE ARM COULD NOT SAY. A leg that only asserted "the projection demanded
+// nothing" is satisfied by a discovery that demands nothing at all, which is the failure mode this node is
+// exposed to (an absence read as a pass). So every refusal-shaped arm is printed beside an arm that must
+// reach the same module, and the unreadable-shaped arms are printed as a refusal/twin pair: the projection
+// over the phantom module stays silent and green, the unbound reference to the SAME phantom module must
+// refuse by name.
+//
+// THE DEFECT THIS KEEPS FIXED, named: an earlier revision of v2.lens.module_graph reference_site_module_demands
+// ran the UNSCOPED collector and probed every spelling through the keyed door, so `projection_subject`'s
+// chain -- a field off its own argument -- demanded the helper file. The scoped reading of
+// v2.compiler.module_acquisition is what excludes it; these arms are the execution of that claim, not a
+// paraphrase of it.
+fn scoped_member_present(facts: List<v2.lens.module_graph.ModuleDeclarationFact>, name: String) -> Bool {
+  std.algebra.fold_list(
+    xs: facts,
+    empty: false,
+    cons: fn(acc, fact) { acc || (fact.module == name) }
+  )
+}
+
+fn scoped_member_rows(facts: List<v2.lens.module_graph.ModuleDeclarationFact>) -> Bool {
+  std.algebra.fold_list(
+    xs: facts,
+    empty: true,
+    cons: fn(acc, fact) { mark(field: "scoped_member", value: concat(fact.module, concat(" @ ", fact.path))) }
+  )
+}
+
+fn scoped_arm(
+  seed_module: String,
+  forbidden: String,
+  required: List<String>,
+  expect_refused: Bool
+) -> std.process.ProcessExit {
+  let _subject_line = mark(field: "scoped_subject", value: seed_module)
+  match seeded_facts_at(roots: closure_roots, modules: [seed_module]) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.process.exit_failure(reason: "rdpr: the scoped arm's seed was not answered by the keyed door")
+    v2.std.diagnostic.Accepted { value: seeds, diagnostics: _ } =>
+      match v2.lens.module_graph.declared_facts_closing_import_modules(importers: seeds, pool_roots: closure_roots) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "scoped_outcome", value: "refused")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          let _demand_lines = refused_demands(diagnostics: d)
+          if expect_refused {
+            std.process.ExitSuccess
+          } else {
+            std.process.exit_failure(reason: "rdpr: a projection arm refused; a projection must demand nothing, not refuse")
+          }
+        }
+        v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => {
+          let _rows = scoped_member_rows(facts: facts)
+          let _reached_line = mark(field: "scoped_reached", value: to_string(value: std.algebra.length(xs: facts)))
+          if expect_refused {
+            std.process.exit_failure(reason: "rdpr: the unbound twin was silently accepted; the demand went missing")
+          } else if scoped_member_present(facts: facts, name: forbidden) {
+            let _bad = mark(field: "scoped_verdict", value: concat("DEMAND LEAKED: the discovery reached ", forbidden))
+            std.process.exit_failure(reason: "rdpr: a projection off a local demanded a module")
+          } else
+            if std.algebra.fold_list(
+              xs: required,
+              empty: true,
+              cons: fn(acc, name) { acc && scoped_member_present(facts: facts, name: name) }
+            ) {
+              let _ok = mark(field: "scoped_verdict", value: "as predicted")
+              let _peak = mark_peak(stage: "scoped_arm")
+              std.process.ExitSuccess
+            } else {
+              let _bad = mark(field: "scoped_verdict", value: "a required member is absent")
+              std.process.exit_failure(reason: "rdpr: the discovery did not reach a module it must demand")
+            }
+        }
+      }
+  }
+}
+
+// THE PROJECTION, PRESENT: the helper module is on disk and well-formed, and the chain from the parameter
+// reaches it. Nothing is demanded, so the closure is the seed alone.
+fn scoped_projection_present() -> std.process.ProcessExit {
+  scoped_arm(
+    seed_module: "test.fixture.rdpr_scope.projection_subject",
+    forbidden: "test.fixture.rdpr_scope.wellformed_helper",
+    required: ["test.fixture.rdpr_scope.projection_subject"],
+    expect_refused: false
+  )
+}
+
+// THE ACCEPTED TWIN OF THE ABOVE: identical chain, head unbound, so it IS a module reference and MUST be
+// reached. Without this arm the one above proves nothing.
+fn scoped_reference_present() -> std.process.ProcessExit {
+  scoped_arm(
+    seed_module: "test.fixture.rdpr_scope.unbound_subject",
+    forbidden: "this_module_is_never_written",
+    required: [
+      "test.fixture.rdpr_scope.unbound_subject",
+      "test.fixture.rdpr_scope.wellformed_helper"
+    ],
+    expect_refused: false
+  )
+}
+
+// THE PROJECTION OVER A CHAIN NOTHING HOLDS: nothing demanded, and importantly nothing refused -- a
+// projection is not a demand, so a module that does not exist must not turn into a refusal either.
+fn scoped_projection_absent() -> std.process.ProcessExit {
+  scoped_arm(
+    seed_module: "test.fixture.rdpr_scope.projection_absent_subject",
+    forbidden: "test.fixture.rdpr_scope.absent_helper",
+    required: ["test.fixture.rdpr_scope.projection_absent_subject"],
+    expect_refused: false
+  )
+}
+
+// THE PROJECTION OVER A CHAIN THE LAYOUT ANSWERS BUT CANNOT LOAD (a census phantom row). Silent and green:
+// the projection never reaches the door, so the unloadable module is neither demanded nor refused.
+fn scoped_projection_unreadable() -> std.process.ProcessExit {
+  scoped_arm(
+    seed_module: "test.fixture.rdpr_scope.projection_unreadable_subject",
+    forbidden: "gunbc.guarantee_stall.roster",
+    required: ["test.fixture.rdpr_scope.projection_unreadable_subject"],
+    expect_refused: false
+  )
+}
+
+// THE TWIN THAT MAKES THE ARM ABOVE MEAN SOMETHING: the same phantom chain with the head unbound must go to
+// the door, get an answer, fail to load it and REFUSE BY NAME. rc=1 by design; the printed refused_demand
+// row is the verdict.
+fn scoped_unbound_unreadable() -> std.process.ProcessExit {
+  scoped_arm(
+    seed_module: "test.fixture.rdpr_scope.unbound_unreadable_subject",
+    forbidden: "this_module_is_never_written",
+    required: [],
+    expect_refused: true
+  )
+}
