@@ -9,14 +9,14 @@ import gunbc.machine_intake.bmc_first_contact_standing {
   FamilyUnobserved,
 }
 import gunbc.machine_intake.mtjade1_access_observation { mtjade1_firmware_family_standing }
-import product.acoustic_ceiling { SiteDutyCeiling }
+import product.acoustic_ceiling { AcousticTierScale }
 import product.fan_policy_standing {
   FanDutyConvergeRoute,
   FanPolicyStanding,
   HostPostState,
   HostPoweredOnPrePost,
 }
-import gunbc.fleet.fleet_acoustic_intent { operator_residence_duty_ceiling }
+import gunbc.fleet.fleet_acoustic_intent { operator_site_tier_scale }
 import gunbc.fleet.fleet_fan_converge_routes { fan_converge_route_for_family }
 
 // COVERAGE STATE FOR THIS MODULE IS NOT HERE. Which consumer each standing waits on and what
@@ -48,16 +48,16 @@ import gunbc.fleet.fleet_fan_converge_routes { fan_converge_route_for_family }
 // that evidences it. An earlier revision declared ResidenceAcousticIntent with a JadeSite and a
 // tolerated/not-tolerated pair; that is the same policy gunbc.fleet.fleet_acoustic_intent states for the
 // whole site, and a second spelling of it would have let one machine's notion of "tolerable" drift
-// from the fleet's. The ceiling field here is the fleet row, carried so the receipt cannot be read
-// without the bound it is evidence for.
+// from the fleet's. The scale field here is the fleet row -- the site's tier scale, which replaced the 60 %
+// duty stand-in on 2026-12-06 -- carried so the receipt cannot be read without the bound it is evidence for.
 type JadeAcousticReceipt {
   cited_act: NonEmptyStr
-  ceiling: SiteDutyCeiling
+  ceiling: AcousticTierScale
 }
 
 data mtjade1_residence_acoustic_intent: JadeAcousticReceipt = JadeAcousticReceipt {
   cited_act: "2026-09-18: no DIMMs, fans at full, operator powered the host off. Unbounded failsafe full duty is not tolerated at this residence.",
-  ceiling: operator_residence_duty_ceiling,
+  ceiling: operator_site_tier_scale,
 }
 
 // HOW A FAILSAFE EPISODE ENDED, which is not the same question as whether it was inside a window.

@@ -26,11 +26,6 @@ fn listed(roster: List<NonEmptyStr>, name: NonEmptyStr) -> Bool {
 }
 
 // The comparison is exact, as extdeps.tailscale.identity requires of any identity match.
-// WHAT A WRITE ASKS TO TOUCH: a put stores an inert object, an advance moves one named head.
-type FabricDoorWrite
-  = DoorWritePut
-  | DoorWriteAdvance { head: NonEmptyStr }
-
 fn local_writer_of(locals: List<FabricDoorLocalWriter>, account: NonEmptyStr) -> FabricDoorLocalWriter? {
   match filter(locals, w => (w.account as String) == (account as String)) {
     Cons { head: w, tail: _ } => Present { value: w }
@@ -47,22 +42,22 @@ fn fabric_door_whole_door_locals(locals: List<FabricDoorLocalWriter>) -> List<No
   })
 }
 
-// ADMISSION OF ONE WRITE. Proxied logins and API-key users are unchanged: they write every head. A local peer
-// is looked up in the local roster and its grant decides: every head, or one head, where an advance of any
-// other head refuses as WriterPeerOutsidePartition. This is the only place a partition grant is enforced.
-fn fabric_door_write_admission_over(logins: List<NonEmptyStr>, locals: List<FabricDoorLocalWriter>, principal: FabricDoorPrincipal, write: FabricDoorWrite) -> FabricDoorWriterAdmission {
+// ADMISSION OF ONE WRITE. The door's only write is an append, which moves one named head, so a write is
+// asked about by that head: there is no head-less write (the retired put stored an object on its own), and
+// nothing reaches the store without naming the head it commits to. Proxied logins and API-key users are
+// unchanged: they write every head. A local peer is looked up in the local roster and its grant decides: every
+// head, or one head, where an append to any other head refuses as WriterPeerOutsidePartition. This is the
+// only place a partition grant is enforced.
+fn fabric_door_write_admission_over(logins: List<NonEmptyStr>, locals: List<FabricDoorLocalWriter>, principal: FabricDoorPrincipal, head: NonEmptyStr) -> FabricDoorWriterAdmission {
   match principal {
     DoorLocalPeer { user: u } =>
       match local_writer_of(locals: locals, account: u) {
         Absent => FabricDoorWriterRefused { refusal: WriterPeerUnrostered { account: u } }
         Present { value: w } => match w.grant {
           DoorWritesEveryHead => FabricDoorWriterAdmitted { principal: u }
-          DoorWritesOnlyHead { head: granted } => match write {
-            DoorWritePut => FabricDoorWriterAdmitted { principal: u }
-            DoorWriteAdvance { head: h } =>
-              if (h as String) == (granted as String) { FabricDoorWriterAdmitted { principal: u } }
-              else { FabricDoorWriterRefused { refusal: WriterPeerOutsidePartition { account: u, head: h } } }
-          }
+          DoorWritesOnlyHead { head: granted } =>
+            if (head as String) == (granted as String) { FabricDoorWriterAdmitted { principal: u } }
+            else { FabricDoorWriterRefused { refusal: WriterPeerOutsidePartition { account: u, head: head } } }
         }
       }
     _ => fabric_door_writer_admission_over(logins: logins, locals: fabric_door_whole_door_locals(locals: locals), principal: principal)

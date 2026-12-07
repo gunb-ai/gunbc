@@ -134,7 +134,7 @@ data remote_build_protocol_word: NonEmptyStr = "remote-build-v2"
 data remote_build_probe_text: NonEmptyStr = "remote-build-v2 probe"
 
 // THE REQUEST PAYLOAD'S CEILING, in bytes of the text that crosses the leg's stdin. The payload is the
-// base64 text of a source bundle (gunbc.compute.remote_build RemoteBuildSourceDelivery), so the ceiling
+// base64 text of a source bundle (gunbc.compute.remote_build_wire remote_build_delivery_bundle_word), so the ceiling
 // is sized against that text, measured on 2026-11-29: the one-commit bundle of the corpus tree was
 // 53,329,763 bytes and its base64 text 71,106,352 bytes. 128 MiB holds that with about 1.9x margin for
 // corpus growth. The client refuses to send above it before the request leg is sent, and the front door
@@ -157,18 +157,17 @@ fn remote_build_raw_payload_words(byte_count: Int, request_words: List<String>) 
   concat([remote_build_raw_payload_word as String, int_to_decimal_string(value: byte_count)], request_words)
 }
 
+// THE ONE ENVELOPE: the raw byte envelope. The text envelope, whose payload crossed as base64 on the leg's
+// stdin, left with the old route; a request naming the bare protocol word is refused here.
 type RemoteBuildRequestEnvelope
-  = RemoteBuildLegacyEnvelope { request: String }
-  | RemoteBuildRawEnvelope { request: String, byte_count: Int }
+  = RemoteBuildRawEnvelope { request: String, byte_count: Int }
   | RemoteBuildEnvelopeRefused
 
 fn remote_build_request_envelope(command: String) -> RemoteBuildRequestEnvelope {
   let words = split(s: trim(s: command), delimiter: " ")
   match first(words) {
     Present { value: tag } =>
-      if tag == (remote_build_protocol_word as String) {
-        RemoteBuildLegacyEnvelope { request: command }
-      } else if tag == (remote_build_raw_payload_word as String) {
+      if tag == (remote_build_raw_payload_word as String) {
         let request_words = skip(xs: words, n: 2)
         let request_tag = match first(request_words) { Present { value: t } => t  Absent => "" }
         let count_word = match first(skip(xs: words, n: 1)) { Present { value: w } => w  Absent => "" }
@@ -193,6 +192,16 @@ fn remote_build_request_envelope(command: String) -> RemoteBuildRequestEnvelope 
 data remote_build_delivery_bundle_word: NonEmptyStr = "bundle"
 data remote_build_isolation_shared_os_word: NonEmptyStr = "shared-os"
 data remote_build_compile_word: NonEmptyStr = "compile"
+
+// THE HERMETIC CLAIM RUN'S VERB, and its two bounds. A claims request names one or more witness modules, each
+// followed by its test functions (gunbc.compute.remote_build remote_build_decode_claims). The run is one process
+// over all of them, so the request is bounded where it is read: at most this many modules and this many functions
+// in one request. The function bound is the one root's fixed claim line forces into a single invocation, so a
+// request the decode admits is never split across two runs (gunbc.design_ruling
+// restricted_compile_hermetic_claims_operator_approved_2026_12_07).
+data remote_build_claims_word: NonEmptyStr = "claims"
+data remote_build_claims_module_limit: Int = 32
+data remote_build_claims_function_limit: Int = 256
 
 // AN ENTRY IS A .dag FILE UNDER THE CORPUS ROOT, named relative to the repository, with no '..'
 // segment: the serving side resolves it inside a worktree of the fetched commit and must not be able
@@ -231,8 +240,7 @@ fn remote_build_restricted_word(words: List<String>, i: Int) -> String {
 
 fn remote_build_restricted_request_shape(command: String) -> RemoteBuildRestrictedShape {
   match remote_build_request_envelope(command: command) {
-    RemoteBuildEnvelopeRefused => RestrictedShapeRefused { reason: "the request does not name the remote-build contract" }
-    RemoteBuildLegacyEnvelope { request: _ } => RestrictedShapeRefused { reason: concat("this host accepts only the raw byte envelope ", remote_build_raw_payload_word as String) }
+    RemoteBuildEnvelopeRefused => RestrictedShapeRefused { reason: concat("the request does not name the remote-build contract in the raw byte envelope ", remote_build_raw_payload_word as String) }
     RemoteBuildRawEnvelope { request, byte_count } => {
       let words = split(s: request, delimiter: " ")
       match remote_build_restricted_words_refusal(words: words) {
@@ -268,34 +276,12 @@ fn remote_build_restricted_words_refusal(words: List<String>) -> String? {
   }
 }
 
-// A legacy front door forwards text on the serving entry's stdin.
-data remote_build_request_payload_path: String = "/dev/stdin"
-
-// ── THE SNAPSHOTS A SERVING HOST RETAINS ─────────────────────────────────────────────────────────────
-//
-// A bundle delivery (gunbc.compute.remote_build RemoteBuildSourceDelivery) leaves its snapshot commit on
-// the serving host under this namespace, one ref per snapshot, named by the commit. The host keeps at
-// most remote_build_retained_snapshot_bound of them, newest committer date first, and deletes the rest
-// after each delivery. The ready probe answer lists them, one body line each:
-//   snapshot <commit> <tree>
-// so a client sends only what the host lacks: nothing when a retained snapshot's tree is the tree it is
-// about to send, a bundle thinned against a retained snapshot it also has, and the whole one-commit
-// bundle only when the host retains nothing the client has.
+// THE SNAPSHOT REF A BUNDLE IMPORT SETS, one per snapshot, named by the commit
+// (gunbc.compute.remote_build_serve remote_build_bundle_unbundled).
 data remote_build_retained_snapshot_namespace: NonEmptyStr = "refs/remote-build/snapshots/"
-data remote_build_retained_snapshot_bound: Int = 8
-data remote_build_held_snapshot_word: NonEmptyStr = "snapshot"
 
 fn remote_build_retained_snapshot_ref(commit_hex: String) -> NonEmptyStr {
   concat(remote_build_retained_snapshot_namespace as String, commit_hex) as NonEmptyStr
-}
-
-// THE PROBE BODY'S SNAPSHOT LINES, from the host's for-each-ref listing ("<commit> <tree>" per line,
-// extdeps.git.bundle git_for_each_ref_commit_tree_args). Each listed line is re-spoken with the word in
-// front, and nothing is judged here: the client types the ids and refuses a line it cannot read.
-fn remote_build_held_snapshot_lines(listing: String) -> List<String> {
-  split(s: listing, delimiter: "\n")
-    |> filter(l => trim(s: l) != "")
-    |> map(l => concat(remote_build_held_snapshot_word as String, " ", trim(s: l)))
 }
 
 // ── THE ARGV OF EACH SERVING ENTRY, DECLARED ONCE ───────────────────────────────────────────────────
@@ -313,8 +299,6 @@ fn remote_build_held_snapshot_lines(listing: String) -> List<String> {
 // let whatever renders the forced command aim the serving route at an arbitrary module; the names are
 // derived here, beside the contract they belong to.
 
-data remote_build_serve_entry_file: NonEmptyStr = "dag/gunbc/compute/remote_build_serve.dag"
-data remote_build_serve_cli_function: NonEmptyStr = "remote_build_serve_cli"
 data remote_build_serve_front_door_entry_file: NonEmptyStr = "dag/gunbc/compute/remote_build_serve_front_door.dag"
 data remote_build_serve_front_door_function: NonEmptyStr = "remote_build_serve_front_door_cli"
 
@@ -348,18 +332,6 @@ fn remote_build_run_words(
     "--function", function,
     "--arg", concat("host=", host) as NonEmptyStr,
   ]
-}
-
-// THE REQUEST LEG'S ENTRY, as sshd runs it: the full serving entry, which pays the resolve the
-// request needs. Rendered by the forced command, and by nothing else.
-fn remote_build_serve_run_words(serve_binary: NonEmptyStr, repo_root: NonEmptyStr, host: String) -> List<NonEmptyStr> {
-  remote_build_run_words(
-    serve_binary: serve_binary,
-    repo_root: repo_root,
-    entry_file: remote_build_serve_entry_file,
-    function: remote_build_serve_cli_function,
-    host: host,
-  )
 }
 
 // THE PROBE LEG'S ENTRY, as sshd runs it: the front door, whose closure stops at the probe. It carries
@@ -480,24 +452,15 @@ type RemoteBuildHandOff {
 // request; both ride as arguments the door adds, never as the client's command (which stays only in the
 // inherited SSH_ORIGINAL_COMMAND). The request entry subtracts the elapsed wait from the ceiling at each
 // unit launch and runs the granted unit under what remains.
-// WHICH ENTRY A REQUEST IS HANDED TO is the host's fact, read by the door from the restricted compile row
-// (gunbc.compute.remote_build_hosts remote_build_host_is_restricted_compile) and passed here as the
-// target, never from the request.
-type RemoteBuildHandOffTarget
-  = HandOffToRequestEntry
-  | HandOffToRestrictedCompileEntry
-
-fn remote_build_serve_hand_off(serve_binary: NonEmptyStr, repo_root: NonEmptyStr, host: String, leg_ceiling: NonEmptyStr, accept_instant: NonEmptyStr, target: RemoteBuildHandOffTarget) -> RemoteBuildHandOff {
-  let words = match target {
-    HandOffToRequestEntry => remote_build_serve_run_words(serve_binary: serve_binary, repo_root: repo_root, host: host)
-    HandOffToRestrictedCompileEntry => remote_build_run_words(
-      serve_binary: serve_binary,
-      repo_root: repo_root,
-      entry_file: remote_build_restricted_serve_entry_file,
-      function: remote_build_restricted_serve_cli_function,
-      host: host,
-    )
-  }
+// THE ENTRY A REQUEST IS HANDED TO is the restricted compile entry, fixed data above, never from the request.
+fn remote_build_serve_hand_off(serve_binary: NonEmptyStr, repo_root: NonEmptyStr, host: String, leg_ceiling: NonEmptyStr, accept_instant: NonEmptyStr) -> RemoteBuildHandOff {
+  let words = remote_build_run_words(
+    serve_binary: serve_binary,
+    repo_root: repo_root,
+    entry_file: remote_build_restricted_serve_entry_file,
+    function: remote_build_restricted_serve_cli_function,
+    host: host,
+  )
   let bound_arguments: List<String> = [
     "--arg", concat(remote_build_leg_ceiling_argument as String, "=", leg_ceiling as String) as String,
     "--arg", concat(remote_build_accept_instant_argument as String, "=", accept_instant as String) as String,

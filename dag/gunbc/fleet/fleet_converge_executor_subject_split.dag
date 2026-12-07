@@ -118,7 +118,8 @@ fn fleet_converge_split_refusal_line(reason: SplitRefusalReason) -> String {
 // the_install_rule_admits_the_pair_the_drain_rule_refuses and the_roster_splits_into_the_two_rule_halves.
 // So ONE gate and ONE precheck carry a rule, and the mode picks it:
 //   SubjectRequiredAndDistinct            -- the drain trio: a named subject, never the executor.
-//   SubjectMayBeTheExecutorsOwnMachine    -- the serving pair: a named subject, or the machine the
+//   SubjectMayBeTheExecutorsOwnMachine    -- the install modes (host_memory_observe; the old route's serving
+//                                            pair until 2026-12-06): a named subject, or the machine the
 //                                            job stands on, which is what an unnamed subject has
 //                                            always meant for these modes.
 // There is NO default. Every mode in the facts table declares one of the three, and a mode that
@@ -168,27 +169,6 @@ type InstallSubjectOutcome =
     InstallSubjectOnNamedSubject { executor_runner_name: String, subject_host: String }
   | InstallSubjectOnExecutorsOwnMachine { executor_runner_name: String, host: String }
   | InstallSubjectRefused { reason: InstallRefusalReason }
-
-// THE RUNTIME CONSUMER OF THE RULE. The entry does not choose a rule; it reads the one the facts table
-// declared for the dispatched mode, rendered by the emitter into FLEET_CONVERGE_SUBJECT_RULE, and this
-// dispatch is what makes that declaration act: under the drain rule a nameless subject and a
-// self-subject both refuse, under the install rule either name satisfies the subject, and a mode that
-// declares no rule at all never reaches a subject-taking entry.
-fn fleet_converge_install_subject_read() -> InstallSubjectOutcome {
-  fleet_converge_install_subject_decision(
-    rule: fleet_converge_split_rule_of_wire(wire: env_text_or_empty(name: fleet_converge_subject_rule_env_name)),
-    executor_runner_name: env_text_or_empty(name: fleet_converge_executor_runner_name_env_name),
-    named_subject: env_text_or_empty(name: fleet_converge_subject_host_env_name),
-    own_host: env_text_or_empty(name: fleet_converge_expected_host_env_name)
-  )
-}
-
-fn env_text_or_empty(name: String) -> String {
-  match actions_variable_read(name: name) {
-    ActionsVariablePresent { value: v } => v
-    ActionsVariableAbsent => ""
-  }
-}
 
 // THE DECISION FOR THE INSTALL RULE, pure, so the rule is a fact a witness can drive: an executor name,
 // a subject the dispatch named ("" when it named none), and the executor's own machine from the

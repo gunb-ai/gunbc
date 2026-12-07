@@ -1,0 +1,979 @@
+module gunbc.fleet.fleet_fan_tier_policy
+
+import std.types { Bool, Int, List, NonEmptyStr }
+import std.optional { Absent, Present }
+import std.nat { Nat, nat_ceil_div_by_succ, nat_saturating_sub }
+import std.measure {
+  Hertz,
+  Percent,
+  RevolutionsPerMinute,
+  Watt,
+  hertz,
+  hertz_count,
+  millimeter,
+  percent,
+  percent_count,
+  rpm,
+  rpm_count,
+  watt_count,
+}
+import std.dissolution { DissolutionCondition, unbound_dissolution }
+import extdeps.units.iec_61672 {
+  AWeightedLevelDifference,
+  AWeightedSoundPressureLevel,
+  dba_difference_tenths,
+  dba_le,
+  dba_tenths,
+  tenths_dba,
+}
+import extdeps.fans.types {
+  FanCatalogRow,
+  FanPublishedOperatingPoint,
+  FanSpeedRangePublished,
+  FanSpeedRangeUnpublished,
+  FanStopsBelowPwm,
+  FanStopBehaviorUnpublished,
+}
+import extdeps.fans.arctic { arctic_p8_pwm_pst_catalog, arctic_p12_pro_reverse_catalog }
+import extdeps.cpu.types { CpuModelCatalogRow }
+import extdeps.cpu.ampere { altra_max_m12830_catalog, altra_q8030_catalog }
+import extdeps.cpu.amd { epyc_7702p_catalog }
+import product.host_identity { HostIdentity, host_identity_eq }
+import product.acoustic_ceiling {
+  AcrossRoomQuiet,
+  acoustic_tier_ceiling,
+  datasheet_budget_for_listening_ceiling,
+  levels_sum,
+}
+import product.fan_noise_prior {
+  FanLevelEvidence,
+  FanFrameSizeOnly,
+  fan_catalog_level_evidence,
+  fan_level_estimate_at,
+  fan_level_upper,
+}
+import product.cooler_heat_rejection {
+  CoolerResistanceLaw,
+  HeatCarried,
+  HeatCarriedLawHasNoResistance,
+  HeatCarriedTargetAllowsNoRise,
+  heat_carried_at_fan_speed,
+}
+import product.node_power_envelope { CpuPowerDerived, CpuPowerScaledToClock, CpuPowerReading }
+import product.fan_policy_standing { FanDutyCeilingVerdict, FanPolicyStanding, fan_policy_against_duty_ceiling }
+import gunbc.fleet.fleet_acoustic_intent { operator_site_listening_offset, operator_site_tier_scale }
+import gunbc.fleet.fleet_fan_level_evidence { supermicro_h11ssl_unit1_fanb_level_evidence }
+import gunbc.fleet.fleet_cpu_heat_rejection {
+  CandidateLawGap,
+  CandidateLawKnown,
+  CoolerLawSource,
+  CoolerRatingUnpublished,
+  CpuPackagePowerAtCeilingReading,
+  FromPublishedCurve,
+  FromRatedPowerOnly,
+  HostCpuCoolingSubject,
+  HostHeatRejectionGap,
+  ProcessorKnown,
+  ProcessorUnread,
+  candidate_sources,
+  cpu_heat_at_clock,
+  cpu_package_power_at_ceiling_readings,
+  fleet_cpu_cooling_subjects,
+  fleet_cpu_heat_rejection_target,
+  law_for_source,
+  reading_for_host,
+}
+import gunbc.fleet.fleet_host_identity {
+  operator_host_6ce85c,
+  operator_host_ba61f9,
+  operator_host_e2d4b7,
+  operator_host_mtcollins1,
+  operator_host_mtjade1,
+  operator_host_srv1,
+  operator_host_srv2,
+  operator_host_srv3,
+  operator_host_srv4,
+  operator_host_srv14,
+  operator_host_srv15,
+}
+
+// THE FLEET'S FAN POLICY BY MACHINE SHAPE: what duty each fan group may run at so the machine stays in the site's
+// second tier (quiet across the room), and what clock the processor must be held to so its cooler carries the heat
+// at that duty (operator 2026-12-06: "bound heat with clock or power caps, not with ramp to 100 % when hot").
+//
+// The chain, each link owned elsewhere and consumed here:
+//   the site's tier-2 edge and listening offset   gunbc.fleet.fleet_acoustic_intent
+//   -> the 1 m budget for the whole machine       product.acoustic_ceiling datasheet_budget_for_listening_ceiling
+//   -> one group's share of it                    the allocation rule below
+//   -> each fan's level at a duty                 product.fan_noise_prior (vendor table, lab series or size band)
+//   -> the group's summed level                   product.acoustic_ceiling levels_sum
+//   -> the highest duty within the share          the duty search below
+//   -> the cooler fan's speed at that duty        the fan's duty/speed points
+//   -> the heat the cooler carries there          product.cooler_heat_rejection heat_carried_at_fan_speed
+//   -> the highest clock whose heat fits          gunbc.fleet.fleet_cpu_heat_rejection cpu_heat_at_clock (the
+//                                                 clock law anchored on sustained power), selected on the
+//                                                 expected law with the bound reported beside it
+// The acoustic links lean loud where they have to guess: band highs, rounded-up sums, a zero listening offset. The
+// thermal side selects on the expected power law, and the processor's throttle backstop is what catches it when
+// that law runs low (see ClockUnderLaw). A refusal names the reading that would settle it.
+
+// ---- the allocation rule (FOR REVIEW) ---------------------------------------------------------------------------
+
+// EQUAL ACOUSTIC POWER PER FAN GROUP. A shape has two controllable groups, the processor cooler's fans and the
+// chassis fans, and each may spend the machine's whole 1 m budget minus 10 log10(2): two groups each exactly at
+// their share sum back to the budget. The share is read off the same level-addition table every sum here uses
+// (2 equal sources add 3.1 dB), so the allocation and the sum cannot disagree.
+//
+// Why this rule, and what it costs: it makes each group's ceiling independent of the other's -- the processor's
+// clock cap is derived even when the chassis fans are unread -- and it is simple to state and to tune. It is not
+// optimal: a quiet chassis group leaves budget the processor fan could spend. Moving budget between groups is a
+// policy choice for the operator, and this is the first stated rule, not a settled one.
+data fan_groups_per_shape: Int = 2
+
+fn group_share_reduction_tenths() -> Int {
+  match levels_sum(levels: repeated_level(level: tenths_dba(count: 0), count: fan_groups_per_shape)) {
+    Absent => 0
+    Present { value: l } => dba_tenths(level: l)
+  }
+}
+
+// ---- a fan group's members --------------------------------------------------------------------------------------
+
+// WHERE A FAN'S DUTY-TO-SPEED POINTS COME FROM. A catalogued fan's own points, or the two ends of its published
+// speed range at its published stop threshold and at full duty; otherwise a curve someone assumed, which says so.
+// Between points the speed is interpolated and rounded up; below the first point the first point's speed holds
+// (under PWM a fan does not slow past its floor), and past the last the last holds.
+type FanDutySpeedCurve
+  = DutySpeedFromCatalog { row: FanCatalogRow }
+  | DutySpeedAssumed { points: List<FanPublishedOperatingPoint>, read_obligation: NonEmptyStr }
+
+type FanGroupMember {
+  fan_count: Int
+  curve: FanDutySpeedCurve
+  evidence: FanLevelEvidence
+}
+
+type FanGroupMembers
+  = FanGroupMembersDeclared { members: List<FanGroupMember> }
+  // Neither the model nor the count was read: the group is priced as generic fans of an assumed size and number
+  // (operator 2026-12-06, "assume generic of those sizes"), and a named fan replaces the row.
+  | FanGroupMembersAssumed { members: List<FanGroupMember>, read_obligation: NonEmptyStr }
+
+fn catalog_duty_speed_points(row: FanCatalogRow) -> List<FanPublishedOperatingPoint> {
+  if count(row.published_points) >= 2 {
+    row.published_points
+  } else {
+    match row.published_speed_range {
+      FanSpeedRangeUnpublished => []
+      FanSpeedRangePublished { nonzero_minimum: low, maximum: high } =>
+        match row.published_stop_behavior {
+          FanStopBehaviorUnpublished => []
+          FanStopsBelowPwm { threshold: t } => [
+            FanPublishedOperatingPoint { duty: t, speed: low, sound_pressure: Absent },
+            FanPublishedOperatingPoint { duty: percent(count: 100), speed: high, sound_pressure: Absent },
+          ]
+        }
+    }
+  }
+}
+
+fn curve_points(curve: FanDutySpeedCurve) -> List<FanPublishedOperatingPoint> {
+  match curve {
+    DutySpeedFromCatalog { row } => catalog_duty_speed_points(row: row)
+    DutySpeedAssumed { points, read_obligation: _ } => points
+  }
+}
+
+fn speed_at_duty(points: List<FanPublishedOperatingPoint>, duty: Nat) -> RevolutionsPerMinute? {
+  match points.first() {
+    Absent => Absent
+    Present { value: first } =>
+      if duty <= percent_count(p: first.duty) {
+        Present { value: first.speed }
+      } else {
+        speed_after(previous: first, rest: points.skip(n: 1), duty: duty)
+      }
+  }
+}
+
+// `duty` is above previous.duty on every call, so a next point at or above `duty` is strictly above previous.duty
+// and the divisor below is at least one.
+fn speed_after(previous: FanPublishedOperatingPoint, rest: List<FanPublishedOperatingPoint>, duty: Nat) -> RevolutionsPerMinute? {
+  match rest.first() {
+    Absent => Present { value: previous.speed }
+    Present { value: next } =>
+      if duty <= percent_count(p: next.duty) {
+        let pd = percent_count(p: previous.duty)
+        let ps = rpm_count(previous.speed)
+        let climb = nat_saturating_sub(a: rpm_count(next.speed), b: ps)
+        let span = nat_saturating_sub(a: percent_count(p: next.duty), b: pd)
+        Present { value: rpm(ps + nat_ceil_div_by_succ(a: climb * nat_saturating_sub(a: duty, b: pd), divisor_prev: nat_saturating_sub(a: span, b: 1))) }
+      } else {
+        speed_after(previous: next, rest: rest.skip(n: 1), duty: duty)
+      }
+  }
+}
+
+fn catalog_member(row: FanCatalogRow, fan_count: Int) -> FanGroupMember {
+  FanGroupMember { fan_count: fan_count, curve: DutySpeedFromCatalog { row: row }, evidence: fan_catalog_level_evidence(row: row) }
+}
+
+// ---- a group's level at a duty ----------------------------------------------------------------------------------
+
+type GroupLevelAt
+  = GroupLevelPriced { level: AWeightedSoundPressureLevel }
+  | GroupLevelUnpriced { cause: NonEmptyStr }
+
+fn repeated_level(level: AWeightedSoundPressureLevel, count: Int) -> List<AWeightedSoundPressureLevel> {
+  if count <= 0 {
+    []
+  } else {
+    [level].concat(repeated_level(level: level, count: count - 1))
+  }
+}
+
+type MemberLevels
+  = MemberLevelsPriced { levels: List<AWeightedSoundPressureLevel> }
+  | MemberLevelsUnpriced { cause: NonEmptyStr }
+
+fn member_levels_at(member: FanGroupMember, duty: Nat) -> MemberLevels {
+  match speed_at_duty(points: curve_points(curve: member.curve), duty: duty) {
+    Absent => MemberLevelsUnpriced { cause: "a fan in the group has no duty-to-speed points: neither a published table nor a published speed range with its stop threshold" }
+    Present { value: speed } =>
+      match fan_level_upper(estimate: fan_level_estimate_at(evidence: member.evidence, speed: speed)) {
+        Absent => MemberLevelsUnpriced { cause: "a fan in the group turns faster at this duty than the tip-speed table reaches, so no level is priced for it" }
+        Present { value: level } => MemberLevelsPriced { levels: repeated_level(level: level, count: member.fan_count) }
+      }
+  }
+}
+
+fn group_level_at(members: List<FanGroupMember>, duty: Nat) -> GroupLevelAt {
+  let gathered = fold(
+    members,
+    init: MemberLevelsPriced { levels: [] },
+    f: (acc, m) =>
+      match acc {
+        MemberLevelsUnpriced { cause } => MemberLevelsUnpriced { cause: cause }
+        MemberLevelsPriced { levels: so_far } =>
+          match member_levels_at(member: m, duty: duty) {
+            MemberLevelsUnpriced { cause } => MemberLevelsUnpriced { cause: cause }
+            MemberLevelsPriced { levels: more } => MemberLevelsPriced { levels: so_far.concat(more) }
+          }
+      },
+  )
+  match gathered {
+    MemberLevelsUnpriced { cause } => GroupLevelUnpriced { cause: cause }
+    MemberLevelsPriced { levels } =>
+      match levels_sum(levels: levels) {
+        Absent => GroupLevelUnpriced { cause: "the group has no fans" }
+        Present { value: l } => GroupLevelPriced { level: l }
+      }
+  }
+}
+
+// ---- the duty ceiling -------------------------------------------------------------------------------------------
+
+// THE HIGHEST WHOLE-PERCENT DUTY WHOSE SUMMED 1 m LEVEL STAYS WITHIN THE GROUP'S SHARE: scanned up from 0, and the
+// ceiling is the last duty before the first breach, so a duty above it is never admitted on the strength of a
+// quieter band further up. A duty the table cannot price counts as a breach. A breach at 0 -- the quietest the
+// group can run -- refuses rather than answering 0.
+type FanGroupCeiling
+  = FanGroupDutyCeiling { duty: Percent, level: AWeightedSoundPressureLevel, budget: AWeightedSoundPressureLevel }
+  | FanGroupTierUnreachableAtQuietestDuty { level: AWeightedSoundPressureLevel, budget: AWeightedSoundPressureLevel }
+  | FanGroupLevelUnpriced { cause: NonEmptyStr }
+  | FanGroupMembersNotRead { read_obligation: NonEmptyStr }
+
+fn group_duty_ceiling(members: List<FanGroupMember>, budget: AWeightedSoundPressureLevel) -> FanGroupCeiling {
+  match group_level_at(members: members, duty: 0) {
+    GroupLevelUnpriced { cause } => FanGroupLevelUnpriced { cause: cause }
+    GroupLevelPriced { level } =>
+      if dba_le(a: level, b: budget) {
+        climb_duty(members: members, budget: budget, duty: 0, level: level)
+      } else {
+        FanGroupTierUnreachableAtQuietestDuty { level: level, budget: budget }
+      }
+  }
+}
+
+fn climb_duty(members: List<FanGroupMember>, budget: AWeightedSoundPressureLevel, duty: Nat, level: AWeightedSoundPressureLevel) -> FanGroupCeiling {
+  if duty >= 100 {
+    FanGroupDutyCeiling { duty: percent(count: duty), level: level, budget: budget }
+  } else {
+    match group_level_at(members: members, duty: duty + 1) {
+      GroupLevelPriced { level: next } =>
+        if dba_le(a: next, b: budget) {
+          climb_duty(members: members, budget: budget, duty: duty + 1, level: next)
+        } else {
+          FanGroupDutyCeiling { duty: percent(count: duty), level: level, budget: budget }
+        }
+      GroupLevelUnpriced { cause: _ } => FanGroupDutyCeiling { duty: percent(count: duty), level: level, budget: budget }
+    }
+  }
+}
+
+fn group_ceiling_of(members: FanGroupMembers, budget: AWeightedSoundPressureLevel) -> FanGroupCeiling {
+  match members {
+    FanGroupMembersDeclared { members: ms } => group_duty_ceiling(members: ms, budget: budget)
+    FanGroupMembersAssumed { members: ms, read_obligation: _ } => group_duty_ceiling(members: ms, budget: budget)
+  }
+}
+
+// A COOLER THAT IS ONE OF SEVERAL CANDIDATES gets the lowest of their ceilings, and the loudest of their levels at
+// that duty: the policy has to hold whichever cooler is actually there. One candidate that refuses refuses the set.
+fn candidate_group_ceiling(sources: List<CoolerLawSource>, budget: AWeightedSoundPressureLevel) -> FanGroupCeiling {
+  let each = sources |> map(s => group_duty_ceiling(members: [cooler_source_member(source: s)], budget: budget))
+  let lowest = fold(
+    each,
+    init: Absent,
+    f: (acc, c) =>
+      match acc {
+        Absent => Present { value: c }
+        Present { value: held } => Present { value: lower_ceiling(a: held, b: c) }
+      },
+  )
+  match lowest {
+    Absent => FanGroupMembersNotRead { read_obligation: "the host's cooler has no candidate" }
+    Present { value: FanGroupDutyCeiling { duty: d, level: _, budget: b } } =>
+      match loudest_at(sources: sources, duty: percent_count(p: d)) {
+        GroupLevelPriced { level } => FanGroupDutyCeiling { duty: d, level: level, budget: b }
+        GroupLevelUnpriced { cause } => FanGroupLevelUnpriced { cause: cause }
+      }
+    Present { value: other } => other
+  }
+}
+
+fn lower_ceiling(a: FanGroupCeiling, b: FanGroupCeiling) -> FanGroupCeiling {
+  match a {
+    FanGroupDutyCeiling { duty: da, level: _, budget: _ } =>
+      match b {
+        FanGroupDutyCeiling { duty: db, level: _, budget: _ } => if percent_count(p: db) < percent_count(p: da) { b } else { a }
+        _ => b
+      }
+    _ => a
+  }
+}
+
+// Every candidate is priced at the lowest ceiling (each was priced up to its own), so the unpriced arm is a
+// refusal kept for totality, never a fallback level.
+fn group_level_is_unpriced(g: GroupLevelAt) -> Bool {
+  match g {
+    GroupLevelUnpriced { cause: _ } => true
+    GroupLevelPriced { level: _ } => false
+  }
+}
+
+fn loudest_at(sources: List<CoolerLawSource>, duty: Nat) -> GroupLevelAt {
+  let priced = sources |> map(s => group_level_at(members: [cooler_source_member(source: s)], duty: duty))
+  match filter(priced, g => group_level_is_unpriced(g: g)).first() {
+    Present { value: refused } => refused
+    Absent =>
+      fold(
+        priced,
+        init: GroupLevelUnpriced { cause: "the host's cooler has no candidate" },
+        f: (acc, g) =>
+          match acc {
+            GroupLevelUnpriced { cause: _ } => g
+            GroupLevelPriced { level: held } =>
+              match g {
+                GroupLevelPriced { level } => if dba_le(a: held, b: level) { g } else { acc }
+                GroupLevelUnpriced { cause: _ } => g
+              }
+          },
+      )
+  }
+}
+
+fn cooler_source_member(source: CoolerLawSource) -> FanGroupMember {
+  match source {
+    FromPublishedCurve { curve: c, fan_count: n } => catalog_member(row: c.fan, fan_count: n)
+    FromRatedPowerOnly { cooler: _, fan: f, fan_count: n } => catalog_member(row: f, fan_count: n)
+    CoolerRatingUnpublished { cooler_model: _, fan: f, fan_count: n, read_obligation: _ } => catalog_member(row: f, fan_count: n)
+  }
+}
+
+fn cooler_source_fan(source: CoolerLawSource) -> FanCatalogRow {
+  match source {
+    FromPublishedCurve { curve: c, fan_count: _ } => c.fan
+    FromRatedPowerOnly { cooler: _, fan: f, fan_count: _ } => f
+    CoolerRatingUnpublished { cooler_model: _, fan: f, fan_count: _, read_obligation: _ } => f
+  }
+}
+
+// ---- the clock cap ----------------------------------------------------------------------------------------------
+
+// THE LOWEST CLOCK EACH PROCESSOR CAN BE HELD TO. The search below steps down from the nominal clock in 100 MHz
+// steps and stops here; a processor with no row refuses the cap rather than searching to zero.
+type ClockFloorStanding
+  = ClockFloorObserved { observation: NonEmptyStr }
+  | ClockFloorAssumed { read_obligation: NonEmptyStr }
+
+type CpuClockFloor {
+  cpu: CpuModelCatalogRow
+  minimum: Hertz
+  standing: ClockFloorStanding
+}
+
+data cpu_clock_floors: List<CpuClockFloor> = [
+  CpuClockFloor {
+    cpu: altra_max_m12830_catalog,
+    minimum: hertz(count: 1000000000),
+    standing: ClockFloorObserved { observation: "lscpu on srv2 2026-12-06: CPU min MHz 1000 on the M128-30" },
+  },
+  CpuClockFloor {
+    cpu: altra_q8030_catalog,
+    minimum: hertz(count: 1000000000),
+    standing: ClockFloorAssumed { read_obligation: "assumed equal to the M128-30's 1000 MHz (same Altra cpufreq driver); read lscpu's CPU min MHz on butch" },
+  },
+  CpuClockFloor {
+    cpu: epyc_7702p_catalog,
+    minimum: hertz(count: 1500000000),
+    standing: ClockFloorAssumed { read_obligation: "the EPYC 7702P's lowest P-state is taken as 1500 MHz from general Zen 2 knowledge, not read; read cpupower frequency-info's hardware limits on dan, ken or john" },
+  },
+]
+
+fn clock_floor_for(cpu: CpuModelCatalogRow) -> CpuClockFloor? {
+  filter(cpu_clock_floors, r => r.cpu.vendor == cpu.vendor && (r.cpu.model_number as String) == (cpu.model_number as String)).first()
+}
+
+// TWO LAWS, TWO ANSWERS (product.node_power_envelope): the bound (voltage held at nominal, the most a capped part
+// can draw) and the power expected in practice (voltage scaled with clock). THE POLICY SELECTS ON THE EXPECTED
+// LAW (operator 2026-12-06: "just take the conservative estimate for now", choosing it over leaving every host
+// uncapped under the bound or allowing tier 3 under sustained load). The bound's answer is kept beside the
+// selection as evidence, never as the selection.
+//
+// WHY THAT IS SAFE TO RUN: the expected law can run low -- a part whose voltage does not fall with clock draws
+// toward the bound. What catches that is the processor's own throttle, and the fan program's backstop at it
+// (gunbc.bmc.altrad8ud_fan_program: full duty at TM1). So the backstop firing is not only an incident; it is the
+// CALIBRATION SIGNAL that the expected law ran low for that host, and the remedy is a lower cap or a reading,
+// not a faster fan. Either law may refuse on its own: TierTwoUnreachableUnderLaw says that even the processor's
+// lowest clock draws more than the cooler carries at the quiet duty under that law.
+type ClockUnderLaw
+  = ClockFitsUnderLaw { clock: Hertz, power: Watt }
+  | TierTwoUnreachableUnderLaw { minimum_clock: Hertz, power_at_minimum: Watt }
+
+type ClockLaw = BoundLaw | ExpectedLaw
+
+fn power_under(reading: CpuPowerReading, law: ClockLaw) -> Watt? {
+  match reading {
+    CpuPowerDerived { watts: w, standing: _ } => Present { value: w }
+    CpuPowerScaledToClock { bound: b, expected: x, ceiling: _, anchor_standing: _, law_standing: _ } =>
+      match law {
+        BoundLaw => Present { value: b }
+        ExpectedLaw => Present { value: x }
+      }
+    _ => Absent
+  }
+}
+
+fn highest_clock_within(cpu: CpuModelCatalogRow, floor_mhz: Nat, at_mhz: Nat, carried: Watt, law: ClockLaw) -> ClockUnderLaw {
+  let power = power_under(reading: cpu_heat_at_clock(cpu: cpu, ceiling: hertz(count: at_mhz * 1000000)), law: law)
+  let fits = match power {
+    Absent => false
+    Present { value: p } => watt_count(w: p) <= watt_count(w: carried)
+  }
+  if fits {
+    match power {
+      Present { value: p } => ClockFitsUnderLaw { clock: hertz(count: at_mhz * 1000000), power: p }
+      Absent => TierTwoUnreachableUnderLaw { minimum_clock: hertz(count: at_mhz * 1000000), power_at_minimum: carried }
+    }
+  } else if at_mhz <= floor_mhz {
+    match power {
+      Present { value: p } => TierTwoUnreachableUnderLaw { minimum_clock: hertz(count: at_mhz * 1000000), power_at_minimum: p }
+      Absent => TierTwoUnreachableUnderLaw { minimum_clock: hertz(count: at_mhz * 1000000), power_at_minimum: carried }
+    }
+  } else {
+    let lower = nat_saturating_sub(a: at_mhz, b: 100)
+    highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: if lower < floor_mhz { floor_mhz } else { lower }, carried: carried, law: law)
+  }
+}
+
+type CpuClockCapRefusal
+  = CapProcessorUnread { read_obligation: NonEmptyStr }
+  | CapNoCoolingSubject
+  | CapCpuFanDutyUnresolved
+  | CapCoolerLawGap { gap: HostHeatRejectionGap }
+  | CapTargetAllowsNoRise
+  | CapLawHasNoResistance { cooler_model: NonEmptyStr }
+  | CapFanSpeedUnpublished { fan_model: NonEmptyStr }
+  | CapClockFloorUnread { cpu_model: NonEmptyStr }
+
+type CpuClockCap
+  // `selected` is the expected law's answer, and the cap the policy wants; `bound_evidence` is the bound law's
+  // answer at the same duty, reported so the distance between the two stays visible.
+  = CpuClockCapDerived { duty: Percent, carried: Watt, selected: ClockUnderLaw, bound_evidence: ClockUnderLaw }
+  // A reading on the host replaces both laws: it holds when the measured package power fits what the cooler
+  // carries at the quiet duty, at the ceiling the reading was taken under.
+  | CpuClockCapMeasured { duty: Percent, carried: Watt, reading: CpuPackagePowerAtCeilingReading, holds: Bool }
+  | CpuClockCapRefused { cause: CpuClockCapRefusal }
+
+type CarriedFold
+  = CarriedNone
+  | CarriedLeast { power: Watt }
+  | CarriedRefused { cause: CpuClockCapRefusal }
+
+fn carried_by(source: CoolerLawSource, duty: Nat) -> CarriedFold {
+  match law_for_source(source: source) {
+    CandidateLawGap { gap } => CarriedRefused { cause: CapCoolerLawGap { gap: gap } }
+    CandidateLawKnown { law } =>
+      match speed_at_duty(points: catalog_duty_speed_points(row: cooler_source_fan(source: source)), duty: duty) {
+        Absent => CarriedRefused { cause: CapFanSpeedUnpublished { fan_model: cooler_source_fan(source: source).model } }
+        Present { value: speed } =>
+          match heat_carried_at_fan_speed(law: law, speed: speed, target: fleet_cpu_heat_rejection_target) {
+            HeatCarried { power, resistance: _, speed: _ } => CarriedLeast { power: power }
+            HeatCarriedTargetAllowsNoRise { inlet: _, held_at: _ } => CarriedRefused { cause: CapTargetAllowsNoRise }
+            HeatCarriedLawHasNoResistance { cooler_model } => CarriedRefused { cause: CapLawHasNoResistance { cooler_model: cooler_model } }
+          }
+      }
+  }
+}
+
+// THE LEAST HEAT ANY CANDIDATE COOLER CARRIES AT THE DUTY, or the first refusal.
+fn carried_over(sources: List<CoolerLawSource>, duty: Nat) -> CarriedFold {
+  fold(
+    sources,
+    init: CarriedNone,
+    f: (acc, s) =>
+      match acc {
+        CarriedRefused { cause } => CarriedRefused { cause: cause }
+        CarriedNone => carried_by(source: s, duty: duty)
+        CarriedLeast { power: held } =>
+          match carried_by(source: s, duty: duty) {
+            CarriedLeast { power: p } => if watt_count(w: p) < watt_count(w: held) { CarriedLeast { power: p } } else { CarriedLeast { power: held } }
+            other => other
+          }
+      },
+  )
+}
+
+fn clock_cap_for(subject: HostCpuCoolingSubject, cpu_ceiling: FanGroupCeiling) -> CpuClockCap {
+  match subject.processor {
+    ProcessorUnread { read_obligation } => CpuClockCapRefused { cause: CapProcessorUnread { read_obligation: read_obligation } }
+    ProcessorKnown { cpu } =>
+      match cpu_ceiling {
+        FanGroupDutyCeiling { duty, level: _, budget: _ } =>
+          match carried_over(sources: candidate_sources(cooler: subject.cooler), duty: percent_count(p: duty)) {
+            CarriedNone => CpuClockCapRefused { cause: CapNoCoolingSubject }
+            CarriedRefused { cause } => CpuClockCapRefused { cause: cause }
+            CarriedLeast { power: carried } =>
+              match reading_for_host(host: subject.host, readings: cpu_package_power_at_ceiling_readings) {
+                Present { value: r } => CpuClockCapMeasured {
+                  duty: duty,
+                  carried: carried,
+                  reading: r,
+                  holds: watt_count(w: r.package_power) <= watt_count(w: carried),
+                }
+                Absent =>
+                  match clock_floor_for(cpu: cpu) {
+                    Absent => CpuClockCapRefused { cause: CapClockFloorUnread { cpu_model: cpu.model_number } }
+                    Present { value: floor } => {
+                      let nominal_mhz = hertz_count(h: cpu.nominal_sustained_per_thread_hz) / 1000000
+                      let floor_mhz = hertz_count(h: floor.minimum) / 1000000
+                      CpuClockCapDerived {
+                        duty: duty,
+                        carried: carried,
+                        selected: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: ExpectedLaw),
+                        bound_evidence: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: BoundLaw),
+                      }
+                    }
+                  }
+              }
+          }
+        _ => CpuClockCapRefused { cause: CapCpuFanDutyUnresolved }
+      }
+  }
+}
+
+// ---- the shapes -------------------------------------------------------------------------------------------------
+
+// A PASSIVE ACCELERATOR IN THE CHASSIS ZONE is cooled only by the chassis fans' airflow through it, and nothing in
+// the corpus yet prices that airflow against the card's power: the chassis group's acoustic ceiling is still
+// derived, but whether it cools the card is not (gunbc.recurring_failure_mode
+// a_passive_accelerator_sits_in_a_zone_that_does_not_follow_it). The card's own power cap is the knob that would
+// close it, by the same rule as the processor: bound heat at the source, not with fan duty.
+type ChassisZoneAccelerators
+  = NoPassiveAcceleratorInZone
+  | PassiveAcceleratorsInZone { cards: NonEmptyStr }
+
+// THE LEVEL A SHAPE IS HEARD AT, AS MEASURED, once someone measures it. The correction is the measured 1 m level
+// minus the level this policy predicts for the shape at its ceilings; a positive correction means the shape is
+// louder than predicted and every group's share shrinks by it. Uncalibrated shapes stand on the prior alone.
+type ShapeAcousticCalibration
+  = ShapeUncalibrated
+  | ShapeCalibrated { correction: AWeightedLevelDifference, instrument: NonEmptyStr, observed_on: NonEmptyStr }
+
+// ONE ROW PER MACHINE. The processor cooler's fans are NOT declared here: they come from the host's cooling
+// subject (gunbc.fleet.fleet_cpu_heat_rejection fleet_cpu_cooling_subjects), which carries the cooler's fan and
+// how many, so the cooler the clock cap is derived for and the fans the noise is priced for are one fact. The
+// headers name which controller outputs drive each group, where they are known; the ALTRAD8UD program
+// (gunbc.bmc.altrad8ud_fan_program) writes exactly these, so a header that carries no fan is left out (srv2's FAN1
+// reads no fan, 2026-12-05).
+type HostFanShape {
+  host: HostIdentity
+  cpu_headers: List<NonEmptyStr>
+  chassis_headers: List<NonEmptyStr>
+  chassis: FanGroupMembers
+  accelerators: ChassisZoneAccelerators
+  calibration: ShapeAcousticCalibration
+}
+
+fn point(duty: Nat, speed: Nat) -> FanPublishedOperatingPoint {
+  FanPublishedOperatingPoint { duty: percent(count: duty), speed: rpm(speed), sound_pressure: Absent }
+}
+
+// THE RSV-R4000U'S STOCK FANS (extdeps.chassis.rosewill rosewill_rsv_r4000u_catalog: two 120 mm front, two 80 mm
+// rear) are unbranded and their speeds unpublished. The operator: "assume the default fans that come with those
+// Rosewill -- or assume generic of those sizes". Generic sleeve-bearing case fans of those sizes run about 1200 and
+// 2000 rpm at full duty; held at 30 % of full below 30 % duty, linear above. Priced by frame size alone.
+data rosewill_stock_curve_obligation: NonEmptyStr = "generic case-fan speeds assumed (120 mm 1200 rpm, 80 mm 2000 rpm at full; 30 % of full at and below 30 % duty): read the fans' labels on srv1 or srv2, or their tach at 30 % and 100 % duty"
+
+data generic_120_mm_case_fan_points: List<FanPublishedOperatingPoint> = [point(duty: 30, speed: 360), point(duty: 100, speed: 1200)]
+
+data rosewill_r4000u_stock_fans: FanGroupMembers = FanGroupMembersDeclared { members: [
+  FanGroupMember {
+    fan_count: 2,
+    curve: DutySpeedAssumed { points: generic_120_mm_case_fan_points, read_obligation: rosewill_stock_curve_obligation },
+    evidence: FanFrameSizeOnly { frame: millimeter(count: 120) },
+  },
+  FanGroupMember {
+    fan_count: 2,
+    curve: DutySpeedAssumed { points: [point(duty: 30, speed: 600), point(duty: 100, speed: 2000)], read_obligation: rosewill_stock_curve_obligation },
+    evidence: FanFrameSizeOnly { frame: millimeter(count: 80) },
+  },
+] }
+
+// A CHASSIS WHOSE FANS NOBODY HAS NAMED is priced as three generic 120 mm case fans on the same assumed curve as
+// the Rosewill's 120 mm pair (operator 2026-12-06, the srv1/srv2 rule: "assume generic of those sizes"). Three is
+// the usual front fan wall of a 2U-4U case; the size and the count are both bets, and the row says so.
+fn generic_case_fans(read_obligation: NonEmptyStr) -> FanGroupMembers {
+  FanGroupMembersAssumed {
+    members: [
+      FanGroupMember {
+        fan_count: 3,
+        curve: DutySpeedAssumed { points: generic_120_mm_case_fan_points, read_obligation: read_obligation },
+        evidence: FanFrameSizeOnly { frame: millimeter(count: 120) },
+      },
+    ],
+    read_obligation: read_obligation,
+  }
+}
+
+// srv3's and srv4's three chassis fans are ARCTIC P8 PWM PST (gunbc.fleet.fleet_fan_wiring chassis_bay_wiring_2u,
+// operator-declared), one per header.
+data arctic_p8_three_chassis_fans: FanGroupMembers = FanGroupMembersDeclared { members: [catalog_member(row: arctic_p8_pwm_pst_catalog, fan_count: 3)] }
+
+// dan's FANB drives three ARCTIC P12 Pro Reverse (gunbc.machine_intake.supermicro_h11ssl_unit1_platform_standing),
+// priced on the forward P12 Pro's lab curve -- the bet gunbc.fleet.fleet_fan_level_evidence names.
+data dan_fanb_chassis_fans: FanGroupMembers = FanGroupMembersDeclared { members: [
+  FanGroupMember {
+    fan_count: 3,
+    curve: DutySpeedFromCatalog { row: arctic_p12_pro_reverse_catalog },
+    evidence: supermicro_h11ssl_unit1_fanb_level_evidence,
+  },
+] }
+
+data fleet_fan_shapes: List<HostFanShape> = [
+  HostFanShape {
+    host: operator_host_srv1,
+    cpu_headers: ["FAN1"],
+    chassis_headers: ["FAN2", "FAN3", "FAN4", "FAN5"],
+    chassis: rosewill_r4000u_stock_fans,
+    accelerators: NoPassiveAcceleratorInZone,
+    calibration: ShapeUncalibrated,
+  },
+  HostFanShape {
+    host: operator_host_srv2,
+    cpu_headers: [],
+    chassis_headers: ["FAN2", "FAN3", "FAN4", "FAN5"],
+    chassis: rosewill_r4000u_stock_fans,
+    accelerators: NoPassiveAcceleratorInZone,
+    calibration: ShapeUncalibrated,
+  },
+  HostFanShape {
+    host: operator_host_srv3,
+    cpu_headers: ["FAN1"],
+    chassis_headers: ["FAN3", "FAN4", "FAN5"],
+    chassis: arctic_p8_three_chassis_fans,
+    accelerators: NoPassiveAcceleratorInZone,
+    calibration: ShapeUncalibrated,
+  },
+  HostFanShape {
+    host: operator_host_srv4,
+    cpu_headers: ["FAN1"],
+    chassis_headers: ["FAN2", "FAN3", "FAN4"],
+    chassis: arctic_p8_three_chassis_fans,
+    accelerators: NoPassiveAcceleratorInZone,
+    calibration: ShapeUncalibrated,
+  },
+  HostFanShape {
+    host: operator_host_srv14,
+    cpu_headers: ["FAN1"],
+    chassis_headers: ["FAN2", "FAN3", "FAN4"],
+    chassis: generic_case_fans(read_obligation: "butch's chassis fans are assumed to be three generic 120 mm case fans: the operator can name them (gunbc.fleet.fleet_fan_wiring has the headers, not the fans)"),
+    accelerators: NoPassiveAcceleratorInZone,
+    calibration: ShapeUncalibrated,
+  },
+  HostFanShape {
+    host: operator_host_srv15,
+    cpu_headers: [],
+    chassis_headers: [],
+    chassis: generic_case_fans(read_obligation: "bobo's chassis fans are assumed to be three generic 120 mm case fans, and its fan headers have never been read: the operator can name the fans, and a BMC read once it is on the network gives the headers"),
+    accelerators: NoPassiveAcceleratorInZone,
+    calibration: ShapeUncalibrated,
+  },
+  HostFanShape {
+    host: operator_host_6ce85c,
+    cpu_headers: ["FAN3"],
+    chassis_headers: ["FANB"],
+    chassis: dan_fanb_chassis_fans,
+    accelerators: PassiveAcceleratorsInZone { cards: "one NVIDIA T10 (passive)" },
+    calibration: ShapeUncalibrated,
+  },
+  HostFanShape {
+    host: operator_host_e2d4b7,
+    cpu_headers: [],
+    chassis_headers: [],
+    chassis: generic_case_fans(read_obligation: "ken's chassis fans are assumed to be three generic 120 mm case fans: the operator can name them"),
+    accelerators: PassiveAcceleratorsInZone { cards: "three NVIDIA T10 (passive)" },
+    calibration: ShapeUncalibrated,
+  },
+  HostFanShape {
+    host: operator_host_ba61f9,
+    cpu_headers: [],
+    chassis_headers: [],
+    chassis: generic_case_fans(read_obligation: "john's chassis fans are assumed to be three generic 120 mm case fans: the operator can name them"),
+    accelerators: PassiveAcceleratorsInZone { cards: "NVIDIA P100, V100 and M40 (passive)" },
+    calibration: ShapeUncalibrated,
+  },
+]
+
+// HOSTS OUT OF THE POLICY, with why. A host here gets no ceiling and no cap; a host in neither list is outside the
+// policy altogether, and both say so rather than answering a default.
+type FanPolicyExclusion {
+  host: HostIdentity
+  reason: NonEmptyStr
+}
+
+data fleet_fan_policy_exclusions: List<FanPolicyExclusion> = [
+  FanPolicyExclusion { host: operator_host_mtcollins1, reason: "powered off (operator 2026-12-06): no shape is derived for a machine that is not running" },
+  FanPolicyExclusion { host: operator_host_mtjade1, reason: "powered off (operator 2026-12-06): no shape is derived for a machine that is not running" },
+]
+
+// ---- the fold ---------------------------------------------------------------------------------------------------
+
+type HostFanTierPolicy {
+  host: HostIdentity
+  group_budget: AWeightedSoundPressureLevel
+  cpu_headers: List<NonEmptyStr>
+  cpu: FanGroupCeiling
+  chassis_headers: List<NonEmptyStr>
+  chassis: FanGroupCeiling
+  accelerators: ChassisZoneAccelerators
+  // The two groups summed at their ceilings: the 1 m level the shape is predicted at. Absent while either group
+  // has no ceiling.
+  host_level: AWeightedSoundPressureLevel?
+  clock_cap: CpuClockCap
+}
+
+// THE 1 m BUDGET ONE GROUP MAY SPEND: the site's tier-2 edge, moved to 1 m by the listening offset, less the
+// group's equal share, less the shape's calibration correction.
+fn group_budget_for(calibration: ShapeAcousticCalibration) -> AWeightedSoundPressureLevel? {
+  match acoustic_tier_ceiling(scale: operator_site_tier_scale, tier: AcrossRoomQuiet) {
+    Absent => Absent
+    Present { value: ceiling } => {
+      let whole = dba_tenths(level: datasheet_budget_for_listening_ceiling(ceiling: ceiling, offset: operator_site_listening_offset))
+      let correction = match calibration {
+        ShapeUncalibrated => 0
+        ShapeCalibrated { correction: c, instrument: _, observed_on: _ } => dba_difference_tenths(d: c)
+      }
+      Present { value: tenths_dba(count: whole - group_share_reduction_tenths() - correction) }
+    }
+  }
+}
+
+fn ceiling_level(ceiling: FanGroupCeiling) -> AWeightedSoundPressureLevel? {
+  match ceiling {
+    FanGroupDutyCeiling { duty: _, level, budget: _ } => Present { value: level }
+    _ => Absent
+  }
+}
+
+fn cooling_subject_for(host: HostIdentity) -> HostCpuCoolingSubject? {
+  filter(fleet_cpu_cooling_subjects, s => host_identity_eq(a: s.host, b: host)).first()
+}
+
+fn fan_tier_policy_for(shape: HostFanShape, budget: AWeightedSoundPressureLevel) -> HostFanTierPolicy {
+  let subject = cooling_subject_for(host: shape.host)
+  let cpu = match subject {
+    Absent => FanGroupMembersNotRead { read_obligation: "the host has no CPU cooling subject in gunbc.fleet.fleet_cpu_heat_rejection" }
+    Present { value: s } => candidate_group_ceiling(sources: candidate_sources(cooler: s.cooler), budget: budget)
+  }
+  let chassis = group_ceiling_of(members: shape.chassis, budget: budget)
+  let host_level = match ceiling_level(ceiling: cpu) {
+    Absent => Absent
+    Present { value: a } =>
+      match ceiling_level(ceiling: chassis) {
+        Absent => Absent
+        Present { value: b } => levels_sum(levels: [a, b])
+      }
+  }
+  HostFanTierPolicy {
+    host: shape.host,
+    group_budget: budget,
+    cpu_headers: shape.cpu_headers,
+    cpu: cpu,
+    chassis_headers: shape.chassis_headers,
+    chassis: chassis,
+    accelerators: shape.accelerators,
+    host_level: host_level,
+    clock_cap: match subject {
+      Absent => CpuClockCapRefused { cause: CapNoCoolingSubject }
+      Present { value: s } => clock_cap_for(subject: s, cpu_ceiling: cpu)
+    },
+  }
+}
+
+fn host_fan_shape(host: HostIdentity) -> HostFanShape? {
+  filter(fleet_fan_shapes, s => host_identity_eq(a: s.host, b: host)).first()
+}
+
+// The policy for one host; none when the host has no shape, or when the site's tier scale has no second edge.
+fn host_fan_tier_policy(host: HostIdentity) -> HostFanTierPolicy? {
+  match host_fan_shape(host: host) {
+    Absent => Absent
+    Present { value: shape } =>
+      match group_budget_for(calibration: shape.calibration) {
+        Absent => Absent
+        Present { value: budget } => Present { value: fan_tier_policy_for(shape: shape, budget: budget) }
+      }
+  }
+}
+
+fn fleet_fan_tier_policy() -> List<HostFanTierPolicy> {
+  fleet_fan_shapes |> flat_map(shape => match host_fan_tier_policy(host: shape.host) {
+    Absent => []
+    Present { value: p } => [p]
+  })
+}
+
+// ---- what the controllers run -----------------------------------------------------------------------------------
+
+// THE DUTIES A CONTROLLER IS GIVEN: each group's ceiling, as a fixed duty rather than the bottom of a ramp. None
+// until both groups have one -- a program that held one group and left the other to a default would be choosing
+// for the group the policy could not. The ALTRAD8UD program (gunbc.bmc.altrad8ud_fan_program) consumes this.
+type FanGroupDuties {
+  cpu_headers: List<NonEmptyStr>
+  cpu: Percent
+  chassis_headers: List<NonEmptyStr>
+  chassis: Percent
+}
+
+fn ceiling_duty(ceiling: FanGroupCeiling) -> Percent? {
+  match ceiling {
+    FanGroupDutyCeiling { duty, level: _, budget: _ } => Present { value: duty }
+    _ => Absent
+  }
+}
+
+fn host_fan_group_duties(host: HostIdentity) -> FanGroupDuties? {
+  match host_fan_tier_policy(host: host) {
+    Absent => Absent
+    Present { value: p } =>
+      match ceiling_duty(ceiling: p.cpu) {
+        Absent => Absent
+        Present { value: cpu } =>
+          match ceiling_duty(ceiling: p.chassis) {
+            Absent => Absent
+            Present { value: chassis } => Present { value: FanGroupDuties {
+              cpu_headers: p.cpu_headers,
+              cpu: cpu,
+              chassis_headers: p.chassis_headers,
+              chassis: chassis,
+            } }
+          }
+      }
+  }
+}
+
+// THE CLOCK CAP THE POLICY WANTS FOR A HOST: the expected law's step, or none where the cap refused or a reading
+// replaced the law and does not hold.
+fn host_selected_clock_cap(host: HostIdentity) -> Hertz? {
+  match host_fan_tier_policy(host: host) {
+    Absent => Absent
+    Present { value: p } =>
+      match p.clock_cap {
+        CpuClockCapDerived { duty: _, carried: _, selected: ClockFitsUnderLaw { clock, power: _ }, bound_evidence: _ } => Present { value: clock }
+        CpuClockCapMeasured { duty: _, carried: _, reading: r, holds: h } => if h { Present { value: r.ceiling } } else { Absent }
+        _ => Absent
+      }
+  }
+}
+
+// THE SELECTED CAP HAS NO DESIRED-STATE ROUTE YET, AND gunbc.fleet.cpu_freq_cap_boot_state IS NOT ONE.
+//
+// That module's rows look like the natural home and are the wrong one. Each row records a ceiling the operator
+// APPLIED by hand and the standing a host READ showed afterwards (its own header: "a ceiling the operator applied
+// by hand is recorded, not reproduced"; a pusher "must push what `standing` answers, never what was merely
+// applied"). Deriving those rows from this policy would write a wanted figure into an observation record -- the
+// same row would then say both "what we want" and "what a host was read under", which is the meaning fork the
+// record exists to prevent. It would also close an import cycle: the heat-rejection fold reads those rows for a
+// host's current ceiling (gunbc.fleet.fleet_cpu_heat_rejection host_clock_ceiling), and this policy reads that
+// fold. So the rows stay what they are -- srv1/srv2 under the operator's 2.0 GHz ruling (their NH-D9 is unrated,
+// so this policy selects nothing for them), and srv3/srv4 at 2.0 GHz until someone applies the policy's figure
+// and a read lands it -- and the selected cap is desired state with no writer.
+//
+// TRIGGER, stated as the CAPABILITY: the CPU-scaling convergence leg that gunbc.plans.fleet_hardware_fact_consumption
+// names as unstarted -- a write of a host's ceiling with a readback that lands in a cpu_freq_cap_boot_state row --
+// reading host_selected_clock_cap as its desired figure.
+data cpu_clock_cap_desired_state_frontier: DissolutionCondition = unbound_dissolution(description: "dissolves when a CPU-scaling convergence leg writes a host's clock ceiling and reads it back into a gunbc.fleet.cpu_freq_cap_boot_state row, taking gunbc.fleet.fleet_fan_tier_policy host_selected_clock_cap as the desired figure; deriving the boot-state rows themselves from the policy would fork an observation record into a desired one and is not the route")
+
+// THE H11 HOSTS HAVE NO DESIRED-STATE HOME TO WRITE THEIR DUTIES INTO. dan's, ken's and john's rows above are the
+// input the Supermicro H11 actuation needs -- per-zone duties, and the passive cards that make the chassis zone's
+// thermal side unmodeled -- and nothing here actuates them: the roadmap's supermicro-h11-fan-actuation item owns
+// the route, and its first slice asks for exactly this decision.
+//
+// TRIGGER, stated as the CAPABILITY: a modeled desired-state route for a Supermicro H11 board's fan zones (IPMI
+// raw zone duty, with readback) that reads host_fan_group_duties for its host.
+data h11_zone_duty_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "dissolves when a modeled desired-state route for a Supermicro H11 board's fan zones -- write and readback -- reads gunbc.fleet.fleet_fan_tier_policy host_fan_group_duties for dan, ken or john; until then those hosts' duties are policy data that nothing writes")
+
+// ---- the observed reading against the policy ---------------------------------------------------------------------
+
+type FanGroupRole = CpuCoolerFans | ChassisFans
+
+// A READING AT ONE HEADER, AGAINST THE CEILING OF THE GROUP THAT HEADER DRIVES. A host out of the policy, a header
+// the policy does not attribute to a group, or a group with no ceiling each answer their own arm rather than a
+// fallback ceiling: there is no site-wide duty any more (gunbc.fleet.fleet_acoustic_intent says why).
+type ResidenceDutyVerdict
+  = ResidenceAgainstGroupCeiling { group: FanGroupRole, verdict: FanDutyCeilingVerdict }
+  | ResidenceHostExcluded { reason: NonEmptyStr }
+  | ResidenceHostOutsidePolicy
+  | ResidenceHeaderUnattributed { header: NonEmptyStr }
+  | ResidenceGroupCeilingUnresolved { group: FanGroupRole }
+
+fn header_listed(headers: List<NonEmptyStr>, header: NonEmptyStr) -> Bool {
+  fold(headers, init: false, f: (acc, h) => acc || (h as String) == (header as String))
+}
+
+fn residence_against(group: FanGroupRole, ceiling: FanGroupCeiling, standing: FanPolicyStanding) -> ResidenceDutyVerdict {
+  match ceiling_duty(ceiling: ceiling) {
+    Absent => ResidenceGroupCeilingUnresolved { group: group }
+    Present { value: duty } => ResidenceAgainstGroupCeiling { group: group, verdict: fan_policy_against_duty_ceiling(standing: standing, ceiling: duty) }
+  }
+}
+
+fn residence_duty_verdict(host: HostIdentity, header: NonEmptyStr, standing: FanPolicyStanding) -> ResidenceDutyVerdict {
+  match filter(fleet_fan_policy_exclusions, e => host_identity_eq(a: e.host, b: host)).first() {
+    Present { value: e } => ResidenceHostExcluded { reason: e.reason }
+    Absent =>
+      match host_fan_tier_policy(host: host) {
+        Absent => ResidenceHostOutsidePolicy
+        Present { value: p } =>
+          if header_listed(headers: p.cpu_headers, header: header) {
+            residence_against(group: CpuCoolerFans, ceiling: p.cpu, standing: standing)
+          } else if header_listed(headers: p.chassis_headers, header: header) {
+            residence_against(group: ChassisFans, ceiling: p.chassis, standing: standing)
+          } else {
+            ResidenceHeaderUnattributed { header: header }
+          }
+      }
+  }
+}

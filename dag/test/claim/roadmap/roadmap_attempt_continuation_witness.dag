@@ -14,7 +14,7 @@ import gunbc.roadmap.roadmap_attempt_continuation {
   WorktreeStanding, WorktreeStands, WorktreeReaped, WorktreeUnknown,
   ContinuationPlan, StartInitial, AlreadyRunning, Resume, NextAttempt, Restore, AlreadyComplete, Refuse, ReviewRetry, HoldUntil,
   RefuseCause, RetryExhausted, RetryLedgerUnreadable, BranchAbsent, BranchUndetermined, WorktreeUnobserved, CaptureStoreUnreadable, CaptureOwed, SegmentDamaged, RecoveryRecordMalformed, RecoveryRecordUnreadable,
-  continuation_plan,
+  continuation_plan, worker_run_gone, session_recovery_holds_the_session,
   OperatorWorkerGone, OperatorNotConfirmed, OperatorConfirmedGone,
   BranchStanding, BranchLive, BranchGone, BranchUnknown,
 }
@@ -27,6 +27,7 @@ import gunbc.roadmap.roadmap_submission {
   SubmissionCapture, submission_digest, SubmissionCaptureRootBound,
   SubmissionCaptureObservation,
   CaptureForHead, CaptureAbsent, CaptureUnreadable, CaptureNotAttempted,
+  SubmissionAbsent,
 }
 import gunbc.roadmap.roadmap_workflow_stage {
   WorkflowSegment, WorkflowSegmentKind, WorkflowSegmentState, VerificationWorkflowSegment, ReviewWorkflowSegment, GoalAuditWorkflowSegment, SubmissionWorkflowSegment,
@@ -36,8 +37,9 @@ import gunbc.roadmap.roadmap_workflow_stage {
 
 import gunbc.roadmap.roadmap_refused_retry { RefusedRetryStanding, RefusedRetryOwed, RefusedRetryExhausted, RefusedRetryOperatorOnly, RefusedRetryUnreadable }
 import gunbc.roadmap.roadmap_session_placement { SessionWorkerOrdinals }
-import gunbc.roadmap.roadmap_belt_obligation { CaptureObligationStanding, CaptureObligationOutstanding, CaptureObligationNothingRan, CaptureObligationNotOutstanding, belt_capture_obligation_standing }
-import gunbc.roadmap.roadmap_provider_events { ProviderExecutionState, ProviderEventsRefused, ProviderCompleted, ProviderFailed }
+import gunbc.roadmap.roadmap_belt_obligation { CaptureObligationStanding, CaptureObligationOutstanding, CaptureObligationNothingRan, CaptureObligationNotOutstanding, belt_capture_obligation_standing, belt_attempt_obligation_outstanding, CaptureObligation }
+import gunbc.roadmap.roadmap_belt_commit { belt_commit_decision, BeltCommitDecision, CheckpointCommitNeeded, CommitNotNeeded }
+import gunbc.roadmap.roadmap_provider_events { ProviderExecutionState, ProviderEventsRefused, ProviderCompleted, ProviderFailed, ProviderRunning }
 
 // Neutral host verdict: the host reported nothing decisive (unreadable manager/boot). This is NOT
 // evidence of death, so it keeps a not-terminal worker JOINED -- fail-closed.
@@ -811,7 +813,7 @@ fn is_capture_owed(p: ContinuationPlan) -> Bool {
 // the never-started prior refused CaptureOwed. Now its CONTINUE starts a worker -- a new attempt from the branch
 // head, which holds only what dispatch put there -- exactly as a worker that handed in nothing does.
 test fn a_never_started_worker_owes_no_capture_and_its_continue_starts_a_worker() -> Bool {
-  let standing = belt_capture_obligation_standing(provider: never_started_provider(), segments: submission_pending(), worker_never_started: true)
+  let standing = belt_capture_obligation_standing(provider: never_started_provider(), run_gone_session_ended: false, segments: submission_pending(), worker_never_started: true)
   let plan = continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: SessionRecoveryNone) })
   (match standing { CaptureObligationNothingRan => true, _ => false })
     && continued_on(plan: plan, pattern: "without handing in a candidate")
@@ -822,9 +824,9 @@ test fn a_never_started_worker_owes_no_capture_and_its_continue_starts_a_worker(
 // CONTINUE waits for it -- even if the placement read claimed it never started (a provider that reached terminal
 // ran). The same prior with a still-open provider and a started unit keeps its fail-closed refusal too.
 test fn a_worker_whose_provider_reached_terminal_still_owes_its_capture() -> Bool {
-  let completed = belt_capture_obligation_standing(provider: ProviderCompleted { activity: "Agent complete" }, segments: submission_pending(), worker_never_started: false)
-  let failed_but_unplaced = belt_capture_obligation_standing(provider: ProviderFailed { activity: "provider process exited", detail: "exit 1" }, segments: submission_pending(), worker_never_started: true)
-  let started_open = belt_capture_obligation_standing(provider: never_started_provider(), segments: submission_pending(), worker_never_started: false)
+  let completed = belt_capture_obligation_standing(provider: ProviderCompleted { activity: "Agent complete" }, run_gone_session_ended: false, segments: submission_pending(), worker_never_started: false)
+  let failed_but_unplaced = belt_capture_obligation_standing(provider: ProviderFailed { activity: "provider process exited", detail: "exit 1" }, run_gone_session_ended: false, segments: submission_pending(), worker_never_started: true)
+  let started_open = belt_capture_obligation_standing(provider: never_started_provider(), run_gone_session_ended: false, segments: submission_pending(), worker_never_started: false)
   (match completed { CaptureObligationOutstanding => true, _ => false })
     && (match failed_but_unplaced { CaptureObligationOutstanding => true, _ => false })
     && (match started_open { CaptureObligationNotOutstanding => true, _ => false })
@@ -833,11 +835,54 @@ test fn a_worker_whose_provider_reached_terminal_still_owes_its_capture() -> Boo
     && is_capture_owed(p: continuation_plan(obs: Present { value: pri_unsettled(obligation: started_open, recovery: SessionRecoveryNone) }))
 }
 
+// A GONE WORKER'S CAPTURE IS OWED BY THE PASS THAT RUNS IT (operator ruling 2026-12-07: interim, belt-owned,
+// pending the stateless redesign). A worker killed mid-turn never wrote a terminal provider event, yet its run is
+// known gone (the observation's worker_terminal, the continuation's own worker_run_gone) and no recovery record
+// holds its session open. CONTINUE refuses CaptureOwed for it; before this, the obligation pass read the provider
+// alone, owed nothing, and the commit decision skipped "provider not completed", so the refusal waited on a capture
+// nobody ran. Now the ONE "worker ended" reading (gunbc.roadmap.roadmap_belt_obligation belt_worker_ended) makes the
+// capture outstanding and the commit decision act, so the refusal waits on a capture the pass runs.
+// RED with belt_worker_ended reading the provider alone (the planted revert of this change): the standing reads
+// NotOutstanding, the obligation is not outstanding and the commit decision is CommitNotNeeded.
+test fn a_gone_worker_with_an_uncaptured_head_owes_its_capture_to_the_pass() -> Bool {
+  let killed_mid_turn = ProviderRunning { activity: "turn 4" }
+  let standing = belt_capture_obligation_standing(provider: killed_mid_turn, run_gone_session_ended: true, segments: submission_pending(), worker_never_started: false)
+  let commit = belt_commit_decision(provider: killed_mid_turn, run_gone_session_ended: true, node_id: "n1", attempt_key: "a1", entries_nul: " M a.dag\0", submission: SubmissionAbsent, captures: [])
+  (match standing { CaptureObligationOutstanding => true, _ => false })
+    && belt_attempt_obligation_outstanding(kind: CaptureObligation, provider: killed_mid_turn, run_gone_session_ended: true, segments: submission_pending())
+    && (match commit { CheckpointCommitNeeded { message: _, note: _ } => true, _ => false })
+    && is_capture_owed(p: continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: SessionRecoveryNone) }))
+}
+
+// A LIVE WORKER IS JOINED AND OWES NO CAPTURE: its run is not known gone, so the shared predicate is false, the
+// capture is not outstanding, the commit decision does nothing, and CONTINUE joins it.
+test fn a_live_worker_is_joined_and_owes_no_capture() -> Bool {
+  let live = ProviderRunning { activity: "turn 4" }
+  let gone = worker_run_gone(worker_terminal: false, host_liveness: holder_unobservable_for_test(), operator: OperatorNotConfirmed)
+  let standing = belt_capture_obligation_standing(provider: live, run_gone_session_ended: gone, segments: submission_pending(), worker_never_started: false)
+  let commit = belt_commit_decision(provider: live, run_gone_session_ended: gone, node_id: "n1", attempt_key: "a1", entries_nul: " M a.dag\0", submission: SubmissionAbsent, captures: [])
+  let plan = continuation_plan(obs: Present { value: pri_stands_live(liveness: holder_unobservable_for_test(), operator: OperatorNotConfirmed) })
+  !gone
+    && (match standing { CaptureObligationNotOutstanding => true, _ => false })
+    && (match commit { CommitNotNeeded { reason: _ } => true, _ => false })
+    && (match plan { AlreadyRunning { reason: _, attempt_key: _ } => true, _ => false })
+}
+
+// THE SESSION-STANDS HALF: a recovery record that holds the session open (a 429 awaiting re-delivery, a refusal
+// awaiting its resume) means the session has NOT ended even though the process exited, so the belt never reads
+// such a run as ended for capture; no record, or one that cannot be read, holds nothing open.
+test fn a_recovery_record_holds_the_session_open_and_nothing_else_does() -> Bool {
+  session_recovery_holds_the_session(recovery: SessionRecoveryPending { causes: ["engine refused"], resumes_made: 0, wakes_made: 0, interrupted_calls: [], resume_round: 1 })
+    && !session_recovery_holds_the_session(recovery: SessionRecoveryNone)
+    && !session_recovery_holds_the_session(recovery: SessionRecoveryMalformed { mismatch: "bad line" })
+    && !session_recovery_holds_the_session(recovery: SessionRecoveryUnreadable { detail: "EIO" })
+}
+
 // A MALFORMED OR UNREADABLE RECOVERY RECORD STILL REFUSES, never a start: even with nothing owed to capture, the
 // record that would say how the session ended could not be read. RED at fd6716e3124: the refusal was CaptureOwed,
 // a wait on a capture the obligation pass never runs, not the located recovery-record refusal.
 test fn a_never_started_worker_with_an_unreadable_recovery_record_stays_refused() -> Bool {
-  let standing = belt_capture_obligation_standing(provider: never_started_provider(), segments: submission_pending(), worker_never_started: true)
+  let standing = belt_capture_obligation_standing(provider: never_started_provider(), run_gone_session_ended: false, segments: submission_pending(), worker_never_started: true)
   let malformed = continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: SessionRecoveryMalformed { mismatch: "bad line" }) })
   let unreadable = continuation_plan(obs: Present { value: pri_unsettled(obligation: standing, recovery: SessionRecoveryUnreadable { detail: "EIO" }) })
   (match malformed { Refuse { cause: RecoveryRecordMalformed { mismatch: m }, reason: _ } => m == "bad line", _ => false })

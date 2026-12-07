@@ -1894,31 +1894,13 @@ fn detach_owned_children(value: &mut Value, pending: &mut Vec<Value>, detach_car
     }
 }
 
-// A PLANNED `==` IS ONE CALL of the declared function the checker named for it (the ExprBinOp's
-// `derived`): the operand type's synthesized derived equality, or the routed function itself
-// (v1.compiler.infer equality_derived_target). Every per-member decision lives in that declaration's
-// ordinary body, which this interpreter runs like any other function.
-fn derived_equality_call(
-    ctx: &InterpContext,
-    function: &crate::std_decl_ref::DeclarationRef,
-    a: &Value,
-    b: &Value,
-) -> InterpResult<bool> {
-    let qualified = format!("{}.{}", function.module_path, function.decl_name);
-    let fn_node = ctx
-        .lookup_fn(&qualified)
-        .cloned()
-        .ok_or_else(|| InterpError::TypeError {
-            msg: format!("derived equality '{qualified}' is not declared in this frame"),
-        })?;
-    let env = Env::empty();
-    match call_function(ctx, &fn_node, &[(None, a.clone()), (None, b.clone())], &env)? {
-        Value::Bool(v) => Ok(v),
-        other => Err(InterpError::TypeError {
-            msg: format!("derived equality '{qualified}' returned a non-Bool ({other:?})"),
-        }),
-    }
-}
+// A PLANNED `==`/`!=` is an ORDINARY call of the synthesized derived-equality declaration
+// (checker redirect, ruling 2026-12-03 back-door deletion): the checker keys the call to
+// `equality_derived_<T>` in `call_semantics`, `eval_call` resolves it via the qualified
+// recorded target, and this interpreter runs it like any other function. The former
+// `derived_equality_call` helper (a name-keyed lookup + call driven by the ExprBinOp's
+// `derived` field) is DELETED: with the redirect no ExprBinOp ever carries a derived target,
+// and a name-keyed call in the interpreter is exactly the keyed back door this work removes.
 
 impl PartialEq for Value {
     fn eq(&self, other: &Self) -> bool {
@@ -7165,15 +7147,10 @@ impl DemandShareReach<'_> {
                 }
                 _ => {}
             },
-            ExprData::ExprBinOp {
-                derived: Some(derived),
-                ..
-            } => {
-                let identity = format!("{}.{}", derived.module_path, derived.decl_name);
-                if let Some(reason) = self.declaration(&identity) {
-                    return Some(reason);
-                }
-            }
+            // A derived-equality comparison is no longer an ExprBinOp carrying a derived
+            // declaration: the checker redirects it to an ordinary ExprCall to
+            // `equality_derived_<T>`, which the call arm above already walks via its recorded
+            // target. A plain ExprBinOp adds no purity reason (the `_ => {}` below).
             _ => {}
         }
         let nested = node
@@ -10300,7 +10277,7 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
         // `match a { False => False  True => b }`, so the right operand is demanded only under one
         // left value, and the interpreter was the arm disagreeing with the corpus's own logic
         // authority.
-        ExprData::ExprBinOp { op, derived, .. } => {
+        ExprData::ExprBinOp { op, .. } => {
             let left = eval_expr(&binop_left(node.clone()), env, ctx)?;
             match &*crate::std_operator_realization::operand_demand(op.clone()) {
                 crate::std_operator_realization::OperandDemand::DemandsRightOnlyWhenLeftIs {
@@ -10316,15 +10293,13 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
                         None => eval_expr(&binop_right(node.clone()), env, ctx),
                     }
                 }
+                // A derived-equality `Eq`/`Ne` no longer reaches here as a binop: the checker
+                // redirects it to an ordinary positional call to `equality_derived_<T>`
+                // (`SourceDeclarationCall` in `call_semantics`), which `eval_call` runs via the
+                // qualified recorded target. Every node left here is an ordinary operator.
                 _ => {
                     let right = eval_expr(&binop_right(node.clone()), env, ctx)?;
-                    match (op, derived.as_deref()) {
-                        (BinOp::Eq | BinOp::Ne, Some(function)) => {
-                            let equal = derived_equality_call(ctx, function, &left, &right)?;
-                            Ok(Value::Bool(if matches!(op, BinOp::Eq) { equal } else { !equal }))
-                        }
-                        _ => eval_binop(&op, left, right, ctx),
-                    }
+                    eval_binop(&op, left, right, ctx)
                 }
             }
         }
@@ -31112,6 +31087,62 @@ mod wall_deadline_kill_tests {
         assert!(!overran, "a fast green leg must not report overran");
         let output = output_opt.expect("non-overrun wait always captures");
         assert!(output.exit_status.success(), "the green leg must exit 0");
+    }
+
+    /// Output-preservation control for the fleet leg's completion half (side-chat review of the
+    /// fleet-leg-wall-clock-deadline acceptance, gunbc #17555, 2026-12-07). The control above
+    /// spawns with both streams on `Stdio::null`, so it can only ever establish completion, exit
+    /// success and the absence of an overrun — it never sees a byte the leg wrote. A leg that
+    /// converges inside its ceiling must still hand back the output it produced, so this control
+    /// spawns the way the production sink does (`dispatch_shell` pipes stdout and stderr) and
+    /// compares what the bounded drain retained, byte for byte, against what the command wrote.
+    /// A per-leg deadline that swallowed a converging leg's output fails HERE, where the control
+    /// above cannot notice.
+    #[test]
+    fn green_leg_under_per_leg_deadline_preserves_captured_output() {
+        let ctx = wet_ctx();
+        let expected = "fleet-leg-output-preserved";
+        let expected_bytes = format!("{expected}\n").into_bytes();
+        let mut cmd = Command::new("echo");
+        cmd.arg(expected)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        configure_shell_process_group_for_wall_kill(
+            &mut cmd,
+            &ctx,
+            Some(std::time::Duration::from_secs(30)),
+        );
+        let child = cmd.spawn().expect("spawn echo");
+        let (output_opt, overran) = wait_child_honoring_wall_deadline(
+            child,
+            &ctx,
+            "echo",
+            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
+            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            Some(std::time::Duration::from_secs(30)),
+        )
+        .expect("a green leg under a generous deadline must succeed");
+        assert!(
+            !overran,
+            "a fast green leg must not report overran, or its output is not a completion's output"
+        );
+        let output = output_opt.expect("non-overrun wait always captures");
+        assert!(output.exit_status.success(), "the green leg must exit 0");
+        assert!(
+            !output.stdout.truncated,
+            "the leg's stdout must be retained whole, not truncated: {:?}",
+            output.stdout
+        );
+        assert_eq!(
+            output.stdout.retained, expected_bytes,
+            "the completed leg's stdout must survive the per-leg deadline path unchanged"
+        );
+        assert_eq!(
+            output.stdout.total_bytes,
+            expected_bytes.len() as u64,
+            "the drain must account for every byte the leg wrote (the line and its newline)"
+        );
     }
 
     /// Review 96717: when the drain worker does not return within 5s after the group kill,

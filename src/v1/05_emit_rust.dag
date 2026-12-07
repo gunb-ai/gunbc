@@ -46,6 +46,7 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
   ParsedModuleItemKind, ModuleItemTypeDeclaration, ModuleItemFunction, ModuleItemDataValue,
   ModuleItemService, ModuleItemResource, ModuleItemUnrecognized, NotAModuleItem,
   resolved_node_is_kernel_identity_for_name,
+  resolved_reference_is_kernel_name,
   match_pattern_is_irrefutable,
   declaration_provenance_of, type_reference_provenance,
   Node, InferredNode, Resolved, CompilerError, TypeVariable, is_compiler_error,
@@ -164,12 +165,13 @@ import v1.compiler.coercion {
   coerce_primitive_type, is_copy, target_callable, rust_lookup_exact_binding,
   declaration_realizes_natively_on_rust, type_reference_realization, declaration_realization,
   type_realization_decision, realized_checkpoint, realization_host_numeric_spelling,
-  realization_is_host_numeric, provenance_declares_structurally, target_checkpoints,
+  target_has_checkpoint_row,
+  realization_is_host_numeric, target_checkpoints,
   rust_variant_value_realization, rust_variant_arm_is_bound_somewhere
 }
 import std.coercion {
   TypeDeclarationProvenance, CorpusDeclared, KernelMinted, DeclarationIdentityAbsent,
-  TypeRealizationDecision
+  TypeRealizationDecision, Unrealized
 }
 import v1.compiler.dag_collect_support { connective_name }
 import v1.compiler.trait_derive_emit {
@@ -255,7 +257,7 @@ import v1.compiler.infer {
 import v1.compiler.infer_emit_info {
   EmitGraphInfo, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf,
   lookup_emit_type_summary, empty_emit_graph_info,
-  DataVariantSpellingRefused, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf,
+  DataVariantSpellingRefused, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf, type_decl_declaring_module,
   TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared, resolve_type_decl_reference,
   emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type,
   is_enum_in_summaries, find_variant_parent, is_known_variant,
@@ -1005,9 +1007,25 @@ fn type_reference_provenance_in_env(n: Node, env: TypeEnv, source_indices: Map<S
 }
 
 // The env-consulting mint: same decision, taken from the provenance this module can recover when
-// inference did not resolve the reference.
+// inference did not resolve the reference. THE SAME IDENTITY GATE as coercion's type_reference_realization
+// and declaration_realization entrances (side-chat P2 on 4ce92866998: this is the third identity-bearing
+// entrance; ungated, an env-resolved reference to a non-home kernel-spelled declaration still took the
+// bare-name row). No carried identity keeps the bare-name table answer -- same Absent arm as those gates.
 fn type_reference_realization_in_env(n: Node, dag_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> TypeRealizationDecision {
-  type_realization_decision(target: Rust, dag_name: dag_name, provenance: type_reference_provenance_in_env(n: n, env: env, source_indices: source_indices))
+  let resolved = match n.inferred {
+    Present { value: Resolved { node: rt } } => rt
+    // CompilerError / TypeVariable / Divergent carry no resolved node: same fallback as Absent.
+    _ => match lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
+  }
+  let identity_ok = match resolved.declaration {
+    Present { value: d } => std.kernel_spelling.kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String))
+    Absent => true
+  }
+  if !identity_ok && target_has_checkpoint_row(target: Rust, name: dag_name) {
+    Unrealized
+  } else {
+    type_realization_decision(target: Rust, dag_name: dag_name, provenance: type_reference_provenance_in_env(n: n, env: env, source_indices: source_indices))
+  }
 }
 
 fn rust_render_checkpoint_scalar_bare(n: Node, source_indices: Map<String, NewlineIndex>, shared_types: Set<String>, env: TypeEnv) -> String? {
@@ -1142,11 +1160,27 @@ fn rust_host_text_carrier_elem_name(n: Node, source_indices: Map<String, Newline
 // FreeMonoid/List over Char renders the structure, agreeing with type_realization_decision on the
 // same node (measured by gunbc.instruments.carrier_realization_census as DivergesWithExactIdentity
 // before this gate, Agrees after).
+// KERNEL HOST-TEXT STRING? Both is_host_text_carrier_type and closed_alias_peel_verdict ask the
+// same question -- "is this String the kernel's?" -- and the answer is the IDENTITY of the carried
+// declaration against std.kernel_spelling, never the leaf spelling: a String reference is the
+// host-text carrier only when its resolved declaration is the kernel String home
+// (std.kernel_spelling's String row: v2.std.node::String or std.host_text::HostText). A user alias
+// such as v2.std.text::String (FreeMonoid<Char>) carries its own declaration and is therefore NOT
+// the kernel host text, so it peels / renders as its named type. A bare kernel reference carries no
+// declaration and is the kernel. This replaces provenance_declares_structurally's roster of corpus
+// files, which named only text.dag and so answered "kernel" for any other non-home String module.
+fn string_reference_is_kernel_host_text(n: Node) -> Bool {
+  match n.declaration {
+    Present { value: d } => std.kernel_spelling.kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String))
+    Absent => true
+  }
+}
+
 fn is_host_text_carrier_type(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   if n.connective == Arrow { return false }
   let nm = authored_name_at(source_indices: source_indices, node: n)
   if nm == "String" {
-    !provenance_declares_structurally(dag_name: "String", p: type_reference_provenance(n: n))
+    string_reference_is_kernel_host_text(n: n)
   } else if container_spelling_is_algebra(name: nm, algebra: "FreeMonoid") {
     if rust_host_text_carrier_elem_name(n: n, source_indices: source_indices) != "Char" {
       false
@@ -1410,7 +1444,7 @@ fn closed_alias_verdict_do_not_peel() -> ClosedAliasPeelVerdict {
 // reaches this verdict without an upstream host-carrier short-circuit.
 fn closed_alias_peel_verdict(env: TypeEnv, n: Node) -> ClosedAliasPeelVerdict {
   let name = authored_name_at(source_indices: env.source_indices, node: n)
-  if name == "String" && !provenance_declares_structurally(dag_name: "String", p: type_reference_provenance(n: n)) {
+  if name == "String" && string_reference_is_kernel_host_text(n: n) {
     return closed_alias_verdict_do_not_peel()
   }
   let binding = match closed_alias_declared_binding(env: env, n: n, name: name) {
@@ -2056,8 +2090,35 @@ fn render_rust_decl_type(n: Node, generic_param_names: List<String>, shared_type
   }
 }
 
-fn rust_fn_sig_preserves_authored_alias_leaf(name: String, decision: TypeRealizationDecision) -> Bool {
-  if is_kernel_type(name: name) {
+// KERNEL IDENTITY IS READ FROM THE RESOLVED DECLARATION, NEVER THE AUTHORED SPELLING
+// (gunbc.declaration-identity-switchover; class gunbc.recurring_failure_mode
+// alias_resolution_collides_with_kernel_spelling). A leaf spelled like a kernel name (a user's
+// `type Bool`, or `other.m.Bool`) is NOT the kernel name; only a reference that resolves to a
+// kernel name's own home declaration (kernel-mint ident_span) is. This is the same read the
+// resolver brand sites use (04_resolve preserve_nominal_brand_on_resolve / expand_nominal_alias_rhs)
+// through the SAME predicate: v1.std.core resolved_reference_is_kernel_name -- mint OR home. The
+// mint-only resolved_node_is_kernel_identity_for_name would answer false for a bare `Bool`, whose
+// declaration is the CORPUS home row std.types::Bool, not a mint: this question is "is this a
+// reference to the kernel's X?", not "was this node minted?".
+// SITE-POPULATION RULE (side-chat P2 audit on 4ce92866998): every caller of this helper replaced an
+// is_kernel_type(leaf) test, whose population was the eight kernel SCALARS by spelling. The identity
+// form must admit exactly that population, re-asked by identity: the name is still one of the eight
+// (is_kernel_type's authority, not a copied list) AND its resolved declaration is that kernel name's
+// std.kernel_spelling home -- or the kernel mint itself, the bare case. It is deliberately NARROWER
+// than resolved_reference_is_kernel_name, which answers the fifteen-row question "is this the kernel's
+// X" for other consumers; admitting a Witness/List/Optional home where the old site only ever saw the
+// eight would be a silent widening of an emission decision.
+fn reference_is_kernel_identity(n: Node, env: TypeEnv, name: String) -> Bool {
+  if !is_kernel_type(name: name) {
+    false
+  } else {
+    let resolved = match lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
+    resolved_reference_is_kernel_name(node: resolved, name: name)
+  }
+}
+
+fn rust_fn_sig_preserves_authored_alias_leaf(n: Node, env: TypeEnv, name: String, decision: TypeRealizationDecision) -> Bool {
+  if reference_is_kernel_identity(n: n, env: env, name: name) {
     false
   } else if rust_opaque_kernel_alias_type_eligible(name: name) {
     false
@@ -2112,7 +2173,7 @@ fn render_rust_fn_sig_type(n: Node, generic_param_names: List<String>, shared_ty
     Absent =>
   if n.connective == NoConnective && n.children |> count == 0 && is_host_text_carrier_type(n: n, source_indices: source_indices) {
     rust_carrier_optional_wrap(n: n, rendered: render_rust_text_carrier(shared_types: shared_types))
-  } else if n.connective == NoConnective && n.children |> count == 0 && name != "" && name != "String" && !is_container_type(name: name) && closed_alias_peels_zero_param(env: env, n: n) && rust_fn_sig_preserves_authored_alias_leaf(name: name, decision: type_reference_realization(n: n, dag_name: name, target: Rust)) {
+  } else if n.connective == NoConnective && n.children |> count == 0 && name != "" && name != "String" && !is_container_type(name: name) && closed_alias_peels_zero_param(env: env, n: n) && rust_fn_sig_preserves_authored_alias_leaf(n: n, env: env, name: name, decision: type_reference_realization(n: n, dag_name: name, target: Rust)) {
     render_rust_shared_type_with_optional(n: n, type_name: name, rendered: rust_qualified_type_reference_spelling(n: n, rendered: name, source_indices: source_indices, env: env), shared_types: shared_types)
   // THE SAME ASK, FN-SIGNATURE SIDE. This arm renders the AUTHORED base name with its arguments, which
   // is what a canonical-spelled carrier application at a parameter or return position got: the field
@@ -3964,7 +4025,11 @@ fn v1_item_signature_type_exprs(item: Node) -> List<Node> {
 fn v1_map_key_seed_type_exprs(modules: List<TypedModule>, type_decl_items: TypeDeclIndex, source_indices: Map<String, NewlineIndex>) -> List<Node> {
   let declaration_field_exprs = map_keys(type_decl_items.by_identity) |> flat_map(type_name =>
     match map_get(type_decl_items.by_identity, type_name) {
-      Present { value: item } => v1_item_field_type_exprs(item: item, source_indices: source_indices)
+      Present { value: item } => v1_item_field_type_exprs(
+        item: item,
+        source_indices: source_indices,
+        declaring_module: type_decl_declaring_module(index: type_decl_items, item: item)
+      )
       Absent => []
     }
   )
@@ -5982,7 +6047,7 @@ fn reference_derived_use_line_plan(items: List<Node>, unlisted_type_names: List<
     let already = concat(already_imported_names, concat(local_type_names, concat(local_decl_names, local_variant_names)))
       |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
     let rows = candidates |> flat_map(name =>
-      if emit_map_has(m: already, key: name) || is_kernel_type(name: name) {
+      if emit_map_has(m: already, key: name) || candidate_path_is_kernel_home(name: name, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
         []
       } else {
         [ReferenceDerivedCandidateRow {
@@ -6050,7 +6115,7 @@ fn signature_type_reference_nodes(n: Node, source_indices: Map<String, NewlineIn
 
 fn bare_type_reference_bound_to_another_declaration(n: Node, env: TypeEnv) -> Bool {
   let authored = authored_name_at(source_indices: env.source_indices, node: n)
-  if authored == "" || string_contains(s: authored, pattern: ".") || is_kernel_type(name: authored) { false } else {
+  if authored == "" || string_contains(s: authored, pattern: ".") || reference_is_kernel_identity(n: n, env: env, name: authored) { false } else {
     match type_reference_declaration_ref(n: n, source_indices: env.source_indices, env: env) {
       Present { value: d } =>
         match d.field {
@@ -6108,13 +6173,84 @@ fn signature_leaves_bound_to_another_declaration(item: Node, env: TypeEnv) -> Li
 // identity lookup at the qualifier. A qualifier that does NOT declare the leaf records nothing in
 // either arm: resolve refuses a type path that names nothing, and any other qualified name is the
 // value route's.
+// KERNEL IDENTITY OF AN IMPORT CANDIDATE PATH. The reference-derived candidate filter used to skip a
+// name whenever its LAST SEGMENT spelled a kernel type, so a full path to a user declaration named like
+// a kernel (fx.shadow.Bool) was skipped as if it were the kernel, and the named type emitted by the
+// realization mint was left unimported. Kernel-ness is identity, not leaf spelling. THE KEY IS THE
+// DENOTING DECLARATION, NEVER THE AUTHORED PREFIX: a qualifier that only RE-EXPORTS the name must be
+// walked to the declaring module before the home question is asked (`v2.std.logic` imports Bool from
+// std.types, so `import v2.std.logic { Bool }` -- 33 sites, e.g. dag/gunbc/refusal_reason_ownership_join.dag
+// -- denotes (std.types, Bool) and keeps counting as the builtin). So: when the prefix OWNS the leaf the
+// home question is asked of that pair; otherwise follow the re-export chain to the declaring module.
+// An unresolvable kernel-spelled path keeps the old skip: the prefix declares no such item, so a
+// use-line from it could only name nothing (fail-closed, gunbc.design_argument::fail_closed). A bare
+// candidate (no qualifier; already-imported/local names are filtered before this) keeps the leaf-name
+// population: bare-name binding is PR 5/6's lane, not this rule's.
+// WHAT THE RE-EXPORT WALK DOES NOT COVER, AND WHAT FIXED std_pareto INSTEAD. The chain answers where a
+// module GENUINELY forwards a name; it cannot rescue a clause whose module has no relation to the name
+// at all. `import std.logic { Bool }` is such a clause: std.logic declares no Bool and imports nothing,
+// so the walk returns Absent, the home test says false for (std.logic, Bool), and the clause emits
+// `use crate::std_logic::Bool` -- E0432, EmittedCompilerBuildFailed, run 47714049604 then 47734252382.
+// Main hid that clause behind the leaf skip (is_kernel_type("Bool") => no use-line). The defect is the
+// clause, not the reader: it names a declaration that does not exist, and a bare `Bool` is an admitted
+// kernel name that binds without any import, so the fix was DELETING the stale line in dag/std/pareto.dag
+// (manager ruling msg_7fdc0bb5), NOT widening the walk and NOT re-pointing the import at std.types.
+fn kernel_name_reexport_chain_holds_home(name: String, module_name: String, typed_modules: List<TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  match reexport_source_module_name(name: name, import_module: module_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+    Absent => std.kernel_spelling.kernel_spelling_holds_home(module_path: module_name, decl_name: name)
+    Present { value: src } =>
+      if src == module_name {
+        std.kernel_spelling.kernel_spelling_holds_home(module_path: module_name, decl_name: name)
+      } else {
+        kernel_name_reexport_chain_holds_home(name: name, module_name: src, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+      }
+  }
+}
+
+fn module_owns_declared_item(leaf: String, module_name: String, registry: Map<String, ItemInfo>) -> Bool {
+  match lookup_item_by_identity(registry: registry, id: DeclaredCallableIdentity { owner_module_path: module_name, decl_name: leaf }) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn candidate_path_is_kernel_home(name: String, registry: Map<String, ItemInfo>, typed_modules: List<TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  if string_contains(s: name, pattern: ".") {
+    let leaf = qualified_last_segment(name: name)
+    let segments = name |> split(delimiter: ".")
+    let qualifier = segments |> take(n: (segments |> count) - 1) |> join(separator: ".")
+    if !is_kernel_type(name: leaf) {
+      false
+    } else if module_owns_declared_item(leaf: leaf, module_name: qualifier, registry: registry) {
+      std.kernel_spelling.kernel_spelling_holds_home(module_path: qualifier, decl_name: leaf)
+    } else {
+      kernel_name_reexport_chain_holds_home(name: leaf, module_name: qualifier, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+    }
+  } else {
+    is_kernel_type(name: name)
+  }
+}
+
+// THE IMPORTED-SIDE FORM OF THE SAME RULE: the question is what the imported name DENOTES, so the
+// home test runs on the declaring module reached through re-exports, not on the module the import
+// clause names.
+fn imported_name_denotes_kernel_builtin(name: String, import_module: String, registry: Map<String, ItemInfo>, typed_modules: List<TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  if !is_kernel_type(name: name) {
+    false
+  } else if module_owns_declared_item(leaf: name, module_name: import_module, registry: registry) {
+    std.kernel_spelling.kernel_spelling_holds_home(module_path: import_module, decl_name: name)
+  } else {
+    kernel_name_reexport_chain_holds_home(name: name, module_name: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+  }
+}
+
 fn qualified_type_reference_rows(names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> List<ReferenceDerivedCandidateRow> {
   names |> flat_map(name =>
     if !string_contains(s: name, pattern: ".") { [] } else {
       let leaf = qualified_last_segment(name: name)
       let segments = name |> split(delimiter: ".")
       let qualifier = segments |> take(n: (segments |> count) - 1) |> join(separator: ".")
-      if qualifier == this_module_name || is_kernel_type(name: leaf) {
+      if qualifier == this_module_name || candidate_path_is_kernel_home(name: name, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
         []
       } else {
         match lookup_item_by_leaf(leaf: leaf, registry: registry, emit_info: emit_info) {
@@ -7173,7 +7309,7 @@ fn alias_rhs_nominal_shell_has_rust_authority(n: Node, module_name: String, impo
       true
     } else {
       let name = authored_name_at(source_indices: source_indices, node: n)
-      if name == "" || is_kernel_type(name: name) {
+      if name == "" || reference_is_kernel_identity(n: n, env: scope.type_env, name: name) {
         true
       } else if is_phantom_unit_variant_type_arg(env: scope.type_env, variant_name: name) {
         true
@@ -7604,7 +7740,7 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
         import_module_enums |> any(e => e == n)
       } else if imported_name_is_non_emittable_type(name: n, import_module: import_module, typed_modules: typed_modules, registry: registry, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
         false
-      } else if is_kernel_type(name: n) {
+      } else if imported_name_denotes_kernel_builtin(name: n, import_module: import_module, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
         false
       } else { true }
     )
@@ -8258,7 +8394,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
   match item.module_item_kind {
     ModuleItemTypeDeclaration =>
       if is_type_def_item(item: item) && rust_declaration_realizes_as_native_alias(module_path: module_name, decl_name: item_text) {
-        match rust_declaration_checkpoint_grounding_at(module_path: module_name, decl_name: item_text, decision: declaration_realization(item: item, dag_name: item_text, target: Rust)) {
+        match rust_declaration_checkpoint_grounding_at(module_path: module_name, decl_name: item_text, decision: declaration_realization(item: item, dag_name: item_text, target: Rust, declaring_module: module_name)) {
           Present { value: host } => concat(rust_visibility_prefix(), rust_items().type_alias_keyword, " ", item_text, " = ", host, ";")
           Absent => emit_rust_compile_error_expr(message: concat("declaration '", item_text, "' is bound natively but its binding yields no spelling"))
         }
@@ -8275,7 +8411,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
         } else if is_zero_param_self_referential_opaque_decl(item: item, source_indices: env.source_indices) {
           emit_zero_param_phantom_opaque_struct(item: item, map_key_required: set_contains(emit_info.map_key_required_type_names, type_decl_identity(owner_module: env.module_path, decl_name: item_text)), module_path: env.module_path, source_indices: env.source_indices)
         } else {
-          match rust_declaration_checkpoint_grounding_at(module_path: module_name, decl_name: item_text, decision: declaration_realization(item: item, dag_name: item_text, target: Rust)) {
+          match rust_declaration_checkpoint_grounding_at(module_path: module_name, decl_name: item_text, decision: declaration_realization(item: item, dag_name: item_text, target: Rust, declaring_module: module_name)) {
             Present { value: host } =>
               concat(rust_visibility_prefix(), rust_items().type_alias_keyword, " ", item_text, " = ", host, ";")
             Absent =>
@@ -8595,7 +8731,11 @@ fn emit_type_params_from_clone_param_names(
 // extdeps, so the tree answers "where does a Rust bound get spelled" two different ways.
 fn emit_item_clone_bound_refusal(item: Node, item_name: String, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String {
   let ambiguous_head = v1_type_exprs_ambiguous_declared_head(
-    type_exprs: v1_item_field_type_exprs(item: item, source_indices: source_indices),
+    type_exprs: v1_item_field_type_exprs(
+      item: item,
+      source_indices: source_indices,
+      declaring_module: type_decl_declaring_module(index: emit_info.type_decl_items, item: item)
+    ),
     type_decl_items: emit_info.type_decl_items,
     source_indices: source_indices
   )
@@ -8607,7 +8747,8 @@ fn emit_item_clone_bound_refusal(item: Node, item_name: String, emit_info: EmitG
     let head = v1_item_clone_undecided_head(
       item: item,
       type_decl_items: emit_info.type_decl_items,
-      source_indices: source_indices
+      source_indices: source_indices,
+      declaring_module: type_decl_declaring_module(index: emit_info.type_decl_items, item: item)
     )
     if head == "" {
       ""
@@ -13557,8 +13698,8 @@ fn emit_rust_expr_slice(expr: Node, registry: Map<String, ItemInfo>, scope: Infe
 
 fn emit_rust_expr_bin_op(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
-    ExprBinOp { op: op, algebra_field: algebra, operand: od, derived: eqp } =>
-      emit_typed_bin_op(op: op, algebra_field: algebra, operand: od, derived: eqp, left: binop_left(texpr: expr), right: binop_right(texpr: expr), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+    ExprBinOp { op: op, algebra_field: algebra, operand: od } =>
+      emit_typed_bin_op(op: op, algebra_field: algebra, operand: od, left: binop_left(texpr: expr), right: binop_right(texpr: expr), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
     _ => emit_error_expr(message: "emit_rust_expr_bin_op expected ExprBinOp", target: Rust)
   }
 }
@@ -17304,50 +17445,11 @@ fn rust_zero_value(type_name: String) -> String? {
   else { none }
 }
 
-fn emit_typed_bin_op(op: BinOp, algebra_field: AlgebraFieldKind?, operand: OperandDeclaration?, derived: DeclarationRef?, left: Node, right: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_bin_op(op: BinOp, algebra_field: AlgebraFieldKind?, operand: OperandDeclaration?, left: Node, right: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
   let l_str = emit_typed_expr(texpr: left, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   let r_str = emit_typed_expr(texpr: right, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   if is_null_coalesce(op: op) {
     emit_null_coalesce(l_str: l_str, r_str: r_str, target: Rust)
-  } else if derived != none && (op == Eq || op == Ne) {
-    // A PLANNED `==` IS AN ORDINARY CALL of the declared function the checker named for it (the
-    // ExprBinOp's `derived`): the operand type's synthesized derived equality, or the routed
-    // function itself (v1.compiler.infer equality_derived_target). It goes through the same call
-    // lowering as any other call -- emit_typed_call_expr with a SourceDeclarationCall identity --
-    // so argument handling, module spelling, and effect suffixes come from the ordinary rules, not
-    // from a second call-emission path.
-    let eq_fn = derived.value
-    let eq_target = SourceDeclarationCall {
-      owner_module_path: eq_fn.module_path as String,
-      decl_name: eq_fn.decl_name as String
-    }
-    let eq_args = [left, right] |> map(a => make_arg_node(occurrence_identity: OccurrenceSynthetic, name: none, value: a, span: left.span, name_span: left.span))
-    let eq_call = emit_typed_call_expr(
-      func: eq_fn.decl_name as String,
-      args: eq_args,
-      inferred: none,
-      call_semantics: Present { value: PlainCallSemantics { target: eq_target } },
-      callee_is_function_value: false,
-      call_target: eq_target,
-      registry: registry,
-      scope: scope,
-      depth: depth,
-      shared_types: shared_types,
-      emit_info: emit_info
-    )
-    // `!=` is that call's result under `not`, one operator out: the negation is the TARGET
-    // LANGUAGE'S DECLARED `not` keyword row (extdeps.languages.rust emit, key "not"), applied by
-    // the shared unary-operator emitter -- the same route a `!x` written in source takes. No `!`
-    // is spliced as a string literal here: a spliced one would be a second spelling of the
-    // operator beside the declared row.
-    //
-    // THE CONDITION IS PARENTHESIZED, AND THAT IS NOT COSMETIC: written `if op == Ne {`, the seed
-    // parser reads `== Ne { ... }` as a COPRODUCT CONSTRUCTION of variant `Ne` and swallows the
-    // block, so the refusal arrives as an unrelated token inside it (two revisions of this line
-    // were refused that way -- first at the comma of `concat("!", eq_call)`, then at the colon of
-    // `emit_unary_op(op: ...)`, both blaming the block's contents for the condition's shape).
-    // `v1_src_dag_parse` is the check that sees this before a runner does.
-    if (op == Ne) { emit_unary_op(op: Not, operand_str: eq_call, target: Rust) } else { eq_call }
   } else {
     match binop_operator_realization(op: op, operand: operand, left: left, scope: scope) {
       OperatorRealizationRefused { cause: c } =>
@@ -17516,7 +17618,11 @@ fn rust_operand_realization_of_type(rt: Node, scope: InferScope, fuel: Int) -> O
       provenance: provenance
     } }
     Present { value: d } =>
-      if declaration_realizes_natively_on_rust(declaration: d, spelling_decision: type_realization_decision(target: Rust, dag_name: d.decl_name as String, provenance: provenance)) {
+      // THE SHARED DECISION, CONSUMING THE AVAILABLE IDENTITY (side-chat P2 on 4ce92866998): this
+      // entrance holds the operand's declaration, so the spelling-keyed half of the native-realization
+      // question goes through type_reference_realization's identity gate -- a non-home declaration that
+      // merely borrows a checkpoint name (a user String) is no longer counted host-numeric here.
+      if declaration_realizes_natively_on_rust(declaration: d, spelling_decision: type_reference_realization(n: rt, dag_name: (d.decl_name as String), target: Rust)) {
         HostNumericOperand
       } else {
         match rust_operand_alias_or_refinement_continue(rt: rt, scope: scope, fuel: fuel) {
@@ -20284,7 +20390,7 @@ fn emit_data_def(name: String, type_node: Node, value: Node, registry: Map<Strin
   }
   let annotation_type_node = type_node
   let ann_name = authored_name_at(source_indices: scope.type_env.source_indices, node: annotation_type_node)
-  let preserves_declared_brand = ann_name != "" && annotation_type_node.children |> count == 0 && !is_container_type(name: ann_name) && !is_kernel_type(name: ann_name)
+  let preserves_declared_brand = ann_name != "" && annotation_type_node.children |> count == 0 && !is_container_type(name: ann_name) && !reference_is_kernel_identity(n: annotation_type_node, env: scope.type_env, name: ann_name)
   let render_type_node = if annotation_type_node.children |> count > 0 {
     annotation_type_node
   } else if preserves_declared_brand {
