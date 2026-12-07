@@ -13066,6 +13066,12 @@ macro_rules! v1_bridge_family_arms {
                     eval_host_text_text_of_chars(&$args),
                 arm "v4_bridge.host_text_char_at" { "char_at" } =>
                     eval_host_text_char_at(&$args, $ctx),
+                // Host realization of the projected std.host_text declaration: an evaluated call
+                // answers from the bridge, exactly as the emitted form does through
+                // crate::v1_rt::concat_separated, instead of re-entering the temporary total fold body
+                // (which answers the same values, but copies its accumulator once per field).
+                arm "v4_bridge.host_text_concat_separated" { "concat_separated" } =>
+                    eval_host_text_concat_separated(&$args),
             }
             // std.machine_word machine_word_native_operate: a HostRealizedSeam reached by DECLARATION
             // (same admission as std.host_text above). The operator rows are v1_rt's, the same table the
@@ -13136,6 +13142,33 @@ fn eval_host_text_text_of_chars(args: &[(Option<String>, Value)]) -> InterpResul
         text.push(scalar);
     }
     Ok(str_value(text))
+}
+
+/// `std.host_text.concat_separated(fields, separator)`: host realization of the projected
+/// declaration, admitted in the same std.host_text family block as chars / text_of_chars /
+/// char_at. Reads the field list through the scalar-sequence authority the sibling arms use,
+/// requires every element to be text, and answers with the runtime join, so an evaluated call
+/// matches the emitted bridge and the declared fold without re-entering the primitive body.
+fn eval_host_text_concat_separated(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
+    let fields = match args.first() {
+        Some((_, value)) => free_monoid_items(value),
+        None => None,
+    };
+    let mut parts: Vec<String> = Vec::new();
+    for (index, item) in fields.unwrap_or_default().iter().enumerate() {
+        parts.push(expect_str_free_monoid(
+            Some(item),
+            &format!("concat_separated field at index {index}"),
+        )?);
+    }
+    let separator = expect_str_free_monoid(
+        args.get(1).map(|(_, value)| value),
+        "concat_separated separator",
+    )?;
+    Ok(str_value(v1_rt::concat_separated(
+        &Rc::new(parts.into()),
+        separator,
+    )))
 }
 
 fn eval_host_text_char_at(
