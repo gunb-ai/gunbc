@@ -390,6 +390,31 @@ test fn the_projected_seam_call_emits_its_identity_bridge() -> Bool {
   )
 }
 
+// THE ROW THAT ARRIVED FROM A SIBLING IS CARRIED, NOT DROPPED. #17548 merged `std.host_text::concat_separated`
+// as a `HostRealizedSeam` whose realization is the runtime's one separator join, and it carried that realization
+// as a row of the hand list this plan deletes. Whoever lands the deletion second converts it (the sequencing
+// ruling), so this is the NAMED emitted-route control that the conversion happened: the merge moved the row's
+// three properties - bridge symbol `concat_separated`, first argument by reference, result unwrapped - into
+// `extdeps.languages.rust.emit::rust_host_bridge_shapes`, keyed by the primitive identity, and the REAL emitter on
+// the REAL roster renders the call site as that bridge: never the located runtime refusal
+// (`v1_rt::unrealized_host_seam::<`, which is exactly what an identity-keyed MISS would emit here), never the
+// declaration's own emitted body (the total fold, which is not an admissible realization), never a refusal. A
+// silently dropped row is a regression; this claim is what makes it loud instead of quiet. The family guard above
+// counts the same declaration into its population, so a dropped row now fails in two places for two different
+// reasons. Arguments are parameters, not literals, so nothing here can be constant-folded away before emission.
+fn carried_sibling_seam_fixture() -> String {
+  "module test.claim.host_seam_carried_sibling\nimport std.host_text { concat_separated }\nimport std.algebra { FreeMonoid }\n\nfn join_probe(fields: FreeMonoid<String>, separator: String) -> String {\n  concat_separated(fields: fields, separator: separator)\n}\n"
+}
+
+test fn the_carried_concat_separated_seam_emits_its_bridge_not_a_refusal() -> Bool {
+  compile_dag_rust_emit_check(
+    carried_sibling_seam_fixture(),
+    "src/test_claim_host_seam_carried_sibling.rs",
+    ["v1_rt::concat_separated("],
+    ["v1_rt::unrealized_host_seam::<", "crate::std_host_text::concat_separated(", "compile_error!("]
+  )
+}
+
 // AN UNBRIDGED SEAM'S CALL NEVER TOUCHES THE RUNTIME-NAME LOOKUP. One of the 18 seam identities the bridge
 // inventory does not carry (`std.content_hash::sha256_hex_of_text`, whose `PrimitiveIdentity` has no
 // `rust_host_bridge_shapes` row, and which has live callers across the corpus -- the count is on the pull
@@ -417,7 +442,7 @@ test fn an_unbridged_seam_call_emits_the_located_refusal_not_a_name_bridge() -> 
 }
 
 // A TARGET CARRYING NO DECLARATION AT ALL GETS NO DECISION, which is where the name-keyed bridge arms still
-// answer -- the stated divergence of this slice (35 of the inventory's 66 bridges), named in the inventory's
+// answer -- the stated divergence of this slice (35 of the inventory's 67 bridges), named in the inventory's
 // header and on the pull request. A `RuntimePrimitiveCall` whose `projected_from` is `Absent` is one of them:
 // the registered builtin tier.
 test fn a_call_shape_with_no_declaration_yields_no_decision() -> Bool {

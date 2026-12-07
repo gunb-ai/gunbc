@@ -9557,44 +9557,56 @@ impl FnParamFacts {
     }
 }
 
-fn call_function_inner(
+/// The declaration's parameter facts, cached per call node. Moved out of
+/// `call_function_inner` unchanged so the named-argument correspondence has ONE owner: the
+/// resolved-declaration realization (`try_resolved_declaration_realization`) binds through it too,
+/// because it runs before that path's binder and cannot wait for it.
+fn cached_param_facts(ctx: &InterpContext, fn_node: &Rc<Node>) -> Rc<FnParamFacts> {
+    let key = Rc::as_ptr(fn_node) as usize;
+    // Bind the lookup to a local so the immutable borrow is released before the
+    // None branch takes a mutable borrow (an `if let ...borrow()` would hold it through `else`).
+    let hit = ctx.param_name_cache.borrow().get(&key).cloned();
+    if let Some(c) = hit {
+        return c;
+    }
+    let c = Rc::new(FnParamFacts::of(ctx, fn_node));
+    ctx.param_name_cache_keepalive
+        .borrow_mut()
+        .push(fn_node.clone());
+    ctx.param_name_cache.borrow_mut().insert(key, c.clone());
+    c
+}
+
+/// A caller label names a declared parameter when it is that parameter's authored name, or the
+/// parameter is marked unused (`_ctx`, `_spelling`, or bare `_`) and the call writes the name
+/// without the underscore. One rule, one owner; `param_name_matches_declared` is its
+/// many-declared-names form and `formal_binding` reads through it.
+fn caller_label_matches_param(param_name: &str, arg_label: &str) -> bool {
+    param_name == arg_label
+        || param_name == "_"
+        || param_name
+            .strip_prefix('_')
+            .is_some_and(|stripped| stripped == arg_label)
+}
+
+/// THE named-argument / positional correspondence authority: bind one call's arguments to that
+/// declaration's formals, filling declared defaults and refusing a label that names no parameter,
+/// a label supplied twice, surplus positional arguments, and a required formal the call left
+/// unbound. `call_function_inner` binds through this before evaluating a body, and the
+/// resolved-declaration realization binds through it as well: `call_function_inner` enters
+/// `try_resolved_declaration_realization` BEFORE the code below runs, inference preserves the
+/// correspondence the source wrote, and the interpreter collects arguments in that authored order
+/// -- so a host-seam arm that reads `args` by position misbinds
+/// `concat_separated(separator: ",", fields: ["a", "b"])` (it would take the separator as the field
+/// list) and cannot see a default-valued formal at all. An arm therefore reads formals through
+/// `formal_binding` over these bindings, never by position.
+fn bind_call_arguments(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
-) -> InterpResult<Value> {
-    if let Some(result) = try_v2_std_collection_map_primitive_grounding(ctx, fn_node, args) {
-        return result;
-    }
-    if let Some(result) = try_resolved_declaration_realization(ctx, fn_node, args, env) {
-        return result;
-    }
-
-    let body = fn_node
-        .body
-        .as_ref()
-        .ok_or_else(|| InterpError::TypeError {
-            msg: format!("'{}' has no body", fn_node.name),
-        })?;
-
-    let _dag_fn_guard = DagFnGuard::enter(fn_node.name.as_str());
-
-    let cached_params = {
-        let key = Rc::as_ptr(fn_node) as usize;
-        // Bind the lookup to a local so the immutable borrow is released before the
-        // None branch takes a mutable borrow (an `if let ...borrow()` would hold it through `else`).
-        let hit = ctx.param_name_cache.borrow().get(&key).cloned();
-        if let Some(c) = hit {
-            c
-        } else {
-            let c = Rc::new(FnParamFacts::of(ctx, fn_node));
-            ctx.param_name_cache_keepalive
-                .borrow_mut()
-                .push(fn_node.clone());
-            ctx.param_name_cache.borrow_mut().insert(key, c.clone());
-            c
-        }
-    };
+) -> InterpResult<(Rc<FnParamFacts>, HashMap<Symbol, Value>)> {
+    let cached_params = cached_param_facts(ctx, fn_node);
     let param_names: &Vec<String> = &cached_params.positional;
     let all_param_names: &Vec<String> = &cached_params.all;
 
@@ -9690,13 +9702,6 @@ fn call_function_inner(
         }
     }
 
-    let caller_label_matches_param = |param_name: &str, arg_label: &str| {
-        param_name == arg_label
-            || param_name == "_"
-            || param_name
-                .strip_prefix('_')
-                .is_some_and(|stripped| stripped == arg_label)
-    };
     let param_supplied_at_call = |i: usize| {
         if bindings.contains_key(&cached_params.all_syms[i]) {
             return true;
@@ -9730,6 +9735,57 @@ fn call_function_inner(
             });
         }
     }
+
+    Ok((cached_params, bindings))
+}
+
+/// The value a call bound to one of the declaration's formals, read out of the bindings
+/// `bind_call_arguments` produced by the same label-tolerance rule that check uses: a formal
+/// supplied under an underscore-stripped label is found, and a formal the call never reached is
+/// `None` (its declared default is already in the bindings, so `None` means genuinely absent --
+/// which a consuming arm refuses rather than defaulting).
+fn formal_binding(
+    facts: &FnParamFacts,
+    bindings: &HashMap<Symbol, Value>,
+    args: &[(Option<String>, Value)],
+    formal: &str,
+) -> Option<Value> {
+    let index = facts.all.iter().position(|name| name == formal)?;
+    if let Some(value) = bindings.get(&facts.all_syms[index]) {
+        return Some(value.clone());
+    }
+    args.iter()
+        .find(|(label, _)| {
+            label
+                .as_ref()
+                .is_some_and(|label| caller_label_matches_param(formal, label))
+        })
+        .map(|(_, value)| value.clone())
+}
+
+fn call_function_inner(
+    ctx: &InterpContext,
+    fn_node: &Rc<Node>,
+    args: &[(Option<String>, Value)],
+    env: &Rc<Env>,
+) -> InterpResult<Value> {
+    if let Some(result) = try_v2_std_collection_map_primitive_grounding(ctx, fn_node, args) {
+        return result;
+    }
+    if let Some(result) = try_resolved_declaration_realization(ctx, fn_node, args, env) {
+        return result;
+    }
+
+    let body = fn_node
+        .body
+        .as_ref()
+        .ok_or_else(|| InterpError::TypeError {
+            msg: format!("'{}' has no body", fn_node.name),
+        })?;
+
+    let _dag_fn_guard = DagFnGuard::enter(fn_node.name.as_str());
+
+    let (_bound_facts, bindings) = bind_call_arguments(ctx, fn_node, args, env)?;
 
     let call_env = Env::extend(&lexical_base_env(env), bindings);
     #[cfg(any(test, feature = "interp_test_witness"))]
@@ -13004,9 +13060,9 @@ fn match_pattern(
 /// `v1_interpreter_authored_roster_arms()` in `.dag`; generated `lookup_eval_call_bridge` routes
 /// spellings before this macro matches on the generated enum variant per arm identity.
 macro_rules! v1_bridge_family_arms {
-    ($cb:ident, $fname:ident, $args:ident, $node:ident, $ctx:ident) => {
+    ($cb:ident, $fname:ident, $args:ident, $node:ident, $ctx:ident, $env:ident) => {
         $cb! {
-            $fname, $args, $node, $ctx;
+            $fname, $args, $node, $ctx, $env;
             // ONE FAMILY, TWO ARMS, AND THE MODULE IS v2.std.node_reflection RATHER THAN THE TWO
             // MODULES THESE ARMS USED TO SIT IN. Both are host type-reflection seams whose body is
             // a self-call, so emission (membership at MODULE grain) wrote them into the v2
@@ -13040,7 +13096,13 @@ macro_rules! v1_bridge_family_arms {
                 arm "v4_bridge.host_text_text_of_chars" { "text_of_chars" } =>
                     eval_host_text_text_of_chars(&$args),
                 arm "v4_bridge.host_text_char_at" { "char_at" } =>
-                    eval_host_text_char_at(&$args, $ctx),
+                    eval_host_text_char_at(&$args, $node, $ctx, $env),
+                // Host realization of the projected std.host_text declaration: an evaluated call
+                // answers from the bridge, exactly as the emitted form does through
+                // crate::v1_rt::concat_separated, instead of re-entering the temporary total fold body
+                // (which answers the same values, but copies its accumulator once per field).
+                arm "v4_bridge.host_text_concat_separated" { "concat_separated" } =>
+                    eval_host_text_concat_separated(&$args, $node, $ctx, $env),
             }
             // std.machine_word machine_word_native_operate: a HostRealizedSeam reached by DECLARATION
             // (same admission as std.host_text above). The operator rows are v1_rt's, the same table the
@@ -13056,7 +13118,7 @@ macro_rules! v1_bridge_family_arms {
 
 /// Expansion 1: the name lists the guard predicate tests.
 macro_rules! v1_bridge_consts {
-    ($f:ident, $a:ident, $n:ident, $c:ident;
+    ($f:ident, $a:ident, $n:ident, $c:ident, $e:ident;
      $(family $cname:ident $module:literal $lookup_fn:ident $arm_macro:ident {
          $(arm $id:tt { $lit:literal } => $body:expr ,)*
      })*) => {
@@ -13064,10 +13126,10 @@ macro_rules! v1_bridge_consts {
     };
 }
 
-v1_bridge_family_arms!(v1_bridge_consts, func_name, args, node, ctx);
+v1_bridge_family_arms!(v1_bridge_consts, func_name, args, node, ctx, env);
 
 macro_rules! v1_bridge_dispatch {
-    ($f:ident, $a:ident, $n:ident, $c:ident;
+    ($f:ident, $a:ident, $n:ident, $c:ident, $e:ident;
      $(family $cname:ident $module:literal $lookup_fn:ident $arm_macro:ident {
          $(arm $id:tt { $lit:literal } => $body:expr ,)*
      })*) => {
@@ -13113,12 +13175,72 @@ fn eval_host_text_text_of_chars(args: &[(Option<String>, Value)]) -> InterpResul
     Ok(str_value(text))
 }
 
+/// `std.host_text.concat_separated(fields, separator)`: host realization of the projected
+/// declaration, admitted in the same std.host_text family block as chars / text_of_chars /
+/// char_at. Its arguments arrive BOUND TO THE DECLARATION'S FORMALS through `bind_call_arguments`
+/// -- the same correspondence authority the ordinary call path uses, which this realization cannot
+/// wait for because `call_function_inner` enters it first -- and are read by formal name through
+/// `formal_binding`, never by position. The field list is decoded through the scalar-sequence
+/// authority the sibling arms use, every element is required to be host text, and the answer is the
+/// runtime join, so an evaluated call matches the emitted bridge and the declared fold without
+/// re-entering the primitive body.
+///
+/// FAIL CLOSED on every argument it cannot decode -- a missing or undecodable `fields`, a missing
+/// separator, a field that is not host text each raise a `TypeError` naming `concat_separated`,
+/// rather than answering with a plausible value. A valid empty `fields` sequence is not a refusal:
+/// it is the empty join, and reaches `v1_rt::concat_separated` below.
+fn eval_host_text_concat_separated(
+    args: &[(Option<String>, Value)],
+    node: &Rc<Node>,
+    ctx: &InterpContext,
+    env: &Rc<Env>,
+) -> InterpResult<Value> {
+    let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
+    let fields = formal_binding(&facts, &bindings, args, "fields")
+        .and_then(|value| free_monoid_items(&value))
+        .ok_or_else(|| InterpError::TypeError {
+            msg: "concat_separated expects a sequence of host text fields".into(),
+        })?;
+    let separator = expect_str_free_monoid(
+        formal_binding(&facts, &bindings, args, "separator").as_ref(),
+        "concat_separated separator",
+    )?;
+    let mut parts: Vec<String> = Vec::new();
+    for (index, item) in fields.iter().enumerate() {
+        parts.push(expect_str_free_monoid(
+            Some(item),
+            &format!("concat_separated field at index {index}"),
+        )?);
+    }
+    Ok(str_value(v1_rt::concat_separated(
+        &Rc::new(parts.into()),
+        separator,
+    )))
+}
+
+/// std.host_text.char_at, the host seam the declaration reaches (operator ruling H4, same admission
+/// as `chars`/`text_of_chars`/`concat_separated` above). The two formals are read BY NAME through the
+/// call's declared correspondence, `bind_call_arguments` + `formal_binding`, not by position: the
+/// declaration is `char_at(text: HostText, pos: Nat)`, and a positional read answers a
+/// labels-reversed call with a type error (`char_at(pos: 1, text: "ab")` was refusing "expects a
+/// string argument, got Int") — the same defect the separator join carried, and reachable today
+/// because `char_at` has two formals. A position past the end of the text is `Absent`, never a
+/// plausible character and never a panic.
 fn eval_host_text_char_at(
     args: &[(Option<String>, Value)],
+    node: &Rc<Node>,
     ctx: &InterpContext,
+    env: &Rc<Env>,
 ) -> InterpResult<Value> {
-    let text = expect_str_free_monoid(args.first().map(|(_, value)| value), "char_at")?;
-    let position = expect_int(args.get(1).map(|(_, value)| value), "char_at position")?;
+    let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
+    let text = expect_str_free_monoid(
+        formal_binding(&facts, &bindings, args, "text").as_ref(),
+        "char_at",
+    )?;
+    let position = expect_int(
+        formal_binding(&facts, &bindings, args, "pos").as_ref(),
+        "char_at position",
+    )?;
     match usize::try_from(position)
         .ok()
         .and_then(|position| text.chars().nth(position))
@@ -13334,7 +13456,7 @@ enum ExecutedImplementation {
 }
 
 macro_rules! v1_bridge_supplies {
-    ($f:ident, $a:ident, $n:ident, $c:ident;
+    ($f:ident, $a:ident, $n:ident, $c:ident, $e:ident;
      $(family $cname:ident $module:literal $lookup_fn:ident $arm_macro:ident {
          $(arm $id:tt { $lit:literal } => $body:expr ,)*
      })*) => {
@@ -13348,7 +13470,7 @@ macro_rules! v1_bridge_supplies {
 
 /// The bridge family module whose host arm executes `node`, if any.
 fn bridge_family_supplying(ctx: &InterpContext, node: &Rc<Node>) -> Option<&'static str> {
-    v1_bridge_family_arms!(v1_bridge_supplies, func_name, args, node, ctx);
+    v1_bridge_family_arms!(v1_bridge_supplies, func_name, args, node, ctx, env);
     None
 }
 
@@ -13413,7 +13535,7 @@ fn try_resolved_declaration_realization(
 ) -> Option<InterpResult<Value>> {
     let owner = ctx.indexes.file_module_paths.get(node.span.file.as_str())?;
     let func_name = node.name.clone();
-    v1_bridge_family_arms!(v1_bridge_dispatch, func_name, args, node, ctx);
+    v1_bridge_family_arms!(v1_bridge_dispatch, func_name, args, node, ctx, env);
     // These are realizations of the declared list folds, not names that may shadow another fn.
     if owner == "std.algebra" {
         v1_native_intercept_arms!(

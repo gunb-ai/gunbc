@@ -1529,6 +1529,18 @@ data operator_cpu_freq_cap_standing_unsaid_2026_11_24: DesignRuling = DesignRuli
   provenance: "RELAYED WORDS OF THE OPERATOR, 2026-11-24, through manager session clever-raven-401 -- two of them, on the same day and against each other: \"they're raising the srv3/srv4 CPU frequency cap\", and \"we slowed the cores on all computers\". What is offered alongside the first is a CI outcome and not a host read: heal had timed out at its 60-minute limit six times with the cores held at 2.0 GHz, and completed in 42m on PR #17005 afterwards. The second speaks of cores still slowed, and of more computers than these two. RULED: NEITHER DIRECTION is written down as a host fact. The 2.0 GHz figure is recorded as APPLIED on 2026-11-24 by gunbc.design_ruling::operator_hand_applied_srv3_srv4_power_caps_2026_11_24, and its standing now is UNSAID: in gunbc.fleet.cpu_freq_cap_boot_state both hosts sit in the unsaid arm with the figure they are under today unread, the one consumer that exists -- gunbc.fleet.fleet_work_energy_cost, pricing work on these hosts -- carries the gap rather than answering it, and no CPU-scaling convergence leg exists that could push the applied clock back at them, which is classified as an unstarted row in gunbc.plans.fleet_hardware_fact_consumption rather than left implied. So the record neither asserts a lift that no read has shown nor keeps pushing a clock the operator may have walked away from. Each row carries both reports on itself, because a row that dropped one has already chosen a side. RULED FURTHER: the figure standing today stays unread until a modeled read of the hosts' CPU scaling limits lands or the operator states the number; writing one here is refused, and each row carries that read on itself as what would discharge it. RULED FURTHER: the reach the second report claims, \"all computers\", is NOT written up as rows for other hosts -- nothing has been read there either, so those hosts stay unrepresented rather than inferred from these two. WHAT THIS RULES NOTHING ABOUT: whether the cap was lifted, kept, or partly each on different machines; what the current figure is; and whether the GPU caps on these hosts are touched by any of it.",
 }
 
+// THE FAN TIER POLICY'S CLOCK CAPS, APPLIED BY HAND, 2026-12-07. The first CPU ceilings this fleet carries that a
+// model chose: gunbc.fleet.fleet_fan_tier_policy host_selected_clock_cap selected them (on the expected power law,
+// operator 2026-12-06), and the coordinating session applied them on the operator's go-ahead. Recorded as a ruling
+// because the act and its authority are two facts: the rows in gunbc.fleet.cpu_freq_cap_boot_state say what each
+// host is under and what read showed it, and this says why it was put there and by whose word.
+data operator_applied_fan_tier_clock_caps_2026_12_07: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "operator_applied_fan_tier_clock_caps_2026_12_07"),
+  decided: "2026-12-07",
+  governs: decl_ref(module_path: "gunbc.design_argument", decl_name: "epistemic_humility"),
+  provenance: "Operator, 2026-12-07, relayed by the coordinating session after #17533, #17536 and #17539 merged (#17539 is cf8d6f9ab76): \"please proceed with everything\". RELAYED ACT, NOT OPERATOR WORDS: the coordinating session then applied the policy's selected caps by hand -- srv3 and srv4 lowered from the 2026-11-24 2.0 GHz to 1.5 GHz by rewriting /usr/local/sbin/cpu-freq-cap.sh in place (CAP_KHZ=1500000, one comment line amended, the old copy kept as cpu-freq-cap.sh.bak-2000000, the unit untouched, then systemctl restart), and butch (srv14) capped for the first time at 1.6 GHz with a new unit and script, enabled --now. srv1 and srv2 unchanged at 2.0 GHz (the policy selects nothing for their unrated NH-D9). Read back on every host: unit enabled and active, scaling_max_freq at the new figure on every policy (128 on srv3 and srv4, 80 on butch), and each file's sha256sum, which gunbc.fleet.cpu_freq_cap_boot_state ties to the bytes it renders. INTERPRETATION, NOT OPERATOR WORDS: this is a hand application of a modeled figure, not the convergence leg the policy's cpu_clock_cap_desired_state_frontier names; that frontier stays open. WHAT THIS DOES NOT CHANGE: the fan programs (applied separately), the BMCs, srv1 and srv2.",
+}
+
 data operator_hand_applied_srv3_srv4_power_caps_2026_11_24: DesignRuling = DesignRuling {
   reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "operator_hand_applied_srv3_srv4_power_caps_2026_11_24"),
   decided: "2026-11-24",
@@ -1749,6 +1761,7 @@ fn design_rulings() -> List<DesignRuling> {
     operator_holds_live_gpu_caps_accepting_circuit_overcommit_2026_11_28,
     turn_admission_and_relocation_are_to_become_a_real_fabric_scheduler_2026_11_25,
     dag_invocation_is_one_conformance_pattern,
+    operator_applied_fan_tier_clock_caps_2026_12_07,
     operator_hand_applied_srv3_srv4_power_caps_2026_11_24,
     operator_cpu_freq_cap_standing_unsaid_2026_11_24,
     rendered_principals_are_never_raw,

@@ -134,6 +134,10 @@ data primitive_chars: PrimitiveIdentity = primitive_identity_slug(name: "chars")
 data primitive_text_of_chars: PrimitiveIdentity = primitive_identity_slug(name: "text_of_chars")
 data primitive_string_length: PrimitiveIdentity = primitive_identity_slug(name: "string_length")
 data primitive_starts_with: PrimitiveIdentity = primitive_identity_slug(name: "starts_with")
+// The declared separator join (std.host_text concat_separated). Its realization is the runtime's one
+// separator join, so the seam is keyed by THIS declaration's identity, not by the ambient `join`
+// spelling (whose builtin surfaces -- contract row, algebra template, interpreter arm -- stay as they are).
+data primitive_concat_separated: PrimitiveIdentity = primitive_identity_slug(name: "concat_separated")
 data primitive_char_at: PrimitiveIdentity = primitive_identity_slug(name: "char_at")
 // std.host_text.char_at returns Optional<HostText>: a DIFFERENT contract from the ambient
 // builtin char_at (spelling char_at, primitive_char_at, whose bridge v1_rt::char_at answers the
@@ -268,6 +272,7 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
     primitive_projection_row(primitive: primitive_length, module_path: "std.algebra", decl_name: "length", fidelity: ModeledProjection),
     primitive_projection_row(primitive: primitive_string_length, module_path: "std.host_text", decl_name: "string_length", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_starts_with, module_path: "std.host_text", decl_name: "starts_with", fidelity: HostRealizedSeam),
+    primitive_projection_row(primitive: primitive_concat_separated, module_path: "std.host_text", decl_name: "concat_separated", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_map_insert, module_path: "std.algebra", decl_name: "map_insert", fidelity: ModeledProjection),
     primitive_projection_row(primitive: primitive_lookup, module_path: "std.algebra", decl_name: "map_lookup", fidelity: ModeledProjection),
     primitive_projection_row(primitive: primitive_get, module_path: "std.algebra", decl_name: "list_at_optional", fidelity: ModeledProjection),

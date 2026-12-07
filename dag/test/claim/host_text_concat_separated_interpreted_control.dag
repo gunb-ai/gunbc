@@ -1,0 +1,69 @@
+module test.claim.host_text_concat_separated_interpreted_control
+
+import std.host_text { concat_separated }
+import std.types { Bool }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// Control for the host realization of std.host_text.concat_separated. The declaration
+// carries a HostRealizedSeam projection row, so its meaning authority is the bridge (its
+// rust_host_bridge_shapes row in extdeps.languages.rust.emit, keyed by the primitive identity, realized by
+// crate::v1_rt::concat_separated) plus the seed interpreter arm
+// v4_bridge.host_text_concat_separated in the std.host_text family of
+// gunbc.v1.v1_interpreter_primitive_surface -- NOT the temporary total fold body, which is
+// dead on a realizing target and quadratic where it is reached. Without the interpreter arm
+// every case here refuses at try_resolved_declaration_realization ("no host realization for
+// std.host_text.concat_separated ... the projected declaration is a host seam whose body
+// re-enters the primitive") before the body is read, so the claim route cannot evaluate the
+// declaration at all; with it, the six cases hold and pin the bridge's answers through the
+// imported declaration: order, both empty boundaries, an empty separator and a multi-octet
+// separator.
+
+test fn no_fields_give_the_empty_text_holds() -> Bool {
+  concat_separated(fields: [], separator: ",") == ""
+}
+
+test fn one_field_carries_no_separator_holds() -> Bool {
+  concat_separated(fields: ["only"], separator: ", ") == "only"
+}
+
+test fn order_is_kept_holds() -> Bool {
+  concat_separated(fields: ["one", "two", "three"], separator: "-") == "one-two-three"
+}
+
+test fn an_empty_separator_concatenates_holds() -> Bool {
+  concat_separated(fields: ["ab", "\u{00E9}", "c"], separator: "") == "ab\u{00E9}c"
+}
+
+test fn empty_fields_join_too_holds() -> Bool {
+  concat_separated(fields: ["", "", "x"], separator: "|") == "||x"
+}
+
+test fn a_multi_octet_separator_joins_holds() -> Bool {
+  concat_separated(fields: ["a", "b", "c"], separator: "\u{2192}") == "a\u{2192}b\u{2192}c"
+}
+
+// The declaration's formal ORDER and the authored label ORDER are separate facts: inference
+// preserves the correspondence the source wrote, the interpreter collects arguments in that
+// order, and `call_function_inner` enters the resolved-declaration realization before its ordinary
+// named-argument binder runs. So a call that supplies the two labels in the other order is still
+// the same call, and the realization must bind each argument to its formal by name. A positional
+// read of the argument list would take the separator as the field list here and refuse, so this
+// claim can only pass if the arguments reached the interpreter arm bound to their formals.
+test fn concat_separated_labels_reversed_answer_the_declared_join() -> Bool {
+  std.host_text.concat_separated(separator: ",", fields: ["a", "b"]) == "a,b"
+}
+
+// The same reversal with a multi-character separator and three fields, so no remembered single
+// value can carry it: the fields argument is still the second label written.
+test fn concat_separated_labels_reversed_with_multichar_separator() -> Bool {
+  std.host_text.concat_separated(separator: " <> ", fields: ["x", "y", "z"]) == "x <> y <> z"
+}
+
+// The positional spelling of the same declaration, pinned so the name-bound read above is known
+// to preserve the declared order rather than merely surviving a labelling accident: fields first,
+// separator second, exactly as the declaration writes its formals.
+test fn concat_separated_positional_arguments_answer_the_declared_join() -> Bool {
+  std.host_text.concat_separated(["a", "b", "c"], "-") == "a-b-c"
+}

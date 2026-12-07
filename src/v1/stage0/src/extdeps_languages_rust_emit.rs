@@ -754,6 +754,11 @@ pub fn rust_host_bridge_shapes() -> Rc<Vec<Rc<RustHostBridgeShape>>> {
         passes_by_ref: true,
         wraps_result: false,
     }), Rc::new(RustHostBridgeShape {
+        primitive: crate::std_primitive_projection::primitive_identity_slug("concat_separated".to_string()),
+        bridge_name: "concat_separated".to_string(),
+        passes_by_ref: true,
+        wraps_result: false,
+    }), Rc::new(RustHostBridgeShape {
         primitive: crate::std_primitive_projection::primitive_identity_slug("machine_word_native_operate".to_string()),
         bridge_name: "machine_word_native_operate".to_string(),
         passes_by_ref: true,
