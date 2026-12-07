@@ -1,0 +1,478 @@
+module test.claim.reference_derived_residency_environment
+
+// CONTROLS ON THE DECLARATION ENVIRONMENT of v2.lens.reference_derived_residency_reading (form two,
+// `carrier_readings_from_type_decl`), for roadmap node namespace-reference-derived-producer-bounded
+// (dag/gunbc/roadmap/roadmap_authority.dag; carrier src/v2/lens/module_graph.dag).
+//
+// WHAT IS UNDER TEST, IN ONE LINE. A reading may now follow a field's type into the declaration the CALLER
+// supplies, so the thing that must not happen is the environment becoming a way to look bounded: every
+// control below is one of the two directions of that one sentence, and each RED has the accepted twin the
+// series demands.
+//   * an atom nothing answers stays UNRECOGNISED -- handing in an environment turns "cannot tell" into
+//     "told", never into an admission (claim 1; claim 6 is the same clause one level down, inside a reached
+//     declaration, where an environment that answers SOME questions must not get credit for the ones it did
+//     not answer);
+//   * the SAME wrapper, with the declaration it names present in the environment, becomes RECOGNISED (claim
+//     2, the twin of claim 1) -- and a nested declaration whose own fields hold a Node per qualified name
+//     STILL REFUSES, under its OWN name (claim 3), whose twin is the same shape carrying a digest per key
+//     instead of a tree (claim 5), which qualifies at both boundaries;
+//   * the wrapper's own reading reports the syntax it transitively holds (claim 4). That is not a tightening
+//     for its own sake: `constructed` is a list the CALLER assembles, so a wrapper reading that reported
+//     only its own fields would admit a producer whose caller simply dropped the nested entry from the list;
+//   * a spelling answered TWICE is not answered (claim 7) -- choosing the first entry would be a proximity
+//     binder wearing a caller's clothes;
+//   * two carriers naming each other terminate (claim 8), which is why the cycle guard is a claim and not a
+//     comment.
+//
+// NO ROSTER WAS WIDENED FOR ANY OF THIS, AND THIS FILE HAS NO IMPORT LINES (series rule
+// gunbc.plans.names_without_imports): every cross-module name, including the fixture builders it borrows
+// from the shipped form-one claim module, is written by its full path. Nothing here resolves a name: the
+// environment entries carry DeclarationRefs this file hand-writes as literals, which is the caller's side of
+// the seam -- a leg that assembles an environment from a real population resolves them through the keyed
+// door, and this file cannot tell the difference because it does not do the resolving.
+
+// THE FIXTURES, borrowed from the shipped form-one claim module so both forms of the reading are read
+// against byte-identical declarations: `trees_like_declaration`/`symbol_index_like_declaration`/
+// `name_table_declaration` there are the same records the pre-existing claims assert on.
+fn wrapper_like_declaration() -> v2.std.node.Node {
+  v2.test.claim.reference_derived_residency_reading.record_of(
+    fields: [v2.test.claim.reference_derived_residency_reading.named_to(
+      name: ^index,
+      target: v2.test.claim.reference_derived_residency_reading.atom(identity: ^SymbolIndex),
+    )]
+  )
+}
+
+fn nested_holding_mystery_declaration() -> v2.std.node.Node {
+  v2.test.claim.reference_derived_residency_reading.record_of(
+    fields: [v2.test.claim.reference_derived_residency_reading.named_to(
+      name: ^payload,
+      target: v2.test.claim.reference_derived_residency_reading.atom(identity: ^Mystery),
+    )]
+  )
+}
+
+fn cycle_left_declaration() -> v2.std.node.Node {
+  v2.test.claim.reference_derived_residency_reading.record_of(
+    fields: [v2.test.claim.reference_derived_residency_reading.named_to(
+      name: ^right,
+      target: v2.test.claim.reference_derived_residency_reading.atom(identity: ^CycleRight),
+    )]
+  )
+}
+
+fn cycle_right_declaration() -> v2.std.node.Node {
+  v2.test.claim.reference_derived_residency_reading.record_of(
+    fields: [
+      v2.test.claim.reference_derived_residency_reading.named_to(
+        name: ^left,
+        target: v2.test.claim.reference_derived_residency_reading.atom(identity: ^CycleLeft),
+      ),
+      // The cycle pair is not two empty wrappers: one of them holds the syntax. The claim is that walking
+      // the cycle neither loses that fact nor lets either carrier disown it.
+      v2.test.claim.reference_derived_residency_reading.named_to(
+        name: ^entries,
+        target: v2.test.claim.reference_derived_residency_reading.map_of(
+          key: ^QualifiedName,
+          value: ^Node,
+        ),
+      ),
+    ]
+  )
+}
+
+fn whole_pool_index_declaration() -> v2.std.node.Node {
+  v2.test.claim.reference_derived_residency_reading.record_of(
+    fields: [v2.test.claim.reference_derived_residency_reading.named_to(
+      name: ^entries,
+      target: v2.test.claim.reference_derived_residency_reading.map_of(
+        key: ^QualifiedName,
+        value: ^Node,
+      ),
+    )]
+  )
+}
+
+fn name_table_declaration() -> v2.std.node.Node {
+  v2.test.claim.reference_derived_residency_reading.record_of(
+    fields: [v2.test.claim.reference_derived_residency_reading.named_to(
+      name: ^entries,
+      target: v2.test.claim.reference_derived_residency_reading.map_of(
+        key: ^QualifiedName,
+        value: ^ContentHash,
+      ),
+    )]
+  )
+}
+
+fn entry(
+  module_path: String,
+  decl_name: String,
+  spelling: v2.std.node.Symbol,
+  decl: v2.std.node.Node
+) -> v2.lens.reference_derived_residency_reading.DeclarationEnvironmentEntry {
+  v2.lens.reference_derived_residency_reading.declaration_environment_entry(
+    spelling: spelling,
+    carrier: std.decl_ref.decl_ref(module_path: module_path, decl_name: decl_name),
+    decl: decl,
+  )
+}
+
+fn environment_of(
+  entries: List<v2.lens.reference_derived_residency_reading.DeclarationEnvironmentEntry>
+) -> v2.lens.reference_derived_residency_reading.DeclarationEnvironment {
+  v2.lens.reference_derived_residency_reading.declaration_environment(entries: entries)
+}
+
+fn no_environment() -> v2.lens.reference_derived_residency_reading.DeclarationEnvironment {
+  v2.lens.reference_derived_residency_reading.empty_declaration_environment
+}
+
+fn readings_of(
+  decl_name: String,
+  decl: v2.std.node.Node,
+  environment: v2.lens.reference_derived_residency_reading.DeclarationEnvironment
+) -> List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading> {
+  v2.lens.reference_derived_residency_reading.carrier_readings_from_type_decl(
+    carrier: std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: decl_name),
+    decl: decl,
+    environment: environment,
+  )
+}
+
+// EXACTLY ONE reading under this name, and it satisfies p -- uniqueness is part of the assertion, because a
+// module that emitted two readings for one carrier could satisfy a "some reading refuses" claim by
+// construction. The at-least-one form is used only by the cycle claim, where a self-referential root
+// legitimately appears as both the named root and a reached entry.
+fn named_reading_satisfies(
+  decl_name: String,
+  readings: List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading>,
+  p: fn(gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading) -> Bool
+) -> Bool {
+  let matches = filter(
+    xs: readings,
+    predicate: fn(r) { r.carrier.decl_name == decl_name }
+  )
+  fold(
+    xs: matches,
+    init: std.algebra.length(xs: matches) == 1,
+    f: fn(all, r) { all && p(r) }
+  )
+}
+
+fn every_named_reading_satisfies(
+  decl_name: String,
+  readings: List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading>,
+  p: fn(gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading) -> Bool
+) -> Bool {
+  let matches = filter(
+    xs: readings,
+    predicate: fn(r) { r.carrier.decl_name == decl_name }
+  )
+  fold(
+    xs: matches,
+    init: std.algebra.length(xs: matches) >= 1,
+    f: fn(all, r) { all && p(r) }
+  )
+}
+
+fn count_of(readings: List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading>) -> Int {
+  std.algebra.length(xs: readings)
+}
+
+// The derived list restricted to one carrier -- the shape the authority sees when the leg asks "does THIS
+// carrier refuse, on its own fields, under its own name?", which is the question a list-ordered first
+// failure cannot answer by itself.
+fn readings_named(
+  decl_name: String,
+  readings: List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading>
+) -> List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading> {
+  filter(xs: readings, predicate: fn(r) { r.carrier.decl_name == decl_name })
+}
+
+fn is_recognised(r: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading) -> Bool {
+  match r.readability {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeRecognized => true
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeUnrecognized { spelling: _ } => false
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierMemberNotABinder { member: _ } => false
+  }
+}
+
+fn is_unrecognised_as(r: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading, expected: v2.std.node.Symbol) -> Bool {
+  match r.readability {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeUnrecognized { spelling: s } => s == expected
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeRecognized => false
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierMemberNotABinder { member: _ } => false
+  }
+}
+
+fn is_syntax_over_whole_pool(r: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading) -> Bool {
+  (r.grain == gunbc.namespace_cut.namespace_reference_derived_residency_qualification.SyntaxNodePerKey)
+    && (r.population == gunbc.namespace_cut.namespace_reference_derived_residency_qualification.KeyedByWholePoolPopulation)
+}
+
+fn is_digest_over_whole_pool(r: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading) -> Bool {
+  (r.grain == gunbc.namespace_cut.namespace_reference_derived_residency_qualification.IdentityDigestPerKey)
+    && (r.population == gunbc.namespace_cut.namespace_reference_derived_residency_qualification.KeyedByWholePoolPopulation)
+}
+
+// THE QUALIFIER, fed by the derived list. The carrier NAME is asserted and not merely the fact of refusal:
+// a refusal blamed on the wrong carrier is the second-authority defect review 68711 named, and here it would
+// let a wrapper take the blame for an index's own fields.
+fn refused_at_construction_peak_by(
+  readings: List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading>,
+  carrier_decl: String
+) -> Bool {
+  match gunbc.namespace_cut.namespace_reference_derived_residency_qualification.qualify_bounded_realization(
+    reading: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProductionLifecycleReading {
+      subject: std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: "load_reference_derived_pool"),
+      constructed: readings,
+      retained_at_return: readings,
+    },
+  ) {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationQualified { subject: _ } => false
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationRefused { subject: _, failure: failure } =>
+      match failure {
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.WholeCorpusSyntaxAtConstructionPeak { carrier: carrier } =>
+          carrier.decl_name == carrier_decl
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.WholeCorpusSyntaxRetainedAtReturn { carrier: _ } => false
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierReadingUndecidable { carrier: _, spelling: _ } => false
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierMemberUnreadable { carrier: _, member: _ } => false
+        gunbc.namespace_cut.namespace_reference_derived_residency_qualification.LifecycleReadingAbsent => false
+      }
+  }
+}
+
+fn qualified_at_both_boundaries(
+  readings: List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading>
+) -> Bool {
+  match gunbc.namespace_cut.namespace_reference_derived_residency_qualification.qualify_bounded_realization(
+    reading: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProductionLifecycleReading {
+      subject: std.decl_ref.decl_ref(module_path: "v2.lens.module_graph", decl_name: "load_reference_derived_pool"),
+      constructed: readings,
+      retained_at_return: readings,
+    },
+  ) {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationQualified { subject: _ } => true
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationRefused { subject: _, failure: _ } => false
+  }
+}
+
+// 1. THE RED. The environment is EMPTY, so `index: SymbolIndex` is a question nobody answered. The reading
+// refuses on that spelling, and no second reading is minted for a declaration nobody supplied.
+test fn an_atom_absent_from_the_environment_stays_unrecognised() -> Bool {
+  let readings = readings_of(
+    decl_name: "ReferenceDerivedPool",
+    decl: wrapper_like_declaration(),
+    environment: no_environment(),
+  )
+  (count_of(readings: readings) == 1)
+    && named_reading_satisfies(
+      decl_name: "ReferenceDerivedPool",
+      readings: readings,
+      p: fn(r) { is_unrecognised_as(r: r, expected: ^SymbolIndex) },
+    )
+}
+
+// 2. THE ACCEPTED TWIN OF 1. The same wrapper declaration, the same reading module; the only difference is
+// that the caller supplied the declaration it had already resolved. Readability becomes recognised -- on the
+// wrapper AND on the nested carrier, which is now present as its OWN reading under its OWN name.
+test fn the_same_carrier_is_recognised_once_its_nested_declaration_is_in_the_environment() -> Bool {
+  let readings = readings_of(
+    decl_name: "ReferenceDerivedPool",
+    decl: wrapper_like_declaration(),
+    environment: environment_of(
+      entries: [entry(
+        module_path: "v2.std.symbol_index",
+        decl_name: "SymbolIndex",
+        spelling: ^SymbolIndex,
+        decl: name_table_declaration(),
+      )]
+    ),
+  )
+  (count_of(readings: readings) == 2)
+    && named_reading_satisfies(decl_name: "ReferenceDerivedPool", readings: readings, p: is_recognised)
+    && named_reading_satisfies(decl_name: "SymbolIndex", readings: readings, p: is_recognised)
+}
+
+// 3. THE NESTED WHOLE-POPULATION INDEX STILL REFUSES, under its own name. Recognising a spelling is not
+// admitting a carrier: the index's own fields hold a Node per qualified name, and that -- not the
+// environment having been consulted -- is what the authority refuses on.
+test fn the_nested_whole_population_index_still_refuses_under_its_own_name() -> Bool {
+  let readings = readings_of(
+    decl_name: "ReferenceDerivedPool",
+    decl: wrapper_like_declaration(),
+    environment: environment_of(
+      entries: [entry(
+        module_path: "v2.std.symbol_index",
+        decl_name: "SymbolIndex",
+        spelling: ^SymbolIndex,
+        decl: whole_pool_index_declaration(),
+      )]
+    ),
+  )
+  (count_of(readings: readings) == 2)
+    && named_reading_satisfies(
+      decl_name: "SymbolIndex",
+      readings: readings,
+      p: fn(r) { is_recognised(r: r) && is_syntax_over_whole_pool(r: r) },
+    )
+    // The nested carrier, seen alone: the refusal is attributed to IT, on its own fields. Asked of the whole
+    // list the authority answers with its first failure in list order, which is the wrapper -- and claim 4
+    // asserts that attribution separately, so neither carrier can hand the blame to the other.
+    && refused_at_construction_peak_by(
+      readings: readings_named(decl_name: "SymbolIndex", readings: readings),
+      carrier_decl: "SymbolIndex",
+    )
+}
+
+// 4. THE WRAPPER CANNOT ESCAPE WHAT IT HOLDS. Its own declaration mentions neither `Map` nor `Node`, so a
+// one-declaration reading of it says (IdentityDigestPerKey, KeyedBySingleSubject) -- and in a `constructed`
+// list its caller pruned to the wrapper alone, that reading would admit the pool. Transitive aggregation is
+// what closes that hole, and it costs nothing on the honest side because the nested carrier is in the list
+// regardless (claim 3).
+test fn a_wrapper_reports_the_syntax_its_nested_declaration_holds() -> Bool {
+  let readings = readings_of(
+    decl_name: "ReferenceDerivedPool",
+    decl: wrapper_like_declaration(),
+    environment: environment_of(
+      entries: [entry(
+        module_path: "v2.std.symbol_index",
+        decl_name: "SymbolIndex",
+        spelling: ^SymbolIndex,
+        decl: whole_pool_index_declaration(),
+      )]
+    ),
+  )
+  named_reading_satisfies(decl_name: "ReferenceDerivedPool", readings: readings, p: is_syntax_over_whole_pool)
+    // And the authority agrees on the whole list, blaming the WRAPPER: it reports its first failure in list
+    // order, and the wrapper is first because it holds the syntax transitively. Claim 3 asks the same
+    // question of the nested reading alone so the index is refused on its own fields as well.
+    && refused_at_construction_peak_by(readings: readings, carrier_decl: "ReferenceDerivedPool")
+}
+
+// 5. THE ACCEPTED TWIN OF 3 AND 4: the same shape, with the nested declaration carrying a DIGEST per key
+// over the population -- the realisable bound. Recognised on both readings, population still keyed over the
+// pool (which is allowed and is the point), and the qualifier admits it at both boundaries.
+test fn an_environment_answered_bounded_producer_qualifies_at_both_boundaries() -> Bool {
+  let readings = readings_of(
+    decl_name: "ReferenceDerivedPool",
+    decl: wrapper_like_declaration(),
+    environment: environment_of(
+      entries: [entry(
+        module_path: "v2.std.symbol_index",
+        decl_name: "SymbolIndex",
+        spelling: ^SymbolIndex,
+        decl: name_table_declaration(),
+      )]
+    ),
+  )
+  named_reading_satisfies(decl_name: "SymbolIndex", readings: readings, p: is_digest_over_whole_pool)
+    && qualified_at_both_boundaries(readings: readings)
+}
+
+// 6. THE SAME CLAUSE ONE LEVEL DOWN. The environment answers `SymbolIndex`, and the declaration it names
+// holds `payload: Mystery`, which nothing answers. BOTH readings refuse on that spelling -- the reached
+// declaration for its own fields, and the wrapper because it transitively holds them -- and the row the leg
+// prints names the atom the caller still owes.
+test fn an_atom_inside_a_reached_declaration_outside_the_environment_still_refuses() -> Bool {
+  let env = environment_of(
+    entries: [entry(
+      module_path: "v2.std.symbol_index",
+      decl_name: "SymbolIndex",
+      spelling: ^SymbolIndex,
+      decl: nested_holding_mystery_declaration(),
+    )]
+  )
+  let readings = readings_of(
+    decl_name: "ReferenceDerivedPool",
+    decl: wrapper_like_declaration(),
+    environment: env,
+  )
+  (count_of(readings: readings) == 2)
+    && named_reading_satisfies(
+      decl_name: "ReferenceDerivedPool",
+      readings: readings,
+      p: fn(r) { is_unrecognised_as(r: r, expected: ^Mystery) },
+    )
+    && named_reading_satisfies(
+      decl_name: "SymbolIndex",
+      readings: readings,
+      p: fn(r) { is_unrecognised_as(r: r, expected: ^Mystery) },
+    )
+    && (
+      std.algebra.length(
+        xs: v2.lens.reference_derived_residency_reading.atoms_missing_from_environment(
+          environment: env,
+          decl: wrapper_like_declaration(),
+        )
+      ) == 1
+    )
+}
+
+// 7. AN ANSWERED TWICE IS NOT ANSWERED. Two entries carry the same spelling and disagree about residency --
+// one digest per key, one Node per key. The reading refuses on the spelling rather than taking whichever came
+// first, and mints no reading for a question that has two answers.
+test fn an_environment_that_answers_a_spelling_twice_does_not_answer_it() -> Bool {
+  let readings = readings_of(
+    decl_name: "ReferenceDerivedPool",
+    decl: wrapper_like_declaration(),
+    environment: environment_of(
+      entries: [
+        entry(
+          module_path: "v2.std.symbol_index",
+          decl_name: "SymbolIndex",
+          spelling: ^SymbolIndex,
+          decl: name_table_declaration(),
+        ),
+        entry(
+          module_path: "v2.lens.module_graph",
+          decl_name: "OtherIndex",
+          spelling: ^SymbolIndex,
+          decl: whole_pool_index_declaration(),
+        ),
+      ]
+    ),
+  )
+  (count_of(readings: readings) == 1)
+    && named_reading_satisfies(
+      decl_name: "ReferenceDerivedPool",
+      readings: readings,
+      p: fn(r) { is_unrecognised_as(r: r, expected: ^SymbolIndex) },
+    )
+}
+
+// 8. THE CYCLE GUARD, EXECUTED. Two carriers that name each other terminate, reach each other, and every
+// reading whose atoms were all answered is recognised -- with the syntax the pair transitively holds reported
+// on both, since neither can disown the other's Node map. Without the guard this claim would not terminate,
+// which is exactly why it is a claim and not a comment.
+test fn a_cycle_between_two_carriers_terminates_and_reports_both() -> Bool {
+  let env = environment_of(
+    entries: [
+      entry(
+        module_path: "v2.lens.module_graph",
+        decl_name: "CycleLeft",
+        spelling: ^CycleLeft,
+        decl: cycle_left_declaration(),
+      ),
+      entry(
+        module_path: "v2.lens.module_graph",
+        decl_name: "CycleRight",
+        spelling: ^CycleRight,
+        decl: cycle_right_declaration(),
+      ),
+    ]
+  )
+  let readings = readings_of(
+    decl_name: "CycleLeft",
+    decl: cycle_left_declaration(),
+    environment: env,
+  )
+  (count_of(readings: readings) == 3)
+    && every_named_reading_satisfies(decl_name: "CycleLeft", readings: readings, p: is_recognised)
+    && every_named_reading_satisfies(decl_name: "CycleRight", readings: readings, p: is_recognised)
+    && every_named_reading_satisfies(decl_name: "CycleRight", readings: readings, p: is_syntax_over_whole_pool)
+    // Neither carrier of the pair can disown the other's Node map: the left one holds it only through the
+    // cycle, and it reports it anyway.
+    && every_named_reading_satisfies(decl_name: "CycleLeft", readings: readings, p: is_syntax_over_whole_pool)
+}

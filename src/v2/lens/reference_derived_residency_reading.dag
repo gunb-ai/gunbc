@@ -54,13 +54,39 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // Map<String, Node>` from `LocatedModuleRoot.root: Node`: both mention `Node`, and only the first
 // scales with the corpus.
 //
-// SCOPE, STATED BECAUSE IT IS NOT A GENERAL RESIDENCY ANALYSER. This reads ONE declaration at a time
-// and does not follow a field's type into the module that declares it. That is deliberate rather than
-// unfinished: the two carriers the filed class names -- `v2.lens.module_graph ReferenceDerivedPool`
-// and `v2.std.symbol_index SymbolIndex` -- are each read as their own reading and both enter one
-// ProductionLifecycleReading, which is exactly what makes an obligation written against either one
-// alone insufficient. A transitive reader would let `index: SymbolIndex` answer for the index without
-// the index's own declaration being present, which is a weaker check, not a stronger one.
+// TWO FORMS, AND WHY BOTH ARE SHIPPED.
+//
+// FORM ONE, `carrier_reading_from_type_decl`, reads ONE declaration and does not follow a field's type
+// into the module that declares it. Its reason for not following is on record and still holds for it: the
+// two carriers the filed class names -- `v2.lens.module_graph ReferenceDerivedPool` and
+// `v2.std.symbol_index SymbolIndex` -- must each enter the ProductionLifecycleReading as their own reading,
+// and a reader that let `index: SymbolIndex` answer for the index without the index's own declaration being
+// present would be a weaker check, not a stronger one.
+//
+// FORM TWO, `carrier_readings_from_type_decl`, follows a field's type into the declaration the CALLER
+// supplies in a DeclarationEnvironment -- and it does so only by emitting every declaration it reaches as
+// its OWN reading, which is what removes the objection above: following `index: SymbolIndex` never
+// substitutes for the index's reading, because the index's reading is in the returned list. It also closes
+// the hole form one leaves open: `constructed` is a list the caller assembles, so a wrapper whose own
+// reading reported only its own fields would admit a producer whose caller dropped the nested carrier from
+// the list. Under form two the wrapper's reading reports the WORST field anywhere in the declarations it
+// transitively holds -- syntax is syntax through a field, whatever type it was given -- and the nested
+// carrier is reported too.
+//
+// THE ENVIRONMENT IS NOT A BINDER, AND THAT IS THE POINT. Resolving a type expression to its declaration is
+// blocked today (gunbc#11574, established by execution in this module's witnesses), so this module must not
+// try: an environment is the CALLER's already-resolved answer -- spelling to declaration identity, produced
+// by a full-path lookup the caller performed -- and the reading module only asks whether the caller ANSWERED
+// an atom. It adds no by-spelling binder of its own: it holds no roster of module names, opens no module,
+// and reads no file. Two properties follow, and both are the fail-closed half of this design. (1) An atom the
+// environment does not answer is UNRECOGNISED and refuses; supplying an environment can only ever turn
+// "cannot tell" into "told", never into an admission. (2) An atom answered TWICE is not answered: ambiguity
+// is absence, and the reading refuses as unrecognised rather than picking the nearest entry, which is
+// gunbc.design_argument::fail_closed's widen-instead-of-refuse in the only form it can take here.
+//
+// NO ROSTER WAS WIDENED TO MAKE THIS POSSIBLE. `recognised_*` below is unchanged; the environment is data
+// the caller passes, so a producer cannot qualify by editing this file -- only by being honest about what it
+// builds, which is the authority's whole point.
 
 fn node_atom_is(n: Node, needle: Symbol) -> Bool {
   match n.kind {
@@ -88,10 +114,17 @@ fn subtree_mentions_atom(root: Node, needle: Symbol) -> Bool {
 //
 // WHY A ROSTER RATHER THAN RESOLUTION, which is the honest form of gunbc.design_argument::closed_grounded_substrate's "a heuristic is
 // never necessary". The richer source is the field type's DECLARATION, and reading it would decide
-// alias and unknown constructors properly. That read is blocked: a type declaration cannot be
-// resolved from a live tree today (gunbc#11574), which this module's own witnesses establish by
-// execution. So the roster is the fail-closed interim, its unknown arm REFUSES rather than widening,
-// and resolving the reference instead of matching the spelling is what #11574 unblocks.
+// alias and unknown constructors properly. That read used to be blocked -- gunbc#11574, whose landing on
+// 2026-10-01 is recorded as having flipped this module's frontier witness
+// `a_type_declaration_resolves_from_a_live_module_root` (src/v2/test/claim/reference_derived_residency_reading.dag)
+// from asserting absence to asserting presence, exactly as its flip note predicted. PARSED, NOT EXECUTED AT
+// THIS HEAD: that claim file is not discovered by the claim route (`test
+// //test/claim/reference_derived_residency_reading:all` reports OperandSelectedNothing), so its flip note is
+// the record being cited, not a run. The reading module still does not do that read itself: a field's type
+// expression carries only an interned atom spelling, and turning it into a declaration identity is a resolve,
+// which belongs to the caller that holds the population.
+// The declaration ENVIRONMENT form below is the route in: the caller hands the pairing over, the roster
+// remains for the spellings it knows, and its unknown arm still REFUSES rather than widening.
 
 data recognised_collection_constructors: List<Symbol> = [^Map, ^List, ^FreeMonoid]
 
@@ -292,6 +325,305 @@ fn carrier_reading_from_type_decl(
     population: carrier_key_population_of(decl: decl),
     readability: carrier_readability_of(decl: decl),
   }
+}
+
+// ============================================= THE DECLARATION ENVIRONMENT (form two)
+// WHY THE ENVIRONMENT IS AN ARGUMENT AND NOT A LOOKUP INSIDE THIS MODULE. Deciding what `index:
+// SymbolIndex` holds requires that module's declaration, and a field's type expression in a live tree carries
+// only an interned atom spelling -- no module, no path. Turning that spelling into a declaration identity is
+// a RESOLVE, and the authority that owns resolving is v2.compiler.name_resolve over a population; this module
+// has no population, is called by legs that do, and making it resolve would put a second resolve authority
+// beside the one that exists. So the caller -- which located the population and answered names through the
+// keyed door by their FULL PATH -- pairs each spelling it was asked about with the declaration identity that
+// answer carries. This is affordable precisely because the pairing is recorded as working: this module's
+// frontier witness `a_type_declaration_resolves_from_a_live_module_root`
+// (src/v2/test/claim/reference_derived_residency_reading.dag) records that gunbc#11574's landing flipped it
+// from asserting absence to asserting presence -- PARSED, NOT EXECUTED AT THIS HEAD, since that claim file is
+// not discovered by the claim route. What even the executed version of that witness would not give the reading
+// module is the context, and that is the whole of the seam. `spelling` is the atom identity as it
+// appears in the field's type expression, `carrier` is the caller's DeclarationRef for the declaration it
+// resolved, and `decl` is that declaration's node.
+//
+// WHAT IT CANNOT BE USED FOR. An environment is not a way to make a carrier look bounded: an entry can only
+// make a REACHED declaration's own fields visible to the reading, and every reached declaration is emitted
+// as its own reading, so it enters the qualification under its own name and can only refuse on its own
+// fields. An entry that lied -- pointing a spelling at a declaration other than the one the caller resolved
+// -- would be a lie about the corpus, and the same lie would have to be told in whatever leg assembled the
+// environment; the reading module owns no source that could be softened to permit it.
+type DeclarationEnvironmentEntry {
+  spelling: Symbol
+  carrier: DeclarationRef
+  decl: Node
+}
+
+type DeclarationEnvironment {
+  entries: List<DeclarationEnvironmentEntry>
+}
+
+data empty_declaration_environment: DeclarationEnvironment = DeclarationEnvironment {
+  entries: []
+}
+
+fn declaration_environment(entries: List<DeclarationEnvironmentEntry>) -> DeclarationEnvironment {
+  DeclarationEnvironment { entries: entries }
+}
+
+// The constructor exists so a caller never has to name the record type to build one: every cross-module
+// name in this series is reached by full path, and a caller should not need an import line to hand in an
+// answer it already has.
+fn declaration_environment_entry(
+  spelling: Symbol,
+  carrier: DeclarationRef,
+  decl: Node
+) -> DeclarationEnvironmentEntry {
+  DeclarationEnvironmentEntry { spelling: spelling, carrier: carrier, decl: decl }
+}
+
+// AN ANSWERED TWICE IS NOT ANSWERED. The lookup itself refuses on a duplicate spelling rather than taking
+// the first match: with the first match being an admissible reading, "whoever assembled the environment
+// first wins" is a proximity binder wearing a caller's clothes. The leg prints which spelling was ambiguous;
+// the reading refuses as unrecognised, because that is the only arm the authority has for a question this
+// module cannot answer, and no new arm was invented for it.
+fn environment_is_ambiguous_for(environment: DeclarationEnvironment, spelling: Symbol) -> Bool {
+  length(xs: filter(xs: environment.entries, predicate: fn(e) { e.spelling == spelling })) > 1
+}
+
+fn environment_entry_for(
+  environment: DeclarationEnvironment,
+  spelling: Symbol
+) -> Optional<DeclarationEnvironmentEntry> {
+  if environment_is_ambiguous_for(environment: environment, spelling: spelling) {
+    optional_absent()
+  } else {
+    fold(environment.entries, init: optional_absent(), f: fn(acc, e) {
+      match acc {
+        Present { value: _ } => acc
+        Absent =>
+          if e.spelling == spelling {
+            optional_present(value: e)
+          } else {
+            acc
+          }
+      }
+    })
+  }
+}
+
+fn environment_answers(environment: DeclarationEnvironment, spelling: Symbol) -> Bool {
+  match environment_entry_for(environment: environment, spelling: spelling) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+// The atoms appearing in a declaration's member type expressions, in order, deduplicated. These are the
+// questions the caller's environment has to answer for the reading to become decidable.
+fn field_type_atoms(decl: Node) -> List<Symbol> {
+  match decl.kind {
+    TypeNode { connective: _ } =>
+      fold(decl.children, init: [], f: fn(acc, edge) {
+        match edge.label {
+          Authored { name: _ } =>
+            match member_edge_type_node(e: edge) {
+              Present { value: target } =>
+                fold(node_subtree_nodes(root: target), init: acc, f: fn(inner, n) {
+                  match atom_identity_optional(n: n) {
+                    Absent => inner
+                    Present { value: id } =>
+                      if symbol_in(xs: inner, needle: id) {
+                        inner
+                      } else {
+                        std.algebra.list_snoc_item(xs: inner, item: id)
+                      }
+                  }
+                })
+              Absent => acc
+            }
+          StructuralLabel { label: _ } => acc
+          Positional => acc
+        }
+      })
+    ComputationNode { behavior: _ } => []
+  }
+}
+
+fn entries_hold(spelling: Symbol, entries: List<DeclarationEnvironmentEntry>) -> Bool {
+  fold(entries, init: false, f: fn(hit, e) { hit || (e.spelling == spelling) })
+}
+
+// THE TRANSITIVE CLOSURE, WITH THE CYCLE GUARD THE MANAGER ASKED FOR. `entered` carries every spelling
+// already stepped into on this path, so a self-referential or mutually-recursive pair of carriers
+// (`A { next: Optional<A> }`, `A { b: B }` / `B { a: A }`) terminates: each recursive step strictly grows
+// `entered` from a finite atom set, and an already-entered spelling contributes nothing further -- its
+// contributions were folded in when it was first entered. `seed` threads the accumulated entries through
+// the recursion so no concatenation is needed.
+fn reached_entries(
+  seed: List<DeclarationEnvironmentEntry>,
+  environment: DeclarationEnvironment,
+  entered: List<Symbol>,
+  decl: Node
+) -> List<DeclarationEnvironmentEntry> {
+  fold(field_type_atoms(decl: decl), init: seed, f: fn(acc, id) {
+    if symbol_in(xs: entered, needle: id) {
+      acc
+    } else {
+      match environment_entry_for(environment: environment, spelling: id) {
+        Absent => acc
+        Present { value: e } =>
+          if entries_hold(spelling: id, entries: acc) {
+            acc
+          } else {
+            reached_entries(
+              seed: std.algebra.list_snoc_item(xs: acc, item: e),
+              environment: environment,
+              entered: std.algebra.list_snoc_item(xs: entered, item: id),
+              decl: e.decl
+            )
+          }
+      }
+    }
+  })
+}
+
+fn declarations_with_closure(decl: Node, environment: DeclarationEnvironment) -> List<Node> {
+  let with_root = std.algebra.list_snoc_item(xs: [], item: decl)
+  fold(
+    xs: reached_entries(seed: [], environment: environment, entered: [], decl: decl),
+    init: with_root,
+    f: fn(acc, e) { std.algebra.list_snoc_item(xs: acc, item: e.decl) }
+  )
+}
+
+// ATOMS NOTHING ANSWERS, printed by the legs so a refusal names what the caller must supply instead of
+// leaving the reader to guess which atom the reading choked on.
+fn atoms_missing_from_environment(
+  environment: DeclarationEnvironment,
+  decl: Node
+) -> List<Symbol> {
+  fold(
+    xs: declarations_with_closure(decl: decl, environment: environment),
+    init: [],
+    f: fn(acc, d) {
+      fold(field_type_atoms(decl: d), init: acc, f: fn(inner, id) {
+        if atom_is_recognised(id: id) || environment_answers(environment: environment, spelling: id) {
+          inner
+        } else if symbol_in(xs: inner, needle: id) {
+          inner
+        } else {
+          std.algebra.list_snoc_item(xs: inner, item: id)
+        }
+      })
+    }
+  )
+}
+
+// THE AXES ARE ASKED OVER THE CLOSURE, EACH STILL ON ITS OWN. The two questions remain separate -- a field
+// held per key anywhere in what a carrier transitively holds makes it a population, and syntax anywhere
+// makes its payload syntax -- which is the review 68711 separation kept intact while widening the scope of
+// each question from one declaration to the declarations it holds.
+fn closure_has_syntax_field(decls: List<Node>) -> Bool {
+  fold(decls, init: false, f: fn(hit, d) { hit || decl_has_syntax_field(decl: d) })
+}
+
+fn closure_has_keyed_population_field(decls: List<Node>) -> Bool {
+  fold(decls, init: false, f: fn(hit, d) { hit || decl_has_keyed_population_field(decl: d) })
+}
+
+fn closure_first_member_not_a_binder(decls: List<Node>) -> Optional<Symbol> {
+  fold(decls, init: optional_absent(), f: fn(acc, d) {
+    match acc {
+      Present { value: _ } => acc
+      Absent => decl_first_member_not_a_binder(decl: d)
+    }
+  })
+}
+
+fn closure_first_unrecognised_atom(environment: DeclarationEnvironment, decls: List<Node>) -> Optional<Symbol> {
+  fold(decls, init: optional_absent(), f: fn(acc, d) {
+    match acc {
+      Present { value: _ } => acc
+      Absent =>
+        fold(field_type_atoms(decl: d), init: optional_absent(), f: fn(inner, id) {
+          match inner {
+            Present { value: _ } => inner
+            Absent =>
+              if atom_is_recognised(id: id) || environment_answers(environment: environment, spelling: id) {
+                inner
+              } else {
+                optional_present(value: id)
+              }
+          }
+        })
+    }
+  })
+}
+
+fn carrier_readability_of_closure(
+  environment: DeclarationEnvironment,
+  decls: List<Node>
+) -> CarrierReadability {
+  match closure_first_member_not_a_binder(decls: decls) {
+    Present { value: member } => CarrierMemberNotABinder { member: member }
+    Absent =>
+      match closure_first_unrecognised_atom(environment: environment, decls: decls) {
+        Absent => CarrierTypeRecognized
+        Present { value: id } => CarrierTypeUnrecognized { spelling: id }
+      }
+  }
+}
+
+fn carrier_payload_grain_of_closure(decls: List<Node>) -> CarrierPayloadGrain {
+  if closure_has_syntax_field(decls: decls) { SyntaxNodePerKey } else { IdentityDigestPerKey }
+}
+
+fn carrier_key_population_of_closure(decls: List<Node>) -> CarrierKeyPopulation {
+  if closure_has_keyed_population_field(decls: decls) {
+    KeyedByWholePoolPopulation
+  } else {
+    KeyedBySingleSubject
+  }
+}
+
+fn carrier_reading_from_declarations(
+  carrier: DeclarationRef,
+  environment: DeclarationEnvironment,
+  decls: List<Node>
+) -> ProducerCarrierReading {
+  ProducerCarrierReading {
+    carrier: carrier,
+    grain: carrier_payload_grain_of_closure(decls: decls),
+    population: carrier_key_population_of_closure(decls: decls),
+    readability: carrier_readability_of_closure(environment: environment, decls: decls),
+  }
+}
+
+// THE ENTRY POINT OF FORM TWO. Returns the reading of the carrier the caller named FIRST, then one reading
+// per declaration its fields transitively reach -- each under its own DeclarationRef, so the qualification
+// judges each by name. A carrier whose field's type nothing in the environment answers still refuses, and
+// the atoms_missing_from_environment row names the spelling, so "absent from the environment" is a printed
+// fact and never a silent pass.
+fn carrier_readings_from_type_decl(
+  carrier: DeclarationRef,
+  decl: Node,
+  environment: DeclarationEnvironment
+) -> List<ProducerCarrierReading> {
+  let root_reading =
+    carrier_reading_from_declarations(
+      carrier: carrier,
+      environment: environment,
+      decls: declarations_with_closure(decl: decl, environment: environment)
+    )
+  let nested = reached_entries(seed: [], environment: environment, entered: [], decl: decl)
+  fold(nested, init: [root_reading], f: fn(acc, e) {
+    std.algebra.list_snoc_item(
+      xs: acc,
+      item: carrier_reading_from_declarations(
+        carrier: e.carrier,
+        environment: environment,
+        decls: declarations_with_closure(decl: e.decl, environment: environment)
+      )
+    )
+  })
 }
 
 // WHY THIS IS A LENS AND NOT CONSTRUCTION. The reading is derived from a declaration a producer
