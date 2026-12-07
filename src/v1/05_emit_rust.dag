@@ -91,7 +91,7 @@ import std.compiler_entry { NativeEffectDenominator, native_compiler_route_denom
 import v1.compiler.artifact { RenderTarget, Rust, RustModuleRenderSelection, RenderEveryModule, RenderSelectedMirrors }
 import extdeps.languages.rust.emit {
   rust_trait_derive_attr_from_traits,
-  rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration, rust_host_seam_declaration_is_ambiguous,
+  rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration,
   rust_host_seam_bridge_by_declaration,
   rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal,
   rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason,
@@ -14482,9 +14482,9 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
   //                              over the matching population, so a `ModeledProjection` row competing with a
   //                              `HostRealizedSeam` row is caught here too): refuses HERE, located, and selects no
   //                              bridge on either route.
-  //   `HostSeamRealizationAbsent` -- one seam row, no inventory bridge: NOT refused at the call in this slice; it
-  //                              falls through to the declaration's own body, which is where its located runtime
-  //                              refusal lives. Measured reason on the block below.
+  //   `HostSeamRealizationAbsent` -- one seam row, no inventory bridge: NOT refused at the call in this slice.
+  //                              `is_rt` answers false for it, so the call cannot take a name-keyed bridge, and
+  //                              the call then renders its own located runtime refusal. Measured reason below.
   //   `NotAHostSeam`          -- the roster carries NO projection row for the target (or a single row of a
   //                              non-seam fidelity, whose call behaviour this slice leaves as it was): only here do
   //                              the name-keyed bridge arms answer, the stated divergence named in the
@@ -14518,15 +14518,22 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
   // in this module, so the unrealized-seam refusal is unreachable for them today -- the distinction the owner
   // node records, roadmap `host-seams-realized-or-refused-at-emission`
   // (`dag/gunbc/roadmap/roadmap_authority.dag`), which also owns realizing or deleting each reachable seam
-  // before emission-time refusal becomes the answer. The rest answer today through their OWN DECLARED BODY
-  // (`pure_dag_seam_unreachable_string()` for the unreachable ones, a declared fold for the others) or, where the
-  // body is nothing but the primitive's own self-call, through the located runtime refusal this arm leaves in
-  // place. Refusing the class at the call would take the built tree down and would be a roster decision -- delete
-  // the row, or give it a bridge row beside a body in `v1.runtime_rust` -- taken here by a call site. What that
-  // class can no longer do is reach the name-keyed bridge question: the decision owns it now. And where the body
-  // is nothing but the primitive's own self-call, the located guard
-  // `call_target_is_unrealized_primitive` below still writes the `compile_error!` naming the primitive and the
-  // row it needs -- done-when (d) of the plan, which this arm neither weakens nor widens.
+  // before emission-time refusal becomes the answer. What the class answers with TODAY is measured on one of
+  // them, not assumed: `std.content_hash.sha256_hex_of_text` has no bridge, its declared body is nothing but the
+  // primitive's own self-call, and its call site renders the located RUNTIME refusal
+  // `v1_rt::unrealized_host_seam::<T>("primitive <name> has no v1_rt realization and no declaration to emit:
+  // give it a row in std.primitive_projection, a bridge row in extdeps.languages.rust.emit
+  // rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers")`. The executed control
+  // `an_unbridged_seam_call_emits_the_located_refusal_not_a_name_bridge`
+  // (dag/test/claim/host_seam_realization_witness.dag) reads exactly that -- and reads no
+  // `v1_rt::sha256_hex_of_text(`, and no `compile_error!`. A seam whose body is a real computation instead is
+  // emitted as a call to its declaration, which is where its own body's refusal lives (several of them route
+  // through `std.error_primitives::pure_dag_seam_unreachable_string`). NEITHER IS GENERATION REJECTION:
+  // done-when (d) of the plan -- a row whose realization cannot be produced refuses at generation, located -- is
+  // UNMET on this route, and stays unmet until the owner node closes the class. Refusing the class at the call
+  // would take the built tree down and would be a roster decision -- delete the row, or give it a bridge row
+  // beside a body in `v1.runtime_rust` -- taken here by a call site. What that class can no longer do is reach
+  // the name-keyed bridge question: the decision owns it now.
   let seam_refusal_reason = match seam_target_selection {
     AmbiguousHostSeam { declaration: _, row_count: _, host_row_count: _ } =>
       rust_host_seam_call_refusal_reason(selection: seam_target_selection)

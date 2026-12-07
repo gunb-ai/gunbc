@@ -51,7 +51,7 @@ import extdeps.uri {
   Https
 }
 import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, collection_join_shape, map_lookup, list_flat_map }
-import std.decl_ref { DeclarationRef, decl_ref, WholeDeclaration }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.primitive_projection {
   PrimitiveIdentity,
   PrimitiveProjection,
@@ -63,7 +63,6 @@ import std.integer { int_to_decimal_string }
 import std.host_seam_realization {
   HostSeamRealization,
   AmbiguousProjectionRows,
-  host_seam_declaration_is_ambiguous,
   host_seam_first_matching_projection_row,
   host_seam_matching_row_count,
   host_seam_primitive_eq,
@@ -722,15 +721,15 @@ fn rust_seam_bridge_for_declaration_with_rows(
   }
 }
 
-// THE AMBIGUITY GUARD FOR GENERATION, done-when (iv). `std.primitive_projection`'s declaration lookup is
-// first-wins, so a declaration carrying a second projection row -- of ANY fidelity, which is why the count is
-// taken over the matching population and not over the filtered seam table -- would silently realize on the first.
-// The emitter's seam arm asks this before it trusts any lookup and writes a located refusal instead; the fact
-// itself lives at #std.host_seam_realization::host_seam_declaration_is_ambiguous, so both realizers refuse the
-// same ambiguity the same way.
-fn rust_host_seam_declaration_is_ambiguous(module_path: String, decl_name: String) -> Bool {
-  host_seam_declaration_is_ambiguous(declaration: decl_ref(module_path: module_path, decl_name: decl_name))
-}
+// WHO REFUSES WHAT, AND WHERE -- done-when (d) read against this head. The AMBIGUITY refuses at GENERATION on
+// both routes, through one population count in #std.host_seam_realization: the definition route through
+// `rust_host_seam_definition_refusal_reason`, which writes `rust_host_seam_definition_refusal`; the call route
+// through `rust_host_seam_call_decision`, which writes `rust_host_seam_call_refusal`. A MISSING REALIZATION does
+// not refuse at generation on either route: the definition carries the located
+// `panic!("unrealized host seam ...")` and the call renders the located `v1_rt::unrealized_host_seam`, both of
+// which compile. That half of done-when (d) of #gunbc.plans.host_seams_realize_by_identity is UNMET here; its
+// owner is roadmap node `host-seams-realized-or-refused-at-emission` in
+// dag/gunbc/roadmap/roadmap_authority.dag.
 
 fn rust_host_seam_bridge_by_primitive(primitive: PrimitiveIdentity, declaration: DeclarationRef) -> RustHostSeamBridge? {
   match rust_host_bridge_by_primitive(primitive: primitive) {
