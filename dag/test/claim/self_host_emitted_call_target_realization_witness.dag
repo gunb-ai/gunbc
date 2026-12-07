@@ -1,13 +1,5 @@
 module test.claim.self_host_emitted_call_target_realization_witness
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 import gunbc.instruments.multi_module_compile_fixture {
@@ -207,7 +199,7 @@ test data w_clone_bound_forwards_transitively_over_two_call_hops: CompileFixture
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.clone_bound_two_hop_probe\ntype Measure<Q, S, M> { count: M }\ntype CostTimeAxis<S>\n  = CostTimeMeasured { value: Measure<S, S, Bool> }\n  | CostTimeUnestablished\n\ntype CostAccount<S> {\n  time: CostTimeAxis<S>\n}\nfn inner<S>(axis: CostTimeAxis<S>) -> Bool {\n  match axis {\n    CostTimeMeasured { value: _ } => true\n    CostTimeUnestablished => false\n  }\n}\nfn middle<S>(account: CostAccount<S>) -> Bool {\n  inner(axis: account.time)\n}\nfn wrap<S>(m: Measure<S, S, Bool>) -> CostAccount<S> {\n  CostAccount { time: CostTimeMeasured { value: m } }\n}\nfn outer<S>(wall_time: Measure<S, S, Bool>) -> Bool {\n  middle(account: wrap(m: wall_time))\n}\n")), "src/test_claim_clone_bound_two_hop_probe.rs", ["pub fn inner<S: Clone>", "pub fn middle<S: Clone>", "pub fn outer<S: Clone>", "pub fn wrap<S>("], ["pub fn outer<S>"])
 
 // THE PROBE IMPORTS v2.std.collection AND THEN CALLS IT BY ITS QUALIFIED NAME, which looks
-// redundant and is not. compile_dag_rust_emit_check compiles through the witness harness's
+// redundant and is not. The row route compiles through the witness harness's
 // restricted pool (2973 modules against the corpus's 4261), and a qualified spelling alone does not
 // put the target module in it -- so without the import this row FAILED while the repair was green,
 // which is how it was found. Measured both ways: the same probe emitted against the real corpus

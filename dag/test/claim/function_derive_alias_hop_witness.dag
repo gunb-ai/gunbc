@@ -1,13 +1,5 @@
 module test.claim.function_derive_alias_hop_witness
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 import gunbc.instruments.multi_module_compile_fixture {
@@ -25,7 +17,8 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // structural alias and requires Clone-only emission. The Bytes fixture is the discriminating
 // native-realization control: Bytes has a Rust checkpoint, so the alias RHS is not the emitted
 // representation and must not narrow its holder. The plain structural alias proves the walk does
-// not narrow every alias. All rows cross the real emitter through compile_dag_rust_emit_check.
+// not narrow every alias. All rows cross the real emitter through the test-runner route
+// (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row).
 
 test data structural_alias_to_callable_derives_clone_only: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module function_derive_alias_hop_witness.structural\n\ntype Handler = fn(Int) -> Int\n\ntype HoldsHandler {\n  handler: Handler\n}\n")), "src/function_derive_alias_hop_witness_structural.rs", ["#[derive(Clone)]\npub struct HoldsHandler"], ["Serialize)]\npub struct HoldsHandler", "Debug, Clone"])

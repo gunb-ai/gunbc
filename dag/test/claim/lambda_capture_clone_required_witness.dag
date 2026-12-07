@@ -1,13 +1,5 @@
 module test.claim.lambda_capture_clone_required_witness
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 import gunbc.instruments.multi_module_compile_fixture {
@@ -41,14 +33,14 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // stated so it is not overclaimed by this control's passing: Arm C measured exactly one shape (a
 // returned Fn closure over a non-Copy capture, invoked twice); a FnOnce closure invoked exactly
 // once, and the ExprForEach arm at src/v1/ownership.dag:276, remain UNMEASURED and are not asserted
-// safe or unsafe by this witness. Two-arm fixture through compile_dag_rust_emit_check (the per-PR
+// safe or unsafe by this witness. Two-arm fixture as two rows (the per-PR
 // enrolled real-emitter consumer, per generic_item_clone_bound_witness.dag's pattern): ARM A
 // returns a param directly (no lambda) and must emit it BARE (moves_by_value true, no .clone()) --
 // the control that the clone is not simply blanket-emitted; ARM B returns the identical single-use
 // param from inside a returned closure and must emit .clone() -- the behavior Arm C proved
 // necessary. Each arm also asserts a positive structural string (the function/struct header) so a
 // .clone()-absent zero in Arm A is paired with a confirmed nonzero emission, per gunbc.design_argument::fail_closed, gunbc.design_argument::guarantee_ladder:
-// compile_dag_rust_emit_check returns false for both a real refusal and a not-found file, so a
+// one Bool answer read the same for a real refusal and a not-found file, so a
 // clean negative alone would be indistinguishable from the harness silently producing nothing.
 // Subject is emit_var_ref's clone_value at the emitter (v1.compiler.emit_rust), NOT deref_clone and
 // NOT the inner Rc clone at deref_clone call sites (deep-swift-570's territory, disjoint mechanism

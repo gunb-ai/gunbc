@@ -1,13 +1,5 @@
 module test.claim.coproduct_payload_soundness_witness
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   compile_fixture_row_for,
@@ -51,7 +43,8 @@ import gunbc.instruments.multi_module_compile_fixture {
 // ladder rather than on a rung of it: this is not a class sitting at `mitigatable`, it is the
 // baseline guarantee not holding.
 //
-// WHAT IS ASSERTED. compile_dag_rust_emit_check must REFUSE the fixture below: placing a variant's
+// WHAT IS ASSERTED. The row below must REFUSE the fixture
+// (#gunbc.instruments.multi_module_compile_fixture::row_refused): placing a variant's
 // payload where the variant's own type is declared must be a located, blocking type diagnostic, not
 // a program that compiles and dies at its first match.
 //
@@ -240,7 +233,7 @@ test data dcp_right_coproduct_still_compiles: CompileFixtureRow =
 // excludes kernel names on both sides precisely so that stays one authority rather than two. If the
 // new arm ever starts answering here, this row is what says so.
 // This row NAMES its blocking diagnostics. The claim it replaces asked only
-// `!compile_dag_rust_emit_check(source, path, [], [])`, which a refusal for ANY reason held --
+// only "the compile was not clean", which a refusal for ANY reason held --
 // including a typo in the fixture. The class and subject are the runner's own readout of this
 // fixture (the `arm=refusal ... observed=[...]` field of its did-not-hold line), pinned, so the
 // row fails when the compile refuses for the WRONG reason. Together with
@@ -261,7 +254,7 @@ test data dcp_primitive_in_coproduct_field_still_refuses: CompileFixtureRow =
 // must still refuse; without this the passing red above is indistinguishable from a harness that
 // cannot produce a refusal at all.
 // This row NAMES its blocking diagnostics. The claim it replaces asked only
-// `!compile_dag_rust_emit_check(source, path, [], [])`, which a refusal for ANY reason held --
+// only "the compile was not clean", which a refusal for ANY reason held --
 // including a typo in the fixture. The class and subject are the runner's own readout of this
 // fixture (the `arm=refusal ... observed=[...]` field of its did-not-hold line), pinned, so the
 // row fails when the compile refuses for the WRONG reason. Together with
@@ -312,11 +305,12 @@ test data dcp_unresolved_name_in_coproduct_field_still_refuses: CompileFixtureRo
 // `dcp_primitive_in_coproduct_field_still_refuses` above is the row that says so if it ever moves.
 //
 // WHAT THESE THREE ROWS CANNOT TELL YOU, AND IT IS NOT A PROPERTY OF THIS CHANGE. Every assertion
-// in this file reads `compile_dag_rust_emit_check`, which collapses the whole compile to a Bool --
-// `v1.compiler.infer_method`'s own registry note says so in line: a probe refusing for ANY hard
-// reason, a typo in the fixture source included, reads as the wall firing. So a NEGATIVE row here is
-// satisfied by causes unrelated to what it asserts, which is exactly the shape gunbc#9260 instance 15
-// names: a control that cannot flip for the right reason.
+// in this file used to read a Bool that collapsed the whole compile: a probe refusing for ANY hard
+// reason, a typo in the fixture source included, read as the wall firing. So a NEGATIVE row is
+// satisfied by causes unrelated to what it asserts unless it names its diagnostics, which is exactly
+// the shape gunbc#9260 instance 15 names -- a control that cannot flip for the right reason. That is
+// why the two refusal rows above name the class and subject they expect
+// (#gunbc.instruments.multi_module_compile_fixture::expected_blocking_diagnostic).
 //
 // FOR THE DISCRIMINATING RED ABOVE THAT IS ANSWERED, and not by the row -- by the PAIR. It FAILED
 // before the narrowing and PASSED after, with the two compiler files reverted to main for the BEFORE
@@ -336,11 +330,12 @@ test data dcp_unresolved_name_in_coproduct_field_still_refuses: CompileFixtureRo
 //
 // AND THE POPULATION IS NOT TEN, WHICH IS WHY THIS PARAGRAPH DOES NOT ALSO REPAIR IT. Counted by
 // gunbc#9260's owner rather than by this lane -- their measurement, restated here with its source
-// named and not adopted as mine: 82 files consume `compile_dag_rust_emit_check`, and 6 already use
-// the typed replacement. So the ten rows in this file are one file of eighty-two, the destination
-// ships and has adopters, and a migration of that size is a lane rather than a paragraph in a wall
-// repair. What this file owes is the disclosure, which is above; what it must not do is fix its own
-// ten and leave a reader counting one green file as evidence about the other eighty-one.
+// named and not adopted as mine: 82 files consumed the untyped compile check and 6 already used the
+// typed replacement, so the ten rows in this file were one file of eighty-two and one green file here
+// said nothing about the other eighty-one. The emit-check migration closed that population: nothing
+// consumes an untyped compile check now, and every fixture is a row the test runner compiles
+// (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row). The disclosure stays because
+// the reason it was written is a property of how walls are read, not of the count.
 //
 // dissolve-on: none. gunbc.design_argument::guarantee_ladder (dissolution on climb) -- the evidence stays enrolled when the wall lands.
 

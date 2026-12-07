@@ -1,13 +1,5 @@
 module test.claim.compile_accepted_unevaluable_program_control
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import std.types { Bool, String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
@@ -38,15 +30,16 @@ import gunbc.instruments.multi_module_compile_fixture {
 //
 // WHAT IS NOT FIXTURED HERE, stated so its absence is not read as its non-existence:
 // REFERENCE-UNAVAILABLE, 149 of the 164 and the dominant family. Both `.dag`-callable
-// compile-observation surfaces REFUSE its shape — `compile_dag_rust_emit_check` returns false on a
+// compile-observation surfaces REFUSE its shape — a fixture row
+// (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) refuses on a
 // bare reference to an unimported module's `data`, and `compile_dag_diagnostic_census` reports it
 // blocking — while the floor's own witness loader ACCEPTS it, because that loader additionally runs
 // `cli_run` `extend_with_bare_reference_closure` and resolves the name through the tree census. A AMENDED 2026-12-06 (sleek-eagle-797, claim-route-loads-by-layout-demand): the witness loader no longer runs that arm: the whole-tree census is DELETED, so the shape the comment contrasts (a bare reference to an unimported module's `data`) now refuses on every surface, including the production load route, which answers a reference a file reaches by its `module` header's ancestor declarer and refuses the rest at the read. The next-rung trigger stands; the discriminator it named is retired with the census.
 // fixture written on either surface would therefore be permanently green while the production path
 // stays open, and would be cited as coverage of the class it never touches. Its next-rung trigger
 // is a compile-observation surface that resolves names by the witness loader's rule.
-// The subject is the v1 compile path reached through compile_dag_rust_emit_check, which returns
-// false on any hard diagnostic. Each RED below asserts REFUSAL of a program the host will refuse at
+// The subject is the v1 compile path the rows reach through the test runner, which refuses on any
+// hard diagnostic. Each RED below asserts REFUSAL of a program the host will refuse at
 // evaluation anyway, so the assertion is that the refusal moves from evaluation to compile — not
 // that the program changes meaning. All three RED rows return false today and are enrolled in
 // v2.workflow.floor_expected_red; when the argument contract for host primitives is checked at
@@ -57,7 +50,7 @@ import gunbc.instruments.multi_module_compile_fixture {
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 // ReadsLiveTree, for the same reason the two sibling files on this surface declare it:
-// compile_dag_rust_emit_check resolves its virtual source against
+// the row route resolves its virtual source against
 // build_module_path_index_from_witness_roots, which walks the live tree. The declaration is honest
 // rather than convenient — it costs floor admission under the DeclinedLiveTree arm rather than
 // buying it, and that arm's deletion (gunbc#8977, gunbc#8982) is what admits this file to

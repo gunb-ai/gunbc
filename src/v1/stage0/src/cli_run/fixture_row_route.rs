@@ -2,11 +2,10 @@
 //! emit-check-fixtures-are-compiled-by-the-test-runner; disposition D2 of
 //! gunbc.design_ruling::interpreter_back_doors_dispositions_2026_12_03).
 //!
-//! WHAT A CLAIM BECAME. A family of claims used to call
-//! `gunbc.compile_diagnostic_census compile_dag_rust_emit_check(source, path, includes, excludes) -> Bool`.
-//! That declaration's body was a self-call the INTERPRETER answered from Rust: its
-//! `free_call.compile_dag_rust_emit_check` arm ran the seed compiler synchronously and returned a
-//! Bool. The `.dag` text therefore named a host function as the claim's subject -- a call the
+//! WHAT A CLAIM BECAME. A family of claims used to call one host builtin --
+//! `f(source, path, includes, excludes) -> Bool` -- declared in `gunbc.compile_diagnostic_census`.
+//! That declaration's body was a self-call the INTERPRETER answered from Rust: its `free_call.*` arm
+//! ran the seed compiler synchronously and returned a Bool. The `.dag` text therefore named a host function as the claim's subject -- a call the
 //! program could neither see nor refuse -- and the plan's ruling
 //! `gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both` forbids that shape.
 //!
@@ -81,7 +80,7 @@ enum ParsedExpectation {
         rows: Vec<(String, String)>,
     },
     /// The compile must be refused and the row names no diagnostic -- the shape
-    /// `!compile_dag_rust_emit_check(source, path, [], [])` had, which could only answer "was it
+    /// the deleted untyped compile check had when a claim negated it, which could only answer "was it
     /// refused". Not a wildcard: a clean compile is a DID-NOT-HOLD here. `rendered_path` is the
     /// path the deleted builtin passed into the compile, which decides what the compile renders and
     /// therefore which diagnostics it raises; dropping it is a different compile.

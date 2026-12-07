@@ -1,13 +1,5 @@
 module test.claim.match_arm_pattern_identity_emission_witness
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   inline_fixture_module,
@@ -26,13 +18,13 @@ import gunbc.instruments.multi_module_compile_fixture {
 // table. That is an emitter-behaviour defect class: a real fixed instance of it would manifest as a
 // missing or duplicated arm body in the emitted Rust text. Two of the four original assertions
 // (distinct-literal-pattern and distinct-variant-name fingerprints) migrate directly onto
-// compile_dag_rust_emit_check as a black-box 'both arm bodies survive to emission, distinctly'
+// fixture rows as a black-box 'both arm bodies survive to emission, distinctly'
 // check -- compiling a match with differently-patterned, differently-bodied arms and requiring
 // every arm's distinguishing marker string to appear in the emitted program. The remaining two
 // assertions (w_variant_pattern_field_bindings_are_registered_as_dag_artifacts,
 // w_unrelated_field_binding_is_not_registered) test dag_collect_insert_slots/dag_node_key directly
 // against a hand-built Node -- DAG-artifact-table registration bookkeeping with no representation
-// in single-shot emitted Rust text, since compile_dag_rust_emit_check observes one compiled
+// in single-shot emitted Rust text, since a row observes one compiled
 // program's output and not the incremental artifact table's membership. Those two are RETIRED with
 // this note as their receipt rather than migrated: v1 is semantics-frozen with active maintenance
 // per gunbc.v1.v1_maintenance_standing, and a v1-compiler-local cargo test remains the correct

@@ -1,13 +1,5 @@
 module test.claim.caret_syntax_witness
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   inline_fixture_module,
@@ -27,7 +19,8 @@ import gunbc.instruments.multi_module_compile_fixture {
 // ALREADY-UNENROLLED plain fns the source file itself sketched
 // (w_compile_to_resolved_caret_probe5b_has_no_caret_function_error,
 // w_emit_caret_ident_symbol_literal, w_emit_caret_paren_discriminant_sugar) and never promoted to
-// 'test fn': this file promotes that exact pattern onto compile_dag_rust_emit_check, the same
+// 'test fn': this file promotes that exact pattern onto fixture rows
+// (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row), the same
 // production v1 compile path the old scoped batch used, but reachable from ordinary per-PR
 // discovery (source roots dag + src/v2, no v1 import needed).
 
@@ -46,7 +39,7 @@ fn caret_emit_disc_source() -> String {
 // A bare ^ident followed by a real fn named '^' would misparse as a call to a
 // function literally spelled '^' if the caret-sugar production ever regressed;
 // that shows up as a located "function '^'" diagnostic, which makes compile
-// fail and compile_dag_rust_emit_check return false.
+// fail, so the row refuses.
 test data w_caret_paren_let_binding_compiles_clean_test: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module(caret_probe5b_source())), "src/caret_probe5b.rs", [], [])
 

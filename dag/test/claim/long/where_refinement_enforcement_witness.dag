@@ -1,13 +1,5 @@
 module test.claim.long.where_refinement_enforcement_witness
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.compile_diagnostic_census {
   CompileDiagnosticCensus,
@@ -28,7 +20,7 @@ import gunbc.instruments.multi_module_compile_fixture {
 }
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// PR #7438 where-refinement witnesses via compile_dag_rust_emit_check, which uses the same
+// PR #7438 where-refinement witnesses via fixture rows (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row), which use the same
 // compile-clean HARD authority as CI (compile_clean_diagnostic_is_hard — review 45010).
 // CONSTRUCTION WALL (hard TypeMismatch, compile-clean red): decidable predicates at LITERAL sites —
 // gt_zero/range/non_empty on int/string literals including unary-negated int literals (review
@@ -62,11 +54,12 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // at refined positions and deferred predicates (brand, Pattern) — wall after grounding (decidable,
 // evidence carrier missing); counted via compile_clean_diagnostic_histogram, not silently widened.
 // dissolve-on: feature:refinement-evidence-at-non-literal-positions. Centralized via
-// with_expected_where_refinement_diags (review 44949). Seed-retained host seam (review 45103):
-// src/v1/stage0/src/cli_run.rs compile_dag_rust_emit_check + compile_clean_diagnostic_is_hard +
-// histogram key — wires the existing builtin consumer to compile_clean_diagnostic_is_hard /
-// WhereRefinementUnenforced counting; no new policy. Witness scaffold dissolves when the v1
-// compile-clean witness layer can assert diagnostic shape without the seed host bin
+// with_expected_where_refinement_diags (review 44949). The seed-retained host seam (review 45103)
+// was the emit host's clean-compile gate plus compile_clean_diagnostic_is_hard plus the histogram
+// key: it wired the untyped compile-check consumer to compile_clean_diagnostic_is_hard /
+// WhereRefinementUnenforced counting; no new policy. That seam is gone with the untyped check, and
+// the witness scaffold has dissolved -- the rows assert diagnostic shape
+// (#gunbc.instruments.multi_module_compile_fixture::expected_blocking_diagnostic) with no seed host bin
 // (docs/plans/witness-realization-plan.md P0 lane). Predicate-kind strings: dissolve-on
 // feature:where-refinement-predicate-declaration-authority.
 
@@ -199,7 +192,7 @@ fn w_depth2_wrong_base_type_data_init_green() -> RunnerFixtureManifest {
 }
 
 // node://adhoc-2ccd029d-c1d follow-up (parent review, 2026-08-19): every red/green pair above
-// asserts only compile_dag_rust_emit_check's coarse Bool — false on ANY hard diagnostic, true on
+// asserted only a coarse Bool — false on ANY hard diagnostic, true on
 // none — which cannot distinguish this wall's own TypeMismatch from an unrelated hard diagnostic an
 // unrecognized-regression fixture might trip instead ('a negative control satisfied by an unrelated
 // harness accident passes invisibly'). The four depth-2/3 base-type-mismatch specimens below
@@ -450,8 +443,8 @@ test data where_refinement_wrong_kind_literal_direct_return_accepts: CompileFixt
 // episode produced.
 
 // WHY THESE ASSERT A COUNT AND NOT A Bool, which is the whole reason this block exists.
-// WhereRefinementUnenforced is ADVISORY — compile-clean GREEN. So compile_dag_rust_emit_check
-// returns true for the implication sites both BEFORE and AFTER the fix, and a Bool-shaped witness
+// WhereRefinementUnenforced is ADVISORY — compile-clean GREEN. So a clean-compile check answered
+// true for the implication sites both BEFORE and AFTER the fix, and a Bool-shaped witness
 // pair over them would have passed identically against the unfixed compiler: a green control
 // satisfied by the fact that nothing ever refused. That is the specification-without-execution trap
 // in its exact local form, and the only instrument that escapes it is the one that can see a

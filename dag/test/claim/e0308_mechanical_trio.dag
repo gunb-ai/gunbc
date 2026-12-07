@@ -1,13 +1,5 @@
 module test.claim.e0308_mechanical_trio
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   inline_fixture_module,
@@ -26,8 +18,9 @@ import gunbc.instruments.multi_module_compile_fixture {
 // WHY THIS COULD BE MIGRATED AT ALL. The Rust module's retirement row held that
 // a .dag floor witness could not reach the host compile-and-inspect path
 // without importing the v1 compiler crate. That reason predates
-// compile_dag_rust_emit_check, which IS that path: it sends a virtual module
-// through the production v1 emitter and asserts over the emitted file.
+// the untyped compile check, which is that path: the runner sends a virtual module
+// through the production v1 emitter and the row asserts over the emitted file
+// (#gunbc.instruments.multi_module_compile_fixture::row_with_emitted_text).
 // Nineteen floor witnesses already consume it. The row was a historical
 // observation the substrate overtook, not a standing wall.
 //
@@ -45,8 +38,8 @@ import gunbc.instruments.multi_module_compile_fixture {
 // claim here sends a source through the whole v1 frontend and emitter, and the
 // seed memo is keyed on the include and exclude lists as well as the source, so
 // two claims naming the same source with different lists are two full compiles.
-// Four of the nine claims were `!compile_dag_rust_emit_check(source, path,
-// [defect_form], [])` -- an assertion that a defect token is ABSENT, which is
+// Four of the nine claims were a negated clean-compile check -- an assertion that
+// a defect token is ABSENT, which is
 // exactly what the sibling claim's own exclude list already says about the same
 // source, and says more strongly: the negated form is also satisfied by a compile
 // that produced hard diagnostics, while the exclude form requires the compile to
@@ -102,8 +95,8 @@ test data unit_return_discards_optional_tail: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module(e0308_unit_tail_source())), "src/e0308unit.rs", ["pub fn maybe_discard(flag: bool) -> ()", "Some(\"x\".to_string())"], ["pub fn maybe_discard(flag: bool) -> Option"])
 
 // THE PLANTED RED, AS A ROW -- an accepted arm, not a refusal. At the head this claim read
-// `!compile_dag_rust_emit_check(planted, "src/e0308unitwrong.rs", [unit signature,
-// optional tail], [widened signature])`, and the file's own note is why a plain inversion will
+// a negated clean-compile check over the planted source -- unit signature and optional tail
+// required, widened signature forbidden -- and the file's own note is why a plain inversion will
 // not do: the negated form is also satisfied by a compile that produced hard diagnostics, and
 // by an emitted file that never mentions the subject. The row states what the emitter MUST do
 // to the planted source -- widen the signature for the declared optional return -- and forbids

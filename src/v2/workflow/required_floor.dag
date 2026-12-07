@@ -1,13 +1,5 @@
 module v2.workflow.required_floor
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import gunbc.explicit_witness_admission { explicit_witness_admissions, explicit_witness_admission_is_known_red }
 import std.optional { Optional, Present, Absent }
 import v2.std.integer { Int, int_gt, int_add, int_mul }
@@ -1254,7 +1246,7 @@ fn required_floor_site_disposition(
 // twelve times over and uninterrupted, not a first occurrence -- 2792-2855ms isolated per
 // docs/plans/witness-cost-first-touch-attribution.md) is what that model derives
 // `CompletedPastSafetyLimit { preemption: OpaqueHostCallUnbounded { operation:
-// "compile_dag_rust_emit_check" } }` FROM, not a claim this comment makes independently of it.
+// "compile_dag_multi_module_fixture" } }` FROM, not a claim this comment makes independently of it.
 //
 // A completed claim's cost is judged on exactly one clock, chosen by the witness's PURPOSE and
 // never by measurement -- `v2.workflow.required_floor`'s claims execute Hermetic (pure in-process
@@ -1924,7 +1916,7 @@ fn required_floor_claim_wall_safety_limit_ms() -> Int {
 // `required_floor_claim_wall_safety_limit_ms` is a limit COOPERATIVELY OBSERVED while interpreted
 // execution keeps returning to `eval_expr`'s own stride poll. It is NOT a hard bound across an
 // opaque host operation unless that operation separately carries a deadline-aware contract or a
-// killable process boundary -- neither of which `compile_dag_rust_emit_check` has today. The
+// killable process boundary -- neither of which the listed fixture-compile arms have today. The
 // eval-step budget is not a deadline at all and does not share this residue: it is compared once
 // against a completed claim's step count, so it cannot miss an interrupt -- what it cannot do is
 // see cost that accrued without performing steps, which is the same opaque-host region named from
@@ -1935,7 +1927,7 @@ fn required_floor_claim_wall_safety_limit_ms() -> Int {
 // not a widening of what is tolerated.
 //
 // WHAT THE PRIOR REVISION SAID AND WHY IT WAS WRONG. It carried exactly one member and called
-// itself "exhaustive rather than illustrative", on this reasoning: `compile_dag_rust_emit_check`
+// itself "exhaustive rather than illustrative", on this reasoning: the arm it named
 // "is the only native `free_call.*` arm this corpus has MEASURED reaching CPU cost the safety poll
 // cannot see", citing root_d_checkpoint_scalar_declared_arity_witness_holds at 60317ms in floor run
 // 32301212975. Both halves of that sentence are true and the arrow between them is invented: being
@@ -2144,7 +2136,7 @@ fn claim_safety_outcome(
 // IDENTITY: `opaque_host_call_grandfather_population()` above. It is a population of OPERATIONS,
 // not of claims -- naming `root_d_checkpoint_scalar_declared_arity_witness_holds` here would be
 // exactly the hand-authored, non-derived population the ruling rejected, because the next claim
-// to reach `compile_dag_rust_emit_check` would be uncovered by a list keyed on identity rather
+// to reach any of them would be uncovered by a list keyed on identity rather
 // than on the operation it reaches. Any claim reaching a listed operation is, by that reach
 // alone, in the dropped population; `claim_preemption_admission` is the decidable membership
 // test over it.

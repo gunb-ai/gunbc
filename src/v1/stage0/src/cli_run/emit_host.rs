@@ -127,8 +127,8 @@ pub fn reset_compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64,
 /// virtual module sharing an existing module's name cannot change the next fixture's result.
 ///
 /// Host realization backing the `compile_dag_diagnostic_census` builtin: compile an in-memory
-/// `.dag` program through the v1 pipeline to the Rust render target (the same pipeline
-/// [`compile_dag_rust_emit_check`] uses), and report the full per-class diagnostic census the
+/// `.dag` program through the v1 pipeline to the Rust render target (the same pipeline the
+/// fixture rows compile through), and report the full per-class diagnostic census the
 /// compile produced.
 ///
 /// MEASUREMENT ONLY. Nothing here judges acceptance and nothing is filtered: every diagnostic the
@@ -143,7 +143,7 @@ pub fn reset_compile_dag_diagnostic_census_cost_counts() -> (u64, u64, u64, u64,
 /// `CompileAccept` × `V1Pipeline` in `GuaranteePath` axes — **with**
 /// [`crate::v1_rt::with_type_ref_hit_ne_bind_measure`] armed for the nested compile (N1a). That
 /// bracket is census-only: for masked, pool-present, non-authority type refs it can emit blocking
-/// `UnresolvedType` while [`compile_dag_rust_emit_check`] (measure off) stays on the production
+/// `UnresolvedType` while the fixture-row compile (measure off) stays on the production
 /// fail-open / `UnlistedImportUse` advisory path. Census receipts therefore must not be read as
 /// production compile-clean behavior for those type positions. It observes nothing about the
 /// interpreter's disposition of the same program and nothing about other emission targets.
@@ -840,8 +840,8 @@ pub(crate) fn observed_occurrence_transport_and_bindings(
 // emit-check-fixtures-are-compiled-by-the-test-runner; disposition D2 of
 // gunbc.design_ruling::interpreter_back_doors_dispositions_2026_12_03).
 //
-// THE SAME COMPILE, REPORTED AS DATA. This drives the identical route the deleted
-// `compile_dag_rust_emit_check` builtin drove -- resolve the authored fixture's imports against the
+// THE SAME COMPILE, REPORTED AS DATA. This drives the identical route the deleted untyped
+// compile-check builtin drove -- resolve the authored fixture's imports against the
 // corpus pool, compile to the Rust render target, read the emitted files -- and returns what the
 // compile DECIDED (its blocking rows, or the bytes it emitted) instead of the single Bool the
 // builtin returned to `.dag`. That inversion is the whole of the item: the claim is now a row

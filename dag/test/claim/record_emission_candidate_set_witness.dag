@@ -1,13 +1,5 @@
 module test.claim.record_emission_candidate_set_witness
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 // LANE G (v1-interface-cull-audit@63a464edf01 P1.5 steps 1-2): the anonymous-record-literal
 // emission route — one candidate set (anonymous_record_struct_candidates, 05_emit_rust.dag) now
 // drives the zero/one/many answer for BOTH the single-field arm and the multi-field arm of
@@ -25,8 +17,8 @@ module test.claim.record_emission_candidate_set_witness
 // WHY F2 (single-field ambiguity) ASSERTS EMITTED TEXT and F4 (multi-field ambiguity) ASSERTS A
 // CENSUS: the located AmbiguousAnonymousRecordLiteral diagnostic fires only for literals with more
 // than one field (the walker's children |> count > 1 condition), and it is GateBlocking — a hard
-// diagnostic. compile_dag_rust_emit_check refuses to read the file at all when the compile carries
-// any hard diagnostic, so F4's emitted text is NOT readable through that host and its refusal is
+// diagnostic. A row reads no emitted file when the compile carries any hard diagnostic -- the
+// refusal is reported and the file is not readable, so F4's emitted text is NOT readable and its refusal is
 // asserted where located diagnostics are observable: the compile diagnostic census, class-pinned
 // AND subject-pinned (the subject for this class is the sorted candidate names joined on '|', so
 // "LanegDupA|LanegDupB" says the refusal is about THESE two structs, not about the fixture being

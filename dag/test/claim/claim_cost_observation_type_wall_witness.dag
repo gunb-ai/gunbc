@@ -1,13 +1,5 @@
 module test.claim.claim_cost_observation_type_wall_witness
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool }
 
@@ -84,7 +76,7 @@ fn exact_population_compiles() -> RunnerFixtureManifest {
 // REFUSE SOMETHING NOBODY DISPUTES, through the same call, the same module shape and the same
 // emitted-path derivation. An undefined name is the least arguable refusal available.
 //
-// WHY THIS IS NOT PARANOIA: `compile_dag_rust_emit_check` collapses THREE distinct outcomes into
+// WHY THIS IS NOT PARANOIA: one Bool answer to "did this fixture compile clean" collapses THREE distinct outcomes into
 // one Bool -- hard diagnostics exist, no emitted file matches the path, and a content assertion
 // failed -- so a false has three readings and only one of them is "refused". This probe has
 // already produced a false for the WRONG reason once tonight (an invented emitted path), and that
@@ -100,7 +92,7 @@ fn undefined_name_refuses_to_compile() -> RunnerFixtureManifest {
 import v2.workflow.claim_cost_observation { RemedyPartition }
 fn size() -> RemedyPartition { this_name_does_not_exist_anywhere }
 "))
-}}
+}
 
 test data probe_calibration_undefined_name_only: CompileFixtureRow =
   row_with_emitted_text(undefined_name_refuses_to_compile(), "src/fixture_cost_calibration.rs", [], [])
@@ -129,7 +121,7 @@ import v2.std.text { String }
 fn takes_int(n: Int) -> Int { n }
 fn passes_string(s: String) -> Int { takes_int(n: s) }
 "))
-}}
+}
 
 test data probe_calibration_wrong_scalar_only: CompileFixtureRow =
   row_with_emitted_text(wrong_scalar_argument_refuses_to_compile(), "src/fixture_cost_scalar_calibration.rs", [], [])

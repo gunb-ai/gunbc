@@ -1,13 +1,5 @@
 module gunbc.instruments.multi_module_compile_fixture
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import std.types { String, NonEmptyStr, Bool, Int, List }
 import std.algebra { list_flat_map }
 import gunbc.compile_diagnostic_census { CompileDiagnosticCensusRow }
@@ -364,10 +356,9 @@ fn claim_scope_dag_multi_module_fixture(paths: List<String>, contents: List<Stri
 // emit-check-fixtures-are-compiled-by-the-test-runner; ruling
 // gunbc.design_ruling::interpreter_back_doors_dispositions_2026_12_03 disposition D2).
 //
-// WHAT A ROW REPLACES. A claim used to say `compile_dag_rust_emit_check(source, path, includes,
-// excludes) -> Bool`: the `.dag` text named a Rust function, and the interpreter answered that
-// function from Rust (its `free_call.compile_dag_rust_emit_check` arm called the seed compiler
-// synchronously). The claim's subject was therefore a host call the program could neither see nor
+// WHAT A ROW REPLACES. A claim used to write a call `f(source, path, includes, excludes) -> Bool`
+// whose name resolved to a Rust function that the interpreter answered from Rust: a `free_call.*` arm
+// that called the seed compiler synchronously. The claim's subject was therefore a host call the program could neither see nor
 // refuse -- the shape this plan exists to retire. Here the claim is DATA: the fixture source, the
 // path its bytes enter the compile at, and what the compile is expected to decide. `gunbc test`
 // reads the row, compiles the fixture with the compiler under test, and compares. Nothing in
@@ -395,9 +386,9 @@ fn claim_scope_dag_multi_module_fixture(paths: List<String>, contents: List<Stri
 // exactly a cannot-compile read as a result). An author who could write it could make a fixture the
 // runner never compiled go green.
 // `UnnamedRefusalExpected` is not a wildcard: it asserts the compile was REFUSED, so a fixture that
-// compiles cleanly goes red on it. It exists because `compile_dag_rust_emit_check` answered a
-// refusal with `false` and no location at all, and about half the old negative claims asserted only
-// "the compile refused" -- `!compile_dag_rust_emit_check(source, path, [], [])`. Those claims carry
+// compiles cleanly goes red on it. It exists because the untyped compile check answered a refusal
+// with `false` and no location at all, and about half the old negative claims asserted only "the
+// compile refused" -- a negated call of that check. Those claims carry
 // no diagnostic names to compare, and an arm says which fact they assert, where
 // `RefusalExpected { diagnostics: [] }` would read as "the compile must report no blocking
 // diagnostic" -- the opposite of what those claims mean. A refusal the compile reported anyway is
@@ -541,7 +532,7 @@ fn refusal_expected(
   RefusalExpected { rendered_path: rendered_path, diagnostics: rows }
 }
 
-// The compile must be REFUSED, and the claim names no diagnostic. What `!compile_dag_rust_emit_check`
+// The compile must be REFUSED, and the claim names no diagnostic. What the old negated check
 // could say, and nothing less: a fixture that compiles cleanly goes red on this row. This is the
 // runner's verdict about a compile, not an author's escape hatch -- there is no arm meaning "the
 // runner could not compile this", and a row cannot hold by being uncompilable.

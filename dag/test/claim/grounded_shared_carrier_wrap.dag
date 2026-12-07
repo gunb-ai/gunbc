@@ -1,13 +1,5 @@
 module test.claim.grounded_shared_carrier_wrap
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   inline_fixture_module,
@@ -15,7 +7,8 @@ import gunbc.instruments.multi_module_compile_fixture {
   single_module_fixture
 }
 // Replaces src/v1/tests/src/grounded_shared_carrier_wrap_test.rs. Observable: emitted Rust text of
-// a Cons whose tail is the grounded FreeMonoid empty, read through compile_dag_rust_emit_check
+// a Cons whose tail is the grounded FreeMonoid empty, read through the row's emitted-text arm
+// (#gunbc.instruments.multi_module_compile_fixture::row_with_emitted_text)
 // (the same probe as fixtures/grounded_shared_carrier/probe.dag, inlined).
 
 data grounded_carrier_probe_source: String = "module grounded_carrier_probe\n\nimport std.types \{ List \}\nimport std.algebra \{ Cons, Empty \}\n\nfn one_row() -> List<String> \{\n  Cons \{ head: \"a\", tail: Empty \{\} \}\n\}\n"

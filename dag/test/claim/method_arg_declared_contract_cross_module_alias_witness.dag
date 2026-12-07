@@ -1,13 +1,5 @@
 module test.claim.method_arg_declared_contract_cross_module_alias_witness
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   inline_fixture_module,
@@ -36,12 +28,12 @@ import gunbc.instruments.multi_module_compile_fixture {
 //
 // WHAT IS ASSERTED. test.fixture.cross_module_alias_handler.definer
 // (dag/test/fixture/cross_module_alias_handler/definer.dag, a real on-disk fixture module,
-// following the sole_constructor_sealed fixture-pair pattern -- compile_dag_rust_emit_check
+// following the sole_constructor_sealed fixture-pair pattern -- the row route
 // resolves a single virtual module against the real corpus, so the alias's declaring module must be
 // real, not inline) declares `type Handler = fn(Int) -> Int` and `type Boxed { handler: Handler }`.
 // The virtual fixture module fixture.cross_module_call, a DIFFERENT module from definer, imports
 // Boxed and calls `.handler(...)` on a Boxed value with a well-typed Int argument.
-// compile_dag_rust_emit_check must SUCCEED (return true, no blocking diagnostic) on this fixture:
+// This row must be ACCEPTED (no blocking diagnostic) on this fixture:
 // the cross-module alias must actually expand to its real Int parameter so the well-typed call is
 // accepted rather than wrongly refused as ContractUnavailable. Confirmed by direct execution
 // against the repaired stage0 mirror: this fixture compiles clean.

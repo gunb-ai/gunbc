@@ -1,13 +1,5 @@
 module test.claim.anonymous_record_literal_roster_witness
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import gunbc.compile_census_probe { blocking_subject_census, census_verdict, census_verdict_all, total_blocking_census, census_exit }
 import std.process { ProcessExit }
 import std.types { Bool, String }
@@ -27,7 +19,7 @@ import gunbc.instruments.multi_module_compile_fixture {
 // anonymous literal at an expected required record is judged by that record's roster, resolved by identity.
 //
 // One RED per roster judgment (missing, unknown, mistyped field), at a list element and at a data initializer,
-// each paired with the same module minus the defect, because compile_dag_rust_emit_check returns false for more
+// each paired with the same module minus the defect, because a fixture row refuses for more
 // than one reason. The named-literal control pins that the anonymous arm joined the named rule rather than
 // replacing it.
 
@@ -64,7 +56,7 @@ test data an_anonymous_data_initializer_with_the_full_roster_compiles_test: Comp
 // acceptance alone cannot pass: an omitted field that carries a declared default is accepted, an omitted
 // field that carries none refuses with one MissingField whose SUBJECT IS THE FIELD NAME ('a'), keyed on
 // class AND subject so a refusal of some other field cannot satisfy it -- the same census authority the
-// union witness uses (gunbc.compile_census_probe), because compile_dag_rust_emit_check can observe a
+// union witness uses (gunbc.compile_census_probe), because a row that only says "refused" observes a
 // refusal but cannot name which field it refused. v1.compiler.infer declared_field_is_required (sf.body
 // == none) is the ONE predicate deciding both halves, so this pair flips red with the wall: a red probe
 // observed it (probe_ref red-control/floor-record-construction-wall). Fixture type names carry a Zz

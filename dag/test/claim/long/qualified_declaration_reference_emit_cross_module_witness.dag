@@ -1,13 +1,5 @@
 module test.claim.long.qualified_declaration_reference_emit_cross_module_witness
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
 import gunbc.instruments.multi_module_compile_fixture {
@@ -21,7 +13,8 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // Long-lane half of qualified_declaration_reference_emit_witness.dag:
 // w_cross_module_qualified_reference_emits_call exercises a genuine cross-module qualified data
 // reference (std.unicode.types.unicode_scalar_max_code_point — minimal std closure, not the heavy
-// std.emit_on_demand roster the prior fixture dragged in) through compile_dag_rust_emit_check.
+// std.emit_on_demand roster the prior fixture dragged in) through rows the runner compiles
+// (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row).
 // Re-homed to test/claim/long/ after falsifier discovery batch 3 BudgetExceeded kills (5436-5544ms
 // thread-CPU vs 5000ms fast-lane cap on srv_fleet_arm64; chronic on main, unrelated to decl_facts
 // work). Same-module control stays per-PR in

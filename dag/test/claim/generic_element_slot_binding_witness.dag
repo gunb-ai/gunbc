@@ -1,13 +1,5 @@
 module test.claim.generic_element_slot_binding_witness
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   inline_fixture_module,
@@ -40,8 +32,8 @@ import gunbc.instruments.multi_module_compile_fixture {
 // lafk_a_lambda_key_through_an_imported_alias_types_its_field (v2 types it; gunbc.design_argument::self_hosting: a seed defect v2
 // does not carry forward).
 //
-// HARNESS PAIRING, as in test.claim.transparent_alias_identity_witness: compile_dag_rust_emit_check returns
-// false for more than one reason, so the refusal arm is paired with the same module minus the offending read.
+// HARNESS PAIRING, as in test.claim.transparent_alias_identity_witness: a row that only says "refused" holds
+// for more than one reason, so the refusal arm is paired with the same module minus the offending read.
 
 fn slot_prelude() -> String {
   "type Payload {\n  digest: String\n}\n\ntype Hash = Payload\n\nfn sk<Q, K>(xs: List<Q>, key: fn(Q) -> K) -> List<Q> {\n  xs\n}\n\nfn take(p: Payload) -> String {\n  p.digest\n}\n\n"

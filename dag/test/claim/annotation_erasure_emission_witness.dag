@@ -1,13 +1,5 @@
 module test.claim.annotation_erasure_emission_witness
 
-// EMIT-CHECK MIGRATION NOTE (roadmap item emit-check-fixtures-are-compiled-by-the-test-runner,
-// gunbc.plans.interpreter_back_doors layer 1). The checks in this file used to call the v1
-// interpreter host call `compile_dag_rust_emit_check`, which that item deleted together with its
-// interpreter dispatch arm and its generated dispatch entry. Where a comment below still names
-// that function, it is HISTORY: it says how the check behaved before the move and what the seed
-// measured. The rows now run on the test-runner route (src/v1/stage0/src/cli_run/fixture_row_route.rs),
-// which compiles each fixture with the compiler under test and compares the verdict.
-
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   inline_fixture_module,
@@ -18,8 +10,9 @@ import gunbc.instruments.multi_module_compile_fixture {
 // Migrated from src/v1/tests/claim/v1_annotation_target_emission_test.dag (dead witness tree
 // triage, dashboard node adhoc-9b80ec49-d63). That file's own NEXT TRIGGER named exactly what was
 // missing: 'a .dag-reachable surface returning emitted files for a synthetic source... then all
-// three arms enroll together in this file and this receipt dissolves.' compile_dag_rust_emit_check
-// is that surface: it compiles a synthetic source through the real v1 pipeline and lets a witness
+// three arms enroll together in this file and this receipt dissolves.' The rows below
+// (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) are that surface: the test
+// runner compiles a synthetic source through the real v1 pipeline and lets a witness
 // assert on the emitted Rust text via includes/excludes. It does not hand back raw bytes for a
 // diff, so this is not a byte-identical replay of the 2026-08-05 host-execution receipt (annotated
 // vs bare fixtures, `diff -r` reporting zero difference) — that receipt stands as historical
