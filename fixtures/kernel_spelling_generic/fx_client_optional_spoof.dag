@@ -1,0 +1,17 @@
+module fixtures.kernel_spelling_generic.fx_client_optional_spoof
+
+// THE DISCRIMINATING OPTIONAL CONTROL (side-chat P3). A USER RECORD NAMED Optional, used with
+// optional cardinality, matched by qualified std.optional constructor arms. The scrutinee's
+// identity is THIS record, not std.optional; the payload synthesis must decide by identity, not
+// by the authored spelling "Optional". Accepted: the Present/Absent sugar applies to any T?
+// regardless of what T is called, and the value binder reads the record payload.
+type Optional {
+  tag: Int
+}
+
+fn reads(x: Optional?) -> Bool {
+  match x {
+    std.optional.Optional.Present { value: inner } => inner.tag == 1
+    std.optional.Optional.Absent => false
+  }
+}

@@ -13,7 +13,7 @@ import v1.compiler.emit_core_support { unique_strings, is_type_alias_item }
 import v1.compiler.coercion { realized_checkpoint, declaration_realization }
 import v1.compiler.infer_emit_info {
   TypeDeclIndex, TypeDeclResolution, TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared,
-  resolve_type_decl_reference, resolve_type_decl_leaf, type_decl_identities_of_leaf, type_decl_declaring_module
+  resolve_type_decl_reference, resolve_type_decl_leaf, type_decl_identities_of_leaf
 }
 import extdeps.languages.rust.derive_contracts {
   RustVecSupplementalGenericBoundRow,
@@ -405,7 +405,7 @@ fn v1_map_key_propagate_round(
           v1_item_field_type_exprs(
             item: item,
             source_indices: source_indices,
-            declaring_module: type_decl_declaring_module(index: type_decl_items, item: item)
+            declaring_module: v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
           ) |> fold(init: acc, f: (inner, te) =>
             v1_type_expr_head_declared_identities(type_expr: te, type_decl_items: type_decl_items, source_indices: source_indices)
               |> fold(init: inner, f: (deep, head) => v1_map_key_round_add(round: deep, name: head))
@@ -1135,7 +1135,7 @@ fn v1_field_type_expr_ord_propagated_for_param(
         decl_set_affected_names: v1_item_own_set_affected_param_names(
           item: decl,
           source_indices: source_indices,
-          declaring_module: type_decl_declaring_module(index: type_decl_items, item: decl)
+          declaring_module: v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: decl)
         ),
         source_indices: source_indices
       )
@@ -2450,7 +2450,7 @@ fn v1_clone_bound_round_for_item(
       bounds: acc.bounds,
       type_decl_items: type_decl_items,
       source_indices: source_indices,
-      declaring_module: type_decl_declaring_module(index: type_decl_items, item: item)
+      declaring_module: v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
     ) {
       v1_clone_bound_round_add(round: acc, type_name: type_name, param_name: param_name)
     } else {
@@ -2544,7 +2544,7 @@ fn v1_clone_bounded_type_params(
           type_name: type_name,
           item: item,
           source_indices: source_indices,
-          declaring_module: type_decl_declaring_module(index: type_decl_items, item: item)
+          declaring_module: v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
         )
       Absent => acc
     }
@@ -2605,7 +2605,7 @@ fn v1_clone_impl_required_type_params(
           type_name: type_name,
           item: item,
           source_indices: source_indices,
-          declaring_module: type_decl_declaring_module(index: type_decl_items, item: item)
+          declaring_module: v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
         )
       Absent => acc
     }
@@ -2710,7 +2710,7 @@ fn v1_item_wf_propagated_clone_bounded_param_names(
       bounds: bounds,
       type_decl_items: type_decl_items,
       source_indices: source_indices,
-      declaring_module: type_decl_declaring_module(index: type_decl_items, item: item)
+      declaring_module: v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
     )
   )
 }
@@ -2796,7 +2796,7 @@ fn v1_map_key_bounded_type_params(
           type_name: type_name,
           item: item,
           source_indices: source_indices,
-          declaring_module: type_decl_declaring_module(index: type_decl_items, item: item)
+          declaring_module: v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
         )
       Absent => acc
     }
