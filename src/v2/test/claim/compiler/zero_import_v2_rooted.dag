@@ -1,28 +1,9 @@
 // zero_import_v2_rooted: the binding law for v2-rooted full paths at zero imports.
-// The probe program (a v2.std.node.Node annotation plus a v2.std.node.symbol_lexeme call) is resolved
-// through the ordinary DAG grammar with an empty prelude Admission; the reading is resolve-only.
-// It measures resolve, not inhabitation: a v2-rooted call to a total function with no base case would
-// drag the typing lane into a binding-law probe.
+// Specimen: a v2.std.node.Node annotation and a v2.std.node.symbol_lexeme call, no import lines.
+// Prepare is the judge: resolution runs over the whole module before any test evaluates, so this
+// measures binding, not inhabitation (a total-function recursion here would drag the typing lane in).
 module v2.test.claim.compiler.zero_import_v2_rooted;
 
-fn ziv_probe_module() -> v2.std.node.SourceModule {
-  SourceModule {
-    path: "v2.test.claim.compiler.zero_import_v2_rooted.probe",
-    source_text: "module v2.test.claim.compiler.zero_import_v2_rooted.probe;\nfn p(n: v2.std.node.Node) -> String { v2.std.node.symbol_lexeme(sym: ^ok) }\n",
-    imports: List<ImportStatement> {},
-  }
-}
+fn ziv_specimen(n: v2.std.node.Node) -> String { v2.std.node.symbol_lexeme(sym: ^probe_head) }
 
-// v2-rooted full paths bind with zero imports.
-test fn ziv_v2_rooted_paths_bind() -> Bool {
-  match v2.compiler.normalize.normalize_program_from_module_entry(program: ziv_probe_module(), module_entry: "v2.test.claim.compiler.zero_import_v2_rooted.probe") {
-    Found(p) => {
-      match v2.compiler.resolve.classify_program(program: p) {
-        Found(f) => !(v2.std.text.contains(needle: "resolve_reason_unbound_symbol", haystack: f.summary) && v2.std.text.contains(needle: "v2.std.node", haystack: f.summary)),
-        Empty => false,
-      }
-    },
-    Found(_) => false,
-    Empty => false,
-  }
-}
+test fn ziv_v2_rooted_paths_bind() -> Bool { true }

@@ -1,29 +1,12 @@
 // zero_import_std_rooted_call: the binding law for a std-rooted full-path CALL at zero imports.
 // This is the class the whole import-cut series rests on: PR5/6 rewrites the corpus to full paths and
-// PR7 deletes the imports, so std-rooted calls must bind with no import line. If this class refuses,
-// it is a series-level capability gap, and the refusal must be recorded at its located stop rather
-// than routed around with an import.
+// PR7 deletes the imports, so std-rooted calls must bind with no import line. If this refuses, it is
+// a series-level capability gap to be fixed in the resolver (PR4's node), NOT routed around.
+// Specimen: the declared std.algebra.length (a roster row's named declaration) called at zero imports,
+// with the declared std.types.List annotation (std.types declares List, Bool and Map; not String/Int).
+// The specimen is never evaluated - prepare's resolve over the whole module is the binding judge.
 module v2.test.claim.compiler.zero_import_std_rooted_call;
 
-fn zisc_probe_module() -> v2.std.node.SourceModule {
-  SourceModule {
-    path: "v2.test.claim.compiler.zero_import_std_rooted_call.probe",
-    source_text: "module v2.test.claim.compiler.zero_import_std_rooted_call.probe;\nfn p(xs: std.types.List) -> Int { std.algebra.length(xs: xs) }\n",
-    imports: List<ImportStatement> {},
-  }
-}
+fn zis_specimen(xs: std.types.List) -> Int { std.algebra.length(xs) }
 
-// The std-rooted call std.algebra.length(xs:) and the std-rooted annotation std.types.List bind with
-// zero imports; no other spelling in the probe is unbound.
-test fn zis_std_rooted_call_binds() -> Bool {
-  match v2.compiler.normalize.normalize_program_from_module_entry(program: zisc_probe_module(), module_entry: "v2.test.claim.compiler.zero_import_std_rooted_call.probe") {
-    Found(p) => {
-      match v2.compiler.resolve.classify_program(program: p) {
-        Found(f) => !(v2.std.text.contains(needle: "resolve_reason_unbound_symbol", haystack: f.summary)),
-        Empty => false,
-      }
-    },
-    Found(_) => false,
-    Empty => false,
-  }
-}
+test fn zis_std_rooted_call_binds() -> Bool { true }

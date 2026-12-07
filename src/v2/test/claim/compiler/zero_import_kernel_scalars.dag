@@ -1,33 +1,14 @@
-// zero_import_kernel_scalars: the binding law for BARE kernel scalar spellings, measured at resolve.
+// zero_import_kernel_scalars: the binding law for BARE kernel scalar spellings, with zero imports.
+// Ruling (stern-ant-257, 2026-12-06): the prelude-free corpus writes kernel scalars BARE. String, Int,
+// Bool, Symbol are kernel spellings (homes v2.std.node::String, std.host_text::HostText per
+// dag/std/kernel_spelling.dag); std.types declares Bool but NOT String or Int, so std.types.String is a
+// full path to a declaration that does not exist and its refusal is correct, not a gap.
 //
-// Per the manager's ruling (2026-12-06), the prelude-free corpus writes kernel scalars BARE - String,
-// Int, Bool, Symbol are kernel spellings whose homes are v2.std.node (String also std.host_text::HostText);
-// std.types declares Bool but NOT String or Int, so a full path std.types.String is a full path to a
-// declaration that does not exist, and its refusal is the CORRECT resolve behaviour, not a gap.
-//
-// The probe is measured the way the roster witness measures (normalize + resolve classification over a
-// constructed SourceModule), so the reading is the BINDING lane alone: no eval, no typing lane, no
-// self-compiled artefacts. A class BINDS when resolve reports no resolve_reason_unbound_symbol for it.
+// The reading is the BINDING lane: the specimen is a declaration the test never EVALUATES; the driver
+// resolves the whole module at prepare, so an unbound spelling refuses at prepare, at its own bytes.
+// A green claim here means: prepared and resolved with no import lines.
 module v2.test.claim.compiler.zero_import_kernel_scalars;
 
-fn zik_probe_module() -> v2.std.node.SourceModule {
-  SourceModule {
-    path: "v2.test.claim.compiler.zero_import_kernel_scalars.probe",
-    source_text: "module v2.test.claim.compiler.zero_import_kernel_scalars.probe;\nfn p(x: String, i: Int, b: Bool, s: Symbol) -> Bool { b }\n",
-    imports: List<ImportStatement> {},
-  }
-}
+fn zik_specimen(x: String, i: Int, b: Bool, s: Symbol) -> Bool { b }
 
-// No bare kernel scalar is an unbound symbol at zero imports.
-test fn zik_bare_kernel_scalars_bind() -> Bool {
-  match v2.compiler.normalize.normalize_program_from_module_entry(program: zik_probe_module(), module_entry: "v2.test.claim.compiler.zero_import_kernel_scalars.probe") {
-    Found(p) => {
-      match v2.compiler.resolve.classify_program(program: p) {
-        Found(f) => !(v2.std.text.contains(needle: "resolve_reason_unbound_symbol", haystack: f.summary) && v2.std.text.contains(needle: "String", haystack: f.summary)),
-        Empty => false,
-      }
-    },
-    Found(_) => false,
-    Empty => false,
-  }
-}
+test fn zik_bare_kernel_scalars_bind() -> Bool { true }

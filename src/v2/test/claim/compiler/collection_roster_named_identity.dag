@@ -243,13 +243,13 @@ fn crni_marked_roster_path(nodes: std.types.List<v2.std.node.Node>, rows: std.ty
       std.algebra.Empty => ""
       std.algebra.Cons { head: n, tail: more } =>
         match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
-          v2.std.optional.Present { value: qn } =>
+          Present { value: qn } =>
             if crni_is_row_path(rows: rows, path: v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)) {
               v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)
             } else {
               crni_marked_roster_path(nodes: more, rows: rows, found: "")
             }
-          v2.std.optional.Absent => crni_marked_roster_path(nodes: more, rows: rows, found: "")
+          Absent => crni_marked_roster_path(nodes: more, rows: rows, found: "")
         }
     }
   }
@@ -467,35 +467,35 @@ test fn crni_a_root_bound_std_is_a_projection_not_the_roster() -> Bool {
 // Keyed on the declarations, seven rows, no eighth. A new anonymous row, or a row keyed on a spelling,
 // fails here.
 
-fn crni_row(path: String) -> v2.std.optional.Optional<v2.compiler.fold_lowering.CollectionRosterRow> {
+fn crni_row(path: String) -> Optional<v2.compiler.fold_lowering.CollectionRosterRow> {
   v2.compiler.fold_lowering.collection_roster_row_at_path(path: path)
 }
 
 fn crni_row_exists(path: String) -> Bool {
   match crni_row(path: path) {
-    v2.std.optional.Present { value: _ } => true
-    v2.std.optional.Absent => false
+    Present { value: _ } => true
+    Absent => false
   }
 }
 
 fn crni_row_decl_name(path: String) -> String {
   match crni_row(path: path) {
-    v2.std.optional.Present { value: r } => r.row.decl_name
-    v2.std.optional.Absent => ""
+    Present { value: r } => r.row.decl_name
+    Absent => ""
   }
 }
 
 fn crni_row_module_path(path: String) -> String {
   match crni_row(path: path) {
-    v2.std.optional.Present { value: r } => r.row.module_path
-    v2.std.optional.Absent => ""
+    Present { value: r } => r.row.module_path
+    Absent => ""
   }
 }
 
 fn crni_row_is_primitive_call(path: String) -> Bool {
   match crni_row(path: path) {
-    v2.std.optional.Present { value: r } => r.form == ^v2.compiler.fold_lowering.RosterFreeMonoidPrimitiveCall
-    v2.std.optional.Absent => false
+    Present { value: r } => r.form == ^v2.compiler.fold_lowering.RosterFreeMonoidPrimitiveCall
+    Absent => false
   }
 }
 
