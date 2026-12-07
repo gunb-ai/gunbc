@@ -3067,24 +3067,37 @@ test fn witness_the_ambiguity_fixtures_refuse_whatever_the_latest_row_says() -> 
 }
 
 
-// (M) THE LOG IS APPEND-ONLY, AND HERE THAT IS A MECHANICAL PROPERTY, NOT A PROMISE IN A COMMENT. Every
-// other claim in this file reads ONE row or compares two NAMED rows. None of them asks what the LOG is
-// shaped like -- and the log is hand-maintained by one worker, so the failure mode the item forbids
-// ("update the ticket, never rewrite earlier notes") is precisely the failure a claim can catch: a seq
-// edited, skipped, or a row put in the wrong position. Nothing below hardcodes how many readings exist, so
-// appending the next reading keeps this true; only tampering with history makes it false.
+// (M) THE LOG'S SEQUENCES ARE CONTIGUOUS IN STORAGE ORDER -- A MECHANICAL PROPERTY, NOT A PROMISE IN A
+// COMMENT. Every other claim in this file reads ONE row, or compares two NAMED rows, or derives something
+// from the MAXIMUM seq. None of them asks whether the stored rows form one unbroken run in the order they
+// are stored, and the log is hand-maintained by one worker, so that is the failure a claim can catch here.
+// What this claim establishes, and does not:
+//   IT ESTABLISHES  the first stored row is seq 1, and every row carries exactly one more than the row
+//                    stored before it. So a seq skipped, a seq duplicated, or a row carried out of order
+//                    each redden it -- the existing pointer check derives the standing from the MAXIMUM seq
+//                    and is insensitive to all three.
+//   IT DOES NOT    establish append-only content. An old row whose verdict, digest or attribution was
+//                    rewritten while keeping its seq leaves this predicate exactly as it found it, and a
+//                    coordinated truncation plus renumbering leaves no earlier snapshot to compare against.
+//                    Historical-content preservation is a separate obligation and is not claimed here.
+// The hand-edited `standing_of_record_seq` deliberately keeps its existing main-line authority and is not
+// compared to the tail of the log here: the log legitimately stores `PrHeadNotOnMain` readings as evidence
+// about proposed trees, and appending one must not displace the standing of main, so tail-of-log and
+// pointer are different quantities by design (`witness_the_planning_standing_is_checked_against_the_latest_row`
+// is where the pointer is checked).
 //
-// Uniqueness of seq is NOT restated as its own conjunct on purpose: the step rule below already implies it
-// (every row one more than its predecessor means the seqs strictly increase). Restating it would be an
-// oracle no sabotage can reach, which is the thing the side chat has correctly beaten me for twice.
-test fn witness_the_log_appends_without_rewriting_or_reordering() -> Bool {
+// Uniqueness of seq is NOT restated as its own conjunct on purpose: the step rule already implies it (every
+// row one more than its predecessor means the seqs strictly increase). Restating it would be an oracle no
+// sabotage can reach, which is the thing the side chat has correctly beaten me for twice. Nothing below
+// hardcodes how many readings exist, so appending the next reading keeps this true.
+test fn witness_the_log_has_contiguous_sequences_in_storage_order() -> Bool {
   seqs_start_at_one(rows: native_route_readings)
     && seqs_step_by_one(rows: native_route_readings)
-    && standing_names_the_positionally_last_row(rows: native_route_readings)
 }
 
-// The first stored row is seq 1, so the log has not lost its head. An EMPTY log answers false rather than
-// vacuously true: this claim is about the log that exists.
+// The first stored row is seq 1, so the log has not lost its head. This conjunct is not redundant with the
+// step rule: dropping the head row leaves the survivors still stepping by one, so only this one sees it. An
+// EMPTY log answers false rather than vacuously true: this claim is about the log that exists.
 fn seqs_start_at_one(rows: List<NativeRouteReading>) -> Bool {
   match rows.first() {
     Absent => false
@@ -3093,7 +3106,7 @@ fn seqs_start_at_one(rows: List<NativeRouteReading>) -> Bool {
 }
 
 // Every row's seq is exactly one more than the row stored before it: false under a skipped seq, under a
-// duplicated seq, and under a row moved out of order -- three ways history breaks, none of which needs a
+// duplicated seq, and under a row carried out of order -- three ways the run breaks, none of which needs a
 // row count.
 fn seqs_step_by_one(rows: List<NativeRouteReading>) -> Bool {
   match rows.first() {
@@ -3104,32 +3117,6 @@ fn seqs_step_by_one(rows: List<NativeRouteReading>) -> Bool {
         true => seqs_step_by_one(rows: rows.skip(n: 1))
         false => false
       }
-    }
-  }
-}
-
-// THE HAND-EDITED POINTER IS ALSO CHECKED BY POSITION. The overlap is stated rather than hidden: a
-// FORGOTTEN BUMP of `standing_of_record_seq` is already caught elsewhere, and measured so -- the sabotage
-// that leaves the log ending at the previous row while the pointer says one less reddens this claim AND
-// `witness_the_planning_standing_is_checked_against_the_latest_row`. What ONLY this conjunct catches is
-// ORDER. The standing is derived from the rows by MAXIMUM seq, so a log whose rows were REORDERED keeps
-// that comparison true while no longer describing the row stored LAST. This is the only claim in this file
-// that reads the list positionally at all, which is why the conjunct earns its place next to the overlap.
-fn standing_names_the_positionally_last_row(rows: List<NativeRouteReading>) -> Bool {
-  standing_of_record_seq == last_stored_seq(rows: rows)
-}
-
-// ORIGIN AND RE-EXECUTION. This block was written on 2026-12-06 at e8c505f5262, where the suite held 28
-// claims and the four sabotages below were executed (duplicate seq, skipped seq, forgotten pointer bump,
-// head deleted). It is carried onto the log as merged at 974ba18a434 -- rows 1..26, 42 claims -- rather than
-// rewritten, and the four sabotages are re-executed at this head; the receipt for the current head is the one
-// that counts, and the earlier one is named here as history.
-fn last_stored_seq(rows: List<NativeRouteReading>) -> Int {
-  match rows.first() {
-    Absent => 0
-    Present { value: r } => match rows.skip(n: 1).first() {
-      Absent => r.seq
-      Present { value: _ } => last_stored_seq(rows: rows.skip(n: 1))
     }
   }
 }
