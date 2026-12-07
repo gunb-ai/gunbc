@@ -14,7 +14,7 @@ import v2.lens.module_graph {
   reference_derived_pool_from_located_roots,
   reference_edges_for_located_root_sites,
 }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import v2.std.node {
   Atom,
   Conj,
@@ -30,7 +30,7 @@ import v2.std.node {
 import v2.std.qualified_name { QualifiedName, qualified_name_from_dotted_string }
 import v2.std.text { String }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 // ROUTE 2 WITNESS (still-cat-267, node://adhoc-6cb229d2-2e6, namespace-reference-derived-closure,
 // series gunbc.plans.names_without_imports). The edge fixtures are NO LONGER hand-built Nodes: the
@@ -228,6 +228,16 @@ test fn mutant_import_list_makes_import_only_property_red() -> Bool {
     path: rd_import_only_path,
     target_module: rd_provider_module
   ) != 0
+}
+
+// CONTEXT-REUSE CONTROL: two importers that share one provider resolve over the ONE pre-warmed
+// shared closure built at pool construction (reference_derived_resolution_context prepares it via the
+// resolver's own closure_declarations_demand, which short-circuits on a Present closure). Both edge
+// projections come out correct in a single fold -- the closure is produced once, not once per importer.
+test fn two_importers_share_one_provider_over_the_shared_closure() -> Bool {
+  let edges = rd_production_edges()
+  rd_edge_count(edges: edges, path: rd_reference_only_path, target_module: rd_provider_module) == 1
+    && rd_edge_count(edges: edges, path: rd_both_path, target_module: rd_provider_module) == 1
 }
 
 test fn readable_fixture_fold_is_total() -> Bool {

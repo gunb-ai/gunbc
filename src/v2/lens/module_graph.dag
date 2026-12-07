@@ -243,7 +243,11 @@ type ReferenceDerivedPool {
 type LocatedModuleRoot {
   path: String
   root: Node
-  tree: v2.compiler.normalized_tree.NormalizedTree
+  // The located NormalizedTree, present on the production locate route and absent on the parse-only
+  // differential arm (which never normalizes) and on synthetic fold inputs. The pool builds its ONE
+  // resolution context from the present trees; a root the fold RESOLVES is reached through `root`
+  // (admission + resolve take a Node), so an absent tree costs only context membership, never resolve.
+  tree: Optional<v2.compiler.normalized_tree.NormalizedTree>
   record_declarations: FreeMonoid<Symbol>
   resource_declarations: FreeMonoid<Symbol>
 }
@@ -355,7 +359,7 @@ fn located_roots_from_source_root_ingest(
               item: LocatedModuleRoot {
                 path: item.path,
                 root: item.tree.root,
-                tree: item.tree,
+                tree: Present { value: item.tree },
                 record_declarations: normalized_tree_record_declarations(t: item.tree),
                 resource_declarations: normalized_tree_resource_declarations(t: item.tree)
               }
@@ -615,13 +619,23 @@ fn empty_reference_derived_pool() -> ReferenceDerivedPool {
 fn reference_derived_resolution_context(
   roots: FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>
 ) -> Outcome<v2.compiler.name_resolve.ResolutionContext> {
-  v2.compiler.name_resolve.resolution_context(
+  // ONE shared closure for the whole located population, prepared once through the resolver's own
+  // authority before the pool is reused across importers. resolve_in_context consults
+  // closure_declarations_demand, which short-circuits on a Present closure -- so populating it here
+  // makes every importer's resolve O(1) in the closure rather than re-walking the population per
+  // importer (the N x (N+1) walk name_resolve documents). This is a call into the resolver, not a copy
+  // of its closure-building code.
+  match v2.compiler.name_resolve.resolution_context(
     lm: dag_language_model(),
     roots: roots,
     index: v2.std.cross_tree.resolution.source_root_index_empty(),
     active_roots: Empty,
     policy: v2.std.resolution_policy.default_name_resolution_policy()
-  )
+  ) {
+    Accepted { value: ctx, diagnostics: _ } =>
+      outcome_accepted(value: v2.compiler.name_resolve.closure_declarations_demand(shared: ctx).context)
+    Rejected { diagnostics: d } => outcome_rejected(d: d)
+  }
 }
 
 fn reference_derived_pool_from_located_roots(
@@ -664,7 +678,12 @@ fn reference_derived_pool_from_located_roots(
   let roots = fold_list(
     xs: items,
     empty: Empty,
-    cons: fn(acc, item) { list_snoc_item(xs: acc, item: item.tree) }
+    cons: fn(acc, item) {
+      match item.tree {
+        Present { value: tree } => list_snoc_item(xs: acc, item: tree)
+        Absent => acc
+      }
+    }
   )
   ReferenceDerivedPool {
     index: base.index,
