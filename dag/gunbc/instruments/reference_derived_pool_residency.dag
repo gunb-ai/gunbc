@@ -2266,8 +2266,10 @@ data pinned_manifest_edge_digest: String = "fd434918ca778c96146d09251f511779f249
 data pinned_manifest_edge_count: Int = 7
 
 // The counterfactuals, in the order they run. `intact` is the twin and the gate.
-data r2_probe_labels: List<String> = [
-  "intact",
+// The released arms only. `intact` is NOT in this list: it runs first, outside the fold, and its row is
+// the gate every released row hangs from -- a fold that swallowed the gate row into a list of rows and
+// then hunted for it is a place for the gate to be lost.
+data r2_probe_released_labels: List<String> = [
   "validated_roots_released",
   "namespaces_released",
   "closure_declarations_released",
@@ -2365,8 +2367,11 @@ fn released_context(
   } else {
     ctx.roots
   }
+  // Typed explicitly: `std.algebra.empty_map()` alone leaves the key and value types unresolved, and an
+  // empty map whose key type is inferred from the wrong side would silently release the wrong carrier.
+  let empty_namespaces: Map<v2.std.qualified_name.QualifiedName, v2.compiler.name_resolve.NamespaceProviderEntry> = std.algebra.empty_map()
   let namespaces_after = if probe == "namespaces_released" {
-    std.algebra.empty_map()
+    empty_namespaces
   } else {
     ctx.namespaces
   }
@@ -2456,6 +2461,10 @@ fn retained_nodes_split() -> std.process.ProcessExit {
       std.process.exit_failure(reason: "rdpr: the r2 population refused; the split is not measurable")
     }
     v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } => {
+      let _population_line = mark(
+        field: "population_size",
+        value: to_string(value: std.algebra.length(xs: pop.items))
+      )
       let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop.items)
       let _pool_peak = mark_peak(stage: "r2_pool")
       let _pool_lines = mark_pool(pool: pool, items: pop.items)
@@ -2507,6 +2516,10 @@ fn context_forced_arms() -> std.process.ProcessExit {
       std.process.exit_failure(reason: "rdpr: the r2 population refused; the probes are not measurable")
     }
     v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } => {
+      let _population_line = mark(
+        field: "population_size",
+        value: to_string(value: std.algebra.length(xs: pop.items))
+      )
       let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop.items)
       let _pool_peak = mark_peak(stage: "r2_pool")
       let _pool_lines = mark_pool(pool: pool, items: pop.items)
@@ -2518,35 +2531,45 @@ fn context_forced_arms() -> std.process.ProcessExit {
         }
         v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
           let _ctx_lines = mark_context(ctx: ctx)
-          let rows = std.algebra.fold_list(
-            xs: r2_probe_labels,
-            empty: [],
-            cons: fn(acc, label) {
-              std.algebra.list_snoc_item(xs: acc, item: r2_probe(
-                label: label,
-                roots: manifest_importer_roots,
-                facts: pop.importers,
-                pool: pool,
-                ctx: ctx
-              ))
-            }
+          // The population's SIZE is printed at the top of this leg, not assumed here: edges=7 is a
+          // twelve-module number, and a population that quietly became thirteen would make every row
+          // below unreadable (still-cat-267).
+          // THE GATE RUNS FIRST AND OUTSIDE THE FOLD, and nothing below it executes unless it reproduces
+          // the pinned projection.
+          let intact_row = r2_probe(
+            label: "intact",
+            roots: manifest_importer_roots,
+            facts: pop.importers,
+            pool: pool,
+            ctx: ctx
           )
-          let intact_row = std.algebra.fold_list(
-            xs: rows,
-            empty: "",
-            cons: fn(acc, row) { if acc == "" { row } else { acc } }
-          )
-          let _summary_line = mark(field: "r2_probes", value: to_string(value: std.algebra.length(xs: rows)))
+          let _intact_line = mark(field: "r2_intact_row", value: intact_row)
           let expected_intact = concat(concat(to_string(value: pinned_manifest_edge_count), "|"), pinned_manifest_edge_digest)
           if intact_row != expected_intact {
             let _drift_line = mark(field: "refused_stage", value: "r2_intact_drift")
-            let _expected_line = mark(
-              field: "r2_intact_row",
-              value: concat(concat(to_string(value: pinned_manifest_edge_count), "|"), pinned_manifest_edge_digest)
-            )
             let _actual_line = mark(field: "r2_intact_row_actual", value: intact_row)
-            std.process.exit_failure(reason: "rdpr: the intact probe did not reproduce edges=7 / fd434918ca")
+            std.process.exit_failure(reason: "rdpr: the intact probe did not reproduce edges=7 / fd434918ca; no released-field row is readable")
           } else {
+            let rows = std.algebra.fold_list(
+              xs: r2_probe_released_labels,
+              empty: [],
+              cons: fn(acc, label) {
+                std.algebra.list_snoc_item(
+                  xs: acc,
+                  item: r2_probe(
+                    label: label,
+                    roots: manifest_importer_roots,
+                    facts: pop.importers,
+                    pool: pool,
+                    ctx: ctx
+                  )
+                )
+              }
+            )
+            let _summary_line = mark(
+              field: "r2_probes",
+              value: to_string(value: std.algebra.length(xs: rows))
+            )
             std.process.ExitSuccess
           }
         }
@@ -2569,6 +2592,10 @@ fn resolve_with_trees_released() -> std.process.ProcessExit {
       std.process.exit_failure(reason: "rdpr: the r2 population refused; the probe is not measurable")
     }
     v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } => {
+      let _population_line = mark(
+        field: "population_size",
+        value: to_string(value: std.algebra.length(xs: pop.items))
+      )
       let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop.items)
       let _pool_peak = mark_peak(stage: "r2_pool")
       match r2_context_of(pool: pool) {
@@ -2603,6 +2630,10 @@ fn resolve_with_intact_context() -> std.process.ProcessExit {
       std.process.exit_failure(reason: "rdpr: the r2 population refused; the twin is not measurable")
     }
     v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } => {
+      let _population_line = mark(
+        field: "population_size",
+        value: to_string(value: std.algebra.length(xs: pop.items))
+      )
       let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop.items)
       let _pool_peak = mark_peak(stage: "r2_pool")
       match r2_context_of(pool: pool) {
