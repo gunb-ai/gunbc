@@ -801,14 +801,17 @@ fn w_restricted_ends(raw: String, ending: RemoteBuildServeEnding) -> Bool {
 }
 
 test fn the_restricted_door_checks_the_shape_before_capacity() -> Bool {
-  // POSITIVE: the one admitted shape reaches the ledger, which answers full.
+  // POSITIVE: the two admitted shapes -- a compile, and a hermetic claim run -- reach the ledger, which answers full.
   w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag"), ending: ServeHostFull)
-    // RED: every other shape is refused before the ledger is asked -- held, github, a dedicated kernel,
-    // a claim run, a path outside dag/, the legacy envelope.
+    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os claims dag/x.dag f"), ending: ServeHostFull)
+    // RED: every other shape is refused before the ledger is asked -- held, github, a dedicated kernel, a claim run
+    // that opens with a function or names a module outside dag/, the gate, a path outside dag/, the legacy envelope.
     && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 held shared-os compile dag/x.dag"), ending: ServeRequestRefused)
     && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 github shared-os compile dag/x.dag"), ending: ServeRequestRefused)
     && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle dedicated-kernel compile dag/x.dag"), ending: ServeRequestRefused)
-    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os claims dag/x.dag f"), ending: ServeRequestRefused)
+    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os claims f dag/x.dag"), ending: ServeRequestRefused)
+    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os claims src/x.dag f"), ending: ServeRequestRefused)
+    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os gate //test/claim:all"), ending: ServeRequestRefused)
     && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile src/x.dag"), ending: ServeRequestRefused)
     && w_restricted_ends(raw: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag", ending: ServeRequestRefused)
 }

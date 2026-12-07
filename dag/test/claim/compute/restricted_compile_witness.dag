@@ -76,7 +76,7 @@ import gunbc.compute.remote_build {
   RemoteBuildWork, RemoteCompileEntry,
   remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation,
 }
-import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedShapeRefused, remote_build_raw_payload_words, RemoteBuildServeEnding, ServeServed, ServeHostCannotServe }
+import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes, remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedClaimsShape, RestrictedShapeRefused, remote_build_raw_payload_words, RemoteBuildServeEnding, ServeServed, ServeHostCannotServe }
 import gunbc.compute.restricted_compile_setup {
   restricted_compile_start_privileged_effect, restricted_compile_start_authorization,
   restricted_compile_setup_plan, restricted_compile_setup_plan_of, RestrictedCompileSetupPlanned, RestrictedCompileSetupUnplannable, RestrictedCompileSetupStep,
@@ -247,6 +247,7 @@ fn w_client_shape(isolation: IsolationProfile) -> Bool {
           }
           match remote_build_restricted_request_shape(command: join(remote_build_raw_payload_words(byte_count: 4096, request_words: remote_build_request_words(r: work)), " ")) {
             RestrictedCompileShape { commit_word: _, source_word: _, entry, byte_count } => entry == "dag/x.dag" && byte_count == 4096
+            RestrictedClaimsShape { commit_word: _, source_word: _, operands: _, byte_count: _ } => false
             RestrictedShapeRefused { reason: _ } => false
           }
         }

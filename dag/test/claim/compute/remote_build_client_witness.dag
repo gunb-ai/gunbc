@@ -26,7 +26,7 @@ import extdeps.ssh.known_hosts { known_hosts_host_field }
 import std.measure { second, second_count, measure_le }
 import std.algebra { string_contains }
 import gunbc.compute.remote_build {
-  RemoteBuildSourceRef, remote_build_source_ref_name, RemoteCompileEntry,
+  RemoteBuildSourceRef, remote_build_source_ref_name, RemoteCompileEntry, RemoteRunClaims, RemoteClaimModule,
   RemoteBuildRequest, RemoteBuildRunSnapshot,
   remote_build_execution_requirements,
   HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildAnswered, RemoteBuildNoHostAvailable, RemoteBuildAttempt,
@@ -544,14 +544,14 @@ test fn the_client_clis_are_callable_with_only_their_required_args() -> Bool {
   }
 }
 
-// `gunbc remote` OFFERS COMPILE AND REFUSES EVERY OTHER WORD BEFORE ANY EFFECT (its dispatch, below the entry's receipt write). The compile subject is
+// `gunbc remote` OFFERS COMPILE AND TEST AND REFUSES EVERY OTHER WORD BEFORE ANY EFFECT (its dispatch, below the entry's receipt write). The compile subject is
 // malformed, so that run stops at remote_compile_cli's own first refusal -- which proves the word reached it
-// -- before a snapshot or a host is touched. `test` and `gate` are the discriminating reds: both exist as
-// CLIs in this module, and the verb must refuse them with its own reason rather than route to them.
-test fn the_remote_verb_offers_compile_only() -> Bool {
+// -- before a snapshot or a host is touched; the test word's routing is test.claim.compute.remote_test_client_witness
+// the_remote_verb_routes_test_to_the_remote_test. `gate` is the discriminating red: the verb must refuse it with its
+// own reason.
+test fn the_remote_verb_offers_compile_and_test_only() -> Bool {
   let nowhere = "/nonexistent.remote-build-client-cli-witness"
   let compile = remote_build_operator_cli_dispatch(operation: "compile", target: "not-a-dag-entry.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
-  let claims = remote_build_operator_cli_dispatch(operation: "test", target: "//dag/test/claim:x", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
   let gate = remote_build_operator_cli_dispatch(operation: "gate", target: "//gunbc/instruments:self-host", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
   let unknown = remote_build_operator_cli_dispatch(operation: "deploy", target: "dag/x.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
   match compile {
@@ -559,18 +559,13 @@ test fn the_remote_verb_offers_compile_only() -> Bool {
     ExitFailure { code: _, reason: _ } => false
     ExitSuccess => false
   }
-    && match claims {
-      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote: test is not offered remotely")
-      ExitFailure { code: _, reason: _ } => false
-      ExitSuccess => false
-    }
     && match gate {
       ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote: gate is not offered remotely")
       ExitFailure { code: _, reason: _ } => false
       ExitSuccess => false
     }
     && match unknown {
-      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "OPERATION must be compile; got deploy")
+      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "OPERATION must be compile or test; got deploy")
       ExitFailure { code: _, reason: _ } => false
       ExitSuccess => false
     }
@@ -580,10 +575,10 @@ test fn the_remote_verb_offers_compile_only() -> Bool {
 // served, refused at the arguments, the reason carried unchanged and nothing sent. The entry's write of it
 // is a host effect claims cannot run; `gunbc remote test x` from a worktree root is that route executed.
 test fn a_refusal_before_sending_has_a_not_sent_receipt() -> Bool {
-  let d = remote_build_operator_cli_not_sent_document(reason: "gunbc remote: OPERATION must be compile; got deploy")
+  let d = remote_build_operator_cli_not_sent_document(reason: "gunbc remote: OPERATION must be compile or test; got deploy")
   string_contains(s: d, pattern: "\"served\": false")
     && string_contains(s: d, pattern: "\"refused_at\": \"arguments\"")
-    && string_contains(s: d, pattern: "OPERATION must be compile; got deploy")
+    && string_contains(s: d, pattern: "OPERATION must be compile or test; got deploy")
 }
 
 // ON THE VERB, AN OPTION THE CALLER DID NOT GIVE IS ABSENT. The launcher hands it over as "", so "" must
@@ -778,6 +773,7 @@ fn w_door_serves(r: RemoteBuildRequest) -> Bool {
   let words = remote_build_request_words(r: remote_build_request_work(r: r, commit: r.snapshot.worktree_commit))
   match remote_build_restricted_request_shape(command: join(remote_build_raw_payload_words(byte_count: 1, request_words: words), " ")) {
     RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => true
+    RestrictedClaimsShape { commit_word: _, source_word: _, operands: _, byte_count: _ } => true
     RestrictedShapeRefused { reason: _ } => false
   }
 }
@@ -790,8 +786,17 @@ fn w_client_offers(r: RemoteBuildRequest, host: HostIdentity) -> Bool {
   }
 }
 
-// GREEN: the one-entry compile over shared-os is offered to the restricted host, and its door serves it. RED: a
-// compile over a dedicated-kernel profile is not offered there, and its door would refuse it.
+// GREEN: the one-entry compile over shared-os, and a hermetic claim run of one module, are offered to the restricted
+// host, and its door serves each. RED: a compile over a dedicated-kernel profile is not offered there, and its door
+// would refuse it.
+fn w_claims_of(r: RemoteBuildRequest) -> RemoteBuildRequest {
+  RemoteBuildRequest {
+    snapshot: r.snapshot, source: r.source,
+    operation: RemoteRunClaims { modules: [RemoteClaimModule { entry: "dag/test/claim/a_witness.dag", functions: ["f" as NonEmptyStr] }] },
+    requirements: r.requirements,
+  }
+}
+
 test fn a_restricted_host_is_offered_exactly_what_its_door_serves() -> Bool {
   match w_route_request(dedicated: false) {
     Absent => false
@@ -800,6 +805,7 @@ test fn a_restricted_host_is_offered_exactly_what_its_door_serves() -> Bool {
       Present { value: dedicated } =>
         remote_build_host_is_restricted_compile(host: operator_host_srv14)
           && w_client_offers(r: compile, host: operator_host_srv14) && w_door_serves(r: compile)
+          && w_client_offers(r: w_claims_of(r: compile), host: operator_host_srv14) && w_door_serves(r: w_claims_of(r: compile))
           && !w_client_offers(r: dedicated, host: operator_host_srv14) && !w_door_serves(r: dedicated)
     }
   }

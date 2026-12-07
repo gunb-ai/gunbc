@@ -52,12 +52,25 @@ import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeEx
 import gunbc.compute.test_run {
   SnapshotResolved, SnapshotRefused, snapshot_worktree, test_exec,
   compute_snapshot_author_name, compute_snapshot_author_email,
+  list_tree, show_file, TreeListed, TreeListingRefused,
+}
+import gunbc.compute.test_selection {
+  SelectedFile, select_witness_files, WitnessModuleSelection, WitnessModuleSelected, WitnessModuleNotAWitness, classify_witness_module,
+}
+import extdeps.bazel.target_pattern { TargetPattern, TargetPatternParsed, TargetPatternRefused, parse_target_pattern, render_target_pattern, target_pattern_refusal_text }
+import std.algebra { zip_map }
+import extdeps.languages.json.emit { JsonArray }
+import gunbc.compute.remote_build_wire { remote_build_claims_word }
+import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_field, json_field_string, FieldAbsent, FieldRead, FieldMalformed }
+import gunbc.target_invocation {
+  ClaimRouteVerdict, ClaimHeld, claim_route_verdict_of_word, claim_route_verdict_word, claim_route_termination, invocation_exit_status,
+  InvocationTermination, InvocationObservationHeld, InvocationObservationDidNotHold, InvocationSubjectUnreached, InvocationRefused,
 }
 import gunbc.compute.remote_build_wire {
   remote_build_payload_stage_pool, remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_entry_admitted,
   remote_build_probe_text, remote_build_split_answer, remote_build_probe_accepts_raw_payload, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
 import gunbc.compute.remote_build {
-  RemoteBuildOperation, RemoteCompileEntry, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
+  RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteClaimModule, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
   remote_build_source_ref, remote_build_source_ref_name, remote_build_request_work, remote_build_request_words,
   RemoteBuildCandidate, remote_build_candidates, remote_build_admitted_public_keys,
   RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
@@ -1199,6 +1212,10 @@ fn remote_build_attempt_json(a: RemoteBuildAttempt) -> JsonValue {
 fn remote_build_operation_json(op: RemoteBuildOperation) -> JsonValue {
   match op {
     RemoteCompileEntry { entry } => json_object(members: [json_kv(key: "compile", value: json_string(s: entry as String))])
+    RemoteRunClaims { modules } => json_object(members: [json_kv(key: "claims", value: json_array(elements: modules |> map(m => json_object(members: [
+      json_kv(key: "entry", value: json_string(s: m.entry as String)),
+      json_kv(key: "functions", value: json_array(elements: m.functions |> map(name => json_string(s: name as String)))),
+    ]))))])
   }
 }
 
@@ -1367,16 +1384,17 @@ fn remote_compile_cli_bounded(worktree: String, entry: String, receipt_path: Str
 // pin named "" and refuses (an_omitted_host_walks_the_roster_while_an_empty_one_refuses).
 data remote_build_operator_cli_worktree: String = "."
 data remote_build_operator_cli_compile_word: String = "compile"
+data remote_build_operator_cli_test_word: String = "test"
 
 fn remote_build_cli_text_option(text: String) -> String? {
   if text == "" { none } else { Present { value: text } }
 }
 
 fn remote_build_operator_cli_refusal(operation: String) -> String {
-  if operation == "test" || operation == "gate" {
-    join(["gunbc remote: ", operation, " is not offered remotely: the serving route admits one-file compiles only, and running claims there is not approved. Run claims locally with `gunbc test`."], "")
+  if operation == "gate" {
+    "gunbc remote: gate is not offered remotely: the serving route admits one-file compiles and hermetic claim runs only (gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07). Run the gate locally."
   } else {
-    concat("gunbc remote: OPERATION must be compile; got ", operation)
+    concat("gunbc remote: OPERATION must be compile or test; got ", operation)
   }
 }
 
@@ -1407,7 +1425,303 @@ fn remote_build_operator_cli_not_sent_document(reason: String) -> String {
 fn remote_build_operator_cli_dispatch(operation: String, target: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> ProcessExit {
   if operation == remote_build_operator_cli_compile_word {
     remote_compile_cli(worktree: remote_build_operator_cli_worktree, entry: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
+  } else if operation == remote_build_operator_cli_test_word {
+    remote_test_cli(worktree: remote_build_operator_cli_worktree, pattern: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
   } else {
     ExitFailure { code: 2, reason: remote_build_operator_cli_refusal(operation: operation) }
+  }
+}
+
+// ── THE REMOTE TEST ──────────────────────────────────────────────────────────────────────────────────
+//
+// `gunbc remote test <pattern>`: the remote twin of gunbc.compute.test_run test_pattern_cli, under the operator's
+// ruling gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07. The selection is the
+// local route's own (gunbc.compute.test_selection): the same pattern selects the same witness modules over the same
+// snapshot, and the same home policy plans the same functions. Every selected module with a planned claim goes into
+// ONE request, so one build serves the whole selection. The answer's verdicts decide the exit the way `gunbc test`
+// decides its own (gunbc.target_invocation claim_route_termination, invocation_exit_status): 0 when every claim held,
+// 1 when one did not hold, 2 when one was not observed or there is no result.
+
+// THE MODULES ONE RUN ASKS FOR: each selected module that plans a claim, in selection order, carrying only its
+// planned functions. A module whose every function the home policy declined, and a file that is not a witness, ask
+// for nothing -- as on the local route, where neither runs.
+fn remote_test_claim_modules(selections: List<WitnessModuleSelection>) -> List<RemoteClaimModule> {
+  flat_map(selections, s => match s {
+    WitnessModuleSelected { path, label: _, module_path: _, planned, declined: _ } =>
+      if count(planned) == 0 { [] } else { [RemoteClaimModule { entry: path as FilePath, functions: map(planned, f => f as NonEmptyStr) }] }
+    WitnessModuleNotAWitness { path: _, label: _, reason: _ } => []
+  })
+}
+
+// THE ONE OPERATION A SELECTION SENDS, or the reason nothing is sent. A pattern that plans no claim sends nothing:
+// there is no request to make, and an empty claim run would answer nothing a caller could read as a verdict.
+type RemoteTestRequest
+  = RemoteTestSend { operation: RemoteBuildOperation }
+  | RemoteTestNotSent { step: String, detail: String }
+
+fn remote_test_request_of(pattern: String, selections: List<WitnessModuleSelection>) -> RemoteTestRequest {
+  let modules = remote_test_claim_modules(selections: selections)
+  if count(modules) == 0 {
+    RemoteTestNotSent { step: "selection", detail: join(["the pattern selected no planned claim: ", pattern], "") }
+  } else {
+    RemoteTestSend { operation: RemoteRunClaims { modules: modules } }
+  }
+}
+
+// The selected modules' text is read from the snapshot, not the working tree, so what is selected is what is sent. A
+// selected file the snapshot cannot show refuses the run rather than being skipped.
+type RemoteTestSelection
+  = RemoteTestSelected { selections: List<WitnessModuleSelection> }
+  | RemoteTestSelectionRefused { step: String, detail: String }
+
+fn remote_test_classified(worktree: String, commit: String, files: List<SelectedFile>) -> RemoteTestSelection {
+  let none_yet: List<WitnessModuleSelection> = []
+  fold(files, init: RemoteTestSelected { selections: none_yet }, f: (acc, file) => match acc {
+    RemoteTestSelectionRefused { step, detail } => RemoteTestSelectionRefused { step: step, detail: detail }
+    RemoteTestSelected { selections } => match show_file(git: remote_build_client_git_program, worktree: worktree, commit: commit, path: file.path) {
+      Absent => RemoteTestSelectionRefused { step: "git show", detail: concat("the snapshot does not show a selected file: ", file.path) }
+      Present { value: content } => RemoteTestSelected { selections: append(selections, items: [classify_witness_module(file: file, content: content)]) }
+    }
+  })
+}
+
+// ONE CLAIM AS THE ANSWER REPORTS IT: the module it was asked of, its label, and its verdict.
+type RemoteTestClaim {
+  entry: String
+  label: String
+  verdict: ClaimRouteVerdict
+}
+
+type RemoteTestReading
+  = RemoteTestClaimsRead { claims: List<RemoteTestClaim> }
+  | RemoteTestNoReading { detail: String }
+
+fn remote_test_field_string(obj: JsonValue, key: String) -> String? {
+  match json_field_string(obj: obj, key: key) {
+    FieldRead { value } => Present { value: value }
+    FieldAbsent => none
+    FieldMalformed { cause: _ } => none
+  }
+}
+
+fn remote_test_field_is(obj: JsonValue, key: String, text: String) -> Bool {
+  match remote_test_field_string(obj: obj, key: key) {
+    Present { value } => value == text
+    Absent => false
+  }
+}
+
+fn remote_test_field_array(obj: JsonValue, key: String) -> List<JsonValue>? {
+  match json_field(obj: obj, key: key) {
+    FieldRead { value } => match value {
+      JsonArray { elements } => Present { value: elements }
+      _ => none
+    }
+    FieldAbsent => none
+    FieldMalformed { cause: _ } => none
+  }
+}
+
+// One answered module's claims, read only if the module is the one asked for and every function it asked for is
+// answered by exactly one claim.
+fn remote_test_module_claims(asked: RemoteClaimModule, answered: JsonValue) -> List<RemoteTestClaim>? {
+  let entry = asked.entry as String
+  match remote_test_field_string(obj: answered, key: "entry") {
+    Absent => none
+    Present { value: e } => if e != entry { none } else {
+      match remote_test_field_array(obj: answered, key: "claims") {
+        Absent => none
+        Present { value: claims } => {
+          let read = flat_map(claims, c => match remote_test_field_string(obj: c, key: "label") {
+            Absent => []
+            Present { value: label } => match remote_test_field_string(obj: c, key: "verdict") {
+              Absent => []
+              Present { value: word } => match claim_route_verdict_of_word(word: word) {
+                Absent => []
+                Present { value: verdict } => [RemoteTestClaim { entry: entry, label: label, verdict: verdict }]
+              }
+            }
+          })
+          if count(read) == count(claims) && count(read) == count(asked.functions) { Present { value: read } } else { none }
+        }
+      }
+    }
+  }
+}
+
+// THE ANSWER'S CLAIMS. The serving route answers one JSON document on the answer's first line (a document is
+// serialized on one line; a failed run's output follows it under a heading). The reading refuses unless the
+// document is the claims document, names the modules asked for in the order asked, and answers each asked function
+// once: a count the request did not ask for is no result, never a partial verdict.
+fn remote_test_answer_claims(asked: List<RemoteClaimModule>, text: String) -> RemoteTestReading {
+  match text.split(sep: "\n") |> first {
+    Absent => RemoteTestNoReading { detail: "the answer is empty" }
+    Present { value: line } => match parse_json_document(s: line) {
+      JsonDocumentUnreadable { gap } => RemoteTestNoReading { detail: concat("the answer is not a JSON document: ", json_document_gap_text(gap: gap)) }
+      JsonDocumentParsed { value: doc } =>
+        if !remote_test_field_is(obj: doc, key: "operation", text: remote_build_claims_word as String) {
+          RemoteTestNoReading { detail: "the answer is not a claims document" }
+        } else {
+          match remote_test_field_array(obj: doc, key: "modules") {
+            Absent => RemoteTestNoReading { detail: "the claims document carries no modules" }
+            Present { value: answered } =>
+              if count(answered) != count(asked) {
+                RemoteTestNoReading { detail: join(["the claims document answers ", to_string(value: count(answered)), " modules; ", to_string(value: count(asked)), " were asked"], "") }
+              } else {
+                let none_yet: List<RemoteTestClaim> = []
+                let start: List<RemoteTestClaim>? = Present { value: none_yet }
+                match fold(zip_map(a: asked, b: answered, f: (m, j) => remote_test_module_claims(asked: m, answered: j)), init: start, f: (acc, read) => match acc {
+                  Absent => none
+                  Present { value: xs } => match read {
+                    Absent => none
+                    Present { value: cs } => Present { value: concat(xs, cs) }
+                  }
+                }) {
+                  Absent => RemoteTestNoReading { detail: "a module in the claims document is not the one asked, or does not answer each asked function once" }
+                  Present { value: claims } => RemoteTestClaimsRead { claims: claims }
+                }
+              }
+          }
+        }
+    }
+  }
+}
+
+// THE RUN'S TERMINATION. Nothing sent is refused (2). A sent request must be answered served or work-failed with a
+// readable claims document; the answer's ending must agree with its verdicts -- served exactly when every claim
+// held -- or the run has no result (2). Then the verdicts decide, as on the local route. A run whose staged payload
+// was not released is not clean, as for a compile: it cannot exit 0.
+fn remote_test_answer_reading(asked: List<RemoteClaimModule>, answer: RemoteBuildHostAnswer) -> RemoteTestReading {
+  match answer {
+    HostServed { receipt } => match remote_test_answer_claims(asked: asked, text: receipt) {
+      RemoteTestNoReading { detail } => RemoteTestNoReading { detail: detail }
+      RemoteTestClaimsRead { claims } => if all(claims, c => c.verdict == ClaimHeld) { RemoteTestClaimsRead { claims: claims } } else { RemoteTestNoReading { detail: "the answer was served, but a claim in it did not hold" } }
+    }
+    HostWorkFailed { receipt } => match remote_test_answer_claims(asked: asked, text: receipt) {
+      RemoteTestNoReading { detail } => RemoteTestNoReading { detail: detail }
+      RemoteTestClaimsRead { claims } => if all(claims, c => c.verdict == ClaimHeld) { RemoteTestNoReading { detail: "the work was answered failed, but every claim in it held" } } else { RemoteTestClaimsRead { claims: claims } }
+    }
+    _ => RemoteTestNoReading { detail: concat("the host answered ", remote_build_answer_word(a: answer)) }
+  }
+}
+
+fn remote_test_request_claims(asked: List<RemoteClaimModule>, result: RemoteBuildRequestResult) -> RemoteTestReading {
+  match result.step {
+    RemoteBuildAnswered { host: _, answer } => remote_test_answer_reading(asked: asked, answer: answer)
+    RemoteBuildNoHostAvailable { attempts: _ } => RemoteTestNoReading { detail: "no host was available" }
+    RemoteBuildTryHost { candidate: _ } => RemoteTestNoReading { detail: "the walk did not finish" }
+  }
+}
+
+fn remote_test_run_reading(asked: List<RemoteClaimModule>, run: RemoteBuildRun) -> RemoteTestReading {
+  match run {
+    RemoteBuildNotSent { step, detail } => RemoteTestNoReading { detail: join(["not sent, refused at ", step, ": ", detail], "") }
+    RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results } =>
+      if count(results) != 1 {
+        RemoteTestNoReading { detail: join(["the run made ", to_string(value: count(results)), " requests; one was asked"], "") }
+      } else {
+        match results |> first {
+          Absent => RemoteTestNoReading { detail: "the run made no request" }
+          Present { value: r } => remote_test_request_claims(asked: asked, result: r)
+        }
+      }
+  }
+}
+
+fn remote_test_reading_termination(reading: RemoteTestReading) -> InvocationTermination {
+  match reading {
+    RemoteTestNoReading { detail: _ } => InvocationSubjectUnreached {}
+    RemoteTestClaimsRead { claims } => claim_route_termination(verdicts: map(claims, c => c.verdict))
+  }
+}
+
+fn remote_test_termination(asked: List<RemoteClaimModule>, run: RemoteBuildRun) -> InvocationTermination {
+  match run {
+    RemoteBuildNotSent { step: _, detail: _ } => InvocationRefused {}
+    RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results: _ } => remote_test_reading_termination(reading: remote_test_run_reading(asked: asked, run: run))
+  }
+}
+
+fn remote_test_exit_status(asked: List<RemoteClaimModule>, run: RemoteBuildRun) -> Int {
+  let status = invocation_exit_status(t: remote_test_termination(asked: asked, run: run))
+  if status == 0 && !remote_build_run_clean(run: run) { 1 } else { status }
+}
+
+fn remote_test_claim_json(c: RemoteTestClaim) -> JsonValue {
+  json_object(members: [
+    json_kv(key: "entry", value: json_string(s: c.entry)),
+    json_kv(key: "label", value: json_string(s: c.label)),
+    json_kv(key: "verdict", value: json_string(s: claim_route_verdict_word(verdict: c.verdict))),
+  ])
+}
+
+// THE RECEIPT: the run's own document (every host tried and its answer), with the claims read from the answer and the
+// exit they decide beside it.
+fn remote_test_receipt_json(asked: List<RemoteClaimModule>, run: RemoteBuildRun) -> JsonValue {
+  let reading = match remote_test_run_reading(asked: asked, run: run) {
+    RemoteTestClaimsRead { claims } => json_kv(key: "claims", value: json_array(elements: map(claims, c => remote_test_claim_json(c: c))))
+    RemoteTestNoReading { detail } => json_kv(key: "no_result", value: json_string(s: detail))
+  }
+  json_object(members: [
+    json_kv(key: "run", value: remote_build_run_json(r: run)),
+    reading,
+    json_kv(key: "exit", value: json_string(s: to_string(value: remote_test_exit_status(asked: asked, run: run)))),
+  ])
+}
+
+fn remote_test_exit(receipt_path: String, asked: List<RemoteClaimModule>, run: RemoteBuildRun) -> ProcessExit {
+  let document = serialize_json(v: remote_test_receipt_json(asked: asked, run: run))
+  let receipt = Filesystem.Write(path: receipt_path, content: document)
+  if !receipt.success {
+    ExitFailure { code: 2, reason: join(["gunbc remote test: receipt could not be written to ", receipt_path, ": ", receipt.error, "; report was ", document], "") }
+  } else {
+    let status = remote_test_exit_status(asked: asked, run: run)
+    if status == 0 { ExitSuccess } else { ExitFailure { code: status, reason: join(["gunbc remote test: ", document], "") } }
+  }
+}
+
+fn remote_test_cli(worktree: String, pattern: String, receipt_path: String, identity_file: String? = none, host: String? = none, isolation: String? = none, wait_bound: String? = none) -> ProcessExit {
+  match remote_build_cli_wait_bound(text: wait_bound) {
+    CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc remote test", text: text) }
+    CliWaitUnbounded => remote_test_cli_bounded(worktree: worktree, pattern: pattern, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation)
+    CliWaitBounded { bound } => remote_test_cli_bounded(worktree: worktree, pattern: pattern, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, bound: Present { value: bound })
+  }
+}
+
+fn remote_test_not_sent(receipt_path: String, step: String, detail: String) -> ProcessExit {
+  let none_asked: List<RemoteClaimModule> = []
+  remote_test_exit(receipt_path: receipt_path, asked: none_asked, run: RemoteBuildNotSent { step: step, detail: detail })
+}
+
+// The pattern and the isolation are read before any effect; the snapshot, the listing and the selected files are
+// read before any host is asked.
+fn remote_test_cli_bounded(worktree: String, pattern: String, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
+  match parse_target_pattern(text: pattern) {
+    TargetPatternRefused { cause } => ExitFailure { code: 2, reason: join(["gunbc remote test: the pattern is refused: ", target_pattern_refusal_text(r: cause)], "") }
+    TargetPatternParsed { pattern: parsed } =>
+      match remote_build_cli_isolation(text: isolation) {
+        Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote test", text: isolation) }
+        Present { value: profile } =>
+          match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
+            SnapshotRefused { step, detail } => remote_test_not_sent(receipt_path: receipt_path, step: step, detail: detail)
+            SnapshotResolved { commit } =>
+              match list_tree(git: remote_build_client_git_program, worktree: worktree, commit: commit) {
+                TreeListingRefused { detail } => remote_test_not_sent(receipt_path: receipt_path, step: "git ls-tree", detail: detail)
+                TreeListed { paths } =>
+                  match remote_test_classified(worktree: worktree, commit: commit, files: select_witness_files(pattern: parsed, paths: paths)) {
+                    RemoteTestSelectionRefused { step, detail } => remote_test_not_sent(receipt_path: receipt_path, step: step, detail: detail)
+                    RemoteTestSelected { selections } =>
+                      match remote_test_request_of(pattern: render_target_pattern(pattern: parsed), selections: selections) {
+                        RemoteTestNotSent { step, detail } => remote_test_not_sent(receipt_path: receipt_path, step: step, detail: detail)
+                        RemoteTestSend { operation } => remote_test_exit(
+                          receipt_path: receipt_path,
+                          asked: remote_test_claim_modules(selections: selections),
+                          run: remote_build_run(worktree: worktree, commit_text: commit, operations: [operation], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound),
+                        )
+                      }
+                  }
+              }
+          }
+      }
   }
 }
