@@ -252,16 +252,28 @@ fn is_converge_enable(command: ArgvCommand) -> Bool {
   any(words, w => w == "enable") && any(words, w => w == (board_function_converge_unit_name as String))
 }
 
+// The ports whose legs this plan must never reach answer in the runner's own language: Optional<String>,
+// where Absent is "the leg ran" and a Present is the refusal text. Named with its type spelled, the same
+// way the neighbouring apply-run witness spells its port answers -- a Present payload left unstamped is
+// refused at the census, and a port that could not be stamped would be a port nobody can trust.
+fn no_refusal() -> Optional<String> {
+  none
+}
+
+fn port_refusal(reason: String) -> Optional<String> {
+  Present { value: reason }
+}
+
 fn claim_ports() -> DeployApplyPorts {
   DeployApplyPorts {
     command: fn(c) { if is_converge_enable(command: c) { observed_marker() } else { observed_ok() } },
     provisioned: fn(f) { ProvisionedFactHolds },
     stdin: fn(c, p) { observed_ok() },
     ensure_directory: fn(t) { OwnedDirectoryEnsureRefused { target: t, reason: "the converge plan ensures no owned directory" } },
-    state_directories: fn(r) { none },
-    root_helper_snapshot: fn(l, sp, r, a) { none },
-    broker_tree: fn(r) { Present { value: "the converge plan installs no broker tree" } },
-    dependency: fn(d) { Present { value: "the converge plan has no dependency step" } },
+    state_directories: fn(r) { no_refusal() },
+    root_helper_snapshot: fn(l, sp, r, a) { no_refusal() },
+    broker_tree: fn(r) { port_refusal(reason: "the converge plan installs no broker tree") },
+    dependency: fn(d) { port_refusal(reason: "the converge plan has no dependency step") },
     retract: DeployRetractPorts {
       command: fn(c) { observed_ok() },
       remove: fn(t) { Converged { evidence: RemovedNoOp { path: "/claim/unused" as NonEmptyStr }, applied: t } },
@@ -483,11 +495,13 @@ test fn the_refusal_names_each_missing_artifact_by_what_is_missing_not_just_wher
   let withheld = without_snapshot_install(legs: ready_legs(plan: fleet_plan(stage: BoardFunctionConvergeUngatedStage)))
   match board_function_converge_closure_gate(plan: ApplyPlanReady { legs: withheld }, revision: rev()) {
     ApplyPlanRefused { step: _, reason: reason } =>
-      contains(reason, "missing executable/file content [")
+      contains(reason, "missing artifact [")
         && contains(reason, unit_binary_path())
-        && contains(reason, "missing tree content [")
+        && contains(reason, "no install-file leg writes it")
+        && contains(reason, "tree content at [")
         && all(board_function_converge_source_roots(revision: rev()), root => contains(reason, root))
         && contains(reason, "read by [")
+        && contains(reason, board_function_converge_unit_name)
     ApplyPlanReady { legs: _ } => false
   }
 }
