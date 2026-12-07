@@ -109,7 +109,7 @@ import gunbc.live_deploy.srv1_gpu_power_cap_unit {
 import gunbc.serving.gpu_power_state_policy { GpuCapAdmission, GpuCapDevicePending, GpuCapOutsideDeviceRange, GpuCapAdmitted, gpu_cap_admissions_on }
 import gunbc.live_deploy.board_function_converge_unit {
   board_function_converge_unit_name, board_function_converge_unit_path, board_function_converge_locus,
-  board_function_converge_helpers_root, board_function_converge_unit_file, board_function_converge_unit_read_set,
+  board_function_converge_helpers_root, board_function_converge_unit_file,
   BoardFunctionConvergeUnitReady, BoardFunctionConvergeUnitRefused, retired_hand_installed_removals_on,
   board_function_converge_gated_workloads, board_function_converge_gate_drop_in,
 }
@@ -524,7 +524,7 @@ fn leg_installed_paths(leg: DeployApplyLeg, broker_base_root: String) -> List<Ow
       // helper_snapshot_owned_artifacts (the same fold the realization's tree install writes through). The
       // retire/verify arms write nothing new.
       match a {
-        HelperSnapshotInstall => helper_snapshot_owned_artifacts(locus: locus, revision: revision)
+        HelperSnapshotInstall => gunbc.live_deploy.apply_legs.helper_snapshot_owned_artifacts(locus: locus, revision: revision)
         HelperSnapshotRetireSuperseded => []
         HelperSnapshotVerify => []
       }
@@ -1527,7 +1527,7 @@ fn board_function_converge_gate_legs() -> List<DeployApplyLeg> {
 // because a systemctl enable leg identifies its unit by name.
 fn board_function_converge_enabled_read_set(unit: NonEmptyStr, revision: ReleaseRevisionBinding) -> ArtifactReadSet {
   if unit == board_function_converge_unit_name {
-    board_function_converge_unit_read_set(revision: revision)
+    gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_read_set(revision: revision)
   } else {
     gunbc.live_deploy.deploy_artifact_closure.NotYetModeled { reason: join(["the board-function converge plan enables ", unit as String, " and this route declares no read of record for it"], "") }
   }
@@ -2240,12 +2240,12 @@ fn deploy_gate_installed_paths(legs: List<DeployApplyLeg>, broker_base_root: Str
 // (gunbc.design_argument::root_generalization -- one rung, both routes; the kind split this rests on is
 // stated at gunbc.live_deploy.deploy_artifact_closure ReadKind).
 fn helper_snapshot_owned_artifacts(locus: HelperLocus, revision: ReleaseRevisionBinding) -> List<OwnedArtifact> {
-  let dir = helper_locus_dir(locus: locus, revision: revision)
+  let dir = gunbc.live_deploy.release_locus.helper_locus_dir(locus: locus, revision: revision)
   concat(
     left: [OwnedArtifact { path: dir, kind: DirectoryExists }],
     right: concat(
-      left: list_map(xs: gunbc.live_deploy.release_locus.helper_snapshot_executables, f: ex => OwnedArtifact { path: join([dir, "/", ex], ""), kind: FileContent }),
-      right: list_map(xs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, f: sub => OwnedArtifact { path: gunbc.live_deploy.release_locus.helper_locus_member_path(locus: locus, revision: revision, name: sub), kind: TreeContent }),
+      left: std.algebra.list_map(xs: gunbc.live_deploy.release_locus.helper_snapshot_executables, f: ex => OwnedArtifact { path: join([dir, "/", ex], ""), kind: FileContent }),
+      right: std.algebra.list_map(xs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, f: sub => OwnedArtifact { path: gunbc.live_deploy.release_locus.helper_locus_member_path(locus: locus, revision: revision, name: sub), kind: TreeContent }),
     ),
   )
 }

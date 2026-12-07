@@ -14,7 +14,7 @@ import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
 import gunbc.cli_invoke { admit_named_argument, NamedArgumentAdmission, NamedArgumentAdmitted, NamedArgumentNameEmpty, NamedArgumentNameHoldsSeparator }
 import gunbc.executor_privileged_operation { gunbc_entry_run_argv }
 import gunbc.live_deploy.release_locus {
-  ReleaseRevisionBinding, HelperLocus, helper_locus_dir, helper_locus_member_path,
+  ReleaseRevisionBinding, HelperLocus, helper_locus_dir,
   release_locus_tree_subdirs, approval_broker_helper_root_principal,
 }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
@@ -60,8 +60,8 @@ data board_function_converge_function: String = "board_function_converge_cli"
 // renders its --source_roots through this fold and the read of record below declares through it, so the
 // argv and the declaration cannot disagree about where the sources sit.
 fn board_function_converge_source_roots(revision: ReleaseRevisionBinding) -> List<String> {
-  let locus = board_function_converge_locus()
-  std.algebra.list_map(xs: release_locus_tree_subdirs, f: sub => helper_locus_member_path(locus: locus, revision: revision, name: sub))
+  let locus = gunbc.live_deploy.board_function_converge_unit.board_function_converge_locus()
+  std.algebra.list_map(xs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, f: sub => gunbc.live_deploy.release_locus.helper_locus_member_path(locus: locus, revision: revision, name: sub))
 }
 
 // THE CONVERGE UNIT'S READ OF RECORD, declared in the unit's OWN module in the closure's own vocabulary
@@ -87,11 +87,11 @@ fn board_function_converge_source_roots(revision: ReleaseRevisionBinding) -> Lis
 // gunbc.live_deploy.apply_legs helper_snapshot_owned_artifacts; agreement between the two sides is the
 // property the closure checks, and the controls keep it from being vacuous in either direction.
 fn board_function_converge_unit_read_set(revision: ReleaseRevisionBinding) -> gunbc.live_deploy.deploy_artifact_closure.ArtifactReadSet {
-  let locus = board_function_converge_locus()
+  let locus = gunbc.live_deploy.board_function_converge_unit.board_function_converge_locus()
   gunbc.live_deploy.deploy_artifact_closure.Declared {
     reads: concat(
-      left: gunbc.live_deploy.deploy_artifact_closure.declared_paths(paths: [helper_locus_member_path(locus: locus, revision: revision, name: gunbc_release_bin_name)], kind: gunbc.live_deploy.deploy_artifact_closure.FileContent),
-      right: gunbc.live_deploy.deploy_artifact_closure.declared_paths(paths: board_function_converge_source_roots(revision: revision), kind: gunbc.live_deploy.deploy_artifact_closure.TreeContent),
+      left: gunbc.live_deploy.deploy_artifact_closure.declared_paths(paths: [gunbc.live_deploy.release_locus.helper_locus_member_path(locus: locus, revision: revision, name: gunbc_release_bin_name)], kind: gunbc.live_deploy.deploy_artifact_closure.FileContent),
+      right: gunbc.live_deploy.deploy_artifact_closure.declared_paths(paths: gunbc.live_deploy.board_function_converge_unit.board_function_converge_source_roots(revision: revision), kind: gunbc.live_deploy.deploy_artifact_closure.TreeContent),
     ),
   }
 }
@@ -125,9 +125,9 @@ fn board_function_converge_argv(host: HostIdentity, revision: ReleaseRevisionBin
           concat(
             gunbc_entry_run_argv(
               workspace_root: dir as NonEmptyStr,
-              binary: helper_locus_member_path(locus: board_function_converge_locus(), revision: revision, name: gunbc_release_bin_name) as NonEmptyStr,
-              source_roots: map(board_function_converge_source_roots(revision: revision), sub => sub as NonEmptyStr),
-              entry: helper_locus_member_path(locus: board_function_converge_locus(), revision: revision, name: board_function_converge_entry) as NonEmptyStr,
+              binary: gunbc.live_deploy.release_locus.helper_locus_member_path(locus: gunbc.live_deploy.board_function_converge_unit.board_function_converge_locus(), revision: revision, name: gunbc_release_bin_name) as NonEmptyStr,
+              source_roots: map(gunbc.live_deploy.board_function_converge_unit.board_function_converge_source_roots(revision: revision), sub => sub as NonEmptyStr),
+              entry: gunbc.live_deploy.release_locus.helper_locus_member_path(locus: gunbc.live_deploy.board_function_converge_unit.board_function_converge_locus(), revision: revision, name: board_function_converge_entry) as NonEmptyStr,
               function: board_function_converge_function as NonEmptyStr,
             ),
             ["--arg" as NonEmptyStr, join([arg.name, "=", arg.value], "") as NonEmptyStr],
