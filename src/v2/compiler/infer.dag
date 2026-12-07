@@ -5091,14 +5091,109 @@ fn infer_type_alias_normalized_at(t: Node, bodies: SymbolIndex, bindings: Symbol
 // inhabit a declared `List<Int>`. A mismatch is refused only when neither the argument nor its declared
 // carrier matches. Routing a mismatch to the judge with T still unbound would not decide it: a formal that
 // mentions a type variable is UndecidableGenericFormal there, which re-admits `g(1)` at `List<T>`.
+// Pair the type-parameter <-> argument correspondence of a generic instantiation BEFORE its alias
+// right-hand side is unfolded. When formal and produced are instantiations of the SAME alias head, a
+// generic TYPE ALIAS whose body is a COPRODUCT (`type Outcome<T> = Accepted { value: T, .. } | Rejected
+// { .. }`) alias-normalizes to a Disj, and infer_match_generic_formal has no arm that pairs two
+// alternatives -- it falls through the connective catch-all and binds NOTHING, erasing the correspondence
+// that lets a callee's parameters bind from an actual (the `bind_outcome(o: Outcome<T>, f: fn(T) ->
+// Outcome<U>)` frontier). Pair the instantiation's arguments directly instead; fall back to the prior
+// alias-normalized / refinement-carrier match when the heads differ or a pairing does not match.
+// Phantom guard: pair an argument only at a position whose alias type parameter occurs in the alias
+// right-hand side. For `type P<T> = Int`, P<A> vs P<Int> must NOT bind A := Int -- a parameter the body
+// ignores carries no information from that position, so binding it would fabricate an instance.
 fn infer_match_generic_formal_or_carrier(formal: Node, produced: Node, type_params: List<Symbol>, instances: List<TypeVariableInstance>, declarations: SymbolIndex, bindings: SymbolIndex) -> InferFormalMatch {
-  match infer_match_generic_formal(formal: formal, produced: produced, type_params: type_params, instances: instances, declarations: declarations) {
+  if infer_is_type_instantiation(node: formal) && infer_is_type_instantiation(node: produced) {
+    let head = infer_type_head_and_args(t: formal).head
+    if node_equal_ignoring_provenance(a: head, b: infer_type_head_and_args(t: produced).head) {
+      match infer_alias_argument_pairings(head: head, declarations: declarations, bindings: bindings) {
+        Absent =>
+          // Not a type alias: a generic data / kernel carrier whose every parameter appears in the
+          // declared body. The instantiation-level fold binds them all, exactly as the prior path did.
+          infer_match_generic_formal(formal: formal, produced: produced, type_params: type_params, instances: instances, declarations: declarations)
+        Present { value: pair_positions } =>
+          infer_pair_instantiation_arguments(formal: formal, produced: produced, pair_positions: pair_positions, type_params: type_params, instances: instances, declarations: declarations, bindings: bindings)
+      }
+    } else {
+      infer_match_normalized_or_carrier(formal: formal, produced: produced, type_params: type_params, instances: instances, declarations: declarations, bindings: bindings)
+    }
+  } else {
+    infer_match_normalized_or_carrier(formal: formal, produced: produced, type_params: type_params, instances: instances, declarations: declarations, bindings: bindings)
+  }
+}
+
+// The prior match: alias-normalize both sides, match, then fall back to the refinement carrier of the
+// produced type. Reached when the heads differ (or a side is not an instantiation), and as the fallback
+// when a same-head pairing does not match, so no previously-admitted shape is lost.
+fn infer_match_normalized_or_carrier(formal: Node, produced: Node, type_params: List<Symbol>, instances: List<TypeVariableInstance>, declarations: SymbolIndex, bindings: SymbolIndex) -> InferFormalMatch {
+  let formal_n = infer_type_alias_normalized_at(t: formal, bodies: declarations, bindings: bindings)
+  let produced_n = infer_type_alias_normalized_at(t: produced, bodies: declarations, bindings: bindings)
+  match infer_match_generic_formal(formal: formal_n, produced: produced_n, type_params: type_params, instances: instances, declarations: declarations) {
     InferFormalMatched { instances: matched } => InferFormalMatched { instances: matched }
     InferFormalShapeMismatch =>
-      match refinement_declared_carrier(index: declarations, source_type: produced) {
-        Present { value: carrier } => infer_match_generic_formal(formal: formal, produced: infer_type_alias_normalized_at(t: carrier, bodies: declarations, bindings: bindings), type_params: type_params, instances: instances, declarations: declarations)
+      match refinement_declared_carrier(index: declarations, source_type: produced_n) {
+        Present { value: carrier } => infer_match_generic_formal(formal: formal_n, produced: infer_type_alias_normalized_at(t: carrier, bodies: declarations, bindings: bindings), type_params: type_params, instances: instances, declarations: declarations)
         Absent => InferFormalShapeMismatch
       }
+  }
+}
+
+fn infer_is_type_instantiation(node: Node) -> Bool {
+  match node.kind {
+    TypeNode { connective: Instantiation } => true
+    TypeNode { connective: _ } => false
+    ComputationNode { behavior: _ } => false
+  }
+}
+
+// The per-position pairing flags for a same-head alias instantiation: Present(flags) when the head
+// resolves to a type alias, where flags[i] is true exactly when the alias's i-th binder appears in its
+// right-hand side (so position i is a real carrier of type information); Absent when the head is not a
+// resolvable type alias (a generic data or kernel carrier, whose parameters are all real).
+fn infer_alias_argument_pairings(head: Node, declarations: SymbolIndex, bindings: SymbolIndex) -> Optional<List<Bool>> {
+  match declaration_denotation_of_type(t: head) {
+    Absent => optional_absent()
+    Present { value: denotation } =>
+      match symbol_index_declaring_path_of(index: bindings, target: denotation.declaration) {
+        MentionDeclaringUnique { declaring: identity } =>
+          match infer_type_alias_stored_at(bindings: bindings, bodies: declarations, path: denotation.declaration) {
+            Absent => optional_absent()
+            Present { value: stored } =>
+              match type_decl_view(target: infer_type_decl_identity_node(declared: stored, identity: identity)) {
+                TypeAlias { binders: binders, aliased: aliased } =>
+                  optional_present(value: fold(type_param_names(n: binders), init: Empty, f: fn(acc, binder) {
+                    list_snoc_item(xs: acc, item: inhabitance_node_mentions_type_variable(n: aliased, type_variables: [binder]))
+                  }))
+                _ => optional_absent()
+              }
+          }
+        _ => optional_absent()
+      }
+  }
+}
+
+// Pair the instantiation arguments at the flagged positions, binding the caller's parameters from the
+// produced arguments. A phantom position (flag false) contributes no instance. Each real position recurses
+// through this same matcher, so a callback or instantiation nested inside a real argument gets the same
+// head-first treatment. An arity disagreement defers to the normalized path rather than guessing.
+fn infer_pair_instantiation_arguments(formal: Node, produced: Node, pair_positions: List<Bool>, type_params: List<Symbol>, instances: List<TypeVariableInstance>, declarations: SymbolIndex, bindings: SymbolIndex) -> InferFormalMatch {
+  let f = infer_type_head_and_args(t: formal)
+  let p = infer_type_head_and_args(t: produced)
+  if length(xs: f.args) != length(xs: p.args) || length(xs: f.args) != length(xs: pair_positions) {
+    infer_match_normalized_or_carrier(formal: formal, produced: produced, type_params: type_params, instances: instances, declarations: declarations, bindings: bindings)
+  } else {
+    let slots = zip_map(a: pair_positions, b: zip_map(a: f.args, b: p.args, f: fn(fa, pa) { InferTypePair { formal: fa, produced: pa } }), f: fn(real, pair) { MatchArgSlot { real: real, pair: pair } })
+    fold(slots, init: InferFormalMatched { instances: instances }, f: fn(acc, slot) {
+      match acc {
+        InferFormalShapeMismatch => acc
+        InferFormalMatched { instances: so_far } =>
+          if !slot.real {
+            InferFormalMatched { instances: so_far }
+          } else {
+            infer_match_generic_formal_or_carrier(formal: slot.pair.formal, produced: slot.pair.produced, type_params: type_params, instances: so_far, declarations: declarations, bindings: bindings)
+          }
+      }
+    })
   }
 }
 
@@ -5466,6 +5561,11 @@ type InferTypePair {
   produced: Node
 }
 
+type MatchArgSlot {
+  real: Bool
+  pair: InferTypePair
+}
+
 // OPEN BINDERS ON A PRODUCED TYPE ARE THE DECLARING CONSTRUCTOR'S TYPE PARAMETERS THAT STILL
 // APPEAR IN IT. infer_coproduct_type_applied_open writes those parameters as Instantiation
 // arguments; a later instance (Int) is not one of them. The declared position supplies the
@@ -5494,15 +5594,14 @@ fn infer_close_produced_at_declared(
   declarations: SymbolIndex,
   bindings: SymbolIndex
 ) -> List<TypeVariableInstance> {
-  let declared_n = infer_type_alias_normalized_at(t: declared, bodies: declarations, bindings: bindings)
   let produced_n = infer_type_alias_normalized_at(t: produced, bodies: declarations, bindings: bindings)
   let open_params = infer_produced_open_type_params(produced: produced_n)
   match open_params {
     Empty => instances
     Cons { head: _, tail: _ } =>
       match infer_match_generic_formal_or_carrier(
-        formal: produced_n,
-        produced: declared_n,
+        formal: produced,
+        produced: declared,
         type_params: open_params,
         instances: instances,
         declarations: declarations,
@@ -5572,7 +5671,7 @@ fn infer_judge_generic_formal(
         Accepted { value: _, diagnostics: d } => Accepted { value: instances, diagnostics: d }
       }
     Present { value: produced } =>
-      match infer_match_generic_formal_or_carrier(formal: infer_type_alias_normalized_at(t: formal.declared, bodies: declarations, bindings: bindings), produced: infer_type_alias_normalized_at(t: produced, bodies: declarations, bindings: bindings), type_params: type_params, instances: instances, declarations: declarations, bindings: bindings) {
+      match infer_match_generic_formal_or_carrier(formal: formal.declared, produced: produced, type_params: type_params, instances: instances, declarations: declarations, bindings: bindings) {
         InferFormalShapeMismatch =>
           outcome_rejected(
             application_argument_does_not_inhabit_diagnostic(
@@ -10367,8 +10466,8 @@ fn infer_settled_actual_instances(pairs: List<InhabitanceFormalArg>, entries: Ma
             Violates { diagnostic: _ } => instances
             Holds { value: produced } =>
               match infer_match_generic_formal_or_carrier(
-                formal: infer_type_alias_normalized_at(t: pair.formal.declared, bodies: declarations, bindings: bindings),
-                produced: infer_type_alias_normalized_at(t: produced, bodies: declarations, bindings: bindings),
+                formal: pair.formal.declared,
+                produced: produced,
                 type_params: type_params,
                 instances: instances,
                 declarations: declarations,
