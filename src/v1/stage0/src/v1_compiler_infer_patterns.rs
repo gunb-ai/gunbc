@@ -688,6 +688,46 @@ pub fn variant_not_found_result(
     }
 }
 
+pub fn qualified_head_identity_agrees(
+    resolved: Rc<Node>,
+    scrut_node: Rc<Node>,
+    variant_name: String,
+    env: Rc<TypeEnv>,
+) -> bool {
+    {
+        let expanded = expand_scrut_type_for_variant_lookup(scrut_node.clone(), env.clone());
+        let leaf = crate::v1_std_core::qualified_last_segment(variant_name);
+        let optional_sugar_repair = (((expanded.return_cardinality.clone()
+            == Cardinality::CardOptional)
+            && constructor_owner_is_std_optional(resolved.clone(), env.clone()))
+            && ((leaf.clone() == "Present".to_string()) || (leaf.clone() == "Absent".to_string())));
+        if optional_sugar_repair.clone() {
+            true
+        } else {
+            match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                resolved.clone(),
+                env.source_indices.clone(),
+                env.clone(),
+            ) {
+                Some(head_ref) => {
+                    match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                        scrut_node.clone(),
+                        env.source_indices.clone(),
+                        env.clone(),
+                    ) {
+                        Some(scrut_ref) => crate::std_decl_ref::declaration_ref_eq(
+                            head_ref.clone(),
+                            scrut_ref.clone(),
+                        ),
+                        std::option::Option::None => false,
+                    }
+                }
+                std::option::Option::None => false,
+            }
+        }
+    }
+}
+
 pub fn lookup_variant_in_type(
     scrut: Rc<PatternSubject>,
     variant_name: String,
@@ -718,68 +758,61 @@ pub fn lookup_variant_in_type(
                     variant_name.clone(),
                 ) {
                     Some(resolved) => {
-                        if (resolved.connective.clone() == Connective::Disj) {
-                            match find_variant_child_keyed(
-                                resolved.clone(),
+                        if !qualified_head_identity_agrees(
+                            resolved.clone(),
+                            scrut_node.clone(),
+                            variant_name.clone(),
+                            env.clone(),
+                        ) {
+                            variant_not_found_result(
+                                scrut_node.clone(),
                                 variant_name.clone(),
+                                site.clone(),
+                                module_name.clone(),
                                 source_indices.clone(),
-                            ) {
-                                Some(variant_child) => {
-                                    let expanded_scrut = expand_scrut_type_for_variant_lookup(
-                                        scrut_node.clone(),
-                                        env.clone(),
-                                    );
-                                    if ((expanded_scrut.return_cardinality.clone()
-                                        == Cardinality::CardOptional)
-                                        && (crate::v1_std_core::authored_name_at(
-                                            source_indices.clone(),
-                                            expanded_scrut.clone(),
-                                        ) != "Optional".to_string()))
-                                    {
-                                        if (constructor_owner_is_std_optional(
-                                            resolved.clone(),
+                            )
+                        } else {
+                            if (resolved.connective.clone() == Connective::Disj) {
+                                match find_variant_child_keyed(
+                                    resolved.clone(),
+                                    variant_name.clone(),
+                                    source_indices.clone(),
+                                ) {
+                                    Some(variant_child) => {
+                                        let expanded_scrut = expand_scrut_type_for_variant_lookup(
+                                            scrut_node.clone(),
                                             env.clone(),
-                                        ) && (crate::v1_std_core::qualified_last_segment(
-                                            variant_name.clone(),
-                                        ) == "Present".to_string()))
+                                        );
+                                        if ((expanded_scrut.return_cardinality.clone()
+                                            == Cardinality::CardOptional)
+                                            && (crate::v1_std_core::authored_name_at(
+                                                source_indices.clone(),
+                                                expanded_scrut.clone(),
+                                            ) != "Optional".to_string()))
                                         {
-                                            node_lookup_resolved(
-                                                synthesize_optional_present_variant(
-                                                    expanded_scrut.clone(),
-                                                ),
-                                            )
-                                        } else {
                                             if (constructor_owner_is_std_optional(
                                                 resolved.clone(),
                                                 env.clone(),
                                             ) && (crate::v1_std_core::qualified_last_segment(
                                                 variant_name.clone(),
-                                            ) == "Absent".to_string()))
+                                            ) == "Present".to_string()))
                                             {
-                                                node_lookup_resolved(none_type())
-                                            } else {
-                                                variant_not_found_result(
-                                                    expanded_scrut.clone(),
-                                                    variant_name.clone(),
-                                                    site.clone(),
-                                                    module_name.clone(),
-                                                    source_indices.clone(),
+                                                node_lookup_resolved(
+                                                    synthesize_optional_present_variant(
+                                                        expanded_scrut.clone(),
+                                                    ),
                                                 )
-                                            }
-                                        }
-                                    } else {
-                                        match find_variant_child_keyed(
-                                            expanded_scrut.clone(),
-                                            variant_name.clone(),
-                                            source_indices.clone(),
-                                        ) {
-                                            Some(scrut_child) => {
-                                                node_lookup_resolved(scrut_child.clone())
-                                            }
-                                            std::option::Option::None => {
-                                                if (expanded_scrut.connective.clone()
-                                                    == Connective::Disj)
+                                            } else {
+                                                if (constructor_owner_is_std_optional(
+                                                    resolved.clone(),
+                                                    env.clone(),
+                                                ) && (crate::v1_std_core::qualified_last_segment(
+                                                    variant_name.clone(),
+                                                )
+                                                    == "Absent".to_string()))
                                                 {
+                                                    node_lookup_resolved(none_type())
+                                                } else {
                                                     variant_not_found_result(
                                                         expanded_scrut.clone(),
                                                         variant_name.clone(),
@@ -787,23 +820,56 @@ pub fn lookup_variant_in_type(
                                                         module_name.clone(),
                                                         source_indices.clone(),
                                                     )
-                                                } else {
-                                                    node_lookup_resolved(variant_child.clone())
+                                                }
+                                            }
+                                        } else {
+                                            match find_variant_child_keyed(
+                                                expanded_scrut.clone(),
+                                                variant_name.clone(),
+                                                source_indices.clone(),
+                                            ) {
+                                                Some(scrut_child) => {
+                                                    node_lookup_resolved(scrut_child.clone())
+                                                }
+                                                std::option::Option::None => {
+                                                    if (expanded_scrut.connective.clone()
+                                                        == Connective::Disj)
+                                                    {
+                                                        variant_not_found_result(
+                                                            expanded_scrut.clone(),
+                                                            variant_name.clone(),
+                                                            site.clone(),
+                                                            module_name.clone(),
+                                                            source_indices.clone(),
+                                                        )
+                                                    } else {
+                                                        node_lookup_resolved(variant_child.clone())
+                                                    }
                                                 }
                                             }
                                         }
                                     }
+                                    std::option::Option::None => variant_not_found_result(
+                                        scrut_node.clone(),
+                                        variant_name.clone(),
+                                        site.clone(),
+                                        module_name.clone(),
+                                        source_indices.clone(),
+                                    ),
                                 }
-                                std::option::Option::None => variant_not_found_result(
-                                    scrut_node.clone(),
-                                    variant_name.clone(),
-                                    site.clone(),
-                                    module_name.clone(),
-                                    source_indices.clone(),
-                                ),
+                            } else {
+                                if (field_binding_count.clone() == 0) {
+                                    variant_not_found_result(
+                                        scrut_node.clone(),
+                                        variant_name.clone(),
+                                        site.clone(),
+                                        module_name.clone(),
+                                        source_indices.clone(),
+                                    )
+                                } else {
+                                    node_lookup_resolved(resolved.clone())
+                                }
                             }
-                        } else {
-                            node_lookup_resolved(resolved.clone())
                         }
                     }
                     std::option::Option::None => variant_not_found_result(
@@ -827,11 +893,12 @@ pub fn lookup_variant_in_type(
                         node_lookup_failed(Rc::new(vec![]))
                     } else {
                         {
-                            let optional_cardinality_subject = (scrut_opt.clone()
-                                && (crate::v1_std_core::authored_name_at(
-                                    source_indices.clone(),
-                                    scrut_node.clone(),
-                                ) != "Optional".to_string()));
+                            let scrut_is_canonical_optional = match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(scrut_node.clone(), source_indices.clone(), env.clone()) {
+    Some(d) => crate::v1_compiler_infer_types::declaration_is_std_optional(d.clone()),
+    std::option::Option::None => false,
+};
+                            let optional_cardinality_subject =
+                                (scrut_opt.clone() && !scrut_is_canonical_optional.clone());
                             let witness_subject =
                                 (is_witness_type_name(crate::v1_std_core::authored_name_at(
                                     source_indices.clone(),
@@ -871,13 +938,12 @@ pub fn lookup_variant_in_type(
                                                         source_indices.clone(),
                                                         scrut_node.clone(),
                                                     );
-                                                let optional_coproduct_subject = ((scrut_name
-                                                    .clone()
-                                                    == "Optional".to_string())
-                                                    && ((variant_name.clone()
-                                                        == "Present".to_string())
-                                                        || (variant_name.clone()
-                                                            == "Absent".to_string())));
+                                                let optional_coproduct_subject =
+                                                    (scrut_is_canonical_optional.clone()
+                                                        && ((variant_name.clone()
+                                                            == "Present".to_string())
+                                                            || (variant_name.clone()
+                                                                == "Absent".to_string())));
                                                 let direct_match = find_variant_child_keyed(
                                                     scrut_node.clone(),
                                                     variant_name.clone(),
@@ -889,7 +955,7 @@ pub fn lookup_variant_in_type(
                                                     && (scrut_node.connective.clone()
                                                         == Connective::Conj))
                                                     && (crate::v1_std_core::qualified_last_segment(
-                                                        scrut_name.clone(),
+                                                        scrut_name,
                                                     )
                                                         == variant_name.clone()));
                                                 let fallback = if record_destructure.clone() {
