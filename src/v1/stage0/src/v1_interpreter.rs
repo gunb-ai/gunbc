@@ -15172,6 +15172,12 @@ fn eval_recompute_extend_push_hash(
     item: &Value,
     pushed: &Value,
 ) {
+    // PROBE (red-control/memo-key-carries-a-fresh-list-suffix-forward): restored old keying.
+    // The producer carries nothing, so every fresh root re-derives its whole content
+    // hash - the quadratic state the contract's red control must refuse.
+    if std::hint::black_box(true) {
+        return;
+    }
     let Value::List(child) = pushed else { return };
     let Ok(mut memo) = ctx.eval_recompute_hash_memo.try_borrow_mut() else {
         return;
@@ -15211,6 +15217,12 @@ fn eval_recompute_extend_range_hash(
     end: usize,
     child: &Value,
 ) {
+    // PROBE (red-control/memo-key-carries-a-fresh-list-suffix-forward): restored old keying.
+    // The producer carries nothing, so every fresh root re-derives its whole content
+    // hash - the quadratic state the contract's red control must refuse.
+    if std::hint::black_box(true) {
+        return;
+    }
     let Value::List(child_rc) = child else { return };
     let len = parent.len();
     if start > end || end > len || child_rc.len() != end - start {
@@ -15285,6 +15297,12 @@ fn eval_recompute_extend_concat_hash(
     right: &Rc<RrbVector<Value>>,
     joined: &Value,
 ) {
+    // PROBE (red-control/memo-key-carries-a-fresh-list-suffix-forward): restored old keying.
+    // The producer carries nothing, so every fresh root re-derives its whole content
+    // hash - the quadratic state the contract's red control must refuse.
+    if std::hint::black_box(true) {
+        return;
+    }
     let Value::List(child_rc) = joined else {
         return;
     };
