@@ -132,6 +132,8 @@ data residency_exclude: List<String> = []
 // a plain substring filter that the mint never validates -- and never a subdirectory pool root.
 data governed_pool_roots: List<String> = ["src/v2"]
 
+data governed_dag_roots: List<String> = ["dag"]
+
 // The named equivalence corpus: the governed src/v2 population minus every subtree except cli and
 // native_lane_fixture, i.e. ten authored files, named by the exclusion that keeps them. This is the
 // corpus the edge digest is certified over on the .dag route; the full authored pair is certified only
@@ -145,6 +147,39 @@ data named_exclude: List<String> = [
   "src/v2/extdeps",
   "src/v2/test",
 ]
+
+// THE PRODUCER'S OWN DISCRIMINATING POPULATION, and that is why it is the subject rather than a
+// convenience pick. These eleven authored files are the population the reference-derived producer's
+// existing claims and its pre-existing instrument (dag/gunbc/instruments/reference_derived_graph.dag)
+// are written over: one provider plus ten consumers, each consumer isolating ONE mention shape --
+// call only, callee only, type only, type imported, type bare local, field bare local, reference
+// only, import only, body value, both. A residency rewrite that preserves the edge projection HERE
+// has preserved it across the shapes the producer exists to distinguish; a rewrite that preserves it
+// over an arbitrary sample of big files has preserved it over nothing in particular. Pool root is the
+// governed tree "dag" (a subdirectory pool root refuses at the mint), and the population is narrowed
+// here by manifest membership, which is stated in the printed subject line so a reader can see what
+// was certified rather than infer it from a root argument.
+data manifest_corpus: List<String> = [
+  "dag/test/fixture/reference_derived_graph/provider.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_reference_only.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_import_only.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_call_only.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_callee_only.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_type_only.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_type_imported.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_type_bare_local.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_field_bare_local.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_body_value.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_both.dag",
+]
+
+fn in_manifest(path: String) -> Bool {
+  fold_list(
+    xs: manifest_corpus,
+    empty: false,
+    cons: fn(found, item) { found || (item == path) }
+  )
+}
 
 data instrument_prefix: String = "[rdpr]"
 
@@ -223,15 +258,30 @@ fn refused(stage: String, diagnostics: NonEmptyDiagnostics) -> Outcome<CorpusInp
 // The producer's own composition, with the ref-minting step on OBSERVED content hashes (see header).
 // The roots arrive as a parameter so the same code measures every grain.
 fn corpus_inputs(roots: List<String>) -> Outcome<CorpusInputs> {
-  corpus_inputs_filtered(roots: roots, exclude: residency_exclude)
+  corpus_inputs_filtered(roots: roots, exclude: residency_exclude, keep: [])
 }
 
-fn corpus_inputs_filtered(roots: List<String>, exclude: List<String>) -> Outcome<CorpusInputs> {
+fn corpus_inputs_filtered(
+  roots: List<String>,
+  exclude: List<String>,
+  keep: List<String>
+) -> Outcome<CorpusInputs> {
   let declared = filter(
     xs: module_declaration_facts_live(pool_roots: roots),
-    predicate: fn(fact) { !reference_derived_path_excluded(path: fact.path, exclude_substrings: exclude) }
+    predicate: fn(fact) {
+      !reference_derived_path_excluded(path: fact.path, exclude_substrings: exclude)
+        && (length(xs: keep) == 0 || in_manifest(path: fact.path))
+    }
   )
   let _roots_line = mark(field: "pool_roots", value: join(roots, ","))
+  let _subject_line = mark(
+    field: "subject",
+    value: if length(xs: keep) > 0 {
+      "manifest:reference_derived_graph_fixture"
+    } else {
+      "root"
+    }
+  )
   let _declared_line = mark(field: "declared_modules", value: to_string(value: length(xs: declared)))
   let _declared_peak = mark_peak(stage: "declared")
   let refs: List<SourceRef> = list_map(
@@ -269,6 +319,20 @@ fn corpus_inputs_filtered(roots: List<String>, exclude: List<String>) -> Outcome
 // What the corpus costs BEFORE any pool exists: read + tokenize + parse + normalize, nothing else.
 // The falsifiable prediction on this node says the residency gap is NOT the parse; this is the line
 // that decides it, measured rather than inferred from a verb belonging to another program.
+fn parse_over_manifest() -> ProcessExit {
+  match corpus_inputs_filtered(roots: governed_dag_roots, exclude: residency_exclude, keep: manifest_corpus) {
+    Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the manifest corpus refused before any pool existed")
+    Accepted { value: inputs, diagnostics: _ } => {
+      let _nodes_line = mark(
+        field: "located_roots_subtree_nodes",
+        value: to_string(value: retained_tree_nodes(items: inputs.items))
+      )
+      let _peak = mark_peak(stage: "parse_only")
+      ExitSuccess
+    }
+  }
+}
+
 fn parse_over(roots: List<String>) -> ProcessExit {
   match corpus_inputs(roots: roots) {
     Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the corpus refused before any pool existed")
@@ -348,11 +412,28 @@ fn index_only(roots: List<String>) -> ProcessExit {
 // Same helpers, same composition order as production's load_reference_derived_pool plus the importer
 // fold of reference_derived_resolution_facts, so what is measured is the subject and not a lookalike.
 fn producer_over_named() -> ProcessExit {
-  producer_over_filtered(roots: governed_pool_roots, exclude: named_exclude)
+  producer_over_filtered(roots: governed_pool_roots, exclude: named_exclude, keep: [])
 }
 
-fn producer_over_filtered(roots: List<String>, exclude: List<String>) -> ProcessExit {
-  match corpus_inputs_filtered(roots: roots, exclude: exclude) {
+// The manifest subject: the producer's own discriminating fixture population (see manifest_corpus).
+fn producer_over_manifest() -> ProcessExit {
+  producer_over_filtered(
+    roots: governed_dag_roots,
+    exclude: residency_exclude,
+    keep: manifest_corpus
+  )
+}
+
+fn producer_over(roots: List<String>) -> ProcessExit {
+  producer_over_filtered(roots: roots, exclude: residency_exclude, keep: [])
+}
+
+fn producer_over_filtered(
+  roots: List<String>,
+  exclude: List<String>,
+  keep: List<String>
+) -> ProcessExit {
+  match corpus_inputs_filtered(roots: roots, exclude: exclude, keep: keep) {
     Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the corpus refused before any pool existed")
     Accepted { value: inputs, diagnostics: _ } => {
       let pool = reference_derived_pool_from_located_roots(items: inputs.items)
@@ -540,4 +621,12 @@ fn producer_full() -> ProcessExit {
 
 fn producer_named() -> ProcessExit {
   producer_over_named()
+}
+
+fn producer_manifest() -> ProcessExit {
+  producer_over_manifest()
+}
+
+fn parse_manifest() -> ProcessExit {
+  parse_over_manifest()
 }
