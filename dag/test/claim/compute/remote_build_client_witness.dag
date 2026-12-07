@@ -36,8 +36,9 @@ import gunbc.compute.remote_build {
   RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
 }
 import gunbc.compute.remote_build_hosts {
-  remote_build_serving_hosts, remote_build_serving_candidate_hosts,
+  remote_build_serving_hosts,
 }
+import gunbc.fleet.fleet_enrollment { fleet_enrollments }
 import gunbc.compute.remote_build {
   RemoteBuildTryHost, remote_build_next_step, HostRouteDoesNotServe, remote_build_host_route_placement,
   remote_build_request_words, remote_build_request_work,
@@ -281,21 +282,19 @@ test fn no_pin_walks_the_whole_roster_in_order() -> Bool {
   walked == roster && count(walked) == count(roster)
 }
 
-// THE RED CONTROL. The refused host is derived as the SET DIFFERENCE of the serving CANDIDATE row
-// (remote_build_serving_candidate_hosts) minus the DISPATCH roster (remote_build_serving_hosts) -- a
-// host that may hold a checkout but the dispatch gate does not admit -- so no name is transcribed
-// (§fail_closed). Pinning it must REFUSE, the refusal must name BOTH the refused pin AND every roster
-// host checked (mapped from the roster), and the walk must contact NOTHING: a candidate-only host is
-// never a silent fall-through to the admitted roster.
-test fn a_candidate_only_pin_refuses_naming_the_pin_and_the_roster() -> Bool {
-  // THE RED CONTROL -- no host name transcribed (§fail_closed forbids comparing live population to a
-  // copied literal). The candidate-only host is the SET DIFFERENCE of the candidate row minus the
-  // DISPATCH roster (a host that may hold a checkout but the dispatch gate does not admit). Pinning it
-  // must refuse, walk NOTHING (never fall through to the whole roster), and the refusal must name BOTH
-  // the refused pin AND every roster host checked -- names mapped FROM the roster, never spelled.
+// THE RED CONTROL. The refused host is derived as the SET DIFFERENCE of the fleet's enrolled hosts
+// (gunbc.fleet.fleet_enrollment fleet_enrollments) minus the DISPATCH roster (remote_build_serving_hosts) -- a
+// real fleet host the dispatch gate does not admit -- so no name is transcribed (§fail_closed). Until
+// 2026-12-06 the source was the serving CANDIDATE row; with srv1 and srv2 off it (gunbc.design_ruling
+// remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06) every candidate is on
+// the roster, so the pin wall's real subject -- a known host off the roster -- is drawn from the fleet instead.
+// Pinning it must REFUSE, the refusal must name BOTH the refused pin AND every roster host checked (mapped
+// from the roster), and the walk must contact NOTHING: an enrolled host off the roster is never a silent
+// fall-through to the admitted roster.
+test fn an_enrolled_host_off_the_roster_pin_refuses_naming_the_pin_and_the_roster() -> Bool {
   let roster = remote_build_serving_hosts() |> map(h => h as String)
-  let candidate_only = remote_build_serving_candidate_hosts()
-    |> map(h => h as String)
+  let candidate_only = fleet_enrollments
+    |> map(e => e.host as String)
     |> filter(h => !any(roster, r => r == h))
   match candidate_only |> first {
     Absent => false
