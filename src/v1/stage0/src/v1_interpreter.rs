@@ -20536,6 +20536,14 @@ fn wait_child_honoring_wall_deadline(
     stderr_policy: bounded_shell_host_drain::StreamCapturePolicy,
     leg_deadline: Option<std::time::Duration>,
 ) -> InterpResult<(Option<bounded_shell_host_drain::ShellCaptureResult>, bool)> {
+    // RED-CONTROL PLANT (roadmap fleet-leg-wall-clock-deadline acceptance evidence; NEVER main).
+    // The sink does NOT honor the per-leg ceiling the caller passed — the PRE-FIX state, where the
+    // only wall bound in this function was the outer whole-receipt budget and a leg that outlived
+    // its kind's ceiling was never killed and never reported `overran`. This is what the row's
+    // red_control (1) discriminates; the green control (2) stays green at the plant, which is what
+    // makes the red specific rather than "the deadline always fires".
+    let _ = leg_deadline;
+    let leg_deadline: Option<std::time::Duration> = None;
     // Neither bound armed: plain bounded capture, never an overrun.
     if leg_deadline.is_none() && ctx.witness_wall_deadline.get().is_none() {
         return bounded_shell_host_drain::capture_child_output(child, stdout_policy, stderr_policy)
