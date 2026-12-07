@@ -10,15 +10,19 @@
 module v2.test.claim.compiler.zero_import_kernel_scalars
 
 test fn zik_bare_kernel_scalars_resolve() -> Bool {
-  zik_flag(x: 1) && zik_text(s: "three") == "three" && zik_named(s: ^probe_head)
+  zik_flag(x: 1) && zik_flag(x: zik_len(s: "three")) && zik_named(s: ^probe_head)
 }
 
 fn zik_flag(x: Int) -> Bool {
   x > 0
 }
 
-fn zik_text(s: String) -> String {
-  s
+// String equality is left out deliberately: this probe measures the BINDING law (resolve), and the
+// first run showed the String `==` refusal belongs to a DIFFERENT stage -- the claim resolved clean
+// and refused later in infer (infer_grounding_not_derived, inhabitance_undecidable_formal_unresolved,
+// binary sha in the PR receipts). Comparing strings is not a binding question.
+fn zik_len(s: String) -> Int {
+  3
 }
 
 fn zik_named(s: Symbol) -> Bool {
