@@ -14,10 +14,15 @@
 //!   (1) the realization mint (`v1.compiler.coercion::type_reference_realization`): a reference
 //!       realizes as a checkpoint primitive only when its resolved declaration is that row's kernel
 //!       home in `std.kernel_spelling`; any other (e.g. corpus) declaration renders as its named type;
-//!   (2) the import-side readers in `v1.compiler.emit_rust` that used to skip a candidate whenever its
-//!       LAST SEGMENT spelled a kernel type (`is_kernel_type(name: <leaf>)`) now ask
-//!       `std.kernel_spelling::kernel_spelling_holds_home(module_path, leaf)`, so a user type named
-//!       `Bool` is imported rather than silently dropped as if it were the kernel.
+//!   (2) the import-side and candidate readers in `v1.compiler.emit_rust` that used to skip a name
+//!       whenever it (or its LAST SEGMENT) spelled a kernel type (`is_kernel_type(name: ...)`) now ask
+//!       that OLD population by identity: the name must still be one of `is_kernel_type`'s kernel
+//!       scalars AND its resolved declaring module must be that name's `std.kernel_spelling` home --
+//!       reached through the re-export chain when the module only re-exports it. So a user type named
+//!       `Bool` is imported rather than silently dropped as if it were the kernel, a re-export of the
+//!       kernel's own `Bool` (std.logic re-exporting std.types Bool) still counts as the builtin, and
+//!       the fifteen-row question `resolved_reference_is_kernel_name` answers is kept out of emission
+//!       decisions that were never asking about Witness, the containers, or the optionals.
 //!
 //! THE DISCRIMINATOR. Three references sit in ONE emitted file so the fix cannot be satisfied by a
 //! blanket "never emit bool": the accepted twins keep emitting `bool`.
@@ -125,5 +130,113 @@ fn red_user_bool_by_full_path_must_not_collapse_to_kernel_primitive() {
     assert!(
         sig.contains("Bool"),
         "RED: `use_shadow` must emit the named user Bool type; got: {sig}"
+    );
+}
+
+// THE v2.std.text String CONTROL (side-chat P2 on 4ce92866998, CONFIRMED). The identity gate was
+// missing at the declaration-side entrance (v1.compiler.coercion declaration_realization) and the
+// env-resolved reference entrance (v1.compiler.emit_rust type_reference_realization_in_env), so with
+// the structural guard deleted, `v2.std.text type String = FreeMonoid<Char>` -- not a String home --
+// emitted `pub type String = std::string::String;` and a full-path reference to it rendered the host
+// carrier. Accepted twin: the bare `String` (the kernel's own) still emits the host carrier.
+
+fn emit_text_pair() -> (String, String) {
+    std::env::set_current_dir(workspace_root()).expect("cwd");
+    let roots = vec![
+        "dag".to_string(),
+        "src/v2".to_string(),
+        "fixtures/kernel_spelling_alias".to_string(),
+    ];
+    let run = compile_entry_emission(
+        &roots,
+        "fixtures/kernel_spelling_alias/fx_text_client.dag",
+        true,
+        RenderTarget::Rust,
+    );
+    let emission = run.emissions.first().unwrap_or_else(|| {
+        panic!(
+            "the text control entry must reach emission; disposition: {}",
+            run.measurement_line("kernel-spelling-text-probe")
+        )
+    });
+    let client = emission
+        .result
+        .files
+        .iter()
+        .find(|f| f.path.contains("fx_text_client"))
+        .unwrap_or_else(|| {
+            panic!(
+                "the text probe client must emit a file; emitted paths: {:?}",
+                emission
+                    .result
+                    .files
+                    .iter()
+                    .map(|f| f.path.clone())
+                    .collect::<Vec<_>>()
+            )
+        })
+        .content
+        .clone();
+    let text_file = emission
+        .result
+        .files
+        .iter()
+        .find(|f| f.path.ends_with("v2_std_text.rs"))
+        .unwrap_or_else(|| {
+            panic!(
+                "v2.std.text must emit a file; emitted paths: {:?}",
+                emission
+                    .result
+                    .files
+                    .iter()
+                    .map(|f| f.path.clone())
+                    .collect::<Vec<_>>()
+            )
+        })
+        .content
+        .clone();
+    (client, text_file)
+}
+
+#[test]
+fn red_v2_std_text_string_declaration_must_not_collapse_to_host_string() {
+    let (_client, text_file) = emit_text_pair();
+    assert!(
+        !text_file.contains("pub type String = std::string::String;"),
+        "RED: v2.std.text String (FreeMonoid<Char>, not a kernel_spelling String home) must NOT \
+         emit the host carrier; emitted text file:\n{text_file}"
+    );
+    assert!(
+        text_file.contains("FreeMonoid"),
+        "RED: v2.std.text String must emit as its named declaration (FreeMonoid); got:\n{text_file}"
+    );
+}
+
+#[test]
+fn red_full_path_text_reference_must_not_collapse_to_host_string() {
+    let (client, _text_file) = emit_text_pair();
+    let sig = signature(&client, "take_text");
+    // The named realization renders v2.std.text.String through its declared structure --
+    // FreeMonoid<Char> expands to its structural carrier (Rc<Vec<i64>>) exactly as the declaration
+    // itself renders. The RED is the HOST carrier: `String` / `std::string::String` at this
+    // signature is the collapse (main's binary emits it there). Requiring the literal text
+    // `FreeMonoid` here would assert a rendering that gunbc does not do (aliases render structurally).
+    assert!(
+        !sig.contains("std::string::String") && !sig.contains(": String)") && !sig.contains("-> String"),
+        "RED: a full-path reference to v2.std.text.String must NOT render the host String carrier; got: {sig}"
+    );
+    assert!(
+        sig.contains("Rc<") || sig.contains("Vec<"),
+        "RED twin-check: the full-path reference must render the named declaration's structural carrier; got: {sig}"
+    );
+}
+
+#[test]
+fn accepted_twin_bare_string_still_emits_host_carrier() {
+    let (client, _text_file) = emit_text_pair();
+    let sig = signature(&client, "use_kernel");
+    assert!(
+        sig.contains("String") && !sig.contains("FreeMonoid"),
+        "accepted twin `use_kernel` (bare kernel String) must still emit the host carrier; got: {sig}"
     );
 }

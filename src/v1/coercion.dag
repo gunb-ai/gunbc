@@ -419,9 +419,24 @@ fn target_has_checkpoint_row(target: RenderTarget, name: String) -> Bool {
 }
 
 // The declaration-site counterpart, for a caller holding the declaration item itself rather than a
-// reference to it.
-fn declaration_realization(item: Node, dag_name: String, target: RenderTarget) -> TypeRealizationDecision {
-  type_realization_decision(target: target, dag_name: dag_name, provenance: declaration_provenance_of(item: item))
+// reference to it. THE SAME IDENTITY GATE AS type_reference_realization, at this entrance (side-chat
+// P2 on 4ce92866998: deleting the structural guard without gating this entrance collapsed
+// v2.std.text `type String = FreeMonoid<Char>` to `pub type String = std::string::String;`).
+// declaring_module is the module the caller KNOWS the declaration belongs to; "" means this entrance
+// carries no module, and then only a stamped item.declaration can supply the identity. With neither,
+// the decision answers as before -- the un-identity'd population stays countable, never silently widened.
+fn declaration_realization(item: Node, dag_name: String, target: RenderTarget, declaring_module: String) -> TypeRealizationDecision {
+  let identity_module =
+    if declaring_module != "" {
+      declaring_module
+    } else {
+      match item.declaration { Present { value: d } => (d.module_path as String)  Absent => "" }
+    }
+  if identity_module != "" && target_has_checkpoint_row(target: target, name: dag_name) && !kernel_spelling_holds_home(module_path: identity_module, decl_name: dag_name) {
+    Unrealized
+  } else {
+    type_realization_decision(target: target, dag_name: dag_name, provenance: declaration_provenance_of(item: item))
+  }
 }
 
 fn realized_checkpoint(decision: TypeRealizationDecision) -> TypeCheckpoint? {

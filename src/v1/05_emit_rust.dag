@@ -46,6 +46,7 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
   ParsedModuleItemKind, ModuleItemTypeDeclaration, ModuleItemFunction, ModuleItemDataValue,
   ModuleItemService, ModuleItemResource, ModuleItemUnrecognized, NotAModuleItem,
   resolved_node_is_kernel_identity_for_name,
+  resolved_reference_is_kernel_name,
   match_pattern_is_irrefutable,
   declaration_provenance_of, type_reference_provenance,
   Node, InferredNode, Resolved, CompilerError, TypeVariable, is_compiler_error,
@@ -164,12 +165,13 @@ import v1.compiler.coercion {
   coerce_primitive_type, is_copy, target_callable, rust_lookup_exact_binding,
   declaration_realizes_natively_on_rust, type_reference_realization, declaration_realization,
   type_realization_decision, realized_checkpoint, realization_host_numeric_spelling,
+  target_has_checkpoint_row,
   realization_is_host_numeric, target_checkpoints,
   rust_variant_value_realization, rust_variant_arm_is_bound_somewhere
 }
 import std.coercion {
   TypeDeclarationProvenance, CorpusDeclared, KernelMinted, DeclarationIdentityAbsent,
-  TypeRealizationDecision
+  TypeRealizationDecision, Unrealized
 }
 import v1.compiler.dag_collect_support { connective_name }
 import v1.compiler.trait_derive_emit {
@@ -1006,9 +1008,25 @@ fn type_reference_provenance_in_env(n: Node, env: TypeEnv, source_indices: Map<S
 }
 
 // The env-consulting mint: same decision, taken from the provenance this module can recover when
-// inference did not resolve the reference.
+// inference did not resolve the reference. THE SAME IDENTITY GATE as coercion's type_reference_realization
+// and declaration_realization entrances (side-chat P2 on 4ce92866998: this is the third identity-bearing
+// entrance; ungated, an env-resolved reference to a non-home kernel-spelled declaration still took the
+// bare-name row). No carried identity keeps the bare-name table answer -- same Absent arm as those gates.
 fn type_reference_realization_in_env(n: Node, dag_name: String, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> TypeRealizationDecision {
-  type_realization_decision(target: Rust, dag_name: dag_name, provenance: type_reference_provenance_in_env(n: n, env: env, source_indices: source_indices))
+  let resolved = match n.inferred {
+    Present { value: Resolved { node: rt } } => rt
+    // CompilerError / TypeVariable / Divergent carry no resolved node: same fallback as Absent.
+    _ => match lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
+  }
+  let identity_ok = match resolved.declaration {
+    Present { value: d } => kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String))
+    Absent => true
+  }
+  if !identity_ok && target_has_checkpoint_row(target: Rust, name: dag_name) {
+    Unrealized
+  } else {
+    type_realization_decision(target: Rust, dag_name: dag_name, provenance: type_reference_provenance_in_env(n: n, env: env, source_indices: source_indices))
+  }
 }
 
 fn rust_render_checkpoint_scalar_bare(n: Node, source_indices: Map<String, NewlineIndex>, shared_types: Set<String>, env: TypeEnv) -> String? {
@@ -2078,10 +2096,26 @@ fn render_rust_decl_type(n: Node, generic_param_names: List<String>, shared_type
 // alias_resolution_collides_with_kernel_spelling). A leaf spelled like a kernel name (a user's
 // `type Bool`, or `other.m.Bool`) is NOT the kernel name; only a reference that resolves to a
 // kernel name's own home declaration (kernel-mint ident_span) is. This is the same read the
-// resolver brand sites use (04_resolve preserve_nominal_brand_on_resolve / expand_nominal_alias_rhs).
+// resolver brand sites use (04_resolve preserve_nominal_brand_on_resolve / expand_nominal_alias_rhs)
+// through the SAME predicate: v1.std.core resolved_reference_is_kernel_name -- mint OR home. The
+// mint-only resolved_node_is_kernel_identity_for_name would answer false for a bare `Bool`, whose
+// declaration is the CORPUS home row std.types::Bool, not a mint: this question is "is this a
+// reference to the kernel's X?", not "was this node minted?".
+// SITE-POPULATION RULE (side-chat P2 audit on 4ce92866998): every caller of this helper replaced an
+// is_kernel_type(leaf) test, whose population was the eight kernel SCALARS by spelling. The identity
+// form must admit exactly that population, re-asked by identity: the name is still one of the eight
+// (is_kernel_type's authority, not a copied list) AND its resolved declaration is that kernel name's
+// std.kernel_spelling home -- or the kernel mint itself, the bare case. It is deliberately NARROWER
+// than resolved_reference_is_kernel_name, which answers the fifteen-row question "is this the kernel's
+// X" for other consumers; admitting a Witness/List/Optional home where the old site only ever saw the
+// eight would be a silent widening of an emission decision.
 fn reference_is_kernel_identity(n: Node, env: TypeEnv, name: String) -> Bool {
-  let resolved = match lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
-  resolved_node_is_kernel_identity_for_name(node: resolved, name: qualified_last_segment(name: name))
+  if !is_kernel_type(name: name) {
+    false
+  } else {
+    let resolved = match lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
+    resolved_reference_is_kernel_name(node: resolved, name: name)
+  }
 }
 
 fn rust_fn_sig_preserves_authored_alias_leaf(n: Node, env: TypeEnv, name: String, decision: TypeRealizationDecision) -> Bool {
@@ -6010,7 +6044,7 @@ fn reference_derived_use_line_plan(items: List<Node>, unlisted_type_names: List<
     let already = concat(already_imported_names, concat(local_type_names, concat(local_decl_names, local_variant_names)))
       |> fold(init: empty_map(), f: (acc, nm) => map_insert(acc, nm, true))
     let rows = candidates |> flat_map(name =>
-      if emit_map_has(m: already, key: name) || candidate_path_is_kernel_home(name: name) {
+      if emit_map_has(m: already, key: name) || candidate_path_is_kernel_home(name: name, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
         []
       } else {
         [ReferenceDerivedCandidateRow {
@@ -6139,17 +6173,62 @@ fn signature_leaves_bound_to_another_declaration(item: Node, env: TypeEnv) -> Li
 // KERNEL IDENTITY OF AN IMPORT CANDIDATE PATH. The reference-derived candidate filter used to skip a
 // name whenever its LAST SEGMENT spelled a kernel type, so a full path to a user declaration named like
 // a kernel (fx.shadow.Bool) was skipped as if it were the kernel, and the named type emitted by the
-// realization mint was left unimported. Kernel-ness is identity, not leaf spelling: for a qualified path
-// ask whether (qualifier, leaf) is a kernel home in std.kernel_spelling; only a bare candidate (no
-// qualifier, and not already imported/local -- those are filtered before this) is the bare kernel.
-fn candidate_path_is_kernel_home(name: String) -> Bool {
+// realization mint was left unimported. Kernel-ness is identity, not leaf spelling. THE KEY IS THE
+// DENOTING DECLARATION, NEVER THE AUTHORED PREFIX: `std.logic.Bool` DENOTES (std.types, Bool), because
+// std.logic itself imports Bool from std.types -- keying the home test on the authored qualifier refused
+// that re-export and emitted `use crate::std_logic::Bool` for a module that declares no Bool (the
+// v2-bootstrap EmittedCompilerBuildFailed on std_pareto, run 47714049604). So: when the prefix OWNS the
+// leaf the home question is asked of that pair; otherwise follow the re-export chain to the declaring
+// module. An unresolvable kernel-spelled path keeps the old skip: the prefix declares no such item, so a
+// use-line from it could only name nothing (fail-closed, gunbc.design_argument::fail_closed). A bare
+// candidate (no qualifier; already-imported/local names are filtered before this) keeps the leaf-name
+// population: bare-name binding is PR 5/6's lane, not this rule's.
+fn kernel_name_reexport_chain_holds_home(name: String, module_name: String, typed_modules: List<TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  match reexport_source_module_name(name: name, import_module: module_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
+    Absent => kernel_spelling_holds_home(module_path: module_name, decl_name: name)
+    Present { value: src } =>
+      if src == module_name {
+        kernel_spelling_holds_home(module_path: module_name, decl_name: name)
+      } else {
+        kernel_name_reexport_chain_holds_home(name: name, module_name: src, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+      }
+  }
+}
+
+fn module_owns_declared_item(leaf: String, module_name: String, registry: Map<String, ItemInfo>) -> Bool {
+  match lookup_item_by_identity(registry: registry, id: DeclaredCallableIdentity { owner_module_path: module_name, decl_name: leaf }) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn candidate_path_is_kernel_home(name: String, registry: Map<String, ItemInfo>, typed_modules: List<TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> Bool {
   if string_contains(s: name, pattern: ".") {
     let leaf = qualified_last_segment(name: name)
     let segments = name |> split(delimiter: ".")
     let qualifier = segments |> take(n: (segments |> count) - 1) |> join(separator: ".")
-    kernel_spelling_holds_home(module_path: qualifier, decl_name: leaf)
+    if !is_kernel_type(name: leaf) {
+      false
+    } else if module_owns_declared_item(leaf: leaf, module_name: qualifier, registry: registry) {
+      kernel_spelling_holds_home(module_path: qualifier, decl_name: leaf)
+    } else {
+      kernel_name_reexport_chain_holds_home(name: leaf, module_name: qualifier, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
+    }
   } else {
     is_kernel_type(name: name)
+  }
+}
+
+// THE IMPORTED-SIDE FORM OF THE SAME RULE: the question is what the imported name DENOTES, so the
+// home test runs on the declaring module reached through re-exports, not on the module the import
+// clause names.
+fn imported_name_denotes_kernel_builtin(name: String, import_module: String, registry: Map<String, ItemInfo>, typed_modules: List<TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> Bool {
+  if !is_kernel_type(name: name) {
+    false
+  } else if module_owns_declared_item(leaf: name, module_name: import_module, registry: registry) {
+    kernel_spelling_holds_home(module_path: import_module, decl_name: name)
+  } else {
+    kernel_name_reexport_chain_holds_home(name: name, module_name: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
   }
 }
 
@@ -6159,7 +6238,7 @@ fn qualified_type_reference_rows(names: List<String>, this_module_name: String, 
       let leaf = qualified_last_segment(name: name)
       let segments = name |> split(delimiter: ".")
       let qualifier = segments |> take(n: (segments |> count) - 1) |> join(separator: ".")
-      if qualifier == this_module_name || kernel_spelling_holds_home(module_path: qualifier, decl_name: leaf) {
+      if qualifier == this_module_name || candidate_path_is_kernel_home(name: name, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
         []
       } else {
         match lookup_item_by_leaf(leaf: leaf, registry: registry, emit_info: emit_info) {
@@ -7649,7 +7728,7 @@ fn emit_specific_import_use_lines(import_module: String, mod_name: String, filte
         import_module_enums |> any(e => e == n)
       } else if imported_name_is_non_emittable_type(name: n, import_module: import_module, typed_modules: typed_modules, registry: registry, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
         false
-      } else if kernel_spelling_holds_home(module_path: import_module, decl_name: n) {
+      } else if imported_name_denotes_kernel_builtin(name: n, import_module: import_module, registry: registry, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
         false
       } else { true }
     )
@@ -8303,7 +8382,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
   match item.module_item_kind {
     ModuleItemTypeDeclaration =>
       if is_type_def_item(item: item) && rust_declaration_realizes_as_native_alias(module_path: module_name, decl_name: item_text) {
-        match rust_declaration_checkpoint_grounding_at(module_path: module_name, decl_name: item_text, decision: declaration_realization(item: item, dag_name: item_text, target: Rust)) {
+        match rust_declaration_checkpoint_grounding_at(module_path: module_name, decl_name: item_text, decision: declaration_realization(item: item, dag_name: item_text, target: Rust, declaring_module: module_name)) {
           Present { value: host } => concat(rust_visibility_prefix(), rust_items().type_alias_keyword, " ", item_text, " = ", host, ";")
           Absent => emit_rust_compile_error_expr(message: concat("declaration '", item_text, "' is bound natively but its binding yields no spelling"))
         }
@@ -8320,7 +8399,7 @@ fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemIn
         } else if is_zero_param_self_referential_opaque_decl(item: item, source_indices: env.source_indices) {
           emit_zero_param_phantom_opaque_struct(item: item, map_key_required: set_contains(emit_info.map_key_required_type_names, type_decl_identity(owner_module: env.module_path, decl_name: item_text)), module_path: env.module_path, source_indices: env.source_indices)
         } else {
-          match rust_declaration_checkpoint_grounding_at(module_path: module_name, decl_name: item_text, decision: declaration_realization(item: item, dag_name: item_text, target: Rust)) {
+          match rust_declaration_checkpoint_grounding_at(module_path: module_name, decl_name: item_text, decision: declaration_realization(item: item, dag_name: item_text, target: Rust, declaring_module: module_name)) {
             Present { value: host } =>
               concat(rust_visibility_prefix(), rust_items().type_alias_keyword, " ", item_text, " = ", host, ";")
             Absent =>
@@ -17561,7 +17640,11 @@ fn rust_operand_realization_of_type(rt: Node, scope: InferScope, fuel: Int) -> O
       provenance: provenance
     } }
     Present { value: d } =>
-      if declaration_realizes_natively_on_rust(declaration: d, spelling_decision: type_realization_decision(target: Rust, dag_name: d.decl_name as String, provenance: provenance)) {
+      // THE SHARED DECISION, CONSUMING THE AVAILABLE IDENTITY (side-chat P2 on 4ce92866998): this
+      // entrance holds the operand's declaration, so the spelling-keyed half of the native-realization
+      // question goes through type_reference_realization's identity gate -- a non-home declaration that
+      // merely borrows a checkpoint name (a user String) is no longer counted host-numeric here.
+      if declaration_realizes_natively_on_rust(declaration: d, spelling_decision: type_reference_realization(n: rt, dag_name: (d.decl_name as String), target: Rust)) {
         HostNumericOperand
       } else {
         match rust_operand_alias_or_refinement_continue(rt: rt, scope: scope, fuel: fuel) {

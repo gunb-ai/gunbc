@@ -356,12 +356,33 @@ pub fn declaration_realization(
     item: Rc<Node>,
     dag_name: String,
     target: RenderTarget,
+    declaring_module: String,
 ) -> Rc<TypeRealizationDecision> {
-    type_realization_decision(
-        target,
-        dag_name,
-        crate::v1_std_core::declaration_provenance_of(item),
-    )
+    {
+        let identity_module = if (declaring_module.clone() != "".to_string()) {
+            declaring_module.clone()
+        } else {
+            match item.declaration.clone() {
+                Some(d) => d.module_path.clone(),
+                std::option::Option::None => "".to_string(),
+            }
+        };
+        if (((identity_module.clone() != "".to_string())
+            && target_has_checkpoint_row(target.clone(), dag_name.clone()))
+            && !crate::std_kernel_spelling::kernel_spelling_holds_home(
+                identity_module.clone(),
+                dag_name.clone(),
+            ))
+        {
+            Rc::new(TypeRealizationDecision::Unrealized)
+        } else {
+            type_realization_decision(
+                target.clone(),
+                dag_name.clone(),
+                crate::v1_std_core::declaration_provenance_of(item.clone()),
+            )
+        }
+    }
 }
 
 pub fn realized_checkpoint(decision: Rc<TypeRealizationDecision>) -> Option<Rc<TypeCheckpoint>> {

@@ -3898,6 +3898,7 @@ pub fn v1_item_alias_hop_type_exprs(
                     item.clone(),
                     dag_name,
                     RenderTarget::Rust,
+                    "".to_string(),
                 ),
             ) {
                 Some(_) => Rc::new(vec![]),

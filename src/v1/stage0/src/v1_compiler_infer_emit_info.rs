@@ -2372,6 +2372,7 @@ pub fn add_emit_item_summary(
                     item.clone(),
                     decl_name.clone(),
                     RenderTarget::Rust,
+                    module_name.clone(),
                 ),
             ) {
                 Some(_) => false,
