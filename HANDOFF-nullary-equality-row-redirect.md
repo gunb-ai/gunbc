@@ -35,8 +35,12 @@ Base: `3e8a88ce05d` (the shared realization-pass foundation, itself on main `6c7
   `a_planned_equality_call_has_its_definition_in_the_emitted_module` (dag/test/claim/self_host_equality_admission_witness.dag:359).
 
 ## THE ONE RED (needs fixing — real, not obsolete)
-`a_planned_equality_call_has_its_definition_in_the_emitted_module` is an EMIT-route check
-(`compile_dag_rust_emit_check`) on `type DeqRouteWrap { n: Node }; fn same(a,b)=a==b`. It asserts the
+`a_planned_equality_call_has_its_definition_in_the_emitted_module` is an EMIT-route check on
+`type DeqRouteWrap { n: Node }; fn same(a,b)=a==b`, written on the row route
+(#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) at
+dag/test/claim/self_host_equality_admission_witness.dag:365; it was a call of the host operation
+`compile_dag_rust_emit_check`, since deleted by emit-check-fixtures-are-compiled-by-the-test-runner.
+It asserts the
 emitted Rust contains BOTH `"equality_derived_deq_route_wrap(a.clone(), b.clone())"` (the call) AND
 `"fn equality_derived_deq_route_wrap("` (the definition). It HELD on main and DID NOT HOLD on head
 (outcome=Fail, eval_steps=7). Hypothesis: after deleting the emitter's `ExprBinOp.derived` read, the
@@ -47,7 +51,9 @@ redirected call target).
 
 ### NEXT COMMANDS to diagnose/fix
 1. Determine WHICH must-contain string is absent (call vs definition) — run the two substrings as
-   separate `compile_dag_rust_emit_check` calls on that one source, or emit the module and grep
+   two separate `row_with_emitted_text` rows on that one source
+   (#gunbc.instruments.multi_module_compile_fixture::row_with_emitted_text) under
+   `gunbc test //test/claim/self_host_equality_admission_witness:<claim>`, or emit the module and grep
    `src/test_claim_deq_route_node_probe.rs` for `fn equality_derived_deq_route_wrap(`.
 2. If the definition is absent: the emitter's dependency/reachability scan must ADD a declaration
    reached by an `ExprCall{call_semantics=SourceDeclarationCall{equality_derived_<T>}}` — i.e. ensure
