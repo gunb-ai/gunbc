@@ -100,6 +100,7 @@ pub mod reach_base_standings;
 pub mod required_ci_measurement;
 pub mod stage0_command;
 pub use claim_execution::*;
+pub mod fixture_row_route;
 pub mod http_ingress_host;
 mod required_floor_runner;
 pub mod rostered_row_join;
@@ -8871,6 +8872,23 @@ pub enum ClaimOutcome {
         operation: String,
         ground: v1_interpreter::EffectRefusalGround,
     },
+    /// THE RUNNER COULD NOT COMPILE THE FIXTURE. The identity is a fixture row
+    /// (`gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow`) and the runner -- which
+    /// is the only thing that compiles it, under
+    /// gunbc.plans.interpreter_back_doors layer 1 -- never got a compile's decision to compare.
+    ///
+    /// IT IS NOT A VERDICT, AND THE DISTINCTION IS THE ITEM'S RED CONTROL. `Pass` and `Fail` are
+    /// observations of what the compile decided; this arm says there is no such observation. A
+    /// fixture the runner cannot compile is reported as a typed refusal and never held: the row
+    /// vocabulary has no arm meaning "could not compile", so an author cannot make an uncompiled
+    /// fixture green, and the route must not do it for them by answering `Fail` -- which an
+    /// expected-red enrollment would AGREES with, turning a broken harness into held evidence.
+    ///
+    /// `cause` is the closed reason the route refused (its `token()` is the line's `cause=`); the
+    /// located text travels in `detail` at the renderer, exactly as the arms above do.
+    FixtureCheckRefused {
+        cause: FixtureCheckRefusal,
+    },
     /// THE HOST UNWOUND. Not a `RuntimeError`: that arm carries an `InterpError` the evaluator
     /// RAISED and this runner CAUGHT, a value held in hand. A panic is the evaluator failing to
     /// produce any value at all, and until this arm existed the runner had nowhere to put it.
@@ -8926,6 +8944,110 @@ pub enum ClaimOutcome {
         code: i32,
         reason: Option<String>,
     },
+}
+
+/// WHY THE RUNNER COULD NOT COMPILE A FIXTURE ROW. A CLOSED set, for the reason every other closed
+/// outcome cause at this seam is closed (see `ClaimOutcome::RuntimeError`'s note on the `WitnessRuntimeCause`
+/// it gained): the route knows which of these happened at the site it happened, and prose built at
+/// the site and re-guessed downstream is one fact in two representations, the second a guess.
+///
+/// Every arm is the RUNNER's failure. None of them is a claim that failed: the claims in this
+/// population fail by their expectation not being met, which is `ClaimOutcome::Fail`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FixtureCheckRefusal {
+    /// THE ROW IS NOT A ROW. A `CompileFixtureRow` whose shape the route cannot read -- a field
+    /// absent, a field of the wrong shape, an arm the route does not realize, or a row with no
+    /// check at all (a claim with no subject). `detail` names the declaration and what is wrong.
+    RowMalformed { decl: String, detail: String },
+    /// THE MANIFEST HAS MORE THAN ONE MODULE. Layer 1 of
+    /// gunbc.plans.interpreter_back_doors compiles single-module fixtures; the row family already
+    /// carries a list because layer 2
+    /// (`diagnostic-census-fixtures-are-compiled-by-the-test-runner`) moves the multi-module
+    /// instruments onto these same rows. Refusing the wider shape by name is what keeps a partial
+    /// compile of a multi-module subject from being reported as a decision about it.
+    ManifestNotSingleModule { module_count: usize },
+    /// THE FIXTURE'S BYTES DO NOT ENTER THE COMPILE AT THE SURFACE'S PATH. The fixture module is
+    /// identified to the render selection by that path (`emit_host::fixture_render_selection`), so
+    /// a row naming another one compiles a module the selection cannot find -- the harness refusing
+    /// where the route can say which path was wrong.
+    EntryPathNotTheFixturePath {
+        entry: String,
+        module_path: String,
+        fixture_path: String,
+    },
+    /// A TREE-FILE FIXTURE'S FILE COULD NOT BE READ. The row kept the path and the runner reads the
+    /// file, so a missing or unreadable file is the runner's failure to obtain the subject, not a
+    /// compile that refused.
+    FixtureFileUnreadable { read_from: String, cause: String },
+    /// THE COMPILE WAS CLEAN AND DID NOT EMIT THE FILE THE EXPECTATION READS. The named path names
+    /// no module of the compiled closure and no crate-level file, so there was nothing to compare;
+    /// answering `false` would let a misspelled path pass as a discriminating red (the reasoning the
+    /// deleted builtin's `FixtureRenderRefusal::ReadPathNotEmitted` arm recorded).
+    ReadPathNotEmitted {
+        read_path: String,
+        emitted: Vec<String>,
+    },
+    /// THE FIXTURE COMPILE'S OWN HARNESS REFUSAL, carried through from
+    /// `cli_run/emit_host.rs`'s `FixtureRenderRefusal` (an unresolvable closure, no fixture module
+    /// in it). Its text is the harness's own, quoted rather than re-derived.
+    CompileRefused { cause: String },
+}
+
+impl FixtureCheckRefusal {
+    /// THE CLOSED TOKEN for this refusal, the `cause=` on the route's line. A stable name per arm,
+    /// never a slice of prose: a classifier keyed on prose reclassifies when the text is reworded.
+    pub fn token(&self) -> &'static str {
+        match self {
+            FixtureCheckRefusal::RowMalformed { .. } => "row_malformed",
+            FixtureCheckRefusal::ManifestNotSingleModule { .. } => "manifest_not_single_module",
+            FixtureCheckRefusal::EntryPathNotTheFixturePath { .. } => {
+                "entry_path_not_the_fixture_path"
+            }
+            FixtureCheckRefusal::FixtureFileUnreadable { .. } => "fixture_file_unreadable",
+            FixtureCheckRefusal::ReadPathNotEmitted { .. } => "read_path_not_emitted",
+            FixtureCheckRefusal::CompileRefused { .. } => "compile_refused",
+        }
+    }
+}
+
+impl std::fmt::Display for FixtureCheckRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FixtureCheckRefusal::RowMalformed { decl, detail } => {
+                write!(f, "fixture row `{decl}` is not a row the route can read: {detail}")
+            }
+            FixtureCheckRefusal::ManifestNotSingleModule { module_count } => write!(
+                f,
+                "the manifest names {module_count} modules and layer 1 of the fixture-row route \
+                 compiles single-module fixtures; the multi-module instruments are layer 2's \
+                 (diagnostic-census-fixtures-are-compiled-by-the-test-runner)"
+            ),
+            FixtureCheckRefusal::EntryPathNotTheFixturePath {
+                entry,
+                module_path,
+                fixture_path,
+            } => write!(
+                f,
+                "the fixture module enters the compile at '{module_path}' and the manifest's entry \
+                 is '{entry}'; the emit-check surface compiles the fixture at '{fixture_path}', \
+                 which is the path the render selection identifies it by"
+            ),
+            FixtureCheckRefusal::FixtureFileUnreadable { read_from, cause } => write!(
+                f,
+                "the tree-file fixture '{read_from}' could not be read: {cause}"
+            ),
+            FixtureCheckRefusal::ReadPathNotEmitted { read_path, emitted } => write!(
+                f,
+                "the compile was clean and emitted {} file(s) ({}); the expected file '{read_path}' \
+                 is not among them",
+                emitted.len(),
+                emitted.join(", ")
+            ),
+            FixtureCheckRefusal::CompileRefused { cause } => {
+                write!(f, "the fixture compile refused: {cause}")
+            }
+        }
+    }
 }
 
 /// Test-only: drop the process-shared index slots so the NEXT compile in this process is COLD.
@@ -12317,6 +12439,11 @@ impl CiWitnessVerdict {
             // enrolled on is the ROUTE-GAP roster, not the expected-red one, and the row above
             // only short-circuits on `ExpectedRedArm::Held`.
             ClaimOutcome::HostEffectRefused { .. } => CiWitnessVerdict::RouteGap,
+            // A ROUTE GAP, NOT A FAILED CLAIM, for the reason `HostEffectRefused` above is one:
+            // the runner never obtained a compile to compare, so there is no verdict about the
+            // subject to report. `Failed` here would let an expected-red enrollment agree with a
+            // broken harness -- which is the red control this item exists to make unreachable.
+            ClaimOutcome::FixtureCheckRefused { .. } => CiWitnessVerdict::RouteGap,
             // ENROLLMENT CANNOT DRESS THESE AS KNOWN-RED EITHER: the short-circuit above fires
             // only on `ExpectedRedArm::Held`, and neither of these reaches that arm.
             ClaimOutcome::Panicked { .. } => CiWitnessVerdict::Panicked,
@@ -13260,6 +13387,16 @@ pub fn run_claim(ctx: &v1_interpreter::InterpContext, function: &str) -> ClaimOu
     match evaluated {
         Ok(v1_interpreter::Value::Bool(true)) => ClaimOutcome::Pass,
         Ok(v1_interpreter::Value::Bool(false)) => ClaimOutcome::Fail,
+        // A FIXTURE ROW IS COMPILED HERE, BY THE RUNNER. The claim is data
+        // (`gunbc.instruments.multi_module_compile_fixture.CompileFixtureRow`); the branch is on
+        // the value the claim already evaluated to, so the row is read once and the compile it
+        // describes runs inside this claim's measured evaluation. Before this route the same
+        // compile happened INSIDE one opaque host call the budget poll could not enter, which is
+        // one of the reasons the row form is cheaper to reason about as well as more honest about
+        // its subject (cli_run/fixture_row_route.rs, cli_run/emit_host.rs's header).
+        Ok(other) if fixture_row_route::is_compile_fixture_row(ctx, &other) => {
+            fixture_row_route::run_fixture_row_claim(ctx, function, &other)
+        }
         Ok(other) => match classify_exit(&other, ctx) {
             ExitClass::Success => ClaimOutcome::Pass,
             // THE REASON SURVIVES THE SEAM. This arm used to read
@@ -13437,6 +13574,11 @@ fn expected_red_arm(outcome: &ClaimOutcome) -> ExpectedRedArm {
         ClaimOutcome::NotBool { .. } => ExpectedRedArm::ObservationUnreadable,
         ClaimOutcome::HostToolUnresolved { .. } => ExpectedRedArm::HostToolUnresolved,
         ClaimOutcome::HostEffectRefused { .. } => ExpectedRedArm::HostEffectRefused,
+        // NOT `Held`, and not a new arm either: an enrollment predicts a failing VERDICT, and this
+        // is the absence of one -- the same class as `ObservationUnreadable`, which is what an
+        // enrolled claim with no readable answer is. A runner that could not compile the fixture
+        // has not agreed with the roster, and must not be able to.
+        ClaimOutcome::FixtureCheckRefused { .. } => ExpectedRedArm::ObservationUnreadable,
         ClaimOutcome::Panicked { .. } | ClaimOutcome::NotAttempted { .. } => {
             ExpectedRedArm::Aborted
         }
@@ -16536,6 +16678,7 @@ pub fn claim_outcome_kind(outcome: &ClaimOutcome) -> &'static str {
         ClaimOutcome::CompletedOverBudget { .. } => "CompletedOverBudget",
         ClaimOutcome::HostToolUnresolved { .. } => "HostToolUnresolved",
         ClaimOutcome::HostEffectRefused { .. } => "HostEffectRefused",
+        ClaimOutcome::FixtureCheckRefused { .. } => "FixtureCheckRefused",
         ClaimOutcome::Panicked { .. } => "Panicked",
         ClaimOutcome::NotAttempted { .. } => "NotAttempted",
         ClaimOutcome::ExitFailure { .. } => "ExitFailure",
@@ -25825,7 +25968,15 @@ fn witness_eval_verdict_from_claim_outcome(
                     .unwrap_or_else(|| "no reason given".to_string()),
             }
         }
-        ClaimOutcome::Panicked { .. } | ClaimOutcome::NotAttempted { .. } => return None,
+        // NO HONEST ARM TO BORROW, for the reason the two below have none. The runner could not
+        // compile the fixture, so there is no compile verdict for the roster join to classify; the
+        // generated `WitnessEvalVerdict` vocabulary has no arm for "the runner declined to compile
+        // this", and borrowing `RuntimeError` would publish a specific claim that is false. Leaving
+        // `None` keeps the join's own `NotEvaluated { reason: "not_observed" }`, whose disposition
+        // is right: an uncompiled fixture is not an expected red that held.
+        ClaimOutcome::Panicked { .. }
+        | ClaimOutcome::NotAttempted { .. }
+        | ClaimOutcome::FixtureCheckRefused { .. } => return None,
     })
 }
 

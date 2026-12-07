@@ -1,5 +1,11 @@
 module test.claim.e0308_mechanical_trio
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // THE MECHANICAL E0308 TRIO IN THE v1 SEED EMITTER, migrated from
 // src/v1/tests/src/e0308_mechanical_trio_test.rs, which is deleted in the same
 // change. Three lowering defects that all surface as E0308 at the Rust
@@ -75,47 +81,25 @@ fn e0308_unit_tail_planted_wrong_source() -> String {
   "module e0308unitwrong\n\nimport std.types { Bool, String }\n\nfn maybe_discard(flag: Bool) -> String? {\n  if flag { Present { value: \"x\" } } else { none }\n}\n"
 }
 
-test fn string_length_call_borrows_string_arg() -> Bool {
-  compile_dag_rust_emit_check(
-    e0308_string_borrow_source(),
-    "src/e0308strlen.rs",
-    ["v1_rt::string_length(&"],
-    ["v1_rt::string_length(s"]
-  )
-}
+test data string_length_call_borrows_string_arg: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(e0308_string_borrow_source())), "src/e0308strlen.rs", ["v1_rt::string_length(&"], ["v1_rt::string_length(s"])
 
-test fn list_slice_emits_usize_range_bounds() -> Bool {
-  compile_dag_rust_emit_check(
-    e0308_list_slice_source(),
-    "src/e0308slice.rs",
-    ["[1 as usize..3 as usize]"],
-    ["[1..3]"]
-  )
-}
+test data list_slice_emits_usize_range_bounds: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(e0308_list_slice_source())), "src/e0308slice.rs", ["[1 as usize..3 as usize]"], ["[1..3]"])
 
-test fn skip_first_emits_iter_skip_next() -> Bool {
-  compile_dag_rust_emit_check(
-    e0308_skip_first_source(),
-    "src/e0308skip.rs",
-    [".iter().cloned().skip(", "as usize).next()"],
-    [".next().cloned()", ".get(1 as usize)"]
-  )
-}
+test data skip_first_emits_iter_skip_next: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(e0308_skip_first_source())), "src/e0308skip.rs", [".iter().cloned().skip(", "as usize).next()"], [".next().cloned()", ".get(1 as usize)"])
 
-test fn unit_return_discards_optional_tail() -> Bool {
-  compile_dag_rust_emit_check(
-    e0308_unit_tail_source(),
-    "src/e0308unit.rs",
-    ["pub fn maybe_discard(flag: bool) -> ()", "Some(\"x\".to_string())"],
-    ["pub fn maybe_discard(flag: bool) -> Option"]
-  )
-}
+test data unit_return_discards_optional_tail: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(e0308_unit_tail_source())), "src/e0308unit.rs", ["pub fn maybe_discard(flag: bool) -> ()", "Some(\"x\".to_string())"], ["pub fn maybe_discard(flag: bool) -> Option"])
 
-test fn red_planted_optional_return_refuses_unit_witness() -> Bool {
-  !compile_dag_rust_emit_check(
-    e0308_unit_tail_planted_wrong_source(),
-    "src/e0308unitwrong.rs",
-    ["pub fn maybe_discard(flag: bool) -> ()", "Some(\"x\".to_string())"],
-    ["pub fn maybe_discard(flag: bool) -> Option"]
-  )
-}
+// THE PLANTED RED, AS A ROW -- an accepted arm, not a refusal. At the head this claim read
+// `!compile_dag_rust_emit_check(planted, "src/e0308unitwrong.rs", [unit signature,
+// optional tail], [widened signature])`, and the file's own note is why a plain inversion will
+// not do: the negated form is also satisfied by a compile that produced hard diagnostics, and
+// by an emitted file that never mentions the subject. The row states what the emitter MUST do
+// to the planted source -- widen the signature for the declared optional return -- and forbids
+// the unit signature the sibling requires of the correct source. Requiring the widened form is
+// what keeps it from passing for the wrong reason.
+test data red_planted_optional_return_refuses_unit_witness: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(e0308_unit_tail_planted_wrong_source())), "src/e0308unitwrong.rs", ["pub fn maybe_discard(flag: bool) -> Option"], ["pub fn maybe_discard(flag: bool) -> ()"])

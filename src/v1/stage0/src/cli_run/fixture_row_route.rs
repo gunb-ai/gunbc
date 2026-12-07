@@ -1,0 +1,676 @@
+//! THE FIXTURE-ROW CLAIM ROUTE (gunbc.plans.interpreter_back_doors, layer 1:
+//! emit-check-fixtures-are-compiled-by-the-test-runner; disposition D2 of
+//! gunbc.design_ruling::interpreter_back_doors_dispositions_2026_12_03).
+//!
+//! WHAT A CLAIM BECAME. A family of claims used to call
+//! `gunbc.compile_diagnostic_census compile_dag_rust_emit_check(source, path, includes, excludes) -> Bool`.
+//! That declaration's body was a self-call the INTERPRETER answered from Rust: its
+//! `free_call.compile_dag_rust_emit_check` arm ran the seed compiler synchronously and returned a
+//! Bool. The `.dag` text therefore named a host function as the claim's subject -- a call the
+//! program could neither see nor refuse -- and the plan's ruling
+//! `gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both` forbids that shape.
+//!
+//! WHAT IT IS NOW. One claim is one `test data <name>: CompileFixtureRow` declaration
+//! (`gunbc.instruments.multi_module_compile_fixture`): the fixture's source, where its bytes enter
+//! the compile, and what the compile is expected to decide -- accepted text, or a set of LOCATED
+//! refusals. Discovery already enrolls a `test`-marked declaration whatever its form, so the row
+//! reaches this route under the same `<module>::<name>` identity the `test fn` carried, and the
+//! comparison above is by claim identity, unchanged.
+//!
+//! WHO COMPILES. THE RUNNER. This module is the only caller of
+//! [`emit_host::compile_fixture_check_readout`]; `.dag` names no compile any more, and the deleted
+//! builtin had an interpreter arm and a generated dispatch entry precisely because the program was
+//! the one asking. The compile runs inside the claim's measured evaluation, so the cost is billed
+//! to the claim that caused it -- which it was not before, when the whole compile sat inside one
+//! opaque host call the budget poll could not see (gunbc.plans.interpreter_back_doors section 2, layer 0's
+//! known cost; the measurement is in `cli_run/emit_host.rs`'s header).
+//!
+//! WHAT A FIXTURE THE RUNNER CANNOT COMPILE IS. A TYPED REFUSAL, and never a held claim:
+//! `ClaimOutcome::FixtureCheckRefused`. A row states only what the compile must decide; there is no
+//! authorable arm meaning "the runner could not compile this", because a fixture nobody compiled
+//! would then read green -- which is exactly the red control of this work item. The arms below are
+//! the runner's own failures: an unsupported manifest shape, an unreadable fixture file, a malformed
+//! row, and the fixture compile's harness refusals.
+
+use super::*;
+use crate::v1_interpreter::{InterpContext, Value};
+
+/// THE ONE ARM NAME THIS ROUTE RECOGNIZES. A `test data` declaration of this coproduct is a
+/// fixture row and the route owns its verdict; any other value is left to the ordinary
+/// claim path untouched. The check is on the evaluated value's OWN type name, so a claim that
+/// returns such a row from a function is routed the same way as a data declaration of it: the row
+/// is the subject either way.
+const COMPILE_FIXTURE_ROW_TYPE: &str = "CompileFixtureRow";
+
+/// Whether this evaluated claim value is a runner-compiled fixture row.
+pub(crate) fn is_compile_fixture_row(ctx: &InterpContext, value: &Value) -> bool {
+    match value {
+        Value::Record { type_name, .. } => ctx.sym_eq(*type_name, COMPILE_FIXTURE_ROW_TYPE),
+        _ => false,
+    }
+}
+
+/// A parsed row. Kept local and closed: every field the comparison reads is here, and a field that
+/// is not here is not read (a decoy field on the `.dag` row would otherwise look like a fact).
+struct ParsedModule {
+    /// Where the module's bytes enter the compile.
+    path: String,
+    /// Where they come from.
+    body: ParsedBody,
+}
+
+enum ParsedBody {
+    Inline(String),
+    /// A tree file, relative to the workspace root; the runner reads it, so the file stays the
+    /// authority and the row keeps only the path.
+    TreeFile(String),
+}
+
+enum ParsedExpectation {
+    /// Zero blocking diagnostics, and the named emitted file carries every `includes` and none of
+    /// `excludes`.
+    Text {
+        emitted_file: String,
+        includes: Vec<String>,
+        excludes: Vec<String>,
+    },
+    /// The compile's blocking diagnostic set is EXACTLY these `(class, subject)` pairs, over the
+    /// compile that renders `rendered_path`.
+    Refusal {
+        rendered_path: String,
+        rows: Vec<(String, String)>,
+    },
+    /// The compile must be refused and the row names no diagnostic -- the shape
+    /// `!compile_dag_rust_emit_check(source, path, [], [])` had, which could only answer "was it
+    /// refused". Not a wildcard: a clean compile is a DID-NOT-HOLD here. `rendered_path` is the
+    /// path the deleted builtin passed into the compile, which decides what the compile renders and
+    /// therefore which diagnostics it raises; dropping it is a different compile.
+    UnnamedRefusal { rendered_path: String },
+}
+
+struct ParsedCheck {
+    modules: Vec<ParsedModule>,
+    entry: String,
+    expectation: ParsedExpectation,
+}
+
+fn str_field(
+    ctx: &InterpContext,
+    fields: &[(crate::v1_interpreter::Symbol, Value)],
+    name: &str,
+) -> Result<String, String> {
+    match ctx.field(fields, name) {
+        Some(Value::Str(s)) => Ok(s.to_string()),
+        Some(other) => Err(format!(
+            "field `{name}` is `{}`, expected String",
+            ctx.format_value(other)
+        )),
+        None => Err(format!("field `{name}` is absent")),
+    }
+}
+
+fn str_list_field(
+    ctx: &InterpContext,
+    fields: &[(crate::v1_interpreter::Symbol, Value)],
+    name: &str,
+) -> Result<Vec<String>, String> {
+    match ctx.field(fields, name) {
+        Some(Value::List(items)) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items.iter() {
+                match item {
+                    Value::Str(s) => out.push(s.to_string()),
+                    other => {
+                        return Err(format!(
+                            "list field `{name}` carries `{}`, expected String",
+                            ctx.format_value(other)
+                        ))
+                    }
+                }
+            }
+            Ok(out)
+        }
+        Some(other) => Err(format!(
+            "field `{name}` is `{}`, expected List<String>",
+            ctx.format_value(other)
+        )),
+        None => Err(format!("field `{name}` is absent")),
+    }
+}
+
+fn record_fields<'a>(
+    ctx: &InterpContext,
+    value: &'a Value,
+    expected_type: &str,
+) -> Result<&'a [(crate::v1_interpreter::Symbol, Value)], String> {
+    match value {
+        Value::Record { type_name, fields } if ctx.sym_eq(*type_name, expected_type) => {
+            Ok(fields.as_slice())
+        }
+        other => Err(format!(
+            "expected a `{expected_type}` record, got `{}`",
+            ctx.format_value(other)
+        )),
+    }
+}
+
+fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, String> {
+    let fields = record_fields(ctx, value, COMPILE_FIXTURE_ROW_TYPE)?;
+    let checks = match ctx.field(fields, "checks") {
+        Some(Value::List(items)) => items.clone(),
+        Some(other) => {
+            return Err(format!(
+                "`checks` is `{}`, expected List<CompileFixtureCheck>",
+                ctx.format_value(other)
+            ))
+        }
+        None => return Err("`checks` is absent".to_string()),
+    };
+    let mut parsed = Vec::with_capacity(checks.len());
+    for check in checks.iter() {
+        let check_fields = record_fields(ctx, check, "CompileFixtureCheck")?;
+        let fixture = ctx
+            .field(check_fields, "fixture")
+            .ok_or_else(|| "`fixture` is absent".to_string())?;
+        let fixture_fields = record_fields(ctx, fixture, "RunnerFixtureManifest")?;
+        let entry = str_field(ctx, fixture_fields, "entry")?;
+        let modules_value = ctx
+            .field(fixture_fields, "modules")
+            .ok_or_else(|| "`modules` is absent".to_string())?;
+        let modules_list = match modules_value {
+            Value::List(items) => items.clone(),
+            other => {
+                return Err(format!(
+                    "`modules` is `{}`, expected List<RunnerFixtureModule>",
+                    ctx.format_value(other)
+                ))
+            }
+        };
+        let mut modules = Vec::with_capacity(modules_list.len());
+        for module in modules_list.iter() {
+            let module_fields = record_fields(ctx, module, "RunnerFixtureModule")?;
+            let path = str_field(ctx, module_fields, "path")?;
+            let body = ctx
+                .field(module_fields, "body")
+                .ok_or_else(|| "`body` is absent".to_string())?;
+            let parsed_body = match body {
+                Value::Variant {
+                    variant_name,
+                    fields: body_fields,
+                    ..
+                } => match ctx.resolve(*variant_name).as_str() {
+                    "InlineFixtureContent" => {
+                        ParsedBody::Inline(str_field(ctx, body_fields, "content")?)
+                    }
+                    "TreeFileFixtureContent" => {
+                        ParsedBody::TreeFile(str_field(ctx, body_fields, "read_from")?)
+                    }
+                    other => {
+                        return Err(format!(
+                            "`RunnerFixtureBody` variant `{other}` is not one the runner realizes"
+                        ))
+                    }
+                },
+                other => {
+                    return Err(format!(
+                        "`body` is `{}`, expected a RunnerFixtureBody",
+                        ctx.format_value(other)
+                    ))
+                }
+            };
+            modules.push(ParsedModule {
+                path,
+                body: parsed_body,
+            });
+        }
+        let expectation_value = ctx
+            .field(check_fields, "expectation")
+            .ok_or_else(|| "`expectation` is absent".to_string())?;
+        let expectation = match expectation_value {
+            Value::Variant {
+                variant_name,
+                fields: expectation_fields,
+                ..
+            } => match ctx.resolve(*variant_name).as_str() {
+                "EmittedTextExpected" => ParsedExpectation::Text {
+                    emitted_file: str_field(ctx, expectation_fields, "emitted_file")?,
+                    includes: str_list_field(ctx, expectation_fields, "includes")?,
+                    excludes: str_list_field(ctx, expectation_fields, "excludes")?,
+                },
+                "RefusalExpected" => {
+                    let rendered_path = str_field(ctx, expectation_fields, "rendered_path")?;
+                    let rows_value = ctx
+                        .field(expectation_fields, "diagnostics")
+                        .ok_or_else(|| "`diagnostics` is absent".to_string())?;
+                    let rows_list = match rows_value {
+                        Value::List(items) => items.clone(),
+                        other => {
+                            return Err(format!(
+                                "`diagnostics` is `{}`, expected List<ExpectedBlockingDiagnostic>",
+                                ctx.format_value(other)
+                            ))
+                        }
+                    };
+                    let mut rows = Vec::with_capacity(rows_list.len());
+                    for row in rows_list.iter() {
+                        let row_fields = record_fields(ctx, row, "ExpectedBlockingDiagnostic")?;
+                        rows.push((
+                            str_field(ctx, row_fields, "diagnostic_class")?,
+                            str_field(ctx, row_fields, "subject_name")?,
+                        ));
+                    }
+                    ParsedExpectation::Refusal {
+                        rendered_path,
+                        rows,
+                    }
+                }
+                "UnnamedRefusalExpected" => ParsedExpectation::UnnamedRefusal {
+                    rendered_path: str_field(ctx, expectation_fields, "rendered_path")?,
+                },
+                other => {
+                    return Err(format!(
+                        "`CompileExpectation` variant `{other}` is not one the runner realizes"
+                    ))
+                }
+            },
+            other => {
+                return Err(format!(
+                    "`expectation` is `{}`, expected a CompileExpectation",
+                    ctx.format_value(other)
+                ))
+            }
+        };
+        parsed.push(ParsedCheck {
+            modules,
+            entry,
+            expectation,
+        });
+    }
+    Ok(parsed)
+}
+
+/// THE VERDICT FOR ONE FIXTURE-ROW CLAIM. Every check must hold; the first failure names itself, so
+/// a claim with several checks says which one did not hold rather than only that one did not.
+///
+/// A refusal is located in the reason the way the claim route's schema asks for: the arm says which
+/// class of thing stopped the runner, the detail says where.
+pub(crate) fn run_fixture_row_claim(
+    ctx: &InterpContext,
+    function: &str,
+    value: &Value,
+) -> ClaimOutcome {
+    let checks = match parse_row(ctx, value) {
+        Ok(checks) => checks,
+        Err(cause) => {
+            return ClaimOutcome::FixtureCheckRefused {
+                cause: FixtureCheckRefusal::RowMalformed {
+                    decl: function.to_string(),
+                    detail: cause,
+                },
+            }
+        }
+    };
+    if checks.is_empty() {
+        // A row with no check is a claim with no subject. Reporting it as held would be the
+        // vacuous green this corpus has already been burned by; reporting it as refused says the
+        // row is empty, which is what is wrong with it.
+        return ClaimOutcome::FixtureCheckRefused {
+            cause: FixtureCheckRefusal::RowMalformed {
+                decl: function.to_string(),
+                detail: "the row declares no check".to_string(),
+            },
+        };
+    }
+    for (index, check) in checks.iter().enumerate() {
+        match run_check(check) {
+            CheckVerdict::Held => {}
+            CheckVerdict::DidNotHold { detail } => {
+                // THE MISMATCH, PRINTED. A DID-NOT-HOLD line at this seam carries no payload --
+                // `ClaimOutcome::Fail` is a Bool's verdict and the route's schema puts free text in
+                // `detail`, which it has no arm for -- so the one fact that makes a fixture row
+                // debuggable (WHAT the compile decided against what the row stated) is printed on
+                // its own line beside the claim identity, the way `[floor-shared-fill]` prints the
+                // cost a fold cannot carry. This is also where an author reads the observed blocking
+                // set to write a refusal expectation from, rather than guessing a diagnostic class.
+                eprintln!(
+                    "[fixture-row] claim={function} check={index} verdict=did-not-hold {detail}"
+                );
+                return ClaimOutcome::Fail;
+            }
+            CheckVerdict::Refused(cause) => {
+                eprintln!(
+                    "[fixture-row] claim={function} check={index} verdict=refused cause={} {}",
+                    cause.token(),
+                    cause
+                );
+                return ClaimOutcome::FixtureCheckRefused { cause };
+            }
+        }
+    }
+    ClaimOutcome::Pass
+}
+
+/// WHAT ONE CHECK DECIDED. Three states, because the two ways a check does not hold are different
+/// facts with different remedies: `DidNotHold` is the compile answering and the row being wrong
+/// about it (fix the row, or the emitter); `Refused` is the runner having no answer at all (fix the
+/// harness, the fixture file, or the row's shape).
+enum CheckVerdict {
+    Held,
+    DidNotHold { detail: String },
+    Refused(FixtureCheckRefusal),
+}
+
+/// ONE CHECK: read the fixture's bytes, compile, compare. `Ok(false)` is a claim that reached its
+/// subject and did not hold; `Err` is the runner's own refusal, which is never a verdict about the
+/// subject.
+fn run_check(check: &ParsedCheck) -> CheckVerdict {
+    // LAYER 1 IS SINGLE-MODULE. A multi-module manifest is layer 2's subject
+    // (diagnostic-census-fixtures-are-compiled-by-the-test-runner); the row family already carries
+    // the list, so the shape is authored-ready, and here the runner says plainly what it cannot do
+    // rather than compiling a prefix of it.
+    if check.modules.len() != 1 {
+        return CheckVerdict::Refused(FixtureCheckRefusal::ManifestNotSingleModule {
+            module_count: check.modules.len(),
+        });
+    }
+    let module = &check.modules[0];
+    if module.path != FIXTURE_SOURCE_PATH || check.entry != FIXTURE_SOURCE_PATH {
+        // The fixture module is identified to the render selection by the path its bytes entered
+        // at (`emit_host::fixture_render_selection`), and the layer-1 surface has exactly one such
+        // path. A row naming another one would compile a module the selection then cannot find,
+        // which is the harness refusing -- so the route refuses it by name instead.
+        return CheckVerdict::Refused(FixtureCheckRefusal::EntryPathNotTheFixturePath {
+            entry: check.entry.clone(),
+            module_path: module.path.clone(),
+            fixture_path: FIXTURE_SOURCE_PATH.to_string(),
+        });
+    }
+    let source = match &module.body {
+        ParsedBody::Inline(content) => content.clone(),
+        ParsedBody::TreeFile(read_from) => {
+            let path = process_workspace_root().join(read_from);
+            match std::fs::read_to_string(&path) {
+                Ok(content) => content,
+                Err(cause) => {
+                    return CheckVerdict::Refused(FixtureCheckRefusal::FixtureFileUnreadable {
+                        read_from: read_from.clone(),
+                        cause: cause.to_string(),
+                    })
+                }
+            }
+        }
+    };
+    // EVERY expectation names the path the fixture is compiled to render, because the deleted
+    // builtin passed its `file_path` into the compile itself: `compile_fixture_rendering_only_what_
+    // is_read` renders only what is read, so the path is part of WHICH COMPILE ran, not only of
+    // what gets read back out of it. Dropping it on the refused arms changed verdicts (see the
+    // `CompileExpectation` note in gunbc.instruments.multi_module_compile_fixture).
+    let read_path = match &check.expectation {
+        ParsedExpectation::Text { emitted_file, .. } => Some(emitted_file.as_str()),
+        ParsedExpectation::Refusal { rendered_path, .. }
+        | ParsedExpectation::UnnamedRefusal { rendered_path } => Some(rendered_path.as_str()),
+    };
+    let readout = match compile_fixture_check_readout(&source, FIXTURE_SOURCE_PATH, read_path) {
+        Ok(readout) => readout,
+        Err(refusal) => {
+            return CheckVerdict::Refused(FixtureCheckRefusal::CompileRefused {
+                cause: refusal.to_string(),
+            })
+        }
+    };
+    match (&check.expectation, readout) {
+        (
+            ParsedExpectation::Text {
+                emitted_file,
+                includes,
+                excludes,
+            },
+            FixtureCheckReadout::Compiled { files },
+        ) => {
+            let Some((_, content)) = files.iter().find(|(path, _)| path == emitted_file) else {
+                // A CLEAN COMPILE THAT DID NOT EMIT THE READ PATH is the harness's, not the
+                // subject's: the path named no module of the closure. Answering `false` here would
+                // let a misspelled path pass as a discriminating red (the same reasoning the
+                // deleted builtin's `ReadPathNotEmitted` arm recorded).
+                return CheckVerdict::Refused(FixtureCheckRefusal::ReadPathNotEmitted {
+                    read_path: emitted_file.clone(),
+                    emitted: files.iter().map(|(path, _)| path.clone()).collect(),
+                });
+            };
+            if emitted_text_matches(content, includes, excludes) {
+                CheckVerdict::Held
+            } else {
+                let missing: Vec<&String> = includes
+                    .iter()
+                    .filter(|needle| !content.contains(needle.as_str()))
+                    .collect();
+                let present: Vec<&String> = excludes
+                    .iter()
+                    .filter(|needle| content.contains(needle.as_str()))
+                    .collect();
+                CheckVerdict::DidNotHold {
+                    detail: format!(
+                        "arm=emitted_text emitted_file={emitted_file} missing_include={missing:?} \
+                         present_exclude={present:?}"
+                    ),
+                }
+            }
+        }
+        (ParsedExpectation::Refusal { rows, .. }, FixtureCheckReadout::Refused { rows: observed }) => {
+            let observed: Vec<(String, String)> = observed
+                .iter()
+                .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone()))
+                .collect();
+            if blocking_sets_match(rows, &observed) {
+                CheckVerdict::Held
+            } else {
+                CheckVerdict::DidNotHold {
+                    detail: format!(
+                        "arm=refusal expected={:?} observed={:?}",
+                        rows, observed
+                    ),
+                }
+            }
+        }
+        // The compile decided the opposite of what the row states: a refusal that did not fire, or
+        // text expected from a compile that refused. Both are observations, and both did not hold.
+        (ParsedExpectation::Text { emitted_file, .. }, FixtureCheckReadout::Refused { rows }) => {
+            CheckVerdict::DidNotHold {
+                detail: format!(
+                    "arm=emitted_text expected=accepted refused={rows:?} emitted_file={emitted_file}"
+                ),
+            }
+        }
+        (ParsedExpectation::UnnamedRefusal { .. }, FixtureCheckReadout::Refused { .. }) => {
+            // The row asserted only that the compile is refused, and it was. Which rows refused it
+            // is on the did-not-hold line of the check that asked for a name.
+            CheckVerdict::Held
+        }
+        (ParsedExpectation::UnnamedRefusal { .. }, FixtureCheckReadout::Compiled { files }) => {
+            CheckVerdict::DidNotHold {
+                detail: format!(
+                    "arm=unnamed_refusal expected=refused observed=clean_compile emitted={} file(s)",
+                    files.len()
+                ),
+            }
+        }
+        (ParsedExpectation::Refusal { rows, .. }, FixtureCheckReadout::Compiled { files }) => {
+            CheckVerdict::DidNotHold {
+                detail: format!(
+                    "arm=refusal expected=refused observed=clean_compile emitted={} file(s) \
+                     expected_blocking={rows:?}",
+                    files.len()
+                ),
+            }
+        }
+    }
+}
+
+/// SET EQUALITY, NOT MEMBERSHIP: an extra blocking row is the fixture refusing for a reason its
+/// author did not state, and a missing one is the wall not firing. Both are DID-NOT-HOLD, which is
+/// the red control of this work item -- a refusal that "fires a different refusal" must not read
+/// held, and membership would read held for it. Repeats of one pair are one fact: the host's
+/// histogram key groups a diagnostic class occurring several times on one subject under a row per
+/// occurrence, and the author states WHICH refusals fired, not how many times.
+fn blocking_sets_match(expected: &[(String, String)], observed: &[(String, String)]) -> bool {
+    let normalized = |rows: &[(String, String)]| {
+        let mut rows: Vec<(String, String)> = rows.to_vec();
+        rows.sort();
+        rows.dedup();
+        rows
+    };
+    normalized(expected) == normalized(observed)
+}
+
+fn emitted_text_matches(content: &str, includes: &[String], excludes: &[String]) -> bool {
+    includes
+        .iter()
+        .all(|needle| content.contains(needle.as_str()))
+        && excludes
+            .iter()
+            .all(|needle| !content.contains(needle.as_str()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pair(class: &str, subject: &str) -> (String, String) {
+        (class.to_string(), subject.to_string())
+    }
+
+    /// THE RED CONTROL OF THE REFUSAL ARM, MEASURED ON THE COMPARISON ITSELF. A fixture whose
+    /// expected refusal does not fire, or fires a DIFFERENT refusal, must not read held -- and the
+    /// state that makes that authorable is membership ("is my expected row among them?"), which
+    /// reads held for both. So the comparison is set equality, and these four cases are the whole
+    /// partition it has to get right: agreement, the wall absent, the wall replaced, the wall plus a
+    /// stranger.
+    #[test]
+    fn a_refusal_expectation_holds_only_on_the_exact_blocking_set() {
+        let expected = vec![pair("MethodNotFound", "probe")];
+        // Agreement.
+        assert!(blocking_sets_match(&expected, &expected));
+        // A repeat of one located refusal is the same fact stated twice.
+        assert!(blocking_sets_match(
+            &expected,
+            &[
+                pair("MethodNotFound", "probe"),
+                pair("MethodNotFound", "probe")
+            ]
+        ));
+        // THE WALL DID NOT FIRE: a clean compile is not a refusal, and here the caller has already
+        // separated that arm (it never reaches this function with an empty observed set from a
+        // Compiled readout), but an empty blocking population must not match a stated refusal.
+        assert!(!blocking_sets_match(&expected, &[]));
+        // THE WALL FIRED FOR A DIFFERENT REASON -- the class moved.
+        assert!(!blocking_sets_match(
+            &expected,
+            &[pair("FieldNotFound", "probe")]
+        ));
+        // ...or the subject moved, which the old Bool could not tell apart from agreement.
+        assert!(!blocking_sets_match(
+            &expected,
+            &[pair("MethodNotFound", "other")]
+        ));
+        // THE WALL FIRED ALONGSIDE A STRANGER: a closure that started refusing is a change in what
+        // the fixture proves, not noise to ignore.
+        assert!(!blocking_sets_match(
+            &expected,
+            &[
+                pair("MethodNotFound", "probe"),
+                pair("UnresolvedType", "std.gone")
+            ]
+        ));
+    }
+
+    /// WHY `UnnamedRefusalExpected` IS AN ARM AND NOT `RefusalExpected { diagnostics: [] }`. The
+    /// located arm compares SETS, so an expected set of zero rows matches nothing a refused compile
+    /// can report -- it is unsatisfiable, and a claim that meant "this compile is refused" would sit
+    /// red forever. The unnamed arm is the one that means it, and a clean compile goes red on it
+    /// (the `arm=unnamed_refusal` line of `run_check`). This test pins the unsatisfiability, because
+    /// replacing the arm with an empty located list is otherwise a silent one-line edit.
+    #[test]
+    fn a_located_refusal_expectation_with_no_rows_can_never_hold() {
+        assert!(!blocking_sets_match(
+            &[],
+            &[pair("DeclaredTypeNotInhabited", "probe")]
+        ));
+        assert!(!blocking_sets_match(
+            &[],
+            &[pair("UnresolvedType", "std.gone")]
+        ));
+        // And the only set the empty expectation matches is a compile that reported no blocking row
+        // at all -- which the caller routes to `Compiled`, never here.
+        assert!(blocking_sets_match(&[], &[]));
+    }
+
+    /// THE POSITIVE AND NEGATIVE TEXT ARMS, including the pair that the deleted builtin's single
+    /// `Bool` conflated with both: an assertion set that is empty on both sides is satisfied by ANY
+    /// emitted text, so an accepted row with nothing to say reads held. That is the row author's
+    /// choice on an accepted arm (the compile already had to be clean to reach here), and these
+    /// lines record it rather than pretend the instrument catches it.
+    #[test]
+    fn an_emitted_text_expectation_reads_includes_and_excludes_over_the_one_file() {
+        let content = "fn probe() { v1_rt::string_length(&s) }";
+        let includes =
+            |needles: &[&str]| -> Vec<String> { needles.iter().map(|s| s.to_string()).collect() };
+        assert!(emitted_text_matches(
+            content,
+            &includes(&["v1_rt::string_length(&"]),
+            &includes(&["v2_std_algebra::length("])
+        ));
+        // The include missing: did not hold.
+        assert!(!emitted_text_matches(
+            content,
+            &includes(&["v2_std_algebra::length("]),
+            &[]
+        ));
+        // The exclude present: did not hold, even with everything else true -- this is the arm that
+        // makes an emission regression visible rather than a compile that merely still runs.
+        assert!(!emitted_text_matches(
+            content,
+            &includes(&["fn probe"]),
+            &includes(&["string_length"])
+        ));
+    }
+
+    /// A FIXTURE THE RUNNER CANNOT COMPILE IS THE RUNNER'S REFUSAL, NOT A VERDICT ABOUT THE
+    /// SUBJECT. The distinction the red control turns on: `Pass` and `Fail` are both observations of
+    /// the compile's decision, and every arm below is the runner saying it never got one. Folding a
+    /// refusal into either -- `Fail` most of all, since an expected-red enrollment AGREES with a
+    /// `Fail` -- is what would let a fixture nobody compiled read as evidence.
+    #[test]
+    fn a_runner_refusal_is_never_reported_as_a_verdict() {
+        for cause in [
+            FixtureCheckRefusal::RowMalformed {
+                decl: "a_claim".to_string(),
+                detail: "the row declares no check".to_string(),
+            },
+            FixtureCheckRefusal::ManifestNotSingleModule { module_count: 2 },
+            FixtureCheckRefusal::EntryPathNotTheFixturePath {
+                entry: "src/elsewhere.dag".to_string(),
+                module_path: "src/elsewhere.dag".to_string(),
+                fixture_path: FIXTURE_SOURCE_PATH.to_string(),
+            },
+            FixtureCheckRefusal::FixtureFileUnreadable {
+                read_from: "fixtures/absent.dag".to_string(),
+                cause: "No such file or directory".to_string(),
+            },
+            FixtureCheckRefusal::ReadPathNotEmitted {
+                read_path: "src/typo.rs".to_string(),
+                emitted: vec!["src/real.rs".to_string()],
+            },
+            FixtureCheckRefusal::CompileRefused {
+                cause: "fixture closure refused by the closure authority: unreadable".to_string(),
+            },
+        ] {
+            let outcome = ClaimOutcome::FixtureCheckRefused { cause };
+            assert!(
+                !matches!(outcome, ClaimOutcome::Pass | ClaimOutcome::Fail),
+                "a runner refusal must not carry a verdict about the subject"
+            );
+            // And it reads as the route's own kind, which the fold reports as UNOBSERVED.
+            assert_eq!(claim_outcome_kind(&outcome), "FixtureCheckRefused");
+        }
+    }
+}
