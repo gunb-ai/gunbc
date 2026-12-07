@@ -230,10 +230,13 @@ test fn mutant_import_list_makes_import_only_property_red() -> Bool {
   ) != 0
 }
 
-// CONTEXT-REUSE CONTROL: two importers that share one provider resolve over the ONE pre-warmed
-// shared closure built at pool construction (reference_derived_resolution_context prepares it via the
-// resolver's own closure_declarations_demand, which short-circuits on a Present closure). Both edge
-// projections come out correct in a single fold -- the closure is produced once, not once per importer.
+// FUNCTIONAL CONTROL for context reuse (not a counter): two importers that share one provider each get
+// the correct edge projection when folded against the ONE pool context (reference_derived_pool_from_located_roots
+// builds the pool -- and its shared ResolutionContext -- once over the whole support population). This fn
+// asserts only that BOTH projections are correct; it does not count closure constructions. The "closure
+// produced once per pool, not once per importer" property rests on the inspected call path, not on this
+// check: reference_derived_resolution_context runs once at pool construction and calls the resolver's own
+// closure_declarations_demand, which short-circuits on a Present closure, so resolve_in_context reuses it.
 test fn two_importers_share_one_provider_over_the_shared_closure() -> Bool {
   let edges = rd_production_edges()
   rd_edge_count(edges: edges, path: rd_reference_only_path, target_module: rd_provider_module) == 1

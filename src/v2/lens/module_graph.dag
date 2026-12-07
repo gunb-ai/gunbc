@@ -742,6 +742,21 @@ fn emit_reference_edges_for_importer(
   }
 }
 
+// The consumer seam for the whole-support-population / single-importer split (manager msg_a4950ed1,
+// item 3): build the ONE pool over the complete support population (which must INCLUDE std.types so the
+// folded importer's std.types references resolve under NamespaceOnlyY), then fold ONLY the named importer
+// through emit_reference_edges_for_importer. The support population is never folded as importers -- folding
+// std.types itself would refuse on its own std.optional/std.algebra references and poison the fold.
+fn reference_derived_edges_for_importer_over_population(
+  population: List<LocatedModuleRoot>,
+  importer_path: String
+) -> Outcome<ReferenceDerivedEdgeFold> {
+  emit_reference_edges_for_importer(
+    fact: ModuleDeclarationFact { module: "", path: importer_path },
+    pool: reference_derived_pool_from_located_roots(items: population)
+  )
+}
+
 fn append_outcome_edge_folds(
   acc: Outcome<ReferenceDerivedEdgeFold>,
   more: Outcome<ReferenceDerivedEdgeFold>

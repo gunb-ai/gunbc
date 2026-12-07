@@ -62,6 +62,11 @@ data consumer_field_bare_local_path: String = "dag/test/fixture/reference_derive
 
 data consumer_body_value_path: String = "dag/test/fixture/reference_derived_graph/consumer_body_value.dag"
 
+// Part of the SUPPORT population (never folded as an importer): provider and several consumers import
+// std.types, so the pool the importers resolve against must carry std.types or their `Int` references
+// refuse under NamespaceOnlyY (manager msg_a4950ed1, item 3).
+data std_types_path: String = "dag/std/types.dag"
+
 data provider_module: String = "test.fixture.reference_derived_graph.provider"
 
 type Xl4WarmIngest {
@@ -101,7 +106,10 @@ fn fixture_ingest() -> SourceRootIngest {
                       head: fixture_read(path: consumer_field_bare_local_path, unit: ^field_bare_local_unit),
                       tail: Cons {
                         head: fixture_read(path: consumer_body_value_path, unit: ^body_value_unit),
-                        tail: Empty
+                        tail: Cons {
+                          head: fixture_read(path: std_types_path, unit: ^std_types_unit),
+                          tail: Empty
+                        }
                       }
                     }
                   }

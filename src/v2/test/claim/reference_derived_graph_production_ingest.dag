@@ -5,7 +5,7 @@ import v2.compiler.reference_site_collector { collect_module_reference_sites }
 import v2.lens.module_graph {
   LocatedModuleRoot,
   ModuleDependencyEdge,
-  reference_derived_edges_from_located_roots
+  reference_derived_edges_for_importer_over_population
 }
 import std.algebra { length }
 import v2.std.diagnostic { Accepted, Rejected }
@@ -86,17 +86,24 @@ fn production_edge_count(path: String, target: String) -> Int {
   match xl4_fixture_trees().located {
     Rejected { diagnostics: _ } => production_ingest_refused_count
     Accepted { value: items, diagnostics: _ } =>
-      // Fold over the WHOLE located population, not just [provider, consumer]: under NamespaceOnlyY
-      // the consumers' own std.types references must resolve or the fold is non-total, and a non-total
-      // fold returning .edges == [] is indistinguishable from a successful zero. Distinguish them: a
-      // refused fold yields the refused marker, never 0 (review: no vacuous green on a refused fold).
-      let fold = reference_derived_edges_from_located_roots(items: items)
-      if length(xs: fold.unreadable_roots) != 0 {
-        production_ingest_refused_count
-      } else {
-        length(
-          xs: fold.edges |> filter(e => e.path == path && e.target_module == target)
-        )
+      // Pool over the WHOLE support population (the eleven fixtures PLUS std.types), fold ONLY the
+      // named importer. std.types must be in the pool so the importer's std.types references resolve
+      // under NamespaceOnlyY, but it is never folded as an importer (its own std.optional/std.algebra
+      // references would refuse and poison the fold). A fold that refused is non-total -> refused marker,
+      // never a silent 0 (manager msg_a4950ed1 item 3; msg_c2517407 #3).
+      match reference_derived_edges_for_importer_over_population(
+        population: items,
+        importer_path: path
+      ) {
+        Rejected { diagnostics: _ } => production_ingest_refused_count
+        Accepted { value: fold, diagnostics: _ } =>
+          if length(xs: fold.unreadable_roots) != 0 {
+            production_ingest_refused_count
+          } else {
+            length(
+              xs: fold.edges |> filter(e => e.path == path && e.target_module == target)
+            )
+          }
       }
   }
 }

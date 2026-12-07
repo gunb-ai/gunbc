@@ -12,7 +12,7 @@ import v2.compiler.reference_site_collector { collect_module_reference_sites }
 import v2.lens.module_graph {
   LocatedModuleRoot,
   ModuleDependencyEdge,
-  reference_derived_edges_from_located_roots,
+  reference_derived_edges_for_importer_over_population,
 }
 import std.algebra { list_snoc_item, length }
 import v2.std.diagnostic {
@@ -44,7 +44,7 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 // COLLECTOR-ROUTE DEFICIENCY PROBES over the shared ingest xl4_fixture_trees. The parse-tree walk
 // (ca_parse_*) is the deficiency side; the edge side (ca_pair_edge_count_from_trees) now goes through
-// the RESOLVED-reference fold (reference_derived_edges_from_located_roots), not the import list.
+// the RESOLVED-reference fold (pool over the support population incl std.types, single-importer emit), not the import list.
 // Call-argument == 0 is tree-side (eager-raven-113). Qualified type-position is the dotted-reference capability.
 //
 // EXECUTION STATUS: UNEXECUTED. The located roots come from fixture_read -> filesystem_read, which
@@ -67,18 +67,25 @@ fn ca_pair_edge_count_from_trees(
   match trees {
     Rejected { diagnostics: _ } => ca_ingest_refused_count
     Accepted { value: items, diagnostics: _ } =>
-      // Fold over the WHOLE located population so the consumers' own std.types references resolve
-      // under NamespaceOnlyY; a fold that refused (non-total) yields the refused marker, never a
-      // silent 0 that could masquerade as a successful count (review: no vacuous green).
-      let fold = reference_derived_edges_from_located_roots(items: items)
-      if length(xs: fold.unreadable_roots) != 0 {
-        ca_ingest_refused_count
-      } else {
-        ca_edge_count(
-          edges: fold.edges,
-          path: consumer_path,
-          target: provider_module
-        )
+      // Pool over the WHOLE support population (fixtures + std.types) so the consumer's std.types
+      // references resolve under NamespaceOnlyY, but fold ONLY the consumer importer. std.types is never
+      // folded as an importer (its own std.optional/std.algebra references would refuse). A refused
+      // (non-total) fold yields the refused marker, never a silent 0 (manager msg_a4950ed1 item 3).
+      match reference_derived_edges_for_importer_over_population(
+        population: items,
+        importer_path: consumer_path
+      ) {
+        Rejected { diagnostics: _ } => ca_ingest_refused_count
+        Accepted { value: fold, diagnostics: _ } =>
+          if length(xs: fold.unreadable_roots) != 0 {
+            ca_ingest_refused_count
+          } else {
+            ca_edge_count(
+              edges: fold.edges,
+              path: consumer_path,
+              target: provider_module
+            )
+          }
       }
   }
 }
