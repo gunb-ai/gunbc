@@ -4285,6 +4285,12 @@ pub fn type_node_has_closure_unbound_generic_atom(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        if crate::v1_compiler_infer_types::dotted_container_formals_are_argument_bound(
+            n.clone(),
+            source_indices.clone(),
+        ) {
+            return false;
+        }
         if type_node_is_declaration_structure(n.clone()) {
             {
                 let spelled_by_itself = type_node_is_declaration_item(n.clone());

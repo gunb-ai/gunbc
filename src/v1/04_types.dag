@@ -307,10 +307,11 @@ fn reground_alias_carrier_identity(n: Node, source_indices: Map<String, NewlineI
 // AUTHORITY: std.kernel_spelling carries std.types::{List,Map,Set} as rows whose declaring identity is
 // (std.types, name) with ForeignDeclarationRefuses, so kernel_spelling_holds_home on the declaring
 // (module_path, decl_name) is the ONE home test -- the same predicate the kernel-name readers use; this
-// adds no second resolved-declaration reader. The declaring identity is read from the resolved
-// DeclarationRef the reference binds to when present; a qualified spelling additionally names its
-// declaring module outright (the path minus the leaf), so the home test is available even where the
-// reference has not yet been stamped on the node. There is NO fallback to the leaf spelling for a
+// adds no second resolved-declaration reader. The declaring identity is read from the AUTHORED full
+// path the reference names (the path minus the leaf), NOT from n.declaration's pointer: resolve can
+// mis-stamp a foreign homonym onto a same-named std declaration (measured), so the authored path is the
+// identity request and the home authority answers it. This does not repair that upstream declaration
+// mis-stamp; it simply does not trust it. There is NO fallback to the leaf spelling for a
 // dotted head -- an author who wrote a full path asked for identity, and a dotted head that names no
 // container home is not a container. BARE heads keep today's leaf path (that population is PR5/6's);
 // moving the bare-keyed alias/template rosters to identity keys is the node's deferred follow-up, out
@@ -340,42 +341,90 @@ fn dotted_head_holds_std_types_container_home(n: Node, source_indices: Map<Strin
   }
 }
 
-// Is this head authorised to be read by the container rosters at all? A BARE head keeps today's leaf
-// path; a DOTTED head only if it holds the std.types container home above. This is what keeps a
-// full-path List in an unrelated module out of the lowering -- it is classified by its resolved
-// declaration, never by the leaf spelling it merely sounds like.
-fn container_head_is_lowerable(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  let authored = authored_name_at(source_indices: source_indices, node: n)
-  if !contains(authored, ".") { true } else { dotted_head_holds_std_types_container_home(n: n, source_indices: source_indices) }
+// A FULLY APPLIED std.types CONTAINER BINDS ITS HEAD DECLARATION'S FORMALS BY ITS ARGUMENTS.
+// The spelling std.types.Set<String> is the same type as Set<String>: the head names the std.types
+// Set declaration (leaf test + container home, both on the AUTHORED full path), and one argument
+// saturates its single formal. A walk that reads n.params -- the head declaration's OWN formal
+// parameters -- must therefore not report them as free atoms for such an application: the argument
+// already bound them. Measured on the fold accumulator: with the container head dotted,
+// `|acc: std.types.Set<String>|` rendered `|acc: _|` because the closure-unbound-generic walk read
+// Set's formal T as an unbound atom, while the byte-identical bare spelling rendered
+// Rc<BTreeSet<String>>. Gated on the trio home and on the children COUNT EQUALING the home
+// declaration's arity -- a foreign foo.List fails the home test (keeps its own nominal formals,
+// genuinely free until its site binds them), and a non-trio or under/over-applied dotted head is
+// left for the downstream owners unchanged. No arity row is keyed on the qualified spelling.
+fn dotted_container_formals_are_argument_bound(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  if !dotted_head_holds_std_types_container_home(n: n, source_indices: source_indices) {
+    false
+  } else {
+    let leaf = qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n))
+    match container_expected_arity(name: leaf) {
+      Present { value: home_arity } => (n.children |> count) == home_arity
+      Absent => false
+    }
+  }
 }
 
-// REGROUND ONLY AFTER THE HOME CHECK HAS PASSED. A dotted head that resolves to a std.types container
-// home is rewritten to carry that home declaration's BARE name (the <kernel:NAME> ident_span the
-// emitter's bare-keyed alias/template rosters read), so the field, parameter and return positions
-// reach the Vec/HashMap/BTreeSet template instead of leaking the Dag module path verbatim into the Rust
-// type position (the recorded return-shape: `-> std.types.List<String>` emitted verbatim at 1af11a56059).
-// The stamp is minted ONLY after dotted_head_holds_std_types_container_home has established the home --
-// a stamp on a non-home declaration would be a fabricated identity that downstream mint-identity
-// readers would believe -- and only for std.types::{List,Map,Set} (is_container_type over the
-// kernel-spelling home). The foreign homonym never receives the stamp and keeps its own representation.
-// The bare-keyed template lookup performed AFTER the reground therefore reads the HOME declaration's
-// name, not the authored text; moving those templates to identity keys is out of scope (the node defers
-// it). This is the same reground mechanism reground_alias_carrier_identity above uses for declared
-// carriers; it differs only in deciding the name from the resolved std.types container home.
-fn reground_dotted_container_head(n: Node, source_indices: Map<String, NewlineIndex>) -> Node {
-  if n.connective == NoConnective && (n.children |> count) > 0 && dotted_head_holds_std_types_container_home(n: n, source_indices: source_indices) {
-    let canonical = qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n))
-    Node {
-      ident: Absent,
-      occurrence_identity: OccurrenceSynthetic, name: canonical, span: n.span, ident_span: Present { value: kernel_span(name: canonical) },
-      children: n.children, connective: n.connective, params: n.params, inferred: n.inferred,
-      return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
-      properties: n.properties, type_annotation: n.type_annotation,
-      is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call,
-      match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
-    }
+// Is this head authorised to be read by the container rosters at all? A BARE head keeps today's leaf
+// path. A DOTTED head whose leaf is NOT the std.types trio is admitted EXACTLY as it was before this
+// node: its lowering is decided downstream by the algebra/alias tables (std.algebra.FinitePowerSet,
+// std.algebra.FinitelySupportedFunction and the other carriers keep their host shape), so it must not
+// be refused here. Only a dotted head whose leaf IS List/Map/Set is gated on the std.types container
+// home above -- that is what keeps a full-path List in an unrelated module out of the lowering: it is
+// classified by its resolved home, never by the leaf spelling it merely sounds like.
+fn container_head_is_lowerable(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  let authored = authored_name_at(source_indices: source_indices, node: n)
+  if !contains(authored, ".") {
+    true
   } else {
-    n
+    let leaf = qualified_last_segment(name: authored)
+    if !(leaf == "List" || leaf == "Map" || leaf == "Set") {
+      true
+    } else {
+      std.kernel_spelling.kernel_spelling_holds_home(module_path: v1.compiler.infer_env.qualified_all_but_last(name: authored), decl_name: leaf)
+    }
+  }
+}
+
+// REGROUND ONLY AFTER THE HOME CHECK HAS PASSED. A dotted head written as the full path of a
+// std.types container home is rewritten to carry that home declaration's BARE name (the <kernel:NAME>
+// ident_span the emitter's bare-keyed alias/template rosters read), so the field, parameter and return
+// positions reach the Vec/HashMap/BTreeSet template instead of leaking the Dag module path verbatim into
+// the Rust type position (the recorded return-shape: `-> std.types.List<String>` emitted verbatim at
+// 1af11a56059). The stamp is minted ONLY after dotted_head_holds_std_types_container_home has
+// established the home -- a stamp on a non-home declaration would be a fabricated identity that
+// downstream mint-identity readers would believe -- and ONLY for std.types::{List,Map,Set}. The foreign
+// homonym never reaches this function and so never receives the stamp and keeps its own representation.
+// After the home check the arity is read through the HOME declaration (container_expected_arity on the
+// resolved std.types leaf -- the pre-existing std.types authority, read ONLY here once the home has been
+// established), never off the authored text; a head whose child count disagrees with the home arity is
+// left un-stamped (the normalize wall has already refused it). The bare-keyed template lookup performed
+// AFTER the reground therefore reads the HOME declaration's name, not the authored text; moving those
+// templates to identity keys is out of scope (the node defers it). This is the same reground mechanism
+// reground_alias_carrier_identity above uses for declared carriers; it differs only in deciding the name
+// from the resolved std.types container home.
+fn reground_dotted_container_head(n: Node, source_indices: Map<String, NewlineIndex>) -> Node {
+  if n.connective != NoConnective { n }
+  else if !dotted_head_holds_std_types_container_home(n: n, source_indices: source_indices) { n }
+  else {
+    let canonical = qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n))
+    match container_expected_arity(name: canonical) {
+      Present { value: home_arity } =>
+        if (n.children |> count) != home_arity {
+          n
+        } else {
+          Node {
+            ident: Absent,
+            occurrence_identity: OccurrenceSynthetic, name: canonical, span: n.span, ident_span: Present { value: kernel_span(name: canonical) },
+            children: n.children, connective: n.connective, params: n.params, inferred: n.inferred,
+            return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
+            properties: n.properties, type_annotation: n.type_annotation,
+            is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call,
+            match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
+          }
+        }
+      Absent => n
+    }
   }
 }
 

@@ -392,16 +392,47 @@ pub fn dotted_head_holds_std_types_container_home(
     }
 }
 
+pub fn dotted_container_formals_are_argument_bound(
+    n: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> bool {
+    if !dotted_head_holds_std_types_container_home(n.clone(), source_indices.clone()) {
+        false
+    } else {
+        {
+            let leaf = crate::v1_std_core::qualified_last_segment(
+                crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone()),
+            );
+            match crate::std_types::container_expected_arity(leaf) {
+                Some(home_arity) => ((n.children.clone().len() as i64) == home_arity.clone()),
+                std::option::Option::None => false,
+            }
+        }
+    }
+}
+
 pub fn container_head_is_lowerable(
     n: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     {
-        let authored = crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone());
+        let authored = crate::v1_std_core::authored_name_at(source_indices, n);
         if !v1_rt::contains(authored.clone(), ".".to_string()) {
             true
         } else {
-            dotted_head_holds_std_types_container_home(n.clone(), source_indices.clone())
+            {
+                let leaf = crate::v1_std_core::qualified_last_segment(authored.clone());
+                if !(((leaf.clone() == "List".to_string()) || (leaf.clone() == "Map".to_string()))
+                    || (leaf.clone() == "Set".to_string()))
+                {
+                    true
+                } else {
+                    crate::std_kernel_spelling::kernel_spelling_holds_home(
+                        crate::v1_compiler_infer_env::qualified_all_but_last(authored.clone()),
+                        leaf.clone(),
+                    )
+                }
+            }
         }
     }
 }
@@ -410,41 +441,55 @@ pub fn reground_dotted_container_head(
     n: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> Rc<Node> {
-    if (((n.connective.clone() == Connective::NoConnective)
-        && ((n.children.clone().len() as i64) > 0))
-        && dotted_head_holds_std_types_container_home(n.clone(), source_indices.clone()))
-    {
-        {
-            let canonical = crate::v1_std_core::qualified_last_segment(
-                crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone()),
-            );
-            Rc::new(Node {
-                ident: std::option::Option::None,
-                occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-                name: canonical.clone(),
-                span: n.span.clone(),
-                ident_span: Some(crate::v1_std_core::kernel_span(canonical.clone())),
-                children: n.children.clone(),
-                connective: n.connective.clone(),
-                params: n.params.clone(),
-                inferred: n.inferred.clone(),
-                return_cardinality: n.return_cardinality.clone(),
-                uses: n.uses.clone(),
-                body: n.body.clone(),
-                transport: n.transport.clone(),
-                properties: n.properties.clone(),
-                type_annotation: n.type_annotation.clone(),
-                is_self_recursive: n.is_self_recursive.clone(),
-                has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-                match_pattern: n.match_pattern.clone(),
-                module_item_kind: n.module_item_kind.clone(),
-                declaration_marker: n.declaration_marker.clone(),
-                declaration: n.declaration.clone(),
-                expr_data: n.expr_data.clone(),
-            })
-        }
-    } else {
+    if (n.connective.clone() != Connective::NoConnective) {
         n.clone()
+    } else {
+        if !dotted_head_holds_std_types_container_home(n.clone(), source_indices.clone()) {
+            n.clone()
+        } else {
+            {
+                let canonical = crate::v1_std_core::qualified_last_segment(
+                    crate::v1_std_core::authored_name_at(source_indices.clone(), n.clone()),
+                );
+                match crate::std_types::container_expected_arity(canonical.clone()) {
+                    Some(home_arity) => {
+                        if ((n.children.clone().len() as i64) != home_arity.clone()) {
+                            n.clone()
+                        } else {
+                            Rc::new(Node {
+                                ident: std::option::Option::None,
+                                occurrence_identity: Rc::new(
+                                    NodeOccurrenceIdentity::OccurrenceSynthetic,
+                                ),
+                                name: canonical.clone(),
+                                span: n.span.clone(),
+                                ident_span: Some(crate::v1_std_core::kernel_span(
+                                    canonical.clone(),
+                                )),
+                                children: n.children.clone(),
+                                connective: n.connective.clone(),
+                                params: n.params.clone(),
+                                inferred: n.inferred.clone(),
+                                return_cardinality: n.return_cardinality.clone(),
+                                uses: n.uses.clone(),
+                                body: n.body.clone(),
+                                transport: n.transport.clone(),
+                                properties: n.properties.clone(),
+                                type_annotation: n.type_annotation.clone(),
+                                is_self_recursive: n.is_self_recursive.clone(),
+                                has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+                                match_pattern: n.match_pattern.clone(),
+                                module_item_kind: n.module_item_kind.clone(),
+                                declaration_marker: n.declaration_marker.clone(),
+                                declaration: n.declaration.clone(),
+                                expr_data: n.expr_data.clone(),
+                            })
+                        }
+                    }
+                    std::option::Option::None => n.clone(),
+                }
+            }
+        }
     }
 }
 

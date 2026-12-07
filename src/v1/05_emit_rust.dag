@@ -2570,6 +2570,22 @@ fn type_node_applied_or_formal_has_closure_unbound_generic_atom(n: Node, generic
 }
 
 fn type_node_has_closure_unbound_generic_atom(n: Node, generic_param_names: List<String>, env: TypeEnv, source_indices: Map<String, NewlineIndex>) -> Bool {
+  // A SATURATED std.types CONTAINER APPLICATION HAS NO FREE GENERIC ATOM. The spelling
+  // std.types.Set<String> names the std.types Set declaration at its container home and supplies
+  // exactly its arity, so its single formal T is bound by String: every branch below (the leaf, the
+  // resolved target's formals at 2586/2591, the element walk at 2590) reads only already-bound
+  // structure. A dotted head whose leaf is List/Map/Set at the std.types home therefore answers the
+  // same way the byte-identical bare spelling does -- false. Measured: the fold accumulator
+  // `|acc: std.types.Set<String>|` rendered `|acc: _|` (the resolved target reported Set's formal T
+  // as a generic the fn does not bind) while the identical bare `Set<String>` rendered
+  // Rc<BTreeSet<String>>. Gated on the trio home + saturated arity, both read off the AUTHORED full
+  // path through the home authority -- a foreign foo.List (home check fails) and every non-trio or
+  // under/over-applied dotted head keep their existing walk unchanged. No arity row keyed on the
+  // qualified spelling; no second reground site. See v1.compiler.infer_types
+  // .dotted_container_formals_are_argument_bound.
+  if v1.compiler.infer_types.dotted_container_formals_are_argument_bound(n: n, source_indices: source_indices) {
+    return false
+  }
   if type_node_is_declaration_structure(n: n) {
     let spelled_by_itself = type_node_is_declaration_item(n: n)
     return spelled_by_itself && type_node_applied_or_formal_has_closure_unbound_generic_atom(n: n, generic_param_names: generic_param_names, env: env, source_indices: source_indices)

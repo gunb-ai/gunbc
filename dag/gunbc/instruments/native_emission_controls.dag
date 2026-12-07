@@ -1127,6 +1127,46 @@ fn foreign_container_homonym_cases() -> List<NativeEmissionCase> {
   ]
 }
 
+// FIX 3a/3b: a foreign container TYPE (leaf List/Map/Set whose declaring module holds NO std.types
+// container home) written as a FULL PATH at a FIELD, a PARAMETER and a RETURN -- and CONSUMED through the
+// record-field accessors .head/.only/.sole via the foreign module's accessors (a host Vec/HashMap/BTreeSet
+// has no such field). If the emitter keyed the lowering on the leaf SPELLING it would drop the host
+// collection here, the builders would not return the record, the record-field reads behind the accessors
+// would not compile (rustc E0609) and the whole crate would fail to build -- that is the red. A held row
+// means the qualified foreign head was classified by its resolved (non-std.types) home, never by the leaf
+// it merely sounds like. The foreign Map here is governed by its OWN declaration's arity (2 type params:
+// key + only), not the std.types trio's. The Set PARAMETER row is the FIX 3b consumed Set case. The element
+// types are written to match the foreign module's own record parameterization (v2.std.text.String /
+// std.integer.Int), since host Primitive(String) and v2.std.text.String meet only through a declared
+// conversion plan -- a foreign record carried at its full path is that module's type, not std.types'.
+type ForeignQualifiedCarrier {
+  fq_list: gunbc.instruments.native_emission_controls_container_homonym.List<v2.std.text.String>
+  fq_map: gunbc.instruments.native_emission_controls_container_homonym.Map<v2.std.text.String, std.integer.Int>
+  fq_set: gunbc.instruments.native_emission_controls_container_homonym.Set<v2.std.text.String>
+}
+
+fn foreign_qualified_param_list_head(xs: gunbc.instruments.native_emission_controls_container_homonym.List<v2.std.text.String>) -> v2.std.text.String { gunbc.instruments.native_emission_controls_container_homonym.foreign_list_head(xs: xs) }
+fn foreign_qualified_param_map_only(m: gunbc.instruments.native_emission_controls_container_homonym.Map<v2.std.text.String, std.integer.Int>) -> std.integer.Int { gunbc.instruments.native_emission_controls_container_homonym.foreign_map_only(m: m) }
+fn foreign_qualified_param_set_sole(s: gunbc.instruments.native_emission_controls_container_homonym.Set<v2.std.text.String>) -> v2.std.text.String { gunbc.instruments.native_emission_controls_container_homonym.foreign_set_sole(s: s) }
+fn foreign_qualified_return_list(head: v2.std.text.String) -> gunbc.instruments.native_emission_controls_container_homonym.List<v2.std.text.String> { gunbc.instruments.native_emission_controls_container_homonym.make_list(head: head) }
+fn foreign_qualified_field_list_head(f: ForeignQualifiedCarrier) -> v2.std.text.String { gunbc.instruments.native_emission_controls_container_homonym.foreign_list_head(xs: f.fq_list) }
+fn foreign_qualified_field_map_only(f: ForeignQualifiedCarrier) -> std.integer.Int { gunbc.instruments.native_emission_controls_container_homonym.foreign_map_only(m: f.fq_map) }
+fn foreign_qualified_field_set_sole(f: ForeignQualifiedCarrier) -> v2.std.text.String { gunbc.instruments.native_emission_controls_container_homonym.foreign_set_sole(s: f.fq_set) }
+
+fn foreign_container_qualified_type_cases() -> List<NativeEmissionCase> {
+  let carrier = ForeignQualifiedCarrier { fq_list: gunbc.instruments.native_emission_controls_container_homonym.make_list(head: "h"), fq_map: gunbc.instruments.native_emission_controls_container_homonym.make_map(key: "k", only: 3), fq_set: gunbc.instruments.native_emission_controls_container_homonym.make_set(sole: "s") }
+  [
+    NativeEmissionCase { identity: "foreign_qualified_field_list_head_is_record_field", held: foreign_qualified_field_list_head(f: carrier) == "h" },
+    NativeEmissionCase { identity: "foreign_qualified_field_map_only_is_record_field", held: foreign_qualified_field_map_only(f: carrier) == 3 },
+    NativeEmissionCase { identity: "foreign_qualified_field_set_sole_is_record_field", held: foreign_qualified_field_set_sole(f: carrier) == "s" },
+    NativeEmissionCase { identity: "foreign_qualified_field_red_head_is_record_field_not_empty", held: foreign_qualified_field_list_head(f: carrier) != "" },
+    NativeEmissionCase { identity: "foreign_qualified_param_list_head_is_record_field", held: foreign_qualified_param_list_head(xs: gunbc.instruments.native_emission_controls_container_homonym.make_list(head: "solo")) == "solo" },
+    NativeEmissionCase { identity: "foreign_qualified_param_map_only_is_record_field", held: foreign_qualified_param_map_only(m: gunbc.instruments.native_emission_controls_container_homonym.make_map(key: "k", only: 7)) == 7 },
+    NativeEmissionCase { identity: "foreign_qualified_param_set_sole_is_record_field", held: foreign_qualified_param_set_sole(s: gunbc.instruments.native_emission_controls_container_homonym.make_set(sole: "one")) == "one" },
+    NativeEmissionCase { identity: "foreign_qualified_return_list_round_trips_through_param", held: foreign_qualified_param_list_head(xs: foreign_qualified_return_list(head: "rt")) == "rt" }
+  ]
+}
+
 fn heap_reference_carrier_cases() -> List<NativeEmissionCase> {
   [
     NativeEmissionCase { identity: "heap_carrier_filled_is_filled", held: control_heap_carrier_is_filled(carrier: ControlHeapFilled { table: ControlHeapRow { routes: [ControlHeapDynamic { handler: 7 }, ControlHeapStatic { path_label: "a" }] } }) },
@@ -1675,7 +1715,7 @@ fn atom_identity_hash_bridge_cases() -> List<NativeEmissionCase> {
 }
 
 fn native_emission_cases() -> List<NativeEmissionCase> {
-  concat(concat(atom_identity_hash_bridge_cases(), char_at_optional_bridge_cases()), concat(enum_member_identity_cases(), concat(catchall_tco_body_cases(), concat(nested_payload_catchall_cases(), concat(imported_result_capture_cases(), concat(local_binder_shadow_cases(), concat(local_binder_shadows_coproduct_arm_cases(), concat(open_init_fold_cases(), concat(concat(nat_as_int_inclusion_cases(), empty_list_cast_cases()), concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(same_leaf_declaration_cases(), concat(concat(concat(concat(concat(concat(header_bound_cases(), fn_value_bound_cases()), filter_in_branch_condition_cases()), claim_driver_filesystem_cases()), effectful_fold_step_cases()), capability_alias_output_cases()), fold_accumulator_formals_cases())), list_index_cases()), optional_data_row_cases()), effectful_generic_return_cases()), generic_empty_map_turbofish_cases()), data_literal_tree_cases()), variant_literal_application_cases()), rc_match_clone_cases()), optional_type_parameter_cases()), algebra_length_on_string_cases()), nested_variant_match_cases()), alias_empty_map_seed_cases()), concat(bare_variant_fold_init_cases(), concat(dual_form_append_accumulator_cases(), concat(list_payload_enum_cases(), concat(concat(mixed_set_carrier_cases(), canonical_set_carrier_cases()), concat(heap_reference_carrier_cases(), concat(container_head_full_path_cases(), foreign_container_homonym_cases()))))))))))))))))
+  concat(concat(atom_identity_hash_bridge_cases(), char_at_optional_bridge_cases()), concat(enum_member_identity_cases(), concat(catchall_tco_body_cases(), concat(nested_payload_catchall_cases(), concat(imported_result_capture_cases(), concat(local_binder_shadow_cases(), concat(local_binder_shadows_coproduct_arm_cases(), concat(open_init_fold_cases(), concat(concat(nat_as_int_inclusion_cases(), empty_list_cast_cases()), concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(same_leaf_declaration_cases(), concat(concat(concat(concat(concat(concat(header_bound_cases(), fn_value_bound_cases()), filter_in_branch_condition_cases()), claim_driver_filesystem_cases()), effectful_fold_step_cases()), capability_alias_output_cases()), fold_accumulator_formals_cases())), list_index_cases()), optional_data_row_cases()), effectful_generic_return_cases()), generic_empty_map_turbofish_cases()), data_literal_tree_cases()), variant_literal_application_cases()), rc_match_clone_cases()), optional_type_parameter_cases()), algebra_length_on_string_cases()), nested_variant_match_cases()), alias_empty_map_seed_cases()), concat(bare_variant_fold_init_cases(), concat(dual_form_append_accumulator_cases(), concat(list_payload_enum_cases(), concat(concat(mixed_set_carrier_cases(), canonical_set_carrier_cases()), concat(heap_reference_carrier_cases(), concat(container_head_full_path_cases(), concat(foreign_container_homonym_cases(), foreign_container_qualified_type_cases())))))))))))))))))
 }
 
 fn case_row(c: NativeEmissionCase) -> String {

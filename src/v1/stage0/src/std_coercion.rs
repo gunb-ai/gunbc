@@ -816,11 +816,11 @@ pub fn select_text_crossing_plan(
     }
 }
 
-pub fn unicode_scalar_unfold(s: String) -> Rc<crate::std_algebra::FreeMonoid<i64>> {
+pub fn unicode_scalar_unfold(s: String) -> Rc<Vec<i64>> {
     v1_rt::chars(&s)
 }
 
-pub fn unicode_scalar_fold(xs: Rc<crate::std_algebra::FreeMonoid<i64>>) -> String {
+pub fn unicode_scalar_fold(xs: Rc<Vec<i64>>) -> String {
     v1_rt::text_of_chars(&xs)
 }
 

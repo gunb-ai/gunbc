@@ -3329,9 +3329,33 @@ fn container_spelling_verdict(name: String) -> ContainerSpellingVerdict {
   match container_expected_arity(name: name) {
     Present { value: arity } => ContainerSpellingDeclared { arity: arity }
     Absent =>
-      match known_container_leaf(name: name) {
-        Present { value: leaf } => ContainerSpellingUnknown { container_leaf: leaf }
-        Absent => NotAContainerSpelling
+      if contains(name, ".") {
+        // A DOTTED head asks for a declaration IDENTITY, so its container-ness and
+        // arity are read through its resolved HOME -- never off the leaf spelling
+        // (matching on the leaf is what refused both std.types.List AND a foreign List).
+        // kernel_spelling_holds_home resolves the authored module path + leaf to a home
+        // and refuses a foreign declaration (ForeignDeclarationRefuses), so ONLY
+        // std.types::{List,Map,Set} reach the arity read below. container_expected_arity
+        // -- the pre-existing std.types authority, read ONLY AFTER that home check has
+        // passed -- is the HOME declaration's own arity, not the authored text. A foreign
+        // List/Map/Set (home is not std.types) is NOT a container spelling here: it keeps
+        // its own nominal representation and is governed by its own declaration's arity.
+        let leaf = qualified_last_segment(name: name)
+        let parent = join(std.algebra.list_init(xs: module_path_segments(path: name)), separator: ".")
+        let is_trio = leaf == "List" || leaf == "Map" || leaf == "Set"
+        if is_trio && std.kernel_spelling.kernel_spelling_holds_home(module_path: parent, decl_name: leaf) {
+          match container_expected_arity(name: leaf) {
+            Present { value: home_arity } => ContainerSpellingDeclared { arity: home_arity }
+            Absent => NotAContainerSpelling
+          }
+        } else {
+          NotAContainerSpelling
+        }
+      } else {
+        match known_container_leaf(name: name) {
+          Present { value: leaf } => ContainerSpellingUnknown { container_leaf: leaf }
+          Absent => NotAContainerSpelling
+        }
       }
   }
 }
