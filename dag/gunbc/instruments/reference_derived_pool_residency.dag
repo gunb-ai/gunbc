@@ -37,9 +37,11 @@ module gunbc.instruments.reference_derived_pool_residency
 // composition is module_declaration_facts_live -> source_refs_from_declared ->
 // source_root_ingest_from_source_refs -> located_roots_from_source_root_ingest, and this instrument
 // DELEGATES BOTH MINTING AND LOCATING TO PRODUCTION: the mint is
-// v2.compiler.source_authority.source_ref_for_observed_storage_path (the production default since
-// #17566), the locate is production's dag_source_read_result_from_ref, and LocatedModuleRoot carries
-// no source_ref field at this head, so there is nothing here for the instrument to fake. An injected
+// v2.compiler.source_authority_read.source_ref_for_observed_storage_path (production's observed mint,
+// reached through v2.lens.module_graph.observed_source_mint, the production default since #17566), the
+// locating is production's dag_source_read_result_from_ref -- which is the VERIFYING read, the one that
+// refuses a ref whose digest does not match the bytes -- and LocatedModuleRoot carries no source_ref
+// field at this head, so there is nothing here for the instrument to fake. An injected
 // placeholder mint is used ONLY as a test boundary, by read_check_placeholder, to prove the read
 // authority actually refuses an unverifiable digest (it prints mismatches=10677 against read_check's
 // read_hash_mismatches=0) -- production never loads with it.
@@ -316,8 +318,11 @@ fn located_over(
 
 // ---------------------------------------------------------------- THE FRONT END, ALONE
 // What the corpus costs BEFORE any pool exists: read + tokenize + parse + normalize, nothing else.
-// The falsifiable prediction on this node says the residency gap is NOT the parse; this is the line
-// that decides it, measured rather than inferred from a verb belonging to another program.
+// The falsifiable prediction on this node ("the residency gap is NOT the parse") is UNDECIDED, and this
+// leg does not decide it: it is one row over one population, its peak carries the census that runs before
+// it, and a process peak cannot separate a transient parse cost from what a stage retains. It is published
+// as a measurement of the front end, taken by the verbs this repository owns rather than inferred from a
+// verb belonging to another program.
 //
 // ROOT DISCIPLINE, learned the hard way and worth stating: a leg that mints refs must pass a GOVERNED
 // TREE root ("src/v2", "dag"), never a subdirectory. `repository_tree_of_root_argument` refuses
@@ -1012,12 +1017,15 @@ fn discovery_external_provider() -> std.process.ProcessExit {
   }
 }
 
-// THE SAME SEED, THE NAMED REFUSAL (review item P1, control 2): the provider genuinely cannot be
-// loaded, and the refusal must NAME it. The mint is the placeholder - content_hash_of_value
-// ("selection-unpinned") - so every load the discovery attempts is refused by the content-verifying
-// ingest. A refusal that printed only its reason would make a one-module corpus and a forty-module
-// corpus look identical; closure_refusal carries one diagnostic per refused demand, located at the
-// demanded module, and this leg prints them (refused_demand=...).
+// THE SEED'S OWN LOAD REFUSES, AND THE REFUSAL NAMES WHAT IT TRIED (review item P1, control 2 in its
+// general form). The mint here is the INJECTED PLACEHOLDER -- content_hash_of_value("selection-unpinned"),
+// a test boundary production never loads with -- so NOTHING in the population is verifiable and the very
+// first load the closure attempts, the SEED CONSUMER'S OWN FILE, is refused by the content-verifying
+// ingest. That is what this leg certifies: a load failure is NAMED and PROPAGATED out of the walker,
+// before any provider is discovered. It is NOT a provider-specific control -- the provider is never
+// reached -- and it must not be read as one. A refusal that printed only its reason would make a
+// one-module corpus and a forty-module corpus look identical; closure_refusal carries one diagnostic per
+// refused demand, located at the demanded module, and this leg prints them (refused_demand=...).
 fn placeholder_mint(
   path: String,
   source_root: v2.std.cross_tree.import_model.SourceRootRef
@@ -1050,19 +1058,18 @@ fn discovery_refusal_named() -> std.process.ProcessExit {
   }
 }
 
-// AN UNREADABLE DEMAND IS NAMED AND PROPAGATED, NOT SWALLOWED (review item P1, control 2 in its
-// specific form). The general form above refuses because NOTHING is loadable (an injected placeholder
-// mint, a test boundary) and so names the first module it tried. This one keeps the population loadable
-// and removes ONE file -- the module a qualified reference names -- so the question is whether the
-// producer reports a demand it cannot satisfy. Note what the leg actually exercises: the refusal is
-// raised on the SEED CONSUMER, whose demand the closure walks first, before any provider is discovered;
-// so this is a control on NAMING AND PROPAGATING AN UNREADABLE DEMAND, not a provider-specific test.
-// An accepted run with zero edges would be the silent loss the reviewer described (.unresolved ->
-// ProvenanceUnbound -> not folded, acceptance checks only unreadable roots), so this leg fails if
-// production is silent. Today it prints exactly that (reached_without_provider=2, edges=0): the
-// discovery's own readability gate holds (the removed file is readable ON DISK -- population absence is
-// not unreadability), and the loud half belongs to the stacked fold's resolve arm, which this leg
-// guards.
+// THE FOLD MUST REFUSE A DEMAND IT CANNOT LOAD (review item P1, control 2 in its specific form; header
+// corrected on stern-ant-257's reading of #17561). DISCOVERY SUCCEEDS HERE -- the real observed mint
+// reaches the provider, and the leg prints that (reached_with_provider=3). Then the provider is REMOVED
+// FROM THE FOLD'S POPULATION and the importer is folded over what remains. So this is not a walker
+// control at all: the question is whether the edge fold reports a demand it cannot satisfy or accepts and
+// emits nothing. An accepted run with zero edges is the silent loss the reviewer described (.unresolved ->
+// ProvenanceUnbound -> not folded, while the acceptance check looks only at unreadable roots), and the leg
+// fails on it. Before #17576 that is exactly what it printed -- reached_without_provider=2, edges=0: the
+// fold resolved nothing, so nothing was unreadable, so acceptance passed. #17576 put a real
+// resolve_in_context over the retained context in the fold, and a qualified reference naming a module
+// outside the population now goes Rejected through the Outcome's root arm, which is what this leg exists to
+// catch. The verdict is the run's at the head printed beside it, not this comment's.
 fn discovery_refusal_names_provider() -> std.process.ProcessExit {
   match seeded_facts(modules: ["test.fixture.reference_derived_graph.consumer_body_value"]) {
     v2.std.diagnostic.Rejected { diagnostics: _ } =>
@@ -1404,10 +1411,12 @@ fn probe_fact_paths(facts: List<v2.lens.module_graph.ModuleDeclarationFact>) -> 
 // ~4.5 GB census BEFORE the parse begins (peak_bytes_after_declared=4518166528 at head 6a39f92b867), and
 // a term that large swamps whatever the parse itself costs. This leg reaches the SAME twelve files the
 // edge digest is certified over by the keyed door and the discovery walk, then stops at the located
-// roots: read + tokenize + parse + normalize, no pool, no index, no census. That is the number the
-// falsifiable prediction on this node ("the gap is NOT the parse") is decided by, measured against the
-// same population as the door row (668532736), the walk row (1539141632) and the full producer row
-// (3445608448).
+// roots: read + tokenize + parse + normalize, no pool, no index, no census. It is the closest thing this
+// node has to a parse row, measured against the same population as the door row (668532736), the walk row
+// (1539141632) and the full producer row (3445608448). It is NOT a "parse without the tree": the located
+// roots it stops at HOLD the parsed and normalized trees, so the row prices read+parse+normalize+retain,
+// not parse alone. The falsifiable prediction on this node ("the gap is NOT the parse") is UNDECIDED by
+// it; the attribution among parse, located roots and retained resolution state stays OPEN.
 //
 // THE src/v2/lens POPULATION IS NOT MEASURABLE THIS WAY AND THAT IS A FINDING, NOT A WORKAROUND: a
 // parse-only leg over src/v2/lens refuses inside lowering with cause
@@ -1474,7 +1483,12 @@ fn discovery_parse() -> std.process.ProcessExit {
 // Map<QualifiedName, Node>), so an obligation discharged against either alone measures nothing and a
 // rewrite that MOVES retention from one to the other is refused. LocatedModuleRoot is the third carrier
 // and the only one whose syntax is legitimate: it is the single subject under production, keyed by
-// nothing.
+// nothing. Since #17576 the pool carries a FOURTH thing, `context: Outcome<ResolutionContext>`, whose
+// NormalizedTrees are the located population's; a carrier holding them is a whole-population syntax
+// carrier whatever any VmHWM step shows, and moving it off the pool to make the pool qualify is the
+// shuffle the authority forbids -- ProductionLifecycleReading's `constructed` lists every carrier the
+// producer builds, a threaded argument included (stern-ant-257, R1 ruling 2). So the expected verdict at
+// this head is a REFUSAL, and it is published as the verdict rather than engineered away.
 //
 // CONSTRUCTED AND RETAINED ARE THE SAME LIST, deliberately. What the pool builds is what it hands back
 // today: `load_reference_derived_pool` returns the ReferenceDerivedPool it constructed. The two
@@ -1891,29 +1905,39 @@ fn scoped_unbound_unreadable() -> std.process.ProcessExit {
 // the ONE resolution context is retained for the fold and that the next residency target is precisely
 // what IT holds: validate_module_roots' `seen` (Map<QualifiedName, NormalizedTree>), the resolution
 // SymbolIndex, and the modifier channel -- "a resolver-context change, and it's theirs; measure it first".
-// The producer's own carriers (index, trees) were measured above; the context is a THIRD carrier, and at
-// this head (main, before the stacked fold swap) the producer does not build one, so nothing prints its
-// size. This leg builds the context the same way the stacked producer does -- v2.compiler.name_resolve
-// .resolution_context over the located population's NormalizedTree FreeMonoid, with the empty
-// SourceRootIndex, Empty active_roots and the default policy, which is exactly what
-// reference_derived_resolution_context passes -- and prints a per-field census of what it retains beside
-// the VmHWM step that added it.
+// The producer's own carriers (index, trees) were measured above; the context is a THIRD carrier. Since
+// the stacked fold swap landed (#17576, main 2b96a6ce723) production BUILDS one -- reference_derived_
+// resolution_context, retained on ReferenceDerivedPool.context -- so this leg prices the SAME
+// construction independently: v2.compiler.name_resolve.resolution_context over the located population's
+// NormalizedTree FreeMonoid, with the empty SourceRootIndex, Empty active_roots and the default policy,
+// which is exactly what reference_derived_resolution_context passes. It prints a per-field census of what
+// the context retains beside the VmHWM step that added it.
 //
-// WHY THE LADDER AND NOT ONE NUMBER. observed_peak_resident_bytes is monotone, so the step between two
-// consecutive checkpoints in ONE process is an upper bound on what the step retained. The steps here are:
-// mint -> ingest -> located_with_trees (the parse/normalize term, the same term discovery_parse measured
-// WITHOUT the tree) -> context_built (the resolver's own retention). Attribution of the gap then comes
-// from the per-field counts, not from a hunch: `ctx_index_entries` is the prediction's candidate,
-// `ctx_roots`/`ctx_by_name` is the syntax candidate, and the located_with_trees step is the parse the
-// prediction says is NOT the gap.
+// THIS IS A COLD CONTEXT. No prewarm, no prior resolve, and closure_declarations printed absent: the
+// leg builds the context and reads it, it never resolves anything through it. A warm context built by a
+// real resolve pass is a different row and has not been measured here.
+//
+// WHAT A CHECKPOINT STEP DOES AND DOES NOT SAY. observed_peak_resident_bytes is monotone, so a step
+// between two consecutive checkpoints in ONE process is the peak the process had REACHED by then -- it is
+// NOT an upper bound on what that step retained. The locate step both parses AND retains the trees the
+// context then holds, so a zero VmHWM step at context_built cannot separate a transient parse cost from
+// retained syntax, and it certainly cannot show the context is free. The steps here are: mint -> ingest
+// -> located_with_trees (read, parse, normalize AND retain the trees) -> context_built (the resolver's
+// own retention, over trees that are already resident). The per-field counts are what carry any
+// attribution claim: `ctx_index_entries` is the prediction's candidate, `ctx_roots`/`ctx_by_name` is the
+// syntax candidate. THE PREDICTION IS UNDECIDED by this leg. What the executed row licenses is: on the
+// twelve-module population, process VmHWM rose by 927,744,000 bytes during reading, locating, parsing,
+// normalizing and retaining the resulting trees; constructing the cold resolution context over those
+// trees did not exceed the existing peak. That identifies a stage to investigate next, and does not
+// separate transient parse costs from retained syntax or decide the parse-versus-retention prediction.
 //
 // IT IS A MEASUREMENT PROBE, NOT A SECOND PRODUCTION ROUTE. Production's composition stays
 // module_declaration_facts_live -> source_refs_from_declared -> source_root_ingest_from_source_refs ->
 // located_roots_from_source_root_ingest. This leg reaches one level below the last step, into
-// v2.compiler.program_assembly::located_module_roots_from_source_root_ingest, because at this head the
-// LocatedModuleRoot projection there DROPS the NormalizedTree (it keeps root, record_declarations,
-// resource_declarations) and the context needs the tree. Reading the tree at its birthplace is the only
-// way to price the context before the stacked producer exists to ask.
+// v2.compiler.program_assembly::located_module_roots_from_source_root_ingest, because the
+// LocatedModuleRoot projection there carries the NormalizedTree only as an Optional (it is Present on the
+// production route, Absent on the parse-only arm) and the context needs the tree itself. Reading the tree
+// at its birthplace is how the context is priced without going through the fold.
 fn context_probe() -> std.process.ProcessExit {
   let importers = filter(
     xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: manifest_importer_roots),
