@@ -721,15 +721,91 @@ fn rust_seam_bridge_for_declaration_with_rows(
   }
 }
 
-// WHO REFUSES WHAT, AND WHERE -- done-when (d) read against this head. The AMBIGUITY refuses at GENERATION on
-// both routes, through one population count in #std.host_seam_realization: the definition route through
-// `rust_host_seam_definition_refusal_reason`, which writes `rust_host_seam_definition_refusal`; the call route
-// through `rust_host_seam_call_decision`, which writes `rust_host_seam_call_refusal`. A MISSING REALIZATION does
-// not refuse at generation on either route: the definition carries the located
-// `panic!("unrealized host seam ...")` and the call renders the located `v1_rt::unrealized_host_seam`, both of
-// which compile. That half of done-when (d) of #gunbc.plans.host_seams_realize_by_identity is UNMET here; its
-// owner is roadmap node `host-seams-realized-or-refused-at-emission` in
-// dag/gunbc/roadmap/roadmap_authority.dag.
+// WHO REFUSES WHAT, AND WHERE -- done-when (d) read against this head, with the two refusal VEHICLES kept
+// apart, because they are not the same kind of answer and this comment used to claim they were.
+// THE CALL ROUTE REFUSES AT GENERATION. An ambiguous population reaches `rust_host_seam_call_refusal`, which
+// renders `compile_error!("EMIT REFUSED: <calling module>: ...")` into the emitted file: the emitted crate does
+// not compile, and the refusal is located by the module that made the call.
+// THE DEFINITION ROUTE DOES NOT REFUSE AT GENERATION. `rust_host_seam_definition_refusal_reason` and
+// `rust_host_seam_definition_refusal` write a COMPILABLE body whose single statement is
+// `panic!("unrealized host seam ...")` -- a located RUNTIME refusal on contact, honest about what it is, which
+// is the policy this slice keeps (the plan does not change it, and `w_unrealized_self_call_seam_refuses_instead_-
+// _of_emitting_recursion` reads exactly that text).
+// A MISSING REALIZATION refuses at NEITHER site: the definition carries the same located `panic!` and the call
+// renders the located `v1_rt::unrealized_host_seam`, both of which compile. That half of done-when (d) of
+// #gunbc.plans.host_seams_realize_by_identity is UNMET here; its owner is roadmap node
+// `host-seams-realized-or-refused-at-emission` in dag/gunbc/roadmap/roadmap_authority.dag.
+
+// THE ONE AMBIGUITY QUESTION EVERY CALL-SIDE RENDERER ASKS BEFORE IT EMITS ANYTHING, with the roster supplied.
+// Both plain-call renderers ask THIS function -- `v1.compiler.emit_rust::emit_typed_call_expr` at its top, and
+// `emit_typed_call` where the projected call is realized -- so a call cannot reach an early emission branch
+// without the roster being asked first. That mattered: `emit_typed_call_expr` renders the collection
+// constructors `empty_map` and `empty_set` itself and only falls through to `emit_typed_call` for everything
+// else, so an arm that existed only in `emit_typed_call` left those two spellings to the first row of the
+// roster, which is the first-wins lookup this plan exists to retire. Only the ambiguity answers a non-empty
+// string: `HostSeamRealizationAbsent` is the stated divergence of this slice (its callers answer with the
+// located RUNTIME refusal named in the comment above, and refusing it here would be a roster decision taken by
+// a call site), and a target the roster carries no row for is not a seam at all. A claim drives this function
+// with the roster it supplies; the emitter drives `rust_host_seam_call_ambiguity_refusal_reason_for_emission`
+// below, which supplies the real one.
+fn rust_host_seam_call_ambiguity_refusal_reason(
+  call_shape: RustHostSeamCallShape,
+  projection_rows: List<PrimitiveProjection>,
+) -> String {
+  match rust_host_seam_call_decision_with_rows(call_shape: call_shape, projection_rows: projection_rows) {
+    Present {
+      value: AmbiguousHostSeam {
+        declaration: refused_declaration,
+        row_count: seam_row_count,
+        host_row_count: seam_host_row_count
+      }
+    } =>
+      rust_host_seam_ambiguity_refusal_message(
+        declaration: refused_declaration,
+        row_count: seam_row_count,
+        host_row_count: seam_host_row_count
+      )
+    _ => ""
+  }
+}
+
+// THE PRODUCTION FORM, WHICH SUPPLIES THE REAL ROSTER. The roster is read here and not in `src/v1`: one place
+// in the tree asks `std.primitive_projection` for the population this decision counts.
+fn rust_host_seam_call_ambiguity_refusal_reason_for_emission(call_shape: RustHostSeamCallShape) -> String {
+  rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: call_shape,
+    projection_rows: primitive_projection_roster()
+  )
+}
+
+// THE STRING-OP OVERRIDE ASKS THE DECISION, NOT THE FIRST ROW. `v1.compiler.emit_rust::emit_fn_def` renders
+// `string_contains` from this override and returns before its own definition-side arm can be reached, so while
+// this predicate read `primitive_projection_row_for_declaration` -- the FIRST row, fidelity-agnostic -- a
+// declaration carrying a second projection row of any fidelity still emitted the selected bridge, in either
+// roster order. It now asks the same selection every other route asks: the override fires exactly when the
+// population for this declaration is ONE row, that row is a `HostRealizedSeam`, and that row's
+// `PrimitiveIdentity` is the one this override realizes. An ambiguous declaration gets `false`, emission
+// continues, and the definition-side arm writes its located refusal -- the runtime-refusal policy is unchanged,
+// what changed is that an ambiguous declaration can no longer emit the realization. `trim` stays the name-keyed
+// residue of this class and is untouched (its owner records it as out of scope).
+fn rust_host_string_op_override_applies_with_rows(
+  declaration: DeclarationRef,
+  projection_rows: List<PrimitiveProjection>,
+) -> Bool {
+  match host_seam_select_declaration(declaration: declaration, rows: projection_rows) {
+    SeamSelected { realization: selected } =>
+      primitive_identity_runtime_name(identity: selected.primitive) == "string_contains"
+    _ => false
+  }
+}
+
+// THE PRODUCTION FORM OF THAT OVERRIDE QUESTION, which supplies the real roster.
+fn rust_host_string_op_override_applies(declaration: DeclarationRef) -> Bool {
+  rust_host_string_op_override_applies_with_rows(
+    declaration: declaration,
+    projection_rows: primitive_projection_roster()
+  )
+}
 
 fn rust_host_seam_bridge_by_primitive(primitive: PrimitiveIdentity, declaration: DeclarationRef) -> RustHostSeamBridge? {
   match rust_host_bridge_by_primitive(primitive: primitive) {

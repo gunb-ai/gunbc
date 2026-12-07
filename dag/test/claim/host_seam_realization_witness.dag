@@ -78,6 +78,9 @@ import extdeps.languages.rust.emit {
   rust_host_seam_bridge_by_declaration,
   rust_seam_bridge_for_declaration,
   rust_seam_bridge_for_declaration_with_rows,
+  rust_host_seam_call_ambiguity_refusal_reason,
+  rust_host_seam_call_ambiguity_refusal_reason_for_emission,
+  rust_host_string_op_override_applies_with_rows,
 }
 
 fn seam_decl(module_path: String, decl_name: String) -> DeclarationRef {
@@ -626,4 +629,97 @@ test fn a_stranger_spelling_reaches_no_bridge_on_the_production_selection() -> B
         && rust_host_bridge_exists_by_runtime_name(runtime_name: "contains")
     _ => false
   }
+}
+
+
+// ============================================================================================
+// THE TWO EARLY PATHS THAT USED TO REACH EMISSION WITHOUT ASKING THE DECISION
+// (side-chat REQUEST_CHANGES at d30e4cac548, items 1 and 2). Both controls drive the function the
+// production path itself calls, with the roster supplied, and no row is planted in the product's
+// roster: `v1.compiler.emit_rust::emit_typed_call_expr` asks
+// `extdeps.languages.rust.emit::rust_host_seam_call_ambiguity_refusal_reason_for_emission` at its top, before
+// the `empty_map` / `empty_set` branches, and `v1.compiler.emit_rust::rust_host_string_contains_bridge_applies`
+// is a one-line call to `extdeps.languages.rust.emit::rust_host_string_op_override_applies`. What these two
+// controls can establish, and what they cannot, is stated in the pull request: they exercise the enforcement
+// the dispatch asks, not the wiring of the call to it, which the emitted-route controls and the mutation
+// receipt in the body cover.
+// ============================================================================================
+
+// THE EARLY COLLECTION DISPATCH IS THE THING THAT OWES THE ROSTER QUESTION. `empty_map` and `empty_set` are
+// rendered by `emit_typed_call_expr` itself and only everything else falls through to `emit_typed_call`, where
+// the ambiguity arm lived: the review's counterexample is the projected `std.algebra::empty_map`, which arrives
+// as a runtime call carrying its declaration, took its constructor from that early branch, and whose wrapper
+// then asked a wrapping helper that has no ambiguity answer and falls back to the name-keyed query. So the
+// control asks the function BOTH renderers now ask, with the pair in each order. Order is exercised because the
+// bypass was, again, a first-wins lookup.
+test fn the_early_collection_dispatch_refuses_the_mixed_pair_in_either_order() -> Bool {
+  let modeled_first_refusal = rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: CarriesDeclaration { declaration: mixed_fidelity_declaration() },
+    projection_rows: modeled_first_mixed_rows())
+  let seam_first_refusal = rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: CarriesDeclaration { declaration: mixed_fidelity_declaration() },
+    projection_rows: seam_first_mixed_rows())
+  string_contains(s: modeled_first_refusal, pattern: "ambiguous host seam ")
+    && string_contains(s: modeled_first_refusal, pattern: "one_declaration_two_fidelities")
+    && string_contains(s: modeled_first_refusal, pattern: "carries 2 projection rows")
+    && string_contains(s: modeled_first_refusal, pattern: "1 of them HostRealizedSeam")
+    && string_contains(s: seam_first_refusal, pattern: "carries 2 projection rows")
+    && string_contains(s: seam_first_refusal, pattern: "1 of them HostRealizedSeam")
+    && !string_contains(s: modeled_first_refusal, pattern: "v1_rt::")
+    && !string_contains(s: seam_first_refusal, pattern: "v1_rt::")
+}
+
+// ...AND IT REFUSES NOTHING THAT IS NOT AMBIGUOUS. One row per route answers the empty string, so the early
+// branches still render their constructors for a well-formed roster: the pair's refusal cannot be re-read as
+// "collection calls now refuse". The production forms are read too -- a rostered seam and a declaration the
+// roster carries no row for both answer empty, which is the no-row control kept visible at this boundary.
+test fn the_early_collection_dispatch_emits_no_refusal_for_one_valid_row() -> Bool {
+  let single_seam = rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: CarriesDeclaration { declaration: mixed_fidelity_declaration() },
+    projection_rows: only_the_seam_row())
+  let single_modeled = rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: CarriesDeclaration { declaration: mixed_fidelity_declaration() },
+    projection_rows: only_the_modeled_row())
+  let production_seam = rust_host_seam_call_ambiguity_refusal_reason_for_emission(
+    call_shape: CarriesDeclaration { declaration: seam_decl(module_path: "std.host_text", decl_name: "chars") })
+  let unrostered_stranger = rust_host_seam_call_ambiguity_refusal_reason_for_emission(
+    call_shape: CarriesDeclaration { declaration: seam_decl(module_path: "test.fixture.unrostered", decl_name: "chars") })
+  single_seam == "" && single_modeled == "" && production_seam == "" && unrostered_stranger == ""
+}
+
+fn string_contains_seam_row() -> PrimitiveProjection {
+  seam_row_for(primitive_name: "string_contains", declaration: mixed_fidelity_declaration())
+}
+
+// THE STRING-OP OVERRIDE CANNOT FIRE FOR AN AMBIGUOUS DECLARATION. `emit_fn_def` renders `string_contains` from
+// this override and RETURNS, before its own definition-side arm is reached, so while the predicate read the
+// first projection row a declaration carrying a second row of any fidelity still emitted the bridge, in either
+// order. It now asks the shared selection over the whole matching population: the pair refuses in both orders.
+// The runtime-refusal policy of the definition is untouched -- what changed is only that an ambiguous
+// declaration emits no realization here.
+test fn the_string_op_override_refuses_an_ambiguous_declaration_in_either_order() -> Bool {
+  let modeled_first = rust_host_string_op_override_applies_with_rows(
+    declaration: mixed_fidelity_declaration(),
+    projection_rows: modeled_first_mixed_rows())
+  let seam_first = rust_host_string_op_override_applies_with_rows(
+    declaration: mixed_fidelity_declaration(),
+    projection_rows: seam_first_mixed_rows())
+  modeled_first == false && seam_first == false
+}
+
+// THE VALID CONTROLS FOR THAT OVERRIDE, so the refusal above cannot be re-read as "the override is dead". The
+// single seam row whose primitive is `string_contains` fires it; a lone modeled row does not (that row is not a
+// host realization); and rows that belong to a DIFFERENT declaration do not fire it for this one, which is the
+// same-leaf-spelling control kept visible at this boundary.
+test fn the_string_op_override_fires_only_for_the_single_seam_row() -> Bool {
+  let selected = rust_host_string_op_override_applies_with_rows(
+    declaration: mixed_fidelity_declaration(),
+    projection_rows: [string_contains_seam_row()])
+  let lone_modeled = rust_host_string_op_override_applies_with_rows(
+    declaration: mixed_fidelity_declaration(),
+    projection_rows: only_the_modeled_row())
+  let wrong_declaration = rust_host_string_op_override_applies_with_rows(
+    declaration: seam_decl(module_path: "test.fixture.unrostered", decl_name: "string_contains"),
+    projection_rows: [string_contains_seam_row()])
+  selected == true && lone_modeled == false && wrong_declaration == false
 }
