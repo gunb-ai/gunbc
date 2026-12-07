@@ -36,7 +36,16 @@ import std.types { Bool, Int, List, String }
 import std.algebra { Cons, Empty }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.optional { Absent, Optional, Present }
-import extdeps.filesystem.filesystem_io { Filesystem }
+import v2.cli.repository_layout { repository_storage_layout, repository_tree_directory }
+import v2.compiler.module_acquisition {
+  Acquisition,
+  AcquisitionComplete,
+  AcquisitionRefused,
+  AcquiredModule,
+  SourceRootBinding,
+  acquire_closure_of
+}
+import v2.compiler.source_authority { DagTree, SourceRootIngest, V2Tree }
 import v2.std.diagnostic { Accepted, None, Outcome, Rejected, diagnostics_fatal_reason }
 import v2.std.node {
   Found,
@@ -67,18 +76,50 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // ---- THE REAL std CLOSURE, READ FROM DISK ---------------------------------
 // The one authority for what std.algebra declares is the file. A restated std.algebra cannot pass here.
 
-fn crni_file_text(path: String) -> String {
-  Filesystem.Read(path: path).content
+// THE READ IS THE ACQUISITION AUTHORITY'S, NOT THIS MODULE'S. The claim route binds no filesystem
+// spelling in a tested module -- measured, not assumed: five probe modules under this package, covering
+// Filesystem.Read with each live-tree disposition and the raw filesystem_read spelling with and without
+// the extdeps import, every one of them refused at prepare with resolve_reason_unbound_symbol on the read
+// head itself (binary sha in the PR receipts). So the bytes come from the one authority the corpus uses
+// to read the real tree (v2.compiler.module_acquisition acquire_closure_of, the route
+// v2.test.claim.native_census.ambient_inhabittance reads through): it reads the file, and its own module
+// is where the effect is admitted. An entry no module answers returns AcquisitionRefused, which becomes
+// "" and refuses at normalize -- loud, never a silent empty peer.
+
+fn crni_bindings() -> List<SourceRootBinding> {
+  [
+    SourceRootBinding { tree: V2Tree, host_directory: repository_tree_directory(tree: V2Tree) },
+    SourceRootBinding { tree: DagTree, host_directory: repository_tree_directory(tree: DagTree) }
+  ]
+}
+
+fn crni_content_of(modules: List<AcquiredModule>, wanted: String) -> String {
+  match modules {
+    Empty => ""
+    Cons { head: m, tail: more } => if m.name == wanted { m.content } else { crni_content_of(modules: more, wanted: wanted) }
+  }
+}
+
+fn crni_file_text(name: String) -> String {
+  match acquire_closure_of(
+    layout: repository_storage_layout(),
+    bindings: crni_bindings(),
+    entries: [name]
+  ) {
+    AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+      crni_content_of(modules: modules, wanted: name)
+    AcquisitionRefused { refusal: _, reads: _ } => ""
+  }
 }
 
 fn crni_peer_paths() -> List<String> {
   [
-    "dag/std/types.dag",
-    "dag/std/algebra.dag",
-    "dag/std/optional.dag",
-    "dag/std/primitives.dag",
-    "dag/std/error_primitives.dag",
-    "dag/std/unicode/types.dag"
+    "std.types",
+    "std.algebra",
+    "std.optional",
+    "std.primitives",
+    "std.error_primitives",
+    "std.unicode.types"
   ]
 }
 
@@ -105,7 +146,7 @@ fn crni_peer_trees(paths: List<String>, acc: List<NormalizedTree>) -> Outcome<Li
       Accepted { value: acc, diagnostics: None }
     }
     Cons { head: path, tail: more } =>
-      match crni_normalized(text: crni_file_text(path: path), file: ^crni_peer) {
+      match crni_normalized(text: crni_file_text(name: path), file: ^crni_peer) {
         Rejected { diagnostics: r } => Rejected { diagnostics: r }
         Accepted { value: normalized, diagnostics: _ } =>
           crni_peer_trees(paths: more, acc: Cons { head: normalized, tail: acc })

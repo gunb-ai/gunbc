@@ -4,7 +4,8 @@ import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble }
 import std.types { Bool }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import std.algebra {concat, length_roster_signature, filter, collection_first_shape, collection_join_shape, map, fold_list}
+import std.algebra { collection_first_shape, collection_join_shape, fold_list }
+import v2.compiler.fold_lowering { collection_roster_row_at_path }
 import std.literal_elaboration {
   KernelMintDeclarationAbsent,
   KernelMintDeclarationAmbiguous,
@@ -28,11 +29,25 @@ import gunbc.instruments.multi_module_compile_fixture {
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
+// THE ROW CARRIES THE SPELLING, READ AT THE ROW'S DECLARING PATH. The four roster operations are reached
+// through the roster rather than by spelling their path as an expression: `std.algebra.concat.name` reads
+// like a field off the operation, and an operation path is a CALL site to this compiler (the roster's
+// qualified arm admits it as the operation, with the row's slots), not a value to project. Reading the
+// template through the row asks the one question the claim asks -- which kernel spelling does the row
+// declared at this path carry -- and it also pins that the path IS the row's declaring path, which the
+// old shape-name spelling could not say.
+fn kodi_row_spelling(path: String) -> String {
+  match collection_roster_row_at_path(path: path) {
+    Present { value: r } => r.template.name
+    Absent => ""
+  }
+}
+
 test fn collection_shape_rows_carry_the_kernel_spellings() -> Bool {
-  std.algebra.concat.name == "concat"
-    && std.algebra.length_roster_signature.name == "count"
-    && std.algebra.map.name == "map"
-    && std.algebra.filter.name == "filter"
+  kodi_row_spelling(path: "std.algebra.concat") == "concat"
+    && kodi_row_spelling(path: "std.algebra.length") == "count"
+    && kodi_row_spelling(path: "std.algebra.map") == "map"
+    && kodi_row_spelling(path: "std.algebra.filter") == "filter"
     && collection_first_shape().name == "first"
     && collection_join_shape().name == "join"
 }
