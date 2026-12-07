@@ -914,10 +914,23 @@ fn ever_recorded_receipt_accounted_for(
     || receipt_present_exact(receipts: revoked, receipt: receipt)
 }
 
+// THE JOIN IS SCOPED BY WHAT EACH REFUSAL IS ABOUT (operator ruling 2026-12-06). A live receipt that
+// joins exactly one declared, unretired node but does not match that node's row (its criteria digest or
+// its evidence) leaves THAT NODE's acceptance undetermined and nothing else: the declared row moved after
+// the acceptance was recorded, or an instance's declared rows lag the shared log. So it is carried per
+// node, in `mismatched`, and the join goes on to the next receipt; the frontier keeps such a node off the
+// accepted set, on the plan with its edges (so everything that waits on it keeps waiting), and not
+// dispatchable (gunbc.roadmap.roadmap_readiness GapAcceptanceReceiptMismatch). It is never an arm of its
+// own here, because an arm that refused the whole join for one node's row is the defect this replaces:
+// one stale row blocked every unrelated node of the plan.
+// The three remaining arms still refuse the whole join, and each for a reason the per-node scoping does
+// not reach. An UNDECLARED node has no row on this plan to carry a refusal, so scoping it would drop it.
+// An AMBIGUOUS node is a declaration defect: two rows answer one id, so neither the node nor the edges
+// naming it have one subject. A RETIRED node holding a live receipt is the shared log contradicting
+// itself, not a row lagging the log, and every instance reads the same contradiction.
 type LiveReceiptDeclarationJoin
-  = LiveReceiptsJoinDeclared
+  = LiveReceiptsJoinDeclared { mismatched: List<RoadmapNodeId> }
   | LiveReceiptJoinsRetiredNode { node: RoadmapNodeId }
-  | LiveReceiptDoesNotMatchDeclaredNode { node: RoadmapNodeId }
   | LiveReceiptJoinsUndeclaredNode { node: RoadmapNodeId }
   | LiveReceiptJoinsAmbiguousDeclaredNode { node: RoadmapNodeId }
 
@@ -964,11 +977,11 @@ fn live_receipt_join_found(
         Absent => LiveReceiptJoinsUndeclaredNode { node: r.node }
         Present { value: rn } =>
           match receipt_node_match_verdict(r: r, rn: rn, retired: retired) {
-            ReceiptMatchesNode => LiveReceiptsJoinDeclared
+            ReceiptMatchesNode => LiveReceiptsJoinDeclared { mismatched: [] }
             LiveReceiptOnRetiredNode { node: node } =>
               LiveReceiptJoinsRetiredNode { node: node }
             ReceiptDoesNotMatchNode =>
-              LiveReceiptDoesNotMatchDeclaredNode { node: r.node }
+              LiveReceiptsJoinDeclared { mismatched: [r.node] }
           }
       }
     }
@@ -983,19 +996,26 @@ fn live_receipts_join_declared_nodes(
   let index = roadmap_nodes_by_id(nodes: nodes)
   fold(
     receipts,
-    init: LiveReceiptsJoinDeclared,
+    init: LiveReceiptsJoinDeclared { mismatched: [] },
     f: fn(acc, r) {
       match acc {
         LiveReceiptJoinsRetiredNode { node: n } =>
           LiveReceiptJoinsRetiredNode { node: n }
-        LiveReceiptDoesNotMatchDeclaredNode { node: n } =>
-          LiveReceiptDoesNotMatchDeclaredNode { node: n }
         LiveReceiptJoinsUndeclaredNode { node: n } =>
           LiveReceiptJoinsUndeclaredNode { node: n }
         LiveReceiptJoinsAmbiguousDeclaredNode { node: n } =>
           LiveReceiptJoinsAmbiguousDeclaredNode { node: n }
-        LiveReceiptsJoinDeclared =>
-          live_receipt_join_found(r: r, found: roadmap_nodes_with_id(index: index, id: r.node), retired: retired)
+        LiveReceiptsJoinDeclared { mismatched: so_far } =>
+          match live_receipt_join_found(r: r, found: roadmap_nodes_with_id(index: index, id: r.node), retired: retired) {
+            LiveReceiptsJoinDeclared { mismatched: here } =>
+              LiveReceiptsJoinDeclared { mismatched: concat(so_far, here) }
+            LiveReceiptJoinsRetiredNode { node: n } =>
+              LiveReceiptJoinsRetiredNode { node: n }
+            LiveReceiptJoinsUndeclaredNode { node: n } =>
+              LiveReceiptJoinsUndeclaredNode { node: n }
+            LiveReceiptJoinsAmbiguousDeclaredNode { node: n } =>
+              LiveReceiptJoinsAmbiguousDeclaredNode { node: n }
+          }
       }
     },
   )

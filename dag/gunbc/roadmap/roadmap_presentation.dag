@@ -323,9 +323,10 @@ fn row_graph(
   edges: List<RoadmapEdge>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> ReadinessGraph {
   // The sets pass straight through: readiness_graph indexes the log's plan (its comment owns the why).
-  readiness_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld)
+  readiness_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
 }
 
 fn work_readiness_in(rn: RoadmapNode, graph: ReadinessGraph, merged: List<Int>) -> NodeReadiness {
@@ -338,10 +339,11 @@ fn work_readiness(
   edges: List<RoadmapEdge>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
   merged: List<Int>,
 ) -> NodeReadiness {
   work_readiness_in(
-    rn: rn, graph: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld),
+    rn: rn, graph: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
     merged: merged,
   )
 }
@@ -375,10 +377,11 @@ fn work_scheduling(
   edges: List<RoadmapEdge>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
   merged: List<Int> = [],
 ) -> WorkScheduling {
   work_scheduling_in(
-    rn: rn, graph: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld),
+    rn: rn, graph: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
     merged: merged,
   )
 }
@@ -667,6 +670,7 @@ type LaunchRowContext {
   merged: List<Int>
   accepted: List<RoadmapNodeId>
   withheld: List<RoadmapNodeId>
+  receipt_mismatched: List<RoadmapNodeId>
 }
 
 fn row_launch_admission(ctx: LaunchRowContext, node_id: String) -> LaunchAdmission {
@@ -1144,6 +1148,7 @@ fn work_row_view(
   edges: List<RoadmapEdge>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
   merged: List<Int>,
   activity: ActivityView,
   rounds: HarnessRoundLedger,
@@ -1156,7 +1161,7 @@ fn work_row_view(
   standings: RoadmapStandings = StandingsUnobserved { reason: "this projection observes no live standings" as NonEmptyStr },
 ) -> WorkRowView {
   work_row_view_in(
-    rn: rn, graph: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld),
+    rn: rn, graph: row_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
     merged: merged, activity: activity, rounds: rounds, launch: launch, worker_alive: worker_alive, standing: standing,
     attempt_stale: attempt_stale, profiles: profiles, assignment: assignment, standings: standings,
   )
