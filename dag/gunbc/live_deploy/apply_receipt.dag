@@ -6,7 +6,7 @@ import std.algebra { trim, length }
 import std.optional { Optional, Present, Absent }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import std.content_hash { content_hash_atom, content_hash_tagged_structural }
-import extdeps.languages.json.emit { JsonValue, JsonArray, JsonString, JsonBool, JsonNumber, json_kv, json_string, json_bool, json_int, json_object, json_array, serialize_json }
+import extdeps.languages.json.emit { JsonValue, JsonArray, JsonString, json_kv, json_string, json_object, json_array, serialize_json }
 import extdeps.languages.json.parse {
   parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text,
   json_object_unique_member,
@@ -27,16 +27,6 @@ import gunbc.actions_run_binding {
   actions_variable_read,
   actions_variable_trimmed,
   ActionsVariablePresent, ActionsVariableAbsent,
-}
-import gunbc.running_release_identity {
-  RunningReleaseIdentified, RunningReleaseUnidentified,
-  observe_running_release_identity,
-}
-import gunbc.roadmap.roadmap_site_surface_types {
-  HealthzEffectiveRead, HealthzBodyRead, HealthzAnsweredUnhealthy, HealthzProbeRefused,
-}
-import gunbc.live_deploy.service_ready {
-  live_deploy_service_ready_poll_max_attempts,
 }
 
 // THE DASHBOARD TRANSACTION'S TYPED RECEIPT. gunbc.live_deploy.apply live_deploy_apply_prod_role_wet
@@ -903,6 +893,15 @@ fn assert_dashboard_deploy_receipts() -> ProcessExit {
 // ═════════════════════ LOST-RUNNER DEPLOY RECONCILIATION (deploy-reconcile-lost-runner-receipt) ═════════════════════
 // THE FRONTIER OPENED BY deploy-apply-deadline-covers-cold-start, given a home with a trigger.
 //
+// THIS IS AN EXPLICITLY PARTIAL MODEL (read before crediting it). This head lands the pure reconciliation
+// model -- the trigger over a SUPPLIED run record, the no-cause typed target observation, its codec and
+// the outside-the-receipt-directory record path -- and nothing more. It does NOT run a named outside
+// observer that reads a real run/job record, performs the target read through the existing readiness
+// reader and poll policy, and WRITES the observation document; that composition is still OWED on this
+// node and is gated on the operator approving a concrete standing-runner proposal (a new trigger site
+// outside fleet_converge_dashboard_deploy_job). Nothing here establishes that an outside observation
+// occurred, and this must not be recorded as a completed reconciliation.
+//
 // THE ASYMMETRY THIS SECTION HONOURS. When the runner SURVIVES, the deploy job's own always()
 // receipt assertion (fleet_converge_dashboard_receipt_assert_step) runs and reports the absent
 // document as AssertZeroReceipts -- an inside observer already holds the verdict. When the runner is
@@ -968,7 +967,7 @@ fn reconcile_lost_runner_deploy_receipt(record: LostRunnerRunRecord) -> LostRunn
     NotThisCase { reason: join(["the receipt directory holds ", to_string(record.receipt_document_count), " document(s); the transaction recorded itself and the job's own receipt assertion owns its verdict"], "") }
   } else if !record.job_shows_post_steps {
     LostRunnerReconcile
-  } else if record.deploy_step_conclusion == "cancelled" || record.deploy_step_conclusion == "failed" {
+  } else if record.deploy_step_conclusion == "cancelled" || record.deploy_step_conclusion == "failure" {
     SurvivingObserverRecords
   } else {
     NotThisCase { reason: join(["the receipt directory is empty but the deploy step concluded '", record.deploy_step_conclusion, "' with post steps present; the always() receipt assertion already refuses this as AssertZeroReceipts, which is a fold that exited without deciding -- not an interrupted runner"], "") }
@@ -997,18 +996,18 @@ type LostRunnerTargetObservation {
 // poll_count is supplied by the poll driver, which is bounded by the ONE poll policy
 // (gunbc.live_deploy.service_ready live_deploy_service_ready_poll_bound / live_deploy_service_ready_poll_max_attempts);
 // minting a record past that bound refuses below, so the observer can never claim a poll the policy disadmits.
-fn observe_lost_runner_target(read: HealthzEffectiveRead, poll_count: Int) -> LostRunnerTargetObservation {
+fn observe_lost_runner_target(read: gunbc.roadmap.roadmap_site_surface_types.HealthzEffectiveRead, poll_count: Int) -> LostRunnerTargetObservation {
   match read {
-    HealthzBodyRead { body: body } =>
-      match observe_running_release_identity(healthz_body: body) {
-        RunningReleaseIdentified { observation: obs } =>
+    gunbc.roadmap.roadmap_site_surface_types.HealthzBodyRead { body: body } =>
+      match gunbc.running_release_identity.observe_running_release_identity(healthz_body: body) {
+        gunbc.running_release_identity.RunningReleaseIdentified { observation: obs } =>
           LostRunnerTargetObservation { observed_revision: obs.revision as String, healthz_answered: true, poll_count: poll_count }
-        RunningReleaseUnidentified { cause: _ } =>
+        gunbc.running_release_identity.RunningReleaseUnidentified { cause: _ } =>
           LostRunnerTargetObservation { observed_revision: "", healthz_answered: true, poll_count: poll_count }
       }
-    HealthzAnsweredUnhealthy { status: _, detail: _ } =>
+    gunbc.roadmap.roadmap_site_surface_types.HealthzAnsweredUnhealthy { status: _, detail: _ } =>
       LostRunnerTargetObservation { observed_revision: "", healthz_answered: true, poll_count: poll_count }
-    HealthzProbeRefused { probe_error: _ } =>
+    gunbc.roadmap.roadmap_site_surface_types.HealthzProbeRefused { probe_error: _ } =>
       LostRunnerTargetObservation { observed_revision: "", healthz_answered: false, poll_count: poll_count }
   }
 }
@@ -1061,8 +1060,8 @@ fn lost_runner_observation_record_json(r: LostRunnerObservationRecord) -> JsonVa
     json_kv(key: "target", value: json_string(s: r.target)),
     json_kv(key: "instance_id", value: json_string(s: r.instance_id)),
     json_kv(key: "observed_revision", value: json_string(s: r.observed_revision)),
-    json_kv(key: "healthz_answered", value: json_bool(b: r.healthz_answered)),
-    json_kv(key: "poll_count", value: json_int(n: r.poll_count)),
+    json_kv(key: "healthz_answered", value: extdeps.languages.json.emit.json_bool(b: r.healthz_answered)),
+    json_kv(key: "poll_count", value: extdeps.languages.json.emit.json_int(n: r.poll_count)),
     json_kv(key: "completed_at", value: json_string(s: r.completed_at)),
     json_kv(key: "observation_identity", value: json_string(s: r.observation_identity)),
   ])
@@ -1077,7 +1076,7 @@ type LostRunnerObservationMint
   | LostRunnerObservationRefused { reason: String }
 
 fn mint_lost_runner_observation_record(target: String, instance_id: String, observation: LostRunnerTargetObservation, completed_at: String) -> LostRunnerObservationMint {
-  let max_attempts = live_deploy_service_ready_poll_max_attempts()
+  let max_attempts = gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_max_attempts()
   if observation.poll_count < 0 {
     LostRunnerObservationRefused { reason: "a lost-runner observation cannot carry a negative poll count" }
   } else if observation.poll_count > max_attempts {
@@ -1121,14 +1120,14 @@ fn lost_runner_observation_carries_cause(doc: JsonValue) -> Bool {
 
 fn lost_runner_observation_bool_member(doc: JsonValue, key: String) -> Bool? {
   match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonBool { value: b } } => Present { value: b }
+    JsonMemberFound { value: extdeps.languages.json.emit.JsonBool { value: b } } => Present { value: b }
     _ => none
   }
 }
 
 fn lost_runner_observation_int_member(doc: JsonValue, key: String) -> Int? {
   match json_object_unique_member(v: doc, key: key) {
-    JsonMemberFound { value: JsonNumber { lexeme: l } } => parse_int(s: l as String)
+    JsonMemberFound { value: extdeps.languages.json.emit.JsonNumber { lexeme: l } } => parse_int(s: l as String)
     _ => none
   }
 }
