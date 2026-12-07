@@ -22,8 +22,8 @@ import std.measure { ByteSize, byte_size, byte_size_count }
 import std.nat { nat_mul }
 import std.optional { Present, Absent }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import gunbc.compute.host_capacity { user_work_slice_memory_max_for_host, capacity_seat_for_reservation, compute_pool_slots }
-import gunbc.runner.runner_slot_desired { host_build_pool_reservation, build_pool_carve_is_due, gunbc_runner_slot_memory_max, host_ruled_build_pool_seat_count }
+import gunbc.compute.host_capacity { user_work_slice_memory_max_for_host, compute_pool_slots }
+import gunbc.runner.runner_slot_desired { host_build_pool_reservation, gunbc_runner_slot_memory_max }
 import gunbc.roadmap.roadmap_dashboard_instance { compute_build_memory_ceiling_default }
 import gunbc.live_deploy.serving_child_observations { serving_child_residency, user_work_request_footprint_of, user_work_serving_census_headroom }
 import gunbc.live_deploy.slice_bounds { user_work_slice_memory_max_of, user_work_slice_memory_swap_max }
@@ -36,48 +36,13 @@ import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv3,
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// The ceiling for a host whose pool is held IS its build-pool reservation, byte for byte, and is
-// positive. Read from the reservation row: srv3 and srv4 are rostered build hosts whose pools the
-// capacity ruling (gunbc.design_ruling::remote_build_capacity_ruling_default_approved_2026_11_27)
-// now RULES (two footprint seats each, the CI-cost card's count) rather than carves -- the equality holds through either
-// posture, because both the carve arm and the ruled arm answer the slice with the same
-// host_build_pool_reservation (one ceiling authority per host posture). It never pins a literal width.
-fn ceiling_is_the_reservation(host: HostIdentity) -> Bool {
-  byte_size_count(b: user_work_slice_memory_max_for_host(host: host))
-    == byte_size_count(b: host_build_pool_reservation(host: host))
-    && byte_size_count(b: user_work_slice_memory_max_for_host(host: host)) > 0
-}
-
-// srv4 is not asserted here: it is on the restricted compile row, where the serving slice holds only the count's
-// serving sides and root's build slice holds the units (gunbc.compute.host_capacity user_work_slice_memory_max_for_host,
-// restricted arm), so its ceiling is deliberately NOT its whole reservation; that split is pinned for srv4 in
-// test.claim.compute.restricted_compile_witness srv4s_rows_reach_one_build_at_once_in_its_kept_pool.
-test fn a_carved_host_ceiling_is_exactly_its_build_pool_reservation() -> Bool {
-  build_pool_carve_is_due(rostered: true, carries_own_ledger: false)
-    && ceiling_is_the_reservation(host: operator_host_srv3)
-}
-
-// THE ANTI-DOUBLE-COUNT (sleek-koi's invariant, count side) UNDER FOOTPRINT PRICING. The reservation
-// for a ruled host is seats x the per-request footprint + the serving census headroom (the footprint
-// authority landed with #17186; the seat is user_work_request_footprint_of, NOT the old uniform split
-// capacity_seat_for_reservation, which priced a pool with no census leg). The ledger closes:
-// seat x the host's ruled seat count + census headroom == reservation EXACTLY -- the slot leaves CI
-// and the ledger pool holds it, once. Everything is READ from the authority rows (footprint leaf,
-// census leaf, per-host ruled seat count); no literal bytes. If a seat-count drift ever lets
-// count x seat + census != reservation, this reds locally without waiting for the carve run.
-fn seat_count_closes_on_reservation(host: HostIdentity) -> Bool {
-  let reservation = host_build_pool_reservation(host: host)
-  let seat = user_work_request_footprint_of(
-    unit_memory_max: compute_build_memory_ceiling_default,
-    child_residency: serving_child_residency(host: host))
-  match host_ruled_build_pool_seat_count(host: host) {
-    Present { value: seats } =>
-      byte_size_count(b: reservation) > 0
-        && byte_size_count(b: byte_size(count: nat_mul(a: byte_size_count(b: seat), b: seats)))
-             == byte_size_count(b: reservation) - byte_size_count(b: user_work_serving_census_headroom)
-    Absent => false
-  }
-}
+// NO ROSTERED HOST IS ON THE SHARED POSTURE ANY MORE. srv3, srv4 and butch are all on the restricted compile row
+// (gunbc.compute.remote_build_hosts remote_build_restricted_compile_hosts), where the serving slice holds only the
+// count's serving sides and root's build slice holds the units (gunbc.compute.host_capacity
+// user_work_slice_memory_max_for_host, restricted arm), so no host's ceiling is its whole reservation and no host's
+// seat is the fleet footprint. The two claims that pinned that equality and that closure on srv3 went with srv3's
+// cutover; each host's split is pinned in test.claim.compute.restricted_compile_witness (srv4s_rows_reach_one_build_at_once_in_its_kept_pool,
+// srv3s_rows_reach_three_builds_at_once_in_its_kept_pool), and srv1's standing pool below keeps its own closure.
 
 // SRV1'S DERIVED SEAT COUNT IS PINNED BY THIS CLOSURE. srv1 has no ruled row -- its pool is the
 // standing user-work pool at user_work_charged_slots, the count the CI-cost fold derived (largest
@@ -94,13 +59,6 @@ test fn srv1s_pinned_seat_count_closes_the_standing_pool() -> Bool {
   byte_size_count(b: standing) > 0
     && byte_size_count(b: byte_size(count: nat_mul(a: byte_size_count(b: seat), b: user_work_charged_slots)))
          == byte_size_count(b: standing) - byte_size_count(b: user_work_serving_census_headroom)
-}
-
-// srv4 is not asserted here for the same reason: its seat is the restricted request's footprint at its own
-// residency, not the fleet footprint, while its kept pool stays priced at the engine bound
-// (gunbc.runner.runner_slot_desired ruled_seats_driven_pool), so the fleet closure does not describe it.
-test fn the_seat_times_the_pool_count_reproduces_the_reservation() -> Bool {
-  seat_count_closes_on_reservation(host: operator_host_srv3)
 }
 
 // SRV1 IS NEVER SIZED AT THE CARVE, AND THE CARVE IS NEVER SIZED AT SRV1. srv1 carries its own ledger,

@@ -172,7 +172,7 @@ fn live_accepted_node_ids() -> List<RoadmapNodeId>? {
   match frontier_sets_projection(
     history: roadmap_acceptance_event_history_load(), retired: roadmap_retired_node_ids_load(),
   ) {
-    FrontierSetsProjected { accepted: ids, withheld: _ } => Present { value: ids }
+    FrontierSetsProjected { accepted: ids, withheld: _, receipt_mismatched: _ } => Present { value: ids }
     FrontierSetsProjectionRefused { detail: _ } => Absent
   }
 }
@@ -375,14 +375,14 @@ fn scenario_frontier(envs: List<RoadmapEventEnvelope>) -> FrontierSetsProjection
 
 fn scenario_accepted(envs: List<RoadmapEventEnvelope>) -> List<RoadmapNodeId> {
   match scenario_frontier(envs: envs) {
-    FrontierSetsProjected { accepted: accepted, withheld: _ } => accepted
+    FrontierSetsProjected { accepted: accepted, withheld: _, receipt_mismatched: _ } => accepted
     FrontierSetsProjectionRefused { detail: _ } => []
   }
 }
 
 fn scenario_withheld(envs: List<RoadmapEventEnvelope>) -> List<RoadmapNodeId> {
   match scenario_frontier(envs: envs) {
-    FrontierSetsProjected { accepted: _, withheld: withheld } => withheld
+    FrontierSetsProjected { accepted: _, withheld: withheld, receipt_mismatched: _ } => withheld
     FrontierSetsProjectionRefused { detail: _ } => []
   }
 }
@@ -861,7 +861,7 @@ test fn witness_orphan_reopen_revocation_refuses_frontier_sets() -> Bool {
   ] }, retired: RetiredNodeIdsLoaded { ids: [] }) {
     FrontierSetsProjectionRefused { detail } =>
       detail == "acceptance-history-unreplayable"
-    FrontierSetsProjected { accepted: _, withheld: _ } => false
+    FrontierSetsProjected { accepted: _, withheld: _, receipt_mismatched: _ } => false
   }
 }
 
@@ -899,7 +899,7 @@ test fn witness_live_receipt_on_a_log_retired_node_refuses_frontier_sets() -> Bo
         ) {
           FrontierSetsProjectionRefused { detail: detail } =>
             detail == concat("live-receipt-on-retired-node:", "entry-graph-union-construction")
-          FrontierSetsProjected { accepted: _, withheld: _ } => false
+          FrontierSetsProjected { accepted: _, withheld: _, receipt_mismatched: _ } => false
         }
     }
   }
@@ -1325,7 +1325,7 @@ test fn witness_projection_carries_no_operator_todo() -> Bool {
     Absent => false
     Present { value: scenario_envs } => match scenario_authority(envs: scenario_envs) {
     RoadmapAuthorityProjectionRefused { detail: _ } => false
-    RoadmapAuthorityProjected { doc: d, accepted: _, withheld: _ } =>
+    RoadmapAuthorityProjected { doc: d, accepted: _, withheld: _, receipt_mismatched: _ } =>
       !any(doc_all_nodes(doc: d), n => any(line_inlines(line: n.line), i => inline_text_contains(i: i, pattern: "Operator TODO")))
         && !any(d.preamble, b => match b {
           ParagraphBlock { inlines } => any(inlines, i => inline_text_contains(i: i, pattern: "Operator TODO"))
@@ -1397,7 +1397,7 @@ test fn witness_ghost_node_outside_authority_is_counted() -> Bool {
     Absent => false
     Present { value: envs } => match scenario_authority(envs: envs) {
       RoadmapAuthorityProjectionRefused { detail: _ } => false
-      RoadmapAuthorityProjected { doc: d, accepted: _, withheld: _ } =>
+      RoadmapAuthorityProjected { doc: d, accepted: _, withheld: _, receipt_mismatched: _ } =>
         roadmap_ghost_node_red_probe_count_with(pairs: scenario_pairs(envs: envs), base: d) == 1
     }
   }
@@ -1410,7 +1410,7 @@ test fn witness_altered_copy_of_declared_node_is_counted() -> Bool {
     Absent => false
     Present { value: envs } => match scenario_authority(envs: envs) {
       RoadmapAuthorityProjectionRefused { detail: _ } => false
-      RoadmapAuthorityProjected { doc: d, accepted: _, withheld: _ } =>
+      RoadmapAuthorityProjected { doc: d, accepted: _, withheld: _, receipt_mismatched: _ } =>
         roadmap_altered_copy_red_probe_count_with(pairs: scenario_pairs(envs: envs), base: d) == 1
     }
   }
@@ -1457,7 +1457,7 @@ test fn witness_projected_dependency_edges_include_active_edges() -> Bool {
     Absent => false
     Present { value: envs } =>
       match scenario_frontier(envs: envs) {
-    FrontierSetsProjected { accepted: accepted, withheld: withheld } =>
+    FrontierSetsProjected { accepted: accepted, withheld: withheld, receipt_mismatched: _ } =>
       fold(
         active_roadmap_edges_for_accepted(accepted: accepted, withheld: withheld),
         init: true,
@@ -1486,7 +1486,7 @@ fn withheld_sized_subject_verdict() -> Bool {
     Absent => false
     Present { value: envs } => match scenario_frontier(envs: envs) {
       FrontierSetsProjectionRefused { detail: _ } => false
-      FrontierSetsProjected { accepted: accepted, withheld: _ } =>
+      FrontierSetsProjected { accepted: accepted, withheld: _, receipt_mismatched: _ } =>
         withheld_sized_subject_verdict_over(accepted: accepted)
     }
   }
@@ -1520,7 +1520,7 @@ fn withheld_sized_subject_verdict_over(accepted: List<RoadmapNodeId>) -> Bool {
 // factory-dogfood-route -- with no gap blocker beside them, so the blocker the dependent sees is the
 // edge's and not an unsatisfied-dependency gap that every row would carry.
 fn declared_dependency_blockers(id: String) -> List<String> {
-  let graph = readiness_graph(nodes: nodes(), edges: edges(), accepted: [], withheld: [])
+  let graph = readiness_graph(nodes: nodes(), edges: edges(), accepted: [], withheld: [], receipt_mismatched: [])
   fold(declared_node(id: id), init: [], f: (acc, n) => match node_readiness_in_graph(node: n, graph: graph, merged: []) {
     ReadyToDispatch => acc
     NotReady { missing } => fold(missing, init: acc, f: (inner, g) => match g {

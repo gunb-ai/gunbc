@@ -32,7 +32,14 @@ import gunbc.roadmap.roadmap_lineage {
 // Acceptance is not a gap here: an accepted node has no readiness question. Its acceptance lives in
 // the acceptance event history (gunbc.roadmap.roadmap_authority frontier_sets_projection), which
 // removes it from the active set before any caller asks; a node definition carries no acceptance
-// field to read.
+// field to read. The one acceptance fact that IS a gap is an UNDETERMINED one: a live receipt that
+// joins this node but does not match its declared row (GapAcceptanceReceiptMismatch). The frontier
+// carries the node per node (FrontierSetsProjected receipt_mismatched) rather than refusing the whole
+// plan, keeps it off the accepted set and on the plan with its edges -- so its dependents keep waiting
+// on it through GapDependencies -- and this gap is what keeps the node itself from being dispatched:
+// relaunching work whose acceptance is merely undetermined is not the remedy, revoking the stale
+// receipt or recording one against the current row is. The caller's graph supplies the fact
+// (gunbc.roadmap.roadmap_spawner readiness_graph), exactly as it supplies the unmet parents.
 //
 // The inputs a pure node cannot supply are the caller's: the lineage walk over the caller's node
 // universe (gunbc.roadmap.roadmap_lineage lineage_walk) and the node's unmet prerequisites over the
@@ -45,6 +52,7 @@ type ReadinessGap
   | GapContract { detail: String }
   | GapNotAgentWork { mode: NonAgentWorkMode }
   | GapDependencies { blockers: List<String> }
+  | GapAcceptanceReceiptMismatch
 
 type NodeReadiness
   = ReadyToDispatch
@@ -103,6 +111,23 @@ fn node_readiness(node: RoadmapNode, lineage: LineageWalk, unmet_parents: List<S
   if count(gaps) == 0 { ReadyToDispatch } else { NotReady { missing: gaps } }
 }
 
+// THE PLAN'S ACCEPTANCE STANDING, laid over the row's own readiness. node_readiness answers what the ROW
+// lacks; whether a live receipt left the node's acceptance undetermined is a fact about the plan the
+// caller read, so it is laid on here, first, by the one caller that holds that plan's graph
+// (gunbc.roadmap.roadmap_spawner node_readiness_in_graph). The minting rule asks node_readiness alone on
+// purpose: it asks whether the row's contract is its only gap, and a closing check for the current row is
+// what a re-acceptance against that row needs, so the receipt's standing is not a minting input.
+fn readiness_with_acceptance_standing(r: NodeReadiness, receipt_mismatched: Bool) -> NodeReadiness {
+  if !receipt_mismatched {
+    r
+  } else {
+    match r {
+      ReadyToDispatch => NotReady { missing: [GapAcceptanceReceiptMismatch] }
+      NotReady { missing } => NotReady { missing: concat([GapAcceptanceReceiptMismatch], missing) }
+    }
+  }
+}
+
 fn readiness_is_dispatchable(r: NodeReadiness) -> Bool {
   match r {
     ReadyToDispatch => true
@@ -119,6 +144,7 @@ fn readiness_gap_is_contract(g: ReadinessGap) -> Bool {
     GapDispatch => false
     GapNotAgentWork { mode: _ } => false
     GapDependencies { blockers: _ } => false
+    GapAcceptanceReceiptMismatch => false
   }
 }
 
@@ -157,6 +183,7 @@ fn readiness_gap_label(g: ReadinessGap) -> String {
     GapContract { detail: _ } => "contract"
     GapNotAgentWork { mode } => join(["not agent work (", non_agent_work_mode_label(mode: mode), ")"], "")
     GapDependencies { blockers: _ } => "dependencies"
+    GapAcceptanceReceiptMismatch => "acceptance receipt matching its row"
   }
 }
 
@@ -169,6 +196,7 @@ fn readiness_gap_reason(g: ReadinessGap) -> String {
     GapContract { detail } => detail
     GapNotAgentWork { mode } => join([non_agent_work_mode_label(mode: mode), ": this work is not for an agent"], "")
     GapDependencies { blockers } => join(["prerequisites not closed: ", join(blockers, ", ")], "")
+    GapAcceptanceReceiptMismatch => "a live acceptance receipt names this node but does not match its declared row, so its acceptance is undetermined: revoke the receipt or record one against the current row; the rest of the plan is unaffected"
   }
 }
 
@@ -184,6 +212,7 @@ fn readiness_gap_blockers(g: ReadinessGap) -> List<String> {
     GapDispatch => []
     GapContract { detail: _ } => []
     GapNotAgentWork { mode: _ } => []
+    GapAcceptanceReceiptMismatch => []
   }
 }
 
@@ -205,6 +234,7 @@ fn readiness_gap_display(g: ReadinessGap) -> String {
     GapDispatch => readiness_gap_label(g: g)
     GapContract { detail: _ } => readiness_gap_label(g: g)
     GapNotAgentWork { mode: _ } => readiness_gap_label(g: g)
+    GapAcceptanceReceiptMismatch => readiness_gap_label(g: g)
   }
 }
 
