@@ -30,6 +30,9 @@ import std.content_hash { Fnv1a64Structural, content_hash_atom }
 import gunbc.output_policy { ExpectSuccess }
 import gunbc.ci.ci_layer_roots { witness_layer_roots }
 import gunbc.gunbc_cli_command { TestBatchMode, WetBatch, HermeticBatch }
+import gunbc.target_invocation {
+  claim_route_verdict_word_held, claim_route_verdict_word_did_not_hold, claim_route_verdict_word_unobserved, claim_route_outcome_kind_pass, claim_route_outcome_kind_fail, claim_route_outcome_kind_not_bool, claim_route_outcome_kind_runtime_error, claim_route_outcome_kind_budget_interrupted, claim_route_outcome_kind_completed_over_budget, claim_route_outcome_kind_host_tool_unresolved, claim_route_outcome_kind_host_effect_refused, claim_route_outcome_kind_panicked, claim_route_outcome_kind_not_attempted, claim_route_outcome_kind_exit_failure, claim_route_outcome_kind_entry_missing, claim_route_outcome_kind_closure_diagnostics, claim_route_outcome_kind_resolve_infrastructure,
+}
 import gunbc.ci.ci_release_bins { gunbc_release_bin_name }
 import gunbc.instruments.host_prelude {
   ClaimRun,
@@ -894,28 +897,9 @@ fn known_red_verdict_lines(stdout: String) -> List<String> {
   )
 }
 
-// THE CLOSED VERDICT WORDS, the three the route prints through `evaluated_claim_verdict`.
-data known_red_verdict_word_held: String = "HELD"
-data known_red_verdict_word_did_not_hold: String = "DID-NOT-HOLD"
-data known_red_verdict_word_unobserved: String = "UNOBSERVED"
-
-// THE CLOSED OUTCOME KINDS: the eleven `ClaimOutcome` arms named by `claim_outcome_kind` and the three
-// `ClaimMemberOutcome::Unresolved` arms the route renders. This set is the contract; anything outside it is a
-// refusal, not a verdict.
-data known_red_kind_pass: String = "Pass"
-data known_red_kind_fail: String = "Fail"
-data known_red_kind_not_bool: String = "NotBool"
-data known_red_kind_runtime_error: String = "RuntimeError"
-data known_red_kind_budget_interrupted: String = "BudgetInterrupted"
-data known_red_kind_completed_over_budget: String = "CompletedOverBudget"
-data known_red_kind_host_tool_unresolved: String = "HostToolUnresolved"
-data known_red_kind_host_effect_refused: String = "HostEffectRefused"
-data known_red_kind_panicked: String = "Panicked"
-data known_red_kind_not_attempted: String = "NotAttempted"
-data known_red_kind_exit_failure: String = "ExitFailure"
-data known_red_kind_entry_missing: String = "EntryMissing"
-data known_red_kind_closure_diagnostics: String = "ClosureDiagnostics"
-data known_red_kind_resolve_infrastructure: String = "ResolveInfrastructure"
+// THE CLOSED VERDICT WORDS AND OUTCOME KINDS are the located-line contract's own vocabulary, read here from its home
+// beside the verdict they carry (gunbc.target_invocation claim_route_verdict_word_held, claim_route_outcome_kind_pass,
+// and their siblings), so this fold and every other reader of a `gunbc test` line key on one spelling.
 
 // A CARRIED LABEL for the arms whose ledger fields the located contract does NOT key on. The disposition
 // projection (`v2.workflow.floor_terminal_ledger::claim_disposition`) reads ONLY the arm, the budget safety
@@ -973,16 +957,16 @@ fn known_red_located_outcome_of(line: String) -> Optional<String> {
 // reads is chosen by the closed kind ALONE; the sub-fields it does not read are carried, never reconstructed
 // from `detail`. An unmapped kind falls to `Absent` -- the refusal, not a default.
 fn known_red_terminal_of_kind(kind: String) -> Optional<ClaimAttemptTerminal> {
-  if kind == known_red_kind_pass {
+  if kind == claim_route_outcome_kind_pass {
     Present { value: Returned { observation: ObservedVerdict { holds: true } } }
   } else {
-    if kind == known_red_kind_fail {
+    if kind == claim_route_outcome_kind_fail {
       // A definite observation that the claim did not hold: the route's `evaluated_claim_verdict` prints
       // `Fail` as DID-NOT-HOLD, and `claim_disposition` reads it back as `holds: false` (ExpectedRed ->
       // KnownRedHeld, ExpectedToHold -> Failed). Nothing is reclassified.
       Present { value: Returned { observation: ObservedVerdict { holds: false } } }
     } else {
-      if kind == known_red_kind_not_bool {
+      if kind == claim_route_outcome_kind_not_bool {
         // The route prints `NotBool` as DID-NOT-HOLD (`evaluated_claim_verdict`: `O::Fail | O::NotBool =>
         // ClaimDidNotHold`), so the faithful arm is an OBSERVED verdict that did not hold. The ledger's
         // `ObservationUnrepresentable` is the WRONG arm here: `floor_terminal_ledger::claim_disposition`
@@ -991,10 +975,10 @@ fn known_red_terminal_of_kind(kind: String) -> Optional<ClaimAttemptTerminal> {
         // unreadable one.
         Present { value: Returned { observation: ObservedVerdict { holds: false } } }
       } else {
-        if kind == known_red_kind_runtime_error {
+        if kind == claim_route_outcome_kind_runtime_error {
           Present { value: RuntimeErrored { message: known_red_located_carrier } }
         } else {
-          if kind == known_red_kind_budget_interrupted {
+          if kind == claim_route_outcome_kind_budget_interrupted {
             Present {
               value: BudgetRefused {
                 safety: SafetyInterrupted {
@@ -1005,7 +989,7 @@ fn known_red_terminal_of_kind(kind: String) -> Optional<ClaimAttemptTerminal> {
               }
             }
           } else {
-            if kind == known_red_kind_completed_over_budget {
+            if kind == claim_route_outcome_kind_completed_over_budget {
               Present {
                 value: BudgetRefused {
                   safety: CompletedPastSafetyLimit {
@@ -1016,26 +1000,26 @@ fn known_red_terminal_of_kind(kind: String) -> Optional<ClaimAttemptTerminal> {
                 }
               }
             } else {
-              if kind == known_red_kind_host_tool_unresolved {
+              if kind == claim_route_outcome_kind_host_tool_unresolved {
                 Present { value: HostToolUnresolved { name: known_red_located_carrier, probed: [] } }
               } else {
-                if kind == known_red_kind_host_effect_refused {
+                if kind == claim_route_outcome_kind_host_effect_refused {
                   // A refused host effect has no enrolled route for the effect: a route gap.
                   Present { value: RouteGap { operation: known_red_located_carrier, ground: NoMockResponse } }
                 } else {
-                  if kind == known_red_kind_panicked {
+                  if kind == claim_route_outcome_kind_panicked {
                     Present { value: Panicked { payload: known_red_located_carrier } }
                   } else {
-                    if kind == known_red_kind_not_attempted {
+                    if kind == claim_route_outcome_kind_not_attempted {
                       Present { value: NotAttempted { halted_by: known_red_located_carrier } }
                     } else {
-                      if kind == known_red_kind_entry_missing {
+                      if kind == claim_route_outcome_kind_entry_missing {
                         Present { value: SubjectUnresolved { entry: known_red_located_carrier, cause: EntryMissing } }
                       } else {
-                        if kind == known_red_kind_closure_diagnostics {
+                        if kind == claim_route_outcome_kind_closure_diagnostics {
                           Present { value: SubjectUnresolved { entry: known_red_located_carrier, cause: ResolveInfrastructure { detail: known_red_located_carrier } } }
                         } else {
-                          if kind == known_red_kind_resolve_infrastructure {
+                          if kind == claim_route_outcome_kind_resolve_infrastructure {
                             Present { value: SubjectUnresolved { entry: known_red_located_carrier, cause: ResolveInfrastructure { detail: known_red_located_carrier } } }
                           } else {
                             Absent
@@ -1063,7 +1047,7 @@ fn known_red_terminal_of_line(line: String, function: String) -> Optional<ClaimA
     match known_red_located_outcome_of(line: line) {
       Absent => Absent
       Present { value: kind } =>
-        if kind == known_red_kind_exit_failure {
+        if kind == claim_route_outcome_kind_exit_failure {
           known_red_exit_failure_terminal(line: line)
         } else {
           known_red_terminal_of_kind(kind: kind)

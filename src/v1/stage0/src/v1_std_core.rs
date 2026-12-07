@@ -56,7 +56,6 @@ pub use crate::std_generated_provider::{
 };
 pub use crate::std_induction::SubValueRelation;
 use crate::std_induction::SubValueRelation::*;
-pub use crate::std_kernel_spelling::kernel_spelling_holds_home;
 pub use crate::std_literal_elaboration::LiteralElaboration;
 use crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic;
 use crate::std_occurrence_identity::OccurrenceTransportRefusal::{
