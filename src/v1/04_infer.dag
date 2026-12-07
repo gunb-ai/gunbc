@@ -46,7 +46,7 @@ import v1.compiler.type_head_exposure {
 }
 import v1.std.core { leaf_node_with_span, make_pattern_binder_declaration_node, Unmarked, ModuleItemTypeDeclaration, ModuleItemFunction, ModuleItemDataValue, NotAModuleItem, ParsedModuleItemKind, declaration_provenance_of,
   callable_identity, DeclaredCallableIdentity,
-  resolved_node_is_kernel_identity_for_name, resolved_reference_is_kernel_name, type_variable_binder_name,
+  resolved_node_is_kernel_identity_for_name, type_variable_binder_name,
   Node, InternTable,
   intern, intern_str, empty_intern_table,
   authored_name_at, generic_param_name_at, NewlineIndex, find_child_named, find_property_string, has_child_named, build_newline_index,
@@ -71,7 +71,7 @@ import v1.std.core { leaf_node_with_span, make_pattern_binder_declaration_node, 
   ErrorNode, make_error_node, is_error_diagnostic, is_interpreter_blocking_diagnostic, diagnostic_to_span,
   AlgebraApplicationEvidenceUnavailable,
   FrontierOccurrenceKey, diagnostic_frontier_occurrence_key,
-  InternalError, TypeMismatch, UnresolvedType, UnresolvedQualifiedReference, DuplicateDeclaration, TypeParameterInValuePosition, TextRepresentationUnidentifiedAtBoundary, VariantCollision, SoleConstructorViolation, OptionalCastNotEliminated, BareNoneNotAdmittedByFieldType, ConstructorCallAdmissionRefused, UnresolvedType, FieldNotFound, MethodNotFound, MethodExistenceUndecided, MethodExistenceFrontierAdmitted, ReceiverTypeUnestablished, FrontierOccurrenceBudgetExceeded, MissingField, AmbiguousReference, ServiceConfigReferenceJudgmentDeferred, UnlistedVariantValueUse, TextCrossingHasNoImplicitRoute, KernelMintShapeMismatch, RefinementCastRefused,
+  InternalError, TypeMismatch, UnresolvedType, UnresolvedQualifiedReference, TypeParameterInValuePosition, TextRepresentationUnidentifiedAtBoundary, VariantCollision, SoleConstructorViolation, OptionalCastNotEliminated, BareNoneNotAdmittedByFieldType, ConstructorCallAdmissionRefused, UnresolvedType, FieldNotFound, MethodNotFound, MethodExistenceUndecided, MethodExistenceFrontierAdmitted, ReceiverTypeUnestablished, FrontierOccurrenceBudgetExceeded, MissingField, AmbiguousReference, ServiceConfigReferenceJudgmentDeferred, UnlistedVariantValueUse, TextCrossingHasNoImplicitRoute, KernelMintShapeMismatch, RefinementCastRefused,
   CallArgumentNameUnknown, CallPositionalSurplus, CallPositionalDeficit, CallNamedArgOnFunctionValue, CallArgumentDuplicate,
   EqualityOnFunctionMember, EqualityMemberUnjudgeable, EqualityOnInadmissibleType, EqualityOptionalityMismatch, EqualityInstantiationBlindGenericSite, CollectionKeyReachesEqualityRoute,
   TypeArgumentArityMismatch,
@@ -4306,7 +4306,7 @@ fn equality_argument_by_target(n: Node, scope: InferScope, depth: Int) -> Bool {
               } else if (peeled.connective == Conj || peeled.connective == Disj) {
                 peeled.children |> all(k => equality_argument_by_target(n: child_type_node(ch: k), scope: scope, depth: depth + 1))
               } else if is_kernel_type(name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: peeled)))
-                && resolved_reference_is_kernel_name(node: peeled, name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: peeled))) {
+                && v1.std.core.resolved_reference_is_kernel_name(node: peeled, name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: peeled))) {
                 // SCALAR POPULATION, ASKED BY IDENTITY (P2, msg_04546a1e). The old authority here was
                 // is_kernel_type over the eight scalars (String Int Bool Float Secret Json Unit Bytes);
                 // the kernel-scalar shortcut below checks ONLY the type arguments, which is sound only for
@@ -20365,7 +20365,7 @@ fn provider_identity(e: ProviderEntry) -> String {
 fn provider_errors_for(providers: Map<String, List<ProviderEntry>>, path: String) -> List<ErrorNode> {
   let xs = match map_get(providers, path) { Present { value: v } => v Absent => [] }
   xs |> map(p => make_error_node(
-    diagnostic: DuplicateDeclaration { module_name: p.module_path, name: p.name, span: p.span },
+    diagnostic: v1.std.core.DuplicateDeclaration { module_name: p.module_path, name: p.name, span: p.span },
     module_name: p.module_path
   ))
 }
