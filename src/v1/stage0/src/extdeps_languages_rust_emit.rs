@@ -22,16 +22,19 @@ pub use crate::std_decl_ref::{decl_ref, DeclField, DeclarationRef};
 use crate::std_dissolution::DissolutionCondition::*;
 pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
 pub use crate::std_emit_model::SimpleMethodSpec;
+use crate::std_host_seam_realization::HostSeamDeclarationSelection::{
+    AmbiguousProjectionRows, NotAHostRealizedSeam, SeamSelected,
+};
 pub use crate::std_host_seam_realization::{
-    host_seam_conflict_recorded, host_seam_declaration_is_ambiguous, host_seam_primitive_eq,
-    host_seam_realizations_for_declaration, host_seam_row_conflicts, host_seam_row_count_for,
-    HostSeamRealization,
+    host_seam_declaration_is_ambiguous, host_seam_first_matching_projection_row,
+    host_seam_matching_row_count, host_seam_primitive_eq, host_seam_select_declaration,
+    HostSeamDeclarationSelection, HostSeamRealization,
 };
 pub use crate::std_integer::int_to_decimal_string;
 pub use crate::std_optional::Optional;
 pub use crate::std_primitive_projection::{
-    primitive_identity_runtime_name, primitive_identity_slug,
-    primitive_projection_row_for_declaration, PrimitiveIdentity,
+    primitive_identity_runtime_name, primitive_identity_slug, primitive_projection_roster,
+    PrimitiveIdentity, PrimitiveProjection,
 };
 pub use crate::std_syntax::BinOp;
 use crate::std_syntax::BinOp::*;
@@ -1059,6 +1062,7 @@ pub enum RustHostSeamBridgeDecision {
     AmbiguousHostSeam {
         declaration: Rc<DeclarationRef>,
         row_count: i64,
+        host_row_count: i64,
     },
     HostSeamRealizationAbsent {
         declaration: Rc<DeclarationRef>,
@@ -1068,42 +1072,49 @@ pub enum RustHostSeamBridgeDecision {
 
 pub fn rust_host_seam_bridge_decision(
     declaration: Rc<DeclarationRef>,
-    seam_rows: Rc<Vec<Rc<HostSeamRealization>>>,
+    projection_rows: Rc<Vec<Rc<PrimitiveProjection>>>,
 ) -> Rc<RustHostSeamBridgeDecision> {
-    if crate::std_host_seam_realization::host_seam_conflict_recorded(
-        crate::std_host_seam_realization::host_seam_row_conflicts(seam_rows.clone()),
-        declaration.clone(),
-    ) {
-        Rc::new(RustHostSeamBridgeDecision::AmbiguousHostSeam {
-            declaration: declaration.clone(),
-            row_count: crate::std_host_seam_realization::host_seam_row_count_for(
-                declaration.clone(),
-                seam_rows.clone(),
-            ),
-        })
-    } else {
-        match seam_rows.clone().first().cloned() {
-            std::option::Option::None => Rc::new(RustHostSeamBridgeDecision::NotAHostSeam {
-                declaration: declaration.clone(),
-            }),
-            Some(row) => match rust_host_bridge_by_primitive(row.primitive.clone()) {
-                std::option::Option::None => {
-                    Rc::new(RustHostSeamBridgeDecision::HostSeamRealizationAbsent {
-                        declaration: declaration.clone(),
-                        primitive: row.primitive.clone(),
-                    })
-                }
-                Some(shape) => Rc::new(RustHostSeamBridgeDecision::SeamRealized {
-                    bridge: Rc::new(RustHostSeamBridge {
-                        primitive: row.primitive.clone(),
-                        declaration: row.declaration.clone(),
-                        bridge_name: shape.bridge_name.clone(),
-                        passes_by_ref: shape.passes_by_ref.clone(),
-                        wraps_result: shape.wraps_result.clone(),
-                    }),
+    match (*crate::std_host_seam_realization::host_seam_select_declaration(
+        declaration,
+        projection_rows,
+    ))
+    .clone()
+    {
+        HostSeamDeclarationSelection::AmbiguousProjectionRows {
+            declaration: refused_declaration,
+            row_count: seam_row_count,
+            host_row_count: seam_host_row_count,
+            ..
+        } => Rc::new(RustHostSeamBridgeDecision::AmbiguousHostSeam {
+            declaration: refused_declaration.clone(),
+            row_count: seam_row_count.clone(),
+            host_row_count: seam_host_row_count.clone(),
+        }),
+        HostSeamDeclarationSelection::NotAHostRealizedSeam {
+            declaration: unrostered_declaration,
+            ..
+        } => Rc::new(RustHostSeamBridgeDecision::NotAHostSeam {
+            declaration: unrostered_declaration.clone(),
+        }),
+        HostSeamDeclarationSelection::SeamSelected {
+            realization: row, ..
+        } => match rust_host_bridge_by_primitive(row.primitive.clone()) {
+            std::option::Option::None => {
+                Rc::new(RustHostSeamBridgeDecision::HostSeamRealizationAbsent {
+                    declaration: row.declaration.clone(),
+                    primitive: row.primitive.clone(),
+                })
+            }
+            Some(shape) => Rc::new(RustHostSeamBridgeDecision::SeamRealized {
+                bridge: Rc::new(RustHostSeamBridge {
+                    primitive: row.primitive.clone(),
+                    declaration: row.declaration.clone(),
+                    bridge_name: shape.bridge_name.clone(),
+                    passes_by_ref: shape.passes_by_ref.clone(),
+                    wraps_result: shape.wraps_result.clone(),
                 }),
-            },
-        }
+            }),
+        },
     }
 }
 
@@ -1111,10 +1122,8 @@ pub fn rust_host_seam_bridge_selection(
     declaration: Rc<DeclarationRef>,
 ) -> Rc<RustHostSeamBridgeDecision> {
     rust_host_seam_bridge_decision(
-        declaration.clone(),
-        crate::std_host_seam_realization::host_seam_realizations_for_declaration(
-            declaration.clone(),
-        ),
+        declaration,
+        crate::std_primitive_projection::primitive_projection_roster(),
     )
 }
 
@@ -1137,13 +1146,16 @@ impl RustHostSeamCallShape {
 
 pub fn rust_host_seam_call_decision_with_rows(
     call_shape: Rc<RustHostSeamCallShape>,
-    seam_rows: Rc<Vec<Rc<HostSeamRealization>>>,
+    projection_rows: Rc<Vec<Rc<PrimitiveProjection>>>,
 ) -> Option<Rc<RustHostSeamBridgeDecision>> {
     match (*call_shape.clone()).clone() {
         RustHostSeamCallShape::CarriesDeclaration {
             declaration: carried,
             ..
-        } => Some(rust_host_seam_bridge_decision(carried.clone(), seam_rows)),
+        } => Some(rust_host_seam_bridge_decision(
+            carried.clone(),
+            projection_rows,
+        )),
         RustHostSeamCallShape::CarriesNoDeclaration => std::option::Option::None,
     }
 }
@@ -1172,8 +1184,9 @@ pub fn rust_host_seam_bridge_by_declaration(
 pub fn rust_host_seam_ambiguity_refusal_message(
     declaration: Rc<DeclarationRef>,
     row_count: i64,
+    host_row_count: i64,
 ) -> String {
-    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("ambiguous host seam '".to_string(), declaration.module_path.clone()), ".".to_string()), declaration.decl_name.clone()), v1_rt::concat("' in its declaring module: std.primitive_projection carries ".to_string(), crate::std_integer::int_to_decimal_string(row_count))), v1_rt::concat(v1_rt::concat(" HostRealizedSeam rows for this one declaration, so its realization cannot be selected without ".to_string(), "picking a winner by list order. One declaration projects one primitive identity: delete the duplicate ".to_string()), "row. This is a refusal, not a realization.".to_string()))
+    v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("ambiguous host seam '".to_string(), declaration.module_path.clone()), ".".to_string()), declaration.decl_name.clone()), v1_rt::concat("' in its declaring module: std.primitive_projection carries ".to_string(), crate::std_integer::int_to_decimal_string(row_count))), v1_rt::concat(" projection rows for this one declaration (".to_string(), crate::std_integer::int_to_decimal_string(host_row_count))), v1_rt::concat(v1_rt::concat(" of them HostRealizedSeam), so its realization cannot be selected without picking a winner by list ".to_string(), "order. One declaration projects one primitive identity: delete the extra row. This is a refusal, not a ".to_string()), "realization.".to_string()))
 }
 
 pub fn rust_host_seam_missing_realization_refusal_message(
@@ -1208,10 +1221,12 @@ pub fn rust_host_seam_definition_refusal_reason(declaration: Rc<DeclarationRef>)
         RustHostSeamBridgeDecision::AmbiguousHostSeam {
             declaration: refused_declaration,
             row_count: seam_row_count,
+            host_row_count: seam_host_row_count,
             ..
         } => rust_host_seam_ambiguity_refusal_message(
             refused_declaration.clone(),
             seam_row_count.clone(),
+            seam_host_row_count.clone(),
         ),
         _ => "".to_string(),
     }
@@ -1222,10 +1237,12 @@ pub fn rust_host_seam_call_refusal_reason(selection: Rc<RustHostSeamBridgeDecisi
         RustHostSeamBridgeDecision::AmbiguousHostSeam {
             declaration: refused_declaration,
             row_count: seam_row_count,
+            host_row_count: seam_host_row_count,
             ..
         } => rust_host_seam_ambiguity_refusal_message(
             refused_declaration.clone(),
             seam_row_count.clone(),
+            seam_host_row_count.clone(),
         ),
         RustHostSeamBridgeDecision::HostSeamRealizationAbsent {
             declaration: refused_declaration,
@@ -1242,10 +1259,31 @@ pub fn rust_host_seam_call_refusal_reason(selection: Rc<RustHostSeamBridgeDecisi
 pub fn rust_seam_bridge_for_declaration(
     declaration: Rc<DeclarationRef>,
 ) -> Option<Rc<RustHostSeamBridge>> {
-    match crate::std_primitive_projection::primitive_projection_row_for_declaration(declaration) {
-        std::option::Option::None => std::option::Option::None,
-        Some(row) => {
-            rust_host_seam_bridge_by_primitive(row.primitive.clone(), row.declaration.clone())
+    rust_seam_bridge_for_declaration_with_rows(
+        declaration,
+        crate::std_primitive_projection::primitive_projection_roster(),
+    )
+}
+
+pub fn rust_seam_bridge_for_declaration_with_rows(
+    declaration: Rc<DeclarationRef>,
+    projection_rows: Rc<Vec<Rc<PrimitiveProjection>>>,
+) -> Option<Rc<RustHostSeamBridge>> {
+    if (crate::std_host_seam_realization::host_seam_matching_row_count(
+        projection_rows.clone(),
+        declaration.clone(),
+    ) > 1)
+    {
+        std::option::Option::None
+    } else {
+        match crate::std_host_seam_realization::host_seam_first_matching_projection_row(
+            projection_rows.clone(),
+            declaration.clone(),
+        ) {
+            std::option::Option::None => std::option::Option::None,
+            Some(row) => {
+                rust_host_seam_bridge_by_primitive(row.primitive.clone(), row.declaration.clone())
+            }
         }
     }
 }

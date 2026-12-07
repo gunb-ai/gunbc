@@ -54,19 +54,22 @@ import std.algebra { collection_concat_shape, collection_count_shape, collection
 import std.decl_ref { DeclarationRef, decl_ref, WholeDeclaration }
 import std.primitive_projection {
   PrimitiveIdentity,
+  PrimitiveProjection,
   primitive_identity_slug,
   primitive_identity_runtime_name,
-  primitive_projection_row_for_declaration,
+  primitive_projection_roster,
 }
 import std.integer { int_to_decimal_string }
 import std.host_seam_realization {
   HostSeamRealization,
-  host_seam_conflict_recorded,
+  AmbiguousProjectionRows,
   host_seam_declaration_is_ambiguous,
-  host_seam_realizations_for_declaration,
-  host_seam_row_conflicts,
-  host_seam_row_count_for,
+  host_seam_first_matching_projection_row,
+  host_seam_matching_row_count,
   host_seam_primitive_eq,
+  host_seam_select_declaration,
+  NotAHostRealizedSeam,
+  SeamSelected,
 }
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
@@ -467,14 +470,23 @@ data rust_host_bridge_shapes: List<RustHostBridgeShape> = [
 // THE ONE DECISION, AND THE ROSTER IS ITS PARAMETER. This is where a seam's realization is chosen, and it is
 // chosen from the declaration's OWN `std.primitive_projection` rows joined to this inventory by
 // `PrimitiveIdentity` -- never by a spelling, and never by taking a row at list order. The rows are a
-// PARAMETER because the same decision has to answer for a roster nobody can put in `std.primitive_projection`:
-// the conflict red supplies two rows for one declaration (a fixture in the product's roster would mean the
-// production table every emission reads carries a test fixture, which forks what the roster means -- it is
-// "the declarations the product realizes"), and per `gunbc.design_argument::witness_one_interface` the values
-// are supplied at the selector's boundary instead. Both selectors call this one function --
-// `rust_host_seam_bridge_selection` hands it the real roster, and the emitter's definition arm and call arm
-// both go through that -- so no two routes can disagree about whether a declaration is realized, and an
-// ambiguous pair is refused before any declaration can select or emit a bridge.
+// THE ROSTER IS A PARAMETER because the same decision has to answer for a roster nobody can put in
+// `std.primitive_projection`: the conflict red supplies two rows for one declaration (a fixture in the product's
+// roster would mean the production table every emission reads carries a test fixture, which forks what the roster
+// means -- it is "the declarations the product realizes"), and per `gunbc.design_argument::witness_one_interface`
+// the values are supplied at the selector's boundary instead. Both selectors call this one function --
+// `rust_host_seam_bridge_selection` hands it the real roster, and the emitter's definition arm and call arm both
+// go through that -- so no two routes can disagree about whether a declaration is realized, and an ambiguous pair
+// is refused before any declaration can select or emit a bridge.
+//
+// THE PARAMETER IS THE FULL PROJECTION ROSTER, NOT THE FILTERED SEAM TABLE, AND THAT IS THE WHOLE POINT OF THE
+// AMBIGUITY ARM. `std.host_seam_realization::host_seam_realization_rows` drops non-`HostRealizedSeam` rows, which
+// is right for what a SELECTED row realizes on and wrong for what gets COUNTED: the resolver reads the first
+// matching row of any fidelity, and the definition-side join below is fidelity-agnostic on purpose, so a
+// declaration with one `ModeledProjection` row and one `HostRealizedSeam` row would have the call arm realize on
+// the seam row while the definition realized on the modeled row -- two bridges, one declaration, no refusal. The
+// decision therefore counts through #std.host_seam_realization::host_seam_select_declaration over the population
+// it is handed, and only AFTER the population is validated does it drop fidelity to select a bridge.
 //
 // THE FOUR ANSWERS, AND WHO CONSUMES EACH. `SeamRealized` is the only arm that emits a `v1_rt::` call.
 // `AmbiguousHostSeam` and `HostSeamRealizationAbsent` are located generation refusals (done-when (iv) and
@@ -488,33 +500,37 @@ data rust_host_bridge_shapes: List<RustHostBridgeShape> = [
 type RustHostSeamBridgeDecision
   = SeamRealized { bridge: RustHostSeamBridge }
   | NotAHostSeam { declaration: DeclarationRef }
-  | AmbiguousHostSeam { declaration: DeclarationRef, row_count: Int }
+  | AmbiguousHostSeam { declaration: DeclarationRef, row_count: Int, host_row_count: Int }
   | HostSeamRealizationAbsent { declaration: DeclarationRef, primitive: PrimitiveIdentity }
 
 fn rust_host_seam_bridge_decision(
   declaration: DeclarationRef,
-  seam_rows: List<HostSeamRealization>,
+  projection_rows: List<PrimitiveProjection>,
 ) -> RustHostSeamBridgeDecision {
-  if host_seam_conflict_recorded(conflicts: host_seam_row_conflicts(rows: seam_rows), declaration: declaration) {
-    AmbiguousHostSeam {
-      declaration: declaration,
-      row_count: host_seam_row_count_for(declaration: declaration, rows: seam_rows),
-    }
-  } else {
-    match seam_rows |> first {
-      Absent => NotAHostSeam { declaration: declaration }
-      Present { value: row } =>
-        match rust_host_bridge_by_primitive(primitive: row.primitive) {
-          Absent => HostSeamRealizationAbsent { declaration: declaration, primitive: row.primitive }
-          Present { value: shape } => SeamRealized { bridge: RustHostSeamBridge {
-              primitive: row.primitive,
-              declaration: row.declaration,
-              bridge_name: shape.bridge_name,
-              passes_by_ref: shape.passes_by_ref,
-              wraps_result: shape.wraps_result,
-            } }
-        }
-    }
+  match host_seam_select_declaration(declaration: declaration, rows: projection_rows) {
+    AmbiguousProjectionRows {
+      declaration: refused_declaration,
+      row_count: seam_row_count,
+      host_row_count: seam_host_row_count
+    } =>
+      AmbiguousHostSeam {
+        declaration: refused_declaration,
+        row_count: seam_row_count,
+        host_row_count: seam_host_row_count,
+      }
+    NotAHostRealizedSeam { declaration: unrostered_declaration } =>
+      NotAHostSeam { declaration: unrostered_declaration }
+    SeamSelected { realization: row } =>
+      match rust_host_bridge_by_primitive(primitive: row.primitive) {
+        Absent => HostSeamRealizationAbsent { declaration: row.declaration, primitive: row.primitive }
+        Present { value: shape } => SeamRealized { bridge: RustHostSeamBridge {
+            primitive: row.primitive,
+            declaration: row.declaration,
+            bridge_name: shape.bridge_name,
+            passes_by_ref: shape.passes_by_ref,
+            wraps_result: shape.wraps_result,
+          } }
+      }
   }
 }
 
@@ -522,10 +538,7 @@ fn rust_host_seam_bridge_decision(
 // read in exactly one place and a claim can substitute its own roster only by calling
 // `rust_host_seam_bridge_decision` directly -- which is what the conflict red and the valid control do.
 fn rust_host_seam_bridge_selection(declaration: DeclarationRef) -> RustHostSeamBridgeDecision {
-  rust_host_seam_bridge_decision(
-    declaration: declaration,
-    seam_rows: host_seam_realizations_for_declaration(declaration: declaration),
-  )
+  rust_host_seam_bridge_decision(declaration: declaration, projection_rows: primitive_projection_roster())
 }
 
 // THE CALL TARGET'S CARRIED DECLARATION, MIRRORED AS DATA THIS MODULE OWNS.
@@ -535,7 +548,8 @@ fn rust_host_seam_bridge_selection(declaration: DeclarationRef) -> RustHostSeamB
 // projected-call controls could only be written against the decision BELOW the arm, which is exactly the gap
 // that let an ordinary projected call walk past the decision: the resolver represents a declared
 // `HostRealizedSeam` as `RuntimePrimitiveCall { primitive_name: <the row's runtime name>, projected_from:
-// Present { value: <the declaration> } }` (`src/v1/04_lookup.dag:295-308`) and never leaves it as
+// Present { value: <the declaration> } }` -- what v1.compiler.infer_lookup::resolved_declaration_call_target
+// records for a declared seam, cited by symbol because the line moves and the symbol does not -- and never leaves it as
 // `SourceDeclarationCall`, so an arm matching only `SourceDeclarationCall` handed the whole projected
 // population to the name-keyed path, where the first projection row realized its bridge past any conflicting
 // second row. `CarriesDeclaration` covers BOTH declaration-carrying arms, because the decision they must get
@@ -553,11 +567,11 @@ type RustHostSeamCallShape
 // refusal is not a list-order outcome -- which is what the displaced first-wins lookup got wrong.
 fn rust_host_seam_call_decision_with_rows(
   call_shape: RustHostSeamCallShape,
-  seam_rows: List<HostSeamRealization>,
+  projection_rows: List<PrimitiveProjection>,
 ) -> RustHostSeamBridgeDecision? {
   match call_shape {
     CarriesDeclaration { declaration: carried } =>
-      Present { value: rust_host_seam_bridge_decision(declaration: carried, seam_rows: seam_rows) }
+      Present { value: rust_host_seam_bridge_decision(declaration: carried, projection_rows: projection_rows) }
     CarriesNoDeclaration => none
   }
 }
@@ -587,12 +601,17 @@ fn rust_host_seam_bridge_by_declaration(declaration: DeclarationRef) -> RustHost
 // actually carries, so the message names the row count or the missing bridge's primitive identity -- the
 // reader can find the row to delete or to add without re-deriving anything. Both the definition arm and the
 // call arm render through these, so the two cannot tell two stories about one declaration.
-fn rust_host_seam_ambiguity_refusal_message(declaration: DeclarationRef, row_count: Int) -> String {
+fn rust_host_seam_ambiguity_refusal_message(
+  declaration: DeclarationRef,
+  row_count: Int,
+  host_row_count: Int
+) -> String {
   concat(concat(concat(concat("ambiguous host seam '", declaration.module_path), "."), declaration.decl_name),
     concat("' in its declaring module: std.primitive_projection carries ", int_to_decimal_string(value: row_count)),
-    concat(" HostRealizedSeam rows for this one declaration, so its realization cannot be selected without ",
-      "picking a winner by list order. One declaration projects one primitive identity: delete the duplicate ",
-      "row. This is a refusal, not a realization."))
+    concat(" projection rows for this one declaration (", int_to_decimal_string(value: host_row_count)),
+    concat(" of them HostRealizedSeam), so its realization cannot be selected without picking a winner by list ",
+      "order. One declaration projects one primitive identity: delete the extra row. This is a refusal, not a ",
+      "realization."))
 }
 
 fn rust_host_seam_missing_realization_refusal_message(declaration: DeclarationRef, primitive: PrimitiveIdentity) -> String {
@@ -630,16 +649,32 @@ fn rust_host_seam_call_refusal(scope_module: String, reason: String) -> String {
 // cannot disagree with the selector beside it.
 fn rust_host_seam_definition_refusal_reason(declaration: DeclarationRef) -> String {
   match rust_host_seam_bridge_selection(declaration: declaration) {
-    AmbiguousHostSeam { declaration: refused_declaration, row_count: seam_row_count } =>
-      rust_host_seam_ambiguity_refusal_message(declaration: refused_declaration, row_count: seam_row_count)
+    AmbiguousHostSeam {
+      declaration: refused_declaration,
+      row_count: seam_row_count,
+      host_row_count: seam_host_row_count
+    } =>
+      rust_host_seam_ambiguity_refusal_message(
+        declaration: refused_declaration,
+        row_count: seam_row_count,
+        host_row_count: seam_host_row_count
+      )
     _ => ""
   }
 }
 
 fn rust_host_seam_call_refusal_reason(selection: RustHostSeamBridgeDecision) -> String {
   match selection {
-    AmbiguousHostSeam { declaration: refused_declaration, row_count: seam_row_count } =>
-      rust_host_seam_ambiguity_refusal_message(declaration: refused_declaration, row_count: seam_row_count)
+    AmbiguousHostSeam {
+      declaration: refused_declaration,
+      row_count: seam_row_count,
+      host_row_count: seam_host_row_count
+    } =>
+      rust_host_seam_ambiguity_refusal_message(
+        declaration: refused_declaration,
+        row_count: seam_row_count,
+        host_row_count: seam_host_row_count
+      )
     HostSeamRealizationAbsent { declaration: refused_declaration, primitive: refused_primitive } =>
       rust_host_seam_missing_realization_refusal_message(declaration: refused_declaration, primitive: refused_primitive)
     _ => ""
@@ -659,19 +694,39 @@ fn rust_host_seam_call_refusal_reason(selection: RustHostSeamBridgeDecision) -> 
 // grain this plan owns is `rust_host_seam_bridge_by_declaration` above, and v2 evaluation will consume
 // THAT one through `std.host_seam_realization`, never a Rust shape.
 fn rust_seam_bridge_for_declaration(declaration: DeclarationRef) -> RustHostSeamBridge? {
-  match primitive_projection_row_for_declaration(declaration: declaration) {
-    Absent => none
-    Present { value: row } => rust_host_seam_bridge_by_primitive(
-      primitive: row.primitive,
-      declaration: row.declaration,
-    )
+  rust_seam_bridge_for_declaration_with_rows(
+    declaration: declaration,
+    projection_rows: primitive_projection_roster()
+  )
+}
+
+// THE DEFINITION-SIDE JOIN WITH ITS ROSTER SUPPLIED, WHICH IS THE ONLY HONEST WAY TO TEST IT: the call arm's
+// decision and this route count through the same two functions in #std.host_seam_realization, so a control that
+// hands BOTH the same malformed pair sees the same verdict from each, and no fixture has to enter the product's
+// roster to prove it. `none` here is never "realize on the first row": a population of more than one matching row
+// selects no bridge at all, on this route or the call route.
+fn rust_seam_bridge_for_declaration_with_rows(
+  declaration: DeclarationRef,
+  projection_rows: List<PrimitiveProjection>
+) -> RustHostSeamBridge? {
+  if host_seam_matching_row_count(rows: projection_rows, declaration: declaration) > 1 {
+    none
+  } else {
+    match host_seam_first_matching_projection_row(rows: projection_rows, declaration: declaration) {
+      Absent => none
+      Present { value: row } => rust_host_seam_bridge_by_primitive(
+        primitive: row.primitive,
+        declaration: row.declaration,
+      )
+    }
   }
 }
 
 // THE AMBIGUITY GUARD FOR GENERATION, done-when (iv). `std.primitive_projection`'s declaration lookup is
-// first-wins, so a declaration carrying two seam rows would silently realize on the first. The emitter's
-// seam arm asks this before it trusts any lookup and writes a located refusal instead; the fact itself
-// lives at `std.host_seam_realization::host_seam_declaration_is_ambiguous`, so both realizers refuse the
+// first-wins, so a declaration carrying a second projection row -- of ANY fidelity, which is why the count is
+// taken over the matching population and not over the filtered seam table -- would silently realize on the first.
+// The emitter's seam arm asks this before it trusts any lookup and writes a located refusal instead; the fact
+// itself lives at #std.host_seam_realization::host_seam_declaration_is_ambiguous, so both realizers refuse the
 // same ambiguity the same way.
 fn rust_host_seam_declaration_is_ambiguous(module_path: String, decl_name: String) -> Bool {
   host_seam_declaration_is_ambiguous(declaration: decl_ref(module_path: module_path, decl_name: decl_name))

@@ -10669,7 +10669,8 @@ fn rust_host_seam_call_target_shape(call_target: CallTargetIdentity) -> RustHost
     SourceDeclarationCall { owner_module_path: seam_owner, decl_name: seam_decl } =>
       CarriesDeclaration { declaration: decl_ref(module_path: seam_owner, decl_name: seam_decl) }
     // THE SHAPE AN ORDINARY PROJECTED SEAM ACTUALLY ARRIVES IN. A `HostRealizedSeam` row becomes a
-    // `RuntimePrimitiveCall` whose `projected_from` carries the declaration (`src/v1/04_lookup.dag:295-308`);
+    // `RuntimePrimitiveCall` whose `projected_from` carries the declaration (what
+    // v1.compiler.infer_lookup::resolved_declaration_call_target records for a declared seam);
     // that carried identity, not the name sitting beside it, is what reaches the decision.
     RuntimePrimitiveCall { primitive_name: _, projected_from: Present { value: declared } } =>
       CarriesDeclaration { declaration: decl_ref(module_path: declared.owner_module_path, decl_name: declared.decl_name) }
@@ -14472,15 +14473,24 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
   }
   let target_is_runtime = call_target_is_runtime_primitive(target: call_target)
   // THE CALL ARM ASKS THE SAME IDENTITY DECISION THE DEFINITION ARM ASKS, AND IT IS THE ENFORCEMENT POINT
-  // for a seam's realization. A call whose target is a declaration the roster calls `HostRealizedSeam` gets
-  // its bridge from that declaration's own projection rows joined to
-  // `extdeps.languages.rust.emit::rust_host_bridge_shapes` by `PrimitiveIdentity`: an ambiguous pair of rows
-  // refuses here, a row whose bridge the inventory does not carry refuses here, and neither falls through to
-  // the declaration's body -- that body is the seam's self-call, so falling through is the compiling,
-  // nonterminating sibling of the refusal
-  // (gunbc.recurring_failure_mode::host_seam_self_call_diverges_when_its_arm_is_absent). Only
-  // `NotAHostSeam` -- a target the projection roster carries no seam row for -- reaches the name-keyed bridge
-  // arms below, and those are the stated divergence of this slice, named in the inventory's header.
+  // for a seam's realization. A call whose target is a declaration the roster calls `HostRealizedSeam` gets its
+  // bridge from that declaration's own projection row joined to
+  // `extdeps.languages.rust.emit::rust_host_bridge_shapes` by `PrimitiveIdentity`, and the four answers are
+  // handled differently on purpose:
+  //   `SeamRealized`          -- emits the selected bridge: symbol, borrowing and wrapping all from that row.
+  //   `AmbiguousHostSeam`     -- MORE THAN ONE PROJECTION ROW for the declaration, of any fidelity (the count is
+  //                              over the matching population, so a `ModeledProjection` row competing with a
+  //                              `HostRealizedSeam` row is caught here too): refuses HERE, located, and selects no
+  //                              bridge on either route.
+  //   `HostSeamRealizationAbsent` -- one seam row, no inventory bridge: NOT refused at the call in this slice; it
+  //                              falls through to the declaration's own body, which is where its located runtime
+  //                              refusal lives. Measured reason on the block below.
+  //   `NotAHostSeam`          -- the roster carries NO projection row for the target (or a single row of a
+  //                              non-seam fidelity, whose call behaviour this slice leaves as it was): only here do
+  //                              the name-keyed bridge arms answer, the stated divergence named in the
+  //                              inventory's header.
+  // What no answer does any more is let a declaration the roster calls a seam be realized by the spelling a call
+  // site carried.
   let seam_target_selection = match rust_host_seam_call_decision(
     call_shape: rust_host_seam_call_target_shape(call_target: call_target)) {
     Present { value: seam_decision } => seam_decision
@@ -14490,25 +14500,35 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
     SeamRealized { bridge: realized_bridge } => Present { value: realized_bridge }
     _ => none
   }
-  // THE ONE REFUSAL THIS ARM WRITES: the ambiguity. Two `HostRealizedSeam` rows for one declaration is a
-  // roster the emitter cannot honour, and list order is not a realization -- so no bridge is selected, no call
-  // is emitted, and the module that made the call is where the refusal appears. Before this arm the ordinary
-  // projected call never asked, and the first row won.
+  // THE ONE REFUSAL THIS ARM WRITES: the ambiguity. MORE THAN ONE PROJECTION ROW for one declaration -- of ANY
+  // fidelity, because the count runs over the matching population in `std.host_seam_realization` before fidelity
+  // is dropped -- is a roster the emitter cannot honour, and list order is not a realization: no bridge is
+  // selected on either route, no call is emitted, and the module that made the call is where the refusal appears.
+  // Before this arm the ordinary projected call never asked, and the first row won; and while the arm existed, a
+  // host-filtered count let a `ModeledProjection` row compete with a `HostRealizedSeam` row for the same
+  // declaration and split the two selectors between two bridges.
   //
   // `HostSeamRealizationAbsent` is deliberately NOT refused here in this slice, and the reason is measured, not
-  // stylistic: 18 rostered `HostRealizedSeam` rows carry a `PrimitiveIdentity` this inventory does not
-  // (`std.encoding.utf8_decode_bytes`, `std.content_hash.sha256_hex_of_text`, `std.reflection.discriminant`,
-  // the `v2.lens.module_graph` facts family, the `std.realization_measurement` family, the
-  // `gunbc.compile_diagnostic_census` instruments and more), every one of them with call sites in the corpus,
-  // and what answers for them today is their OWN DECLARED BODY (`pure_dag_seam_unreachable_string()` for the
-  // unreachable ones, a declared fold for the others). Refusing the class at the call would take the built
-  // tree down and would be a roster decision -- delete the row, or give it a bridge row beside a body in
-  // `v1.runtime_rust` -- taken here by a call site. What that class can no longer do is reach the name-keyed
-  // bridge question: the decision owns it now. And where the body is nothing but the primitive's own self-call,
-  // the located guard `call_target_is_unrealized_primitive` below still writes the `compile_error!` naming the
-  // primitive and the row it needs -- done-when (d) of the plan, which this arm neither weakens nor widens.
+  // stylistic: 50 rostered `HostRealizedSeam` rows exist, 32 of them carry a bridge in
+  // `extdeps.languages.rust.emit::rust_host_bridge_shapes`, and the remaining 18 carry a `PrimitiveIdentity` this
+  // inventory does not (`std.content_hash.sha256_hex_of_text`, the `v2.lens.module_graph` facts family, the
+  // `std.realization_measurement` family, the `gunbc.compile_diagnostic_census` instruments and more), every one
+  // of them with call sites in the corpus. NOT ALL 18 REACH A REFUSAL, AND SAYING SO MATTERS: two of them,
+  // `std.reflection.discriminant` and `std.encoding.utf8_decode_bytes`, are answered by a name-specific lowering
+  // in this module, so the unrealized-seam refusal is unreachable for them today -- the distinction the owner
+  // node records, roadmap `host-seams-realized-or-refused-at-emission`
+  // (`dag/gunbc/roadmap/roadmap_authority.dag`), which also owns realizing or deleting each reachable seam
+  // before emission-time refusal becomes the answer. The rest answer today through their OWN DECLARED BODY
+  // (`pure_dag_seam_unreachable_string()` for the unreachable ones, a declared fold for the others) or, where the
+  // body is nothing but the primitive's own self-call, through the located runtime refusal this arm leaves in
+  // place. Refusing the class at the call would take the built tree down and would be a roster decision -- delete
+  // the row, or give it a bridge row beside a body in `v1.runtime_rust` -- taken here by a call site. What that
+  // class can no longer do is reach the name-keyed bridge question: the decision owns it now. And where the body
+  // is nothing but the primitive's own self-call, the located guard
+  // `call_target_is_unrealized_primitive` below still writes the `compile_error!` naming the primitive and the
+  // row it needs -- done-when (d) of the plan, which this arm neither weakens nor widens.
   let seam_refusal_reason = match seam_target_selection {
-    AmbiguousHostSeam { declaration: _, row_count: _ } =>
+    AmbiguousHostSeam { declaration: _, row_count: _, host_row_count: _ } =>
       rust_host_seam_call_refusal_reason(selection: seam_target_selection)
     _ => ""
   }
@@ -14615,14 +14635,16 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
   }
   let is_rt = callee_is_function_value == false && target_is_runtime
     && match seam_target_selection {
-      // A seam-backed target's bridge EXISTS by definition of the decision that produced it, and the decision
-      // has already refused the two cases that do not: an ambiguous roster and a row whose bridge the
-      // inventory does not carry return the located refusal above, BEFORE this line. So a declaration the
-      // roster calls a seam can no longer reach the name-keyed membership question at all -- that question is
-      // asked only of `NotAHostSeam`, a target the roster carries no seam row for.
+      // A seam-backed target's bridge EXISTS by definition of the decision that produced it. Of the two answers
+      // that are not a bridge, only the ambiguity is refused ABOVE this line: `AmbiguousHostSeam` is therefore
+      // unreachable here (the arm is kept so the sum stays total, and so a future caller that skips the refusal
+      // gets `true` rather than a name-keyed guess), while `HostSeamRealizationAbsent` below is NOT refused at
+      // the call and answers `false`. So a declaration the roster calls a seam can no longer reach the
+      // name-keyed membership question at all -- that question is asked only of `NotAHostSeam`, a target the
+      // roster carries no projection row for (or a lone non-seam row).
       SeamRealized { bridge: _ } => true
       NotAHostSeam { declaration: _ } => rust_runtime_primitive_has_bridge(primitive_name: runtime_primitive_name)
-      AmbiguousHostSeam { declaration: _, row_count: _ } => true
+      AmbiguousHostSeam { declaration: _, row_count: _, host_row_count: _ } => true
       // The decision says this target has no host realization for the row, so the target is NOT a runtime
       // call: the declaration's own body is emitted, and the located guard named above refuses the one shape
       // that would be recursion. `true` here would ask a `v1_rt::` symbol the inventory does not carry.

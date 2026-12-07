@@ -8,8 +8,7 @@ import std.primitive_projection {
   PrimitiveProjection,
   ProjectionFidelity,
   HostRealizedSeam,
-  primitive_projection_roster,
-  primitive_projection_row_for_declaration,
+  primitive_projection_roster
 }
 
 // THE ONE AUTHORITY FOR "THIS DECLARATION IS A HOST-REALIZED SEAM", KEYED BY IDENTITY.
@@ -88,14 +87,13 @@ fn host_seam_primitive_eq(left: PrimitiveIdentity, right: PrimitiveIdentity) -> 
 // declaration with no row is answered `none` -- it is not a host-realized seam, and its consumers refuse or
 // walk its declared body per their own arm; this module never realizes on the strength of a name.
 fn host_seam_realization_for_declaration(declaration: DeclarationRef) -> HostSeamRealization? {
-  match primitive_projection_row_for_declaration(declaration: declaration) {
-    Present { value: row } =>
-      if primitive_projection_is_host_realized_seam(row: row) {
-        Present { value: HostSeamRealization { primitive: row.primitive, declaration: row.declaration } }
-      } else {
-        none
-      }
-    Absent => none
+  match host_seam_select_declaration(declaration: declaration, rows: primitive_projection_roster()) {
+    SeamSelected { realization: realization } => Present { value: realization }
+    // `none` for BOTH the no-row case and the ambiguous one, because this query has no refusal arm -- the
+    // distinction lives in `host_seam_select_declaration`, and anything that must refuse on a malformed roster
+    // (the emitter's decision, the evaluator's arm) asks THAT. What this function must never do again is read the
+    // first-wins lookup directly: an answer chosen by list order is not an answer.
+    _ => none
   }
 }
 
@@ -140,66 +138,118 @@ fn host_seam_realization_for_runtime_name(runtime_name: String) -> HostSeamReali
     })
 }
 
-// ONE DECLARATION PROJECTS ONE PRIMITIVE: THE AMBIGUITY REFUSAL, DONE-WHEN (iv) OF
-// gunbc.plans.host_seams_realize_by_identity. `std.primitive_projection`'s own declaration lookup is
-// FIRST-WINS (`primitive_projection_row_for_declaration` folds and keeps the first row whose
-// declaration matches), so two rows for one declaration -- the same `DeclarationRef` projecting two
-// `PrimitiveIdentity`s -- would silently realize on whichever row the roster happens to list first,
-// and an authority that picks a winner by list order is not an authority. This detector is PURE OVER
-// A ROW LIST, so a control can plant a conflicting pair and observe the conflict without editing the
-// roster; the generation sites (the Rust emitter's seam arms, and with them done-when (iv)) consult
-// `host_seam_declaration_is_ambiguous` BEFORE trusting the first-wins lookup and refuse, located.
-// Distinct declarations sharing one primitive are NOT a conflict and stay admissible: that is what a
-// family of seams over one primitive is.
-type HostSeamRowConflict {
+// ONE DECLARATION PROJECTS ONE PRIMITIVE: THE VALIDATED SELECTION BOTH SELECTORS CONSUME, done-when (iv)
+// of gunbc.plans.host_seams_realize_by_identity.
+//
+// `std.primitive_projection`'s own declaration lookup is FIRST-WINS
+// (`primitive_projection_row_for_declaration` folds and keeps the first row whose declaration matches), so
+// two rows for one declaration -- the same `DeclarationRef` projecting two `PrimitiveIdentity`s -- would
+// silently realize on whichever row the roster happens to list first, and an authority that picks a winner by
+// list order is not an authority.
+//
+// THE COUNT IS OVER THE FULL MATCHING POPULATION, BEFORE ANY FIDELITY IS DROPPED. This is what the first cut
+// of this plan got wrong and the review caught. `host_seam_realization_rows` drops every row that is not a
+// `HostRealizedSeam`, which is right for the TABLE and wrong for the COUNT: a declaration carrying one
+// `ModeledProjection` row and one `HostRealizedSeam` row looks like one clean seam to a host-filtered count,
+// while the resolver records the FIRST row's primitive with `projected_from` set to the declaration, and the
+// emitter's definition-side join is fidelity-agnostic on purpose. The call arm then selects the SECOND row's
+// bridge and the definition arm the FIRST row's -- two different, type-compatible bridges for one declaration,
+// and no located refusal anywhere. Counting the population before fidelity is dropped turns that pair into a
+// refusal on every route, because every route counts through THIS function. The filtered table stays what a
+// SELECTED row realizes on; it is never what anything counts.
+fn host_seam_matching_projection_rows(
+  rows: List<PrimitiveProjection>,
   declaration: DeclarationRef
-  row_count: Int
+) -> List<PrimitiveProjection> {
+  rows |> filter(row => declaration_ref_eq(a: row.declaration, b: declaration))
 }
 
-fn host_seam_row_count_for(declaration: DeclarationRef, rows: List<HostSeamRealization>) -> Int {
-  rows |> fold(init: 0, f: fn(n, row) {
-    if declaration_ref_eq(a: row.declaration, b: declaration) { n + 1 } else { n }
-  })
+fn host_seam_matching_row_count(rows: List<PrimitiveProjection>, declaration: DeclarationRef) -> Int {
+  host_seam_matching_projection_rows(rows: rows, declaration: declaration)
+    |> fold(init: 0, f: fn(n, _row) { n + 1 })
 }
 
-fn host_seam_conflict_recorded(conflicts: List<HostSeamRowConflict>, declaration: DeclarationRef) -> Bool {
-  conflicts |> fold(init: false, f: fn(found, c) {
-    found || declaration_ref_eq(a: c.declaration, b: declaration)
-  })
+// HOW MANY OF THE MATCHING ROWS ARE SEAMS. Carried beside the total so a refusal can say which population it
+// refused: "2 rows, 1 of them HostRealizedSeam" is the mixed-fidelity pair, and a consumer reading the refusal
+// needs to know whether it is looking at two seams or at a seam competing with a modeled row.
+fn host_seam_matching_host_row_count(
+  rows: List<PrimitiveProjection>,
+  declaration: DeclarationRef
+) -> Int {
+  host_seam_matching_projection_rows(rows: rows, declaration: declaration)
+    |> fold(init: 0, f: fn(n, row) {
+      if primitive_projection_is_host_realized_seam(row: row) { n + 1 } else { n }
+    })
 }
 
-fn host_seam_conflicts_empty() -> List<HostSeamRowConflict> {
-  []
+fn host_seam_first_matching_projection_row(
+  rows: List<PrimitiveProjection>,
+  declaration: DeclarationRef
+) -> Optional<PrimitiveProjection> {
+  host_seam_matching_projection_rows(rows: rows, declaration: declaration)
+    |> fold(init: none, f: fn(acc, row) {
+      match acc {
+        Present { value: _ } => acc
+        Absent => Present { value: row }
+      }
+    })
 }
 
-fn host_seam_row_conflicts(rows: List<HostSeamRealization>) -> List<HostSeamRowConflict> {
-  rows |> fold(init: host_seam_conflicts_empty(), f: fn(acc, row) {
-    let n = host_seam_row_count_for(declaration: row.declaration, rows: rows)
-    if n > 1 && !host_seam_conflict_recorded(conflicts: acc, declaration: row.declaration) {
-      concat(acc, [HostSeamRowConflict { declaration: row.declaration, row_count: n }])
-    } else {
-      acc
+// THE SELECTION, AND WHY IT IS A SUM AND NOT AN `Optional`. `NotAHostRealizedSeam` and
+// `AmbiguousProjectionRows` are not interchangeable answers: the first means "this declaration is not a seam --
+// walk its body, or let the name-keyed arms answer", the second means "the roster is malformed -- REFUSE, and
+// say where". An `Optional` collapses them into one `none`, which is exactly how a malformed roster survives as
+// a silence. Every consumer that DECIDES asks this one function -- the emitter's
+// #extdeps.languages.rust.emit::rust_host_seam_bridge_decision (whose two selectors, the definition arm and the
+// call arm, both go through it) and, on the evaluator's side, `src/v2/compiler/eval.dag`'s dynamic arm -- so no
+// two routes can disagree about whether a declaration is realized, or about whether its roster is sound.
+// Distinct declarations sharing one primitive are NOT a conflict and stay admissible: that is what a family of
+// seams over one primitive is.
+type HostSeamDeclarationSelection
+  = SeamSelected { realization: HostSeamRealization }
+  | NotAHostRealizedSeam { declaration: DeclarationRef }
+  | AmbiguousProjectionRows {
+      declaration: DeclarationRef,
+      row_count: Int,
+      host_row_count: Int
     }
-  })
+
+fn host_seam_select_declaration(
+  declaration: DeclarationRef,
+  rows: List<PrimitiveProjection>
+) -> HostSeamDeclarationSelection {
+  let row_count = host_seam_matching_row_count(rows: rows, declaration: declaration)
+  if row_count > 1 {
+    AmbiguousProjectionRows {
+      declaration: declaration,
+      row_count: row_count,
+      host_row_count: host_seam_matching_host_row_count(rows: rows, declaration: declaration)
+    }
+  } else {
+    match host_seam_first_matching_projection_row(rows: rows, declaration: declaration) {
+      Absent => NotAHostRealizedSeam { declaration: declaration }
+      Present { value: only } =>
+        if primitive_projection_is_host_realized_seam(row: only) {
+          SeamSelected {
+            realization: HostSeamRealization { primitive: only.primitive, declaration: only.declaration }
+          }
+        } else {
+          // A single non-seam row is not a host realization. The modeled/divergent population keeps the
+          // behaviour it has today: the call reaches the name-keyed arms, and the definition-side join stays
+          // fidelity-agnostic on purpose (documented where it is consumed). What changed is only that a
+          // SECOND matching row of any fidelity now refuses both routes first.
+          NotAHostRealizedSeam { declaration: declaration }
+        }
+    }
+  }
 }
 
-// EVERY SEAM ROW ONE DECLARATION CARRIES, IN ROSTER ORDER. The two selectors -- the emitter's seam
-// definition arm and its call arm -- ask THIS, and then hand the list to one decision
-// (`extdeps.languages.rust.emit::rust_host_seam_bridge_decision`, whose roster is a parameter so a supplied
-// roster drives the same code a claim asserts). The reason it is a list and not the single row
-// `host_seam_realization_for_declaration` answers with: `std.primitive_projection`'s declaration lookup is
-// first-wins, so a declaration carrying a second seam row would silently realize on whichever row the roster
-// happens to list first -- a wrong realization that compiles. Any selector that took the first row itself
-// would realize a winner this roster never chose.
-fn host_seam_realizations_for_declaration(declaration: DeclarationRef) -> List<HostSeamRealization> {
-  host_seam_realization_rows()
-    |> filter(row => declaration_ref_eq(a: row.declaration, b: declaration))
-}
-
-// HOW MANY `HostRealizedSeam` rows the generated table carries for one declaration. 0 is "not a seam",
-// 1 is realized-or-refused-by-bridge, and anything above 1 is the ambiguity the generator must refuse.
+// HOW MANY PROJECTION ROWS -- OF ANY FIDELITY -- THE ROSTER CARRIES FOR ONE DECLARATION. 0 is "no row", 1 is
+// realized-or-refused-by-bridge, and anything above 1 is the ambiguity both realizers refuse. It counts the
+// POPULATION for the reason given above; the first cut counted the filtered table and so missed a mixed-fidelity
+// pair, which is the counterexample this repair exists for.
 fn host_seam_declaration_ambiguity(declaration: DeclarationRef) -> Int {
-  host_seam_row_count_for(declaration: declaration, rows: host_seam_realization_rows())
+  host_seam_matching_row_count(rows: primitive_projection_roster(), declaration: declaration)
 }
 
 fn host_seam_declaration_is_ambiguous(declaration: DeclarationRef) -> Bool {
