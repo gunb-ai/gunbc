@@ -48,8 +48,7 @@ import v2.compiler.resolution_provenance {
 }
 import v2.compiler.source_authority {
   SourceRef,
-  SourceRootIngest,
-  source_ref_for_storage_path
+  SourceRootIngest
 }
 import v2.cli.repository_layout { repository_tree_of_root_argument }
 import v2.compiler.source_authority_read { source_root_ingest_from_source_refs }
@@ -391,7 +390,7 @@ fn placeholder_source_refs_from_declared(
   source_refs_from_declared_minted(
     declared: declared,
     pool_roots: pool_roots,
-    mint: fn(path, source_root) { source_ref_for_storage_path(path: path, source_root: source_root) }
+    mint: fn(path, source_root) { v2.compiler.source_authority.source_ref_for_storage_path(path: path, source_root: source_root) }
   )
 }
 
@@ -946,23 +945,44 @@ fn keyed_owner_of_reference_chain(
 // LOST SILENTLY (review stern-ant-257 on #17561, item P1; the eleven masked it because the provider
 // was itself a seed).
 //
-// THE AUTHORITY IS THE COLLECTOR THE EDGE FOLD ITSELF READS
-// (v2.compiler.reference_site_collector collect_module_reference_sites), filtered by the keyed door
-// exactly as the native acquisition authority filters its qualified-reference demands:
-// v1/stage0/src/cli_run/demand_acquire.rs demanded_module_names takes parsed references' imports ∪
-// qualified_reference_module_paths(refs, holds) - the same two sources, the same "the layout must
-// hold it" filter, one layer down. A chain whose head is a local or a field of a local answers no
-// module at any prefix and contributes NOTHING: it is not a module projection, and the fold already
-// reports such a mention through its own buckets. That is the discovery's bound, not a tolerance -
-// and the frontier rule is unchanged: a module REACHED because an importer demanded it still
-// contributes its declarations, never the closure of its own imports.
-fn reference_site_module_demands(root: Node, pool_roots: List<String>) -> FreeMonoid<String> {
-  let collected = collect_module_reference_sites(root: root)
+// THE AUTHORITY IS THE ACQUISITION AUTHORITY'S OWN SCOPED READING, not a collector of mine.
+// v2.compiler.module_acquisition reads the sites through lexical scope
+// (v2.compiler.reference_site_collector collect_scoped_module_reference_sites, with the normalized tree's
+// import bindings exactly as its production caller supplies them) and acquisition_reference_texts keeps
+// only the spellings that can name a module at all: a head nothing binds (HeadLexicallyUnbound -- the
+// authority's own predicate acquisition_head_is_candidate_module, never a value binder's name and never a
+// spelling's case), and a chain of at least two segments (acquisition_qn_names_a_module).
+//
+// WHY THE SCOPED READING IS THE BOUND AND NOT A DETAIL. An earlier revision of this fn ran
+// collect_module_reference_sites -- the unscoped collector, which PROJECTS THE HEAD AWAY -- and probed
+// every spelling it returned through the door. A projection off a local then demanded an unrelated
+// module: a parameter named `std` with `.algebra` projected off it asked the door about std.algebra, which
+// is a declared module, and the discovery walked to a file the program never mentioned. That is the exact
+// shape the acquisition authority excludes (its comment: "a head a value binder binds is a projection ...
+// and requests nothing"), and it is excluded one layer down natively too
+// (v1/stage0/src/cli_run/demand_acquire.rs demanded_module_names = parsed references' imports union
+// qualified_reference_module_paths(refs, holds), holds being the local bindings that walk owns). So the
+// candidates come from that authority and nothing else reaches the door.
+//
+// THE DOOR THEN OWNS THE BOUNDARY QUESTION: which prefix of a candidate chain is a declared module is a
+// fact of the layout, answered longest-first by the keyed door, never guessed from a spelling. A candidate
+// the door answers at no prefix contributes nothing. And the frontier rule is unchanged: a module REACHED
+// because an importer demanded it still contributes its declarations, never the closure of its own imports.
+fn reference_site_module_demands(tree: v2.compiler.normalized_tree.NormalizedTree, pool_roots: List<String>) -> FreeMonoid<String> {
+  let candidates = v2.compiler.module_acquisition.acquisition_reference_texts(
+    collection: v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(
+      root: tree.root,
+      imported: std.algebra.list_map(xs: tree.import_bindings, f: fn(row) { row.binding })
+    )
+  )
   fold_list(
-    xs: collected.sites,
+    xs: candidates,
     empty: no_module_names,
-    cons: fn(acc, site) {
-      match keyed_owner_of_reference_chain(chain: site.spelling, pool_roots: pool_roots) {
+    cons: fn(acc, text) {
+      match keyed_owner_of_reference_chain(
+        chain: v2.std.qualified_name.qualified_name_from_dotted_string(dotted: text),
+        pool_roots: pool_roots
+      ) {
         Present { value: owner } =>
           if contains(xs: acc, item: owner, eq: string_eq) {
             acc
@@ -1007,7 +1027,7 @@ fn located_import_demands_minted(
                     // Imports AND qualified-reference owners: one demand set, two sources, both
                     // read from authorities that already exist (see reference_site_module_demands).
                     fold_list(
-                      xs: reference_site_module_demands(root: item.tree.root, pool_roots: pool_roots),
+                      xs: reference_site_module_demands(tree: item.tree, pool_roots: pool_roots),
                       empty: from_imports,
                       cons: fn(inner, owner) {
                         if contains(xs: inner, item: owner, eq: string_eq) {
