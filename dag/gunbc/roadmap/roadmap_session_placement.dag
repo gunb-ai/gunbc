@@ -336,8 +336,8 @@ fn session_worker_ordinals_step(
 // slot set cannot be read at all: that is NOT "the base worker" and NOT "no ordinals spent" -- a reader must
 // refuse rather than fall back to 0, which would read a possibly-live resumed worker as no-process (or mint a
 // colliding resume ordinal). An attempt holding no worker slot is Present(0): a never-placed attempt genuinely
-// has only the base name. THE SINGLE COPY of this fold (root_generalization: no second leaf): both the
-// one-worker reader below and the continuation's fresh-resume allocation consume it, so the rule cannot drift.
+// has only the base name. THE SINGLE COPY of this fold (root_generalization: no second leaf): the continuation's
+// fresh-resume allocation consumes it, and the one-worker reader below falls back to it, so the rule cannot drift.
 fn session_worker_ordinal_max(reading: SessionWorkerOrdinalReading) -> Int? {
   match reading {
     SessionWorkerOrdinalsUnobservable { detail: _ } => Absent
@@ -345,15 +345,60 @@ fn session_worker_ordinal_max(reading: SessionWorkerOrdinalReading) -> Int? {
   }
 }
 
-// THE CURRENTLY-HELD WORKER, for a reader that observes ONE worker (an attempt view, an evidence snapshot):
-// the highest ordinal the attempt holds -- a resume replaces the base worker as the live one. Absent when the
-// slot set cannot be read at all: that is NOT "the base worker", and a reader must refuse rather than fall
-// back to ordinal 0, which would read a possibly-live resumed worker as no-process and let a duplicate launch
-// beside it. An attempt holding no worker slot is Present(0): a never-placed attempt genuinely has only the
-// base name, and observing it correctly yields "no process." The safety-critical double-dispatch gate does
-// NOT rely on this -- it folds over EVERY ordinal.
+// THE CURRENTLY-HELD WORKER, for a reader that observes ONE worker (the process channel the continuation's
+// terminal read consumes, an attempt view, an evidence snapshot): the highest ordinal whose unit is not PROVEN
+// never started (session_worker_start_standing). A resume replaces the base worker as the live one only once it
+// may have started a unit. A SPENT ordinal is not a worker: a resume whose slot closed before its placement
+// record was written (its reservation refused, or its spawn abandoned) never started a unit and never can, so it
+// replaced nothing, and the run this attempt last started is still the one to observe. Reading the highest spent
+// ordinal instead observed that never-started unit -- WorkerProcessAbsent, not terminal -- over a base worker
+// whose exit record was on disk, and every CONTINUE joined a worker that did not exist (srv1 lab 2026-12-07,
+// claim-all-operand-has-one-answer-closing-contract 85e26d85788e48f7: resumed-1 refused "contended after 3
+// attempts"; the base unit had exited 1). An open slot with no record (a spawn in flight), a recorded placement
+// or an unreadable one is not proven never-started and stays the current worker, so an in-flight resume is still
+// observed rather than read through to its predecessor. When every held ordinal is proven never started, no run
+// exists to prefer and the highest is read as before (it observes as no process). Absent when the slot set cannot
+// be read at all: that is NOT "the base worker", and a reader must refuse rather than fall back to ordinal 0. An
+// attempt holding no worker slot is Present(0): a never-placed attempt genuinely has only the base name.
 fn session_current_worker_ordinal(instance: HostDashboardInstance, node_id: String, attempt_key: String) -> Int? {
-  session_worker_ordinal_max(reading: session_worker_ordinals_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key))
+  match session_placement_stores(instance: instance) {
+    SessionStoresUnresolved { detail: _ } => Absent
+    SessionStoresResolved { stores } => session_current_worker_ordinal_in_store(stores: stores, host: instance.host_identity as String, node_id: node_id, attempt_key: attempt_key)
+  }
+}
+
+// THE SAME READ OVER RESOLVED STORES: the slot census and each ordinal's start standing read one store set.
+fn session_current_worker_ordinal_in_store(stores: SessionPlacementStores, host: String, node_id: String, attempt_key: String) -> Int? {
+  session_current_worker_ordinal_over(
+    reading: session_worker_ordinals_in_store(stores: stores, node_id: node_id, attempt_key: attempt_key),
+    start_of: o => session_worker_start_standing(observation: session_placement_observe_at(stores: stores, host: host, node_id: node_id, attempt_key: attempt_key, ordinal: o)),
+  )
+}
+
+// THE SAME READ OVER SUPPLIED START STANDINGS. The ordinals are walked from the highest down and the start
+// standing is asked only until one is not proven never started, so an attempt whose latest resume started costs
+// one placement read, as before.
+fn session_current_worker_ordinal_over(reading: SessionWorkerOrdinalReading, start_of: fn(Int) -> AttemptUnitStartStanding) -> Int? {
+  match reading {
+    SessionWorkerOrdinalsUnobservable { detail: _ } => Absent
+    SessionWorkerOrdinals { ordinals } => {
+      let started = fold(reverse(sort_by(ordinals, o => o)), init: none, f: fn(acc, o) {
+        match acc {
+          Present { value: _ } => acc
+          Absent =>
+            match start_of(o) {
+              AttemptUnitNeverStarted => none
+              AttemptUnitStartRecorded => Present { value: o }
+              AttemptUnitStartUnread { reason: _ } => Present { value: o }
+            }
+        }
+      })
+      match started {
+        Present { value: _ } => started
+        Absent => session_worker_ordinal_max(reading: reading)
+      }
+    }
+  }
 }
 
 // THE BINDING CHECK, ONE FOLD FOR EVERY READER. A slot is this attempt's only if its reference, its
