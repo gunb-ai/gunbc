@@ -463,7 +463,6 @@ pub enum ExprData {
         op: BinOp,
         algebra_field: Option<AlgebraFieldKind>,
         operand: Option<Rc<OperandDeclaration>>,
-        derived: Option<Rc<DeclarationRef>>,
     },
     ExprUnaryOp {
         op: UnaryOpKind,

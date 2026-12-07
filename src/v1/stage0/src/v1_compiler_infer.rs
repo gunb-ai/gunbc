@@ -20722,24 +20722,77 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                         }
                     }
                 };
-            let bo_texpr = crate::v1_std_core::make_expr_node(
-                texpr.occurrence_identity.clone(),
-                Rc::new(ExprData::ExprBinOp {
-                    op: op.clone(),
-                    algebra_field: binop_info.algebra_field.clone(),
-                    operand: operand_declaration_of_type(
-                        crate::v1_compiler_infer_types::resolved_type(left_typed.clone()),
-                        scope.clone(),
-                        8,
-                    ),
-                    derived: eq_admission.derived.clone(),
-                }),
-                Rc::new(vec![left_typed.clone(), right_typed.clone()]),
-                Some(Rc::new(InferredNode::Resolved {
-                    node: binop_info.result_type.clone(),
-                })),
-                span.clone(),
-            );
+            let bo_texpr = match eq_admission.derived.clone() {
+                Some(eq_fn) => {
+                    let eq_arg_nodes = Rc::new({
+                        let mut __result = Vec::new();
+                        for a in Rc::new(vec![left_typed.clone(), right_typed.clone()])
+                            .iter()
+                            .cloned()
+                        {
+                            __result.push(crate::v1_std_core::make_arg_node(
+                                Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                                std::option::Option::None,
+                                a.clone(),
+                                span.clone(),
+                                span.clone(),
+                            ));
+                        }
+                        __result
+                    });
+                    let eq_call = crate::v1_std_core::make_named_expr_node(
+                        texpr.occurrence_identity.clone(),
+                        eq_fn.decl_name.clone(),
+                        Rc::new(ExprData::ExprCall {
+                            call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+                                target: Rc::new(CallTargetIdentity::SourceDeclarationCall {
+                                    owner_module_path: eq_fn.module_path.clone(),
+                                    decl_name: eq_fn.decl_name.clone(),
+                                }),
+                            })),
+                            descent_evidence: std::option::Option::None,
+                        }),
+                        eq_arg_nodes,
+                        Some(Rc::new(InferredNode::Resolved {
+                            node: binop_info.result_type.clone(),
+                        })),
+                        span.clone(),
+                        span.clone(),
+                    );
+                    if (op.clone() == BinOp::Ne) {
+                        crate::v1_std_core::make_expr_node(
+                            texpr.occurrence_identity.clone(),
+                            Rc::new(ExprData::ExprUnaryOp {
+                                op: UnaryOpKind::Not,
+                            }),
+                            Rc::new(vec![eq_call.clone()]),
+                            Some(Rc::new(InferredNode::Resolved {
+                                node: binop_info.result_type.clone(),
+                            })),
+                            span.clone(),
+                        )
+                    } else {
+                        eq_call.clone()
+                    }
+                }
+                std::option::Option::None => crate::v1_std_core::make_expr_node(
+                    texpr.occurrence_identity.clone(),
+                    Rc::new(ExprData::ExprBinOp {
+                        op: op.clone(),
+                        algebra_field: binop_info.algebra_field.clone(),
+                        operand: operand_declaration_of_type(
+                            crate::v1_compiler_infer_types::resolved_type(left_typed.clone()),
+                            scope.clone(),
+                            8,
+                        ),
+                    }),
+                    Rc::new(vec![left_typed.clone(), right_typed.clone()]),
+                    Some(Rc::new(InferredNode::Resolved {
+                        node: binop_info.result_type.clone(),
+                    })),
+                    span.clone(),
+                ),
+            };
             Rc::new(InferResult {
                 typed: bo_texpr.clone(),
                 emissions: infer_emissions_concat_all(Rc::new(vec![
@@ -39464,7 +39517,6 @@ pub fn grounded_binop(
                 op: op.clone(),
                 algebra_field: info.algebra_field.clone(),
                 operand: Some(view.operand.clone()),
-                derived: std::option::Option::None,
             }),
             Rc::new(vec![
                 left.clone(),
@@ -39502,7 +39554,6 @@ pub fn grounded_reflect(
                 op: BinOp::Sub,
                 algebra_field: info.algebra_field.clone(),
                 operand: Some(view.operand.clone()),
-                derived: std::option::Option::None,
             }),
             Rc::new(vec![
                 grounded_int_literal(
@@ -41768,7 +41819,6 @@ pub fn equality_synth_binop(m: String, op: BinOp, l: Rc<Node>, r: Rc<Node>) -> R
             op: op.clone(),
             algebra_field: std::option::Option::None,
             operand: std::option::Option::None,
-            derived: std::option::Option::None,
         }),
         Rc::new(vec![l.clone(), r.clone()]),
         std::option::Option::None,
