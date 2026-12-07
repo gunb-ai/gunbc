@@ -51,9 +51,14 @@ import gunbc.roadmap.roadmap_authority {
 // There is no execution-evidence field: a receipt's evidence exists only for a node that was
 // accepted once, and that is the only reading carried (PriorReceiptRevoked).
 
+// InboxReceiptMismatched: the node holds a live receipt that does not match its declared row, so the
+// plan carries its acceptance as refused per node (FrontierSetsProjected receipt_mismatched). It awaits an
+// acceptance too, but the action owed is a revocation of the stale receipt before any new one, so it is
+// not shown as plainly awaiting.
 type InboxStatus
   = InboxAwaiting
   | InboxWithheld
+  | InboxReceiptMismatched
 
 type ParentAcceptance
   = ParentAccepted { parent: RoadmapNodeId }
@@ -137,9 +142,10 @@ fn roadmap_acceptance_inbox(
           match frontier_sets_projection(history: history, retired: retired) {
             FrontierSetsProjectionRefused { detail: detail } =>
               AcceptanceInboxProjectionRefused { detail: detail }
-            FrontierSetsProjected { accepted: accepted, withheld: withheld } => {
+            FrontierSetsProjected { accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } => {
               let accepted_set = roadmap_node_id_set(ids: accepted)
               let withheld_set = roadmap_node_id_set(ids: withheld)
+              let mismatched_set = roadmap_node_id_set(ids: receipt_mismatched)
               let retired_set = roadmap_node_id_set(ids: retired_ids)
               let edges = declared_roadmap_edges()
               AcceptanceInboxProjected {
@@ -147,7 +153,7 @@ fn roadmap_acceptance_inbox(
                   |> filter(n => node_has_ticket(rn: n) && !set_contains(accepted_set, n.node) && !set_contains(retired_set, n.node))
                   |> map(n => AcceptanceInboxRow {
                     node: n,
-                    status: if set_contains(withheld_set, n.node) { InboxWithheld } else { InboxAwaiting },
+                    status: if set_contains(mismatched_set, n.node) { InboxReceiptMismatched } else { if set_contains(withheld_set, n.node) { InboxWithheld } else { InboxAwaiting } },
                     parents: edges
                       |> filter(e => e.child == n.node)
                       |> map(e => inbox_parent_state(parent: e.parent, accepted: accepted_set, withheld: withheld_set)),

@@ -18,8 +18,7 @@ import v2.std.fn_index {
   FnArrowDecl,
   callees_from_decl,
   atom_identities_in_node,
-  atom_identities_in_subtree,
-  fn_arrow_decl_facts_live
+  atom_identities_in_subtree
 }
 import v2.std.integer { Int }
 import v2.std.node {
@@ -130,9 +129,6 @@ data direct_rust_door_inferred_tree_atom: String = "direct_rust_door_inferred_tr
 // The observation beside it still stands and is independent of the miscount: callee identity alone
 // does not prove compiler origin — mint_provenanced accepts a raw InferredTree — so skeleton
 // discovery without a fixture marker or call/dataflow evidence stays UnknownOrigin.
-
-// CompilerDerived is declared but UNWRITABLE at skeleton grain: callee identity proves a qualification boundary was called, not that the InferredTree argument came from production infer(assemble(...)). Until call/dataflow evidence connects arguments, non-fixture mint surfaces classify UnknownOrigin and fail admission.
-data ingest_mint_entry_name_suffix: String = "generate_provenanced_rust_candidate_from_ingest"
 
 fn production_qualification_origin_eq(
   left: ProductionQualificationOrigin,
@@ -356,15 +352,6 @@ fn derived_production_qualification_mint_sites_from_facts(
   )
 }
 
-fn derived_production_qualification_mint_sites_live(
-  pool_roots: List<String>,
-  pool_files: List<String>
-) -> MintSiteScan {
-  derived_production_qualification_mint_sites_from_facts(
-    decls: fn_arrow_decl_facts_live(pool_roots: pool_roots, pool_files: pool_files)
-  )
-}
-
 fn count_derived_mint_sites_with_origin(
   sites: List<DerivedProductionQualificationMintSiteRow>,
   origin: ProductionQualificationOrigin
@@ -395,10 +382,8 @@ data production_qualification_planted_fixture_origin_oracle_count: Int = 1
 // callees on live fixture fns in the witness entry closure, so
 // known_fixture_origin_mint_surface_count_in_scope() reads zero today — documented expectation, NOT
 // an executing tree-copied equality oracle. Discriminating signal is the planted closed-subject
-// oracle (production_qualification_planted_fixture_origin_oracle_count). Frontier:
-// witness_live_scope_fixture_origin_discoverable_in_entry_closure_reds (explicit_witness_admission)
-// expects live FixtureDerived discovery once marshal exposes callee atoms — greens when count > 0,
-// then row deletes and a closed-subject expected population or monotone debt contract may enroll.
+// oracle (production_qualification_planted_fixture_origin_oracle_count). The live-scope frontier probes
+// read fn_arrow_decl_facts_live and were deleted with it (2026-12-04).
 
 fn planted_fixture_origin_mint_site_count() -> Int {
   count_derived_fixture_origin_mint_sites(
@@ -406,37 +391,6 @@ fn planted_fixture_origin_mint_site_count() -> Int {
       sites: empty_site_list,
       decl: structural_red_control_planted_decl()
     )
-  )
-}
-
-fn known_fixture_origin_mint_surface_count_in_scope(
-  pool_roots: List<String>,
-  pool_files: List<String>
-) -> Int {
-  count_derived_fixture_origin_mint_sites(
-    sites: derived_production_qualification_mint_sites_live(
-      pool_roots: pool_roots,
-      pool_files: pool_files
-    ).sites
-  )
-}
-
-fn ingest_mint_surface_discovered_in_live_scope(
-  pool_roots: List<String>,
-  pool_files: List<String>
-) -> Bool {
-  any(
-    xs: derived_production_qualification_mint_sites_live(
-      pool_roots: pool_roots,
-      pool_files: pool_files
-    ).sites,
-    predicate: fn(row) {
-      string_contains(s: row.qualified_name, pattern: ingest_mint_entry_name_suffix)
-        && emission_qualification_eq(
-          left: row.qualification_axis,
-          right: SourceProduced
-        )
-    }
   )
 }
 
@@ -597,37 +551,4 @@ fn target_without_fixture_tree_red_control_planted_decl() -> FnArrowDecl {
     },
     params: []
   }
-}
-
-fn structural_red_control_live_fixture_mint_site_discovered(
-  pool_roots: List<String>,
-  pool_files: List<String>,
-  live_qualified_name: String
-) -> Bool {
-  any(
-    xs: derived_production_qualification_mint_sites_live(
-      pool_roots: pool_roots,
-      pool_files: pool_files
-    ).sites,
-    predicate: fn(row) {
-      string_eq(a: row.qualified_name, b: live_qualified_name)
-        && production_qualification_origin_eq(
-          left: row.evidence_origin,
-          right: FixtureDerived
-        )
-        && emission_qualification_eq(
-          left: row.qualification_axis,
-          right: SourceProduced
-        )
-    }
-  )
-}
-
-fn production_qualification_origin_probe_admission_holds(
-  pool_roots: List<String>,
-  pool_files: List<String>
-) -> Bool {
-  production_qualification_origin_probe_admission_holds_for_decls(
-    decls: fn_arrow_decl_facts_live(pool_roots: pool_roots, pool_files: pool_files)
-  )
 }

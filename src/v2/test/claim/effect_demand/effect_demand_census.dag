@@ -1,15 +1,15 @@
 module v2.test.claim.effect_demand.effect_demand_census
 
 import std.types { CommitSha, List }
-import std.decl_ref { DeclarationRef, decl_ref }
+import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
 import std.content_hash { Sha1Digest }
 import extdeps.git.object_store { GitObjectId, GitSha1ObjectId }
 import v2.workflow.floor_discovery { FloorDiscoveryTreeId, floor_discovery_tree_id }
 import std.execution_mode { ExecutionMode, Hermetic, Wet }
 import std.primitive_projection { PrimitiveIdentity, primitive_identity_slug }
-import v2.compiler.effect_demand { AgreedDemand, ProjectedPrimitive, SeamEvidenceDerivedNotExercised, SeamRealizedByBridge, SeamRefusalObservedInClosure, SeamStanding, SeamUnrealizedNoProjectedPrimitive, SeamUnrealizedNoRegistryBinding, SeamUnrostered, effect_demand_seam_roster, effect_demand_seam_runtime_registry, SeamRuntimeBinding, seam_realization, seam_realization_for, SeamRuntimeBindingAmbiguous, seam_unrealized_without_executed_evidence, seam_unrostered_rows, seam_no_registry_binding_rows, DemandAgreement, DemandProducer, EffectRealizationKey, NativeExecute, NativeV2, RootSetEmpty, RootsResolvedNonEmpty, RootResolutionStanding, effect_demand_execute_origin_population, effect_demand_local_gate, EffectDemandEvidenceAdmitted, EffectDemandEvidenceRefused, effect_demand_realization_key, effect_demand_compiler_entry_module, effect_demand_compiler_origin_population, DemandReceipt, EmittedRealizationCensus, ModeledCallReachability, effect_demand_agreement, effect_demand_producers_agree, effect_demand_receipt_member_count, effect_demand_receipts_agree_on_membership, effect_demand_unmodeled_host_boundary, CompilerCore, DemandPopulation, PopulationMeasuredComplete, PopulationMeasuredLowerBound, PopulationUnmeasured, effect_demand_blocked_operation_count, effect_demand_blocked_operations, effect_demand_implementable_operation_count, effect_demand_implementable_operations, effect_demand_population_rows, EffectDemandKey, EffectDemandRow, NativeCompileProduct, NativeV2, RequiredTest, RetiredWithConsumer, Unrealized, effect_demand_acceptance_holds, effect_demand_census, effect_demand_census_total_holds, effect_demand_key, effect_demand_unrealized_rows }
-import v2.std.operation_declaration { BoundCompilerInput, EffectOperationClassification, NativeHostObservation, ObservesHost, OperationDispositionUnclassified, effect_demand_operation_classification }
-import std.algebra { Empty, length }
+import v2.compiler.effect_demand { AgreedDemand, ProjectedPrimitive, SeamEvidenceDerivedNotExercised, SeamRealizedByBridge, SeamRefusalObservedInClosure, SeamStanding, SeamUnrealizedNoProjectedPrimitive, SeamUnrealizedNoRegistryBinding, SeamUnrostered, effect_demand_seam_roster, effect_demand_seam_runtime_registry, SeamRuntimeBinding, seam_realization, seam_realization_for, SeamRuntimeBindingAmbiguous, seam_unrealized_without_executed_evidence, seam_unrostered_rows, seam_no_registry_binding_rows, DemandAgreement, DemandProducer, EffectRealizationKey, NativeExecute, NativeV2, RootSetEmpty, RootsResolvedNonEmpty, RootResolutionStanding, effect_demand_execute_origin_population, effect_demand_local_gate, EffectDemandEvidenceAdmitted, EffectDemandEvidenceRefused, effect_demand_realization_key, effect_demand_compiler_entry_module, effect_demand_compiler_origin_population, DemandReceipt, EmittedRealizationCensus, ModeledCallReachability, effect_demand_agreement, effect_demand_producers_agree, effect_demand_receipt_member_count, effect_demand_receipts_agree_on_membership, effect_demand_unmodeled_host_boundary, CompilerCore, DemandPopulation, PopulationMeasuredComplete, PopulationMeasuredLowerBound, PopulationUnmeasured, effect_demand_blocked_operations, effect_demand_implementable_operations, effect_demand_population_rows, EffectDemandKey, EffectDemandRow, NativeCompileProduct, NativeV2, RequiredTest, RetiredWithConsumer, Unrealized, effect_demand_acceptance_holds, effect_demand_census, effect_demand_census_total_holds, effect_demand_key, effect_demand_unrealized_rows }
+import v2.std.operation_declaration { BoundCompilerInput, EffectOperationClassification, NativeHostObservation, ObservesHost, OperationDispositionUnclassified, effect_demand_operation_classification, effect_demand_operation_classifications }
+import std.algebra { Empty, bag_eq, length, list_map }
 
 // THE ORACLE IS A CONTROLLED FIXTURE, not a measurement copied from the current tree (DESIGN section
 // 5). Every probe authors the observed demands, the roster and the realization population by hand,
@@ -335,17 +335,41 @@ test fn effect_demand_witness_bound_input_is_unblocked_but_not_implementable() -
     && (length(xs: effect_demand_implementable_operations(classifications: effect_demand_probe_classifications)) == 1)
 }
 
-// The one probe that reads the LIVE classification: of the operations whose declared semantics
-// observes the host, exactly one is implementable and thirteen are blocked. The population was a
-// hand-listed seven (the read authority and six corpus-fact seams), so the expectation was one and
-// six. Membership now follows the declaration row's own semantics, which brings in the host-observing
-// seams that list never named -- the other corpus-fact seams (decl_facts_at, concept_decl_facts, ...)
-// and the two that read the corpus at run time (compile_dag_diagnostic_census,
-// shell_materialize_operation_argv). The old six rested on that omission, not on a fact about the
-// seams. It is an identity-free count over the roster and moves the day an operation is reclassified.
-test fn effect_demand_witness_live_classification_splits_one_and_thirteen() -> Bool {
-  (effect_demand_implementable_operation_count() == 1)
-    && (effect_demand_blocked_operation_count() == 13)
+// The one probe that reads the LIVE classification, and it reads it at IDENTITY grain: of the
+// operations whose declared semantics observes the host, the implementable set is exactly the read
+// authority and the blocked set is exactly the six named below -- the four module-graph resolution
+// seams and the two that read the corpus at run time. A count here was a change detector over the
+// same roster it measured (DESIGN section 5: completeness is an identity join, not a count equality),
+// and it moved three times as operations were deleted; naming them makes each deletion or
+// reclassification say WHICH operation moved.
+data effect_demand_live_implementable_declarations: List<DeclarationRef> = [
+  decl_ref(module_path: "v2.std.live_read", decl_name: "filesystem_read")
+]
+
+data effect_demand_live_blocked_declarations: List<DeclarationRef> = [
+  decl_ref(module_path: "v2.lens.module_graph", decl_name: "module_declaration_facts"),
+  decl_ref(module_path: "v2.lens.module_graph", decl_name: "import_resolution_facts"),
+  decl_ref(module_path: "v2.lens.module_graph", decl_name: "reference_resolution_facts"),
+  decl_ref(module_path: "v2.lens.module_graph", decl_name: "dependency_resolution_facts"),
+  decl_ref(module_path: "std.operation_argv", decl_name: "shell_materialize_operation_argv"),
+  decl_ref(module_path: "gunbc.compile_diagnostic_census", decl_name: "compile_dag_diagnostic_census")
+]
+
+fn effect_demand_classification_declarations(rows: List<EffectOperationClassification>) -> List<DeclarationRef> {
+  list_map(xs: rows, f: fn(r) { r.declaration })
+}
+
+test fn effect_demand_witness_live_classification_names_its_implementable_and_blocked_operations() -> Bool {
+  bag_eq(
+    xs: effect_demand_classification_declarations(rows: effect_demand_implementable_operations(classifications: effect_demand_operation_classifications())),
+    ys: effect_demand_live_implementable_declarations,
+    eq: declaration_ref_eq
+  )
+    && bag_eq(
+      xs: effect_demand_classification_declarations(rows: effect_demand_blocked_operations(classifications: effect_demand_operation_classifications())),
+      ys: effect_demand_live_blocked_declarations,
+      eq: declaration_ref_eq
+    )
 }
 
 // THE PRODUCER JOIN'S DISCRIMINATING TRIPLE. One world, three readings. The agreed pair must produce
@@ -980,14 +1004,15 @@ test fn effect_demand_witness_the_authored_registry_binds_at_most_one_bridge_per
 // collapse it is meant to detect. A rostered seam whose primitive has no bridge must NOT answer
 // NoProjectedPrimitive, and an unrostered seam must NOT answer NoRegistryBinding; under the previous
 // single arm both of these were the same value, so either assertion alone would have been green
-// against the very defect. decl_facts is the live specimen for the first: it projects a primitive and
-// the authored registry binds only three, none of them this one.
+// against the very defect. The specimen for the first is supplied: filesystem_read is a real primitive
+// the authored registry does not bind (the live seam that once played this part, decl_facts, was deleted
+// with the host declaration-fact readers, and every seam left on the roster has its bridge).
 test fn effect_demand_witness_a_rostered_seam_with_no_bridge_is_not_reported_unrostered() -> Bool {
   match seam_realization_for(
-    projection: ProjectedPrimitive { primitive: primitive_identity_slug(name: "decl_facts") },
+    projection: ProjectedPrimitive { primitive: primitive_identity_slug(name: "filesystem_read") },
     registry: effect_demand_seam_runtime_registry
   ) {
-    SeamUnrealizedNoRegistryBinding { primitive } => primitive.slug == primitive_identity_slug(name: "decl_facts").slug,
+    SeamUnrealizedNoRegistryBinding { primitive } => primitive.slug == primitive_identity_slug(name: "filesystem_read").slug,
     SeamUnrealizedNoProjectedPrimitive => false,
     SeamRealizedByBridge { bridge } => false,
     SeamRuntimeBindingAmbiguous { primitive, bridges } => false

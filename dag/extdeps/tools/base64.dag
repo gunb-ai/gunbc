@@ -167,22 +167,3 @@ fn base64_file_transcode_read(exit_code: Int, stderr: String) -> Base64FileTrans
     Base64TranscodeStatusUnrecognized { exit_code: exit_code, stderr: stderr }
   }
 }
-
-fn base64_encode_file_to_file(input: NonEmptyStr, output: NonEmptyStr) -> Base64FileTranscode {
-  let r = base64.Transcode.EncodeFileToFile(input: input, output: output)
-  base64_file_transcode_read(exit_code: r.exit_code, stderr: r.stderr)
-}
-
-fn base64_decode_file_to_file(input: NonEmptyStr, output: NonEmptyStr) -> Base64FileTranscode {
-  let r = base64.Transcode.DecodeFileToFile(input: input, output: output)
-  base64_file_transcode_read(exit_code: r.exit_code, stderr: r.stderr)
-}
-
-fn base64_file_transcode_refusal_text(t: Base64FileTranscode) -> String {
-  match t {
-    Base64FileTranscoded => ""
-    Base64InputRefused { stderr } => concat("base64 refused its input: ", stderr)
-    Base64OutputUnwritable { stderr } => concat("the output could not be opened for writing: ", stderr)
-    Base64TranscodeStatusUnrecognized { exit_code, stderr } => join(["base64 exited ", to_string(value: exit_code), ", a status with no row: ", stderr], "")
-  }
-}

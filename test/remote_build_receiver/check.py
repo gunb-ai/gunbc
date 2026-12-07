@@ -37,17 +37,9 @@ def child(argv):
         os.close(0)
         release.with_suffix(".done").touch()
         return 0
-    # First bind the exact arguments against the production entry. An unknown host must
-    # return its typed refusal before that entry can read any local principal or ledger.
-    production = subprocess.run([gunbc, *argv], capture_output=True)
-    if (production.returncode != 5 or not production.stdout.startswith(b"remote-build-v2 ending=host-cannot-serve\n")
-            or b"the roster has no serving instance for host" not in production.stdout):
-        sys.stderr.buffer.write(production.stdout + production.stderr)
-        return 1
-    # Only substitute the admitted instance. The fixture uses exactly the same incoming
-    # command, staged path, real Git receiver and delivery path as the rostered entry.
-    argv[argv.index("--entry") + 1] = str(fixture / "serve.dag")
-    argv[argv.index("--function") + 1] = "receive"
+    # The hand-off reaches the production restricted compile entry with the door's exact arguments and
+    # staged path. The fixture host is not a restricted compile host, so that entry refuses with its typed
+    # answer before it reads any account, ledger or source -- and the door must carry that answer back.
     os.execv(gunbc, [str(gunbc), *argv])
 
 
@@ -55,9 +47,7 @@ def check():
     with tempfile.TemporaryDirectory(prefix="gunbc-raw-receiver-") as directory:
         root = Path(directory)
         origin = root / "origin"
-        receiver = root / "source"
-        for work in (origin, receiver):
-            run("git", "init", "--quiet", work)
+        run("git", "init", "--quiet", origin)
         run("git", "-C", origin, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
             "commit", "--quiet", "--allow-empty", "-m", "fixture")
         commit = run("git", "-C", origin, "rev-parse", "HEAD", capture_output=True, text=True).stdout.strip()
@@ -75,13 +65,11 @@ def check():
                 "--arg", f"host={root}",
             ], stdin=stream, capture_output=True, env={**fixture_environment(), "SSH_ORIGINAL_COMMAND": request,
                                                        "RECEIVER_STAGE_RECORD": str(record)})
-        if (answer.returncode != 3 or not answer.stdout.startswith(b"remote-build-v2 ending=host-full\n")
-                or b"no seat is taken" not in answer.stdout):
+        if (answer.returncode != 5 or not answer.stdout.startswith(b"remote-build-v2 ending=host-cannot-serve\n")
+                or b"host is not a restricted compile host" not in answer.stdout or not record.exists()):
             sys.stderr.buffer.write(answer.stdout + answer.stderr)
             return 1
-        retained = run("git", "-C", receiver, "rev-parse", f"refs/remote-build/snapshots/{commit}",
-                       capture_output=True, text=True).stdout.strip()
-        return int(retained != commit or Path(record.read_text()).parent.exists())
+        return int(Path(record.read_text()).parent.exists())
 
 
 def spawn_refused():

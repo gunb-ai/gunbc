@@ -661,7 +661,14 @@ data standing_of_record_stage_word: String = "eval"
 // candidate cause is excluded -- are INFERENCE, are labelled as inference wherever this campaign states them,
 // and require a separate check to be asserted. The absences themselves stand as measured facts.
 data standing_of_record_anchor: NonEmptyStr = not_recorded
-data standing_of_record_seq: Int = 24
+// ADVANCED 2026-12-07 with reading 25 (tested bb2b0be1ece), which is what the claim that reads these demands:
+// standing_seq_is_the_row_it_claims pins this number to the seq standing_of_latest_main_line derives, so it may
+// only move when the row it names exists and says so. The other two constants do NOT move with this row, and
+// that is a measured outcome, not an omission: all eight members of row 25 are StageEvaluated, so
+// earliest_member_stage still yields "eval", and every first_refusal is Absent, so first_located_anchor still
+// yields not_recorded. The six members' stop moved onto a located diagnostic NODE, which is not a located
+// REFUSAL -- a node locus is not a file position, and claiming the anchor moved would misstate that.
+data standing_of_record_seq: Int = 25
 
 test fn witness_the_log_holds_executed_readings_and_is_recordable() -> Bool {
   all_recordable(rows: native_route_readings)
@@ -2008,6 +2015,193 @@ fn credited_to(
         _ => false
       }
       false => credited_to(rows: rows.skip(n: 1), at_seq: at_seq, declaration: declaration, ref: ref)
+    }
+  }
+}
+
+// ROW 25, THE READING AT bb2b0be1ecee (#17526, literal elaboration in the evaluator). Written against the run's
+// own artifacts and scored against the seal hashed at 2026-12-06T19:49Z (carrier/r25-seal-literal-elaboration.md,
+// sha256 e24816cce9e5...), which was written before any merge sha was named for this trigger.
+//
+// WHAT THIS CLAIM HOLDS BACK, AND WHY IT IS NOT ROW 24'S CLAIM WITH NEW NUMBERS. Row 24 is a NULL RESULT: verdict
+// bytes identical across two distinct compilations. Row 25 is the opposite shape and needs the opposite comparison,
+// so reusing the null helper would assert the wrong thing: here the measured ARTIFACT moved (driver rows differ in
+// digest and in bytes) while the POPULATION and the AUTHORSHIP held. The distinction matters because both halves
+// are load-bearing. If only the artifact axes were checked, a run of a different label, or a run whose read set
+// widened, would satisfy the claim. If only the population axes were checked, row 24 itself would satisfy it.
+//
+// WHY THE AUTHORSHIP TABLE IS REQUIRED TO EQUAL THE PREDECESSOR'S, EVEN THOUGH THIS ROW'S REASON MOVED. The six
+// members moved from eval_rejected_runtime_binding_lookup_miss to eval_rejected_unsupported_callee, and BOTH are
+// minted by the same eval constructor with the same correction arm; the pair never moved. So authorship is the
+// invariant that survives this move, and it is the thing a quiet recredit would break: swapping one of the six to
+// the infer-facts constructor, flipping a locus_class from node to file, or duplicating, adding or dropping a
+// record at seq 25 all leave the eight IdentityStanding fields byte-identical and are caught only here.
+//
+// WHAT IT DOES NOT CLAIM. The reason NAMES live in the run's driver-rows.jsonl, which is outside the carrier, so
+// no claim here can read them; the carrier carries the reason in fields_derived prose and the authority table
+// carries its constructor. This claim therefore checks what the carrier can support, and the run-directory claim
+// checks citation presence only -- artifact existence and head matching are the host tool's job, recorded in
+// carrier/verify_provenance.py and quoted by the row.
+test fn witness_the_recorded_row_25_moved_six_members_and_held_the_pair() -> Bool {
+  stop_moved_against_predecessor(
+    at_seq: 25,
+    rows: native_route_readings,
+    authorities: member_diagnostic_authorities,
+  )
+    && match reading_at_seq(seq: 25, rows: native_route_readings) {
+         Absent => false
+         Present { value: r } =>
+           count_identities(rows: r.identities) == 8
+             && r.driver_rows_bytes == 516688
+             && r.read_set_count == 168
+             && every_member_furthest(rows: r.identities, stage: StageEvaluated)
+             && every_member_verdict(rows: r.identities,
+                                     verbatim: "NativeTestRefused@NativeTestStageEval")
+             && no_member_passed(rows: r.identities)
+             && no_member_has_a_located_refusal(rows: r.identities)
+             && all_members_credited(rows: r.identities, at_seq: r.seq)
+             && credited_to(rows: member_diagnostic_authorities, at_seq: 25,
+                            declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+                            ref: infer_facts_miss_constructor)
+             && credited_to(rows: member_diagnostic_authorities, at_seq: 25,
+                            declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+                            ref: infer_facts_miss_constructor)
+             && credited_to(rows: member_diagnostic_authorities, at_seq: 25,
+                            declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+                            ref: eval_diagnostic_constructor)
+             // THE SPLIT, AS COUNTS RATHER THAN AS A SENTENCE. Six members credited to the eval constructor and two
+             // to the infer-facts constructor, both read off the table. Pinning only the two named members (as an
+             // earlier draft did) left four of the six free to be recredited without any claim reddening.
+             //
+             // WHAT THE COUNTS ARE FOR, STATED WITHOUT OVERCLAIMING. An eval-to-infer recredit of a member named in
+             // no `credited_to` pin is rejected by THIS claim as a whole, and by more than one part of it: these two
+             // count halves, and independently the derived predecessor comparison below, whose whole-record
+             // agreement a stage change cannot survive. So a sabotage that performs that recredit exercises the
+             // COMBINED claim; it does not establish that the counts were the only check catching it, and it is not
+             // reported as if they were.
+             && count_authorities_with_constructor(rows: member_diagnostic_authorities, at_seq: 25,
+                                                   ctor: eval_diagnostic_constructor) == 6
+             && count_authorities_with_constructor(rows: member_diagnostic_authorities, at_seq: 25,
+                                                   ctor: infer_facts_miss_constructor) == 2
+             && !reading_is_typed(r: r)
+       }
+}
+
+// THE COMPARISON, DERIVED. Both rows come from the carrier by seq; a missing row on either side is FALSE, never
+// vacuous. Every value compared is read off the two recorded rows, so no literal here can go stale and none can be
+// satisfied by copying a value forward -- copying a field forward breaks the inequality half instead.
+fn stop_moved_against_predecessor(
+  at_seq: Int,
+  rows: List<NativeRouteReading>,
+  authorities: List<MemberDiagnosticAuthority>,
+) -> Bool {
+  match reading_at_seq(seq: at_seq, rows: rows) {
+    Absent => false
+    Present { value: r } => match reading_at_seq(seq: at_seq - 1, rows: rows) {
+      Absent => false
+      Present { value: q } =>
+        // half one: same population, same standing per declaration, no duplicates on either side
+        count_identities(rows: r.identities) == count_identities(rows: q.identities)
+          && count_identities(rows: r.identities) == 8
+          && every_member_standing_has_predecessor(rows: r.identities, prior: q.identities)
+          && no_duplicate_member(rows: r.identities)
+          && no_duplicate_member(rows: q.identities)
+          // half two: the measured artifact MOVED, which is what separates this row from a null result
+          && r.driver_rows_sha256 != q.driver_rows_sha256
+          && r.driver_rows_bytes != q.driver_rows_bytes
+          // half three: the read set did NOT widen, so the move is not a scope change wearing a stop's clothes
+          && r.read_set_sha256 == q.read_set_sha256
+          && r.read_set_count == q.read_set_count
+          // half four: five provenance axes differ, so these are two distinct compilations, not one written down twice
+          && r.tested_head != q.tested_head
+          && r.seed_binary_sha256 != q.seed_binary_sha256
+          && r.seed_build_slice_identity != q.seed_build_slice_identity
+          && r.emitted_closure_identity != q.emitted_closure_identity
+          && r.emitted_compiler_sha256 != q.emitted_compiler_sha256
+          // half five: the authorship table, counted, de-duplicated, and equalled against the predecessor's records
+          && authority_count_at(rows: authorities, at_seq: at_seq)
+            == count_identities(rows: r.identities)
+          && authority_count_at(rows: authorities, at_seq: at_seq)
+            == authority_count_at(rows: authorities, at_seq: at_seq - 1)
+          && no_duplicate_authority(all: authorities, rows: authorities, at_seq: at_seq, prior_seq: at_seq - 1)
+          && every_authority_has_matching_predecessor(
+            all: authorities,
+            rows: authorities,
+            at_seq: at_seq,
+            prior_seq: at_seq - 1,
+          )
+    }
+  }
+}
+
+// EVERY MEMBER OF THE LATER ROW MUST FIND ITS OWN DECLARATION IN THE PREDECESSOR AND AGREE ON STAGE AND VERDICT.
+// Compared field-to-field between the two rows rather than against a stage literal, so the claim says "nothing
+// regressed" in terms of what was actually recorded, and a member quietly dropped to Prepare or Resolve fails it.
+fn every_member_standing_has_predecessor(
+  rows: List<IdentityStanding>,
+  prior: List<IdentityStanding>,
+) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: m } => match standing_equal_in(rows: prior, m: m) {
+      true => every_member_standing_has_predecessor(rows: rows.skip(n: 1), prior: prior)
+      false => false
+    }
+  }
+}
+
+// A DECLARATION ABSENT FROM THE PREDECESSOR IS FALSE, not a pass: the later row may not introduce a member the
+// predecessor never had and still call the population held.
+//
+// ON THE FOUND PREDECESSOR THE COMPARISON IS THE SAME WHOLE-RECORD ONE THE UNORDERED PAIR USES, not a two-field
+// shortcut. A predecessor is LOCATED by `declaration`, but agreeing on the declaration is only how the pair is
+// found; what must then agree is everything a reading claims about that member -- `member_module`, `declaration`,
+// `verdict`, the stage through measurement_stage_word, and the located refusal when one was recorded. The earlier
+// version compared only furthest and verdict, so a row could substitute a different module under a retained leaf
+// declaration name and still report the same population; global recordability only requires the module string be
+// nonempty, so nothing else in the corpus closed that hole.
+fn standing_equal_in(rows: List<IdentityStanding>, m: IdentityStanding) -> Bool {
+  match rows.first() {
+    Absent => false
+    Present { value: p } => match p.declaration == m.declaration {
+      true => identity_standing_agrees(a: p, b: m)
+      false => standing_equal_in(rows: rows.skip(n: 1), m: m)
+    }
+  }
+}
+
+fn count_members_for(rows: List<IdentityStanding>, declaration: NonEmptyStr) -> Int {
+  match rows.first() {
+    Absent => 0
+    Present { value: m } => match m.declaration == declaration {
+      true => 1 + count_members_for(rows: rows.skip(n: 1), declaration: declaration)
+      false => count_members_for(rows: rows.skip(n: 1), declaration: declaration)
+    }
+  }
+}
+
+fn no_duplicate_member(rows: List<IdentityStanding>) -> Bool {
+  match rows.first() {
+    Absent => true
+    Present { value: m } => match count_members_for(rows: rows, declaration: m.declaration) == 1 {
+      true => no_duplicate_member(rows: rows.skip(n: 1))
+      false => false
+    }
+  }
+}
+
+// HOW MANY MEMBERS A GIVEN CONSTRUCTOR AUTHORED AT THIS SEQ. Read off the table, so the six/two split is a count
+// rather than a paragraph, and a substituted or recredited member changes the number.
+fn count_authorities_with_constructor(
+  rows: List<MemberDiagnosticAuthority>,
+  at_seq: Int,
+  ctor: DeclarationRef,
+) -> Int {
+  match rows.first() {
+    Absent => 0
+    Present { value: a } => match a.reading_seq == at_seq && a.constructor == ctor {
+      true => 1 + count_authorities_with_constructor(rows: rows.skip(n: 1), at_seq: at_seq, ctor: ctor)
+      false => count_authorities_with_constructor(rows: rows.skip(n: 1), at_seq: at_seq, ctor: ctor)
     }
   }
 }

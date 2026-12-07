@@ -32,8 +32,8 @@ import gunbc.roadmap.roadmap_authority {
   RoadmapAuthorityProjected,
   RoadmapAuthorityProjectionRefused,
 }
+import gunbc.roadmap.roadmap_operator_acceptance { load_roadmap_acceptance_event_history_from_carrier_text }
 import gunbc.roadmap.roadmap_acceptance_history_carrier {
-  load_roadmap_acceptance_event_history_from_carrier_text,
   RoadmapAcceptanceEventHistoryLoaded,
   RoadmapAcceptanceEventHistoryLoadRefused,
 }
@@ -419,7 +419,7 @@ test fn witness_accepted_projection_matches_authority_projection_on_fixture_hist
       count(ids) > 0
         && match roadmap_authority_projection(history: history, retired: receipt_continuity_acceptance_carrier_retired_ids()) {
           RoadmapAuthorityProjectionRefused { detail: _ } => false
-          RoadmapAuthorityProjected { doc: _, accepted: accepted, withheld: _ } => ids == accepted
+          RoadmapAuthorityProjected { doc: _, accepted: accepted, withheld: _, receipt_mismatched: _ } => ids == accepted
         }
   }
 }
@@ -456,7 +456,7 @@ test fn witness_authority_projection_refuses_when_receipts_projection_refuses() 
     RoadmapAcceptanceReceiptsProjected { receipts: _ } => false
     RoadmapAcceptanceReceiptsProjectionRefused { detail: receipt_detail } =>
       match roadmap_authority_projection(history: history, retired: no_retired_nodes()) {
-        RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _ } => false
+        RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } => false
         RoadmapAuthorityProjectionRefused { detail: authority_detail } =>
           authority_detail == receipt_detail
             && string_contains(s: authority_detail, pattern: "line 1:")
@@ -476,7 +476,7 @@ test fn witness_unreadable_carrier_refuses_with_a_located_detail() -> Bool {
   match roadmap_authority_projection(history: history, retired: no_retired_nodes()) {
     RoadmapAuthorityProjectionRefused { detail: detail } =>
       string_contains(s: detail, pattern: "line 1:")
-    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _ } => false
+    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } => false
   }
 }
 
@@ -484,7 +484,7 @@ test fn witness_valid_carrier_projects_a_nonempty_document() -> Bool {
   match roadmap_authority_projection(
     history: load_roadmap_acceptance_event_history_from_carrier_text(text: receipt_continuity_acceptance_carrier_fixture_text),
     retired: receipt_continuity_acceptance_carrier_retired_ids()) {
-    RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _ } => count(doc_all_nodes(doc: doc)) > 0
+    RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _, receipt_mismatched: _ } => count(doc_all_nodes(doc: doc)) > 0
     RoadmapAuthorityProjectionRefused { detail: _ } => false
   }
 }
@@ -505,6 +505,7 @@ test fn witness_dispatch_projected_arm_presents_the_dispatch_schema() -> Bool {
     doc: RoadmapDocument { preamble: [], lead_lanes: [], sections: [] },
     accepted: [],
     withheld: [],
+    receipt_mismatched: [],
   })
   string_contains(s: dispatch, pattern: "\"brief_template\": ")
     && string_contains(s: dispatch, pattern: "\"dispatch\": ")

@@ -15,12 +15,9 @@ import v2.std.diagnostic {
   outcome_accepted,
   outcome_rejected
 }
-import v2.std.decl_index {
-  DeclFact,
-  decl_facts_at,
-  decl_facts_declaring_type,
-  qualified_name_from_module
-}
+import v2.compiler.lexical_scope { declaration_names_value }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_bindings_named, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.std.node { Node, Symbol, symbol_intern_lexeme, symbol_lexeme }
 import v2.std.node_query { coproduct_arm_key_list_from_node, node_is_coproduct }
 
@@ -74,60 +71,74 @@ fn coproduct_nullary_inhabitants<T>(
   )
 }
 
-// THE SCOPE-CARRYING ROUTE, AND THE DEFECT IT REPLACED.
+// THE CITED ROUTE, AND WHY IT IS THE ONLY ONE.
 //
-// THE DELETED SEAM of this name keyed on a BARE spelling. Its host arm (v4_bridge.resolve_type_node,
-// realized by v1.stage0.coproduct_reflection type_item_by_name) answered it by scanning the
-// interpreter's loaded modules in order and returning the FIRST item whose authored name
-// matched. When one spelling is declared as a closed coproduct in two modules, that scan
-// returned whichever module the load order reached first -- a different arm set, with no
-// diagnostic. It was gunbc.design_argument::fail_closed silent wrongness: not a refusal, a wrong answer that
-// typechecks. The corpus inhabits the invalid state today, so this is a live class and not a
-// hypothetical one; the discriminating pair enrolled against it is in
-// `v2.test.claim.manual.scoped_type_reflection_conformance`.
+// A type is named here by citation -- `std.decl_ref` DeclarationRef, the corpus's existing carrier
+// for "this declaration, in this module" -- and read from the one file the module's name derives,
+// through the compiler's own front end (v2.compiler.module_file_read home_module_read). Nothing
+// here reads a pool. A bare spelling cannot say which module it means, and answering it needs every
+// declaration of the pool, so the bare route was deleted with the host declaration census it read
+// (2026-12-04, the interpreter back doors): a caller names the module that declares the type.
 //
-// The fix mints NO new identity and NO new host seam, which is the whole point (
-// gunbc.design_argument::single_authority). The multiplicity that decides ambiguity is already a substrate fact:
-// `v2.std.decl_index` decl_facts carries one row per declaration with its bare `name`, its
-// `kind`, and its `qualified_name`. So the guard is derivable here, in `.dag`, from the index
-// that `v2.std.decl_ref_resolution` already treats as the authority for exactly this question
-// -- "how many declarations answer to this name" -- and whose five-arm refusal law this module
-// deliberately does not restate.
-//
-// Consumers (gunbc.design_argument::consumption), and there is NO open frontier here any more. Consumed by execution
-// in this change: v2.lens.affected_set (through the guarded route, with a refusal landing in
-// UniverseIncomplete), the generated coproduct witnesses, the reflection conformance witness, the
-// wiring-liveness entry, and the conformance claims in
-// v2.test.claim.manual.scoped_type_reflection_conformance.
-//
-// An earlier revision of this annotation classified that cutover as a DECLARED FRONTIER and said the
-// bare pair stayed reachable and unguarded until it landed. review 65702 caught that the sentence
-// had outlived the tree: the cutover HAD landed in this same change, so the classification was the
-// wrong gunbc.design_argument::consumption arm and, worse, it justified leaving a silent-first-match route importable after
-// its consumers were gone -- the escape hatch gunbc.design_argument::fail_closed forbids and the surviving-X attractor
-// gunbc.design_argument::single_authority warns about. The bare pair is now deleted rather than described, so there is nothing
-// left for a frontier sentence to be about.
-// WHY THIS IS A KEYED READ AND NOT A FOLD OVER decl_facts. The first version of this guard filtered
-// the whole declaration corpus, which was correct and cost roughly 3.6s per call against 1ms for a
-// keyed read, sharing at no grain -- four calls inside ONE claim frame cost four times one. That put
-// the guard that makes reflection sound far above the floor's per-claim ceiling, and it was itself
-// gunbc.recurring_failure_mode shared_precondition_re_derived_once_per_claim_frame in the very route
-// meant to make the reflection memo key sound. v2.std.decl_index decl_facts_at with a type-name key
-// is the keyed answer: the host filters the census on the bare spelling and the TypeItem kind and
-// returns EVERY candidate row rather than choosing among them, so the multiplicity and the
-// candidate identities are both decided here.
-//
-// ONE READ, NOT TWO. The candidates used to come back as qualified names from a bare-name seam, and
-// the accept path then asked the pool AGAIN, by qualified name, for the node -- two walks of one pool
-// per resolution wherever no census provider was registered. The rows this returns already carry
-// the node, so uniqueness is proven and the node is taken from the SAME population, which also
-// makes "proven over one population, answered from another" unconstructible rather than guarded.
-fn type_declarer_rows(pool_roots: List<String>, type_name: Symbol) -> List<DeclFact> {
-  let spelling = symbol_lexeme(sym: type_name)
-  decl_facts_declaring_type(
-    type_name: spelling,
-    facts: decl_facts_at(pool_roots: pool_roots, qualified_names: [], type_names: [spelling])
+// It refuses rather than widening (gunbc.design_argument::fail_closed): a module whose file does
+// not derive, read, tokenize, parse or normalize refuses with that cause, never as an absent type;
+// a module that binds no type of the name refuses as absent; two type bindings of one name refuse
+// as ambiguous; and a sole binding that is not a closed coproduct refuses at the acceptance law.
+fn resolve_type_node_at(ref: DeclarationRef) -> Outcome<Node> {
+  let type_name = symbol_intern_lexeme(lexeme: ref.decl_name as String)
+  bind_outcome(
+    o: dag_prepared_grammar(),
+    f: fn(prepared) {
+      resolve_type_node_in(
+        type_name: type_name,
+        read: home_module_read(home: ref.module_path as String, prepared: prepared, lex: dag_prepared_lex())
+      )
+    }
   )
+}
+
+fn resolve_type_node_in(type_name: Symbol, read: HomeModuleRead) -> Outcome<Node> {
+  match read {
+    HomeModuleUnread { home: _, cause: _ } =>
+      outcome_rejected(
+        d: scoped_type_reflection_diagnostic(
+          type_name: type_name,
+          invariant: ^cited_type_module_unread
+        )
+      )
+    HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: _ } => {
+      let types = filter(
+        xs: home_module_bindings_named(read: read, name: symbol_lexeme(sym: type_name)),
+        predicate: fn(b) { !declaration_names_value(declaration: b.declaration) }
+      )
+      if length(xs: types) == 0 {
+        outcome_rejected(
+          d: scoped_type_reflection_diagnostic(
+            type_name: type_name,
+            invariant: ^cited_type_declaration_absent
+          )
+        )
+      } else if length(xs: types) > 1 {
+        outcome_rejected(
+          d: scoped_type_reflection_diagnostic(
+            type_name: type_name,
+            invariant: ^cited_type_qualified_name_ambiguous
+          )
+        )
+      } else {
+        match list_head(xs: types) {
+          Absent =>
+            outcome_rejected(
+              d: scoped_type_reflection_diagnostic(
+                type_name: type_name,
+                invariant: ^cited_type_declaration_absent
+              )
+            )
+          Present { value: sole } => accept_sole_type_declaration(type_name: type_name, declaration: sole.declaration)
+        }
+      }
+    }
+  }
 }
 
 fn scoped_type_reflection_diagnostic(type_name: Symbol, invariant: Symbol) -> Diagnostic {
@@ -138,25 +149,12 @@ fn scoped_type_reflection_diagnostic(type_name: Symbol, invariant: Symbol) -> Di
   }
 }
 
-// THE ONE ACCEPTANCE LAW, SHARED BY BOTH ROUTES ON PURPOSE. review 65571 found that the shape
-// check had been added to the spelling route and not to the citation route, so the citation route
-// still reached the seam for a record and got an untyped host error -- the exact exit the sibling
-// had just closed. Two copies of one acceptance law is the gunbc.design_argument::single_authority fork that produced that
-// divergence, so there is ONE copy and both routes accept through it.
-//
-// It establishes SHAPE after its caller has established uniqueness. decl_facts kind TypeItem does
-// not separate a closed coproduct from a record -- this module's own UriScheme specimen depends on
-// the v2.std.network RECORD counting as a candidate -- so uniqueness alone was never the contract
-// the annotations claimed. No new authority: node_is_coproduct is v2.std.node_query's existing
-// predicate, read from the node the keyed fact already carries.
-//
-// IT IS HANDED THE ROW ITS CALLER COUNTED. review 65885 caught an earlier revision re-reading the
-// pool by qualified name and taking a head over a population the caller had not measured (the
-// qualified read was not kind-filtered). Both callers now count type rows from one keyed read and
-// pass the sole survivor here, so there is no second population to disagree with the first.
-fn accept_sole_type_row(type_name: Symbol, sole: DeclFact) -> Outcome<Node> {
-  if node_is_coproduct(node: sole.node) {
-    outcome_accepted(value: sole.node)
+// THE ACCEPTANCE LAW: shape, after uniqueness. A type binding does not separate a closed coproduct
+// from a record, so the sole declaration is accepted only when v2.std.node_query node_is_coproduct
+// holds of it; a record refuses rather than answering an empty or wrong arm set.
+fn accept_sole_type_declaration(type_name: Symbol, declaration: Node) -> Outcome<Node> {
+  if node_is_coproduct(node: declaration) {
+    outcome_accepted(value: declaration)
   } else {
     outcome_rejected(
       d: scoped_type_reflection_diagnostic(
@@ -167,130 +165,12 @@ fn accept_sole_type_row(type_name: Symbol, sole: DeclFact) -> Outcome<Node> {
   }
 }
 
-// A bare spelling resolves ONLY where the index proves exactly one type declaration answers to
-// it; zero and many each refuse, typed and located, rather than widening to a first match
-// (gunbc.design_argument::fail_closed -- a failure arm refuses, never widens). The single-row arm is the only one
-// that reaches the acceptance law, and it may do so precisely because uniqueness has been
-// established over the very rows it is handed rather than assumed.
-fn resolve_type_node(pool_roots: List<String>, type_name: Symbol) -> Outcome<Node> {
-  let candidates = type_declarer_rows(pool_roots: pool_roots, type_name: type_name)
-  let n = length(xs: candidates)
-  if n == 0 {
-    outcome_rejected(
-      d: scoped_type_reflection_diagnostic(
-        type_name: type_name,
-        invariant: ^type_declaration_absent
-      )
-    )
-  } else if n > 1 {
-    outcome_rejected(
-      d: scoped_type_reflection_diagnostic(
-        type_name: type_name,
-        invariant: ^type_spelling_ambiguous_across_modules
-      )
-    )
-  } else {
-    match list_head(xs: candidates) {
-      Absent =>
-        outcome_rejected(
-          d: scoped_type_reflection_diagnostic(
-            type_name: type_name,
-            invariant: ^type_declaration_absent
-          )
-        )
-      Present { value: sole } => accept_sole_type_row(type_name: type_name, sole: sole)
-    }
-  }
-}
-
-fn coproduct_arm_keys(
-  pool_roots: List<String>,
-  type_name: Symbol
-) -> Outcome<List<Symbol>> {
+// The arm keys of the cited closed coproduct, in declaration order.
+fn coproduct_arm_keys_at(ref: DeclarationRef) -> Outcome<List<Symbol>> {
   bind_outcome(
-    o: resolve_type_node(pool_roots: pool_roots, type_name: type_name),
+    o: resolve_type_node_at(ref: ref),
     f: fn(node) {
       outcome_accepted(value: coproduct_arm_key_list_from_node(node: node))
     }
   )
-}
-
-// THE ARM-KEY READING OF THE CITATION ROUTE, declared because the spelling route has one and a
-// caller that cites its module needs the same answer shape. It binds over resolve_type_node_at
-// exactly as coproduct_arm_keys binds over resolve_type_node, so the two routes
-// differ in how the declaration is NAMED and in nothing else -- no second arm-key law.
-// Consumer: the conformance claims in v2.test.claim.manual.scoped_type_reflection_conformance that read
-// a forked spelling through each of its declaring modules.
-fn coproduct_arm_keys_at(
-  pool_roots: List<String>,
-  ref: DeclarationRef
-) -> Outcome<List<Symbol>> {
-  bind_outcome(
-    o: resolve_type_node_at(pool_roots: pool_roots, ref: ref),
-    f: fn(node) {
-      outcome_accepted(value: coproduct_arm_key_list_from_node(node: node))
-    }
-  )
-}
-
-// THE ROUTE THAT MAKES A CALLER SAY WHICH MODULE IT MEANT, and the one that can RESOLVE what the
-// spelling route can only refuse. `resolve_type_node` refuses an ambiguous spelling because
-// a bare name does not say which declaration was meant; a caller that legitimately means one of
-// several same-spelled types names it by citation instead, reusing `std.decl_ref` DeclarationRef --
-// the corpus's existing carrier for "this declaration, in this module" -- so no second spelling of a
-// scoped type identity is minted here. When PR #11264 lands its occurrence bindings, this is the
-// declaration whose parameter becomes that binding: the citation is refined in place, not forked.
-//
-// IT REFUSES MULTIPLICITY AT ITS OWN GRAIN TOO, which review 65678 caught me missing. Removing the
-// bare-uniqueness conjunct was right; leaving the ZERO case as the only refusal was not, because it
-// sent every non-zero multiplicity into the accept path, and that path takes the head of the keyed
-// read. Two declarations under ONE logical qualified name would then have been answered from
-// whichever row came first -- the same first-match-without-a-diagnostic shape this module exists to
-// close, moved one grain down from bare spelling to qualified name. This module's own seed-growth
-// receipt states the law that forbids it: two rows under one logical qualified name is an ambiguous
-// citation, and collapsing it silently RESOLVES one, which is a wrong answer and not a cost defect.
-//
-// IT ASKS ONLY WHETHER THE CITED NAME RESOLVES, and review 65649 is why that is worth stating. An
-// earlier revision also required the BARE spelling to be globally unique, and refused otherwise on
-// an invariant naming the bare host seam. That prohibition was true when the accept path still
-// delegated to the seam, which could not be told which module to read -- and it outlived its own
-// premise by one commit: once acceptance began returning the node the KEYED read already
-// carries (today `accept_sole_type_row`), nothing in this module consults load order, so a qualified key is exact and a
-// cited type in a forked spelling is perfectly resolvable. Keeping the conjunct would have forbidden
-// more than the evidence supports (gunbc.design_argument::epistemic_humility) and would have made the citation route unable
-// to serve the only case it exists for.
-fn resolve_type_node_at(pool_roots: List<String>, ref: DeclarationRef) -> Outcome<Node> {
-  let wanted = qualified_name_from_module(
-    module_name: ref.module_path as String,
-    name: ref.decl_name as String
-  )
-  let type_name = symbol_intern_lexeme(lexeme: ref.decl_name as String)
-  let candidates = type_declarer_rows(pool_roots: pool_roots, type_name: type_name)
-  let scoped = filter(xs: candidates, predicate: fn(fact) { fact.qualified_name == wanted })
-  if length(xs: scoped) == 0 {
-    outcome_rejected(
-      d: scoped_type_reflection_diagnostic(
-        type_name: type_name,
-        invariant: ^cited_type_declaration_absent
-      )
-    )
-  } else if length(xs: scoped) > 1 {
-    outcome_rejected(
-      d: scoped_type_reflection_diagnostic(
-        type_name: type_name,
-        invariant: ^cited_type_qualified_name_ambiguous
-      )
-    )
-  } else {
-    match list_head(xs: scoped) {
-      Absent =>
-        outcome_rejected(
-          d: scoped_type_reflection_diagnostic(
-            type_name: type_name,
-            invariant: ^cited_type_declaration_absent
-          )
-        )
-      Present { value: sole } => accept_sole_type_row(type_name: type_name, sole: sole)
-    }
-  }
 }

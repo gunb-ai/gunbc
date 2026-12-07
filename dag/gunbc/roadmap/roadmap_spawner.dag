@@ -11,7 +11,7 @@ import gunbc.roadmap.roadmap_model {
   section_group, roadmap_nodes_by_id, roadmap_nodes_with_id, roadmap_parent_index, roadmap_parent_ids_in,
   roadmap_node_ids_contain,
 }
-import std.types { Map }
+import std.types { Map, Set }
 import std.algebra { empty_map, map_insert, map_lookup }
 import gunbc.roadmap.roadmap_lineage { lineage_index, lineage_walk_in }
 import gunbc.roadmap.roadmap_sizing {
@@ -36,6 +36,7 @@ import gunbc.roadmap.roadmap_authority {
   dispatchable,
   carrier,
   fields,
+  roadmap_node_id_set,
 }
 import extdeps.languages.json.emit {
   JsonValue, JsonKeyValue,
@@ -50,7 +51,7 @@ import extdeps.languages.json.emit {
   json_kv,
   json_str_list,
 }
-import gunbc.roadmap.roadmap_readiness { node_readiness }
+import gunbc.roadmap.roadmap_readiness { node_readiness, readiness_with_acceptance_standing }
 
 fn element_nodes(e: SectionElement) -> List<RoadmapNode> {
   match e {
@@ -274,15 +275,20 @@ fn node_closes_dependency(retired: List<RoadmapNodeId>, n: RoadmapNode) -> Bool 
   roadmap_node_ids_contain(ids: retired, node: n.node)
 }
 
+// A node whose live acceptance receipt does not match its row (receipt_mismatched) is NOT spawnable:
+// its acceptance is undetermined, not open, and relaunching it is not the remedy. It stays on the plan
+// with its edges, so the nodes that wait on it are not spawnable either (node_dep_done).
 fn node_is_spawnable(
   n: RoadmapNode,
   nodes: List<RoadmapNode>,
   edges: List<RoadmapEdge>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> Bool {
   !roadmap_node_ids_contain(ids: accepted, node: n.node)
     && !roadmap_node_ids_contain(ids: withheld, node: n.node)
+    && !roadmap_node_ids_contain(ids: receipt_mismatched, node: n.node)
     && match n.dispatch {
       NotDispatchable => false
       Dispatchable { repo: _, acceptance: _ } =>
@@ -295,6 +301,7 @@ fn next_spawnable(
   merged: List<Int>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> List<RoadmapNode> {
   let nodes = doc_all_nodes(doc: doc)
   let edges = doc_all_edges(doc: doc)
@@ -302,7 +309,7 @@ fn next_spawnable(
   // callers that hold a merge roster pass one (base's signature too); the dependency closure itself
   // is answered by node_dep_done over the planned edges, with the log's sets subtracted.
   nodes |> filter(n => node_is_spawnable(
-    n: n, nodes: nodes, edges: edges, accepted: accepted, withheld: withheld,
+    n: n, nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
   ))
 }
 
@@ -342,13 +349,14 @@ fn spawn_frontier(
   merged: List<Int>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> SpawnFrontier {
   let nodes = doc_all_nodes(doc: doc)
   let edges = doc_all_edges(doc: doc)
   SpawnFrontier {
     // Ready is ONE predicate in this module, asked one way -- the same call `next_spawnable` answers
     // for the belt, so the two can never drift into disagreeing about what Ready means.
-    ready: next_spawnable(doc: doc, merged: merged, accepted: accepted, withheld: withheld),
+    ready: next_spawnable(doc: doc, merged: merged, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
     upcoming: nodes |> filter(n => node_is_upcoming(
       n: n, nodes: nodes, edges: edges, accepted: accepted, withheld: withheld,
     )),
@@ -456,10 +464,11 @@ fn node_unmet_parent_ids(
   edges: List<RoadmapEdge>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
   id: RoadmapNodeId,
 ) -> List<RoadmapNodeId> {
   node_unmet_parent_ids_in(
-    graph: readiness_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld),
+    graph: readiness_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
     id: id,
   )
 }
@@ -474,6 +483,7 @@ type ReadinessGraph {
   lineage: Map<String, RoadmapNode>
   fuel: Int
   parents: Map<String, List<RoadmapNodeId>>
+  receipt_mismatched: Set<RoadmapNodeId>
 }
 
 // ONE SUBTRACTION FOR EVERY CONSUMER. The graph indexes the plan the log ATTESTS: the parents index
@@ -484,19 +494,25 @@ type ReadinessGraph {
 // they cannot disagree about a child whose parent the log closed -- which is what a claim found when
 // the spawner subtracted the sets and this index did not.
 //
-// The two sets are REQUIRED, not defaulted: a caller that has read the log states what it read, and a
+// The three sets are REQUIRED, not defaulted: a caller that has read the log states what it read, and a
 // caller that has not says `[]` out loud -- an empty list here means "the log holds nothing off", the
-// same absence the plan carries, never "nobody looked".
+// same absence the plan carries, never "nobody looked". The third, receipt_mismatched, is the plan's
+// per-node acceptance refusal (gunbc.roadmap.roadmap_authority FrontierSetsProjected): those nodes are
+// NOT subtracted from the plan -- their edges stay, so what waits on them keeps waiting -- and each is
+// answered NotReady with GapAcceptanceReceiptMismatch by node_readiness_in_graph, the one readiness the
+// page and the dispatcher read.
 fn readiness_graph(
   nodes: List<RoadmapNode>,
   edges: List<RoadmapEdge>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> ReadinessGraph {
   ReadinessGraph {
     lineage: lineage_index(nodes: nodes),
     fuel: count(nodes) + 1,
     parents: roadmap_parent_index(edges: plan_edges(edges: edges, accepted: accepted, withheld: withheld)),
+    receipt_mismatched: roadmap_node_id_set(ids: receipt_mismatched),
   }
 }
 
@@ -510,11 +526,14 @@ fn node_unmet_parent_ids_in(graph: ReadinessGraph, id: RoadmapNodeId) -> List<Ro
 // The one readiness of a node over an indexed graph: the page's scheduling and the dispatcher's
 // readiness gate both read this value.
 fn node_readiness_in_graph(node: RoadmapNode, graph: ReadinessGraph, merged: List<Int>) -> NodeReadiness {
-  node_readiness(
-    node: node,
-    lineage: lineage_walk_in(node_id: node.node as String, index: graph.lineage, fuel: graph.fuel),
-    unmet_parents: node_unmet_parent_ids_in(graph: graph, id: node.node) |> map(p => p as String),
-    merged: merged,
+  readiness_with_acceptance_standing(
+    r: node_readiness(
+      node: node,
+      lineage: lineage_walk_in(node_id: node.node as String, index: graph.lineage, fuel: graph.fuel),
+      unmet_parents: node_unmet_parent_ids_in(graph: graph, id: node.node) |> map(p => p as String),
+      merged: merged,
+    ),
+    receipt_mismatched: set_contains(graph.receipt_mismatched, node.node),
   )
 }
 
@@ -525,8 +544,9 @@ fn roadmap_spawn_request_json(
   anchor_commit: String,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> String {
-  let nodes = next_spawnable(doc: doc, merged: merged, accepted: accepted, withheld: withheld)
+  let nodes = next_spawnable(doc: doc, merged: merged, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
   let edges = plan_edges(edges: doc_all_edges(doc: doc), accepted: accepted, withheld: withheld)
   serialize_json(v: json_object(members: [
     json_kv(key: "schema", value: json_string(s: "roadmap-spawn-request/v2")),
@@ -547,15 +567,19 @@ fn done_ids_json(frontier_done: List<RoadmapNode>) -> String {
 
 data dispatch_brief_template: String = "Node: <node_id>\nWhy now: <displaced cost / what it unblocks>\nNon-goals: <explicitly out of scope>\nM0 evidence: <prove current state / reproduce the gap>\nM1 smallest change: <first implementation slice>\nM2 RED control: <perturbation that goes red>\nM3 green receipt: <execution on the real path>\nStop and return if: <named hand-back conditions>\nFiles likely touched: <paths>\nCommands to run: <repro/verify commands>\nExpected artifact: <what comes back even if the fix does not land>"
 
+// A node whose acceptance the plan refused per node (receipt_mismatched) is in neither `ready` nor -- when
+// its prerequisites are closed -- `upcoming`, so it is listed under its own key with its cause, rather than
+// left out of the file where a reader would take its absence for "nothing to see".
 fn roadmap_dispatch_json_value(
   doc: RoadmapDocument,
   merged: List<Int>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> JsonValue {
   let nodes = doc_all_nodes(doc: doc)
   let edges = plan_edges(edges: doc_all_edges(doc: doc), accepted: accepted, withheld: withheld)
-  let frontier = spawn_frontier(doc: doc, merged: merged, accepted: accepted, withheld: withheld)
+  let frontier = spawn_frontier(doc: doc, merged: merged, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
   json_object(members: [
     json_kv(key: "schema", value: json_string(s: "roadmap-dispatch/v3")),
     json_kv(key: "ready", value: json_array(elements: frontier.ready |> map(n => match n.dispatch {
@@ -568,10 +592,17 @@ fn roadmap_dispatch_json_value(
         json_kv(key: "node_id", value: json_string(s: n.node)),
         json_kv(key: "title", value: json_string(s: node_title(item: n.line))),
         json_kv(key: "unmet_parents", value: json_array(elements: node_unmet_parent_ids(
-          nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, id: n.node,
+          nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched, id: n.node,
         ) |> map(id => json_string(s: id)))),
       ])
     ))),
+    json_kv(key: "acceptance_receipt_mismatched", value: json_array(elements: nodes
+      |> filter(n => roadmap_node_ids_contain(ids: receipt_mismatched, node: n.node))
+      |> map(n => json_object(members: [
+        json_kv(key: "node_id", value: json_string(s: n.node)),
+        json_kv(key: "title", value: json_string(s: node_title(item: n.line))),
+        json_kv(key: "detail", value: json_string(s: join(["live-receipt-does-not-match-declared-node:", n.node as String], ""))),
+      ])))),
   ])
 }
 
@@ -580,9 +611,10 @@ fn roadmap_dispatch_json(
   merged: List<Int>,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> String {
   serialize_json(v: roadmap_dispatch_json_value(
-    doc: doc, merged: merged, accepted: accepted, withheld: withheld,
+    doc: doc, merged: merged, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
   ))
 }
 
@@ -594,14 +626,14 @@ fn roadmap_dispatch_file_content_for_projection(proj: RoadmapAuthorityProjection
         json_kv(key: "refused", value: json_bool(b: true)),
         json_kv(key: "detail", value: json_string(s: detail)),
       ]))
-    // The projection's two sets are PASSED DOWN now rather than discarded: the emitter's answer to
+    // The projection's sets are PASSED DOWN now rather than discarded: the emitter's answer to
     // "is this node's work still on the plan" must be the answer the plan gives.
-    RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld } =>
+    RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
       serialize_json(v: json_object(members: [
         json_kv(key: "schema", value: json_string(s: "roadmap-dispatch-file/v1")),
         json_kv(key: "brief_template", value: json_string(s: dispatch_brief_template)),
         json_kv(key: "dispatch", value: roadmap_dispatch_json_value(
-          doc: doc, merged: authored_merged_prs(), accepted: accepted, withheld: withheld,
+          doc: doc, merged: authored_merged_prs(), accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
         )),
       ]))
   }

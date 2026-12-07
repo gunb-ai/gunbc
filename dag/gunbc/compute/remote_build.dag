@@ -16,13 +16,8 @@ import extdeps.ssh.keys { SshPublicKey, Ed25519 }
 import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
 import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
 import gunbc.typed_argv_exec { typed_argv_portable_argv_token }
-import gunbc.emitted_subject_build_gate {
-  emitted_subject_build_row_for_label, EmittedSubjectRowLookup, EmittedSubjectNoRow,
-  EmittedSubjectOneRow, EmittedSubjectDuplicateRows,
-}
-import extdeps.bazel.label { Label, render_label, parse_label, LabelParsed, LabelRefused }
 import gunbc.compute.work_request {
-  WorkOperation, CompileEntry, RunClaims, TestGateSubject, work_default_build,
+  WorkOperation, CompileEntry,
   WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkCancelled, WorkOutputMismatch, WorkLeaseExpired,
   WorkInfrastructureRefusal, ProducerInFlight, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   CheckoutUnavailable, StoreUnavailable, MaterializationStoreUndeclared, ToolchainUnobserved, DependencyNotSucceeded,
@@ -45,8 +40,8 @@ import gunbc.compute.remote_build_wire {
   remote_build_protocol_word, RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully,
   ServeRequestRefused, ServeHostFull, ServeWorkInFlight, ServeHostCannotServe, ServeReady,
   remote_build_serve_exit_code, remote_build_serve_ending_word,
-  openssh_connection_failed_exit_code, remote_build_split_answer, remote_build_serve_cli_function,
-  remote_build_ending_of_answer, remote_build_held_snapshot_word,
+  openssh_connection_failed_exit_code, remote_build_split_answer,
+  remote_build_ending_of_answer,
   remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_compile_word,
   remote_build_entry_admitted, remote_build_restricted_words_refusal,
 }
@@ -55,7 +50,7 @@ import product.fabric.work {
   RevocationStanding, RevocationAccepted,
 }
 import product.fabric.envelope { ResourceEnvelope, CpuRequirement }
-import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel, isolation_profile_contains }
+import product.fabric.isolation { IsolationProfile, FreshWritableRoot, isolation_profile_contains }
 import std.measure {
   hardware_thread_count,
 }
@@ -104,60 +99,28 @@ import gunbc.fabric.fabric_executor_class {
 
 // ── WHAT IS ASKED FOR ────────────────────────────────────────────────────────────────────────────────
 //
-// THE OPERATIONS A REMOTE REQUEST MAY CARRY are the two the session-side test and compile routes run
-// (gunbc.compute.test_run): a hermetic claim run with no diff window, and a compile of one entry. They
-// map onto gunbc.compute.work_request WorkOperation one-to-one below, so the provider sees exactly the
-// operation the local route would have sent. BuildGunbcBinaries is not offered: its outputs are host
-// binaries for the far host's architecture, and nothing on the requesting side consumes them.
-//
-// THE GATE SUBJECT IS THE THIRD, and it is the reason the route exists: the required CI gate's subject
-// step for one gate row, run on a serving host. Its label is admitted as a typed Label by
-// gunbc.emitted_subject_build_gate -- the module that OWNS the rows -- so a request cannot name a
-// subject the gate does not have, and this adapter cannot be talked into running something else under
-// the gate's name.
+// THE ONE OPERATION A REMOTE REQUEST MAY CARRY is a compile of one entry, the operation the restricted compile
+// route serves (gunbc.design_ruling restricted_compile_start_rule_operator_approved_2026_12_01). It maps onto
+// gunbc.compute.work_request WorkOperation below, so the provider sees exactly the operation the local route
+// would have sent. The claim-run and gate-subject operations left with the old route
+// (gunbc.design_ruling remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04).
 type RemoteBuildOperation
   = RemoteCompileEntry { entry: FilePath }
-  | RemoteRunClaims { entry: FilePath, functions: List<NonEmptyStr> }
-  | RemoteGateSubject { label: Label }
 
 fn remote_build_work_operation(op: RemoteBuildOperation) -> WorkOperation {
   match op {
     RemoteCompileEntry { entry } => CompileEntry { entry: entry }
-    RemoteRunClaims { entry, functions } =>
-      RunClaims { entry: entry, functions: join(map(functions, f => f as String), ",") as NonEmptyStr, hermetic: true, window: none }
-    RemoteGateSubject { label: l } => TestGateSubject { label: l }
   }
 }
 
 // ── HOW THE SOURCE REACHES THE SERVING HOST ──────────────────────────────────────────────────────────
 //
-// The provider never fetches: it resolves a commit that is already in its repo_root
-// (gunbc.compute.work_provider_local compute_resolve_subject). Getting the commit there is SOURCE DELIVERY,
-// and it is one question with N handlers (gunbc.design_argument::single_authority: interface, realization
-// and policy are three facts). Every request names the handler that delivers its source, in its own word,
-// and the serving host answers by that handler alone. No handler stands in for another: a bundle that does
-// not verify refuses, and the request is never re-tried through GitHub.
-//
-//   bundle  THE DEFAULT. The request leg's stdin carries the base64 text of a git bundle, over the ssh
-//           channel the client already opens to the forced command. Nothing touches GitHub on either side.
-//   held    The serving host already retains the snapshot the words name (its ready probe listed it). No
-//           bytes cross, and the host refuses, typed, when it does not hold the commit after all.
-//   github  The client pushes the snapshot to a hidden ref on the public origin, refs/remote-build/<id>,
-//           the host fetches it anonymously and admits it only if it resolves to the named commit, and
-//           the client deletes the ref afterwards. A caller picks it explicitly; it is never a fallback.
-//
-// WHAT CROSSES IS EXACTLY WHAT THE HOST LACKS. The client snapshots its worktree to the commit S
-// (gunbc.compute.test_run snapshot_worktree) and mints from S's tree a PARENTLESS snapshot commit P: P's
-// identity carries the tree and nothing of the worktree's history, so the full bundle is one tree's
-// objects (measured 2026-11-29: 53,329,763 bytes, 9 s to create on this corpus), where a bundle of S with
-// its history is 374,464,598 bytes. The ready probe lists the snapshots the host retains with their trees
-// (gunbc.compute.remote_build_wire remote_build_held_snapshot_lines). If one has S's tree, the request
-// names THAT snapshot and delivers `held`. Otherwise, if the client also has a listed snapshot H, the
-// bundle carries P and an edge commit E (S's tree, parent H) with H as its prerequisite. git excludes from a
-// bundle only what the boundary commits reach, so E is what makes H's objects stay home (measured: a
-// one-line change bundles at 734 bytes this way, and at 53 MB with P alone `--not H`; extdeps.git.bundle
-// git_bundle_create_args). The host keeps P and lets E go unreferenced. With nothing in common the bundle
-// is P alone, which is the empty-set case of the same rule.
+// The provider never fetches: it resolves a commit that is already in its repository. The request leg's stdin
+// carries the bytes of a git bundle over the ssh channel the client already opens to the forced command, and
+// nothing touches GitHub on either side. The client snapshots its worktree to the commit S
+// (gunbc.compute.test_run snapshot_worktree) and mints from S's tree a PARENTLESS snapshot commit P, so the
+// bundle is one tree's objects and nothing of the worktree's history. The serving host keeps nothing between
+// requests, so every request carries the whole one-commit bundle.
 //
 // THE SOURCE MANIFEST IS DERIVED FROM THE DELIVERED COMMIT, NOT COMPARED TO IT. A work subject is the
 // SHA-256 digest the provider computes from the commit it materializes, taken over the file list under the
@@ -182,124 +145,25 @@ fn remote_build_source_ref_name(r: RemoteBuildSourceRef) -> NonEmptyStr {
   concat(remote_build_source_ref_namespace as String, r.id as String) as NonEmptyStr
 }
 
-// THE DELIVERY A REQUEST LEG NAMES. One word on the wire; the client chooses it per host from that host's
-// ready probe and the caller's handler (RemoteBuildSourceHandler), and the serving host runs exactly that
-// handler.
-type RemoteBuildSourceDelivery
-  = DeliverSourceBundle
-  | DeliverHeldSnapshot
-  | DeliverGithubRef
-
-data remote_build_delivery_held_word: NonEmptyStr = "held"
-data remote_build_delivery_github_word: NonEmptyStr = "github"
-
-fn remote_build_delivery_word(d: RemoteBuildSourceDelivery) -> NonEmptyStr {
-  match d {
-    DeliverSourceBundle => remote_build_delivery_bundle_word
-    DeliverHeldSnapshot => remote_build_delivery_held_word
-    DeliverGithubRef => remote_build_delivery_github_word
-  }
-}
-
-fn remote_build_delivery_of_word(word: String) -> RemoteBuildSourceDelivery? {
-  if word == (remote_build_delivery_bundle_word as String) {
-    Present { value: DeliverSourceBundle }
-  } else if word == (remote_build_delivery_held_word as String) {
-    Present { value: DeliverHeldSnapshot }
-  } else if word == (remote_build_delivery_github_word as String) {
-    Present { value: DeliverGithubRef }
-  } else {
-    none
-  }
-}
-
-// THE CALLER'S CHOICE OF HANDLER, made once per run. The bundle handler chooses bundle or held per host;
-// the GitHub handler always names github. Unknown text refuses before any effect.
-type RemoteBuildSourceHandler
-  = SourceOverSshBundle
-  | SourceThroughGithubRef
-
-fn remote_build_source_handler(text: String?) -> RemoteBuildSourceHandler? {
-  match text {
-    Absent => Present { value: SourceOverSshBundle }
-    Present { value: t } =>
-      if t == (remote_build_delivery_bundle_word as String) {
-        Present { value: SourceOverSshBundle }
-      } else if t == (remote_build_delivery_github_word as String) {
-        Present { value: SourceThroughGithubRef }
-      } else {
-        none
-      }
-  }
-}
-
-// THE TWO REFS A BUNDLE RECORDS, named from the request's source id so two runs sharing one repository
-// never share a name: the snapshot P at the source ref, and the edge commit beside it.
-fn remote_build_bundle_edge_ref_name(r: RemoteBuildSourceRef) -> NonEmptyStr {
-  concat(remote_build_source_ref_name(r: r) as String, ".edge") as NonEmptyStr
-}
-
-// ONE SNAPSHOT A SERVING HOST SAYS IT RETAINS, read from one ready-probe body line
-// ("snapshot <commit> <tree>", gunbc.compute.remote_build_wire remote_build_held_snapshot_lines).
-type RemoteBuildHeldSnapshot {
-  commit: GitObjectId
-  tree: GitObjectId
-}
-
-type RemoteBuildHeldReading
-  = HeldSnapshotsRead { held: List<RemoteBuildHeldSnapshot> }
-  | HeldSnapshotsUnreadable { line: String }
-
-fn remote_build_held_snapshot_of_line(line: String) -> RemoteBuildHeldSnapshot? {
-  let words = split(s: trim(line), delimiter: " ")
-  if count(words) != 3 || remote_build_word_at(words: words, i: 0) != (remote_build_held_snapshot_word as String) {
-    none
-  } else {
-    match git_object_id_from_untagged_hex(hex: remote_build_word_at(words: words, i: 1)) {
-      Absent => none
-      Present { value: commit } =>
-        match git_object_id_from_untagged_hex(hex: remote_build_word_at(words: words, i: 2)) {
-          Absent => none
-          Present { value: tree } => Present { value: RemoteBuildHeldSnapshot { commit: commit, tree: tree } }
-        }
-    }
-  }
-}
-
-// THE READY BODY'S SNAPSHOT LINES. Every line after the first that starts with the snapshot word must read
-// as one; a line that does not is a host speaking a listing the client cannot read, which refuses rather
-// than being skipped (a skipped line would turn a held snapshot into a full re-send).
-fn remote_build_held_snapshots_of_body(body: String) -> RemoteBuildHeldReading {
-  let lines = split(s: body, delimiter: "\n")
-    |> filter(l => starts_with(s: trim(l), prefix: concat(remote_build_held_snapshot_word as String, " ")))
-  let bad = lines |> filter(l => match remote_build_held_snapshot_of_line(line: l) { Absent => true  Present { value: _ } => false }) |> first
-  match bad {
-    Present { value: l } => HeldSnapshotsUnreadable { line: l }
-    Absent => HeldSnapshotsRead { held: lines |> flat_map(l => match remote_build_held_snapshot_of_line(line: l) { Present { value: h } => [h]  Absent => [] }) }
-  }
-}
+// THE DELIVERY WORD A REQUEST LEG NAMES. One delivery is left -- the bundle on the leg's stdin -- so the word
+// is a constant of the grammar (gunbc.compute.remote_build_wire remote_build_delivery_bundle_word), not a
+// field of the work: a type with one constructor and no fields carries nothing. The held-snapshot and
+// GitHub-ref deliveries left with the old route (gunbc.design_ruling
+// remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04); a request
+// naming either refuses at decode as an unknown delivery.
 
 // THE ISOLATION A REQUEST NAMES, as one wire word projected from product.fabric.isolation's own profile.
 // There is no second isolation vocabulary here: the word is a spelling of exactly one IsolationProfile,
 // and the decode yields that profile, which rides into the work's ExecutionRequirements and so into its
-// identity frames (product.fabric.work isolation_material). A result produced under one profile is
-// therefore never attached to a request for the other.
-//   shared-os        = [FreshWritableRoot]                   -- the fresh worktree on the host's own OS
-//   dedicated-kernel = [FreshWritableRoot, DedicatedKernel]  -- the provider's microVM realization
-// WHICH OPERATIONS A HOST REALIZES UNDER WHICH PROFILE is the provider's fact, not a wire fact:
-// gunbc.compute.work_provider_local compute_select_realization, which the serve entry consults.
-// A profile with no word is not sent: the client refuses it before any effect rather than rounding it to
-// the nearest word.
-data remote_build_isolation_dedicated_kernel_word: NonEmptyStr = "dedicated-kernel"
-
+// identity frames (product.fabric.work isolation_material).
+//   shared-os = [FreshWritableRoot] -- the fresh build unit on the host's own OS
+// The dedicated-kernel profile left with the old route. A profile with no word is not sent: the client
+// refuses it before any effect rather than rounding it to the nearest word.
 data remote_build_shared_os_isolation: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot] }
-data remote_build_dedicated_kernel_isolation: IsolationProfile = IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel] }
 
 fn remote_build_isolation_of_word(word: String) -> IsolationProfile? {
   if word == (remote_build_isolation_shared_os_word as String) {
     Present { value: remote_build_shared_os_isolation }
-  } else if word == (remote_build_isolation_dedicated_kernel_word as String) {
-    Present { value: remote_build_dedicated_kernel_isolation }
   } else {
     none
   }
@@ -313,21 +177,18 @@ fn remote_build_isolation_profiles_equal(left: IsolationProfile, right: Isolatio
 fn remote_build_isolation_word(profile: IsolationProfile) -> NonEmptyStr? {
   if remote_build_isolation_profiles_equal(left: profile, right: remote_build_shared_os_isolation) {
     Present { value: remote_build_isolation_shared_os_word }
-  } else if remote_build_isolation_profiles_equal(left: profile, right: remote_build_dedicated_kernel_isolation) {
-    Present { value: remote_build_isolation_dedicated_kernel_word }
   } else {
     none
   }
 }
 
-// WHAT THE WORDS CARRY: the identity of the work to serve -- which commit, which source, how the source
-// is delivered, which operation. It names no machine and asks no question about one, and it is what the
+// WHAT THE WORDS CARRY: the identity of the work to serve -- which commit, which source, which isolation,
+// which operation. It names no machine and asks no question about one, and it is what the
 // serving host admits and runs. This is the type the forced command's string decodes INTO, because a
 // decode can only produce what the words carry.
 type RemoteBuildWork {
   commit: GitObjectId
   source: RemoteBuildSourceRef
-  delivery: RemoteBuildSourceDelivery
   isolation: IsolationProfile
   operation: RemoteBuildOperation
 }
@@ -351,14 +212,12 @@ type RemoteBuildWork {
 // are read where they are decided -- the client, before it places the request -- by
 // gunbc.fabric.fabric_executor_class::admit_execution_class; what the serving host owes is its own
 // admission, which its install already carries.
-// THE COMMIT IS NOT HERE: which snapshot commit a leg names, and how it is delivered, is decided per host
-// from that host's ready probe (gunbc.compute.remote_build_client remote_build_try_host). The request
-// carries the run's snapshot -- the snapshot commit S, its tree, and the parentless P minted from that
-// tree -- and the caller's handler.
+// THE COMMIT IS NOT HERE: the leg names the parentless snapshot P the client mints from the worktree's tree
+// (gunbc.compute.remote_build_client remote_build_try_host). The request carries the run's snapshot -- the
+// snapshot commit S, its tree, and P.
 type RemoteBuildRequest {
   snapshot: RemoteBuildRunSnapshot
   source: RemoteBuildSourceRef
-  handler: RemoteBuildSourceHandler
   operation: RemoteBuildOperation
   requirements: ExecutionRequirements
 }
@@ -371,8 +230,8 @@ type RemoteBuildRunSnapshot {
 
 // THE WORDS' PROJECTION OF A REQUEST, for one leg. The requirements are dropped exactly because the
 // protocol does not carry them; nothing here may read the projection as the whole request.
-fn remote_build_request_work(r: RemoteBuildRequest, commit: GitObjectId, delivery: RemoteBuildSourceDelivery) -> RemoteBuildWork {
-  RemoteBuildWork { commit: commit, source: r.source, delivery: delivery, isolation: r.requirements.isolation, operation: r.operation }
+fn remote_build_request_work(r: RemoteBuildRequest, commit: GitObjectId) -> RemoteBuildWork {
+  RemoteBuildWork { commit: commit, source: r.source, isolation: r.requirements.isolation, operation: r.operation }
 }
 
 // WHAT A REMOTE BUILD REQUIRES, AUTHORED WHERE THE BUILD IS ASKED FOR.
@@ -438,26 +297,15 @@ fn remote_build_execution_requirements_isolated(architecture: Architecture?, iso
 // reason (',' is outside the portable set).
 //
 //   remote-build-v2 <commit hex> <source ref id> <delivery> <isolation> compile <entry>
-//   remote-build-v2 <commit hex> <source ref id> <delivery> <isolation> claims <entry> <function> [<function> ...]
-//   remote-build-v2 <commit hex> <source ref id> <delivery> <isolation> gate <label>
 //
-// <delivery> is bundle, held or github (RemoteBuildSourceDelivery); <isolation> is shared-os or
-// dedicated-kernel (remote_build_isolation_of_word). The protocol word moved to v2 with them, so a v1
-// host refuses these words rather than reading either as an operation
-// (gunbc.compute.remote_build_wire remote_build_protocol_word).
-//
-// A gate label is ONE word: extdeps.bazel.label's grammar admits exactly the characters the portable
-// set admits, so the canonical rendering of a Label is always one portable word, and a label that
-// needs quoting was never a label.
-
-data remote_build_claims_word: NonEmptyStr = "claims"
-data remote_build_gate_word: NonEmptyStr = "gate"
+// <delivery> is bundle (remote_build_delivery_bundle_word); <isolation> is shared-os (remote_build_isolation_of_word).
+// The protocol word moved to v2 with them, so a v1 host refuses these words rather than reading either as an
+// operation (gunbc.compute.remote_build_wire remote_build_protocol_word). The claims and gate operations left
+// with the old route; a request naming either is an unknown operation.
 
 fn remote_build_operation_words(op: RemoteBuildOperation) -> List<String> {
   match op {
     RemoteCompileEntry { entry } => [remote_build_compile_word as String, entry as String]
-    RemoteRunClaims { entry, functions } => concat([remote_build_claims_word as String, entry as String], map(functions, f => f as String))
-    RemoteGateSubject { label } => [remote_build_gate_word as String, render_label(l: label)]
   }
 }
 
@@ -465,7 +313,7 @@ fn remote_build_request_words(r: RemoteBuildWork) -> List<String> {
   concat(
     [
       remote_build_protocol_word as String, git_object_id_wire_hex(oid: r.commit) as String, r.source.id as String,
-      remote_build_delivery_word(d: r.delivery) as String,
+      remote_build_delivery_bundle_word as String,
       // A profile with no word never reaches here: the client refuses it before any effect
       // (gunbc.compute.remote_build_client remote_build_run_pinned). The empty word it would render is
       // refused by every decode as not portable.
@@ -490,15 +338,6 @@ type RemoteBuildRequestRefusal
   | RequestOperationUnknown { word: String }
   | RequestEntryOutsideCorpus { entry: String }
   | RequestCompileTakesOneEntry { word_count: Int }
-  | RequestClaimsNameNoFunction
-  // A gate request's operand is a LABEL, and two separate facts can be wrong about it: it may not be
-  // a label at all (extdeps.bazel.label's grammar refuses it), or it may be a well-formed label that
-  // is NOT a row of the required gate. Only the second is a statement about the gate's contents, so
-  // they are separate causes, and neither is a silent substitution for the other.
-  | RequestGateTakesOneLabel { word_count: Int }
-  | RequestGateLabelUnparsable { text: String }
-  | RequestGateLabelNotAGateRow { text: String }
-  | RequestGateLabelAmbiguousRows { text: String, count: Int }
 
 type RemoteBuildRequestDecode
   = RemoteBuildWorkDecoded { work: RemoteBuildWork }
@@ -543,16 +382,16 @@ fn remote_build_decode_words(words: List<String>) -> RemoteBuildRequestDecode {
         match remote_build_source_ref(id: source_text) {
           Absent => RemoteBuildRequestRefused { cause: RequestSourceRefInvalid { text: source_text } }
           Present { value: source } =>
-            match remote_build_delivery_of_word(word: delivery_text) {
-              Absent => RemoteBuildRequestRefused { cause: RequestDeliveryUnknown { word: delivery_text } }
-              Present { value: delivery } =>
+            if delivery_text != (remote_build_delivery_bundle_word as String) {
+              RemoteBuildRequestRefused { cause: RequestDeliveryUnknown { word: delivery_text } }
+            } else {
                 match remote_build_isolation_of_word(word: isolation_text) {
                   Absent => RemoteBuildRequestRefused { cause: RequestIsolationUnknown { word: isolation_text } }
                   Present { value: isolation } =>
                     match remote_build_decode_operation(words: words |> skip(n: 5)) {
                       RemoteBuildOperationRefused { cause } => RemoteBuildRequestRefused { cause: cause }
                       RemoteBuildOperationDecoded { operation } =>
-                        RemoteBuildWorkDecoded { work: RemoteBuildWork { commit: commit, source: source, delivery: delivery, isolation: isolation, operation: operation } }
+                        RemoteBuildWorkDecoded { work: RemoteBuildWork { commit: commit, source: source, isolation: isolation, operation: operation } }
                     }
                 }
             }
@@ -565,69 +404,19 @@ type RemoteBuildOperationDecode
   = RemoteBuildOperationDecoded { operation: RemoteBuildOperation }
   | RemoteBuildOperationRefused { cause: RemoteBuildRequestRefusal }
 
-// THE VERB IS DISPATCHED FIRST, and the operand's SHAPE is adjudicated under its own verb. The entry
-// corpus rule used to run ahead of the verb because every verb took an entry; a gate request's operand
-// is a LABEL, and no .dag corpus rule can be applied to one. Keeping the entry check where it was would
-// have refused a well-formed gate request with `the entry is not a .dag file`, which is not the fact
-// about it -- and the ordering of the two remaining checks inside each verb is unchanged, so the
-// existing red controls (a climbing path under compile, an unknown verb) still refuse as they did.
+// THE VERB IS DISPATCHED FIRST, and the operand's SHAPE is adjudicated under it: an unknown verb is refused as
+// unknown, never as an entry outside the corpus.
 fn remote_build_decode_operation(words: List<String>) -> RemoteBuildOperationDecode {
   let verb = remote_build_word_at(words: words, i: 0)
   let entry = remote_build_word_at(words: words, i: 1)
-  if verb == (remote_build_gate_word as String) {
-    remote_build_decode_gate_subject(words: words, operand: entry)
+  if verb != (remote_build_compile_word as String) {
+    RemoteBuildOperationRefused { cause: RequestOperationUnknown { word: verb } }
   } else if !remote_build_entry_admitted(entry: entry) {
     RemoteBuildOperationRefused { cause: RequestEntryOutsideCorpus { entry: entry } }
-  } else if verb == (remote_build_compile_word as String) {
-    if count(words) == 2 {
-      RemoteBuildOperationDecoded { operation: RemoteCompileEntry { entry: entry as FilePath } }
-    } else {
-      RemoteBuildOperationRefused { cause: RequestCompileTakesOneEntry { word_count: count(words) } }
-    }
-  } else if verb == (remote_build_claims_word as String) {
-    let functions = words |> skip(n: 2)
-    if count(functions) == 0 {
-      RemoteBuildOperationRefused { cause: RequestClaimsNameNoFunction }
-    } else {
-      RemoteBuildOperationDecoded { operation: RemoteRunClaims { entry: entry as FilePath, functions: map(functions, f => f as NonEmptyStr) } }
-    }
+  } else if count(words) == 2 {
+    RemoteBuildOperationDecoded { operation: RemoteCompileEntry { entry: entry as FilePath } }
   } else {
-    RemoteBuildOperationRefused { cause: RequestOperationUnknown { word: verb } }
-  }
-}
-
-// A GATE SUBJECT IS ADOPTED ONLY BY THE MODULE THAT OWNS THE ROWS. Three separate facts can fail, and
-// they are three causes because a requester needs to know which one moved: the verb took more or fewer
-// than one operand; the operand is not a label at all under extdeps.bazel.label's grammar; or it is a
-// well-formed label that is NOT a row of the required gate. The third is the one the gate's own
-// authority answers -- gunbc.emitted_subject_build_gate::emitted_subject_build_rows is what says which
-// subjects the gate has -- so this adapter never decides for itself what counts as a gate subject, and
-// a label that is a perfectly good INSTRUMENT but not a gate ROW is refused here rather than run.
-fn remote_build_decode_gate_subject(words: List<String>, operand: String) -> RemoteBuildOperationDecode {
-  if count(words) != 2 {
-    RemoteBuildOperationRefused { cause: RequestGateTakesOneLabel { word_count: count(words) } }
-  } else {
-    match parse_label(text: operand) {
-      LabelRefused { cause: _ } => RemoteBuildOperationRefused { cause: RequestGateLabelUnparsable { text: operand } }
-      LabelParsed { label: label } =>
-        match remote_build_gate_row_refusal(text: render_label(l: label), lookup: emitted_subject_build_row_for_label(l: label)) {
-          Present { value: cause } => RemoteBuildOperationRefused { cause: cause }
-          Absent => RemoteBuildOperationDecoded { operation: RemoteGateSubject { label: label } }
-        }
-    }
-  }
-}
-
-// WHICH REFUSAL A ROW LOOKUP MEANS, ANSWERED WHERE THE LOOKUP'S ARMS CAN BE SEPARATE. The lookup has
-// three answers and the request side must be able to tell a label the gate does not have from a gate
-// that names one subject twice: the first is the requester's fact, the second is THIS repository's
-// defect, and collapsing them blames the wrong party. Split out as a function so the distinction has a
-// witness of its own -- the duplicate cannot be provoked from outside a closed table.
-fn remote_build_gate_row_refusal(text: String, lookup: EmittedSubjectRowLookup) -> RemoteBuildRequestRefusal? {
-  match lookup {
-    EmittedSubjectOneRow { row: _ } => none
-    EmittedSubjectNoRow => Present { value: RequestGateLabelNotAGateRow { text: text } }
-    EmittedSubjectDuplicateRows { count } => Present { value: RequestGateLabelAmbiguousRows { text: text, count: count } }
+    RemoteBuildOperationRefused { cause: RequestCompileTakesOneEntry { word_count: count(words) } }
   }
 }
 
@@ -638,16 +427,11 @@ fn remote_build_request_refusal_text(cause: RemoteBuildRequestRefusal) -> String
     RequestTooShort { word_count } => concat("a request needs at least seven words; saw ", to_string(value: word_count))
     RequestCommitNotAnObjectId { text } => concat("the commit word is not a git object id: ", text)
     RequestSourceRefInvalid { text } => concat("the source ref id is not one portable word without '/': ", text)
-    RequestDeliveryUnknown { word } => concat("unknown source delivery (bundle, held or github): ", word)
-    RequestIsolationUnknown { word } => concat("unknown isolation (shared-os or dedicated-kernel): ", word)
-    RequestOperationUnknown { word } => concat("unknown operation (compile, claims or gate): ", word)
+    RequestDeliveryUnknown { word } => concat("unknown source delivery (bundle): ", word)
+    RequestIsolationUnknown { word } => concat("unknown isolation (shared-os): ", word)
+    RequestOperationUnknown { word } => concat("unknown operation (compile): ", word)
     RequestEntryOutsideCorpus { entry } => concat("the entry is not a .dag file under dag/ without '.' or '..' segments: ", entry)
     RequestCompileTakesOneEntry { word_count } => concat("compile takes exactly one entry; operation words: ", to_string(value: word_count))
-    RequestClaimsNameNoFunction => "a claims request names no function"
-    RequestGateTakesOneLabel { word_count } => concat("a gate request takes exactly one label; operation words: ", to_string(value: word_count))
-    RequestGateLabelUnparsable { text } => concat("the gate operand is not a canonical //package:target label: ", text)
-    RequestGateLabelNotAGateRow { text } => concat("the label is not a row of the required gate's emitted subject rows: ", text)
-    RequestGateLabelAmbiguousRows { text, count } => concat("the gate's rows name this label ", to_string(value: count), " times -- a defect in the gate table, not in the request: ", text)
   }
 }
 
@@ -953,19 +737,17 @@ fn remote_build_host_placement(
   }
 }
 
-// THE HOST'S ROUTE, ASKED BEFORE THE HOST IS. A host on the shared serving route serves every request this
-// contract can say, so it has nothing to add here. A restricted compile host serves only the one-entry compile
-// request over a bundle, so the request is rendered as the words that host would be sent and the door's predicate is
-// asked of them. The delivery is the one the request's handler would choose there: a restricted host's ready probe
-// lists no held snapshot (gunbc.compute.remote_build_serve_front_door remote_build_restricted_probe_answer), so a
-// bundle-handled request is sent as a bundle and a GitHub-handled one names the GitHub ref. The commit word is the
-// snapshot's own id, since the shape reads only that a commit is named. Absent means the walk tries the host as it always has;
-// this adds a refusal, never a permission the roster did not already give.
+// THE HOST'S ROUTE, ASKED BEFORE THE HOST IS. A restricted compile host serves only the one-entry compile request
+// over a bundle, so the request is rendered as the words that host would be sent and the door's predicate is asked
+// of them. The commit word is the snapshot's own id, since the shape reads only that a commit is named. A host off
+// the restricted row is answered by its door, which refuses it (gunbc.compute.remote_build_serve_front_door).
+// Absent means the walk tries the host as it always has; this adds a refusal, never a permission the roster did not
+// already give.
 fn remote_build_host_route_placement(request: RemoteBuildRequest, host: HostIdentity) -> RemoteBuildHostAnswer? {
   if !remote_build_host_is_restricted_compile(host: host) {
     none
   } else {
-    match remote_build_restricted_words_refusal(words: remote_build_request_words(r: remote_build_request_work(r: request, commit: request.snapshot.worktree_commit, delivery: match request.handler { SourceOverSshBundle => DeliverSourceBundle  SourceThroughGithubRef => DeliverGithubRef }))) {
+    match remote_build_restricted_words_refusal(words: remote_build_request_words(r: remote_build_request_work(r: request, commit: request.snapshot.worktree_commit))) {
       Absent => none
       Present { value: reason } => Present { value: HostRouteDoesNotServe { detail: concat("this host serves only the restricted compile request: ", reason) } }
     }
@@ -1031,7 +813,7 @@ data remote_build_ssh_key_fingerprint: NonEmptyStr = "SHA256:k67OfQZ5M/BbWBDP2Qq
 
 // ── ADMITTED REMOTE-BUILD CLIENT KEYS ─────────────────────────────────────────────────────────────────
 //
-// The gunbc-build forced-command account admits a CLOSED LIST of client keys. Each renders through the
+// The serving account (gunbc.compute.remote_build_hosts remote_build_serving_account) admits a CLOSED LIST of client keys. Each renders through the
 // same restrict + forced-command entry (gunbc.compute.remote_build_serve::remote_build_authorized_entry);
 // the account's authorized_keys is that list rendered and NOTHING ELSE (no hand-added keys). This is the
 // admitted-scaffold path (gunbc.design_ruling::remote_build_ssh_dispatch_is_an_admitted_scaffold) — NOT
@@ -1040,8 +822,6 @@ data remote_build_ssh_key_fingerprint: NonEmptyStr = "SHA256:k67OfQZ5M/BbWBDP2Qq
 // WHO MINTS EACH KEY:
 //   operator  — the operator host (the existing key, minted outside any custody system before this model)
 //   session   — ctrl mints; the private half never leaves ctrl's custody; gentle-crab-832 owns provisioning
-//   hosted-ci — ctrl minted it (gentle-crab-832); the operator stores the private half in Secret Manager
-//               (remote_build_ci_ssh_privkey_secret). NEVER a GitHub Actions secret; see the custody note.
 //
 // Each new member lands in the change that carries its REAL public half (clever-raven-401, 2026-11-19:
 // a placeholder public key is a fabricated value; an admission list carrying one is worse than a shorter
@@ -1071,86 +851,14 @@ data remote_build_client_key_session: RemoteBuildClientKey = RemoteBuildClientKe
   fingerprint: "SHA256:/ufkCsksYwFQOdqvHgaKCYA1LrLuLtxyvB1iGbjO1Fo",
 }
 
-// The hosted-CI key — MINTED 2026-11-20 04:23Z by session gentle-crab-832 (ssh-keygen in its container),
-// because swift-bear-417's handoff claimed a CI key existed while none had been minted. Its public half was
-// admitted here and converged onto srv1/srv3/srv4 by fleet-converge's remote_build_serving_converge
-// (srv3 44697398771, srv4 44699734546, srv1 44706597108, all success), and it authenticates as gunbc-build
-// (forced command) on all three — on srv1 rechecked through plain sshd after Tailscale SSH was turned off.
-// The PRIVATE HALF IS NOT a GitHub Actions secret: the GitHub secret GUNBC_REMOTE_BUILD_CI_SSH_KEY was
-// NEVER SET and the key has never been in GitHub. The operator stored the private half 2026-11-20 ~19:35Z
-// in Secret Manager (remote_build_ci_ssh_privkey_secret below) and the session copy was shredded 19:40Z.
-// The material and fingerprint below are the relayed REAL values, admitted per the rule that a member lands
-// only in the change carrying its real public half (fail_closed — no placeholder). ssh-keygen -lf over this
-// material prints exactly this fingerprint, and the serve witness
-// (test.claim.compute.remote_build_serve_witness::the_ci_key_has_the_relayed_fingerprint) re-derives it
-// from the material, so a mistyped key and a mistyped fingerprint cannot both stand.
-// THE GATE THIS SERVED WAS DELETED (gunbc.design_ruling
-// hosted_runner_shadow_gate_deleted_with_the_old_remote_build_route_2026_12_04); this credential is deleted with the
-// old remote-build route, and until then no run can obtain it.
-data remote_build_client_key_ci: RemoteBuildClientKey = RemoteBuildClientKey {
-  label: "hosted-ci",
-  public_key: SshPublicKey {
-    algorithm: Ed25519,
-    material: "AAAAC3NzaC1lZDI1NTE5AAAAIJensE0/BGahkF3Duz42EBwvWg9h0NUEcOiHjY1cyoUk",
-    comment: "gunbc-remote-build-ci",
-  },
-  fingerprint: "SHA256:Xy1UDMurH15SRT6Uhp5STj2YcIjPzW/OzPtEidv7ioM",
-}
-
-// THE HOSTED-CI PRIVATE HALF — ITS SINGLE HOME, SECRET MANAGER.
-//
-// PROVENANCE (verified by gentle-crab-832, 2026-11-20; cited, not re-derived here). Minted 2026-11-20
-// 04:23Z by session gentle-crab-832 with ssh-keygen in its container, because swift-bear-417's handoff
-// claimed a CI key existed while none had been minted. The public half was admitted as
-// remote_build_client_key_ci in remote_build_admitted_client_keys (gunbc #16770, merged 088e6446) and
-// converged onto srv1/srv3/srv4 by fleet-converge's remote_build_serving_converge (srv3 44697398771,
-// srv4 44699734546, srv1 44706597108, all success); it authenticates as gunbc-build (forced command) on
-// all three, on srv1 rechecked through plain sshd after Tailscale SSH was turned off. The OPERATOR stored
-// the private half 2026-11-20 ~19:35Z as projects/582015116396/secrets/remote-build-ci-ssh-key in OpenSSH
-// private-key format; the session copy was shredded 19:40Z. THE KEY HAS NEVER BEEN IN GITHUB and the
-// GitHub Actions secret GUNBC_REMOTE_BUILD_CI_SSH_KEY WAS NEVER SET — the earlier note that named it was
-// wrong and is corrected here.
-//
-// This is the custody ledger's row for the secret; the session key's row (remote_build_ssh_privkey_secret)
-// is the pattern. Like that row, matched by secret name against fleet_secrets_gcp_project (Secret Manager
-// names a project by number or id interchangeably, extdeps.cloud.gcp.secret_ref). The secret VERSION is
-// not in the EARLIER relayed facts, so the row kept "pending" per review 95989 (a version written before
-// it is read is a guess). THE OPERATOR RELAYED IT ON 2026-11-20 (gcloud secrets versions list: v1, enabled,
-// created 2026-11-20T19:36:30Z; nothing newer exists). The ONE pin site is the constant
-// hosted_ci_ssh_key_secret_version in gunbc.auth.hosted_ci_secrets_federation, feeding both the accessor
-// grant and the gate's fetch URL; this row stays "pending" so the version is never decided twice
-// (review 97015 — two pin sites fork).
-//
-// WHO READS IT (the single consumer): the hosted-runner shadow gate
-// (gunbc.witness.hosted_runner_shadow_gate_workflow), over GitHub→GCP workload identity as the dedicated
-// low-privilege hosted-ci-secrets service account (gunbc.hosted_ci_secrets_federation), which holds a
-// pinned-version secretmanager.secretAccessor grant for THIS secret. It is not read from a GitHub Actions
-// secret.
-//
-// ROTATION. If this key is lost or leaked: (1) mint a new ed25519 pair (ssh-keygen -t ed25519 -C
-// gunbc-remote-build-ci); (2) update remote_build_client_key_ci's material AND fingerprint to the new
-// public half (the serve witness re-derives the fingerprint from the material, so a mismatch is caught);
-// (3) re-converge the forced-command authorized_keys onto srv1, srv3 and srv4 with
-// fleet-converge's remote_build_serving_converge and re-run the live gunbc-build authentication check;
-// (4) add the new private half as a NEW VERSION of projects/582015116396/secrets/remote-build-ci-ssh-key
-// (never overwrite history), then re-point the pinned accessor grant to that version; (5) destroy/ disable
-// the leaked version.
-data remote_build_ci_ssh_privkey_secret: SecretRef = SecretRef {
-  project: fleet_secrets_gcp_project,
-  secret: "remote-build-ci-ssh-key" as NonEmptyStr,
-  version: "pending",
-  hash_state: HashPending,
-}
-
-// THE CLOSED LIST. Three members: operator, session, and hosted-ci. Each joins in the change that
-// carries its REAL public half — never a placeholder (a placeholder is a fabricated value; an admission
-// list carrying one is worse than a shorter list — gunbc.design_argument::fail_closed). The hosted-ci key
-// landed with its public half on 2026-11-19 (admitted in gunbc #16770, merged 088e6446); its private half
-// is the Secret Manager secret remote_build_ci_ssh_privkey_secret, NOT a GitHub Actions secret.
+// THE CLOSED LIST. Two members: operator and session. Each joins in the change that carries its REAL public
+// half -- never a placeholder (a placeholder is a fabricated value; an admission list carrying one is worse than
+// a shorter list -- gunbc.design_argument::fail_closed). The hosted-ci key left the list with the old route
+// (gunbc.design_ruling hosted_runner_shadow_gate_deleted_with_the_old_remote_build_route_2026_12_04), together
+// with its Secret Manager row.
 data remote_build_admitted_client_keys: List<RemoteBuildClientKey> = [
   remote_build_client_key_operator,
   remote_build_client_key_session,
-  remote_build_client_key_ci,
 ]
 
 // The admitted public keys projected out of the closed list, for client-side verification. The client
@@ -1263,41 +971,6 @@ fn remote_build_answer_of_ending(ending: RemoteBuildServeEnding, body: String, s
 // WHICH ENDING A PROVIDER OUTCOME IS. Room and the host's own readiness move the request on; anything
 // the work itself produced -- a failure, a cancellation, a mismatch, a unit killed at the ceiling -- is
 // the answer, because another host with the same ceiling and the same commit would reach it again.
-//
-// THE COMPILER DEPENDENCY IS ESTABLISHED FIRST, BY ITS OWN OUTCOME (side-chat review F1). Compile and
-// claim runs depend on the gunbc build of the same commit, and the provider reports any non-success of
-// that build as DependencyNotSucceeded, which does not keep whether the build FAILED or could not RUN
-// (a full pool, a build in flight). So the serving entry asks for the build (work_default_build, the
-// one the provider's dependent route resolves) before the operation and classifies the build's own
-// typed outcome with this table. The operation's later DependencyNotSucceeded can then only be this
-// host failing to hand over a build it just produced or attached, which is the host, not the work.
-fn remote_build_dependency_operation() -> WorkOperation {
-  work_default_build()
-}
-
-// WHETHER THE REQUEST NEEDS THE SEED BUILD AS A SEPARATE OPERATION. Compile and claims depend on the
-// gunbc binary of the commit and ATTACH to it, which is why the build is asked for first: its own
-// typed outcome is what distinguishes "the build failed" from "this host could not run it".
-//
-// THE GATE SUBJECT IS THE EXCEPTION, AND THE GUARD IS WHY. `gunbc test` measures the binary it is
-// running against the dep-info beside it and refuses one whose inputs are not this checkout's, so the
-// attached binary -- a verified blob out of the materialization store -- is exactly what that guard
-// cannot judge; the operation carries its own seed build in its argv instead (work_provider_local's
-// arm for it). And the build-first shape would hold two reservations on one request: the build's and
-// the gate profile's, which on a host whose build pool is one CI slot divided into seats do not both
-// fit, so the gate would read capacity-full from its own preceding step.
-type RemoteBuildDependencyRule
-  = RemoteBuildBuildsTheSeedFirst
-  | RemoteBuildCarriesItsOwnSeedBuild
-
-fn remote_build_dependency_rule(op: RemoteBuildOperation) -> RemoteBuildDependencyRule {
-  match op {
-    RemoteCompileEntry { entry: _ } => RemoteBuildBuildsTheSeedFirst
-    RemoteRunClaims { entry: _, functions: _ } => RemoteBuildBuildsTheSeedFirst
-    RemoteGateSubject { label: _ } => RemoteBuildCarriesItsOwnSeedBuild
-  }
-}
-
 fn remote_build_ending_of_refusal(cause: WorkInfrastructureRefusal) -> RemoteBuildServeEnding {
   match cause {
     ProducerInFlight { lease_path: _ } => ServeWorkInFlight

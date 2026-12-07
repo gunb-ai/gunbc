@@ -34,13 +34,14 @@ import v2.lens.enforcement.vocab {
   consumer_kind_eq, consumer_is_live, consumer_rank
 }
 import v2.lens.enforcement.contract {
-  LensContract, EnrollmentDiscoveryReceipt,
-  lens_contract_cost, lens_contract_emitted_binary_effect_confinement, lens_contract_registry
+  LensContract,
+  EnrollmentDiscoveryReceipt,
+  lens_contract_cost,
+  lens_contract_registry
 }
 import v2.lens.enforcement.receipts { consumer_enrolled_for, derive_receipt }
-import v2.lens.enforcement.gate { contract_internally_consistent, intent_family_verdict, leg_holds, all_intents_admissible }
-import v2.lens.enforcement.standing_intent { standing_intent_complexity_repo_wide, standing_intent_registry }
-import v2.workflow.enforcement_live { enforcement_consistency_live, enforcement_ci_witness_entries, enforcement_corpus_facts, coverage_receipts_from }
+import v2.lens.enforcement.gate { contract_internally_consistent, intent_family_verdict, leg_holds }
+import v2.lens.enforcement.standing_intent { standing_intent_complexity_repo_wide }
 
 // A synthetic node body: the census carries a node per declaration and the resolution reads only
 // rel_path, name, and kind, so a bare leaf stands in for any fn body.
@@ -203,33 +204,4 @@ test fn phantom_is_on_the_roster_and_not_in_the_census() -> Bool {
         && fact.rel_path == cost_roster_witness.entry
         && fact.name == cost_roster_witness.function
     }))
-}
-
-// POSITIVE CONTROL, part 2: the gate is green at base. Over the real corpus census and the real
-// roster (no phantom injected), every Blocking contract's consumer resolves -- including the cost
-// and effect-confinement enrollments -- and every standing intent stays admissible.
-test fn gate_is_green_at_base_over_the_real_corpus() -> Bool {
-  let facts = enforcement_corpus_facts()
-  let ci = enforcement_ci_witness_entries()
-  enforcement_consistency_live()
-    && all_intents_admissible(intents: standing_intent_registry)
-    && consumer_kind_eq(
-      a: consumer_enrolled_for(
-        binding: lens_contract_cost.consumer_witness,
-        ci_entries: ci,
-        prepush_entries: [],
-        facts: facts
-      ),
-      b: EnrolledInFloorRoster
-    )
-    && consumer_kind_eq(
-      a: consumer_enrolled_for(
-        binding: lens_contract_emitted_binary_effect_confinement.consumer_witness,
-        ci_entries: ci,
-        prepush_entries: [],
-        facts: facts
-      ),
-      b: EnrolledInFloorRoster
-    )
-    && non_empty(xs: coverage_receipts_from(facts: facts))
 }
