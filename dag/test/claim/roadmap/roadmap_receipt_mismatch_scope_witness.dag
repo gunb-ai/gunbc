@@ -42,7 +42,10 @@ import gunbc.roadmap.roadmap_launch_canary {
   roadmap_launch_canary_child_identity, roadmap_launch_canary_parent_node_id, roadmap_launch_canary_child_node_id,
   roadmap_launch_canary_edge, roadmap_launch_canary_execution_contract,
 }
-import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_rows, RoadmapStandingsDocumentRow }
+import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_rows, RoadmapStandingsDocumentRow, roadmap_standings_document_json, ServedReleaseIdentity }
+import extdeps.languages.json.emit { JsonValue, JsonString, JsonArray, JsonObject, serialize_json }
+import extdeps.git.object_store { git_object_id_from_untagged_hex }
+import std.content_hash { Fnv1a64Structural }
 import gunbc.roadmap.roadmap_lineage { lineage_lookup }
 import test.claim.roadmap.roadmap_launch_canary_witness { canary_node, canary_parent, canary_doc }
 import test.claim.roadmap.roadmap_launch_admission_fixture { launch_fixture_standing_clear }
@@ -343,6 +346,89 @@ test fn standings_render_the_per_node_acceptance_refusal() -> Bool {
           })
           && hg.standing_key == roadmap_node_standing_key(s: NodeOpen)
           && (match hg.acceptance_refusal { Present { value: _ } => false Absent => true })
+    }
+  }
+}
+
+fn plan_with_nothing_mismatched() -> RoadmapAuthorityProjection {
+  match plan_with_git_mismatched() {
+    RoadmapAuthorityProjectionRefused { detail } => RoadmapAuthorityProjectionRefused { detail: detail }
+    RoadmapAuthorityProjected { doc, accepted, withheld, receipt_mismatched: _ } =>
+      RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: [] }
+  }
+}
+
+fn standings_json(plan: RoadmapAuthorityProjection) -> JsonValue? {
+  match git_object_id_from_untagged_hex(hex: "3333333333333333333333333333333333333333") {
+    Absent => none
+    Present { value: oid } => Present { value: roadmap_standings_document_json(
+      log_head: "10bf77aa512883ad7aeb6e2f2c42dfceab502480" as NonEmptyStr,
+      observed_at: "2026-12-07T00:00:00Z",
+      declared: standings_pair(),
+      rows: [],
+      plan: plan,
+      identity: ServedReleaseIdentity { revision: oid, surface: Fnv1a64Structural { digest: "0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9" as NonEmptyStr } },
+    ) }
+  }
+}
+
+fn json_member(v: JsonValue, key: String) -> JsonValue? {
+  match v {
+    JsonObject { members } => match first(filter(members, m => m.key == key)) {
+      Present { value: m } => Present { value: m.value }
+      Absent => none
+    }
+    _ => none
+  }
+}
+
+fn json_string_is(v: JsonValue?, want: String) -> Bool {
+  match v {
+    Present { value: JsonString { value } } => value == want
+    _ => false
+  }
+}
+
+fn standings_row_json(doc: JsonValue, node: String) -> JsonValue? {
+  match json_member(v: doc, key: "standings") {
+    Present { value: JsonArray { elements } } => first(filter(elements, e => json_string_is(v: json_member(v: e, key: "node"), want: node)))
+    _ => none
+  }
+}
+
+fn serialized(v: JsonValue?) -> String {
+  match v {
+    Present { value: x } => serialize_json(v: x)
+    Absent => ""
+  }
+}
+
+// THE PER-NODE REFUSAL IS ADDITIVE WITHIN roadmap-standings/v3. External readers admit only the schemas
+// they know and refuse any other, so the document keeps its v3 schema: the literal here is that external
+// contract, not a copy of this tree's constant. The mismatched row gains its acceptance_refusal member and
+// the new standing key; the other row serializes to exactly the bytes it has when nothing is mismatched.
+test fn the_per_node_refusal_is_additive_within_standings_v3() -> Bool {
+  match standings_json(plan: plan_with_git_mismatched()) {
+    Absent => false
+    Present { value: doc } => match standings_json(plan: plan_with_nothing_mismatched()) {
+      Absent => false
+      Present { value: clean } => {
+        let hg = "2-scm-mercurial-upstream-model"
+        let git = "2-scm-git-upstream-model"
+        json_string_is(v: json_member(v: doc, key: "schema"), want: "roadmap-standings/v3")
+          && serialized(v: standings_row_json(doc: doc, node: hg)) != ""
+          && serialized(v: standings_row_json(doc: doc, node: hg)) == serialized(v: standings_row_json(doc: clean, node: hg))
+          && (match standings_row_json(doc: doc, node: git) {
+            Absent => false
+            Present { value: row } =>
+              json_string_is(v: json_member(v: row, key: "standing_key"), want: "acceptance_receipt_mismatched")
+                && json_string_is(v: json_member(v: row, key: "acceptance_refusal"), want: "live-receipt-does-not-match-declared-node:2-scm-git-upstream-model")
+          })
+          && (match standings_row_json(doc: clean, node: git) {
+            Absent => false
+            Present { value: row } => (match json_member(v: row, key: "acceptance_refusal") { Present { value: _ } => false Absent => true })
+          })
+      }
     }
   }
 }
