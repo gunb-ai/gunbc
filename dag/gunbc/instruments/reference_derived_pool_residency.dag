@@ -241,7 +241,7 @@ fn corpus_inputs_filtered(
   )
   let _declared_line = mark(field: "declared_modules", value: to_string(value: std.algebra.length(xs: declared)))
   let _declared_peak = mark_peak(stage: "declared")
-  let refs: List<v2.compiler.source_authority_read.SourceRef> = std.algebra.list_map(
+  let refs: List<v2.compiler.source_authority.SourceRef> = std.algebra.list_map(
     xs: declared,
     f: fn(fact) {
       match v2.cli.repository_layout.repository_tree_of_root_argument(argument: fact.path) {
@@ -485,7 +485,7 @@ fn sentinel() -> std.process.ProcessExit {
   std.process.ExitSuccess
 }
 
-fn read_one(acc: Int, ref: v2.compiler.source_authority_read.SourceRef) -> Int {
+fn read_one(acc: Int, ref: v2.compiler.source_authority.SourceRef) -> Int {
   match v2.compiler.source_authority_read.dag_source_read_result_from_ref(ref: ref) {
     v2.compiler.source_authority_read.SourceRefReadHashMismatch { ref: r, expected: e, observed: o } => {
       let _mismatch_line = mark(
@@ -804,7 +804,7 @@ fn closure_round(walk: ClosureWalk, needs_items: Bool) -> v2.std.diagnostic.Outc
     }
   )
   let _unresolved_lines = std.algebra.list_map(xs: unresolved_here, f: fn(name) { mark(field: "closure_unresolved", value: name) })
-  let refs: List<v2.compiler.source_authority_read.SourceRef> = std.algebra.list_map(
+  let refs: List<v2.compiler.source_authority.SourceRef> = std.algebra.list_map(
     xs: new_facts,
     f: fn(fact) {
       match v2.cli.repository_layout.repository_tree_of_root_argument(argument: fact.path) {
