@@ -5,21 +5,293 @@ import gunbc.namespace_cut.namespace_reference_derived_closure_contract {
   reference_derived_closure_closing_contract_holds,
 }
 import std.types { Bool }
-import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 // THE DISCRIMINATING CLOSING VALIDATION for roadmap node namespace-reference-derived-closure. It is
 // RED ON PURPOSE and enrolled QuarantineProbeExpectRed. The validation consumes only the
-// production-admission seam, never the controlled fixtures that prove the fold itself: today that
-// seam carries one typed unavailable status per clause, so the derived six-capability frontier
-// cannot green on zero work. All six clauses name NoDagReachableNativeOccurrenceTransportProducer.
-// The gated implementation must supply a dag-reachable parse -> occurrence-transport producer, feed
-// the real candidate producer and dependency projection over it for all six scenarios through the
-// sole-constructor assessment boundary, and leave this predicate unchanged.
+// production-admission seam. Clauses e (repeated mentions collapse) and f (unrelated loaded file
+// excluded) are now fed with PRODUCTION observations: their dependency projection is computed by the
+// resolved fold v2.lens.module_graph.emit_reference_edges_for_importer (route 2, B1) over the located
+// fixture population built through the ordinary compile route -- never a hand-written import list -- and
+// assessed through the sole-constructor
+// boundary (gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation).
+// Clauses a-d stay typed-unavailable (NoDagReachableNativeOccurrenceTransportProducer): they assess
+// over an OccurrenceReferenceBindingOutcome whose only parse -> transport realization is the native
+// stage0 sidecar, so no dag-reachable production observation exists yet. Until all six establish the
+// closing fold stays RED and keeps its QuarantineProbeExpectRed enrolment.
 
-test fn witness_namespace_reference_derived_closure_closing_contract_holds() -> Bool {
-  reference_derived_closure_closing_contract_holds(
-    admissions: namespace_reference_derived_closure_acceptance_admissions(),
+data acceptance_fixture_dir: String = "dag/test/fixture/reference_derived_graph"
+
+data acceptance_provider_module: String = "test.fixture.reference_derived_graph.provider"
+
+data acceptance_unrelated_module: String = "test.fixture.reference_derived_graph.unrelated_same_spelled"
+
+data acceptance_subject_path: String = "dag/test/fixture/reference_derived_graph/consumer_both.dag"
+
+// Clause-e subject: TWO genuine reference occurrences of provider.provided_value (two fns), so the
+// production projection exercises the repeated-mentions collapse (the distinct-owner fold emits one
+// edge; consumer_both has only one reference and would not present a repeated mention).
+data acceptance_repeated_subject_path: String = "dag/test/fixture/reference_derived_graph/consumer_repeated_mention.dag"
+
+// THE PROJECTION, from the resolved fold over the located population. edge.path is the importer's
+// file path; edge.target_module is the resolved owner MODULE. This is the single production authority
+// for what the subject depends on -- it never reads the importer's import list. GRAIN: the projection is
+// at MODULE-OWNER grain -- the adapter casts the resolved dotted module name to std.types.FilePath as a
+// carrier; it is a module-identity string, not a filesystem path.
+data acceptance_provider_path: String = "dag/test/fixture/reference_derived_graph/provider.dag"
+
+data acceptance_std_types_path: String = "dag/std/types.dag"
+
+data acceptance_unrelated_path: String = "dag/test/fixture/reference_derived_graph/unrelated_same_spelled.dag"
+
+// The located population the subject's references are resolved against: the provider, the subject
+// itself (as an importer it must be a located root), and std/types for its Int reference. Adding the
+// unrelated same-spelled file is the pool perturbation -- see acceptance_projection_perturbed.
+fn acceptance_population_paths(subject_path: String) -> List<String> {
+  [acceptance_provider_path, subject_path, acceptance_std_types_path]
+}
+
+fn acceptance_fact(path: String) -> v2.lens.module_graph.ModuleDeclarationFact {
+  v2.lens.module_graph.ModuleDeclarationFact { module: "", path: path }
+}
+
+fn acceptance_facts(paths: List<String>) -> List<v2.lens.module_graph.ModuleDeclarationFact> {
+  map(xs: paths, p => acceptance_fact(path: p))
+}
+
+// The ordinary compile route over an explicit population -- the same route 2 the B1 witness folds
+// (source refs -> source-root ingest -> located roots -> pool), never the census dir-walk, never a
+// hand-rolled normalize (gunbc.design_argument::single_authority).
+fn acceptance_located_roots(
+  population_paths: List<String>
+) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
+  v2.std.diagnostic.bind_outcome(
+    o: v2.lens.module_graph.source_refs_from_declared(
+      declared: acceptance_facts(paths: population_paths),
+      pool_roots: ["dag"]
+    ),
+    f: fn(refs) {
+      v2.std.diagnostic.bind_outcome(
+        o: v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs),
+        f: fn(ingest) {
+          v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest)
+        }
+      )
+    }
   )
+}
+
+fn acceptance_fold(
+  population_paths: List<String>,
+  importer_path: String
+) -> v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedEdgeFold> {
+  v2.std.diagnostic.bind_outcome(
+    o: acceptance_located_roots(population_paths: population_paths),
+    f: fn(pop) {
+      let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop)
+      v2.lens.module_graph.emit_reference_edges_for_importer(
+        fact: acceptance_fact(path: importer_path),
+        pool: pool
+      )
+    }
+  )
+}
+
+// ACCOUNTING: the List<FilePath> projections carry MODULE NAMES (the resolved edge target_module) cast
+// into std.types.FilePath as a carrier -- i.e. MODULE-OWNER grain, not filesystem paths. The assessments
+// compare these against provider_file / unrelated_loaded_file built the same way, so the equality is
+// well-typed at owner grain. No filesystem path is being claimed for these values.
+// The dependency projection from the production route: the edge target modules AS PRODUCTION RETURNED
+// THEM, with unchanged multiplicity. No dedupe layer here: production already emits a set --
+// edges_from_resolved_owners keys uniqueness on (importer path, target module) via
+// snoc_reference_edge_unique, EXECUTED-verified to return exactly one raw (subject, provider) row for
+// the two-reference clause-e subject at a87bad58f5f. The repeated-mention control therefore OBSERVES
+// production's collapse; it is not performed at the test boundary.
+fn acceptance_fold_edges(
+  population_paths: List<String>,
+  importer_path: String
+) -> List<std.types.FilePath> {
+  match acceptance_fold(population_paths: population_paths, importer_path: importer_path) {
+    v2.std.diagnostic.Accepted { value: resolved_fold, diagnostics: _ } =>
+      resolved_fold.edges
+        |> map(e => e.target_module)
+        |> map(m => m as std.types.FilePath)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => []
+  }
+}
+
+fn acceptance_projection_of(subject_path: String) -> List<std.types.FilePath> {
+  acceptance_fold_edges(population_paths: acceptance_population_paths(subject_path: subject_path), importer_path: subject_path)
+}
+
+// The pool perturbation: the SAME subject and file set, but the unrelated same-spelled module is
+// added to the located population. A resolved-owner fold must return the same projection; a
+// by-spelling fold would additionally mint the unrelated module.
+fn acceptance_projection_perturbed(subject_path: String) -> List<std.types.FilePath> {
+  acceptance_fold_edges(
+    population_paths: concat(acceptance_population_paths(subject_path: subject_path), [acceptance_unrelated_path]),
+    importer_path: subject_path
+  )
+}
+
+fn acceptance_elem(x: String, xs: List<String>) -> Bool {
+  any(xs: xs, y => x == y)
+}
+
+fn acceptance_forall_member(a: List<String>, b: List<String>) -> Bool {
+  !any(xs: a, x => !acceptance_elem(x: x, xs: b))
+}
+
+fn acceptance_same_string_set(a: List<String>, b: List<String>) -> Bool {
+  length(xs: a) == length(xs: b)
+    && acceptance_forall_member(a: a, b: b)
+    && acceptance_forall_member(a: b, b: a)
+}
+
+// INJECTED LEAKED-PROJECTION CONTROL (test boundary, reads nothing). This is a FIXED two-module list,
+// not a lookup: it names what a spelling-based projection WOULD leak (the unrelated same-spelled module
+// alongside the provider) and is fed to the f assessment to confirm that assessment REFUSES a leaked
+// projection. It is the accepted twin to the real resolved fold's excluded projection (which Establishes
+// f). It does NOT claim a by-spelling owner lookup produced it -- there is no such lookup on this route;
+// the production authority is the resolved fold in acceptance_projection_of / acceptance_projection_perturbed.
+fn acceptance_injected_leaked_projection() -> List<std.types.FilePath> {
+  [
+    acceptance_provider_module as std.types.FilePath,
+    acceptance_unrelated_module as std.types.FilePath
+  ]
+}
+
+fn acceptance_repeated_mention_admission() -> gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission {
+  gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(
+    observation: std.reference_binding_observation.RepeatedMentionDependencyObservation {
+      provider_file: acceptance_provider_module as std.types.FilePath,
+      projected_dependencies: acceptance_projection_of(subject_path: acceptance_repeated_subject_path),
+    }
+  )
+}
+
+fn acceptance_unrelated_admission_from(projection: List<std.types.FilePath>) -> gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission {
+  gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(
+    observation: std.reference_binding_observation.UnrelatedLoadedFileObservation {
+      provider_file: acceptance_provider_module as std.types.FilePath,
+      unrelated_loaded_file: acceptance_unrelated_module as std.types.FilePath,
+      projected_dependencies: projection,
+    }
+  )
+}
+
+// The closing seam: production e and f admitted alongside the four typed-unavailable a-d.
+fn acceptance_production_admissions() -> List<gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission> {
+  namespace_reference_derived_closure_acceptance_admissions(
+    repeated_mention: acceptance_repeated_mention_admission(),
+    unrelated_loaded_file: acceptance_unrelated_admission_from(projection: acceptance_projection_perturbed(subject_path: acceptance_subject_path))
+  )
+}
+
+fn acceptance_is_established(
+  admission: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureAdmission
+) -> Bool {
+  match admission {
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureEstablished { receipt: _ } => true
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureRefused { capability: _, failure: _ } => false
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureUnavailable { capability: _, trigger: _ } => false
+  }
+}
+
+// The closing witness: with production e/f and unavailable a-d the frontier is exactly the four
+// occurrence-binding clauses, so the contract still refuses. It stays RED; its enrolment is NOT retired.
+test fn witness_namespace_reference_derived_closure_closing_contract_holds() -> Bool {
+  reference_derived_closure_closing_contract_holds(admissions: acceptance_production_admissions())
+}
+
+// EXECUTED DISCRIMINATOR: clauses e and f come back Established from the production route; the closing
+// fold still refuses (frontier is exactly {a,b,c,d}); and the pool-perturbation is pool-independent --
+// adding the unrelated same-spelled file to the located population leaves the production projection
+// equal to [provider] and does NOT leak it, while the injected leaked-projection control -- a fixed
+// two-module list at the test boundary that reads nothing -- leaks it and the SAME assessment REFUSES.
+test fn production_establishes_e_and_f_and_pool_perturbation_is_caught() -> Bool {
+  let production = acceptance_projection_of(subject_path: acceptance_subject_path)
+  let perturbed = acceptance_projection_perturbed(subject_path: acceptance_subject_path)
+  // e and f Established from the production (resolved) projection.
+  acceptance_is_established(admission: acceptance_repeated_mention_admission())
+    && acceptance_is_established(
+      admission: acceptance_unrelated_admission_from(projection: production)
+    )
+    // the closing fold still refuses on exactly the four unavailable a-d clauses.
+    && !reference_derived_closure_closing_contract_holds(admissions: acceptance_production_admissions())
+    // the production projection is real (resolves the mentioned provider) and excludes the unrelated file.
+    && any(xs: production, p => p == (acceptance_provider_module as std.types.FilePath))
+    && !any(xs: production, p => p == (acceptance_unrelated_module as std.types.FilePath))
+    // pool independence: adding the unrelated same-spelled file to the located population leaves the
+    // projection SET equal -- the answer does not depend on which unrelated files are loaded.
+    && acceptance_same_string_set(
+      a: production |> map(p => p as String),
+      b: perturbed |> map(p => p as String)
+    )
+    && !any(xs: perturbed, p => p == (acceptance_unrelated_module as std.types.FilePath))
+    // the RED's accepted twin: the injected leaked projection DOES carry the unrelated file, so the
+    // SAME f assessment REFUSES it (UnrelatedLoadedFileDependencyLeaked) -- the refusal is the
+    // assessment's, not an authored false.
+    && !acceptance_is_established(admission: acceptance_unrelated_admission_from(projection: acceptance_injected_leaked_projection()))
+}
+
+// INDEPENDENT RECEIPT: clause e (repeated mentions collapse) comes back Established from the
+// production route -- the projection over the located population contains exactly the mentioned
+// provider, computed by the resolved fold (route 2), never a hand-written import list.
+test fn acceptance_e_established_from_production() -> Bool {
+  acceptance_is_established(admission: acceptance_repeated_mention_admission())
+}
+
+// INDEPENDENT RECEIPT: clause f (unrelated loaded file excluded) comes back Established from the
+// production route -- with the unrelated same-spelled module LOADED into the population, the resolved
+// projection still excludes it (the pool the answer is computed over, not a baseline the file is absent from).
+test fn acceptance_f_established_from_production() -> Bool {
+  acceptance_is_established(
+    admission: acceptance_unrelated_admission_from(
+      projection: acceptance_projection_perturbed(subject_path: acceptance_subject_path)
+    )
+  )
+}
+
+// Render each missing capability to a stable name (exhaustive over the six capabilities).
+fn acceptance_capability_name(
+  c: gunbc.namespace_cut.namespace_reference_derived_closure_admission.ReferenceDerivedClosureCapability
+) -> String {
+  match c {
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SameFileEarlierNeighbourVisible => "SameFileEarlierNeighbourVisible"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.SiblingDecisionBranchExcluded => "SiblingDecisionBranchExcluded"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.LaterDeclarationExcluded => "LaterDeclarationExcluded"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.DistinctSameSpelledDeclarationsPreserved => "DistinctSameSpelledDeclarationsPreserved"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.RepeatedMentionsCollapseDependency => "RepeatedMentionsCollapseDependency"
+    gunbc.namespace_cut.namespace_reference_derived_closure_admission.UnrelatedLoadedFileExcluded => "UnrelatedLoadedFileExcluded"
+  }
+}
+
+// EXACT frontier: with production e/f admitted, the missing-capability set is PRECISELY the four
+// occurrence-binding clauses a-d -- not merely non-empty. This is what makes the closing witness's RED
+// a statement about exactly {a,b,c,d} rather than "something is missing".
+fn acceptance_missing_is_exactly_a_d() -> Bool {
+  let missing = gunbc.namespace_cut.namespace_reference_derived_closure_contract.reference_derived_closure_missing_capabilities(
+    admissions: acceptance_production_admissions()
+  )
+  let names = missing |> map(c => acceptance_capability_name(c: c))
+  acceptance_same_string_set(
+    a: names,
+    b: [
+      "SameFileEarlierNeighbourVisible",
+      "SiblingDecisionBranchExcluded",
+      "LaterDeclarationExcluded",
+      "DistinctSameSpelledDeclarationsPreserved"
+    ]
+  )
+}
+
+// INDEPENDENT RECEIPT: with production e/f and typed-unavailable a-d, the closing fold still refuses,
+// and its frontier is EXACTLY {a,b,c,d} (e and f are established, so absent from the frontier). This is
+// why the six-arm witness stays RED and keeps its QuarantineProbeExpectRed enrolment until the
+// occurrence-transport producer lands.
+test fn acceptance_closing_still_refuses_on_a_d() -> Bool {
+  acceptance_missing_is_exactly_a_d()
 }

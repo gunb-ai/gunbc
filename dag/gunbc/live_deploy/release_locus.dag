@@ -113,6 +113,18 @@ fn release_locus_member_path(root: String, revision: ReleaseRevisionBinding, nam
 // gunbc_release_bin_name.
 data approval_broker_release_locus_executables: List<String> = [gunbc_release_bin_name, approval_device_crypto_serve_release_bin_name]
 
+// THE EXECUTABLE MEMBERS OF EVERY ROOT-HELPER SNAPSHOT, AND THIS ROW IS THE ONLY ENUMERATION. The
+// root-helper snapshot install lays the release tree into a revision-bound root-owned directory and names
+// the executables it must leave executable to the ONE tree install that lays it
+// (gunbc.host.host_effect_realize dark_helper_snapshot_at passes exactly this row as its `executables`
+// argument), and the artifact closure credits that leg with content at these very paths
+// (gunbc.live_deploy.apply_legs helper_snapshot_owned_artifacts). One row, both sides: the unit that runs
+// out of the snapshot reads the binary this row names, and the leg that installs the snapshot owns the
+// binary this row names -- so neither the unit nor the gate can spell a member the install does not lay,
+// and a member is added by adding a name here, never by a second install step or a second list
+// (single_authority; gunbc.design_argument::root_generalization).
+data helper_snapshot_executables: List<String> = [gunbc_release_bin_name]
+
 fn release_locus_binary_path(root: String, revision: ReleaseRevisionBinding) -> String {
   release_locus_member_path(root: root, revision: revision, name: gunbc_release_bin_name)
 }
@@ -140,6 +152,19 @@ fn helper_locus_dir(locus: HelperLocus, revision: ReleaseRevisionBinding) -> Str
     RevisionBoundAtEmission { revision: r } => join([locus.base, "/", r as String], "")
     RevisionNotInstalled => release_locus_dir_unbound_poison
   }
+}
+
+// A MEMBER OF A ROOT-HELPER SNAPSHOT IS NAMED BY ONE FOLD, the sibling of release_locus_member_path above
+// and for the same reason: the snapshot has no /releases/ segment, so its members hang directly off
+// helper_locus_dir. The unit's argv (gunbc.live_deploy.board_function_converge_unit
+// board_function_converge_argv) renders the binary, the entry and the source roots it runs through THIS
+// fold, the read of record those very units declare is composed through it, and the artifact the
+// snapshot's own install leg is credited with (gunbc.live_deploy.apply_legs
+// helper_snapshot_owned_artifacts) is composed through it -- so a read, an argv and an install cannot
+// disagree about where a snapshot member sits, which is exactly what the artifact closure exists to check
+// (fleet-converge-artifact-closure).
+fn helper_locus_member_path(locus: HelperLocus, revision: ReleaseRevisionBinding, name: String) -> String {
+  join([gunbc.live_deploy.release_locus.helper_locus_dir(locus: locus, revision: revision), "/", name], "")
 }
 
 // THE ONE MINT FOR THE ROOT-HELPER SNAPSHOT INSTALL. Its directory is helper_locus_dir(locus, revision) --

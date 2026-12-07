@@ -1,0 +1,87 @@
+module test.claim.compute.restricted_compile_operation_lines_wet_witness
+
+import extdeps.shell
+import std.types { Bool, Int, String, List }
+import std.optional { Present, Absent }
+import std.algebra { trim, skip }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.compute.work_provider_local { compute_exec, ComputeExecOk, ComputeExecFailed }
+import gunbc.compute.restricted_compile_units {
+  restricted_compile_main_commands, restricted_compile_approved_bundle, restricted_compile_limit_maximums,
+  restricted_compile_built_gunbc, restricted_compile_output_dir, restricted_compile_path_file, restricted_compile_claims_file,
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// ROOT'S TWO OPERATION LINES, RUN THROUGH THE REAL GNU xargs (gunbc.design_ruling
+// restricted_compile_hermetic_claims_operator_approved_2026_12_07). Each line is rendered exactly as the unit
+// carries it (gunbc.compute.restricted_compile_units restricted_compile_main_commands); only two words are
+// replaced: the request file, by a file this claim writes, and the built gunbc, by echo, which prints the argv
+// it was given. So what is observed is what xargs does with root's own options -- whether it runs the command,
+// how many times, and with which words in which order -- not a reading of the option spelling.
+
+fn w_operation_lines() -> List<List<String>> {
+  match restricted_compile_approved_bundle {
+    Absent => []
+    Present { value: bundle } => restricted_compile_main_commands(bundle: bundle, limits: restricted_compile_limit_maximums()) |> skip(n: 2)
+  }
+}
+
+fn w_line(i: Int) -> List<String> {
+  match w_operation_lines() |> skip(n: i) |> first { Present { value: line } => line  Absent => [] }
+}
+
+fn w_stubbed(line: List<String>, items_file: String, request_file: String) -> List<String> {
+  map(line, w => if w == request_file { items_file } else if w == restricted_compile_built_gunbc() { "/usr/bin/echo" } else { w })
+}
+
+// The printed lines of one run of the stubbed line over a request file holding `items`, or Absent when xargs
+// itself failed.
+fn w_run(line: List<String>, request_file: String, items: String) -> String? {
+  let stage = shell.Mktemp.DirWithTemplate(template: "/tmp/gunbc_rc_operation_lines.XXXXXX").path
+  let items_file = concat(stage, "/items")
+  let wrote = Filesystem.Write(path: items_file, content: items)
+  let argv = w_stubbed(line: line, items_file: items_file, request_file: request_file)
+  let ran = if !wrote.success { none } else {
+    match compute_exec(program: match argv |> first { Present { value: p } => p  Absent => "" }, workdir: stage, args: argv |> skip(n: 1)) {
+      ComputeExecOk { stdout, stderr: _ } => Present { value: trim(s: stdout) }
+      ComputeExecFailed { exit_code: _, stdout: _, stderr: _ } => none
+    }
+  }
+  let removed = shell.Remove.RecursiveForce(path: stage)
+  ran
+}
+
+// RED: with no item, neither operation line runs its command. Without -r, GNU xargs runs the command once with no
+// item, which would start a compile of no entry or a claim run of no label.
+test fn an_empty_request_file_runs_neither_operation() -> Bool {
+  match w_run(line: w_line(i: 0), request_file: restricted_compile_path_file(), items: "") {
+    Present { value: printed } => printed == ""
+    Absent => false
+  }
+    && match w_run(line: w_line(i: 1), request_file: restricted_compile_claims_file(), items: "") {
+      Present { value: printed } => printed == ""
+      Absent => false
+    }
+}
+
+// GREEN: the claim line runs ONCE with every label, after root's fixed words: `gunbc test`, the two source roots
+// and the hermetic flag. No submitted word stands before the labels, and no wet, record or fixture-store word
+// appears at all.
+test fn the_claim_line_runs_once_with_every_label_after_the_hermetic_flag() -> Bool {
+  match w_run(line: w_line(i: 1), request_file: restricted_compile_claims_file(), items: "//test/claim/a_witness:f\u{0}//test/claim/a_witness:g\u{0}//test/claim/b_witness:h\u{0}") {
+    Present { value: printed } =>
+      printed == "test --source-root dag --source-root src/v2 --hermetic //test/claim/a_witness:f //test/claim/a_witness:g //test/claim/b_witness:h"
+        && !any(split(s: printed, delimiter: " "), w => w == "--wet" || w == "--record" || w == "--fixture-store")
+    Absent => false
+  }
+}
+
+// GREEN: the compile line still runs once with its one entry last.
+test fn the_compile_line_runs_once_with_its_entry_last() -> Bool {
+  match w_run(line: w_line(i: 0), request_file: restricted_compile_path_file(), items: "dag/test/claim/a_witness.dag\u{0}") {
+    Present { value: printed } => printed == join(["compile --source-root dag --source-root src/v2 --output-dir ", restricted_compile_output_dir(), " --target dag --entry dag/test/claim/a_witness.dag"], "")
+    Absent => false
+  }
+}

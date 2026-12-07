@@ -739,20 +739,20 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }), Rc::new(CliSubcommandRow {
     verb: "remote".to_string(),
     variant: "Remote".to_string(),
-    doc: Rc::new(vec!["Compile one .dag entry on a remote-build serving host instead of this one:".to_string(), "`gunbc remote compile dag/<path>.dag`. Run it from the worktree root. The worktree is".to_string(), "snapshotted (no ref moves) and sent; the first roster host with a free slot serves it, a full".to_string(), "roster refuses rather than queues, and the receipt names every host tried and its answer.".to_string(), "Only `compile` is offered: running claims remotely is not approved, so use `gunbc test` locally.".to_string()]),
+    doc: Rc::new(vec!["Compile one .dag entry, or run hermetic claims, on a remote-build serving host instead of this one:".to_string(), "`gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.".to_string(), "The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it, a".to_string(), "full roster refuses rather than queues, and the receipt names every host tried and its answer. A test".to_string(), "sends every selected module in one request and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered.".to_string()]),
     operands: Rc::new(vec![Rc::new(CliOperandRow {
     field: "operation".to_string(),
     placeholder: "OPERATION".to_string(),
     value: CliOperandValue::CliRemoteBuildRequestOperand {},
     arity: CliOperandArity::CliExactlyOneOperand {},
-    doc: Rc::new(vec!["compile (the only operation offered)".to_string()]),
+    doc: Rc::new(vec!["compile | test".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 }), Rc::new(CliOperandRow {
     field: "target".to_string(),
     placeholder: "TARGET".to_string(),
     value: CliOperandValue::CliRemoteBuildRequestOperand {},
     arity: CliOperandArity::CliExactlyOneOperand {},
-    doc: Rc::new(vec!["The .dag entry to compile, relative to the worktree root and under dag/".to_string()]),
+    doc: Rc::new(vec!["compile: the .dag entry, relative to the worktree root and under dag/. test: a target pattern, as for `gunbc test`".to_string()]),
     emission: CliSurfaceEmission::CarriedByGeneratedDispatch,
 })]),
     options: Rc::new(vec![Rc::new(CliOptionRow {

@@ -462,7 +462,6 @@ pub enum ExprData {
         op: BinOp,
         algebra_field: Option<AlgebraFieldKind>,
         operand: Option<Rc<OperandDeclaration>>,
-        derived: Option<Rc<DeclarationRef>>,
     },
     ExprUnaryOp {
         op: UnaryOpKind,
@@ -5698,15 +5697,11 @@ pub enum ContainerSpellingVerdict {
 }
 
 pub fn known_container_leaf(name: String) -> Option<String> {
-    if v1_rt::contains(name.clone(), ".".to_string()) {
-        std::option::Option::None
-    } else {
-        {
-            let leaf = qualified_last_segment(name.clone());
-            match crate::std_types::container_expected_arity(leaf.clone()) {
-                Some(_) => Some(leaf.clone()),
-                std::option::Option::None => std::option::Option::None,
-            }
+    {
+        let leaf = qualified_last_segment(name);
+        match crate::std_types::container_expected_arity(leaf.clone()) {
+            Some(_) => Some(leaf.clone()),
+            std::option::Option::None => std::option::Option::None,
         }
     }
 }
@@ -5716,46 +5711,12 @@ pub fn container_spelling_verdict(name: String) -> Rc<ContainerSpellingVerdict> 
         Some(arity) => Rc::new(ContainerSpellingVerdict::ContainerSpellingDeclared {
             arity: arity.clone(),
         }),
-        std::option::Option::None => {
-            if v1_rt::contains(name.clone(), ".".to_string()) {
-                {
-                    let leaf = qualified_last_segment(name.clone());
-                    let parent = crate::std_algebra::list_init(module_path_segments(name.clone()))
-                        .join(&".".to_string());
-                    let is_trio = (((leaf.clone() == "List".to_string())
-                        || (leaf.clone() == "Map".to_string()))
-                        || (leaf.clone() == "Set".to_string()));
-                    if (is_trio.clone()
-                        && crate::std_kernel_spelling::kernel_spelling_holds_home(
-                            parent,
-                            leaf.clone(),
-                        ))
-                    {
-                        match crate::std_types::container_expected_arity(leaf.clone()) {
-                            Some(home_arity) => {
-                                Rc::new(ContainerSpellingVerdict::ContainerSpellingDeclared {
-                                    arity: home_arity.clone(),
-                                })
-                            }
-                            std::option::Option::None => {
-                                Rc::new(ContainerSpellingVerdict::NotAContainerSpelling)
-                            }
-                        }
-                    } else {
-                        Rc::new(ContainerSpellingVerdict::NotAContainerSpelling)
-                    }
-                }
-            } else {
-                match known_container_leaf(name.clone()) {
-                    Some(leaf) => Rc::new(ContainerSpellingVerdict::ContainerSpellingUnknown {
-                        container_leaf: leaf.clone(),
-                    }),
-                    std::option::Option::None => {
-                        Rc::new(ContainerSpellingVerdict::NotAContainerSpelling)
-                    }
-                }
-            }
-        }
+        std::option::Option::None => match known_container_leaf(name.clone()) {
+            Some(leaf) => Rc::new(ContainerSpellingVerdict::ContainerSpellingUnknown {
+                container_leaf: leaf.clone(),
+            }),
+            std::option::Option::None => Rc::new(ContainerSpellingVerdict::NotAContainerSpelling),
+        },
     }
 }
 

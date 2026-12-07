@@ -43,8 +43,8 @@ pub fn zero_pad_left(digits: String, width: i64) -> String {
         if (have.clone() >= width.clone()) {
             digits.clone()
         } else {
-            crate::std_host_text::concat_separated(
-                Rc::new(vec![
+            v1_rt::concat_separated(
+                &Rc::new(vec![
                     crate::std_render_repeat_string_bootstrap::repeat_string(
                         "0".to_string(),
                         v1_rt::int_sub(width.clone(), have.clone()),
@@ -65,8 +65,8 @@ pub fn fixed_point_wire(value: i64, decimals: i64) -> String {
         if (frac.clone() == 0) {
             (whole.clone()).to_string()
         } else {
-            crate::std_host_text::concat_separated(
-                Rc::new(vec![
+            v1_rt::concat_separated(
+                &Rc::new(vec![
                     (whole.clone()).to_string(),
                     ".".to_string(),
                     zero_pad_left((frac.clone()).to_string(), decimals.clone()),
@@ -292,8 +292,8 @@ pub fn exact_decimal_wire(d: ExactDecimal) -> String {
     {
         let c = canonical_exact_decimal(d);
         if (c.units.clone() < 0) {
-            crate::std_host_text::concat_separated(
-                Rc::new(vec![
+            v1_rt::concat_separated(
+                &Rc::new(vec![
                     "-".to_string(),
                     fixed_point_wire(
                         v1_rt::int_sub(0, c.units.clone()),

@@ -42,8 +42,8 @@ use crate::v1_compiler_infer_emit_info::TypeDeclResolution::{
     TypeDeclKernelSpellingUndecided, TypeDeclLeafAmbiguous, TypeDeclNotDeclared, TypeDeclResolved,
 };
 pub use crate::v1_compiler_infer_emit_info::{
-    resolve_type_decl_leaf, resolve_type_decl_reference, type_decl_declaring_module,
-    type_decl_identities_of_leaf, TypeDeclIndex, TypeDeclResolution,
+    resolve_type_decl_leaf, resolve_type_decl_reference, type_decl_identities_of_leaf,
+    TypeDeclIndex, TypeDeclResolution,
 };
 pub use crate::v1_compiler_infer_types::{
     child_type_node, is_coproduct_type, node_is_element_collection,
