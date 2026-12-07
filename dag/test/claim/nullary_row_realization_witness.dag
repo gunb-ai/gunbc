@@ -176,7 +176,44 @@ data rust_capability_arms: List<String> = [
 
 // The arm advisories the control must carry: the sixteen declared arms plus the `Outcome` module's
 // `None` arm the synthesized `Accepted { value: [...], diagnostics: None }` names.
-data rust_capability_arm_spellings: List<String> = list_snoc_item(xs: rust_capability_arms, item: "None")
+data rust_capability_arm_symbols: List<Symbol> = [
+  ^RustDebug,
+  ^RustClone,
+  ^RustCopy,
+  ^RustPartialEq,
+  ^RustEq,
+  ^RustPartialOrd,
+  ^RustOrd,
+  ^RustHash,
+  ^RustSerialize,
+  ^RustDeserialize,
+  ^RustAdd,
+  ^RustSub,
+  ^RustMul,
+  ^RustDiv,
+  ^RustRem,
+  ^RustNeg,
+]
+
+data rust_capability_arm_spellings: List<String> = [
+  "RustDebug",
+  "RustClone",
+  "RustCopy",
+  "RustPartialEq",
+  "RustEq",
+  "RustPartialOrd",
+  "RustOrd",
+  "RustHash",
+  "RustSerialize",
+  "RustDeserialize",
+  "RustAdd",
+  "RustSub",
+  "RustMul",
+  "RustDiv",
+  "RustRem",
+  "RustNeg",
+  "None",
+]
 
 fn is_arm_spelling_advisory(r: CompileDiagnosticCensusRow) -> Bool {
   r.diagnostic_class == unlisted_variant_class
@@ -448,6 +485,28 @@ fn nullary_row_rust_capability_discriminant(value: RustCapability) -> Symbol {
   ^RustDebug
 }
 
+fn arm_of(name: String) -> Symbol {
+  match name {
+    "RustDebug" => ^RustDebug
+    "RustClone" => ^RustClone
+    "RustCopy" => ^RustCopy
+    "RustPartialEq" => ^RustPartialEq
+    "RustEq" => ^RustEq
+    "RustPartialOrd" => ^RustPartialOrd
+    "RustOrd" => ^RustOrd
+    "RustHash" => ^RustHash
+    "RustSerialize" => ^RustSerialize
+    "RustDeserialize" => ^RustDeserialize
+    "RustAdd" => ^RustAdd
+    "RustSub" => ^RustSub
+    "RustMul" => ^RustMul
+    "RustDiv" => ^RustDiv
+    "RustRem" => ^RustRem
+    "RustNeg" => ^RustNeg
+    _ => ^RustDebug
+  }
+}
+
 fn discriminant_listed(sym: Symbol, inhabitants: List<Symbol>) -> Bool {
   fold(inhabitants, init: false, f: (acc, d) => acc || d == sym)
 }
@@ -474,12 +533,12 @@ test fn witness_nullary_row_executes_the_imported_sum() -> Bool {
     Accepted { value: inhabitants, diagnostics: _ } =>
       count(inhabitants) == 16
         && fold(
-          rust_capability_arms,
+          rust_capability_arm_symbols,
           init: true,
-          f: (acc, name) =>
+          f: (acc, arm) =>
             acc
               && discriminant_listed(
-                sym: symbol_from_name(name: name),
+                sym: arm,
                 inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) })
               )
         )
