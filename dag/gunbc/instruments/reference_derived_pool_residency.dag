@@ -2078,3 +2078,116 @@ fn layout_probe() -> std.process.ProcessExit {
     }
   }
 }
+// THE LAYOUT CLAUSE THE CI check-layout GATE RUNS, over exactly the six rdpr_scope fixture headers.
+// The whole-tree verb (layout_probe above, the CI job itself) is interpreter-quadratic over ~11k files
+// and belongs to the native lane; the clause that produced the CI refusal is header_position_refusals
+// -- an occupied namespace with no declared row. This leg reads the six headers through PRODUCTION (the
+// same repository_tree_of_root_argument association, the same acquisition probe and header reader) and
+// asks the same production question, so the before/after of adding the row is EXECUTED here rather than
+// read off CI's log. It deliberately does NOT call layout_check: that also runs namespace_row_refusals,
+// which demands every declared row be occupied by SOME header -- a whole-population question a bounded
+// population cannot answer honestly. The whole-population certification is layout_probe and the CI job.
+data layout_fixture_names: List<String> = [
+  "wellformed_helper.dag",
+  "projection_subject.dag",
+  "unbound_subject.dag",
+  "projection_absent_subject.dag",
+  "projection_unreadable_subject.dag",
+  "unbound_unreadable_subject.dag"
+]
+
+type LayoutFixtureAcc {
+  headers: List<v2.compiler.source_authority.LayoutFileHeader>
+  missing: List<String>
+}
+
+fn layout_fixture_header(
+  reader: v2.compiler.module_header.ModuleHeaderReader,
+  tree: v2.std.cross_tree.import_model.SourceRootRef,
+  name: String
+) -> Optional<v2.compiler.source_authority.LayoutFileHeader> {
+  let file = v2.compiler.source_authority.ModuleFileRef {
+    tree: tree,
+    relative_path: concat("test/fixture/rdpr_scope/", name)
+  }
+  match v2.compiler.module_acquisition.acquisition_probe(host_directory: "dag", file: file) {
+    v2.compiler.source_authority.ModuleFilePresent { file: probed, content: content } =>
+      std.optional.Present {
+        value: v2.compiler.source_authority.LayoutFileHeader {
+          file: probed,
+          declared: v2.compiler.module_header.module_header_read(
+            reader: reader,
+            file: v2.compiler.source_authority.module_file_key(file: file),
+            content: content
+          )
+        }
+      }
+    v2.compiler.source_authority.ModuleFileAbsent { file: _ } => std.optional.Absent
+    v2.compiler.source_authority.ModuleFileRefused { file: _, cause: _ } => std.optional.Absent
+  }
+}
+
+fn layout_fixtures() -> std.process.ProcessExit {
+  match v2.cli.repository_layout.repository_tree_of_root_argument(argument: "dag") {
+    std.optional.Absent => {
+      let _bad = mark(field: "layout_tree", value: "dag was not a governed tree")
+      std.process.exit_failure(reason: "rdpr: the dag root association itself is refused; nothing here can be certified")
+    }
+    std.optional.Present { value: tree } =>
+      match v2.compiler.module_acquisition.acquisition_env(
+        layout: v2.cli.repository_layout.repository_storage_layout(),
+        bindings: [v2.compiler.module_acquisition.SourceRootBinding { tree: tree, host_directory: "dag" }]
+      ) {
+        v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => {
+          let _bad = mark(field: "layout_env", value: "the dag grammar did not prepare")
+          std.process.exit_failure(reason: "rdpr: no module header could be read")
+        }
+        v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => {
+          let reader = v2.compiler.module_acquisition.acquisition_header_reader(env: env)
+          let acc = std.algebra.fold_list(
+            xs: layout_fixture_names,
+            empty: LayoutFixtureAcc { headers: [], missing: [] },
+            cons: fn(step, name) {
+              match layout_fixture_header(reader: reader, tree: tree, name: name) {
+                std.optional.Present { value: header } =>
+                  LayoutFixtureAcc {
+                    headers: std.algebra.list_snoc_item(xs: step.headers, item: header),
+                    missing: step.missing
+                  }
+                std.optional.Absent =>
+                  LayoutFixtureAcc {
+                    headers: step.headers,
+                    missing: std.algebra.list_snoc_item(xs: step.missing, item: name)
+                  }
+              }
+            }
+          )
+          let refusals = v2.compiler.source_authority.headers_position_refusals(
+            layout: v2.cli.repository_layout.repository_storage_layout(),
+            namespaces: v2.compiler.source_authority.text_set_of(names: gunbc.source_layout_namespaces.layout_namespaces()),
+            headers: acc.headers
+          )
+          let _count = mark(field: "layout_headers_read", value: to_string(value: std.algebra.length(xs: acc.headers)))
+          let _missing = mark(field: "layout_headers_missing", value: join(acc.missing, ","))
+          let _text = mark(
+            field: "layout_position_refusals",
+            value: v2.compiler.source_authority.layout_verdict_text(
+              verdict: v2.compiler.source_authority.LayoutRefused { refusals: refusals }
+            )
+          )
+          if std.algebra.length(xs: acc.headers) != std.algebra.length(xs: layout_fixture_names) {
+            let _bad = mark(field: "layout_fixtures_verdict", value: "refused: a fixture header could not be observed")
+            std.process.exit_failure(reason: "rdpr: a fixture header could not be observed")
+          } else {
+            if std.algebra.is_empty(xs: refusals) {
+              let _ok = mark(field: "layout_fixtures_verdict", value: "holds: every fixture namespace is a declared row")
+              std.process.ExitSuccess
+            } else {
+              let _bad = mark(field: "layout_fixtures_verdict", value: "refused: a fixture namespace has no declared row")
+              std.process.exit_failure(reason: "rdpr: a fixture namespace has no declared layout row")
+            }
+          }
+        }
+      }
+    }
+}
