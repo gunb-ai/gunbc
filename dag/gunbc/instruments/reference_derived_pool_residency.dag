@@ -1,0 +1,2238 @@
+module gunbc.instruments.reference_derived_pool_residency
+
+// RESIDENCY MEASUREMENT for roadmap node namespace-reference-derived-producer-bounded
+// (dag/gunbc/roadmap/roadmap_authority.dag; carrier src/v2/lens/module_graph.dag).
+//
+// WHAT IT MEASURES. It runs the reference-derived producer over a named corpus grain and prints, at
+// checkpoints, the size of EVERY carrier ReferenceDerivedPool holds plus the process peak resident
+// bytes. It asserts nothing about boundedness: the residency qualification
+// (gunbc.namespace_cut.namespace_reference_derived_residency_qualification, reached through
+// v2.lens.reference_derived_residency_reading) remains the only thing that admits a
+// bounded-realization claim. Numbers here are read; an admission is not.
+//
+// WHY THE CARRIERS ARE COUNTED SEPARATELY, AND WHY THERE ARE THREE POOL-SHAPED LEGS. The filed class
+// (gunbc.recurring_failure_mode.semantic_independence_consumed_as_resource_independence) names TWO
+// whole-corpus syntax carriers on one producer: ReferenceDerivedPool.trees (Map<String, Node>, one
+// syntax tree per file) and SymbolIndex.entries (Map<QualifiedName, Node>, one per declaration). One
+// RSS figure cannot tell them apart, so an obligation discharged by moving retention from one into
+// the other measures nothing. Hence trees_only and index_only run the SAME population through ONE
+// carrier at a time, and producer runs the producer's own fold of both. WHAT THAT DOES NOT BUY: a
+// peak difference between those two legs is not an attribution, because both legs pay the same
+// module_declaration_facts_live census before either carrier exists -- the difference they can show
+// is bounded by the census they share, and attribution AMONG the parse, the located roots and the
+// retained resolution state stays OPEN, a hypothesis for R1/R2 and not a finding of this file. What
+// IS on record: the census prelude is expensive, and the bounded discovery executes and preserves the
+// fixture edge projection. Each carrier line reports BOTH a key count and the nodes behind the keys
+// -- a key count is not a measure of what is held.
+//
+// WHAT PEAK BYTES IS, HONESTLY. observed_peak_resident_bytes is VmHWM: the high-water mark of the
+// WHOLE process up to that checkpoint, monotone, never the retained size of one data structure. The
+// allocator counters (observed_allocation_bytes) have no registered provider in this binary, so no
+// per-allocation attribution exists; carrier populations are the attribution, RSS is the demand.
+//
+// THE LEGS RUN IN SEPARATE PROCESSES on purpose: one process's peak is the high-water of everything
+// that process did, so a leg measuring two routes would report the larger twice.
+//
+// THE CORPUS IS BUILT BY THE PRODUCER'S OWN COMPOSITION, WITH NO SUBSTITUTION IN IT. The production
+// composition is module_declaration_facts_live -> source_refs_from_declared ->
+// source_root_ingest_from_source_refs -> located_roots_from_source_root_ingest, and this instrument
+// DELEGATES BOTH MINTING AND LOCATING TO PRODUCTION: the mint is
+// v2.compiler.source_authority_read.source_ref_for_observed_storage_path (production's observed mint,
+// reached through v2.lens.module_graph.observed_source_mint, the production default since #17566), the
+// locating is production's dag_source_read_result_from_ref -- which is the VERIFYING read, the one that
+// refuses a ref whose digest does not match the bytes -- and LocatedModuleRoot carries no source_ref
+// field at this head, so there is nothing here for the instrument to fake. An injected
+// placeholder mint is used ONLY as a test boundary, by read_check_placeholder, to prove the read
+// authority actually refuses an unverifiable digest (it prints mismatches=10677 against read_check's
+// read_hash_mismatches=0) -- production never loads with it.
+// WHAT DELEGATION COSTS, HONESTLY: one additional mint-and-read phase. Four physical reads happen
+// end to end -- discovery mints a ref and the frontier reads its bytes for their digest, then pool
+// loading mints and reads the same file again. That duplicate is ACCEPTED for R0 and its lifetime is
+// an R1/R2 decision; the frontier needs the read to answer "is this demand loadable at all", and
+// only the keyed door can answer that without the census.
+//
+// THE EDGE DIGEST IS THE EQUIVALENCE CONTROL. The projection is canonicalized (sorted
+// "path|target|declared" rows) and hashed, so a residency rewrite is judged by whether the corpus
+// projection moved, not by whether the rewrite looks smaller. Order is not part of a projection; it
+// never was, so it is not allowed to change the verdict. An EMPTY projection still has a digest, so
+// "nothing projected" can never be reported as "not measured" -- the failure mode this node is
+// exposed to is an absence read as a pass.
+//
+// RUN, one process per leg (the grain suffix is the corpus; full is the authored pair):
+//   gunbc run --source-root dag --source-root src/v2 \
+//     --entry dag/gunbc/instruments/reference_derived_pool_residency.dag --function producer_full
+//   ... --function parse_full | trees_full | index_full | host_route | read_check | sentinel
+
+
+// THE SUBJECT'S CORPUS, fixed here rather than passed in. An instrument whose subject can drift
+// between the before leg and the after leg cannot certify an equivalence, and the before/after pair
+// is what this instrument exists for. Three grains, so the residency trend is visible and a leg that
+// cannot be held by the machine fails at a named grain rather than silently truncating.
+data full_roots: List<String> = ["src/v2", "dag"]
+
+data v2_roots: List<String> = ["src/v2"]
+
+data lens_roots: List<String> = ["src/v2/lens"]
+
+data residency_exclude: List<String> = []
+
+// THE POOL ROOT MUST NAME A GOVERNED TREE (src/v2 or dag), not a subdirectory: production's mint runs
+// repository_tree_of_root_argument on the POOL root and refuses with declared_module_source_root_undetermined
+// for anything that is not a governed tree directory (still-cat-267 executed this at head a4b33b084ce).
+// So every grain here is a governed pool root plus production's OWN narrowing lever -- exclude_substrings,
+// a plain substring filter that the mint never validates -- and never a subdirectory pool root.
+data governed_pool_roots: List<String> = ["src/v2"]
+
+data governed_dag_roots: List<String> = ["dag"]
+
+// The named equivalence corpus: the governed src/v2 population minus every subtree except cli and
+// native_lane_fixture, i.e. ten authored files, named by the exclusion that keeps them. This is the
+// corpus the edge digest is certified over on the .dag route; the full authored pair is certified only
+// through the native control, because the in-interpreter parse fold costs ~57 MB and >=12 s per file
+// (measured at head 0e799792750, leg parse_lens) and 10,729 files does not fit any cap we have.
+data named_exclude: List<String> = [
+  "src/v2/lens",
+  "src/v2/std",
+  "src/v2/compiler",
+  "src/v2/workflow",
+  "src/v2/extdeps",
+  "src/v2/test",
+]
+
+// The complement of named_exclude for the src/v2 tree: everything that is NOT the lens subtree, so a
+// leg can measure the lens population WITHOUT passing a subdirectory as a root (see the root discipline
+// above the front-end legs).
+data non_lens_v2_exclude: List<String> = [
+  "src/v2/std",
+  "src/v2/compiler",
+  "src/v2/workflow",
+  "src/v2/extdeps",
+  "src/v2/test",
+]
+
+// THE PRODUCER'S OWN DISCRIMINATING POPULATION, and that is why it is the subject rather than a
+// convenience pick. These eleven authored files are the population the reference-derived producer's
+// existing claims and its pre-existing instrument (dag/gunbc/instruments/reference_derived_graph.dag)
+// are written over: one provider plus ten consumers, each consumer isolating ONE mention shape --
+// call only, callee only, type only, type imported, type bare local, field bare local, reference
+// only, import only, body value, both. A residency rewrite that preserves the edge projection HERE
+// has preserved it across the shapes the producer exists to distinguish; a rewrite that preserves it
+// over an arbitrary sample of big files has preserved it over nothing in particular. Pool root is the
+// governed tree "dag" (a subdirectory pool root refuses at the mint), and the population is narrowed
+// here by manifest membership, which is stated in the printed subject line so a reader can see what
+// was certified rather than infer it from a root argument.
+data manifest_corpus: List<String> = [
+  "dag/test/fixture/reference_derived_graph/provider.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_reference_only.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_import_only.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_call_only.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_callee_only.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_type_only.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_type_imported.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_type_bare_local.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_field_bare_local.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_body_value.dag",
+  "dag/test/fixture/reference_derived_graph/consumer_both.dag",
+]
+
+// The importer side of the pinned subject: the same eleven files the manifest names, reached by
+// root rather than by membership list, which is what the production route's importer_roots argument
+// means. The POOL root is separate and is the governed tree, because the mint validates the pool
+// root and a subdirectory pool root refuses (v2.lens.module_graph source_refs_from_declared,
+// repository_tree_of_root_argument).
+data manifest_importer_roots: List<String> = ["dag/test/fixture/reference_derived_graph"]
+
+data manifest_subject_label: String = "manifest:reference_derived_graph_fixture"
+
+data no_facts: List<v2.lens.module_graph.ModuleDeclarationFact> = []
+
+fn in_manifest(path: String) -> Bool {
+  std.algebra.fold_list(
+    xs: manifest_corpus,
+    empty: false,
+    cons: fn(found, item) { found || (item == path) }
+  )
+}
+
+data instrument_prefix: String = "[rdpr]"
+
+// Both of these are the shared read in gunbc.instruments.reference_derived_projection_support, under
+// THIS instrument's tag. The measurement is the DELTA between consecutive peaks, and a delta is only
+// comparable when both sides perform the identical read - so neither the read nor its spelling is
+// restated here.
+fn mark(field: String, value: String) -> Bool {
+  gunbc.instruments.reference_derived_projection_support.mark_under(prefix: instrument_prefix, field: field, value: value)
+}
+
+// VmHWM at this checkpoint: the process high-water so far, not this structure's size.
+fn mark_peak(stage: String) -> Bool {
+  gunbc.instruments.reference_derived_projection_support.mark_peak_under(prefix: instrument_prefix, stage: stage)
+}
+
+fn count_keys<K, V>(m: Map<K, V>) -> Int {
+  std.algebra.length(xs: std.algebra.map_support_keys(m: m))
+}
+
+// The retained-syntax figure is TWO numbers: keys, and the nodes behind them. Reporting only keys
+// would let a producer holding one huge tree per key read like a producer holding nothing. Folded
+// over the located roots rather than over a Map<String, Node>'s values: that population IS the pool's
+// trees (map_insert(m: pool.trees, key: item.path, value: item.root)), and a Map<String, Node> cannot
+// be enumerated by value at runtime, Node not being a runtime Value, so a value enumeration here
+// would be a refusal posing as a measurement.
+fn retained_tree_nodes(items: List<v2.lens.module_graph.LocatedModuleRoot>) -> Int {
+  std.algebra.fold_list(
+    xs: items,
+    empty: 0,
+    cons: fn(acc, item) {
+      acc + std.algebra.length(xs: v2.std.node.node_subtree_nodes(root: item.root))
+    }
+  )
+}
+
+fn edge_row(edge: v2.lens.module_graph.ModuleDependencyEdge) -> String {
+  concat(
+    concat(concat(edge.path, "|"), edge.target_module),
+    if edge.target_declared {
+      "|1"
+    } else {
+      "|0"
+    }
+  )
+}
+
+fn edge_projection_digest(edges: List<v2.lens.module_graph.ModuleDependencyEdge>) -> String {
+  let sorted = std.algebra.list_sort_by_key(
+    xs: std.algebra.list_map(xs: edges, f: edge_row),
+    key: fn(row) { row },
+    order: std.algebra.string_total_order()
+  )
+  std.content_hash.sha256_hex_of_text(text: join(sorted, "\n"))
+}
+
+type CorpusInputs {
+  declared: List<v2.lens.module_graph.ModuleDeclarationFact>
+  items: List<v2.lens.module_graph.LocatedModuleRoot>
+}
+
+// A refusal is PRINTED, not swallowed. An instrument that reports "nothing to measure" without
+// naming which stage refused and why is a measurement that fails closed in the wrong direction: the
+// reader cannot tell a corpus problem from an instrument bug.
+// One diagnostic per unanswerable demand, each rendered by the shared renderer - its subject is a
+// v2.std.diagnostic Locus::DeclarationLocus naming the demanded module - under this instrument's tag.
+fn refused_demands(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> Bool {
+  gunbc.instruments.reference_derived_projection_support.refused_demands_under(prefix: instrument_prefix, diagnostics: diagnostics)
+}
+
+fn refused<A>(stage: String, diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> v2.std.diagnostic.Outcome<A> {
+  let _stage_line = mark(field: "refused_stage", value: stage)
+  let _cause_line = mark(
+    field: "refused_cause",
+    value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: diagnostics)
+  )
+  v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.diagnostics_fatal(d: diagnostics))
+}
+
+// The producer's own composition, with the ref-minting step on OBSERVED content hashes (see header).
+// The roots arrive as a parameter so the same code measures every grain.
+fn corpus_inputs(roots: List<String>) -> v2.std.diagnostic.Outcome<CorpusInputs> {
+  corpus_inputs_filtered(roots: roots, exclude: residency_exclude, keep: [])
+}
+
+fn corpus_inputs_filtered(
+  roots: List<String>,
+  exclude: List<String>,
+  keep: List<String>
+) -> v2.std.diagnostic.Outcome<CorpusInputs> {
+  let declared = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: roots),
+    predicate: fn(fact) {
+      !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: exclude)
+        && (std.algebra.length(xs: keep) == 0 || in_manifest(path: fact.path))
+    }
+  )
+  let _roots_line = mark(field: "pool_roots", value: join(roots, ","))
+  let _subject_line = mark(
+    field: "subject",
+    value: if std.algebra.length(xs: keep) > 0 {
+      "manifest:reference_derived_graph_fixture"
+    } else {
+      "root"
+    }
+  )
+  let _declared_line = mark(field: "declared_modules", value: to_string(value: std.algebra.length(xs: declared)))
+  let _declared_peak = mark_peak(stage: "declared")
+  match located_over(
+    declared: declared,
+    roots: roots,
+    mint_stage: "mint",
+    ingest_stage: "source_root_ingest_from_source_refs",
+    locate_stage: "located_roots_from_source_root_ingest"
+  ) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.outcome_rejected(d: v2.std.diagnostic.diagnostics_fatal(d: d))
+    v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+      v2.std.diagnostic.outcome_accepted(value: CorpusInputs { declared: declared, items: items })
+  }
+}
+
+// THE ONE READ-AND-LOCATE STEP, ON PRODUCTION'S OWN DOORS. The tree a SourceRef names is production's
+// association, not a local classification: `v2.lens.module_graph.source_refs_from_declared` (the production default, observed mint)
+// asks v2.cli.repository_layout::repository_tree_of_root_argument about the POOL ROOT that owns the
+// path, which is the question that classifier answers (it takes a root DIRECTORY). An earlier form of
+// this leg fed it the FILE PATH and defaulted the Absent arm to V2Tree, so dag/... fixture files were
+// labelled V2Tree where production yields DagTree - a fabricated root association inside a measurement
+// (review stern-ant-257 on #17561, item P2-4). It is gone: this leg cannot disagree with production
+// about which tree a file belongs to, because it does not decide that question.
+fn located_over(
+  declared: List<v2.lens.module_graph.ModuleDeclarationFact>,
+  roots: List<String>,
+  mint_stage: String,
+  ingest_stage: String,
+  locate_stage: String
+) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
+  match v2.lens.module_graph.source_refs_from_declared(declared: declared, pool_roots: roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: mint_stage, diagnostics: d)
+    v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } => {
+      let _refs_line = mark(field: "source_refs_observed", value: to_string(value: std.algebra.length(xs: refs)))
+      let _mint_peak = mark_peak(stage: mint_stage)
+      match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: ingest_stage, diagnostics: d)
+        v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } => {
+          let _ingest_peak = mark_peak(stage: "ingest")
+          match v2.lens.module_graph.located_roots_from_source_root_ingest(ingest: ingest) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: locate_stage, diagnostics: d)
+            v2.std.diagnostic.Accepted { value: items, diagnostics: _ } => {
+              let _items_line = mark(field: "located_roots", value: to_string(value: std.algebra.length(xs: items)))
+              let _nodes_line = mark(
+                field: "located_roots_subtree_nodes",
+                value: to_string(value: retained_tree_nodes(items: items))
+              )
+              let _roots_peak = mark_peak(stage: "located_roots")
+              v2.std.diagnostic.outcome_accepted(value: items)
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- THE FRONT END, ALONE
+// What the corpus costs BEFORE any pool exists: read + tokenize + parse + normalize, nothing else.
+// The falsifiable prediction on this node ("the residency gap is NOT the parse") is UNDECIDED, and this
+// leg does not decide it: it is one row over one population, its peak carries the census that runs before
+// it, and a process peak cannot separate a transient parse cost from what a stage retains. It is published
+// as a measurement of the front end, taken by the verbs this repository owns rather than inferred from a
+// verb belonging to another program.
+//
+// ROOT DISCIPLINE, learned the hard way and worth stating: a leg that mints refs must pass a GOVERNED
+// TREE root ("src/v2", "dag"), never a subdirectory. `repository_tree_of_root_argument` refuses
+// anything else with declared_module_source_root_undetermined, so the older form of these legs
+// (roots = ["src/v2/lens"]) died at the mint rather than measuring anything. Narrowing is done by the
+// exclusion list, which is a filter over the population, not a lie about the root.
+fn parse_over_manifest() -> std.process.ProcessExit {
+  match corpus_inputs_filtered(roots: governed_dag_roots, exclude: residency_exclude, keep: manifest_corpus) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "rdpr: the manifest corpus refused before any pool existed")
+    v2.std.diagnostic.Accepted { value: inputs, diagnostics: _ } => {
+      let _nodes_line = mark(
+        field: "located_roots_subtree_nodes",
+        value: to_string(value: retained_tree_nodes(items: inputs.items))
+      )
+      let _peak = mark_peak(stage: "parse_only")
+      std.process.ExitSuccess
+    }
+  }
+}
+
+fn parse_over(roots: List<String>, exclude: List<String>) -> std.process.ProcessExit {
+  match corpus_inputs_filtered(roots: roots, exclude: exclude, keep: []) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "rdpr: the corpus refused before any pool existed")
+    v2.std.diagnostic.Accepted { value: inputs, diagnostics: _ } => {
+      let _nodes_line = mark(
+        field: "located_roots_subtree_nodes",
+        value: to_string(value: retained_tree_nodes(items: inputs.items))
+      )
+      let _peak = mark_peak(stage: "parse_only")
+      std.process.ExitSuccess
+    }
+  }
+}
+
+// ---------------------------------------------------------------- ONE CARRIER AT A TIME
+// trees_only: the located roots folded into Map<String, Node> and nothing else. No index, no roster,
+// no qn_by_path. Its peak is what the syntax carrier alone demands.
+fn trees_only(roots: List<String>, keep: List<String>) -> std.process.ProcessExit {
+  match corpus_inputs_filtered(roots: roots, exclude: residency_exclude, keep: keep) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "rdpr: the corpus refused before any pool existed")
+    v2.std.diagnostic.Accepted { value: inputs, diagnostics: _ } => {
+      let trees = std.algebra.fold_list(
+        xs: inputs.items,
+        empty: std.algebra.empty_map(),
+        cons: fn(m, item) { std.algebra.map_insert(m: m, key: item.path, value: item.root) }
+      )
+      let _trees_line = mark(field: "carrier_trees_keys", value: to_string(value: count_keys(m: trees)))
+      let _nodes_line = mark(
+        field: "carrier_trees_subtree_nodes",
+        value: to_string(value: retained_tree_nodes(items: inputs.items))
+      )
+      let _peak = mark_peak(stage: "trees_only")
+      std.process.ExitSuccess
+    }
+  }
+}
+
+// index_only: the same population folded into the SymbolIndex through the producer's own fill step,
+// with no trees map. Against trees_only's it is NOT an attribution -- both legs pay the same census
+// and the same located-root phase before either carrier exists, so the pair cannot separate the two
+// carriers; it shows what one carrier adds over the shared prelude.
+fn index_only(roots: List<String>, keep: List<String>) -> std.process.ProcessExit {
+  match corpus_inputs_filtered(roots: roots, exclude: residency_exclude, keep: keep) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "rdpr: the corpus refused before any pool existed")
+    v2.std.diagnostic.Accepted { value: inputs, diagnostics: _ } => {
+      let index = std.algebra.fold_list(
+        xs: inputs.items,
+        empty: v2.std.symbol_index.empty_symbol_index(),
+        cons: fn(acc, item) {
+          v2.compiler.symbol_index_fill.symbol_index_fill_module_root(
+            index: acc,
+            root: item.root,
+            record_declarations: item.record_declarations,
+            resource_declarations: item.resource_declarations
+          )
+        }
+      )
+      let _entries_line = mark(field: "carrier_index_entries", value: to_string(value: count_keys(m: index.entries)))
+      let _bare_line = mark(field: "carrier_index_global_bare", value: to_string(value: count_keys(m: index.global_bare)))
+      let _declarings_line = mark(
+        field: "carrier_index_bound_declarings",
+        value: to_string(value: count_keys(m: index.bound_declarings))
+      )
+      let _payloads_line = mark(
+        field: "carrier_index_declared_payloads",
+        value: to_string(value: count_keys(m: index.declared_payloads))
+      )
+      let _params_line = mark(
+        field: "carrier_index_declared_type_params",
+        value: to_string(value: count_keys(m: index.declared_type_params))
+      )
+      let _peak = mark_peak(stage: "index_only")
+      std.process.ExitSuccess
+    }
+  }
+}
+
+// ---------------------------------------------------------------- THE PRODUCER
+// Same helpers, same composition order as production's load_reference_derived_pool plus the importer
+// fold of reference_derived_resolution_facts, so what is measured is the subject and not a lookalike.
+fn producer_over_named() -> std.process.ProcessExit {
+  producer_over_discovered(
+    importer_roots: governed_pool_roots,
+    roots: governed_pool_roots,
+    keep: [],
+    exclude: named_exclude
+  )
+}
+
+// The manifest subject: the producer's own discriminating fixture population (see manifest_corpus),
+// populated by the production discovery rather than by the census (review item P2-4).
+fn producer_over_manifest() -> std.process.ProcessExit {
+  producer_over_discovered(
+    importer_roots: manifest_importer_roots,
+    roots: governed_dag_roots,
+    keep: manifest_corpus,
+    exclude: residency_exclude
+  )
+}
+
+fn producer_over(roots: List<String>) -> std.process.ProcessExit {
+  producer_over_filtered(roots: roots, exclude: residency_exclude, keep: [])
+}
+
+fn producer_over_filtered(
+  roots: List<String>,
+  exclude: List<String>,
+  keep: List<String>
+) -> std.process.ProcessExit {
+  match corpus_inputs_filtered(roots: roots, exclude: exclude, keep: keep) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "rdpr: the corpus refused before any pool existed")
+    v2.std.diagnostic.Accepted { value: inputs, diagnostics: _ } =>
+      pool_and_fold(roots: roots, facts: inputs.declared, items: inputs.items)
+  }
+}
+
+// THE PRODUCER, OVER A POPULATION THAT SOMEBODY ELSE DISCOVERED. Shared by the root-derived legs and
+// by the keyed-door closure leg, so the pool and the edge projection are computed by ONE code path and
+// a subject change cannot silently change the measurement.
+fn pool_and_fold(
+  roots: List<String>,
+  facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
+  items: List<v2.lens.module_graph.LocatedModuleRoot>
+) -> std.process.ProcessExit {
+  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items)
+  let _pool_peak = mark_peak(stage: "pool")
+  let _lines = mark_pool(pool: pool, items: items)
+  let fold = std.algebra.fold_list(
+    xs: filter(
+      xs: facts,
+      predicate: fn(fact) { v2.lens.module_graph.reference_derived_path_under_roots(path: fact.path, roots: roots) }
+    ),
+    empty: v2.std.diagnostic.outcome_accepted(value: v2.lens.module_graph.empty_reference_derived_edge_fold),
+    cons: fn(acc, fact) {
+      v2.lens.module_graph.append_outcome_edge_folds(acc: acc, more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, pool: pool))
+    }
+  )
+  let edges_outcome = v2.std.diagnostic.bind_outcome(o: fold, f: v2.lens.module_graph.outcome_from_reference_derived_edge_fold)
+  match edges_outcome {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "importer_edge_fold")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the importer edge fold refused; the projection is not measurable")
+    }
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => {
+      let _edges_line = mark(field: "edges", value: to_string(value: std.algebra.length(xs: edges)))
+      let _digest_line = mark(field: "edge_digest", value: edge_projection_digest(edges: edges))
+      let _fold_peak = mark_peak(stage: "edge_fold")
+      std.process.ExitSuccess
+    }
+  }
+}
+
+// The fold, as a value. pool_and_fold is the reporting form (it prints the pool rows and the digest);
+// this is the same production calls in the same order, returning the Outcome so a control can decide
+// what success means. Used by the named-provider-refusal control below, where an ACCEPTED fold is the
+// failure (an edge silently missing) and a REFUSED fold is the pass.
+fn fold_outcome(
+  roots: List<String>,
+  facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
+  items: List<v2.lens.module_graph.LocatedModuleRoot>
+) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDependencyEdge>> {
+  let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items)
+  let _lines = mark_pool(pool: pool, items: items)
+  let fold = std.algebra.fold_list(
+    xs: filter(
+      xs: facts,
+      predicate: fn(fact) { v2.lens.module_graph.reference_derived_path_under_roots(path: fact.path, roots: roots) }
+    ),
+    empty: v2.std.diagnostic.outcome_accepted(value: v2.lens.module_graph.empty_reference_derived_edge_fold),
+    cons: fn(acc, fact) {
+      v2.lens.module_graph.append_outcome_edge_folds(
+        acc: acc,
+        more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, pool: pool)
+      )
+    }
+  )
+  v2.std.diagnostic.bind_outcome(o: fold, f: v2.lens.module_graph.outcome_from_reference_derived_edge_fold)
+}
+
+fn mark_pool(pool: v2.lens.module_graph.ReferenceDerivedPool, items: List<v2.lens.module_graph.LocatedModuleRoot>) -> Bool {
+  let _trees_line = mark(field: "carrier_trees_keys", value: to_string(value: count_keys(m: pool.trees)))
+  let _nodes_line = mark(
+    field: "carrier_trees_subtree_nodes",
+    value: to_string(value: retained_tree_nodes(items: items))
+  )
+  let _entries_line = mark(field: "carrier_index_entries", value: to_string(value: count_keys(m: pool.index.entries)))
+  let _bare_line = mark(field: "carrier_index_global_bare", value: to_string(value: count_keys(m: pool.index.global_bare)))
+  let _declarings_line = mark(
+    field: "carrier_index_bound_declarings",
+    value: to_string(value: count_keys(m: pool.index.bound_declarings))
+  )
+  let _payloads_line = mark(
+    field: "carrier_index_declared_payloads",
+    value: to_string(value: count_keys(m: pool.index.declared_payloads))
+  )
+  let _params_line = mark(
+    field: "carrier_index_declared_type_params",
+    value: to_string(value: count_keys(m: pool.index.declared_type_params))
+  )
+  let _roster_line = mark(field: "carrier_roster", value: to_string(value: std.algebra.length(xs: pool.roster)))
+  let _qn_line = mark(field: "carrier_qn_by_path", value: to_string(value: count_keys(m: pool.qn_by_path)))
+  true
+}
+
+// ---------------------------------------------------------------- THE NATIVE CONTROL
+// The same question answered by the host realization, which answers from a name table and retains no
+// syntax population. Its own process, so its peak is its own. Its digest is over the UNION the native
+// route produces (import facts plus reference-derived facts), so it is NOT expected to equal the
+// producer leg's reference-only digest; compare like with like.
+fn host_route() -> std.process.ProcessExit {
+  let edges = v2.lens.module_graph.dependency_resolution_facts_live(
+    pool_roots: full_roots,
+    importer_roots: full_roots,
+    exclude_substrings: residency_exclude
+  )
+  let _edges_line = mark(field: "host_edges", value: to_string(value: std.algebra.length(xs: edges)))
+  let _digest_line = mark(field: "host_edge_digest", value: edge_projection_digest(edges: edges))
+  let _peak = mark_peak(stage: "host_route")
+  std.process.ExitSuccess
+}
+
+// ---------------------------------------------------------------- THE CORPUS DIAGNOSTICS
+// The two digests the read authority compares bytes against, printed so the placeholder arm of
+// read_check_placeholder is readable as a number rather than a claim. Production does not mint either
+// one: the header records that minting and locating are delegated to production, and this leg only
+// supplies the injected boundary the placeholder control needs.
+fn sentinel() -> std.process.ProcessExit {
+  let _unpinned = mark(field: "sentinel_selection_unpinned", value: std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: "selection-unpinned" as std.types.NonEmptyStr)) as String)
+  let _failed = mark(field: "sentinel_filesystem_read_failed", value: std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: "filesystem-read-failed" as std.types.NonEmptyStr)) as String)
+  std.process.ExitSuccess
+}
+
+// A ref can fail the content-verifying read for TWO different reasons, with two different owners, and
+// collapsing them is how a census defect gets reported as an authority defect (or vice versa).
+// SourceRefReadHashMismatch means the mint lied about the bytes - that is the A2 defect class, and the
+// only one this instrument's twin pair is about. SourceRefFilesystemReadRefused means the row has no
+// file at all: the census (module_declaration_facts_live) emits ModuleDeclarationFacts whose name-derived
+// path does not exist on disk (executed at head 315ead9ca6c: 5 such rows, all named `roster.dag` under a
+// directory that has other roster_* files - dag/gunbc/guarantee_stall, dag/gunbc/integration_concern,
+// dag/gunbc/layout_namespace_row, dag/gunbc/recurring_failure_mode, dag/gunbc/rung_drop). That is the
+// population defect session still-cat-267 named from the fold side; this leg counts and prints it rather
+// than letting it fail the mint claim.
+type ReadTally {
+  hash_mismatch: Int
+  missing_file: Int
+}
+
+data no_read_tally: ReadTally = ReadTally { hash_mismatch: 0, missing_file: 0 }
+
+fn read_tally(acc: ReadTally, ref: v2.compiler.source_authority.SourceRef) -> ReadTally {
+  match v2.compiler.source_authority_read.dag_source_read_result_from_ref(ref: ref) {
+    v2.compiler.source_authority_read.SourceRefReadHashMismatch { ref: r, expected: e, observed: o } => {
+      let _mismatch_line = mark(
+        field: "read_mismatch",
+        value: concat(
+          concat(
+            concat(concat(r.path, " expected="), std.content_hash.serialize_content_hash(hash: e) as String), " observed="
+          ),
+          std.content_hash.serialize_content_hash(hash: o) as String
+        )
+      )
+      ReadTally { hash_mismatch: acc.hash_mismatch + 1, missing_file: acc.missing_file }
+    }
+    v2.compiler.source_authority_read.SourceRefFilesystemReadRefused { ref: r, error: err } => {
+      let _refused_line = mark(field: "census_phantom_row", value: concat(concat(r.path, " error="), err))
+      ReadTally { hash_mismatch: acc.hash_mismatch, missing_file: acc.missing_file + 1 }
+    }
+    v2.compiler.source_authority_read.SourceRefReadAccepted { witness: _, observed_hash: _ } => acc
+  }
+}
+
+// Walks the PRODUCTION ref mint (v2.lens.module_graph.source_refs_from_declared, whose default is the
+// OBSERVED mint since #17566) through the PRODUCTION read-through and counts refusals. This is the
+// accepted twin, by invocation: at the production default it must count ZERO, and the leg asserts that
+// rather than printing it. Its RED partner is read_check_placeholder below, which mints the placeholder
+// through the named test boundary and must see every read refused. Main's numbers (declared=10674
+// source_refs=10674 read_refusals=10674, every mismatch against the single hash f846c4c803b2fa15) are
+// the before row of that pair; a repeated expected digest across every path is the placeholder, not a
+// corrupted corpus.
+fn read_check() -> std.process.ProcessExit {
+  let declared = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: full_roots),
+    predicate: fn(fact) { !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude) }
+  )
+  let _declared_line = mark(field: "declared_modules", value: to_string(value: std.algebra.length(xs: declared)))
+  match v2.lens.module_graph.source_refs_from_declared(declared: declared, pool_roots: full_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "source_refs_from_declared")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the corpus refused before any ref existed")
+    }
+    v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } => {
+      let _refs_line = mark(field: "source_refs", value: to_string(value: std.algebra.length(xs: refs)))
+      let tally = std.algebra.fold_list(xs: refs, empty: no_read_tally, cons: fn(acc, ref) { read_tally(acc: acc, ref: ref) })
+      let _hash_line = mark(field: "read_hash_mismatches", value: to_string(value: tally.hash_mismatch))
+      let _missing_line = mark(field: "census_phantom_rows", value: to_string(value: tally.missing_file))
+      if tally.hash_mismatch > 0 {
+        std.process.exit_failure(reason: "rdpr: the production mint is not the observed mint; a ref lied about its bytes")
+      } else {
+        let _twin = mark(
+          field: "accepted_twin",
+          value: "production default mints observed; zero hash mismatches over the governed census"
+        )
+        std.process.ExitSuccess
+      }
+    }
+  }
+}
+
+// THE RED, AS AN INJECTED BOUNDARY (ruling stern-ant-257 msg_273c7fb7: a placeholder RED control uses a
+// test boundary or an injected mint, never the production load). Same population, same read-through, one
+// difference: the refs come from placeholder_source_refs_from_declared, so every ref carries the
+// selection-unpinned hash and the content-verifying ingest must refuse EVERY one. The leg fails if the
+// placeholder silently reads - that would mean the sentinel and the observed mint had collapsed, and the
+// accepted twin above would stop meaning anything.
+fn read_check_placeholder() -> std.process.ProcessExit {
+  let declared = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: full_roots),
+    predicate: fn(fact) { !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude) }
+  )
+  let _declared_line = mark(field: "declared_modules", value: to_string(value: std.algebra.length(xs: declared)))
+  match v2.lens.module_graph.placeholder_source_refs_from_declared(declared: declared, pool_roots: full_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "placeholder_source_refs_from_declared")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the corpus refused before any ref existed")
+    }
+    v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } => {
+      let refs_total = std.algebra.length(xs: refs)
+      let _refs_line = mark(field: "source_refs", value: to_string(value: refs_total))
+      let tally = std.algebra.fold_list(xs: refs, empty: no_read_tally, cons: fn(acc, ref) { read_tally(acc: acc, ref: ref) })
+      let _hash_line = mark(field: "read_hash_mismatches", value: to_string(value: tally.hash_mismatch))
+      let _missing_line = mark(field: "census_phantom_rows", value: to_string(value: tally.missing_file))
+      // Every ref whose file EXISTS must hash-refuse under the placeholder mint. The phantom census rows
+      // fail earlier for a different reason (no file at all) and are counted apart, so they cannot dilute
+      // this assertion in either direction.
+      if tally.hash_mismatch > 0 && tally.hash_mismatch == refs_total - tally.missing_file {
+        let _red = mark(
+          field: "red_control",
+          value: "every existing ref minted with the placeholder was refused on content; the observed mint is what makes the twin pass"
+        )
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: "rdpr: the placeholder mint did not refuse every existing ref; the RED control is void")
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- ENTRYPOINTS (one process each)
+fn parse_lens() -> std.process.ProcessExit {
+  parse_over(roots: governed_pool_roots, exclude: non_lens_v2_exclude)
+}
+
+fn parse_v2() -> std.process.ProcessExit {
+  parse_over(roots: v2_roots, exclude: [])
+}
+
+fn parse_full() -> std.process.ProcessExit {
+  parse_over(roots: full_roots, exclude: [])
+}
+
+fn trees_lens() -> std.process.ProcessExit {
+  trees_only(roots: lens_roots, keep: [])
+}
+
+fn trees_v2() -> std.process.ProcessExit {
+  trees_only(roots: v2_roots, keep: [])
+}
+
+fn trees_full() -> std.process.ProcessExit {
+  trees_only(roots: full_roots, keep: [])
+}
+
+fn index_lens() -> std.process.ProcessExit {
+  index_only(roots: lens_roots, keep: [])
+}
+
+fn index_v2() -> std.process.ProcessExit {
+  index_only(roots: v2_roots, keep: [])
+}
+
+fn index_full() -> std.process.ProcessExit {
+  index_only(roots: full_roots, keep: [])
+}
+
+fn producer_lens() -> std.process.ProcessExit {
+  producer_over(roots: lens_roots)
+}
+
+fn producer_v2() -> std.process.ProcessExit {
+  producer_over(roots: v2_roots)
+}
+
+fn producer_full() -> std.process.ProcessExit {
+  producer_over(roots: full_roots)
+}
+
+
+fn producer_named() -> std.process.ProcessExit {
+  producer_over_named()
+}
+
+fn producer_manifest() -> std.process.ProcessExit {
+  producer_over_manifest()
+}
+
+// THE SAME TWO SUBJECTS ON THE CENSUS ROUTE, kept as named entries and NOT retired, because they
+// are what the edge-neutrality claim for THIS PR's own edits rests on: the walker generalization, the
+// mint seam and the import-line removal changed no edge, and the way that is shown is the digest over
+// the population selection production actually used at main (module_declaration_facts_live). The
+// discovery entries above are the BASELINE the residency rewrite (second PR) is compared against.
+// Two routes, two claims, one instrument; the printed `subject` line names which one ran.
+fn producer_manifest_census() -> std.process.ProcessExit {
+  producer_over_filtered(roots: governed_dag_roots, exclude: residency_exclude, keep: manifest_corpus)
+}
+
+fn producer_named_census() -> std.process.ProcessExit {
+  producer_over_filtered(roots: governed_pool_roots, exclude: named_exclude, keep: [])
+}
+
+fn parse_manifest() -> std.process.ProcessExit {
+  parse_over_manifest()
+}
+
+// The one-carrier-at-a-time attribution on the SAME eleven files the edge digest is certified over,
+// where the whole subject fits the machine: what does the syntax carrier alone demand, and what does
+// the keyed declaration index alone demand.
+fn trees_manifest() -> std.process.ProcessExit {
+  trees_only(roots: governed_dag_roots, keep: manifest_corpus)
+}
+
+fn index_manifest() -> std.process.ProcessExit {
+  index_only(roots: governed_dag_roots, keep: manifest_corpus)
+}
+
+// ============================================================ THE KEYED-DOOR CLOSURE SUBJECT
+// WHY THIS EXISTS, AND WHY IT IS THE MEASUREMENT THAT MATTERS ON THIS NODE. The producer pays for a
+// WHOLE-TREE CENSUS before it holds anything at all. Over pool root "dag" the census of
+// module_declaration_facts_live carried the process to 3556716544 peak bytes for a subject that was
+// then narrowed to eleven files (leg producer_manifest, head ad0b1e7a46473c0a6abbb02914b255f0b4cfff9a,
+// binary 9eb9e2698974e2f3523a60b99b4c24c5039579c11f7ea7e897d3d975d0f098a1). The pool's OWN carriers at
+// that moment were 364 syntax nodes and 33 index entries. So the smallest residency change on this
+// node is not the pool's shape: it is DISCOVERY.
+//
+// Production already has a keyed door for exactly this question. v2.lens.module_graph::
+// module_declaration_facts_at_live is answered natively by cli_run::entry_resolve::
+// module_declaration_fact_at through cli_run::keyed_module_lookup -- "the keyed form derives the path
+// from the name and reads no other pool file" -- and the census it replaced is on record in its own
+// seed-growth row (gunbc.keyed_module_lookup_seed_growth: "the first keyed call lexed, parsed and
+// retained every pool file (~8.3 GiB, 16 s on the private composed pool of 10164 files)"). This leg
+// walks the subject through THAT door, transitively, and never enumerates a tree. It is not a new
+// by-spelling binder (series gunbc.plans.names_without_imports): the module name goes in, the declared
+// ROW comes out, the door is pre-existing and admitted, and it is differentially verified against the
+// census by keyed_reads_equal_the_whole_pool_census. What is new here is only WHO ASKS IT: the
+// reference-derived producer's own population, discovered by following its import closure.
+//
+// THE SUBJECT IS THEN PINNED BY INVOCATION, NOT BY A TYPED LIST. Every file the closure reaches is
+// printed as closure_file=; a demanded module the door cannot answer is printed as closure_unresolved=
+// and fails the leg, so an incomplete subject cannot be certified as complete.
+data closure_roots: List<String> = ["dag"]
+
+data closure_round_limit: Int = 12
+
+// The seed, named by MODULE rather than by path: the keyed door is keyed by module. These are the
+// eleven fixture modules of manifest_corpus (their headers read `module test.fixture.reference_derived_graph.<name>`),
+// i.e. the producer's own discriminating population -- one provider plus ten consumers, each isolating
+// one mention shape. Not a convenience pick: it is the population the producer's existing claims and
+// its pre-existing instrument (dag/gunbc/instruments/reference_derived_graph.dag) are written over.
+data closure_seed_modules: List<String> = [
+  "test.fixture.reference_derived_graph.provider",
+  "test.fixture.reference_derived_graph.consumer_reference_only",
+  "test.fixture.reference_derived_graph.consumer_import_only",
+  "test.fixture.reference_derived_graph.consumer_call_only",
+  "test.fixture.reference_derived_graph.consumer_callee_only",
+  "test.fixture.reference_derived_graph.consumer_type_only",
+  "test.fixture.reference_derived_graph.consumer_type_imported",
+  "test.fixture.reference_derived_graph.consumer_type_bare_local",
+  "test.fixture.reference_derived_graph.consumer_field_bare_local",
+  "test.fixture.reference_derived_graph.consumer_body_value",
+  "test.fixture.reference_derived_graph.consumer_both",
+]
+
+// NO CLOSURE WALKER LIVES IN THIS FILE ANYMORE, AND THAT IS A RULING, NOT AN OMISSION
+// (review stern-ant-257 on #17561, item P2-3; ruling msg_98c21e0e: "A census-free walk written beside
+// the map-based one would have been the second walker the ticket refuses"). The instrument used to own
+// its own exploratory walk - ClosureWalk, closure_round, closure_fixpoint, closure_walk_from_seed,
+// closure_summary, plus the import-target reader and the collector counter that served it - and it
+// followed the imports of files it merely REACHED, which made it a different discovery computation from
+// production's and let the two disagree. All of it is deleted; every subject leg below asks
+// v2.lens.module_graph::declared_facts_closing_import_modules, production's single walker with the
+// keyed-door neighbour function, so the subject in the receipt is what the producer walked. The
+// exploratory walk's dated numbers stay where they belong, in the receipt (PR #17561 body, "the keyed
+// door probe"): the census-over-dag peak 3556716544 for an eleven-file subject at head
+// ad0b1e7a46473c0a6abbb02914b255f0b4cfff9a / binary
+// 9eb9e2698974e2f3523a60b99b4c24c5039579c11f7ea7e897d3d975d0f098a1; collector_import_sites_total=0
+// over the eleven, i.e. no collector output can inhabit the subtraction
+// v2.lens.module_graph::site_is_import_syntax_mention performs (recorded as a finding, not mine to
+// repair); and the file-path panic of import_resolution_facts_live (cli_run.rs:2442, rc=101) that
+// makes per-file narrowing unavailable through that door.
+//
+// WHAT THE IMPORT-AUTHORITY NOTE ABOVE THAT DELETION MEANS NOW, stated so nobody re-inherits the old
+// shape: normalize's captured imports (v2.compiler.normalized_tree::normalized_tree_imported_modules)
+// are the AUTHORITY FOR IMPORTS and the collector cannot supply them - import clauses are consumed
+// before the normalized tree the collector walks exists (measured: collector_import_sites_total=0).
+// The collector IS however an authority for a DIFFERENT demand: the module a QUALIFIED REFERENCE names.
+// Production's discovery reads both (v2.lens.module_graph reference_site_module_demands beside
+// located_import_demands_minted), which is what makes the external-provider control below meaningful.
+
+fn first_fact(rows: List<v2.lens.module_graph.ModuleDeclarationFact>) -> v2.lens.module_graph.ModuleDeclarationFact {
+  std.algebra.fold_list(
+    xs: rows,
+    empty: v2.lens.module_graph.ModuleDeclarationFact { module: "", path: "" },
+    cons: fn(acc, row) { if acc.path == "" { row } else { acc } }
+  )
+}
+
+// The seed, resolved through the keyed door by MODULE NAME. A seed the door cannot answer is printed as
+// closure_unresolved= and fails the caller: a subject that did not start complete cannot end complete.
+type SeedFacts {
+  facts: List<v2.lens.module_graph.ModuleDeclarationFact>
+  unanswered: List<String>
+}
+
+// THE SEED, THROUGH THE KEYED DOOR, over a caller-named pool root. seeded_facts is the dag-rooted
+// case the closure legs use; qualification_invocation needs the src/v2 door for the carrier modules.
+// One body, two entries, so there is no second enumerator of "what the door answered".
+fn seeded_facts_at(
+  roots: List<String>,
+  modules: List<String>
+) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDeclarationFact>> {
+  let pairs = std.algebra.fold_list(
+    xs: modules,
+    empty: SeedFacts { facts: no_facts, unanswered: [] },
+    cons: fn(acc, name) {
+      let rows = v2.lens.module_graph.module_declaration_facts_at_live(pool_roots: roots, module_path: name)
+      if std.algebra.length(xs: rows) == 0 {
+        SeedFacts {
+          facts: acc.facts,
+          unanswered: std.algebra.list_snoc_item(xs: acc.unanswered, item: name)
+        }
+      } else {
+        SeedFacts {
+          facts: std.algebra.list_snoc_item(xs: acc.facts, item: first_fact(rows: rows)),
+          unanswered: acc.unanswered
+        }
+      }
+    }
+  )
+  let _unresolved_lines = std.algebra.list_map(xs: pairs.unanswered, f: fn(name) { mark(field: "closure_unresolved", value: name) })
+  if std.algebra.length(xs: pairs.unanswered) > 0 {
+    v2.std.diagnostic.outcome_rejected(
+      d: v2.std.diagnostic.diagnostics_fatal(
+        d: v2.std.diagnostic.diagnostics_singleton(
+          d: v2.std.diagnostic.Diagnostic {
+            reason: ^rdpr_closure_seed_unanswered,
+            at: v2.std.diagnostic.Textual { file: ^rdpr_closure_seed_unanswered, extent: v2.std.diagnostic.WholeFile },
+            correction: v2.std.diagnostic.Unavailable { reason: v2.std.diagnostic.ExternalContractUnknown }
+          }
+        )
+      )
+    )
+  } else {
+    v2.std.diagnostic.outcome_accepted(value: pairs.facts)
+  }
+}
+
+// THE dag-ROOTED CASE, kept as the entry the closure and discovery legs call so their subject (and the
+// printed closure_file= list) is unchanged by the parameterization above.
+fn seeded_facts(modules: List<String>) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDeclarationFact>> {
+  seeded_facts_at(roots: closure_roots, modules: modules)
+}
+
+fn print_reached_subject(facts: List<v2.lens.module_graph.ModuleDeclarationFact>) -> Bool {
+  let _file_lines = std.algebra.fold_list(
+    xs: facts,
+    empty: true,
+    cons: fn(acc, fact) { mark(field: "closure_file", value: fact.path) }
+  )
+  let _reached_line = mark(field: "closure_reached", value: to_string(value: std.algebra.length(xs: facts)))
+  let _peak = mark_peak(stage: "discovery")
+  true
+}
+
+// THE SUBJECT, ENUMERATED BY PRODUCTION'S WALKER. Not this file's walk: the same
+// declared_facts_closing_import_modules the route calls. Every reached file prints as closure_file=;
+// an unanswered demand prints as closure_unresolved= (seed) or refused_demand= (walk) and fails, so an
+// incomplete subject cannot be certified as a subject.
+fn closure_probe() -> std.process.ProcessExit {
+  match seeded_facts(modules: closure_seed_modules) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.process.exit_failure(reason: "rdpr: a seed module was not answered by the keyed door")
+    v2.std.diagnostic.Accepted { value: seeds, diagnostics: _ } =>
+      match v2.lens.module_graph.declared_facts_closing_import_modules(
+        importers: seeds,
+        pool_roots: closure_roots
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "declared_facts_closing_import_modules")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          let _demand_lines = refused_demands(diagnostics: d)
+          std.process.exit_failure(reason: "rdpr: the production discovery refused; the subject is not enumerated")
+        }
+        v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => {
+          let _subject = print_reached_subject(facts: facts)
+          if std.algebra.length(xs: facts) < std.algebra.length(xs: closure_seed_modules) {
+            std.process.exit_failure(reason: "rdpr: the discovery reached fewer modules than the seed names")
+          } else {
+            std.process.ExitSuccess
+          }
+        }
+      }
+  }
+}
+
+// -------------------------------------------------- THE EXTERNAL-PROVIDER CONTROL (review item P1)
+// WHY THIS LEG EXISTS, IN ONE SENTENCE: a provider named only by a QUALIFIED REFERENCE and never
+// imported used to be undiscoverable, and the loss was SILENT - the mention fell to ProvenanceUnbound,
+// edges_from_provenance_owners reads only .dependencies, and the acceptance check looks only at
+// unreadable roots. The specimen is one file:
+// dag/test/fixture/reference_derived_graph/consumer_body_value.dag, which imports std.types { Int }
+// and references test.fixture.reference_derived_graph.provider.provided_value.
+// SEEDED WITH THAT ONE CONSUMER, the observed mint must put the provider in the reached set, and the
+// edge must still be emitted - the eleven-file manifest could not show this because there the provider
+// was itself a seed.
+fn discovery_external_provider() -> std.process.ProcessExit {
+  match seeded_facts(modules: ["test.fixture.reference_derived_graph.consumer_body_value"]) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.process.exit_failure(reason: "rdpr: the control seed was not answered by the keyed door")
+    v2.std.diagnostic.Accepted { value: seeds, diagnostics: _ } =>
+      match v2.lens.module_graph.declared_facts_closing_import_modules(
+        importers: seeds,
+        pool_roots: closure_roots
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "declared_facts_closing_import_modules")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          let _demand_lines = refused_demands(diagnostics: d)
+          std.process.exit_failure(reason: "rdpr: the single-consumer discovery refused; the provider is not reachable")
+        }
+        v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => {
+          let _subject = print_reached_subject(facts: facts)
+          let provider_path: String = "dag/test/fixture/reference_derived_graph/provider.dag"
+          let provider_reached = std.algebra.fold_list(
+            xs: facts,
+            empty: false,
+            cons: fn(found, fact) { found || (fact.path == provider_path) }
+          )
+          let _provider_line = mark(
+            field: "external_provider_reached",
+            value: if provider_reached { "1" } else { "0" }
+          )
+          if !provider_reached {
+            std.process.exit_failure(reason: "rdpr: the qualified reference demanded no provider; the edge would be lost silently")
+          } else {
+            match located_over(
+              declared: facts,
+              roots: closure_roots,
+              mint_stage: "discovery_mint",
+              ingest_stage: "discovery_ingest",
+              locate_stage: "discovery_locate"
+            ) {
+              v2.std.diagnostic.Rejected { diagnostics: _ } =>
+                std.process.exit_failure(reason: "rdpr: the single-consumer subject refused to load")
+              v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+                pool_and_fold(roots: manifest_importer_roots, facts: seeds, items: items)
+            }
+          }
+        }
+      }
+  }
+}
+
+// THE SEED'S OWN LOAD REFUSES, AND THE REFUSAL NAMES WHAT IT TRIED (review item P1, control 2 in its
+// general form). The mint here is the INJECTED PLACEHOLDER -- content_hash_of_value("selection-unpinned"),
+// a test boundary production never loads with -- so NOTHING in the population is verifiable and the very
+// first load the closure attempts, the SEED CONSUMER'S OWN FILE, is refused by the content-verifying
+// ingest. That is what this leg certifies: a load failure is NAMED and PROPAGATED out of the walker,
+// before any provider is discovered. It is NOT a provider-specific control -- the provider is never
+// reached -- and it must not be read as one. A refusal that printed only its reason would make a
+// one-module corpus and a forty-module corpus look identical; closure_refusal carries one diagnostic per
+// refused demand, located at the demanded module, and this leg prints them (refused_demand=...).
+fn placeholder_mint(
+  path: String,
+  source_root: v2.std.cross_tree.import_model.SourceRootRef
+) -> v2.compiler.source_authority.SourceRef {
+  v2.compiler.source_authority.source_ref_for_storage_path(path: path, source_root: source_root)
+}
+
+fn discovery_refusal_named() -> std.process.ProcessExit {
+  match seeded_facts(modules: ["test.fixture.reference_derived_graph.consumer_body_value"]) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.process.exit_failure(reason: "rdpr: the control seed was not answered by the keyed door")
+    v2.std.diagnostic.Accepted { value: seeds, diagnostics: _ } =>
+      match v2.lens.module_graph.declared_facts_closing_import_modules_minted(
+        importers: seeds,
+        pool_roots: closure_roots,
+        mint: placeholder_mint
+      ) {
+        v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => {
+          let _reached_line = mark(field: "closure_reached", value: to_string(value: std.algebra.length(xs: facts)))
+          std.process.exit_failure(reason: "rdpr: the placeholder mint loaded a file; the refusal control is void")
+        }
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "declared_facts_closing_import_modules_minted")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          let _demand_lines = refused_demands(diagnostics: d)
+          let _peak = mark_peak(stage: "discovery_refusal")
+          std.process.ExitSuccess
+        }
+      }
+  }
+}
+
+// THE FOLD MUST REFUSE A DEMAND IT CANNOT LOAD (review item P1, control 2 in its specific form; header
+// corrected on stern-ant-257's reading of #17561). DISCOVERY SUCCEEDS HERE -- the real observed mint
+// reaches the provider, and the leg prints that (reached_with_provider=3). Then the provider is REMOVED
+// FROM THE FOLD'S POPULATION and the importer is folded over what remains. So this is not a walker
+// control at all: the question is whether the edge fold reports a demand it cannot satisfy or accepts and
+// emits nothing. An accepted run with zero edges is the silent loss the reviewer described (.unresolved ->
+// ProvenanceUnbound -> not folded, while the acceptance check looks only at unreadable roots), and the leg
+// fails on it. Before #17576 that is exactly what it printed -- reached_without_provider=2, edges=0: the
+// fold resolved nothing, so nothing was unreadable, so acceptance passed. #17576 put a real
+// resolve_in_context over the retained context in the fold, and a qualified reference naming a module
+// outside the population now goes Rejected through the Outcome's root arm, which is what this leg exists to
+// catch. The verdict is the run's at the head printed beside it, not this comment's.
+fn discovery_refusal_names_provider() -> std.process.ProcessExit {
+  match seeded_facts(modules: ["test.fixture.reference_derived_graph.consumer_body_value"]) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.process.exit_failure(reason: "rdpr: the control seed was not answered by the keyed door")
+    v2.std.diagnostic.Accepted { value: seeds, diagnostics: _ } =>
+      match v2.lens.module_graph.declared_facts_closing_import_modules(
+        importers: seeds,
+        pool_roots: closure_roots
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "declared_facts_closing_import_modules")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          let _demand_lines = refused_demands(diagnostics: d)
+          std.process.exit_failure(reason: "rdpr: discovery refused although the provider is loadable; control void")
+        }
+        v2.std.diagnostic.Accepted { value: reached, diagnostics: _ } => {
+          let _all_line = mark(field: "reached_with_provider", value: to_string(value: std.algebra.length(xs: reached)))
+          let kept = filter(
+            xs: reached,
+            predicate: fn(fact) {
+              !v2.lens.module_graph.reference_derived_path_excluded(
+                path: fact.path,
+                exclude_substrings: ["reference_derived_graph/provider.dag"]
+              )
+            }
+          )
+          let _kept_line = mark(field: "reached_without_provider", value: to_string(value: std.algebra.length(xs: kept)))
+          if std.algebra.length(xs: kept) == std.algebra.length(xs: reached) {
+            std.process.exit_failure(reason: "rdpr: the provider was never in the reached population; control void")
+          } else {
+            match located_over(
+              declared: kept,
+              roots: closure_roots,
+              mint_stage: "mint_provider_excluded",
+              ingest_stage: "ingest_provider_excluded",
+              locate_stage: "locate_provider_excluded"
+            ) {
+              v2.std.diagnostic.Rejected { diagnostics: d } => {
+                let _stage_line = mark(field: "refused_stage", value: "locate_provider_excluded")
+                let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+                std.process.exit_failure(reason: "rdpr: the reduced population refused to locate; control void")
+              }
+              v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+                match fold_outcome(roots: closure_roots, facts: seeds, items: items) {
+                  v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => {
+                    let _edges_line = mark(field: "edges_with_provider_missing", value: to_string(value: std.algebra.length(xs: edges)))
+                    let _digest_line = mark(field: "edge_digest", value: edge_projection_digest(edges: edges))
+                    let _bad = mark(field: "silent_edge_loss", value: "the fold accepted although the demanded provider was not loadable")
+                    std.process.exit_failure(reason: "rdpr: SILENT EDGE LOSS - the fold accepted a demand it could not load")
+                  }
+                  v2.std.diagnostic.Rejected { diagnostics: d } => {
+                    let _stage_line = mark(field: "refused_stage", value: "importer_edge_fold_provider_missing")
+                    let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+                    let _demand_lines = refused_demands(diagnostics: d)
+                    let _peak = mark_peak(stage: "provider_missing_refusal")
+                    std.process.ExitSuccess
+                  }
+                }
+            }
+          }
+        }
+      }
+  }
+}
+
+// ------------------------------------------------------ THE PRODUCER OVER THE ACTUAL DISCOVERY
+// (review stern-ant-257 on #17561, item P2-4). The green digests used to select their population with
+// module_declaration_facts_live - the CENSUS - which meant the certified run never exercised the
+// discovery it claimed to certify. Now the population is the production discovery itself: importers
+// named by root (production's importer_roots argument), everything else demanded through the keyed
+// door by the ONE walker, then production's pool and production's edge fold over what the walk reached.
+fn producer_over_discovered(
+  importer_roots: List<String>,
+  roots: List<String>,
+  keep: List<String>,
+  exclude: List<String>
+) -> std.process.ProcessExit {
+  let importers = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: importer_roots),
+    predicate: fn(fact) {
+      !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: exclude)
+        && (std.algebra.length(xs: keep) == 0 || in_manifest(path: fact.path))
+    }
+  )
+  let _roots_line = mark(field: "pool_roots", value: join(roots, ","))
+  let _subject_line = mark(
+    field: "subject",
+    value: if std.algebra.length(xs: keep) > 0 {
+      concat(manifest_subject_label, ":discovery")
+    } else {
+      concat("root:", join(importer_roots, ","))
+    }
+  )
+  let _importers_line = mark(field: "importers", value: to_string(value: std.algebra.length(xs: importers)))
+  match v2.lens.module_graph.declared_facts_closing_import_modules(importers: importers, pool_roots: roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "declared_facts_closing_import_modules")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      let _demand_lines = refused_demands(diagnostics: d)
+      std.process.exit_failure(reason: "rdpr: the discovery refused; the population is not enumerated")
+    }
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => {
+      let _discovered_line = mark(field: "discovered_modules", value: to_string(value: std.algebra.length(xs: facts)))
+      let _subject = print_reached_subject(facts: facts)
+      match located_over(
+        declared: facts,
+        roots: roots,
+        mint_stage: "mint",
+        ingest_stage: "source_root_ingest_from_source_refs",
+        locate_stage: "located_roots_from_source_root_ingest"
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          std.process.exit_failure(reason: "rdpr: the discovered population refused to load")
+        v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+          pool_and_fold(roots: importer_roots, facts: importers, items: items)
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- THE EQUIVALENCE LEG
+// Run this leg at TWO heads with the SAME binary (the corpus is read from the working tree, so the
+// tree line beside the verdict is what differs): the head before the residency change and the head
+// after it. It calls the PRODUCTION route - v2.lens.module_graph reference_derived_resolution_facts
+// - over the pinned subject and prints the edge projection itself, row by row in sorted order and
+// then digested. Comparing the two runs is the equivalence control: production code on both sides,
+// not a reproduction of the producer inside this instrument, and the rows (not only the digest) are
+// printed so a difference names itself instead of only showing up as a hash.
+//
+// The subject is printed from the production discovery
+// (v2.lens.module_graph declared_facts_closing_import_modules) - eleven fixture files plus every
+// module their own demands made loadable, enumerated by the keyed door rather than guessed - so the
+// pinned population in the PR body is what the producer actually walked, not what this file lists.
+fn facts_manifest() -> std.process.ProcessExit {
+  let importers = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: manifest_importer_roots),
+    predicate: fn(fact) { in_manifest(path: fact.path) }
+  )
+  let _subject_line = mark(field: "subject", value: concat(manifest_subject_label, ":production_route"))
+  let _importers_line = mark(field: "importers", value: to_string(value: std.algebra.length(xs: importers)))
+  let discovered = v2.lens.module_graph.declared_facts_closing_import_modules(
+    importers: importers,
+    pool_roots: governed_dag_roots
+  )
+  match discovered {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "declared_facts_closing_import_modules")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      let _demand_lines = refused_demands(diagnostics: d)
+      std.process.exit_failure(reason: "rdpr: the production discovery refused; the subject is not enumerated")
+    }
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => {
+      let _population_line = mark(field: "subject_files", value: to_string(value: std.algebra.length(xs: facts)))
+      let _subject_rows = std.algebra.fold_list(
+        xs: facts,
+        empty: true,
+        cons: fn(acc, fact) { mark(field: "subject_file", value: fact.path) }
+      )
+      let _discovery_peak = mark_peak(stage: "discovery")
+      let edges_outcome = v2.lens.module_graph.reference_derived_resolution_facts(
+        pool_roots: governed_dag_roots,
+        importer_roots: manifest_importer_roots,
+        exclude_substrings: residency_exclude
+      )
+      let _route_peak = mark_peak(stage: "producer_route")
+      match edges_outcome {
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "reference_derived_resolution_facts")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          let _demand_lines = refused_demands(diagnostics: d)
+          std.process.exit_failure(reason: "rdpr: the production route refused; the projection is not measurable")
+        }
+        v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => {
+          let _edges_line = mark(field: "facts_edges", value: to_string(value: std.algebra.length(xs: edges)))
+          let sorted = std.algebra.list_sort_by_key(
+            xs: std.algebra.list_map(xs: edges, f: edge_row),
+            key: fn(row) { row },
+            order: std.algebra.string_total_order()
+          )
+          let _row_lines = std.algebra.fold_list(
+            xs: sorted,
+            empty: true,
+            cons: fn(acc, row) { mark(field: "facts_edge_row", value: row) }
+          )
+          let _digest_line = mark(field: "facts_edge_digest", value: edge_projection_digest(edges: edges))
+          std.process.ExitSuccess
+        }
+      }
+    }
+  }
+}
+// THE CERTIFICATION SUBJECT: the same keyed walk, then the production pool and the production edge
+// fold over everything the walk reached.
+fn producer_closure() -> std.process.ProcessExit {
+  match seeded_facts(modules: closure_seed_modules) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.process.exit_failure(reason: "rdpr: a seed module was not answered by the keyed door")
+    v2.std.diagnostic.Accepted { value: seeds, diagnostics: _ } =>
+      match v2.lens.module_graph.declared_facts_closing_import_modules(
+        importers: seeds,
+        pool_roots: closure_roots
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "declared_facts_closing_import_modules")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          let _demand_lines = refused_demands(diagnostics: d)
+          std.process.exit_failure(reason: "rdpr: the production discovery refused; the projection is not measurable")
+        }
+        v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => {
+          let _subject = print_reached_subject(facts: facts)
+          match located_over(
+            declared: facts,
+            roots: closure_roots,
+            mint_stage: "mint",
+            ingest_stage: "source_root_ingest_from_source_refs",
+            locate_stage: "located_roots_from_source_root_ingest"
+          ) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } =>
+              std.process.exit_failure(reason: "rdpr: the closure subject refused to load")
+            v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+              pool_and_fold(roots: closure_roots, facts: facts, items: items)
+          }
+        }
+      }
+  }
+}
+
+// ---------------------------------------------------------------- THE KEYED DOOR, PROBED DIRECTLY
+// Which authority is silent, isolated. The producer's discovery asks the keyed door
+// (v2.lens.module_graph module_declaration_facts_at_live -> v1_compiler.cli_run.keyed_module_lookup)
+// for one module at a time; the discovery leg can only tell that a demand was unanswered, not whether
+// the door, the layout, or the name is at fault. This leg asks the SAME door for named modules and
+// prints what it returns, and prints what the census says the same files declare, so a refusal is
+// attributed to an authority rather than narrated.
+data probe_names: List<String> = [
+  "std.types",
+  "std.optional",
+  "test.fixture.reference_derived_graph.provider",
+  "test.fixture.reference_derived_graph.consumer_both",
+]
+
+// P2 CONTROL for the `unreadable: no_paths` initializer on ImportClosureBfsState. The reviewer asked
+// that the map-backed caller be EXERCISED, not just compiled: this runs the existing caller
+// v2.compiler.effect_demand_floor_join.floor_join_entry_reaches_seam, which builds its own adjacency
+// Map and hands it to the census-fed entry v2.lens.module_graph.dependency_closure_over_adjacency
+// (the thin wrapper over the one walker). Both arms are asserted: a seam on the far rung of
+// a -> b -> c must be reached, and a seam that is not in the graph must not be. A missing
+// `unreadable` field on the state initializer is a compile failure here as much as on the keyed-door
+// caller; a wrong bucket merge in bfs_absorb_neighbor is a wrong answer here.
+fn closure_map_backed_caller() -> std.process.ProcessExit {
+  let adjacency = std.algebra.map_insert(
+    m: std.algebra.map_insert(
+      m: std.algebra.map_insert(m: std.algebra.empty_map(), key: "a", value: ["b"]),
+      key: "b",
+      value: ["c"]
+    ),
+    key: "c",
+    value: ["d"]
+  )
+  let reached_seam = v2.compiler.effect_demand_floor_join.floor_join_entry_reaches_seam(
+    entry_path: "a",
+    adjacency: adjacency,
+    seam_paths: ["c"]
+  )
+  let reached_absent = v2.compiler.effect_demand_floor_join.floor_join_entry_reaches_seam(
+    entry_path: "a",
+    adjacency: adjacency,
+    seam_paths: ["zzz"]
+  )
+  let _rows = std.algebra.fold_list(
+    xs: v2.lens.module_graph.dependency_closure_over_adjacency(entry_path: "a", adjacency: adjacency),
+    empty: true,
+    cons: fn(acc, path) {
+      mark(field: "map_backed_reached", value: path)
+    }
+  )
+  if reached_seam {
+    if reached_absent {
+      let _bad = mark(field: "map_backed_negative_failed", value: "reached a seam that is not in the graph")
+      std.process.exit_failure(reason: "rdpr: the map-backed caller reached a seam that is not in the graph")
+    } else {
+      let _ok = mark(field: "map_backed_expectation", value: "reaches_seam=true reaches_absent=false")
+      let _peak = mark_peak(stage: "map_backed_caller")
+      std.process.ExitSuccess
+    }
+  } else {
+    let _bad = mark(field: "map_backed_positive_failed", value: "did not reach a seam three rungs down")
+    std.process.exit_failure(reason: "rdpr: the map-backed caller did not reach a seam three rungs down")
+  }
+}
+
+fn keyed_probe() -> std.process.ProcessExit {
+  let _root_line = mark(field: "probe_pool_roots", value: "dag")
+  let _door_lines = std.algebra.fold_list(
+    xs: probe_names,
+    empty: true,
+    cons: fn(acc, name) {
+      let facts = v2.lens.module_graph.module_declaration_facts_at_live(pool_roots: governed_dag_roots, module_path: name)
+      let _n = mark(
+        field: concat("door_answered_", name),
+        value: concat(
+          to_string(value: std.algebra.length(xs: facts)),
+          concat(" ", probe_fact_paths(facts: facts))
+        )
+      )
+      true
+    }
+  )
+  let census = v2.lens.module_graph.module_declaration_facts_live(pool_roots: manifest_importer_roots)
+  let _census_line = mark(field: "census_fixture_rows", value: to_string(value: std.algebra.length(xs: census)))
+  let _rows = std.algebra.fold_list(
+    xs: census,
+    empty: true,
+    cons: fn(acc, fact) {
+      mark(field: "census_row", value: concat(fact.path, concat(" -> ", fact.module)))
+    }
+  )
+  let _peak = mark_peak(stage: "keyed_probe")
+  std.process.ExitSuccess
+}
+
+fn probe_fact_paths(facts: List<v2.lens.module_graph.ModuleDeclarationFact>) -> String {
+  std.algebra.fold_list(
+    xs: facts,
+    empty: "",
+    cons: fn(acc, fact) {
+      if acc == "" {
+        fact.path
+      } else {
+        concat(concat(acc, ","), fact.path)
+      }
+    }
+  )
+}
+
+// ============================================================ THE PARSE ROW, ON THE CENSUS-FREE ROUTE
+// WHY THIS EXISTS SEPARATELY FROM parse_manifest. parse_manifest is honest but it is not a parse row on
+// its own: its population is selected through module_declaration_facts_live, so its peak carries the
+// ~4.5 GB census BEFORE the parse begins (peak_bytes_after_declared=4518166528 at head 6a39f92b867), and
+// a term that large swamps whatever the parse itself costs. This leg reaches the SAME twelve files the
+// edge digest is certified over by the keyed door and the discovery walk, then stops at the located
+// roots: read + tokenize + parse + normalize, no pool, no index, no census. It is the closest thing this
+// node has to a parse row, measured against the same population as the door row (668532736), the walk row
+// (1539141632) and the full producer row (3445608448). It is NOT a "parse without the tree": the located
+// roots it stops at HOLD the parsed and normalized trees, so the row prices read+parse+normalize+retain,
+// not parse alone. The falsifiable prediction on this node ("the gap is NOT the parse") is UNDECIDED by
+// it; the attribution among parse, located roots and retained resolution state stays OPEN.
+//
+// THE src/v2/lens POPULATION IS NOT MEASURABLE THIS WAY AND THAT IS A FINDING, NOT A WORKAROUND: a
+// parse-only leg over src/v2/lens refuses inside lowering with cause
+// body_lowering_reason_statement_let_in_tail_position (executed at head 0e799792750, leg parse_lens,
+// refused after 42 minutes over 87 declared modules), so the only parse row available on this node is
+// over a population that lowers. Stated rather than quietly narrowed.
+fn discovery_parse() -> std.process.ProcessExit {
+  let importers = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: manifest_importer_roots),
+    predicate: fn(fact) { in_manifest(path: fact.path) }
+  )
+  let _subject_line = mark(field: "subject", value: concat(manifest_subject_label, ":discovery_parse"))
+  let _importers_line = mark(field: "importers", value: to_string(value: std.algebra.length(xs: importers)))
+  match v2.lens.module_graph.declared_facts_closing_import_modules(importers: importers, pool_roots: governed_dag_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "declared_facts_closing_import_modules")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the discovery refused; the parse row is not measurable")
+    }
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => {
+      let _discovered_line = mark(field: "discovered_modules", value: to_string(value: std.algebra.length(xs: facts)))
+      let _subject = print_reached_subject(facts: facts)
+      match located_over(
+        declared: facts,
+        roots: governed_dag_roots,
+        mint_stage: "mint",
+        ingest_stage: "source_root_ingest_from_source_refs",
+        locate_stage: "located_roots_from_source_root_ingest"
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          std.process.exit_failure(reason: "rdpr: the discovered population refused to load")
+        v2.std.diagnostic.Accepted { value: items, diagnostics: _ } => {
+          let _nodes_line = mark(
+            field: "parse_row_subtree_nodes",
+            value: to_string(value: retained_tree_nodes(items: items))
+          )
+          let _verdict = mark(
+            field: "parse_row",
+            value: "read + parse + normalize over the discovered population; no pool, no index, no census"
+          )
+          let _peak = mark_peak(stage: "parse_row_only")
+          std.process.ExitSuccess
+        }
+      }
+    }
+  }
+}
+
+// ==================================================== THE QUALIFICATION, INVOKED ON THE REAL PRODUCER
+// THE HANDBACK'S OTHER HALF, AND WHY IT IS NOT THE WITNESS. The landed qualification
+// (gunbc.namespace_cut.namespace_reference_derived_residency_qualification) is exercised today by
+// dag/test/claim/namespace_reference_derived_residency_qualification_witness.dag, whose readings are
+// HAND-SUPPLIED declarations. That is the accepted twin and it is not the qualification passing on this
+// producer: v2.lens.reference_derived_residency_reading says plainly that hand-authoring a reading
+// "transcribes an instrument's output ... and produces a row that keeps whatever it was set to after the
+// producer is bounded". So this leg takes the reading from the PRODUCER'S OWN DECLARATIONS -- the live
+// module roots of v2.lens.module_graph and v2.std.symbol_index, filled through the producer's own fill
+// step, the declaration resolved by its qualified name -- derives grain, population and readability from
+// them, and INVOKES qualify_bounded_realization on the result. A pass here moves when the declaration
+// moves, which is the only kind of pass that means anything on this node.
+//
+// BOTH CARRIERS ENTER ONE READING, by the authority's own argument: the pool's syntax population is
+// reachable twice (ReferenceDerivedPool.trees: Map<String, Node> and SymbolIndex.entries:
+// Map<QualifiedName, Node>), so an obligation discharged against either alone measures nothing and a
+// rewrite that MOVES retention from one to the other is refused. LocatedModuleRoot is the third carrier
+// and the only one whose syntax is legitimate: it is the single subject under production, keyed by
+// nothing. Since #17576 the pool carries a FOURTH thing, `context: Outcome<ResolutionContext>`, whose
+// NormalizedTrees are the located population's; a carrier holding them is a whole-population syntax
+// carrier whatever any VmHWM step shows, and moving it off the pool to make the pool qualify is the
+// shuffle the authority forbids -- ProductionLifecycleReading's `constructed` lists every carrier the
+// producer builds, a threaded argument included (stern-ant-257, R1 ruling 2). So the expected verdict at
+// this head is a REFUSAL, and it is published as the verdict rather than engineered away.
+//
+// CONSTRUCTED AND RETAINED ARE THE SAME LIST, deliberately. What the pool builds is what it hands back
+// today: `load_reference_derived_pool` returns the ReferenceDerivedPool it constructed. The two
+// boundaries separate only when the rewrite makes them differ, and when they do differ this leg is
+// edited to report each honestly -- not to report the smaller one twice.
+//
+// THE LEG PRINTS THE VERDICT AND EXITS 0 EITHER WAY; the verdict is the measurement. It fails only when
+// the derivation cannot resolve a carrier's declaration, because a reading minted from absence is the
+// exact defect this authority was written against (review 68724: ignorance must not return the answer
+// that qualifies).
+type QualificationCarrier {
+  module_path: String
+  file_path: String
+  decl_name: String
+}
+
+data qualification_carriers: List<QualificationCarrier> = [
+  QualificationCarrier {
+    module_path: "v2.lens.module_graph",
+    file_path: "src/v2/lens/module_graph.dag",
+    decl_name: "ReferenceDerivedPool"
+  },
+  QualificationCarrier {
+    module_path: "v2.lens.module_graph",
+    file_path: "src/v2/lens/module_graph.dag",
+    decl_name: "LocatedModuleRoot"
+  },
+  QualificationCarrier {
+    module_path: "v2.std.symbol_index",
+    file_path: "src/v2/std/symbol_index.dag",
+    decl_name: "SymbolIndex"
+  }
+]
+
+data qualification_roots: List<String> = ["src/v2"]
+
+data qualification_subject_module: String = "v2.lens.module_graph"
+
+data qualification_subject_decl: String = "load_reference_derived_pool"
+
+type QualificationCollection {
+  readings: List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading>
+  unresolved: List<String>
+}
+
+data empty_qualification_readings: List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading> = []
+
+data empty_qualification_unresolved: List<String> = []
+
+fn grain_text(grain: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierPayloadGrain) -> String {
+  match grain {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.SyntaxNodePerKey => "syntax_node_per_key"
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.IdentityDigestPerKey => "identity_digest_per_key"
+  }
+}
+
+fn population_text(population: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierKeyPopulation) -> String {
+  match population {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.KeyedByWholePoolPopulation => "keyed_by_whole_pool_population"
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.KeyedBySingleSubject => "keyed_by_single_subject"
+  }
+}
+
+fn readability_text(readability: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierReadability) -> String {
+  match readability {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeRecognized => "recognized"
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeUnrecognized { spelling: spelling } =>
+      concat("unrecognized:", v2.std.node.symbol_lexeme(sym: spelling))
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierMemberNotABinder { member: member } =>
+      concat("member_not_a_binder:", v2.std.node.symbol_lexeme(sym: member))
+  }
+}
+
+fn qualification_failure_text(failure: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ResidencyBoundFailure) -> String {
+  match failure {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.WholeCorpusSyntaxAtConstructionPeak { carrier: carrier } =>
+      concat("whole_corpus_syntax_at_construction_peak:", std.decl_ref.declaration_ref_display_key(ref: carrier))
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.WholeCorpusSyntaxRetainedAtReturn { carrier: carrier } =>
+      concat("whole_corpus_syntax_retained_at_return:", std.decl_ref.declaration_ref_display_key(ref: carrier))
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierReadingUndecidable { carrier: carrier, spelling: spelling } =>
+      concat(
+        concat("carrier_reading_undecidable:", std.decl_ref.declaration_ref_display_key(ref: carrier)),
+        concat(":", v2.std.node.symbol_lexeme(sym: spelling))
+      )
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierMemberUnreadable { carrier: carrier, member: member } =>
+      concat(
+        concat("carrier_member_unreadable:", std.decl_ref.declaration_ref_display_key(ref: carrier)),
+        concat(":", v2.std.node.symbol_lexeme(sym: member))
+      )
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.LifecycleReadingAbsent => "lifecycle_reading_absent"
+  }
+}
+
+fn qualification_reading_of_item(
+  carrier: QualificationCarrier,
+  item: v2.lens.module_graph.LocatedModuleRoot,
+  acc: QualificationCollection
+) -> QualificationCollection {
+  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: item.root) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      QualificationCollection {
+        readings: acc.readings,
+        unresolved: std.algebra.list_snoc_item(
+          xs: acc.unresolved,
+          item: concat(carrier.file_path, concat("#", carrier.decl_name))
+        )
+      }
+    v2.std.diagnostic.Accepted { value: mqn, diagnostics: _ } =>
+      match v2.std.symbol_index.symbol_index_lookup(
+        index: v2.compiler.symbol_index_fill.symbol_index_fill_module_root(
+          index: v2.std.symbol_index.empty_symbol_index(),
+          root: item.root,
+          record_declarations: item.record_declarations,
+          resource_declarations: item.resource_declarations
+        ),
+        qualified_path: v2.std.qualified_name.qualified_name_snoc(
+          qn: mqn,
+          segment: v2.std.node.symbol_intern_lexeme(lexeme: carrier.decl_name)
+        )
+      ) {
+        std.optional.Absent =>
+          QualificationCollection {
+            readings: acc.readings,
+            unresolved: std.algebra.list_snoc_item(
+              xs: acc.unresolved,
+              item: concat(carrier.file_path, concat("#", carrier.decl_name))
+            )
+          }
+        std.optional.Present { value: node } =>
+          QualificationCollection {
+            readings: std.algebra.list_snoc_item(
+              xs: acc.readings,
+              item: v2.lens.reference_derived_residency_reading.carrier_reading_from_type_decl(
+                carrier: std.decl_ref.decl_ref(module_path: carrier.module_path, decl_name: carrier.decl_name),
+                decl: node
+              )
+            ),
+            unresolved: acc.unresolved
+          }
+      }
+  }
+}
+
+fn qualification_invocation() -> std.process.ProcessExit {
+  let _subject_line = mark(field: "subject", value: concat(qualification_subject_module, concat("::", qualification_subject_decl)))
+  match seeded_facts_at(roots: qualification_roots, modules: ["v2.lens.module_graph", "v2.std.symbol_index"]) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.process.exit_failure(reason: "rdpr: a carrier module was not answered by the keyed door")
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      match located_over(
+        declared: facts,
+        roots: qualification_roots,
+        mint_stage: "qualification_mint",
+        ingest_stage: "qualification_ingest",
+        locate_stage: "qualification_locate"
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          std.process.exit_failure(reason: "rdpr: the carrier modules refused to load")
+        v2.std.diagnostic.Accepted { value: items, diagnostics: _ } => {
+          let collected = std.algebra.fold_list(
+            xs: qualification_carriers,
+            empty: QualificationCollection {
+              readings: empty_qualification_readings,
+              unresolved: empty_qualification_unresolved
+            },
+            cons: fn(acc, carrier) {
+              let matches = filter(
+                xs: items,
+                predicate: fn(item) { item.path == carrier.file_path }
+              )
+              if std.algebra.length(xs: matches) == 0 {
+                QualificationCollection {
+                  readings: acc.readings,
+                  unresolved: std.algebra.list_snoc_item(
+                    xs: acc.unresolved,
+                    item: concat(carrier.file_path, concat("#", carrier.decl_name))
+                  )
+                }
+              } else {
+                std.algebra.fold_list(
+                  xs: matches,
+                  empty: acc,
+                  cons: fn(inner, item) { qualification_reading_of_item(carrier: carrier, item: item, acc: inner) }
+                )
+              }
+            }
+          )
+          let _absent_lines = std.algebra.list_map(
+            xs: collected.unresolved,
+            f: fn(name) { mark(field: "qual_carrier_unresolved", value: name) }
+          )
+          if std.algebra.length(xs: collected.unresolved) > 0 {
+            std.process.exit_failure(reason: "rdpr: the derivation could not resolve a carrier declaration; no reading is minted from absence")
+          } else {
+            let _reading_lines = std.algebra.list_map(
+              xs: collected.readings,
+              f: fn(r) {
+                mark(
+                  field: "qual_carrier",
+                  value: concat(
+                    concat(std.decl_ref.declaration_ref_display_key(ref: r.carrier), " grain="),
+                    concat(
+                      grain_text(grain: r.grain),
+                      concat(" population=", concat(population_text(population: r.population), concat(" readability=", readability_text(readability: r.readability))))
+                    )
+                  )
+                )
+              }
+            )
+            let _peak = mark_peak(stage: "qualification_readings_derived")
+            match gunbc.namespace_cut.namespace_reference_derived_residency_qualification.qualify_bounded_realization(
+              reading: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProductionLifecycleReading {
+                subject: std.decl_ref.decl_ref(module_path: qualification_subject_module, decl_name: qualification_subject_decl),
+                constructed: collected.readings,
+                retained_at_return: collected.readings
+              }
+            ) {
+              gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationQualified { subject: _ } => {
+                let _verdict = mark(field: "qualification_verdict", value: "qualified")
+                let _how = mark(field: "qualification_by", value: "invocation on the producer's own declarations")
+                std.process.ExitSuccess
+              }
+              gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationRefused { subject: _, failure: failure } => {
+                let _verdict = mark(field: "qualification_verdict", value: "refused")
+                let _cause = mark(field: "qualification_failure", value: qualification_failure_text(failure: failure))
+                let _how = mark(field: "qualification_by", value: "invocation on the producer's own declarations")
+                std.process.ExitSuccess
+              }
+            }
+          }
+        }
+      }
+    }
+}
+
+// ================================================ THE SCOPED-READING CONTROL (review stern-ant-257 on #17561, item 1)
+// WHAT IT HOLDS FIXED. One dotted chain, `test.fixture.rdpr_scope.wellformed_helper.marker_field` (and its
+// unreadable sibling `gunbc.guarantee_stall.roster.row_field`), written in two subjects that differ ONLY in
+// whether an enclosing binder owns the head: `projection_subject` takes a PARAMETER named `test` and
+// projects off it, `unbound_subject` references the same chain with nothing binding `test`. The layout is
+// the fixed third side: the helper module exists, is absent, or is one of the census's five phantom rows
+// (answered by name, refused on load). Discovery is run PRODUCTION-SIDE over each seed alone, and the
+// subject list it returns is the reading.
+//
+// WHY THE PAIRING, AND WHAT A SINGLE ARM COULD NOT SAY. A leg that only asserted "the projection demanded
+// nothing" is satisfied by a discovery that demands nothing at all, which is the failure mode this node is
+// exposed to (an absence read as a pass). So every refusal-shaped arm is printed beside an arm that must
+// reach the same module, and the unreadable-shaped arms are printed as a refusal/twin pair: the projection
+// over the phantom module stays silent and green, the unbound reference to the SAME phantom module must
+// refuse by name.
+//
+// THE DEFECT THIS KEEPS FIXED, named: an earlier revision of v2.lens.module_graph reference_site_module_demands
+// ran the UNSCOPED collector and probed every spelling through the keyed door, so `projection_subject`'s
+// chain -- a field off its own argument -- demanded the helper file. The scoped reading of
+// v2.compiler.module_acquisition is what excludes it; these arms are the execution of that claim, not a
+// paraphrase of it.
+fn scoped_member_present(facts: List<v2.lens.module_graph.ModuleDeclarationFact>, name: String) -> Bool {
+  std.algebra.fold_list(
+    xs: facts,
+    empty: false,
+    cons: fn(acc, fact) { acc || (fact.module == name) }
+  )
+}
+
+fn scoped_member_rows(facts: List<v2.lens.module_graph.ModuleDeclarationFact>) -> Bool {
+  std.algebra.fold_list(
+    xs: facts,
+    empty: true,
+    cons: fn(acc, fact) { mark(field: "scoped_member", value: concat(fact.module, concat(" @ ", fact.path))) }
+  )
+}
+
+fn scoped_arm(
+  seed_module: String,
+  forbidden: String,
+  required: List<String>,
+  expect_refused: Bool,
+  refuse_name: String
+) -> std.process.ProcessExit {
+  let _subject_line = mark(field: "scoped_subject", value: seed_module)
+  match seeded_facts_at(roots: closure_roots, modules: [seed_module]) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.process.exit_failure(reason: "rdpr: the scoped arm's seed was not answered by the keyed door")
+    v2.std.diagnostic.Accepted { value: seeds, diagnostics: _ } =>
+      match v2.lens.module_graph.declared_facts_closing_import_modules(importers: seeds, pool_roots: closure_roots) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "scoped_outcome", value: "refused")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          let _demand_lines = refused_demands(diagnostics: d)
+          if !expect_refused {
+            std.process.exit_failure(reason: "rdpr: a projection arm refused; a projection must demand nothing, not refuse")
+          } else
+            if !scoped_refusal_names(diagnostics: d, name: refuse_name) {
+              let _bad = mark(field: "scoped_verdict", value: concat("refused, but not by the demanded module's name: ", refuse_name))
+              std.process.exit_failure(reason: "rdpr: the unreadable demand refused without naming what it could not load")
+            } else {
+              let _ok = mark(field: "scoped_verdict", value: concat("refused by name: ", refuse_name))
+              let _peak = mark_peak(stage: "scoped_arm")
+              std.process.ExitSuccess
+            }
+        }
+        v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => {
+          let _rows = scoped_member_rows(facts: facts)
+          let _reached_line = mark(field: "scoped_reached", value: to_string(value: std.algebra.length(xs: facts)))
+          if expect_refused {
+            std.process.exit_failure(reason: "rdpr: the unbound twin was silently accepted; the demand went missing")
+          } else if scoped_member_present(facts: facts, name: forbidden) {
+            let _bad = mark(field: "scoped_verdict", value: concat("DEMAND LEAKED: the discovery reached ", forbidden))
+            std.process.exit_failure(reason: "rdpr: a projection off a local demanded a module")
+          } else
+            if std.algebra.fold_list(
+              xs: required,
+              empty: true,
+              cons: fn(acc, name) { acc && scoped_member_present(facts: facts, name: name) }
+            ) {
+              let _ok = mark(field: "scoped_verdict", value: "as predicted")
+              let _peak = mark_peak(stage: "scoped_arm")
+              std.process.ExitSuccess
+            } else {
+              let _bad = mark(field: "scoped_verdict", value: "a required member is absent")
+              std.process.exit_failure(reason: "rdpr: the discovery did not reach a module it must demand")
+            }
+        }
+      }
+  }
+}
+
+// THE REFUSAL MUST NAME THE MODULE IT COULD NOT LOAD. Any refusal at all would make a leg green if this
+// only looked at the Outcome's shape; the demand that went unanswered or unreadable has to be identifiable
+// from the printed rows, which is what `refused_demand=` rows carry (the diagnostic's locus, dotted).
+fn scoped_refusal_names(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics, name: String) -> Bool {
+  let first = gunbc.instruments.reference_derived_projection_support.diagnostic_demand(d: diagnostics.head)
+  std.algebra.fold_list(
+    xs: diagnostics.tail,
+    empty: first == name,
+    cons: fn(acc, d) {
+      acc || gunbc.instruments.reference_derived_projection_support.diagnostic_demand(d: d) == name
+    }
+  )
+}
+
+// THE PROJECTION, PRESENT: the helper module is on disk and well-formed, and the chain from the parameter
+// reaches it. Nothing is demanded, so the closure is the seed alone.
+fn scoped_projection_present() -> std.process.ProcessExit {
+  scoped_arm(
+    seed_module: "test.fixture.rdpr_scope.projection_subject",
+    forbidden: "test.fixture.rdpr_scope.wellformed_helper",
+    required: ["test.fixture.rdpr_scope.projection_subject"],
+    expect_refused: false,
+    refuse_name: "" 
+  )
+}
+
+// THE ACCEPTED TWIN OF THE ABOVE: identical chain, head unbound, so it IS a module reference and MUST be
+// reached. Without this arm the one above proves nothing.
+fn scoped_reference_present() -> std.process.ProcessExit {
+  scoped_arm(
+    seed_module: "test.fixture.rdpr_scope.unbound_subject",
+    forbidden: "this_module_is_never_written",
+    required: [
+      "test.fixture.rdpr_scope.unbound_subject",
+      "test.fixture.rdpr_scope.wellformed_helper"
+    ],
+    expect_refused: false,
+    refuse_name: "" 
+  )
+}
+
+// THE PROJECTION OVER A CHAIN NOTHING HOLDS: nothing demanded, and importantly nothing refused -- a
+// projection is not a demand, so a module that does not exist must not turn into a refusal either.
+fn scoped_projection_absent() -> std.process.ProcessExit {
+  scoped_arm(
+    seed_module: "test.fixture.rdpr_scope.projection_absent_subject",
+    forbidden: "test.fixture.rdpr_scope.absent_helper",
+    required: ["test.fixture.rdpr_scope.projection_absent_subject"],
+    expect_refused: false,
+    refuse_name: "" 
+  )
+}
+
+// THE PROJECTION OVER A CHAIN THE LAYOUT ANSWERS BUT CANNOT LOAD (a census phantom row). Silent and green:
+// the projection never reaches the door, so the unloadable module is neither demanded nor refused.
+fn scoped_projection_unreadable() -> std.process.ProcessExit {
+  scoped_arm(
+    seed_module: "test.fixture.rdpr_scope.projection_unreadable_subject",
+    forbidden: "gunbc.guarantee_stall.roster",
+    required: ["test.fixture.rdpr_scope.projection_unreadable_subject"],
+    expect_refused: false,
+    refuse_name: "" 
+  )
+}
+
+// THE TWIN THAT MAKES THE ARM ABOVE MEAN SOMETHING, AND THE MANAGER'S SECOND CONTROL (msg_292a30e4: "a named
+// refusal when that provider genuinely cannot be loaded"). Same chain as scoped_projection_unreadable, head
+// UNBOUND, so it is a real qualified reference: the keyed door answers the census row for
+// gunbc.guarantee_stall.roster, whose file does not exist. BEFORE the readability gate in
+// closure_step_for_module_minted this arm was executed and printed accepted -- scoped_reached=2 with a
+// scoped_member=gunbc.guarantee_stall.roster row and no refusal at all (head ea4c3e035f7, rc=1, reason
+// "the unbound twin was silently accepted"); the discovery had taken a name for a module. AFTER the gate the
+// same arm must refuse, and the refusal must NAME the demand: an unreadable demand is not a reached module.
+// Its accepted twin is scoped_projection_unreadable -- same chain, bound head, nothing demanded, silent.
+fn scoped_unbound_unreadable() -> std.process.ProcessExit {
+  scoped_arm(
+    seed_module: "test.fixture.rdpr_scope.unbound_unreadable_subject",
+    forbidden: "this_module_is_never_written",
+    required: [],
+    expect_refused: true,
+    refuse_name: "gunbc.guarantee_stall.roster"
+  )
+}
+
+// ========================================== THE RESOLUTION CONTEXT, MEASURED (R1/R2 BEFORE ROW)
+// WHY THIS LEG EXISTS. The manager's ruling on the shared carrier (stern-ant-257, msg_d448683a) is that
+// the ONE resolution context is retained for the fold and that the next residency target is precisely
+// what IT holds: validate_module_roots' `seen` (Map<QualifiedName, NormalizedTree>), the resolution
+// SymbolIndex, and the modifier channel -- "a resolver-context change, and it's theirs; measure it first".
+// The producer's own carriers (index, trees) were measured above; the context is a THIRD carrier. Since
+// the stacked fold swap landed (#17576, main 2b96a6ce723) production BUILDS one -- reference_derived_
+// resolution_context, retained on ReferenceDerivedPool.context -- so this leg prices the SAME
+// construction independently: v2.compiler.name_resolve.resolution_context over the located population's
+// NormalizedTree FreeMonoid, with the empty SourceRootIndex, Empty active_roots and the default policy,
+// which is exactly what reference_derived_resolution_context passes. It prints a per-field census of what
+// the context retains beside the VmHWM step that added it.
+//
+// THIS IS A COLD CONTEXT. No prewarm, no prior resolve, and closure_declarations printed absent: the
+// leg builds the context and reads it, it never resolves anything through it. A warm context built by a
+// real resolve pass is a different row and has not been measured here.
+//
+// WHAT A CHECKPOINT STEP DOES AND DOES NOT SAY. observed_peak_resident_bytes is monotone, so a step
+// between two consecutive checkpoints in ONE process is the peak the process had REACHED by then -- it is
+// NOT an upper bound on what that step retained. The locate step both parses AND retains the trees the
+// context then holds, so a zero VmHWM step at context_built cannot separate a transient parse cost from
+// retained syntax, and it certainly cannot show the context is free. The steps here are: mint -> ingest
+// -> located_with_trees (read, parse, normalize AND retain the trees) -> context_built (the resolver's
+// own retention, over trees that are already resident). The per-field counts are what carry any
+// attribution claim: `ctx_index_entries` is the prediction's candidate, `ctx_roots`/`ctx_by_name` is the
+// syntax candidate. THE PREDICTION IS UNDECIDED by this leg. What the executed row licenses is: on the
+// twelve-module population, process VmHWM rose by 927,744,000 bytes during reading, locating, parsing,
+// normalizing and retaining the resulting trees; constructing the cold resolution context over those
+// trees did not exceed the existing peak. That identifies a stage to investigate next, and does not
+// separate transient parse costs from retained syntax or decide the parse-versus-retention prediction.
+//
+// IT IS A MEASUREMENT PROBE, NOT A SECOND PRODUCTION ROUTE. Production's composition stays
+// module_declaration_facts_live -> source_refs_from_declared -> source_root_ingest_from_source_refs ->
+// located_roots_from_source_root_ingest. This leg reaches one level below the last step, into
+// v2.compiler.program_assembly::located_module_roots_from_source_root_ingest, because the
+// LocatedModuleRoot projection there carries the NormalizedTree only as an Optional (it is Present on the
+// production route, Absent on the parse-only arm) and the context needs the tree itself. Reading the tree
+// at its birthplace is how the context is priced without going through the fold.
+fn context_probe() -> std.process.ProcessExit {
+  let importers = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: manifest_importer_roots),
+    predicate: fn(fact) { in_manifest(path: fact.path) }
+  )
+  let _subject_line = mark(field: "subject", value: concat(manifest_subject_label, ":context_probe"))
+  let _importers_line = mark(field: "importers", value: to_string(value: std.algebra.length(xs: importers)))
+  match v2.lens.module_graph.declared_facts_closing_import_modules(importers: importers, pool_roots: governed_dag_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "declared_facts_closing_import_modules")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the discovery refused; the context row is not measurable")
+    }
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => {
+      let _discovered_line = mark(field: "discovered_modules", value: to_string(value: std.algebra.length(xs: facts)))
+      let _subject = print_reached_subject(facts: facts)
+      match v2.lens.module_graph.source_refs_from_declared(declared: facts, pool_roots: governed_dag_roots) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: "context_mint", diagnostics: d)
+        v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } => {
+          let _refs_line = mark(field: "source_refs_observed", value: to_string(value: std.algebra.length(xs: refs)))
+          let _mint_peak = mark_peak(stage: "context_mint")
+          match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: "context_ingest", diagnostics: d)
+            v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } => {
+              let _ingest_peak = mark_peak(stage: "context_ingest")
+              match v2.compiler.program_assembly.located_module_roots_from_source_root_ingest(
+                ingest: ingest,
+                lm: v2.extdeps.languages.dag.dag_language_model()
+              ) {
+                v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: "context_locate", diagnostics: d)
+                v2.std.diagnostic.Accepted { value: located, diagnostics: _ } => {
+                  let _located_line = mark(
+                    field: "located_with_trees",
+                    value: to_string(value: std.algebra.length(xs: located))
+                  )
+                  let _located_nodes_line = mark(
+                    field: "located_with_trees_subtree_nodes",
+                    value: to_string(value: located_tree_nodes(located: located))
+                  )
+                  let _located_peak = mark_peak(stage: "located_with_trees")
+                  let trees = std.algebra.fold_list(
+                    xs: located,
+                    empty: [],
+                    cons: fn(acc, item) {
+                      std.algebra.list_snoc_item(xs: acc, item: item.tree)
+                    }
+                  )
+                  match v2.compiler.name_resolve.resolution_context(
+                    lm: v2.extdeps.languages.dag.dag_language_model(),
+                    roots: trees,
+                    index: v2.std.cross_tree.resolution.source_root_index_empty(),
+                    active_roots: [],
+                    policy: v2.std.resolution_policy.default_name_resolution_policy()
+                  ) {
+                    v2.std.diagnostic.Rejected { diagnostics: d } => {
+                      let _stage_line = mark(field: "refused_stage", value: "resolution_context")
+                      let _cause_line = mark(
+                        field: "refused_cause",
+                        value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)
+                      )
+                      std.process.exit_failure(reason: "rdpr: the resolution context refused; the row is not measurable")
+                    }
+                    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+                      let _lines = mark_context(ctx: ctx)
+                      let _peak = mark_peak(stage: "context_built")
+                      let _verdict = mark(
+                        field: "context_row",
+                        value: "one ResolutionContext over the located population; fields counted, VmHWM stepped"
+                      )
+                      std.process.ExitSuccess
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn located_tree_nodes(located: List<v2.compiler.program_assembly.LocatedNormalizedTree>) -> Int {
+  std.algebra.fold_list(
+    xs: located,
+    empty: 0,
+    cons: fn(acc, item) { acc + std.algebra.length(xs: v2.std.node.node_subtree_nodes(root: item.tree.root)) }
+  )
+}
+
+// EVERY RETAINED FIELD OF THE CONTEXT, COUNTED. Key counts and node counts are printed separately on
+// purpose: a key count says how many things are held, not how big they are, and the two carriers the
+// prediction names (SymbolIndex.entries and the located trees) are Maps whose keys are tiny and whose
+// values are whole syntax trees.
+fn mark_context(ctx: v2.compiler.name_resolve.ResolutionContext) -> Bool {
+  let _roots_line = mark(field: "ctx_roots", value: to_string(value: std.algebra.length(xs: ctx.roots.roots)))
+  let _roots_nodes_line = mark(
+    field: "ctx_roots_subtree_nodes",
+    value: to_string(value: ctx_tree_nodes(trees: ctx.roots.roots))
+  )
+  let _by_name_line = mark(field: "ctx_by_name", value: to_string(value: count_keys(m: ctx.roots.by_name)))
+  let _test_line = mark(
+    field: "ctx_test_code_marked",
+    value: to_string(value: count_keys(m: ctx.roots.test_code.marked_paths))
+  )
+  let _entries_line = mark(field: "ctx_index_entries", value: to_string(value: count_keys(m: ctx.symbol_index.entries)))
+  let _bare_line = mark(field: "ctx_index_global_bare", value: to_string(value: count_keys(m: ctx.symbol_index.global_bare)))
+  let _decl_line = mark(
+    field: "ctx_index_bound_declarings",
+    value: to_string(value: count_keys(m: ctx.symbol_index.bound_declarings))
+  )
+  let _payload_line = mark(
+    field: "ctx_index_declared_payloads",
+    value: to_string(value: count_keys(m: ctx.symbol_index.declared_payloads))
+  )
+  let _params_line = mark(
+    field: "ctx_index_declared_type_params",
+    value: to_string(value: count_keys(m: ctx.symbol_index.declared_type_params))
+  )
+  let _ns_line = mark(field: "ctx_namespaces", value: to_string(value: count_keys(m: ctx.namespaces)))
+  let _ns_built_line = mark(field: "ctx_namespaces_built", value: to_string(value: ctx.namespaces_built))
+  let _src_index_line = mark(field: "ctx_source_root_index", value: to_string(value: count_keys(m: ctx.index.by_module)))
+  let _closure_line = mark(
+    field: "ctx_closure_declarations",
+    value: match ctx.closure_declarations {
+      std.optional.Absent => "absent"
+      std.optional.Present { value: _ } => "present_built_on_first_demand"
+    }
+  )
+  let _modifier_line = mark(
+    field: "ctx_modifier_modules",
+    value: match ctx.type_declaration_modifiers {
+      v2.compiler.body_lowering_fold.TypeDeclarationModifiersCaptured { by_module: by_module } =>
+        to_string(value: count_keys(m: by_module))
+    }
+  )
+  true
+}
+
+fn ctx_tree_nodes(trees: List<v2.compiler.normalized_tree.NormalizedTree>) -> Int {
+  std.algebra.fold_list(
+    xs: trees,
+    empty: 0,
+    cons: fn(acc, tree) { acc + std.algebra.length(xs: v2.std.node.node_subtree_nodes(root: tree.root)) }
+  )
+}
+
+// ==================================================== THE LAYOUT CHECK, RUN LOCALLY
+// WHY A LEG AND NOT A CLAIM OF "IT IS THE CONVENTION". This branch adds six fixtures under
+// dag/test/fixture/rdpr_scope/, and the CI layout gate refuses a governed .dag whose namespace holds no
+// row: `dag:test/fixture/rdpr_scope/*.dag: namespace test.fixture.rdpr_scope has no declared row`. Fixture
+// directories ARE declared one entry each in dag/gunbc/layout_namespace_row/gunbc_tree.dag
+// (test.fixture.reference_derived_graph, test.fixture.machine_intake, ...), so the fix is that list, in
+// sorted position -- not a new kind of row, and not moving the fixtures out of the governed tree to dodge
+// the gate.
+// WHAT THIS LEG IS AND IS NOT. It is the WHOLE-TREE verb, v2.cli.population_verbs.check_layout over both
+// governed roots -- the same call the native CI job makes, kept here so the whole-population verdict has a
+// home next to the bounded one. It is NOT the leg whose before/after pair is on record: its walk over
+// ~11k files is interpreter-quadratic and a 15-minute run did not finish, so at this head it is PARSED,
+// NOT EXECUTED, and the native CI job is its certification. The executed RED/GREEN pair is
+// layout_fixtures below, which runs the ONE production clause that produced the refusal
+// (headers_position_refusals) over the six fixture headers.
+fn layout_probe() -> std.process.ProcessExit {
+  match v2.cli.source_root_bindings.source_root_bindings(roots: ["dag", "src/v2"]) {
+    v2.cli.source_root_bindings.SourceRootsBound { bindings: bindings } => {
+      let report = v2.cli.population_verbs.check_layout(bindings: bindings)
+      let _held_line = mark(field: "layout_held", value: to_string(value: report.held))
+      let _detail_line = mark(field: "layout_detail", value: report.detail)
+      let _text_line = mark(field: "layout_text", value: report.text)
+      if report.held {
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: "rdpr: the layout check refuses; the fixtures have no namespace row")
+      }
+    }
+    v2.cli.source_root_bindings.SourceRootsUnrecognized { argument: argument } => {
+      let _bad = mark(field: "layout_root", value: concat("unrecognized: ", argument))
+      std.process.exit_failure(reason: "rdpr: a governed root argument was not recognized")
+    }
+    v2.cli.source_root_bindings.SourceRootsDuplicated { argument: argument } => {
+      let _bad = mark(field: "layout_root", value: concat("duplicated: ", argument))
+      std.process.exit_failure(reason: "rdpr: a governed root was bound twice")
+    }
+  }
+}
+// THE LAYOUT CLAUSE THE CI check-layout GATE RUNS, over exactly the six rdpr_scope fixture headers.
+// The whole-tree verb (layout_probe above, the CI job itself) is interpreter-quadratic over ~11k files
+// and belongs to the native lane; the clause that produced the CI refusal is header_position_refusals
+// -- an occupied namespace with no declared row. This leg reads the six headers through PRODUCTION (the
+// same repository_tree_of_root_argument association, the same acquisition probe and header reader) and
+// asks the same production question, so the before/after of adding the row is EXECUTED here rather than
+// read off CI's log. It deliberately does NOT call layout_check: that also runs namespace_row_refusals,
+// which demands every declared row be occupied by SOME header -- a whole-population question a bounded
+// population cannot answer honestly. The whole-population certification is layout_probe and the CI job.
+data layout_fixture_names: List<String> = [
+  "wellformed_helper.dag",
+  "projection_subject.dag",
+  "unbound_subject.dag",
+  "projection_absent_subject.dag",
+  "projection_unreadable_subject.dag",
+  "unbound_unreadable_subject.dag"
+]
+
+type LayoutFixtureAcc {
+  headers: List<v2.compiler.source_authority.LayoutFileHeader>
+  missing: List<String>
+}
+
+fn layout_fixture_header(
+  reader: v2.compiler.module_header.ModuleHeaderReader,
+  tree: v2.std.cross_tree.import_model.SourceRootRef,
+  name: String
+) -> Optional<v2.compiler.source_authority.LayoutFileHeader> {
+  let file = v2.compiler.source_authority.ModuleFileRef {
+    tree: tree,
+    relative_path: concat("test/fixture/rdpr_scope/", name)
+  }
+  match v2.compiler.module_acquisition.acquisition_probe(host_directory: "dag", file: file) {
+    v2.compiler.source_authority.ModuleFilePresent { file: probed, content: content } =>
+      std.optional.Present {
+        value: v2.compiler.source_authority.LayoutFileHeader {
+          file: probed,
+          declared: v2.compiler.module_header.module_header_read(
+            reader: reader,
+            file: v2.compiler.source_authority.module_file_key(file: file),
+            content: content
+          )
+        }
+      }
+    v2.compiler.source_authority.ModuleFileAbsent { file: _ } => std.optional.Absent
+    v2.compiler.source_authority.ModuleFileRefused { file: _, cause: _ } => std.optional.Absent
+  }
+}
+
+fn layout_fixtures() -> std.process.ProcessExit {
+  match v2.cli.repository_layout.repository_tree_of_root_argument(argument: "dag") {
+    std.optional.Absent => {
+      let _bad = mark(field: "layout_tree", value: "dag was not a governed tree")
+      std.process.exit_failure(reason: "rdpr: the dag root association itself is refused; nothing here can be certified")
+    }
+    std.optional.Present { value: tree } =>
+      match v2.compiler.module_acquisition.acquisition_env(
+        layout: v2.cli.repository_layout.repository_storage_layout(),
+        bindings: [v2.compiler.module_acquisition.SourceRootBinding { tree: tree, host_directory: "dag" }]
+      ) {
+        v2.compiler.module_acquisition.AcquisitionEnvUnprepared { diagnostics: _ } => {
+          let _bad = mark(field: "layout_env", value: "the dag grammar did not prepare")
+          std.process.exit_failure(reason: "rdpr: no module header could be read")
+        }
+        v2.compiler.module_acquisition.AcquisitionEnvReady { env: env } => {
+          let reader = v2.compiler.module_acquisition.acquisition_header_reader(env: env)
+          let acc = std.algebra.fold_list(
+            xs: layout_fixture_names,
+            empty: LayoutFixtureAcc { headers: [], missing: [] },
+            cons: fn(step, name) {
+              match layout_fixture_header(reader: reader, tree: tree, name: name) {
+                std.optional.Present { value: header } =>
+                  LayoutFixtureAcc {
+                    headers: std.algebra.list_snoc_item(xs: step.headers, item: header),
+                    missing: step.missing
+                  }
+                std.optional.Absent =>
+                  LayoutFixtureAcc {
+                    headers: step.headers,
+                    missing: std.algebra.list_snoc_item(xs: step.missing, item: name)
+                  }
+              }
+            }
+          )
+          let refusals = v2.compiler.source_authority.headers_position_refusals(
+            layout: v2.cli.repository_layout.repository_storage_layout(),
+            namespaces: v2.compiler.source_authority.text_set_of(names: gunbc.source_layout_namespaces.layout_namespaces()),
+            headers: acc.headers
+          )
+          let _count = mark(field: "layout_headers_read", value: to_string(value: std.algebra.length(xs: acc.headers)))
+          let _missing = mark(field: "layout_headers_missing", value: join(acc.missing, ","))
+          let _text = mark(
+            field: "layout_position_refusals",
+            value: v2.compiler.source_authority.layout_verdict_text(
+              verdict: v2.compiler.source_authority.LayoutRefused { refusals: refusals }
+            )
+          )
+          if std.algebra.length(xs: acc.headers) != std.algebra.length(xs: layout_fixture_names) {
+            let _bad = mark(field: "layout_fixtures_verdict", value: "refused: a fixture header could not be observed")
+            std.process.exit_failure(reason: "rdpr: a fixture header could not be observed")
+          } else {
+            if std.algebra.is_empty(xs: refusals) {
+              let _ok = mark(field: "layout_fixtures_verdict", value: "holds: every fixture namespace is a declared row")
+              std.process.ExitSuccess
+            } else {
+              let _bad = mark(field: "layout_fixtures_verdict", value: "refused: a fixture namespace has no declared row")
+              std.process.exit_failure(reason: "rdpr: a fixture namespace has no declared layout row")
+            }
+          }
+        }
+      }
+    }
+}
