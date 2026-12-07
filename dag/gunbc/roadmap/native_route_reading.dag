@@ -149,16 +149,23 @@ data host_envelope: MemoryEnvelope = MemoryEnvelope {
   swap_peak: SwapPeakMeasured { bytes: 0 },
 }
 
-// ROW 27'S ENVELOPE, same cgroup and same swap permission, DIFFERENT peak claim -- and the difference is in
-// what was measured, not in what was found. The r27 instrument (tools/r27-fire-wrapper.sh, sha256
-// 91d23e04da8240d6...) sampled memory.swap.current at the two endpoints of the pair, both reading 0; it never
-// sampled a maximum, and host-visible swap rose across the window without being attributable to this run. A
-// typed 0 here would state a peak the run did not observe, so the peak is Unmeasured with its reason.
+// THE ENVELOPE FOR ROWS WHOSE INSTRUMENT SAMPLED ENDPOINTS ONLY -- the same cgroup and the same swap permission
+// as host_envelope, DIFFERENT peak claim, and the difference is in what was measured, not in what was found. The
+// r27 and r28 instruments (tools/r27-fire-wrapper.sh sha256 91d23e04da8240d6..., tools/r28-fire-wrapper.sh
+// sha256 96063de134904ad4...) read memory.swap.current at the two endpoints of the pair, both reading 0; neither
+// sampled a maximum. A typed 0 here would state a peak the run did not observe, so the peak is Unmeasured.
+// THIS REASON IS DELIBERATELY WINDOW-NEUTRAL, because the value is SHARED: what a shared value may assert is
+// what is true of every row that points at it. The per-run numbers -- endpoint readings, the peak, and the
+// host-wide swap growth that is neither attributed to the run nor ruled out -- belong to each row's own
+// envelope_source field, where they can differ without anyone having to edit a shared value -- and the rows do
+// differ, which is exactly why such figures cannot live here. A shared value carrying one row's numbers would
+// make the other row assert the wrong window, which is the defect this note exists to prevent rather than merely
+// to describe.
 data host_envelope_swap_peak_unmeasured: MemoryEnvelope = MemoryEnvelope {
   memory_max_bytes: 25769803776,
   swap_permitted: true,
   swap_peak: SwapPeakUnmeasured {
-    reason: "no sampled maximum exists for this run: the fire wrapper read memory.swap.current at the two endpoints of the pair only (both 0), so the peak was never sampled. Host-visible swap usage rose from 35504 KiB to 8388504 KiB inside the window; it is neither attributed to this run nor ruled out." as NonEmptyStr,
+    reason: "no sampled maximum exists for this run: the fire wrapper read memory.swap.current at the two endpoints of the pair only, so the peak was never sampled. Endpoint zeros are not a peak. Host-wide swap usage changed across the fire window; it is neither attributed to this run nor ruled out. This reason carries no numbers on purpose -- a value shared by several rows may assert only what holds for all of them, and each row's own endpoint readings and host-wide swap figures are carried by that row's envelope_source." as NonEmptyStr,
   },
 }
 
