@@ -1734,7 +1734,8 @@ fn scoped_arm(
   seed_module: String,
   forbidden: String,
   required: List<String>,
-  expect_refused: Bool
+  expect_refused: Bool,
+  refuse_name: String
 ) -> std.process.ProcessExit {
   let _subject_line = mark(field: "scoped_subject", value: seed_module)
   match seeded_facts_at(roots: closure_roots, modules: [seed_module]) {
@@ -1746,11 +1747,17 @@ fn scoped_arm(
           let _stage_line = mark(field: "scoped_outcome", value: "refused")
           let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
           let _demand_lines = refused_demands(diagnostics: d)
-          if expect_refused {
-            std.process.ExitSuccess
-          } else {
+          if !expect_refused {
             std.process.exit_failure(reason: "rdpr: a projection arm refused; a projection must demand nothing, not refuse")
-          }
+          } else
+            if !scoped_refusal_names(diagnostics: d, name: refuse_name) {
+              let _bad = mark(field: "scoped_verdict", value: concat("refused, but not by the demanded module's name: ", refuse_name))
+              std.process.exit_failure(reason: "rdpr: the unreadable demand refused without naming what it could not load")
+            } else {
+              let _ok = mark(field: "scoped_verdict", value: concat("refused by name: ", refuse_name))
+              let _peak = mark_peak(stage: "scoped_arm")
+              std.process.ExitSuccess
+            }
         }
         v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => {
           let _rows = scoped_member_rows(facts: facts)
@@ -1778,6 +1785,20 @@ fn scoped_arm(
   }
 }
 
+// THE REFUSAL MUST NAME THE MODULE IT COULD NOT LOAD. Any refusal at all would make a leg green if this
+// only looked at the Outcome's shape; the demand that went unanswered or unreadable has to be identifiable
+// from the printed rows, which is what `refused_demand=` rows carry (the diagnostic's locus, dotted).
+fn scoped_refusal_names(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics, name: String) -> Bool {
+  let first = gunbc.instruments.reference_derived_projection_support.diagnostic_demand(d: diagnostics.head)
+  std.algebra.fold_list(
+    xs: diagnostics.tail,
+    empty: first == name,
+    cons: fn(acc, d) {
+      acc || gunbc.instruments.reference_derived_projection_support.diagnostic_demand(d: d) == name
+    }
+  )
+}
+
 // THE PROJECTION, PRESENT: the helper module is on disk and well-formed, and the chain from the parameter
 // reaches it. Nothing is demanded, so the closure is the seed alone.
 fn scoped_projection_present() -> std.process.ProcessExit {
@@ -1785,7 +1806,8 @@ fn scoped_projection_present() -> std.process.ProcessExit {
     seed_module: "test.fixture.rdpr_scope.projection_subject",
     forbidden: "test.fixture.rdpr_scope.wellformed_helper",
     required: ["test.fixture.rdpr_scope.projection_subject"],
-    expect_refused: false
+    expect_refused: false,
+    refuse_name: "" 
   )
 }
 
@@ -1799,7 +1821,8 @@ fn scoped_reference_present() -> std.process.ProcessExit {
       "test.fixture.rdpr_scope.unbound_subject",
       "test.fixture.rdpr_scope.wellformed_helper"
     ],
-    expect_refused: false
+    expect_refused: false,
+    refuse_name: "" 
   )
 }
 
@@ -1810,7 +1833,8 @@ fn scoped_projection_absent() -> std.process.ProcessExit {
     seed_module: "test.fixture.rdpr_scope.projection_absent_subject",
     forbidden: "test.fixture.rdpr_scope.absent_helper",
     required: ["test.fixture.rdpr_scope.projection_absent_subject"],
-    expect_refused: false
+    expect_refused: false,
+    refuse_name: "" 
   )
 }
 
@@ -1821,19 +1845,27 @@ fn scoped_projection_unreadable() -> std.process.ProcessExit {
     seed_module: "test.fixture.rdpr_scope.projection_unreadable_subject",
     forbidden: "gunbc.guarantee_stall.roster",
     required: ["test.fixture.rdpr_scope.projection_unreadable_subject"],
-    expect_refused: false
+    expect_refused: false,
+    refuse_name: "" 
   )
 }
 
-// THE TWIN THAT MAKES THE ARM ABOVE MEAN SOMETHING: the same phantom chain with the head unbound must go to
-// the door, get an answer, fail to load it and REFUSE BY NAME. rc=1 by design; the printed refused_demand
-// row is the verdict.
+// THE TWIN THAT MAKES THE ARM ABOVE MEAN SOMETHING, AND THE MANAGER'S SECOND CONTROL (msg_292a30e4: "a named
+// refusal when that provider genuinely cannot be loaded"). Same chain as scoped_projection_unreadable, head
+// UNBOUND, so it is a real qualified reference: the keyed door answers the census row for
+// gunbc.guarantee_stall.roster, whose file does not exist. BEFORE the readability gate in
+// closure_step_for_module_minted this arm was executed and printed accepted -- scoped_reached=2 with a
+// scoped_member=gunbc.guarantee_stall.roster row and no refusal at all (head ea4c3e035f7, rc=1, reason
+// "the unbound twin was silently accepted"); the discovery had taken a name for a module. AFTER the gate the
+// same arm must refuse, and the refusal must NAME the demand: an unreadable demand is not a reached module.
+// Its accepted twin is scoped_projection_unreadable -- same chain, bound head, nothing demanded, silent.
 fn scoped_unbound_unreadable() -> std.process.ProcessExit {
   scoped_arm(
     seed_module: "test.fixture.rdpr_scope.unbound_unreadable_subject",
     forbidden: "this_module_is_never_written",
     required: [],
-    expect_refused: true
+    expect_refused: true,
+    refuse_name: "gunbc.guarantee_stall.roster"
   )
 }
 

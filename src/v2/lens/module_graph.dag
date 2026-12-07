@@ -1062,6 +1062,34 @@ fn located_import_demands_minted(
 // later REFUSES a deeper module, that name enters the subject by the same rule it entered here: from
 // what resolution demanded, enumerated, never by following a root's import syntax (ruling
 // stern-ant-257 msg_bfde18fe).
+// IS A DEMANDED MODULE ACTUALLY READABLE? Minting a SourceRef is not that: a ref is a path plus a source
+// root, and the census carries rows whose files do not exist (five over the governed tree --
+// dag/gunbc/instruments/reference_derived_pool_residency.dag, leg read_check, prints census_phantom_rows=5,
+// and read_check_placeholder prints the same rows as SourceRefFilesystemReadRefused). So the closure asks
+// the read authority the very question the ingest will ask later: ONE filesystem observation per ref, then
+// only the Accepted arm counts as loadable. No tokenizing, no parse, no normalize happens here -- the
+// frontier rule still means a reached provider's body is never read as syntax. A hash mismatch counts as
+// unreadable too: a row whose bytes disagree with its own digest is not evidence to build an edge on, and
+// the producer must not silently project over a source its own read authority distrusts.
+fn demanded_refs_are_readable(refs: List<SourceRef>) -> Bool {
+  fold_list(
+    xs: refs,
+    empty: true,
+    cons: fn(acc, ref) {
+      acc && demanded_ref_is_readable(ref: ref)
+    }
+  )
+}
+
+fn demanded_ref_is_readable(ref: SourceRef) -> Bool {
+  match v2.compiler.source_authority_read.source_ref_read_result_to_outcome(
+    result: v2.compiler.source_authority_read.dag_source_read_result_from_ref(ref: ref)
+  ) {
+    Accepted { value: _, diagnostics: _ } => true
+    Rejected { diagnostics: _ } => false
+  }
+}
+
 fn closure_step_for_module_minted(
   module_name: String,
   importer_names: FreeMonoid<String>,
@@ -1077,10 +1105,37 @@ fn closure_step_for_module_minted(
     }
   } else {
     if !contains(xs: importer_names, item: module_name, eq: string_eq) {
-      ClosureStep {
-        reached: no_module_names,
-        unresolved: no_module_names,
-        unreadable: no_module_names
+      // REACHED BY DEMAND, AND NOT AN IMPORTER: the frontier rule says we do not follow this module's own
+      // imports, so its body is never tokenized, parsed or normalized here. It is NOT true that nothing is
+      // checked. A row the keyed door answers is a NAME, and a name can be backed by nothing: the census
+      // carries five rows whose files do not exist (dag/gunbc/instruments/reference_derived_pool_residency
+      // .dag, leg read_check, prints census_phantom_rows=5 over the governed census). Accepting such a row
+      // as reached is the silent half of the edge-loss defect -- the producer would report an edge to a
+      // provider nothing can load, and the acceptance check that reads only unreadable roots would see
+      // nothing wrong. So mint and locate the row before accepting it: that reads its bytes for their
+      // digest and stops there. No source ref means the demand is unreadable, and an unreadable demand
+      // refuses by name (closure_load_refused_diagnostic) instead of being reached.
+      match source_refs_from_declared_minted(declared: facts, pool_roots: pool_roots, mint: mint) {
+        Accepted { value: refs, diagnostics: _ } =>
+          if is_empty(xs: refs) || !demanded_refs_are_readable(refs: refs) {
+            ClosureStep {
+              reached: no_module_names,
+              unresolved: no_module_names,
+              unreadable: list_snoc_item(xs: no_module_names, item: module_name)
+            }
+          } else {
+            ClosureStep {
+              reached: no_module_names,
+              unresolved: no_module_names,
+              unreadable: no_module_names
+            }
+          }
+        Rejected { diagnostics: _ } =>
+          ClosureStep {
+            reached: no_module_names,
+            unresolved: no_module_names,
+            unreadable: list_snoc_item(xs: no_module_names, item: module_name)
+          }
       }
     } else {
       match located_import_demands_minted(facts: facts, pool_roots: pool_roots, mint: mint) {
