@@ -20,16 +20,7 @@ import gunbc.host.verified_binary_install {
 }
 import std.disposition { Disposition, RealizationDispatch, Scaffold }
 import gunbc.host.sccache_verified_install { sccache_verified_install_script_dissolution_trigger }
-import gunbc.dissolution_observation {
-  DissolutionCensusAnswered,
-  DissolutionCensusRefused,
-  dissolution_census_verdict_for,
-  frontier_stale_subject_refs,
-  frontier_undecided_subject_refs,
-}
-import v2.std.decl_index { decl_facts }
-import v2.lens.module_graph { module_declaration_facts_live }
-import std.roster_frontier { FrontierRow, frontier_rows_well_formed, frontier_row_decl, fold_frontier_expiry, frontier_expiry_clean }
+import std.roster_frontier { FrontierRow, frontier_row_decl, fold_frontier_expiry, frontier_expiry_clean }
 
 fn planted_bound_ref() -> DeclarationRef {
   decl_ref(module_path: "test.claim.dissolution_census_mechanism_witness", decl_name: "planted_bound_target")
@@ -203,24 +194,6 @@ test fn the_shell_renderers_on_carrier_marker_binds_the_trigger_subject() -> Boo
   }
 }
 
-// THE LIVE DISCRIMINATOR, AND IT IS DELIBERATELY NOT A COUNT.
-//
-// Once `present_decls` is real, the two trigger arms read the population in OPPOSITE
-// directions, so a wrong or partial population mass-fires one of them while
-// mass-silencing the other — and any assertion phrased as a total is satisfied by both
-// mistakes. The pair below is phrased at identity grain instead: one subject KNOWN to be
-// present and one KNOWN to be absent, asserted in opposite directions IN THE SAME RUN
-// against the same resolver answer. A population that lost the tree fails the first; a
-// population that fabricated it fails the second.
-//
-// The pool is the purpose-built fixture rather than a production directory: the subject
-// under test is the RESOLVER's behaviour, and scanning production to establish it prices
-// the mechanism at that directory's breadth — the cost-shape defect gunbc.design_argument::how_to_work names.
-// Measured rather than assumed: pointed at `dag/std` this row was BUDGET-REFUSED at
-// 5510ms against the floor's 5000ms deadline and went undecided, which is a worse
-// outcome than a failure because nothing then claims it is broken.
-data live_discriminator_pool_roots: List<String> = ["dag/test/fixture/dissolution_live_discriminator"]
-
 fn live_discriminator_rows() -> List<FrontierRow> {
   [
     frontier_row_decl(
@@ -244,20 +217,6 @@ fn live_discriminator_rows() -> List<FrontierRow> {
       ),
     ),
   ]
-}
-
-test fn opposite_trigger_directions_agree_on_one_live_population() -> Bool {
-  match dissolution_census_verdict_for(
-    rows: live_discriminator_rows(),
-    facts: decl_facts(pool_roots: live_discriminator_pool_roots),
-    modules: module_declaration_facts_live(pool_roots: live_discriminator_pool_roots),
-  ) {
-    DissolutionCensusRefused { undecided: _ } => false
-    DissolutionCensusAnswered { report: r } =>
-      r.pending_count == 2
-        && r.fired_still_present_count == 0
-        && r.unbound_count == 0
-  }
 }
 
 fn w_unbound_dissolution_empty_literal_red() -> Bool {
@@ -284,38 +243,4 @@ test fn unbound_dissolution_empty_literal_refuses() -> Bool {
 
 test fn unbound_dissolution_nonempty_literal_accepts() -> Bool {
   w_unbound_dissolution_nonempty_literal_green()
-}
-
-// A DeclSubject naming a declaration the tree does not hold passes frontier_row_well_formed (non-empty
-// strings only); the subject resolution is what refuses it, located by the ref. The control is the
-// present subject beside it, resolved by the same call over the same live population.
-test fn a_frontier_subject_naming_an_absent_declaration_is_stale_and_a_present_one_is_not() -> Bool {
-  let present = decl_ref(module_path: "test.fixture.dissolution_live_discriminator.subject", decl_name: "present_subject_declaration")
-  let absent = decl_ref(module_path: "test.fixture.dissolution_live_discriminator.subject", decl_name: "no_such_declaration")
-  let rows = [
-    frontier_row_decl(ref: present, reason: "subject known present", dissolution: unbound_dissolution(description: "planted: never fires")),
-    frontier_row_decl(ref: absent, reason: "subject known absent", dissolution: unbound_dissolution(description: "planted: never fires")),
-  ]
-  let stale = frontier_stale_subject_refs(
-    rows: rows,
-    facts: decl_facts(pool_roots: live_discriminator_pool_roots),
-    modules: module_declaration_facts_live(pool_roots: live_discriminator_pool_roots),
-  )
-  frontier_rows_well_formed(rows: rows)
-    && length(xs: stale) == 1
-    && all(stale, r => r.decl_name as String == "no_such_declaration")
-}
-
-// A subject the resolver cannot decide (its module is known but the declaration index covers none of its
-// declarations: OutsideIndex) is neither stale nor present, and must not pass silently. The same row over
-// the covering index is decided, so the refusal is the undecidability and not the row.
-test fn a_frontier_subject_the_index_cannot_decide_is_reported_undecided_and_not_passed() -> Bool {
-  let subject = decl_ref(module_path: "test.fixture.dissolution_live_discriminator.subject", decl_name: "present_subject_declaration")
-  let rows = [frontier_row_decl(ref: subject, reason: "subject outside the index", dissolution: unbound_dissolution(description: "planted: never fires"))]
-  let modules = module_declaration_facts_live(pool_roots: live_discriminator_pool_roots)
-  let undecided = frontier_undecided_subject_refs(rows: rows, facts: [], modules: modules)
-  let decided = frontier_undecided_subject_refs(rows: rows, facts: decl_facts(pool_roots: live_discriminator_pool_roots), modules: modules)
-  length(xs: undecided) == 1
-    && length(xs: frontier_stale_subject_refs(rows: rows, facts: [], modules: modules)) == 0
-    && length(xs: decided) == 0
 }

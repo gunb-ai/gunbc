@@ -14,7 +14,6 @@ module test.claim.tailscale_fleet_auth_key_witness
 // fails the compile the moment an arm lacks a row) is the load-bearing pair.
 
 import std.logic { Bool }
-import v2.std.diagnostic { outcome_accepted_value }
 import std.algebra { string_contains }
 import std.measure { second, second_count, seconds_per_day }
 import std.types { NonEmptyStr }
@@ -99,17 +98,7 @@ import gunbc.tailscale_join_converge {
   tailscale_join_up_command,
   tailscale_join_up_timeout,
 }
-import gunbc.fleet.tailscale_join_step { gunbc_ci_tailscale_join_invoke, gunbc_ci_tailscale_join_target }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
-import v2.std.decl_ref_resolution_host {
-  DeclarationRefAmbiguous,
-  DeclarationRefDeclarationAbsent,
-  DeclarationRefFieldAbsent,
-  DeclarationRefModuleAbsent,
-  DeclarationRefResolved,
-  resolve_declaration_ref_live,
-}
 import product.host_identity { HostIdentity, host_identity_eq }
 import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
 
@@ -626,31 +615,6 @@ test fn w_wet_entry_outcome_receipts_tell_the_truth() -> Bool {
         && !string_contains(s: refused, pattern: "tskey-")
         && !tailscale_join_run_settled(outcome: refused_outcome)
     }
-  }
-}
-
-// ONE INHABITANCE CLAIM ON THE REAL ROUTE: the step's target -- the exact identity the
-// fleet-converge workflow dispatches -- RESOLVES LIVE against the source pool to the wet entry that
-// exists in gunbc.tailscale_join_converge, and the invoke script carries it. Not "a string exists":
-// the resolver answers about a real declaration (the same machinery that fail-closes unresolved
-// decl_refs in the exec-command ledger).
-test fn w_wet_entry_target_resolves_to_the_real_wet_function() -> Bool {
-  let target_resolution = resolve_declaration_ref_live(
-    ref: gunbc_ci_tailscale_join_target.declaration,
-    pool_roots: witness_layer_roots,
-  )
-  match outcome_accepted_value(gunbc_ci_tailscale_join_invoke()) {
-    Absent => false
-    Present { value: s } =>
-      match target_resolution {
-      DeclarationRefResolved { declaration_identity: id } =>
-        id.qualified_name == "gunbc.tailscale_join_converge.tailscale_join_converge_ci_wet"
-      DeclarationRefModuleAbsent { reference: _ } => false
-      DeclarationRefDeclarationAbsent { reference: _ } => false
-      DeclarationRefFieldAbsent { reference: _ } => false
-      DeclarationRefAmbiguous { reference: _, candidates: _ } => false
-    }
-    && string_contains(s: s, pattern: "tailscale_join_converge_ci_wet")
   }
 }
 

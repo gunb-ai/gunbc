@@ -3,7 +3,7 @@ module gunbc.v1.v1_complexity_decl_classification
 import std.types { String, NonEmptyStr, Bool, List }
 import std.nat { Nat }
 import std.algebra { length }
-import v2.std.decl_index { DeclFact, decl_facts }
+import v2.std.decl_index { DeclFact }
 import gunbc.v1.v1_complexity_capability_census {
   ComplexityCapabilityId,
   V1ComplexityInventoryRow,
@@ -22,25 +22,8 @@ import gunbc.v1.v1_complexity_decl_classification_types {
 // authority alignment with the C0(b1) inventory carriers, and that every semantic capability has at
 // least one authority declaration.
 
-data v1_complexity_source_rel_path: String = "src/v1/complexity.dag"
-
 fn string_eq(a: String, b: String) -> Bool {
   a == b
-}
-
-fn decl_fact_is_v1_complexity(fact: DeclFact) -> Bool {
-  fact.rel_path == v1_complexity_source_rel_path
-}
-
-fn v1_complexity_decl_population(pool_roots: List<String>) -> List<DeclFact> {
-  filter(
-    xs: decl_facts(pool_roots: pool_roots),
-    predicate: f => decl_fact_is_v1_complexity(f)
-  )
-}
-
-fn v1_complexity_decl_population_count(pool_roots: List<String>) -> Nat {
-  length(xs: v1_complexity_decl_population(pool_roots: pool_roots))
 }
 
 fn roster_contains_decl_name(roster: List<V1ComplexityDeclClassification>, name: String) -> Bool {

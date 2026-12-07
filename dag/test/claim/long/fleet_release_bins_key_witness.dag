@@ -406,7 +406,23 @@ data part_lab_source_moved_on: Outcome<String> = e(statements: [
   cmd(ws: [fx(t: "git"), fx(t: "-C"), in_t(path: "/ws"), fx(t: "-c"), fx(t: "user.email=fixture@example.invalid"), fx(t: "-c"), fx(t: "user.name=fixture"), fx(t: "commit"), fx(t: "-qm"), fx(t: "moved on")]),
 ])
 data part_lab_manifest_removed: Outcome<String> = e(statements: [cmd(ws: [fx(t: "rm"), in_t(path: join(["/pack/", release_bins_manifest_name], ""))])])
-data mutation_missing_member: Outcome<String> = e(statements: repack(edit: [], names: filter(xs: packed_members(), predicate: n => n != "claim_batch")))
+// THE MISSING-MEMBER RED DROPS A MEMBER DERIVED FROM THE ROSTER ITSELF, never a spelled name. The old
+// filter dropped the literal "claim_batch", which is not a pack member, so the repacked archive still
+// equalled the roster, the listing-vs-roster cmp passed, and PackListingNotRoster never fired -- the red
+// could not discriminate (a vacuous RED). packed_members() IS the product roster (gunbc.fleet.fleet_release_bins_key
+// release_bins_executables = concat(roster, emitted)), so dropping its first element always removes a real
+// member. The sibling guard release_bins_lab_missing_member_drops_a_real_roster_member asserts the derived
+// name IS a roster member (its removal strictly shrinks the roster), so an empty or stale choice fails
+// loudly there instead of passing as the silent no-op that "claim_batch" was.
+fn missing_member_dropped_name() -> String? { packed_members().first() }
+
+data mutation_missing_member: Outcome<String> = e(statements: repack(
+  edit: [],
+  names: match missing_member_dropped_name() {
+    Present { value: dropped } => filter(xs: packed_members(), predicate: m => m != dropped)
+    Absent => packed_members(),
+  },
+))
 
 fn lab_after(mutation: Outcome<String>, before_consumer: List<Outcome<String>>) -> List<Outcome<String>> {
   concat([part_produced_store, mutation, part_lab_prep_files], concat(before_consumer, [part_lab_consumer]))
@@ -433,6 +449,18 @@ test fn release_bins_RED_lab_other_source_tree_refuses() -> Bool {
 
 test fn release_bins_RED_lab_missing_member_refuses() -> Bool {
   refused_as(script: script_RED_lab_missing_member_refuses, refusal: "PackListingNotRoster")
+}
+
+// THE GUARD THAT KEEPS THE MISSING-MEMBER RED HONEST: the name the mutation drops must be a REAL roster
+// member. It derives the dropped name from packed_members().first() (never spelled), so it cannot go
+// stale the way the literal "claim_batch" did. If the roster were empty, or the derived name were not in
+// the roster, removing it would not strictly shrink the roster and this claim goes red loudly -- the line
+// stop the vacuous red never produced.
+test fn release_bins_lab_missing_member_drops_a_real_roster_member() -> Bool {
+  match missing_member_dropped_name() {
+    Present { value: dropped } => filter(xs: packed_members(), predicate: m => m != dropped).length() < packed_members().length()
+    Absent => false
+  }
 }
 
 test fn release_bins_RED_lab_other_product_kind_refuses() -> Bool {

@@ -1,6 +1,6 @@
 module gunbc.systemd_unit_names
 
-import std.types { String, Int, NonEmptyStr, List }
+import std.types { String, NonEmptyStr }
 import extdeps.systemd { SystemdUnitNameAdmission, SystemdUnitNameStemEmpty, SystemdUnitNameDisallowedCharacter, SystemdUnitNameOverlong, systemd_service_unit_name }
 
 // ONE HOME FOR THE NAMES GUNBC GIVES ITS OWN TRANSIENT UNITS. Every route that launches work mints a unit
@@ -95,15 +95,6 @@ data compute_unit_prefix: String = "gunbc-compute-"
 
 fn compute_unit_stem(identity_hex: String) -> String {
   join([compute_unit_prefix, identity_hex], "")
-}
-
-// THE WORK UNITS A RESTART OF THE SERVING ACCOUNT'S USER MANAGER WOULD END. Every compute seat runs as a
-// transient --user service of that manager (gunbc.compute.work_provider_local compute_run_unit ->
-// systemd_run_user_wait_command), so a manager restart kills it. The host-setup converge restarts the manager
-// only when no unit matching one of these prefixes is live. A new kind of work unit that runs under the same
-// manager adds its prefix here, or the restart gate cannot see it.
-fn serving_manager_work_unit_prefixes() -> List<String> {
-  [compute_unit_prefix]
 }
 
 fn compute_unit_name(identity_hex: String) -> NonEmptyStr {

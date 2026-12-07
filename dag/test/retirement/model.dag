@@ -41,11 +41,9 @@ fn retained_legacy_rust_test_modules() -> List<RetainedLegacyRustTestModule> {
   [
     retained_class_b_trim_specimen,
     retained_namespace_unique_on_chain_policy,
-    retained_decl_facts_dimensionless_projection,
     retained_none_undetermined_carrier_refuse,
     retained_field_of_fractions_single_declaration,
     retained_field_of_fractions_construction,
-    retained_whole_tree_wiring_enum,
     retained_helpers,
     retained_ambiguous_prefix_infix_newline,
     retained_declaration_named_in_module_reexport,
@@ -69,12 +67,6 @@ data retained_namespace_unique_on_chain_policy: RetainedLegacyRustTestModule = R
   source_file: "namespace_unique_on_chain_policy_test.rs",
   purpose: "Toggles the host thread-local NameResolutionPolicy gate between ImportScoped and NamespaceOnlyY, then compiles homonym fixtures and asserts the strict policy refuses with AmbiguousReference where the default resolves. A substrate program has no handle to flip the seed interpreter's resolution policy, so the discriminating comparison cannot be authored in .dag at all." as NonEmptyStr,
   dissolution: UnboundDissolution { description: "The namespace-only resolution lane makes NamespaceOnlyY the sole policy, at which point the two-policy comparison has no second arm and this row is deleted." as NonEmptyStr },
-}
-
-data retained_decl_facts_dimensionless_projection: RetainedLegacyRustTestModule = RetainedLegacyRustTestModule {
-  source_file: "decl_facts_dimensionless_projection_test.rs",
-  purpose: "Asserts initializer-projection marshalling is invariant under SOURCE-FILE ORDER by reversing the SourceFile vector before compile. The witness-layer decl_facts path uses one resolved graph, so reversing the input vector is a host-Rust seam; reaching it from .dag would require minting a second compile entry whose only purpose is to permute its own inputs." as NonEmptyStr,
-  dissolution: UnboundDissolution { description: "A compile entry accepts a declared source-order permutation as a parameter, at which point order invariance becomes an ordinary two-run floor witness." as NonEmptyStr },
 }
 
 // RE-OBSERVED 2026-08-11, and the reason is REWRITTEN rather than inherited.
@@ -110,12 +102,6 @@ data retained_field_of_fractions_construction: RetainedLegacyRustTestModule = Re
   source_file: "field_of_fractions_construction_test.rs",
   purpose: "Guards the eval_record_lit construction-side NON-collapse for FieldOfFractions { num, denom }: a plain-record construction with native Int fields must stay a boxed Record carrying both fields untouched. The assertion pattern-matches the host interpreter's internal Value enum, and that representation-strategy distinction has no observable surface from within the substrate — both representations compute the same values." as NonEmptyStr,
   dissolution: UnboundDissolution { description: "The interpreter exposes a typed representation receipt distinguishing boxed record from collapsed scalar, at which point the representation claim becomes substrate-observable." as NonEmptyStr },
-}
-
-data retained_whole_tree_wiring_enum: RetainedLegacyRustTestModule = RetainedLegacyRustTestModule {
-  source_file: "whole_tree_wiring_enum_test.rs",
-  purpose: "Green-by-execution anchor for the gunbc#5364 whole-tree wiring-liveness enumeration widening: cli_run::whole_tree_resolved_ctx resolves every .dag module under the given source roots in one pass, so decl-facts enumeration sees fn-arrow decls across the WHOLE tree rather than one per-entry closure. The claim is about the seed's whole-tree resolve entry, which the substrate reaches only per-entry." as NonEmptyStr,
-  dissolution: UnboundDissolution { description: "The substrate gains a whole-tree resolve entry whose enumeration the floor can observe directly, at which point the anchor migrates." as NonEmptyStr },
 }
 
 // RESTORE ATTEMPTED AND WITHDRAWN 2026-08-11 (review 51132), BY MEASUREMENT.

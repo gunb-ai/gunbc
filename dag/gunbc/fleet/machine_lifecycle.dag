@@ -38,8 +38,8 @@ module gunbc.fleet.machine_lifecycle
 // be is a hand step -- no arm of TransitionProducer expresses one. Citations are read back through
 // std.annotation_reference's own segment tests, which is a SHAPE test and says so: it keeps a paraphrase out
 // of a field that names a declaration, and it does not decide whether that declaration exists. Existence is a
-// corpus question, claimed once per population against the declaration index by the witness
-// (test.claim.fleet.machine_lifecycle_witness.every_real_route_citation_is_a_declaration_the_corpus_declares).
+// corpus question; the witness that claimed it against the host declaration index was deleted 2026-12-04 with
+// that index, and nothing checks it until the compiler resolves a cited declaration.
 //
 // WHO TAKES THIS UP, named rather than implied. This module is the model P13 owes; the changes that RUN its
 // routes are the steps listed in `machine_lifecycle_consumer_steps` and claimed there one by one: P11.x
@@ -543,11 +543,9 @@ fn plan_landing_is_shaped(landing: PlanLanding) -> Bool {
 }
 
 // A leg NAMES a producer of one of the three kinds. Read the name exactly: this is a shape gate, not a
-// resolution. A `RealProducer`'s module path and declaration name are checked for SHAPE here, and whether the
-// declaration exists is claimed once for the whole population by the witness against the declaration index --
-// test.claim.fleet.machine_lifecycle_witness.every_real_route_citation_is_a_declaration_the_corpus_declares,
-// which reads the index once for all 23 citation keys and requires the row count to match. Doing it here
-// instead would cost a whole-corpus index read per evaluated leg. So `route_is_modeled` means "every leg is
+// resolution. A `RealProducer`'s module path and declaration name are checked for SHAPE here; whether the
+// declaration exists is unchecked since the population witness over the host declaration index was deleted
+// (2026-12-04). Doing it here would cost a whole-corpus index read per evaluated leg. So `route_is_modeled` means "every leg is
 // owned by somebody who is named", not "every name was found"; the two together are what make a route stand
 // up, and neither is described as more than it decides.
 fn leg_names_a_producer(leg: TransitionLeg) -> Bool {

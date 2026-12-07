@@ -43,8 +43,7 @@ import gunbc.fleet.fleet_converge_workflow {
   fleet_converge_executor_subject_split_gate_step,
   fleet_converge_mode_mutation_domain,
   fleet_converge_modes_naming_a_subject,
-  fleet_converge_remote_build_serving_converge_step,
-  fleet_converge_remote_build_serving_observe_step,
+  fleet_converge_host_memory_observe_step,
   fleet_converge_runner_host_file_observe_step,
   fleet_converge_subject_host_input_name,
   fleet_converge_job_work_steps,
@@ -80,6 +79,11 @@ import extdeps.github.actions { Step, RunStep, UsesStep }
 // the retirement of butch's serving units rides too (dispatch host=srv1 subject_host=srv14). The only new
 // fact in the workflow is that the one gate step is told WHICH MODE was dispatched, because the refusals are
 // per-mode rules and not one rule for every mode that ever names a subject.
+//
+// LATER EDIT, 2026-12-06: the remote-build serving converge/observe pair these claims were first written over left
+// with the old route (gunbc.design_ruling remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06).
+// The install rule did not: host_memory_observe carries it, names its machine through the same subject env and is
+// grouped on the same host-mutation field, so the claims below read it where they read the pair.
 
 // (1) THE GATE COVERS EXACTLY THE ROSTER -- no mode outside it is gated, no mode inside it is not. This is
 // the drift control between the disjunction in the `if:` and the list the entries and the env come from: a
@@ -91,8 +95,7 @@ test fn the_split_gate_covers_exactly_the_subject_roster() -> Bool {
   let outside = filter(map(fleet_converge_workflow_modes, m => fleet_converge_workflow_mode_wire(mode: m)), w => !any(roster, r => r == w))
   all(roster, w => string_contains(s: cond, pattern: concat("'", w, "'")))
     && !any(outside, w => string_contains(s: cond, pattern: concat("'", w, "'")))
-    && any(roster, w => w == "remote_build_serving_converge")
-    && any(roster, w => w == "remote_build_serving_observe")
+    && any(roster, w => w == "host_memory_observe")
 }
 
 // (2) A MODE THAT NAMES NO SUBJECT IS NOT GATED AND IS NOT HANDED ONE. `runner_host_file_observe` reads the
@@ -126,7 +129,7 @@ test fn the_gate_step_binds_the_rule_and_the_script_tests_the_rule_not_the_mode(
           && string_contains(s: s, pattern: "!=")
           // The script no longer names ANY mode: the mode names disappeared with the hand-typed list, so
           // there is nothing here for a rename to miss (review 96951).
-          && !string_contains(s: s, pattern: "remote_build_serving_converge")
+          && !string_contains(s: s, pattern: "host_memory_observe")
           && string_contains(s: s, pattern: fleet_converge_split_missing_subject_marker)
           && string_contains(s: s, pattern: fleet_converge_split_missing_executor_marker)
           && string_contains(s: s, pattern: fleet_converge_split_refusal_marker)
@@ -143,9 +146,8 @@ test fn the_gate_step_binds_the_rule_and_the_script_tests_the_rule_not_the_mode(
 // entry reads to decide whether the served machine may be the executor's own: srv4 run 44822470270 is what
 // happens when the role split travels and the rule does not.
 test fn the_serving_steps_carry_the_subject_and_keep_the_executor_separate() -> Bool {
-  let observe = fleet_converge_remote_build_serving_observe_step()
-  let converge = fleet_converge_remote_build_serving_converge_step()
-  all([observe, converge], s =>
+  let observe = fleet_converge_host_memory_observe_step()
+  all([observe], s =>
     env_keys_of(step: s) == [fleet_converge_expected_host_env_name, fleet_converge_subject_host_env_name, fleet_converge_subject_rule_env_name]
       && env_text_of(step: s, key: fleet_converge_subject_host_env_name) == concat("${{ github.event.inputs.", fleet_converge_subject_host_input_name, " }}")
       && env_text_of(step: s, key: fleet_converge_expected_host_env_name) == "${{ github.event.inputs.host }}"
@@ -163,9 +165,8 @@ test fn the_serving_steps_carry_the_subject_and_keep_the_executor_separate() -> 
 // -- which is exactly what these two modes were before this change, and exactly the hole the srv1-executes /
 // butch-subject dispatch falls through.
 test fn the_serving_pair_is_grouped_on_the_machine_it_mutates() -> Bool {
-  let observe = fleet_converge_arm_domain_clause(mode: mode_named(name: "remote_build_serving_observe"))
-  let converge = fleet_converge_arm_domain_clause(mode: mode_named(name: "remote_build_serving_converge"))
-  all([observe, converge], clause =>
+  let observe = fleet_converge_arm_domain_clause(mode: mode_named(name: "host_memory_observe"))
+  all([observe], clause =>
     string_contains(s: clause, pattern: "github.event.inputs.subject_host")
       && string_contains(s: clause, pattern: "gunbc-host-mutation-")
   )
@@ -236,14 +237,10 @@ test fn the_drain_rule_still_refuses_a_host_acting_on_itself() -> Bool {
 // the drain rule to these modes would leave a host with no second lane impossible to converge, and srv1 --
 // which serves remote builds and is its own executor -- unconvergeable forever.
 test fn the_install_rule_admits_the_pair_the_drain_rule_refuses() -> Bool {
-  match fleet_converge_mode_facts(mode: mode_named(name: "remote_build_serving_converge")).subject_rule {
+  match fleet_converge_mode_facts(mode: mode_named(name: "host_memory_observe")).subject_rule {
     SubjectMayBeTheExecutorsOwnMachine => true
     _ => false
   }
-    && match fleet_converge_mode_facts(mode: mode_named(name: "remote_build_serving_observe")).subject_rule {
-      SubjectMayBeTheExecutorsOwnMachine => true
-      _ => false
-    }
     && match fleet_converge_install_subject_decision(rule: SubjectMayBeTheExecutorsOwnMachine, executor_runner_name: "actions-runner@srv14-01", named_subject: "srv14", own_host: "srv1") {
       InstallSubjectOnNamedSubject { executor_runner_name: e, subject_host: s } => e == "actions-runner@srv14-01" && s == "srv14"
       _ => false
@@ -315,26 +312,24 @@ test fn a_serving_subject_that_resolves_to_no_endpoint_refuses() -> Bool {
 }
 
 // (11) THE RULE LIST AND THE ROSTER NAME THE SAME PAIR, in one wire spelling, and the roster is exactly the
-// three act modes plus the two serving modes. If the install-rule list grew past the roster, a mode would be
+// three act modes plus host_memory_observe. If the install-rule list grew past the roster, a mode would be
 // handed the lenient rule by the script and the strict one by nothing -- or vice versa -- and the two halves
 // of the same gate would disagree.
 test fn the_roster_splits_into_the_two_rule_halves() -> Bool {
   let roster = map(fleet_converge_modes_naming_a_subject(), m => fleet_converge_workflow_mode_wire(mode: m))
   let drain_half = filter(roster, w => drain_rule_admits_its_own_mode(mode: w))
   let install_half = filter(roster, w => install_rule_admits_its_own_mode(mode: w))
-  // host_memory_observe joined the install half (2026-11-23, option (a) peer-executor read): it names its
-  // machine through the same subject env and carries SubjectMayBeTheExecutorsOwnMachine, the very rule the
-  // serving observe/converge carry -- the executor dials the subject over ssh and the subject may be the
-  // executor's own machine or another host. So it lands on the install side, not a new third side, and the
-  // split stays two halves.
-  length(roster) == 6
+  // host_memory_observe is the install half (2026-11-23, option (a) peer-executor read; the serving pair that
+  // shared the half left 2026-12-06): it names its machine through the subject env and carries
+  // SubjectMayBeTheExecutorsOwnMachine -- the executor dials the subject over ssh and the subject may be the
+  // executor's own machine or another host. The split stays two halves.
+  length(roster) == 4
     && all(roster, w => install_rule_admits_its_own_mode(mode: w) || drain_rule_admits_its_own_mode(mode: w))
     && all(roster, w => install_rule_admits_its_own_mode(mode: w) != drain_rule_admits_its_own_mode(mode: w))
     && length(drain_half) == 3
-    && length(install_half) == 3
+    && length(install_half) == 1
     && all(drain_half, w => w == "runner_host_file_converge" || w == "runner_host_withdraw" || w == "runner_host_restore")
-    && all(install_half, w =>
-      w == "remote_build_serving_observe" || w == "remote_build_serving_converge" || w == "host_memory_observe")
+    && all(install_half, w => w == "host_memory_observe")
     && !any(roster, w => w == "runner_host_file_observe")
 }
 
@@ -388,7 +383,7 @@ test fn the_split_gate_step_runs_before_every_step_that_names_a_subject() -> Boo
   let gate = step_id_text(step: fleet_converge_executor_subject_split_gate_step())
   let gated = map(fleet_converge_modes_naming_a_subject(), m => fleet_converge_workflow_mode_wire(mode: m))
   gate != ""
-    && length(gated) == 6
+    && length(gated) == 4
     && length(filter(names, n => n == gate)) == 1
     // appears_before alone would let a gated mode off free: if its step is renamed away, the gate is trivially
     // "first". So every gated wire must have a step in the emitted list before the order means anything.

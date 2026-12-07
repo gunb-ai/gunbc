@@ -12,7 +12,6 @@ import v2.std.integer { Int }
 import v2.std.node { Symbol, symbol_identity_digest }
 import v2.std.text { String, string_eq }
 
-
 type GrammarCoverageParseVerdict
   = ParsedClean
   | ParseRejected { stage: String, reason: Symbol }
@@ -71,26 +70,6 @@ fn grammar_coverage_tree_root_for_path(path: String) -> String {
   } else {
     ""
   }
-}
-
-fn grammar_coverage_distinct_rel_paths(facts: List<v2.std.decl_index.DeclFact>) -> List<String> {
-  fold_list(
-    xs: facts,
-    empty: std.algebra.Empty,
-    cons: fn(acc, fact) {
-      dedupe_snoc(
-        acc: acc,
-        item: fact.rel_path,
-        eq: string_eq
-      )
-    }
-  )
-}
-
-fn grammar_coverage_corpus_roster_live() -> List<String> {
-  grammar_coverage_distinct_rel_paths(
-    facts: v2.std.decl_index.decl_facts(pool_roots: v2.lens.enforcement.standing_intent.whole_corpus_scope.roots)
-  )
 }
 
 fn grammar_coverage_paths_for_tree(

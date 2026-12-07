@@ -5,12 +5,11 @@ import std.algebra { list_append, list_snoc_item, fold_list, is_empty, is_prefix
 import std.optional { Absent, Present }
 import v2.std.data_index {
   DataInitDecl,
-  data_init_decl_facts_live,
   lexeme_matches_literal_fp,
   literal_fingerprint_bool_lexeme,
   literal_fingerprint_num_lexeme
 }
-import v2.std.fn_index { FnArrowDecl, fn_arrow_decl_facts_live }
+import v2.std.fn_index { FnArrowDecl }
 import v2.std.node { node_same_occurrence, positional_child_target_nodes,
   Atom,
   ComputationNode,
@@ -91,8 +90,6 @@ type EqNodeSite {
 data empty_dual_rep_module_refs: List<DualRepModuleRef> = []
 data empty_dual_rep_violations: List<DualRepViolation> = []
 data empty_dual_rep_data_inits: List<DualRepDataInit> = []
-data empty_dual_rep_fns: List<DualRepFnFact> = []
-data empty_dual_rep_module_scans: List<DualRepModuleScan> = []
 data empty_eq_node_sites: List<EqNodeSite> = []
 data empty_symbol_list: List<Symbol> = []
 data empty_edges: List<Edge> = []
@@ -332,21 +329,11 @@ fn char_eq(a: Char, b: Char) -> Bool {
   a == b
 }
 
-fn qualified_name_in_module(qname: String, module: String) -> Bool {
-  is_prefix_of(prefix: concat(module, "."), xs: qname, eq: char_eq)
-}
-
 fn first_param_sym(params: List<Symbol>) -> Symbol {
   match list_at_optional(xs: params, index: 0) {
     Present { value: p } => p
     Absent => empty_sym
   }
-}
-
-fn param_syms_from_decl(decl: FnArrowDecl) -> List<Symbol> {
-  fold(decl.params, init: empty_symbol_list, f: fn(acc, p) {
-    list_snoc_item(xs: acc, item: p.name)
-  })
 }
 
 fn lookup_fn_fact(fns: List<DualRepFnFact>, name: String) -> DualRepFnFact {
@@ -534,99 +521,6 @@ fn dual_rep_clean_holds_for_scans(scans: List<DualRepModuleScan>) -> Bool {
 
 fn dual_rep_test_file_count_from_scans(scans: List<DualRepModuleScan>) -> Int {
   length(xs: scans)
-}
-
-fn decl_belongs_to_dual_rep_module_ref(decl: FnArrowDecl, fact: DualRepModuleRef) -> Bool {
-  decl.test_marked
-    && qualified_name_in_module(qname: decl.qualified_name, module: fact.module)
-}
-
-fn fn_fact_from_decl(decl: FnArrowDecl) -> DualRepFnFact {
-  DualRepFnFact {
-    name: decl.name,
-    params: param_syms_from_decl(decl: decl),
-    output: decl.output
-  }
-}
-
-fn module_fns_for_fact(
-  fact: DualRepModuleRef,
-  decls: List<FnArrowDecl>
-) -> List<DualRepFnFact> {
-  fold(decls, init: empty_dual_rep_fns, f: fn(acc, decl) {
-    if decl_belongs_to_dual_rep_module_ref(decl: decl, fact: fact) {
-      list_snoc_item(xs: acc, item: fn_fact_from_decl(decl: decl))
-    } else {
-      acc
-    }
-  })
-}
-
-fn data_init_belongs_to_module(decl: DataInitDecl, fact: DualRepModuleRef) -> Bool {
-  decl.module == fact.module
-}
-
-fn data_inits_for_fact(
-  fact: DualRepModuleRef,
-  decls: List<DataInitDecl>
-) -> List<DualRepDataInit> {
-  fold(decls, init: empty_dual_rep_data_inits, f: fn(acc, decl) {
-    if data_init_belongs_to_module(decl: decl, fact: fact) {
-      list_snoc_item(
-        xs: acc,
-        item: DualRepDataInit { name: decl.name, literal_fp: decl.literal_fp }
-      )
-    } else {
-      acc
-    }
-  })
-}
-
-fn dual_rep_module_scan_for_fact(
-  fact: DualRepModuleRef,
-  decls: List<FnArrowDecl>,
-  data_init_decls: List<DataInitDecl>
-) -> DualRepModuleScan {
-  DualRepModuleScan {
-    path: fact.path,
-    module: fact.module,
-    data_inits: data_inits_for_fact(fact: fact, decls: data_init_decls),
-    fns: module_fns_for_fact(fact: fact, decls: decls)
-  }
-}
-
-fn dual_rep_module_scans_from_decls(
-  decls: List<FnArrowDecl>,
-  data_init_decls: List<DataInitDecl>,
-  modules: List<DualRepModuleRef>
-) -> List<DualRepModuleScan> {
-  fold_list(
-    xs: modules,
-    empty: empty_dual_rep_module_scans,
-    cons: fn(acc, fact) {
-      let scan = dual_rep_module_scan_for_fact(
-        fact: fact,
-        decls: decls,
-        data_init_decls: data_init_decls
-      )
-      if is_empty(xs: scan.fns) {
-        acc
-      } else {
-        list_snoc_item(xs: acc, item: scan)
-      }
-    }
-  )
-}
-
-fn dual_rep_module_scans_from_fn_index(
-  pool_roots: List<String>,
-  modules: List<DualRepModuleRef>
-) -> List<DualRepModuleScan> {
-  dual_rep_module_scans_from_decls(
-    decls: fn_arrow_decl_facts_live(pool_roots: pool_roots, pool_files: no_declared_pool_files),
-    data_init_decls: data_init_decl_facts_live(),
-    modules: modules
-  )
 }
 
 fn synthetic_same_symbol_scan() -> DualRepModuleScan {

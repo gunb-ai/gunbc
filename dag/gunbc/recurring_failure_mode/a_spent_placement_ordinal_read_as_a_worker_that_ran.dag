@@ -1,0 +1,42 @@
+module gunbc.recurring_failure_mode.a_spent_placement_ordinal_read_as_a_worker_that_ran
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import gunbc.recurring_failure_mode { RecurringFailureMode, BelowCeiling, FoundBelowTheLadder, FoundOnRung, RungRead }
+import gunbc.guarantee_rung { MechanicallyPreventable, StructurallyImpossible }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_spent_placement_ordinal_read_as_a_worker_that_ran: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_spent_placement_ordinal_read_as_a_worker_that_ran" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundBelowTheLadder,
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: MechanicallyPreventable },
+      ceiling: StructurallyImpossible,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "the session slot census yields each held ordinal together with its start standing, so a reader asking which WORKER of an attempt to observe or judge can consume only ordinals typed as possibly started, and the spent maximum exists only as the separate projection the resume-ordinal allocation reads -- sufficient that no reader can name a never-started ordinal as a worker",
+    }
+  },
+
+  receipts: [
+    "**INVALID STATE: a reader of an attempt's WORKER takes a fact of the session SLOT set -- a slot is held, an ordinal is spent -- as a fact about a worker unit that ran. A slot is opened at acquisition, before the spawn's host steps, the placement record and the launch gate; it is closed by a refused reservation or by the spawn's own abandonment without any unit ever existing. 'An ordinal is spent' is the right authority for allocating the next resume ordinal (gunbc.roadmap.roadmap_session_placement session_worker_ordinal_max) and the wrong one for 'which worker is live'.**",
+
+    "HARM. The continuation's terminal read observes a worker that never existed, reads it as not terminal, and every CONTINUE answers AlreadyRunning -- 'its session is JOINED and no second attempt is started beside it' -- beside nothing. The state is absorbing: no worker will ever exit to clear it, and the refusal is typed and located, so it reads as fail-closed.",
+
+    "SPECIMEN 1, the start receipt (srv1 lab 2026-12-04, attempt a3b722c0019fd9e1; repaired by #17527). session_worker_start_standing read a HELD slot as the start receipt, so a spawn abandoned before its placement record read as a started unit that left no exit record: WorkerProcessUnobserved, joined forever. Repair: the receipt is the record; a closed slot with no record is AttemptUnitNeverStarted (session_worker_start_standing_of_slot).",
+
+    "SPECIMEN 2, the current worker (srv1 lab 2026-12-07, claim-all-operand-has-one-answer-closing-contract, attempt 85e26d85788e48f7). The base unit ended with ExecMainStatus=1 after a request_pending round (a 429, upstream_busy), and its exit record is in the spool. One CONTINUE resumed it; the resumed-1 slot was reserved and closed 'reservation refused: refused: contended after 3 attempts' with no placement record, so the resumed unit never existed. The census then held ordinals [0, 1], and session_current_worker_ordinal returned the highest SPENT ordinal, 1. The process channel (gunbc.roadmap.roadmap_belt_actuate attempt_process_for_node) observed the resumed-1 unit: not loaded, no exit record of its own (the lab carries the per-unit record selection of gunb-ai/gunbc#17346), start standing NeverStarted -> AttemptUnitAbsent -> WorkerProcessAbsent. The provider, a session standing at a pending request, read ProviderRunning. Neither is terminal, belt_attempt_never_ran needs ProviderNotStarted, the seat-ledger fold defers a never-started ordinal (false), and the host-liveness fold reads the recordless ordinal unobservable -- so prior_worker_run_gone was false and continuation_plan answered AlreadyRunning on every CONTINUE. Four sibling nodes in the same state with exit 0 were resumed correctly because they had never spent a second ordinal. On main the same records read terminal only because the exit-record matcher there is ordinal-blind and lent the base run's record to the never-started resume, the defect #17346 removes -- so main was masked, not right.",
+
+    "REPAIR FOR SPECIMEN 2. session_current_worker_ordinal is the highest held ordinal whose start standing is not AttemptUnitNeverStarted (session_current_worker_ordinal_over); an open slot with no record, a recorded placement or an unreadable one stays current, so an in-flight resume is never read through to its predecessor. The spent maximum is unchanged, so the next resume still takes an ordinal past every opened slot (#16413). Witnesses: test.claim.roadmap.session_placement_witness (the selection over supplied start standings and its controls), test.claim.roadmap.roadmap_belt_actuate_witness (selection -> unit observation -> process evidence -> worker terminal -> continuation, and its joined controls). The production composition (session_current_worker_ordinal_in_store: the real slot census and per-ordinal start standing feeding the selection) is not executed by any claim at filing: test.claim.roadmap.session_placement_wet_witness, where it would live, is refused on the gunbc test route (shell.Mktemp DirWithTemplate is a refused host effect there), including #17527's own wet claim.",
+
+    "RECOGNITION RULE. Wherever a reader iterates or maximises over the slot census to answer a question about a WORKER -- is it live, did it end, which one to observe, did anything run -- ask what it does with an ordinal whose slot closed before its placement record. If the answer is 'the same as a started one', or 'the same as an ended one', it is this class. The remaining instances at filing: the seat-ledger unit-ended fold (belt_prior_worker_unit_ended_by_seat_ledger) and the host-liveness fold (belt_prior_worker_run_host_liveness) both count a never-started ordinal against 'every held worker is gone'; both are additional proofs behind the process channel, so they withhold a positive verdict rather than manufacture a join, and they are not repaired here.",
+  ],
+
+  evidence: [
+    DeclarationRef { module_path: "gunbc.roadmap.roadmap_session_placement", decl_name: "session_current_worker_ordinal_over", field: WholeDeclaration },
+    DeclarationRef { module_path: "gunbc.roadmap.roadmap_session_placement", decl_name: "session_worker_start_standing_of_slot", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.claim.roadmap.session_placement_witness", decl_name: "a_resume_that_never_started_its_unit_is_not_the_current_worker", field: WholeDeclaration },
+    DeclarationRef { module_path: "test.claim.roadmap.roadmap_belt_actuate_witness", decl_name: "a_resume_that_never_started_does_not_hide_the_exited_base_worker_from_the_continuation", field: WholeDeclaration },
+  ],
+}

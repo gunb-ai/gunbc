@@ -407,10 +407,9 @@ mod tests {
     const PROBE_UNREADABLE: &str =
         "module keyed_probe_root.probe\n\nfn probe_authority() -> Bool { true }\n) stray\n";
 
-    /// THE TYPED SHAPE of the refusal — what a caller consumes. The interpreter-level pair
-    /// (`coproduct_reflection`'s `keyed_decl_facts_unreadable_file_tests`) is the half that can also
-    /// be RUN at the revision before the refusal, because it stands at an unchanged signature; this
-    /// one asserts the fields, which only exist here.
+    /// THE TYPED SHAPE of the refusal — what a caller consumes. Its interpreter-level pair was
+    /// deleted with the `decl_facts_at` free_call (2026-12-04); this one asserts the fields, which
+    /// only exist here.
     #[test]
     fn the_refusal_names_the_file_the_module_and_the_parse_own_words() {
         let root = fixture_root("unreadable-typed", &[("probe.dag", PROBE_UNREADABLE)]);
