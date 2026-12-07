@@ -32258,6 +32258,9 @@ pub fn declaration_demanded(
     item: Rc<Node>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
+    if (*item.occurrence_identity.clone()) == NodeOccurrenceIdentity::OccurrenceSynthetic {
+        return true;
+    }
     match (*demand.clone()).clone() {
         DeclarationDemand::AllDeclarations => true,
         DeclarationDemand::OnlyDeclarations {
@@ -42985,6 +42988,22 @@ pub fn typecheck_module_demanded(
             resolved_module_name.clone(),
             env.clone(),
         );
+        let realized_index = synthesized_items.iter().cloned().fold(
+            env.symbol_index.clone(),
+            |index: Rc<SymbolIndex>, item: Rc<Node>| {
+                symbol_index_insert_decl(
+                    index,
+                    resolved_module_name.clone(),
+                    Rc::new(TypeBinding {
+                        name: item.name.clone(),
+                        resolved: item.clone(),
+                        provenance: Rc::new(SubValueRelation::SubValueUnknown),
+                        alias_rhs: std::option::Option::None,
+                    }),
+                )
+            },
+        );
+        let realized_env = type_env_over_symbol_index(env.clone(), realized_index);
         let nullary_refusal_diags = compiler_realized_nullary_refusals(
             realized_items.clone(),
             resolved_module_name.clone(),
@@ -42998,7 +43017,7 @@ pub fn typecheck_module_demanded(
             {
                 __result.push(analyze_item(
                     item.clone(),
-                    env.clone(),
+                    realized_env.clone(),
                     resolved_module_name.clone(),
                 ));
             }
@@ -43041,7 +43060,7 @@ pub fn typecheck_module_demanded(
             },
         );
         let infer_scope = Rc::new(InferScope {
-            type_env: env.clone(),
+            type_env: realized_env.clone(),
             func_env: ctx.func_env.clone(),
             locals: data_locals.clone(),
             body_locals: v1_rt::rc_empty_map::<String, bool>(),
@@ -43201,7 +43220,10 @@ pub fn typecheck_module_demanded(
                             v1_rt::concat(
                                 v1_rt::concat(
                                     v1_rt::concat(
-                                        v1_rt::concat(env_diags.clone(), ctx.diagnostics.clone()),
+                                        v1_rt::concat(
+                                            env_diags.clone(),
+                                            ctx.diagnostics.clone(),
+                                        ),
                                         infer_emissions.diagnostics.clone(),
                                     ),
                                     grounded.diagnostics.clone(),
