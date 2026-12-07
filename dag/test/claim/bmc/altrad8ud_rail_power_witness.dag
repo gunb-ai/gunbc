@@ -1,0 +1,73 @@
+module test.claim.bmc.altrad8ud_rail_power_witness
+
+// WITNESSES ON THE BMC REGULATOR-POWER INSTRUMENT: the fold from four D-Bus reads to one observation, with the reads
+// SUPPLIED -- the live session is the run's, not a claim's.
+//
+// What could go wrong, and what each claim below refuses:
+//   - the two DIMM regulators reported as one of them, or added into the package rails;
+//   - a regulator that published nothing, or whose read was refused, answered as zero watts instead of refusing
+//     the observation by name;
+//   - a negative reading taken as power.
+
+import std.types { Bool }
+import std.measure { watt_count }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import extdeps.bmc.openbmc_fan_control { OpenBmcSensorValueAbsent, OpenBmcSensorValueObserved, OpenBmcSensorValueRefused }
+import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
+import gunbc.bmc.altrad8ud_rail_power {
+  RailPowerObserved,
+  RailPowerRefused,
+  dimm_vr2_path,
+  rail_power_from,
+  soc_vrd_path,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// Supplied reads inside srv3's 2026-12-07 spans (cores 17 W, SoC 8 W, the two DIMM regulators 12 and 13 W): the
+// cores and the SoC carried as read, the memory as the two regulators' sum, 25 W -- not 12, not 13.
+test fn four_reads_make_one_observation_with_the_memory_rails_summed() -> Bool {
+  match rail_power_from(
+    host: operator_host_srv3,
+    core: OpenBmcSensorValueObserved { value: 17 },
+    soc: OpenBmcSensorValueObserved { value: 8 },
+    dimm_vr1: OpenBmcSensorValueObserved { value: 12 },
+    dimm_vr2: OpenBmcSensorValueObserved { value: 13 },
+  ) {
+    RailPowerObserved { host: _, core_vrd: c, soc_vrd: s, dimm_vrs: d } =>
+      watt_count(w: c) == 17 && watt_count(w: s) == 8 && watt_count(w: d) == 25
+    _ => false
+  }
+}
+
+// A regulator with no number refuses the observation and names itself; so does a refused read, and a negative one.
+test fn a_missing_refused_or_negative_rail_refuses_by_name() -> Bool {
+  match rail_power_from(
+    host: operator_host_srv3,
+    core: OpenBmcSensorValueObserved { value: 17 },
+    soc: OpenBmcSensorValueAbsent,
+    dimm_vr1: OpenBmcSensorValueObserved { value: 12 },
+    dimm_vr2: OpenBmcSensorValueObserved { value: 13 },
+  ) {
+    RailPowerRefused { host: _, sensor_path: p, reason: _ } => p == soc_vrd_path
+    _ => false
+  } && match rail_power_from(
+    host: operator_host_srv3,
+    core: OpenBmcSensorValueObserved { value: 17 },
+    soc: OpenBmcSensorValueObserved { value: 8 },
+    dimm_vr1: OpenBmcSensorValueObserved { value: 12 },
+    dimm_vr2: OpenBmcSensorValueRefused { reason: "busctl: unknown object" },
+  ) {
+    RailPowerRefused { host: _, sensor_path: p, reason: _ } => p == dimm_vr2_path
+    _ => false
+  } && match rail_power_from(
+    host: operator_host_srv3,
+    core: OpenBmcSensorValueObserved { value: 17 },
+    soc: OpenBmcSensorValueObserved { value: 0 - 1 },
+    dimm_vr1: OpenBmcSensorValueObserved { value: 12 },
+    dimm_vr2: OpenBmcSensorValueObserved { value: 13 },
+  ) {
+    RailPowerRefused { host: _, sensor_path: p, reason: _ } => p == soc_vrd_path
+    _ => false
+  }
+}
