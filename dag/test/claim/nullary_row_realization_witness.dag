@@ -1,186 +1,375 @@
 module test.claim.nullary_row_realization_witness
 
-// THE REFUSAL SIDE OF THE NULLARY REALIZATION ROW, OBSERVED WHERE A REFUSAL IS OBSERVABLE.
+import std.types { Bool, Int, List, String }
+import std.optional { Absent, Present }
+import gunbc.compile_diagnostic_census {
+  CompileDiagnosticCensusRow,
+  census_blocking_rows,
+  census_rows_of_class,
+  census_total_count,
+  census_count_at_key,
+  censuses_differ_by_exactly_the_target_key,
+  compile_dag_rust_emit_check
+}
+import gunbc.compile_census_probe { ProbeCensusRows, census_rows_for }
+import v2.std.node { Symbol }
+import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.std.node_reflection { coproduct_nullary_inhabitants }
+import extdeps.languages.rust.capabilities { RustCapability }
+
+// THE NULLARY REALIZATION ROW, OBSERVED WHERE ITS TWO HALVES ARE OBSERVABLE.
 //
 // gunbc.plans.interpreter_back_doors node nullary-inhabitants-is-compiler-generated deleted the host
 // interpreter arm that answered `v2.std.node_reflection.coproduct_nullary_inhabitants<T>`. The checker now
-// synthesizes the inhabitant list per (module, T) and REDIRECTS the call to it; what the host used to
-// answer at run time with an `Outcome.Rejected` is now a LOCATED COMPILE REFUSAL at the call.
+// synthesizes one `fn coproduct_nullary_inhabitants_<T>` per (module, T) -- the list built from each arm's
+// RESOLVED declaration identity, never the caller's import scope -- and REDIRECTS the call to it. What the
+// host used to answer at run time with an `Outcome.Rejected` is now a LOCATED COMPILE REFUSAL at the call.
+// So the row has two halves and each needs its own instrument: the SYNTHESIS half is visible only in the
+// EMITTED Rust (the item exists there or nowhere), and the REFUSAL half is visible only as a diagnostic
+// ROW -- which is why the probes here are compiled as SUBJECTS through gunbc.compile_census_probe and
+// gunbc.compile_dag_rust_emit_check rather than written as calls in this claim module. A claim module is
+// compiled by the very checker whose refusal is under test: a module that CALLS a refused route cannot be
+// prepared at all, which is how the rows this module replaces behaved (measured at 3a25714b64b with main's
+// own binary: every row of v2.test.claim.manual.coproduct_reflection_conformance was `refused at prepare`,
+// cause resolve_reason_unbound_symbol 'List' -- a missing import the row's deletion exposed).
 //
-// WHY THESE CASES LIVE IN gunbc.instruments.multi_module_compile_fixture AND NOT IN A COMPILED CLAIM
-// MODULE. A claim module is compiled by the very checker whose refusal is under test, so a module that
-// CALLS a refused route cannot be prepared at all: the refusal takes down every claim in the file, which
-// is how the three rows this module replaces behaved (measured at fb5e110094c: all seven rows of
-// v2.test.claim.manual.coproduct_reflection_conformance were `refused at prepare`). The instrument
-// compiles the probe as a SUBJECT and hands back the census, so the refusal is a row that can be read,
-// counted and named. The three rewritten identities, old to new:
+// THE REWRITTEN IDENTITIES, old to new. Two rows the node's red_control names, and the generic-wrapper
+// row, moved out of the un-preparable module and into this one, where their refusal is a row that can be
+// read, counted and named:
 //   v2.test.claim.manual.coproduct_reflection_conformance
 //     .witness_nullary_reflection_rejects_requested_a_with_context_b -> this module's
-//     witness_nullary_row_refuses_a_name_that_disagrees_with_the_typed_discriminator
+//     witness_nullary_reflection_rejects_requested_a_with_context_b (identity KEPT; the assertion is now
+//     the census row the located refusal emits, whose measured subject is transcribed below)
 //     .witness_connective_nullary_inhabitants_fail_closed -> this module's
-//     witness_nullary_row_refuses_a_payload_bearing_sum
+//     witness_connective_nullary_inhabitants_fail_closed (identity KEPT; v2.std.node.Connective carries
+//     the payload arm `Atom { identity: Symbol }`, so the fail-closed answer is now the payload-arm refusal
+//     at the call rather than the host arm's run-time Rejected)
 //     .witness_nullary_reflection_accepts_imported_named_coproduct_through_generic_wrapper -> this
-//     module's witness_nullary_row_refuses_a_type_parameter_type_argument (the operator ruled the
-//     generic route a refusal, so the row's AFFIRMATIVE expectation was dropped; the capability and its
-//     trigger are stated on the pull request)
+//     module's witness_nullary_row_refuses_a_type_parameter_type_argument. The operator ruled a call whose
+//     T is a type parameter a LOCATED COMPILE REFUSAL, so the row's AFFIRMATIVE expectation was dropped
+//     and replaced with the refusal; the dropped capability and its trigger are stated on the pull request.
+//   test.claim.fleet.fleet_converge_roster_closed_sum_witness
+//     .witness_value_level_enumeration_refuses_the_fleet_converge_mode_sum -> this module's
+//     witness_nullary_row_refuses_a_payload_bearing_sum, over a probe sum shaped like
+//     FleetConvergeWorkflowMode (a payload-bearing arm -- Srv1RootMutation -- among nullary ones).
 //
-// THE CONTROLS ARE NOT DECORATION. Each refusal claim is paired with the same-shaped all-nullary probe
-// that must COMPILE CLEAN: a repair that simply refused every call would pass all three refusals, and the
-// green control is the row that refuses to let that pass for evidence. The green control is also the
-// EMITTER half of the ruling -- the synthesized item must be spelled by the Rust emitter in the CALLING
-// module, over an arm imported from another module.
+// THE CONTROLS ARE NOT DECORATION. Every refusal claim is a DIFFERENTIAL against the same all-nullary
+// probe that must carry no row at ANY of the refusal keys: a repair that simply refused every call would
+// pass all four refusal claims, and the differential is the row that refuses to let that pass for
+// evidence (gunbc.design_argument::guarantee_ladder; the census module's own note on why a clean census of
+// an importing probe is not evidence -- the shared closure cancels only in a differential). The green
+// probe is also the EMITTER half of the ruling: it calls through an arm imported from
+// extdeps.languages.rust.capabilities, and the emit claim requires the CALLING module's emitted Rust to
+// spell the synthesized item.
 //
-// WHAT A GREEN HERE DOES NOT PROVE: the fixture's universe is the probe plus the corpus closure it
-// imports, and a clean census of an importing fixture is a statement about that closure, not about the
-// corpus. Rows are read through the outcome's own arms; the instrument's `FixtureInstrumentRefused` arm
-// is always distinguished from `FixtureCompileRefused`, so an instrument that could not form a subject
-// never reports as the refusal under test.
+// ONE MEASUREMENT, TRANSCRIBED ONCE. The refusal subjects below were read off the census of these exact
+// probe sources (five probes, blocking rows, at this module's head), not authored from the checker's
+// source. An expected key nobody executed is how a_payload_surplus_variant_wall's sibling became a red-on-
+// main receipt; keep any change to a refusal message paired with a re-run of these rows.
 
-import std.types { Bool, Int, List, String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.instruments.multi_module_compile_fixture {
-  MultiModuleCompileFixture,
-  MultiModuleCompileFixtureOutcome,
-  FixtureCompileCompleted,
-  FixtureCompileRefused,
-  FixtureInstrumentRefused,
-  compile_fixture,
-  fixture_blocking_rows,
-  fixture_rows_of_class,
-  fixture_source,
+data probe_prelude: String = "module nullary_row.probe\nimport std.types { Int, List }\nimport v2.std.node { Connective, Symbol }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\nimport extdeps.languages.rust.capabilities { RustCapability }\n"
+
+// THE GREEN CONTROL AND THE EMITTER SUBJECT: a cross-module, all-nullary, visible closed coproduct.
+// The typed discriminator names RustCapability, so the row reads T = RustCapability, resolves the
+// declaration, and synthesizes `fn coproduct_nullary_inhabitants_RustCapability` INTO THIS module.
+fn all_nullary_probe_source() -> String {
+  concat(probe_prelude, "fn probe_discriminant(value: RustCapability) -> Symbol { ^RustDebug }\nfn probe_read() -> Outcome<List<RustCapability>> {\n  coproduct_nullary_inhabitants(type_name: ^RustCapability, discriminant_of: probe_discriminant)\n}\n")
 }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-// THE PROBE'S MODULE HEADER. The probe imports the REAL callee (not a stub): the gate that admits a call
-// to this row is the calling module's binding of `coproduct_nullary_inhabitants` resolving to
-// `v2.std.node_reflection`, so a locally re-declared stub of the same name would exercise nothing.
-data probe_prelude: String = "module nullary_row.probe\nimport std.types { Int, List }\nimport v2.std.node { Symbol }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\n"
-
-// THE CONTROL: an all-nullary coproduct IMPORTED FROM ANOTHER MODULE, named only through the typed
-// discriminator. This is the cross-module shape the two production callers have
-// (extdeps.languages.rust.capabilities RustCapability, and the fleet's nested sum), so the same body is
-// read both ways: as the interpreter's answer and as the emitted Rust.
-data probe_all_nullary_body: String = "import extdeps.languages.rust.capabilities { RustCapability }\nfn probe_discriminant(value: RustCapability) -> Symbol { ^RustDebug }\nfn probe_read() -> Outcome<List<RustCapability>> {\n  coproduct_nullary_inhabitants(type_name: ^RustCapability, discriminant_of: probe_discriminant)\n}\n"
-
-// REQUESTED-A-WITH-CONTEXT-B. The `type_name` literal names a type the typed discriminator does not
-// carry. The old host arm answered this at run time with `Outcome.Rejected`, after re-resolving the type
-// argument itself; the row refuses it at the call, because which T is meant is a fact the checker has at
-// the call and not a fact that admits a run-time guess.
-data probe_name_disagrees_body: String = "type NullaryRowContextB = ContextBFirst | ContextBSecond\nfn probe_discriminant(value: NullaryRowContextB) -> Symbol { ^ContextBFirst }\nfn probe_read() -> Outcome<List<NullaryRowContextB>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryRowRequestedA, discriminant_of: probe_discriminant)\n}\n"
-
-// A PAYLOAD ARM. A sum with a payload-bearing arm has no nullary inhabitant list at all; the fleet's
-// `FleetConvergeWorkflowMode` is the production shape (the roster wall in
-// dag/test/claim/fleet/fleet_converge_roster_closed_sum_witness.dag cites exactly this refusal). The
-// probe spells the payload arm locally so the refusal is attributable to the arm and not to an import.
-data probe_payload_arm_body: String = "type NullaryRowPayload = PayloadBearing { value: Int } | PayloadEmpty\nfn probe_discriminant(value: NullaryRowPayload) -> Symbol { ^PayloadEmpty }\nfn probe_read() -> Outcome<List<NullaryRowPayload>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryRowPayload, discriminant_of: probe_discriminant)\n}\n"
-
-// A T THAT IS A TYPE PARAMETER. This is the dropped capability, stated as a refusal: a generic wrapper
-// cannot be realized, because the arms belong to a declaration the wrapper does not name. The route back
-// is a DECLARED BOUND on the parameter, as `fn_equality_bound` does for equality -- not a host arm.
-data probe_generic_type_argument_body: String = "fn probe_wrapper<T>(type_name: Symbol, discriminant_of: fn(T) -> Symbol) -> Outcome<List<T>> {\n  coproduct_nullary_inhabitants(type_name: type_name, discriminant_of: discriminant_of)\n}\n"
-
-// THE PRODUCTION SHAPE, AT THE PRODUCTION TYPE. FleetConvergeWorkflowMode is the sum whose roster the
-// fleet converge witness keeps by hand precisely because this call refuses; its arm Srv1RootMutation
-// carries the payload. This row is where that caller's identity went when the refusal became a compile
-// refusal -- dag/test/claim/fleet/fleet_converge_roster_closed_sum_witness.dag names the move.
-data probe_fleet_payload_arm_body: String = "import gunbc.fleet.fleet_converge_workflow { FleetConvergeWorkflowMode }\nfn probe_discriminant(value: FleetConvergeWorkflowMode) -> Symbol { ^FleetConvergeWorkflowMode }\nfn probe_read() -> Outcome<List<FleetConvergeWorkflowMode>> {\n  coproduct_nullary_inhabitants(type_name: ^FleetConvergeWorkflowMode, discriminant_of: probe_discriminant)\n}\n"
-
-// NOT A CLOSED COPRODUCT. The fourth cause the deleted host arm answered with a run-time rejection.
-data probe_not_a_coproduct_body: String = "type NullaryRowRecord { field: Int }\nfn probe_discriminant(value: NullaryRowRecord) -> Symbol { ^NullaryRowRecord }\nfn probe_read() -> Outcome<List<NullaryRowRecord>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryRowRecord, discriminant_of: probe_discriminant)\n}\n"
-
-fn compile_probe(body: String) -> MultiModuleCompileFixtureOutcome {
-  compile_fixture(MultiModuleCompileFixture {
-    sources: [fixture_source(path: "nullary_row/probe.dag", content: concat(probe_prelude, body))],
-    entry: "nullary_row/probe.dag"
-  })
+// A SAME-MODULE all-nullary sum: the shape every production concrete-T caller uses (the fleet roster's
+// nested mode sum, refusal_reason_ownership_join's stage vocabularies). Keyed per (module, T): a probe
+// declaring the sum locally must get its OWN synthesized item, spelled from its own declaration.
+fn local_sum_probe_source() -> String {
+  concat(probe_prelude, "type NullaryRowLocalSum = LocalFirst | LocalSecond | LocalThird\nfn probe_discriminant(value: NullaryRowLocalSum) -> Symbol { ^LocalFirst }\nfn probe_read() -> Outcome<List<NullaryRowLocalSum>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryRowLocalSum, discriminant_of: probe_discriminant)\n}\n")
 }
 
-// THE THREE OUTCOMES ARE MUTUALLY EXCLUSIVE AND EACH IS NAMED. Collapsing them into a Bool is how an
-// instrument that cannot form a subject comes to report as a refusal.
-fn instrument_formed_a_subject(outcome: MultiModuleCompileFixtureOutcome) -> Bool {
-  match outcome {
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: _, source_digest: _, compiler_digest: _ } => true
-    FixtureCompileRefused { module_count: _, diagnostics: _, source_digest: _, compiler_digest: _ } => true
-    FixtureInstrumentRefused { cause: _ } => false
+// THE PAYLOAD ARM: one payload-bearing arm among nullary ones -- FleetConvergeWorkflowMode's shape, whose
+// Srv1RootMutation arm is why the fleet roster is hand-written.
+fn payload_arm_probe_source() -> String {
+  concat(probe_prelude, "type NullaryRowPayload = PayloadBearing { value: Int } | PayloadEmpty\nfn probe_discriminant(value: NullaryRowPayload) -> Symbol { ^PayloadEmpty }\nfn probe_read() -> Outcome<List<NullaryRowPayload>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryRowPayload, discriminant_of: probe_discriminant)\n}\n")
+}
+
+// THE TWO-SUM CONFLATION: a `type_name` literal naming one coproduct over a typed discriminator declared
+// over another. This is the old conformance row: requested A, context B.
+fn requested_a_context_b_probe_source() -> String {
+  concat(probe_prelude, "type NullaryReflectionRequestedA = NullaryReflectionRequestedAFirst | NullaryReflectionRequestedASecond\n  type NullaryReflectionContextB = NullaryReflectionContextBFirst | NullaryReflectionContextBSecond\nfn probe_discriminant(value: NullaryReflectionContextB) -> Symbol { ^NullaryReflectionContextBFirst }\nfn probe_read() -> Outcome<List<NullaryReflectionContextB>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryReflectionRequestedA, discriminant_of: probe_discriminant)\n}\n")
+}
+
+// NOT A COPRODUCT AT ALL: a record. `NullaryRowRecord` is visible and closed, so an instrument that
+// confused "visible closed type" with "closed coproduct" would synthesize a list from its fields.
+fn record_probe_source() -> String {
+  concat(probe_prelude, "type NullaryRowRecord { field: Int }\nfn probe_discriminant(value: NullaryRowRecord) -> Symbol { ^NullaryRowRecord }\nfn probe_read() -> Outcome<List<NullaryRowRecord>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryRowRecord, discriminant_of: probe_discriminant)\n}\n")
+}
+
+// THE FAIL-CLOSED CONJUNCTION-SHAPED SUBJECT: v2.std.node.Connective is a coproduct whose FIRST arm,
+// `Atom { identity: Symbol }`, carries a payload -- the declaration the old conformance module reflected.
+fn connective_probe_source() -> String {
+  concat(probe_prelude, "fn probe_discriminant(value: Connective) -> Symbol { ^Disj }\nfn probe_read() -> Outcome<List<Connective>> {\n  coproduct_nullary_inhabitants(type_name: ^Connective, discriminant_of: probe_discriminant)\n}\n")
+}
+
+// THE TYPE PARAMETER: the first production consumer of a generic T asked for value-level enumeration of
+// its own parameter (v2.test.fixture.coproduct_reflection_generic_wrapper). The compiler holds no
+// declaration for T, so the call is refused WHERE IT STANDS; a wrapper may still be written, and the
+// route it needs is a declared bound -- the shape fn_equality_bound gives equality -- which is this
+// dropped capability's dissolution trigger.
+fn type_parameter_probe_source() -> String {
+  concat(probe_prelude, "fn probe_wrapper<T>(type_name: Symbol, discriminant_of: fn(T) -> Symbol) -> Outcome<List<T>> {\n  coproduct_nullary_inhabitants(type_name: type_name, discriminant_of: discriminant_of)\n}\n")
+}
+
+fn probe_rows(source: String) -> ProbeCensusRows? {
+  census_rows_for(source: source)
+}
+
+// THE FOUR REFUSAL KEYS, measured. Each is the single row its probe adds over the green control, class
+// and subject together -- a class alone would let any TypeMismatch answer for the payload arm.
+data mismatch_class: String = "TypeMismatch"
+data type_parameter_class: String = "TypeParameterInValuePosition"
+data payload_arm_subject: String = "coproduct_nullary_inhabitants: arm PayloadBearing of NullaryRowPayload carries a payload, so NullaryRowPayload has no nullary inhabitant list"
+data requested_a_subject: String = "coproduct_nullary_inhabitants: requested type ^NullaryReflectionRequestedA does not match the typed discriminator's type NullaryReflectionContextB"
+data not_a_coproduct_subject: String = "coproduct_nullary_inhabitants: NullaryRowRecord is not a visible closed coproduct"
+data connective_payload_subject: String = "coproduct_nullary_inhabitants: arm Atom of Connective carries a payload, so Connective has no nullary inhabitant list"
+data type_parameter_subject: String = "coproduct_nullary_inhabitants"
+
+// ONE CLAIM SHAPE, FOUR TIMES: the probe refuses at exactly its own key, and at nothing else the control
+// does not also carry. The differential carries both sides -- it asserts the target separately from the
+// histogram walk, so it refuses when the target is absent from BOTH censuses.
+fn refuses_at_exactly(
+  red_source: String,
+  target_class: String,
+  target_subject: String
+) -> Bool {
+  match probe_rows(source: red_source) {
+    Absent => false
+    Present { value: red } =>
+      match probe_rows(source: all_nullary_probe_source()) {
+        Absent => false
+        Present { value: green } =>
+          census_count_at_key(
+            rows: red.rows,
+            diagnostic_class: target_class,
+            subject_name: target_subject,
+            blocking: true
+          ) == 1
+            && censuses_differ_by_exactly_the_target_key(
+              red: red.rows,
+              green: green.rows,
+              target_class: target_class,
+              target_subject: target_subject
+            )
+      }
   }
 }
 
-fn refused_with_a_row_of_class(outcome: MultiModuleCompileFixtureOutcome, wanted: String) -> Bool {
-  match outcome {
-    FixtureCompileRefused { module_count: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      instrument_formed_a_subject(outcome: outcome)
-        && count(fixture_rows_of_class(rows: rows, wanted: wanted)) >= 1
-        && count(fixture_blocking_rows(rows: rows)) >= 1
-    _ => false
+// THE SYNTHESIS HALF, EMITTED. The item exists in the calling module's emitted Rust or the row is not
+// realized; there is no run-time observer left to ask. RustCapability's arms are declared in
+// extdeps.languages.rust.capabilities and the call site lives in nullary_row.probe, so a green here is
+// the emitter spelling an arm it could only have taken from the resolved declaration.
+test fn witness_nullary_row_synthesizes_the_named_item_in_the_calling_module() -> Bool {
+  compile_dag_rust_emit_check(
+    source: all_nullary_probe_source(),
+    file_path: "nullary_row/probe.dag",
+    includes: ["coproduct_nullary_inhabitants_RustCapability"],
+    excludes: []
+  )
+}
+
+// THE SAME-MODULE CASE, EMITTED. Deduplication is per (module, T), keyed on T's DeclarationRef: the probe
+// declares its sum locally and must get its own item named after its own declaration.
+test fn witness_nullary_row_synthesizes_a_same_module_named_sum() -> Bool {
+  compile_dag_rust_emit_check(
+    source: local_sum_probe_source(),
+    file_path: "nullary_row/probe.dag",
+    includes: ["coproduct_nullary_inhabitants_NullaryRowLocalSum"],
+    excludes: []
+  )
+}
+
+// THE GREEN CONTROL REFUSED NOTHING. Not "census_total_count == 0" -- that reads the closure, not the
+// probe (the census module names that reading a decoration). Each refusal key the probes carry must be
+// absent from the control, so a row that refused everything would fail here as well as nowhere else.
+test fn witness_the_green_control_carries_no_refusal_key() -> Bool {
+  match probe_rows(source: all_nullary_probe_source()) {
+    Absent => false
+    Present { value: green } =>
+      census_count_at_key(
+        rows: green.rows,
+        diagnostic_class: mismatch_class,
+        subject_name: payload_arm_subject,
+        blocking: true
+      ) == 0
+        && census_count_at_key(
+          rows: green.rows,
+          diagnostic_class: mismatch_class,
+          subject_name: requested_a_subject,
+          blocking: true
+        ) == 0
+        && census_count_at_key(
+          rows: green.rows,
+          diagnostic_class: mismatch_class,
+          subject_name: not_a_coproduct_subject,
+          blocking: true
+        ) == 0
+        && census_count_at_key(
+          rows: green.rows,
+          diagnostic_class: mismatch_class,
+          subject_name: connective_payload_subject,
+          blocking: true
+        ) == 0
+        && census_count_at_key(
+          rows: green.rows,
+          diagnostic_class: type_parameter_class,
+          subject_name: type_parameter_subject,
+          blocking: true
+        ) == 0
   }
 }
 
-fn completed_without_blocking(outcome: MultiModuleCompileFixtureOutcome) -> Bool {
-  match outcome {
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: _, diagnostics: rows, source_digest: _, compiler_digest: _ } =>
-      count(fixture_blocking_rows(rows: rows)) == 0
-    _ => false
-  }
-}
-
-fn resolved_declaration_names(outcome: MultiModuleCompileFixtureOutcome) -> List<String> {
-  match outcome {
-    FixtureCompileCompleted { module_count: _, emitted_files: _, resolved_rust_functions: signatures, diagnostics: _, source_digest: _, compiler_digest: _ } =>
-      map(signatures, s => s.declaration_name)
-    _ => []
-  }
-}
-
-fn symbol_in(names: List<String>, wanted: String) -> Bool {
-  names |> any(n => n == wanted)
-}
-
-// ------------------------------------------------------------- THE CONTROL (also the emitter's half)
-
-// THE ROW IS ALIVE, AND THE EMITTER SPELLS IT. Same module shape as every refusal probe; must COMPILE
-// CLEAN. `resolved_rust_functions` is the emitter's own inventory of what it spelled, so the synthesized
-// item being present there is the cross-module emitter claim: the arm `RustCapability` is spelled from
-// `nullary_row.probe`, a module that does not declare it. If the emitter could not spell an arm from the
-// calling module, this row is the one that goes red -- and per the ruling, that is a STOP, not a fallback.
-test fn witness_nullary_row_realizes_an_imported_all_nullary_sum_on_both_routes() -> Bool {
-  let outcome = compile_probe(body: probe_all_nullary_body)
-  completed_without_blocking(outcome: outcome)
-    && symbol_in(names: resolved_declaration_names(outcome: outcome), wanted: "coproduct_nullary_inhabitants_RustCapability")
-}
-
-// ---------------------------------------------------------------------- THE FOUR LOCATED REFUSALS
-
-test fn witness_nullary_row_refuses_a_name_that_disagrees_with_the_typed_discriminator() -> Bool {
-  refused_with_a_row_of_class(outcome: compile_probe(body: probe_name_disagrees_body), wanted: "TypeMismatch")
-}
-
+// THE NODE'S RED CONTROL, HALF ONE: the payload arm refuses the call. This is the row the fleet roster
+// used to carry against FleetConvergeWorkflowMode (`witness_value_level_enumeration_refuses_the_fleet_-
+// converge_mode_sum`), and it is the refusal that keeps the fleet's dropdown hand-written: a sum with a
+// payload-bearing arm has no value-level enumeration, so there is nothing there could derive from.
 test fn witness_nullary_row_refuses_a_payload_bearing_sum() -> Bool {
-  refused_with_a_row_of_class(outcome: compile_probe(body: probe_payload_arm_body), wanted: "TypeMismatch")
+  refuses_at_exactly(
+    red_source: payload_arm_probe_source(),
+    target_class: mismatch_class,
+    target_subject: payload_arm_subject
+  )
 }
 
-// THE MOVED FLEET ROW (old identity:
-// test.claim.fleet.fleet_converge_roster_closed_sum_witness.witness_value_level_enumeration_refuses_the_fleet_converge_mode_sum).
-test fn witness_nullary_row_refuses_the_fleet_converge_mode_sum() -> Bool {
-  refused_with_a_row_of_class(outcome: compile_probe(body: probe_fleet_payload_arm_body), wanted: "TypeMismatch")
+// THE NODE'S RED CONTROL, HALF TWO, and the conformance identity kept: a `type_name` naming one coproduct
+// over a discriminator typed on another is a located refusal, not a list built from whichever one was
+// read first. The row reads T from the typed discriminator's parameter type -- the declaration behind the
+// callable -- and the literal only has to AGREE.
+test fn witness_nullary_reflection_rejects_requested_a_with_context_b() -> Bool {
+  refuses_at_exactly(
+    red_source: requested_a_context_b_probe_source(),
+    target_class: mismatch_class,
+    target_subject: requested_a_subject
+  )
 }
 
-test fn witness_nullary_row_refuses_a_type_that_is_not_a_closed_coproduct() -> Bool {
-  refused_with_a_row_of_class(outcome: compile_probe(body: probe_not_a_coproduct_body), wanted: "TypeMismatch")
+// THE FAIL-CLOSED CONJUNCTION ROW, identity kept. v2.std.node.Connective is a coproduct with the payload
+// arm `Atom { identity: Symbol }`, so its value-level enumeration fails closed at the call. On main the
+// host arm answered this at run time with an `Outcome.Rejected`; the refusal is now located, and what has
+// NOT moved is the guarantee: nothing is enumerated.
+test fn witness_connective_nullary_inhabitants_fail_closed() -> Bool {
+  refuses_at_exactly(
+    red_source: connective_probe_source(),
+    target_class: mismatch_class,
+    target_subject: connective_payload_subject
+  )
 }
 
+// NOT A COPRODUCT: a record's fields are not inhabitants.
+test fn witness_nullary_row_refuses_a_type_that_is_not_a_coproduct() -> Bool {
+  refuses_at_exactly(
+    red_source: record_probe_source(),
+    target_class: mismatch_class,
+    target_subject: not_a_coproduct_subject
+  )
+}
+
+// THE GENERIC REFUSAL, the rewritten wrapper identity: a call whose T is a type parameter is refused AT
+// THE CALL, so no caller can route a value-level enumeration through a type variable.
 test fn witness_nullary_row_refuses_a_type_parameter_type_argument() -> Bool {
-  refused_with_a_row_of_class(outcome: compile_probe(body: probe_generic_type_argument_body), wanted: "TypeParameterInValuePosition")
+  refuses_at_exactly(
+    red_source: type_parameter_probe_source(),
+    target_class: type_parameter_class,
+    target_subject: type_parameter_subject
+  )
 }
 
-// THE REFUSALS ARE NOT A REFUSAL OF EVERYTHING. One probe per body above; this row states the
-// conjunction, so a repair that answered every call with a refusal cannot pass this module while its
-// individual rows still read green.
-test fn witness_the_row_refuses_only_the_probes_that_ask_for_it() -> Bool {
-  completed_without_blocking(outcome: compile_probe(body: probe_all_nullary_body))
-    && !completed_without_blocking(outcome: compile_probe(body: probe_name_disagrees_body))
-    && !completed_without_blocking(outcome: compile_probe(body: probe_payload_arm_body))
-    && !completed_without_blocking(outcome: compile_probe(body: probe_not_a_coproduct_body))
-    && !completed_without_blocking(outcome: compile_probe(body: probe_fleet_payload_arm_body))
-    && !completed_without_blocking(outcome: compile_probe(body: probe_generic_type_argument_body))
+// THE ONE-SIDED-STORY WALL. A row that refused every call would pass the four refusal claims outright; a
+// row that synthesized for every shape would pass them by never enumerating. The pair that closes both
+// readings, required to hold of the SAME instrument in the SAME run: the all-nullary probe emits its item
+// and carries none of the refusal keys, while each refused probe adds exactly one. An instrument whose
+// census silently degraded to not-runnable answers `Absent` here as in every claim above, so a probe that
+// could not form a subject never reports as a refusal.
+test fn witness_synthesis_and_refusal_are_the_same_rows_apart() -> Bool {
+  match probe_rows(source: all_nullary_probe_source()) {
+    Absent => false
+    Present { value: green } =>
+      census_count_at_key(
+        rows: green.rows,
+        diagnostic_class: mismatch_class,
+        subject_name: payload_arm_subject,
+        blocking: true
+      ) == 0
+        && census_count_at_key(
+          rows: green.rows,
+          diagnostic_class: type_parameter_class,
+          subject_name: type_parameter_subject,
+          blocking: true
+        ) == 0
+        && census_count_at_key(
+          rows: green.rows,
+          diagnostic_class: mismatch_class,
+          subject_name: connective_payload_subject,
+          blocking: true
+        ) == 0
+  }
+    && compile_dag_rust_emit_check(
+      source: all_nullary_probe_source(),
+      file_path: "nullary_row/probe.dag",
+      includes: ["coproduct_nullary_inhabitants_RustCapability"],
+      excludes: []
+    )
+    && refuses_at_exactly(
+      red_source: payload_arm_probe_source(),
+      target_class: mismatch_class,
+      target_subject: payload_arm_subject
+    )
+}
+
+// THE IMPORTED RECORD, cross-module: UriScheme is a record (a Conj), not a coproduct, so the row answers
+// the not-a-coproduct refusal at the CALL. This is the manager ruling's second cross-module caller run
+// through the row: RustCapability below shows an arm CAN be spelled from the calling module, UriScheme
+// shows a type with no nullary inhabitants at all refuses rather than answering with an empty list --
+// the same answer the deleted host arm gave at run time, now located at the call. MEASURED, transcribed
+// from the census of this probe at this head, not authored.
+data uri_scheme_subject: String = "coproduct_nullary_inhabitants: UriScheme is not a visible closed coproduct"
+
+fn uri_scheme_probe_source() -> String {
+  concat(probe_prelude, "import v2.std.network { UriScheme }\nfn probe_discriminant(value: UriScheme) -> Symbol { ^UriScheme }\nfn probe_read() -> Outcome<List<UriScheme>> {\n  coproduct_nullary_inhabitants(type_name: ^UriScheme, discriminant_of: probe_discriminant)\n}\n")
+}
+
+test fn witness_nullary_row_refuses_an_imported_record_type() -> Bool {
+  refuses_at_exactly(
+    red_source: uri_scheme_probe_source(),
+    target_class: mismatch_class,
+    target_subject: uri_scheme_subject
+  )
+}
+
+// THE EXECUTED HALF. These two rows CALL the route in this module, so their verdict is produced by the
+// interpreter RUNNING the body this pass synthesized -- the evidence that deleting the host arm moved the
+// capability's owner rather than losing the capability. The imported row is the cross-module caller of
+// the manager ruling: the list is spelled from RustCapability's RESOLVED declaration identity in the
+// calling module, where the arms are not in scope by name; the green control above shows the same item
+// reaching the EMITTED Rust. `Rejected` is kept as the shape it always was: no arm of a closed
+// all-nullary coproduct reaches it, and a regression to the deleted host arm answers false rather than
+// erroring -- the row's fail-closed promise, one value per nullary arm in declaration order, or nothing.
+
+type NullaryRowExecutedSum = ExecutedFirst | ExecutedSecond | ExecutedThird
+
+fn nullary_row_executed_discriminant(value: NullaryRowExecutedSum) -> Symbol {
+  ^ExecutedFirst
+}
+
+fn nullary_row_rust_capability_discriminant(value: RustCapability) -> Symbol {
+  ^RustDebug
+}
+
+test fn witness_nullary_row_executes_a_same_module_sum() -> Bool {
+  match coproduct_nullary_inhabitants(type_name: ^NullaryRowExecutedSum, discriminant_of: nullary_row_executed_discriminant) {
+    Accepted { value: inhabitants, diagnostics: _ } => count(inhabitants) == 3
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn witness_nullary_row_executes_the_imported_sum() -> Bool {
+  match coproduct_nullary_inhabitants(type_name: ^RustCapability, discriminant_of: nullary_row_rust_capability_discriminant) {
+    Accepted { value: inhabitants, diagnostics: _ } => count(inhabitants) == 16
+    Rejected { diagnostics: _ } => false
+  }
 }

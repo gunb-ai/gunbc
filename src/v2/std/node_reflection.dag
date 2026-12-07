@@ -21,13 +21,25 @@ import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.std.node { Node, Symbol, symbol_intern_lexeme, symbol_lexeme }
 import v2.std.node_query { coproduct_arm_key_list_from_node, node_is_coproduct }
 
-// THE HOST TYPE-REFLECTION SURFACE, AND WHY ONE OF ITS TWO SEAMS IS GONE.
+// THE TYPE-REFLECTION SURFACE, AND WHY ONE OF ITS TWO SEAMS IS GONE.
 //
-// coproduct_nullary_inhabitants below is a host seam: its whole body is a self-call,
-// answered by the v1 interpreter's live declaration index (roster arm
-// v4_bridge.coproduct_nullary_inhabitants). Nothing in the substrate can give it a body,
-// because an inhabitant of an arbitrary T is not derivable from anything the caller hands
-// it -- the answer is a fact about the running compiler's own source index.
+// coproduct_nullary_inhabitants below is NOT a host seam any more: its body is still a
+// self-call, but no host arm answers it. gunbc.plans.interpreter_back_doors node
+// nullary-inhabitants-is-compiler-generated moved the route into the checker's shared
+// realization pass (src/v1/04_infer.dag: compiler_nullary_rows, nullary_synthesize_item,
+// compiler_realized_nullary_refusals), which synthesizes one `fn
+// coproduct_nullary_inhabitants_<T>` per (module, T) -- the list built from each arm's
+// RESOLVED declaration identity, never the caller's import scope -- and redirects the call
+// to it. The answer was always a fact about the compiler's own declaration index, which is
+// why the compiler, not the interpreter, now owns it: what the host answered at run time
+// with an `Outcome.Rejected` is a LOCATED COMPILE REFUSAL at the call (a T that is not a
+// visible closed coproduct, an arm carrying a payload, a `type_name` that disagrees with
+// the typed discriminator, or a T that is a type parameter). The interpreter handler
+// coproduct_reflection::eval_coproduct_nullary_inhabitants and its roster arm
+// v4_bridge.coproduct_nullary_inhabitants are DELETED with that move, dispatch regenerated
+// rather than hand-edited; both halves of the row are witnessed in
+// dag/test/claim/nullary_row_realization_witness.dag. What has NOT changed is the promise:
+// one value per nullary arm in declaration order, or nothing.
 //
 // A SECOND HOST SEAM USED TO SIT BESIDE IT AND IS DELETED RATHER THAN RENAMED. It carried the
 // spelling `resolve_type_node`, WHICH THE SCOPE-CARRYING FUNCTION BELOW NOW CARRIES -- the name
@@ -60,7 +72,12 @@ import v2.std.node_query { coproduct_arm_key_list_from_node, node_is_coproduct }
 // reflection again drags THIS module into the closure and the seam reappears in the
 // emitted crate -- loudly, at the same grep the census reads. The rule the split states
 // is that reflection is an INTERPRETER-time capability: available to a lens or a witness
-// reading the live tree, never to a declaration the compiler must emit.
+// reading the live tree, never to a declaration the compiler must emit. THE ONE DECLARATION
+// ABOVE IS NO LONGER UNDER THAT RULE, and that is the point of the node that moved it: the
+// nullary route is answered by the compiler's realization pass, so a compile-closure caller
+// emits a synthesized item built from its own RESOLVED declarations instead of dragging a
+// host seam into the crate. The rule still binds the live-tree reads below it, and the
+// census grep that polices them reads this module's name.
 fn coproduct_nullary_inhabitants<T>(
   type_name: Symbol,
   discriminant_of: fn(T) -> Symbol
