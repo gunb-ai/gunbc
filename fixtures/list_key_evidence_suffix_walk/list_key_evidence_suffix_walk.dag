@@ -1,0 +1,119 @@
+module list_key_evidence_suffix_walk
+
+// ITS HOME IS TOP-LEVEL `fixtures/`, outside the stage0 emitted tree's seed roots `src/v1`
+// and `dag`: this carrier declares a module (the production resolve route that drives it
+// is module-mandatory), and a module declared under a seed root is adopted by the emitted
+// tree and must be covered by a stage0 crate partition row, which a carrier the interpreter
+// alone evaluates does not belong to. See `witness_carrier::witness_sources` in
+// src/v1/stage0/src/v1_interpreter.rs for the established mechanism and the `fixtures/`
+// precedent, and why the moduleless `src/v1/stage0/tests/fixtures/` form is refused here.
+//
+// THE ORDERED-LIST KEY-EVIDENCE WITNESS CARRIER (roadmap node
+// `memo-key-carries-a-fresh-list-suffix-forward`, the fourth sighting of
+// gunbc.recurring_failure_mode::memo_key_rehashes_a_growing_persistent_value).
+//
+// WHY THESE SHAPES AND NO OTHERS. `suffix_walk` is the discriminating workload: a pure
+// self-recursive call that walks a list by its TAIL. Every step hands the next call a
+// freshly built SHORTER list (the `Cons` tail, a new allocation) and a freshly built
+// LONGER accumulator (`list_push`, a new allocation), so each call's memo key is over two
+// fresh roots. Under a key derivation that folds a list from its members, that is
+// n + (n-1) + ... + 1 element hashes per traversal, while the evaluator's own step counter
+// stays linear because it does not count native hashing. The carrier stays valid in BOTH
+// arms: the repaired key derivation and the restored old one evaluate the same workload to
+// the same value, and only the work COUNT differs.
+//
+// The `*_of` functions below are the ordered-list family's producers, one callable each, so
+// a control can name the producer whose evidence it is checking: `pushed` (push),
+// `tail_of` (tail / front-drop through the `Cons` pattern), `dropped_front` (`skip`, the
+// k-member front-drop), `kept_front` (`take`, the back-trim), `ranged` (slice), `joined`
+// (concat). Each is the production route — the interpreter's own constructor arm — never a
+// direct call into the derivation helper: deleting an extension from its arm must turn the
+// control that names it red.
+
+import std.integer { Int }
+import std.types { List }
+
+// EVERY REFERENCE TO A DECLARATION IS SPELLED BY ITS FULLY QUALIFIED PATH, INCLUDING THIS
+// CARRIER'S OWN FUNCTIONS: the self-calls below read
+// `list_key_evidence_suffix_walk.suffix_walk(...)` and `list_key_evidence_suffix_walk.suffix_sum(...)`
+// (`gunbc.design_ruling::declaration_references_are_fully_qualified`: the rule admits no exception
+// for a module's own declarations). An earlier draft of this carrier called them BARE, on the
+// strength of an "unresolved qualified reference '...': nothing in scope binds its root and no
+// loaded module declares the path" refusal met when the qualified form was first tried. That
+// refusal was an artifact of how the carrier was then being acquired and indexed, not a language
+// rule, and it did not authorize an exception - the classification route carries no self-module
+// exclusion: `v1.compiler.infer::infer_expr` asks `v1.compiler.infer.env::declared_module_owner`,
+// which reads the symbol index's `module_named_imports`, and the census populates that for every
+// supplied module node, the carrier's own included. Executed confirmation, both routes: the
+// witness harness's production resolve route (`cli_run::resolve_virtual_entry_compile_closure` over
+// the seeded sources) resolves it - every control in `key_evidence_producer_tests` and
+// `suffix_witness_tests` runs on this file as it stands - and the CLI agrees, resolving the whole
+// entry closure (`gunbc run --entry fixtures/list_key_evidence_suffix_walk/list_key_evidence_suffix_walk.dag
+// --function suffix_sum --source-root dag --source-root src/v2` reaches the call with 32 closure
+// files resolved, refusing only on arity because `--arg` admits kernel String/Int/Bool and not a
+// `List`). The route does NOT refuse a bare self-call - the interpreter evaluates the carrier either
+// way - so conformance to the ruling is held by this file's own spelling; what is EXECUTED here is
+// that the qualified form resolves and evaluates on the production route (the self-recursive
+// workload below is the evidence), not that a bare one is refused.
+//
+// THE std.algebra FAMILY IS QUALIFIED AT ITS USE SITE (`std.algebra.Empty`, `std.algebra.Cons`,
+// `std.algebra.length`, `std.algebra.list_push`, `std.algebra.skip`, `std.algebra.list_append`) so
+// the carrier names the producer each arm calls instead of borrowing a spelling from an import
+// list. `Int` and `List` are admitted kernel spellings - the rows live in `module
+// std.kernel_spelling` (`kernel_spelling_rows`): Int's homes are `std.integer.Int` and
+// `v2.std.integer.Int`, and List's home is `std.types.List` - so each is imported above from its
+// OWN home, and the carrier does not claim `std.types` declares Int, which it does not.
+
+// THE DISCRIMINATING WORKLOAD. Even members accumulate (a fresh `list_push` root per step),
+// odd members do not (the same root returns, so a memo hit is exercised beside a miss).
+fn suffix_walk(xs: List<Int>, acc: List<Int>) -> Int {
+  match xs {
+    std.algebra.Empty => std.algebra.length(xs: acc)
+    std.algebra.Cons { head: h, tail: fewer } =>
+      if h % 2 == 0 {
+        list_key_evidence_suffix_walk.suffix_walk(xs: fewer, acc: std.algebra.list_push(xs: acc, item: h))
+      } else {
+        list_key_evidence_suffix_walk.suffix_walk(xs: fewer, acc: acc)
+      }
+  }
+}
+
+fn suffix_sum(xs: List<Int>) -> Int {
+  list_key_evidence_suffix_walk.suffix_walk(xs: xs, acc: [])
+}
+
+// THE POSITIVE CONTROL'S SHAPE. The walk's own calls all carry DISTINCT arguments, so it
+// exercises misses only. `suffix_sum_twice` states the other half of the control on the
+// production route: the SAME pure call demanded TWICE with the SAME argument root is one
+// key construction and one memo hit, so deleting the eval-frame memo use, or keying it so
+// that equal demands never join, turns the hit assertion red while the values stay right.
+fn suffix_sum_twice(xs: List<Int>) -> Int {
+  let a = list_key_evidence_suffix_walk.suffix_sum(xs)
+  let b = list_key_evidence_suffix_walk.suffix_sum(xs)
+  a + b
+}
+
+// PRODUCERS, one per contract arm.
+
+fn tail_of(xs: List<Int>) -> List<Int> {
+  match xs {
+    std.algebra.Empty => []
+    std.algebra.Cons { head: _, tail: t } => t
+  }
+}
+
+fn dropped_front(xs: List<Int>, k: Int) -> List<Int> {
+  std.algebra.skip(xs: xs, n: k)
+}
+
+fn kept_front(xs: List<Int>, k: Int) -> List<Int> {
+  xs.take(n: k)
+}
+
+fn ranged(xs: List<Int>, lo: Int, hi: Int) -> List<Int> {
+  xs[lo..hi]
+}
+
+fn joined(xs: List<Int>, ys: List<Int>) -> List<Int> {
+  std.algebra.list_append(left: xs, right: ys)
+}
