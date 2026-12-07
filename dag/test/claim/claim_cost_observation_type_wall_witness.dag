@@ -6,6 +6,7 @@ import std.types { Bool }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
   inline_fixture_module,
+  row_refused,
   row_with_emitted_text,
   rows_all,
   single_module_fixture
@@ -31,10 +32,12 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // authored, nothing executed it, and it aged out. The two arms below are what make the revival a
 // landed wall rather than a second copy of that draft.
 
-// THE EMITTED FILE PATH IS DERIVED FROM THE MODULE NAME AND IS NOT FREE TO CHOOSE. `compile_dag_
-// rust_emit_check` looks the path up in the emitted file set and answers FALSE when nothing
-// matches, so an invented path makes BOTH arms answer false -- the negative one "correctly", for
-// the wrong reason. `module fixture.cost_exact` emits `src/fixture_cost_exact.rs`.
+// THE EMITTED FILE PATH IS DERIVED FROM THE MODULE NAME AND IS NOT FREE TO CHOOSE. The runner reads
+// a text expectation over the one file the fixture emitted
+// (#gunbc.instruments.multi_module_compile_fixture::row_with_emitted_text), and a row whose
+// expectation names a file the compile did not produce simply does not hold -- so an invented path
+// once made BOTH arms answer false, the negative one "correctly", for the wrong reason. `module
+// fixture.cost_exact` emits `src/fixture_cost_exact.rs`.
 //
 // That is how draft gunbc#9029 authored this probe: with invented paths, never executed, so its
 // refusal arm was green on a lookup miss rather than on the wall. Inheriting it unverified is what
@@ -95,7 +98,7 @@ fn size() -> RemedyPartition { this_name_does_not_exist_anywhere }
 }
 
 test data probe_calibration_undefined_name_only: CompileFixtureRow =
-  row_with_emitted_text(undefined_name_refuses_to_compile(), "src/fixture_cost_calibration.rs", [], [])
+  row_refused(undefined_name_refuses_to_compile(), "src/fixture_cost_calibration.rs")
 
 // THE SECOND CALIBRATION, AND IT IS THE ONE THAT DECIDES WHAT THE CENSORED RESULT MEANS.
 //
@@ -124,7 +127,7 @@ fn passes_string(s: String) -> Int { takes_int(n: s) }
 }
 
 test data probe_calibration_wrong_scalar_only: CompileFixtureRow =
-  row_with_emitted_text(wrong_scalar_argument_refuses_to_compile(), "src/fixture_cost_scalar_calibration.rs", [], [])
+  row_refused(wrong_scalar_argument_refuses_to_compile(), "src/fixture_cost_scalar_calibration.rs")
 
 // THE COMPOSITE, ASSERTING THE FULL STATE OF THE `.dag` PATH IN ONE PLACE: the probe refuses what
 // nobody disputes, it refuses the drop's own known-refusing scalar shape, the exact population is
@@ -133,13 +136,13 @@ test data probe_calibration_wrong_scalar_only: CompileFixtureRow =
 // establish that the flip was the wall arriving rather than the probe breaking.
 test data remedy_sizing_admits_exact_completions_and_refuses_censored_bounds: CompileFixtureRow =
   rows_all([
-    row_with_emitted_text(undefined_name_refuses_to_compile(), "src/fixture_cost_calibration.rs", [], []),
-    row_with_emitted_text(wrong_scalar_argument_refuses_to_compile(), "src/fixture_cost_scalar_calibration.rs", [], []),
+    row_refused(undefined_name_refuses_to_compile(), "src/fixture_cost_calibration.rs"),
+    row_refused(wrong_scalar_argument_refuses_to_compile(), "src/fixture_cost_scalar_calibration.rs"),
     row_with_emitted_text(exact_population_compiles(), "src/fixture_cost_exact.rs", [], []),
-    row_with_emitted_text(censored_population_refuses_to_compile(), "src/fixture_cost_censored.rs", [], [])
+    row_refused(censored_population_refuses_to_compile(), "src/fixture_cost_censored.rs")
   ])
 
 test data probe_exact_arm_only: CompileFixtureRow =
   row_with_emitted_text(exact_population_compiles(), "src/fixture_cost_exact.rs", [], [])
 test data probe_censored_arm_only: CompileFixtureRow =
-  row_with_emitted_text(censored_population_refuses_to_compile(), "src/fixture_cost_censored.rs", [], [])
+  row_refused(censored_population_refuses_to_compile(), "src/fixture_cost_censored.rs")
