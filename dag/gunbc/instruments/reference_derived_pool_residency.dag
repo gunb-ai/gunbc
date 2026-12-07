@@ -2663,3 +2663,176 @@ fn resolve_with_intact_context() -> std.process.ProcessExit {
     }
   }
 }
+
+// ============================================ R2 STAGE 0 CONTROL: IS THE FOLD WIRED TO THE POOL AT ALL?
+// WHY THIS LEG EXISTS. Every released-field probe above reproduced the pinned projection -- including the
+// one that empties the context's validated roots and `by_name`. "Release everything and nothing changes"
+// is exactly what a probe prints when it is NOT wired to the thing it claims to probe, so that result is
+// unreadable until a control shows the fold DOES consult the pool. This leg is that control. It has three
+// kinds of row, and each kind fails loudly in its own direction:
+//   -- accepted-zero: fold with NO importer facts. The row must be an accepted `0|<empty digest>`, not a
+//     refusal and not 7. If it still prints 7 edges the fold is not reading the facts it is handed.
+//   -- pool-carrier releases: empty `trees`, `index`, `roster`, `qn_by_path`, singly and then all at once.
+//     Each row prints what it was EXPECTED to distinguish, so a row that ignores its own carrier names
+//     itself. All-carriers-empty must NOT reproduce edges=7 -- if it does, every released-field row in
+//     this file is a measurement of nothing and I will say so rather than publish them.
+//   -- provider absent from the pool: the pool is rebuilt from the located items with the provider's
+//     located root removed (an ordinary list filter -- `trees` cannot be pruned by value at runtime, Node
+//     not being a runtime Value), and the same importer facts are folded over it. This is the pool-level
+//     twin of discovery_refusal_names_provider: fewer than seven edges or a refusal is the pass, and the
+//     intact row above is its accepted twin. `excluded_items` is printed so a filter that excluded
+//     nothing cannot masquerade as a pass.
+data r2_pool_probe_labels: List<String> = [
+  "accepted_zero",
+  "pool_trees_released",
+  "pool_index_released",
+  "pool_roster_released",
+  "pool_qn_by_path_released",
+  "pool_all_carriers_released"
+]
+
+data r2_provider_relative_path: String = "dag/test/fixture/reference_derived_graph/provider.dag"
+
+fn r2_empty_path_node_map() -> Map<String, v2.std.node.Node> {
+  std.algebra.empty_map()
+}
+
+fn r2_empty_path_qn_map() -> Map<String, v2.std.qualified_name.QualifiedName> {
+  std.algebra.empty_map()
+}
+
+// One POOL carrier emptied, everything else copied explicitly -- the same discipline as released_context,
+// so a ReferenceDerivedPool that grows a field stops this file compiling instead of quietly keeping the
+// field a probe claims to release.
+fn pool_releasing(what: String, pool: v2.lens.module_graph.ReferenceDerivedPool) -> v2.lens.module_graph.ReferenceDerivedPool {
+  let trees_after = if what == "pool_trees_released" || what == "pool_all_carriers_released" {
+    r2_empty_path_node_map()
+  } else {
+    pool.trees
+  }
+  let index_after = if what == "pool_index_released" || what == "pool_all_carriers_released" {
+    v2.std.symbol_index.empty_symbol_index()
+  } else {
+    pool.index
+  }
+  let roster_after = if what == "pool_roster_released" || what == "pool_all_carriers_released" {
+    std.algebra.Empty
+  } else {
+    pool.roster
+  }
+  let qn_after = if what == "pool_qn_by_path_released" || what == "pool_all_carriers_released" {
+    r2_empty_path_qn_map()
+  } else {
+    pool.qn_by_path
+  }
+  v2.lens.module_graph.ReferenceDerivedPool {
+    index: index_after,
+    trees: trees_after,
+    roster: roster_after,
+    qn_by_path: qn_after,
+    context: pool.context
+  }
+}
+
+fn row_from_fold(fold: v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDependencyEdge>>) -> String {
+  match fold {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      concat("refused:", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } =>
+      concat(concat(to_string(value: std.algebra.length(xs: edges)), "|"), edge_projection_digest(edges: edges))
+  }
+}
+
+fn pool_probe_expectation(label: String) -> String {
+  if label == "accepted_zero" {
+    "expected=accepted_0"
+  } else {
+    if label == "pool_all_carriers_released" {
+      "expected=not_7"
+    } else {
+      if label == "provider_absent_from_pool" {
+        "expected=not_7_or_refused"
+      } else {
+        "expected=informative"
+      }
+    }
+  }
+}
+
+// THE CONTROL LEG. One locate, one pool, then the rows. The intact row still gates: if it drifts, nothing
+// below it means anything.
+fn pool_carrier_forced_arms() -> std.process.ProcessExit {
+  match r2_population() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "r2_population")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the r2 population refused; the controls are not measurable")
+    }
+    v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } => {
+      let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop.items)
+      let _population_line = mark(
+        field: "population_size",
+        value: to_string(value: std.algebra.length(xs: pop.items))
+      )
+      let intact_row = row_from_fold(fold_with_pool(
+        roots: manifest_importer_roots,
+        facts: pop.importers,
+        pool: pool
+      ))
+      let _intact_line = mark(field: "r2_control_intact", value: intact_row)
+      let expected_intact = concat(concat(to_string(value: pinned_manifest_edge_count), "|"), pinned_manifest_edge_digest)
+      if intact_row != expected_intact {
+        let _drift_line = mark(field: "refused_stage", value: "r2_control_intact_drift")
+        std.process.exit_failure(reason: "rdpr: the intact control did not reproduce edges=7 / fd434918ca")
+      } else {
+        let _rows = std.algebra.fold_list(
+          xs: r2_pool_probe_labels,
+          empty: [],
+          cons: fn(acc, label) {
+            let facts_for_probe = if label == "accepted_zero" { [] } else { pop.importers }
+            let pool_for_probe = pool_releasing(what: label, pool: pool)
+            let row = row_from_fold(fold_with_pool(
+              roots: manifest_importer_roots,
+              facts: facts_for_probe,
+              pool: pool_for_probe
+            ))
+            let _row_line = mark(
+              field: concat("r2_control_", label),
+              value: concat(concat(pool_probe_expectation(label: label), " observed="), row)
+            )
+            let _peak = mark_peak(stage: concat("r2_control_", label))
+            std.algebra.list_snoc_item(xs: acc, item: row)
+          }
+        )
+        // The provider-absent row: the pool is REBUILT from the located items minus the provider, because
+        // `trees` cannot be pruned by value at runtime. excluded_items is printed so a filter that
+        // excluded nothing cannot be read as a pass.
+        let items_without_provider = filter(
+          xs: pop.items,
+          predicate: fn(item) { item.path != r2_provider_relative_path }
+        )
+        let _excluded_line = mark(
+          field: "r2_control_provider_absent_excluded_items",
+          value: concat(
+            to_string(value: std.algebra.length(xs: pop.items) - std.algebra.length(xs: items_without_provider)),
+            ""
+          )
+        )
+        let provider_absent_pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(
+          items: items_without_provider
+        )
+        let provider_absent_row = row_from_fold(fold_with_pool(
+          roots: manifest_importer_roots,
+          facts: pop.importers,
+          pool: provider_absent_pool
+        ))
+        let _pa_line = mark(
+          field: "r2_control_provider_absent_from_pool",
+          value: concat(concat(pool_probe_expectation(label: "provider_absent_from_pool"), " observed="), provider_absent_row)
+        )
+        let _pa_peak = mark_peak(stage: "r2_control_provider_absent")
+        std.process.ExitSuccess
+      }
+    }
+  }
+}
