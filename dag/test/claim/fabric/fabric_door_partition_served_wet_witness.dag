@@ -9,15 +9,15 @@ import std.types { String, NonEmptyStr }
 import std.process { ProcessExit }
 import std.fabric_storage {
   FabricObject, fabric_object_ref_of, fabric_object_ref_wire, fabric_object_preimage,
-  FabricObjectStored, FabricPutRefused, FabricHeadAdvanced, FabricHeadAdvanceRefused,
+  FabricHeadAdvanced, FabricHeadAdvanceRefused,
   FabricHeadAbsent, FabricHeadAt, FabricHeadObserved, FabricHeadReadRefused,
-  FabricWriterRefused, WriterPeerOutsidePartition, FabricHeadAdvance, FabricPut,
+  FabricWriterRefused, WriterPeerOutsidePartition, FabricHeadAdvance,
 }
 import extdeps.github.rate_limits { github_core_rate_limit }
 import product.capacity.quota { quota_partition }
 import gunbc.fleet.fleet_posix_accounts { fleet_posix_ci_runner_user, fleet_posix_publication_principal_label }
 import gunbc.fabric.fabric_storage_placement { fabric_storage_door_local_writers }
-import gunbc.fabric.fabric_storage_wire { fabric_storage_unwire_advance, fabric_storage_unwire_put }
+import gunbc.fabric.fabric_storage_wire { fabric_storage_unwire_advance }
 import gunbc.fabric.fabric_storage_client { served_reply_from, ServedAnswered, ServedFault }
 import gunbc.fabric.fabric_storage_file_store { fabric_storage_file_head }
 import gunbc.fabric.fabric_storage_serve { FabricDoorRosters }
@@ -26,14 +26,6 @@ import test.claim.fabric.fabric_storage_fixture { FabricFixture, fabric_fixture_
 fn quota_head() -> String { quota_partition(limit: github_core_rate_limit) as String }
 
 fn publication() -> String { fleet_posix_publication_principal_label as String }
-
-fn served_put(f: FabricFixture, peer: String, o: FabricObject) -> FabricPut {
-  let reply = fabric_fixture_served(f: f, rosters: FabricDoorRosters { logins: [], locals: fabric_storage_door_local_writers() }, path: "/fabric-storage/put", body: fabric_object_preimage(object: o) as String, login: "", peer: peer)
-  match served_reply_from(exit_code: 0, stdout: join([reply.body, "\n", to_string(reply.status)], ""), stderr: "") {
-    ServedFault { fault: x } => FabricPutRefused { fault: x }
-    ServedAnswered { body: text } => fabric_storage_unwire_put(text: text)
-  }
-}
 
 fn served_append(f: FabricFixture, peer: String, head: String, o: FabricObject) -> FabricHeadAdvance {
   let reply = fabric_fixture_served(f: f, rosters: FabricDoorRosters { logins: [], locals: fabric_storage_door_local_writers() }, path: "/fabric-storage/append", body: join([head, " absent\n", fabric_object_preimage(object: o) as String], ""), login: "", peer: peer)
@@ -50,13 +42,12 @@ fn head_absent(f: FabricFixture, head: String) -> Bool {
   }
 }
 
-// Through the served handler with the production roster: the publication principal's put is stored and its
-// append to the quota head moves it; its append to another head comes back as the typed partition refusal and
+// Through the served handler with the production roster: the publication principal's append to the quota head
+// moves it; its append to another head comes back as the typed partition refusal and
 // leaves that head absent; the CI runner appends to that other head. RED if the handler admits by account alone.
 test fn the_served_door_enforces_the_partition_by_real_execution() -> ProcessExit {
   fabric_fixture_run(claim: "the_served_door_enforces_the_partition_by_real_execution", body: fn(f) {
     let o = FabricObject { links: [], body: "quota-event" as NonEmptyStr }
-    let stored = match served_put(f: f, peer: publication(), o: o) { FabricObjectStored { object: _ } => true  _ => false }
     let quota = match served_append(f: f, peer: publication(), head: quota_head(), o: o) { FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
     let outside = match served_append(f: f, peer: publication(), head: "p", o: o) {
       FabricHeadAdvanceRefused { fault: x } => match x {
@@ -67,6 +58,6 @@ test fn the_served_door_enforces_the_partition_by_real_execution() -> ProcessExi
     }
     let untouched = head_absent(f: f, head: "p")
     let runner = match served_append(f: f, peer: fleet_posix_ci_runner_user.name as String, head: "p", o: o) { FabricHeadAdvanced { object: _, generation: _ } => true  _ => false }
-    stored && quota && outside && untouched && runner
+    quota && outside && untouched && runner
   })
 }

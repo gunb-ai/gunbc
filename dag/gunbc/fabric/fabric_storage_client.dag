@@ -13,18 +13,18 @@ import std.fabric_storage {
   FabricObject, FabricObjectRef, fabric_object_preimage, fabric_object_ref_wire,
   FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt,
   FabricStorageFault, FabricStoreUnreachable, FabricReplyUndecodable,
-  FabricPut, FabricPutRefused, FabricHeadRead, FabricHeadReadRefused,
+  FabricHeadRead, FabricHeadReadRefused,
   FabricHeadAdvance, FabricHeadAdvanceRefused, FabricClosureRead, FabricClosureRefused,
 }
 import gunbc.fabric.fabric_storage_wire {
-  fabric_storage_unwire_head, fabric_storage_unwire_put, fabric_storage_unwire_advance, fabric_storage_unwire_closure,
+  fabric_storage_unwire_head, fabric_storage_unwire_advance, fabric_storage_unwire_closure,
   FabricIdentityRead, FabricIdentityUnproxied, FabricIdentityReadRefused, fabric_storage_unwire_identity,
 }
 import gunbc.fabric.fabric_storage_file_store {
-  FabricStorageOperations, fabric_storage_file_head, fabric_storage_file_put, fabric_storage_file_append, fabric_storage_file_closure,
+  FabricStorageOperations, fabric_storage_file_head, fabric_storage_file_append, fabric_storage_file_closure,
 }
 
-// THE FABRIC DB AS A CALLER REACHES IT: std.fabric_storage's four operations, each bound to one of
+// THE FABRIC DB AS A CALLER REACHES IT: std.fabric_storage's head, append and closure, each bound to one of
 // three handlers. The binding is realization and sits here, at the periphery (gunbc.design_argument::single_authority: the dispatch
 // that selects a realization is itself realization):
 //
@@ -150,24 +150,6 @@ fn fabric_storage_head(binding: FabricStorageBinding, name: NonEmptyStr) -> Fabr
       match served_post(endpoint: e, operation: "head", request: name as String) {
         ServedFault { fault: f } => FabricHeadReadRefused { fault: f }
         ServedAnswered { body: b } => fabric_storage_unwire_head(text: b)
-      }
-  }
-}
-
-fn fabric_storage_put(binding: FabricStorageBinding, object: FabricObject) -> FabricPut {
-  match binding {
-    FabricStorageBindingUnplaced => FabricPutRefused { fault: FabricStoreUnreachable { detail: fabric_storage_unplaced_detail } }
-    FabricStorageBindingRefused { detail: d } => FabricPutRefused { fault: FabricStoreUnreachable { detail: d } }
-    FabricStorageLocalFiles { operations: ops } => fabric_storage_file_put(root: ops, object: object)
-    FabricStorageDoorSocket { socket: k, route_prefix: route } =>
-      match door_post(socket: k, route_prefix: route, operation: "put", request: fabric_object_preimage(object: object) as String) {
-        ServedFault { fault: f } => FabricPutRefused { fault: f }
-        ServedAnswered { body: b } => fabric_storage_unwire_put(text: b)
-      }
-    FabricStorageServed { endpoint: e } =>
-      match served_post(endpoint: e, operation: "put", request: fabric_object_preimage(object: object) as String) {
-        ServedFault { fault: f } => FabricPutRefused { fault: f }
-        ServedAnswered { body: b } => fabric_storage_unwire_put(text: b)
       }
   }
 }

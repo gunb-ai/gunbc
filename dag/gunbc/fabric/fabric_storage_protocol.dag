@@ -6,12 +6,12 @@ import extdeps.http.server { ServeWireResponse }
 import std.fabric_storage {
   FabricObject, FabricObjectRef, fabric_object_decode, fabric_object_ref_of_wire, FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt,
   FabricReplyUndecodable, FabricHeadNameRefused,
-  FabricPutRefused, FabricHeadReadRefused, FabricHeadAdvanceRefused, FabricClosureRefused,
+  FabricHeadReadRefused, FabricHeadAdvanceRefused, FabricClosureRefused,
 }
 import gunbc.fabric.fabric_storage_placement {
-  FabricStorageNamespace, fabric_namespace_head, fabric_namespace_put, fabric_namespace_append, fabric_namespace_closure,
+  FabricStorageNamespace, fabric_namespace_head, fabric_namespace_append, fabric_namespace_closure,
 }
-import gunbc.fabric.fabric_storage_wire { fabric_storage_wire_head, fabric_storage_wire_put, fabric_storage_wire_advance, fabric_storage_wire_closure, fabric_storage_wire_identity, DoorProxied }
+import gunbc.fabric.fabric_storage_wire { fabric_storage_wire_head, fabric_storage_wire_advance, fabric_storage_wire_closure, fabric_storage_wire_identity, DoorProxied }
 import extdeps.tailscale.identity { tailnet_identity_of }
 
 import std.algebra { skip }
@@ -49,10 +49,12 @@ fn malformed(detail: String) -> ServeWireResponse {
 // Request bodies:
 //   head      <name>
 //   closure   <name> <bound>
-//   put       <canonical preimage>
 //   append    <name> absent \n <canonical preimage>   |   <name> at <expected-ref> \n <canonical preimage>
 //             The head line ends at the first newline; the object is everything after it, whole.
 //   identity  (no body)
+// There is no put: an object reaches a store only inside the append that commits it, so a request that
+// would store an object on its own -- the retired put -- names no operation and is answered 404 with
+// nothing written.
 // The store is a sealed namespace store (gunbc.fabric.fabric_storage_placement FabricStorageNamespace),
 // never a root: which store it is is the caller's minted value, and this module reads no file itself.
 fn fabric_storage_respond(store: FabricStorageNamespace, operation: String, body: String, tailscale_identity: String) -> ServeWireResponse {
@@ -74,11 +76,6 @@ fn fabric_storage_respond(store: FabricStorageNamespace, operation: String, body
               if b < 1 || b > fabric_storage_closure_bound_cap { malformed(detail: "closure bound out of range") }
               else { ok(body: fabric_storage_wire_closure(read: fabric_namespace_closure(namespace: store, name: n, bound: b))) }
           }
-      }
-    "put" =>
-      match fabric_object_decode(preimage: body) {
-        Absent => malformed(detail: "put body is not one fabric object")
-        Present { value: o } => ok(body: fabric_storage_wire_put(put: fabric_namespace_put(namespace: store, object: o)))
       }
     "append" =>
       match head_name(w: word(ws: ws, i: 0)) {
