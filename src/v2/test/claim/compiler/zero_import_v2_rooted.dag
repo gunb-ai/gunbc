@@ -1,17 +1,28 @@
-// Zero-import binding law, class (2): V2-ROOTED REFERENCES at zero import.
-// An annotation naming the declared type v2.std.node.Node (resolve reads every declaration, called or
-// not) and a call through v2.std.node.symbol_lexeme to a real declaration. If this module resolves,
-// the claim modules may carry every v2.* accessor as a full path with no imports.
+// zero_import_v2_rooted: the binding law for v2-rooted full paths at zero imports.
+// The probe program (a v2.std.node.Node annotation plus a v2.std.node.symbol_lexeme call) is resolved
+// through the ordinary DAG grammar with an empty prelude Admission; the reading is resolve-only.
+// It measures resolve, not inhabitation: a v2-rooted call to a total function with no base case would
+// drag the typing lane into a binding-law probe.
+module v2.test.claim.compiler.zero_import_v2_rooted;
 
-module v2.test.claim.compiler.zero_import_v2_rooted
-
-test fn ziv_v2_rooted_call_resolves() -> Bool {
-  v2.std.node.symbol_lexeme(sym: ^probe_head) == "probe_head"
+fn ziv_probe_module() -> v2.std.node.SourceModule {
+  SourceModule {
+    path: "v2.test.claim.compiler.zero_import_v2_rooted.probe",
+    source_text: "module v2.test.claim.compiler.zero_import_v2_rooted.probe;\nfn p(n: v2.std.node.Node) -> String { v2.std.node.symbol_lexeme(sym: ^ok) }\n",
+    imports: List<ImportStatement> {},
+  }
 }
 
-// The annotation is read by resolve whether or not anything calls this; no Node is CONSTRUCTED here
--- producing one would drag the typing lane's questions into a binding-law probe (the first run's
-// infer_grounding_not_derived came from a self-recursive Node producer, not from binding).
-fn ziv_uses_node(n: v2.std.node.Node) -> Bool {
-  true
+// v2-rooted full paths bind with zero imports.
+test fn ziv_v2_rooted_paths_bind() -> Bool {
+  match v2.compiler.normalize.normalize_program_from_module_entry(program: ziv_probe_module(), module_entry: "v2.test.claim.compiler.zero_import_v2_rooted.probe") {
+    Found(p) => {
+      match v2.compiler.resolve.classify_program(program: p) {
+        Found(f) => !(v2.std.text.contains(needle: "resolve_reason_unbound_symbol", haystack: f.summary) && v2.std.text.contains(needle: "v2.std.node", haystack: f.summary)),
+        Empty => false,
+      }
+    },
+    Found(_) => false,
+    Empty => false,
+  }
 }

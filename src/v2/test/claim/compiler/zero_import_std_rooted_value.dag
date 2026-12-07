@@ -1,15 +1,28 @@
-// Zero-import binding law, class (4): STD-ROOTED DECLARED VALUES AND TYPE ANNOTATIONS at zero import.
-// A reference to the declared data std.algebra.fold and an annotation naming the declared type
-// std.algebra.AlgebraFieldTemplate. If this module resolves, a claim module may name std-rooted
-// declarations of any kind -- call, value, or type -- as full paths with no imports, which is what
-// the roster witness needs to stand with zero import lines.
+// zero_import_std_rooted_value: the binding law for std-rooted DECLARED-VALUE and DECLARED-TYPE
+// full paths at zero imports - the class the roster witness's identity assertions are built from.
+// std.algebra.fold is the new named declaration (PR 4a); std.algebra.AlgebraFieldTemplate is the
+// already-declared type. Both must bind with no import line.
+module v2.test.claim.compiler.zero_import_std_rooted_value;
 
-module v2.test.claim.compiler.zero_import_std_rooted_value
-
-test fn zisv_std_rooted_value_and_annotation_resolve() -> Bool {
-  zisv_uses_template(t: std.algebra.fold)
+fn zisv_probe_module() -> v2.std.node.SourceModule {
+  SourceModule {
+    path: "v2.test.claim.compiler.zero_import_std_rooted_value.probe",
+    source_text: "module v2.test.claim.compiler.zero_import_std_rooted_value.probe;\nfn p(f: std.algebra.fold) -> Bool { true }\nfn q(t: std.algebra.AlgebraFieldTemplate) -> String { t.head }\n",
+    imports: List<ImportStatement> {},
+  }
 }
 
-fn zisv_uses_template(t: std.algebra.AlgebraFieldTemplate) -> Bool {
-  t.name == "fold"
+// std.algebra.fold (declared value) and std.algebra.AlgebraFieldTemplate (declared type) bind with
+// zero imports.
+test fn zis_std_rooted_values_bind() -> Bool {
+  match v2.compiler.normalize.normalize_program_from_module_entry(program: zisv_probe_module(), module_entry: "v2.test.claim.compiler.zero_import_std_rooted_value.probe") {
+    Found(p) => {
+      match v2.compiler.resolve.classify_program(program: p) {
+        Found(f) => !(v2.std.text.contains(needle: "resolve_reason_unbound_symbol", haystack: f.summary)),
+        Empty => false,
+      }
+    },
+    Found(_) => false,
+    Empty => false,
+  }
 }

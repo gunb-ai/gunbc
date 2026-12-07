@@ -1,18 +1,29 @@
-// Zero-import binding law, class (3): STD-ROOTED CALLS at zero import.
-// A qualified call to the real declaration std.algebra.length (the seven roster heads are called
-// through this same root), and the std.types.List annotation (List's real declaring path -- the first
-// measured run proved bare `List` is NOT a kernel name: all four claims of
-// v2.test.claim.compiler.zero_import_binding_probes refused at bytes 1125..1129 "List").
-// std.types.String, by contrast, is a full path to a declaration that DOES NOT EXIST (std.types
-// declares Bool, not String; String's homes are v2.std.node and std.host_text -- the ruling on this
-// head), so it never appears here.
+// zero_import_std_rooted_call: the binding law for a std-rooted full-path CALL at zero imports.
+// This is the class the whole import-cut series rests on: PR5/6 rewrites the corpus to full paths and
+// PR7 deletes the imports, so std-rooted calls must bind with no import line. If this class refuses,
+// it is a series-level capability gap, and the refusal must be recorded at its located stop rather
+// than routed around with an import.
+module v2.test.claim.compiler.zero_import_std_rooted_call;
 
-module v2.test.claim.compiler.zero_import_std_rooted_call
-
-test fn zis_std_rooted_call_resolves() -> Bool {
-  std.algebra.length(xs: zis_three()) == 3
+fn zisc_probe_module() -> v2.std.node.SourceModule {
+  SourceModule {
+    path: "v2.test.claim.compiler.zero_import_std_rooted_call.probe",
+    source_text: "module v2.test.claim.compiler.zero_import_std_rooted_call.probe;\nfn p(xs: std.types.List) -> Int { std.algebra.length(xs: xs) }\n",
+    imports: List<ImportStatement> {},
+  }
 }
 
-fn zis_three() -> std.types.List<Int> {
-  [1, 2, 3]
+// The std-rooted call std.algebra.length(xs:) and the std-rooted annotation std.types.List bind with
+// zero imports; no other spelling in the probe is unbound.
+test fn zis_std_rooted_call_binds() -> Bool {
+  match v2.compiler.normalize.normalize_program_from_module_entry(program: zisc_probe_module(), module_entry: "v2.test.claim.compiler.zero_import_std_rooted_call.probe") {
+    Found(p) => {
+      match v2.compiler.resolve.classify_program(program: p) {
+        Found(f) => !(v2.std.text.contains(needle: "resolve_reason_unbound_symbol", haystack: f.summary)),
+        Empty => false,
+      }
+    },
+    Found(_) => false,
+    Empty => false,
+  }
 }
