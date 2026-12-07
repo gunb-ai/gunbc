@@ -37,14 +37,15 @@ import gunbc.provisioning.install_target_disk {
   InstallTargetDiskWithheld,
 }
 import gunbc.fleet.fleet_ssh_access { fleet_authorized_keys }
-import gunbc.fleet.srv4_segment_name_resolution_observation { srv4_segment_resolver_answer, srv4_segment_resolver_observed_at }
+import extdeps.isc.bind9_dig { dig_short_a_query_args, dig_short_reply_ipv4_addresses, dig_response_received_exit }
+import extdeps.systemd.resolved { resolvectl_link_dns_argv, resolvectl_link_dns_ipv4_servers }
 import std.decl_ref { decl_ref, DeclarationRef }
 import std.measure { Second, second }
 import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
 import gunbc.provisioning.public_nocloud_seed { PublicNoCloudSeed, public_nocloud_seed_client_mac, public_nocloud_seed_user_data, public_nocloud_seed_meta_data, admit_public_nocloud_seed, PublicSeedAdmitted, PublicSeedRefused, PublicSeedFinding }
 import extdeps.languages.yaml.types { YamlValue }
-import extdeps.network.ipv4 { Ipv4Address, ipv4_address, Ipv4ParseResult, Ipv4Parsed, Ipv4ParseFailed, Ipv4ParseError, parse_ipv4_address, render_ipv4_address }
-import gunbc.fleet.fleet_intent_network { srv4_host_lan_endpoint, operator_lan_segment }
+import extdeps.network.ipv4 { Ipv4Address, ipv4_address, Ipv4ParseResult, Ipv4Parsed, Ipv4ParseFailed, Ipv4ParseError, parse_ipv4_address, render_ipv4_address, Ipv4InterfaceAddress, Ipv4CidrParsed, Ipv4CidrParseFailed, parse_ipv4_interface_address, ipv4_network_of }
+import extdeps.iproute2.ip_show { ip_show_ipv4_addr_args, ip_show_ipv4_default_route_args, ip_oneline_records, ip_addr4_record, ip_default_route4_record, IpDefaultRoute4Record }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.crypto.hash { sha256_digest_content_hash }
 import extdeps.tools.sha256sum { Sha256FileDigest, Sha256FileDigestUnavailable, sha256sum_digest_from_line }
@@ -169,11 +170,90 @@ import gunbc.fleet.fleet_physical_inventory { operator_site }
 // from an observed boot offer reaching a client. A daemon that started is not an offer that arrived.
 data site_pxe_edge_host: HostIdentity = "srv4" as HostIdentity
 
-// THE SEGMENT IS gunbc.fleet.fleet_intent_network operator_lan_segment, parsed from its cidr's network part
-// rather than re-typed; a failure to parse is a gate cause, never a guessed network.
-data site_pxe_edge_segment_network: Ipv4ParseResult = match split(s: operator_lan_segment.cidr as String, delimiter: "/").first() {
-  Present { value: network } => parse_ipv4_address(text: network)
-  Absent => parse_ipv4_address(text: "")
+// THE EDGE'S LAN BINDING IS READ FROM THE HOST, NOT REMEMBERED. Which address the edge serves from (the
+// pxe-service server address, the HTTP seed listener's bind, the seed origin the segment must resolve to) and
+// which network its ProxyDHCP answers on are facts of the interface the host holds NOW. They were authored rows --
+// gunbc.fleet.fleet_intent_network srv4_host_lan_endpoint (192.168.1.196) and operator_lan_segment
+// (192.168.1.0/24) -- and on 2026-12-03 the fleet LAN moved to 192.168.0.0/24: the HTTP unit kept binding
+// 192.168.1.196, an address srv4 no longer held, and failed at start for days. That is
+// gunbc.recurring_failure_mode::a_fleet_route_keyed_by_an_unanchored_address_outlives_its_address in its
+// purest form: a location standing in for the machine. So the run reads the binding: the IPv4 default route
+// (the segment the host's own traffic leaves on, which is the segment the edge serves) names the device, and
+// that device's single IPv4 interface address names both the server address and, masked by its prefix, the
+// network. Anything else -- no default route, two equally preferred ones on different devices, no address or
+// two on the device, a word that does not parse -- refuses as a gate cause, and nothing is written or started.
+type SitePxeEdgeLanBinding
+  = LanBindingObserved { device: NonEmptyStr, interface_address: Ipv4InterfaceAddress }
+  | LanBindingRefused { cause: NonEmptyStr }
+  | LanBindingUnobservable { reason: String }
+
+fn site_pxe_edge_route_metric(r: IpDefaultRoute4Record) -> Int {
+  match r.metric { Absent => 0  Present { value: m } => m }
+}
+
+// THE BINDING FROM THE TWO READINGS, pure: `ip -o -4 route show default` and `ip -o -4 addr show` stdout. The
+// kernel prefers the lowest metric (an absent metric is 0), so the preferred default route is the one read;
+// a tie at that metric across two devices is ambiguous and refuses rather than picking one.
+fn site_pxe_edge_lan_binding_of(route_stdout: String, addr_stdout: String) -> SitePxeEdgeLanBinding {
+  let routes = flat_map(ip_oneline_records(stdout: route_stdout), ws => match ip_default_route4_record(words: ws) { Present { value: r } => [r]  Absent => [] })
+  match first(sort_by(routes, r => site_pxe_edge_route_metric(r: r))) {
+    Absent => LanBindingRefused { cause: "the host reports no IPv4 default route, so no segment is named" }
+    Present { value: best } => {
+      let tied = filter(routes, r => site_pxe_edge_route_metric(r: r) == site_pxe_edge_route_metric(r: best) && (r.device as String) != (best.device as String))
+      if length(tied) > 0 {
+        LanBindingRefused { cause: join(["two IPv4 default routes share metric ", to_string(site_pxe_edge_route_metric(r: best)), " on different devices (", best.device as String, ", ", join(map(tied, r => r.device as String), ", "), ")"], "") as NonEmptyStr }
+      } else {
+        let held = flat_map(ip_oneline_records(stdout: addr_stdout), ws => match ip_addr4_record(words: ws) { Present { value: a } => if (a.name as String) == (best.device as String) { [a.cidr] } else { [] }  Absent => [] })
+        if length(held) != 1 {
+          LanBindingRefused { cause: join(["the default route's device ", best.device as String, " holds ", to_string(length(held)), " IPv4 addresses, not exactly one"], "") as NonEmptyStr }
+        } else {
+          match first(held) {
+            Absent => LanBindingRefused { cause: "unreachable: one address was counted and none was read" }
+            Present { value: cidr } => match parse_ipv4_interface_address(text: cidr) {
+              Ipv4CidrParseFailed { error: _ } => LanBindingRefused { cause: join(["the address on ", best.device as String, " does not parse as IPv4 CIDR: ", cidr], "") as NonEmptyStr }
+              Ipv4CidrParsed { value: a } => LanBindingObserved { device: best.device, interface_address: a }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn observe_site_pxe_edge_lan_binding(target: SshTarget, context: FleetSshExecutionContext) -> SitePxeEdgeLanBinding {
+  match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: target, context: context, argv: concat(["ip"], ip_show_ipv4_default_route_args)) {
+    TypedArgvExecOverran { deadline: d } => LanBindingUnobservable { reason: typed_argv_exec_overran_reason(leg_hint: "site PXE edge LAN route", deadline: d) }
+    TypedArgvExecRefused { reason: why } => LanBindingUnobservable { reason: why }
+    TypedArgvExecConverged { result: route } =>
+      if !route.success { LanBindingUnobservable { reason: join(["ip route show default exit=", to_string(route.exit_code), " ", trim(s: route.stderr)], "") } }
+      else {
+        match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: target, context: context, argv: concat(["ip"], ip_show_ipv4_addr_args)) {
+          TypedArgvExecOverran { deadline: d } => LanBindingUnobservable { reason: typed_argv_exec_overran_reason(leg_hint: "site PXE edge LAN address", deadline: d) }
+          TypedArgvExecRefused { reason: why } => LanBindingUnobservable { reason: why }
+          TypedArgvExecConverged { result: addr } =>
+            if !addr.success { LanBindingUnobservable { reason: join(["ip addr show exit=", to_string(addr.exit_code), " ", trim(s: addr.stderr)], "") } }
+            else { site_pxe_edge_lan_binding_of(route_stdout: route.stdout, addr_stdout: addr.stdout) }
+        }
+      }
+  }
+}
+
+// The address the edge serves from, when the binding was observed.
+fn site_pxe_edge_lan_address(lan: SitePxeEdgeLanBinding) -> Ipv4Address? {
+  match lan {
+    LanBindingObserved { device: _, interface_address: a } => Present { value: a.address }
+    LanBindingRefused { cause: _ } => none
+    LanBindingUnobservable { reason: _ } => none
+  }
+}
+
+// The network the edge's ProxyDHCP answers on: the observed address with its host bits cleared.
+fn site_pxe_edge_lan_network(lan: SitePxeEdgeLanBinding) -> Ipv4Address? {
+  match lan {
+    LanBindingObserved { device: _, interface_address: a } => Present { value: ipv4_network_of(a: a).network }
+    LanBindingRefused { cause: _ } => none
+    LanBindingUnobservable { reason: _ } => none
+  }
 }
 
 data site_pxe_edge_unit_name: NonEmptyStr = "gunbc-site-pxe-edge.service"
@@ -586,30 +666,69 @@ data site_pxe_edge_known_client_observations: List<MacParseResult> = [
   srv15_install_client,
 ]
 
-data site_pxe_edge_seed_origin_resolution: BootNetworkProbe = site_pxe_edge_seed_origin_probe(
-  answer: parse_ipv4_address(text: srv4_segment_resolver_answer as String),
-  origin: site_pxe_edge_tftp_server_address,
-  observation: decl_ref(module_path: "gunbc.fleet.srv4_segment_name_resolution_observation", decl_name: "srv4_segment_resolver_answer"),
-  observed_at: srv4_segment_resolver_observed_at,
-)
+// WHAT THE SEGMENT'S RESOLVER ANSWERS FOR THE SEED ORIGIN'S NAME, read FRESH by every run (site_pxe_edge_observe and
+// site_pxe_edge_converge alike). It was a recorded answer (gunbc.fleet.srv4_segment_name_resolution_observation, read
+// from srv1 on 2026-10-28: 192.168.1.196), which the 2026-12-03 renumber made false while it stayed in the tree: an
+// install was then withheld only because someone had not yet edited a row, and would have been ADMITTED by an edit
+// whether or not the segment agreed. Now the edge asks, on its own LAN link: which resolver the link's lease names
+// (resolvectl dns LINK -- the server an installer on the same segment is handed), and what that server answers for
+// the seed origin's name (dig +short @server NAME A, which bypasses the edge's own NSS and /etc/hosts, so the answer
+// is the server's and not the edge's). An unread leg is SeedOriginUnread, never a guess.
+type SitePxeEdgeSeedOriginReading
+  = SeedOriginAnswered { server: Ipv4Address, addresses: List<Ipv4Address> }
+  | SeedOriginUnread { reason: String }
 
-// The segment resolves the seed origin's name only if it answers with the address the edge serves from; any other
-// answer, or one that does not parse, is a failed probe.
-fn site_pxe_edge_seed_origin_probe(answer: Ipv4ParseResult, origin: Ipv4ParseResult, observation: DeclarationRef, observed_at: EpochMs) -> BootNetworkProbe {
-  match answer {
-    Ipv4Parsed { address: a } =>
-      match origin {
-        Ipv4Parsed { address: o } =>
-          if (a == o) {
-            BootNetworkProbeSucceeded { observation: observation, observed_at: observed_at }
-          } else {
-            BootNetworkProbeFailed { observation: observation, observed_at: observed_at }
+fn observe_site_pxe_edge_seed_origin_resolution(target: SshTarget, context: FleetSshExecutionContext, lan: SitePxeEdgeLanBinding) -> SitePxeEdgeSeedOriginReading {
+  match lan {
+    LanBindingRefused { cause: c } => SeedOriginUnread { reason: join(["the LAN binding was refused (", c as String, "), so no link names the segment's resolver"], "") }
+    LanBindingUnobservable { reason: r } => SeedOriginUnread { reason: join(["the LAN binding was not observed (", r, "), so no link names the segment's resolver"], "") }
+    LanBindingObserved { device: device, interface_address: _ } =>
+      match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: target, context: context, argv: resolvectl_link_dns_argv(device: device)) {
+        TypedArgvExecOverran { deadline: d } => SeedOriginUnread { reason: typed_argv_exec_overran_reason(leg_hint: "site PXE edge link resolver", deadline: d) }
+        TypedArgvExecRefused { reason: why } => SeedOriginUnread { reason: why }
+        TypedArgvExecConverged { result: dns } =>
+          if !dns.success { SeedOriginUnread { reason: join(["resolvectl dns ", device as String, " exit=", to_string(dns.exit_code), " ", trim(s: dns.stderr)], "") } }
+          else {
+            match first(resolvectl_link_dns_ipv4_servers(stdout: dns.stdout)) {
+              Absent => SeedOriginUnread { reason: join(["the link ", device as String, " names no IPv4 DNS server: ", trim(s: dns.stdout)], "") }
+              Present { value: server } =>
+                match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: target, context: context, argv: concat(["dig"], dig_short_a_query_args(server: server, name: site_pxe_edge_seed_origin_name))) {
+                  TypedArgvExecOverran { deadline: d } => SeedOriginUnread { reason: typed_argv_exec_overran_reason(leg_hint: "site PXE edge seed origin lookup", deadline: d) }
+                  TypedArgvExecRefused { reason: why } => SeedOriginUnread { reason: why }
+                  TypedArgvExecConverged { result: reply } =>
+                    if reply.exit_code != dig_response_received_exit {
+                      SeedOriginUnread { reason: join(["dig @", render_ipv4_address(addr: server) as String, " ", site_pxe_edge_seed_origin_name as String, " exit=", to_string(reply.exit_code), " ", trim(s: reply.stderr)], "") }
+                    } else {
+                      SeedOriginAnswered { server: server, addresses: dig_short_reply_ipv4_addresses(stdout: reply.stdout) }
+                    }
+                }
+            }
           }
-        Ipv4ParseFailed { error: _ } => BootNetworkProbeFailed { observation: observation, observed_at: observed_at }
       }
-    Ipv4ParseFailed { error: _ } => BootNetworkProbeFailed { observation: observation, observed_at: observed_at }
   }
 }
+
+// The seed origin's resolution, judged against the address the edge serves from NOW (the observed LAN binding):
+// the segment's answer must name that address and nothing else, so an installer handed that resolver reaches this
+// edge. An answer naming another address -- or none -- is a failed probe; an unread answer is UNOBSERVED. Either
+// withholds every install (site_pxe_edge_install_refusals), so an install waits on a read, not on an edit.
+fn site_pxe_edge_seed_origin_resolution(lan: SitePxeEdgeLanBinding, reading: SitePxeEdgeSeedOriginReading, decided_at: EpochMs) -> BootNetworkProbe {
+  let observation = decl_ref(module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "observe_site_pxe_edge_seed_origin_resolution")
+  match site_pxe_edge_lan_address(lan: lan) {
+    Absent => BootNetworkProbeUnobserved
+    Present { value: origin } =>
+      match reading {
+        SeedOriginUnread { reason: _ } => BootNetworkProbeUnobserved
+        SeedOriginAnswered { server: _, addresses: answered } =>
+          if length(answered) > 0 && all(answered, a => a == origin) {
+            BootNetworkProbeSucceeded { observation: observation, observed_at: decided_at }
+          } else {
+            BootNetworkProbeFailed { observation: observation, observed_at: decided_at }
+          }
+      }
+  }
+}
+
 
 // ── Per-chain standing (pure) ────────────────────────────────────────────────────────────────────
 
@@ -820,10 +939,6 @@ type SitePxeEdgeFile {
   scope: FileTreeScope
 }
 
-// THE TFTP SERVER ADDRESS IS srv4's MODELED LAN ENDPOINT, parsed rather than re-typed; a failure to
-// parse is a gate cause, never a guessed address.
-data site_pxe_edge_tftp_server_address: Ipv4ParseResult = parse_ipv4_address(text: srv4_host_lan_endpoint.address as String)
-
 // THE EDGE ROSTER THIS HOST SERVES, from the pinned transport's digest and TFTP route plus the parsed
 // known clients: the same SiteEdgeRoster type admission gates on, so the written config and a later
 // admission read one authored value.
@@ -928,8 +1043,7 @@ fn site_pxe_edge_desired_inputs(
   servable: List<SitePxeEdgePinnedChain>,
   known: List<MacParseResult>,
   bindings: List<SitePxeEdgeInstallBinding>,
-  tftp_server: Ipv4ParseResult,
-  segment: Ipv4ParseResult,
+  lan: SitePxeEdgeLanBinding,
 ) -> SitePxeEdgeDesiredInputs? {
   match servable.first() {
     Absent => Absent
@@ -937,12 +1051,12 @@ fn site_pxe_edge_desired_inputs(
       match site_pxe_edge_parsed_macs(observations: known) {
         Absent => Absent
         Present { value: macs } =>
-          match tftp_server {
-            Ipv4ParseFailed { error: _ } => Absent
-            Ipv4Parsed { address: server } =>
-              match segment {
-                Ipv4ParseFailed { error: _ } => Absent
-                Ipv4Parsed { address: network } =>
+          match site_pxe_edge_lan_address(lan: lan) {
+            Absent => Absent
+            Present { value: server } =>
+              match site_pxe_edge_lan_network(lan: lan) {
+                Absent => Absent
+                Present { value: network } =>
                   match site_pxe_edge_roster(
                     chains: FreeSemigroup { head: first, tail: skip(xs: servable, n: 1) },
                     known_client_macs: macs,
@@ -1933,8 +2047,8 @@ type SitePxeEdgeChainloaderObservation
 // errors, both digests, both filenames) kept as values; site_pxe_edge_run_text renders them, and no
 // consumer has to recover a cause from prose. Probe refusals stay a String: that is open-ended stderr.
 type SitePxeEdgeGateCause
-  = TftpServerAddressUnparseable { error: Ipv4ParseError }
-  | SegmentNetworkUnparseable { error: Ipv4ParseError }
+  = LanBindingNotOne { cause: NonEmptyStr }
+  | LanBindingUnreadable { reason: String }
   | KnownClientMacUnparseable { error: MacParseError }
   | InstallRequestClientUnparseable { error: MacParseError }
   | NoChainServable
@@ -1948,20 +2062,17 @@ type SitePxeEdgeGateCause
 // is the per-chain standing above; the gate closes when none is servable, so the edge never answers with
 // an empty boot list.
 fn site_pxe_edge_gate_causes(
-  tftp_server: Ipv4ParseResult,
-  segment: Ipv4ParseResult,
+  lan: SitePxeEdgeLanBinding,
   known: List<MacParseResult>,
   servable: List<SitePxeEdgePinnedChain>,
   collisions: List<NonEmptyStr>,
   dnsmasq_binary: SitePxeEdgeProbe,
   privilege: SitePxeEdgeProbe,
 ) -> List<SitePxeEdgeGateCause> {
-  (match tftp_server {
-    Ipv4Parsed { address: _ } => []
-    Ipv4ParseFailed { error: e } => [TftpServerAddressUnparseable { error: e }]
-  }) + (match segment {
-    Ipv4Parsed { address: _ } => []
-    Ipv4ParseFailed { error: e } => [SegmentNetworkUnparseable { error: e }]
+  (match lan {
+    LanBindingObserved { device: _, interface_address: _ } => []
+    LanBindingRefused { cause: c } => [LanBindingNotOne { cause: c }]
+    LanBindingUnobservable { reason: r } => [LanBindingUnreadable { reason: r }]
   }) + flat_map(known, k => match k {
     MacParsed { address: _ } => []
     MacParseFailed { error: e } => [KnownClientMacUnparseable { error: e }]
@@ -1998,8 +2109,8 @@ fn site_pxe_edge_gate_cause_is_unobserved(cause: SitePxeEdgeGateCause) -> Bool {
     DnsmasqBinaryUnobservable { reason: _ } => true
     AdministratorPrivilegeUnobservable { reason: _ } => true
     AdministratorPrivilegeRefused { reason: _ } => false
-    TftpServerAddressUnparseable { error: _ } => false
-    SegmentNetworkUnparseable { error: _ } => false
+    LanBindingNotOne { cause: _ } => false
+    LanBindingUnreadable { reason: _ } => true
     KnownClientMacUnparseable { error: _ } => false
     InstallRequestClientUnparseable { error: _ } => false
     NoChainServable => false
@@ -2010,8 +2121,8 @@ fn site_pxe_edge_gate_cause_is_unobserved(cause: SitePxeEdgeGateCause) -> Bool {
 
 fn site_pxe_edge_gate_cause_text(cause: SitePxeEdgeGateCause) -> String {
   match cause {
-    TftpServerAddressUnparseable { error: _ } => "tftp-server-address-unparseable: srv4_host_lan_endpoint.address is not an IPv4 address"
-    SegmentNetworkUnparseable { error: _ } => "segment-network-unparseable: operator_lan_segment.cidr has no IPv4 network part"
+    LanBindingNotOne { cause: c } => concat("lan-binding-not-one: ", c as String)
+    LanBindingUnreadable { reason: r } => concat("lan-binding-unreadable: ", r)
     KnownClientMacUnparseable { error: _ } => "known-client-mac-unparseable: the measured host NIC observation does not parse as an EUI-48 address"
     InstallRequestClientUnparseable { error: _ } => "install-request-client-unparseable: an install request's client MAC does not parse as an EUI-48 address"
     NoChainServable => "no-chain-servable: every served chain is withheld (see the chain lines)"
@@ -3153,12 +3264,14 @@ fn run_site_pxe_edge(
   let admissions = map(install_requests, r => site_pxe_edge_request_admission(request: r, decided_at: decided_at))
   let bindings = site_pxe_edge_request_bindings(admissions: admissions)
   let live_admissions = map(site_pxe_edge_live_sources, r => site_pxe_edge_live_source_admission(host: FleetSshCommandHost { target: target, context: context }, source: r, placement: site_pxe_edge_live_placement_of(mode: mode)))
-  let inputs = site_pxe_edge_desired_inputs(servable: servable, known: site_pxe_edge_known_client_observations, bindings: bindings, tftp_server: site_pxe_edge_tftp_server_address, segment: site_pxe_edge_segment_network)
+  let lan = observe_site_pxe_edge_lan_binding(target: target, context: context)
+  let name_resolution = site_pxe_edge_seed_origin_resolution(lan: lan, reading: observe_site_pxe_edge_seed_origin_resolution(target: target, context: context, lan: lan), decided_at: decided_at)
+  let inputs = site_pxe_edge_desired_inputs(servable: servable, known: site_pxe_edge_known_client_observations, bindings: bindings, lan: lan)
   let collisions = match inputs {
     Absent => []
     Present { value: i } => site_edge_served_path_collisions(roster: i.roster)
   }
-  let causes = site_pxe_edge_gate_causes(tftp_server: site_pxe_edge_tftp_server_address, segment: site_pxe_edge_segment_network, known: site_pxe_edge_known_client_observations, servable: servable, collisions: collisions, dnsmasq_binary: binary, privilege: privilege)
+  let causes = site_pxe_edge_gate_causes(lan: lan, known: site_pxe_edge_known_client_observations, servable: servable, collisions: collisions, dnsmasq_binary: binary, privilege: privilege)
     + site_pxe_edge_request_gate_causes(admissions: admissions)
     + site_pxe_edge_live_gate_causes(admissions: live_admissions)
   let decisions = map(bindings, b => {
@@ -3176,7 +3289,7 @@ fn run_site_pxe_edge(
       install: install,
       standing: site_pxe_edge_mac_conflict_standing(standing: match inputs {
         Absent => InstallWithheld { mac: site_pxe_edge_binding_mac(binding: b), refusals: FreeSemigroup { head: InstallChainNotServable, tail: [] } }
-        Present { value: i } => site_pxe_edge_install_standing(binding: b, roster: i.roster, install: install, image: image, name_resolution: site_pxe_edge_seed_origin_resolution)
+        Present { value: i } => site_pxe_edge_install_standing(binding: b, roster: i.roster, install: install, image: image, name_resolution: name_resolution)
       }, mac: site_pxe_edge_binding_mac(binding: b), same_kind: site_pxe_edge_request_macs(admissions: admissions), other_kind: site_pxe_edge_live_macs(admissions: live_admissions)),
     }
   })
@@ -3186,9 +3299,9 @@ fn run_site_pxe_edge(
   let live_serves = site_pxe_edge_live_serves(admissions: live_admissions, request_macs: site_pxe_edge_request_macs(admissions: admissions))
   let files = match inputs {
     Absent => [site_pxe_edge_unit_file()]
-    Present { value: i } => site_pxe_edge_desired_files(roster: i.roster, network: i.network, chains: i.chains) + match site_pxe_edge_tftp_server_address {
-      Ipv4Parsed { address: bind } => site_pxe_edge_install_files(serves: serves, bind: bind) + (if length(serves) == 0 { site_pxe_edge_live_files(serves: live_serves, bind: bind) } else { site_pxe_edge_live_files_without_unit(serves: live_serves) })
-      Ipv4ParseFailed { error: _ } => []
+    Present { value: i } => site_pxe_edge_desired_files(roster: i.roster, network: i.network, chains: i.chains) + match site_pxe_edge_lan_address(lan: lan) {
+      Present { value: bind } => site_pxe_edge_install_files(serves: serves, bind: bind) + (if length(serves) == 0 { site_pxe_edge_live_files(serves: live_serves, bind: bind) } else { site_pxe_edge_live_files_without_unit(serves: live_serves) })
+      Absent => []
     }
   }
   let results = site_pxe_edge_file_results(target: target, context: context, mode: mode, gate_open: length(causes) == 0, files: files)
@@ -3223,9 +3336,9 @@ fn run_site_pxe_edge(
       SitePxeEdgeApply =>
         if site_pxe_edge_probe_held(probe: activation) {
           let http_activation = activate_site_pxe_edge_named_unit(target: target, context: context, unit: site_pxe_edge_http_unit_name)
-          match site_pxe_edge_tftp_server_address {
-            Ipv4ParseFailed { error: _ } => HttpLegNotRead { reason: "the bind address does not parse" }
-            Ipv4Parsed { address: bind } =>
+          match site_pxe_edge_lan_address(lan: lan) {
+            Absent => HttpLegNotRead { reason: "the LAN binding was not observed" }
+            Present { value: bind } =>
               HttpLegActivation {
                 activation: http_activation,
                 listen: site_pxe_edge_http_listen_poll(target: target, context: context, bind: bind, remaining: site_pxe_edge_http_listen_samples),
