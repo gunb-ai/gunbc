@@ -918,8 +918,11 @@ fn host_selected_clock_cap(host: HostIdentity) -> Hertz? {
 // record exists to prevent. It would also close an import cycle: the heat-rejection fold reads those rows for a
 // host's current ceiling (gunbc.fleet.fleet_cpu_heat_rejection host_clock_ceiling), and this policy reads that
 // fold. So the rows stay what they are -- srv1/srv2 under the operator's 2.0 GHz ruling (their NH-D9 is unrated,
-// so this policy selects nothing for them), and srv3/srv4 at 2.0 GHz until someone applies the policy's figure
-// and a read lands it -- and the selected cap is desired state with no writer.
+// so this policy selects nothing for them) -- and the selected cap is desired state with no writer. On 2026-12-07
+// the operator's go-ahead had the policy's figures applied BY HAND (srv3/srv4 1.5 GHz, butch 1.6 GHz;
+// gunbc.design_ruling::operator_applied_fan_tier_clock_caps_2026_12_07), and the boot-state rows record that
+// application and its read the way they record the 2026-11-24 one: applied and read, not derived from here. A hand
+// application is not the writer this frontier waits for, so it stays open.
 //
 // TRIGGER, stated as the CAPABILITY: the CPU-scaling convergence leg that gunbc.plans.fleet_hardware_fact_consumption
 // names as unstarted -- a write of a host's ceiling with a readback that lands in a cpu_freq_cap_boot_state row --

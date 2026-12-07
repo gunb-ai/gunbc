@@ -25,7 +25,16 @@ module gunbc.fleet.cpu_freq_cap_boot_state
 //     transcribed, and the digest folds tie both to what each host's own sha256sum printed. What remains unread
 //     is the MODELLED read -- a fleet-converge observe leg hashing a declared path, which
 //     gunbc.fleet.gpu_power_cap_boot_state::declared_path_host_hash_read spells -- and any host beyond these
-//     four.
+//     five.
+//
+// 2026-12-07: THE FIRST CEILINGS CHOSEN BY A MODEL. The operator ("please proceed with everything") applied the
+// clock caps gunbc.fleet.fleet_fan_tier_policy host_selected_clock_cap selects, by hand: srv3 and srv4 lowered from
+// 2.0 to 1.5 GHz (the script rewritten in place, the old copy kept beside it as cpu-freq-cap.sh.bak-2000000, the
+// unit untouched), and butch given its first cap, 1.6 GHz, with a new unit and script. srv1 and srv2 stay at the
+// operator's 2.0 GHz (their NH-D9 is unrated, so the policy selects nothing for them). These rows record what was
+// applied and what a read found holding -- they are still not the desired state, which stays the policy's, and
+// the frontier the policy names (a convergence leg that writes and reads back a ceiling) is still unbuilt: this
+// was a hand application of the policy's figure, recorded here like the 2026-11-24 one.
 //
 // THE STANDING IS THE LOAD-BEARING FIELD. A ceiling standing on a host today, a ceiling the model wants on that
 // host, a ceiling that was applied and has since been CHANGED, and a ceiling that was applied and whose standing
@@ -53,9 +62,10 @@ import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.optional { Absent, Present }
 import product.host_identity { HostIdentity, host_identity_eq }
 import std.measure { Hertz, hertz, hertz_count }
+import std.nat { nat_div_rem_by_succ, nat_to_decimal_string }
 import std.content_hash { sha256_hex_of_text }
 import gunbc.fleet.fleet_host_identity {
-  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4,
+  operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14,
 }
 import extdeps.systemd.unit_file {
   SystemdUnitFile, ServiceUnitFile, Description, After, ServiceType, OneshotMode, RemainAfterExit, ExecStart,
@@ -129,6 +139,12 @@ type CpuFreqCapMechanism {
   unit_digest: CapUnitContentDigest
   script_path: NonEmptyStr
   script_digest: CapUnitContentDigest
+  // WHAT DIFFERS BETWEEN ONE HOST'S FILES AND ANOTHER'S, and nothing else: the unit's Description line and the
+  // script's comment header. The rest of both files is one shape (cpu_freq_cap_unit_for, cpu_freq_cap_script_for),
+  // and the script's CAP_KHZ is not a field at all -- it is rendered from `ceiling`, so the digest tie below is
+  // also the proof that the figure this row says was applied is the figure the host's file writes.
+  unit_description: NonEmptyStr
+  script_header: List<NonEmptyStr>
   // The ceiling the mechanism writes to each core. cpufreq's scaling_max_freq counts kilohertz; this carries
   // hertz, the unit the catalog's nominal clock uses, so the two compare without a scale silently changing.
   // This is the figure that was APPLIED -- what stands today is `standing`'s to answer.
@@ -170,7 +186,12 @@ data cpu_freq_cap_standing_reports: List<NonEmptyStr> = [
   "2026-11-24, the operator's own words through that same relay: \"we slowed the cores on all computers\" -- a cap spoken of as in force, and reaching further than srv3 and srv4.",
 ]
 
-// THE TWO HOSTS THE OPERATOR HELD AT 2.0 GHZ ON 2026-11-24, and what figure stands under them now is UNSAID.
+// SRV3 AND SRV4: HELD AT 2.0 GHZ ON 2026-11-24, LOWERED TO 1.5 GHZ ON 2026-12-07. The paragraph below is the
+// 2026-11-24 history these rows grew out of, kept because the relays it discusses are still cited; the rows now
+// carry the 2026-12-07 application and read (see each row's read_on), and their scripts are a different file from
+// srv1's and srv2's -- the comment header and CAP_KHZ changed, nothing else did.
+//
+// (2026-11-24) THE TWO HOSTS THE OPERATOR HELD AT 2.0 GHZ, and what figure stood under them was at first UNSAID.
 // The operator installed one unit and one script on each host that day; the applied ceiling is half the
 // M128-30's nominal sustained per-thread clock, and the script's own read-back reported every core of 128 at
 // it. What happened to it the same day is reported two ways that do not agree -- a relay that the operator was
@@ -190,13 +211,18 @@ data srv3_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
   },
   script_path: "/usr/local/sbin/cpu-freq-cap.sh" as NonEmptyStr,
   script_digest: CapUnitDigestRead {
-    sha256: "4a940fd578f0f99a71af1d88fca92623bdb669e68f92e7b495bb858ee3e3f027" as NonEmptyStr,
+    sha256: "79b5fc0a3ccb1b43dde13125aff4f0b815ea7d183d43185704cdac58a289d1e8" as NonEmptyStr,
   },
-  ceiling: hertz(count: 2000000000),
-  read_back: EveryCoreSeenAtCeiling { cores_read_back: 128 },
+  unit_description: cpu_freq_cap_unit_description_2026_11_24,
+  script_header: cpu_freq_cap_script_header_lowered_2026_12_07,
+  ceiling: hertz(count: 1500000000),
+  read_back: EveryPolicySeenAtCeilingByOutsideRead {
+    policies_read: 128,
+    instrument: "sort /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq | uniq -c over ssh (ubuntu@, fleet-automation key) after systemctl restart cpu-freq-cap.service, 2026-12-07" as NonEmptyStr,
+  },
   persists_across_boot: true,
-  standing: CeilingStands { applied_on: "2026-11-24" as NonEmptyStr },
-  read_on: "applied and read by the operator by hand over the admin route on 2026-11-24 (their words: gunbc.design_ruling::operator_hand_applied_srv3_srv4_power_caps_2026_11_24); the digests and the current figure are the operator's final-state ssh pass of 22:03-22:05 UTC -- sha256sum on both paths, systemctl is-enabled/is-active, and scaling_max_freq read on all 128 policies -- which is the read cpu_freq_ceiling_standing_read named as the discharge, landed" as NonEmptyStr,
+  standing: CeilingStands { applied_on: "2026-12-07" as NonEmptyStr },
+  read_on: "2026-12-07: lowered from the operator's 2026-11-24 2.0 GHz to the fan tier policy's selected 1.5 GHz by hand (operator: \"please proceed with everything\", gunbc.design_ruling::operator_applied_fan_tier_clock_caps_2026_12_07); script rewritten in place (old copy at /usr/local/sbin/cpu-freq-cap.sh.bak-2000000), unit unchanged; then read over ssh: sha256sum on both paths (identical on srv3 and srv4), systemctl is-enabled/is-active (enabled, active) and scaling_max_freq 1500000 on all 128 policies. Re-read the same way when this row was written. The unit's Description still says 2.0 GHz: the unit was not edited, and these are its bytes." as NonEmptyStr,
 }
 
 data srv4_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
@@ -207,20 +233,26 @@ data srv4_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
   },
   script_path: "/usr/local/sbin/cpu-freq-cap.sh" as NonEmptyStr,
   script_digest: CapUnitDigestRead {
-    sha256: "4a940fd578f0f99a71af1d88fca92623bdb669e68f92e7b495bb858ee3e3f027" as NonEmptyStr,
+    sha256: "79b5fc0a3ccb1b43dde13125aff4f0b815ea7d183d43185704cdac58a289d1e8" as NonEmptyStr,
   },
-  ceiling: hertz(count: 2000000000),
-  read_back: EveryCoreSeenAtCeiling { cores_read_back: 128 },
+  unit_description: cpu_freq_cap_unit_description_2026_11_24,
+  script_header: cpu_freq_cap_script_header_lowered_2026_12_07,
+  ceiling: hertz(count: 1500000000),
+  read_back: EveryPolicySeenAtCeilingByOutsideRead {
+    policies_read: 128,
+    instrument: "sort /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq | uniq -c over ssh (ubuntu@, fleet-automation key) after systemctl restart cpu-freq-cap.service, 2026-12-07" as NonEmptyStr,
+  },
   persists_across_boot: true,
-  standing: CeilingStands { applied_on: "2026-11-24" as NonEmptyStr },
-  read_on: "applied and read by the operator by hand over the admin route on 2026-11-24 (their words: gunbc.design_ruling::operator_hand_applied_srv3_srv4_power_caps_2026_11_24); the digests and the current figure are the operator's final-state ssh pass of 22:03-22:05 UTC -- sha256sum on both paths, systemctl is-enabled/is-active, and scaling_max_freq read on all 128 policies -- which is the read cpu_freq_ceiling_standing_read named as the discharge, landed" as NonEmptyStr,
+  standing: CeilingStands { applied_on: "2026-12-07" as NonEmptyStr },
+  read_on: "2026-12-07: lowered from the operator's 2026-11-24 2.0 GHz to the fan tier policy's selected 1.5 GHz by hand (operator: \"please proceed with everything\", gunbc.design_ruling::operator_applied_fan_tier_clock_caps_2026_12_07); script rewritten in place (old copy at /usr/local/sbin/cpu-freq-cap.sh.bak-2000000), unit unchanged; then read over ssh: sha256sum on both paths (identical on srv3 and srv4), systemctl is-enabled/is-active (enabled, active) and scaling_max_freq 1500000 on all 128 policies. Re-read the same way when this row was written. The unit's Description still says 2.0 GHz: the unit was not edited, and these are its bytes." as NonEmptyStr,
 }
 
 // THE OTHER TWO ALTRES, read in the same 22:03-22:05 UTC pass. srv1 and srv2 were never in the contest that put
 // srv3 and srv4 under CeilingStandingUnsaid -- the two competing relays both speak of the srv3/srv4 ceiling -- so
 // their rows carry the arm the read supports: CeilingStands, with the figure the pass found on every policy. The
-// two files are byte-identical to srv3's and srv4's (cpu_freq_cap_files_are_one_file_below checks it, and says what
-// that claim rests on); the digests here are each host's OWN sha256sum read, not one quotation spread over four
+// two files were byte-identical to srv3's and srv4's until 2026-12-07 lowered those; srv1 and srv2 still share
+// one script, and all four still share one unit (cpu_freq_cap_files_shared_as_read checks it); the digests here
+// are each host's OWN sha256sum read, not one quotation spread over four
 // rows -- which is exactly the distinction this module's earlier draft could not make, having only the quoted
 // head and tail. srv2's key refuses ssh for most modes yet the operator's admin route reached it, so its CPU
 // figures got their first host read too, even while gunbc.fleet.fleet_host_power still carries that host inferred.
@@ -234,6 +266,8 @@ data srv1_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
   script_digest: CapUnitDigestRead {
     sha256: "4a940fd578f0f99a71af1d88fca92623bdb669e68f92e7b495bb858ee3e3f027" as NonEmptyStr,
   },
+  unit_description: cpu_freq_cap_unit_description_2026_11_24,
+  script_header: cpu_freq_cap_script_header_2026_11_24,
   ceiling: hertz(count: 2000000000),
   read_back: EveryPolicySeenAtCeilingByOutsideRead {
     policies_read: 128,
@@ -254,6 +288,8 @@ data srv2_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
   script_digest: CapUnitDigestRead {
     sha256: "4a940fd578f0f99a71af1d88fca92623bdb669e68f92e7b495bb858ee3e3f027" as NonEmptyStr,
   },
+  unit_description: cpu_freq_cap_unit_description_2026_11_24,
+  script_header: cpu_freq_cap_script_header_2026_11_24,
   ceiling: hertz(count: 2000000000),
   read_back: EveryPolicySeenAtCeilingByOutsideRead {
     policies_read: 128,
@@ -264,8 +300,34 @@ data srv2_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
   read_on: "installed 2026-11-24 (~22:00 UTC) and read in the operator's final-state ssh pass of 22:03-22:05 UTC: sha256sum on both paths, systemctl is-enabled/is-active (enabled, active), scaling_max_freq 2000000 on all 128 policies" as NonEmptyStr,
 }
 
+// BUTCH (srv14, Altra Q80-30, 80 cores), ITS FIRST CAP, 2026-12-07. There was no cap unit on the host before.
+// The operator installed a new unit and a new script carrying the fan tier policy's selected 1.6 GHz, enabled
+// it with --now, and read 1600000 on all 80 policies. Same paths and same script body as the Altres above; its
+// own Description and comment header.
+data srv14_cpu_freq_cap: CpuFreqCapMechanism = CpuFreqCapMechanism {
+  host: operator_host_srv14,
+  unit_path: "/etc/systemd/system/cpu-freq-cap.service" as NonEmptyStr,
+  unit_digest: CapUnitDigestRead {
+    sha256: "8a9464161e3a7143d5b374756fe887f505a4c5639c06571272aa6b981cd39e0d" as NonEmptyStr,
+  },
+  script_path: "/usr/local/sbin/cpu-freq-cap.sh" as NonEmptyStr,
+  script_digest: CapUnitDigestRead {
+    sha256: "cc3e3848629086ffd10aceb57c98a8dc71125d4256a236029432b7cf15d070fc" as NonEmptyStr,
+  },
+  unit_description: cpu_freq_cap_unit_description_butch_2026_12_07,
+  script_header: cpu_freq_cap_script_header_butch_2026_12_07,
+  ceiling: hertz(count: 1600000000),
+  read_back: EveryPolicySeenAtCeilingByOutsideRead {
+    policies_read: 80,
+    instrument: "sort /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq | uniq -c over ssh (ubuntu@192.168.0.22, host key pinned to srv14_first_contact_key's ed25519 fingerprint) after systemctl enable --now, 2026-12-07" as NonEmptyStr,
+  },
+  persists_across_boot: true,
+  standing: CeilingStands { applied_on: "2026-12-07" as NonEmptyStr },
+  read_on: "2026-12-07: installed by hand at the fan tier policy's selected 1.6 GHz (operator: \"please proceed with everything\", gunbc.design_ruling::operator_applied_fan_tier_clock_caps_2026_12_07; no cap unit existed before), enabled --now, then read over ssh with the host key pinned: sha256sum on both paths, systemctl is-enabled/is-active (enabled, active) and scaling_max_freq 1600000 on all 80 policies. Re-read the same way when this row was written." as NonEmptyStr,
+}
+
 data cpu_freq_cap_mechanisms: List<CpuFreqCapMechanism> = [
-  srv1_cpu_freq_cap, srv2_cpu_freq_cap, srv3_cpu_freq_cap, srv4_cpu_freq_cap,
+  srv1_cpu_freq_cap, srv2_cpu_freq_cap, srv3_cpu_freq_cap, srv4_cpu_freq_cap, srv14_cpu_freq_cap,
 ]
 
 // WHEN THE FIGURE WAS PUT ON THE CORES. Held inside the standing -- every arm carries its own date -- so the
@@ -350,33 +412,55 @@ fn ceiling_sits_below_the_parts_nominal_clock(m: CpuFreqCapMechanism, nominal: H
 // operator's read of those bytes, carried with its instrument.
 // --------------------------------------------------------------------------------
 
-data cpu_freq_cap_unit: SystemdUnitFile = ServiceUnitFile {
-  unit: [
-    Description { text: "Cap CPU frequency at 2.0 GHz (operator 2026-11-24, power after a surge-strip trip). Hand edit, to be recorded in the repo." as NonEmptyStr },
-    After { target: "systemd-modules-load.service" as NonEmptyStr },
-  ],
-  service: [
-    ServiceType { mode: OneshotMode },
-    RemainAfterExit { active: true },
-    ExecStart { command: "/usr/local/sbin/cpu-freq-cap.sh" as NonEmptyStr },
-  ],
-  install: Installable { directives: [WantedBy { target: "multi-user.target" as NonEmptyStr }] },
-}
+// WHAT EACH HOST'S FILES SAY ABOUT THEMSELVES: the two parts that differ between hosts. The rest of each file is
+// one shape, rendered below -- so three scripts and two units on five hosts are five rows over one renderer, not
+// five copies. The 2026-11-24 Description is still on srv3's and srv4's unit, which was not edited when their
+// ceiling was lowered; it is the unit's bytes, and a row records bytes.
+data cpu_freq_cap_unit_description_2026_11_24: NonEmptyStr = "Cap CPU frequency at 2.0 GHz (operator 2026-11-24, power after a surge-strip trip). Hand edit, to be recorded in the repo." as NonEmptyStr
 
-fn cpu_freq_cap_unit_bytes() -> String {
-  serialize_systemd_unit_file(file: cpu_freq_cap_unit)
-}
+data cpu_freq_cap_unit_description_butch_2026_12_07: NonEmptyStr = "Cap CPU frequency at 1.6 GHz (2026-12-07, fan tier policy quiet-tier clock cap). Hand edit, to be recorded in the repo." as NonEmptyStr
 
-fn cpu_freq_cap_unit_sha256() -> String {
-  sha256_hex_of_text(text: cpu_freq_cap_unit_bytes())
-}
-
-data cpu_freq_cap_script_lines: List<NonEmptyStr> = [
-  "#!/bin/sh" as NonEmptyStr,
+data cpu_freq_cap_script_header_2026_11_24: List<NonEmptyStr> = [
   "# Cap every cpufreq policy's scaling_max_freq (operator 2026-11-24: Altra at 2.0 GHz for power, after a surge-strip" as NonEmptyStr,
   "# trip). Fails closed: a missing policy set or a readback mismatch exits 1. Hand edit, to be recorded in the repo." as NonEmptyStr,
-  "set -eu" as NonEmptyStr,
-  "CAP_KHZ=2000000" as NonEmptyStr,
+]
+
+data cpu_freq_cap_script_header_lowered_2026_12_07: List<NonEmptyStr> = [
+  "# Cap every cpufreq policy's scaling_max_freq (operator 2026-11-24: Altra at 2.0 GHz for power, after a surge-strip" as NonEmptyStr,
+  "# trip); lowered to 1.5 GHz 2026-12-07 by gunbc.fleet.fleet_fan_tier_policy host_selected_clock_cap (quiet tier). Fails closed: a missing policy set or a readback mismatch exits 1. Hand edit, to be recorded in the repo." as NonEmptyStr,
+]
+
+data cpu_freq_cap_script_header_butch_2026_12_07: List<NonEmptyStr> = [
+  "# Cap every cpufreq policy's scaling_max_freq at 1.6 GHz (2026-12-07, gunbc.fleet.fleet_fan_tier_policy" as NonEmptyStr,
+  "# host_selected_clock_cap for butch: the quiet tier's CPU fan duty carries the Q80-30's expected heat at 1.6 GHz)." as NonEmptyStr,
+  "# Fails closed: a missing policy set or a readback mismatch exits 1. Hand edit, to be recorded in the repo." as NonEmptyStr,
+]
+
+fn cpu_freq_cap_unit_for(description: NonEmptyStr) -> SystemdUnitFile {
+  ServiceUnitFile {
+    unit: [
+      Description { text: description },
+      After { target: "systemd-modules-load.service" as NonEmptyStr },
+    ],
+    service: [
+      ServiceType { mode: OneshotMode },
+      RemainAfterExit { active: true },
+      ExecStart { command: "/usr/local/sbin/cpu-freq-cap.sh" as NonEmptyStr },
+    ],
+    install: Installable { directives: [WantedBy { target: "multi-user.target" as NonEmptyStr }] },
+  }
+}
+
+fn cpu_freq_cap_unit_bytes(m: CpuFreqCapMechanism) -> String {
+  serialize_systemd_unit_file(file: cpu_freq_cap_unit_for(description: m.unit_description))
+}
+
+fn cpu_freq_cap_unit_sha256(m: CpuFreqCapMechanism) -> String {
+  sha256_hex_of_text(text: cpu_freq_cap_unit_bytes(m: m))
+}
+
+// The script body every host carries, after its comment header and its CAP_KHZ line.
+data cpu_freq_cap_script_body: List<NonEmptyStr> = [
   "n=0" as NonEmptyStr,
   "for p in /sys/devices/system/cpu/cpufreq/policy*; do" as NonEmptyStr,
   "  [ -d \"$p\" ] || continue" as NonEmptyStr,
@@ -389,12 +473,29 @@ data cpu_freq_cap_script_lines: List<NonEmptyStr> = [
   "echo \"capped $n cpufreq policies at $CAP_KHZ kHz\"" as NonEmptyStr,
 ]
 
-fn cpu_freq_cap_script_bytes() -> String {
-  join(map(cpu_freq_cap_script_lines, l => l as String), "\n") + "\n"
+// THE CEILING IN THE SCRIPT'S UNIT. cpufreq counts kilohertz; a ceiling that is not a whole number of kilohertz
+// has no CAP_KHZ line, so it renders no script rather than a rounded one.
+fn cpu_freq_cap_khz(m: CpuFreqCapMechanism) -> String? {
+  let q = nat_div_rem_by_succ(a: hertz_count(h: m.ceiling), divisor_prev: 999)
+  if q.remainder == 0 { Present { value: nat_to_decimal_string(value: q.quotient) } } else { Absent }
 }
 
-fn cpu_freq_cap_script_sha256() -> String {
-  sha256_hex_of_text(text: cpu_freq_cap_script_bytes())
+fn cpu_freq_cap_script_bytes(m: CpuFreqCapMechanism) -> String? {
+  match cpu_freq_cap_khz(m: m) {
+    Absent => Absent
+    Present { value: khz } => {
+      let header = join(map(m.script_header, l => l as String), "\n")
+      let body = join(map(cpu_freq_cap_script_body, l => l as String), "\n")
+      Present { value: "#!/bin/sh\n" + header + "\nset -eu\nCAP_KHZ=" + khz + "\n" + body + "\n" }
+    }
+  }
+}
+
+fn cpu_freq_cap_script_sha256(m: CpuFreqCapMechanism) -> String? {
+  match cpu_freq_cap_script_bytes(m: m) {
+    Absent => Absent
+    Present { value: bytes } => Present { value: sha256_hex_of_text(text: bytes) }
+  }
 }
 
 fn cpu_freq_cap_unit_digest_of(m: CpuFreqCapMechanism) -> String? {
@@ -411,51 +512,78 @@ fn cpu_freq_cap_script_digest_of(m: CpuFreqCapMechanism) -> String? {
   }
 }
 
-// THE RENDER IS THE HOST'S FILE. Every row's unit digest is the digest this grammar emits, byte for
-// byte: an edit to a directive here, or a drift between a row and what the hosts hashed, goes red.
+// THE RENDER IS THE HOST'S FILE. Every row's unit digest is the digest its own Description rendered through this
+// grammar emits, byte for byte: an edit to a shared directive, or a drift between a row and what its host hashed,
+// goes red.
 fn cpu_freq_cap_unit_render_matches_every_host_read() -> Bool {
   cpu_freq_cap_mechanisms.all(m =>
     match cpu_freq_cap_unit_digest_of(m: m) {
       Absent => false
-      Present { value: read } => read == cpu_freq_cap_unit_sha256()
+      Present { value: read } => read == cpu_freq_cap_unit_sha256(m: m)
     })
 }
 
-// THE TRANSCRIPTION IS THE HOST'S FILE, to the same standard: a line dropped, a space lost, a quote
-// mistyped -- any of them moves the digest and reds this.
+// THE TRANSCRIPTION IS THE HOST'S FILE, to the same standard, and the CAP_KHZ line in it is the row's own
+// `ceiling`: a line dropped, a space lost, a quote mistyped, or a ceiling on the row that is not the figure the
+// host's script writes -- any of them moves the digest and reds this.
 fn cpu_freq_cap_script_transcription_matches_every_host_read() -> Bool {
   cpu_freq_cap_mechanisms.all(m =>
     match cpu_freq_cap_script_digest_of(m: m) {
       Absent => false
-      Present { value: read } => read == cpu_freq_cap_script_sha256()
+      Present { value: read } =>
+        match cpu_freq_cap_script_sha256(m: m) {
+          Absent => false
+          Present { value: rendered } => read == rendered
+        }
     })
 }
 
-// ONE FILE, FOUR HOSTS. The earlier record could not say this -- one quoted head-and-tail covered
-// both srv3 and srv4, and whether the copies were identical was itself unread. Now each host's own
-// sha256sum is on its row and all four match the single render and transcription above, so the
-// ceiling is one mechanism replicated four times rather than four mechanisms that happen to agree.
-// What this does NOT say: that no OTHER host carries the files -- the operator's own words ("we
-// slowed the cores on all computers") reach past these four, and no read of any other host has
-// landed. The roster enumerates what was read, and the frontier for the rest is the same modeled
-// observe leg the digests' discharge names.
-fn cpu_freq_cap_files_are_one_file_below() -> Bool {
-  cpu_freq_cap_mechanisms.all(m =>
-    match cpu_freq_cap_unit_digest_of(m: m) {
-      Absent => false
-      Present { value: u } => u == cpu_freq_cap_unit_sha256()
-    }
-      && match cpu_freq_cap_script_digest_of(m: m) {
+fn same_script(a: CpuFreqCapMechanism, b: CpuFreqCapMechanism) -> Bool {
+  match cpu_freq_cap_script_digest_of(m: a) {
+    Absent => false
+    Present { value: x } =>
+      match cpu_freq_cap_script_digest_of(m: b) {
         Absent => false
-        Present { value: s } => s == cpu_freq_cap_script_sha256()
-      })
-    && cpu_freq_cap_mechanisms.length() == 4
+        Present { value: y } => x == y
+      }
+  }
+}
+
+fn same_unit(a: CpuFreqCapMechanism, b: CpuFreqCapMechanism) -> Bool {
+  match cpu_freq_cap_unit_digest_of(m: a) {
+    Absent => false
+    Present { value: x } =>
+      match cpu_freq_cap_unit_digest_of(m: b) {
+        Absent => false
+        Present { value: y } => x == y
+      }
+  }
+}
+
+// WHICH HOSTS SHARE WHICH FILE, AS READ on 2026-12-07. Each row carries its own host's sha256sum, so this is a
+// statement about five reads, not one quotation: srv1 and srv2 share one script (2.0 GHz); srv3 and srv4 share
+// another (1.5 GHz), which is not srv1's; one unit serves srv1 through srv4; butch's unit and script are its own.
+// Until 2026-12-07 this said "one file, four hosts", which the lowering ended -- the claim is restated rather than
+// kept true by copying. What this does NOT say: that no OTHER host carries the files -- the operator's 2026-11-24
+// words ("we slowed the cores on all computers") reach past these hosts, and no read of any other has landed.
+fn cpu_freq_cap_files_shared_as_read() -> Bool {
+  cpu_freq_cap_unit_render_matches_every_host_read()
+    && cpu_freq_cap_script_transcription_matches_every_host_read()
+    && same_script(a: srv1_cpu_freq_cap, b: srv2_cpu_freq_cap)
+    && same_script(a: srv3_cpu_freq_cap, b: srv4_cpu_freq_cap)
+    && !same_script(a: srv1_cpu_freq_cap, b: srv3_cpu_freq_cap)
+    && !same_script(a: srv3_cpu_freq_cap, b: srv14_cpu_freq_cap)
+    && same_unit(a: srv1_cpu_freq_cap, b: srv2_cpu_freq_cap)
+    && same_unit(a: srv1_cpu_freq_cap, b: srv3_cpu_freq_cap)
+    && same_unit(a: srv1_cpu_freq_cap, b: srv4_cpu_freq_cap)
+    && !same_unit(a: srv1_cpu_freq_cap, b: srv14_cpu_freq_cap)
+    && cpu_freq_cap_mechanisms.length() == 5
 }
 
 // WHAT STILL OWES A READ. The digests are read values now, so the cap-unit marking machinery has
 // nothing left to carry here; the frontier that remains is the modeled observe leg itself -- a
 // fleet-converge hashing these declared paths rather than a human quoting them -- and the reach of
-// the ceiling beyond these four hosts. Both are named, not implied: this fn answers "what is still
+// the ceiling beyond these five hosts. Both are named, not implied: this fn answers "what is still
 // owed on this row" for the consumer that classifies frontiers, and Absent on every row says only
 // that the DIGEST question is closed.
 fn cpu_freq_cap_row_frontier(m: CpuFreqCapMechanism) -> NonEmptyStr? {
