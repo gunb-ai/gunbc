@@ -41,7 +41,6 @@ import v2.test.claim.reference_derived_graph_fixture {
   consumer_type_imported_path,
   consumer_type_only_path,
   provider_module,
-  provider_path,
   xl4_fixture_trees,
   xl4_item_at,
 }
@@ -52,6 +51,16 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // The collector and edge fold stay per claim. Call-argument and callee: tree-side.
 // Qualified mentions: the SITE reaches since the dotted-reference lowering (2026-09-18); the EDGE
 // waits on declaration grafting for type/data targets. Bare field-type: tree-side census.
+//
+// EXECUTION STATUS: UNEXECUTED. These fold claims build their located roots through the fixture's
+// parse-only ingest (fixture_read -> filesystem_read), which needs the Filesystem.Read capability.
+// The interpreter run route does not supply it, and importing extdeps.filesystem.filesystem_io here
+// is a new import the series rule forbids; the required CI workflow has no assertion executor for
+// this module either. No green verdict may be claimed for them until a harness with Filesystem.Read
+// runs them. The fold now checks totality: a fold that refused yields the refused marker
+// (production_ingest_refused_count), never a silent 0, so no zero-edge negative can pass vacuously.
+// The EXECUTED evidence for the resolved-reference fold (route 2) is v2.test.claim.reference_derived_graph_witness
+// (rd_* census route, Filesystem.Read not needed), run green incl. its discriminating import-list mutant.
 
 data provided_marker_dotted: String = "test.fixture.reference_derived_graph.provider.ProvidedMarker"
 
@@ -73,29 +82,21 @@ data local_wrapper_field_name_sym: Symbol = ^f
 
 data production_ingest_refused_count: Int = -1
 
-fn located_pair(items: List<LocatedModuleRoot>, consumer_path: String) -> Optional<List<LocatedModuleRoot>> {
-  match xl4_item_at(items: items, path: provider_path) {
-    Absent => Absent
-    Present { value: provider } =>
-      match xl4_item_at(items: items, path: consumer_path) {
-        Absent => Absent
-        Present { value: consumer } => Present { value: [provider, consumer] }
-      }
-  }
-}
-
 fn production_edge_count(path: String, target: String) -> Int {
   match xl4_fixture_trees().located {
     Rejected { diagnostics: _ } => production_ingest_refused_count
     Accepted { value: items, diagnostics: _ } =>
-      match located_pair(items: items, consumer_path: path) {
-        Absent => production_ingest_refused_count
-        Present { value: pair } =>
-          length(
-            xs: reference_derived_edges_from_located_roots(
-              items: pair
-            ).edges |> filter(e => e.path == path && e.target_module == target)
-          )
+      // Fold over the WHOLE located population, not just [provider, consumer]: under NamespaceOnlyY
+      // the consumers' own std.types references must resolve or the fold is non-total, and a non-total
+      // fold returning .edges == [] is indistinguishable from a successful zero. Distinguish them: a
+      // refused fold yields the refused marker, never 0 (review: no vacuous green on a refused fold).
+      let fold = reference_derived_edges_from_located_roots(items: items)
+      if length(xs: fold.unreadable_roots) != 0 {
+        production_ingest_refused_count
+      } else {
+        length(
+          xs: fold.edges |> filter(e => e.path == path && e.target_module == target)
+        )
       }
   }
 }

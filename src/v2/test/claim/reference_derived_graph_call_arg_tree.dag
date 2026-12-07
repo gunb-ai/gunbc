@@ -36,26 +36,26 @@ import v2.test.claim.reference_derived_graph_fixture {
   consumer_call_only_path,
   consumer_type_only_path,
   provider_module,
-  provider_path,
   xl4_fixture_trees,
   xl4_item_at,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
-// COLLECTOR-ROUTE DEFICIENCY PROBES over the shared ingest xl4_fixture_trees. The production
-// edge producer is the collector, not a parse-tree qualified-name walk. Call-argument == 0 is
-// tree-side (eager-raven-113). Qualified type-position is the dotted-reference capability.
+// COLLECTOR-ROUTE DEFICIENCY PROBES over the shared ingest xl4_fixture_trees. The parse-tree walk
+// (ca_parse_*) is the deficiency side; the edge side (ca_pair_edge_count_from_trees) now goes through
+// the RESOLVED-reference fold (reference_derived_edges_from_located_roots), not the import list.
+// Call-argument == 0 is tree-side (eager-raven-113). Qualified type-position is the dotted-reference capability.
+//
+// EXECUTION STATUS: UNEXECUTED. The located roots come from fixture_read -> filesystem_read, which
+// needs the Filesystem.Read capability that the run route does not supply and that cannot be imported
+// here (new import forbidden; CI has no assertion executor for this module). No green verdict may be
+// claimed until a Filesystem.Read harness runs them. ca_pair_edge_count_from_trees now folds the WHOLE
+// located population and checks totality: a refused fold yields ca_ingest_refused_count, never a silent 0.
+// The EXECUTED route-2 evidence is v2.test.claim.reference_derived_graph_witness (census route, green).
 
 fn ca_edge_count(edges: List<ModuleDependencyEdge>, path: String, target: String) -> Int {
   length(xs: edges |> filter(e => e.path == path && e.target_module == target))
-}
-
-fn ca_edges_from_pair(
-  provider: LocatedModuleRoot,
-  consumer: LocatedModuleRoot
-) -> List<ModuleDependencyEdge> {
-  reference_derived_edges_from_located_roots(items: [provider, consumer]).edges
 }
 
 data ca_ingest_refused_count: Int = -1
@@ -67,18 +67,18 @@ fn ca_pair_edge_count_from_trees(
   match trees {
     Rejected { diagnostics: _ } => ca_ingest_refused_count
     Accepted { value: items, diagnostics: _ } =>
-      match xl4_item_at(items: items, path: provider_path) {
-        Absent => ca_ingest_refused_count
-        Present { value: provider } =>
-          match xl4_item_at(items: items, path: consumer_path) {
-            Absent => ca_ingest_refused_count
-            Present { value: consumer } =>
-              ca_edge_count(
-                edges: ca_edges_from_pair(provider: provider, consumer: consumer),
-                path: consumer_path,
-                target: provider_module
-              )
-          }
+      // Fold over the WHOLE located population so the consumers' own std.types references resolve
+      // under NamespaceOnlyY; a fold that refused (non-total) yields the refused marker, never a
+      // silent 0 that could masquerade as a successful count (review: no vacuous green).
+      let fold = reference_derived_edges_from_located_roots(items: items)
+      if length(xs: fold.unreadable_roots) != 0 {
+        ca_ingest_refused_count
+      } else {
+        ca_edge_count(
+          edges: fold.edges,
+          path: consumer_path,
+          target: provider_module
+        )
       }
   }
 }
