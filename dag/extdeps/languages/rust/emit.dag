@@ -488,11 +488,17 @@ data rust_host_bridge_shapes: List<RustHostBridgeShape> = [
 // it is handed, and only AFTER the population is validated does it drop fidelity to select a bridge.
 //
 // THE FOUR ANSWERS, AND WHO CONSUMES EACH. `SeamRealized` is the only arm that emits a `v1_rt::` call.
-// `AmbiguousHostSeam` and `HostSeamRealizationAbsent` are located generation refusals (done-when (iv) and
-// (d) of gunbc.plans.host_seams_realize_by_identity): the emitter writes the refusal where the bridge would
-// have gone, and never falls through to the declaration's own body, because that body is the seam's
-// self-call -- a compiling, nonterminating sibling of the refusal (the class
+// `AmbiguousHostSeam` refuses on every route that reaches it, in the vehicle that route owns: on a CALL it is the
+// emitter's own located GENERATION refusal (`rust_host_seam_call_refusal`, a `compile_error!` -- done-when (iv)
+// and (d) of gunbc.plans.host_seams_realize_by_identity), and on a DEFINITION it is written as that declaration's
+// located `panic!` body, which compiles and refuses on contact. On both, the arm that would have realized the
+// seam is never reached: a call never falls through to the declaration's own body, because that body is the
+// seam's self-call -- a compiling, nonterminating sibling of the refusal (the class
 // gunbc.recurring_failure_mode::host_seam_self_call_diverges_when_its_arm_is_absent names).
+// `HostSeamRealizationAbsent` is NOT a refusal at the call in this slice: it answers `false` to bridge admission
+// and the call renders the located `v1_rt::unrealized_host_seam`, a RUNTIME refusal that compiles. Its population
+// and its owner are stated in the acceptance comment below and in the divergence section of
+// #gunbc.plans.host_seams_realize_by_identity; this decision neither widens nor weakens it.
 // `NotAHostSeam` is the only arm that lets a call reach the name-keyed method and builtin arms: those rows
 // carry no `HostRealizedSeam` projection at all, so there is no identity to key on, and they are the stated
 // divergence of this slice named in the inventory's header.
