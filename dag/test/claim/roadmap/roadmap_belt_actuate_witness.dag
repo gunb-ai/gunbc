@@ -240,6 +240,9 @@ import gunbc.compute.attempt_lifecycle { AttemptRecord, AttemptState, AttemptRes
 import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitObservation, AttemptUnitAbsent, AttemptUnitActive, attempt_worker_unit_observation_of, worker_process_from_attempt_unit }
 import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptExitRecordNone }
 import gunbc.roadmap.roadmap_provider_events { ProviderNotStarted }
+import gunbc.roadmap.roadmap_session_placement { session_current_worker_ordinal_over }
+import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitStartStanding, AttemptUnitStartRecorded, AttemptUnitNeverStarted }
+import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptExitRecordObservation, AttemptExitRecordFound, AttemptExitRecordUnreadable, attempt_exit_entry_decode, AttemptExitEntryDecoded, AttemptExitEntryMalformed }
 import std.measure { kibibyte }
 import gunbc.roadmap.roadmap_attempt_continuation {
   StartInitial, AlreadyRunning, Refuse, AlreadyComplete, NextAttempt, Restore, Resume, RetryExhausted, RetryLedgerUnreadable, BranchAbsent, RecoveryRecordUnreadable, continuation_from_absent_capture,
@@ -3863,4 +3866,89 @@ test fn a_live_unit_an_open_slot_or_a_recorded_placement_is_still_joined() -> Bo
       loaded: AttemptUnitAbsent,
       placement: never_started_fixture_placement(state: never_started_fixture_closed(), grant: SessionGrantUnreadable { path: "/state/r", detail: "torn record" }),
     )
+}
+
+// ── A RESUME THAT NEVER STARTED REPLACES NOTHING (srv1 lab, 2026-12-07, claim-all-operand-has-one-answer-closing-contract
+// attempt 85e26d85788e48f7) ──
+//
+// The base worker unit exited 1 after a round the front could not serve, and its exit record is on disk. A CONTINUE
+// chose to resume it; the resume's slot (ordinal 1) was opened and then closed when its reservation was refused
+// ("contended after 3 attempts"), before any placement record was written, so the resumed unit never existed. The
+// process channel observed the highest SPENT ordinal -- the never-started resume -- read WorkerProcessAbsent, which
+// is not terminal over a provider whose stream stands at a pending request, and every later CONTINUE answered
+// "the prior attempt is live ... JOINED" beside a worker that did not exist. Supplied here at the interfaces: each
+// ordinal's start standing, manager answer and exit record (the record of exactly the unit asked about). The rest is
+// the production fold -- current-worker selection -> unit observation -> process evidence -> worker terminal ->
+// continuation decision. The real reader over a real slot store is test.claim.roadmap.session_placement_wet_witness.
+data resume_never_started_unit_0: NonEmptyStr = "gunbc-attempt-node-a-cd172fe81b806160.service" as NonEmptyStr
+data resume_never_started_unit_1: NonEmptyStr = "gunbc-attempt-node-a-cd172fe81b806160-worker-resumed-1.service" as NonEmptyStr
+
+fn resume_never_started_base_exit() -> AttemptExitRecordObservation {
+  match attempt_exit_entry_decode(entry_name: "node-a+cd172fe81b806160+worker+d6b66747d3034398802980f850b7c249+exit-code+exited+1") {
+    AttemptExitEntryDecoded { record } => AttemptExitRecordFound { record: record }
+    AttemptExitEntryMalformed { entry_name: _, reason } => AttemptExitRecordUnreadable { reason: reason }
+  }
+}
+
+fn resume_never_started_start_of(o: Int, resume_start: AttemptUnitStartStanding) -> AttemptUnitStartStanding {
+  if o == 0 { AttemptUnitStartRecorded } else { resume_start }
+}
+
+fn resume_never_started_continuation_joins(base_loaded: AttemptUnitObservation, resume_start: AttemptUnitStartStanding) -> Bool {
+  match session_current_worker_ordinal_over(reading: SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => resume_never_started_start_of(o: o, resume_start: resume_start)) {
+    Absent => false
+    Present { value: ordinal } =>
+      if ordinal == 0 {
+        resume_never_started_plan_joins(evidence: worker_process_from_attempt_unit(
+          observation: attempt_worker_unit_observation_of(unit: resume_never_started_unit_0, loaded: base_loaded, record: resume_never_started_base_exit(), start: AttemptUnitStartRecorded),
+          unit: resume_never_started_unit_0,
+        ))
+      } else {
+        resume_never_started_plan_joins(evidence: worker_process_from_attempt_unit(
+          observation: attempt_worker_unit_observation_of(unit: resume_never_started_unit_1, loaded: AttemptUnitAbsent, record: AttemptExitRecordNone, start: resume_start),
+          unit: resume_never_started_unit_1,
+        ))
+      }
+  }
+}
+
+fn resume_never_started_plan_joins(evidence: WorkerProcessEvidence) -> Bool {
+  match continuation_plan(
+    obs: Present { value: PriorExecutionObservation {
+      attempt_key: "cd172fe81b806160",
+      branch: "dispatch/node-a-acd172fe81b806160",
+      worker_terminal: belt_attempt_worker_terminal(provider: ProviderRunning { activity: "request pending at round 50" }, evidence: evidence),
+      standing: WorktreeStands { path: "/wt/fixture", capture: CaptureAbsent, recovery: SessionRecoveryNone },
+      prior_run_host_liveness: HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as NonEmptyStr },
+      operator_worker_gone: OperatorNotConfirmed,
+      worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [0, 1] },
+      capture_obligation: CaptureObligationNotOutstanding,
+      verification: none,
+      review: none,
+      goal_audit: none,
+      verification_retry: RefusedRetryOperatorOnly,
+      review_retry: RefusedRetryOperatorOnly,
+      now: none,
+    } },
+  ) {
+    AlreadyRunning { reason: _, attempt_key: _ } => true
+    HoldUntil { reason: _, attempt_key: _, redeliver_at: _ } => true
+    _ => false
+  }
+}
+
+// DISCRIMINATING RED (on main this joined): the base unit is collected and its exit record says it exited 1, and the
+// resume's slot closed before its placement record -- no worker of this attempt is live, and the continuation does
+// not join one.
+test fn a_resume_that_never_started_does_not_hide_the_exited_base_worker_from_the_continuation() -> Bool {
+  !resume_never_started_continuation_joins(base_loaded: AttemptUnitAbsent, resume_start: AttemptUnitNeverStarted)
+}
+
+// CONTROLS ON THE SAME ROUTE: a base unit the manager still reports active is joined under a never-started resume (the
+// base run is what is observed, and it is live); and a resume that may have started -- its placement recorded, or its
+// slot still open with no record -- stays the observed worker, so its absent unit with no exit record is unobserved
+// and joined rather than read through to the base worker's exit.
+test fn a_live_base_worker_or_a_resume_that_may_have_started_is_still_joined() -> Bool {
+  resume_never_started_continuation_joins(base_loaded: AttemptUnitActive, resume_start: AttemptUnitNeverStarted)
+    && resume_never_started_continuation_joins(base_loaded: AttemptUnitAbsent, resume_start: AttemptUnitStartRecorded)
 }

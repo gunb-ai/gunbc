@@ -30,6 +30,7 @@ import extdeps.systemd { systemd_unit_property_wire }
 import extdeps.systemd.systemd_run { SystemdRunProperty, systemd_run_property_assignment, SystemdRunPropertyAssignmentReady, SystemdRunPropertyAssignmentRefused }
 
 import gunbc.roadmap.roadmap_session_placement { SettleRetireUncharged, SessionPlacementGrant, session_unit_wire, session_attempt_record, session_placement_record_of, session_placement_record_json, session_placement_record_write, session_placement_record_basename, session_placement_release_basename, session_placement_note_basename, SessionPlacementObservation, SessionPlacementObserved, SessionPlacementAbsent, SessionPlacementUnreadable, SessionPlacementForeign, SessionPlacementUnnameable, SessionGrantReading, SessionGrantRecorded, SessionGrantNotRecorded, SessionGrantUnreadable, SessionGrantForeign, SessionReleaseObservation, SessionReleaseNotRecorded, SessionReleased, SessionReleaseNothingHeld, SessionReleaseRefused, SessionReleaseUnreadable, session_placement_observation_of, session_placement_observe_at, attempt_worker_unit_observe_for_instance, SessionSettleDecision, SettleTerminateAndRelease, SettleReleaseOnly, SettleKeep, SettleDone, session_settle_decide, SessionSettlePass, SessionSettlePassRan, SessionSettlePassRefused, session_placement_settle_pass_at, SessionSettlement, SessionSettlementReleaseAttempted, SessionSettlementKept, SessionSettlementDone, SessionSettlementRefused, session_placement_pool, session_placement_schema, SessionPlacementRecord, session_placement_record_decode, SessionLaunchManagerReading, LaunchManagerRead, LaunchManagerUnreadable, SessionManagerAdmission, ManagerAdmissionGranted, ManagerAdmissionLegacy, ManagerAdmissionRefused, session_launch_manager_admissible, session_legacy_recorded_manager_absent_references, session_absent_unit_lifecycle, SessionHolderEvidenceReading, SessionHolderEvidenceRefused, session_reference_ordinal, session_reference_is_this_attempt_unit, session_durable_hold_instant, SessionDurableHoldInstant, SessionDurableInstantRead, SessionDurableInstantRefused, SessionHolderEvidence, SessionHolderEvidenceRead, session_durable_from_bound, session_durable_admission_verdict, session_worker_start_standing }
+import gunbc.roadmap.roadmap_session_placement { session_current_worker_ordinal_over, SessionWorkerOrdinals, SessionWorkerOrdinalsUnobservable }
 import gunbc.systemd_unit_invocation_liveness { SystemManager, unit_invocation_observation, unit_boot_observation, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitRunOnSystemManager, UnitRunOnUserManager }
 import extdeps.filesystem.filesystem_io {
@@ -764,4 +765,45 @@ test fn a_recorded_placement_or_an_open_slot_is_never_read_as_never_started() ->
     && start_recorded(s: session_worker_start_standing(observation: observe_a(slot: held(rec: slot_a(opened: 1000)), record: missing(name: rec_name()), released: missing(name: rel_name()))))
     && start_recorded(s: session_worker_start_standing(observation: observe_a(slot: held(rec: launching(rec: slot_a(opened: 1000))), record: missing(name: rec_name()), released: missing(name: rel_name()))))
     && !never_started(s: session_worker_start_standing(observation: observe_a(slot: held(rec: closed(rec: slot_a(opened: 1000))), record: planted(name: rec_name(), content: "{\"schema\":"), released: spawn_release())))
+}
+
+// ── THE CURRENT WORKER IS THE HIGHEST ORDINAL NOT PROVEN NEVER STARTED ─────────────────────────────────────────
+//
+// A spent ordinal is not a worker. srv1 lab 2026-12-07 (claim-all-operand-has-one-answer-closing-contract,
+// 85e26d85788e48f7): the base unit exited 1; the resume's slot (ordinal 1) closed when its reservation was refused,
+// before any placement record, so its unit never existed -- and the one-worker read named ordinal 1, so the process
+// channel observed a unit that was never started instead of the base worker that had exited. The per-ordinal start
+// standings are supplied as values (the real reader over real records is session_placement_wet_witness's subject).
+fn ordinal_start(o: Int, started: List<Int>, unread: List<Int>) -> AttemptUnitStartStanding {
+  if any(started, s => s == o) { AttemptUnitStartRecorded } else if any(unread, u => u == o) { AttemptUnitStartUnread { reason: "the record could not be read" } } else { AttemptUnitNeverStarted }
+}
+
+fn current_is(reading: Int?, expected: Int) -> Bool {
+  match reading {
+    Present { value: o } => o == expected
+    Absent => false
+  }
+}
+
+// DISCRIMINATING RED (on main the highest spent ordinal was the current worker): a resume whose slot closed before
+// its placement record replaced nothing, so the base worker -- or the latest resume that may have started -- is
+// the one observed.
+test fn a_resume_that_never_started_its_unit_is_not_the_current_worker() -> Bool {
+  current_is(reading: session_current_worker_ordinal_over(reading: SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => ordinal_start(o: o, started: [0], unread: [])), expected: 0)
+    && current_is(reading: session_current_worker_ordinal_over(reading: SessionWorkerOrdinals { ordinals: [2, 0, 1] }, start_of: o => ordinal_start(o: o, started: [0, 1], unread: [])), expected: 1)
+}
+
+// CONTROLS: a resume that may have started -- its placement recorded or its slot still open (both read
+// AttemptUnitStartRecorded), or its record unreadable -- stays the current worker, so an in-flight resume is never
+// read through to its predecessor; when every held ordinal is proven never started there is no run to prefer and
+// the highest is read as before; no slot is the base name; an unreadable slot set names no worker.
+test fn a_resume_that_may_have_started_stays_the_current_worker() -> Bool {
+  current_is(reading: session_current_worker_ordinal_over(reading: SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => ordinal_start(o: o, started: [0, 1], unread: [])), expected: 1)
+    && current_is(reading: session_current_worker_ordinal_over(reading: SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => ordinal_start(o: o, started: [0], unread: [1])), expected: 1)
+    && current_is(reading: session_current_worker_ordinal_over(reading: SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => ordinal_start(o: o, started: [], unread: [])), expected: 1)
+    && current_is(reading: session_current_worker_ordinal_over(reading: SessionWorkerOrdinals { ordinals: [] }, start_of: o => ordinal_start(o: o, started: [], unread: [])), expected: 0)
+    && (match session_current_worker_ordinal_over(reading: SessionWorkerOrdinalsUnobservable { detail: "the slot store could not be listed" }, start_of: o => ordinal_start(o: o, started: [0], unread: [])) {
+      Present { value: _ } => false
+      Absent => true
+    })
 }
