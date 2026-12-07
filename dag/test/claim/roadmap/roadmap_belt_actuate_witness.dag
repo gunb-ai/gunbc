@@ -7,6 +7,7 @@ import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolate
 import gunbc.roadmap.roadmap_attempt_state_store { AttemptDirectoryRoot, AttemptDirectoryPublication, attempt_state_directory_text }
 import gunbc.roadmap.dispatch_worker_unit_confinement { CodexDispatchProvider, dispatch_worktree_path_for_instance }
 import gunbc.roadmap.roadmap_session_placement { SessionPlacementAbsent, SessionWorkerOrdinals }
+import gunbc.roadmap.roadmap_belt_obligation { CaptureObligationNotOutstanding }
 import gunbc.roadmap.roadmap_session_attempt_slots_cutover {
   AttemptSlotsCutoverNotRun, AttemptSlotsCutoverRecorded, AttemptSlotsCutoverStoresUnresolved,
   AttemptSlotsCutoverPassRecord, AttemptSlotsCensusSourceProvenAbsent, AttemptSlotsCarrySourceProvenAbsent,
@@ -233,6 +234,13 @@ import gunbc.roadmap.roadmap_belt_actuate {
   VerifyOneAlreadyRecorded, VerifyOneRefused,
   IntegrationCoreIntegrated, IntegrationCoreDeferred, IntegrationCoreBlocked, IntegrationCoreUnreadable,
 }
+import gunbc.roadmap.roadmap_attempt_continuation { HoldUntil }
+import gunbc.roadmap.roadmap_session_placement { session_worker_start_standing, session_attempt_record, SessionPlacementObservation, SessionPlacementObserved, SessionGrantReading, SessionGrantNotRecorded, SessionGrantUnreadable, SessionReleased }
+import gunbc.compute.attempt_lifecycle { AttemptRecord, AttemptState, AttemptReserved, AttemptTerminal, AttemptRecovered, attempt_record_with_state }
+import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitObservation, AttemptUnitAbsent, AttemptUnitActive, attempt_worker_unit_observation_of, worker_process_from_attempt_unit }
+import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptExitRecordNone }
+import gunbc.roadmap.roadmap_provider_events { ProviderNotStarted }
+import std.measure { kibibyte }
 import gunbc.roadmap.roadmap_attempt_continuation {
   StartInitial, AlreadyRunning, Refuse, AlreadyComplete, NextAttempt, Restore, Resume, RetryExhausted, RetryLedgerUnreadable, BranchAbsent, RecoveryRecordUnreadable, continuation_from_absent_capture,
 }
@@ -3028,6 +3036,7 @@ test fn an_active_systemd_worker_blocks_the_launch_and_the_spawn_alike() -> Bool
       prior_run_host_liveness: HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as NonEmptyStr },
       operator_worker_gone: OperatorNotConfirmed,
       worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] }, // no resume is reachable on this witness path (live/joined, recovery-none): the fresh-ordinal slot reading is not consulted here, supplied as the honest observed-empty set
+      capture_obligation: CaptureObligationNotOutstanding,
       verification: none,
       review: none,
       goal_audit: none,
@@ -3486,7 +3495,7 @@ test fn belt_commit_git_does_not_use_a_worker_planted_hooks_path() -> Bool {
   let inst = srv1_live_dashboard_instance()
   let git_dir = join([inst.repo_root as String, "/.git/worktrees/probe"], "")
   let work_tree = "/tmp/probe-wt"
-  let cmd = belt_commit_git_argv(instance: inst, git_dir: git_dir, work_tree: work_tree, args: ["commit", "-q", "-m", "probe"])
+  let cmd = belt_commit_git_argv(instance: inst, git_dir: git_dir, work_tree: work_tree, program_refusals: [], args: ["commit", "-q", "-m", "probe"])
   let wire = join(cmd.args, separator: "\0")
   cmd.program == "/usr/bin/env"
     && string_contains(s: wire, pattern: "GIT_CONFIG_NOSYSTEM=1")
@@ -3759,6 +3768,7 @@ test fn the_continuation_cause_for_an_unreadable_log_is_unreadable_not_malformed
     prior_run_host_liveness: HolderLivenessUnobservable { cause: "test" as NonEmptyStr },
     operator_worker_gone: OperatorNotConfirmed,
     worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] },
+    capture_obligation: CaptureObligationNotOutstanding,
     verification: none, review: none, goal_audit: none,
     verification_retry: RefusedRetryOperatorOnly, review_retry: RefusedRetryOperatorOnly, now: none,
   }
@@ -3766,4 +3776,92 @@ test fn the_continuation_cause_for_an_unreadable_log_is_unreadable_not_malformed
     Refuse { cause: RecoveryRecordUnreadable { detail }, reason: _ } => detail == "EIO"
     _ => false
   }
+}
+
+// ── A SPAWN THAT NEVER REACHED ITS UNIT IS NOT JOINED (srv1 lab, 2026-12-04, attempt a3b722c0019fd9e1) ──
+//
+// The spawn opened its session slot, failed in a host step before the placement record was written, and its own
+// abandonment closed the slot ("spawn did not complete") and returned the seat. The manager has no such unit and
+// no exit record exists. Until the start receipt was read from the RECORD rather than the held SLOT
+// (gunbc.roadmap.roadmap_session_placement session_worker_start_standing), that attempt read as a started unit
+// that left no exit record -- WorkerProcessUnobserved -- and every CONTINUE joined a worker that never existed.
+// The placement evidence is supplied as values at the reader's interface; the rest of the route is the
+// production fold (start standing -> worker unit observation -> process evidence -> worker terminal ->
+// continuation decision). The real reader over real files is test.claim.roadmap.session_placement_wet_witness.
+fn never_started_fixture_slot(state: AttemptState) -> AttemptRecord {
+  attempt_record_with_state(
+    r: session_attempt_record(node_id: "node-a", attempt_key: "cd172fe81b806160", unit: never_started_fixture_unit, granted: kibibyte(count: 1024), now: 1000),
+    state: state,
+  )
+}
+
+data never_started_fixture_unit: NonEmptyStr = "gunbc-attempt-node-a-cd172fe81b806160.service" as NonEmptyStr
+
+fn never_started_fixture_placement(state: AttemptState, grant: SessionGrantReading) -> SessionPlacementObservation {
+  SessionPlacementObserved {
+    slot: never_started_fixture_slot(state: state),
+    grant: grant,
+    returned: SessionReleased { reason: "spawn did not complete", detail: "released gunbc-attempt-node-a-cd172fe81b806160.service on session-memory-srv1 (spawn did not complete)" },
+  }
+}
+
+fn never_started_fixture_continuation_joins(loaded: AttemptUnitObservation, placement: SessionPlacementObservation) -> Bool {
+  let evidence = worker_process_from_attempt_unit(
+    observation: attempt_worker_unit_observation_of(unit: never_started_fixture_unit, loaded: loaded, record: AttemptExitRecordNone, start: session_worker_start_standing(observation: placement)),
+    unit: never_started_fixture_unit,
+  )
+  match continuation_plan(
+    obs: Present { value: PriorExecutionObservation {
+      attempt_key: "cd172fe81b806160",
+      branch: "dispatch/node-a-acd172fe81b806160",
+      worker_terminal: belt_attempt_worker_terminal(provider: ProviderNotStarted, evidence: evidence),
+      standing: WorktreeStands { path: "/wt/fixture", capture: CaptureAbsent, recovery: SessionRecoveryNone },
+      prior_run_host_liveness: HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as NonEmptyStr },
+      operator_worker_gone: OperatorNotConfirmed,
+      worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [0] },
+      // Inert on this route: the capture is CaptureAbsent, and the decision reads capture_obligation only on
+      // CaptureNotAttempted (gunbc.roadmap.roadmap_attempt_continuation).
+      capture_obligation: CaptureObligationNotOutstanding,
+      verification: none,
+      review: none,
+      goal_audit: none,
+      verification_retry: RefusedRetryOperatorOnly,
+      review_retry: RefusedRetryOperatorOnly,
+      now: none,
+    } },
+  ) {
+    AlreadyRunning { reason: _, attempt_key: _ } => true
+    HoldUntil { reason: _, attempt_key: _, redeliver_at: _ } => true
+    _ => false
+  }
+}
+
+fn never_started_fixture_closed() -> AttemptState { AttemptTerminal { verdict: AttemptRecovered, detail: "spawn did not complete" } }
+
+// DISCRIMINATING RED (on main this joined): a closed slot whose spawn never wrote its placement record, with the
+// unit not loaded and no exit record, is not joined.
+test fn a_spawn_that_never_reached_its_unit_is_not_joined_by_the_continuation() -> Bool {
+  !never_started_fixture_continuation_joins(
+    loaded: AttemptUnitAbsent,
+    placement: never_started_fixture_placement(state: never_started_fixture_closed(), grant: SessionGrantNotRecorded { path: "/state/session-placement-node-a-acd172fe81b806160-worker.json" }),
+  )
+}
+
+// CONTROLS ON THE SAME ROUTE: a live unit is joined whatever the placement says (the manager is read first); a
+// spawn still between acquisition and its record (slot Reserved) is joined; and a closed slot whose placement
+// record exists but cannot be read is joined -- the record precedes the launch gate, so its spawn may have
+// enqueued a start, and a release reading "spawn did not complete" does not settle that.
+test fn a_live_unit_an_open_slot_or_a_recorded_placement_is_still_joined() -> Bool {
+  never_started_fixture_continuation_joins(
+    loaded: AttemptUnitActive,
+    placement: never_started_fixture_placement(state: never_started_fixture_closed(), grant: SessionGrantNotRecorded { path: "/state/r" }),
+  )
+    && never_started_fixture_continuation_joins(
+      loaded: AttemptUnitAbsent,
+      placement: never_started_fixture_placement(state: AttemptReserved, grant: SessionGrantNotRecorded { path: "/state/r" }),
+    )
+    && never_started_fixture_continuation_joins(
+      loaded: AttemptUnitAbsent,
+      placement: never_started_fixture_placement(state: never_started_fixture_closed(), grant: SessionGrantUnreadable { path: "/state/r", detail: "torn record" }),
+    )
 }

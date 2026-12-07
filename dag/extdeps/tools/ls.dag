@@ -58,7 +58,7 @@ fn ls_long_numeric_listing_command(directory: String) -> ArgvCommand {
 // Linux, printed as `+` after the mode) can grant what the mode bits do not show, so an entry
 // carrying one is not a reading of the path's access and refuses rather than reading as its bits.
 type LsLongEntry
-  = LsLongEntryRead { name: String, directory: Bool, ownership: FileOwnership, mode: FileMode }
+  = LsLongEntryRead { name: String, directory: Bool, entry_type: NonEmptyStr, ownership: FileOwnership, mode: FileMode }
   | LsLongEntryRefused { name: String, reason: String }
 
 fn ls_execute_position(c: String) -> Bool? {
@@ -143,6 +143,7 @@ fn ls_long_entry_of_line(line: String) -> LsLongEntry {
                 LsLongEntryRead {
                   name: name,
                   directory: kind == "d",
+                  entry_type: kind as NonEmptyStr,
                   ownership: FileOwnership { uid: uid, gid: gid },
                   mode: mode,
                 }
@@ -211,9 +212,9 @@ fn ls_entry_query_reading_of_output(path: String, exit_code: Int, stdout: String
         Absent => LsEntryQueryUnreadable { path: path, cause: join(["ls exited 0 but printed nothing for ", path], "") }
         Present { value: line } =>
           match ls_entry_query_entry_of_line(line: line) {
-            LsLongEntryRead { name: name, directory: directory, ownership: ownership, mode: mode } =>
+            LsLongEntryRead { name: name, directory: directory, entry_type: entry_type, ownership: ownership, mode: mode } =>
               if name == path {
-                LsEntryQueryPresent { path: path, entry: LsLongEntryRead { name: name, directory: directory, ownership: ownership, mode: mode } }
+                LsEntryQueryPresent { path: path, entry: LsLongEntryRead { name: name, directory: directory, entry_type: entry_type, ownership: ownership, mode: mode } }
               } else {
                 LsEntryQueryUnreadable { path: path, cause: join(["ls printed an entry named ", name, " rather than ", path, "; an answer about another name is not an answer about this one"], "") }
               }

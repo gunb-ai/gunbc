@@ -1,0 +1,43 @@
+module gunbc.plans.pipeline_runs_in_seconds
+
+import std.dissolution { unbound_dissolution }
+import gunbc.plan { Plan, PlanRetiresWhen, PlanIsAuthorityOnly }
+import std.markdown { MarkdownBlock }
+import gunbc.markdown_helpers { h2, p, li, ul, quote }
+
+fn pipeline_runs_in_seconds_body() -> List<MarkdownBlock> {
+  [
+    quote(blocks: [
+      p(text: "**This plan is written as an intention** (`gunbc.design_argument::plans_are_intentions`). Its work items are the members of `pipeline-runs-in-seconds` in `gunbc.roadmap.roadmap_authority`, bound to this plan in `gunbc.roadmap.roadmap_intention_binding`."),
+      p(text: "**Grounding:** `gunbc.design_ruling::pipeline_cost_leads_and_main_is_clean_first_2026_12_06` (the direction), `gunbc.design_ruling::work_is_reasoned_from_first_principles_not_measured_2026_12_06` (the method), `gunbc.design_argument::demand_before_materialization`, `gunbc.design_argument::minimize_redundancy`, `gunbc.design_argument::consumption`, `gunbc.design_argument::earliest_unjustified_boundary`."),
+    ]),
+    h2(text: "1. Intention"),
+    p(text: "**What:** every component a change passes through, from an edit to a landed and deployed change, does only the work its consumers need. A local edit-and-check loop then takes seconds, and a pull request's required verdict computes only what the change can affect. The work is removed by deleting what no consumer reads, collapsing derivations that are made more than once, and simplifying what remains, not by adding caches or machinery."),
+    p(text: "**The components:** building the seed; the compiler front end (tokenize, parse, normalize, reconcile); interpreter evaluation of claims; emitting v2 closures and building them with cargo; the native compiler; heal; the repository-wide readers (docs projection, generated artifacts); remote and restricted compiles; the required CI job; worker dispatch and verification on the belt; and deployment (the lab deploy, fleet converge)."),
+    p(text: "**Why (operator, 2026-12-06):** cost has grown across the whole pipeline until loops take hours. The causes are visible in the derivations themselves: every pull request rebuilds the compiler and emits and builds both closures from scratch, whatever it changed; a run of one claim does the same startup work as a run of five; repository-wide readers walk the whole pool to answer questions about part of it; and checks that once guarded main left the merge path because they were too expensive to keep there."),
+    p(text: "**Main is clean first.** Main must type-check and pass its own tests before any of this is judged against it. #17420 reported a type error in `gunbc.spool_queue::spool_chain_successor`, failing v1 library cases and clippy diagnostics, and the roadmap authority's own suite is red; no gate runs any of them. The operator also wants the tests running in CI again, and has said that may not be feasible now; whether it is follows from what the rest of this work removes."),
+    h2(text: "2. Method"),
+    p(text: "Each item is worked by reasoning, not by measurement (`gunbc.design_ruling::work_is_reasoned_from_first_principles_not_measured_2026_12_06`). For a component: state what it computes; for each part, name the consumer that reads it; name what it re-derives that an earlier stage already established; and find the earliest boundary where that work cannot be justified. Delete or collapse the work there and re-derive the links downstream of it. The evidence that an item is done is structural: the computation, route or step no longer exists, and every behaviour the component had to preserve still holds by execution (its red and green controls). A timing, count or before-and-after reading is neither required nor accepted as the reason for a change."),
+    p(text: "**CI may be redesigned.** The operator admits redesigning CI along these lines. A redesign states, for each step the required job keeps, what it establishes and why the change can affect it. Each change to the job roster or to a job's time or memory budget still needs the operator's sign-off (`gunbc.design_ruling::job_roster_closed_to_growth`, `gunbc.design_ruling::ci_job_budgets_closed_to_growth`)."),
+    p(text: "**What this plan is not.** It does not re-plan work that has a home: content-keyed reuse stays with `gunbc.plans.demand_engine_program`, the seed's per-fact build work with `gunbc.plans.native_build_pays_once_per_fact`, the remaining whole-tree callers with `whole-tree-walk-answers-only-tree-wide-questions`, the interpreter's Rust overrides with `gunbc.plans.interpreter_back_doors`, and name resolution with `gunbc.plans.names_without_imports`. Those make the pipeline cheaper too; this plan owns the shape of the pipeline as a whole."),
+    h2(text: "3. Neighbours"),
+    p(text: "Four existing CI items are members of this plan's project: `ci-required-run-cost`, `v2-bootstrap-std-edit-lane-cost-unpriced-against-a-temporary-cap`, `ci-cost-floor-preparation-cut` and `ci-required-checks-never-compile-or-run-the-stage0-test-targets`. They were written measurement-first; each carries a dated note that its measurement steps are superseded by the method above, and its fields are restated when it is picked up."),
+    h2(text: "4. Done when"),
+    p(text: "Each is assessed against the tree, unless marked as the operator's judgement."),
+    ul(items: [
+      li(text: "Main type-checks over every module a declared entry reaches, its v1 library cases pass, and clippy reports no diagnostic."),
+      li(text: "Every component in section 1 has a written derivation, cited from its item: what it computes, who reads each part, and what it re-derived; the work no consumer reads is deleted."),
+      li(text: "The required job keeps only steps whose result the change can affect, and each step states what it establishes."),
+      li(text: "Whether tests run on the required path is decided and recorded: the v1 test targets and the witness floor either run there within a budget the operator signed off, or a ruling says why not yet and what would change it."),
+      li(text: "Operator's judgement: the loops a contributor runs on a typical change finish in seconds, not hours."),
+    ]),
+  ]
+}
+
+data pipeline_runs_in_seconds_plan: Plan = Plan {
+  projection: PlanIsAuthorityOnly,
+  slug: "pipeline-runs-in-seconds",
+  title: "Building and checking a change is cheap end to end",
+  body: pipeline_runs_in_seconds_body(),
+  retirement: PlanRetiresWhen { condition: unbound_dissolution(description: "Section 4 holds on the tree. Then this carrier is deleted.") },
+}

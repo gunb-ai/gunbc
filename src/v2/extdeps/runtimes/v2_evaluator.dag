@@ -14,15 +14,20 @@ import v2.std.compilers.target_model {
 import v2.extdeps.languages.dag {
   dag_int_literal_magnitude_int_from_node,
   dag_node_is_eval_literal_atom,
-  dag_node_is_int_literal_atom
+  dag_node_is_int_literal_atom,
+  dag_string_literal_value_symbol_optional,
+  dag_symbol_literal_value_symbol_optional
 }
+import std.bytes { bytes_octets, utf8_encode_bytes }
+import std.host_text { HostText }
 import v2.std.integer {
   Int,
   int_add,
   integer_byte_bit_at,
   integer_int_to_signed_i32_le_bytes,
   integer_int_type_node,
-  integer_signed_i32_le_bytes_to_int
+  integer_signed_i32_le_bytes_to_int,
+  integer_u8_to_byte
 }
 import v2.std.diagnostic {
   Accepted,
@@ -57,6 +62,9 @@ import v2.std.node { node_equal_ignoring_provenance, positional_child_target_nod
   Node,
   Symbol,
   TypeNode,
+  host_text_type_node,
+  symbol_lexeme,
+  symbol_type_node,
   node_for_structural_equality,
 }
 import v2.std.runtime {
@@ -225,6 +233,48 @@ fn v2_eval_bool_runtime_value(is_true: Bool) -> RuntimeValue {
   }
 }
 
+// THE HOST-TEXT LITERAL VALUE, THROUGH ONE CONSTRUCTOR. Its type is the one v2.compiler.infer types the
+// literal to (infer_literal_payload_member_type -> host_text_type_node): the kernel HOST TEXT (std.host_text
+// HostText), NOT the structural v2.std.text String (FreeMonoid<Char>). The formal is therefore a HostText and
+// its octets are the UTF-8 bytes of the DECODED text the operand reader kept, read off the literal payload by
+// the SAME reader admission uses (dag_string_literal_value_symbol_optional -> symbol_lexeme), never a rendering
+// of the class tag. The octets are produced by a STATIC .dag call to the kernel text/bytes seams
+// (std.bytes.utf8_encode_bytes then bytes_octets, both HostRealizedSeams whose bridge the emitter already emits
+// -- see extdeps.languages.rust.emit rt_function_registry and the v1_interpreter static arms). This module is
+// COMPILED into the evaluator, so those two calls are bridge calls at build time, not a dynamic primitive
+// dispatch and not a hand-written op list: the seam's host binding is addressed from the declaration the
+// emitter already keys, exactly as v2_eval_int_runtime_value reads its magnitude through
+// integer_int_to_signed_i32_le_bytes and exactly as v2_eval_symbol_runtime_value reads the caret's lexeme
+// through symbol_lexeme. Admitting the shape without this value would fabricate one (the defect eval.dag's
+// binding arm forbids), which is why admission (dag.dag dag_node_carries_literal_value_payload) and construction
+// (here) both gate on the decoded payload being Present.
+fn v2_eval_host_text_runtime_value(text: HostText) -> RuntimeValue {
+  RuntimePrimitive {
+    value: RuntimePrimitiveValue {
+      primitive_type: host_text_type_node(),
+      bytes: bytes_octets(b: utf8_encode_bytes(s: text))
+        |> map(octet => integer_u8_to_byte(value: octet))
+    }
+  }
+}
+
+// THE SYMBOL LITERAL VALUE, THROUGH ONE CONSTRUCTOR. Its type is the one v2.compiler.infer types the caret's
+// payload to (InferSymbolNamePayload -> symbol_type_node); its octets are the UTF-8 bytes of the symbol's
+// interned lexeme, read off the caret's symbol_literal_name_field payload (dag.dag
+// dag_symbol_literal_value_symbol_optional), never a name the resolver looks up. Same static-seam octet path
+// as the host-text value above; one constructor per value-bearing literal class (the manager's root rule:
+// every payload-bearing literal atom maps to exactly one value constructor, and a bare caret / valueless
+// atom has no payload so it is never admitted here and refuses at the binding lookup).
+fn v2_eval_symbol_runtime_value(sym: Symbol) -> RuntimeValue {
+  RuntimePrimitive {
+    value: RuntimePrimitiveValue {
+      primitive_type: symbol_type_node(),
+      bytes: bytes_octets(b: utf8_encode_bytes(s: symbol_lexeme(sym: sym)))
+        |> map(octet => integer_u8_to_byte(value: octet))
+    }
+  }
+}
+
 // 🟢 Terminal (FLAG D): v2_eval_is_literal_shaped_node is the sole admission predicate for eval_type_node_atom Atom literal-vs-binding dispatch; v2_eval_represent_literal routes through it before allocate dispatch — one surface, not a parallel entry guard. Atom rows project dag_node_is_eval_literal_atom (dag.dag single authority); magnitudes are supplied by the interpretation algebra allocate_literal hook, not by this runtime. Non-Atom TypeNodes (Conj record/variant constructs) route to allocate_literal in eval_type_node_atom directly.
 fn v2_eval_is_literal_shaped_node(node: Node) -> Bool {
   if node_equal_ignoring_provenance(a: node, b: v2_eval_bool_literal_pin) {
@@ -253,7 +303,12 @@ fn v2_eval_represent_literal(node: Node, _env: EvaluationEnvironment) -> Outcome
       }
     )
   } else {
-    match node.kind {
+    match dag_string_literal_value_symbol_optional(node: node) {
+      Present { value: payload } =>
+        outcome_accepted(value: v2_eval_host_text_runtime_value(text: symbol_lexeme(sym: payload)))
+      Absent => match dag_symbol_literal_value_symbol_optional(node: node) {
+      Present { value: sym } => outcome_accepted(value: v2_eval_symbol_runtime_value(sym: sym))
+      Absent => match node.kind {
       TypeNode { connective: Atom { identity: id } } =>
         if id == ^dag_token_kw_true {
           outcome_accepted(value: v2_eval_bool_runtime_value(is_true: true))
@@ -264,6 +319,8 @@ fn v2_eval_represent_literal(node: Node, _env: EvaluationEnvironment) -> Outcome
         }
       TypeNode { connective: _ } => outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
       ComputationNode { behavior: _ } => outcome_rejected(d: v2_eval_runtime_diagnostic(node: node))
+      }
+      }
     }
   }
 }
