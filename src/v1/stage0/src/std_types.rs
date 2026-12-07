@@ -334,9 +334,9 @@ pub type GistId = String;
 
 pub type Secret = std::string::String;
 
-pub type SecretValue = std::string::String;
+pub type SecretValue = String;
 
-pub fn secret_of_text(text: String) -> std::string::String {
+pub fn secret_of_text(text: String) -> String {
     text.clone()
 }
 

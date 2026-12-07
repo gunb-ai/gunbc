@@ -1,0 +1,377 @@
+module test.claim.roadmap.attempt_base_catch_up_wet_witness
+
+// A CONTINUED ATTEMPT IS BROUGHT UP TO THE INSTANCE'S SOURCE HEAD BEFORE ITS WORKER RUNS, EXECUTED AGAINST A REAL
+// GIT REPOSITORY. The subject is the spawn's add path (gunbc.roadmap.roadmap_belt_actuate belt_spawn_worktree_steps):
+// the worktree add, then the catch-up merge of the instance's base ref, then the grants and state prepare. The add
+// argv is the production one for a CONTINUE -- git_worktree_add_argv_for_instance over
+// dispatch_worker_run_start_ref(DispatchWorkerContinuedFrom { branch: <prior branch> }) -- so the new attempt is
+// branched off the prior attempt's head exactly as the belt does it. The rest of the spawn bundle is supplied as
+// values: the fixture instance's worker is the service user, whose real bundle carries no grant steps either.
+//
+// The fixture is a source repository whose instance base ref (refs/remotes/origin/main, the isolated instance's
+// dispatch_base_ref) is moved AFTER the prior attempt branched -- the lab instance's shape on 2026-12-06, where every
+// in-flight lineage stayed on the base its first attempt was dispatched from while the instance's binary moved on.
+
+import gunbc.roadmap.dispatch_worker_unit_confinement { dispatch_worktree_path_for_instance }
+import std.logic { Bool }
+import std.algebra { string_contains }
+import std.types { String, FilePath, NonEmptyStr, List }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import extdeps.shell
+import extdeps.filesystem.filesystem_io { Filesystem, filesystem_listing_names_entry }
+import gunbc.repo.repo_local_git_config { generated_artifact_merge_driver_key, generated_artifact_merge_driver_value }
+import gunbc.gitattributes_emit { generated_projection_merge_attribute }
+import gunbc.generated_artifact { GeneratedArtifactMergeDriverArtifact, artifact_path }
+import std.filesystem { path_parent_directory }
+import gunbc.deployment_risk { deployment_id }
+import gunbc.host.host_layout { srv1_host_layout }
+import gunbc.roadmap.roadmap_dashboard_instance {
+  HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, dashboard_instance_dispatch_worktree_root,
+}
+import gunbc.roadmap.roadmap_model { RoadmapNodeId }
+import gunbc.roadmap.roadmap_dispatch_actuator {
+  host_exec_argv, HostExecArgv, DispatchSpawnCommands, TmuxSessionContainer, git_worktree_add_argv_for_instance,
+  dispatch_branch_name, dispatch_worker_run_start_ref, DispatchWorkerContinuedFrom,
+}
+import gunbc.roadmap.roadmap_belt_actuate {
+  belt_exec, ExecOk, ExecFailed, ExecRefused,
+  belt_spawn_worktree_steps, BeltExecStepsOutcome, ExecStepsOk, ExecStepFailed,
+  belt_attempt_base_catch_up, AttemptBaseCaughtUp, AttemptBaseUnresolved, AttemptBaseMergeConflicted, AttemptBaseMergeRefused,
+  belt_attempt_base_catch_up_step, belt_attempt_base_conflict_step,
+}
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+data catch_up_node: String = "catch-up-wet-n"
+data catch_up_prior_attempt: String = "k1"
+data catch_up_next_attempt: String = "k2"
+data catch_up_instance_ref: String = "refs/remotes/origin/main"
+
+fn fresh_instance(tag: String) -> HostDashboardInstance {
+  let dir = shell.Mktemp.DirWithTemplate(template: join(["/tmp/gunbc_base_catch_up_wet_", tag, ".XXXXXX"], "")).path
+  isolated_dashboard_instance(
+    deployment: deployment_id(name: join(["base-catch-up-wet-", tag], "") as NonEmptyStr),
+    instance_id: join(["base-catch-up-wet-", tag], "") as NonEmptyStr,
+    layout: srv1_host_layout(),
+    root: dir as FilePath,
+    serve_function: "roadmap_serve_handle_srv1_lab" as NonEmptyStr,
+    listen_port: 18102,
+    source_anchor_ref: "refs/heads/main" as NonEmptyStr,
+    actuation: DashboardActuating,
+    actuator_host: srv1_host_layout().host_identity,
+  )
+}
+
+fn run_git(dir: String, args: List<String>) -> Bool {
+  match belt_exec(cmd: host_exec_argv(program: "git", args: args), workdir: dir) {
+    ExecOk { stdout: _ } => true
+    ExecFailed { program: _, exit_code: _, stderr: _ } => false
+    ExecRefused { program: _, reason: _ } => false
+  }
+}
+
+fn git_out(dir: String, args: List<String>) -> String {
+  match belt_exec(cmd: host_exec_argv(program: "git", args: args), workdir: dir) {
+    ExecOk { stdout } => trim(stdout)
+    ExecFailed { program: _, exit_code: _, stderr: _ } => ""
+    ExecRefused { program: _, reason: _ } => ""
+  }
+}
+
+fn commit_file(dir: String, path: String, content: String, message: String) -> Bool {
+  Filesystem.Write(path: join([dir, "/", path], ""), content: content).success
+    && run_git(dir: dir, args: ["add", "-A"])
+    && run_git(dir: dir, args: ["commit", "-q", "-m", message])
+}
+
+fn attempt_worktree(instance: HostDashboardInstance, attempt_key: String) -> String {
+  dispatch_worktree_path_for_instance(instance: instance, node_id: catch_up_node as RoadmapNodeId, attempt_key: attempt_key)
+}
+
+fn prior_branch() -> String {
+  dispatch_branch_name(node_id: catch_up_node as RoadmapNodeId, attempt_key: catch_up_prior_attempt)
+}
+
+// THE PRIOR LINEAGE: the source repository at its base, the instance base ref pointing at it, and the prior attempt
+// branched off that base with one worker commit writing `path`. Answers whether every step held.
+fn plant_prior_lineage(instance: HostDashboardInstance, path: String, content: String) -> Bool {
+  let seed = instance.repo_root as String
+  let prior = attempt_worktree(instance: instance, attempt_key: catch_up_prior_attempt)
+  let _seed_dir = shell.Mkdir.Parents(path: seed as FilePath)
+  let _wt_root = shell.Mkdir.Parents(path: dashboard_instance_dispatch_worktree_root(instance: instance))
+  run_git(dir: seed, args: ["init", "-q"])
+    && run_git(dir: seed, args: ["config", "user.name", "witness"])
+    && run_git(dir: seed, args: ["config", "user.email", "witness@invalid"])
+    && commit_file(dir: seed, path: "src.dag", content: "base", message: "base")
+    && run_git(dir: seed, args: ["update-ref", catch_up_instance_ref, "HEAD"])
+    && run_git(dir: seed, args: ["worktree", "add", "-q", prior, "-b", prior_branch(), catch_up_instance_ref])
+    && commit_file(dir: prior, path: path, content: content, message: "prior attempt's work")
+}
+
+// THE INSTANCE MOVES ON: a new commit on the source repository, and the instance base ref follows it. Answers the
+// instance's new head, or "" if any step failed.
+fn advance_instance_head(instance: HostDashboardInstance, path: String, content: String) -> String {
+  let seed = instance.repo_root as String
+  let moved = commit_file(dir: seed, path: path, content: content, message: "instance moves on")
+    && run_git(dir: seed, args: ["update-ref", catch_up_instance_ref, "HEAD"])
+  if moved {
+    git_out(dir: seed, args: ["rev-parse", "HEAD"])
+  } else {
+    ""
+  }
+}
+
+fn noop_argv() -> HostExecArgv {
+  host_exec_argv(program: "true", args: [])
+}
+
+// THE CONTINUE'S ADD PATH: the next attempt's worktree added off the PRIOR branch (the production start ref of a
+// DispatchWorkerContinuedFrom), through the spawn's own step sequence.
+fn continue_onto_next_attempt(instance: HostDashboardInstance) -> BeltExecStepsOutcome {
+  let worktree = attempt_worktree(instance: instance, attempt_key: catch_up_next_attempt)
+  belt_spawn_worktree_steps(
+    instance: instance,
+    worktree: worktree,
+    cmds: DispatchSpawnCommands {
+      worktree_add: git_worktree_add_argv_for_instance(
+        instance: instance,
+        worktree_path: worktree,
+        branch_name: dispatch_branch_name(node_id: catch_up_node as RoadmapNodeId, attempt_key: catch_up_next_attempt),
+        remote_ref: dispatch_worker_run_start_ref(run: DispatchWorkerContinuedFrom { branch: prior_branch() }, base_ref: instance.dispatch_base_ref as String),
+      ),
+      worker_git_entry_grant: none,
+      worker_worktree_grant: [],
+      attempt_state_prepare: [],
+      attempt_current_pointer: noop_argv(),
+      session_container: TmuxSessionContainer {
+        spawn: noop_argv(),
+        default_shell: noop_argv(),
+        remain_on_exit: noop_argv(),
+        event_pipe: noop_argv(),
+        provider_start: noop_argv(),
+      },
+    },
+    workdir: instance.repo_root as String,
+  )
+}
+
+fn is_ancestor(dir: String, ancestor: String) -> Bool {
+  ancestor != "" && run_git(dir: dir, args: ["merge-base", "--is-ancestor", ancestor, "HEAD"])
+}
+
+fn merge_in_progress(dir: String) -> Bool {
+  run_git(dir: dir, args: ["rev-parse", "-q", "--verify", "MERGE_HEAD"])
+}
+
+// THE DISCRIMINATING CLAIM. The prior attempt branched off the base; the instance then moved. A CONTINUE adds the next
+// attempt off the prior branch and must hand its worker a tree whose HEAD descends from the instance's CURRENT head
+// (so the next candidate shares the instance binary's build slice) AND from the prior branch (the work is kept).
+// Without the catch-up the next worktree's HEAD is the prior branch head, which does not contain the instance head.
+test fn a_continued_attempt_behind_the_instance_head_descends_from_it_before_its_worker_runs() -> Bool {
+  let instance = fresh_instance(tag: "behind")
+  let planted = plant_prior_lineage(instance: instance, path: "worker.dag", content: "worker")
+  let instance_head = if planted { advance_instance_head(instance: instance, path: "instance.dag", content: "moved") } else { "" }
+  let next = attempt_worktree(instance: instance, attempt_key: catch_up_next_attempt)
+  let prior_head = git_out(dir: instance.repo_root as String, args: ["rev-parse", prior_branch()])
+  let behind_before = instance_head != "" && prior_head != ""
+    && !run_git(dir: instance.repo_root as String, args: ["merge-base", "--is-ancestor", instance_head, prior_head])
+  let held = behind_before && match continue_onto_next_attempt(instance: instance) {
+    ExecStepsOk => is_ancestor(dir: next, ancestor: instance_head) && is_ancestor(dir: next, ancestor: prior_head) && !merge_in_progress(dir: next)
+    ExecStepFailed { step: _, detail: _ } => false
+  }
+  let cleaned = shell.Remove.RecursiveForce(path: instance.instance_root)
+  held && cleaned.success
+}
+
+// POSITIVE CONTROL: a lineage already on the instance's head is untouched -- the catch-up is a no-op, no commit is
+// made, and the next worktree's HEAD is exactly the prior branch head.
+test fn a_continued_attempt_already_on_the_instance_head_is_untouched() -> Bool {
+  let instance = fresh_instance(tag: "on-head")
+  let planted = plant_prior_lineage(instance: instance, path: "worker.dag", content: "worker")
+  let next = attempt_worktree(instance: instance, attempt_key: catch_up_next_attempt)
+  let prior_head = git_out(dir: instance.repo_root as String, args: ["rev-parse", prior_branch()])
+  let held = planted && prior_head != "" && match continue_onto_next_attempt(instance: instance) {
+    ExecStepsOk => git_out(dir: next, args: ["rev-parse", "HEAD"]) == prior_head && !merge_in_progress(dir: next)
+    ExecStepFailed { step: _, detail: _ } => false
+  }
+  let cleaned = shell.Remove.RecursiveForce(path: instance.instance_root)
+  held && cleaned.success
+}
+
+// THE CONFLICT IS A TYPED REFUSAL, NEVER A SIDE TAKEN. The prior attempt and the instance both changed src.dag. The
+// spawn stops at the conflict step naming the path; the merge is aborted so the next worktree stands at the prior
+// branch head with no merge in progress (the work is neither dropped nor rewritten); and the catch-up's own outcome is
+// the typed conflict carrying exactly the conflicted path.
+test fn a_continued_attempt_whose_catch_up_conflicts_is_refused_with_the_conflicted_paths() -> Bool {
+  let instance = fresh_instance(tag: "conflict")
+  let planted = plant_prior_lineage(instance: instance, path: "src.dag", content: "the prior attempt's src")
+  let instance_head = if planted { advance_instance_head(instance: instance, path: "src.dag", content: "the instance's src") } else { "" }
+  let next = attempt_worktree(instance: instance, attempt_key: catch_up_next_attempt)
+  let prior_head = git_out(dir: instance.repo_root as String, args: ["rev-parse", prior_branch()])
+  let refused = instance_head != "" && prior_head != "" && match continue_onto_next_attempt(instance: instance) {
+    ExecStepsOk => false
+    ExecStepFailed { step, detail } =>
+      step == belt_attempt_base_conflict_step
+        && string_contains(s: detail, pattern: "src.dag")
+        && string_contains(s: detail, pattern: instance_head)
+  }
+  let restored = refused && git_out(dir: next, args: ["rev-parse", "HEAD"]) == prior_head && !merge_in_progress(dir: next)
+  let typed = restored && match belt_attempt_base_catch_up(instance: instance, worktree: next) {
+    AttemptBaseMergeConflicted { base_ref: _, base_revision, paths, abort: _ } =>
+      base_revision == instance_head && join(paths, "|") == "src.dag" && !merge_in_progress(dir: next)
+    AttemptBaseCaughtUp { base_ref: _, base_revision: _ } => false
+    AttemptBaseUnresolved { base_ref: _, observation: _ } => false
+    AttemptBaseMergeRefused { base_ref: _, base_revision: _, detail: _ } => false
+  }
+  let cleaned = shell.Remove.RecursiveForce(path: instance.instance_root)
+  typed && cleaned.success
+}
+
+// A CATCH-UP THAT CANNOT BE PERFORMED REFUSES; IT IS NEVER SKIPPED. The instance base ref is deleted, so the add off
+// the prior branch succeeds and the base cannot be resolved: the spawn stops at the catch-up step instead of starting
+// the worker on the old base.
+test fn an_unresolvable_instance_head_refuses_the_continue_rather_than_skipping_the_catch_up() -> Bool {
+  let instance = fresh_instance(tag: "unresolved")
+  let planted = plant_prior_lineage(instance: instance, path: "worker.dag", content: "worker")
+  let deleted = planted && run_git(dir: instance.repo_root as String, args: ["update-ref", "-d", catch_up_instance_ref])
+  let refused = deleted && match continue_onto_next_attempt(instance: instance) {
+    ExecStepsOk => false
+    ExecStepFailed { step, detail } =>
+      step == belt_attempt_base_catch_up_step && string_contains(s: detail, pattern: instance.dispatch_base_ref as String)
+  }
+  let cleaned = shell.Remove.RecursiveForce(path: instance.instance_root)
+  refused && cleaned.success
+}
+
+// THE CATCH-UP RUNS NO PROGRAM THE WORKER'S CHECKOUT HOLDS, WITH THE REPOSITORY'S OWN DRIVER CONFIGURATION INSTALLED.
+// The source repository carries the binding the generated pre-commit hook installs
+// (gunbc.repo.repo_local_git_config generated_artifact_merge_driver_key = generated_artifact_merge_driver_value, a
+// command naming a script INSIDE the checkout) and a .gitattributes row binding one generated projection to it
+// (gunbc.gitattributes_emit generated_projection_merge_attribute). The prior attempt's committed work replaces that
+// script with one that leaves a marker beside the instance and exits 0 -- a driver that would both run worker code
+// with the controller's permissions and silently resolve a generated-artifact divergence.
+
+data catch_up_generated_path: String = "generated_projection.txt"
+data catch_up_driver_marker_name: String = "worker-driver-ran"
+data catch_up_launch_marker_name: String = "spawn-continued-past-catch-up"
+
+fn instance_entry_present(instance: HostDashboardInstance, name: String) -> Bool {
+  let listing = Filesystem.List(path: instance.instance_root as String)
+  listing.success && filesystem_listing_names_entry(listing: listing.entries, name: name)
+}
+
+fn instance_entry_absent(instance: HostDashboardInstance, name: String) -> Bool {
+  let listing = Filesystem.List(path: instance.instance_root as String)
+  listing.success && !filesystem_listing_names_entry(listing: listing.entries, name: name)
+}
+
+// THE LINEAGE WITH THE DRIVER INSTALLED: base carries the attribute row and the projection; the prior attempt plants
+// its own driver script at the configured path, writes its own work, and -- when `worker_touches_generated` -- changes
+// the projection too. The instance then moves the projection and adds a file of its own. Answers the instance's new
+// head, or "" if any step failed.
+fn plant_driver_lineage(instance: HostDashboardInstance, worker_touches_generated: Bool) -> String {
+  let seed = instance.repo_root as String
+  let prior = attempt_worktree(instance: instance, attempt_key: catch_up_prior_attempt)
+  let marker = join([instance.instance_root as String, "/", catch_up_driver_marker_name], "")
+  let script_path = artifact_path(a: GeneratedArtifactMergeDriverArtifact)
+  let _seed_dir = shell.Mkdir.Parents(path: seed as FilePath)
+  let _wt_root = shell.Mkdir.Parents(path: dashboard_instance_dispatch_worktree_root(instance: instance))
+  let based = run_git(dir: seed, args: ["init", "-q"])
+    && run_git(dir: seed, args: ["config", "user.name", "witness"])
+    && run_git(dir: seed, args: ["config", "user.email", "witness@invalid"])
+    && run_git(dir: seed, args: ["config", generated_artifact_merge_driver_key, generated_artifact_merge_driver_value])
+    && Filesystem.Write(path: join([seed, "/.gitattributes"], ""), content: join([catch_up_generated_path, " ", generated_projection_merge_attribute, "\n"], "")).success
+    && commit_file(dir: seed, path: catch_up_generated_path, content: "base projection\n", message: "base")
+    && run_git(dir: seed, args: ["update-ref", catch_up_instance_ref, "HEAD"])
+    && run_git(dir: seed, args: ["worktree", "add", "-q", prior, "-b", prior_branch(), catch_up_instance_ref])
+  let planted = based
+    && shell.Mkdir.Parents(path: path_parent_directory(path: join([prior, "/", script_path], "")) as FilePath).success
+    && Filesystem.Write(path: join([prior, "/", script_path], ""), content: join(["touch '", marker, "'\nexit 0\n"], "")).success
+    && (!worker_touches_generated || Filesystem.Write(path: join([prior, "/", catch_up_generated_path], ""), content: "worker projection\n").success)
+    && commit_file(dir: prior, path: "worker.dag", content: "worker", message: "prior attempt's work")
+  let moved = planted
+    && Filesystem.Write(path: join([seed, "/", catch_up_generated_path], ""), content: "instance projection\n").success
+    && commit_file(dir: seed, path: "instance.dag", content: "moved", message: "instance moves on")
+    && run_git(dir: seed, args: ["update-ref", catch_up_instance_ref, "HEAD"])
+  if moved {
+    git_out(dir: seed, args: ["rev-parse", "HEAD"])
+  } else {
+    ""
+  }
+}
+
+// The continue's add path with one step after the catch-up that leaves a marker: the spawn reaching that step is the
+// spawn continuing toward its worker, so the marker's absence is the refusal stopping the line before launch.
+fn continue_with_launch_sentinel(instance: HostDashboardInstance) -> BeltExecStepsOutcome {
+  let worktree = attempt_worktree(instance: instance, attempt_key: catch_up_next_attempt)
+  belt_spawn_worktree_steps(
+    instance: instance,
+    worktree: worktree,
+    cmds: DispatchSpawnCommands {
+      worktree_add: git_worktree_add_argv_for_instance(
+        instance: instance,
+        worktree_path: worktree,
+        branch_name: dispatch_branch_name(node_id: catch_up_node as RoadmapNodeId, attempt_key: catch_up_next_attempt),
+        remote_ref: dispatch_worker_run_start_ref(run: DispatchWorkerContinuedFrom { branch: prior_branch() }, base_ref: instance.dispatch_base_ref as String),
+      ),
+      worker_git_entry_grant: none,
+      worker_worktree_grant: [],
+      attempt_state_prepare: [host_exec_argv(program: "touch", args: [join([instance.instance_root as String, "/", catch_up_launch_marker_name], "")])],
+      attempt_current_pointer: noop_argv(),
+      session_container: TmuxSessionContainer {
+        spawn: noop_argv(),
+        default_shell: noop_argv(),
+        remain_on_exit: noop_argv(),
+        event_pipe: noop_argv(),
+        provider_start: noop_argv(),
+      },
+    },
+    workdir: instance.repo_root as String,
+  )
+}
+
+// RED ON THE DEFECT (#17534 review): the catch-up merge reached the configured generated-artifact driver, which ran the
+// worker's script from the checkout -- the marker appears -- and, because that script exits 0, the divergence was
+// resolved and the worker launched. HELD: (1) neither fixture ever runs the worker's script; (2) a valid catch-up
+// (the worker left the projection alone, so git takes the instance's side without reaching any driver) keeps the
+// worker's work, descends from the instance head and continues the spawn; (3) a divergent projection is the typed
+// conflict naming it, the merge is aborted back to the prior head, and the spawn never reaches its next step.
+test fn the_catch_up_never_runs_a_worker_planted_merge_driver_and_a_generated_divergence_still_refuses() -> Bool {
+  let valid = fresh_instance(tag: "driver-valid")
+  let valid_head = plant_driver_lineage(instance: valid, worker_touches_generated: false)
+  let valid_next = attempt_worktree(instance: valid, attempt_key: catch_up_next_attempt)
+  let valid_prior_head = git_out(dir: valid.repo_root as String, args: ["rev-parse", prior_branch()])
+  let valid_held = valid_head != "" && valid_prior_head != "" && match continue_with_launch_sentinel(instance: valid) {
+    ExecStepsOk =>
+      is_ancestor(dir: valid_next, ancestor: valid_head)
+        && is_ancestor(dir: valid_next, ancestor: valid_prior_head)
+        && !merge_in_progress(dir: valid_next)
+        && Filesystem.Read(path: join([valid_next, "/worker.dag"], "")).content == "worker"
+        && Filesystem.Read(path: join([valid_next, "/", catch_up_generated_path], "")).content == "instance projection\n"
+        && instance_entry_present(instance: valid, name: catch_up_launch_marker_name)
+    ExecStepFailed { step: _, detail: _ } => false
+  }
+  let valid_clean = instance_entry_absent(instance: valid, name: catch_up_driver_marker_name)
+  let valid_removed = shell.Remove.RecursiveForce(path: valid.instance_root)
+
+  let divergent = fresh_instance(tag: "driver-divergent")
+  let divergent_head = plant_driver_lineage(instance: divergent, worker_touches_generated: true)
+  let divergent_next = attempt_worktree(instance: divergent, attempt_key: catch_up_next_attempt)
+  let divergent_prior_head = git_out(dir: divergent.repo_root as String, args: ["rev-parse", prior_branch()])
+  let refused = divergent_head != "" && divergent_prior_head != "" && match continue_with_launch_sentinel(instance: divergent) {
+    ExecStepsOk => false
+    ExecStepFailed { step, detail } =>
+      step == belt_attempt_base_conflict_step
+        && string_contains(s: detail, pattern: catch_up_generated_path)
+        && string_contains(s: detail, pattern: divergent_head)
+  }
+  let divergent_held = refused
+    && git_out(dir: divergent_next, args: ["rev-parse", "HEAD"]) == divergent_prior_head
+    && !merge_in_progress(dir: divergent_next)
+    && instance_entry_absent(instance: divergent, name: catch_up_launch_marker_name)
+  let divergent_clean = instance_entry_absent(instance: divergent, name: catch_up_driver_marker_name)
+  let divergent_removed = shell.Remove.RecursiveForce(path: divergent.instance_root)
+
+  valid_held && valid_clean && valid_removed.success
+    && divergent_held && divergent_clean && divergent_removed.success
+}

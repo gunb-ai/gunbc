@@ -5571,10 +5571,50 @@ fn dag_node_is_eval_literal_atom(node: Node) -> Bool {
   dag_node_is_kw_true_atom(node: node)
     || dag_node_is_kw_false_atom(node: node)
     || dag_node_is_int_literal_atom(node: node)
+    || dag_node_carries_literal_value_payload(node: node)
     || match node_atom_identity_optional(node: node) {
          Present { value: id } => dag_symbol_is_fixture_body_literal_atom(id: id)
          Absent => false
        }
+}
+
+// THE ONE RULE (root generalization, gunbc.design_argument::root_generalization): a literal atom that
+// CARRIES ITS DECODED VALUE evaluates to that value and never goes to the binding lookup as a name. The
+// class stamp alone is not a value -- two valueless literals of a class are one childless atom -- so
+// admission requires the class's OWN decoded payload to be Present, the value the operand reader
+// (body_lower_operand_raw_read) kept, never a rendering of the tag (the defect eval.dag's binding arm
+// forbids). One predicate governs every value-bearing literal class; each class is read by its own
+// payload reader here and built by its own value constructor on the eval side
+// (v2.extdeps.runtimes.v2_evaluator v2_eval_represent_literal): string -> host text via the kept text's
+// utf8 octets (dag_string_literal_value_symbol_optional); symbol -> the Symbol carried by the caret's
+// symbol_literal_name_field terminal (std.syntax LitSymbol / std.literal_elaboration KernelSymbolLiteral),
+// via dag_symbol_literal_value_symbol_optional. int and bool keep their own arms above. A bare caret (a
+// caret with no symbol_literal_name_field payload, dag_symbol_literal_name_optional Absent) and a
+// valueless string atom are NOT admitted: they stay non-literal, fall to the binding lookup, and refuse.
+// Of the dag_token_*_literal family inspected, the float literal (dag_node_is_float_literal_atom) is the
+// one class NOT admitted here -- v2 eval has no honest float RuntimeValue constructor at this head, so a
+// float literal stays refused, located, rather than fabricating a value; it is listed in the PR.
+fn dag_node_carries_literal_value_payload(node: Node) -> Bool {
+  match dag_string_literal_value_symbol_optional(node: node) {
+    Present { value: _ } => true
+    Absent =>
+      match dag_symbol_literal_value_symbol_optional(node: node) {
+        Present { value: _ } => true
+        Absent => false
+      }
+  }
+}
+
+// THE SYMBOL LITERAL'S VALUE, not a reference: the caret's one named payload (symbol_literal_name_field,
+// std.syntax LitSymbol) is lexeme-stamped by dag_grammar_caret_symbol_expr, so the symbol the literal
+// carries is that payload terminal's own atom identity -- the same read v2.compiler.resolve
+// resolve_atom_answer and reference_site_collector use to return a symbol literal whole. Absent for a
+// bare caret (no payload terminal), which is why a bare caret is NOT a value-bearing literal atom.
+fn dag_symbol_literal_value_symbol_optional(node: Node) -> Optional<Symbol> {
+  match dag_symbol_literal_name_optional(node: node) {
+    Present { value: name } => node_atom_identity_optional(node: name)
+    Absent => optional_absent()
+  }
 }
 
 // THE PARAMETER IS THE NODE-LEVEL OCCURRENCE, NOT THE RAW ID. It is assigned straight into

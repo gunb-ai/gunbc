@@ -37,8 +37,8 @@ pub fn primitive_identity_runtime_name(identity: Rc<PrimitiveIdentity>) -> Strin
         let slug = identity.slug.clone();
         v1_rt::substring(
             &slug,
-            v1_rt::string_length(&primitive_identity_slug_prefix()),
-            v1_rt::string_length(&slug),
+            crate::std_integer::nat_to_int(v1_rt::string_length(&primitive_identity_slug_prefix())),
+            crate::std_integer::nat_to_int(v1_rt::string_length(&slug)),
         )
     }
 }

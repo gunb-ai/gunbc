@@ -69,6 +69,9 @@ import gunbc.roadmap.roadmap_workflow_progress {
 // which ordinals are spent -- exactly as it reads the prior run's host liveness above. Explicit imports: the
 // srv1 lab's older seed does not resolve un-imported names.
 import gunbc.roadmap.roadmap_session_placement { SessionWorkerOrdinalReading, session_worker_ordinal_max }
+// THE ONE AUTHORITY for "is this attempt's capture owed" (belt_attempt_obligation_outstanding, CaptureObligation).
+// The continuation folds its verdict as a SUPPLIED reading, exactly as it folds the host liveness above.
+import gunbc.roadmap.roadmap_belt_obligation { CaptureObligationStanding, CaptureObligationOutstanding, CaptureObligationNothingRan, CaptureObligationNotOutstanding }
 
 // THE PRIOR EXECUTION, EXACTLY AS READ -- not what someone wants it to be. Every member is an
 // observation of a past execution the decision is allowed to read, and NOTHING else is. There is no
@@ -173,6 +176,11 @@ type PriorExecutionObservation = {
   // is_one_meaning): there is NO outer Optional, so "absent" is never a second way to say unobservable. An
   // Unobservable reading FAILS CLOSED: a reachable resume is refused, never re-derived from wakes+1.
   worker_slot_ordinals: SessionWorkerOrdinalReading,
+  // WHERE THE ATTEMPT'S CAPTURE OBLIGATION STANDS, relayed from the single authority
+  // gunbc.roadmap.roadmap_belt_obligation belt_capture_obligation_standing -- the same predicate the obligation
+  // pass runs capture on. Consulted only on a CaptureNotAttempted capture: the decision never re-derives
+  // "owed" from the commit record alone, so CONTINUE cannot wait on a capture the obligation pass will never run.
+  capture_obligation: CaptureObligationStanding,
   standing: WorktreeStanding,
   // THE LEDGER SEGMENTS, read flat -- these survive a worktree reap (they live in the ledger, not the tree),
   // so they are consulted on BOTH the present and reaped paths and are genuinely independent of the standing.
@@ -430,15 +438,20 @@ fn continuation_plan(obs: PriorExecutionObservation?) -> ContinuationPlan {
           // whose turn drew a 429 sat refused here and was never re-delivered (srv1 lab 2026-11-29, four of
           // five dispatches). The worker unit having exited (worker_terminal) is not the session ending; the
           // recovery record says which it is, so it decides -- exactly as it does for CaptureAbsent.
+          //
+          // AND A WORKER THAT NEVER STARTED OWES NO CAPTURE. That one authority's verdict is supplied as
+          // prior.capture_obligation, so the decision folds it rather than reading the missing commit record as
+          // owed on its own. A worker whose unit never started emitted no provider event, so its provider never
+          // reads terminal, the obligation pass never runs its capture, and a refusal waiting on that capture
+          // waited forever (the lab, 2026-12-06, a spawn abandoned before its placement record was written).
+          // Nothing ran, so its branch holds only what dispatch put there: it is a worker that handed in
+          // nothing, and the recovery record decides as for CaptureAbsent -- a malformed or unreadable record
+          // still refuses there. Every other standing keeps the reading below unchanged.
           CaptureNotAttempted { reason } =>
-            match recovery {
-              SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: _, wakes_made: _, last_delivery_at: _, resumable: _, interrupted_calls: _, resume_round: _ } =>
-                continuation_from_absent_capture(prior: prior, recovery: recovery)
-              SessionRecoveryPending { causes: _, resumes_made: _, wakes_made: _, interrupted_calls: _, resume_round: _ } =>
-                continuation_from_absent_capture(prior: prior, recovery: recovery)
-              SessionRecoveryNone => continuation_capture_owed(prior: prior, reason: reason)
-              SessionRecoveryMalformed { mismatch: _ } => continuation_capture_owed(prior: prior, reason: reason)
-              SessionRecoveryUnreadable { detail: _ } => continuation_capture_owed(prior: prior, reason: reason)
+            match prior.capture_obligation {
+              CaptureObligationNothingRan => continuation_from_absent_capture(prior: prior, recovery: recovery)
+              CaptureObligationOutstanding => continuation_from_unsettled_capture(prior: prior, recovery: recovery, reason: reason)
+              CaptureObligationNotOutstanding => continuation_from_unsettled_capture(prior: prior, recovery: recovery, reason: reason)
             }
           CaptureForHead { capture: c } =>
             match c.submission.readiness {
@@ -455,6 +468,20 @@ fn continuation_plan(obs: PriorExecutionObservation?) -> ContinuationPlan {
   }
 }
 
+
+// A CAPTURE NOT SETTLED FOR THIS HEAD, OVER A WORKER THAT RAN (or may have): a standing session's recovery
+// record decides; otherwise the capture is owed and CONTINUE waits for it.
+fn continuation_from_unsettled_capture(prior: PriorExecutionObservation, recovery: SessionRecovery, reason: String) -> ContinuationPlan {
+  match recovery {
+    SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: _, wakes_made: _, last_delivery_at: _, resumable: _, interrupted_calls: _, resume_round: _ } =>
+      continuation_from_absent_capture(prior: prior, recovery: recovery)
+    SessionRecoveryPending { causes: _, resumes_made: _, wakes_made: _, interrupted_calls: _, resume_round: _ } =>
+      continuation_from_absent_capture(prior: prior, recovery: recovery)
+    SessionRecoveryNone => continuation_capture_owed(prior: prior, reason: reason)
+    SessionRecoveryMalformed { mismatch: _ } => continuation_capture_owed(prior: prior, reason: reason)
+    SessionRecoveryUnreadable { detail: _ } => continuation_capture_owed(prior: prior, reason: reason)
+  }
+}
 
 // THE CAPTURE-OWED REFUSAL for a session that has ENDED with no commit record for its head.
 fn continuation_capture_owed(prior: PriorExecutionObservation, reason: String) -> ContinuationPlan {

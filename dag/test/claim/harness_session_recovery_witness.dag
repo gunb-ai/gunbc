@@ -32,6 +32,7 @@ import gunbc.roadmap.roadmap_workflow_progress {
 import gunbc.roadmap.roadmap_submission { CaptureAbsent }
 import gunbc.roadmap.roadmap_provider_events { classify_provider_event_line, ProviderEventObserved, ProviderEventLineRefused, HarnessSessionRecoveryNotice }
 import gunbc.roadmap.roadmap_session_placement { SessionWorkerOrdinals, SessionWorkerOrdinalReading, SessionWorkerOrdinalsUnobservable, session_unit_wire }
+import gunbc.roadmap.roadmap_belt_obligation { CaptureObligationNotOutstanding }
 import gunbc.roadmap.roadmap_refused_retry { RefusedRetryOperatorOnly }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -94,6 +95,7 @@ fn prior_clocked(recovery: SessionRecovery, now: EpochSecs?) -> PriorExecutionOb
     // An observed-empty set yields the pre-fix ordinal max(wakes, 0)+1 = wakes+1 byte-for-byte, so every existing
     // resume witness keeps its exact ordinal; a slot-bearing RED supplies its own reading instead.
     worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [] },
+    capture_obligation: CaptureObligationNotOutstanding,
     // The worktree STANDS (present): these tests drive the capture/recovery partition (a handed-in-nothing
     // whose session resumes), which the decision reads only when the tree is here -- so the capture and the
     // recovery-under-test live in the WorktreeStands arm, where they are genuinely consulted.
@@ -118,6 +120,7 @@ fn prior_with_slots(recovery: SessionRecovery, slots: SessionWorkerOrdinalReadin
     prior_run_host_liveness: HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as NonEmptyStr },
     operator_worker_gone: OperatorNotConfirmed,
     worker_slot_ordinals: slots,
+    capture_obligation: CaptureObligationNotOutstanding,
     standing: WorktreeStands { path: "/wt", capture: CaptureAbsent, recovery: recovery },
     verification: none, review: none, goal_audit: none,
     verification_retry: RefusedRetryOperatorOnly,

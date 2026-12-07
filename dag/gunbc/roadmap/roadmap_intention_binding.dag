@@ -56,8 +56,18 @@ data remote_build_bandwidth_intention: String = "gunbc.plans.remote_build_bandwi
 data demand_graph_minimization_intention: String = "gunbc.plans.demand_graph_minimization"
 data native_build_pays_once_per_fact_intention: String = "gunbc.plans.native_build_pays_once_per_fact"
 data interpreter_back_doors_intention: String = "gunbc.plans.interpreter_back_doors"
+data pipeline_runs_in_seconds_intention: String = "gunbc.plans.pipeline_runs_in_seconds"
 
 data roadmap_intention_bindings: List<IntentionBinding> = [
+  // #gunbc.plans.pipeline_runs_in_seconds::pipeline_runs_in_seconds_plan. Layers are prerequisite depth.
+  serves(node: "main-is-clean", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 0),
+  serves(node: "pipeline-derivation-map", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 0),
+  serves(node: "v2-bootstrap-std-edit-lane-cost-unpriced-against-a-temporary-cap", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 0),
+  serves(node: "ci-required-run-cost", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 1),
+  serves(node: "claim-run-fixed-cost", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 1),
+  serves(node: "ci-cost-floor-preparation-cut", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 1),
+  serves(node: "ci-required-checks-never-compile-or-run-the-stage0-test-targets", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 1),
+  serves(node: "ci-redesigned-around-cost", module_path: pipeline_runs_in_seconds_intention, plan: "pipeline_runs_in_seconds_plan", layer: 2),
   // #gunbc.plans.interpreter_back_doors::interpreter_back_doors_plan. Layers are prerequisite depth (plan section 2).
   serves(node: "interpreter-file-lookups-read-through-the-parser", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 0),
   serves(node: "nullary-inhabitants-is-compiler-generated", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 1),
@@ -95,6 +105,7 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "remote-build-retires-legacy-bundle-delivery", module_path: repository_consolidation_intention, plan: "repository_consolidation_plan", layer: 0),
   serves(node: "nbd-install-reset-binds-verified-media", module_path: repository_consolidation_intention, plan: "repository_consolidation_plan", layer: 0),
   serves(node: "staged-file-digest-ownership", module_path: repository_consolidation_intention, plan: "repository_consolidation_plan", layer: 0),
+  serves(node: "recurring-failure-ledger-use-review", module_path: repository_consolidation_intention, plan: "repository_consolidation_plan", layer: 0),
   // #gunbc.plans.remote_build_bandwidth::remote_build_bandwidth_plan; its work items are the
   // remote-build/serving rows below. Layer is the plan's dependency reading: layer 0 is the general
   // fixes every host needs, layer 1 is per host, layer 2 is what one host's service makes possible.
@@ -387,6 +398,9 @@ type IntentionTerminals {
 }
 
 data intention_terminals: List<IntentionTerminals> = [
+  // pipeline_runs_in_seconds: every bound item reaches the CI redesign along prerequisite edges, except the claim-run
+  // cut, which ends its own line.
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.pipeline_runs_in_seconds", decl_name: "pipeline_runs_in_seconds_plan"), terminals: [nid(s: "ci-redesigned-around-cost"), nid(s: "claim-run-fixed-cost")] },
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.interpreter_back_doors", decl_name: "interpreter_back_doors_plan"), terminals: [nid(s: "a-function-has-a-body-or-a-native-literal")] },
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.native_build_pays_once_per_fact", decl_name: "native_build_pays_once_per_fact_plan"), terminals: [nid(s: "seed-generic-call-infers-each-argument-once"), nid(s: "discriminating-red-builds-the-fault-first")] },
   // demand_graph_minimization's terminals are every bound item no other bound item waits on; the four it has
@@ -415,6 +429,7 @@ data intention_terminals: List<IntentionTerminals> = [
     nid(s: "remote-build-retires-legacy-bundle-delivery"),
     nid(s: "nbd-install-reset-binds-verified-media"),
     nid(s: "staged-file-digest-ownership"),
+    nid(s: "recurring-failure-ledger-use-review"),
   ] },
   // planning_consolidation's terminals are the sinks of the dispatch-from-the-simulated-execution
   // units: the page that renders the projection, and the three units whose acceptance is itself the

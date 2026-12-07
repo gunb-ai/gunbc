@@ -8,7 +8,7 @@ import std.measure { Percent, percent }
 import std.types { Bool, CommitSha, Email, FilePath, GitRef, Int, List, NonEmptyStr, Seconds, Timestamp, Unit }
 import std.env_binding { EnvBinding, EnvSet }
 import extdeps.tools.env { env_bindings_argv }
-import std.algebra { length, skip, trim }
+import std.algebra { length, skip, take_prefix, trim }
 import std.filesystem { path_basename }
 import std.resources { Network }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
@@ -1012,12 +1012,20 @@ fn shape_git_rev_list_ahead_path_limited_args(target: String, path: String) -> L
   ["rev-list", concat("HEAD..", target), "--", path]
 }
 
+fn shape_git_merge_no_edit_args(ref: String) -> List<String> {
+  ["merge", "--no-edit", ref]
+}
+
 fn shape_git_merge_no_edit_argv(ref: String) -> List<String> {
-  git_argv_of_args(args: ["merge", "--no-edit", ref])
+  git_argv_of_args(args: shape_git_merge_no_edit_args(ref: ref))
+}
+
+fn shape_git_merge_abort_args() -> List<String> {
+  ["merge", "--abort"]
 }
 
 fn shape_git_merge_abort_argv() -> List<String> {
-  git_argv_of_args(args: ["merge", "--abort"])
+  git_argv_of_args(args: shape_git_merge_abort_args())
 }
 
 fn shape_git_checkout_ours_argv() -> List<String> {
@@ -1786,6 +1794,8 @@ fn shape_git_commit_message_args(message: String) -> List<String> {
 // A worker that can write objects/refs must not be able to make the controller's later git
 // invoke hooks, fsmonitor, sshCommand, or diff.external. This is not a complete filter
 // table; pairing it with not carving out .git/config and .git/hooks is what closes planting.
+// The attribute-selected programs (merge, filter and diff drivers) have config-defined names
+// and are bound per invocation by git_attribute_selected_program_refusal_args below.
 fn git_command_config_inert_args() -> List<String> {
   [
     "-c", "core.hooksPath=/dev/null",
@@ -1794,6 +1804,78 @@ fn git_command_config_inert_args() -> List<String> {
     "-c", "core.sshCommand=/bin/true",
     "-c", "diff.external=/bin/true",
   ]
+}
+
+// ATTRIBUTE-SELECTED EXTERNAL PROGRAMS: THE KEYS git_command_config_inert_args CANNOT NAME. A merge
+// driver (merge.<name>.driver), a filter (filter.<name>.clean / .smudge / .process) and a diff driver
+// (diff.<name>.textconv / .command) are each an external command whose NAME is chosen by a
+// gitattributes file -- in a linked worktree, the checkout's own in-tree .gitattributes -- and whose
+// COMMAND comes from config. None is touched by core.hooksPath. A command spelled relative to the
+// checkout (the repository's own `merge.generated-artifact.driver = bash .githooks/...`) runs whatever
+// that checkout holds, so a controller git over a worker-derived checkout runs worker-owned code with
+// the controller's permissions. An attribute that names an UNDEFINED driver falls back to git's own
+// built-in (git-attributes(5)), so only the CONFIGURED names are executable, and those are a fact of the
+// config this same git reads -- discovered by one listing below, never enumerated by hand, because an
+// operator may configure a name this module has never heard of.
+//
+// EVERY CONFIGURED KEY IS BOUND TO A REFUSAL, NOT TO A SUCCESS. `false` is the shell's own builtin, so it
+// executes nothing from the checkout. For a merge driver a nonzero exit is git's conflict answer: %A keeps
+// the ours side, the path is left unmerged, and the merge exits nonzero -- exactly the contract the
+// generated-artifact driver keeps on purpose, so a generated-artifact divergence stays a conflict. An
+// EMPTY command would be the wrong binding: the shell exits 0 on it and git takes ours as a clean merge.
+// For a filter, a failed clean or smudge is ignored unless the filter is required, so each discovered
+// filter name is also made required and the operation stops instead of passing bytes through unfiltered.
+// For a diff driver a failed textconv or external diff stops the diff. Command-line `-c` wins over
+// repository and worktree config (git-config(1)).
+data git_attribute_selected_program_key_pattern: String = "^(merge\\..*\\.driver|filter\\..*\\.(clean|smudge|process)|diff\\..*\\.(textconv|command))$"
+data git_attribute_selected_program_refusal_command: String = "false"
+data git_filter_key_prefix: String = "filter."
+
+// The listing: every configured key matching the pattern, one canonical name per line (section and
+// variable lowercased, subsection verbatim -- the spelling `-c` accepts back). A subsection may hold any
+// character except newline and NUL, so a line is exactly one key. It exits 1 with nothing printed when no
+// key matches.
+fn shape_git_config_attribute_selected_program_names_args() -> List<String> {
+  ["config", "--name-only", "--get-regexp", git_attribute_selected_program_key_pattern]
+}
+
+fn git_config_name_only_listing_keys(stdout: String) -> List<String> {
+  filter(split(s: trim(s: stdout), delimiter: "\n"), k => trim(s: k) != "")
+}
+
+type GitAttributeSelectedProgramBinding
+  = GitAttributeSelectedProgramsRefused { config_args: List<String> }
+  | GitAttributeSelectedProgramUnbindable { key: String, reason: String }
+
+// filter.<name>.<leaf> -> filter.<name>.required; <name> may itself contain dots, so only the leaf is cut.
+fn git_filter_required_key(key: String) -> String {
+  let parts = split(s: key, delimiter: ".")
+  concat(join(take_prefix(xs: parts, n: length(xs: parts) - 1), "."), ".required")
+}
+
+// A key holding `=` cannot be spelled as `-c <key>=<value>`: git splits that word at its FIRST `=`, so
+// the override would land on a different key and the configured command would still run. That key is
+// unbindable and the caller refuses rather than run git.
+fn git_attribute_selected_program_refusal_args(keys: List<String>) -> GitAttributeSelectedProgramBinding {
+  fold(keys, init: GitAttributeSelectedProgramsRefused { config_args: [] }, f: (acc, key) => match acc {
+    GitAttributeSelectedProgramUnbindable { key: k, reason: r } => GitAttributeSelectedProgramUnbindable { key: k, reason: r }
+    GitAttributeSelectedProgramsRefused { config_args } =>
+      if string_contains(s: key, pattern: "=") {
+        GitAttributeSelectedProgramUnbindable {
+          key: key,
+          reason: join(["configured key ", key, " contains '=' and cannot be overridden on the command line, so its command could still run"], ""),
+        }
+      } else {
+        let refused = concat(config_args, ["-c", join([key, "=", git_attribute_selected_program_refusal_command], "")])
+        GitAttributeSelectedProgramsRefused {
+          config_args: if starts_with(s: key, prefix: git_filter_key_prefix) {
+            concat(refused, ["-c", join([git_filter_required_key(key: key), "=true"], "")])
+          } else {
+            refused
+          },
+        }
+      }
+  })
 }
 
 fn git_observe_meta_shell_fragment() -> String {

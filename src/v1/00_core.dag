@@ -17,6 +17,7 @@ import std.literal_elaboration { LiteralElaboration }
 import std.operator_realization { OperandDeclaration }
 import std.target_representation { VariantParentIdentity }
 import std.decl_ref { DeclarationRef }
+import std.kernel_spelling { kernel_spelling_holds_home }
 import std.generated_provider { GeneratedProviderUnavailableCause, generated_provider_unavailable_message }
 import std.induction { SubValueRelation }
 import std.occurrence_identity {
@@ -2690,10 +2691,41 @@ fn kernel_span(name: String) -> SourceSpan {
 // consumer of the identity question now routes through the one predicate below, so the surviving
 // exposure is exactly the two kernel_span bodies, not the four recognizers it used to be. That
 // consolidation is a separate change: it is a deletion in v1.compiler.infer, not an edit here.
+// WHICH QUESTION THIS ANSWERS: "is this node the KERNEL MINT for that spelling?" Exact equality of
+// ident_span.file against kernel_span(name).file -- the strict mint test. Two consumers REQUIRE it to
+// stay mint-only and must NOT be widened to the home question: declaration_provenance_of below (its
+// KernelMinted arm is exactly the no-corpus-declaration case) and v1.compiler.infer
+// declared_head_is_kernel_scalar_by_name (a structured corpus kernel such as std.types::Bool =
+// True | False, or HostText/FreeMonoid-String, must walk PAST the scalar arm unjudged --
+// gunbc.recurring_failure_mode.declared_type_wall_keyed_on_the_value_being_a_kernel). The home
+// question is the SEPARATE predicate resolved_reference_is_kernel_name below.
 fn resolved_node_is_kernel_identity_for_name(node: Node, name: String) -> Bool {
   match node.ident_span {
     Present { value: sp } => sp.file == kernel_span(name: name).file
     Absent => false
+  }
+}
+
+// WHICH QUESTION THIS ANSWERS: "is this a reference to the kernel's <name>?", by mint OR home -- the
+// kernel mint for that spelling, OR a corpus declaration at that spelling's std.kernel_spelling home
+// (kernel_spelling_holds_home on the node's declaring (module_path, decl_name)). It reproduces the
+// leaf-spelling behaviour the #17458 identity sites replaced (a leaf match accepted both the mint,
+// bare Bool, and its home, std.types.Bool) while still refusing a lookalike on no row
+// (v2.std.text::String = FreeMonoid<Char>). Used by those identity sites (equality_argument_by_target,
+// preserve_nominal_brand_on_resolve, expand_nominal_alias_rhs_by_name, resolve_node_bounded) and by
+// b1's host-text/checkpoint readers; NOT by the two mint-only consumers named above.
+fn resolved_reference_is_kernel_name(node: Node, name: String) -> Bool {
+  let is_mint = match node.ident_span {
+    Present { value: sp } => sp.file == kernel_span(name: name).file
+    Absent => false
+  }
+  if is_mint {
+    true
+  } else {
+    match node.declaration {
+      Present { value: d } => kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String))
+      Absent => false
+    }
   }
 }
 

@@ -4,7 +4,7 @@ import gunbc.live_deploy.serve_binary { fixed_serve_binary_path }
 import std.types { String, Bool, List, Int, NonEmptyStr, CommitSha, FilePath }
 import std.measure { Second }
 import std.optional { Optional, Present, Absent }
-import std.algebra { trim }
+import std.algebra { trim, Cons, Empty }
 import std.filesystem { path_basename }
 import std.content_hash { content_hash_atom }
 import extdeps.crypto.hash { Digest, sha256sum_argv, sha256sum_line_digest }
@@ -21,7 +21,11 @@ import extdeps.filesystem.filesystem_io {
   FilesystemEntryLookup, FilesystemEntryPresentByLookup, FilesystemEntryAbsentByLookup, FilesystemEntryUnobservable,
   filesystem_entry_lookup_reading_of_exit,
 }
-import extdeps.tools.ls { ls_long_numeric_entries_command }
+import extdeps.tools.ls {
+  ls_long_numeric_entries_command, ls_entry_query_reading_of_output,
+  LsEntryQueryPresent, LsEntryQueryMissing, LsEntryQueryRefused, LsEntryQueryUnreadable,
+  LsLongEntry, LsLongEntryRead, LsLongEntryRefused,
+}
 import std.env_binding { EnvSet }
 import gunbc.host.host_effect { HostEffectTransport, LocalShell, SshShell, FleetSsh, EmitArtifactThenThinRun }
 import gunbc.host.host_effect_realize { run_typed_argv_transport }
@@ -29,7 +33,12 @@ import gunbc.typed_argv_exec {  TypedArgvExecOutcome, TypedArgvExecConverged, Ty
 import gunbc.live_deploy.spec {
   DeploymentSpec, deployment_systemd_unit_path, deployment_plan_listen_port,
   deployment_directory_demands, deployment_directory_acl_grants_at,
+  DeploymentArtifactStep, DeploymentStep, ArtifactStep, Dependency, UpsertOwned, UpsertArtifactKind,
+  AttemptUnitDrainPathUnit, ApprovalBrokerFrontDoor,
+  deployment_attempt_unit_drain_path_unit_path, deployment_attempt_unit_drain_service_unit_path,
+  tailscale_default_https_port,
 }
+import gunbc.cli_invoke { NamedArgumentAdmission, NamedArgumentAdmitted, NamedArgumentNameEmpty, NamedArgumentNameHoldsSeparator }
 import gunbc.live_deploy.candidate_identity { CandidateRelease }
 import gunbc.executor_privileged_operation { ExecutorPrivilegedOperation, ListDirectoryEntries, ReadDirectoryIdentity, executor_privileged_operation_elevated_command, executor_privileged_operation_elevated_argv }
 import gunbc.command_runner { run_shell_command_observe_outcome }
@@ -44,7 +53,26 @@ import gunbc.owned_directory {
   ObserverRead, ObserverReadOut, ObserverReadFailed, ObserverNotSpawned, ObserverTransportRefused, ObserverExited,
   DirectoryAclGrant, directory_acl_grant_readback_command, directory_acl_grant_readback_refusal,
 }
-import gunbc.live_deploy.emit { live_deploy_systemd_unit_for }
+import gunbc.live_deploy.emit {
+  live_deploy_systemd_unit_for,
+  live_deploy_attempt_unit_drain_path_unit_file, live_deploy_attempt_unit_drain_service_unit_file,
+  AttemptUnitDrainServiceReady, AttemptUnitDrainServiceRefused,
+}
+// THE TWO OWNED STEPS THAT ROSE ONTO THE RELEASE ROSTER (roadmap node
+// deploy-release-roster-carries-every-owned-step): each member's identity is read over the SAME
+// authorities the apply route uses to lay it and the gate uses to demand it -- the read-of-record for
+// what a KEEP excuses, and the broker's own endpoint rows for what its routes must proxy.
+import gunbc.live_deploy.deploy_artifact_read_sets { deployment_artifact_read_set }
+import gunbc.live_deploy.deploy_artifact_closure { ArtifactReadSet, Declared, DeclaredRead, ReadKind, DirectoryExists, FileContent, TreeContent }
+import extdeps.systemd.unit_file { serialize_systemd_unit_file }
+import extdeps.tailscale.serve {
+  TailscaleServeEndpoint,
+  tailscale_serve_status_json_argv, tailscale_serve_status_json_command,
+  tailscale_serve_status_route_proxy_targets, ServeStatusProxies, ServeStatusUnreadable,
+  tailscale_serve_route_key, tailscale_serve_route_member_path, tailscale_serve_proxy_url,
+}
+import gunbc.auth.approval_broker_endpoint { approval_broker_approve_front_door, approval_broker_listen_port }
+import gunbc.auth.approval_broker_cutover { approval_broker_front_door_endpoints }
 import gunbc.auth.tracker_web_oauth_client {
   tracker_web_oidc_serve_placement, tracker_web_oidc_config_document, TrackerWebOidcServeConfig,
   tracker_web_oidc_deploy_now_epoch,
@@ -79,6 +107,12 @@ import gunbc.live_deploy.member_identity {
   // WORKER-ROOT-EQUIVALENT-3 members: the two new ConvergedMember variants and their identities.
   GitWorkerSubtree, GitWorkerSubtreeAt, SubtreeConverged, SubtreeNeedsRegroup,
   RepositorySharedPosture, RepositorySharedPostureAt, RepositorySharedPostureIdentity,
+  // THE DRAIN PAIR AND THE BROKER FRONT DOOR, on their own kinds (roadmap node
+  // deploy-release-roster-carries-every-owned-step).
+  DrainPathUnit, DrainPathUnitAt, DrainPathUnitIdentity,
+  ServeRoute, ServeRouteAt, ServeRouteIdentity, ServeRouteBackend,
+  ServeRouteServing, RouteServesDeclared, RouteServesAnother, RouteNotServed,
+  ReadStanding, AllReadsHeld, ReadsMissing,
 }
 import extdeps.rust.cargo { cargo_default_release_dir_rel }
 
@@ -760,9 +794,76 @@ fn deployment_member_roster(spec: DeploymentSpec) -> List<ConvergedMember> {
     ),
     concat(
       deployment_oidc_config_members(spec: spec),
-      deployment_repository_shared_posture_members(spec: spec),
+      concat(
+        deployment_repository_shared_posture_members(spec: spec),
+        concat(
+          deployment_drain_path_unit_members(spec: spec),
+          deployment_serve_route_members(spec: spec),
+        ),
+      ),
     ),
   )
+}
+
+// THE DRAIN PAIR AND THE BROKER FRONT DOOR RIDE THE ROSTER, GATED ON THE STEP THAT REALIZES THEM.
+// Until this slice the release plan verified everything the deploy owns EXCEPT these two, and the only
+// way an all-kept plan cleared the deploy artifact gate was for a witness to hand-write their rows --
+// spelled as DirectoryRoot, a kind that verifies neither a unit file nor a serve route. The gate is
+// exactly the spec's own step list: a deployment whose lab plan did not select the system-manager
+// launcher owns no drain pair, and one that holds no prod role owns no front door, so no member rides
+// for them and their plan is byte-for-byte what it was.
+//
+// THE MEMBER IS SPELLED FROM THE STEP'S OWN ROW, never from a re-rendered path: identity_member_of_step
+// binds the same step to the same member, so the roster's member and the step's member are one string
+// by construction, not by two spellings agreeing.
+fn deployment_owned_step_member(
+  spec: DeploymentSpec,
+  kind: UpsertArtifactKind,
+  mint: fn(DeploymentArtifactStep) -> ConvergedMember,
+) -> List<ConvergedMember> {
+  match deployment_step_for_upsert_kind(spec: spec, kind: kind) {
+    Absent => []
+    Present { value: step } => [mint(step)]
+  }
+}
+
+fn deployment_drain_path_unit_members(spec: DeploymentSpec) -> List<ConvergedMember> {
+  deployment_owned_step_member(spec: spec, kind: AttemptUnitDrainPathUnit, mint: s => DrainPathUnit { path: s.path })
+}
+
+fn deployment_serve_route_members(spec: DeploymentSpec) -> List<ConvergedMember> {
+  deployment_owned_step_member(spec: spec, kind: ApprovalBrokerFrontDoor, mint: s => ServeRoute { route: s.path })
+}
+
+// THE STEP THIS KIND IS, FROM THE DEPLOYMENT'S OWN DECLARED STEPS. Finding the row rather than
+// rebuilding it is what makes the read-of-record below the SAME row the gate demands: location and
+// read-set stay one fact owned by gunbc.live_deploy.spec deployment_owned_steps.
+fn deployment_step_for_upsert_kind(spec: DeploymentSpec, kind: UpsertArtifactKind) -> Optional<DeploymentArtifactStep> {
+  find_step_for_upsert_kind(steps: spec.steps, kind: kind)
+}
+
+// ONE ROW OR ABSENT, WALKED NOT FOLDED: the fold's INIT needed a cast from an unannotated empty answer
+// to the row's own optional, which the type discipline refuses (a cast does not eliminate an absence).
+// Walking the list is the same answer with no cast to argue about.
+fn find_step_for_upsert_kind(steps: List<DeploymentStep>, kind: UpsertArtifactKind) -> Optional<DeploymentArtifactStep> {
+  match steps {
+    Empty => Absent
+    Cons { head: st, tail: rest } => match st {
+      ArtifactStep { step: art } =>
+        if art.kind == UpsertOwned { kind: kind } { Present { value: art } } else { find_step_for_upsert_kind(steps: rest, kind: kind) }
+      Dependency { step: _ } => find_step_for_upsert_kind(steps: rest, kind: kind)
+    }
+  }
+}
+
+// THE INSTANCE ROW, read from the deployment's own instance id -- the same lookup the apply route's
+// attempt-helper closure makes (gunbc.live_deploy.apply_legs attempt_helper_snapshot_closure), so a
+// deployment with no roster row refuses the drain plan and its observation alike.
+fn deployment_instance_row(spec: DeploymentSpec) -> Optional<HostDashboardInstance> {
+  match dashboard_instance_for_id(instance_id: spec.instance_id as String) {
+    DashboardInstanceForId { instance: instance } => Present { value: instance }
+    DashboardInstanceIdUnknown { instance_id: _ } => none
+  }
 }
 
 // THE WORKER-ROOT-EQUIVALENT-3 MEMBERS, GATED ON THE WORKER BEING A SEPARATE ACCOUNT. These exist
@@ -1210,6 +1311,53 @@ fn owned_directory_member_of_decision(
   }
 }
 
+// WHAT THE DRAIN STEP WRITES, IN ONE SPELLING. The two unit documents, serialized as the emitter
+// renders them: the install legs lay exactly these bytes (gunbc.live_deploy.apply_legs
+// deploy_apply_attempt_drain_plan hashes the same two renders into its payloads), so the pair the host
+// holds after a run of the step IS this pair. desired_member_identity's DrainPathUnit arm asks it what a
+// KEPT host must hold; the observation control of
+// roadmap node deploy-release-roster-carries-every-owned-step supplies it back as the reading of such a
+// host, and mutates one document to say the host drifted. A SECOND spelling of the step's output on the
+// witness side would be two renderings agreeing only by eye -- the class
+// gunbc.design_argument::single_authority refuses -- which is why the renderers are reached here and nowhere else.
+type DrainPathUnitStepDocuments { document: String, service_document: String }
+
+type DrainPathUnitDocuments
+  = DrainStepDocumentsAt { documents: DrainPathUnitStepDocuments }
+  | DrainStepDocumentsUnavailable { cause: String }
+
+// THE REFUSAL, IN THE STANDING'S OWN WORDS. The launch argument the service unit's ExecStart needs is
+// admitted by gunbc.cli_invoke's grammar, and its refusal is a structured answer, not a string; an
+// unrenderable member says WHY it could not be rendered, the same way every other MemberUnobservable
+// cause in this module does.
+fn drain_service_refusal_words(cause: NamedArgumentAdmission) -> String {
+  match cause {
+    NamedArgumentAdmitted { argument: argument } =>
+      join(["the drain service unit's launch argument [", argument.name, "] was admitted where the emitter refused it"], "")
+    NamedArgumentNameEmpty => "the drain service unit's launch argument has an empty name"
+    NamedArgumentNameHoldsSeparator { name: name } =>
+      join(["the drain service unit's launch argument name [", name, "] holds the separator the grammar reserves"], "")
+  }
+}
+
+fn drain_path_unit_step_documents(spec: DeploymentSpec, candidate: CandidateRelease) -> DrainPathUnitDocuments {
+  match deployment_instance_row(spec: spec) {
+    Absent => DrainStepDocumentsUnavailable { cause: "no dashboard instance row backs this deployment, so the drain step has no locus to render against" }
+    Present { value: instance } =>
+      match live_deploy_attempt_unit_drain_service_unit_file(
+        spec: spec,
+        instance: instance,
+        revision: RevisionBoundAtEmission { revision: candidate.revision },
+      ) {
+        AttemptUnitDrainServiceRefused { cause } => DrainStepDocumentsUnavailable { cause: drain_service_refusal_words(cause: cause) }
+        AttemptUnitDrainServiceReady { file: service } => DrainStepDocumentsAt { documents: DrainPathUnitStepDocuments {
+          document: serialize_systemd_unit_file(file: live_deploy_attempt_unit_drain_path_unit_file(spec: spec)),
+          service_document: serialize_systemd_unit_file(file: service),
+        } }
+      }
+  }
+}
+
 fn desired_member_identity(
   member: ConvergedMember,
   spec: DeploymentSpec,
@@ -1243,6 +1391,38 @@ fn desired_member_identity(
       none => none
       Present { value: instance } => Present { value: desired_repository_shared_posture(instance: instance) }
     }
+    // THE DRAIN PAIR'S DESIRED STANDING IS WHAT ITS STEP WOULD WRITE. Both documents come from the
+    // emitter's own renderers -- the two calls the install legs hash into their payloads
+    // (gunbc.live_deploy.apply_legs deploy_apply_attempt_drain_plan) -- so "installed equals desired"
+    // means byte-identical to what this deploy would lay, and a KEEP that skips the write is honest. The
+    // covered standing is the declared one: the launcher snapshot the step's helper-snapshot leg installs.
+    // The PATH is derived from the names, never read back off the member, so the comparison is against
+    // what the model means; a member spelling another path can only ever be rewritten. No instance row
+    // means no locus to render against, and the launch argument being refused means the step itself will
+    // not pin an argv -- either way the closed-world answer is none, and nothing is planned for the member.
+    DrainPathUnit { path: _ } => match drain_path_unit_step_documents(spec: spec, candidate: candidate) {
+      DrainStepDocumentsUnavailable { cause: _ } => none
+      DrainStepDocumentsAt { documents: docs } => Present { value: DrainPathUnitAt { unit: DrainPathUnitIdentity {
+        path: deployment_attempt_unit_drain_path_unit_path(names: spec.names),
+        document: content_hash_atom(value: docs.document as NonEmptyStr),
+        service_document: content_hash_atom(value: docs.service_document as NonEmptyStr),
+        covered: AllReadsHeld,
+      } } }
+    }
+    // THE FRONT DOOR'S DESIRED STANDING IS THE ROUTE SET ITS STEP REALIZES: every endpoint the broker's
+    // own authority enumerates, each proxied to the backend THAT endpoint declares (the comparison is
+    // against extdeps.tailscale.serve tailscale_serve_proxy_url, the upstream's own spelling of its
+    // target), over a release that is laid. The route label is the approve endpoint's key -- the spelling
+    // gunbc.live_deploy.spec deployment_approval_broker_front_door_steps puts on the step -- so the member
+    // the roster mints and the member the step names are one string.
+    ServeRoute { route: _ } => Present { value: ServeRouteAt { route: ServeRouteIdentity {
+      route: tailscale_serve_route_member_path(endpoint: approval_broker_approve_front_door(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port)),
+      backends: map(
+        approval_broker_front_door_endpoints(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port),
+        e => ServeRouteBackend { key: tailscale_serve_route_member_path(endpoint: e), serving: RouteServesDeclared },
+      ),
+      covered: AllReadsHeld,
+    } } }
   }
 }
 
@@ -1271,6 +1451,393 @@ fn observed_member_on_host(
     RepositorySharedPosture { path: _ } => match deployment_dedicated_worker_instance(spec: spec) {
       none => MemberUnobservable { member: member, cause: "repository shared posture on a non-dedicated-worker instance" }
       Present { value: instance } => observe_repository_shared_posture(arm: arm, instance: instance)
+    }
+    // THE DRAIN PAIR IS A SYSTEMD UNIT FACT, so its identity is the two unit documents at their own paths
+    // plus the standing of the launcher snapshot its .path unit watches. The pair is read as ONE fact over
+    // the same arm: it is installed together by one step, and a plan is only sound when it saw all of it,
+    // so any leg that refuses refuses the member. An established absence of either unit IS the standing of
+    // a host that never ran the step -- MemberAbsentOnHost, the same answer the serve unit gives -- and
+    // the plan installs the pair.
+    DrainPathUnit { path } =>
+      observe_drain_path_unit(arm: arm, spec: spec, candidate: candidate, member: member, path: path as String)
+    // THE BROKER FRONT DOOR IS A TAILSCALE SERVE ROUTE FACT, so its identity is what `tailscale serve
+    // status` answers at every key the release mounts, plus the standing of the release those routes front.
+    ServeRoute { route } =>
+      observe_serve_route(arm: arm, spec: spec, candidate: candidate, member: member, route: route as String)
+  }
+}
+
+// ── THE DRAIN PAIR AND THE BROKER FRONT DOOR, OBSERVED ────────────────────────────────────────────
+//
+// WHICH OF THE READS A KEEP EXCUSES THE HOST SHOWED. One presence question per declared read of the
+// member's own step, in the read-of-record's own order, over the arm the caller brought -- the same
+// absence rule extdeps.filesystem.filesystem_io holds every other reading leg to (absence established by
+// a successful listing of the parent, never by a failed read of the child). An indeterminate answer is a
+// REFUSAL of the member, not an absence: a KEEP may excuse only paths the observation established, which
+// is the gate's own rule read from the observing side.
+type CoveredReads
+  = CoveredReadsStanding { standing: ReadStanding }
+  | CoveredReadsRefused { cause: String }
+  | CoveredReadsWrongKind { path: NonEmptyStr, declared: String, observed: NonEmptyStr }
+
+// WHAT THE LOOKUP LEGS' ANSWERS LICENSE, and the caller that produces the answers is a PARAMETER because
+// the same decision must hold on the deploy host and in a witness: the host passes its own lookup legs
+// (entry_kind on the deployment's observation arm), a claim passes the bytes its fixture printed, and
+// NEITHER passes a verdict (gunbc.design_argument::single_authority, as entry_lookup_presence_witness
+// states it: supply bytes at the reader's interface, never a conclusion). Three answers, three
+// consequences: a name that is ABSENT is missing -- the one answer that licenses a repair rather than a
+// KEEP; a name that is there under the WRONG declared kind REFUSES the member, because the coverage a KEEP
+// then grants would be for a read that was never performed (a file at the launch-snapshot directory's path
+// is not a directory, and a directory at the digest environment file's is not its content); and a name the
+// leg could not CLASSIFY refuses too, because an unreadable fact may not license a KEEP
+// (gunbc.design_argument::fail_closed).
+fn covered_reads_standing(reads: List<DeclaredRead>, kind_of: fn(String) -> EntryKind) -> CoveredReads {
+  match fold(reads, init: CoveredWalk { missing: [], wrong: none, refused: none }, f: (acc, r) => match acc.wrong {
+    Present { value: _ } => acc
+    Absent => match acc.refused {
+      Present { value: _ } => acc
+      Absent => match kind_of(r.path) {
+        EntryKindAbsent { path: _, cause: _ } => CoveredWalk { missing: list_append(left: acc.missing, right: [r.path as NonEmptyStr]), wrong: none, refused: none }
+        EntryKindUnobservable { path: p, cause: c } => CoveredWalk { missing: acc.missing, wrong: none, refused: Present { value: join([p, ": ", c], "") } }
+        EntryKindPresent { path: p, entry_type: entry_type } =>
+          if declared_kind_honored(kind: r.kind, entry_type: entry_type) {
+            acc
+          } else {
+            CoveredWalk {
+              missing: acc.missing,
+              wrong: Present { value: CoveredReadsWrongKind { path: r.path as NonEmptyStr, declared: declared_kind_words(kind: r.kind), observed: entry_type_word(entry_type: entry_type) } },
+              refused: none,
+            }
+          }
+      }
+    }
+  }) {
+    CoveredWalk { missing: _, wrong: Present { value: CoveredReadsWrongKind { path: at, declared: declared, observed: observed } }, refused: _ } =>
+      CoveredReadsWrongKind { path: at, declared: declared, observed: observed }
+    CoveredWalk { missing: missing, wrong: Absent, refused: Present { value: why } } => CoveredReadsRefused { cause: why }
+    CoveredWalk { missing: missing, wrong: Absent, refused: Absent } =>
+      if 0 == count(missing) { CoveredReadsStanding { standing: AllReadsHeld } }
+      else { CoveredReadsStanding { standing: ReadsMissing { missing: missing } } }
+  }
+}
+
+type CoveredWalk {
+  missing: List<NonEmptyStr>
+  wrong: Optional<CoveredReadsWrongKind>
+  refused: Optional<String>
+}
+
+// WHAT THE SAME LOOKUP LEG SAID THE QUERIED NAME *IS*, read through this fleet's one ls reader
+// (extdeps.tools.ls, sole authority over its own output) on the SAME single-name query leg presence used
+// -- one leg per read, no second parser, no second instant. Presence alone cannot license a KEEP: the fold
+// above compares this with the read's own declared kind before any coverage is granted. Absent is not a
+// kind -- it is the answer that licenses a repair (fail_closed keeps an invented absence off the KEEP
+// side) -- and an entry the reader refused to classify is unobservable, which is a refusal, not a keep.
+type EntryKind
+  = EntryKindPresent { path: String, entry_type: NonEmptyStr }
+  | EntryKindAbsent { path: String, cause: String }
+  | EntryKindUnobservable { path: String, cause: String }
+
+fn entry_kind_reading_of_exit(path: String, exit_code: Int, stdout: String, stderr: String) -> EntryKind {
+  match ls_entry_query_reading_of_output(path: path, exit_code: exit_code, stdout: stdout, stderr: stderr) {
+    LsEntryQueryPresent { path: p, entry: LsLongEntryRead { name: _, directory: _, entry_type: entry_type, ownership: _, mode: _ } } => EntryKindPresent { path: p, entry_type: entry_type }
+    LsEntryQueryPresent { path: p, entry: LsLongEntryRefused { name: _, reason: reason } } => EntryKindUnobservable { path: p, cause: reason }
+    LsEntryQueryMissing { path: p, diagnostic: d } => EntryKindAbsent { path: p, cause: d }
+    LsEntryQueryRefused { path: p, diagnostic: d } => EntryKindUnobservable { path: p, cause: d }
+    LsEntryQueryUnreadable { path: p, cause: c } => EntryKindUnobservable { path: p, cause: c }
+  }
+}
+
+fn entry_kind(arm: ObservationArm, path: String) -> EntryKind {
+  match arm {
+    OnTheHostItself =>
+      match run_shell_command_observe_outcome(command: entry_lookup_command(path: path), transport: LocalExec) {
+        ProcessRan { observation: observation } =>
+          entry_kind_reading_of_exit(path: path, exit_code: observation.exit_code, stdout: observation.stdout, stderr: observation.stderr)
+        ProcessNotSpawned { program: program, cause: cause } => EntryKindUnobservable { path: path, cause: join([program, " did not spawn: ", cause], "") }
+      }
+    OverTransport { transport: transport, listing: privilege } =>
+      match run_typed_argv_transport(argv: entry_lookup_leg_argv(path: path, privilege: privilege), transport: transport) {
+        TypedArgvExecOverran { deadline: d } => EntryKindUnobservable { path: path, cause: join(["the kind leg could not be carried to the peer: ", typed_argv_exec_overran_reason(leg_hint: "member observe", deadline: d)], "") }
+        TypedArgvExecRefused { reason: reason } => EntryKindUnobservable { path: path, cause: join(["the kind leg could not be carried to the peer: ", reason], "") }
+        TypedArgvExecConverged { result: result } =>
+          entry_kind_reading_of_exit(path: path, exit_code: result.exit_code, stdout: result.stdout, stderr: result.stderr)
+      }
+  }
+}
+
+// THE KIND A PRESENT ENTRY MUST CARRY FOR ITS READ TO HAVE HAPPENED. Each declared kind names what its
+// read performs, and the answer is that fact stated as the type letter ls prints -- never a widening that
+// lets any present entry stand for any read.
+fn declared_kind_honored(kind: ReadKind, entry_type: NonEmptyStr) -> Bool {
+  match kind {
+    DirectoryExists => entry_type == "d"
+    TreeContent => entry_type == "d"
+    FileContent => entry_type == "-"
+  }
+}
+
+fn declared_kind_words(kind: ReadKind) -> String {
+  match kind {
+    DirectoryExists => "a directory"
+    TreeContent => "a directory subtree"
+    FileContent => "a regular file"
+  }
+}
+
+// THE OBSERVED TYPE SAID PLAINLY: a bare letter in a refusal nobody can act on is not evidence.
+fn entry_type_word(entry_type: NonEmptyStr) -> String {
+  if entry_type == "d" { "a directory" }
+  else if entry_type == "-" { "a regular file" }
+  else if entry_type == "l" { "a symbolic link" }
+  else { join(["an entry whose type letter is '", entry_type, "'"], "") }
+}
+
+// THE CALL THE TWO OBSERVERS MAKE, one spelling of the read-of-record kind each, and the claims ride
+// THESE rather than naming a kind themselves. The step's row lives in the deployment's declared steps
+// under the OWNERSHIP-ROUTE wrapper (OwnedArtifactKind UpsertOwned), while the read of record is keyed by
+// the unwrapped UpsertArtifactKind whose lookup applies that wrapper itself
+// (find_step_for_upsert_kind) -- two coproducts for one step, which is exactly where a caller can go
+// wrong and go wrong quietly: the lookup then finds no row, and the member would have been kept on
+// coverage that was never read. Here one miswired kind refuses the member, in a witness as on the host.
+fn drain_path_unit_covered_reads(
+  spec: DeploymentSpec,
+  candidate: CandidateRelease,
+  member: ConvergedMember,
+  kind_of: fn(String) -> EntryKind,
+) -> CoveredReads {
+  covered_reads_of_owned_step(spec: spec, candidate: candidate, member: member, kind: AttemptUnitDrainPathUnit, kind_of: kind_of)
+}
+
+fn serve_route_covered_reads(
+  spec: DeploymentSpec,
+  candidate: CandidateRelease,
+  member: ConvergedMember,
+  kind_of: fn(String) -> EntryKind,
+) -> CoveredReads {
+  covered_reads_of_owned_step(spec: spec, candidate: candidate, member: member, kind: ApprovalBrokerFrontDoor, kind_of: kind_of)
+}
+
+fn covered_reads_of_owned_step(
+  spec: DeploymentSpec,
+  candidate: CandidateRelease,
+  member: ConvergedMember,
+  kind: UpsertArtifactKind,
+  kind_of: fn(String) -> EntryKind,
+) -> CoveredReads {
+  match member_covered_reads(spec: spec, candidate: candidate, member: member, kind: kind) {
+    MemberCoveredReadSetUnavailable { cause } => CoveredReadsRefused { cause: cause }
+    MemberCoveredReadSet { reads: reads } => covered_reads_standing(reads: reads, kind_of: kind_of)
+  }
+}
+
+// THE MEMBER'S OWN STEP'S READ-OF-RECORD, as one row: the step is found on the deployment's declared
+// steps and the read-set is asked of the SAME total match the gate demands (gunbc.live_deploy
+// .deploy_artifact_read_sets deployment_artifact_read_set), so the paths a KEEP excuses are the paths the
+// gate requires covered and nobody has to keep two lists in step. A step the deployment does not own, an
+// instance row that does not exist, or a read-set that is not a declared one all refuse the member --
+// none of them is a licence to keep it.
+type MemberCoveredReadSet
+  = MemberCoveredReadSet { reads: List<DeclaredRead> }
+  | MemberCoveredReadSetUnavailable { cause: String }
+
+fn member_covered_reads(
+  spec: DeploymentSpec,
+  candidate: CandidateRelease,
+  member: ConvergedMember,
+  kind: UpsertArtifactKind,
+) -> MemberCoveredReadSet {
+  match deployment_step_for_upsert_kind(spec: spec, kind: kind) {
+    Absent => MemberCoveredReadSetUnavailable { cause: join([member_kind_wire(m: member), ": the deployment owns no such step, so the member names no read of record"], "") }
+    Present { value: step } => match deployment_instance_row(spec: spec) {
+      Absent => MemberCoveredReadSetUnavailable { cause: join([member_kind_wire(m: member), ": no dashboard instance row for instance ", spec.instance_id as String, ", so the step has no locus to read against"], "") }
+      Present { value: instance } =>
+        match deployment_artifact_read_set(step: step, spec: spec, instance: instance, revision: RevisionBoundAtEmission { revision: candidate.revision }) {
+          Declared { reads: reads } => MemberCoveredReadSet { reads: reads }
+          other => MemberCoveredReadSetUnavailable { cause: join([member_kind_wire(m: member), ": the step's read of record is ", artifact_read_set_wire(set: other), ", not a declared set of paths"], "") }
+        }
+    }
+  }
+}
+
+fn artifact_read_set_wire(set: ArtifactReadSet) -> String {
+  match set {
+    Declared { reads: _ } => "declared"
+    NoReadOfRecord => "no read of record"
+    EndpointDependency { endpoint } => join(["an endpoint dependency on ", endpoint], "")
+    InstalledArtifact => "an installed artifact"
+    NotYetModeled { reason } => join(["not yet modeled: ", reason], "")
+  }
+}
+
+fn member_kind_wire(m: ConvergedMember) -> String {
+  match m {
+    DrainPathUnit { path } => join(["drain path unit at ", path as String], "")
+    ServeRoute { route } => join(["serve route ", route as String], "")
+    _ => "member"
+  }
+}
+
+fn observe_drain_path_unit(
+  arm: ObservationArm,
+  spec: DeploymentSpec,
+  candidate: CandidateRelease,
+  member: ConvergedMember,
+  path: String,
+) -> ObservedMember {
+  let service_path = deployment_attempt_unit_drain_service_unit_path(names: spec.names) as String
+  match entry_presence(arm: arm, path: path) {
+    EntryPresenceIndeterminate { cause } => MemberUnobservable { member: member, cause: cause }
+    EntryAbsent => MemberAbsentOnHost { member: member }
+    EntryPresent => match entry_presence(arm: arm, path: service_path) {
+      EntryPresenceIndeterminate { cause } => MemberUnobservable { member: member, cause: cause }
+      EntryAbsent => MemberAbsentOnHost { member: member }
+      EntryPresent => match unit_document_leg(arm: arm, path: path, absent: AbsentContradictsListing) {
+        LegRefused { cause } => MemberUnobservable { member: member, cause: cause }
+        LegOut { stdout: document } => match unit_document_leg(arm: arm, path: service_path, absent: AbsentContradictsListing) {
+          LegRefused { cause } => MemberUnobservable { member: member, cause: cause }
+          LegOut { stdout: service_document } =>
+            match drain_path_unit_covered_reads(spec: spec, candidate: candidate, member: member, kind_of: p => entry_kind(arm: arm, path: p)) {
+              CoveredReadsWrongKind { path: at, declared: declared, observed: observed } =>
+                MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
+              CoveredReadsRefused { cause } => MemberUnobservable { member: member, cause: cause }
+              CoveredReadsStanding { standing: standing } =>
+                drain_path_unit_observation_of(
+                  member: member,
+                  path: path,
+                  document: document,
+                  service_document: service_document,
+                  covered: CoveredReadsStanding { standing: standing },
+                )
+            }
+        }
+      }
+    }
+  }
+}
+
+// THE SERVE-STATUS LEG, ONE INTERFACE WITH TWO REALIZATIONS like every other reading leg of an arm: the
+// host's own typed command when the executor is the host, the same argv through the transport otherwise,
+// under the arm's own elevation. It is not a clock-bound readback like
+// gunbc.auth.tailnet_serve_readback's -- that one is evidence about who a REQUEST came through and
+// carries a freshness bound; this one asks whether the listener holds the route this deploy declares,
+// and the plan derived from it re-points the route when it does not.
+fn serve_status_leg(arm: ObservationArm) -> Leg {
+  match arm {
+    OnTheHostItself => match run_shell_command_observe_outcome(command: tailscale_serve_status_json_command(), transport: LocalExec) {
+      ProcessRan { observation: o } => leg_of(success: o.exit_code == 0, stdout: o.stdout, stderr: o.stderr, leg: "tailscale serve status")
+      ProcessNotSpawned { program: _, cause: why } => LegRefused { cause: join(["tailscale serve status was not spawned: ", why as String], "") }
+    }
+    OverTransport { transport: transport, listing: privilege } =>
+      remote_leg(transport: transport, argv: elevated_leg_argv(privilege: privilege, argv: tailscale_serve_status_json_argv()), leg: "tailscale serve status")
+  }
+}
+
+// WHAT THE LISTENER ANSWERS AT ONE KEY, decided by the sanctioned projection -- never by grepping the
+// document. An answer that could not be parsed is no answer at all (none), and the caller refuses the
+// member; an empty proxy list is an established absence (RouteNotServed).
+fn serve_route_serving_of(status: String, endpoint: TailscaleServeEndpoint) -> ServeRouteServing? {
+  match tailscale_serve_status_route_proxy_targets(status_json: status, key: tailscale_serve_route_key(endpoint: endpoint)) {
+    ServeStatusUnreadable => none
+    ServeStatusProxies { targets: targets } =>
+      if count(targets) == 0 {
+        Present { value: RouteNotServed }
+      } else if any(targets, t => t == tailscale_serve_proxy_url(endpoint: endpoint)) {
+        Present { value: RouteServesDeclared }
+      } else {
+        Present { value: RouteServesAnother { targets: targets } }
+      }
+  }
+}
+
+fn observe_serve_route(
+  arm: ObservationArm,
+  spec: DeploymentSpec,
+  candidate: CandidateRelease,
+  member: ConvergedMember,
+  route: String,
+) -> ObservedMember {
+  match serve_status_leg(arm: arm) {
+    LegRefused { cause } => MemberUnobservable { member: member, cause: cause }
+    LegOut { stdout: status } =>
+      match serve_route_covered_reads(spec: spec, candidate: candidate, member: member, kind_of: p => entry_kind(arm: arm, path: p)) {
+        CoveredReadsWrongKind { path: at, declared: declared, observed: observed } =>
+          MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
+        CoveredReadsRefused { cause } => MemberUnobservable { member: member, cause: cause }
+        CoveredReadsStanding { standing: standing } =>
+          serve_route_observation_of(
+            member: member,
+            route: route,
+            status: status,
+            covered: CoveredReadsStanding { standing: standing },
+          )
+      }
+  }
+}
+
+// THE FRONT DOOR'S ANSWER, ONE PRODUCTION ROUTE FOR THE EXECUTOR AND ITS CLAIMS alike: the executor
+// hands it the status document its leg brought back and the presence answer the arm's listing gave for
+// the step's declared reads; a witness supplies the SAME two readings at the reader's interface -- the
+// rule gunbc.design_argument::single_authority sets at
+// dag/test/claim/live_deploy/entry_lookup_presence_witness.dag -- and never a verdict. The identity
+// folds EVERY key the release mounts through the sanctioned projection, so a document readable at some
+// keys and unreadable at others yields no identity at all rather than a partial one the plan would
+// install over.
+
+// EVERY KEY OR NONE: the front door is one member, so a status the projection cannot read at ANY of its
+// keys yields no identity rather than a partial one the plan would install over.
+fn all_serve_route_servings(status: String, endpoints: List<TailscaleServeEndpoint>) -> Optional<List<ServeRouteBackend>> {
+  fold(endpoints, init: Present { value: [] as List<ServeRouteBackend> }, f: (acc, e) => match acc {
+    Absent => Absent
+    Present { value: seen } => match serve_route_serving_of(status: status, endpoint: e) {
+      Absent => Absent
+      Present { value: serving } => Present { value: list_append(left: seen, right: [ServeRouteBackend { key: tailscale_serve_route_member_path(endpoint: e), serving: serving }]) }
+    }
+  })
+}
+
+// THE DRAIN PAIR'S ANSWER, ONE PRODUCTION ROUTE FOR THE EXECUTOR AND ITS CLAIMS: the two unit
+// documents are the host's own words as the reading legs returned them, and `covered` is the presence
+// answer the arm gave for the step's declared reads. A witness supplies THOSE readings, never a
+// verdict; the identity is what decide_member then compares against desired_member_identity's render
+// of the step's own emitter output, which is what makes a KEEP here the same KEEP the artifact gate
+// counts.
+fn drain_path_unit_observation_of(
+  member: ConvergedMember,
+  path: String,
+  document: String,
+  service_document: String,
+  covered: CoveredReads,
+) -> ObservedMember {
+  match covered {
+    CoveredReadsWrongKind { path: at, declared: declared, observed: observed } =>
+      MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
+    CoveredReadsRefused { cause } => MemberUnobservable { member: member, cause: cause }
+    CoveredReadsStanding { standing: standing } =>
+      MemberObserved { identity: DrainPathUnitAt { unit: DrainPathUnitIdentity {
+        path: path as NonEmptyStr,
+        document: content_hash_atom(value: document as NonEmptyStr),
+        service_document: content_hash_atom(value: service_document as NonEmptyStr),
+        covered: standing,
+      } } }
+  }
+}
+
+fn serve_route_observation_of(
+  member: ConvergedMember,
+  route: String,
+  status: String,
+  covered: CoveredReads,
+) -> ObservedMember {
+  let endpoints = approval_broker_front_door_endpoints(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port)
+  match all_serve_route_servings(status: status, endpoints: endpoints) {
+    Absent => MemberUnobservable { member: member, cause: "tailscale serve status printed a document that could not be read" }
+    Present { value: backends } => match covered {
+      CoveredReadsWrongKind { path: at, declared: declared, observed: observed } =>
+        MemberRefusedOnHost { member: member, cause: join(["the step's read of record declares ", declared, " at ", at as String, " and the host has ", observed, " there"], "") }
+      CoveredReadsRefused { cause } => MemberUnobservable { member: member, cause: cause }
+      CoveredReadsStanding { standing: standing } =>
+        MemberObserved { identity: ServeRouteAt { route: ServeRouteIdentity { route: route as NonEmptyStr, backends: backends, covered: standing } } }
     }
   }
 }

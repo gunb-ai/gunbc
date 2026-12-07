@@ -114,7 +114,7 @@ pub fn ascii_uppercase(s: String) -> String {
 
 pub fn ascii_uppercase_first(s: String) -> String {
     {
-        let n = v1_rt::string_length(&s);
+        let n = crate::std_integer::nat_to_int(v1_rt::string_length(&s));
         if (n.clone() == 0) {
             "".to_string()
         } else {
