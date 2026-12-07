@@ -9,7 +9,7 @@ module test.claim.callback_formal_generic_instance
 // if the matcher binds A here, the production gap is the o: facts not being readable in `entries`
 // at callback-framing time (x), not a matcher miss.
 
-import std.types { Bool }
+import std.types { Bool, String }
 import std.occurrence_identity { OccurrenceSynthetic }
 import std.algebra { Cons, Empty, empty_map, map_insert }
 import v2.std.node {
@@ -188,4 +188,117 @@ test fn unsettled_actual_binds_nothing() -> Bool {
   !fold(settled, init: false, f: fn(found, inst) {
     found || (inst.binder == ^cgbi_a)
   })
+}
+
+// A named Instantiation head for an arbitrary alias qn (the same head is built twice -- formal and
+// produced -- and compared by node_equal_ignoring_provenance, exactly as the Outcome case does).
+fn cgbi_head_named(name: String) -> Node {
+  declaration_reference_node(qn: qualified_name_from_dotted_string(name), occurrence_id: OccurrenceSynthetic)
+}
+
+fn cgbi_instantiation_of(name: String, payload: Node) -> Node {
+  Node {
+    kind: TypeNode { connective: Instantiation },
+    children: [
+      Edge { label: Positional, target: cgbi_head_named(name: name), declaration: NotADeclaration },
+      Edge { label: Positional, target: payload, declaration: NotADeclaration },
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// A one-binder Conj carrying its declared order edge for [binder].
+fn cgbi_binder_conj_with(binder: Symbol, src: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: type_binder_set_children(
+      binders: [Edge { label: Authored { name: binder }, target: cgbi_atom(id: binder), declaration: NotADeclaration }],
+      source: cgbi_atom(id: src)
+    ),
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// PHANTOM-POSITION NEGATIVE CONTROL: `type P<T> = Int` -- the parameter T does NOT occur in the alias
+// right-hand side, so position 0 of P carries no type information. Matching formal P<A> against a
+// Derived produced P<Int> must NOT bind A := Int (a phantom position would fabricate an instance). The
+// head-first pairing flags position 0 un-pairable (infer_alias_argument_pairings: binder T absent from
+// the RHS) and binds nothing for A. If the phantom guard were removed, the pairing would bind A := Int
+// and this control would fail -- so it pins the guard, not merely "A not in Int".
+test fn phantom_alias_position_binds_nothing() -> Bool {
+  let a_var = cgbi_atom(id: ^cgbi_a)
+  let int_ty = cgbi_atom(id: ^cgbi_int)
+  let o_node = cgbi_atom(id: ^cgbi_o_arg)
+  let p_name = "v2.std.diagnostic.P"
+  let p_path = qualified_name_from_dotted_string(p_name)
+  let alias_node = type_alias_wrapper(binders: cgbi_binder_conj_with(binder: ^cgbi_t, src: ^cgbi_binders_src), aliased: int_ty)
+  let declarations = symbol_index_insert(index: empty_symbol_index(), qualified_path: p_path, resolved: alias_node)
+  let bindings = symbol_index_insert(index: empty_symbol_index(), qualified_path: p_path, resolved: alias_node)
+  let formal_p_a = cgbi_instantiation_of(name: p_name, payload: a_var)
+  let produced_p_int = cgbi_instantiation_of(name: p_name, payload: int_ty)
+  match inferred_facts_from_derived_type(
+    node: o_node,
+    derived_type: produced_p_int,
+    descent: infer_descent_witness_for_node(n: o_node)
+  ) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: facts, diagnostics: _ } =>
+      let entries = map_insert(m: empty_map(), key: o_node, value: [facts])
+      let pair = InhabitanceFormalArg {
+        formal: InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_p_a },
+        arg: o_node
+      }
+      let settled = infer_settled_actual_instances(
+        pairs: [pair],
+        entries: entries,
+        type_params: [^cgbi_a],
+        declarations: declarations,
+        bindings: bindings
+      )
+      !fold(settled, init: false, f: fn(found, inst) {
+        found || (inst.binder == ^cgbi_a)
+      })
+  }
+}
+
+// POSITIVE SIBLING to the phantom control (makes it non-vacuous): `type P2<T> = T` -- the parameter T
+// DOES occur in the right-hand side, so position 0 is a real carrier. Matching formal P2<A> against a
+// Derived produced P2<Int> must bind A := Int. This proves the head-first pairing path engages for a
+// P-shaped alias at all; the phantom control's non-binding is therefore due to the guard, not a
+// fall-through that would bind nothing for every alias.
+test fn real_alias_position_pairs_when_param_in_rhs() -> Bool {
+  let a_var = cgbi_atom(id: ^cgbi_a)
+  let int_ty = cgbi_atom(id: ^cgbi_int)
+  let o_node = cgbi_atom(id: ^cgbi_o_arg)
+  let p2_name = "v2.std.diagnostic.P2"
+  let p2_path = qualified_name_from_dotted_string(p2_name)
+  // aliased = T (the binder atom itself), so the RHS mentions T -> flag true at position 0.
+  let alias_node = type_alias_wrapper(binders: cgbi_binder_conj_with(binder: ^cgbi_t, src: ^cgbi_binders_src), aliased: cgbi_atom(id: ^cgbi_t))
+  let declarations = symbol_index_insert(index: empty_symbol_index(), qualified_path: p2_path, resolved: alias_node)
+  let bindings = symbol_index_insert(index: empty_symbol_index(), qualified_path: p2_path, resolved: alias_node)
+  let formal_p2_a = cgbi_instantiation_of(name: p2_name, payload: a_var)
+  let produced_p2_int = cgbi_instantiation_of(name: p2_name, payload: int_ty)
+  match inferred_facts_from_derived_type(
+    node: o_node,
+    derived_type: produced_p2_int,
+    descent: infer_descent_witness_for_node(n: o_node)
+  ) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: facts, diagnostics: _ } =>
+      let entries = map_insert(m: empty_map(), key: o_node, value: [facts])
+      let pair = InhabitanceFormalArg {
+        formal: InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_p2_a },
+        arg: o_node
+      }
+      let settled = infer_settled_actual_instances(
+        pairs: [pair],
+        entries: entries,
+        type_params: [^cgbi_a],
+        declarations: declarations,
+        bindings: bindings
+      )
+      fold(settled, init: false, f: fn(found, inst) {
+        found || (inst.binder == ^cgbi_a && node_same_occurrence(a: inst.instance, b: int_ty))
+      })
+  }
 }
