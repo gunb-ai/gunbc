@@ -8,7 +8,7 @@ use crate::v1_rt;
 use crate::NonEmptyVec;
 use crate::NonEmptyBTreeSet;
 pub use crate::extdeps_languages_rust_capabilities::{phantom_opaque_carrier_derive_traits};
-pub use crate::extdeps_languages_rust_emit::{rust_trait_derive_attr_from_traits, rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration, rust_host_seam_bridge_by_declaration, rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal, rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason, RustHostSeamBridge, RustHostSeamCallShape, rust_host_seam_call_decision, rust_container_templates, rust_method_wraps_result, rust_method_templates, rust_machine_word_lowering, rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case, HigherOrderMethodSpec, rust_higher_order_methods, rust_value_binding_candidate, fresh_rust_value_binding_name, rust_refusing_int_target_type, rust_refusing_int_operator_helper, rust_refusing_int_negation_helper, RustHostSeamBridgeDecision};
+pub use crate::extdeps_languages_rust_emit::{rust_trait_derive_attr_from_traits, rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration, rust_host_seam_bridge_by_declaration, rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal, rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason, rust_host_seam_call_ambiguity_refusal_reason_for_emission, rust_host_string_op_override_applies, RustHostSeamBridge, RustHostSeamCallShape, rust_host_seam_call_decision, rust_container_templates, rust_method_wraps_result, rust_method_templates, rust_machine_word_lowering, rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case, HigherOrderMethodSpec, rust_higher_order_methods, rust_value_binding_candidate, fresh_rust_value_binding_name, rust_refusing_int_target_type, rust_refusing_int_operator_helper, rust_refusing_int_negation_helper, RustHostSeamBridgeDecision};
 pub use crate::extdeps_languages_rust_representation::{rust_exact_type_checkpoint};
 pub use crate::extdeps_rust_cargo::{CargoFeature};
 pub use crate::extdeps_rust_version::{render_cargo_package_header_prefix};
@@ -1039,16 +1039,9 @@ pub fn emit_rust_dag_string_to_host_via_seam(dag_expr: String) -> String {
 }
 
 pub fn rust_host_string_contains_bridge_applies(module_path: String, name: String) -> bool {
-    match crate::std_primitive_projection::primitive_projection_row_for_declaration(
+    crate::extdeps_languages_rust_emit::rust_host_string_op_override_applies(
         crate::std_decl_ref::decl_ref(module_path, name),
-    ) {
-        Some(row) => {
-            (crate::std_primitive_projection::primitive_identity_runtime_name(
-                row.primitive.clone(),
-            ) == "string_contains".to_string())
-        }
-        std::option::Option::None => false,
-    }
+    )
 }
 
 pub fn rust_host_string_op_fn_emit(name: String, module_path: String) -> Option<String> {
@@ -29036,6 +29029,13 @@ pub fn emit_typed_call_expr(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
+        let seam_early_refusal_reason = crate::extdeps_languages_rust_emit::rust_host_seam_call_ambiguity_refusal_reason_for_emission(rust_host_seam_call_target_shape(call_target.clone()));
+        if (seam_early_refusal_reason.clone() != "".to_string()) {
+            return crate::extdeps_languages_rust_emit::rust_host_seam_call_refusal(
+                scope.module_name.clone(),
+                seam_early_refusal_reason.clone(),
+            );
+        }
         let target_is_runtime = call_target_is_runtime_primitive(call_target.clone());
         let call_str = if (target_is_runtime.clone() && (func.clone() == "empty_map".to_string())) {
             match inferred.clone().as_deref().cloned() {
@@ -29808,14 +29808,7 @@ pub fn emit_typed_call(
             } => Some(realized_bridge.clone()),
             _ => std::option::Option::None,
         };
-        let seam_refusal_reason = match (*seam_target_selection.clone()).clone() {
-            RustHostSeamBridgeDecision::AmbiguousHostSeam { .. } => {
-                crate::extdeps_languages_rust_emit::rust_host_seam_call_refusal_reason(
-                    seam_target_selection.clone(),
-                )
-            }
-            _ => "".to_string(),
-        };
+        let seam_refusal_reason = crate::extdeps_languages_rust_emit::rust_host_seam_call_ambiguity_refusal_reason_for_emission(rust_host_seam_call_target_shape(call_target.clone()));
         if (seam_refusal_reason.clone() != "".to_string()) {
             return crate::extdeps_languages_rust_emit::rust_host_seam_call_refusal(
                 scope.module_name.clone(),

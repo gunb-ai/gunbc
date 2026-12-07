@@ -1287,6 +1287,66 @@ pub fn rust_seam_bridge_for_declaration_with_rows(
     }
 }
 
+pub fn rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: Rc<RustHostSeamCallShape>,
+    projection_rows: Rc<Vec<Rc<PrimitiveProjection>>>,
+) -> String {
+    match rust_host_seam_call_decision_with_rows(call_shape, projection_rows)
+        .as_deref()
+        .cloned()
+    {
+        Some(RustHostSeamBridgeDecision::AmbiguousHostSeam {
+            declaration: refused_declaration,
+            row_count: seam_row_count,
+            host_row_count: seam_host_row_count,
+            ..
+        }) => rust_host_seam_ambiguity_refusal_message(
+            refused_declaration.clone(),
+            seam_row_count.clone(),
+            seam_host_row_count.clone(),
+        ),
+        _ => "".to_string(),
+    }
+}
+
+pub fn rust_host_seam_call_ambiguity_refusal_reason_for_emission(
+    call_shape: Rc<RustHostSeamCallShape>,
+) -> String {
+    rust_host_seam_call_ambiguity_refusal_reason(
+        call_shape,
+        crate::std_primitive_projection::primitive_projection_roster(),
+    )
+}
+
+pub fn rust_host_string_op_override_applies_with_rows(
+    declaration: Rc<DeclarationRef>,
+    projection_rows: Rc<Vec<Rc<PrimitiveProjection>>>,
+) -> bool {
+    match (*crate::std_host_seam_realization::host_seam_select_declaration(
+        declaration,
+        projection_rows,
+    ))
+    .clone()
+    {
+        HostSeamDeclarationSelection::SeamSelected {
+            realization: selected,
+            ..
+        } => {
+            (crate::std_primitive_projection::primitive_identity_runtime_name(
+                selected.primitive.clone(),
+            ) == "string_contains".to_string())
+        }
+        _ => false,
+    }
+}
+
+pub fn rust_host_string_op_override_applies(declaration: Rc<DeclarationRef>) -> bool {
+    rust_host_string_op_override_applies_with_rows(
+        declaration,
+        crate::std_primitive_projection::primitive_projection_roster(),
+    )
+}
+
 pub fn rust_host_seam_bridge_by_primitive(
     primitive: Rc<PrimitiveIdentity>,
     declaration: Rc<DeclarationRef>,
