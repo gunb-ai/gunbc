@@ -198,20 +198,25 @@ fn w_under_home(home: String, path: FilePath) -> Bool {
 
 // Every roster instance is its serving account's own: owned by it, rooted in its home, and sharing no
 // owned path with any declared dashboard instance. The serving account is the remote-build account on
-// every host but a restricted compile host, which is served by its own account; at least one roster host
-// of each kind is required, so neither arm passes vacuously.
+// every host but a restricted compile host, which is served by its own account. Every roster host is on the
+// restricted row now (srv3 was the last), so the remote-build arm is read on srv1, a serving candidate off
+// the roster and off the row; neither arm passes vacuously.
+fn w_instance_is_the_accounts_own(host: HostIdentity, instance: HostDashboardInstance) -> Bool {
+  let a = remote_build_serving_account(host: host)
+  instance.directory_owner.user as String == a.user.name as String
+    && w_under_home(home: a.home, path: instance.repo_root)
+    && w_under_home(home: a.home, path: instance.instance_root)
+    && w_under_home(home: a.home, path: instance.serve_binary)
+    && dashboard_instance_is_disjoint_from_public_builtins(candidate: instance)
+}
+
 test fn every_serving_instance_is_the_accounts_own() -> Bool {
   count(remote_build_candidates()) > 0
-    && any(remote_build_candidates(), c => remote_build_host_is_restricted_compile(host: c.host))
-    && any(remote_build_candidates(), c => !remote_build_host_is_restricted_compile(host: c.host))
-    && remote_build_candidates() |> all(c => {
-      let a = remote_build_serving_account(host: c.host)
-      c.instance.directory_owner.user as String == a.user.name as String
-        && w_under_home(home: a.home, path: c.instance.repo_root)
-        && w_under_home(home: a.home, path: c.instance.instance_root)
-        && w_under_home(home: a.home, path: c.instance.serve_binary)
-        && dashboard_instance_is_disjoint_from_public_builtins(candidate: c.instance)
-    })
+    && remote_build_candidates() |> all(c => remote_build_host_is_restricted_compile(host: c.host))
+    && remote_build_host_is_serving_candidate(host: operator_host_srv1)
+    && !remote_build_host_is_restricted_compile(host: operator_host_srv1)
+    && w_instance_is_the_accounts_own(host: operator_host_srv1, instance: remote_build_serving_instance(host: operator_host_srv1))
+    && remote_build_candidates() |> all(c => w_instance_is_the_accounts_own(host: c.host, instance: c.instance))
 }
 
 // ── the one ledger ─────────────────────────────────────────────────────────────────────────────────

@@ -141,11 +141,15 @@ test fn the_admitted_hosts_carve_one_slot_into_the_build_pool() -> Bool {
 // and an off-roster host (srv2 today) do NOT. And a full carved slot becomes a seat that, split across the
 // pool's seats, is re-multiplied by host_capacity_pool_appropriation back to EXACTLY the carved slot -- the
 // slot leaves CI and is held by the ledger pool. PR 5's admission of srv3/srv4 (rostered, no dashboard
-// instance) flips THIS proven rule, so it is not an unexercised one when it lands.
+// instance) flips THIS proven rule, so it is not an unexercised one when it lands. The home it re-multiplies
+// over is srv2's, a host with no ruled or restricted count, so the multiplier is the fleet divisor the carve
+// divides by: every roster host now has a count of its own (srv3, the last, is on the restricted compile row,
+// gunbc.compute.host_capacity build_pool_ruled_seat_count_for_host), which would re-multiply the carved seat
+// by a number the carve never divided by.
 test fn a_rostered_host_with_no_instance_carves_one_slot_and_the_seat_is_derived() -> Bool {
   let one_slot_kib = kibibyte_count(k: kibibyte_from_byte_size_floor(b: gunbc_runner_slot_memory_max))
   let carved_seat = capacity_seat_for_reservation(reservation: gunbc_runner_slot_memory_max)
-  let home = host_capacity_ledger_home(host: "srv3" as NonEmptyStr, build_seat: carved_seat)
+  let home = host_capacity_ledger_home(host: "srv2" as NonEmptyStr, build_seat: carved_seat)
   let pool_kib = kibibyte_count(k: host_capacity_pool_appropriation_carrier(home: home, pool: ComputeBuildPool))
   build_pool_carve_is_due(rostered: true, carries_own_ledger: false)
     && !build_pool_carve_is_due(rostered: true, carries_own_ledger: true)
