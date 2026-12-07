@@ -2204,14 +2204,16 @@ test fn witness_the_recorded_row_25_moved_six_members_and_held_the_pair() -> Boo
 // rather than off a sentence -- the pair is the only part of this reading whose cause is contested, so it
 // is the part that must not rest on prose.
 //
-// NO TYPED ASSERTION APPEARS HERE, AND THAT IS A DECISION WITH A REASON IN IT. Every member of this row
-// is credited to eval_diagnostic_constructor and every one is StageEvaluated, so the carrier's own gate
-// would answer typed for all eight; but the reason all eight refuse is eval_rejected_grounding_not_derived,
-// minted from a predicate that is false for both GroundingNotDerived and GroundingNoValue and carries no
-// site, so it establishes neither the variant nor the MatchFrontier site; that diagnosis is the sibling lane's.
-// Whether gate (iv)'s 'no recorded infer miss' should count such a refusal as an infer miss is under review
-// above this campaign, and a claim that asserted either answer now would freeze a ruling that has not been
-// made. So this claim says what the run measured and leaves the standing to the row that will carry it.
+// WHAT THIS CLAIM ASSERTS ABOUT TYPEDNESS, STATED AS SETTLED. All eight members refuse during eval. The
+// retained reading does not establish their grounding variant or site -- eval mints eval_rejected_grounding_not_derived
+// from a predicate that is false for both GroundingNotDerived and GroundingNoValue and carries no NotDerivedSite --
+// so NO grounding evidence is recorded for this row, the revised gate therefore WITHHOLDS typed certification from
+// every member, and this claim asserts exactly that result: `not reading_is_typed`. The MatchFrontier /
+// callback-binder reading of the stop is the sibling lane's attribution and is credited to them, not claimed here.
+// This paragraph replaces an earlier one that said 'no typed assertion appears here' and described the gate's
+// treatment of such a refusal as under review; that account is superseded, the ruling came back, and it is
+// implemented in this same PR. No standing is left to a later row: the instrument's own non-typed answer is the
+// planning standing.
 test fn witness_the_recorded_row_26_moved_all_eight_members_onto_their_match_body() -> Bool {
   stop_moved_against_predecessor_26(
     at_seq: 26,
@@ -2803,13 +2805,25 @@ data shared_leaf_declaration: NonEmptyStr = "a_leaf_two_modules_share_refuses_ho
 data distinct_left_leaf: NonEmptyStr = "a_leaf_one_refuses_holds"
 data distinct_right_leaf: NonEmptyStr = "a_leaf_two_refuses_holds"
 
+data n7_refusing_verdict: NonEmptyStr = "NativeTestRefused@NativeTestStageEval"
+data n7_passing_verdict: NonEmptyStr = "NativeTestPassed@NativeTestStageEval"
+
+// THE FIXTURE'S STAGE AND VERDICT ARE NORMALISED, NOT COPIED FROM THE LATEST ROW. This builder used to take
+// `furthest`, `verdict` and `first_refusal` from whichever measured member it was handed, and that was a
+// dependency dressed as a fixture: the ambiguity controls are about a REFUSING population past infer, and if a
+// future reading ever recorded all eight members PASSING, the builder would have silently handed the gate
+// pass-first members -- correct behaviour on the gate's part, a control that had quietly stopped testing the
+// thing it names on mine. So the refusing shape is stated here instead of borrowed: every member this builder
+// produces is StageEvaluated with the lane's refusing verdict and no located refusal, whatever the latest row
+// happens to say. Witness 'the ambiguity fixtures refuse whatever the latest row says' pins exactly that,
+// building from an ALL-PASSING source population.
 fn member_with_leaf(i: IdentityStanding, module: NonEmptyStr, declaration: NonEmptyStr) -> IdentityStanding {
   IdentityStanding {
     member_module: module,
     declaration: declaration,
-    furthest: i.furthest,
-    verdict: i.verdict,
-    first_refusal: i.first_refusal,
+    furthest: StageEvaluated,
+    verdict: n7_refusing_verdict,
+    first_refusal: Absent,
   }
 }
 
@@ -2985,4 +2999,94 @@ fn count_authorities_with_constructor(
       false => count_authorities_with_constructor(rows: rows.skip(n: 1), at_seq: at_seq, ctor: ctor)
     }
   }
+}
+
+// ============================================================================
+// CONTROL 12 -- THE FIXTURE REFUSES WHATEVER THE LATEST ROW SAYS (2026-12-08)
+// ============================================================================
+// Controls 10 and 11 build their populations out of the latest RECORDED row, which is convenient and
+// therefore dangerous: convenience in a fixture is how a control starts testing the ledger instead of the
+// gate. The builder now states the refusing shape itself (see member_with_leaf), so a reading that recorded
+// every member PASSING can no longer turn these controls into pass-first tests by accident -- but that is a
+// claim about the builder, and a claim about a builder is worth nothing unless someone builds the worst case
+// and looks. This claim is that look. It takes the latest row and rewrites ALL EIGHT members to the passing
+// verdict at eval -- the future reading that frightened the review -- then asks three questions of the
+// populations the builders make from it:
+//   (a) is each built member still StageEvaluated, still refused, and still without a located refusal?
+//   (b) does the shared-leaf population STILL fail the gate, even though its source members all passed?
+//   (c) does the distinct-leaf population still CERTIFY, so (b) is about the key and not about the fixture
+//       having simply stopped working?
+// (c) is the arm that keeps (b) honest: an untyped answer bought by breaking the fixture is worthless.
+test fn witness_the_ambiguity_fixtures_refuse_whatever_the_latest_row_says() -> Bool {
+  let passing_source =
+    all_members_at(
+      rows: latest_witness_row().identities,
+      stage: StageEvaluated,
+      verdict: n7_passing_verdict,
+    )
+  in
+    // (a) the builder's shape is its own, not the source's
+    count_identities(rows: shared_leaf_pair(rows: passing_source)) == 2
+    && every_member_furthest(rows: shared_leaf_pair(rows: passing_source), stage: StageEvaluated)
+    && member_verdicts_all_equal(rows: shared_leaf_pair(rows: passing_source), expected: n7_refusing_verdict)
+    && no_member_has_a_located_refusal(rows: shared_leaf_pair(rows: passing_source))
+    && count_identities(rows: pair_of_refusers(rows: passing_source, first_module: n7_member_module, first_declaration: "empty_eq_data_decl_refuses_holds", second_module: n7_borrowed_member_module, second_declaration: "empty_eq_fn_decl_refuses_holds")) == 2
+    && every_member_furthest(
+         rows: pair_of_refusers(
+           rows: passing_source,
+           first_module: n7_member_module,
+           first_declaration: "empty_eq_data_decl_refuses_holds",
+           second_module: n7_borrowed_member_module,
+           second_declaration: "empty_eq_fn_decl_refuses_holds",
+         ),
+         stage: StageEvaluated,
+       )
+    && member_verdicts_all_equal(
+         rows: pair_of_refusers(
+           rows: passing_source,
+           first_module: n7_member_module,
+           first_declaration: "empty_eq_data_decl_refuses_holds",
+           second_module: n7_borrowed_member_module,
+           second_declaration: "empty_eq_fn_decl_refuses_holds",
+         ),
+         expected: n7_refusing_verdict,
+       )
+    // (b) the shared-leaf case built from an ALL-PASSING source still fails the gate
+    && !reading_is_typed_with_grounding(
+         reading_seq: 26,
+         rows: shared_leaf_pair(rows: passing_source),
+         authorities: [
+           one_authority(
+             authority_seq: 26,
+             member_declaration: "empty_eq_data_decl_refuses_holds",
+             diagnostic_constructor: eval_diagnostic_constructor,
+           ),
+         ],
+         groundings: all_groundings(rows: shared_leaf_pair(rows: passing_source)),
+       )
+    // (c) and the distinct-leaf case built from that same all-passing source still certifies
+    && reading_is_typed_with_grounding(
+         reading_seq: 26,
+         rows: pair_of_refusers(
+           rows: passing_source,
+           first_module: n7_member_module,
+           first_declaration: "empty_eq_data_decl_refuses_holds",
+           second_module: n7_borrowed_member_module,
+           second_declaration: "empty_eq_fn_decl_refuses_holds",
+         ),
+         authorities: all_authorities(rows: pair_of_refusers(
+           rows: passing_source,
+           first_module: n7_member_module,
+           first_declaration: "empty_eq_data_decl_refuses_holds",
+           second_module: n7_borrowed_member_module,
+           second_declaration: "empty_eq_fn_decl_refuses_holds",
+         )),
+         groundings: all_groundings(rows: pair_of_refusers(
+           rows: passing_source,
+           first_module: n7_member_module,
+           first_declaration: "empty_eq_data_decl_refuses_holds",
+           second_module: n7_borrowed_member_module,
+           second_declaration: "empty_eq_fn_decl_refuses_holds",
+         )),
+       )
 }
