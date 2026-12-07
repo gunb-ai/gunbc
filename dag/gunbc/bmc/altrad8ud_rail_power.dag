@@ -1,0 +1,151 @@
+module gunbc.bmc.altrad8ud_rail_power
+
+import std.types { List, NonEmptyStr, String }
+import std.nat { Nat, nat_to_decimal_string }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+
+import extdeps.filesystem.filesystem_io { Filesystem }
+import std.optional { Absent, Present }
+import std.checked_arithmetic { checked_int_to_nat }
+import std.measure { Watt, watt, watt_count }
+import extdeps.ssh.password_session { PasswordSshSession }
+import extdeps.bmc.openbmc_fan_control {
+  OpenBmcSensorValueAbsent,
+  OpenBmcSensorValueObserved,
+  OpenBmcSensorValueRefused,
+  OpenBmcSensorValueResult,
+  openbmc_sensor_value,
+}
+import product.host_identity { HostIdentity }
+import gunbc.bmc.altrad8ud_fan_program { FanHost, FanSessionOpen, FanSessionRefused, altrad8ud_fan_hosts, fan_session }
+
+// THE ALTRAD8UD-1L2T's REGULATOR POWER, READ FROM ITS BMC: the instrument behind the BmcRegulatorRails readings in
+// gunbc.fleet.fleet_cpu_heat_rejection (operator 2026-12-07: the BMC's per-regulator power "is the better
+// instrument"), so a reading is a run of this module rather than a transcription.
+//
+// The board's OpenBMC publishes four regulator outputs on the xyz.openbmc_project.AmpereCPUSensor service, under
+// /xyz/openbmc_project/sensors/power/: PWR_Core_VRD (the cores), PWR_SOC_VRD (the rest of the SoC), and PWR_DIMM_VR1
+// and PWR_DIMM_VR2 (the memory). Each is read as its xyz.openbmc_project.Sensor.Value Value through the same
+// password session the fan program opens (gunbc.bmc.altrad8ud_fan_program fan_session), by the OpenBMC sensor read
+// extdeps.bmc.openbmc_fan_control openbmc_sensor_value already models, which reports whole watts.
+//
+// WHAT THIS BOARD CANNOT READ: power at the wall. Its supplies publish no power sensor, and the BMC's VirtualSensor
+// total_power read 0 on srv3 on 2026-12-07, so nothing here or anywhere in the fleet measures what a host draws from
+// its outlet; the regulators bound the CPU and the memory and nothing else on the board.
+//
+// One run is one read per regulator per host. A recorded BmcRegulatorRails reading in
+// gunbc.fleet.fleet_cpu_heat_rejection folds several runs into one span per regulator. Run it with:
+//   gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/bmc/altrad8ud_rail_power.dag \
+//     --function altrad8ud_rail_power_observe --arg report=<path>
+// It writes one line per host to the report and exits 0 only when every host's four regulators were read; a host
+// that refused is a line in the report AND the reason the run fails.
+
+data ampere_cpu_sensor_service: NonEmptyStr = "xyz.openbmc_project.AmpereCPUSensor"
+
+data core_vrd_path: NonEmptyStr = "/xyz/openbmc_project/sensors/power/PWR_Core_VRD"
+data soc_vrd_path: NonEmptyStr = "/xyz/openbmc_project/sensors/power/PWR_SOC_VRD"
+data dimm_vr1_path: NonEmptyStr = "/xyz/openbmc_project/sensors/power/PWR_DIMM_VR1"
+data dimm_vr2_path: NonEmptyStr = "/xyz/openbmc_project/sensors/power/PWR_DIMM_VR2"
+
+type HostRailPowerObservation
+  = RailPowerObserved { host: HostIdentity, core_vrd: Watt, soc_vrd: Watt, dimm_vrs: Watt }
+  | RailPowerRefused { host: HostIdentity, sensor_path: NonEmptyStr, reason: String }
+
+// FOUR READS TO ONE OBSERVATION. A regulator that publishes no number, or whose read is refused, refuses the whole
+// observation and names the regulator: a reading with a rail missing would floor the package low without saying so.
+type RailRead
+  = RailReadWatts { watts: Nat }
+  | RailReadRefused { sensor_path: NonEmptyStr, reason: String }
+
+fn rail_read(sensor_path: NonEmptyStr, result: OpenBmcSensorValueResult) -> RailRead {
+  match result {
+    OpenBmcSensorValueObserved { value: v } =>
+      match checked_int_to_nat(n: v) {
+        Absent => RailReadRefused { sensor_path: sensor_path, reason: "the regulator reported negative power" }
+        Present { value: w } => RailReadWatts { watts: w }
+      }
+    OpenBmcSensorValueAbsent => RailReadRefused { sensor_path: sensor_path, reason: "the sensor published no numeric Value" }
+    OpenBmcSensorValueRefused { reason: r } => RailReadRefused { sensor_path: sensor_path, reason: r }
+  }
+}
+
+fn rail_power_from(
+  host: HostIdentity,
+  core: OpenBmcSensorValueResult,
+  soc: OpenBmcSensorValueResult,
+  dimm_vr1: OpenBmcSensorValueResult,
+  dimm_vr2: OpenBmcSensorValueResult,
+) -> HostRailPowerObservation {
+  match rail_read(sensor_path: core_vrd_path, result: core) {
+    RailReadRefused { sensor_path: p, reason: r } => RailPowerRefused { host: host, sensor_path: p, reason: r }
+    RailReadWatts { watts: c } =>
+      match rail_read(sensor_path: soc_vrd_path, result: soc) {
+        RailReadRefused { sensor_path: p, reason: r } => RailPowerRefused { host: host, sensor_path: p, reason: r }
+        RailReadWatts { watts: s } =>
+          match rail_read(sensor_path: dimm_vr1_path, result: dimm_vr1) {
+            RailReadRefused { sensor_path: p, reason: r } => RailPowerRefused { host: host, sensor_path: p, reason: r }
+            RailReadWatts { watts: d1 } =>
+              match rail_read(sensor_path: dimm_vr2_path, result: dimm_vr2) {
+                RailReadRefused { sensor_path: p, reason: r } => RailPowerRefused { host: host, sensor_path: p, reason: r }
+                RailReadWatts { watts: d2 } =>
+                  RailPowerObserved { host: host, core_vrd: watt(count: c), soc_vrd: watt(count: s), dimm_vrs: watt(count: d1 + d2) }
+              }
+          }
+      }
+  }
+}
+
+fn rail_power_session(host: FanHost, session: PasswordSshSession) -> HostRailPowerObservation {
+  rail_power_from(
+    host: host.host.identity,
+    core: openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: core_vrd_path),
+    soc: openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: soc_vrd_path),
+    dimm_vr1: openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: dimm_vr1_path),
+    dimm_vr2: openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: dimm_vr2_path),
+  )
+}
+
+fn rail_power_observe(host: FanHost) -> HostRailPowerObservation {
+  match fan_session(host: host) {
+    FanSessionRefused { reason: r } => RailPowerRefused { host: host.host.identity, sensor_path: core_vrd_path, reason: concat("no BMC session: ", r) }
+    FanSessionOpen { session: session } => rail_power_session(host: host, session: session)
+  }
+}
+
+// One observation per ALTRAD8UD host the fan program drives. Read-only: four D-Bus property reads per BMC.
+fn altrad8ud_rail_power_observations() -> List<HostRailPowerObservation> {
+  altrad8ud_fan_hosts |> map(h => rail_power_observe(host: h))
+}
+
+fn watt_text(w: Watt) -> String {
+  concat(nat_to_decimal_string(value: watt_count(w: w)), " W")
+}
+
+fn observation_line(o: HostRailPowerObservation) -> String {
+  match o {
+    RailPowerObserved { host: h, core_vrd: c, soc_vrd: s, dimm_vrs: d } =>
+      join([h as String, ": PWR_Core_VRD ", watt_text(w: c), ", PWR_SOC_VRD ", watt_text(w: s), ", PWR_DIMM_VR1 + PWR_DIMM_VR2 ", watt_text(w: d)], "")
+    RailPowerRefused { host: h, sensor_path: path, reason: r } => join([h as String, ": refused at ", path as String, ": ", r], "")
+  }
+}
+
+fn observation_refused(o: HostRailPowerObservation) -> Bool {
+  match o {
+    RailPowerObserved { host: _, core_vrd: _, soc_vrd: _, dimm_vrs: _ } => false
+    RailPowerRefused { host: _, sensor_path: _, reason: _ } => true
+  }
+}
+
+fn altrad8ud_rail_power_observe(report: String) -> ProcessExit {
+  let observations = altrad8ud_rail_power_observations()
+  let lines = observations |> map(o => observation_line(o: o))
+  let w = Filesystem.Write(path: report, content: concat(join(lines, "\n"), "\n"))
+  let refused = observations |> filter(o => observation_refused(o: o)) |> map(o => observation_line(o: o))
+  if !w.success {
+    exit_failure(reason: concat("writing the rail-power report failed: ", w.error))
+  } else if count(refused) == 0 {
+    ExitSuccess
+  } else {
+    exit_failure(reason: join(refused, "\n"))
+  }
+}

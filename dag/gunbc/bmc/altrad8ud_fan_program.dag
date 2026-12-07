@@ -2,7 +2,7 @@ module gunbc.bmc.altrad8ud_fan_program
 
 import std.algebra { trim }
 import std.content_hash { sha256_hex_of_text }
-import std.measure { Celsius, Percent, celsius, celsius_count, percent, percent_count }
+import std.measure { Celsius, CelsiusDelta, Percent, celsius, celsius_count, celsius_delta, celsius_delta_count, percent, percent_count }
 import std.optional { Absent, Present }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import std.types { Bool, Int, List, NonEmptyStr, Secret, String }
@@ -61,6 +61,7 @@ import gunbc.fleet.fleet_fan_tier_policy { FanGroupDuties, host_fan_group_duties
 import gunbc.fleet.fleet_cpu_heat_rejection { ProcessorKnown, ProcessorUnread, fleet_cpu_cooling_subjects }
 import product.host_identity { host_identity_eq }
 import extdeps.cpu.ampere { ampere_altra_thermal_limits_for_catalog }
+import extdeps.network.intel_x550 { intel_x550_thermal_limits }
 import gunbc.host.host_cli_dependency {
   first_absent_password_session_host_cli_dependency,
   host_dependency_absent_wire,
@@ -86,8 +87,8 @@ import gunbc.host.host_layout { bmc_known_hosts_path }
 // cap were supposed to keep the processor and the memory below these temperatures, so reaching one means a link
 // in that chain was wrong and the chain is re-derived before the backstop is trusted again. The likeliest wrong
 // link is named in advance: the policy selects the clock cap on the EXPECTED power law (operator 2026-12-06), so
-// a SoC backstop firing is first the calibration signal that the expected law ran low on that host. Two triggers, each
-// taking every group to full:
+// a SoC backstop firing is first the calibration signal that the expected law ran low on that host. Three triggers,
+// each taking every group to full:
 //   - TEMP_SOC at the processor's own thermal-throttle temperature (TM1), read from its catalog row's limits
 //     (extdeps.cpu.ampere ampere_altra_thermal_limits_for_catalog: 105 C on the M128-30). The SoC throttles itself
 //     there, so the fans join the throttle rather than pre-empt it. butch's Q80-30 has no cited limits, so its
@@ -96,6 +97,8 @@ import gunbc.host.host_layout { bmc_known_hosts_path }
 //     with DIMMs at 82-95 C on 2026-11-15). The chassis fans, not the CPU fan, cool the DIMMs, which is why the
 //     backstop ramps the chassis group too: each group's passthrough is clamped between its fixed duty and full,
 //     and the zone's demand sits at the lower of the two duties until a trigger lifts it.
+//   - TEMP_X550, the board's 10GbE controller, below Intel's limit by a stated margin (operator 2026-12-07; see
+//     X550 BACKSTOP below). The X550 has no fan of its own: the chassis air is its only cooling.
 // A host whose policy is unresolved (a group with no ceiling: butch's chassis fans are unread) has no program;
 // check reports it, and apply refuses rather than writing a default.
 //
@@ -153,6 +156,29 @@ fn soc_backstop_temperature(backstop: SocBackstop) -> Celsius {
     SocBackstopAtThrottle { at } => at
     SocBackstopOperatorThreshold { at, read_obligation: _ } => at
   }
+}
+
+// THE X550 BACKSTOP (operator 2026-12-07: "backstop also watches the X550 NIC temperature"). srv3 lost its 10G
+// link in the 2026-11-15 overheat episode, and on 2026-12-07 TEMP_X550 read 80 C on srv3, 72 C on srv4 and 71 C on
+// srv1 with every group at its fixed duty. The limit is the lower of Intel's two design limits for the part
+// (extdeps.network.intel_x550: the 103 C case maximum of Table 14-2 and the 105 C junction maximum), and the
+// trigger sits below it by two stated amounts:
+//   - the sensor's own accuracy, 3 C, which Intel asks to be taken as a guard band over its indication;
+//   - a placement margin of 15 C, a POLICY figure. What TEMP_X550 measures on this board is not read: it may be the
+//     part's on-die sensor read over the management interface, or a thermistor beside the part, which reads cooler
+//     than the case by an amount nobody has measured. The margin covers that offset and the chassis fans' climb from
+//     their fixed duty to full, and it is the figure to move once the sensor's source is read.
+// 103 - 3 - 15 = 85 C. A lower trigger is the operator's call: 80 C would fire on srv3 as it reads today. The sensor
+// is one the board publishes on both firmware images the fleet runs (gunbc.fleet.fleet_health
+// altrad8ud_temperature_sensors), so naming it cannot hold the zone in failsafe.
+data x550_sensor_name: String = "TEMP_X550"
+
+data x550_backstop_placement_margin: CelsiusDelta = celsius_delta(count: 15)
+
+fn x550_backstop_temperature() -> Celsius {
+  let limits = intel_x550_thermal_limits
+  let limit = if celsius_count(limits.case_maximum) < celsius_count(limits.junction_maximum) { limits.case_maximum } else { limits.junction_maximum }
+  celsius(count: celsius_count(limit) - celsius_delta_count(delta: limits.sensor_accuracy) - celsius_delta_count(delta: x550_backstop_placement_margin))
 }
 
 // ONE ROW PER BOARD. The BMC address comes from the host's baseboard row and dimms names the populated DIMM slots;
@@ -280,7 +306,7 @@ fn emergency_stepwise_json(name: String, inputs: List<String>, full_at: Celsius,
 // THE GENERATED config-asrr.json for one host: the bytes `apply` writes and `check` hashes. The zone rests at the
 // lower of the two group duties (its minThermalOutput and failsafe), and each group's passthrough lifts that to the
 // group's own fixed duty; a backstop raises the demand to full and both groups follow.
-fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost, duties: FanGroupDuties, soc_full_at: Celsius) -> String {
+fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost, duties: FanGroupDuties, soc_full_at: Celsius, x550_full_at: Celsius) -> String {
   let resting = if percent_count(duties.cpu) < percent_count(duties.chassis) { duties.cpu } else { duties.chassis }
   let dimm_names = host.dimms |> map(d => dimm_sensor_name(slot: d))
   let cpu_controllers = if count(duties.cpu_headers) == 0 {
@@ -295,6 +321,7 @@ fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost, duties: FanGro
     fan_sensor_json(header: 4),
     fan_sensor_json(header: 5),
     temp_sensor_json(name: "TEMP_SOC"),
+    temp_sensor_json(name: x550_sensor_name),
   ]
   let doc = json_object(members: [
     json_kv(key: "sensors", value: json_array(elements: concat(fans, dimm_names |> map(n => temp_sensor_json(name: n))))),
@@ -309,6 +336,7 @@ fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost, duties: FanGro
           passthrough_controller_json(name: "CHASSIS", inputs: duties.chassis_headers, program: program, minimum: duties.chassis, maximum: program.full_duty),
           emergency_stepwise_json(name: "TEMP_SOC", inputs: ["TEMP_SOC"], full_at: soc_full_at, resting: resting, program: program),
           emergency_stepwise_json(name: "TEMP_DIMM", inputs: dimm_names, full_at: program.dimm_full_at, resting: resting, program: program),
+          emergency_stepwise_json(name: x550_sensor_name, inputs: [x550_sensor_name], full_at: x550_full_at, resting: resting, program: program),
         ]))),
       ]),
     ])),
@@ -325,6 +353,7 @@ fn fan_host_program(host: FanHost) -> String? {
       host: host,
       duties: duties,
       soc_full_at: soc_backstop_temperature(backstop: soc_backstop_for(host: host)),
+      x550_full_at: x550_backstop_temperature(),
     ) }
   }
 }
