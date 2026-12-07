@@ -608,6 +608,7 @@ import gunbc.roadmap.roadmap_attempt_continuation {
   continuation_plan,
   BranchStanding, BranchLive, BranchGone, BranchUnknown,
   OperatorWorkerGone, OperatorNotConfirmed,
+  worker_run_gone, session_recovery_holds_the_session,
 }
 import gunbc.systemd_unit_invocation_liveness { DurableHoldHolderLiveness, HolderLivenessUnobservable }
 import gunbc.harness.harness_session_recovery { SessionRecovery, SessionRecoveryNone, SessionRecoveryUnreadable, session_recovery_of_stream }
@@ -625,7 +626,7 @@ import std.content_hash {
 import gunbc.roadmap.roadmap_belt_obligation {
   BeltAttemptObligationKind, CaptureObligation, VerifyObligation, ReviewObligation, AuditObligation, PublishObligation,
   belt_attempt_obligation_order, belt_attempt_obligation_outstanding, belt_attempt_obligation_kind_key, belt_attempt_outstanding,
-  belt_capture_obligation_standing,
+  belt_capture_obligation_standing, belt_provider_terminal, belt_segment_unsettled,
   BeltInstanceObligationKind, belt_instance_obligation_kinds, belt_record_moved_obligation_kinds, belt_instance_obligation_kind_key, LaunchObligation,
   BeltOperatorAction, belt_operator_follow_up_kinds,
   belt_instance_obligation_unit_name, belt_discovery_attempt_bound, 
@@ -3092,6 +3093,34 @@ fn belt_continuation_decision_for_instance(instance: HostDashboardInstance, node
   }
 }
 
+// THE WORKER-TERMINAL FACT the continuation's run-gone predicate reads: the pure provider/evidence reading PLUS the
+// seat-ledger reboot reconciliation. The second term is true only for a unit-backed attempt whose unit the seat
+// ledger can positively place as ended (manager reports no such unit + boot began after the hold was acquired); a
+// vendor pane attempt and any indeterminate reading keep it false, so a worker that might be live is always joined.
+// One reader, consumed by the continuation observation and by belt_capture_run_gone_session_ended.
+fn belt_prior_worker_terminal_reading(instance: HostDashboardInstance, progress: WorkflowAttemptProgress) -> Bool {
+  belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process)
+    || belt_prior_worker_unit_ended_by_seat_ledger(instance: instance, node_id: progress.node_id, attempt_key: progress.attempt_key)
+}
+
+// THE RUN-GONE HALF OF THE ONE "WORKER ENDED" READING capture is owed on
+// (gunbc.roadmap.roadmap_belt_obligation belt_worker_ended): the worker's run is known gone by the continuation's
+// own predicate (gunbc.roadmap.roadmap_attempt_continuation worker_run_gone, over the same three readers the
+// continuation observation carries) AND no recovery record holds its session open
+// (session_recovery_holds_the_session). It is read only where it can decide: a terminal provider already owes the
+// capture, and a settled submission segment owes none, so neither pays the slot-set, liveness and recovery reads.
+fn belt_capture_run_gone_session_ended(instance: HostDashboardInstance, progress: WorkflowAttemptProgress) -> Bool {
+  if belt_provider_terminal(provider: progress.provider) || !belt_segment_unsettled(segments: progress.segments, kind: SubmissionWorkflowSegment) {
+    false
+  } else {
+    worker_run_gone(
+      worker_terminal: belt_prior_worker_terminal_reading(instance: instance, progress: progress),
+      host_liveness: belt_prior_worker_run_host_liveness(instance: instance, node_id: progress.node_id, attempt_key: progress.attempt_key),
+      operator: belt_operator_worker_gone(),
+    ) && !session_recovery_holds_the_session(recovery: belt_prior_attempt_recovery(instance: instance, node_id: progress.node_id as RoadmapNodeId, attempt_key: progress.attempt_key))
+  }
+}
+
 // THE DECISION OVER ONE ATTEMPT'S OWN FACTS, built from one progress row.
 fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node_id: RoadmapNodeId, progress: WorkflowAttemptProgress) -> ContinuationPlan {
   // THE WORKTREE STANDING IS READ FIRST, AS IS -- nothing is inferred from what the caller wants next (DESIGN §5).
@@ -3126,7 +3155,7 @@ fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node
       // is true only for a unit-backed attempt whose unit the seat ledger can positively place as ended
       // (manager reports no such unit + boot began after the hold was acquired); a vendor pane attempt
       // and any indeterminate reading keep it false, so a worker that might be live is always joined.
-      worker_terminal: belt_attempt_worker_terminal(provider: progress.provider, evidence: progress.process) || belt_prior_worker_unit_ended_by_seat_ledger(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key),
+      worker_terminal: belt_prior_worker_terminal_reading(instance: instance, progress: progress),
       // GAP2: the host's OWN verdict on the prior worker's run this boot, from the single boot-after-hold
       // authority. It lets the decision positively establish a worker that DIED IN A HOST REBOOT as gone even
       // when belt_prior_worker_unit_ended_by_seat_ledger cannot (that reader refuses to judge an old-build
@@ -3144,7 +3173,7 @@ fn belt_continuation_decision_for_progress(instance: HostDashboardInstance, node
       worker_slot_ordinals: slots,
       // WHETHER CAPTURE IS OWED, relayed from the obligation pass's own authority over the same progress row it
       // runs capture on, so CONTINUE never waits on a capture that pass will not run (a never-started worker).
-      capture_obligation: belt_capture_obligation_standing(provider: progress.provider, segments: progress.segments, worker_never_started: belt_prior_worker_never_started(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key, slots: slots)),
+      capture_obligation: belt_capture_obligation_standing(provider: progress.provider, run_gone_session_ended: belt_capture_run_gone_session_ended(instance: instance, progress: progress), segments: progress.segments, worker_never_started: belt_prior_worker_never_started(instance: instance, node_id: node_id as String, attempt_key: progress.attempt_key, slots: slots)),
       standing: standing,
       // THE LEDGER SEGMENTS survive a reap (they live in the ledger, not the tree), so they are read on every path
       // -- genuinely independent of the standing, which is why they stay flat.
@@ -9197,7 +9226,7 @@ attempt_key: progress.attempt_key,
                 ], ""),
               }
             CaptureRosterObserved { captures } =>
-              match belt_commit_decision(provider: progress.provider, node_id: node_id, attempt_key: progress.attempt_key, entries_nul: stdout, submission: observation, captures: captures) {
+              match belt_commit_decision(provider: progress.provider, run_gone_session_ended: belt_capture_run_gone_session_ended(instance: instance, progress: progress), node_id: node_id, attempt_key: progress.attempt_key, entries_nul: stdout, submission: observation, captures: captures) {
                 CommitNotNeeded { reason } => CommitSkipped { node_id: node_id, reason: reason as String }
                 CheckpointCommitNeeded { message, note } =>
                   match belt_commit_staged(instance: instance, worktree: worktree, message: message) {
@@ -16438,6 +16467,17 @@ fn belt_verify_retry_wakes(instance: HostDashboardInstance, progress: WorkflowAt
   }
 }
 
+// The run-gone half is read only for the capture obligation, the one kind it decides.
+fn belt_capture_run_gone_for_kind(instance: HostDashboardInstance, progress: WorkflowAttemptProgress, kind: BeltAttemptObligationKind) -> Bool {
+  match kind {
+    CaptureObligation => belt_capture_run_gone_session_ended(instance: instance, progress: progress)
+    VerifyObligation => false
+    ReviewObligation => false
+    AuditObligation => false
+    PublishObligation => false
+  }
+}
+
 fn belt_attempt_obligations_run(instance: HostDashboardInstance, admitted: AdmittedAttemptStep, node_id: String, attempt_key: String) -> BeltAttemptObligationRun {
   // The acceptance history depends only on the store: load it ONCE for this pass and hand the
   // loaded value to the terminality read (review 90991; gunbc.design_argument::minimize_redundancy shared-value rule).
@@ -16450,7 +16490,7 @@ fn belt_attempt_obligations_run(instance: HostDashboardInstance, admitted: Admit
   let folded = fold(belt_attempt_obligation_order, init: BeltAttemptObligationsFold { read: belt_attempt_progress_read(instance: instance, node_id: node_id, attempt_key: attempt_key), steps: [] }, f: fn(acc, kind) {
     match acc.read {
       BeltAttemptProgressFound { progress } =>
-        if belt_attempt_obligation_outstanding(kind: kind, provider: progress.provider, segments: progress.segments)
+        if belt_attempt_obligation_outstanding(kind: kind, provider: progress.provider, run_gone_session_ended: belt_capture_run_gone_for_kind(instance: instance, progress: progress, kind: kind), segments: progress.segments)
           || belt_verify_retry_wakes(instance: instance, progress: progress, kind: kind) {
           let step = belt_attempt_obligation_step(instance: instance, admitted: admitted, progress: progress, kind: kind)
           BeltAttemptObligationsFold { read: belt_attempt_progress_read(instance: instance, node_id: node_id, attempt_key: attempt_key), steps: concat(acc.steps, [step]) }
@@ -16763,7 +16803,7 @@ type BeltDiscovery
 // attempt whose terminality is UNREADABLE is not owed either — what cannot be proven owed is not
 // enqueued (the next discovery retries it). The caller supplies the fact; this stays a pure filter.
 fn belt_discovery_owed(instance: HostDashboardInstance, attempts: List<WorkflowAttemptProgress>, node_terminal_of: fn(WorkflowAttemptProgress) -> Bool) -> List<WorkflowAttemptProgress> {
-  attempts |> filter(p => !node_terminal_of(p) && (count(belt_attempt_outstanding(provider: p.provider, segments: p.segments)) > 0
+  attempts |> filter(p => !node_terminal_of(p) && (count(belt_attempt_outstanding(provider: p.provider, run_gone_session_ended: belt_capture_run_gone_session_ended(instance: instance, progress: p), segments: p.segments)) > 0
     || refused_retry_wakes(standing: belt_verify_retry_standing(instance: instance, progress: p))))
 }
 
@@ -17976,7 +18016,7 @@ fn belt_operator_step_run_admitted(instance: HostDashboardInstance, admitted: Ad
         BeltAttemptProgressRefused { reason } => OperatorStepRefused { reason: join(["the attempt's evidence could not be observed: ", reason], "") }
         BeltAttemptProgressFound { progress } =>
           // The normal outstanding test, WITHOUT belt_verify_retry_wakes: a hand step never retries.
-          if !belt_attempt_obligation_outstanding(kind: kind, provider: progress.provider, segments: progress.segments) {
+          if !belt_attempt_obligation_outstanding(kind: kind, provider: progress.provider, run_gone_session_ended: belt_capture_run_gone_for_kind(instance: instance, progress: progress, kind: kind), segments: progress.segments) {
             OperatorStepRefused { reason: join(["the ", belt_attempt_obligation_kind_key(kind: kind), " step is not outstanding for this attempt; nothing was run"], "") }
           } else {
             match belt_operator_step_precondition(instance: instance, kind: kind, node_id: node_id, attempt_key: attempt_key, head: expected_head) {

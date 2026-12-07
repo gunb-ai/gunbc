@@ -162,9 +162,7 @@ fn belt_segment_complete(segments: List<WorkflowSegment>, kind: WorkflowSegmentK
   }
 }
 
-// THE WORKER HAS ENDED when the provider's own evidence says so -- the same three arms
-// gunbc.roadmap.roadmap_belt_commit belt_commit_decision treats as terminal, so capture is outstanding
-// exactly when the capture core would act.
+// THE PROVIDER HAS ENDED when its own evidence says so (completed, failed, budget spent).
 fn belt_provider_terminal(provider: ProviderExecutionState) -> Bool {
   match provider {
     ProviderCompleted { activity: _ } => true
@@ -187,13 +185,27 @@ fn belt_provider_terminal(provider: ProviderExecutionState) -> Bool {
 // seam BEFORE these pure functions are called (the seam refuses on unreadable — fail closed). These
 // functions are a pure function of provider state and segments; a parameter here would be a second
 // door to the same fact, and doors drift (gunbc.design_argument::single_authority). A terminal lineage never reaches them.
-fn belt_attempt_outstanding(provider: ProviderExecutionState, segments: List<WorkflowSegment>) -> List<BeltAttemptObligationKind> {
-  belt_attempt_obligation_order |> filter(kind => belt_attempt_obligation_outstanding(kind: kind, provider: provider, segments: segments))
+fn belt_attempt_outstanding(provider: ProviderExecutionState, run_gone_session_ended: Bool, segments: List<WorkflowSegment>) -> List<BeltAttemptObligationKind> {
+  belt_attempt_obligation_order |> filter(kind => belt_attempt_obligation_outstanding(kind: kind, provider: provider, run_gone_session_ended: run_gone_session_ended, segments: segments))
 }
 
-fn belt_attempt_obligation_outstanding(kind: BeltAttemptObligationKind, provider: ProviderExecutionState, segments: List<WorkflowSegment>) -> Bool {
+// THE WORKER HAS ENDED, FOR CAPTURE: the provider reads terminal, OR its run is known gone with no recovery record
+// holding the session open. The second half is the belt's reading of the continuation's own predicates
+// (gunbc.roadmap.roadmap_attempt_continuation worker_run_gone and session_recovery_holds_the_session, read by
+// gunbc.roadmap.roadmap_belt_actuate belt_capture_run_gone_session_ended), supplied as a Bool so this module stays
+// free of the dispatch closure. It is the ONE "worker ended" reading the obligation pass, the commit decision
+// (gunbc.roadmap.roadmap_belt_commit belt_commit_decision) and, through belt_capture_obligation_standing, the
+// continuation all read. Before it, capture waited on the provider alone while CONTINUE refused CaptureOwed for a
+// run that was gone without a terminal provider event (a worker killed mid-turn): the refusal waited on a capture
+// this pass never owed. Interim, belt-owned, by operator ruling 2026-12-07 ("I would do the belt for now"),
+// pending the stateless redesign that removes the belt.
+fn belt_worker_ended(provider: ProviderExecutionState, run_gone_session_ended: Bool) -> Bool {
+  belt_provider_terminal(provider: provider) || run_gone_session_ended
+}
+
+fn belt_attempt_obligation_outstanding(kind: BeltAttemptObligationKind, provider: ProviderExecutionState, run_gone_session_ended: Bool, segments: List<WorkflowSegment>) -> Bool {
   match kind {
-    CaptureObligation => belt_provider_terminal(provider: provider) && belt_segment_unsettled(segments: segments, kind: SubmissionWorkflowSegment)
+    CaptureObligation => belt_worker_ended(provider: provider, run_gone_session_ended: run_gone_session_ended) && belt_segment_unsettled(segments: segments, kind: SubmissionWorkflowSegment)
     VerifyObligation => belt_segment_complete(segments: segments, kind: SubmissionWorkflowSegment) && belt_segment_unsettled(segments: segments, kind: VerificationWorkflowSegment)
     ReviewObligation => belt_segment_complete(segments: segments, kind: VerificationWorkflowSegment) && belt_segment_unsettled(segments: segments, kind: ReviewWorkflowSegment)
     AuditObligation => belt_segment_complete(segments: segments, kind: VerificationWorkflowSegment) && belt_segment_unsettled(segments: segments, kind: GoalAuditWorkflowSegment)
@@ -222,11 +234,13 @@ type CaptureObligationStanding
 // holds a slot for never started (gunbc.roadmap.roadmap_belt_actuate belt_prior_worker_never_started). It is
 // a Bool here so this module stays free of the dispatch closure; the belt is its only producer. A provider
 // that reached terminal ran, whatever the placement says, so it never reads NothingRan.
-fn belt_capture_obligation_standing(provider: ProviderExecutionState, segments: List<WorkflowSegment>, worker_never_started: Bool) -> CaptureObligationStanding {
-  if belt_attempt_obligation_outstanding(kind: CaptureObligation, provider: provider, segments: segments) {
-    CaptureObligationOutstanding
-  } else if worker_never_started && !belt_provider_terminal(provider: provider) {
+// NothingRan is read FIRST: a worker that positively never started also reads as a gone run, and it has nothing a
+// capture could hold, so it is never reported as owing one.
+fn belt_capture_obligation_standing(provider: ProviderExecutionState, run_gone_session_ended: Bool, segments: List<WorkflowSegment>, worker_never_started: Bool) -> CaptureObligationStanding {
+  if worker_never_started && !belt_provider_terminal(provider: provider) {
     CaptureObligationNothingRan
+  } else if belt_attempt_obligation_outstanding(kind: CaptureObligation, provider: provider, run_gone_session_ended: run_gone_session_ended, segments: segments) {
+    CaptureObligationOutstanding
   } else {
     CaptureObligationNotOutstanding
   }

@@ -82,7 +82,7 @@ fn standing_route_read(text: String, exit_code: Int) -> StandingRouteReading {
   let stream = belt_attempt_provider_stream(instance: inst, node_id: standing_node as RoadmapNodeId, attempt_key: standing_key)
   let continuation = belt_prior_attempt_recovery(instance: inst, node_id: standing_node as RoadmapNodeId, attempt_key: standing_key)
   let progress = workflow_attempt_progress(evidence: standing_evidence(stream: stream, exit_code: exit_code))
-  let outstanding = keys(kinds: belt_attempt_outstanding(provider: progress.provider, segments: progress.segments))
+  let outstanding = keys(kinds: belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments))
   let projected = provider_event_projection_events(observation: stream.events)
   let removed = shell.Remove.RecursiveForce(path: root).success
   StandingRouteReading {
@@ -173,6 +173,7 @@ fn never_started_route_read() -> NeverStartedRouteReading {
   let progress = workflow_attempt_progress(evidence: standing_evidence_with_process(stream: stream, process: WorkerProcessAbsent))
   let capture = belt_capture_obligation_standing(
     provider: progress.provider,
+    run_gone_session_ended: false,
     segments: progress.segments,
     worker_never_started: belt_worker_never_started_over(ordinals: SessionWorkerOrdinals { ordinals: [0] }, start_of: o => AttemptUnitNeverStarted),
   )
@@ -197,7 +198,7 @@ fn never_started_route_read() -> NeverStartedRouteReading {
     setup: made_worker && made_repo && wrote && removed && provider_event_projection_readable(observation: stream.events),
     continuation: continuation,
     progress: progress,
-    outstanding: keys(kinds: belt_attempt_outstanding(provider: progress.provider, segments: progress.segments)),
+    outstanding: keys(kinds: belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments)),
     capture: capture,
     plan: plan,
   }

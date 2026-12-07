@@ -316,14 +316,22 @@ type RefuseCause
 // the operator disposition. Anything else -- HolderObservedLive, HolderLivenessUnobservable, OperatorNotConfirmed --
 // is NOT gone, and the live worker is JOINED (fail-closed).
 fn prior_worker_run_gone(prior: PriorExecutionObservation) -> Bool {
-  prior.worker_terminal || is_prior_run_host_proven_dead(prior) || is_operator_worker_confirmed_gone(prior)
+  worker_run_gone(worker_terminal: prior.worker_terminal, host_liveness: prior.prior_run_host_liveness, operator: prior.operator_worker_gone)
+}
+
+// THE ONE "IS THE WORKER'S RUN KNOWN GONE" PREDICATE, over the three facts it is decided from. The decision above
+// reads it through the observation; the belt's obligation pass reads it through
+// gunbc.roadmap.roadmap_belt_actuate belt_capture_run_gone_session_ended over the SAME three readers, so the pass
+// that runs capture and the decision that waits on it cannot disagree about whether a worker ended.
+fn worker_run_gone(worker_terminal: Bool, host_liveness: DurableHoldHolderLiveness, operator: OperatorWorkerGone) -> Bool {
+  worker_terminal || is_run_host_proven_dead(liveness: host_liveness) || is_operator_confirmed_gone(operator: operator)
 }
 
 // The host's OWN positive verdict: the single boot-after-hold authority reported this attempt's worker unit absent
 // on a boot that began after the seat-ledger hold was acquired. This is the one arm that proves a worker that died
 // in a host reboot is gone even when the seat-ledger unit-ended reader cannot (an old-build record).
-fn is_prior_run_host_proven_dead(prior: PriorExecutionObservation) -> Bool {
-  match prior.prior_run_host_liveness {
+fn is_run_host_proven_dead(liveness: DurableHoldHolderLiveness) -> Bool {
+  match liveness {
     HolderObservedDead { evidence: _ } => true
     HolderObservedLive { evidence: _ } => false
     HolderLivenessUnobservable { cause: _ } => false
@@ -332,10 +340,25 @@ fn is_prior_run_host_proven_dead(prior: PriorExecutionObservation) -> Bool {
 
 // The typed HUMAN disposition: a human wrote "the worker is gone" through the operator's human_write_admission
 // route. It NEVER fires on its own -- absent a written fact the observation carries OperatorNotConfirmed.
-fn is_operator_worker_confirmed_gone(prior: PriorExecutionObservation) -> Bool {
-  match prior.operator_worker_gone {
+fn is_operator_confirmed_gone(operator: OperatorWorkerGone) -> Bool {
+  match operator {
     OperatorConfirmedGone { by: _, at: _, note: _ } => true
     OperatorNotConfirmed => false
+  }
+}
+
+// DOES A RECOVERY RECORD HOLD THE SESSION OPEN? A request the front could not serve (turn.request_pending) or an
+// unexplained engine refusal awaiting its resume (turn.recovery_needed) ends the worker's PROCESS on a
+// non-terminal notice: the session has not ended, so nothing is owed to capture. Any other reading -- no record,
+// or one that cannot be read -- holds nothing open. One predicate, read by the decision below and by the belt's
+// capture obligation (belt_capture_run_gone_session_ended), so "the session stands" has one answer.
+fn session_recovery_holds_the_session(recovery: SessionRecovery) -> Bool {
+  match recovery {
+    SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: _, wakes_made: _, last_delivery_at: _, resumable: _, interrupted_calls: _, resume_round: _ } => true
+    SessionRecoveryPending { causes: _, resumes_made: _, wakes_made: _, interrupted_calls: _, resume_round: _ } => true
+    SessionRecoveryNone => false
+    SessionRecoveryMalformed { mismatch: _ } => false
+    SessionRecoveryUnreadable { detail: _ } => false
   }
 }
 
@@ -429,7 +452,8 @@ fn continuation_plan(obs: PriorExecutionObservation?) -> ContinuationPlan {
           //
           // BUT A SESSION THAT STANDS HAS NOT ENDED, SO NOTHING IS OWED TO CAPTURE. Whether capture is owed
           // has one authority, gunbc.roadmap.roadmap_belt_obligation belt_attempt_obligation_outstanding:
-          // CaptureObligation is outstanding only once the PROVIDER reads terminal. A session whose recovery
+          // CaptureObligation is outstanding once the worker has ENDED (belt_worker_ended: the provider reads
+          // terminal, or the run is known gone with no recovery record holding its session open). A session whose recovery
           // record stands -- a request the front could not serve (429/502/503/no response, recorded
           // turn.request_pending) or an unexplained engine refusal awaiting its resume (turn.recovery_needed)
           // -- ends on a non-terminal notice (roadmap_provider_events HarnessSessionRecoveryNotice keeps the
@@ -472,14 +496,10 @@ fn continuation_plan(obs: PriorExecutionObservation?) -> ContinuationPlan {
 // A CAPTURE NOT SETTLED FOR THIS HEAD, OVER A WORKER THAT RAN (or may have): a standing session's recovery
 // record decides; otherwise the capture is owed and CONTINUE waits for it.
 fn continuation_from_unsettled_capture(prior: PriorExecutionObservation, recovery: SessionRecovery, reason: String) -> ContinuationPlan {
-  match recovery {
-    SessionRecoveryRequestPending { cause: _, since: _, re_deliveries: _, wakes_made: _, last_delivery_at: _, resumable: _, interrupted_calls: _, resume_round: _ } =>
-      continuation_from_absent_capture(prior: prior, recovery: recovery)
-    SessionRecoveryPending { causes: _, resumes_made: _, wakes_made: _, interrupted_calls: _, resume_round: _ } =>
-      continuation_from_absent_capture(prior: prior, recovery: recovery)
-    SessionRecoveryNone => continuation_capture_owed(prior: prior, reason: reason)
-    SessionRecoveryMalformed { mismatch: _ } => continuation_capture_owed(prior: prior, reason: reason)
-    SessionRecoveryUnreadable { detail: _ } => continuation_capture_owed(prior: prior, reason: reason)
+  if session_recovery_holds_the_session(recovery: recovery) {
+    continuation_from_absent_capture(prior: prior, recovery: recovery)
+  } else {
+    continuation_capture_owed(prior: prior, reason: reason)
   }
 }
 
