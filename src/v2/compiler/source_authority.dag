@@ -1479,7 +1479,18 @@ fn segment_count(segments: List<String>) -> Int {
 // anything else is refused with its cause, before any path is derived. The namespace a layout elides is a directory that does
 // not exist, so a name made of only that namespace has no file.
 fn module_file(layout: SourceStorageLayout, name: String) -> ModuleFileDerivation {
-  let segments = split(s: name, delimiter: ".")
+  // The carrier decides the home, and here it is measured rather than read off the import list. A bare
+  // `String` binds the kernel host string under uniform kernel precedence (#9813) even beside this file's
+  // `import v2.std.text { String }`, and the whole derivation downstream of this line -- `module_file_relative_path`,
+  // `repository_path_of_module_file` -- composes its segments with the host joins. So the segmentation is the
+  // host-text split. The structural `v2.std.text.string_split` is the wrong carrier for this site: it COMPILES
+  // here (0 blocking, measured), and then answers differently, because its segments reach those joins as
+  // `FreeMonoid` values and the derived path carries their `Cons` structure instead of text -- measured at this
+  // head as the flip of gunbc_instruments_known_red_derivation_witness::the_derived_paths_follow_the_storage_policy.
+  // The bare `split` head has no bindable `.dag` home: no declaration, no primitive identity, no projection row,
+  // and the only seed code under the name is the interpreter's method arm (`method_call.split`), a different call
+  // shape -- so the call names its declaration by full path and adds no import.
+  let segments = std.host_text.string_split_on(s: name, delimiter: ".")
   if name == "" || module_name_has_non_identifier_segment(segments: segments) {
     ModuleNameUnderivable { name: name, cause: "a module name is a nonempty dotted sequence of identifier segments (letters, digits and underscore, not starting with a digit)" }
   } else {
