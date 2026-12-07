@@ -142,10 +142,12 @@ fn fold_call_head_declaration_path(fold_call: Node) -> Optional<String> {
       match declaration_reference_path_optional(node: head) {
         Present { value: path } => optional_present(value: qualified_name_to_dotted_string(qn: path))
         Absent =>
-          // THE AUTHORED SPINE, admitted only where the head is proven lexically unbound: the pass in
+          // THE AUTHORED SPINE, admitted only where the caller has proven the head is not lexically
+          // owned: THE STAMP IS READ BY THE CALLER, fold_call_realization_optional, through
+          // fold_call_lexically_suppressed -- a stamped call never reaches this arm at all. The pass in
           // v2.compiler.body_lowering_fold (body_lower_stamp_lexically_suppressed) stamps every call
-          // whose head's FIRST segment is a parameter of the enclosing declaration, and a stamped call
-          // answers absent above -- the binder the author spelled keeps its name (P1, Section 13).
+          // whose head's FIRST segment is a parameter of the enclosing declaration (the binder the
+          // author spelled keeps its name, P1 Section 13).
           // Lowering runs before resolve, so a qualified head carries no mark yet; the spine's own
           // segments are the path. The read is still the dotted declaration path, never the leaf: a
           // one-segment spine is a bare head and answers through the symbol route.
@@ -165,14 +167,14 @@ fn fold_call_head_declaration_path(fold_call: Node) -> Optional<String> {
 // A QUALIFIED HEAD THE AUTHOR'S OWN BINDER ALREADY OWNS IS NOT THE ROSTER'S TO CLAIM. Body lowering
 // runs BEFORE resolve, so at mint time no scope exists to read; instead v2.compiler.body_lowering_fold
 // (body_lower_stamp_lexically_suppressed) walks each function declaration's body top-down once,
-// BEFORE its body lowers, and stamps one Authored edge on every call whose head is a multi-segment
-// spine whose FIRST segment is a parameter of that declaration -- the head's reading established
-// before any roster commit, which is what the import-cut ruling's P1 requires: a qualified spelling
-// may select the roster ONLY where nothing lexically binds its head (the by-spelling commit this
-// removes; gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06).
-// The stamp is the lexical half; v2.compiler.resolve qualified_head_is_projection_reading keeps the
-// non-lexical half (a root binding that names a value) and refuses fail-closed what the pre-pass
-// cannot see. A stamped call lowers as an ordinary call and its head resolves by ordinary scope
+// BEFORE its body lowers, and stamps one Authored edge (fold_head_lexically_suppressed) on every call
+// whose head is a multi-segment spine whose FIRST segment is a parameter of that declaration -- the
+// head's reading established before any roster commit, which is what the import-cut ruling's P1
+// requires: a qualified spelling may select the roster ONLY where nothing lexically binds its head
+// (the by-spelling commit this removes; gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06).
+// THE STAMP'S READER is fold_call_realization_optional: it asks fold_call_lexically_suppressed before
+// the qualified arm is consulted, and a stamped call answers the whole question absent -- lowering as
+// an ordinary call, head resolved by ordinary scope
 // lookup -- the binder the author spelled wins (Section 13).
 fn fold_call_lexically_suppressed(fold_call: Node) -> Bool {
   match find_named_child(root: fold_call, name: ^fold_head_lexically_suppressed) {
