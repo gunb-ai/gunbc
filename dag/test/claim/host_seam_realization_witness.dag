@@ -665,9 +665,11 @@ test fn a_stranger_spelling_reaches_no_bridge_on_the_production_selection() -> B
 // `extdeps.languages.rust.emit::rust_host_seam_call_ambiguity_refusal_reason_for_emission` at its top, before
 // the `empty_map` / `empty_set` branches, and `v1.compiler.emit_rust::rust_host_string_contains_bridge_applies`
 // is a one-line call to `extdeps.languages.rust.emit::rust_host_string_op_override_applies`. What these two
-// controls can establish, and what they cannot, is stated in the pull request: they exercise the enforcement
-// the dispatch asks, not the wiring of the call to it, which the emitted-route controls and the mutation
-// receipt in the body cover.
+// controls can establish, and what they cannot: they exercise the ENFORCEMENT FUNCTIONS the production path owns,
+// with the roster supplied, over populations the production roster does not carry. That production actually CALLS
+// them at those two sites -- `emit_typed_call_expr` at its top and `rust_host_string_contains_bridge_applies` as a
+// one-line delegation -- is established by INSPECTION of those two call sites, quoted in the pull request; no
+// control here can see the call itself, and none is offered as if it did.
 // ============================================================================================
 
 // THE EARLY COLLECTION DISPATCH IS THE THING THAT OWES THE ROSTER QUESTION. `empty_map` and `empty_set` are
@@ -716,19 +718,40 @@ fn string_contains_seam_row() -> PrimitiveProjection {
   seam_row_for(primitive_name: "string_contains", declaration: mixed_fidelity_declaration())
 }
 
+// THE DISCRIMINATING PAIR FOR THE OVERRIDE. The first cut of the two negative controls above passed the mixed
+// `list_push`/`chars` pair, which does NOT project onto `string_contains` at all: a first-wins read of that
+// population answers `list_push` or `chars`, neither of which is the override's primitive, so the OLD defective
+// predicate returned false there too and both controls held under the very bug they were written to catch. These
+// two populations carry, for the SAME declaration, the `string_contains` seam row AND a competing modeled row, so
+// a first-wins read answers `string_contains` and FIRES the override while the full-population count refuses it.
+// Only the seam-first order is discriminating -- with the modeled row first the old predicate also answered false,
+// which is why both orders are kept: one proves the repair changed the answer, the other proves the refusal is not
+// an accident of ordering. The sabotage receipt in the pull request names the seam-first order going true.
+fn string_override_modeled_first_rows() -> List<PrimitiveProjection> {
+  [modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration()),
+    string_contains_seam_row()]
+}
+
+fn string_override_seam_first_rows() -> List<PrimitiveProjection> {
+  [string_contains_seam_row(),
+    modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration())]
+}
+
 // THE STRING-OP OVERRIDE CANNOT FIRE FOR AN AMBIGUOUS DECLARATION. `emit_fn_def` renders `string_contains` from
 // this override and RETURNS, before its own definition-side arm is reached, so while the predicate read the
 // first projection row a declaration carrying a second row of any fidelity still emitted the bridge, in either
-// order. It now asks the shared selection over the whole matching population: the pair refuses in both orders.
-// The runtime-refusal policy of the definition is untouched -- what changed is only that an ambiguous
-// declaration emits no realization here.
+// order. It now asks the shared selection over the whole matching population: the pair refuses in both orders, on
+// the DISCRIMINATING populations defined above -- rows that actually project onto `string_contains`, so the
+// first-wins predicate is asked the question it gets wrong rather than one it happens to answer correctly.
+// The runtime-refusal policy of the definition is untouched: what changed is only that an ambiguous declaration
+// emits no realization here.
 test fn the_string_op_override_refuses_an_ambiguous_declaration_in_either_order() -> Bool {
   let modeled_first = rust_host_string_op_override_applies_with_rows(
     declaration: mixed_fidelity_declaration(),
-    projection_rows: modeled_first_mixed_rows())
+    projection_rows: string_override_modeled_first_rows())
   let seam_first = rust_host_string_op_override_applies_with_rows(
     declaration: mixed_fidelity_declaration(),
-    projection_rows: seam_first_mixed_rows())
+    projection_rows: string_override_seam_first_rows())
   modeled_first == false && seam_first == false
 }
 
@@ -757,8 +780,9 @@ test fn the_string_op_override_fires_only_for_the_single_seam_row() -> Bool {
 // worth having: because the population is the roster's, a seam row that arrives WITHOUT its inventory row cannot
 // quietly remove itself from the check. That is the shape a rebase takes when another PR lands a host-text seam
 // first and its inventory row is lost in the resolution -- the case in which a deleted hand list would otherwise
-// let the primitive fall through to a refusal while nothing at generation said so. Population today: 13
-// declarations, 10 in `std.host_text` and 3 in `std.bytes`, every one realized; the non-empty guard is what
+// let the primitive fall through to a refusal while nothing at generation said so. Population today: 14
+// declarations, 11 in `std.host_text` and 3 in `std.bytes` -- `concat_separated` among them, carried through the
+// merge with #17548 -- every one realized; the non-empty guard is what
 // stops an accidental empty selection from passing vacuously. If a future member is deliberately unbridged -- one
 // of the 18 the roadmap node host-seams-realized-or-refused-at-emission owns -- that PR must say why here as
 // well as there, because a family member without a bridge is a defect in this family's standing.
