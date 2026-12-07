@@ -2743,6 +2743,111 @@ fn row_from_fold(fold: v2.std.diagnostic.Outcome<List<v2.lens.module_graph.Modul
   }
 }
 
+
+type ConsumersOnlyPopulation {
+  importers: List<v2.lens.module_graph.ModuleDeclarationFact>,
+  items: List<v2.lens.module_graph.LocatedModuleRoot>
+}
+
+fn r2_provider_path() -> String {
+  "dag/test/fixture/reference_derived_graph/provider.dag"
+}
+
+// The located population WITH THE PROVIDER DROPPED: the same production doors as r2_population, filtered
+// after locating. The consumers still reference the provider's symbols, and nothing in the population can
+// answer them.
+fn consumers_only_population() -> v2.std.diagnostic.Outcome<ConsumersOnlyPopulation> {
+  match r2_population() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: "r2_consumers_only_population", diagnostics: d)
+    v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } =>
+      v2.std.diagnostic.outcome_accepted(
+        value: ConsumersOnlyPopulation {
+          importers: filter(
+            xs: pop.importers,
+            predicate: fn(fact) {
+              fact.path != r2_provider_path()
+            }
+          ),
+          items: filter(
+            xs: pop.items,
+            predicate: fn(item) {
+              item.path != r2_provider_path()
+            }
+          )
+        }
+      )
+  }
+}
+
+// THE DECISIVE PAIR, as its own leg so the pool-carrier control stays pure. With the provider dropped from
+// the located population, B1's fail-closed arm must make the fold REFUSE; that refusal is what makes the
+// release rows meaningful. Each release row is compared against the intact row IN THE SAME PROCESS over the
+// SAME pool: a release that turns the refusal into an accepted projection shows the carrier is load-bearing
+// for the fail-closed path (its membership must survive any residency change); a release that leaves the
+// refusal shows this consumer's fail-closed path does not read that carrier. The leg REFUSES when the intact
+// row does not refuse -- a pair whose control does not fail is vacuous, and I do not publish vacuous pairs.
+fn fail_closed_membership_pair() -> std.process.ProcessExit {
+  match consumers_only_population() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "r2_consumers_only_population")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the consumers-only population refused")
+    }
+    v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } => {
+      let _population_line = mark(
+        field: "population_size",
+        value: to_string(value: std.algebra.length(xs: pop.items))
+      )
+      let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop.items)
+      let _pool_peak = mark_peak(stage: "r2_pair_pool")
+      match r2_context_of(pool: pool) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "r2_pair_pool_context")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          std.process.exit_failure(reason: "rdpr: the consumers-only pool's production context refused; nothing to probe")
+        }
+        v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+          let intact = r2_probe(
+            label: "consumers_only_intact",
+            roots: manifest_importer_roots,
+            facts: pop.importers,
+            pool: pool,
+            ctx: ctx
+          )
+          let nb = r2_probe(
+            label: "validated_roots_released",
+            roots: manifest_importer_roots,
+            facts: pop.importers,
+            pool: pool,
+            ctx: ctx
+          )
+          let ns = r2_probe(
+            label: "namespaces_released",
+            roots: manifest_importer_roots,
+            facts: pop.importers,
+            pool: pool,
+            ctx: ctx
+          )
+          if intact != "refused" {
+            let _vacuous_line = mark(field: "pair_verdict", value: "vacuous_intact_row_did_not_refuse")
+            std.process.exit_failure(
+              reason: "rdpr: the fail-closed pair is vacuous; the consumers-only fold accepted instead of refusing"
+            )
+          } else {
+            if nb == "refused" && ns == "refused" {
+              let _same_line = mark(field: "pair_verdict", value: "released_carriers_do_not_change_the_refusal")
+              std.process.ExitSuccess
+            } else {
+              let _diff_line = mark(field: "pair_verdict", value: "a_release_changed_the_refusal_membership_is_load_bearing")
+              std.process.ExitSuccess
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 fn pool_probe_expectation(label: String) -> String {
   if label == "accepted_zero" {
     "expected=accepted_0"
@@ -2831,7 +2936,6 @@ fn pool_carrier_forced_arms() -> std.process.ProcessExit {
           value: concat(concat(pool_probe_expectation(label: "provider_absent_from_pool"), " observed="), provider_absent_row)
         )
         let _pa_peak = mark_peak(stage: "r2_control_provider_absent")
-        let _pair_rows = fail_closed_membership_pair()
         std.process.ExitSuccess
       }
     }
