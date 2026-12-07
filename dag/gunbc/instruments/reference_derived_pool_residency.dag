@@ -255,7 +255,7 @@ fn corpus_inputs_filtered(
 }
 
 // THE ONE READ-AND-LOCATE STEP, ON PRODUCTION'S OWN DOORS. The tree a SourceRef names is production's
-// association, not a local classification: `v2.lens.module_graph.observed_source_refs_from_declared`
+// association, not a local classification: `v2.lens.module_graph.source_refs_from_declared` (the production default, observed mint)
 // asks v2.cli.repository_layout::repository_tree_of_root_argument about the POOL ROOT that owns the
 // path, which is the question that classifier answers (it takes a root DIRECTORY). An earlier form of
 // this leg fed it the FILE PATH and defaulted the Absent arm to V2Tree, so dag/... fixture files were
@@ -269,7 +269,7 @@ fn located_over(
   ingest_stage: String,
   locate_stage: String
 ) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.LocatedModuleRoot>> {
-  match v2.lens.module_graph.observed_source_refs_from_declared(declared: declared, pool_roots: roots) {
+  match v2.lens.module_graph.source_refs_from_declared(declared: declared, pool_roots: roots) {
     v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: mint_stage, diagnostics: d)
     v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } => {
       let _refs_line = mark(field: "source_refs_observed", value: to_string(value: std.algebra.length(xs: refs)))
@@ -566,8 +566,13 @@ fn read_one(acc: Int, ref: v2.compiler.source_authority.SourceRef) -> Int {
   }
 }
 
-// Walks the PRODUCTION ref mint (source_refs_from_declared) through the PRODUCTION read-through and
-// counts refusals. A single repeated expected digest across every path is the placeholder, not a
+// Walks the PRODUCTION ref mint (v2.lens.module_graph.source_refs_from_declared, whose default is the
+// OBSERVED mint since #17566) through the PRODUCTION read-through and counts refusals. This is the
+// accepted twin, by invocation: at the production default it must count ZERO, and the leg asserts that
+// rather than printing it. Its RED partner is read_check_placeholder below, which mints the placeholder
+// through the named test boundary and must see every read refused. Main's numbers (declared=10674
+// source_refs=10674 read_refusals=10674, every mismatch against the single hash f846c4c803b2fa15) are
+// the before row of that pair; a repeated expected digest across every path is the placeholder, not a
 // corrupted corpus.
 fn read_check() -> std.process.ProcessExit {
   let declared = filter(
@@ -586,9 +591,43 @@ fn read_check() -> std.process.ProcessExit {
       let bad = std.algebra.fold_list(xs: refs, empty: 0, cons: fn(acc, ref) { read_one(acc: acc, ref: ref) })
       let _bad_line = mark(field: "read_refusals", value: to_string(value: bad))
       if bad > 0 {
-        std.process.exit_failure(reason: "rdpr: the producer's own read-through refuses on this corpus")
+        std.process.exit_failure(reason: "rdpr: the production mint is not the observed mint; every read refused")
       } else {
+        let _twin = mark(field: "accepted_twin", value: "production default mints observed; zero read refusals")
         std.process.ExitSuccess
+      }
+    }
+  }
+}
+
+// THE RED, AS AN INJECTED BOUNDARY (ruling stern-ant-257 msg_273c7fb7: a placeholder RED control uses a
+// test boundary or an injected mint, never the production load). Same population, same read-through, one
+// difference: the refs come from placeholder_source_refs_from_declared, so every ref carries the
+// selection-unpinned hash and the content-verifying ingest must refuse EVERY one. The leg fails if the
+// placeholder silently reads - that would mean the sentinel and the observed mint had collapsed, and the
+// accepted twin above would stop meaning anything.
+fn read_check_placeholder() -> std.process.ProcessExit {
+  let declared = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: full_roots),
+    predicate: fn(fact) { !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude) }
+  )
+  let _declared_line = mark(field: "declared_modules", value: to_string(value: std.algebra.length(xs: declared)))
+  match v2.lens.module_graph.placeholder_source_refs_from_declared(declared: declared, pool_roots: full_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "placeholder_source_refs_from_declared")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the corpus refused before any ref existed")
+    }
+    v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } => {
+      let refs_total = std.algebra.length(xs: refs)
+      let _refs_line = mark(field: "source_refs", value: to_string(value: refs_total))
+      let bad = std.algebra.fold_list(xs: refs, empty: 0, cons: fn(acc, ref) { read_one(acc: acc, ref: ref) })
+      let _bad_line = mark(field: "read_refusals", value: to_string(value: bad))
+      if refs_total > 0 && bad == refs_total {
+        let _red = mark(field: "red_control", value: "every placeholder-minted ref refused; the observed mint is what makes the twin pass")
+        std.process.ExitSuccess
+      } else {
+        std.process.exit_failure(reason: "rdpr: the placeholder mint did not refuse every read; the RED control is void")
       }
     }
   }

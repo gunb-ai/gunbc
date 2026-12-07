@@ -351,10 +351,40 @@ fn source_refs_from_declared_minted(
   )
 }
 
-// The placeholder mint, as the route has always had it. Kept named because its consumer - the pool
-// load the residency qualification's subject points at - is the route under qualification, and a
-// qualification must be able to name what it re-ran.
+// THE PRODUCTION DEFAULT MINT IS THE OBSERVED ONE (#17566 landed as bc29906f127; ruling
+// stern-ant-257 msg_273c7fb7: preserve source_ref_for_observed_storage_path as the production default,
+// any placeholder RED control through a test boundary or an injected mint, never by restoring the load
+// failure). The pool load the residency qualification's subject points at calls THIS name, so the
+// qualification re-runs the observed route by invocation. The placeholder is reachable only through the
+// named test boundary below, which nothing on a load path calls.
 fn source_refs_from_declared(
+  declared: List<ModuleDeclarationFact>,
+  pool_roots: List<String>
+) -> Outcome<List<SourceRef>> {
+  source_refs_from_declared_minted(declared: declared, pool_roots: pool_roots, mint: observed_source_mint)
+}
+
+// The OBSERVED mint: the ref carries the hash of the bytes actually read, so a content-verifying
+// ingest accepts it. This is the PRODUCTION DEFAULT since #17566 landed (bc29906f127): the discovery
+// loads through it because its whole purpose is to READ files to ask them what they demand, and a
+// placeholder hash cannot survive the ingest it is asked with - that refusal was the pre-existing break
+// recorded in the residency instrument's header and in this node's PR body, and it is now reachable only
+// as an injected control. Both lanes - the discovery and the pool fold - mint through this one authority,
+// which is why there is one body above and two named entries below it, not two bodies.
+fn observed_source_mint(
+  path: String,
+  source_root: v2.std.cross_tree.import_model.SourceRootRef
+) -> SourceRef {
+  v2.compiler.source_authority_read.source_ref_for_observed_storage_path(path: path, source_root: source_root)
+}
+
+// THE TEST BOUNDARY, NOT A LOAD PATH. This is the only named entry that mints the
+// selection-unpinned placeholder hash, and it exists so a negative control can mint the bad hash on
+// purpose (v2.lens.module_graph's own read-through then refuses every ref, which is what the
+// `read_check_placeholder` leg of the residency instrument asserts). Nothing on a production load path
+// calls it; the production default above mints observed. Deleting this entry would delete the ability to
+// state the A2 RED as an invocation rather than as a story.
+fn placeholder_source_refs_from_declared(
   declared: List<ModuleDeclarationFact>,
   pool_roots: List<String>
 ) -> Outcome<List<SourceRef>> {
@@ -363,27 +393,6 @@ fn source_refs_from_declared(
     pool_roots: pool_roots,
     mint: fn(path, source_root) { source_ref_for_storage_path(path: path, source_root: source_root) }
   )
-}
-
-// The OBSERVED mint: the ref carries the hash of the bytes actually read, so a content-verifying
-// ingest accepts it. The discovery loads through this because its whole purpose is to READ files to ask
-// them what they demand, and a placeholder hash cannot survive the ingest it is asked with (the
-// refusal is the pre-existing break recorded in the residency instrument's header and in this node's PR
-// body; the pool fold's own mint is the closure lane's to swap - session still-cat-267 - and this is the
-// same door that swap adopts, so both lanes mint through one authority and when the fold's mint moves
-// here the two entries collapse into one call).
-fn observed_source_mint(
-  path: String,
-  source_root: v2.std.cross_tree.import_model.SourceRootRef
-) -> SourceRef {
-  v2.compiler.source_authority_read.source_ref_for_observed_storage_path(path: path, source_root: source_root)
-}
-
-fn observed_source_refs_from_declared(
-  declared: List<ModuleDeclarationFact>,
-  pool_roots: List<String>
-) -> Outcome<List<SourceRef>> {
-  source_refs_from_declared_minted(declared: declared, pool_roots: pool_roots, mint: observed_source_mint)
 }
 
 // The path-to-tree association is read from the assembly fold that produced it
@@ -1295,9 +1304,10 @@ type ClosureStep {
   // Demands the keyed door DID answer, whose file could not be loaded through the mint, the ingest
   // and the located fold. Kept apart from `unresolved` because the two have different owners and
   // different fixes: a missing module is a corpus fact, a refused load is a broken authority in the
-  // read chain (at the current head, the placeholder content hash the mint carries - see the
-  // instrument header), and collapsing them would send a reader to look for a missing file that is
-  // standing right there.
+  // read chain. Historically this is the bucket the placeholder content hash filled at every path
+  // (the A2 break, fixed as the production default by #17566; still reachable through
+  // placeholder_source_refs_from_declared as an injected control), and collapsing the two would send a
+  // reader to look for a missing file that is standing right there.
   unreadable: List<String>
 }
 
