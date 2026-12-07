@@ -18495,14 +18495,19 @@ fn realization_audit(realization: Realization, edges: List<RealizationEdge>, mod
 
 
 fn declaration_demanded(demand: DeclarationDemand, item: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  // A COMPILER-REALIZED DECLARATION IS DEMANDED BY THE CALLS THAT MADE IT EXIST. The demand engine's
-  // name set is built from AUTHORED declarations, so a declaration this pass minted inside the module is
-  // in no one's set, and the ordinary cut below answers "not demanded" -- which infer_items_demanded
-  // implements by stripping the body (measured: the nullary row's first production caller died at run
-  // time with `'coproduct_nullary_inhabitants_<T>' has no body`, the typed item carrying body=no).
-  // A synthesized item is not an un-reached body to be skipped: it is the callee of a call the checker
-  // itself redirected, and the interpreter and every emitter read its body through the qualified name.
-  if item.occurrence_identity == OccurrenceSynthetic {
+  // A COMPILER-REALIZED NULLARY INHABITANT ROW IS DEMANDED BY THE CALLS THAT MADE IT EXIST. The demand
+  // engine's name set is built from AUTHORED declarations, so a declaration this pass minted inside the
+  // module is in no one's set, and the ordinary cut below answers "not demanded" -- which
+  // infer_items_demanded implements by STRIPPING THE BODY (measured: the nullary row's first production
+  // caller died at run time with `'coproduct_nullary_inhabitants_<T>' has no body`, the typed item
+  // carrying body=no). A realized item is not an un-reached body to be skipped: it is the callee of a
+  // call the checker itself redirected, and the interpreter and every emitter read its body through the
+  // qualified name. The predicate is the row's own name authority, so it reaches exactly this row's
+  // realizations -- the equality row's synthesized items keep the behavior the equality witnesses were
+  // green under (widening it to every synthesized item pulled equality_derived bodies into the effect
+  // join and heal refused `equality_derivedTypeExprTranslateAcc calls std.optional.optional_eq ...
+  // names no registry row`; measured, this head).
+  if item.occurrence_identity == OccurrenceSynthetic && nullary_is_synthesized_fn_name(name: item.name) {
     true
   } else {
   match demand {
@@ -22659,8 +22664,16 @@ fn nullary_accepted_arm() -> String { "Accepted" }
 fn nullary_value_field() -> String { "value" }
 fn nullary_diagnostics_field() -> String { "diagnostics" }
 fn nullary_diagnostics_none_arm() -> String { "None" }
+fn nullary_synthesized_fn_prefix() -> String { "coproduct_nullary_inhabitants_" }
 fn nullary_synthesized_fn_name(t_name: String) -> String {
-  concat("coproduct_nullary_inhabitants_", t_name)
+  concat(nullary_synthesized_fn_prefix(), t_name)
+}
+
+// Is this name one of THIS row's realizations? The predicate is derived from the same single authority
+// as the name itself (nullary_synthesized_fn_name), so the redirect, the emitter and the demand answer
+// cannot disagree about which declarations the row produced.
+fn nullary_is_synthesized_fn_name(name: String) -> Bool {
+  starts_with(s: name, prefix: nullary_synthesized_fn_prefix())
 }
 
 // What the compiler read statically at ONE call site of the callee. `Ok` carries T's declaration name and
