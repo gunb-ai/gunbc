@@ -67,7 +67,7 @@ import v2.std.constraints { CanonicalGrounding, CanonicalGroundingWitness, canon
 import v2.std.inhabitance { DeclaredType, DeclaredTypeObligation, PositionDirectCallArgument, DeclaredTypePosition, DeclaredTypeVariable, TypeVariableInstance, inhabitance_formal_declaration, type_variable_instance_lookup, InhabitanceFormal, InhabitanceUndecidableReason, InhabitanceVerdict, application_argument_does_not_inhabit_diagnostic, application_positional_arity_mismatch_diagnostic, application_parameter_order_absent_reason, application_parameter_order_diagnostic, application_parameter_order_malformed_reason, declared_type_inhabitance, inhabitance_node_undecidable_reason, inhabitance_node_mentions_type_variable, inhabitance_undecidable_diagnostic, position_binder_default, position_declared_return, position_record_field, position_let_annotation, position_direct_call_argument, position_match_coverage, undecidable_argument_type_not_derived, undecidable_formal_unresolved, undecidable_where_predicate_subject_unmodelled }
 import v2.std.diagnostic { CorrectionNotModeled, Diagnostic, Diagnostics, ExternalContractUnknown, Locus, NonEmptyDiagnostics, Suggested, UserInputBoundary, declaration_locus, node_locus, Outcome, Unavailable, Accepted, None, Rejected, Some, bind_outcome, diagnostics_merge, diagnostics_singleton, outcome_rejected, outcome_accepted, rejected_with_pending, bind_outcome_accepted, non_empty_diagnostics_append }
 import v2.std.logic { Bool, bool_node }
-import v2.std.type_binder { GenericTypeDecl, KindBound, NotATypeDecl, OpaqueTypeDecl, PlainTypeDecl, RefinementDeclaration, StructureBound, TypeAlias, Unbound, cast_target_optional, declaration_binder_edge, edge_is_type_params, refinement_declaration_of_node, type_annotation_optional, type_decl_view, type_param_bound, type_param_names, where_predicate_set_edge }
+import v2.std.type_binder { binder_conj_names, GenericTypeDecl, KindBound, NotATypeDecl, OpaqueTypeDecl, PlainTypeDecl, RefinementDeclaration, StructureBound, TypeAlias, Unbound, cast_target_optional, declaration_binder_edge, edge_is_type_params, refinement_declaration_of_node, type_annotation_optional, type_decl_view, type_param_bound, type_param_names, where_predicate_set_edge }
 import v2.std.coercion { coercion_cast_crossing }
 import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness, witness_from_optional }
 import std.roster_frontier { FrontierRow, PathSubject }
@@ -5091,14 +5091,186 @@ fn infer_type_alias_normalized_at(t: Node, bodies: SymbolIndex, bindings: Symbol
 // inhabit a declared `List<Int>`. A mismatch is refused only when neither the argument nor its declared
 // carrier matches. Routing a mismatch to the judge with T still unbound would not decide it: a formal that
 // mentions a type variable is UndecidableGenericFormal there, which re-admits `g(1)` at `List<T>`.
+// THE TRANSPARENCY AUTHORITY RUNS FIRST; THE MATCHER ONLY ADDS WHAT UNFOLDING LOSES. `base` is the existing
+// alias-normalized / refinement-carrier match (infer_match_normalized_or_carrier), run FIRST for every input,
+// so every decision it already makes is preserved verbatim: structural binding by the instantiated right-hand
+// side's argument order (`Flip<X, Y> = C<Y, X>` binds by the C-argument order, not the binder order),
+// recursive normalization through instantiation children (`Box<Alias<A>>` vs `Box<Inner<Int>>` still binds
+// A := Int), the refinement carrier hop, and the aliases the authority deliberately KEEPS FOLDED (a
+// Phantom-bodied constraint alias keeps its head and arguments). The ONE correspondence unfolding erases is a
+// generic TYPE ALIAS whose body is a COPRODUCT (`type Outcome<T> = Accepted { value: T, .. } | Rejected { .. }`):
+// two instantiations of the SAME alias head both normalize to the same Disj and infer_match_generic_formal has
+// no arm that pairs two alternatives -- it falls through the connective catch-all and binds NOTHING, erasing the
+// correspondence that lets a callee's parameters bind from an actual (the `bind_outcome(o: Outcome<T>, f: fn(T)
+// -> Outcome<U>)` frontier). Only there, and only ADDITIVELY on top of the authority's Matched result, do we
+// restore the alias-argument <-> parameter correspondence: pair the original instantiation's arguments at each
+// position whose alias binder SURVIVES the normalized right-hand side (infer_coproduct_pair_positions), seeded
+// from base's instances, contributing nothing on a failed position (never turning a Matched into a refusal).
+// A parameter the normalized right-hand side erases is not paired -- binding it would fabricate an instance
+// the alias's own semantics denies: erased at the top (`type P<T> = Int`, `W<T> = P<T>`) OR hidden inside a
+// coproduct alternative (`W<T> = Left { value: P<T> } | Right` with `P<U> = Int`), which the survivorship scan
+// reads only after re-normalizing every position (infer_assessment_normalize_deep).
 fn infer_match_generic_formal_or_carrier(formal: Node, produced: Node, type_params: List<Symbol>, instances: List<TypeVariableInstance>, declarations: SymbolIndex, bindings: SymbolIndex) -> InferFormalMatch {
-  match infer_match_generic_formal(formal: formal, produced: produced, type_params: type_params, instances: instances, declarations: declarations) {
+  let base = infer_match_normalized_or_carrier(formal: formal, produced: produced, type_params: type_params, instances: instances, declarations: declarations, bindings: bindings)
+  if infer_is_type_instantiation(node: formal) && infer_is_type_instantiation(node: produced) {
+    let head = infer_type_head_and_args(t: formal).head
+    if node_equal_ignoring_provenance(a: head, b: infer_type_head_and_args(t: produced).head) {
+      match infer_coproduct_pair_positions(head: head, declarations: declarations, bindings: bindings) {
+        Absent => base
+        Present { value: pair_positions } =>
+          match base {
+            InferFormalShapeMismatch => base
+            InferFormalMatched { instances: base_inst } =>
+              infer_add_instantiation_correspondence(formal: formal, produced: produced, pair_positions: pair_positions, type_params: type_params, instances: base_inst, declarations: declarations, bindings: bindings)
+          }
+      }
+    } else {
+      base
+    }
+  } else {
+    base
+  }
+}
+
+// Runs first for every input: normalizes both sides, matches them, then consults the produced refinement's
+// declared carrier on mismatch.
+fn infer_match_normalized_or_carrier(formal: Node, produced: Node, type_params: List<Symbol>, instances: List<TypeVariableInstance>, declarations: SymbolIndex, bindings: SymbolIndex) -> InferFormalMatch {
+  let formal_n = infer_type_alias_normalized_at(t: formal, bodies: declarations, bindings: bindings)
+  let produced_n = infer_type_alias_normalized_at(t: produced, bodies: declarations, bindings: bindings)
+  match infer_match_generic_formal(formal: formal_n, produced: produced_n, type_params: type_params, instances: instances, declarations: declarations) {
     InferFormalMatched { instances: matched } => InferFormalMatched { instances: matched }
     InferFormalShapeMismatch =>
-      match refinement_declared_carrier(index: declarations, source_type: produced) {
-        Present { value: carrier } => infer_match_generic_formal(formal: formal, produced: infer_type_alias_normalized_at(t: carrier, bodies: declarations, bindings: bindings), type_params: type_params, instances: instances, declarations: declarations)
+      match refinement_declared_carrier(index: declarations, source_type: produced_n) {
+        Present { value: carrier } => infer_match_generic_formal(formal: formal_n, produced: infer_type_alias_normalized_at(t: carrier, bodies: declarations, bindings: bindings), type_params: type_params, instances: instances, declarations: declarations)
         Absent => InferFormalShapeMismatch
       }
+  }
+}
+
+fn infer_is_type_instantiation(node: Node) -> Bool {
+  match node.kind {
+    TypeNode { connective: Instantiation } => true
+    TypeNode { connective: _ } => false
+    ComputationNode { behavior: _ } => false
+  }
+}
+
+// Contribution assessment ONLY: fully normalize a type through transparent aliases for the survivorship scan,
+// descending into EVERY child (including Disj alternatives and their field types) -- unlike
+// infer_type_alias_normalized_at, whose `connective: _` arm stops at a Disj and never sees inside an
+// alternative. A transparent (non-Phantom) alias at any position is unfolded by the SAME authority
+// (infer_type_alias_unfolded_at), so an erasing alias nested inside a coproduct alternative (`Left { value:
+// P<T> }` with `P<U> = Int`) collapses and its binder disappears from the scan. Scoped to the coproduct
+// contribution assessment; not a widening of the normalizer any other caller sees.
+fn infer_assessment_normalize_deep(t: Node, declarations: SymbolIndex, bindings: SymbolIndex) -> Node {
+  match infer_kernel_value_type_optional(t: t) {
+    Present { value: k } => k
+    Absent =>
+      match infer_type_alias_unfolded_at(t: t, bodies: declarations, bindings: bindings) {
+        Present { value: unfolded } => infer_assessment_normalize_deep(t: unfolded, declarations: declarations, bindings: bindings)
+        Absent =>
+          Node {
+            kind: t.kind,
+            children: fold(t.children, init: Empty, f: fn(acc, e) {
+              list_snoc_item(xs: acc, item: Edge { label: e.label, target: infer_assessment_normalize_deep(t: e.target, declarations: declarations, bindings: bindings), declaration: e.declaration })
+            }),
+            occurrence_id: t.occurrence_id
+          }
+      }
+  }
+}
+
+// Present(flags) exactly when the head resolves to a transparent alias the authority UNFOLDS to a COPRODUCT.
+// A Phantom-bodied alias (which the authority deliberately KEEPS FOLDED -- `type Compose<..> = Phantom`
+// retains its head and arguments) and any alias whose normalized right-hand side is not a Disj are Absent,
+// leaving those shapes entirely to the normalized authority: `Flip<X, Y> = C<Y, X>` binds by the right-hand
+// side order, `P<U> = Int` and `W<T> = P<T>` (with `P<U> = Int`) erase their parameter and bind nothing, and
+// `Compose<..> = Phantom` keeps its arguments. flags[i] is true when the i-th binder occurs in the DEEPLY-
+// NORMALIZED right-hand side (infer_assessment_normalize_deep, which descends into coproduct alternatives and
+// their field types), so a parameter whose contribution any nested alias erases -- at the top (W's `P<T> ->
+// Int`) or hidden inside an alternative (`Left { value: P<T> }` with `P<U> = Int`) -- is not paired; the scan
+// reads the re-normalized form, not the syntactic one, so erasure one or more aliases deep is still caught.
+fn infer_coproduct_pair_positions(head: Node, declarations: SymbolIndex, bindings: SymbolIndex) -> Optional<List<Bool>> {
+  match declaration_denotation_of_type(t: head) {
+    Absent => optional_absent()
+    Present { value: denotation } =>
+      match symbol_index_declaring_path_of(index: bindings, target: denotation.declaration) {
+        MentionDeclaringUnique { declaring: identity } =>
+          match infer_type_alias_stored_at(bindings: bindings, bodies: declarations, path: denotation.declaration) {
+            Absent => optional_absent()
+            Present { value: stored } =>
+              match type_decl_view(target: infer_type_decl_identity_node(declared: stored, identity: identity)) {
+                TypeAlias { binders: binders, aliased: aliased } =>
+                  if infer_alias_body_is_phantom(aliased: aliased) {
+                    optional_absent()
+                  } else {
+                    let rhs = infer_type_alias_normalized_at(t: aliased, bodies: declarations, bindings: bindings)
+                    match rhs.kind {
+                      TypeNode { connective: Disj } =>
+                        // Scan the DEEPLY-normalized body, not the raw Disj. infer_type_alias_normalized_at
+                        // stops at the Disj (its `connective: _` arm does not descend alternatives), so a
+                        // transparent-erasing alias hidden inside an alternative -- `type W<T> = Left { value:
+                        // P<T> } | Right` with `type P<U> = Int` -- would still show the binder syntactically
+                        // and fabricate `A := Int`. Re-normalizing every position with the SAME transparency
+                        // policy erases `P<T> -> Int` before the scan, so a contribution the alias's own
+                        // semantics denies is withheld; a binder that survives (Outcome's `Accepted { value: T
+                        // }`) is still counted.
+                        let rhs_deep = infer_assessment_normalize_deep(t: rhs, declarations: declarations, bindings: bindings)
+                        optional_present(value: fold(binder_conj_names(conj: binders), init: Empty, f: fn(acc, binder) {
+                          list_snoc_item(xs: acc, item: inhabitance_node_mentions_type_variable(n: rhs_deep, type_variables: [binder]))
+                        }))
+                      TypeNode { connective: _ } => optional_absent()
+                      ComputationNode { behavior: _ } => optional_absent()
+                    }
+                  }
+                _ => optional_absent()
+              }
+          }
+        _ => optional_absent()
+      }
+  }
+}
+
+// Additively recover the alias-argument <-> parameter correspondence the coproduct unfolding erased. Seeded
+// from the authority's already-Matched instances (never replaced), each flagged position is matched through
+// this same matcher; a position whose recursive match SUCCEEDS contributes its binding and one that does NOT
+// simply contributes nothing -- the fold never returns ShapeMismatch, because the authority already accepted
+// the pair and a failed correspondence position is a gap to leave open, not a refusal. An arity disagreement
+// with the flags returns the seed unchanged (never guess a pairing).
+fn infer_add_instantiation_correspondence(formal: Node, produced: Node, pair_positions: List<Bool>, type_params: List<Symbol>, instances: List<TypeVariableInstance>, declarations: SymbolIndex, bindings: SymbolIndex) -> InferFormalMatch {
+  let f = infer_type_head_and_args(t: formal)
+  let p = infer_type_head_and_args(t: produced)
+  if length(xs: f.args) != length(xs: p.args) || length(xs: f.args) != length(xs: pair_positions) {
+    InferFormalMatched { instances: instances }
+  } else {
+    let slots = zip_map(a: pair_positions, b: zip_map(a: f.args, b: p.args, f: fn(fa, pa) { InferTypePair { formal: fa, produced: pa } }), f: fn(real, pair) { MatchArgSlot { real: real, pair: pair } })
+    let final = fold(slots, init: instances, f: fn(acc, slot) {
+      if !slot.real {
+        acc
+      } else {
+        match infer_match_generic_formal_or_carrier(formal: slot.pair.formal, produced: slot.pair.produced, type_params: type_params, instances: acc, declarations: declarations, bindings: bindings) {
+          InferFormalShapeMismatch => acc
+          InferFormalMatched { instances: so_far } => so_far
+        }
+      }
+    })
+    InferFormalMatched { instances: final }
+  }
+}
+
+// TEST-SUPPORT ACCESSOR: does a generic-formal match of `formal` against `produced` -- run through the
+// transparency authority first, with the coproduct-alias correspondence added -- end in a shape mismatch
+// (which the judge turns into application_argument_does_not_inhabit) rather than an -- possibly binding-less
+// -- match? Exposed as a kernel Bool so a claim can witness that the matcher does NOT return
+// InferFormalShapeMismatch for a same-head coproduct-alias pair (the additive correspondence never turns an
+// admission into a refusal), WITHOUT claiming full application admission: infer_judge_generic_formal runs
+// infer_judge_declared_position after this, whose InhabitanceRefused arm can still refuse. To witness
+// application admission, observe the existing judgment entry instead. Returns the same answer as
+// infer_match_generic_formal_or_carrier; does not expose the private InferFormalMatch.
+fn infer_generic_formal_pair_is_shape_mismatch(formal: Node, produced: Node, type_params: List<Symbol>, instances: List<TypeVariableInstance>, declarations: SymbolIndex, bindings: SymbolIndex) -> Bool {
+  match infer_match_generic_formal_or_carrier(formal: formal, produced: produced, type_params: type_params, instances: instances, declarations: declarations, bindings: bindings) {
+    InferFormalShapeMismatch => true
+    InferFormalMatched { instances: _ } => false
   }
 }
 
@@ -5466,6 +5638,11 @@ type InferTypePair {
   produced: Node
 }
 
+type MatchArgSlot {
+  real: Bool
+  pair: InferTypePair
+}
+
 // OPEN BINDERS ON A PRODUCED TYPE ARE THE DECLARING CONSTRUCTOR'S TYPE PARAMETERS THAT STILL
 // APPEAR IN IT. infer_coproduct_type_applied_open writes those parameters as Instantiation
 // arguments; a later instance (Int) is not one of them. The declared position supplies the
@@ -5494,15 +5671,14 @@ fn infer_close_produced_at_declared(
   declarations: SymbolIndex,
   bindings: SymbolIndex
 ) -> List<TypeVariableInstance> {
-  let declared_n = infer_type_alias_normalized_at(t: declared, bodies: declarations, bindings: bindings)
   let produced_n = infer_type_alias_normalized_at(t: produced, bodies: declarations, bindings: bindings)
   let open_params = infer_produced_open_type_params(produced: produced_n)
   match open_params {
     Empty => instances
     Cons { head: _, tail: _ } =>
       match infer_match_generic_formal_or_carrier(
-        formal: produced_n,
-        produced: declared_n,
+        formal: produced,
+        produced: declared,
         type_params: open_params,
         instances: instances,
         declarations: declarations,
@@ -5572,7 +5748,7 @@ fn infer_judge_generic_formal(
         Accepted { value: _, diagnostics: d } => Accepted { value: instances, diagnostics: d }
       }
     Present { value: produced } =>
-      match infer_match_generic_formal_or_carrier(formal: infer_type_alias_normalized_at(t: formal.declared, bodies: declarations, bindings: bindings), produced: infer_type_alias_normalized_at(t: produced, bodies: declarations, bindings: bindings), type_params: type_params, instances: instances, declarations: declarations, bindings: bindings) {
+      match infer_match_generic_formal_or_carrier(formal: formal.declared, produced: produced, type_params: type_params, instances: instances, declarations: declarations, bindings: bindings) {
         InferFormalShapeMismatch =>
           outcome_rejected(
             application_argument_does_not_inhabit_diagnostic(
@@ -10367,8 +10543,8 @@ fn infer_settled_actual_instances(pairs: List<InhabitanceFormalArg>, entries: Ma
             Violates { diagnostic: _ } => instances
             Holds { value: produced } =>
               match infer_match_generic_formal_or_carrier(
-                formal: infer_type_alias_normalized_at(t: pair.formal.declared, bodies: declarations, bindings: bindings),
-                produced: infer_type_alias_normalized_at(t: produced, bodies: declarations, bindings: bindings),
+                formal: pair.formal.declared,
+                produced: produced,
                 type_params: type_params,
                 instances: instances,
                 declarations: declarations,
