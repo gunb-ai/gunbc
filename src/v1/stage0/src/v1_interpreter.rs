@@ -2217,13 +2217,6 @@ pub enum InterpError {
         marginal_cpu_nanos: u128,
         limit_ms: u64,
     },
-    /// A fixture compile instrument (`compile_dag_rust_emit_check`) refused to answer: the
-    /// typed cause says which arm fired (`cli_run::FixtureRenderRefusal`). Refusing is the
-    /// fail-closed alternative to rendering every module or reading an absent file as `false`.
-    FixtureRenderRefused {
-        instrument: &'static str,
-        refusal: crate::cli_run::FixtureRenderRefusal,
-    },
     /// The fast-lane per-witness eval budget, enforced on THREAD CPU by the cooperative
     /// stride-poll in `eval_expr`. The measured field is named for its clock: this and the
     /// wall-clock budget below are different quantities of one occurrence, and a shared
@@ -2431,10 +2424,6 @@ impl fmt::Display for InterpError {
                  fill_cpu_ns={} marginal_cpu_ns={} limit_ms={}",
                 entry, producer, fill_cpu_nanos, marginal_cpu_nanos, limit_ms
             ),
-            InterpError::FixtureRenderRefused {
-                instrument,
-                refusal,
-            } => write!(f, "{instrument}: {refusal}"),
             InterpError::EvalBudgetExceeded {
                 cpu_ms: elapsed_ms,
                 budget_ms,
@@ -27857,21 +27846,6 @@ macro_rules! v1_builtin_arms {
                 )))
             },
 
-            arm "free_call.compile_dag_rust_emit_check" { "compile_dag_rust_emit_check" } => {
-                let source = expect_str($positional.first().copied(), $name)?;
-                let file_path = expect_str($positional.get(1).copied(), $name)?;
-                let includes = expect_str_list($positional.get(2).copied(), $name)?;
-                let excludes = expect_str_list($positional.get(3).copied(), $name)?;
-                crate::cli_run::compile_dag_rust_emit_check(
-                    &source, &file_path, &includes, &excludes,
-                )
-                .map(|verdict| Some(Value::Bool(verdict)))
-                .map_err(|refusal| InterpError::FixtureRenderRefused {
-                    instrument: "compile_dag_rust_emit_check",
-                    refusal,
-                })
-            },
-
             arm "free_call.compile_dag_diagnostic_census" { "compile_dag_diagnostic_census" } => {
                 let source = expect_str($positional.first().copied(), $name)?;
                 Ok(Some(compile_diagnostic_census_value(
@@ -28024,6 +27998,10 @@ fn note_opaque_host_call_reach(name: &str) {
         // `identity: "free_call.compile_dag_rust_emit_check"`. This built the identity form and
         // compared it to a list of spellings, so the two vocabularies never intersected and no
         // claim could ever be recorded as reaching an opaque arm.
+        //
+        // (THE ARM NAMED THROUGHOUT THIS ACCOUNT HAS SINCE BEEN DELETED -- gunbc.plans.interpreter_back_doors
+        // layer 1 moved its fixtures onto the test runner. The account stays because it is what the fix
+        // was MEASURED on, and deleting the evidence of a measured defect is how it comes back.)
         //
         // MEASURED, NOT INFERRED: on run 33832137832 the published column read
         // `cooperatively_pollable` for 3602 of 3602 claims including a witness authored to enter
@@ -32710,20 +32688,25 @@ mod opaque_host_call_reach_tests {
     // previous fixtures armed the surface with `free_call.` identities, which is the join's INPUT
     // vocabulary and never its output -- so they passed while the real surface could never match,
     // and the column read `cooperatively_pollable` for 3602 of 3602 claims in production.
+    //
+    // THE SAMPLE ARM NAMES are live members of `gunbc.v1.v1_interpreter_primitive_surface`. They were
+    // retargeted from `compile_dag_rust_emit_check` when that arm was deleted under
+    // gunbc.plans.interpreter_back_doors layer 1: what these fixtures guard is the RECORDER's rule --
+    // a name on the armed surface moves a claim, a name off it does not -- which is no arm's own fact.
     #[test]
     fn a_listed_arm_is_recorded_and_an_unlisted_one_is_not() {
-        set_opaque_host_call_surface(Some(vec!["compile_dag_rust_emit_check".to_string()]));
+        set_opaque_host_call_surface(Some(vec!["compile_dag_multi_module_fixture".to_string()]));
         note_opaque_host_call_reach("parse_stage0_cargo_manifest_bins");
         assert_eq!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::CooperativelyPollable,
             "an arm that is NOT on the surface must leave the claim in the pollable population"
         );
-        note_opaque_host_call_reach("compile_dag_rust_emit_check");
+        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_eq!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::OpaqueHostCallUnbounded {
-                operations: vec!["compile_dag_rust_emit_check".to_string()],
+                operations: vec!["compile_dag_multi_module_fixture".to_string()],
             },
             "a listed arm must move the claim into the unbounded population, carrying the \
              operation rather than only the fact"
@@ -32740,10 +32723,10 @@ mod opaque_host_call_reach_tests {
     #[test]
     fn the_authoritys_own_spelling_moves_a_claim_out_of_the_benign_population() {
         set_opaque_host_call_surface(Some(vec![
-            "compile_dag_rust_emit_check".to_string(),
+            "compile_dag_multi_module_fixture".to_string(),
             "compile_dag_diagnostic_census".to_string(),
         ]));
-        note_opaque_host_call_reach("compile_dag_rust_emit_check");
+        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_ne!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::CooperativelyPollable,
@@ -32756,7 +32739,7 @@ mod opaque_host_call_reach_tests {
     #[test]
     fn an_unarmed_surface_is_unknown_and_never_the_benign_population() {
         set_opaque_host_call_surface(None);
-        note_opaque_host_call_reach("compile_dag_rust_emit_check");
+        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_eq!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::SurfaceUnarmed,
@@ -32778,12 +32761,12 @@ mod opaque_host_call_reach_tests {
         // test green and its name false, which is why the spelling is now taken from the
         // authority and the cleared state is asserted against a reach that DEMONSTRABLY existed
         // first.
-        set_opaque_host_call_surface(Some(vec!["compile_dag_rust_emit_check".to_string()]));
-        note_opaque_host_call_reach("compile_dag_rust_emit_check");
+        set_opaque_host_call_surface(Some(vec!["compile_dag_multi_module_fixture".to_string()]));
+        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_eq!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::OpaqueHostCallUnbounded {
-                operations: vec!["compile_dag_rust_emit_check".to_string()],
+                operations: vec!["compile_dag_multi_module_fixture".to_string()],
             },
             "the reach must exist BEFORE the reset, or clearing it proves nothing"
         );
@@ -32801,17 +32784,17 @@ mod opaque_host_call_reach_tests {
     #[test]
     fn multiple_reached_operations_are_all_carried_and_deduplicated() {
         set_opaque_host_call_surface(Some(vec![
-            "compile_dag_rust_emit_check".to_string(),
+            "compile_dag_multi_module_fixture".to_string(),
             "compile_dag_diagnostic_census".to_string(),
         ]));
-        note_opaque_host_call_reach("compile_dag_rust_emit_check");
+        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         note_opaque_host_call_reach("compile_dag_diagnostic_census");
-        note_opaque_host_call_reach("compile_dag_rust_emit_check");
+        note_opaque_host_call_reach("compile_dag_multi_module_fixture");
         assert_eq!(
             opaque_host_call_reach(),
             OpaqueHostCallReach::OpaqueHostCallUnbounded {
                 operations: vec![
-                    "compile_dag_rust_emit_check".to_string(),
+                    "compile_dag_multi_module_fixture".to_string(),
                     "compile_dag_diagnostic_census".to_string(),
                 ],
             },

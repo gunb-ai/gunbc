@@ -835,49 +835,7 @@ pub(crate) fn observed_occurrence_transport_and_bindings(
     }
 }
 
-/// `(hits, misses)` for the `compile_dag_rust_emit_check` memo across the whole process.
-/// Report-only; no consumer branches on it.
-pub fn compile_dag_rust_emit_check_memo_counts() -> (u64, u64) {
-    (
-        COMPILE_DAG_RUST_EMIT_CHECK_MEMO_HITS.load(std::sync::atomic::Ordering::Relaxed),
-        COMPILE_DAG_RUST_EMIT_CHECK_MEMO_MISSES.load(std::sync::atomic::Ordering::Relaxed),
-    )
-}
-
-/// WHAT ONE FIXTURE COMPILE ESTABLISHES, independent of what a caller asserts about it.
-/// The memo key is (source, read path, prepared inventory): the inputs the compile and render
-/// depend on. `includes`/`excludes` are assertions evaluated AFTER compilation over the emitted
-/// text, so they are not inputs of the compile and key nothing; each call evaluates its own
-/// against the shared read (`emit_check_verdict`).
-#[derive(Clone)]
-pub(crate) enum EmitCheckRead {
-    /// At least one compile-clean hard diagnostic: every assertion set reads `false`.
-    HardDiagnostics,
-    /// The emitted text at the read path.
-    Content(Rc<str>),
-}
-
-fn emit_check_verdict(read: &EmitCheckRead, includes: &[String], excludes: &[String]) -> bool {
-    match read {
-        EmitCheckRead::HardDiagnostics => false,
-        EmitCheckRead::Content(content) => {
-            includes.iter().all(|n| content.contains(n.as_str()))
-                && excludes.iter().all(|n| !content.contains(n.as_str()))
-        }
-    }
-}
-
-pub(crate) fn compile_dag_rust_emit_check_memo_key(
-    source: &str,
-    file_path: &str,
-    inventory_digest: &str,
-) -> String {
-    use crate::v1_rt::{atom_identity_hash, hash_combine};
-    let mut h = atom_identity_hash(source.to_string());
-    h = hash_combine(h, atom_identity_hash(file_path.to_string()));
-    h = hash_combine(h, atom_identity_hash(inventory_digest.to_string()));
-    h
-}
+// ══════════════════════════════════════════════════════════════════════════════════════════
 // THE RUNNER'S FIXTURE COMPILE (gunbc.plans.interpreter_back_doors, layer 1:
 // emit-check-fixtures-are-compiled-by-the-test-runner; disposition D2 of
 // gunbc.design_ruling::interpreter_back_doors_dispositions_2026_12_03).
@@ -960,57 +918,6 @@ pub fn compile_fixture_check_readout(
             .map(|f| (f.path.clone(), f.content.clone()))
             .collect(),
     })
-}
-
-
-/// Host realization backing the `compile_dag_rust_emit_check` builtin: compile an in-memory
-/// `.dag` program to Rust and check that the named emitted file contains every string in
-/// `includes` and none of `excludes`, with zero **compile-clean hard** diagnostics
-/// (`compile_clean_diagnostic_is_hard` — the same authority as the CI compile-clean gate).
-/// Advisory diagnostics (including `WhereRefinementUnenforced` deferrals) do not fail this
-/// check. A real, green-by-execution consumer of the v1 Rust emitter (gunbc.design_argument::fail_closed) — not a
-/// re-derivation of the emitter's own formula, so it can go red on a real emission regression.
-pub fn compile_dag_rust_emit_check(
-    source: &str,
-    file_path: &str,
-    includes: &[String],
-    excludes: &[String],
-) -> Result<bool, FixtureRenderRefusal> {
-    // The floor prepared-inventory memo is deleted with `run_required_floor`.
-    compile_dag_rust_emit_check_uncached(source, file_path)
-        .map(|read| emit_check_verdict(&read, includes, excludes))
-}
-
-pub(crate) fn compile_dag_rust_emit_check_uncached(
-    source: &str,
-    file_path: &str,
-) -> Result<EmitCheckRead, FixtureRenderRefusal> {
-    let module_index = fixture_acquisition()
-        .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
-    let sources = resolve_virtual_source_with_imports(FIXTURE_SOURCE_PATH, source, &module_index)
-        .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
-    record_fixture_closure(&sources);
-    let result =
-        compile_fixture_rendering_only_what_is_read(sources, Some(file_path), &module_index)?;
-    let hard_diagnostics = result
-        .diagnostics
-        .iter()
-        .filter(|d| compile_clean_diagnostic_is_hard(d))
-        .count();
-    if hard_diagnostics != 0 {
-        return Ok(EmitCheckRead::HardDiagnostics);
-    }
-    match result.files.iter().find(|f| f.path == file_path) {
-        Some(f) => Ok(EmitCheckRead::Content(Rc::from(f.content.as_str()))),
-        // A CLEAN COMPILE THAT DID NOT PRODUCE THE READ PATH IS NOT A RED VERDICT ABOUT ITS TEXT.
-        // The path named no module of the compiled closure and no crate-level file the emitter
-        // writes, so there was nothing to read; answering `false` would let a misspelled path pass
-        // as a discriminating red. Under the full render this was the same absence, read as false.
-        None => Err(FixtureRenderRefusal::ReadPathNotEmitted {
-            read_path: file_path.to_string(),
-            emitted: result.files.iter().map(|f| f.path.clone()).collect(),
-        }),
-    }
 }
 
 /// The path the census and the emit check give the caller's fixture source in the source vector.
@@ -2689,48 +2596,6 @@ mod fixture_closure_union_tests {
         fixture_closure_union_emit_receipt(&union).unwrap_or_else(|refusal| {
             panic!("a compile-probe reach of extdeps.gunbc must emit: {refusal}");
         });
-    }
-}
-
-#[cfg(test)]
-mod emit_check_read_tests {
-    use super::*;
-
-    fn strings(items: &[&str]) -> Vec<String> {
-        items.iter().map(|s| s.to_string()).collect()
-    }
-
-    /// One shared read answers every assertion set independently: the memo key no longer
-    /// carries `includes`/`excludes`, so this is what keeps a hit from lying about them.
-    #[test]
-    fn one_read_discriminates_each_assertion_set() {
-        let read = EmitCheckRead::Content(Rc::from("pub fn alpha() {}"));
-        assert!(emit_check_verdict(&read, &strings(&["alpha"]), &[]));
-        assert!(!emit_check_verdict(&read, &strings(&["beta"]), &[]));
-        assert!(!emit_check_verdict(&read, &[], &strings(&["alpha"])));
-        assert!(emit_check_verdict(&read, &[], &strings(&["beta"])));
-        assert!(!emit_check_verdict(
-            &EmitCheckRead::HardDiagnostics,
-            &[],
-            &[]
-        ));
-    }
-
-    #[test]
-    fn memo_key_is_over_source_and_render_only() {
-        let a = compile_dag_rust_emit_check_memo_key("s", "src/a.rs", "inv");
-        assert_eq!(
-            a,
-            compile_dag_rust_emit_check_memo_key("s", "src/a.rs", "inv")
-        );
-        assert_ne!(
-            a,
-            compile_dag_rust_emit_check_memo_key("s", "src/b.rs", "inv")
-        );
-        assert_ne!(
-            a,
-            compile_dag_rust_emit_check_memo_key("t", "src/a.rs", "inv")
-        );
     }
 }
 

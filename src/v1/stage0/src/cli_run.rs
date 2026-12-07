@@ -145,7 +145,7 @@ pub use emit_host::compile_dag_multi_module_fixture;
 pub(crate) use emit_host::*;
 pub use emit_host::{
     compile_dag_diagnostic_census, compile_dag_diagnostic_census_cost_counts,
-    compile_dag_rust_emit_check_memo_counts, reset_compile_dag_diagnostic_census_cost_counts,
+    reset_compile_dag_diagnostic_census_cost_counts,
 };
 pub use emit_host::{
     emit_resolved_for_target_counting, every_module_render_calls, non_empty_selected_render_calls,
@@ -4207,12 +4207,6 @@ const CLASS_B_ACCIDENTAL_COVERAGE_EXCEPTIONS: &[(&str, &str)] = &[
     ("src/v2/std/grounding.dag", "v2.std.verdict.VerdictTally"),
 ];
 
-thread_local! {
-    static COMPILE_DAG_RUST_EMIT_CHECK_MEMO: std::cell::RefCell<
-        std::collections::HashMap<String, Result<EmitCheckRead, FixtureRenderRefusal>>,
-    > = std::cell::RefCell::new(std::collections::HashMap::new());
-}
-
 // The memo's hit and miss counts. PROCESS-global, not thread-local: the memo is per-thread, so a
 // per-thread counter read from the ledger thread would report that thread's near-zero traffic
 // as the whole run's — a denominator depending on where it was read.
@@ -4288,11 +4282,6 @@ pub fn shared_artifact_fill_cpu_nanos() -> u128 {
 pub fn shared_artifact_fill_wall_nanos() -> u128 {
     SHARED_ARTIFACT_FILL_WALL_NANOS.with(|c| c.get())
 }
-
-static COMPILE_DAG_RUST_EMIT_CHECK_MEMO_HITS: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
-static COMPILE_DAG_RUST_EMIT_CHECK_MEMO_MISSES: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
 
 const CI_LAYER_ROOTS_AUTHORITY_REL: &str = "dag/gunbc/ci/ci_layer_roots.dag";
 /// The function-grain exact witness admission authority (`gunbc.explicit_witness_admission`).
@@ -8659,9 +8648,6 @@ pub enum WitnessRuntimeCause {
     CallContractMismatch,
     /// A host filesystem effect (create, write) failed. Not a type error: the world refused.
     HostIoFailed,
-    /// A fixture compile instrument refused to answer (`FixtureRenderRefusal`): the read path
-    /// was not emitted by a clean compile, or the closure held no fixture module.
-    FixtureRenderRefused,
     /// An admitted cross-claim producer was the active subject when the unchanged CPU safety
     /// ceiling fired. The token makes the prospective-fill population countable without
     /// treating first-touch order as intrinsic claim cost.
@@ -8705,7 +8691,6 @@ impl WitnessRuntimeCause {
             WitnessRuntimeCause::CallContractMismatch => "call-contract-mismatch",
             WitnessRuntimeCause::HostIoFailed => "host-io-failed",
             WitnessRuntimeCause::FillBudgetExceeded => "fill-budget-exceeded",
-            WitnessRuntimeCause::FixtureRenderRefused => "fixture-render-refused",
             WitnessRuntimeCause::MappedOutcomeEscaped => "mapped-outcome-escaped",
         }
     }
@@ -8749,7 +8734,6 @@ impl WitnessRuntimeCause {
             E::CallContractMismatch { .. } => WitnessRuntimeCause::CallContractMismatch,
             E::HostIoFailed { .. } => WitnessRuntimeCause::HostIoFailed,
             E::FillBudgetExceeded { .. } => WitnessRuntimeCause::FillBudgetExceeded,
-            E::FixtureRenderRefused { .. } => WitnessRuntimeCause::FixtureRenderRefused,
             // The five that should never arrive. See the type comment.
             E::HostToolUnresolved { .. }
             | E::HostEffectRefused { .. }
@@ -24160,7 +24144,6 @@ pub fn release_process_caches_at_exit() {
     MODULE_PATH_INDEX_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
     MODULE_GRAPH_FACTS_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
     REFERENCE_EDGE_CACHE.with(|c| forget(take(&mut *c.borrow_mut())));
-    COMPILE_DAG_RUST_EMIT_CHECK_MEMO.with(|m| forget(take(&mut *m.borrow_mut())));
     eprintln!(
         "[floor-teardown] released process caches without freeing them in {} ms (the residue after \
          this line is whatever main's return still drops)",

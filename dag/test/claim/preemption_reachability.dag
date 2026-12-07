@@ -159,14 +159,35 @@ test fn w_within_limits_does_not_block() -> Bool {
   } && (claim_safety_outcome_blocks(CompletedWithinSafetyLimits) == false)
 }
 
-// THE MIGRATION WALL, both arms. compile_dag_rust_emit_check is a declared member of the opaque
-// host-call population and is admitted; a hypothetical operation that does not meet the
-// population's criterion is refused; cooperative reachability is always admitted, the case the
-// safety limits genuinely protect. These three exercise the wall's SHAPE against fixture inputs;
-// the four below exercise it against the live dispatch surface.
+// THE MIGRATION WALL, both arms. A declared member of the opaque host-call population is
+// admitted; a hypothetical operation that does not meet the population's criterion is refused;
+// cooperative reachability is always admitted, the case the safety limits genuinely protect.
+// These three exercise the wall's SHAPE against fixture inputs; the four below exercise it
+// against the live dispatch surface.
+//
+// THE ADMITTED MEMBER IS NO LONGER THE EMIT-CHECK BUILTIN. Until the emit-check cut
+// (gunbc.plans.interpreter_back_doors, emit-check-fixtures-are-compiled-by-the-test-runner) this
+// arm named `compile_dag_rust_emit_check`, because the floor red this module reconstructs
+// (root_d, floor run 32301212975) spent its cost inside one call of it. That builtin is deleted:
+// every fixture it drove now compiles on the claim runner's fixture-row route, its dispatch arm
+// and its `free_call.*` roster member are regenerated away, and its name left
+// `opaque_host_call_grandfather_population` with them. The arm names the sibling that still runs
+// the same synchronous host compile instead. The deleted name is not simply dropped -- the arm
+// below asserts it is now REFUSED admission, so the cut is witnessed rather than assumed: a
+// grandfathered standing cannot outlive the dispatch entry that earned it.
 
 test fn w_grandfathered_operation_is_admitted() -> Bool {
-  claim_preemption_admission(OpaqueHostCallUnbounded { operation: "compile_dag_rust_emit_check" }) == true
+  claim_preemption_admission(OpaqueHostCallUnbounded { operation: "compile_dag_multi_module_fixture" }) == true
+}
+
+// THE CUT, ASSERTED. `compile_dag_rust_emit_check` was admitted by this wall until the emit-check
+// fixtures moved onto the runner route; with its dispatch arm gone it is no longer a nested
+// compile a claim can enter, so the wall must refuse it. This is the red control for the
+// population edit: restore the deleted name into
+// `v2.workflow.required_floor opaque_host_call_grandfather_population` and this claim goes red.
+test fn w_deleted_emit_check_operation_is_refused() -> Bool {
+  (claim_preemption_admission(OpaqueHostCallUnbounded { operation: "compile_dag_rust_emit_check" }) == false)
+    && (opaque_host_call_surface_contains(operation: "compile_dag_rust_emit_check") == false)
 }
 
 test fn w_new_opaque_operation_is_refused() -> Bool {
