@@ -13150,12 +13150,18 @@ fn eval_host_text_text_of_chars(args: &[(Option<String>, Value)]) -> InterpResul
 /// requires every element to be text, and answers with the runtime join, so an evaluated call
 /// matches the emitted bridge and the declared fold without re-entering the primitive body.
 fn eval_host_text_concat_separated(args: &[(Option<String>, Value)]) -> InterpResult<Value> {
-    let fields = match args.first() {
-        Some((_, value)) => free_monoid_items(value),
-        None => None,
-    };
+    // FAIL CLOSED, the shape eval_host_text_text_of_chars above uses: a missing fields argument, or
+    // one that is not a FreeMonoid, is a TypeError naming this operation. Reading it as an empty list
+    // would answer "" -- a plausible, silently wrong result, which is what the design argument's
+    // fail-closed rule refuses. Elements are checked individually below.
+    let fields = args
+        .first()
+        .and_then(|(_, value)| free_monoid_items(value))
+        .ok_or_else(|| InterpError::TypeError {
+            msg: "concat_separated expects a sequence of host text fields".into(),
+        })?;
     let mut parts: Vec<String> = Vec::new();
-    for (index, item) in fields.unwrap_or_default().iter().enumerate() {
+    for (index, item) in fields.iter().enumerate() {
         parts.push(expect_str_free_monoid(
             Some(item),
             &format!("concat_separated field at index {index}"),
