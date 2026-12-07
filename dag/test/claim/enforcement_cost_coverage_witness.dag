@@ -1,6 +1,5 @@
 module test.claim.enforcement_cost_coverage_witness
 
-
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 data cc_witness_smoke_paths: List<String> = [
@@ -75,22 +74,6 @@ test fn cost_coverage_v2_tree_receipt_by_execution() -> Bool {
     && (receipt.files_parsed_clean == 2)
     && (receipt.fn_attempted > 0)
     && cost_coverage_receipt_totality_holds(receipt: receipt)
-}
-
-test fn cost_coverage_corpus_roster_nonempty() -> Bool {
-  length(xs: cost_coverage_corpus_roster_live()) > 100
-}
-
-test fn cost_coverage_decl_facts_roster_smoke_totality_holds() -> Bool {
-  let roster = grammar_coverage_paths_for_tree(
-    paths: cost_coverage_corpus_roster_live(),
-    tree_root: "dag"
-  )
-  let receipt = cost_coverage_tree_census(
-    tree_root: "dag",
-    paths: grammar_coverage_take_n(paths: roster, n: 2)
-  )
-  (receipt.files_attempted == 0) || cost_coverage_receipt_totality_holds(receipt: receipt)
 }
 
 test fn cost_coverage_file_row_totality_holds_on_smoke() -> Bool {

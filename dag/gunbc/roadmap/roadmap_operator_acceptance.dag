@@ -81,7 +81,8 @@ import gunbc.roadmap.roadmap_event_log {
 import gunbc.roadmap.roadmap_model { RoadmapNodeId, RoadmapAcceptanceReceipt, AcceptanceRecorded, AcceptanceRevoked, roadmap_node_ids_contain, revocation_reopens_active_frontier }
 import gunbc.principal_projection { principal_ref_parse_label }
 import gunbc.roadmap.roadmap_acceptance_history_carrier {
-  RoadmapAcceptanceEventHistoryLoad, RoadmapAcceptanceEventHistoryLoaded, RoadmapAcceptanceEventHistoryLoadRefused
+  RoadmapAcceptanceEventHistoryLoad, RoadmapAcceptanceEventHistoryLoaded, RoadmapAcceptanceEventHistoryLoadRefused,
+  RoadmapAcceptanceEventHistoryParse, RoadmapAcceptanceEventHistoryParsed, RoadmapAcceptanceEventHistoryParseRefused
 }
 
 // ── THE WIRE LINE ────────────────────────────────────────────────────────────────────────────────
@@ -331,6 +332,26 @@ fn roadmap_operator_acceptance_parse_tail(lines: List<String>) -> RoadmapAccepta
         }
     }
   )
+}
+
+// A HISTORY'S TEXT, ONE EVENT PER LINE, read through the same per-line law as the tail above. A blank line
+// carries no event and is skipped; the first refused line refuses the whole text, located by its place
+// among the event lines.
+fn parse_roadmap_acceptance_event_history_carrier(text: String) -> RoadmapAcceptanceEventHistoryParse {
+  match roadmap_operator_acceptance_parse_tail(lines: filter(map(split(s: text, delimiter: "\n"), l => trim(l)), l => l != "")) {
+    RoadmapAcceptanceTailOk { events: events } => RoadmapAcceptanceEventHistoryParsed { events: events }
+    RoadmapAcceptanceTailBad { line_index: i, detail: d } =>
+      RoadmapAcceptanceEventHistoryParseRefused { detail: join(["event line ", to_string(value: nat_to_int(n: i) + 1), ": ", d as String]) }
+  }
+}
+
+fn load_roadmap_acceptance_event_history_from_carrier_text(text: String) -> RoadmapAcceptanceEventHistoryLoad {
+  match parse_roadmap_acceptance_event_history_carrier(text: text) {
+    RoadmapAcceptanceEventHistoryParsed { events: events } =>
+      RoadmapAcceptanceEventHistoryLoaded { events: events }
+    RoadmapAcceptanceEventHistoryParseRefused { detail: detail } =>
+      RoadmapAcceptanceEventHistoryLoadRefused { detail: detail }
+  }
 }
 
 // The replay law returned none — name WHERE it broke, for the located refusal. The law refuses exactly

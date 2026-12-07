@@ -1,0 +1,510 @@
+module test.claim.host.host_reach_identity_probe_argv_witness
+
+// THE RED CONTROL FOR THE HAND-ARGV DISSOLUTION (roadmap shell-dag-host-reach-identity-probe).
+//
+// WHAT THE NODE DELETED. gunbc.host.host_reach_identity_probe used to spell its two remote reads by hand at
+// the call site: probe_reachable_with_principal passed ["id","-un"] and probe_ready_target_once passed
+// ["hostname"] straight into typed_argv_probe_over_ssh. Hand argv is invocation text no builder owns, and the
+// row's red_control names it: "the probe symbols carrying a literal \"id\" or \"hostname\" argv".
+//
+// WHY THE CLAIMS HERE READ THE CARRIER. The argv a leg executes never comes back out: the seam the legs run
+// through (gunbc.typed_argv_exec typed_argv_probe_over_ssh) answers with the remote stdout, and its only
+// argv-sensitive behaviour is the portable-word wall, which judges whether a word is shell-portable — so a
+// carrier that handed the seam the SAME words by hand answers identically through every callable interface.
+// That makes the spelling a property of the carrier, not of any value the probe can be asked for.
+//
+// THE GRAIN, STATED PLAINLY. The corpus offers no parsed-declaration reader a claim could call over a module
+// body (extdeps.languages.dag.syntax declares the grammar as DATA, not a parser; v2.std.decl_index decl_facts
+// answers declaration facts and skips test modules by design), so the reading is the carrier's TEXT. Text
+// reading is only worth enrolling if it is a STRUCTURAL reading and not a search, so these arms are built as
+// three narrowing steps, each of which is what the previous step cannot do:
+//   (1) NON-CODE IS EXCLUDED, IN TWO WAYS. code_part keeps the text before a line's first `//`, so a
+//       commented-out leg and a doc paragraph are not program text; then literal_scalars drops the CONTENTS of
+//       every balanced string literal (escapes honoured), so a call spelled inside a string is not a call
+//       either — a probe whose only "leg" is quoted text is refused, not read as a leg. The two shapes where
+//       stripping could delete real code — an unbalanced quote, a line that breaks off inside a literal — are
+//       refused rather than guessed at: prepare_carrier's validity says so, and an unreadable carrier answers no
+//       legs, which the arms read as a refusal and never as "no forbidden spelling found".
+//       The carrier is read, stripped and folded ONCE per assertion (prepare_carrier), and the one prepared value
+//       carries both judgements — validity and program text — that validation, the two site reads and the
+//       ownership check consume; no consumer re-derives it. Each line is itself stripped, folded and judged once
+//       (prepare_line), not once per consumer.
+//   (1b) BOTH SCANS ARE NATIVE FOLDS, NOT RECURSIONS OVER THE REMAINING TEXT. literal_scalars and operand_scalars
+//        fold over the once-decoded scalars with std.algebra's fold_list and carry their state in a record. They
+//        used to recurse with the rest of the list as the argument, and that shape has a cost the claim's own
+//        counter cannot see: every step hands the next call a FRESHLY BUILT tail, the interpreter's named-call
+//        memo keys its cache on that outer allocation, so the key misses on every step and re-hashes the whole
+//        remaining suffix. The element work stays linear while the hashing goes quadratic — n(n+1)/2 per line —
+//        and eval_steps counts evaluation, not native hashing, so the number looks healthy while the CPU time
+//        is not. std.host_text names repeated accumulator concatenation as unsuitable for the same reason; the
+//        two scaling claims at the end of this module supply fixed inputs for measuring that shape: the same
+//        line read at n and at 2n, compared by the cpu_ms each claim reports. Their verdicts do not judge it.
+//   (2) THE SITE IS THE FUNCTION, NOT THE FILE. site_region names the production function whose argv is under
+//       judgement (probe_reachable_with_principal, probe_ready_target_once) and reads only that function's own
+//       region: text after its ONE declaration, cut at the next column-0 `fn `. A duplicate or missing
+//       declaration answers no region, and a leg in some other function — including the other identity leg —
+//       can never be read as this site's leg. That is what makes the pairing per-site rather than "both
+//       builders appear somewhere", which a swap of the two builders satisfies.
+//   (3) THE ARGV OPERAND IS READ WHOLE. leg_argv_operand returns the COMPLETE value the site places at `argv:`
+//       — the text after the line's single `argv:` up to the first comma or closing paren at grouping depth 0,
+//       so a builder call keeps its own `()` while a wrapper around it stays inside the operand — and the arms
+//       compare that whole value for EQUALITY with the builder call. Nothing here is a prefix test: a
+//       `starts_with` reading is satisfied by a builder result that is then transformed, and equality is not.
+//
+// WHAT THIS DOES NOT RESTATE. The WORDS the probe executes are pinned once, in
+// test.claim.host.host_reach_identity_probe_witness the_probe_argv_is_spelled_by_its_tool_module_builders,
+// which holds the builders' materialized argv to the words the probe has always run (and where the row's -s
+// decision resolved to the bare read: the probe compares for exact equality against the enrolled short slot
+// label, so -s would re-derive a label it must instead read as the host reports it). A claim here typing those
+// words again would be a second copy of the fact it is meant to check. What was missing from that control —
+// and is supplied here — is the other half of the row's handback: that the probe's argv IS the builder's argv,
+// i.e. that no leg reaches around the builder.
+//
+// THE REDS, AND WHAT EACH ONE IS FOR. Five carrier mutants, each a single edit of the carrier on top of this
+// branch's head, each pushed as red-control/shell-dag-host-reach-identity-probe-<name>:
+//   hand-argv      the two leg operands reverted to the pre-fix literals ["id","-un"] and ["hostname"].
+//   builder-swap   each leg handed the OTHER identity read's builder.
+//   transformed    one leg wrapped its builder result in a skip(..., n: 0).
+//   local-rival    a local fn of a builder's name declared in the probe module.
+//   quoted-fake    the principal leg deleted, its call left behind as a balanced string literal.
+// The carrier arms say DID-NOT-HOLD on their own mutant; the sibling module's builder-argv control and the two
+// seam arms below stay GREEN on every one of them, which is what proves the mutations reached the probe's call
+// sites and nowhere else, and that the seam is not where this is checked (a hand-spelled list of portable words
+// is admissible AT THE SEAM). the_argv_readers_discriminate_a_swap_and_a_transformation is enrolled beside them
+// over supplied text so that the READER's power is itself an enrolled fact: if the reader ever goes blind, a
+// claim reds here rather than the carrier arms quietly turning vacuous.
+//
+// ONE CONTROL THAT IS NOT A RED. red-control/shell-dag-host-reach-identity-probe-recursive-shape mutates the
+// WITNESS, not the carrier: it puts the two scans back to recursing over the remaining suffix, which is the shape
+// the scaling pair at the end of this module exists to keep out. Its verdicts are GREEN by design — the two shapes
+// decide the same language, so no claim here can tell them apart — and what it is for is the measurement: the same
+// supplied line read at n and at 2n separates by about 4x in CPU time (cpu_ms) there against about 2x here, while
+// eval_steps barely moves. A cost the counter cannot see is still a cost.
+
+import std.types { Bool, String, List, Char, char_eq }
+import std.algebra { skip, trim, string_contains, list_push, fold_list }
+import std.optional { Present, Absent }
+import std.coercion { unicode_scalar_unfold, unicode_scalar_fold }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.tools.id { id_user_name_argv }
+import extdeps.tools.hostname { hostname_read_argv }
+import gunbc.typed_argv_exec { typed_argv_shell_safe_refusal_argv }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// STATED PLAINLY, BECAUSE THE GRAIN IS THE CLAIM. No parsed-declaration reader exists in the corpus for a
+// claim to walk a module body with, so these arms read text — narrowed to the named production function's own
+// region, comments excluded, and judged on the COMPLETE value at the argv field (leg_argv_operand), never on a
+// prefix and never on a bare "id" or "hostname" token. A comment, a string, or a builder name mentioned in
+// prose satisfies none of them.
+data argv_reading_grain_note: String = "the complete argv field value inside each named probe function, read as program text: comments and string literals excluded; no corpus decl-body reader exists to walk"
+
+data probe_carrier_path: String = "dag/gunbc/host/host_reach_identity_probe.dag"
+
+// The call the two identity legs make. A line carrying it inside one of the two named regions is a leg: it is
+// the one place in this module where an argv operand becomes a remote execution.
+data probe_leg_call: String = "typed_argv_probe_over_ssh("
+
+// The two production functions under judgement, and the call each of them must place at its argv field. Spelled
+// as data so the arms read as a pairing of SITE to OWNER, which is the join the handback names.
+data probe_id_site: String = "probe_reachable_with_principal"
+data probe_hostname_site: String = "probe_ready_target_once"
+data id_builder_call: String = "id_user_name_argv()"
+data hostname_builder_call: String = "hostname_read_argv()"
+
+// The grouping characters the operand scan tracks, as the text they are spelled in — no numeric code point
+// reaches these arms, so the scan cannot be satisfied by retyping an Int as a Char.
+data group_open_text: String = "([{"
+data group_close_text: String = ")]}"
+data operand_terminator_text: String = ",)"
+
+// The two scalars the literal scanner needs, as text — same reason as the grouping characters above: no
+// numeric code point reaches these arms. A backslash retires the scalar after it, which is what lets a literal
+// hold a quote without ending there.
+data quote_text: String = "\""
+data backslash_text: String = "\\\\"
+
+fn carrier_lines() -> List<String> {
+  let src = Filesystem.Read(path: probe_carrier_path)
+  if !src.success { return [] }
+  return split(s: src.content, delimiter: "\n")
+}
+
+// STEP (1): NON-CODE IS EXCLUDED, IN TWO WAYS. Comments and string literals are both non-program-text, and
+// neither may be evidence of a declaration or a call.
+//
+// A line's comment is everything from its first `//`. A whole-line annotation is therefore the empty string, and
+// a trailing one cannot smuggle a leg in either.
+fn code_part(line: String) -> String {
+  return join(parts: split(s: line, delimiter: "//").take(n: 1), separator: "")
+}
+
+// THE SCANNER'S RESULT, AS A RECORD — this language has no product type. Two named fields rather than one bool,
+// because the interesting case is a line whose kept text looks fine while the walk never left a literal: those
+// two must be able to disagree.
+type StrippedLine = StrippedLine {
+  kept: List<Char>,
+  broke_off_in_literal: Bool,
+}
+
+// THE LITERAL WALK'S ACCUMULATOR. Same three fields the recursion used to carry as three parameters, so the fold
+// has one state value to thread and the judgement stays readable as a state machine.
+type LiteralScan = LiteralScan {
+  kept: List<Char>,
+  inside_literal: Bool,
+  after_backslash: Bool,
+}
+
+// ONE SCALAR OF THE LITERAL WALK, AS ITS OWN JUDGEMENT. The state is three named fields in the accumulator: the
+// scalars retained so far, whether the walk is inside a literal, and whether a backslash was just seen. The
+// backslash retires the scalar after it, so a literal can hold an escaped quote without ending there; a quote
+// toggles the literal state and is itself retained, which is what keeps the parity gate below meaningful.
+fn literal_step(state: LiteralScan, c: Char) -> LiteralScan {
+  if state.after_backslash {
+    return LiteralScan { kept: state.kept, inside_literal: state.inside_literal, after_backslash: false }
+  }
+  if !state.inside_literal && scalar_in(scalar: c, set: quote_text) {
+    return LiteralScan { kept: list_push(xs: state.kept, item: c), inside_literal: true, after_backslash: false }
+  }
+  if state.inside_literal && scalar_in(scalar: c, set: backslash_text) {
+    return LiteralScan { kept: state.kept, inside_literal: true, after_backslash: true }
+  }
+  if state.inside_literal && scalar_in(scalar: c, set: quote_text) {
+    return LiteralScan { kept: list_push(xs: state.kept, item: c), inside_literal: false, after_backslash: false }
+  }
+  if state.inside_literal {
+    return LiteralScan { kept: state.kept, inside_literal: true, after_backslash: false }
+  }
+  return LiteralScan { kept: list_push(xs: state.kept, item: c), inside_literal: false, after_backslash: false }
+}
+
+// A string literal's CONTENTS are data: a balanced literal can spell a probe call and is not one. So the contents
+// of every literal are dropped and only its quote characters survive.
+//
+// THE WALK IS A NATIVE FOLD OVER THE ONCE-DECODED SCALARS (std.algebra fold_list), not a recursion over the rest
+// of the list. Recursing on the suffix hands every call a freshly built tail; the named-call memo keys its cache
+// on that outer allocation, so it misses on every step and re-hashes the whole remaining suffix — linear element
+// work, quadratic hashing, and eval_steps cannot see native hashing at all. The fold keeps the state in one
+// accumulator record and the retained scalars in a LIST (one list_push per kept character, never a join onto a
+// growing String — std.host_text names repeated accumulator concatenation as unsuitable for the same reason), and
+// the text is encoded ONCE, after the scan, by stripped_text below.
+fn literal_scalars(text: String) -> StrippedLine {
+  let scan = fold_list(
+    xs: unicode_scalar_unfold(text),
+    empty: LiteralScan { kept: [], inside_literal: false, after_backslash: false },
+    cons: fn(state, c) { literal_step(state: state, c: c) }
+  )
+  return StrippedLine { kept: scan.kept, broke_off_in_literal: scan.inside_literal }
+}
+
+fn stripped_text(stripped: StrippedLine) -> String {
+  return unicode_scalar_fold(xs: stripped.kept)
+}
+
+// THE TWO SHAPES THAT WOULD MAKE STRIPPING UNSAFE, BOTH REFUSED RATHER THAN GUESSED: an unbalanced quote, and a
+// line that breaks off inside a literal. Either can mean a `//` living inside a string, where the text before it
+// was never code. Measured on the retained scalars, where a closed literal leaves exactly its two quotes.
+fn quotes_balanced(text: String) -> Bool {
+  return length(split(s: text, delimiter: "\"")) % 2 == 1
+}
+
+// ONE LINE, STRIPPED AND FOLDED ONCE. The two judgements a consumer needs come out together: the folded program
+// text, and whether the stripping stands (balanced quotes, and the walk did not break off inside a literal).
+// Asking for them separately re-walked and re-folded the same line per consumer, so the validity gate and the
+// joined program text used to derive the same value twice.
+type PreparedLine = PreparedLine {
+  text: String,
+  well_formed: Bool,
+}
+
+fn prepare_line(line: String) -> PreparedLine {
+  let stripped = literal_scalars(text: code_part(line: line))
+  let text = stripped_text(stripped: stripped)
+  return PreparedLine { text: text, well_formed: quotes_balanced(text: text) && !stripped.broke_off_in_literal }
+}
+
+// A line as PROGRAM TEXT: its comment gone, and every literal's contents gone. Supplied readings go through this;
+// carrier readings go through the prepared carrier below. Either way a quoted `fn` and a quoted call are evidence
+// of neither.
+fn program_line(line: String) -> String {
+  return stripped_text(stripped: literal_scalars(text: code_part(line: line)))
+}
+
+// THE CARRIER, PREPARED ONCE PER ASSERTION. Reading it used to mean FOUR full passes per arm — one for the
+// well-formedness gate, one for the joined program text, and one per site region — each re-walking every line and
+// re-folding it. This is the one place the carrier is read, stripped and folded, and the value carries BOTH
+// judgements a consumer needs: whether the stripping stands, and the program text. Validation, both site reads
+// and the ownership check consume this one prepared value instead of each deriving the whole thing again.
+type PreparedCarrier = PreparedCarrier {
+  valid: Bool,
+  code: String,
+}
+
+fn prepare_carrier() -> PreparedCarrier {
+  let lines = map(carrier_lines(), line => prepare_line(line: line))
+  return PreparedCarrier {
+    valid: all(lines, line => line.well_formed),
+    code: join(parts: map(lines, line => line.text), separator: "\n"),
+  }
+}
+
+fn site_declaration_marker(site: String) -> String {
+  return join(parts: ["fn ", site, "("], separator: "")
+}
+
+// STEP (2): THE SITE IS THE FUNCTION. The region is the text after this function's ONE declaration, cut at the
+// next column-0 `fn ` — a top-level declaration marker, which a closure (`fn(x)`) and a bare call never
+// produce. Fail-closed both ways: a missing or duplicated declaration answers "" (no region), so a carrier
+// where the site cannot be identified uniquely fails the arms instead of reading a neighbour's leg.
+fn site_region(carrier: PreparedCarrier, site: String) -> String {
+  let after_declaration = split(s: carrier.code, delimiter: site_declaration_marker(site: site))
+  if length(after_declaration) != 2 { return "" }
+  let following = join(parts: skip(after_declaration, 1), separator: "")
+  return join(parts: split(s: following, delimiter: "\nfn ").take(n: 1), separator: "")
+}
+
+// The one leg line in a region, trimmed. "" means the region does not have exactly one leg — which is a
+// refusal, never a pass: deleting a leg, duplicating it, or moving it out of its own function all read as ""
+// here. Taking the region as TEXT is what lets a supplied region be read through this same path.
+fn region_leg_line(region: String) -> String {
+  let legs = filter(split(s: region, delimiter: "\n"), line => string_contains(s: line, pattern: probe_leg_call))
+  if length(legs) != 1 { return "" }
+  return match first(legs) {
+    Present { value: l } => trim(s: l)
+    Absent => ""
+  }
+}
+
+fn site_leg_line(carrier: PreparedCarrier, site: String) -> String {
+  return region_leg_line(region: site_region(carrier: carrier, site: site))
+}
+
+fn scalar_in(scalar: Char, set: String) -> Bool {
+  return any(unicode_scalar_unfold(set), s => char_eq(a: scalar, b: s))
+}
+
+// ONE SCALAR OF THE OPERAND WALK. `done` is how a fold stops where a recursion returned: the first terminator at
+// grouping depth 0 closes the operand, and every later scalar is refused entry to the accumulator.
+fn operand_step(state: OperandScan, c: Char) -> OperandScan {
+  if state.done { return state }
+  if state.depth == 0 && scalar_in(scalar: c, set: operand_terminator_text) {
+    return OperandScan { acc: state.acc, depth: state.depth, done: true }
+  }
+  if scalar_in(scalar: c, set: group_open_text) {
+    return OperandScan { acc: list_push(xs: state.acc, item: c), depth: state.depth + 1, done: false }
+  }
+  if scalar_in(scalar: c, set: group_close_text) {
+    return OperandScan { acc: list_push(xs: state.acc, item: c), depth: state.depth - 1, done: false }
+  }
+  return OperandScan { acc: list_push(xs: state.acc, item: c), depth: state.depth, done: false }
+}
+
+// THE OPERAND WALK'S ACCUMULATOR: the scalars kept, the grouping depth, and whether the terminator has been seen.
+type OperandScan = OperandScan {
+  acc: List<Char>,
+  depth: Int,
+  done: Bool,
+}
+
+// The scalars of one operand, stopping at the first terminator OUTSIDE every group it is nested in. Tracking
+// depth is the whole point: the `(` and `)` inside id_user_name_argv() are the operand's own, while the `)` that
+// closes typed_argv_probe_over_ssh( — and a `,` separating it from the next argument — are not part of it.
+// A NATIVE FOLD over the once-decoded scalars, for the reason the literal scan gives: a recursion over the suffix
+// re-hashes that fresh tail in the named-call memo's key on every step, which is quadratic work the claim's
+// eval_steps cannot see.
+fn operand_scalars(scalars: List<Char>) -> List<Char> {
+  let scan = fold_list(
+    xs: scalars,
+    empty: OperandScan { acc: [], depth: 0, done: false },
+    cons: fn(state, c) { operand_step(state: state, c: c) }
+  )
+  return scan.acc
+}
+
+// STEP (3): THE ARGV OPERAND, WHOLE. The value the leg places at `argv:`, read to its terminator and trimmed.
+// A line without exactly one `argv:` answers "" — an unreadable operand is a refusal, and "" is not a builder
+// call, so no arm can be satisfied by a leg whose operand it could not read.
+fn leg_argv_operand(line: String) -> String {
+  let fields = split(s: line, delimiter: "argv:")
+  if length(fields) != 2 { return "" }
+  let after_field = join(parts: skip(fields, 1), separator: "")
+  return trim(s: unicode_scalar_fold(xs: operand_scalars(scalars: unicode_scalar_unfold(after_field))))
+}
+
+fn site_argv_operand(carrier: PreparedCarrier, site: String) -> String {
+  return leg_argv_operand(line: site_leg_line(carrier: carrier, site: site))
+}
+
+// THE DISCRIMINATING ARM (the row's red_control, verbatim). Neither named site spells its argv operand as a
+// list literal: each operand is read whole and neither begins with "[". The pre-fix carrier's legs carry
+// argv: ["id","-un"] and argv: ["hostname"], so this is RED on the tree before the fix and GREEN after it — and
+// it is RED whenever a site cannot be located and read at all.
+test fn no_probe_leg_spells_its_argv_as_a_list_literal() -> Bool {
+  let carrier = prepare_carrier()
+  if !carrier.valid { return false }
+  let id_operand = site_argv_operand(carrier: carrier, site: probe_id_site)
+  let hostname_operand = site_argv_operand(carrier: carrier, site: probe_hostname_site)
+  if id_operand == "" || hostname_operand == "" { return false }
+  return !starts_with(s: id_operand, prefix: "[") && !starts_with(s: hostname_operand, prefix: "[")
+}
+
+// THE JOIN THE HANDBACK NAMES, PER SITE. Each named function's COMPLETE argv operand IS the call to the tool
+// module that owns that tool, compared as a whole value. This is the half the pinned builder-argv control in
+// test.claim.host.host_reach_identity_probe_witness cannot see from the builder side alone: it holds what the
+// builders materialize, and this holds that the probe asks THE RIGHT BUILDER AT THE RIGHT LEG — so handing the
+// id leg the hostname builder and the hostname leg the id builder is red even though both builders still appear
+// in the file, and wrapping either result is red even though the builder call still appears inside the operand.
+test fn every_probe_leg_hands_its_argv_to_the_builder_that_owns_the_tool() -> Bool {
+  let carrier = prepare_carrier()
+  if !carrier.valid { return false }
+  let id_operand = site_argv_operand(carrier: carrier, site: probe_id_site)
+  let hostname_operand = site_argv_operand(carrier: carrier, site: probe_hostname_site)
+  return id_operand == id_builder_call && hostname_operand == hostname_builder_call
+}
+
+// THE HOLE A NAME-ONLY JOIN LEAVES OPEN, CLOSED. An operand equal to the builder's call is only delegated if
+// the call is the tool module's: a probe module that declared a local rival of one of these names would satisfy
+// the join above while owning the invocation itself — the second local implementation this node exists to remove
+// (the same join also catches a leg that re-mints the argv through a helper of its own). Excluded here, in the
+// carrier's own code, so no import line (which legitimately NAMES the builders) can trip it: the test is a
+// declaration, not a mention.
+//
+// WHY IT GUARDS ON THE JOIN FIRST. Answering "no local rival" about a leg that has stopped delegating at all —
+// its operand a hand list, or a wrapped builder result — would be a green about a delegation that is not there,
+// a vacuous pass on exactly the tree this node exists to refuse. So the arm first requires both sites to place
+// the builder call, and only then asks who owns that call. The consequence is stated rather than hidden: this
+// arm also refuses on the hand-argv, swap and transformed mutants, and the mutant that is ITS OWN is the
+// local-rival one, where the two carrier arms above hold and this alone refuses.
+test fn the_probe_module_declares_no_local_rival_of_either_builder() -> Bool {
+  let carrier = prepare_carrier()
+  if !carrier.valid { return false }
+  let code = carrier.code
+  if site_argv_operand(carrier: carrier, site: probe_id_site) != id_builder_call { return false }
+  if site_argv_operand(carrier: carrier, site: probe_hostname_site) != hostname_builder_call { return false }
+  return !string_contains(s: code, pattern: "fn id_user_name_argv(")
+    && !string_contains(s: code, pattern: "fn hostname_read_argv(")
+}
+
+// THE READER'S OWN POWER, ENROLLED. The three mutants the carrier arms are run against, supplied here as text,
+// with the clean spelling beside them. Each assertion is one narrowing step earning its keep: the clean legs
+// read as the builder calls (so the reader reads production), the hand-literals and the swap do not (so the
+// pairing is per site, not "both builders appear"), the transformed one does not (so the operand is read whole
+// and not as a prefix), and a commented-out leg strips to nothing (so non-code is not program text). It HOLDS on
+// the clean tree, like the carrier arms; it is the arm that REDS when the reader is weakened — and a red here
+// while the two carrier arms above go on holding is the signal that they are holding vacuously, which is the
+// failure a text-reading witness is most at risk of and the reason this arm is enrolled beside them.
+test fn the_argv_readers_discriminate_a_swap_and_a_transformation() -> Bool {
+  let clean_id_leg = "match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: id_user_name_argv()) {"
+  let clean_hostname_leg = "match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: hostname_read_argv()) {"
+  let hand_id_leg = "match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: [\"id\", \"-un\"]) {"
+  let hand_hostname_leg = "match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: [\"hostname\"]) {"
+  let swapped_id_leg = "match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: hostname_read_argv()) {"
+  let transformed_id_leg = "match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: skip(id_user_name_argv(), n: 0)) {"
+  let commented_leg = "// match typed_argv_probe_over_ssh(host: target as NonEmptyStr, argv: [\"id\", \"-un\"]) {"
+  // THE QUOTED FAKE CALL, THE COUNTEREXAMPLE THIS READER EXISTS TO REFUSE. The real leg is gone; what is left
+  // is a string that spells one. As program text it holds no call, so the region has no leg; read naively it
+  // hands over a leg whose operand IS the builder call, and a probe that never probes passes. The second case
+  // puts the genuine leg beside the fake one: the fake must not hide it either.
+  let quoted_fake_leg = "  let blocked = ProbeTransportUnavailable { cause: \"typed_argv_probe_over_ssh(argv: id_user_name_argv())\" }"
+  let fake_only_region = program_line(line: quoted_fake_leg)
+  let fake_then_genuine_region = join(parts: [program_line(line: quoted_fake_leg), program_line(line: clean_id_leg)], separator: "\n")
+  return leg_argv_operand(line: clean_id_leg) == id_builder_call
+    && leg_argv_operand(line: clean_hostname_leg) == hostname_builder_call
+    && leg_argv_operand(line: hand_id_leg) != id_builder_call
+    && leg_argv_operand(line: hand_hostname_leg) != hostname_builder_call
+    && leg_argv_operand(line: swapped_id_leg) != id_builder_call
+    && leg_argv_operand(line: transformed_id_leg) != id_builder_call
+    && leg_argv_operand(line: program_line(line: commented_leg)) == ""
+    && region_leg_line(region: fake_only_region) == ""
+    && leg_argv_operand(line: region_leg_line(region: fake_then_genuine_region)) == id_builder_call
+}
+
+// POSITIVE CONTROL ON THE PRODUCTION ROUTE. The argv the probe hands its seam IS the builders' argv, and the
+// seam that judges it is the one typed_argv_probe_over_ssh runs before any transport: both builders' words
+// pass the portable-word wall, so what the carrier delegates is admissible where it is spent — a builder whose
+// flag drifted outside the allowlist would refuse the leg at this wall rather than reach ssh.
+test fn the_builders_argv_is_admissible_at_the_probes_seam() -> Bool {
+  match typed_argv_shell_safe_refusal_argv(argv: id_user_name_argv()) {
+    Present { value: _ } => false
+    Absent =>
+      match typed_argv_shell_safe_refusal_argv(argv: hostname_read_argv()) {
+        Present { value: _ } => false
+        Absent => true
+      }
+  }
+}
+
+// THE CONTROL THAT MAKES THE ONE ABOVE MEAN SOMETHING. The same seam refuses the plausible one-word spelling
+// of the same read — "id -un" as a single word, the shape a hand-composed argv falls into once program and
+// flags stop being separate operands. So the arm above is not passing because the seam never refuses; it is
+// passing because the builders hand it two portable words. It also says why the seam is not where the
+// hand-argv red lives: a hand-written ["id","-un"] list is portable, so the seam admits it — which is exactly
+// the case the two carrier arms above exist to catch.
+test fn the_seam_refuses_a_spelling_the_builders_do_not_produce() -> Bool {
+  match typed_argv_shell_safe_refusal_argv(argv: ["id -un"]) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// THE COST SHAPE, MEASURED. Both scans above fold rather than recurse, and this pair supplies the fixed inputs that
+// measurement reads. One supplied line of program text with a quoted impostor inside it is read twice: once at n
+// scalars and once at 2n. A scan whose cost grows with the SQUARE of what it is handed — which is what a recursion
+// over a freshly built suffix costs, whatever its eval_steps says — separates by about 4x in the cpu_ms the two
+// claims report; a linear one separates by about 2x. THE VERDICTS DO NOT ENFORCE THAT RATIO: they check the
+// reader's output at each size, and the recursive-shape control above holds every one of them. The discrimination
+// is in the recorded CPU times, not in HELD.
+//
+// WHAT EACH CLAIM ALSO ASSERTS, SO NEITHER IS A PURE STOPWATCH: the line has exactly the scalars it is built from
+// (so the doubling input is the input that is measured); the kept text has exactly the expected scalar count (so
+// the scan really dropped the literals' contents and kept their quotes, at n and again at 2n); the builder call
+// survives into the program text; and the impostor word inside the literal does not — region_leg_line reads no leg
+// in the kept text, which is the quoted-fake refusal at scale.
+
+// One chunk of plausible program text: a builder call in code, and a probe call hidden inside a string literal.
+// 102 scalars as the host reports them; the scanner keeps 41 of them (the code, plus the two quote characters a
+// closed literal leaves behind).
+data scaling_chunk: String = "let argv = id_user_name_argv(), note = \"IMPOSTOR typed_argv_probe_over_ssh(argv: id_user_name_argv())\""
+data scaling_chunk_scalars: Int = 102
+data scaling_kept_per_chunk: Int = 41
+data scaling_chunks_at_n: Int = 64
+
+// n = 64 chunks, 2n = 128, by doubling — the same string the scanner is handed in both claims, so the only
+// difference between the two measurements is the length.
+fn scaling_line(doubled: Bool) -> String {
+  let c2 = join(parts: [scaling_chunk, scaling_chunk], separator: "")
+  let c4 = join(parts: [c2, c2], separator: "")
+  let c8 = join(parts: [c4, c4], separator: "")
+  let c16 = join(parts: [c8, c8], separator: "")
+  let c32 = join(parts: [c16, c16], separator: "")
+  let c64 = join(parts: [c32, c32], separator: "")
+  if doubled { return join(parts: [c64, c64], separator: "") }
+  return c64
+}
+
+fn scaling_scan_holds(doubled: Bool) -> Bool {
+  let chunks = if doubled { scaling_chunks_at_n * 2 } else { scaling_chunks_at_n }
+  let line = scaling_line(doubled: doubled)
+  let stripped = literal_scalars(text: line)
+  let kept = stripped_text(stripped: stripped)
+  return !stripped.broke_off_in_literal
+    && length(unicode_scalar_unfold(line)) == scaling_chunk_scalars * chunks
+    && length(unicode_scalar_unfold(kept)) == scaling_kept_per_chunk * chunks
+    && string_contains(s: kept, pattern: id_builder_call)
+    && !string_contains(s: kept, pattern: "IMPOSTOR")
+    && region_leg_line(region: kept) == ""
+}
+
+// The reader on a supplied line of n = 6,528 scalars. Its cpu_ms beside the claim below's is the scaling reading:
+// a linear scan separates by about 2x. The verdict checks the output only.
+test fn the_literal_scan_reads_a_supplied_line_of_n_scalars() -> Bool {
+  return scaling_scan_holds(doubled: false)
+}
+
+// The same reader on 2n = 13,056 scalars. Same assertions, twice the input. Linear versus quadratic shows in the
+// two claims' cpu_ms, not in this verdict, and eval_steps cannot tell the difference either way.
+test fn the_literal_scan_reads_a_supplied_line_of_twice_n_scalars() -> Bool {
+  return scaling_scan_holds(doubled: true)
+}

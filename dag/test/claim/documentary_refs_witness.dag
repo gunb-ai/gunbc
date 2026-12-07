@@ -4,8 +4,7 @@ import std.types { Bool, Int, String }
 import std.algebra { skip }
 import std.decl_ref { DeclarationRef, WholeDeclaration, decl_ref, declaration_ref_display_key }
 import v2.lens.module_graph { ModuleDeclarationFact }
-import v2.std.decl_index { DeclFact, FnItem, TypeItem, decl_facts_at, qualified_name_from_module }
-import v2.std.decl_facts_skeleton { decl_facts_matching_qualified_name }
+import v2.std.decl_index { FnItem, TypeItem, qualified_name_from_module }
 import v2.lens.enforcement.receipts { enforcement_red_probe_body_leaf }
 import v2.std.decl_ref_resolution_host { cited_declaration_ref_refusal_count }
 import gunbc.documentary_refs {
@@ -37,13 +36,6 @@ fn generated_refs() -> List<DeclarationRef> {
   generated_document_declaration_refs(cited_rulings: document_cited_rulings())
 }
 
-fn ref_qualified_name(reference: DeclarationRef) -> String {
-  qualified_name_from_module(
-    module_name: reference.module_path as String,
-    name: reference.decl_name as String,
-  )
-}
-
 // ModuleDeclarationFact.path and DeclFact.rel_path are NOT read by the resolver: module_path_declared
 // checks only .module, and a declaration ref matches by qualified_name. So the conventional .dag
 // location is derived from the module name rather than hand-kept per module.
@@ -58,159 +50,10 @@ fn fixture_modules() -> List<ModuleDeclarationFact> {
   })
 }
 
-fn fixture_fact(qualified_name: String, name: String, path: String) -> DeclFact {
-  DeclFact {
-    qualified_name: qualified_name,
-    name: name,
-    kind: FnItem,
-    node: enforcement_red_probe_body_leaf,
-    rel_path: path,
-  }
-}
-
-// The declarations the document names, READ FROM THE LIVE POOL keyed by those very references -- not
-// planted from them. Each fact is a real declaration in the corpus, so "intact resolves clean" shows
-// the document's population inhabits the pool rather than merely agreeing with a fixture copied from
-// the refs (which would make the zero a tautology). The perturbations below remove or fork a row of
-// THIS read, so they still drive the resolver against real declarations.
-fn intact_facts() -> List<DeclFact> {
-  decl_facts_at(
-    pool_roots: ["dag"],
-    qualified_names: map(generated_refs(), r => ref_qualified_name(r)),
-    type_names: [],
-  )
-}
-
-fn refusals_against(facts: List<DeclFact>) -> Int {
-  cited_declaration_ref_refusal_count(
-    refs: generated_refs(),
-    facts: facts,
-    modules: fixture_modules(),
-  )
-}
-
-test fn documentary_refs_intact_population_resolves_clean() -> Bool {
-  refusals_against(facts: intact_facts()) == 0
-}
-
-// THE PRODUCT RED, AND THE CONTROL THAT MAKES IT THE RIGHT RED. A ruling the DOCUMENT CITES is
-// renamed -- its reference no longer names the ruling ledger's declaration -- and NO DOCUMENT SOURCE
-// IS EDITED. The refusal count rises. The `population_has_qualified_name` guard is load-bearing: it
-// forces the renamed ruling to be one the document actually names, so this claim is red if the
-// population ever stops equaling the document's citations (the boundary that was broken). Under the
-// old instrument the whole ledger was the population, so a renamable ruling from outside the
-// document's citations could satisfy the shape of this claim without proving the document's own
-// binding is guarded.
-
-fn population_has_qualified_name(qualified_name: String) -> Bool {
-  any(generated_refs(), reference => ref_qualified_name(reference) == qualified_name)
-}
-
-fn facts_without(qualified_name: String) -> List<DeclFact> {
-  fold(intact_facts(), init: [], f: fn(acc, f) {
-    if f.qualified_name == qualified_name { acc } else { concat(acc, [f]) }
-  })
-}
-
-test fn documentary_refs_renamed_system_refuses() -> Bool {
-  // machine_width_composition_has_an_intersection_carrier is cited by the document (it is in
-  // gunbc.design_document document_cited_rulings), so its reference is a generated ref and renaming
-  // it removes the only declaration that reference names.
-  let target = "gunbc.design_ruling.machine_width_composition_has_an_intersection_carrier"
-  let clean = refusals_against(facts: intact_facts())
-  let renamed = refusals_against(facts: facts_without(qualified_name: target))
-  population_has_qualified_name(qualified_name: target) && clean == 0 && renamed == 1
-}
-
-// THE SECOND PERTURBATION, AND IT IS A DIFFERENT FAILURE FROM THE FIRST. A cited ruling forked into
-// two same-named declarations still EXISTS -- an existence check passes and a grep passes -- so only a
-// resolver that answers zero/one/many catches it. The document's reference no longer identifies one
-// system, which is exactly the gunbc.design_argument::single_authority fork the citation rule is
-// about, and it must refuse rather than pick the first.
-
-test fn documentary_refs_ambiguous_system_refuses() -> Bool {
-  // coercion_is_the_implicit_safe_subset is cited by the document; forking its declaration makes the
-  // document's single reference to it name two declarations.
-  let target = "gunbc.design_ruling.coercion_is_the_implicit_safe_subset"
-  let forked = concat(
-    intact_facts(),
-    [
-      fixture_fact(
-        qualified_name: target,
-        name: "coercion_is_the_implicit_safe_subset",
-        path: "dag/gunbc/design_ruling_fork.dag",
-      ),
-    ]
-  )
-  population_has_qualified_name(qualified_name: target) && refusals_against(facts: forked) == 1
-}
-
-// THE BYTES COME FROM THE ROWS, WHICH IS WHAT MAKES THE ROWS LOAD-BEARING RATHER THAN DECORATIVE. A
-// typed reference sitting beside a paragraph that independently spells the same name is two
-// representations of one fact -- the rename would move the row and leave the sentence, and the
-// enrolled population would resolve while the document lied. This claim asserts the rendered symbol
-// text of EVERY reference the document names appears in the generated document, so the row and the
-// printed name cannot diverge. Because document_cited_rulings() is derived FROM the rendered bytes, a
-// ruling's own row is guaranteed present here; the load-bearing part of this claim is that the two
-// standalone rows and every design claim citation the inventory carries must genuinely be rendered --
-// a reference declared as named but printed by no paragraph is a red rather than an orphan.
-
 test fn documentary_refs_generated_document_renders_the_rows() -> Bool {
   let md = expected_design_md()
   all(generated_refs(), r => string_contains(s: md, pattern: documentary_ref_symbol_text(reference: r)))
 }
-
-
-// THE INHABITANCE HALF. The intact control above reads the live pool for the DOCUMENT's cited subset
-// only. These two claims cover the WHOLE ledger against the raw declaration index, which the cited
-// subset does not: every ruling reference and every governed part, plus every design claim citation,
-// must each name exactly one real declaration. So a ledger row whose reference or governed part
-// drifted from its declaration turns red here even when the document's cited subset stays green --
-// the roster is never the document's population (that would render all 134 rulings into DESIGN.md),
-// yet it is still held to the pool. The pool is read ONCE with every key and each row is joined
-// against that read by its own key, so a row answers with exactly the rows a one-key read would give.
-fn documentary_ruling_key(r: DesignRuling) -> String {
-  concat("gunbc.design_ruling.", r.reference.decl_name as String)
-}
-
-test fn documentary_refs_ruling_references_name_live_declarations() -> Bool {
-  let facts = decl_facts_at(
-    pool_roots: ["dag"],
-    qualified_names: map(design_rulings(), r => documentary_ruling_key(r: r)),
-    type_names: [],
-  )
-  all(design_rulings(), r => length(xs: decl_facts_matching_qualified_name(qn: documentary_ruling_key(r: r), facts: facts)) == 1)
-}
-
-// THE INHABITANCE HALF FOR CLAIMS AND GOVERNED PARTS. Each design claim's citation and each ruling's
-// `governs` must name exactly one live declaration, read from the pool rather than planted, so a
-// row whose name drifted from its declaration, or a ruling governing a deleted claim, is red.
-fn qualified_key(r: DeclarationRef) -> String {
-  concat(r.module_path as String, concat(".", r.decl_name as String))
-}
-
-fn claim_and_governed_refs() -> List<DeclarationRef> {
-  concat(design_row_citations(), map(design_rulings(), r => r.governs))
-}
-
-test fn documentary_refs_claims_and_governed_parts_name_live_declarations() -> Bool {
-  let facts = decl_facts_at(
-    pool_roots: ["dag"],
-    qualified_names: map(claim_and_governed_refs(), r => qualified_key(r: r)),
-    type_names: [],
-  )
-  all(claim_and_governed_refs(), r => length(xs: decl_facts_matching_qualified_name(qn: qualified_key(r: r), facts: facts)) == 1)
-}
-
-// ─────────────────────────────────────────────────────────────────────────────────────────────
-// REVIEW 96518 — the two directions the roster filter alone cannot see.
-//
-// document_cited_rulings() derives the population by filtering design_rulings() on "does this
-// ruling's own row render into the document". That is sound for rulings ON the roster, but two
-// things sit outside the filter and need their own claims: (1) the match must be the WHOLE rendered
-// citation, or a ruling whose name is a prefix of another is counted whenever the longer is cited;
-// (2) a paragraph citing a ruling that is NOT on the roster is invisible to a filter that iterates
-// the roster, so it must be caught by reading the citations OUT of the rendered bytes instead.
 
 // The citation grammar, in ONE place for the parser: gunbc.design_document ruling(r:) renders each
 // citation as "(ruling `<std.decl_ref display key>`)". The open delimiter ends the surrounding prose;

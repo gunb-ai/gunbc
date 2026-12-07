@@ -140,12 +140,12 @@ pub(crate) use declared_refs::*;
 mod complexity_gates;
 pub(crate) use complexity_gates::*;
 mod emit_host;
+pub use emit_host::compile_dag_multi_module_fixture;
 pub(crate) use emit_host::*;
 pub use emit_host::{
     compile_dag_diagnostic_census, compile_dag_diagnostic_census_cost_counts,
     compile_dag_rust_emit_check_memo_counts, reset_compile_dag_diagnostic_census_cost_counts,
 };
-pub use emit_host::{compile_dag_multi_module_fixture, compile_dag_operation_requires};
 pub use emit_host::{
     emit_resolved_for_target_counting, every_module_render_calls, non_empty_selected_render_calls,
 };
@@ -600,76 +600,6 @@ fn spawn_workspace_root_locus(named: &Path) -> Result<PathBuf, String> {
     }
     Ok(named.to_path_buf())
 }
-
-/// Temporary TOML realization for `gunbc.stage0.stage0_cargo_manifest.CargoManifestBinParse`.
-/// Git effects, repository policy, path normalization, and lifecycle classification stay in
-/// `.dag`; this bridge returns only the authored `[[bin]].path` facts or a typed parse refusal.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Stage0CargoManifestBinParse {
-    Parsed {
-        authored_relative_paths: Vec<String>,
-    },
-    Refused {
-        detail: String,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Stage0CargoBinManifestParseRefusal {
-    BinTableMissingPath,
-    BinTablePathUnquoted,
-    BinTableTomlParse,
-}
-
-impl std::fmt::Display for Stage0CargoBinManifestParseRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::BinTableMissingPath => write!(f, "[[bin]] table missing path"),
-            Self::BinTablePathUnquoted => {
-                write!(f, "[[bin]] path value must be a TOML string")
-            }
-            Self::BinTableTomlParse => write!(f, "Cargo manifest is not valid TOML"),
-        }
-    }
-}
-
-fn stage0_cargo_bin_paths_from_manifest_text(
-    content: &str,
-) -> Result<Vec<String>, Stage0CargoBinManifestParseRefusal> {
-    let document: toml::Table = toml::from_str(content)
-        .map_err(|_| Stage0CargoBinManifestParseRefusal::BinTableTomlParse)?;
-    let bins = match document.get("bin") {
-        None => return Ok(Vec::new()),
-        Some(toml::Value::Array(bins)) => bins,
-        Some(_) => return Err(Stage0CargoBinManifestParseRefusal::BinTableTomlParse),
-    };
-    let mut paths = Vec::with_capacity(bins.len());
-    for bin in bins {
-        let table = bin
-            .as_table()
-            .ok_or(Stage0CargoBinManifestParseRefusal::BinTableTomlParse)?;
-        let path = table
-            .get("path")
-            .ok_or(Stage0CargoBinManifestParseRefusal::BinTableMissingPath)?
-            .as_str()
-            .ok_or(Stage0CargoBinManifestParseRefusal::BinTablePathUnquoted)?;
-        paths.push(path.to_string());
-    }
-    Ok(paths)
-}
-
-pub fn parse_stage0_cargo_manifest_bin_paths(content: &str) -> Stage0CargoManifestBinParse {
-    match stage0_cargo_bin_paths_from_manifest_text(content) {
-        Ok(authored_relative_paths) => Stage0CargoManifestBinParse::Parsed {
-            authored_relative_paths,
-        },
-        Err(error) => Stage0CargoManifestBinParse::Refused {
-            detail: error.to_string(),
-        },
-    }
-}
-
-pub mod roadmap_acceptance_history_carrier;
 
 #[cfg(test)]
 mod demanded_typecheck_equivalence;
@@ -1163,67 +1093,11 @@ pub(crate) mod bare_reference_scanner_tests {
         );
     }
 }
-#[cfg(test)]
-mod stage0_cargo_manifest_parser_tests {
-    use super::{parse_stage0_cargo_manifest_bin_paths, Stage0CargoManifestBinParse};
-
-    #[test]
-    fn cargo_bins_parse_to_authored_relative_paths() {
-        let manifest = r#"
-[[bin]]
-name = "gunbc"
-path = "src/main.rs"
-
-[[bin]]
-name = "claim_executor"
-path = "src/bin/claim_executor.rs"
-"#;
-        assert_eq!(
-            parse_stage0_cargo_manifest_bin_paths(manifest),
-            Stage0CargoManifestBinParse::Parsed {
-                authored_relative_paths: vec![
-                    "src/main.rs".to_string(),
-                    "src/bin/claim_executor.rs".to_string(),
-                ],
-            }
-        );
-    }
-
-    #[test]
-    fn cargo_bin_missing_path_is_typed_refusal() {
-        assert_eq!(
-            parse_stage0_cargo_manifest_bin_paths("[[bin]]\nname = \"orphan\"\n"),
-            Stage0CargoManifestBinParse::Refused {
-                detail: "[[bin]] table missing path".to_string(),
-            }
-        );
-    }
-
-    #[test]
-    fn malformed_toml_is_typed_refusal() {
-        assert_eq!(
-            parse_stage0_cargo_manifest_bin_paths("[[bin]]\npath = \"unterminated\n"),
-            Stage0CargoManifestBinParse::Refused {
-                detail: "Cargo manifest is not valid TOML".to_string(),
-            }
-        );
-    }
-
-    #[test]
-    fn path_policy_is_not_applied_by_the_toml_realization() {
-        assert_eq!(
-            parse_stage0_cargo_manifest_bin_paths("[[bin]]\npath = \"../../outside.rs\"\n"),
-            Stage0CargoManifestBinParse::Parsed {
-                authored_relative_paths: vec!["../../outside.rs".to_string()],
-            }
-        );
-    }
-}
 
 // The wire-body encoding laws of the REST actuation paths. This module formerly also witnessed the
 // roadmap acceptance-history projection builtin; that builtin left with its committed seed carrier,
 // and the acceptance history has exactly one home now — the roadmap event log. The receipt-LINE law
-// (`parse_roadmap_acceptance_event_history_jsonl`) stays and is witnessed on the DAG side.
+// is .dag (gunbc.roadmap.roadmap_operator_acceptance) and is witnessed there.
 #[cfg(test)]
 mod wire_body_encoding_tests {
     use crate::v1_compiler_infer_items::ResolvedGraph;
@@ -4564,15 +4438,6 @@ pub(crate) fn witness_discovery_scan_dirs() -> Vec<String> {
         .clone()
 }
 
-pub fn census_corpus_roots_follow_layer_authority() -> bool {
-    let synthetic = "module gunbc.ci.ci_layer_roots\n\n\
-         data witness_layer_roots: List<String> = [\"alpha_layer_root\", \"beta_layer_root\", \"gamma_layer_root\"]\n";
-    let follows = witness_layer_roots_from_source(synthetic)
-        == ["alpha_layer_root", "beta_layer_root", "gamma_layer_root"];
-    let live_nonempty = !witness_layer_roots().is_empty();
-    follows && live_nonempty
-}
-
 pub(crate) fn default_source_roots() -> Vec<String> {
     let ws = workspace_root();
     witness_layer_roots()
@@ -4698,33 +4563,6 @@ pub fn free_monoid_symbol_value_to_dotted_string(value: &v1_interpreter::Value) 
     crate::v1_interpreter::value_depth_guarded(|| {
         v1_interpreter::free_monoid_symbol_value_to_dotted_string(value)
     })
-}
-
-pub fn free_monoid_symbol_value_from_dotted_string(
-    ctx: &v1_interpreter::InterpContext,
-    dotted: &str,
-) -> v1_interpreter::Value {
-    use v1_interpreter::{sorted_fields, Value};
-
-    let fm_variant = |variant: &str, fields: Vec<_>| Value::Variant {
-        type_name: ctx.sym("FreeMonoid"),
-        variant_name: ctx.sym(variant),
-        fields: Rc::new(fields),
-    };
-    if dotted.is_empty() {
-        return fm_variant("Empty", vec![]);
-    }
-    let mut qn = fm_variant("Empty", vec![]);
-    for seg in dotted.split('.').rev() {
-        qn = fm_variant(
-            "Cons",
-            sorted_fields(vec![
-                (ctx.sym("head"), str_value(seg.to_string())),
-                (ctx.sym("tail"), qn),
-            ]),
-        );
-    }
-    qn
 }
 
 pub(crate) fn repo_rel(path: &Path) -> String {
@@ -5133,72 +4971,6 @@ fn dag_module_index(
         }
     }
     Ok(index)
-}
-
-/// Host mirror of `gunbc.ci.ci_gate` `GateReceipt` — what a CI gate answers to the substrate.
-///
-/// The arms are OWNERS, not severities: `Clean`/`Failed` are the gate having reached its subject
-/// and decided (`GateObserved`); `NotApplicable` is the gate's own scope selecting nothing to
-/// check; `NotRun` is could-not-measure — the instrument never reached its subject. The
-/// predecessors collapsed all four into a `bool` plus a second `String` builtin over the same
-/// global, so "did not run in this process" and "found hard diagnostics" rendered identically at
-/// the `.dag` call site (gunbc.design_argument::fail_closed, execution-provenance loss). `NotRun` still stops the line —
-/// `gate_receipt_exit` refuses it — in its own vocabulary instead of the subject's.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum GateReceipt {
-    Clean,
-    Failed { detail: String },
-    NotApplicable { reason: String },
-    NotRun { cause: String },
-}
-
-static GENERATED_ARTIFACT_DRIFT_GATE_FAILURE_DETAIL: Mutex<Option<String>> = Mutex::new(None);
-
-pub fn record_generated_artifact_drift_gate_failure_detail(detail: String) {
-    if let Ok(mut guard) = GENERATED_ARTIFACT_DRIFT_GATE_FAILURE_DETAIL.lock() {
-        *guard = Some(detail);
-    }
-}
-
-#[cfg(test)]
-fn reset_generated_artifact_drift_gate_detail_for_test() {
-    if let Ok(mut guard) = GENERATED_ARTIFACT_DRIFT_GATE_FAILURE_DETAIL.lock() {
-        *guard = None;
-    }
-}
-
-/// The clean-side counterpart of the recorder above. It exists so that "ran, no drift" is
-/// WRITTEN rather than inferred from the absence of a failure detail: without it the
-/// global's `None` carries both "clean" and "never ran", which is the conflation this
-/// retype exists to close, one layer down from the builtin.
-pub fn record_generated_artifact_drift_gate_clean() {
-    if let Ok(mut guard) = GENERATED_ARTIFACT_DRIFT_GATE_FAILURE_DETAIL.lock() {
-        *guard = Some(String::new());
-    }
-}
-
-/// Gate consumer: the drift gate body records a located reason on the failing side and NOTHING
-/// on the clean side, so the global's `None` is two states — "ran and found no drift" vs "never
-/// ran". The predecessor answered a `String` and papered the second over with the prose "gate
-/// body did not run in this process", a fabricated plausible output where the distinction was
-/// lost. It is not reconstructible from the global alone, so the honest arm is `NotRun`: only
-/// the gate body can establish it ran, by recording — the clean side via
-/// `record_generated_artifact_drift_gate_clean`.
-pub fn consume_generated_artifact_drift_gate_receipt() -> GateReceipt {
-    match GENERATED_ARTIFACT_DRIFT_GATE_FAILURE_DETAIL.lock() {
-        Ok(guard) => match guard.as_ref() {
-            Some(detail) if detail.is_empty() => GateReceipt::Clean,
-            Some(detail) => GateReceipt::Failed {
-                detail: detail.clone(),
-            },
-            None => GateReceipt::NotRun {
-                cause: "generated-artifact drift gate: no in-run observation recorded (the gate body did not run in this process)".to_string(),
-            },
-        },
-        Err(e) => GateReceipt::NotRun {
-            cause: format!("generated-artifact drift gate: detail lock poisoned ({e})"),
-        },
-    }
 }
 
 // DELETE WHEN dissolved: `compile_clean_diagnostic_histogram_key`, `truncate_histogram_label`,
@@ -13221,28 +12993,6 @@ pub fn run_witness_verdict_diagnostic(
     }
 }
 
-/// Production claim_executor / discovery-summary Bool(false) detail rendering.
-/// Exposed to `.dag` witnesses via `seed_runner_bool_false_failure_detail` so CI can
-/// exercise the same `append_failure_receipt_companion_loudness` path the floor runner uses.
-///
-/// HAND-RUST DISPOSITION (gunbc.design_argument::self_hosting seed-shrinks-toward-zero; review 48788). DEFERRED seed
-/// retention: one new builtin arm routing witness loudness through the existing
-/// `append_failure_receipt_companion_loudness` / `gunbc.test_module_hygiene.failure_receipt_companion`
-/// stack — no parallel naming authority. Lane: **v1 exit** (zero hand-maintained Rust).
-/// ROADMAP row: "Get hand-written Rust in this repository down to zero"
-/// (authority `dag/gunbc/v1/v1_deletion_plan.dag`). Dissolution trigger: deleted with
-/// `claim_executor` when witness execution leaves the seed runner; witnesses then call the
-/// loudness projection directly without this bridge.
-pub fn seed_runner_bool_false_failure_detail(
-    ctx: &v1_interpreter::InterpContext,
-    witness_function: &str,
-) -> String {
-    let mut detail = "returned Bool(false)".to_string();
-    append_failure_receipt_companion_loudness(&mut detail, ctx, witness_function);
-    append_witness_verdict_diagnostic_loudness(&mut detail, ctx, witness_function);
-    detail
-}
-
 /// The payload a panic carried, as text. `panic!("…")` and `panic!("{x}")` produce `&str` and
 /// `String` respectively and nothing else does in this crate; an unrecognised payload type is
 /// named as such rather than rendered as an empty message, because a blank detail field would
@@ -16322,38 +16072,6 @@ fn read_frozen_roster_at_commit(
         ));
     }
     Ok(Some(String::from_utf8_lossy(&shown.stdout).into_owned()))
-}
-
-/// THE INSTRUMENT'S THIN READOUT over the SAME authority the required floor consults:
-/// `collect_frozen_path_deferral_additions`, which joins the live tree's typed
-/// FrozenPathDeferral entries (via `frozen_path_deferral_head_keys`) against the resolved diff
-/// baseline. This function adds NO judgment of its own — no second parser, no second comparison
-/// (gunbc.design_argument::fail_closed: a check restating a constraint the model already carries is a second representation
-/// of it). It renders the join's verdict as one tagged String for the dag instrument program
-/// `dag/gunbc/instruments/witness_deferral_freeze_population.dag`:
-/// * `refused|<cause>` — the join itself could not run (the baseline or a file read failed); the
-///   instrument refuses with a located diagnostic, never a silent pass (gunbc.design_argument::fail_closed: every path succeeds
-///   fully or fails with a typed, located diagnostic).
-/// * `bounded` — no live identity sits outside the baseline population: the frozen list is bounded
-///   and shrinking only (an identity REMOVED from the roster shrinks the live set, so the join
-///   still holds — this is the removal arm's permit).
-/// * `unbounded|<identity>;;...` — at least one identity is outside the baseline population: a
-///   deferral was ADDED without its identity being in the drop row's declared population, which is
-///   the additions arm's refusal.
-/// Fixture determinism comes from the resolver's operator-override input (GUNBC_CI_DIFF_BASE), not
-/// from a test-only code path: a head-built run with the override pinned at HEAD self-compares, so
-/// the join reduces to exactly the working-tree identities — the planted entry, or its absence.
-pub fn witness_deferral_freeze_population_census() -> String {
-    match collect_frozen_path_deferral_additions() {
-        Err(reason) => format!("refused|{reason}"),
-        Ok(additions) => {
-            if additions.is_empty() {
-                "bounded".to_string()
-            } else {
-                format!("unbounded|{}", additions.join(";;"))
-            }
-        }
-    }
 }
 
 fn refuse_frozen_path_deferral_additions(additions: &[String]) -> Result<(), String> {
@@ -21117,43 +20835,6 @@ mod witness_layer_roots_compile_clean_tests {
         });
     }
 
-    /// Same split on the generated-artifact drift gate, whose predecessor answered a
-    /// `String` and FABRICATED the prose "gate body did not run in this process" for the
-    /// state it had lost. Unrecorded is now `NotRun`; the clean side is recorded, so it is
-    /// no longer inferred from the absence of a failure detail.
-    #[test]
-    fn generated_artifact_drift_gate_separates_unrecorded_from_clean() {
-        with_env_test_lock(|| {
-            reset_generated_artifact_drift_gate_detail_for_test();
-            assert!(
-                matches!(
-                    consume_generated_artifact_drift_gate_receipt(),
-                    GateReceipt::NotRun { .. }
-                ),
-                "no recorded observation must read as NotRun, never as clean"
-            );
-
-            record_generated_artifact_drift_gate_clean();
-            assert_eq!(
-                consume_generated_artifact_drift_gate_receipt(),
-                GateReceipt::Clean,
-                "a recorded clean observation is Clean"
-            );
-
-            record_generated_artifact_drift_gate_failure_detail(
-                "generated-artifact drift: docs/plans/x.md".to_string(),
-            );
-            assert_eq!(
-                consume_generated_artifact_drift_gate_receipt(),
-                GateReceipt::Failed {
-                    detail: "generated-artifact drift: docs/plans/x.md".to_string()
-                },
-                "a recorded failure carries its located path"
-            );
-            reset_generated_artifact_drift_gate_detail_for_test();
-        });
-    }
-
     /// P1(b) discriminating control: `graph: None` must NOT read as
     /// `symbol_resolves: false` with zero blocking diagnostics — that vacuously passes row 3.
     #[test]
@@ -21496,10 +21177,6 @@ mod module_path_index_tests {
             witness_layer_roots(),
             vec!["dag".to_string(), "src/v2".to_string()],
             "live authority value drifted from the expected [dag, src/v2]"
-        );
-        assert!(
-            census_corpus_roots_follow_layer_authority(),
-            "census corpus roots must derive from the layer-roots authority"
         );
     }
 

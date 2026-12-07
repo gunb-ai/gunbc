@@ -3107,6 +3107,59 @@ fn eval_fold_list_head_child_state(edge: Edge) -> EvalFoldState {
   }
 }
 
+// THE CHILD-EDGE ROUTE TO A REFERENCE CARRIER IS A LEAF OF THE VALUE WALK. A reference's carrier is the
+// node resolve mints beside the reference holding its dot-path as ONE identity (v2.compiler.resolve
+// resolved_reference_node mints v2.std.qualified_name declaration_reference_node, recording the whole path
+// on an OccurrenceSynthetic spine), and infer types that carrier by walking the spine to the declaration it
+// reaches -- a fn, data, coproduct or variant arm (v2.compiler.infer infer_declaration_reference_facts,
+// infer_variant_arm_value_reference_facts, infer_coproduct_path_of_variant_arm). The spine is data about
+// WHICH declaration, never data the value walk runs, and infer publishes no fact beside it by design. The
+// carrier's child edge leads exactly there, so when the ordinary recursive arm takes it, eval asks facts of
+// nodes that carry none and refuses v2.compiler.infer.infer_facts_lookup_miss_diagnostic anchored on the
+// spine's head atom (inferred_facts_witness_for_eval) -- a refusal on a path resolve had already bound.
+//
+// So: when a recognized declaration-reference carrier is reached through a child edge, and the earlier
+// callee/closure handling (eval_fold_is_callee_reference_edge, eval_fold_is_closure_argument_edge) and the
+// existing data-constant route (eval_constant_reference_body) do not apply, this arm checks the carrier's
+// own inferred facts without descending its identity spine. It records a runtime-binding refusal at the
+// carrier. The enclosing fold propagates that refusal when the edge supplies a runtime argument:
+// eval_fold_step appends the child's value under eval_edge_is_runtime_argument, so a position that DEMANDS
+// a value receives this refusal -- never an absent argument. A qualified variant arm is the case at hand:
+// its value needs a constructor tag the runtime model does not yet carry
+// (gunbc.integration_concern.qualified_variant_reference_has_no_tagged_runtime_value), so the refusal
+// stands until that gap is closed. Scope of "a reference is a leaf": this child-edge route only -- a
+// nonconstant reference entered as the ROOT of eval_runtime_node still reaches eval_fold_tree_walk
+// unintercepted, and each such route remains its own boundary. A reference that IS a `data` constant keeps
+// its own route (eval_constant_reference_body, eval_constant_member_value mint the constant's value), so
+// this arm admits only the references that route declines.
+fn eval_fold_is_reference_leaf_edge(edge: Edge, tree: InferredTree) -> Bool {
+  match declaration_reference_path_optional(node: edge.target) {
+    Absent => false
+    Present { value: _ } =>
+      match eval_constant_reference_body(tree: tree, node: edge.target) {
+        Present { value: _ } => false
+        Absent => true
+      }
+  }
+}
+
+fn eval_fold_reference_leaf_child_state(edge: Edge, tree: InferredTree) -> EvalFoldState {
+  EvalFoldState {
+    node: edge.target,
+    progress: Interpreted,
+    structural: eval_structural_node_for_eval(tree: tree, node: edge.target),
+    child_values: Accepted { value: empty_runtime_values(), diagnostics: None },
+    // The leaf awaits nothing; its value is the located miss for the runtime binding this reference names
+    // and the interpreter cannot represent -- the same name eval_runtime_binding_lookup mints when a
+    // demanded binding lookup misses. eval_fold_step propagates it whenever the edge supplies a runtime
+    // argument (eval_edge_is_runtime_argument), so a demanded position fails with this located diagnostic
+    // instead of running on an absent argument.
+    value: outcome_rejected(
+      d: eval_diagnostic(reason: ^eval_rejected_runtime_binding_lookup_miss, node: edge.target)
+    )
+  }
+}
+
 fn eval_fold_child_for_edge(
   acc: EvalFoldState,
   edge: Edge,
@@ -3135,6 +3188,8 @@ fn eval_fold_child_for_edge(
       tree: tree,
       environment: environment
     )
+  } else if eval_fold_is_reference_leaf_edge(edge: edge, tree: tree) {
+    eval_fold_reference_leaf_child_state(edge: edge, tree: tree)
   } else {
     eval_fold_tree(
       n: edge.target,

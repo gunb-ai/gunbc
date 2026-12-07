@@ -74,7 +74,7 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // reaches a host.
 
 fn graph() -> LaunchGraphStanding {
-  launch_graph_of_document(doc: canary_doc(nodes: [canary_parent(), canary_child()], edges: [roadmap_launch_canary_edge()]), accepted: [], withheld: [])
+  launch_graph_of_document(doc: canary_doc(nodes: [canary_parent(), canary_child()], edges: [roadmap_launch_canary_edge()]), accepted: [], withheld: [], receipt_mismatched: [])
 }
 
 fn child_with_contract() -> RoadmapNode {
@@ -86,14 +86,14 @@ fn child_with_contract() -> RoadmapNode {
 }
 
 fn graph_child_contracted() -> LaunchGraphStanding {
-  launch_graph_of_document(doc: canary_doc(nodes: [canary_parent(), child_with_contract()], edges: [roadmap_launch_canary_edge()]), accepted: [], withheld: [])
+  launch_graph_of_document(doc: canary_doc(nodes: [canary_parent(), child_with_contract()], edges: [roadmap_launch_canary_edge()]), accepted: [], withheld: [], receipt_mismatched: [])
 }
 
 // The launch graph after the parent is accepted: the acceptance history removes the accepted node
 // and its edges from the plan (gunbc.roadmap.roadmap_authority active_roadmap_nodes_for_accepted,
 // active_roadmap_edges_for_accepted); a node definition carries no acceptance of its own.
 fn graph_parent_accepted() -> LaunchGraphStanding {
-  launch_graph_of_document(doc: canary_doc(nodes: [child_with_contract()], edges: []), accepted: [], withheld: [])
+  launch_graph_of_document(doc: canary_doc(nodes: [child_with_contract()], edges: []), accepted: [], withheld: [], receipt_mismatched: [])
 }
 
 fn parent_id() -> String { roadmap_launch_canary_parent_node_id() as String }
@@ -517,9 +517,9 @@ fn unbound_child() -> RoadmapNode {
 
 test fn witness_unspecified_contract_refused_where_frontier_admits() -> Bool {
   let doc = canary_doc(nodes: [unbound_child()], edges: [])
-  let frontier_admits = any(spawn_frontier(doc: doc, merged: [], accepted: [], withheld: []).ready, n => n.node == roadmap_launch_canary_child_node_id())
+  let frontier_admits = any(spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: []).ready, n => n.node == roadmap_launch_canary_child_node_id())
   frontier_admits
-    && not_ready_missing(a: decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: launch_graph_of_document(doc: doc, accepted: [], withheld: []), node_id: child_id()), gap: "contract")
+    && not_ready_missing(a: decide(cause: Operator, standing: launch_fixture_standing_clear(mode: ManualReady), g: launch_graph_of_document(doc: doc, accepted: [], withheld: [], receipt_mismatched: []), node_id: child_id()), gap: "contract")
 }
 
 test fn witness_static_render_refuses_at_instance_gate() -> Bool {
@@ -588,7 +588,7 @@ fn rlm_three_ready() -> List<RoadmapNode> {
 }
 
 fn rlm_three_graph() -> LaunchGraphStanding {
-  launch_graph_of_document(doc: canary_doc(nodes: rlm_three_ready(), edges: []), accepted: [], withheld: [])
+  launch_graph_of_document(doc: canary_doc(nodes: rlm_three_ready(), edges: []), accepted: [], withheld: [], receipt_mismatched: [])
 }
 
 fn rlm_three_candidates() -> List<DesiredMember> {
@@ -679,7 +679,7 @@ fn timer_pass_over_canary(standing: LaunchHostStanding) -> BeltLaunchPass {
     standing: standing,
     state: AutomaticReady,
     frontier: spawn_frontier(doc: canary_doc(nodes: [canary_parent(), canary_child()], edges: [roadmap_launch_canary_edge()]),
-      merged: [], accepted: [], withheld: [],
+      merged: [], accepted: [], withheld: [], receipt_mismatched: [],
     ),
     graph: graph(),
     merged: [],
@@ -883,7 +883,7 @@ test fn witness_pending_sessions_unknown_node_decided_without_sessions() -> Bool
 }
 
 test fn witness_pending_sessions_contract_missing_decided_without_sessions() -> Bool {
-  stage_not_ready_missing(st: staged(standing: launch_fixture_standing_pending(mode: ManualReady), g: launch_graph_of_document(doc: canary_doc(nodes: [canary_parent(), unbound_child()], edges: [roadmap_launch_canary_edge()]), accepted: [], withheld: []), node_id: child_id()), gap: "contract")
+  stage_not_ready_missing(st: staged(standing: launch_fixture_standing_pending(mode: ManualReady), g: launch_graph_of_document(doc: canary_doc(nodes: [canary_parent(), unbound_child()], edges: [roadmap_launch_canary_edge()]), accepted: [], withheld: [], receipt_mismatched: []), node_id: child_id()), gap: "contract")
 }
 
 test fn witness_pending_sessions_blocked_child_decided_without_sessions() -> Bool {

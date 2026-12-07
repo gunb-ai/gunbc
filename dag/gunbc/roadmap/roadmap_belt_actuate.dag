@@ -497,6 +497,9 @@ import extdeps.git {
   shape_git_commit_message_args, git_pathspec_literal, git_command_config_inert_args,
   git_dir_path_from_gitfile, git_untrusted_config_env_words,
   git_worktree_commondir_relative, git_dir_flag_prefix, git_work_tree_flag_prefix,
+  shape_git_config_attribute_selected_program_names_args, git_config_name_only_listing_keys,
+  git_attribute_selected_program_refusal_args, GitAttributeSelectedProgramBinding,
+  GitAttributeSelectedProgramsRefused, GitAttributeSelectedProgramUnbindable,
 }
 import gunbc.roadmap.roadmap_belt_commit { BeltCommitDecision, CandidateCommitNeeded, CheckpointCommitNeeded, CommitNotNeeded, belt_commit_decision, CandidateCommitSubject, belt_candidate_commit_subject, belt_candidate_commit_message }
 import gunbc.scm.integration { CommitIntegration, NoSquashIntegration, SquashIntegrated }
@@ -3654,8 +3657,10 @@ fn belt_spawn_admitted(
 // REVISION first and the revision is merged, so the outcome names the exact commit, not a name that may move.
 //
 // THE MERGE IS RUN THROUGH belt_commit_git, the belt's trusted git inside an attempt worktree (derived private git
-// dir, inert hooks and filters, no global or system config), so a worker-authored tree cannot turn the catch-up into
-// its own command, and the committer identity is the one the commit pass already commits with.
+// dir, inert hooks, every configured merge, filter and diff driver bound to a refusal, no global or system config),
+// so a worker-authored tree cannot turn the catch-up into its own command -- the repository's own
+// merge.generated-artifact.driver names a script inside the checkout, and the merge is a conflict there, never that
+// script -- and the committer identity is the one the commit pass already commits with.
 //
 // A CONFLICT REFUSES THE SPAWN; IT IS NEVER RESOLVED BY TAKING A SIDE AND NEVER SKIPPED (DESIGN §5). The unmerged
 // paths are read BEFORE the merge is aborted, the abort restores the worktree to the branch head it was added at
@@ -5357,12 +5362,12 @@ fn belt_run_once_admitted_in(
       }
     // accepted and withheld go to the frontier rather than being dropped here: which work is still on
     // the plan is the projection's answer, and the spawner must apply the same one (its plan_edges).
-    RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld } =>
+    RoadmapAuthorityProjected { doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched } =>
       belt_tick_for_instance(
         instance: instance,
         state: instance.belt_spawn_mode,
         frontier: spawn_frontier(
-          doc: doc, merged: authored_merged_prs(), accepted: accepted, withheld: withheld,
+          doc: doc, merged: authored_merged_prs(), accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched,
         ),
         cap: belt_capacity_of_instance(instance),
         spawn_workdir: spawn_workdir,
@@ -6058,8 +6063,10 @@ fn attempt_process_for_node(
         pane.session_name == session_name)
       match matched.first() {
         Absent => {
-          // The currently-held worker is the highest ordinal this attempt holds (a resume replaces the base
-          // worker as the live one). Observing only the first placement would read a running resumed worker
+          // The currently-held worker is the highest ordinal this attempt holds that is not proven never
+          // started (a resume that may have started its unit replaces the base worker as the live one; one
+          // whose slot closed with no placement record replaced nothing -- session_current_worker_ordinal).
+          // Observing only the first placement would read a running resumed worker
           // as no-process and let the continuation launch a duplicate beside it -- the same miss the terminal
           // fold closes, on the process channel. When the census cannot be read there is NO safe name to
           // observe: fall to WorkerProcessUnobserved, never to the base unit, so the continuation refuses
@@ -7005,18 +7012,51 @@ fn belt_commit_git_trust(instance: HostDashboardInstance, worktree: String) -> B
   }
 }
 
+// THE BELT'S GIT IN A WORKER-DERIVED CHECKOUT RUNS NO PROGRAM THAT CHECKOUT CAN SELECT. Trust is established
+// first (the gitfile and commondir name the derived paths), then the config this same git will read is listed for
+// every attribute-selected external program -- merge, filter and diff drivers, whose names the checkout's own
+// .gitattributes chooses -- and each one is bound to a refusal on the command line (extdeps.git
+// git_attribute_selected_program_refusal_args). A listing that cannot be read, or a key that cannot be overridden,
+// refuses the whole operation: git is not run on a guess about which programs it would start. A merge that reaches a
+// configured driver therefore stays a conflict (the generated-artifact contract), and nothing from the checkout runs.
 fn belt_commit_git(instance: HostDashboardInstance, worktree: String, args: List<String>) -> BeltExecOutcome {
+  let program = dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability)
   match belt_commit_git_trust(instance: instance, worktree: worktree) {
-    BeltCommitGitUntrusted { cause } =>
-      ExecRefused {
-        program: dispatch_capability_program(environment: instance.execution_environment, cap: GitWorkspaceCapability),
-        reason: cause,
-      }
+    BeltCommitGitUntrusted { cause } => ExecRefused { program: program, reason: cause }
     BeltCommitGitTrusted { git_dir, work_tree } =>
-      belt_exec(
-        cmd: belt_commit_git_argv(instance: instance, git_dir: git_dir, work_tree: work_tree, args: args),
-        workdir: work_tree,
-      )
+      match belt_commit_git_program_refusals(instance: instance, git_dir: git_dir, work_tree: work_tree) {
+        GitAttributeSelectedProgramUnbindable { key: _, reason } => ExecRefused { program: program, reason: reason }
+        GitAttributeSelectedProgramsRefused { config_args } =>
+          belt_exec(
+            cmd: belt_commit_git_argv(instance: instance, git_dir: git_dir, work_tree: work_tree, program_refusals: config_args, args: args),
+            workdir: work_tree,
+          )
+      }
+  }
+}
+
+// The listing runs under the same pinned git dir, work tree and config refusals as the operation it guards; `git
+// config` reads no attributes and starts no driver. Exit 1 with nothing on stderr is git's "no key matched".
+fn belt_commit_git_program_refusals(instance: HostDashboardInstance, git_dir: String, work_tree: String) -> GitAttributeSelectedProgramBinding {
+  match belt_exec(
+    cmd: belt_commit_git_argv(instance: instance, git_dir: git_dir, work_tree: work_tree, program_refusals: [], args: shape_git_config_attribute_selected_program_names_args()),
+    workdir: work_tree,
+  ) {
+    ExecOk { stdout } => git_attribute_selected_program_refusal_args(keys: git_config_name_only_listing_keys(stdout: stdout))
+    ExecFailed { program, exit_code, stderr } =>
+      if exit_code == 1 && trim(s: stderr) == "" {
+        GitAttributeSelectedProgramsRefused { config_args: [] }
+      } else {
+        GitAttributeSelectedProgramUnbindable {
+          key: "",
+          reason: join(["the configured merge, filter and diff drivers could not be listed (", program, " exited ", to_string(exit_code), ": ", stderr, "), so the programs this git would start are unknown"], ""),
+        }
+      }
+    ExecRefused { program, reason } =>
+      GitAttributeSelectedProgramUnbindable {
+        key: "",
+        reason: join(["the configured merge, filter and diff drivers could not be listed (", program, " refused: ", reason, ")"], ""),
+      }
   }
 }
 
@@ -7024,6 +7064,7 @@ fn belt_commit_git_argv(
   instance: HostDashboardInstance,
   git_dir: String,
   work_tree: String,
+  program_refusals: List<String>,
   args: List<String>,
 ) -> HostExecArgv {
   let git = dispatch_capability_program(
@@ -7034,7 +7075,7 @@ fn belt_commit_git_argv(
     program: "/usr/bin/env",
     args: concat(
       concat(git_untrusted_config_env_words(), [git, join([git_dir_flag_prefix, git_dir], ""), join([git_work_tree_flag_prefix, work_tree], "")]),
-      concat(git_command_config_inert_args(), args),
+      concat(concat(git_command_config_inert_args(), program_refusals), args),
     ),
   )
 }
@@ -11735,7 +11776,7 @@ fn belt_lookup_node(node_id: String) -> BeltNodeLookup {
   match roadmap_plan_projection() {
     RoadmapAuthorityProjectionRefused { detail: detail } =>
       AuthorityProjectionRefused { detail: detail }
-    RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _ } =>
+    RoadmapAuthorityProjected { doc: doc, accepted: _, withheld: _, receipt_mismatched: _ } =>
       belt_find_node_in(nodes: doc_all_nodes(doc: doc), node_id: node_id)
   }
 }
@@ -11993,10 +12034,10 @@ fn belt_launch_host_standing_for_page_over(
   let pre = belt_launch_host_standing(instance: instance)
   match plan {
     RoadmapAuthorityProjectionRefused { detail: _ } => pre
-    RoadmapAuthorityProjected { doc, accepted, withheld } => {
+    RoadmapAuthorityProjected { doc, accepted, withheld, receipt_mismatched } => {
       // The sets go in: the page-session probe asks the same gate the dispatcher asks, and a child whose
       // parent the log closed would otherwise be held back here while the spawner lists it.
-      let graph = launch_graph_of_document(doc: doc, accepted: accepted, withheld: withheld)
+      let graph = launch_graph_of_document(doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
       let merged = authored_merged_prs()
       match belt_page_sessions_need(standing: pre, graph: graph, merged: merged, nodes: doc_all_nodes(doc: doc)) {
         PageSessionsNeeded { first_node_id: _ } => belt_launch_host_standing_complete(instance: instance, standing: pre)

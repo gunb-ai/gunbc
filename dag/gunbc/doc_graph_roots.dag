@@ -13,7 +13,6 @@ import gunbc.ci.ci_layer_roots { compile_clean_source_roots }
 import gunbc.plan { Plan, plan_path, plan_doc_path, PlanRetirement, PlanRetiresWhen, plan_projects_committed_markdown }
 import gunbc.plan_registry { all_plans }
 import std.algebra { list_flat_map }
-import v2.std.decl_ref_resolution_host { cited_declaration_ref_refusal_count_live }
 import std.keyed_row { KeyedRow }
 import std.keyed_roster {
   KeyedRosterBuild,
@@ -176,18 +175,6 @@ fn hand_authored_production_doc_declaration_refs() -> List<DeclarationRef> {
 
 fn hand_authored_works_resolution_pool_roots() -> List<String> {
   compile_clean_source_roots()
-}
-
-fn hand_authored_works_refs_all_resolve() -> Bool {
-  match hand_authored_doc_binds_population() {
-    HandAuthoredDocBindsDuplicateKey { key: _, first: _, duplicate: _ } => false
-    HandAuthoredDocBindsBuilt { binds: _ } => {
-      cited_declaration_ref_refusal_count_live(
-        refs: hand_authored_production_doc_declaration_refs(),
-        pool_roots: hand_authored_works_resolution_pool_roots()
-      ) == 0
-    }
-  }
 }
 
 fn hand_authored_bind_key(b: HandAuthoredDocBind) -> String {

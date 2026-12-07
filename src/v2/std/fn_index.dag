@@ -1,16 +1,12 @@
 module v2.std.fn_index
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import std.types { List, Map }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
-import std.disposition { Disposition, Scaffold, SingleAuthority }
 import std.algebra { list_append, list_snoc_item, Cons, Empty, contains, fold_list, list_head, list_reverse, skip, empty_map, map_insert, map_lookup, list_tail }
 import v2.std.compilers.body_lowering { ApplicationHeadFound, ApplicationHeadRefused, ArrowHead, AtomHead, NotApplicationHead, application_head_read, body_lowering_diagnostic }
 import v2.std.diagnostic { Diagnostic, NonEmptyDiagnostics, diagnostics_singleton }
 import v2.std.grammar { node_atom_identity_optional }
 import v2.std.node { Edge, Node, NodeFold, Symbol, fold_node, symbol_eq, symbol_lexeme }
 import v2.std.text { String }
-
-
 
 type FnArrowParam {
   name: Symbol
@@ -25,21 +21,6 @@ type FnArrowDecl {
   test_marked: Bool
 }
 
-data fn_arrow_skeleton_g2_marshal_host_scaffold_dissolution_trigger: Disposition = Scaffold {
-  dissolves_to: SingleAuthority,
-  bind: DeclarationRef {
-    module_path: "v2.std.fn_index",
-    decl_name: "fn_arrow_decl_facts_live",
-    field: WholeDeclaration
-  }
-}
-
-// gunbc.design_argument::self_hosting seed-retained host marshal in src/v1/stage0/src/coproduct_reflection.rs
-// (marshal_string_literal_atom, hoist_call_arg_string_literal_edges, callee atoms on ExprCall) —
-// SOURCE half for P1 G2 live-read call reachability
-// (docs/plans/live-read-witness-classification-design.md §9 P1 / §14). Dissolves when fn-arrow body
-// projection is a modeled substrate fold emitting the same skeleton facts as
-// fn_arrow_decl_facts_live, retiring the hand-Rust marshal_generic expansion.
 
 // WHAT SHAPE `FnArrowDecl.output` IS, STATED HERE BECAUSE THIS IS WHERE CONSUMERS FIND THE TYPE AND
 // A CONSUMER THAT GUESSES WRONG GETS A GREEN. A skeleton node is `TypeNode { connective: Conj }`,
@@ -52,63 +33,6 @@ data fn_arrow_skeleton_g2_marshal_host_scaffold_dissolution_trigger: Disposition
 // copy of `node_is_call` respelled against `Conj` because the shared one could not read its own
 // input. Both are repaired; this paragraph exists so the next consumer reads the shape instead of
 // inferring it from whichever node it happened to sample.
-
-// THE SUBJECT IS CALLER-NAMED (gunbc#10156 clause 2). `pool_roots` are workspace-relative
-// source roots, and the returned population is every declared function under them and nothing
-// else -- a function of the roots alone, not of whatever module closure the calling claim
-// happens to have resolved.
-//
-// WHAT THAT REPLACED, and why the replacement is a climb rather than a rename. The zero-arity
-// form walked `ctx.modules`: an input it did not declare, could not be asked for, and could not
-// be keyed. Two mechanisms existed only to cope with that, and both are DELETED here rather
-// than left standing beside the declared subject --
-// `fn_arrow_decl_substrate_is_whole_tree`, which asked AT RUNTIME whether the answer happened
-// to be corpus-wide, and `corpus_dependency_view_per_pr_substrate_refuse`, the arm taken when
-// it answered false. A caller that names its roots is not asking; the coverage question is
-// answered by construction at the call site, so the runtime predicate is not a weaker wall but
-// a second, now-wrong authority on the same fact.
-//
-// The consequence the cut was for: the acquisition is netted. `decls_parse_only_fail_closed`
-// keys the parse by (roots, kinds), so the floor's shared-artifact memo serves every claim
-// naming the same roots from one walk, and a claim that wants less than the corpus names less
-// and pays less. Neither was expressible while the subject was undeclared.
-// THE SUBJECT HAS TWO GRAINS AND THE CALLER DECLARES WHICH, gunbc#10245. `pool_roots` names
-// DIRECTORIES and `pool_files` names single .dag modules; the population is their union. Grain is
-// declared by which parameter the author wrote, never inferred from the path, so a FILE written in
-// `pool_roots` still refuses on PoolRootDefect::NamesFile exactly as it did before file grain
-// existed -- that refusal catches a module path written without `.dag` and was not relaxed to
-// admit this. An empty subject -- neither roots nor files -- refuses, because an empty population
-// makes every row over it pass by having nothing to look at.
-//
-// FILE GRAIN EXISTS BECAUSE DIRECTORY GRAIN COULD NOT EXPRESS REAL SUBJECTS, MEASURED. Acquisition
-// is pool-proportional at about 11ms per file with no floor and no knee (2 files 19ms, 3 files
-// 22ms, 63 files 543ms, 76 files 825ms, 1275 files 14663ms). Three consumers need 1, 2 and 3
-// modules; the smallest DIRECTORIES containing them hold 3, 63 and 1275 files, which costs one of
-// them 29x the floor's per-subject line and hands another two sibling fixtures that were never in
-// its subject. gunbc.ci.ci_layer_roots already ruled file-grain pools unavailable, and that ruling
-// stands on its own frame: it measured [dag, src/v2] against [dag/gunbc], two LARGE pools four
-// seconds apart, which supports "cost barely moves between two large pools" and does not reach the
-// small region these consumers occupy.
-// SELF-HOST-ONLY HOST SEAM: the body below is a self-call realized only in the self-host interpreter's host
-// dispatch; it is UNREALIZED in the standalone v2-native-cli emitted binary, which panics "unrealized host seam"
-// if a fast-lane verb calls it. A fast-lane caller (v2.cli.reference_check) must read declarations off the
-// already-parsed load roots instead; this is callable there only once given a body in v1.runtime_rust plus a row
-// in extdeps.languages.rust.emit rt_function_registry.
-fn fn_arrow_decl_facts_live(
-  pool_roots: List<String>,
-  pool_files: List<String>
-) -> List<FnArrowDecl> {
-  fn_arrow_decl_facts_live(pool_roots: pool_roots, pool_files: pool_files)
-}
-
-// SINGLE AUTHORITY FOR CALL REACHABILITY OVER FN-ARROW DECLARATIONS. Two lenses
-// (v2.lens.effect_reach, v2.lens.live_read_classification) each carried their own
-// byte-identical copy of this walk and of the declaration index it reads. The copies
-// differed in exactly one place — which callee lexemes TERMINATE the walk — so the fork
-// was parameterisation deferred, not two functions. That parameter is now explicit:
-// `terminal_callee_symbols` is the caller's roster of symbols whose bodies are not
-// entered (host effect sinks for one lens, live-read carriers for the other), and the
-// walk itself has one home beside the FnArrowDecl type it ranges over.
 
 data empty_fn_arrow_decl_list: List<FnArrowDecl> = []
 data empty_fn_arrow_symbol_list: List<Symbol> = []
@@ -297,7 +221,6 @@ data empty_diagnostic_list: List<Diagnostic> = []
 fn non_empty_diagnostics_list(d: NonEmptyDiagnostics) -> List<Diagnostic> {
   Cons { head: d.head, tail: d.tail }
 }
-
 
 // EXTRACTED DURING TRAVERSAL, NOT FILTERED OUT OF A MATERIALIZED SUBTREE.
 //

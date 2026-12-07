@@ -131,20 +131,20 @@ fn line_present(d: RemoteBuildServingDesired) -> Bool {
   }
 }
 
-// srv4 is on the restricted compile row (gunbc.compute.remote_build_hosts remote_build_restricted_compile_hosts),
-// which the shared converge does not set up at all: its desired is absent, exactly as butch's is, and its setup
-// is gunbc.compute.restricted_compile_setup's. RED: srv4 carrying a shared desired while restricted.
+// srv4 and srv3 are on the restricted compile row (gunbc.compute.remote_build_hosts
+// remote_build_restricted_compile_hosts), which the shared converge does not set up at all: their desired is
+// absent, exactly as butch's is, and their setup is gunbc.compute.restricted_compile_setup's. RED: a restricted
+// host carrying a shared desired.
 test fn every_pr5_candidate_host_renders_a_forced_command() -> Bool {
   remote_build_host_is_restricted_compile(host: operator_host_srv4)
     && (match remote_build_serving_desired(host: operator_host_srv4) { Absent => true  Present { value: _ } => false })
+    && remote_build_host_is_restricted_compile(host: operator_host_srv3)
+    && (match remote_build_serving_desired(host: operator_host_srv3) { Absent => true  Present { value: _ } => false })
     && match remote_build_serving_desired(host: operator_host_srv1) {
     Absent => false
     Present { value: d1 } => match remote_build_serving_desired(host: operator_host_srv2) {
       Absent => false
-      Present { value: d2 } => match remote_build_serving_desired(host: operator_host_srv3) {
-        Absent => false
-        Present { value: d3 } => all([d1, d2, d3], line_present)
-      }
+      Present { value: d2 } => all([d1, d2], line_present)
     }
   }
 }

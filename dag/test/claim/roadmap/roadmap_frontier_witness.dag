@@ -77,8 +77,8 @@ test fn witness_ready_matches_next_spawnable() -> Bool {
   let node_b = sized_derivable(id: "child-ready", prs: [200], title: "Child Ready")
   let edges: List<RoadmapEdge> = []
   let doc = fixture_doc(nodes: [node_a, node_b], edges: edges)
-  let frontier = spawn_frontier(doc: doc, merged: [100], accepted: [], withheld: [])
-  let spawnable = next_spawnable(doc: doc, merged: [100], accepted: [], withheld: [])
+  let frontier = spawn_frontier(doc: doc, merged: [100], accepted: [], withheld: [], receipt_mismatched: [])
+  let spawnable = next_spawnable(doc: doc, merged: [100], accepted: [], withheld: [], receipt_mismatched: [])
   count(frontier.ready) == count(spawnable)
     && any(frontier.ready, n => n.node == roadmap_frontier_nid(s: "child-ready"))
 }
@@ -88,7 +88,7 @@ test fn witness_upcoming_is_blocked_sized_node() -> Bool {
   let node_b = sized_derivable(id: "child-blocked", prs: [200], title: "Child Blocked")
   let edges = [RoadmapEdge { child: roadmap_frontier_nid(s: "child-blocked"), parent: roadmap_frontier_nid(s: "parent-open") }]
   let doc = fixture_doc(nodes: [node_a, node_b], edges: edges)
-  let frontier = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [])
+  let frontier = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
   any(frontier.upcoming, n => n.node == roadmap_frontier_nid(s: "child-blocked"))
     && !any(frontier.ready, n => n.node == roadmap_frontier_nid(s: "child-blocked"))
 }
@@ -96,7 +96,7 @@ test fn witness_upcoming_is_blocked_sized_node() -> Bool {
 test fn witness_merged_unsigned_node_stays_ready_for_acceptance() -> Bool {
   let node = sized_derivable(id: "review-node", prs: [999], title: "Review Node")
   let doc = fixture_doc(nodes: [node], edges: [])
-  let frontier = spawn_frontier(doc: doc, merged: [999], accepted: [], withheld: [])
+  let frontier = spawn_frontier(doc: doc, merged: [999], accepted: [], withheld: [], receipt_mismatched: [])
   any(frontier.ready, n => n.node == roadmap_frontier_nid(s: "review-node"))
     && !any(frontier.upcoming, n => n.node == roadmap_frontier_nid(s: "review-node"))
 }
@@ -107,7 +107,7 @@ test fn witness_merged_unsigned_parent_does_not_unblock_child() -> Bool {
   let edge = RoadmapEdge { child: child.node, parent: parent.node }
   let frontier = spawn_frontier(
     doc: fixture_doc(nodes: [parent, child], edges: [edge]),
-    merged: [999], accepted: [], withheld: [])
+    merged: [999], accepted: [], withheld: [], receipt_mismatched: [])
   any(frontier.ready, n => n.node == parent.node)
     && any(frontier.upcoming, n => n.node == child.node)
     && !any(frontier.ready, n => n.node == child.node)
@@ -124,10 +124,10 @@ test fn witness_withdrawn_parent_leaves_the_child_ready() -> Bool {
   let edge = RoadmapEdge { child: child.node, parent: parent.node }
   let doc = fixture_doc(nodes: [parent, child], edges: [edge])
   let while_open = spawn_frontier(
-    doc: doc, merged: [700], accepted: [], withheld: [],
+    doc: doc, merged: [700], accepted: [], withheld: [], receipt_mismatched: [],
   )
   let after_the_log = spawn_frontier(
-    doc: doc, merged: [700], accepted: [], withheld: [parent.node],
+    doc: doc, merged: [700], accepted: [], withheld: [parent.node], receipt_mismatched: [],
   )
   any(while_open.upcoming, n => n.node == child.node)
     && !any(while_open.ready, n => n.node == child.node)
@@ -138,7 +138,7 @@ test fn witness_withdrawn_parent_leaves_the_child_ready() -> Bool {
 test fn witness_unsized_excluded_from_frontier() -> Bool {
   let node = undispatchable_derivable(id: "unsized-open", prs: [], title: "NotDispatchable")
   let doc = fixture_doc(nodes: [node], edges: [])
-  let frontier = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [])
+  let frontier = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
   count(frontier.ready) == 0
     && count(frontier.upcoming) == 0
 }
@@ -149,7 +149,7 @@ test fn witness_buckets_are_disjoint() -> Bool {
   let node_c = sized_derivable(id: "c-alone", prs: [300], title: "C")
   let edges = [RoadmapEdge { child: roadmap_frontier_nid(s: "b-blocked"), parent: roadmap_frontier_nid(s: "a-open") }]
   let doc = fixture_doc(nodes: [node_a, node_b, node_c], edges: edges)
-  let frontier = spawn_frontier(doc: doc, merged: [300], accepted: [], withheld: [])
+  let frontier = spawn_frontier(doc: doc, merged: [300], accepted: [], withheld: [], receipt_mismatched: [])
   any(frontier.ready, n => n.node == roadmap_frontier_nid(s: "a-open"))
     && any(frontier.ready, n => n.node == roadmap_frontier_nid(s: "c-alone"))
     && any(frontier.upcoming, n => n.node == roadmap_frontier_nid(s: "b-blocked"))
@@ -175,14 +175,14 @@ fn fixture_workspace_view(
   let nodes = doc_all_nodes(doc: doc)
   let edges = doc_all_edges(doc: doc)
   let ctx = page_launch_context(
-    doc: doc, merged: merged, accepted: accepted, withheld: withheld,
+    doc: doc, merged: merged, accepted: accepted, withheld: withheld, receipt_mismatched: [],
     launch: launch_host_unobserved_static_render())
   let rows = map(nodes, rn => work_row_view(
     rn: rn, nodes: nodes, edges: edges, merged: merged,
     activity: daily_row_activity(node_id: rn.node as String, attempts: [], attempts_refused: none),
     rounds: daily_row_rounds(node_id: rn.node as String, attempts: [], attempts_refused: none),
     worker_alive: false, standing: none, launch: ctx, attempt_stale: false, profiles: [],
-    accepted: accepted, withheld: withheld))
+    accepted: accepted, withheld: withheld, receipt_mismatched: []))
   daily_workspace_view(rows: rows, edges: edges, program: none, observation: observation_impact_view(workflow_refused: none), families: [], members: [], memberships: [])
 }
 
@@ -302,7 +302,7 @@ fn page_pair_view(accepted: List<RoadmapNodeId>) -> DailyWorkspaceView {
 
 fn page_pair_frontier(accepted: List<RoadmapNodeId>) -> SpawnFrontier {
   spawn_frontier(
-    doc: page_pair_doc(), merged: page_pair_merged(), accepted: accepted, withheld: [],
+    doc: page_pair_doc(), merged: page_pair_merged(), accepted: accepted, withheld: [], receipt_mismatched: [],
   )
 }
 
@@ -376,7 +376,7 @@ test fn witness_a_merged_row_is_in_review_for_the_page_and_ready_to_the_frontier
   let ws = fixture_workspace_view(
     doc: page_pair_doc(), merged: [700, 701], accepted: accepted, withheld: [],
   )
-  let f = spawn_frontier(doc: page_pair_doc(), merged: [700, 701], accepted: accepted, withheld: [])
+  let f = spawn_frontier(doc: page_pair_doc(), merged: [700, 701], accepted: accepted, withheld: [], receipt_mismatched: [])
   any(f.ready, n => n.node == roadmap_frontier_nid(s: "page-child"))
     && !band_has(entries: ws.ready, id: "page-child")
     && band_has(entries: ws.not_ready, id: "page-child")

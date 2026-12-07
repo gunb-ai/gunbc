@@ -240,6 +240,9 @@ import gunbc.compute.attempt_lifecycle { AttemptRecord, AttemptState, AttemptRes
 import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitObservation, AttemptUnitAbsent, AttemptUnitActive, attempt_worker_unit_observation_of, worker_process_from_attempt_unit }
 import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptExitRecordNone }
 import gunbc.roadmap.roadmap_provider_events { ProviderNotStarted }
+import gunbc.roadmap.roadmap_session_placement { session_current_worker_ordinal_over }
+import gunbc.roadmap.roadmap_dispatch_actuator { AttemptUnitStartStanding, AttemptUnitStartRecorded, AttemptUnitNeverStarted }
+import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptExitRecordObservation, AttemptExitRecordFound, AttemptExitRecordUnreadable, attempt_exit_entry_decode, AttemptExitEntryDecoded, AttemptExitEntryMalformed }
 import std.measure { kibibyte }
 import gunbc.roadmap.roadmap_attempt_continuation {
   StartInitial, AlreadyRunning, Refuse, AlreadyComplete, NextAttempt, Restore, Resume, RetryExhausted, RetryLedgerUnreadable, BranchAbsent, RecoveryRecordUnreadable, continuation_from_absent_capture,
@@ -247,7 +250,8 @@ import gunbc.roadmap.roadmap_attempt_continuation {
 import gunbc.roadmap.roadmap_belt_tick_cli {
   belt_verify_one_result_json, belt_integrate_one_result_json,
 }
-import v2.std.node_reflection { coproduct_arm_keys }
+import std.decl_ref { decl_ref }
+import v2.std.node_reflection { coproduct_arm_keys_at }
 import v2.std.diagnostic { Accepted, Rejected }
 import gunbc.roadmap.roadmap_launch_admission {
   LaunchRefusal,
@@ -914,16 +918,14 @@ fn band_key_for_label(label: String) -> String {
 // the arm join satisfied -- LaunchNotAgentWork still has exemplars -- and leaves the three named
 // labels passing, while the fourth label goes unpinned and silent. The sentence that would close it
 // is a join over the PRODUCT rather than the arms: for every arm, and for every mode of an arm that
-// ranges over modes, a label row exists. coproduct_arm_keys applies to NonAgentWorkMode exactly as
+// ranges over modes, a label row exists. coproduct_arm_keys_at applies to NonAgentWorkMode exactly as
 // it applies here, so that version is authorable; it is not built yet, and this paragraph is the
 // declared edge rather than an omission a reader has to infer from the arm join's shape.
-// THE ROOTS THE ARM-KEY REFLECTION CONSULTS. coproduct_arm_keys resolves the spelling over a named
-// pool and refuses a forked spelling rather than answering from one of two (gunbc#11291), so a
-// Rejected reflection reds this witness instead of reading as an empty arm set.
-data belt_reflection_pool_roots: List<String> = ["dag", "src/v2"]
+// THE ARM-KEY REFLECTION READS THE CITED DECLARATION from its module's own file, and a Rejected
+// reflection reds this witness instead of reading as an empty arm set.
 
 fn every_launch_refusal_arm_has_an_exemplar() -> Bool {
-  match coproduct_arm_keys(pool_roots: belt_reflection_pool_roots, type_name: ^LaunchRefusal) {
+  match coproduct_arm_keys_at(ref: decl_ref(module_path: "gunbc.roadmap.roadmap_launch_admission", decl_name: "LaunchRefusal")) {
     Accepted { value: arms, diagnostics: _ } =>
       count(arms) > 0
         && all(arms, k => any(launch_refusal_exemplars(), r => discriminant(v: r) == k))
@@ -2570,7 +2572,7 @@ test fn revision_refusal_keeps_discovery_independently_recorded() -> Bool {
 }
 
 fn launch_fixture_canary_graph() -> LaunchGraphStanding {
-  launch_graph_of_document(doc: canary_doc(nodes: [canary_parent(), canary_child()], edges: [roadmap_launch_canary_edge()]), accepted: [], withheld: [])
+  launch_graph_of_document(doc: canary_doc(nodes: [canary_parent(), canary_child()], edges: [roadmap_launch_canary_edge()]), accepted: [], withheld: [], receipt_mismatched: [])
 }
 
 fn launch_fixture_canary_graph_child_contracted() -> LaunchGraphStanding {
@@ -2584,7 +2586,7 @@ fn launch_fixture_canary_graph_child_contracted() -> LaunchGraphStanding {
       ),
     ],
     edges: [roadmap_launch_canary_edge()],
-  ), accepted: [], withheld: [])
+  ), accepted: [], withheld: [], receipt_mismatched: [])
 }
 
 fn staged_post_over_canary(graph: LaunchGraphStanding, standing: LaunchHostStanding, node_id: String) -> BeltSpawnOutcome {
@@ -2622,7 +2624,7 @@ fn launch_fixture_canary_graph_child_unbound() -> LaunchGraphStanding {
       ),
     ],
     edges: [],
-  ), accepted: [], withheld: [])
+  ), accepted: [], withheld: [], receipt_mismatched: [])
 }
 
 fn refused_not_ready_on(o: BeltSpawnOutcome, gap: String) -> Bool {
@@ -3495,7 +3497,7 @@ test fn belt_commit_git_does_not_use_a_worker_planted_hooks_path() -> Bool {
   let inst = srv1_live_dashboard_instance()
   let git_dir = join([inst.repo_root as String, "/.git/worktrees/probe"], "")
   let work_tree = "/tmp/probe-wt"
-  let cmd = belt_commit_git_argv(instance: inst, git_dir: git_dir, work_tree: work_tree, args: ["commit", "-q", "-m", "probe"])
+  let cmd = belt_commit_git_argv(instance: inst, git_dir: git_dir, work_tree: work_tree, program_refusals: [], args: ["commit", "-q", "-m", "probe"])
   let wire = join(cmd.args, separator: "\0")
   cmd.program == "/usr/bin/env"
     && string_contains(s: wire, pattern: "GIT_CONFIG_NOSYSTEM=1")
@@ -3819,6 +3821,9 @@ fn never_started_fixture_continuation_joins(loaded: AttemptUnitObservation, plac
       prior_run_host_liveness: HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as NonEmptyStr },
       operator_worker_gone: OperatorNotConfirmed,
       worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [0] },
+      // Inert on this route: the capture is CaptureAbsent, and the decision reads capture_obligation only on
+      // CaptureNotAttempted (gunbc.roadmap.roadmap_attempt_continuation).
+      capture_obligation: CaptureObligationNotOutstanding,
       verification: none,
       review: none,
       goal_audit: none,
@@ -3861,4 +3866,89 @@ test fn a_live_unit_an_open_slot_or_a_recorded_placement_is_still_joined() -> Bo
       loaded: AttemptUnitAbsent,
       placement: never_started_fixture_placement(state: never_started_fixture_closed(), grant: SessionGrantUnreadable { path: "/state/r", detail: "torn record" }),
     )
+}
+
+// ── A RESUME THAT NEVER STARTED REPLACES NOTHING (srv1 lab, 2026-12-07, claim-all-operand-has-one-answer-closing-contract
+// attempt 85e26d85788e48f7) ──
+//
+// The base worker unit exited 1 after a round the front could not serve, and its exit record is on disk. A CONTINUE
+// chose to resume it; the resume's slot (ordinal 1) was opened and then closed when its reservation was refused
+// ("contended after 3 attempts"), before any placement record was written, so the resumed unit never existed. The
+// process channel observed the highest SPENT ordinal -- the never-started resume -- read WorkerProcessAbsent, which
+// is not terminal over a provider whose stream stands at a pending request, and every later CONTINUE answered
+// "the prior attempt is live ... JOINED" beside a worker that did not exist. Supplied here at the interfaces: each
+// ordinal's start standing, manager answer and exit record (the record of exactly the unit asked about). The rest is
+// the production fold -- current-worker selection -> unit observation -> process evidence -> worker terminal ->
+// continuation decision. The real reader over a real slot store is test.claim.roadmap.session_placement_wet_witness.
+data resume_never_started_unit_0: NonEmptyStr = "gunbc-attempt-node-a-cd172fe81b806160.service" as NonEmptyStr
+data resume_never_started_unit_1: NonEmptyStr = "gunbc-attempt-node-a-cd172fe81b806160-worker-resumed-1.service" as NonEmptyStr
+
+fn resume_never_started_base_exit() -> AttemptExitRecordObservation {
+  match attempt_exit_entry_decode(entry_name: "node-a+cd172fe81b806160+worker+d6b66747d3034398802980f850b7c249+exit-code+exited+1") {
+    AttemptExitEntryDecoded { record } => AttemptExitRecordFound { record: record }
+    AttemptExitEntryMalformed { entry_name: _, reason } => AttemptExitRecordUnreadable { reason: reason }
+  }
+}
+
+fn resume_never_started_start_of(o: Int, resume_start: AttemptUnitStartStanding) -> AttemptUnitStartStanding {
+  if o == 0 { AttemptUnitStartRecorded } else { resume_start }
+}
+
+fn resume_never_started_continuation_joins(base_loaded: AttemptUnitObservation, resume_start: AttemptUnitStartStanding) -> Bool {
+  match session_current_worker_ordinal_over(reading: SessionWorkerOrdinals { ordinals: [0, 1] }, start_of: o => resume_never_started_start_of(o: o, resume_start: resume_start)) {
+    Absent => false
+    Present { value: ordinal } =>
+      if ordinal == 0 {
+        resume_never_started_plan_joins(evidence: worker_process_from_attempt_unit(
+          observation: attempt_worker_unit_observation_of(unit: resume_never_started_unit_0, loaded: base_loaded, record: resume_never_started_base_exit(), start: AttemptUnitStartRecorded),
+          unit: resume_never_started_unit_0,
+        ))
+      } else {
+        resume_never_started_plan_joins(evidence: worker_process_from_attempt_unit(
+          observation: attempt_worker_unit_observation_of(unit: resume_never_started_unit_1, loaded: AttemptUnitAbsent, record: AttemptExitRecordNone, start: resume_start),
+          unit: resume_never_started_unit_1,
+        ))
+      }
+  }
+}
+
+fn resume_never_started_plan_joins(evidence: WorkerProcessEvidence) -> Bool {
+  match continuation_plan(
+    obs: Present { value: PriorExecutionObservation {
+      attempt_key: "cd172fe81b806160",
+      branch: "dispatch/node-a-acd172fe81b806160",
+      worker_terminal: belt_attempt_worker_terminal(provider: ProviderRunning { activity: "request pending at round 50" }, evidence: evidence),
+      standing: WorktreeStands { path: "/wt/fixture", capture: CaptureAbsent, recovery: SessionRecoveryNone },
+      prior_run_host_liveness: HolderLivenessUnobservable { cause: "this witness does not exercise the host's own verdict" as NonEmptyStr },
+      operator_worker_gone: OperatorNotConfirmed,
+      worker_slot_ordinals: SessionWorkerOrdinals { ordinals: [0, 1] },
+      capture_obligation: CaptureObligationNotOutstanding,
+      verification: none,
+      review: none,
+      goal_audit: none,
+      verification_retry: RefusedRetryOperatorOnly,
+      review_retry: RefusedRetryOperatorOnly,
+      now: none,
+    } },
+  ) {
+    AlreadyRunning { reason: _, attempt_key: _ } => true
+    HoldUntil { reason: _, attempt_key: _, redeliver_at: _ } => true
+    _ => false
+  }
+}
+
+// DISCRIMINATING RED (on main this joined): the base unit is collected and its exit record says it exited 1, and the
+// resume's slot closed before its placement record -- no worker of this attempt is live, and the continuation does
+// not join one.
+test fn a_resume_that_never_started_does_not_hide_the_exited_base_worker_from_the_continuation() -> Bool {
+  !resume_never_started_continuation_joins(base_loaded: AttemptUnitAbsent, resume_start: AttemptUnitNeverStarted)
+}
+
+// CONTROLS ON THE SAME ROUTE: a base unit the manager still reports active is joined under a never-started resume (the
+// base run is what is observed, and it is live); and a resume that may have started -- its placement recorded, or its
+// slot still open with no record -- stays the observed worker, so its absent unit with no exit record is unobserved
+// and joined rather than read through to the base worker's exit.
+test fn a_live_base_worker_or_a_resume_that_may_have_started_is_still_joined() -> Bool {
+  resume_never_started_continuation_joins(base_loaded: AttemptUnitActive, resume_start: AttemptUnitNeverStarted)
+    && resume_never_started_continuation_joins(base_loaded: AttemptUnitAbsent, resume_start: AttemptUnitStartRecorded)
 }

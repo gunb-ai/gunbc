@@ -1,0 +1,235 @@
+module product.fan_noise_prior
+
+import std.types { Bool, List }
+import std.nat { Nat }
+import std.measure { Millimeter, RevolutionsPerMinute, millimeter_count, rpm_count }
+import std.decl_ref { DeclarationRef }
+import extdeps.units.iec_61672 { AWeightedSoundPressureLevel, tenths_dba }
+import extdeps.fans.types {
+  FanCatalogRow,
+  FanPublishedOperatingPoint,
+  FanSoundPressurePublished,
+  FanSoundPressureNotPublishedAtSpeed,
+  FanSoundPressureUnderdetermined,
+  fan_sound_pressure_at,
+}
+import extdeps.external_authority { ExternalAuthority, CitedFigureStanding }
+import extdeps.uri { Uri, Https }
+
+// A FAN'S LEVEL WHEN NOTHING PUBLISHED ANSWERS AT ITS SPEED, as a stated estimate rather than a refusal.
+//
+// extdeps.fans.types fan_sound_pressure_at answers only at a vendor's own test points, and the fleet's fans
+// run between those points almost all the time -- or are fans whose model nobody has read. The operator's
+// 2026-12-06 ruling is to anchor such a fan on a default frame-size-by-speed range, after researching the
+// specific fan first. This module is that default and the one route that chooses between it and a
+// fan's own figures. It is gunbc's estimate, not an upstream fact, so it lives here rather than in extdeps.
+//
+// ITS PRODUCTION CONSUMER IS A DECLARED FRONTIER: the per-machine-shape noise-tier check the same ruling
+// asks for, which prices every installed fan through fan_level_estimate_at. Until that lands, the claims
+// in test.claim.fan_noise_prior_witness are its executing readers, through the real fleet evidence row
+// gunbc.fleet.fleet_fan_level_evidence supermicro_h11ssl_unit1_fanb_level_evidence.
+//
+// WHY TIP SPEED. The default is keyed on blade tip speed, pi x diameter x rpm, rather than on a
+// size-by-speed grid, because tip speed collapses the sizes onto one band: across 32 speed curves
+// from 40 to 120 mm, fans at the same tip speed land within one band of each other, while the same rpm on
+// two frame sizes differs by tens of dB. Within one fan the level rises by roughly 50 to 70 dB per decade
+// of speed, the fifth-to-seventh-power fan law.
+//
+// WHAT THE BANDS ARE. Each row is the low and high of the level, in dB(A) at 1 m in free air, across every
+// source curve that reaches that tip speed: Delta and San Ace datasheet speed grades (both state "1 m from
+// the inlet, free air"), the Dynatron fan already catalogued here, and Cybenetics' measured series (1 m,
+// hemi-anechoic). Readings between a curve's points were taken on a log-speed line between neighbours.
+//
+// NOCTUA'S RATED FIGURES ARE EXCLUDED, on evidence rather than taste: Cybenetics measured three Noctua fans
+// 7 to 8 dB(A) louder than Noctua rates them at the same speed, while Delta and San Ace datasheets agree with
+// Cybenetics. Pooling them would pull the low end down by a vendor's optimism.
+//
+// THE DEFAULT IS THE HIGH END. The fleet's constraint is that nothing breaches a quiet tier, so an unknown
+// fan is priced at the loudest fan the sources show at its tip speed; the low end is a quiet-line fan that
+// is only there if someone bought it on purpose. A fan whose figures exist never reaches this table.
+type FanTipSpeedNoiseBand {
+  tip_speed_metres_per_second: Nat
+  low: AWeightedSoundPressureLevel
+  high: AWeightedSoundPressureLevel
+}
+
+data fan_tip_speed_noise_bands: List<FanTipSpeedNoiseBand> = [
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 6, low: tenths_dba(79), high: tenths_dba(156) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 8, low: tenths_dba(153), high: tenths_dba(280) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 10, low: tenths_dba(168), high: tenths_dba(329) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 12, low: tenths_dba(206), high: tenths_dba(369) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 14, low: tenths_dba(239), high: tenths_dba(402) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 16, low: tenths_dba(269), high: tenths_dba(441) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 18, low: tenths_dba(300), high: tenths_dba(459) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 20, low: tenths_dba(329), high: tenths_dba(495) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 22, low: tenths_dba(395), high: tenths_dba(527) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 25, low: tenths_dba(449), high: tenths_dba(563) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 28, low: tenths_dba(468), high: tenths_dba(600) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 32, low: tenths_dba(509), high: tenths_dba(628) },
+  FanTipSpeedNoiseBand { tip_speed_metres_per_second: 38, low: tenths_dba(534), high: tenths_dba(662) },
+]
+
+// THE SOURCES THE BANDS WERE READ FROM, carried in every answer the table gives so the estimate cannot
+// travel without them. Delta's catalogs are read from distributor copies because Delta gates its own.
+data fan_noise_prior_sources: List<ExternalAuthority> = [
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/ffb40x40x28mm.pdf" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb60x60x25mm.pdf" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/ffb60x60x38mm.pdf" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb80x80x25mm.pdf" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/ffb80x80x38mm.pdf" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb92x92x25mm.pdf" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/pfb92x92x38mm.pdf" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb120x120x25mm.pdf" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "media.onlinecomponents.com/productfiles/mf-dta/afb120x120x38mm.pdf" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "products.sanyodenki.com/en/sanace/search/" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "www.dynatron.co/product-page/w1" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "www.cybenetics.com/evaluations/fans/175/" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "www.cybenetics.com/evaluations/fans/83/" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "www.cybenetics.com/evaluations/fans/4/" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "www.cybenetics.com/evaluations/fans/67/" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "www.cybenetics.com/evaluations/fans/38/" } },
+  ExternalAuthority { uri: Uri { scheme: Https, locator: "www.cybenetics.com/evaluations/fans/211/" } },
+]
+
+// TIP SPEED IN WHOLE MILLIMETRES PER SECOND, ROUNDED UP, IN INTEGERS. pi x D(mm) x rpm / 60 is already in
+// mm/s; pi is taken as 355/113 (relative error under 1e-7), so the value is D x rpm x 355 / 6780, and the
+// division rounds up so a fan on a band's edge is priced at the louder side. No logarithm is needed.
+fn fan_tip_speed_millimetres_per_second(frame: Millimeter, speed: RevolutionsPerMinute) -> Nat {
+  (millimeter_count(m: frame) * rpm_count(r: speed) * 355 + 6779) / 6780
+}
+
+// THE FIRST BAND AT OR ABOVE THE FAN'S TIP SPEED: rounding up to the next row is the conservative reading.
+// A tip speed above the table's top row has no band, and says so with the speed it was asked about.
+type FanNoisePriorResult
+  = FanNoisePriorBand { band: FanTipSpeedNoiseBand, tip_speed_millimetres_per_second: Nat, sources: List<ExternalAuthority> }
+  | FanNoisePriorBeyondTable { tip_speed_millimetres_per_second: Nat }
+
+fn band_covers(band: FanTipSpeedNoiseBand, tip: Nat) -> Bool {
+  band.tip_speed_metres_per_second * 1000 >= tip
+}
+
+fn fan_noise_prior_at(frame: Millimeter, speed: RevolutionsPerMinute) -> FanNoisePriorResult {
+  let tip = fan_tip_speed_millimetres_per_second(frame: frame, speed: speed)
+  let covering = filter(fan_tip_speed_noise_bands, b => band_covers(band: b, tip: tip))
+  match covering.first() {
+    Absent => FanNoisePriorBeyondTable { tip_speed_millimetres_per_second: tip }
+    Present { value: band } => FanNoisePriorBand { band: band, tip_speed_millimetres_per_second: tip, sources: fan_noise_prior_sources }
+  }
+}
+
+// WHOSE READING A LAB SERIES IS. A lab measured one model; a fleet often holds its sibling (the installed
+// P12 Pro Reverse against the measured P12 Pro). Applying the sibling's curve is a bet, and the bet travels
+// in every answer drawn from it rather than being settled once where the curve was attached.
+type FanLabSubjectStanding
+  = LabMeasuredThisModel
+  | LabMeasuredSiblingModel { measured: DeclarationRef, standing: CitedFigureStanding }
+
+type FanLabSource {
+  report: ExternalAuthority
+  subject: FanLabSubjectStanding
+}
+
+// WHAT IS KNOWN ABOUT ONE INSTALLED FAN'S NOISE, from strongest to weakest. A vendor table answers only at
+// its own points, because vendor scales differ (the Noctua finding above) and so are not bracketed; a lab
+// series measured under a stated condition is bracketed, because level rises monotonically with speed;
+// a frame size alone goes straight to the default.
+type FanLevelEvidence
+  = FanVendorTableOnly { row: FanCatalogRow }
+  | FanLabMeasuredSeries { row: FanCatalogRow, points: List<FanPublishedOperatingPoint>, source: FanLabSource }
+  | FanFrameSizeOnly { frame: Millimeter }
+
+// EVERY ARM SAYS HOW THE NUMBER WAS REACHED. A consumer that wants one level to compare against a tier
+// takes the vendor or lab level, the bracket's at_most, or the band's high -- each the louder reading the
+// evidence allows -- and still knows which one it took.
+type FanLevelEstimate
+  = FanLevelVendorPublished { level: AWeightedSoundPressureLevel }
+  | FanLevelLabMeasured { level: AWeightedSoundPressureLevel, source: FanLabSource }
+  | FanLevelBetweenLabMeasured { at_least: AWeightedSoundPressureLevel, at_most: AWeightedSoundPressureLevel, source: FanLabSource }
+  | FanLevelBelowLabMeasured { at_most: AWeightedSoundPressureLevel, source: FanLabSource }
+  | FanLevelPriorBand { band: FanTipSpeedNoiseBand, tip_speed_millimetres_per_second: Nat, sources: List<ExternalAuthority> }
+  | FanLevelBeyondPriorTable { tip_speed_millimetres_per_second: Nat }
+
+fn prior_estimate(frame: Millimeter, speed: RevolutionsPerMinute) -> FanLevelEstimate {
+  match fan_noise_prior_at(frame: frame, speed: speed) {
+    FanNoisePriorBand { band, tip_speed_millimetres_per_second, sources } =>
+      FanLevelPriorBand { band: band, tip_speed_millimetres_per_second: tip_speed_millimetres_per_second, sources: sources }
+    FanNoisePriorBeyondTable { tip_speed_millimetres_per_second } =>
+      FanLevelBeyondPriorTable { tip_speed_millimetres_per_second: tip_speed_millimetres_per_second }
+  }
+}
+
+fn point_level(point: FanPublishedOperatingPoint) -> AWeightedSoundPressureLevel? {
+  point.sound_pressure
+}
+
+fn point_has_level(point: FanPublishedOperatingPoint) -> Bool {
+  match point.sound_pressure {
+    none => false
+    Present { value } => true
+  }
+}
+
+// THE SLOWEST LEVELLED POINT AT OR ABOVE THE SPEED, and the fastest at or below it.
+fn slower_of(a: FanPublishedOperatingPoint, b: FanPublishedOperatingPoint) -> FanPublishedOperatingPoint {
+  if rpm_count(r: b.speed) < rpm_count(r: a.speed) { b } else { a }
+}
+
+fn faster_of(a: FanPublishedOperatingPoint, b: FanPublishedOperatingPoint) -> FanPublishedOperatingPoint {
+  if rpm_count(r: b.speed) > rpm_count(r: a.speed) { b } else { a }
+}
+
+fn lab_point_at_or_above(points: List<FanPublishedOperatingPoint>, speed: RevolutionsPerMinute) -> FanPublishedOperatingPoint? {
+  let above = filter(points, p => point_has_level(point: p) && rpm_count(r: p.speed) >= rpm_count(r: speed))
+  match above.first() {
+    Absent => none
+    Present { value: head } => Present { value: fold(above.skip(n: 1), init: head, f: (acc, p) => slower_of(a: acc, b: p)) }
+  }
+}
+
+fn lab_point_at_or_below(points: List<FanPublishedOperatingPoint>, speed: RevolutionsPerMinute) -> FanPublishedOperatingPoint? {
+  let below = filter(points, p => point_has_level(point: p) && rpm_count(r: p.speed) <= rpm_count(r: speed))
+  match below.first() {
+    Absent => none
+    Present { value: head } => Present { value: fold(below.skip(n: 1), init: head, f: (acc, p) => faster_of(a: acc, b: p)) }
+  }
+}
+
+// ABOVE THE FASTEST MEASURED POINT a lab series fixes no upper bound, so the fan falls to the default band
+// at its own frame size rather than being extrapolated.
+fn lab_estimate(
+  row: FanCatalogRow,
+  points: List<FanPublishedOperatingPoint>,
+  source: FanLabSource,
+  speed: RevolutionsPerMinute,
+) -> FanLevelEstimate {
+  match lab_point_at_or_above(points: points, speed: speed) {
+    none => prior_estimate(frame: row.frame_size, speed: speed)
+    Present { value: upper } => match point_level(point: upper) {
+      none => prior_estimate(frame: row.frame_size, speed: speed)
+      Present { value: at_most } =>
+        if rpm_count(r: upper.speed) == rpm_count(r: speed) {
+          FanLevelLabMeasured { level: at_most, source: source }
+        } else {
+          match lab_point_at_or_below(points: points, speed: speed) {
+            none => FanLevelBelowLabMeasured { at_most: at_most, source: source }
+            Present { value: lower } => match point_level(point: lower) {
+              none => FanLevelBelowLabMeasured { at_most: at_most, source: source }
+              Present { value: at_least } => FanLevelBetweenLabMeasured { at_least: at_least, at_most: at_most, source: source }
+            }
+          }
+        }
+    }
+  }
+}
+
+fn fan_level_estimate_at(evidence: FanLevelEvidence, speed: RevolutionsPerMinute) -> FanLevelEstimate {
+  match evidence {
+    FanVendorTableOnly { row } => match fan_sound_pressure_at(row: row, speed: speed) {
+      FanSoundPressurePublished { level } => FanLevelVendorPublished { level: level }
+      FanSoundPressureNotPublishedAtSpeed { speed: _ } => prior_estimate(frame: row.frame_size, speed: speed)
+      FanSoundPressureUnderdetermined { published_level_count: _ } => prior_estimate(frame: row.frame_size, speed: speed)
+    }
+    FanLabMeasuredSeries { row, points, source } => lab_estimate(row: row, points: points, source: source, speed: speed)
+    FanFrameSizeOnly { frame } => prior_estimate(frame: frame, speed: speed)
+  }
+}
