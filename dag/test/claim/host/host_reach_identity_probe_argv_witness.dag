@@ -35,10 +35,10 @@ module test.claim.host.host_reach_identity_probe_argv_witness
 //        counter cannot see: every step hands the next call a FRESHLY BUILT tail, the interpreter's named-call
 //        memo keys its cache on that outer allocation, so the key misses on every step and re-hashes the whole
 //        remaining suffix. The element work stays linear while the hashing goes quadratic — n(n+1)/2 per line —
-//        and eval_steps counts evaluation, not native hashing, so the number looks healthy while the wall time
+//        and eval_steps counts evaluation, not native hashing, so the number looks healthy while the CPU time
 //        is not. std.host_text names repeated accumulator concatenation as unsuitable for the same reason; the
-//        two scaling claims at the end of this module hold the scans to that shape by reading the same supplied
-//        line at n and at 2n.
+//        two scaling claims at the end of this module supply fixed inputs for measuring that shape: the same
+//        line read at n and at 2n, compared by the cpu_ms each claim reports. Their verdicts do not judge it.
 //   (2) THE SITE IS THE FUNCTION, NOT THE FILE. site_region names the production function whose argv is under
 //       judgement (probe_reachable_with_principal, probe_ready_target_once) and reads only that function's own
 //       region: text after its ONE declaration, cut at the next column-0 `fn `. A duplicate or missing
@@ -78,7 +78,7 @@ module test.claim.host.host_reach_identity_probe_argv_witness
 // WITNESS, not the carrier: it puts the two scans back to recursing over the remaining suffix, which is the shape
 // the scaling pair at the end of this module exists to keep out. Its verdicts are GREEN by design — the two shapes
 // decide the same language, so no claim here can tell them apart — and what it is for is the measurement: the same
-// supplied line read at n and at 2n separates by about 4x in wall time there against about 2x here, while
+// supplied line read at n and at 2n separates by about 4x in CPU time (cpu_ms) there against about 2x here, while
 // eval_steps barely moves. A cost the counter cannot see is still a cost.
 
 import std.types { Bool, String, List, Char, char_eq }
@@ -449,12 +449,13 @@ test fn the_seam_refuses_a_spelling_the_builders_do_not_produce() -> Bool {
 }
 
 // ---------------------------------------------------------------------------------------------
-// THE COST SHAPE, ENROLLED. Both scans above fold rather than recurse, and this pair is how that is held to account
-// rather than merely asserted in a comment. One supplied line of program text with a quoted impostor inside it is
-// read twice: once at n scalars and once at 2n. A scan whose cost grows with the SQUARE of what it is handed —
-// which is what a recursion over a freshly built suffix costs, whatever its eval_steps says — separates by 4x
-// between the two claims; a linear one separates by 2x. The two verdicts are the same fact about the same reader,
-// so the pair can only be satisfied together by a scan that scales.
+// THE COST SHAPE, MEASURED. Both scans above fold rather than recurse, and this pair supplies the fixed inputs that
+// measurement reads. One supplied line of program text with a quoted impostor inside it is read twice: once at n
+// scalars and once at 2n. A scan whose cost grows with the SQUARE of what it is handed — which is what a recursion
+// over a freshly built suffix costs, whatever its eval_steps says — separates by about 4x in the cpu_ms the two
+// claims report; a linear one separates by about 2x. THE VERDICTS DO NOT ENFORCE THAT RATIO: they check the
+// reader's output at each size, and the recursive-shape control above holds every one of them. The discrimination
+// is in the recorded CPU times, not in HELD.
 //
 // WHAT EACH CLAIM ALSO ASSERTS, SO NEITHER IS A PURE STOPWATCH: the line has exactly the scalars it is built from
 // (so the doubling input is the input that is measured); the kept text has exactly the expected scalar count (so
@@ -496,14 +497,14 @@ fn scaling_scan_holds(doubled: Bool) -> Bool {
     && region_leg_line(region: kept) == ""
 }
 
-// The reader on a supplied line of n = 6,528 scalars. Its cpu_ms beside the claim below is the scaling receipt:
-// the pair should separate by about 2x.
+// The reader on a supplied line of n = 6,528 scalars. Its cpu_ms beside the claim below's is the scaling reading:
+// a linear scan separates by about 2x. The verdict checks the output only.
 test fn the_literal_scan_reads_a_supplied_line_of_n_scalars() -> Bool {
   return scaling_scan_holds(doubled: false)
 }
 
-// The same reader on 2n = 13,056 scalars. Same assertions, twice the input, and the receipt the comment above
-// promises: linear wall time, not quadratic, with eval_steps unable to tell the difference either way.
+// The same reader on 2n = 13,056 scalars. Same assertions, twice the input. Linear versus quadratic shows in the
+// two claims' cpu_ms, not in this verdict, and eval_steps cannot tell the difference either way.
 test fn the_literal_scan_reads_a_supplied_line_of_twice_n_scalars() -> Bool {
   return scaling_scan_holds(doubled: true)
 }
