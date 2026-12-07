@@ -1,0 +1,31 @@
+module gunbc.fleet.fleet_fan_level_evidence
+
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.external_authority { TranscribedUncited }
+import extdeps.fans.arctic { arctic_p12_pro_reverse_catalog }
+import extdeps.cybenetics.fan_evaluation { cybenetics_arctic_p12_pro_evaluation }
+import product.fan_noise_prior {
+  FanLevelEvidence,
+  FanLabMeasuredSeries,
+  FanLabSource,
+  LabMeasuredSiblingModel,
+}
+
+// THE THREE CHASSIS FANS ON FANB OF THE H11SSL UNIT 1 (gunbc.machine_intake.supermicro_h11ssl_unit1_platform_standing
+// supermicro_h11ssl_unit1_fan_headers) are ARCTIC P12 Pro Reverse, which no lab has measured; ARCTIC
+// publishes no level for it. Cybenetics measured the forward P12 Pro, the same frame, speed range and
+// hub with the airflow reversed, and that curve is the strongest evidence the fleet has for these fans.
+// Reading it as theirs is the bet this row names.
+data supermicro_h11ssl_unit1_fanb_level_evidence: FanLevelEvidence = FanLabMeasuredSeries {
+  row: arctic_p12_pro_reverse_catalog,
+  points: cybenetics_arctic_p12_pro_evaluation.speed_points,
+  source: FanLabSource {
+    report: cybenetics_arctic_p12_pro_evaluation.report,
+    subject: LabMeasuredSiblingModel {
+      measured: cybenetics_arctic_p12_pro_evaluation.fan,
+      standing: TranscribedUncited {
+        read_obligation: "Reverse variant not separately measured: the P12 Pro Reverse (ACFAN00331A) borrows the forward P12 Pro's Cybenetics curve. Retire the bet with a lab evaluation of ACFAN00331A, or a 1 m reading of one installed fan at a known duty.",
+      },
+    },
+  },
+}

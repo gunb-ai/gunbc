@@ -42,6 +42,7 @@ import gunbc.target_binding {
   CliWireProgramProducer,
 }
 import gunbc.target_invocation {
+  ClaimRouteLocatedLine, claim_route_located_line, claim_route_verdict_word, claim_route_verdict_of_word,
   BinaryProvenanceObservation, ProvenanceObserved, CheckoutSliceUnreadable,
   BinaryFreshness, BinaryFresh, BinaryStale, BinaryFreshnessUndecided,
   assess_binary_freshness, binary_freshness_rendered,
@@ -107,6 +108,7 @@ import gunbc.discovery_census {
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { String, Bool, NonEmptyStr }
+import std.optional { Present, Absent }
 import std.integer { Int }
 import std.measure { millisecond }
 
@@ -1050,4 +1052,44 @@ test fn an_underivable_checkout_slice_is_undecided_not_fresh() -> Bool {
     BinaryFreshnessUndecided { binary: _, reason: _ } => true
     _ => false
   }
+}
+
+// ── THE LOCATED LINE, READ BY ITS STRUCTURED FIELDS (gunbc.target_invocation claim_route_located_line) ──
+// The lines below are spelled as the route prints them (target_invocation_host.rs claim_route_fold). The reader
+// takes the label, the verdict and the outcome kind from the first three tokens; a `detail` that spells another
+// verdict or kind is never read as one.
+fn w_located(line: String) -> String {
+  match claim_route_located_line(line: line) {
+    Absent => "absent"
+    Present { value: l } => join([l.label, match l.verdict { ClaimHeld => "held"  ClaimDidNotHold => "did-not-hold"  ClaimUnobserved => "unobserved" }, l.outcome], " ")
+  }
+}
+
+test fn a_located_line_reads_its_label_verdict_and_outcome() -> Bool {
+  w_located(line: "//test/claim/a_witness:f HELD outcome=Pass eval_steps=3 cpu_ms=1") == "//test/claim/a_witness:f held Pass"
+    && w_located(line: "//test/claim/a_witness:g DID-NOT-HOLD outcome=Fail eval_steps=3 cpu_ms=1") == "//test/claim/a_witness:g did-not-hold Fail"
+    && w_located(line: "//test/claim/a_witness:h UNOBSERVED outcome=HostEffectRefused detail=\"NewOwnerOnly\" eval_steps=10 cpu_ms=8") == "//test/claim/a_witness:h unobserved HostEffectRefused"
+    && w_located(line: "//test/claim/a_witness:zz UNOBSERVED outcome=OperandSelectedNothing detail=\"the operand selected no discovered claim\" eval_steps=0 cpu_ms=0") == "//test/claim/a_witness:zz unobserved OperandSelectedNothing"
+}
+
+// RED: an outcome outside the closed kinds, a verdict word that is not one of the three, a missing outcome field,
+// and a progress line are not located lines. CONTROL: a detail that spells HELD and Pass does not make a failed
+// claim read as held.
+test fn a_line_outside_the_contract_is_not_a_located_line() -> Bool {
+  w_located(line: "//test/claim/a_witness:f HELD outcome=Passed eval_steps=3 cpu_ms=1") == "absent"
+    && w_located(line: "//test/claim/a_witness:f PASSED outcome=Pass eval_steps=3 cpu_ms=1") == "absent"
+    && w_located(line: "//test/claim/a_witness:f HELD eval_steps=3 cpu_ms=1") == "absent"
+    && w_located(line: "✓ compile.frontend done in 10 seconds") == "absent"
+    && w_located(line: "//test/claim/a_witness:f DID-NOT-HOLD outcome=Fail detail=\"HELD outcome=Pass\" eval_steps=3 cpu_ms=1") == "//test/claim/a_witness:f did-not-hold Fail"
+}
+
+// THE VERDICT WORDS READ BACK: each verdict's word reads as that verdict, so the serving side that writes a word
+// and the reader that reads one cannot disagree.
+test fn each_verdict_word_reads_back_as_its_verdict() -> Bool {
+  all([ClaimHeld, ClaimDidNotHold, ClaimUnobserved], v => match claim_route_verdict_of_word(word: claim_route_verdict_word(verdict: v)) {
+    Present { value: back } => claim_route_verdict_word(verdict: back) == claim_route_verdict_word(verdict: v)
+    Absent => false
+  })
+    && claim_route_verdict_word(verdict: ClaimHeld) != claim_route_verdict_word(verdict: ClaimDidNotHold)
+    && claim_route_verdict_word(verdict: ClaimDidNotHold) != claim_route_verdict_word(verdict: ClaimUnobserved)
 }

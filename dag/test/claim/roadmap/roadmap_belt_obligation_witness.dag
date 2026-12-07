@@ -71,20 +71,20 @@ fn segments(submission: WorkflowSegmentState, verification: WorkflowSegmentState
 
 // Each kind is owed exactly when its predecessor's evidence is complete and its own is unsettled.
 test fn each_obligation_is_owed_only_on_its_predecessors_evidence() -> Bool {
-  let running = keys(kinds: belt_attempt_outstanding(provider: ProviderRunning { activity: "turn 3" }, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
-  let exited = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
-  let captured = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
-  let verified = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentComplete, review: WorkflowSegmentActive, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
-  let reviewed = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentComplete, review: WorkflowSegmentComplete, audit: WorkflowSegmentComplete, publication: WorkflowSegmentPending)))
-  let settled = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentComplete, review: WorkflowSegmentComplete, audit: WorkflowSegmentComplete, publication: WorkflowSegmentComplete)))
+  let running = keys(kinds: belt_attempt_outstanding(provider: ProviderRunning { activity: "turn 3" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
+  let exited = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
+  let captured = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
+  let verified = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentComplete, review: WorkflowSegmentActive, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
+  let reviewed = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentComplete, review: WorkflowSegmentComplete, audit: WorkflowSegmentComplete, publication: WorkflowSegmentPending)))
+  let settled = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentComplete, review: WorkflowSegmentComplete, audit: WorkflowSegmentComplete, publication: WorkflowSegmentComplete)))
   running == "" && exited == "capture" && captured == "verify" && verified == "review,audit" && reviewed == "publish" && settled == ""
 }
 
 // A FAILED STAGE STOPS THE LINE FOR ITS ATTEMPT: it is not owed again, so nothing retries it without
 // the operator (2026-10-03 manual-resume ruling). A failed worker still owes its capture.
 test fn a_failed_stage_is_not_owed_and_a_failed_worker_still_owes_capture() -> Bool {
-  let failed_verify = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentFailed, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
-  let failed_worker = keys(kinds: belt_attempt_outstanding(provider: ProviderFailed { activity: "turn 2", detail: "exit 1" }, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
+  let failed_verify = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentFailed, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
+  let failed_worker = keys(kinds: belt_attempt_outstanding(provider: ProviderFailed { activity: "turn 2", detail: "exit 1" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentPending, verification: WorkflowSegmentPending, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending)))
   failed_verify == "" && failed_worker == "capture"
 }
 
@@ -110,8 +110,8 @@ test fn a_long_verify_does_not_delay_another_attempts_publish_or_the_observation
   let a_unit = belt_attempt_obligation_unit_name(node_id: "node-a", attempt_key: "aaaa")
   let b_unit = belt_attempt_obligation_unit_name(node_id: "node-b", attempt_key: "bbbb")
   let observe_unit = belt_instance_obligation_unit_name(instance_id: "srv2-deploy", kind: ServedObservationObligation)
-  let b_owes_publish = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentComplete, review: WorkflowSegmentComplete, audit: WorkflowSegmentComplete, publication: WorkflowSegmentPending))) == "publish"
-  let a_mid_verify = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentActive, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending))) == "verify"
+  let b_owes_publish = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentComplete, review: WorkflowSegmentComplete, audit: WorkflowSegmentComplete, publication: WorkflowSegmentPending))) == "publish"
+  let a_mid_verify = keys(kinds: belt_attempt_outstanding(provider: ProviderCompleted { activity: "done" }, run_gone_session_ended: false, segments: segments(submission: WorkflowSegmentComplete, verification: WorkflowSegmentActive, review: WorkflowSegmentPending, audit: WorkflowSegmentPending, publication: WorkflowSegmentPending))) == "verify"
   let a_held = match belt_obligation_hold_decision(observation: AttemptUnitActive) { BeltObligationIsHeld => true _ => false }
   let b_starts = match belt_obligation_hold_decision(observation: AttemptUnitAbsent) { BeltObligationMayStart => true _ => false }
   let observe_starts = match belt_obligation_hold_decision(observation: AttemptUnitFinished { exit_status: "0" }) { BeltObligationMayStart => true _ => false }
@@ -288,7 +288,7 @@ fn supplied_progress(completed: Bool, pending: String, exit_code: Int) -> Workfl
 }
 
 fn supplied_outstanding(p: WorkflowAttemptProgress) -> String {
-  keys(kinds: belt_attempt_outstanding(provider: p.provider, segments: p.segments))
+  keys(kinds: belt_attempt_outstanding(provider: p.provider, run_gone_session_ended: false, segments: p.segments))
 }
 
 // RED at main 56fec37b3fc (where the progress re-read the standing from provider_events): the projected
@@ -343,7 +343,7 @@ test fn an_unreadable_raw_stream_refuses_and_owes_nothing() -> Bool {
   (match progress.provider {
     ProviderEventsRefused { activity, detail: _ } => activity == "session recovery record unreadable"
     _ => false
-  }) && keys(kinds: belt_attempt_outstanding(provider: progress.provider, segments: progress.segments)) == ""
+  }) && keys(kinds: belt_attempt_outstanding(provider: progress.provider, run_gone_session_ended: false, segments: progress.segments)) == ""
 }
 
 // ── WHETHER ANY WORKER OF AN ATTEMPT EVER STARTED ────────────────────────────────────────────────────────────

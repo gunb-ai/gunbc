@@ -10,11 +10,11 @@ import std.fabric_storage {
   FabricObject, FabricObjectRef, fabric_object_ref_wire, fabric_object_ref_of_wire,
   FabricHeadAbsent, FabricHeadAt, ExpectHeadAbsent, ExpectHeadAt, FabricHeadExpectation,
   FabricStorageFault, fabric_storage_fault_wire,
-  FabricObjectStored, FabricPutRefused, FabricHeadObserved, FabricHeadReadRefused,
+  FabricHeadObserved, FabricHeadReadRefused,
   FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
   FabricClosureRead, FabricClosureBudgetExhausted, FabricClosureRefused, FabricStoredObject,
 }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, fabric_storage_head, fabric_storage_put, fabric_storage_advance, fabric_storage_closure }
+import gunbc.fabric.fabric_storage_client { FabricStorageBinding, fabric_storage_head, fabric_storage_append, fabric_storage_closure }
 import product.capacity.pool { Pool, PoolReading, PoolRead, PoolReadingRefused, pool_reading_at, PoolOutcome, PoolAdvanced, PoolRefused, pool_release, pool_refusal_wire }
 import product.capacity.event_chain {
   PartitionId, EventId, ChainEvent, ChainEnvelope, HeadExpectation, HeadAbsent, HeadAt, head_expectation_eq,
@@ -179,9 +179,11 @@ fn event_log_read_partition(store: FabricStorageBinding, partition: PartitionId,
   event_log_read_partition_with(store: store, partition: partition, budget: budget, decode: fn(t) { pool_event_decode(text: t) })
 }
 
-// APPEND: put the event's object, then advance the partition head from the expected one. The store
-// decides the race: a moved head is stale, carrying the head that won; every other failure is the
-// store's typed fault. The object is built from the event, so the bytes published are the bytes
+// APPEND: hand the store the event's object with the expected head, in ONE operation. The store
+// decides the race before it writes: a moved head is stale, carrying the head that won, and leaves no
+// object behind -- the object links to the head this writer read, so no later attempt could commit it
+// (gunbc.recurring_failure_mode an_object_is_written_before_the_compare_and_set_that_commits_it);
+// every other failure is the store's typed fault. The object is built from the event, so the bytes published are the bytes
 // hashed -- no path, no shared scratch, no second writer's bytes (the git realization's empty-blob
 // defect has no constructor here: an object body is NonEmptyStr).
 type EventAppend
@@ -199,14 +201,10 @@ fn event_log_append_with<P>(store: FabricStorageBinding, partition: PartitionId,
         match store_expectation(expected: expected) {
           Absent => EventAppendRefused { cause: match expected { HeadAt { id: i } => EventLogIdUnreadable { id: i }  HeadAbsent => EventLogParentMismatch } }
           Present { value: x } =>
-            match fabric_storage_put(binding: store, object: object) {
-              FabricPutRefused { fault: f } => EventAppendRefused { cause: EventLogStoreFault { fault: f } }
-              FabricObjectStored { object: r } =>
-                match fabric_storage_advance(binding: store, name: partition as String as NonEmptyStr, expected: x, target: r) {
-                  FabricHeadAdvanced { object: o, generation: _ } => EventAppended { id: event_id_of(object: o) }
-                  FabricHeadMoved { expected: _, observed: now } => EventAppendStale { expected: expected, observed: log_head(reading: now) }
-                  FabricHeadAdvanceRefused { fault: f } => EventAppendRefused { cause: EventLogStoreFault { fault: f } }
-                }
+            match fabric_storage_append(binding: store, name: partition as String as NonEmptyStr, expected: x, object: object) {
+              FabricHeadAdvanced { object: o, generation: _ } => EventAppended { id: event_id_of(object: o) }
+              FabricHeadMoved { expected: _, observed: now } => EventAppendStale { expected: expected, observed: log_head(reading: now) }
+              FabricHeadAdvanceRefused { fault: f } => EventAppendRefused { cause: EventLogStoreFault { fault: f } }
             }
         }
     }

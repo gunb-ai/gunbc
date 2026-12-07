@@ -42,7 +42,7 @@ import gunbc.machine_intake.mtcollins1_probe_step { gunbc_ci_mtcollins1_fan_obse
 import gunbc.auth.secret_manager_shell_fetch { gunbc_ci_sm_max_time }
 import gunbc.ci.workflow_artifact_upload { workflow_artifact_upload_with, AbsenceRefused, AbsenceExpected }
 import gunbc.fleet.fleet_converge_executor_subject_split { fleet_converge_split_gate_script_admitted, fleet_converge_split_gate_step_run, SplitSubjectRule, SubjectRuleNotApplicable, SubjectRequiredAndDistinct, SubjectMayBeTheExecutorsOwnMachine, fleet_converge_split_rule_wire, split_rule_wire_not_applicable }
-import gunbc.fleet.fleet_workflow_steps { ci_wif_auth_step_with_condition }
+import gunbc.fleet.fleet_workflow_steps { ci_release_build_step, ci_release_bins_pack_step, ci_release_bins_key_step, ci_release_bins_outcome_step, ci_fleet_wif_auth_step_when, ci_wif_auth_step_with_condition }
 // The row this step reads is declared over there; naming it in the import list is what gives the effect
 // join an identity to join, instead of one borrowed from proximity in this module.
 import gunbc.fleet.fleet_host_key_enrollment { probe_identity_secret_access_requirement, fleet_host_key_scan_receipt_path }
@@ -62,7 +62,7 @@ import gunbc.auth.branch_dispatch_federation {
   RunScopedApprovedGrant, BootCredentialSourceRefused, boot_credential_source_emit_refused_poison,
 }
 import gunbc.auth.branch_run_grant { branch_run_grant_approved_output }
-import extdeps.github.actions { workflow_dispatch_max_inputs }
+import extdeps.github.actions { WorkflowTrigger, workflow_dispatch_max_inputs }
 
 import gunbc.fleet.printer_workflow_step { gunbc_ci_printer_workflow_invoke }
 import gunbc.review_sheet_converge_step { gunbc_ci_review_sheet_converge_invoke }
@@ -101,7 +101,6 @@ import gunbc.fleet.printer_operator_approval {
   printer_approval_step_timeout_minutes, printer_converge_preparation_allowance
 }
 import gunbc.namecheap.federation { namecheap_environment, namecheap_provider_resource, namecheap_service_account }
-import gunbc.auth.github_gcp_federation { fleet_secrets_project_number }
 import gunbc.auth.arrival_federation_pair {
   fleet_secrets_sa_domain,
   ArrivalDispatchHostTemplate,
@@ -127,9 +126,9 @@ import gunbc.runner.runner_host_cap_bracket { runner_host_cap_drain_policy, host
 
 import extdeps.languages.yaml.types { YamlKeyValue, yaml_string, yaml_int, yaml_bool, kv, YamlValue, YamlString, YamlSequence, YamlMapping }
 import extdeps.github.actions {
-  Workflow, Job, Step, RunStep, UsesStep, 
-  WorkflowTrigger, WorkflowDispatch, Schedule, DispatchInput, InputString, InputBoolean, InputChoice, InputEnvironment,
-  WorkflowPermissions, PermRead, PermWrite, 
+  Workflow, Job, Step, RunStep, UsesStep,
+  WorkflowDispatch, Schedule, DispatchInput, InputString, InputBoolean, InputChoice, InputEnvironment,
+  WorkflowPermissions, PermRead, PermWrite,
   RunnerSpec, RunsOnExpression, SelfHosted, HostedRunner, Ubuntu2404Arm,
   ConcurrencySpec, ConcurrencyMappingQueueNotMax, CancelInProgressBool,
 }
@@ -159,7 +158,6 @@ import gunbc.machine_intake.mtcollins1_census_image_publish { mtcollins1_census_
 import gunbc.runner.runner_host_medium_publish { mtcollins1_runner_image_receipt_path }
 import gunbc.machine_intake.mtcollins1_census_member_readback { census_member_readback_receipt_path }
 import gunbc.machine_intake.mtcollins1_census_qemu_host_observe { census_qemu_host_observe_receipt_path }
-import gunbc.compute.remote_build_serving_converge { gunbc_ci_remote_build_serving_observe_receipt_path }
 import gunbc.host.host_memory_envelope_observe { host_memory_quiescent_receipt_path }
 import gunbc.cloudflare.r2_token_mint_run {
   r2_mint_receipt_glob_in, r2_mint_receipt_scope, R2MintReceiptAttemptScoped, R2OriginObjectWrite, R2AccountBucketAdmin,
@@ -189,7 +187,28 @@ import v2.std.node { Node }
 import v2.workflow.bash_emit { bash_emit_stmts }
 import v2.extdeps.languages.bash_build { bash_build_with_redir, bash_build_command_with_words, bash_build_word_lit, bash_build_exit }
 import gunbc.fleet.fleet_workflow_steps {
-  ci_prelude_steps_with_checkout, fleet_converge_release_bins_job_id, ci_prelude_annotations, ci_release_build_step, ci_release_bins_pack_step, ci_release_bins_key_step, ci_release_bins_lookup_step, release_bins_key_step_name, release_bins_lookup_step_name, release_bins_cache_step_name, release_bins_outcome_step_name, ci_release_bins_cache_step, ci_release_bins_outcome_step, ci_cache_cargo_step, ci_release_bins_upload_step, ci_release_bins_download_step, ci_release_bins_unpack_verify_step, ci_release_bins_unpack_verify_step_for, ci_release_bins_key_step_for, ci_release_bins_outcome_step_for, ci_release_build_step_for, ci_release_bins_pack_step_for, ci_fleet_wif_auth_step, ci_fleet_wif_auth_step_when, ci_fleet_key_agent_step, ci_fleet_key_agent_step_when, ci_fleet_key_agent_cleanup_step, fleet_ssh_multiplex_teardown_admitted, ci_wif_auth_step_for, gunbc_ci_mtcollins1_boot_job_backstop_timeout_minutes, gunbc_ci_aux_step_timeout_minutes, gunbc_ci_fleet_converge_plan_step_timeout_minutes, gunbc_ci_plan_serve_entry_verdict_step_timeout_minutes, gunbc_ci_runner_guest_image_step_timeout_minutes, gunbc_ci_mtcollins1_census_image_step_timeout_minutes, gunbc_ci_gunbc_run_resolve_step_timeout_minutes, gunbc_ci_site_pxe_edge_converge_step_timeout_minutes, gunbc_ci_remote_build_serving_converge_step_timeout_minutes, gunbc_ci_spark_serving_step_timeout_minutes, gunbc_ci_artifact_transfer_step_timeout_minutes, gunbc_ci_fleet_job_backstop_timeout_minutes, gunbc_ci_release_build_step_timeout_minutes, gunbc_ci_prelude_allowance_minutes, gunbc_ci_live_deploy_step_timeout_minutes, gunbc_ci_dashboard_deploy_job_backstop_timeout_minutes, gunbc_ci_dashboard_deploy_step_timeout_minutes, gunbc_ci_live_deploy_shaped_job_backstop_timeout_minutes, gunbc_ci_microvm_controller_install_job_backstop_timeout_minutes, gunbc_ci_approval_broker_dark_install_step_timeout, gunbc_ci_approval_broker_dark_install_job_backstop_timeout, gunbc_ci_rlm_launch_deployment_receipt_job_backstop_timeout, fleet_host_mutation_concurrency_group_expression, fleet_host_mutation_group_prefix, fleet_arm_mutation_group_glm_group_b_native, fleet_srv1_control_plane_mutation_group, checked_job_timeout_minutes, JobTimeoutWithinCeiling, JobTimeoutExceedsCeiling, fleet_host_mutation_group_prefix, fleet_host_input_expression,
+  ci_prelude_steps_with_checkout, fleet_converge_release_bins_job_id, ci_prelude_annotations,
+  ci_release_bins_lookup_step, release_bins_key_step_name, release_bins_lookup_step_name,
+  release_bins_cache_step_name, release_bins_outcome_step_name, ci_release_bins_cache_step, ci_cache_cargo_step,
+  ci_release_bins_upload_step, ci_release_bins_download_step, ci_release_bins_unpack_verify_step,
+  ci_release_bins_unpack_verify_step_for, ci_release_bins_key_step_for, ci_release_bins_outcome_step_for,
+  ci_release_build_step_for, ci_release_bins_pack_step_for, ci_fleet_wif_auth_step, ci_fleet_key_agent_step,
+  ci_fleet_key_agent_step_when, ci_fleet_key_agent_cleanup_step, fleet_ssh_multiplex_teardown_admitted,
+  ci_wif_auth_step_for, gunbc_ci_mtcollins1_boot_job_backstop_timeout_minutes, gunbc_ci_aux_step_timeout_minutes,
+  gunbc_ci_fleet_converge_plan_step_timeout_minutes, gunbc_ci_plan_serve_entry_verdict_step_timeout_minutes,
+  gunbc_ci_runner_guest_image_step_timeout_minutes, gunbc_ci_mtcollins1_census_image_step_timeout_minutes,
+  gunbc_ci_gunbc_run_resolve_step_timeout_minutes, gunbc_ci_site_pxe_edge_converge_step_timeout_minutes,
+  gunbc_ci_spark_serving_step_timeout_minutes, gunbc_ci_artifact_transfer_step_timeout_minutes,
+  gunbc_ci_fleet_job_backstop_timeout_minutes, gunbc_ci_release_build_step_timeout_minutes,
+  gunbc_ci_prelude_allowance_minutes, gunbc_ci_live_deploy_step_timeout_minutes,
+  gunbc_ci_dashboard_deploy_job_backstop_timeout_minutes, gunbc_ci_dashboard_deploy_step_timeout_minutes,
+  gunbc_ci_live_deploy_shaped_job_backstop_timeout_minutes,
+  gunbc_ci_microvm_controller_install_job_backstop_timeout_minutes,
+  gunbc_ci_approval_broker_dark_install_step_timeout, gunbc_ci_approval_broker_dark_install_job_backstop_timeout,
+  gunbc_ci_rlm_launch_deployment_receipt_job_backstop_timeout, fleet_host_mutation_concurrency_group_expression,
+  fleet_host_mutation_group_prefix, fleet_arm_mutation_group_glm_group_b_native,
+  fleet_srv1_control_plane_mutation_group, checked_job_timeout_minutes, JobTimeoutWithinCeiling,
+  JobTimeoutExceedsCeiling, fleet_host_mutation_group_prefix, fleet_host_input_expression,
 }
 import gunbc.runner.runner_spec_from_offer { gunbc_ci_runner_spec }
 import gunbc.host.host_reset_return_run { host_reset_dispatch_mode_env }
@@ -200,7 +219,6 @@ import gunbc.host.managed_host_unit_hold {
 import gunbc.fleet.fleet_host_identity { operator_host_mtcollins1, operator_host_srv1, operator_host_srv2 }
 import gunbc.auth.gcp_iam_converge_federation { gcp_iam_converge_environment, gcp_iam_observe_wif_provider_resource }
 import gunbc.auth.gcp_iam_converge { iam_observe_service_account, iam_converge_service_account }
-import gunbc.auth.gcp_operation_wait { iam_converge_token_lifetime }
 import gunbc.auth.gcp_iam_converge_run { gcp_iam_converge_step_timeout_minutes, gcp_iam_converge_approved_output }
 import gunbc.auth.branch_run_grant { branch_run_grant_step_timeout_minutes }
 import gunbc.auth.gcp_iam_bootstrap_federation { gcp_iam_bootstrap_environment, gcp_iam_bootstrap_wif_provider_resource, iam_bootstrap_service_account }
@@ -236,8 +254,6 @@ import gunbc.runner.runner_ci_step {
   gunbc_ci_runner_host_cap_release_invoke,
   gunbc_ci_runner_host_file_converge_invoke,
   gunbc_ci_runner_host_file_observe_invoke,
-  gunbc_ci_remote_build_serving_observe_invoke,
-  gunbc_ci_remote_build_serving_converge_invoke,
   gunbc_ci_runner_host_restore_invoke,
   gunbc_ci_runner_host_withdraw_invoke,
   gunbc_ci_runner_password_session_tool_converge_invoke,
@@ -330,6 +346,8 @@ import gunbc.ci.ci_yaml_validate { ci_yml_parses }
 import gunbc.generated_artifact { FleetConvergeYamlArtifact, artifact_path }
 import gunbc.generated_artifact_production { ArtifactGenerationOutcome, ArtifactGenerationRefused, GeneratedArtifactProduction, GeneratedWorkflowProvenance, ArtifactGenerated }
 import std.optional { Present }
+import gunbc.auth.github_gcp_federation { fleet_secrets_project_number }
+import gunbc.auth.gcp_operation_wait { iam_converge_token_lifetime }
 
 // Emitted on-demand fleet converge workflow (operator directive 2026-08-13, sleek-heron-218).
 // workflow_dispatch with host=srv1|srv2|srv3|srv4 (executor runner pin) and
@@ -404,8 +422,6 @@ type FleetConvergeWorkflowMode
   | HostResetReturn
   | HostnameConverge
   | RunnerHostFileObserve
-  | RemoteBuildServingObserve
-  | RemoteBuildServingConverge
   | HostMemoryObserve
   | HostTruthReadObserve
   | MicrovmSlotReserve
@@ -557,16 +573,6 @@ fn fleet_converge_mode_facts(mode: FleetConvergeWorkflowMode) -> FleetConvergeMo
     HostResetReturn => FleetConvergeModeFacts { wire: "host_reset_return", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: "host-reset-return" as NonEmptyStr, is_spark_target: false },
     HostnameConverge => FleetConvergeModeFacts { wire: hostname_converge_mode, scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: hostname_converge_target_input_name }, subject_rule: SubjectRequiredAndDistinct, job_id: "hostname-converge" as NonEmptyStr, is_spark_target: false },
     RunnerHostFileObserve => FleetConvergeModeFacts { wire: "runner_host_file_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    // GROUPED ON THE MACHINE IT MUTATES, not on the lane that executes it. The executor is a dispatch row
-    // (inputs.host) and the subject is another (inputs.subject_host, fleet_converge_subject_host_input_name),
-    // so a serve-binary install on butch and a unit teardown on butch queue in gunbc-host-mutation-srv14
-    // behind each other whoever executes them -- the same-machine guarantee the group exists to give, with
-    // no second mechanism deciding serialization. Keying these two on the executor instead would let a
-    // teardown and an install on one machine run at once from two lanes; the mode that retires butch's
-    // serving units (tidy-swift-586) takes this same domain for the same reason.
-    RemoteBuildServingObserve => FleetConvergeModeFacts { wire: "remote_build_serving_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, subject_rule: SubjectMayBeTheExecutorsOwnMachine, job_id: fleet_converge_shared_job_id, is_spark_target: false },
-    // Same domain as the observe: grouped on the machine it writes (see the row above).
-    RemoteBuildServingConverge => FleetConvergeModeFacts { wire: "remote_build_serving_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: TargetHostDomain { field: fleet_converge_subject_host_input_name }, subject_rule: SubjectMayBeTheExecutorsOwnMachine, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     // PEER-EXECUTOR READ (option (a), 2026-11-23): host_memory_observe gained a subject, so it takes the
     // SAME shape the serving observe uses -- the executor (inputs.host) runs the job, subject_host names the
     // machine whose /proc/meminfo is read over ssh, and the concurrency group keys on the machine READ
@@ -700,7 +706,7 @@ fn fleet_converge_spark_target_description() -> String {
 // value per arm and so refuses any sum with a payload-bearing arm, which Srv1RootMutation is -- so there
 // is nothing here could derive from, and that refusal is itself a row of the witness, observed rather than
 // asserted. The day the language grows the enumeration, this becomes a map.
-data fleet_converge_workflow_modes: List<FleetConvergeWorkflowMode> = [FullHostPlan, LaunchEnvironmentPlan, AllocationStorePlan, WorkspaceCommissioningPlan, WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild, FleetApply, OrgActionsObserve, AppControlPlaneObserve, MicrovmHostConverge, MicrovmNetworkObserve, MicrovmNetworkApply, GuestImageObserve, GuestImageConverge, MicrovmBootProbe, SparkGrants, SparkBootstrap, SparkServingApply, SparkNativeServingApply, SparkRuntimeImageProbe, SparkWirelessLinkConverge, SparkGrantsObserve, Srv1RootMutation(DashboardDeploy), Srv1RootMutation(ApprovalBrokerDarkInstall), Srv1RootMutation(ApprovalNtfyRetire), Srv1RootMutation(MicrovmControllerInstall), MicrovmSlotReserve, MicrovmSlotStart, RlmLaunchDeploymentReceipt, HostnameConverge, HostResetReturn, RunnerHostFileObserve, RemoteBuildServingObserve, RemoteBuildServingConverge, HostMemoryObserve, HostTruthReadObserve, RunnerHostFileConverge, HostPrimaryNetworkObserve, HostPrimaryNetworkConverge, BoardFunctionConverge, RunnerHostWithdraw, RunnerHostRestore, SitePxeEdgeObserve, SitePxeEdgeConverge, RunnerPasswordSessionToolConverge, RunnerBrowserToolchainConverge, RunnerUserSessionConverge, RunnerGpuContainerToolchainConverge, ManagedHostNetworkInstall, R2MintPreflight, R2ObjectWriteMint, OrgRunnerRosterObserve, ApprovalKeyringConverge, MtCollins1Boot, MtCollins1PxeMacDiscovery, MtCollins1BmcColdReset, MtCollins1FanObserve, MtCollins1KvmObserverObserve, MtCollins1CensusImagePublish, MtCollins1RunnerImagePublish, MtCollins1CensusMemberReadback, MtCollins1CensusQemuHostObserve, MtCollins1CensusQemuToolchainConverge, HostCredentialCustodyConverge, TailscaleJoinConverge, AppKeyVersionVerify, R2BucketEnsure, R2BucketAdminMint, R2WorkspaceObjectReadMint, R2WorkspaceObjectWriteMint, R2CacheObjectReadMint, R2CacheObjectWriteMint, R2ConditionalPutRaceProbe, WorkspaceSourcePack, WorkspaceCheckpointMeasure, WorkspaceCheckpointRestore, WorkspaceTranscriptRateObserve, FabricWriterIdentityObserve, MicrovmRunnerGroupEnsure, ServiceRunnerLostBootSweep, ServiceRunnerLostBootSweepDryRun, JitDeadRegistrationSweep, JitDeadRegistrationSweepDryRun, ServiceSlotStart, GcpIamConverge, NamecheapObserve, ReviewSheetConverge, PrinterWorkflow, ArrivalConverge, HetznerCloudServerRead, ExportHostReaderConverge, BootMediumReaderProbe, FleetKeypairMint, FleetHostKeyScan, FlexPass, FlexTemplateEnsure, BranchRunGrant, QualificationFloor, QualificationAttempt]
+data fleet_converge_workflow_modes: List<FleetConvergeWorkflowMode> = [FullHostPlan, LaunchEnvironmentPlan, AllocationStorePlan, WorkspaceCommissioningPlan, WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild, FleetApply, OrgActionsObserve, AppControlPlaneObserve, MicrovmHostConverge, MicrovmNetworkObserve, MicrovmNetworkApply, GuestImageObserve, GuestImageConverge, MicrovmBootProbe, SparkGrants, SparkBootstrap, SparkServingApply, SparkNativeServingApply, SparkRuntimeImageProbe, SparkWirelessLinkConverge, SparkGrantsObserve, Srv1RootMutation(DashboardDeploy), Srv1RootMutation(ApprovalBrokerDarkInstall), Srv1RootMutation(ApprovalNtfyRetire), Srv1RootMutation(MicrovmControllerInstall), MicrovmSlotReserve, MicrovmSlotStart, RlmLaunchDeploymentReceipt, HostnameConverge, HostResetReturn, RunnerHostFileObserve, HostMemoryObserve, HostTruthReadObserve, RunnerHostFileConverge, HostPrimaryNetworkObserve, HostPrimaryNetworkConverge, BoardFunctionConverge, RunnerHostWithdraw, RunnerHostRestore, SitePxeEdgeObserve, SitePxeEdgeConverge, RunnerPasswordSessionToolConverge, RunnerBrowserToolchainConverge, RunnerUserSessionConverge, RunnerGpuContainerToolchainConverge, ManagedHostNetworkInstall, R2MintPreflight, R2ObjectWriteMint, OrgRunnerRosterObserve, ApprovalKeyringConverge, MtCollins1Boot, MtCollins1PxeMacDiscovery, MtCollins1BmcColdReset, MtCollins1FanObserve, MtCollins1KvmObserverObserve, MtCollins1CensusImagePublish, MtCollins1RunnerImagePublish, MtCollins1CensusMemberReadback, MtCollins1CensusQemuHostObserve, MtCollins1CensusQemuToolchainConverge, HostCredentialCustodyConverge, TailscaleJoinConverge, AppKeyVersionVerify, R2BucketEnsure, R2BucketAdminMint, R2WorkspaceObjectReadMint, R2WorkspaceObjectWriteMint, R2CacheObjectReadMint, R2CacheObjectWriteMint, R2ConditionalPutRaceProbe, WorkspaceSourcePack, WorkspaceCheckpointMeasure, WorkspaceCheckpointRestore, WorkspaceTranscriptRateObserve, FabricWriterIdentityObserve, MicrovmRunnerGroupEnsure, ServiceRunnerLostBootSweep, ServiceRunnerLostBootSweepDryRun, JitDeadRegistrationSweep, JitDeadRegistrationSweepDryRun, ServiceSlotStart, GcpIamConverge, NamecheapObserve, ReviewSheetConverge, PrinterWorkflow, ArrivalConverge, HetznerCloudServerRead, ExportHostReaderConverge, BootMediumReaderProbe, FleetKeypairMint, FleetHostKeyScan, FlexPass, FlexTemplateEnsure, BranchRunGrant, QualificationFloor, QualificationAttempt]
 // WHICH RELEASE PRODUCT A MODE'S JOB RUNS, NAMED PER MODE WITH NO WILDCARD (as the scope and fleet-key
 // matches above name theirs). A mode whose steps run only gunbc and claim_executor declares the
 // compiler pair (gunbc.fleet.fleet_release_bins_key compiler_pair_release_product): its build job then
@@ -1842,8 +1848,6 @@ data fleet_converge_microvm_network_apply_step_if: String = fleet_converge_mode_
 
 data fleet_converge_runner_host_file_observe_step_if: String = fleet_converge_mode_step_if(mode: RunnerHostFileObserve)
 
-data fleet_converge_remote_build_serving_observe_step_if: String = fleet_converge_mode_step_if(mode: RemoteBuildServingObserve)
-data fleet_converge_remote_build_serving_converge_step_if: String = fleet_converge_mode_step_if(mode: RemoteBuildServingConverge)
 
 data fleet_converge_host_memory_observe_step_if: String = fleet_converge_mode_step_if(mode: HostMemoryObserve)
 data fleet_converge_host_truth_read_observe_step_if: String = fleet_converge_mode_step_if(mode: HostTruthReadObserve)
@@ -2719,59 +2723,6 @@ fn fleet_converge_runner_host_file_observe_step() -> Outcome<Step> {
     invoke: gunbc_ci_runner_host_file_observe_invoke(),
     if_condition: fleet_converge_runner_host_file_observe_step_if,
   )
-}
-
-fn fleet_converge_remote_build_serving_observe_step() -> Outcome<Step> {
-  // The served machine is the dispatch's SUBJECT, handed through the same env the host-file acts use --
-  // never the executor's own name -- and the entry reads it through the same split precheck
-  // (gunbc.fleet.fleet_converge_executor_subject_split), so the gate upstream and the entry downstream
-  // cannot drift into different answers to "who am I acting on".
-  fleet_converge_runner_host_file_step_within(
-    id: "remote_build_serving_observe",
-    name: "Remote-build serving: read one roster host's serving setup over fleet SSH against the derived desired state; emit a per-host plan receipt (no writes)",
-    invoke: gunbc_ci_remote_build_serving_observe_invoke(),
-    if_condition: fleet_converge_remote_build_serving_observe_step_if,
-    timeout_minutes: gunbc_ci_gunbc_run_resolve_step_timeout_minutes,
-    extra_env: [
-      kv(key: fleet_converge_subject_host_env_name, value: yaml_string(s: "${{ github.event.inputs.subject_host }}")),
-      fleet_converge_subject_rule_env_pair(mode: RemoteBuildServingObserve),
-    ],
-  )
-}
-
-fn fleet_converge_remote_build_serving_converge_step() -> Outcome<Step> {
-  // Same split as the observe: the mutated machine is the dispatch's SUBJECT, and an executor that is a
-  // slot on that subject is refused by the precondition step and again by the entry, before a write.
-  fleet_converge_runner_host_file_step_within(
-    id: "remote_build_serving_converge",
-    name: "Remote-build serving: converge one roster host's serving setup to the derived desired state (plan-decided, re-observed settled, refused unless every arm is handled and the seed-binary arch matches)",
-    invoke: gunbc_ci_remote_build_serving_converge_invoke(),
-    if_condition: fleet_converge_remote_build_serving_converge_step_if,
-    timeout_minutes: gunbc_ci_remote_build_serving_converge_step_timeout_minutes,
-    extra_env: [
-      kv(key: fleet_converge_subject_host_env_name, value: yaml_string(s: "${{ github.event.inputs.subject_host }}")),
-      fleet_converge_subject_rule_env_pair(mode: RemoteBuildServingConverge),
-    ],
-  )
-}
-
-fn fleet_converge_remote_build_serving_observe_receipt_upload_step() -> Step {
-  UsesStep {
-    name: Present { value: "Upload remote-build serving plan receipt" },
-    id: Present { value: "remote_build_serving_observe_receipt_upload" },
-    uses: upload_artifact_action,
-    with: Present { value: workflow_artifact_upload_with(
-      name: "remote-build-serving-plan-receipt",
-      path: gunbc_ci_remote_build_serving_observe_receipt_path,
-      retention_days: Present { value: 30 },
-      compression_level: none,
-      absence: AbsenceRefused,
-    ) },
-    env: none,
-    if_condition: Present { value: concat("always() && (", concat(fleet_converge_remote_build_serving_observe_step_if, ")")) },
-    continue_on_error: none,
-    timeout_minutes: Present { value: gunbc_ci_artifact_transfer_step_timeout_minutes }
-  }
 }
 
 fn fleet_converge_host_memory_observe_step() -> Outcome<Step> {
@@ -7091,9 +7042,6 @@ fn fleet_converge_job_work_steps() -> List<Outcome<Step>> {
     // downstream. Placed after the serving steps it could only contradict them after the fact, which
     // is what srv4 run 44822470270 showed -- the entry refused and the gate never got to speak first.
     outcome_accepted(value: fleet_converge_executor_subject_split_gate_step()),
-    fleet_converge_remote_build_serving_observe_step(),
-    fleet_converge_remote_build_serving_converge_step(),
-    outcome_accepted(value: fleet_converge_remote_build_serving_observe_receipt_upload_step()),
     fleet_converge_host_memory_observe_step(),
     outcome_accepted(value: fleet_converge_host_memory_observe_receipt_upload_step()),
     fleet_converge_host_truth_read_observe_step(),
@@ -8659,7 +8607,7 @@ data fleet_converge_host_input: DispatchInput = DispatchInput {
 
 data fleet_converge_subject_host_input: DispatchInput = DispatchInput {
     name: "subject_host",
-    description: Present { value: "The host this run ACTS ON (runner_host_file_converge / withdraw / restore, remote_build_serving_observe / converge, host_primary_network_observe / converge, board_function_converge, qualification_attempt, service_slot_start). hostname_converge only: the TARGET whose Linux hostname converges -- the name it converges TO is never an input, it comes from gunbc.hostname_allocation canonical_hostname_for_fleet_slot through deployed_intent_v1_from_fleet_slot, and the name a rollback writes back comes from the committed baseline, so no dispatch can rename a machine to a name the allocation does not admit. Under a required_and_distinct subject_rule (the drain trio, hostname_converge) it must NOT equal host: the bracket drains every slot of its subject, and an executor slot on its own subject waits for the job's own executor forever (refused run 40085967610, srv3-13); a primary network readback from the subject never crosses the uplink it judges. Enforced as a precondition refusal before any drain, mask or netplan leg. Under may_be_executors_own (the serving pair) it MAY equal host: that mode installs onto the machine it runs from and drains nothing (runs 44656574939 srv3, 44660458690 srv4, 44658646391 srv1)." },
+    description: Present { value: "The host this run ACTS ON (runner_host_file_converge / withdraw / restore, host_primary_network_observe / converge, board_function_converge, qualification_attempt, service_slot_start). hostname_converge only: the TARGET whose Linux hostname converges -- the name it converges TO is never an input, it comes from gunbc.hostname_allocation canonical_hostname_for_fleet_slot through deployed_intent_v1_from_fleet_slot, and the name a rollback writes back comes from the committed baseline, so no dispatch can rename a machine to a name the allocation does not admit. Under a required_and_distinct subject_rule (the drain trio, hostname_converge) it must NOT equal host: the bracket drains every slot of its subject, and an executor slot on its own subject waits for the job's own executor forever (refused run 40085967610, srv3-13); a primary network readback from the subject never crosses the uplink it judges. Enforced as a precondition refusal before any drain, mask or netplan leg. Under may_be_executors_own (the serving pair) it MAY equal host: that mode installs onto the machine it runs from and drains nothing (runs 44656574939 srv3, 44660458690 srv4, 44658646391 srv1)." },
     required: false,
     default: none,
     type: InputChoice { options: fleet_converge_enrolled_host_options },

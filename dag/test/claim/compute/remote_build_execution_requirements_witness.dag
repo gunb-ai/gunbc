@@ -18,7 +18,7 @@ import gunbc.fabric.fabric_executor_class {
 }
 import gunbc.compute.remote_build {
   RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef, RemoteBuildOperation, RemoteCompileEntry,
-  RemoteBuildRunSnapshot, SourceOverSshBundle, DeliverSourceBundle, remote_build_shared_os_isolation,
+  RemoteBuildRunSnapshot, remote_build_shared_os_isolation,
   RemoteBuildAttempt, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable,
   HostExecutionClassRefused, remote_build_source_ref,
   remote_build_request_work, remote_build_request_text, remote_build_execution_requirements,
@@ -78,7 +78,6 @@ fn w_work() -> Optional<RemoteBuildWork> {
         value: RemoteBuildWork {
           commit: w_oid(hex: "0123456789abcdef0123456789abcdef01234567"),
           source: source,
-          delivery: DeliverSourceBundle,
           isolation: remote_build_shared_os_isolation,
           operation: w_operation,
         }
@@ -94,7 +93,6 @@ fn w_request(requirements: ExecutionRequirements) -> Optional<RemoteBuildRequest
         value: RemoteBuildRequest {
           snapshot: RemoteBuildRunSnapshot { worktree_commit: work.commit, tree: work.commit, parentless: work.commit },
           source: work.source,
-          handler: SourceOverSshBundle,
           operation: work.operation,
           requirements: requirements,
         }
@@ -138,8 +136,8 @@ test fn the_requirements_ride_the_request_and_not_the_wire() -> Bool {
             && match ra.requirements.shape.envelope.cpu { Present { value: cpu } => match cpu.architecture { Present { value: a } => a == Aarch64  Absent => false }  Absent => false }
             // and the words are the work's identity alone: the same words for both architectures, the
             // same words as the bare work, and exactly this string
-            && remote_build_request_text(r: remote_build_request_work(r: rx, commit: work.commit, delivery: work.delivery)) == remote_build_request_text(r: remote_build_request_work(r: ra, commit: work.commit, delivery: work.delivery))
-            && remote_build_request_text(r: remote_build_request_work(r: rx, commit: work.commit, delivery: work.delivery)) == remote_build_request_text(r: work)
+            && remote_build_request_text(r: remote_build_request_work(r: rx, commit: work.commit)) == remote_build_request_text(r: remote_build_request_work(r: ra, commit: work.commit))
+            && remote_build_request_text(r: remote_build_request_work(r: rx, commit: work.commit)) == remote_build_request_text(r: work)
             && remote_build_request_text(r: work) == concat(concat(concat("remote-build-v2 ", "0123456789abcdef0123456789abcdef01234567"), " requirements.1"), " bundle shared-os compile dag/gunbc/compute/remote_build.dag")
       }
     }
@@ -261,7 +259,7 @@ test fn an_unclassified_host_refuses_with_its_own_typed_cause() -> Bool {
       host: operator_host_srv3,
       architecture: Aarch64,
       standing: ExecutionClassObserved {
-        evidence: decl_ref(module_path: "gunbc.compute.remote_build_serving_converge", decl_name: "converge_install_binary"),
+        evidence: decl_ref(module_path: "gunbc.runner.runner_host_deploy", decl_name: "runner_host_gpu_container_toolchain_rows"),
       },
     },
   ]
@@ -300,7 +298,7 @@ test fn the_execution_class_row_is_the_architecture_authority() -> Bool {
 // today -- the dispatch roster -- carries Observed standing, butch (srv14) included since his host.arch
 // read flipped his row; every serving candidate is at least classified; the one host left off the fleet
 // roster carries no row at all rather than a guessed one. The Expected arm stays exercised by srv2, a
-// candidate that is NOT on the dispatch roster, so the rule "placed-upon means Observed" is discriminated
+// host that is NOT on the dispatch roster (nor, since 2026-12-06, the candidate row), so the rule "placed-upon means Observed" is discriminated
 // against a real Expected row rather than holding vacuously. And standing is honesty, not policy: the join
 // never reads it, so a row cannot be quietly weakened into a refusal by editing it.
 test fn the_placed_upon_rows_cite_what_they_rest_on() -> Bool {
@@ -317,7 +315,8 @@ test fn the_placed_upon_rows_cite_what_they_rest_on() -> Bool {
     && any(placed, h => h == operator_host_srv14)
     && row_is_observed(host: operator_host_srv14)
     && !any(placed, h => h == operator_host_srv2)
-    && any(candidates, h => h == operator_host_srv2)
+    // srv2 left the candidate row with the old route on 2026-12-06; its Expected row stays, off every roster
+    && !any(candidates, h => h == operator_host_srv2)
     && match executor_host_architecture(host: operator_host_srv2) { HostArchitectureKnown { host: h, arch: a } => h == operator_host_srv2 && a == Aarch64 && row_is_expected(host: operator_host_srv2)  _ => false }
 }
 

@@ -1,0 +1,51 @@
+module test.claim.captured_stream_trim_witness
+
+import std.logic { Bool }
+import std.types { String }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import extdeps.tools.gnu_coreutils { cat_command }
+import extdeps.shell.exec { ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
+import gunbc.command_runner { run_shell_command_capture, LocalExec }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// THE SINK FACT gunbc.recurring_failure_mode.captured_stream_text_trimmed_without_a_declared_trim names, run
+// through the sink itself: a file whose bytes end in a newline, read with `cat` through
+// run_shell_command_capture, comes back without it. Until 2026-12-06 this control lived in the old serving
+// converge's witness, over that converge's admission hold; the converge left with the old route, the sink
+// did not, so the control moved here with the same bytes. When the sink carries its bytes exactly, this
+// claim turns red and the row's trigger has fired.
+fn trim_claim_path() -> String { "target/test-claim-captured-stream-trim" }
+
+fn trim_claim_read() -> String? {
+  match run_shell_command_capture(command: cat_command(path: trim_claim_path()), transport: LocalExec) {
+    ProcessOutputPresent { text: t } => Present { value: t }
+    ProcessOutputAbsent => Present { value: "" }
+    ProcessRefused { exit_code: _, stderr: _ } => none
+  }
+}
+
+test fn a_newline_read_back_by_cat_through_the_shell_sink_is_lost() -> Bool {
+  let written = "expires_at=1796031380\n"
+  let put = Filesystem.Write(path: trim_claim_path(), content: written)
+  if put.success == false { false } else {
+    match trim_claim_read() {
+      Present { value: t } => (t == "expires_at=1796031380") && (t != written)
+      Absent => false
+    }
+  }
+}
+
+// THE POSITIVE CONTROL: content with no trailing whitespace reads back equal, so the claim above is about the
+// trailing newline and not about a sink that returns nothing.
+test fn content_without_trailing_whitespace_reads_back_equal() -> Bool {
+  let written = "expires_at=1796031380"
+  let put = Filesystem.Write(path: trim_claim_path(), content: written)
+  if put.success == false { false } else {
+    match trim_claim_read() {
+      Present { value: t } => t == written
+      Absent => false
+    }
+  }
+}

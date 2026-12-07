@@ -626,12 +626,15 @@ fn find_subtree_mode_readback_command(target: String, pruned: List<String>, dept
   )
 }
 
-// GNU xargs (findutils), RUNNING A COMMAND ONCE PER NUL-TERMINATED ITEM OF A FILE: -0 reads NUL-terminated
-// items, -a reads them from the named file rather than stdin (so stdin stays the caller's), and -n 1 runs
-// the command once per item with the item appended as its last argument. The arguments only; the program
-// path is the caller's.
-fn xargs_each_nul_item_appended_arguments(items_file: String, command: List<String>) -> List<String> {
-  concat(["-0", "-a", items_file, "-n", "1"], command)
+// GNU xargs (findutils), RUNNING A COMMAND OVER THE NUL-TERMINATED ITEMS OF A FILE, THE ITEMS APPENDED AS ITS LAST
+// ARGUMENTS, AND NOT AT ALL WHEN THE FILE HOLDS NONE (xargs(1), OPTIONS). -0 reads NUL-terminated items; -a reads
+// them from the named file rather than stdin, so stdin stays the caller's; -r (--no-run-if-empty) runs nothing for
+// a file with no item, where without it GNU xargs runs the command once with no item; -n N puts at most N items on
+// one command line; and -x exits rather than run a line with fewer than N items when N would exceed the size limit
+// (-s). So a file of at most N items runs the command exactly once with all of them, or not at all, and never
+// splits them across two runs. The arguments only; the program path is the caller's.
+fn xargs_nul_items_appended_unless_empty_arguments(items_file: String, items_per_run: Int, command: List<String>) -> List<String> {
+  concat(["-0", "-r", "-a", items_file, "-n", to_string(value: items_per_run), "-x"], command)
 }
 
 // The same, with each item substituted where `{}` stands in the command (-I {}) rather than appended:

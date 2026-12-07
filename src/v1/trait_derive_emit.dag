@@ -13,7 +13,7 @@ import v1.compiler.emit_core_support { unique_strings, is_type_alias_item }
 import v1.compiler.coercion { realized_checkpoint, declaration_realization }
 import v1.compiler.infer_emit_info {
   TypeDeclIndex, TypeDeclResolution, TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared,
-  resolve_type_decl_reference, resolve_type_decl_leaf, type_decl_identities_of_leaf
+  resolve_type_decl_reference, resolve_type_decl_leaf, type_decl_identities_of_leaf, type_decl_declaring_module
 }
 import extdeps.languages.rust.derive_contracts {
   RustVecSupplementalGenericBoundRow,
@@ -402,7 +402,11 @@ fn v1_map_key_propagate_round(
     else {
       match map_get(type_decl_items.by_identity, type_name) {
         Present { value: item } =>
-          v1_item_field_type_exprs(item: item, source_indices: source_indices) |> fold(init: acc, f: (inner, te) =>
+          v1_item_field_type_exprs(
+            item: item,
+            source_indices: source_indices,
+            declaring_module: type_decl_declaring_module(index: type_decl_items, item: item)
+          ) |> fold(init: acc, f: (inner, te) =>
             v1_type_expr_head_declared_identities(type_expr: te, type_decl_items: type_decl_items, source_indices: source_indices)
               |> fold(init: inner, f: (deep, head) => v1_map_key_round_add(round: deep, name: head))
           )
@@ -1072,11 +1076,12 @@ fn v1_set_enum_partial_eq_impl(
 
 fn v1_item_own_set_affected_param_names(
   item: Node,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, NewlineIndex>,
+  declaring_module: String
 ) -> List<String> {
   v1_set_element_params(
     generic_param_names: item_generic_param_names(item: item, source_indices: source_indices),
-    field_type_exprs: v1_item_field_type_exprs(item: item, source_indices: source_indices),
+    field_type_exprs: v1_item_field_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module),
     source_indices: source_indices
   )
 }
@@ -1122,12 +1127,16 @@ fn v1_field_type_expr_ord_propagated_for_param(
     TypeDeclNotDeclared => false
     TypeDeclKernelSpellingUndecided { leaf: _ } => false
     TypeDeclLeafAmbiguous { leaf: _ } => false
-    TypeDeclResolved { identity: _, decl: decl } =>
+    TypeDeclResolved { identity: identity, decl: decl } =>
       v1_ord_propagated_zip_loop(
         param_name: param_name,
         decl_params: decl.params,
         type_args: type_expr.children,
-        decl_set_affected_names: v1_item_own_set_affected_param_names(item: decl, source_indices: source_indices),
+        decl_set_affected_names: v1_item_own_set_affected_param_names(
+          item: decl,
+          source_indices: source_indices,
+          declaring_module: type_decl_declaring_module(index: type_decl_items, item: decl)
+        ),
         source_indices: source_indices
       )
   }
@@ -2216,10 +2225,10 @@ fn v1_type_expr_wf_needs_clone_param(
 // field-type-expression authority single (gunbc.design_argument::minimize_redundancy, gunbc.design_argument::single_authority) instead of forking a second copy that
 // could drift.
 
-fn v1_item_alias_hop_type_exprs(item: Node, source_indices: Map<String, NewlineIndex>) -> List<Node> {
+fn v1_item_alias_hop_type_exprs(item: Node, source_indices: Map<String, NewlineIndex>, declaring_module: String) -> List<Node> {
   if is_type_alias_item(item: item, source_indices: source_indices) {
     let dag_name = authored_name_at(source_indices: source_indices, node: item)
-    match realized_checkpoint(decision: declaration_realization(item: item, dag_name: dag_name, target: Rust)) {
+    match realized_checkpoint(decision: declaration_realization(item: item, dag_name: dag_name, target: Rust, declaring_module: declaring_module)) {
       Present { value: _ } => []
       Absent => [resolved_type(n: item)]
     }
@@ -2228,13 +2237,13 @@ fn v1_item_alias_hop_type_exprs(item: Node, source_indices: Map<String, NewlineI
   }
 }
 
-fn v1_item_field_type_exprs(item: Node, source_indices: Map<String, NewlineIndex>) -> List<Node> {
+fn v1_item_field_type_exprs(item: Node, source_indices: Map<String, NewlineIndex>, declaring_module: String) -> List<Node> {
   if is_coproduct_type(n: item) {
     item.children |> flat_map(variant => variant.children |> map(f => child_type_node(ch: f)))
   } else if item.children |> count > 0 {
     item.children |> map(f => child_type_node(ch: f))
   } else {
-    v1_item_alias_hop_type_exprs(item: item, source_indices: source_indices)
+    v1_item_alias_hop_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module)
   }
 }
 
@@ -2290,9 +2299,10 @@ fn v1_item_param_wf_needs_clone(
   item: Node,
   bounds: Map<String, Set<String>>,
   type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, NewlineIndex>,
+  declaring_module: String
 ) -> Bool {
-  v1_item_field_type_exprs(item: item, source_indices: source_indices) |> any(te =>
+  v1_item_field_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module) |> any(te =>
     v1_item_field_type_expr_wf_needs_clone_param(
       param_name: param_name,
       type_expr: te,
@@ -2383,10 +2393,11 @@ fn v1_ambiguous_declared_head_refusal(subject: String, leaf: String) -> String {
 fn v1_item_clone_undecided_head(
   item: Node,
   type_decl_items: TypeDeclIndex,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, NewlineIndex>,
+  declaring_module: String
 ) -> String {
   let item_generic_params = v1_item_generic_param_name_set(item: item, source_indices: source_indices)
-  v1_item_field_type_exprs(item: item, source_indices: source_indices) |> fold(init: "", f: (acc, te) =>
+  v1_item_field_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module) |> fold(init: "", f: (acc, te) =>
     if acc != "" {
       acc
     } else {
@@ -2438,7 +2449,8 @@ fn v1_clone_bound_round_for_item(
       item: item,
       bounds: acc.bounds,
       type_decl_items: type_decl_items,
-      source_indices: source_indices
+      source_indices: source_indices,
+      declaring_module: type_decl_declaring_module(index: type_decl_items, item: item)
     ) {
       v1_clone_bound_round_add(round: acc, type_name: type_name, param_name: param_name)
     } else {
@@ -2451,12 +2463,13 @@ fn v1_clone_bound_seed_for_item(
   round: CloneBoundRound,
   type_name: String,
   item: Node,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, NewlineIndex>,
+  declaring_module: String
 ) -> CloneBoundRound {
   if is_coproduct_type(n: item) {
     round
   } else {
-    let field_type_exprs = v1_item_field_type_exprs(item: item, source_indices: source_indices)
+    let field_type_exprs = v1_item_field_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module)
     item.params |> fold(init: round, f: (acc, p) =>
       let param_name = generic_param_name_at(n: p, source_indices: source_indices)
       if v1_item_type_param_needs_clone_bound_struct(
@@ -2530,7 +2543,8 @@ fn v1_clone_bounded_type_params(
           round: acc,
           type_name: type_name,
           item: item,
-          source_indices: source_indices
+          source_indices: source_indices,
+          declaring_module: type_decl_declaring_module(index: type_decl_items, item: item)
         )
       Absent => acc
     }
@@ -2560,9 +2574,10 @@ fn v1_clone_impl_seed_for_item(
   round: CloneBoundRound,
   type_name: String,
   item: Node,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, NewlineIndex>,
+  declaring_module: String
 ) -> CloneBoundRound {
-  let field_type_exprs = v1_item_field_type_exprs(item: item, source_indices: source_indices)
+  let field_type_exprs = v1_item_field_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module)
   item.params |> fold(init: round, f: (acc, p) =>
     let param_name = generic_param_name_at(n: p, source_indices: source_indices)
     if v1_item_type_param_needs_clone_bound_struct(
@@ -2589,7 +2604,8 @@ fn v1_clone_impl_required_type_params(
           round: acc,
           type_name: type_name,
           item: item,
-          source_indices: source_indices
+          source_indices: source_indices,
+          declaring_module: type_decl_declaring_module(index: type_decl_items, item: item)
         )
       Absent => acc
     }
@@ -2693,7 +2709,8 @@ fn v1_item_wf_propagated_clone_bounded_param_names(
       item: item,
       bounds: bounds,
       type_decl_items: type_decl_items,
-      source_indices: source_indices
+      source_indices: source_indices,
+      declaring_module: type_decl_declaring_module(index: type_decl_items, item: item)
     )
   )
 }
@@ -2751,9 +2768,10 @@ fn v1_map_key_bound_seed_for_item(
   round: CloneBoundRound,
   type_name: String,
   item: Node,
-  source_indices: Map<String, NewlineIndex>
+  source_indices: Map<String, NewlineIndex>,
+  declaring_module: String
 ) -> CloneBoundRound {
-  let names = v1_item_field_type_exprs(item: item, source_indices: source_indices)
+  let names = v1_item_field_type_exprs(item: item, source_indices: source_indices, declaring_module: declaring_module)
     |> flat_map(te => v1_map_key_nested_names_in_type_expr(type_expr: te, source_indices: source_indices))
   item.params |> fold(init: round, f: (acc, p) =>
     let param_name = generic_param_name_at(n: p, source_indices: source_indices)
@@ -2773,7 +2791,13 @@ fn v1_map_key_bounded_type_params(
   let seeded = generic_type_names |> fold(init: CloneBoundRound { bounds: empty_map(), added: 0 }, f: (acc, type_name) =>
     match map_get(type_decl_items.by_identity, type_name) {
       Present { value: item } =>
-        v1_map_key_bound_seed_for_item(round: acc, type_name: type_name, item: item, source_indices: source_indices)
+        v1_map_key_bound_seed_for_item(
+          round: acc,
+          type_name: type_name,
+          item: item,
+          source_indices: source_indices,
+          declaring_module: type_decl_declaring_module(index: type_decl_items, item: item)
+        )
       Absent => acc
     }
   )

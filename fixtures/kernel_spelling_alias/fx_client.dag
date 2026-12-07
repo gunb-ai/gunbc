@@ -1,0 +1,18 @@
+module fixtures.kernel_spelling_alias.fx_client
+
+// Emission probe for the import-side identity readers. No imports: every
+// reference is written bare (the kernel's own name) or as a full path to the
+// declaring module. The four signatures pin:
+//   use_kernel  bare `Bool`                     -> primitive bool  (accepted twin)
+//   use_home    `std.types.Bool` (kernel home)   -> primitive bool  (accepted twin)
+//   use_pair    non-kernel named type            -> named type      (control)
+//   use_shadow  user type with kernel-spelled    -> NOT bool        (RED: the leaf-spelling
+//             leaf (fx_shadow.Bool)                                  test collapsed it to bool)
+
+fn use_kernel(b: Bool) -> Bool { b }
+
+fn use_home(b: std.types.Bool) -> std.types.Bool { b }
+
+fn use_pair(x: fixtures.kernel_spelling_alias.fx_shadow.BoolRec) -> fixtures.kernel_spelling_alias.fx_shadow.BoolRec { x }
+
+fn use_shadow(b: fixtures.kernel_spelling_alias.fx_shadow.Bool) -> fixtures.kernel_spelling_alias.fx_shadow.Bool { b }

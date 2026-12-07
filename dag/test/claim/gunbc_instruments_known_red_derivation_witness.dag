@@ -21,6 +21,16 @@ import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, 
 // a wet-scheduled subject is really asked WETLY instead of trusting the instrument's own word about its route.
 import gunbc.instruments.host_prelude { TestClaimsArgv, TestClaimsArgvBuilt, TestClaimsArgvRefused, gunbc_test_claims_argv }
 import gunbc.gunbc_cli_command { TestBatchMode, WetBatch, HermeticBatch, RecordBatch }
+// THE LOCATED-LINE VOCABULARY lives beside the verdict it carries (gunbc.target_invocation), and the decoder reads it
+// from there; the probes below spell their lines from the same rows.
+import gunbc.target_invocation {
+  claim_route_verdict_word_held, claim_route_verdict_word_did_not_hold, claim_route_verdict_word_unobserved,
+  claim_route_outcome_kind_pass, claim_route_outcome_kind_fail, claim_route_outcome_kind_exit_failure, claim_route_outcome_kind_not_bool,
+  claim_route_outcome_kind_runtime_error, claim_route_outcome_kind_panicked, claim_route_outcome_kind_not_attempted,
+  claim_route_outcome_kind_entry_missing, claim_route_outcome_kind_host_effect_refused, claim_route_outcome_kind_host_tool_unresolved,
+  claim_route_outcome_kind_budget_interrupted, claim_route_outcome_kind_completed_over_budget,
+  ClaimRouteLocatedLine, claim_route_located_line, ClaimHeld, ClaimDidNotHold, ClaimUnobserved,
+}
 import gunbc.instruments.known_red_derivation {
   ClaimRun, KnownRedChildRun, KnownRedDerivationRow, KnownRedSubject, KnownRedSubjectPopulation,
   known_red_chunks, known_red_entries_owed, known_red_fold, known_red_int_text,
@@ -44,12 +54,7 @@ import gunbc.instruments.known_red_derivation {
   // line, which is the defect review 83992 found. So these are imported and probed directly, token by
   // token.
   known_red_line_is_located, known_red_located_outcome_of, known_red_located_field, known_red_is_all_digits,
-  known_red_located_carrier, known_red_verdict_word_held, known_red_verdict_word_did_not_hold,
-  known_red_verdict_word_unobserved,
-  known_red_kind_pass, known_red_kind_fail, known_red_kind_exit_failure, known_red_kind_not_bool,
-  known_red_kind_runtime_error, known_red_kind_panicked, known_red_kind_not_attempted,
-  known_red_kind_entry_missing, known_red_kind_host_effect_refused, known_red_kind_host_tool_unresolved,
-  known_red_kind_budget_interrupted, known_red_kind_completed_over_budget,
+  known_red_located_carrier,
   known_red_exit_unreached_code, known_red_exit_unreached_cause,
   known_red_entry_resolve_halted_by, known_red_transport_decoder_dissolution,
   known_red_transport_decoder_target, known_red_transport_decoder_deferral,
@@ -1132,19 +1137,19 @@ test fn the_verdict_words_are_the_three_the_route_prints_and_any_other_word_is_n
   // the fixtures and the classifier together; the control is a word the route does not print at all.
   // The fold splits stdout on '\n' before handing a line to the classifier, so a line here carries
   // exactly what the classifier is given.
-  let passed = concat("the_claim ", concat(known_red_verdict_word_held, " outcome=Pass eval_steps=1 cpu_ms=1"))
-  let lost = concat("the_claim ", concat(known_red_verdict_word_did_not_hold, " outcome=Fail eval_steps=1 cpu_ms=1"))
+  let passed = concat("the_claim ", concat(claim_route_verdict_word_held, " outcome=Pass eval_steps=1 cpu_ms=1"))
+  let lost = concat("the_claim ", concat(claim_route_verdict_word_did_not_hold, " outcome=Fail eval_steps=1 cpu_ms=1"))
   let exited = concat(
     "the_claim ",
     concat(
-      known_red_verdict_word_did_not_hold,
+      claim_route_verdict_word_did_not_hold,
       " outcome=ExitFailure code=1 detail=\"boom\" eval_steps=1 cpu_ms=1"
     )
   )
   let unwound = concat(
     "the_claim ",
     concat(
-      known_red_verdict_word_unobserved,
+      claim_route_verdict_word_unobserved,
       " outcome=Panicked cause=string_payload detail=\"boom\" eval_steps=1 cpu_ms=1"
     )
   )
@@ -1536,7 +1541,7 @@ test fn a_shared_function_name_is_taken_only_by_the_subject_whose_entry_printed_
 test fn a_real_pass_located_line_decodes_to_a_held_verdict() -> Bool {
   let line = "the_control HELD outcome=Pass eval_steps=1 cpu_ms=1"
   known_red_line_is_located(line: line)
-    && known_red_optional_string_is(o: known_red_located_outcome_of(line: line), want: known_red_kind_pass)
+    && known_red_optional_string_is(o: known_red_located_outcome_of(line: line), want: claim_route_outcome_kind_pass)
     && known_red_optional_terminal_is(o: known_red_terminal_of_line(line: line, function: "the_control"), want: Returned { observation: ObservedVerdict { holds: true } })
 }
 
@@ -1584,7 +1589,7 @@ test fn a_detail_carrying_a_key_token_cannot_shadow_the_real_field() -> Bool {
     "the_control DID-NOT-HOLD outcome=Fail detail=\"shadow outcome=Pass tail\" eval_steps=1 cpu_ms=1"
   let shadowed_code =
     "the_control DID-NOT-HOLD outcome=ExitFailure code=2 detail=\"code=7\" eval_steps=1 cpu_ms=1"
-  known_red_optional_string_is(o: known_red_located_outcome_of(line: shadowed), want: known_red_kind_fail)
+  known_red_optional_string_is(o: known_red_located_outcome_of(line: shadowed), want: claim_route_outcome_kind_fail)
     && known_red_optional_terminal_is(o: known_red_terminal_of_line(line: shadowed, function: "the_control"), want: Returned { observation: ObservedVerdict { holds: false } })
     && known_red_optional_string_is(o: known_red_located_field(line: shadowed_code, key: "code"), want: "2")
     && known_red_optional_terminal_is(o: known_red_terminal_of_line(line: shadowed_code, function: "the_control"), want: NotAttempted { halted_by: known_red_exit_unreached_cause })

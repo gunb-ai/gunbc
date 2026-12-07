@@ -1,6 +1,6 @@
 module extdeps.fans.dynatron
 
-import std.types { List }
+import std.types { List, NonEmptyStr }
 import std.measure { millimeter, percent, rpm }
 import extdeps.units.iec_61672 { tenths_dba }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
@@ -13,7 +13,7 @@ import extdeps.fans.types {
   FanStopBehaviorUnpublished,
 }
 import extdeps.vendor.dynatron { dynatron }
-import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef, CitedFigureStanding, CitedToAuthority, TranscribedUncited }
 import extdeps.uri { Uri, Https }
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
@@ -58,6 +58,57 @@ data dynatron_df126025bu_pwmh_catalog: FanCatalogRow = FanCatalogRow {
   published_speed_range: FanSpeedRangeUnpublished,
   published_stop_behavior: FanStopBehaviorUnpublished,
   free_air_flow: FreeAirFlowUnread { read_obligation: "Read the DF126025BU-PWMH free-air flow at its published duty points from Dynatron's datasheet and convert it to mL/s." },
+}
+
+// THE A26'S FAN, DF126025BH-PWM: the 60 x 60 x 25 mm fan Dynatron fits to the A26 2U SP3 cooler. Its table is
+// the A26 sheet's "Fan Specification" (Dynatron, A26 product specifications, p.2): 1600 +/- 200 rpm at 0-20 %
+// duty, 4000 +/- 10 % at 50 %, 8000 +/- 10 % at 100 %, with 18 / 37.9 / 53 dBA. The sheet prints the lowest
+// row as a band, "0~20%", and the row is recorded at its upper edge, 20 %, because that is the duty at which
+// the speed is stated to hold; a fan is not claimed to turn at 1600 rpm at 0 %. No noise distance is stated.
+data dynatron_a26_sheet_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri { scheme: Https, locator: "cdn.shopify.com/s/files/1/0447/3693/files/A26-Specs-Dynatron.pdf" }
+}
+
+data dynatron_df126025bh_pwm_catalog: FanCatalogRow = FanCatalogRow {
+  model: "DF126025BH-PWM",
+  manufacturer: dynatron,
+  frame_size: millimeter(60),
+  bearing: DoubleBallBearing,
+  pwm_controlled: true,
+  published_points: [
+    FanPublishedOperatingPoint { duty: percent(20), speed: rpm(1600), sound_pressure: Present { value: tenths_dba(180) } },
+    FanPublishedOperatingPoint { duty: percent(50), speed: rpm(4000), sound_pressure: Present { value: tenths_dba(379) } },
+    FanPublishedOperatingPoint { duty: percent(100), speed: rpm(8000), sound_pressure: Present { value: tenths_dba(530) } },
+  ],
+  published_speed_range: FanSpeedRangeUnpublished,
+  published_stop_behavior: FanStopBehaviorUnpublished,
+  free_air_flow: FreeAirFlowUnread { read_obligation: "Convert the A26 sheet's 9.28 / 23.21 / 46.41 CFM at 20 / 50 / 100 % duty to mL/s; Dynatron's product page prints figures about 5 % different, so name which source is carried." },
+}
+
+data dynatron_df126025bh_pwm_standing: CitedFigureStanding = CitedToAuthority { authority: dynatron_a26_sheet_authority }
+
+// THE A50'S FAN, DF128038BX-PWMG: 80 x 80 x 38 mm. The A50 sheet (specification version 02/23/2023, p.1) prints
+// 2400 +/- 200 rpm at 0-20 %, 4800 +/- 10 % at 50 %, 8000 +/- 10 % at 100 %, with 25.63 / 47.85 / 64.40 dBA (hundredths rounded UP to the tenth the level type holds). The
+// copy read on 2026-12-06 was a third-party mirror of Dynatron's sheet, not a Dynatron-hosted file, so the
+// figures are transcribed until the sheet is read from Dynatron.
+data dynatron_df128038bx_pwmg_catalog: FanCatalogRow = FanCatalogRow {
+  model: "DF128038BX-PWMG",
+  manufacturer: dynatron,
+  frame_size: millimeter(80),
+  bearing: DoubleBallBearing,
+  pwm_controlled: true,
+  published_points: [
+    FanPublishedOperatingPoint { duty: percent(20), speed: rpm(2400), sound_pressure: Present { value: tenths_dba(257) } },
+    FanPublishedOperatingPoint { duty: percent(50), speed: rpm(4800), sound_pressure: Present { value: tenths_dba(479) } },
+    FanPublishedOperatingPoint { duty: percent(100), speed: rpm(8000), sound_pressure: Present { value: tenths_dba(644) } },
+  ],
+  published_speed_range: FanSpeedRangeUnpublished,
+  published_stop_behavior: FanStopBehaviorUnpublished,
+  free_air_flow: FreeAirFlowUnread { read_obligation: "Convert the A50 sheet's 35.52 / 67.24 / 115.61 CFM at 20 / 50 / 100 % duty to mL/s once the sheet is read from Dynatron." },
+}
+
+data dynatron_df128038bx_pwmg_standing: CitedFigureStanding = TranscribedUncited {
+  read_obligation: "Read the A50 product specification (version 02/23/2023) from www.dynatron.co/product-page/a50 or a Dynatron-hosted PDF; the figures were read from a third-party mirror (serverflow.ru) on 2026-12-06." as NonEmptyStr,
 }
 
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {

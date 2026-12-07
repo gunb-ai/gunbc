@@ -34,8 +34,6 @@ import gunbc.ci.ci_workflow_expressions {
 }
 import gunbc.ci.ci_compile_jobs { compile_jobs_count_or_serial, ci_compile_jobs }
 import gunbc.ci.ci_runner_target { ci_runner_target_ram_speed_budget, selected_ci_runner_target }
-import gunbc.ci.ci_floor_measurement { gunbc_ci_runner_slot_ram_speed_ceiling }
-import gunbc.merge_admission_produce { ci_repo_root_shell }
 import gunbc.toolchain_workflow_steps { toolchain_pin_rustup_default_step }
 import gunbc.repo.repo_self_warning_policy { repo_self_warning_denial_rustflags }
 import v2.workflow.ci_workflow_run_emit {
@@ -91,6 +89,8 @@ import gunbc.workflow_capability_closure {
   consumes_only,
 }
 import std.algebra { list_map }
+import gunbc.ci.ci_floor_measurement { gunbc_ci_runner_slot_ram_speed_ceiling }
+import gunbc.merge_admission_produce { ci_repo_root_shell }
 
 fn ci_checkout_step() -> Step {
   UsesStep {
@@ -880,15 +880,6 @@ data gunbc_ci_gunbc_run_resolve_step_timeout_minutes: Duration = 15
 // STATED AS AN ENVELOPE, NOT A MEASUREMENT. DISSOLVE-ON: the first site_pxe_edge_converge run that places both
 // media chains produces the measurement this stands in for -- replace it with that receipt, dated and cited.
 data gunbc_ci_site_pxe_edge_converge_step_timeout_minutes: Duration = 45
-
-// THE REMOTE-BUILD SERVING CONVERGE STEP'S OWN BUDGET. The step resolves its closure and then installs a host's serving
-// setup; when the host's architecture differs from the runner's, it can also build the serve binary there. Two
-// dispatches ended within a minute of the shared 15 (runs 46051801988 and 46555471707; neither was ended by the
-// limit). Only this step reads the value: the serving observe, which installs nothing, stays on the shared budget.
-// 30 is below the Spark serving step that gunbc_ci_fleet_job_backstop_timeout_minutes already budgets, so the
-// backstop is unchanged. It is a ceiling, not a measurement: a converge can still reach it. The operator's
-// answer is gunbc.design_ruling::remote_build_serving_converge_step_timeout_raised.
-data gunbc_ci_remote_build_serving_converge_step_timeout_minutes: Duration = 30
 
 data gunbc_ci_v1_compiler_tests_compile_gate_timeout_minutes: Duration = 15
 

@@ -9,15 +9,11 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused, clock_unix_millis_read, epoch_secs_of_millis }
 import extdeps.tools.sleep { sleep_delay_seconds_second_carrier_projection }
 import gunbc.compute.compute_seat_term { compute_reservation_term_seconds }
-import extdeps.github.github { github_https_clone_url }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex, git_object_id_eq }
+import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex }
 import extdeps.git.plumbing
 import extdeps.git.plumbing { GitRepositoryAddress, GitWorktreeAt }
 import extdeps.git.bundle { git_bundle_create_args }
 import extdeps.tools.coreutils_stat
-import extdeps.tools.base64 {
-  base64_encode_file_to_file, Base64FileTranscoded, Base64InputRefused, Base64OutputUnwritable, Base64TranscodeStatusUnrecognized,
-}
 // The leg returns the MODEL SUM, decoded once at the fleet authority: no remote-build consumer can
 // read a wire record, so a leg killed at its ceiling cannot be routed as an answer (review 96994).
 import extdeps.ssh.session {
@@ -29,16 +25,11 @@ import std.retry_law { RetryHint, RetryHintNone, RetryHintDelay, RetryHintUnreso
 import std.nat { Nat, nat_to_decimal_string }
 import std.integer { int_to_decimal_string }
 import std.checked_arithmetic { checked_int_to_nat }
-import extdeps.bazel.label { render_label }
-import extdeps.bazel.target_pattern {
-  TargetPattern, TargetPatternParsed, TargetPatternRefused, parse_target_pattern, render_target_pattern, target_pattern_refusal_text,
-}
 import extdeps.languages.json.emit { JsonValue, JsonKeyValue, json_object, json_kv, json_string, json_array, json_bool, serialize_json }
 import product.host_identity { HostIdentity }
 import product.fabric.work { ExecutionRequirements, isolation_material }
 import product.fabric.isolation { IsolationProfile }
 import gunbc.fabric.fabric_executor_class { ExecutorExecutionClass, executor_execution_class_roster }
-import gunbc.repository { gunbc_repository }
 import gunbc.compute.remote_build_hosts { remote_build_serving_login }
 import gunbc.fleet.fleet_known_hosts_anchor {
   FleetSshAttemptIdentity, FleetSshExecutionContext, SshTargetResolution, SshTargetResolved, SshTargetRefused,
@@ -58,17 +49,14 @@ import gunbc.fleet.fleet_ssh_credential_verify {
 }
 import gunbc.compute.work_provider_local { ComputeExec, ComputeExecOk, ComputeExecFailed }
 import gunbc.compute.test_run {
-  SnapshotResolved, SnapshotRefused, snapshot_worktree, TreeListed, TreeListingRefused, list_tree, show_file, test_exec,
+  SnapshotResolved, SnapshotRefused, snapshot_worktree, test_exec,
   compute_snapshot_author_name, compute_snapshot_author_email,
-}
-import gunbc.compute.test_selection {
-  SelectedFile, select_witness_files, classify_witness_module, WitnessModuleSelected, WitnessModuleNotAWitness,
 }
 import gunbc.compute.remote_build_wire {
   remote_build_payload_stage_pool, remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_entry_admitted,
-  remote_build_probe_text, remote_build_split_answer, remote_build_request_payload_byte_limit, remote_build_probe_accepts_raw_payload, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
+  remote_build_probe_text, remote_build_split_answer, remote_build_probe_accepts_raw_payload, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
 import gunbc.compute.remote_build {
-  RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteGateSubject, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
+  RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
   remote_build_source_ref, remote_build_source_ref_name, remote_build_request_work, remote_build_request_words,
   RemoteBuildCandidate, remote_build_candidates, remote_build_admitted_public_keys,
   RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
@@ -79,25 +67,20 @@ import gunbc.compute.remote_build {
   RemoteBuildAttempt, RemoteBuildStep, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step,
   remote_build_pre_seat_budget, remote_build_reattach_opens, remote_build_reattach_reading,
   RemoteBuildReattachReading, ReattachStillRunning, ReattachBehindCapacity, ReattachSettled,
-  RemoteBuildOperationDecode, RemoteBuildOperationDecoded, RemoteBuildOperationRefused, remote_build_decode_gate_subject,
-  remote_build_gate_word, remote_build_request_refusal_text,
+  RemoteBuildOperationDecode,
   remote_build_probe_from_exit, remote_build_probe_answer, remote_build_answer_from_exit,
   ProbeReady, ProbeUnreachable, ProbeCannotServe, ProbeUnrecognized,
-  RemoteBuildRunSnapshot, RemoteBuildSourceHandler, SourceOverSshBundle, SourceThroughGithubRef, remote_build_source_handler,
-  RemoteBuildSourceDelivery, DeliverSourceBundle, DeliverHeldSnapshot, DeliverGithubRef, remote_build_delivery_word,
-  remote_build_delivery_github_word,
-  RemoteBuildHeldSnapshot, RemoteBuildHeldReading, HeldSnapshotsRead, HeldSnapshotsUnreadable, remote_build_held_snapshots_of_body,
-  remote_build_bundle_edge_ref_name,
+  RemoteBuildRunSnapshot,
   remote_build_isolation_word, remote_build_isolation_of_word, remote_build_shared_os_isolation,
-  remote_build_isolation_dedicated_kernel_word, remote_build_execution_requirements_isolated,
+  remote_build_execution_requirements_isolated,
 }
 
-// ── THE REQUESTING SIDE: A SESSION'S COMPILE OR CLAIM RUN, SERVED ON A ROSTER HOST ──────────────────
+// ── THE REQUESTING SIDE: A SESSION'S COMPILE, SERVED ON A ROSTER HOST ───────────────────────────────
 //
 // The other half of gunbc.compute.remote_build, whose contract it follows step for step and whose
 // standing it shares (gunbc.design_ruling::remote_build_ssh_dispatch_is_an_admitted_scaffold): the
-// transport and host order here dissolve with that module's. It runs where a session runs -- a worktree,
-// a GitHub credential, the remote-build key -- and declares no instance and reserves nothing: the
+// transport and host order here dissolve with that module's. It runs where a session runs -- a worktree
+// and the remote-build key -- and declares no instance and reserves nothing: the
 // serving host's provider reserves out of that host's ledger.
 //
 //   1. snapshot the worktree to a commit S that moves no ref (gunbc.compute.test_run snapshot_worktree);
@@ -105,14 +88,11 @@ import gunbc.compute.remote_build {
 //      anchor, and the control-socket directory under this worktree's target directory;
 //   3. mint the parentless snapshot commit P from S's tree (gunbc.compute.remote_build, how the source
 //      reaches the serving host);
-//   4. for each request, walk the roster in its one order (remote_build_next_step): probe a host; from
-//      the snapshots its ready answer lists, decide what to send it -- nothing (held), a bundle thinned
-//      against a snapshot both sides have, or the whole one-commit bundle -- and send the request with
-//      that bundle on the leg's stdin;
-//   5. under the GitHub handler only, which a caller names: push P to a hidden ref before step 4 and
-//      delete it afterwards, whatever the answers were;
-//   6. write the receipt; exit 0 only when every request was served.
-// The default path never contacts GitHub. Nothing is sent until the context is ready.
+//   4. for each request, walk the roster in its one order (remote_build_next_step): probe a host, and once
+//      it answers ready with the raw byte envelope, send the request with the one-commit bundle of P as the
+//      leg's raw bytes;
+//   5. write the receipt; exit 0 only when every request was served.
+// Nothing contacts GitHub, and nothing is sent until the context is ready.
 
 // THE PROGRAMS AND PATHS A SESSION SUPPLIES. A session has no declared execution environment, so its
 // git is the one on its PATH, as every extdeps.git operation resolves it. The key is the operator's
@@ -282,8 +262,7 @@ fn remote_build_client_target(host: HostIdentity) -> SshTargetResolution {
 }
 
 // THE TWO KINDS THIS ROUTE DECLARES, named here rather than spelled inline at the two legs so the
-// claim can read the route's own choice off the one deadline authority instead of restating it (the
-// same reason gunbc.compute.remote_build_serving_converge names serving_door_leg_kind).
+// claim can read the route's own choice off the one deadline authority instead of restating it.
 //
 // THE PROBE IS A SERVING-CONTRACT LEG, NOT A ProbeLeg. ProbeLeg's 15 s was sized against a 0.26 s
 // `git rev-parse HEAD` on a fleet host; the far side of THIS leg cannot answer at all until the
@@ -387,15 +366,12 @@ type RemoteBuildHostTry {
   delivery: RemoteBuildDeliveryRecord?
 }
 
-// WHAT ONE REQUEST LEG DELIVERED, for the receipt: the snapshot commit the words named, how, the
-// prerequisite a bundle was thinned against, the representation sent and its staged wire size.
+// WHAT ONE REQUEST LEG DELIVERED, for the receipt: the snapshot commit the words named and the bundle's
+// staged wire size. The delivery is always the bundle, so the receipt names its one word.
 type RemoteBuildDeliveryRecord {
   host: HostIdentity
   commit: GitObjectId
-  delivery: RemoteBuildSourceDelivery
-  prerequisite: GitObjectId?
   payload_bytes: Int
-  encoding: RemoteBuildBundleEncoding?
   staging_cleanup: String?
 }
 
@@ -417,29 +393,27 @@ fn remote_build_try_host(context: FleetSshExecutionContext, worktree: String, re
           match remote_build_probe_answer(p: remote_build_probe_from_exit(exit_code: e, stdout: o, stderr: er)) {
             Present { value: moved_on } => RemoteBuildHostTry { answer: moved_on, delivery: none }
             Absent =>
-              match remote_build_held_snapshots_of_body(body: remote_build_split_answer(stdout: o).body) {
-                // A READY HOST WHOSE LISTING CANNOT BE READ has spoken about itself, not about the request:
-                // the walk moves on, and nothing is sent it.
-                HeldSnapshotsUnreadable { line } =>
-                  RemoteBuildHostTry { answer: HostCannotServe { detail: concat("the ready probe listed a snapshot line the client cannot read: ", line) }, delivery: none }
-                HeldSnapshotsRead { held } =>
-                  match remote_build_leg_source(worktree: worktree, request: request, held: held, encoding: remote_build_bundle_encoding(body: remote_build_split_answer(stdout: o).body)) {
-                    LegSourceRefused { detail } => RemoteBuildHostTry { answer: HostRefusedRequest { detail: detail }, delivery: none }
-                    LegSourceReady { commit, delivery, prerequisite, payload } => {
-                      let request_words = remote_build_request_words(r: remote_build_request_work(r: request, commit: commit, delivery: delivery))
-                      let answer = remote_build_send_request(kind: remote_build_request_leg_kind(deadline: deadline, now: remote_build_client_clock_secs()), context: context, host: candidate.host, words: remote_build_payload_words(payload: payload, request_words: request_words), payload: payload)
-                      let cleanup = match payload { Absent => none  Present { value: file } => remote_build_release_payload(dir: file.dir) }
-                      RemoteBuildHostTry {
-                        answer: answer,
-                        delivery: Present { value: RemoteBuildDeliveryRecord {
-                          host: candidate.host, commit: commit, delivery: delivery, prerequisite: prerequisite,
-                          payload_bytes: match payload { Absent => 0  Present { value: file } => file.size },
-                          encoding: match payload { Absent => none  Present { value: file } => Present { value: file.encoding } },
-                          staging_cleanup: cleanup,
-                        } },
-                      }
+              // A READY HOST THAT DOES NOT TAKE RAW BYTES has spoken about itself, not about the request: the raw
+              // byte envelope is the only one a serving host accepts, so the walk moves on and nothing is sent it.
+              if !remote_build_probe_accepts_raw_payload(body: remote_build_split_answer(stdout: o).body) {
+                RemoteBuildHostTry { answer: HostCannotServe { detail: "the ready probe does not advertise the raw byte envelope, the only one a serving host accepts" }, delivery: none }
+              } else {
+                match remote_build_leg_source(worktree: worktree, request: request) {
+                  LegSourceRefused { detail } => RemoteBuildHostTry { answer: HostRefusedRequest { detail: detail }, delivery: none }
+                  LegSourceReady { commit, payload } => {
+                    let request_words = remote_build_request_words(r: remote_build_request_work(r: request, commit: commit))
+                    let answer = remote_build_send_request(kind: remote_build_request_leg_kind(deadline: deadline, now: remote_build_client_clock_secs()), context: context, host: candidate.host, words: remote_build_raw_payload_words(byte_count: payload.size, request_words: request_words), payload: Present { value: payload })
+                    let cleanup = remote_build_release_payload(dir: payload.dir)
+                    RemoteBuildHostTry {
+                      answer: answer,
+                      delivery: Present { value: RemoteBuildDeliveryRecord {
+                        host: candidate.host, commit: commit,
+                        payload_bytes: payload.size,
+                        staging_cleanup: cleanup,
+                      } },
                     }
                   }
+                }
               }
           }
       }
@@ -469,65 +443,21 @@ fn remote_build_send_request(kind: FleetLegKind, context: FleetSshExecutionConte
 
 // ── WHAT TO SEND ONE HOST ────────────────────────────────────────────────────────────────────────────
 //
-// The rule of gunbc.compute.remote_build (how the source reaches the serving host), applied to one host's
-// listing, in this order:
-//   * the GitHub handler names the parentless snapshot P and sends no payload: the host fetches the ref;
-//   * a listed snapshot whose tree is the run's tree: name THAT commit, deliver `held`, send nothing;
-//   * a listed snapshot this client also has: bundle P and an edge commit over the same tree parented on
-//     it, with it as the prerequisite;
-//   * otherwise: bundle P alone.
-// The choice among listed snapshots is the host's order (newest first), so it is deterministic for one
-// listing. A missing prerequisite on the host refuses there, typed; this client never re-sends fuller.
-type RemoteBuildBundleEncoding = RawGitBundle | Base64GitBundle
-
-fn remote_build_bundle_encoding(body: String) -> RemoteBuildBundleEncoding {
-  if remote_build_probe_accepts_raw_payload(body: body) { RawGitBundle } else { Base64GitBundle }
-}
-
+// The rule of gunbc.compute.remote_build (how the source reaches the serving host): bundle the parentless
+// snapshot P alone and send its raw bytes on the request leg. A serving host keeps nothing between requests,
+// so there is no snapshot to name instead and no prerequisite to thin against.
 type RemoteBuildPayload {
   dir: FilePath
   path: FilePath
   size: Int
-  encoding: RemoteBuildBundleEncoding
-}
-
-fn remote_build_payload_words(payload: RemoteBuildPayload?, request_words: List<String>) -> List<String> {
-  match payload {
-    Absent => request_words
-    Present { value: file } => match file.encoding {
-      RawGitBundle => remote_build_raw_payload_words(byte_count: file.size, request_words: request_words)
-      Base64GitBundle => request_words
-    }
-  }
 }
 
 type RemoteBuildLegSource
-  = LegSourceReady { commit: GitObjectId, delivery: RemoteBuildSourceDelivery, prerequisite: GitObjectId?, payload: RemoteBuildPayload? }
+  = LegSourceReady { commit: GitObjectId, payload: RemoteBuildPayload }
   | LegSourceRefused { detail: String }
-
-fn remote_build_leg_source(worktree: String, request: RemoteBuildRequest, held: List<RemoteBuildHeldSnapshot>, encoding: RemoteBuildBundleEncoding) -> RemoteBuildLegSource {
-  match request.handler {
-    SourceThroughGithubRef =>
-      LegSourceReady { commit: request.snapshot.parentless, delivery: DeliverGithubRef, prerequisite: none, payload: none }
-    SourceOverSshBundle =>
-      match held |> filter(h => git_object_id_eq(left: h.tree, right: request.snapshot.tree)) |> first {
-        Present { value: same } => LegSourceReady { commit: same.commit, delivery: DeliverHeldSnapshot, prerequisite: none, payload: none }
-        Absent =>
-          remote_build_bundle_payload(
-            worktree: worktree,
-            request: request, encoding: encoding,
-            prerequisite: held |> filter(h => remote_build_client_has_commit(worktree: worktree, commit: h.commit)) |> map(h => h.commit) |> first,
-          )
-      }
-  }
-}
 
 fn remote_build_client_address(worktree: String) -> GitRepositoryAddress {
   GitWorktreeAt { path: worktree as FilePath }
-}
-
-fn remote_build_client_has_commit(worktree: String, commit: GitObjectId) -> Bool {
-  git.Plumbing.CatFileExists(address: remote_build_client_address(worktree: worktree), object: concat(git_object_id_wire_hex(oid: commit) as String, "^\{commit\}")).exit_code == 0
 }
 
 // THE COMMIT-TREE ARGV FOR A SNAPSHOT OR EDGE COMMIT, signed by the same modeled identity as the worktree
@@ -573,19 +503,8 @@ fn remote_build_mint_run_snapshot(worktree: String, commit: GitObjectId) -> Remo
   }
 }
 
-// The bundle refs are temporary Git state. The prepared file has its own lifetime across SSH.
-fn remote_build_bundle_payload(worktree: String, request: RemoteBuildRequest, prerequisite: GitObjectId?, encoding: RemoteBuildBundleEncoding) -> RemoteBuildLegSource {
-  match prerequisite {
-    Absent => remote_build_bundle_payload_with(worktree: worktree, request: request, prerequisite: none, edge: none, encoding: encoding)
-    Present { value: h } =>
-      match remote_build_client_commit_tree(worktree: worktree, tree: request.snapshot.tree, parents: [h], message: "gunbc remote-build delivery edge") {
-        Absent => LegSourceRefused { detail: "git commit-tree printed no commit id for the bundle's edge commit" }
-        Present { value: e } => remote_build_bundle_payload_with(worktree: worktree, request: request, prerequisite: Present { value: h }, edge: Present { value: e }, encoding: encoding)
-      }
-  }
-}
-
-fn remote_build_bundle_payload_with(worktree: String, request: RemoteBuildRequest, prerequisite: GitObjectId?, edge: GitObjectId?, encoding: RemoteBuildBundleEncoding) -> RemoteBuildLegSource {
+// The bundle ref is temporary Git state. The prepared file has its own lifetime across SSH.
+fn remote_build_leg_source(worktree: String, request: RemoteBuildRequest) -> RemoteBuildLegSource {
   let stage = Filesystem.AcquireProcessStage(pool: remote_build_payload_stage_pool)
   if !stage.success {
     LegSourceRefused { detail: concat("could not create a private staging directory for the source bundle: ", stage.error) }
@@ -593,19 +512,13 @@ fn remote_build_bundle_payload_with(worktree: String, request: RemoteBuildReques
     let dir = stage.directory as FilePath
     let bundle = concat(dir as String, "/source.bundle") as FilePath
     let snapshot = request.snapshot.parentless
-    let tips = concat(
-      [RemoteBuildBundleTip { name: remote_build_source_ref_name(r: request.source), commit: snapshot }],
-      match edge { Absent => []  Present { value: e } => [RemoteBuildBundleTip { name: remote_build_bundle_edge_ref_name(r: request.source), commit: e }] },
-    )
-    let prepared = match remote_build_bundle_file(worktree: worktree, file: bundle as String, tips: tips, prerequisite: prerequisite) {
+    let tips = [RemoteBuildBundleTip { name: remote_build_source_ref_name(r: request.source), commit: snapshot }]
+    let prepared = match remote_build_bundle_file(worktree: worktree, file: bundle as String, tips: tips) {
       Present { value: detail } => LegSourceRefused { detail: detail }
-      Absent => match encoding {
-        RawGitBundle => remote_build_payload_of_file(dir: dir, path: bundle, encoding: encoding, snapshot: snapshot, prerequisite: prerequisite)
-        Base64GitBundle => remote_build_bundle_text(dir: dir, bundle: bundle, snapshot: snapshot, prerequisite: prerequisite)
-      }
+      Absent => remote_build_payload_of_file(dir: dir, path: bundle, snapshot: snapshot)
     }
     match prepared {
-      LegSourceReady { commit: _, delivery: _, prerequisite: _, payload: _ } => prepared
+      LegSourceReady { commit: _, payload: _ } => prepared
       LegSourceRefused { detail } => match remote_build_release_payload(dir: dir) {
         Absent => prepared
         Present { value: left } => LegSourceRefused { detail: join([detail, "; ", left], "") }
@@ -622,7 +535,7 @@ type RemoteBuildBundleTip {
 type RemoteBuildBundleTipCreation = BundleTipCreated { tip: RemoteBuildBundleTip } | BundleTipRefused { detail: String }
 
 // CREATE THE TIP REFS, BUNDLE THEM, DELETE THEM. Absent is success; Present carries the refusal.
-fn remote_build_bundle_file(worktree: String, file: String, tips: List<RemoteBuildBundleTip>, prerequisite: GitObjectId?) -> String? {
+fn remote_build_bundle_file(worktree: String, file: String, tips: List<RemoteBuildBundleTip>) -> String? {
   let address = remote_build_client_address(worktree: worktree)
   let creations = tips |> map(t => {
     let r = git.Plumbing.CreateRefIfAbsent(address: address, ref_name: t.name as String, new: git_object_id_wire_hex(oid: t.commit) as String)
@@ -635,7 +548,7 @@ fn remote_build_bundle_file(worktree: String, file: String, tips: List<RemoteBui
     match remote_build_client_git(worktree: worktree, args: git_bundle_create_args(
       file: file as FilePath,
       tips: tips |> map(t => t.name),
-      prerequisites: match prerequisite { Absent => []  Present { value: h } => [git_object_id_wire_hex(oid: h)] },
+      prerequisites: [],
     )) {
       ComputeExecFailed { exit_code, stdout: _, stderr } => Present { value: join(["git bundle create exited ", to_string(value: exit_code), ": ", stderr], "") }
       ComputeExecOk { stdout: _, stderr: _ } => none
@@ -653,8 +566,8 @@ fn remote_build_bundle_file(worktree: String, file: String, tips: List<RemoteBui
   }
 }
 
-fn remote_build_payload_of_file(dir: FilePath, path: FilePath, encoding: RemoteBuildBundleEncoding, snapshot: GitObjectId, prerequisite: GitObjectId?) -> RemoteBuildLegSource {
-  let limit = match encoding { RawGitBundle => remote_build_raw_payload_byte_limit  Base64GitBundle => remote_build_request_payload_byte_limit }
+fn remote_build_payload_of_file(dir: FilePath, path: FilePath, snapshot: GitObjectId) -> RemoteBuildLegSource {
+  let limit = remote_build_raw_payload_byte_limit
   let measured = coreutils.Stat.PathSize(path: path as NonEmptyStr)
   if measured.success == false {
     LegSourceRefused { detail: concat("could not measure the staged bundle at ", path as String) }
@@ -664,19 +577,9 @@ fn remote_build_payload_of_file(dir: FilePath, path: FilePath, encoding: RemoteB
       Present { value: size } => if size <= 0 || size > limit {
         LegSourceRefused { detail: join(["bundle payload size ", to_string(value: size), " is outside the admitted range of 1 to ", to_string(value: limit), " bytes"], "") }
       } else {
-        LegSourceReady { commit: snapshot, delivery: DeliverSourceBundle, prerequisite: prerequisite, payload: Present { value: RemoteBuildPayload { dir: dir, path: path, size: size, encoding: encoding } } }
+        LegSourceReady { commit: snapshot, payload: RemoteBuildPayload { dir: dir, path: path, size: size } }
       }
     }
-  }
-}
-
-fn remote_build_bundle_text(dir: FilePath, bundle: FilePath, snapshot: GitObjectId, prerequisite: GitObjectId?) -> RemoteBuildLegSource {
-  let text = concat(dir as String, "/source.b64") as FilePath
-  match base64_encode_file_to_file(input: bundle as NonEmptyStr, output: text as NonEmptyStr) {
-    Base64FileTranscoded => remote_build_payload_of_file(dir: dir, path: text, encoding: Base64GitBundle, snapshot: snapshot, prerequisite: prerequisite)
-    Base64InputRefused { stderr } => LegSourceRefused { detail: concat("the bundle could not be read to encode it: ", stderr) }
-    Base64OutputUnwritable { stderr } => LegSourceRefused { detail: concat("the bundle's text file could not be written: ", stderr) }
-    Base64TranscodeStatusUnrecognized { exit_code, stderr } => LegSourceRefused { detail: join(["base64 exited ", to_string(value: exit_code), ", a status with no row: ", stderr], "") }
   }
 }
 
@@ -975,13 +878,11 @@ fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: Strin
   }
 }
 
-// ── THE SOURCE ID, AND THE GITHUB HANDLER'S HIDDEN REF ───────────────────────────────────────────────
+// ── THE SOURCE ID ────────────────────────────────────────────────────────────────────────────────────
 //
 // The id is the worktree snapshot commit and the clock reading in milliseconds: unique per request in
-// practice, and a well-formed one-level ref name (hex, digits, one dot). It names the refs a bundle
-// records, and, under the GitHub handler only, the hidden ref pushed to and deleted from the repository
-// the serving side fetches (gunbc.repository gunbc_repository, by its clone URL), so both ends name one
-// repository rather than whatever this worktree calls origin. The default bundle handler pushes nothing.
+// practice, and a well-formed one-level ref name (hex, digits, one dot). It names the ref a bundle records.
+// Nothing is pushed anywhere.
 fn remote_build_client_source_id(commit: GitObjectId, clock: ClockUnixMillisRead) -> String? {
   match clock {
     ClockUnixMillisRefused { detail: _ } => none
@@ -996,28 +897,6 @@ fn remote_build_client_source_ref(commit: GitObjectId, clock: ClockUnixMillisRea
   }
 }
 
-fn remote_build_client_push_argv(commit: GitObjectId, source: RemoteBuildSourceRef) -> List<String> {
-  ["push", "--quiet", github_https_clone_url(repo: gunbc_repository) as String, join([git_object_id_wire_hex(oid: commit) as String, ":", remote_build_source_ref_name(r: source) as String], "")]
-}
-
-fn remote_build_client_delete_argv(source: RemoteBuildSourceRef) -> List<String> {
-  ["push", "--quiet", github_https_clone_url(repo: gunbc_repository) as String, concat(":", remote_build_source_ref_name(r: source) as String)]
-}
-
-type RemoteBuildRefCleanup
-  = RemoteBuildRefDeleted
-  | RemoteBuildRefLeft { detail: String }
-  // THE BUNDLE HANDLER PUBLISHES NO REF, so there is nothing to delete: a different fact from a deletion
-  // that succeeded, and the receipt says which.
-  | RemoteBuildNoRefPublished
-
-fn remote_build_client_delete_ref(worktree: String, argv: List<String>) -> RemoteBuildRefCleanup {
-  match remote_build_client_git(worktree: worktree, args: argv) {
-    ComputeExecOk { stdout: _, stderr: _ } => RemoteBuildRefDeleted
-    ComputeExecFailed { exit_code, stdout: _, stderr } => RemoteBuildRefLeft { detail: join(["git push of the deletion exited ", to_string(value: exit_code), ": ", stderr], "") }
-  }
-}
-
 // ── THE RUN ──────────────────────────────────────────────────────────────────────────────────────────
 
 type RemoteBuildRequestResult {
@@ -1028,14 +907,11 @@ type RemoteBuildRequestResult {
 }
 
 // THE RUN'S RECEIPT KEEPS BOTH COMMITS: `commit` is the worktree snapshot S, the provenance of the source,
-// and `snapshot` is the parentless P minted from its tree, which is what the words name unless a host
-// already held the tree (each request's deliveries say which commit every leg named).
+// and `snapshot` is the parentless P minted from its tree, which is what the words name.
 type RemoteBuildRun
-  = RemoteBuildRan { commit: String, snapshot: String, handler: RemoteBuildSourceHandler, source_ref: String, results: List<RemoteBuildRequestResult>, cleanup: RemoteBuildRefCleanup }
+  = RemoteBuildRan { commit: String, snapshot: String, source_ref: String, results: List<RemoteBuildRequestResult> }
   | RemoteBuildNotSent { step: String, detail: String }
 
-// Every operation of one run is asked of the same snapshot through one ref, so a test pattern that
-// selects several modules publishes once and deletes once.
 // THE ONE RUN. A host pin is decided BEFORE any effect -- no snapshot, no push, no connection --
 // so a pin the DISPATCH roster does not admit refuses on the spot rather than contacting a host or
 // being widened to the whole roster. A rostered pin (or none) falls through to the ordinary walk
@@ -1045,7 +921,7 @@ type RemoteBuildRun
 // ::remote_build_execution_requirements is where the fleet authors them, and a caller whose artifact is
 // FOR a particular instruction set says so there. They ride on the request, and the walk enforces them
 // against gunbc.fabric.fabric_executor_class -- the pin and the roster order are untouched.
-fn remote_build_run(worktree: String, commit_text: String, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, identity_file: String?, host: String?, handler: RemoteBuildSourceHandler, wait_bound: Second? = none) -> RemoteBuildRun {
+fn remote_build_run(worktree: String, commit_text: String, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, identity_file: String?, host: String?, wait_bound: Second? = none) -> RemoteBuildRun {
   // A CALLER'S WAIT BOUND IS MEASURED FROM HERE, before any effect, and a bound that cannot be placed on the clock
   // refuses the run rather than being dropped: an unplaceable bound read as "no bound" is the silent kill it exists
   // to prevent.
@@ -1053,9 +929,9 @@ fn remote_build_run(worktree: String, commit_text: String, operations: List<Remo
     CallerDeadlineUnplaceable { detail } => RemoteBuildNotSent { step: "wait-bound", detail: detail }
     CallerDeadlinePlaced { deadline: caller_deadline } =>
       match remote_build_host_pin(text: host) {
-        Absent => remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: none, handler: handler, caller_deadline: caller_deadline)
+        Absent => remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: none, caller_deadline: caller_deadline)
         Present { value: PinRostered { host: pinned } } =>
-          remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: Present { value: PinRostered { host: pinned } }, handler: handler, caller_deadline: caller_deadline)
+          remote_build_run_pinned(worktree: worktree, commit_text: commit_text, operations: operations, requirements: requirements, identity_file: identity_file, pin: Present { value: PinRostered { host: pinned } }, caller_deadline: caller_deadline)
         Present { value: PinOffRoster { pin: refused, roster } } =>
           RemoteBuildNotSent { step: "host-pin", detail: remote_build_pin_refusal(pin: refused, roster: roster) }
       }
@@ -1136,7 +1012,7 @@ fn remote_build_placement_gate(requirements: ExecutionRequirements, pin: RemoteB
   }
 }
 
-fn remote_build_run_pinned(worktree: String, commit_text: String, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, identity_file: String?, pin: RemoteBuildHostPin?, handler: RemoteBuildSourceHandler, caller_deadline: EpochSecs? = none) -> RemoteBuildRun {
+fn remote_build_run_pinned(worktree: String, commit_text: String, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, identity_file: String?, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> RemoteBuildRun {
   match git_object_id_from_untagged_hex(hex: commit_text) {
     Absent => RemoteBuildNotSent { step: "snapshot", detail: concat("the snapshot is not a commit id: ", commit_text) }
     Present { value: commit } =>
@@ -1160,7 +1036,7 @@ fn remote_build_run_pinned(worktree: String, commit_text: String, operations: Li
                     match remote_build_mint_run_snapshot(worktree: worktree, commit: commit) {
                       SnapshotMintRefused { detail } => RemoteBuildNotSent { step: "parentless snapshot", detail: detail }
                       SnapshotMinted { snapshot } =>
-                        remote_build_run_with(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, handler: handler, caller_deadline: caller_deadline)
+                        remote_build_run_with(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, caller_deadline: caller_deadline)
                     }
                 }
               }
@@ -1169,58 +1045,26 @@ fn remote_build_run_pinned(worktree: String, commit_text: String, operations: Li
   }
 }
 
-// THE WALK, UNDER THE CALLER'S HANDLER. Every operation of one run is asked of the same snapshot. The
-// bundle handler publishes nothing; the GitHub handler publishes P once and deletes it once, so a test
-// pattern that selects several modules pushes once.
-// WHAT THE RUN PUBLISHES BEFORE ANY REQUEST, AND REMOVES AFTER. The bundle handler publishes nothing:
-// its source crosses on each request leg. The GitHub handler publishes P at the hidden ref and deletes it.
-// This is the one place a run's publication argv is chosen, so the default's is read, not assumed.
-type RemoteBuildPublication
-  = PublishNothing
-  | PublishGithubRef { push: List<String>, delete: List<String> }
-
-fn remote_build_source_publication(handler: RemoteBuildSourceHandler, commit: GitObjectId, source: RemoteBuildSourceRef) -> RemoteBuildPublication {
-  match handler {
-    SourceOverSshBundle => PublishNothing
-    SourceThroughGithubRef => PublishGithubRef { push: remote_build_client_push_argv(commit: commit, source: source), delete: remote_build_client_delete_argv(source: source) }
-  }
+// THE WALK. Every operation of one run is asked of the same snapshot, and nothing is published: the source
+// crosses on each request leg.
+fn remote_build_run_with(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> RemoteBuildRun {
+  let results = remote_build_request_results(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, caller_deadline: caller_deadline)
+  remote_build_ran(snapshot: snapshot, source: source, results: results)
 }
 
-fn remote_build_run_with(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, handler: RemoteBuildSourceHandler, caller_deadline: EpochSecs? = none) -> RemoteBuildRun {
-  match remote_build_source_publication(handler: handler, commit: snapshot.parentless, source: source) {
-    PublishNothing => {
-      let results = remote_build_request_results(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, handler: handler, caller_deadline: caller_deadline)
-      remote_build_ran(snapshot: snapshot, source: source, handler: handler, results: results, cleanup: RemoteBuildNoRefPublished)
-    }
-    PublishGithubRef { push, delete } =>
-      match remote_build_client_git(worktree: worktree, args: push) {
-        ComputeExecFailed { exit_code, stdout: _, stderr } =>
-          RemoteBuildNotSent { step: "push", detail: join(["git push of ", remote_build_source_ref_name(r: source) as String, " exited ", to_string(value: exit_code), ": ", stderr], "") }
-        ComputeExecOk { stdout: _, stderr: _ } => {
-          let results = remote_build_request_results(worktree: worktree, context: context, snapshot: snapshot, source: source, operations: operations, requirements: requirements, pin: pin, handler: handler, caller_deadline: caller_deadline)
-          // The ref is deleted after every request has been answered, whatever the answers were.
-          let cleanup = remote_build_client_delete_ref(worktree: worktree, argv: delete)
-          remote_build_ran(snapshot: snapshot, source: source, handler: handler, results: results, cleanup: cleanup)
-        }
-      }
-  }
-}
-
-fn remote_build_request_results(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, handler: RemoteBuildSourceHandler, caller_deadline: EpochSecs? = none) -> List<RemoteBuildRequestResult> {
+fn remote_build_request_results(worktree: String, context: FleetSshExecutionContext, snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, operations: List<RemoteBuildOperation>, requirements: ExecutionRequirements, pin: RemoteBuildHostPin?, caller_deadline: EpochSecs? = none) -> List<RemoteBuildRequestResult> {
   operations |> map(op => {
-    let driven = remote_build_drive(context: context, worktree: worktree, request: RemoteBuildRequest { snapshot: snapshot, source: source, handler: handler, operation: op, requirements: requirements }, pin: pin, caller_deadline: caller_deadline)
+    let driven = remote_build_drive(context: context, worktree: worktree, request: RemoteBuildRequest { snapshot: snapshot, source: source, operation: op, requirements: requirements }, pin: pin, caller_deadline: caller_deadline)
     RemoteBuildRequestResult { operation: op, step: driven.step, deliveries: driven.deliveries, reattach: driven.reattach }
   })
 }
 
-fn remote_build_ran(snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, handler: RemoteBuildSourceHandler, results: List<RemoteBuildRequestResult>, cleanup: RemoteBuildRefCleanup) -> RemoteBuildRun {
+fn remote_build_ran(snapshot: RemoteBuildRunSnapshot, source: RemoteBuildSourceRef, results: List<RemoteBuildRequestResult>) -> RemoteBuildRun {
   RemoteBuildRan {
     commit: git_object_id_wire_hex(oid: snapshot.worktree_commit) as String,
     snapshot: git_object_id_wire_hex(oid: snapshot.parentless) as String,
-    handler: handler,
     source_ref: remote_build_source_ref_name(r: source) as String,
     results: results,
-    cleanup: cleanup,
   }
 }
 
@@ -1234,20 +1078,20 @@ fn remote_build_step_served(s: RemoteBuildStep) -> Bool {
 
 fn remote_build_run_served(r: RemoteBuildRun) -> Bool {
   match r {
-    RemoteBuildRan { commit: _, snapshot: _, handler: _, source_ref: _, results, cleanup: _ } => count(results) > 0 && all(results, x => remote_build_step_served(s: x.step))
+    RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results } => count(results) > 0 && all(results, x => remote_build_step_served(s: x.step))
     RemoteBuildNotSent { step: _, detail: _ } => false
   }
 }
 
-// The run is clean only when every sent request was served AND nothing selected failed to be sent.
+// The run is clean only when every sent request was served AND every staged payload was released.
 fn remote_build_payloads_released(results: List<RemoteBuildRequestResult>) -> Bool {
   all(results, r => all(r.deliveries, d => match d.staging_cleanup { Absent => true  Present { value: _ } => false }))
 }
 
-fn remote_build_run_clean(run: RemoteBuildRun, failed: List<JsonValue>) -> Bool {
-  remote_build_run_served(r: run) && count(failed) == 0 && match run {
+fn remote_build_run_clean(run: RemoteBuildRun) -> Bool {
+  remote_build_run_served(r: run) && match run {
     RemoteBuildNotSent { step: _, detail: _ } => false
-    RemoteBuildRan { commit: _, snapshot: _, handler: _, source_ref: _, results, cleanup: _ } => remote_build_payloads_released(results: results)
+    RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results } => remote_build_payloads_released(results: results)
   }
 }
 
@@ -1327,10 +1171,10 @@ fn remote_build_attempt_json(a: RemoteBuildAttempt) -> JsonValue {
 fn remote_build_operation_json(op: RemoteBuildOperation) -> JsonValue {
   match op {
     RemoteCompileEntry { entry } => json_object(members: [json_kv(key: "compile", value: json_string(s: entry as String))])
-    RemoteRunClaims { entry, functions } =>
-      json_object(members: [json_kv(key: "claims", value: json_string(s: entry as String)), json_kv(key: "functions", value: json_array(elements: map(functions, f => json_string(s: f as String))))])
-  
-    RemoteGateSubject { label } => json_object(members: [json_kv(key: "gate", value: json_string(s: render_label(l: label)))])
+    RemoteRunClaims { modules } => json_object(members: [json_kv(key: "claims", value: json_array(elements: modules |> map(m => json_object(members: [
+      json_kv(key: "entry", value: json_string(s: m.entry as String)),
+      json_kv(key: "functions", value: json_array(elements: m.functions |> map(name => json_string(s: name as String)))),
+    ]))))])
   }
 }
 
@@ -1344,20 +1188,11 @@ fn remote_build_step_json(s: RemoteBuildStep) -> JsonValue {
   }
 }
 
-fn remote_build_handler_word(h: RemoteBuildSourceHandler) -> String {
-  match h {
-    SourceOverSshBundle => remote_build_delivery_bundle_word as String
-    SourceThroughGithubRef => remote_build_delivery_github_word as String
-  }
-}
-
 fn remote_build_delivery_json(d: RemoteBuildDeliveryRecord) -> JsonValue {
   json_object(members: [
     json_kv(key: "host", value: json_string(s: d.host as String)),
     json_kv(key: "commit", value: json_string(s: git_object_id_wire_hex(oid: d.commit) as String)),
-    json_kv(key: "delivery", value: json_string(s: remote_build_delivery_word(d: d.delivery) as String)),
-    json_kv(key: "prerequisite", value: json_string(s: match d.prerequisite { Absent => ""  Present { value: h } => git_object_id_wire_hex(oid: h) as String })),
-    json_kv(key: "payload_encoding", value: json_string(s: match d.encoding { Absent => "none"  Present { value: format } => match format { RawGitBundle => "raw"  Base64GitBundle => "base64" } })),
+    json_kv(key: "delivery", value: json_string(s: remote_build_delivery_bundle_word as String)),
     json_kv(key: "staging_cleanup", value: json_string(s: match d.staging_cleanup { Absent => ""  Present { value: detail } => detail })),
     json_kv(key: "payload_bytes", value: json_string(s: to_string(value: d.payload_bytes))),
   ])
@@ -1391,56 +1226,47 @@ fn remote_build_reattach_json(r: RemoteBuildReattachReceipt) -> JsonValue {
   }
 }
 
-fn remote_build_run_json(r: RemoteBuildRun, declined: List<JsonValue>, failed: List<JsonValue>) -> JsonValue {
+fn remote_build_run_json(r: RemoteBuildRun) -> JsonValue {
   match r {
     RemoteBuildNotSent { step, detail } =>
-      json_object(members: [json_kv(key: "served", value: json_bool(b: false)), json_kv(key: "refused_at", value: json_string(s: step)), json_kv(key: "detail", value: json_string(s: detail)), json_kv(key: "not_sent", value: json_array(elements: declined)), json_kv(key: "selection_failed", value: json_array(elements: failed))])
-    RemoteBuildRan { commit, snapshot, handler, source_ref, results, cleanup } =>
+      json_object(members: [json_kv(key: "served", value: json_bool(b: false)), json_kv(key: "refused_at", value: json_string(s: step)), json_kv(key: "detail", value: json_string(s: detail))])
+    RemoteBuildRan { commit, snapshot, source_ref, results } =>
       json_object(members: [
-        json_kv(key: "served", value: json_bool(b: remote_build_run_served(r: r) && count(failed) == 0)),
+        json_kv(key: "served", value: json_bool(b: remote_build_run_served(r: r))),
         json_kv(key: "snapshot_commit", value: json_string(s: commit)),
         json_kv(key: "parentless_snapshot", value: json_string(s: snapshot)),
-        json_kv(key: "source_delivery", value: json_string(s: remote_build_handler_word(h: handler))),
+        json_kv(key: "source_delivery", value: json_string(s: remote_build_delivery_bundle_word as String)),
         json_kv(key: "source_ref", value: json_string(s: source_ref)),
-        json_kv(key: "source_ref_published", value: json_bool(b: match cleanup { RemoteBuildNoRefPublished => false  _ => true })),
-        json_kv(key: "source_ref_deleted", value: json_bool(b: match cleanup { RemoteBuildRefDeleted => true  RemoteBuildRefLeft { detail: _ } => false  RemoteBuildNoRefPublished => false })),
-        json_kv(key: "source_ref_cleanup", value: json_string(s: match cleanup { RemoteBuildRefDeleted => ""  RemoteBuildRefLeft { detail } => detail  RemoteBuildNoRefPublished => "" })),
         json_kv(key: "requests", value: json_array(elements: map(results, x => json_object(members: [
           json_kv(key: "operation", value: remote_build_operation_json(op: x.operation)),
           json_kv(key: "result", value: remote_build_step_json(s: x.step)),
           json_kv(key: "deliveries", value: json_array(elements: map(x.deliveries, remote_build_delivery_json))),
           json_kv(key: "reattach", value: remote_build_reattach_json(r: x.reattach)),
         ])))),
-        json_kv(key: "not_sent", value: json_array(elements: declined)),
-        json_kv(key: "selection_failed", value: json_array(elements: failed)),
       ])
   }
 }
 
-// A run that served every request but could not delete its ref is not clean: the ref is left on the
-// public origin, and the exit says so rather than leaving it to be found. A run with any selection
-// failure is not clean either, however its sent requests were answered (remote_build_run_clean).
-fn remote_build_exit(verb: String, receipt_path: String, run: RemoteBuildRun, declined: List<JsonValue>, failed: List<JsonValue>) -> ProcessExit {
-  let document = serialize_json(v: remote_build_run_json(r: run, declined: declined, failed: failed))
+// A run that served every request but left a staged payload behind is not clean (remote_build_run_clean).
+fn remote_build_exit(verb: String, receipt_path: String, run: RemoteBuildRun) -> ProcessExit {
+  let document = serialize_json(v: remote_build_run_json(r: run))
   let receipt = Filesystem.Write(path: receipt_path, content: document)
   if !receipt.success {
     ExitFailure { code: 2, reason: join([verb, ": receipt could not be written to ", receipt_path, ": ", receipt.error, "; report was ", document], "") }
   } else {
     match run {
       RemoteBuildNotSent { step: _, detail: _ } => ExitFailure { code: 2, reason: join([verb, ": ", document], "") }
-      RemoteBuildRan { commit: _, snapshot: _, handler: _, source_ref: _, results: _, cleanup: RemoteBuildRefLeft { detail } } =>
-        ExitFailure { code: 1, reason: join([verb, ": the hidden ref was left on origin (", detail, "): ", document], "") }
-      RemoteBuildRan { commit: _, snapshot: _, handler: _, source_ref: _, results: _, cleanup: _ } =>
-        if remote_build_run_clean(run: run, failed: failed) { ExitSuccess } else { ExitFailure { code: 1, reason: join([verb, ": ", document], "") } }
+      RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results: _ } =>
+        if remote_build_run_clean(run: run) { ExitSuccess } else { ExitFailure { code: 1, reason: join([verb, ": ", document], "") } }
     }
   }
 }
 
 // ── THE CLIS ─────────────────────────────────────────────────────────────────────────────────────────
 //
-// The remote twins of gunbc.compute.test_run compile_entry_cli and test_pattern_cli: the same snapshot,
-// the same selection, the same receipt names, with the work served on a roster host instead of this
-// one. They take no repo root, because no instance is looked up here.
+// The remote twin of gunbc.compute.test_run compile_entry_cli: the same snapshot and the same receipt name,
+// with the work served on a roster host instead of this one. It takes no repo root, because no instance is
+// looked up here.
 //
 //   gunbc run --entry dag/gunbc/compute/remote_build_client.dag --function remote_compile_cli \
 //     --arg worktree=$PWD --arg entry=<dag/...dag> --arg receipt_path=$PWD/.gunbc-compile-receipt.json
@@ -1455,11 +1281,8 @@ fn remote_build_exit(verb: String, receipt_path: String, run: RemoteBuildRun, de
 // reachable from argv only by OMITTING the parameter, and the interpreter refuses an omission of a
 // parameter that declares no default -- which is how ctrl's four-argument call died.
 // Executed by `test fn the_client_clis_are_callable_with_only_their_required_args`.
-// Optional --arg source_delivery=github picks the GitHub handler (gunbc.compute.remote_build, how the source
-// reaches the serving host); omitted, or `bundle`, is the bundle over this ssh leg. Any other text refuses
-// before any effect -- it is never read as the default.
-// Optional --arg isolation=dedicated-kernel names the profile the request requires (gunbc.compute.remote_build,
-// the isolation word); omitted is shared-os. Any other text refuses before any effect.
+// Optional --arg isolation=shared-os names the profile the request requires (gunbc.compute.remote_build, the
+// isolation word); omitted is shared-os. Any other text refuses before any effect.
 // Optional --arg wait_bound=<seconds> is the caller's own bound: a caller that runs inside a timeout (a CI step)
 // declares how long it may wait, measured from the run's start, and a request whose work may still be running ends
 // at that bound with outcome-unknown and the key a later call re-sends with, rather than being killed mid-wait.
@@ -1473,254 +1296,30 @@ fn remote_build_cli_isolation(text: String?) -> IsolationProfile? {
 }
 
 fn remote_build_cli_isolation_refusal(verb: String, text: String?) -> String {
-  join([verb, ": isolation must be ", remote_build_isolation_shared_os_word as String, " or ", remote_build_isolation_dedicated_kernel_word as String, "; got ", match text { Absent => ""  Present { value: t } => t }], "")
+  join([verb, ": isolation must be ", remote_build_isolation_shared_os_word as String, "; got ", match text { Absent => ""  Present { value: t } => t }], "")
 }
 
-fn remote_build_cli_handler_refusal(verb: String, text: String?) -> String {
-  join([verb, ": source_delivery must be ", remote_build_delivery_bundle_word as String, " or ", remote_build_delivery_github_word as String, "; got ", match text { Absent => ""  Present { value: t } => t }], "")
-}
-
-fn remote_compile_cli(worktree: String, entry: String, receipt_path: String, identity_file: String? = none, host: String? = none, source_delivery: String? = none, isolation: String? = none, wait_bound: String? = none) -> ProcessExit {
+fn remote_compile_cli(worktree: String, entry: String, receipt_path: String, identity_file: String? = none, host: String? = none, isolation: String? = none, wait_bound: String? = none) -> ProcessExit {
   match remote_build_cli_wait_bound(text: wait_bound) {
     CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc remote compile", text: text) }
-    CliWaitUnbounded => remote_compile_cli_bounded(worktree: worktree, entry: entry, receipt_path: receipt_path, identity_file: identity_file, host: host, source_delivery: source_delivery, isolation: isolation)
-    CliWaitBounded { bound } => remote_compile_cli_bounded(worktree: worktree, entry: entry, receipt_path: receipt_path, identity_file: identity_file, host: host, source_delivery: source_delivery, isolation: isolation, bound: Present { value: bound })
+    CliWaitUnbounded => remote_compile_cli_bounded(worktree: worktree, entry: entry, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation)
+    CliWaitBounded { bound } => remote_compile_cli_bounded(worktree: worktree, entry: entry, receipt_path: receipt_path, identity_file: identity_file, host: host, isolation: isolation, bound: Present { value: bound })
   }
 }
 
-fn remote_compile_cli_bounded(worktree: String, entry: String, receipt_path: String, identity_file: String?, host: String?, source_delivery: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
+fn remote_compile_cli_bounded(worktree: String, entry: String, receipt_path: String, identity_file: String?, host: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
   if !remote_build_entry_admitted(entry: entry) {
     ExitFailure { code: 2, reason: concat("gunbc remote compile: entry must be a .dag file under dag/, relative to the worktree: ", entry) }
   } else {
-    match remote_build_source_handler(text: source_delivery) {
-      Absent => ExitFailure { code: 2, reason: remote_build_cli_handler_refusal(verb: "gunbc remote compile", text: source_delivery) }
-      Present { value: handler } =>
-        match remote_build_cli_isolation(text: isolation) {
-          Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote compile", text: isolation) }
-          Present { value: profile } =>
-            match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
-              SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote compile: snapshot refused at ", step, ": ", detail], "") }
-              SnapshotResolved { commit } =>
-                remote_build_exit(verb: "gunbc remote compile", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [RemoteCompileEntry { entry: entry as FilePath }], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, handler: handler, wait_bound: bound), declined: [], failed: [])
-            }
+    match remote_build_cli_isolation(text: isolation) {
+      Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote compile", text: isolation) }
+      Present { value: profile } =>
+        match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
+          SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote compile: snapshot refused at ", step, ": ", detail], "") }
+          SnapshotResolved { commit } =>
+            remote_build_exit(verb: "gunbc remote compile", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: [RemoteCompileEntry { entry: entry as FilePath }], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound))
         }
     }
-  }
-}
-
-// ── THE GATE CLI ─────────────────────────────────────────────────────────────────────────────────────
-//
-// THE REQUIRED GATE'S SUBJECT STEP, RUN ON A SERVING HOST. This is the remote twin of what the
-// v2-bootstrap job does for one row of gunbc.emitted_subject_build_gate::emitted_subject_build_rows:
-// build the seed with cargo, then `gunbc test <label>` with the binary that build produced -- under a
-// reservation from that host's ledger and a cgroup bound equal to it, with the memory verdict the seed
-// itself gives (gunbc.host.memory_envelope, gunbc.host.memory_stall_refusal). Nothing here decides
-// which labels are gate rows: the label goes through remote_build_decode_gate_subject, the same decode
-// the serving side applies, so a non-row label is refused HERE, before a snapshot is taken or a host is
-// contacted, with the same typed cause.
-//
-//   gunbc run --entry dag/gunbc/compute/remote_build_client.dag --function remote_gate_cli \
-//     --arg worktree=$PWD --arg label=//gunbc/instruments:v2-native-cli \
-//     --arg receipt_path=$PWD/.gunbc-gate-receipt.json
-//
-// THE EXIT CODE SAYS WHICH KIND OF THING HAPPENED, and that distinction is the point of this CLI and
-// not a courtesy: a fleet with no free reservation must never exit like a failed test, or CI learns to
-// read a capacity shortage as a code defect.
-//   0  served, and clean
-//   1  the work RAN and its own verdict was unsuccessful -- a verdict on the code, and the only one
-//   2  the request never became a request: the label is not a gate row, the snapshot or the push was
-//      refused, or the receipt could not be written
-//   3  NO HOST ADMITTED THE WORK: every roster host answered capacity-full, cannot-serve, unreachable,
-//      work-in-flight, or the transport could not say what happened. Nothing in this run is a statement
-//      about the code, and CI must not mark the commit failed on it.
-//   4  the run was answered but the hidden ref was left on origin -- an unfinished cleanup, again not a
-//      verdict on the code
-//   5  the staged client payload was left on disk after the run
-// The typed attempts (host, answer word) are in the receipt for every one of these, and reading the
-// receipt is how a human finds out WHICH host said what; the code only says which class to route to.
-type RemoteGateOutcome
-  = GateServedClean
-  | GateVerdictOnCode
-  | GateRequestRejected
-  | GateNoHostAdmitted
-  | GateRefLeftOnOrigin
-  | GatePayloadLeftOnDisk
-
-// WHICH CLASS ONE SETTLED STEP BELONGS TO. A refusal the request itself caused is a request defect, not
-// a capacity fact; everything else that kept the work from running -- a full pool, a host that cannot
-// serve, an unreachable host, work already in flight elsewhere, a transport that cannot say -- is the
-// same class for CI's purposes: no host admitted it, and the code was never judged.
-fn remote_gate_step_outcome(s: RemoteBuildStep) -> RemoteGateOutcome {
-  match s {
-    RemoteBuildAnswered { host: _, answer } =>
-      match answer {
-        HostServed { receipt: _ } => GateServedClean
-        HostWorkFailed { receipt: _ } => GateVerdictOnCode
-        HostRefusedRequest { detail: _ } => GateRequestRejected
-        HostWorkInFlight { receipt: _ } => GateNoHostAdmitted
-        HostCapacityFull { detail: _, retry: _ } => GateNoHostAdmitted
-        HostCannotServe { detail: _ } => GateNoHostAdmitted
-        HostUnreachable { detail: _ } => GateNoHostAdmitted
-        HostUnknown { exit_code: _, detail: _ } => GateNoHostAdmitted
-        // A host the fleet's execution class refused never judged the code either: the work was refused
-        // before it reached any host, which is the same class of non-verdict as a host that was down.
-        HostExecutionClassRefused { admission: _, detail: _ } => GateNoHostAdmitted
-        // Nor did a host whose route does not serve the request: it was never sent the work.
-        HostRouteDoesNotServe { detail: _ } => GateNoHostAdmitted
-        HostOutcomeUnknown { detail: _ } => GateNoHostAdmitted
-        // A LEG THAT OVERRAN ITS CEILING NEVER ANSWERED, so nothing in this run judges the code: the
-        // same class as a host that could not be reached inside the ceiling, and never the code-verdict
-        // class -- CI must not mark a commit failed because a leg ran out of wall clock.
-        HostLegOverran { deadline: _ } => GateNoHostAdmitted
-      }
-    RemoteBuildNoHostAvailable { attempts: _ } => GateNoHostAdmitted
-    RemoteBuildTryHost { candidate: _ } => GateNoHostAdmitted
-  }
-}
-
-// THE RUN'S CLASS, by what the run could have said about the code. A run in which any step ran the work
-// and failed is a code verdict first: a leftover ref or a declined host must not bury it. Only when no
-// step ran the work does the "nothing was judged" class answer, and cleanup is last.
-fn remote_gate_run_outcome(run: RemoteBuildRun) -> RemoteGateOutcome {
-  match run {
-    RemoteBuildNotSent { step: _, detail: _ } => GateRequestRejected
-    RemoteBuildRan { commit: _, snapshot: _, handler: _, source_ref: _, results, cleanup } =>
-      let outcomes = map(results, r => remote_gate_step_outcome(s: r.step))
-      if any(outcomes, o => match o { GateVerdictOnCode => true  _ => false }) {
-        GateVerdictOnCode
-      } else if any(outcomes, o => match o { GateNoHostAdmitted => true  _ => false }) {
-        GateNoHostAdmitted
-      } else if any(outcomes, o => match o { GateRequestRejected => true  _ => false }) {
-        GateRequestRejected
-      } else if any(outcomes, o => match o { GateServedClean => true  _ => false }) &&
-              match cleanup { RemoteBuildRefLeft { detail: _ } => true  RemoteBuildRefDeleted => false  RemoteBuildNoRefPublished => false } {
-        GateRefLeftOnOrigin
-      } else if remote_build_payloads_released(results: results) == false {
-        GatePayloadLeftOnDisk
-      } else {
-        GateServedClean
-      }
-  }
-}
-
-fn remote_gate_exit_code(o: RemoteGateOutcome) -> Int {
-  match o {
-    GateServedClean => 0
-    GateVerdictOnCode => 1
-    GateRequestRejected => 2
-    GateNoHostAdmitted => 3
-    GateRefLeftOnOrigin => 4
-    GatePayloadLeftOnDisk => 5
-  }
-}
-
-// Optional --arg identity_file=<path> overrides the default key location (for ctrl session containers).
-// Optional --arg host=<host> PINS this gate to one DISPATCH-roster host; any other host refuses
-// before any effect rather than falling through to the rest of the roster. The `= none` defaults are
-// what make those two words true from argv -- see the note on remote_compile_cli.
-fn remote_gate_cli(worktree: String, label: String, receipt_path: String, identity_file: String? = none, host: String? = none, source_delivery: String? = none, isolation: String? = none, wait_bound: String? = none) -> ProcessExit {
-  match remote_build_cli_wait_bound(text: wait_bound) {
-    CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc remote gate", text: text) }
-    CliWaitUnbounded => remote_gate_cli_bounded(worktree: worktree, label: label, receipt_path: receipt_path, identity_file: identity_file, host: host, source_delivery: source_delivery, isolation: isolation)
-    CliWaitBounded { bound } => remote_gate_cli_bounded(worktree: worktree, label: label, receipt_path: receipt_path, identity_file: identity_file, host: host, source_delivery: source_delivery, isolation: isolation, bound: Present { value: bound })
-  }
-}
-
-fn remote_gate_cli_bounded(worktree: String, label: String, receipt_path: String, identity_file: String?, host: String?, source_delivery: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
-  match remote_build_decode_gate_subject(words: [remote_build_gate_word as String, label], operand: label) {
-    RemoteBuildOperationRefused { cause } =>
-      ExitFailure { code: 2, reason: join(["gunbc remote gate: ", remote_build_request_refusal_text(cause: cause)], "") }
-    RemoteBuildOperationDecoded { operation } =>
-      match remote_build_source_handler(text: source_delivery) {
-        Absent => ExitFailure { code: 2, reason: remote_build_cli_handler_refusal(verb: "gunbc remote gate", text: source_delivery) }
-        Present { value: handler } =>
-          match remote_build_cli_isolation(text: isolation) {
-            Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote gate", text: isolation) }
-            Present { value: profile } =>
-              match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
-                SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote gate: snapshot refused at ", step, ": ", detail], "") }
-                SnapshotResolved { commit } => remote_gate_run_and_exit(worktree: worktree, commit: commit, operation: operation, receipt_path: receipt_path, identity_file: identity_file, host: host, handler: handler, isolation: profile, bound: bound)
-              }
-          }
-      }
-  }
-}
-
-// THE RUN, THE RECEIPT, THEN THE CODE. The receipt is written whether or not anything was served --
-// the attempts and their answer words are the record a human reads when the exit says "no host admitted
-// this" -- and the exit code is the class, never a re-derivation of it.
-fn remote_gate_run_and_exit(worktree: String, commit: String, operation: RemoteBuildOperation, receipt_path: String, identity_file: String?, host: String?, handler: RemoteBuildSourceHandler, isolation: IsolationProfile, bound: Second? = none) -> ProcessExit {
-  let run = remote_build_run(worktree: worktree, commit_text: commit, operations: [operation], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: isolation), identity_file: identity_file, host: host, handler: handler, wait_bound: bound)
-  let document = serialize_json(v: remote_build_run_json(r: run, declined: [], failed: []))
-  let receipt = Filesystem.Write(path: receipt_path, content: document)
-  if !receipt.success {
-    ExitFailure { code: 2, reason: join(["gunbc remote gate: receipt could not be written to ", receipt_path, ": ", receipt.error, "; report was ", document], "") }
-  } else {
-    let outcome = remote_gate_run_outcome(run: run)
-    match outcome {
-      GateServedClean => ExitSuccess
-      _ => ExitFailure { code: remote_gate_exit_code(o: outcome), reason: join(["gunbc remote gate: ", document], "") }
-    }
-  }
-}
-
-// The three outcomes of selecting one module, with the same verdicts the local route gives them
-// (gunbc.compute.test_run::module_run_succeeded): a module that is not a witness, or whose every
-// claim the floor's home policy declines, is NOT A FAILURE (local: ModuleNotAWitness /
-// ModuleAllDeclined => true) and is reported beside the requests; a module that was selected but
-// cannot be sent -- unreadable from the snapshot (local: ModuleUnreadable => false), or an entry
-// the serving side does not admit -- IS a failure of the run, counted in the exit, never dropped
-// into a note while the rest exits 0. Only the planned claims cross.
-type RemoteSelection
-  = RemoteSelectionSent { operation: RemoteBuildOperation }
-  | RemoteSelectionDeclined { note: JsonValue }
-  | RemoteSelectionFailed { note: JsonValue }
-
-fn remote_select_module(worktree: String, commit: String, file: SelectedFile) -> RemoteSelection {
-  match show_file(git: remote_build_client_git_program, worktree: worktree, commit: commit, path: file.path) {
-    Absent => RemoteSelectionFailed { note: remote_not_sent_json(label: render_label(l: file.label), reason: "git show could not read the file from the snapshot") }
-    Present { value: content } =>
-      match classify_witness_module(file: file, content: content) {
-        WitnessModuleNotAWitness { path: _, label, reason } => RemoteSelectionDeclined { note: remote_not_sent_json(label: render_label(l: label), reason: concat("not a witness: ", reason)) }
-        WitnessModuleSelected { path: _, label, module_path: _, planned, declined: _ } =>
-          if count(planned) == 0 {
-            RemoteSelectionDeclined { note: remote_not_sent_json(label: render_label(l: label), reason: "every claim is declined by the floor's home policy") }
-          } else if !remote_build_entry_admitted(entry: file.path) {
-            RemoteSelectionFailed { note: remote_not_sent_json(label: render_label(l: label), reason: concat("the serving side admits entries under dag/ only: ", file.path)) }
-          } else {
-            RemoteSelectionSent { operation: RemoteRunClaims { entry: file.path as FilePath, functions: map(planned, f => f as NonEmptyStr) } }
-          }
-      }
-  }
-}
-
-fn remote_selection_operation(s: RemoteSelection) -> List<RemoteBuildOperation> {
-  match s { RemoteSelectionSent { operation } => [operation]  RemoteSelectionDeclined { note: _ } => []  RemoteSelectionFailed { note: _ } => [] }
-}
-
-fn remote_selection_declined(s: RemoteSelection) -> List<JsonValue> {
-  match s { RemoteSelectionSent { operation: _ } => []  RemoteSelectionDeclined { note } => [note]  RemoteSelectionFailed { note: _ } => [] }
-}
-
-fn remote_selection_failed(s: RemoteSelection) -> List<JsonValue> {
-  match s { RemoteSelectionSent { operation: _ } => []  RemoteSelectionDeclined { note: _ } => []  RemoteSelectionFailed { note } => [note] }
-}
-
-fn remote_not_sent_json(label: String, reason: String) -> JsonValue {
-  json_object(members: [json_kv(key: "label", value: json_string(s: label)), json_kv(key: "reason", value: json_string(s: reason))])
-}
-
-//   gunbc run --entry dag/gunbc/compute/remote_build_client.dag --function remote_test_cli \
-//     --arg worktree=$PWD --arg pattern=//dag/test/claim/<package>/... --arg receipt_path=$PWD/.gunbc-test-receipt.json
-// Optional --arg identity_file=<path> overrides the default key location (for ctrl session containers).
-// Optional --arg host=<host> PINS this test run to one DISPATCH-roster host; any other host refuses
-// before any effect rather than falling through to the rest of the roster. The `= none` defaults are
-// what make those two words true from argv -- see the note on remote_compile_cli.
-fn remote_test_cli(worktree: String, pattern: String, receipt_path: String, identity_file: String? = none, host: String? = none, source_delivery: String? = none, isolation: String? = none, wait_bound: String? = none) -> ProcessExit {
-  match remote_build_cli_wait_bound(text: wait_bound) {
-    CliWaitBoundRefused { text } => ExitFailure { code: 2, reason: remote_build_cli_wait_bound_refusal(verb: "gunbc remote test", text: text) }
-    CliWaitUnbounded => remote_test_cli_bounded(worktree: worktree, pattern: pattern, receipt_path: receipt_path, identity_file: identity_file, host: host, source_delivery: source_delivery, isolation: isolation)
-    CliWaitBounded { bound } => remote_test_cli_bounded(worktree: worktree, pattern: pattern, receipt_path: receipt_path, identity_file: identity_file, host: host, source_delivery: source_delivery, isolation: isolation, bound: Present { value: bound })
   }
 }
 
@@ -1732,13 +1331,10 @@ fn remote_test_cli(worktree: String, pattern: String, receipt_path: String, iden
 // which the launcher already requires to be the checkout root (its source roots are relative to it, and
 // the client's job root is too).
 //
-// COMPILE ONLY, BY DECISION, NOT BY OMISSION. The serving route the verb is for admits one-file compiles
-// and refuses every other request word; running claims there needs its own approval, and remote_test_cli /
-// remote_gate_cli stay reachable only through `gunbc run` on the route being retired. So `test` and
-// `gate` refuse here with that reason rather than reaching a route with days left. The OPERATION operand
-// stays so that admitting another word later is a row change, not a new verb. There is no
-// --source-delivery: its only other value (github) pushes a hidden ref to the public repository, which is
-// the old route's leak, so the verb always delivers the bundle over the ssh leg.
+// COMPILE ONLY, BY DECISION, NOT BY OMISSION. The serving route admits one-file compiles and refuses every
+// other request word; running claims there needs its own approval. So `test` and `gate` refuse here with that
+// reason. The OPERATION operand stays so that admitting another word later is a row change, not a new verb.
+// The source always crosses as the bundle over the ssh leg.
 //
 // EMPTY TEXT IS ABSENT HERE, and only here. The launcher hands every option over as text with an empty
 // default (gunbc.cli_dispatch_surface CliBootstrapOptionBinding), so an option the caller did not give
@@ -1781,7 +1377,7 @@ fn remote_build_operator_cli_entry(operation: String, target: String, receipt_pa
 }
 
 fn remote_build_operator_cli_not_sent_document(reason: String) -> String {
-  serialize_json(v: remote_build_run_json(r: RemoteBuildNotSent { step: "arguments", detail: reason }, declined: [], failed: []))
+  serialize_json(v: remote_build_run_json(r: RemoteBuildNotSent { step: "arguments", detail: reason }))
 }
 
 fn remote_build_operator_cli_dispatch(operation: String, target: String, receipt_path: String, identity_file: String, host: String, isolation: String, wait_bound: String) -> ProcessExit {
@@ -1789,41 +1385,5 @@ fn remote_build_operator_cli_dispatch(operation: String, target: String, receipt
     remote_compile_cli(worktree: remote_build_operator_cli_worktree, entry: target, receipt_path: receipt_path, identity_file: remote_build_cli_text_option(text: identity_file), host: remote_build_cli_text_option(text: host), isolation: remote_build_cli_text_option(text: isolation), wait_bound: remote_build_cli_text_option(text: wait_bound))
   } else {
     ExitFailure { code: 2, reason: remote_build_operator_cli_refusal(operation: operation) }
-  }
-}
-
-fn remote_test_cli_bounded(worktree: String, pattern: String, receipt_path: String, identity_file: String?, host: String?, source_delivery: String?, isolation: String?, bound: Second? = none) -> ProcessExit {
-  match parse_target_pattern(text: pattern) {
-    TargetPatternRefused { cause } => ExitFailure { code: 2, reason: concat("gunbc remote test: ", target_pattern_refusal_text(r: cause)) }
-    TargetPatternParsed { pattern: parsed } =>
-      match remote_build_source_handler(text: source_delivery) {
-        Absent => ExitFailure { code: 2, reason: remote_build_cli_handler_refusal(verb: "gunbc remote test", text: source_delivery) }
-        Present { value: handler } =>
-          match remote_build_cli_isolation(text: isolation) {
-            Absent => ExitFailure { code: 2, reason: remote_build_cli_isolation_refusal(verb: "gunbc remote test", text: isolation) }
-            Present { value: profile } => remote_test_cli_with(worktree: worktree, parsed: parsed, receipt_path: receipt_path, identity_file: identity_file, host: host, handler: handler, isolation: profile, bound: bound)
-          }
-      }
-  }
-}
-
-fn remote_test_cli_with(worktree: String, parsed: TargetPattern, receipt_path: String, identity_file: String?, host: String?, handler: RemoteBuildSourceHandler, isolation: IsolationProfile, bound: Second? = none) -> ProcessExit {
-  match snapshot_worktree(git: remote_build_client_git_program, worktree: worktree) {
-    SnapshotRefused { step, detail } => ExitFailure { code: 2, reason: join(["gunbc remote test: snapshot refused at ", step, ": ", detail], "") }
-    SnapshotResolved { commit } =>
-      match list_tree(git: remote_build_client_git_program, worktree: worktree, commit: commit) {
-        TreeListingRefused { detail } => ExitFailure { code: 2, reason: concat("gunbc remote test: ", detail) }
-        TreeListed { paths } => {
-          let selections = select_witness_files(pattern: parsed, paths: paths) |> map(f => remote_select_module(worktree: worktree, commit: commit, file: f))
-          let operations = selections |> flat_map(remote_selection_operation)
-          let declined = selections |> flat_map(remote_selection_declined)
-          let failed = selections |> flat_map(remote_selection_failed)
-          if count(operations) == 0 {
-            remote_build_exit(verb: "gunbc remote test", receipt_path: receipt_path, run: RemoteBuildNotSent { step: "selection", detail: concat("the pattern selected no module with a planned claim: ", render_target_pattern(pattern: parsed)) }, declined: declined, failed: failed)
-          } else {
-            remote_build_exit(verb: "gunbc remote test", receipt_path: receipt_path, run: remote_build_run(worktree: worktree, commit_text: commit, operations: operations, requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: isolation), identity_file: identity_file, host: host, handler: handler, wait_bound: bound), declined: declined, failed: failed)
-          }
-        }
-      }
   }
 }

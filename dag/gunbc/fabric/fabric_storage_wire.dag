@@ -14,7 +14,6 @@ import std.fabric_storage {
   fabric_objects_decode_stream,
   FabricHeadReading, FabricHeadAbsent, FabricHeadAt, FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt,
   FabricStorageFault, FabricStoreUnreachable, FabricStoreRefused, FabricObjectMissing, FabricObjectCorrupt, FabricReplyUndecodable, FabricHeadNameRefused, FabricWriterRefused, WriterLoginAbsent, WriterLoginUnrostered, WriterPeerUnrostered, WriterPeerUnattested, WriterPeerOutsidePartition,
-  FabricPut, FabricObjectStored, FabricPutRefused,
   FabricHeadRead, FabricHeadObserved, FabricHeadReadRefused,
   FabricHeadAdvance, FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
   FabricClosureRead, FabricClosureBudgetExhausted, FabricClosureRefused,
@@ -92,13 +91,6 @@ fn fabric_storage_wire_head(read: FabricHeadRead) -> String {
   match read {
     FabricHeadObserved { reading: r } => wire_line(words: concat(["head"], reading_words(reading: r)))
     FabricHeadReadRefused { fault: f } => wire_line(words: concat(["head", "refused"], fault_words(fault: f)))
-  }
-}
-
-fn fabric_storage_wire_put(put: FabricPut) -> String {
-  match put {
-    FabricObjectStored { object: o } => wire_line(words: ["put", "stored", ref_word(object: o)])
-    FabricPutRefused { fault: f } => wire_line(words: concat(["put", "refused"], fault_words(fault: f)))
   }
 }
 
@@ -244,18 +236,6 @@ fn fabric_storage_unwire_head(text: String) -> FabricHeadRead {
           Absent => FabricHeadReadRefused { fault: undecodable(line: r.line) }
         }
       }
-  }
-}
-
-fn fabric_storage_unwire_put(text: String) -> FabricPut {
-  match wire_reply(text: text) {
-    Absent => FabricPutRefused { fault: undecodable(line: text) }
-    Present { value: r } =>
-      if word_at(ws: r.words, i: 0) != "put" { FabricPutRefused { fault: undecodable(line: r.line) } }
-      else if word_at(ws: r.words, i: 1) == "refused" { FabricPutRefused { fault: decode_fault(ws: r.words, i: 2, line: r.line) } }
-      else if word_at(ws: r.words, i: 1) == "stored" {
-        match decode_ref(word: word_at(ws: r.words, i: 2)) { Present { value: o } => FabricObjectStored { object: o }  Absent => FabricPutRefused { fault: undecodable(line: r.line) } }
-      } else { FabricPutRefused { fault: undecodable(line: r.line) } }
   }
 }
 

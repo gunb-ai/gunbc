@@ -20722,24 +20722,77 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                         }
                     }
                 };
-            let bo_texpr = crate::v1_std_core::make_expr_node(
-                texpr.occurrence_identity.clone(),
-                Rc::new(ExprData::ExprBinOp {
-                    op: op.clone(),
-                    algebra_field: binop_info.algebra_field.clone(),
-                    operand: operand_declaration_of_type(
-                        crate::v1_compiler_infer_types::resolved_type(left_typed.clone()),
-                        scope.clone(),
-                        8,
-                    ),
-                    derived: eq_admission.derived.clone(),
-                }),
-                Rc::new(vec![left_typed.clone(), right_typed.clone()]),
-                Some(Rc::new(InferredNode::Resolved {
-                    node: binop_info.result_type.clone(),
-                })),
-                span.clone(),
-            );
+            let bo_texpr = match eq_admission.derived.clone() {
+                Some(eq_fn) => {
+                    let eq_arg_nodes = Rc::new({
+                        let mut __result = Vec::new();
+                        for a in Rc::new(vec![left_typed.clone(), right_typed.clone()])
+                            .iter()
+                            .cloned()
+                        {
+                            __result.push(crate::v1_std_core::make_arg_node(
+                                Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
+                                std::option::Option::None,
+                                a.clone(),
+                                span.clone(),
+                                span.clone(),
+                            ));
+                        }
+                        __result
+                    });
+                    let eq_call = crate::v1_std_core::make_named_expr_node(
+                        texpr.occurrence_identity.clone(),
+                        eq_fn.decl_name.clone(),
+                        Rc::new(ExprData::ExprCall {
+                            call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
+                                target: Rc::new(CallTargetIdentity::SourceDeclarationCall {
+                                    owner_module_path: eq_fn.module_path.clone(),
+                                    decl_name: eq_fn.decl_name.clone(),
+                                }),
+                            })),
+                            descent_evidence: std::option::Option::None,
+                        }),
+                        eq_arg_nodes,
+                        Some(Rc::new(InferredNode::Resolved {
+                            node: binop_info.result_type.clone(),
+                        })),
+                        span.clone(),
+                        equality_synthetic_span(eq_fn.module_path.clone(), eq_fn.decl_name.clone()),
+                    );
+                    if (op.clone() == BinOp::Ne) {
+                        crate::v1_std_core::make_expr_node(
+                            texpr.occurrence_identity.clone(),
+                            Rc::new(ExprData::ExprUnaryOp {
+                                op: UnaryOpKind::Not,
+                            }),
+                            Rc::new(vec![eq_call.clone()]),
+                            Some(Rc::new(InferredNode::Resolved {
+                                node: binop_info.result_type.clone(),
+                            })),
+                            span.clone(),
+                        )
+                    } else {
+                        eq_call.clone()
+                    }
+                }
+                std::option::Option::None => crate::v1_std_core::make_expr_node(
+                    texpr.occurrence_identity.clone(),
+                    Rc::new(ExprData::ExprBinOp {
+                        op: op.clone(),
+                        algebra_field: binop_info.algebra_field.clone(),
+                        operand: operand_declaration_of_type(
+                            crate::v1_compiler_infer_types::resolved_type(left_typed.clone()),
+                            scope.clone(),
+                            8,
+                        ),
+                    }),
+                    Rc::new(vec![left_typed.clone(), right_typed.clone()]),
+                    Some(Rc::new(InferredNode::Resolved {
+                        node: binop_info.result_type.clone(),
+                    })),
+                    span.clone(),
+                ),
+            };
             Rc::new(InferResult {
                 typed: bo_texpr.clone(),
                 emissions: infer_emissions_concat_all(Rc::new(vec![
@@ -39464,7 +39517,6 @@ pub fn grounded_binop(
                 op: op.clone(),
                 algebra_field: info.algebra_field.clone(),
                 operand: Some(view.operand.clone()),
-                derived: std::option::Option::None,
             }),
             Rc::new(vec![
                 left.clone(),
@@ -39502,7 +39554,6 @@ pub fn grounded_reflect(
                 op: BinOp::Sub,
                 algebra_field: info.algebra_field.clone(),
                 operand: Some(view.operand.clone()),
-                derived: std::option::Option::None,
             }),
             Rc::new(vec![
                 grounded_int_literal(
@@ -41307,42 +41358,41 @@ pub fn ground_kernel_views(
     }
 }
 
-pub fn equality_synthesized_items(
-    items: Rc<Vec<Rc<Node>>>,
-    module_name: String,
-    env: Rc<TypeEnv>,
-) -> Rc<Vec<Rc<Node>>> {
-    {
-        let scope = equality_synthesis_scope(env, module_name);
-        Rc::new({
-            let mut __result = Vec::new();
-            for item in items.iter().cloned() {
-                __result.extend(
-                    (*equality_synthesized_for(item.clone(), scope.clone()))
-                        .iter()
-                        .cloned(),
-                );
-            }
-            __result
-        })
-    }
-}
-
 pub fn compiler_realized_synthesized_items(
     items: Rc<Vec<Rc<Node>>>,
     module_name: String,
     env: Rc<TypeEnv>,
 ) -> Rc<Vec<Rc<Node>>> {
     {
-        let equality_items = equality_synthesized_items(items, module_name.clone(), env);
         let scope = Rc::new(RealizeScope {
             module_name: module_name.clone(),
             entry: "".to_string(),
             pool_roots: Rc::new(vec![]),
+            env: env.clone(),
         });
-        let row_items = Rc::new({
+        let equality_keys = Rc::new({
             let mut __result = Vec::new();
-            for row in compiler_realization_rows().iter().cloned() {
+            for item in items.iter().cloned() {
+                if (((item.connective.clone() == Connective::Conj)
+                    || (item.connective.clone() == Connective::Disj))
+                    && (item.transport.clone() == std::option::Option::None))
+                {
+                    __result.push(item);
+                }
+            }
+            __result
+        });
+        let equality_rows = Rc::new({
+            let mut __result = Vec::new();
+            for item in equality_keys.iter().cloned() {
+                __result.push(Rc::new(RealizeRow::EqualityRow { key: item.clone() }));
+            }
+            __result
+        });
+        let rows = v1_rt::concat(equality_rows.clone(), compiler_realization_rows());
+        Rc::new({
+            let mut __result = Vec::new();
+            for row in rows.iter().cloned() {
                 __result.extend(
                     (*match (*synthesize_realization(row.clone(), scope.clone())).clone() {
                         RealizeOutcome::Synthesized {
@@ -41356,24 +41406,16 @@ pub fn compiler_realized_synthesized_items(
                 );
             }
             __result
-        });
-        v1_rt::concat(equality_items.clone(), row_items.clone())
+        })
     }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum RealizeRow {
+    EqualityRow { key: Rc<Node> },
     TypeArgumentRow { key: Rc<DeclarationRef> },
     ArgumentFreeRow { key: Rc<DeclarationRef> },
-}
-impl RealizeRow {
-    pub fn key(&self) -> Rc<DeclarationRef> {
-        match self {
-            RealizeRow::TypeArgumentRow { key: __val, .. } => __val.clone(),
-            RealizeRow::ArgumentFreeRow { key: __val, .. } => __val.clone(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -41393,6 +41435,7 @@ pub struct RealizeScope {
     pub module_name: String,
     pub entry: String,
     pub pool_roots: Rc<Vec<String>>,
+    pub env: Rc<TypeEnv>,
 }
 
 pub fn compiler_realization_rows() -> Rc<Vec<Rc<RealizeRow>>> {
@@ -41401,6 +41444,30 @@ pub fn compiler_realization_rows() -> Rc<Vec<Rc<RealizeRow>>> {
 
 pub fn synthesize_realization(row: Rc<RealizeRow>, scope: Rc<RealizeScope>) -> Rc<RealizeOutcome> {
     match (*row.clone()).clone() {
+        RealizeRow::EqualityRow { key: item, .. } => match equality_synthesized_for(
+            item.clone(),
+            equality_synthesis_scope(scope.env.clone(), scope.module_name.clone()),
+        )
+        .first()
+        .cloned()
+        {
+            std::option::Option::None => Rc::new(RealizeOutcome::Refused {
+                reason: v1_rt::concat(
+                    "derived equality not synthesizable for a declared type in ".to_string(),
+                    scope.module_name.clone(),
+                ),
+            }),
+            Some(synthesized_item) => Rc::new(RealizeOutcome::Synthesized {
+                item: synthesized_item.clone(),
+                realized_ref: crate::std_decl_ref::decl_ref(
+                    scope.module_name.clone(),
+                    equality_derived_name(crate::v1_std_core::authored_name_at(
+                        scope.env.source_indices.clone(),
+                        item.clone(),
+                    )),
+                ),
+            }),
+        },
         RealizeRow::TypeArgumentRow { key: _, .. } => Rc::new(RealizeOutcome::Refused {
             reason: v1_rt::concat(
                 "compiler-realized type-argument row pending author in ".to_string(),
@@ -41768,7 +41835,6 @@ pub fn equality_synth_binop(m: String, op: BinOp, l: Rc<Node>, r: Rc<Node>) -> R
             op: op.clone(),
             algebra_field: std::option::Option::None,
             operand: std::option::Option::None,
-            derived: std::option::Option::None,
         }),
         Rc::new(vec![l.clone(), r.clone()]),
         std::option::Option::None,

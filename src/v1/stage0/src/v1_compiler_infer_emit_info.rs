@@ -891,6 +891,30 @@ pub fn type_decl_identity_of_declaration(
     }
 }
 
+pub fn type_decl_declaring_module(index: Rc<TypeDeclIndex>, item: Rc<Node>) -> String {
+    match type_decl_identity_of_declaration(index, item) {
+        Some(identity) => {
+            let segments = Rc::new(
+                identity
+                    .clone()
+                    .split(&".".to_string())
+                    .map(|s| s.to_string())
+                    .collect::<Vec<_>>(),
+            );
+            if ((segments.clone().len() as i64) < 2) {
+                "".to_string()
+            } else {
+                Rc::new(v1_rt::list_take(
+                    &segments.clone(),
+                    v1_rt::int_sub((segments.clone().len() as i64), 1),
+                ))
+                .join(&".".to_string())
+            }
+        }
+        std::option::Option::None => "".to_string(),
+    }
+}
+
 pub fn type_decl_index_with_qualified_names(
     index: Rc<TypeDeclIndex>,
     qualified_names: Rc<SymbolIndex>,
@@ -2372,6 +2396,7 @@ pub fn add_emit_item_summary(
                     item.clone(),
                     decl_name.clone(),
                     RenderTarget::Rust,
+                    module_name.clone(),
                 ),
             ) {
                 Some(_) => false,

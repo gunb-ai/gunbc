@@ -7,8 +7,8 @@ import extdeps.posix.identity { PosixOwnerNames }
 import gunbc.provider_account { CodexDefaultAccount, codex_roadmap_account_evidence, admitted_single_session_binding }
 import gunbc.deployment_risk { DeploymentId, deployment_id }
 import std.materialization_store_grant { PersistentInstanceWorkspace }
-import gunbc.persistent_instance_roots { PersistentInstanceScope, RemoteBuildServing, RestrictedCompileServing, persistent_instance_scope_root }
-import gunbc.compute.remote_build_hosts { remote_build_serving_account, remote_build_host_is_restricted_compile }
+import gunbc.persistent_instance_roots { PersistentInstanceScope, RestrictedCompileServing, persistent_instance_scope_root }
+import gunbc.compute.remote_build_hosts { remote_build_serving_account }
 import gunbc.roadmap.roadmap_spawn_mode { roadmap_belt_production_spawn_mode }
 import gunbc.roadmap.roadmap_dashboard_instance {
   HostDashboardInstance, dashboard_instance_child, dashboard_execution_environment_for_toolchain,
@@ -18,7 +18,7 @@ import gunbc.roadmap.roadmap_dashboard_instance {
   belt_reviewer_memory_max_default, belt_max_concurrent_default,
   IsolatedJobToolchainHomes, fleet_compute_hermetic_toolchain,
 }
-import gunbc.compute.remote_build_wire { remote_build_serve_cli_function }
+import gunbc.compute.remote_build_wire { remote_build_restricted_serve_cli_function }
 
 // THE SERVING-INSTANCE MINT, AT A LEAF BOTH ENDS CAN READ. This block lived in
 // gunbc.compute.remote_build (the request module) until the front door's pre-hand-off admission
@@ -32,15 +32,10 @@ import gunbc.compute.remote_build_wire { remote_build_serve_cli_function }
 
 // ── WHO SERVES ───────────────────────────────────────────────────────────────────────────────────────
 //
-// THE ROSTER IS ONE SERVING INSTANCE PER SERVING HOST, OWNED BY THE REMOTE-BUILD ACCOUNT. A request runs
-// as gunbc.fleet.fleet_posix_accounts fleet_posix_remote_build_user, never as the operator (operator,
-// 2026-11-15), so the instance it is served from is that account's: its own checkout, store, toolchain
-// and binary under its home. Which hosts serve is gunbc.compute.remote_build_hosts, the row the host's
-// capacity ledger reads too, so a host on the roster is a host whose ledger admits this account.
-//
-// srv3, srv4, srv14 (butch) and srv15 (bobo) join by joining that row, once their ledger has a home this
-// account can reach (remote_build_hosts says why srv2 and they do not yet), and each will carry its own
-// build-pool reservation carved from its CI runner width.
+// THE ROSTER IS ONE SERVING INSTANCE PER SERVING HOST, OWNED BY THE SERVING ACCOUNT
+// (gunbc.compute.remote_build_hosts remote_build_serving_account), never the operator (operator, 2026-11-15), so
+// the instance a request is served from is that account's: its own store and binary under its home. Which hosts
+// serve is gunbc.compute.remote_build_hosts, the row the host's capacity ledger reads too.
 type RemoteBuildHostRow {
   instance: HostDashboardInstance
 }
@@ -58,15 +53,14 @@ type RemoteBuildHostRow {
 // derives every Rust shim from the two homes and names no PATH. The serve binary is the account's own
 // build, installed under its instance root.
 // THE SERVING ACCOUNT'S HOME AND INSTANCE SCOPE, from the host's own account row
-// (gunbc.compute.remote_build_hosts remote_build_serving_account): a restricted compile host's instance
-// lives under the restricted compile account and its own persistent scope, every other host's under the
-// remote-build account, unchanged.
+// (gunbc.compute.remote_build_hosts remote_build_serving_account): the restricted compile account and its own
+// persistent scope, the one serving route left.
 fn remote_build_account_home(host: HostIdentity) -> FilePath {
   remote_build_serving_account(host: host).home as FilePath
 }
 
 fn remote_build_serving_scope(host: HostIdentity) -> PersistentInstanceScope {
-  if remote_build_host_is_restricted_compile(host: host) { RestrictedCompileServing } else { RemoteBuildServing }
+  RestrictedCompileServing
 }
 
 fn remote_build_serving_instance_id(host: HostIdentity) -> NonEmptyStr {
@@ -110,7 +104,7 @@ fn remote_build_serving_instance(host: HostIdentity) -> HostDashboardInstance {
     serve_binary: serve_binary,
     // The name the serving route runs, read from the wire module that renders the command which carries
     // it -- the two spellings cannot now drift apart.
-    serve_function: remote_build_serve_cli_function,
+    serve_function: remote_build_restricted_serve_cli_function,
     listen_host: "127.0.0.1" as NonEmptyStr,
     listen_port: 18085,
     tmux_server: dashboard_named_tmux_server(instance_id: id),
@@ -129,13 +123,4 @@ fn remote_build_serving_instance(host: HostIdentity) -> HostDashboardInstance {
     worker: WorkerIsServiceUser,
     materialization_store_root: Present { value: PersistentInstanceWorkspace { scope: remote_build_serving_scope(host: host) } },
   }
-}
-
-// THE SERVING ACCOUNT'S GIT, read off the toolchain the instance's execution environment is built from.
-// dashboard_execution_environment_for_toolchain realizes GitWorkspaceCapability as exactly this
-// executable, so the front door, which answers the probe with the snapshots its checkout retains, runs
-// the same git the serving entry resolves through that capability, without importing the execution
-// contract into the door.
-fn remote_build_serving_git_program(host: HostIdentity) -> String {
-  remote_build_serving_instance(host: host).toolchain.git as String
 }

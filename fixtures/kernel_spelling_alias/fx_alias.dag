@@ -1,0 +1,29 @@
+module fixtures.kernel_spelling_alias.fx_alias
+
+// EMISSION CONTROL for the ALIAS-HOP entrance (side chat P1a on 89cdfa2e26a).
+// `String` here is a STRUCTURAL alias: it is NOT the kernel String (the
+// std.kernel_spelling String homes are v2.std.node::String and
+// std.host_text::HostText), and it realizes with no Rust checkpoint row, so the
+// map-key requirement walk must hop through its right-hand side and carry the
+// key derives onto the named struct.
+//   type String = StringKeyPair      the structural alias (kernel-spelled NAME, foreign home)
+//   type StringKeyPair { key: Int }  the right-hand side
+//   use_map_keys(entries: Map<String, Int>)  puts the alias in KEYED-MAP KEY position,
+//                                    seeding the map-key requirement fixpoint.
+// RED (pre-fix, executed at 89cdfa2e26a): v1_item_alias_hop_type_exprs entered
+// v1.compiler.coercion declaration_realization with declaring_module "" while the
+// map-key caller had fetched the item FROM TypeDeclIndex BY its owner-qualified
+// identity and dropped it. A parsed alias carries declaration: none, so the
+// entrance classified the alias identity-ABSENT, the bare-name row answered
+// Realized (GroundedByCheckpointRow), the hop was skipped, and StringKeyPair was
+// emitted WITHOUT the Eq/Hash the keyed map imposes.
+// GREEN: the caller's identity reaches the entrance (type_decl_declaring_module),
+// the alias is Unrealized, the hop runs, and the derive lands on the right-hand side.
+
+type String = StringKeyPair
+
+type StringKeyPair {
+  key: Int
+}
+
+fn use_map_keys(entries: Map<String, Int>) -> Int { 0 }
