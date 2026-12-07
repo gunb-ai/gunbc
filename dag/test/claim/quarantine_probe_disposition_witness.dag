@@ -112,6 +112,21 @@ fn declared_module_at(path: String, prepared: PreparedGrammar, lex: PreparedLexR
   }
 }
 
+// The join map the fold consumes: entry path -> the module its file declares. Distinct paths are
+// read once; the empty string marks a file this witness cannot turn into an identity.
+fn entry_modules(rows: List<ExplicitWitnessAdmission>, prepared: PreparedGrammar, lex: PreparedLexRules) -> Map<String, String> {
+  fold_list(
+    xs: rows,
+    empty: empty_map(),
+    cons: fn(acc, row) {
+      match map_lookup(m: acc, key: row.witness.entry) {
+        Present { value: _ } => acc
+        Absent => map_insert(m: acc, key: row.witness.entry, value: declared_module_at(path: row.witness.entry, prepared: prepared, lex: lex))
+      }
+    }
+  )
+}
+
 // THE SUBJECTS OF THE LIVE JOIN. A grammar that refuses to prepare leaves every subject without an
 // identity, which is the ALARM direction, not the quiet one: an admission this witness cannot read
 // derives no holder, so the claim reds as QuarantineProbeNowPassing rather than passing on a
