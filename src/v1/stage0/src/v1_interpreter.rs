@@ -13054,21 +13054,6 @@ macro_rules! v1_bridge_family_arms {
                 arm "v4_bridge.symbol_lexeme" { "symbol_lexeme" } =>
                     crate::coproduct_reflection::eval_symbol_lexeme($ctx, &$args),
             }
-            family STD_QUALIFIED_NAME_BRIDGE_FNS "v2.std.qualified_name"
-                lookup_eval_call_bridge_std_qualified_name eval_call_bridge__v2_std_qualified_name_arm {
-                arm "v4_bridge.qualified_name_from_dotted_string" { "qualified_name_from_dotted_string" } =>
-                    crate::coproduct_reflection::eval_qualified_name_from_dotted_string($ctx, &$args),
-            }
-            family STD_CONCEPT_INDEX_BRIDGE_FNS "v2.std.concept_index"
-                lookup_eval_call_bridge_std_concept_index eval_call_bridge__v2_std_concept_index_arm {
-                arm "v4_bridge.concept_decl_facts_live" { "concept_decl_facts_live" } =>
-                    crate::coproduct_reflection::eval_concept_decl_facts_live($ctx, &$args),
-            }
-            family STD_FN_INDEX_BRIDGE_FNS "v2.std.fn_index"
-                lookup_eval_call_bridge_std_fn_index eval_call_bridge__v2_std_fn_index_arm {
-                arm "v4_bridge.fn_arrow_decl_facts_live" { "fn_arrow_decl_facts_live" } =>
-                    crate::coproduct_reflection::eval_fn_arrow_decl_facts_live($ctx, &$args),
-            }
             // std.host_text chars (operator ruling H4): a HostRealizedSeam reached by DECLARATION, the
             // module literal below, never by the bare spelling -- `is_v4_bridge_family` admits the arm
             // only when the selected declaration's source owner IS std.host_text. Unicode scalar
@@ -13089,11 +13074,6 @@ macro_rules! v1_bridge_family_arms {
                 lookup_eval_call_bridge_std_machine_word eval_call_bridge__std_machine_word_arm {
                 arm "v4_bridge.machine_word_native_operate" { "machine_word_native_operate" } =>
                     eval_machine_word_native_operate(&$args),
-            }
-            family STD_DATA_INDEX_BRIDGE_FNS "v2.std.data_index"
-                lookup_eval_call_bridge_std_data_index eval_call_bridge__v2_std_data_index_arm {
-                arm "v4_bridge.data_init_decl_facts_live" { "data_init_decl_facts_live" } =>
-                    crate::coproduct_reflection::eval_data_init_decl_facts_live($ctx, &$args),
             }
         }
     };
@@ -13243,22 +13223,6 @@ const V2_STD_COLLECTION_MODULE: &str = "std.algebra";
 
 pub fn std_node_reflection_bridge_fn_names() -> &'static [&'static str] {
     STD_NODE_REFLECTION_BRIDGE_FNS
-}
-
-pub fn std_concept_index_bridge_fn_names() -> &'static [&'static str] {
-    STD_CONCEPT_INDEX_BRIDGE_FNS
-}
-
-pub fn std_fn_index_bridge_fn_names() -> &'static [&'static str] {
-    STD_FN_INDEX_BRIDGE_FNS
-}
-
-pub fn std_data_index_bridge_fn_names() -> &'static [&'static str] {
-    STD_DATA_INDEX_BRIDGE_FNS
-}
-
-pub fn std_qualified_name_bridge_fn_names() -> &'static [&'static str] {
-    STD_QUALIFIED_NAME_BRIDGE_FNS
 }
 
 fn is_v2_std_collection_map_grounded_fn(ctx: &InterpContext, fn_node: &Rc<Node>) -> bool {
@@ -19598,40 +19562,6 @@ fn occurrence_category_value(
             OccurrenceCategory::MethodOccurrence => "MethodOccurrence",
         }),
         fields: Rc::new(vec![]),
-    }
-}
-
-/// Projects a host gate receipt into the `gunbc.ci.ci_gate` `GateReceipt` coproduct. Arms stay
-/// distinct to the substrate as `compile_diagnostic_census_value`'s do: `GateNotRun` must
-/// never arrive as a clean verdict — could-not-measure and passing are different facts with
-/// different owners, and a `Bool` at this seam made them one value.
-fn gate_receipt_value(receipt: crate::cli_run::GateReceipt, ctx: &InterpContext) -> Value {
-    let observed = |outcome: Value| Value::Variant {
-        type_name: ctx.sym("GateReceipt"),
-        variant_name: ctx.sym("GateObserved"),
-        fields: Rc::new(sorted_fields(vec![(ctx.sym("outcome"), outcome)])),
-    };
-    match receipt {
-        crate::cli_run::GateReceipt::Clean => observed(Value::Variant {
-            type_name: ctx.sym("GateOutcome"),
-            variant_name: ctx.sym("GateClean"),
-            fields: Rc::new(vec![]),
-        }),
-        crate::cli_run::GateReceipt::Failed { detail } => observed(Value::Variant {
-            type_name: ctx.sym("GateOutcome"),
-            variant_name: ctx.sym("GateFailed"),
-            fields: Rc::new(sorted_fields(vec![(ctx.sym("detail"), str_value(detail))])),
-        }),
-        crate::cli_run::GateReceipt::NotApplicable { reason } => Value::Variant {
-            type_name: ctx.sym("GateReceipt"),
-            variant_name: ctx.sym("GateNotApplicable"),
-            fields: Rc::new(sorted_fields(vec![(ctx.sym("reason"), str_value(reason))])),
-        },
-        crate::cli_run::GateReceipt::NotRun { cause } => Value::Variant {
-            type_name: ctx.sym("GateReceipt"),
-            variant_name: ctx.sym("GateNotRun"),
-            fields: Rc::new(sorted_fields(vec![(ctx.sym("cause"), str_value(cause))])),
-        },
     }
 }
 
@@ -26876,54 +26806,6 @@ macro_rules! v1_builtin_arms {
         $cb! {
             $name, $positional, $ctx;
 
-            arm "free_call.parse_stage0_cargo_manifest_bins" { "parse_stage0_cargo_manifest_bins" } => {
-                let manifest = expect_str(
-                    $positional.first().copied(),
-                    "parse_stage0_cargo_manifest_bins manifest",
-                )?;
-                let parsed = crate::cli_run::parse_stage0_cargo_manifest_bin_paths(&manifest);
-                let variant = match parsed {
-                    crate::cli_run::Stage0CargoManifestBinParse::Parsed {
-                        authored_relative_paths,
-                    } => Value::Variant {
-                        type_name: $ctx.sym("CargoManifestBinParse"),
-                        variant_name: $ctx.sym("CargoManifestBinsParsed"),
-                        fields: Rc::new(sorted_fields(vec![(
-                            $ctx.sym("authored_relative_paths"),
-                            list_value(
-                                authored_relative_paths
-                                    .into_iter()
-                                    .map(str_value)
-                                    .collect::<Vec<_>>(),
-                            ),
-                        )])),
-                    },
-                    crate::cli_run::Stage0CargoManifestBinParse::Refused { detail } => {
-                        Value::Variant {
-                            type_name: $ctx.sym("CargoManifestBinParse"),
-                            variant_name: $ctx.sym("CargoManifestBinsParseRefused"),
-                            fields: Rc::new(sorted_fields(vec![(
-                                $ctx.sym("detail"),
-                                str_value(detail),
-                            )])),
-                        }
-                    }
-                };
-                Ok(Some(variant))
-            },
-
-            arm "free_call.parse_roadmap_acceptance_event_history_jsonl" { "parse_roadmap_acceptance_event_history_jsonl" } => {
-                let text = expect_str(
-                    $positional.first().copied(),
-                    "parse_roadmap_acceptance_event_history_jsonl text",
-                )?;
-                crate::cli_run::roadmap_acceptance_history_carrier::parse_roadmap_acceptance_event_history_jsonl_builtin(
-                    &text,
-                    $ctx,
-                )
-                .map(Some)
-            },
-
             arm "free_call.to_string" { "to_string" } => {
                 let v = $positional.first().ok_or_else(|| InterpError::TypeError {
                     msg: "to_string requires 1 argument".to_string(),
@@ -27823,61 +27705,6 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(list_value(items)))
             },
 
-            arm "free_call.concept_decl_facts" { "concept_decl_facts" } => {
-                let pool_roots = expect_str_list($positional.first().copied(), "concept_decl_facts")?;
-                Ok(Some(crate::coproduct_reflection::eval_concept_decl_facts(
-                    $ctx,
-                    &pool_roots,
-                )?))
-            },
-
-            arm "free_call.data_decl_type_facts" { "data_decl_type_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "data_decl_type_facts")?;
-                Ok(Some(crate::coproduct_reflection::eval_data_decl_type_facts(
-                    $ctx,
-                    &pool_roots,
-                )?))
-            },
-
-            arm "free_call.extdeps_subject_ref_facts" { "extdeps_subject_ref_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "extdeps_subject_ref_facts")?;
-                Ok(Some(crate::coproduct_reflection::eval_extdeps_subject_ref_facts(
-                    $ctx,
-                    &pool_roots,
-                )?))
-            },
-
-            arm "free_call.export_signature_facts" { "export_signature_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "export_signature_facts")?;
-                Ok(Some(
-                    crate::coproduct_reflection::eval_export_signature_facts($ctx, &pool_roots)?,
-                ))
-            },
-
-            arm "free_call.decl_facts" { "decl_facts" } => {
-                let pool_roots = expect_str_list($positional.first().copied(), "decl_facts")?;
-                Ok(Some(crate::coproduct_reflection::eval_decl_facts(
-                    $ctx,
-                    &pool_roots,
-                )?))
-            },
-
-            arm "free_call.decl_facts_at" { "decl_facts_at" } => {
-                let pool_roots = expect_str_list($positional.first().copied(), "decl_facts_at")?;
-                let qualified_names =
-                    expect_str_list($positional.get(1).copied(), "decl_facts_at")?;
-                let type_names = expect_str_list($positional.get(2).copied(), "decl_facts_at")?;
-                Ok(Some(crate::coproduct_reflection::eval_decl_facts_at(
-                    $ctx,
-                    &pool_roots,
-                    &qualified_names,
-                    &type_names,
-                )?))
-            },
-
             arm "free_call.module_declaration_facts_at" { "module_declaration_facts_at" } => {
                 let pool_roots =
                     expect_str_list($positional.first().copied(), "module_declaration_facts_at")?;
@@ -27985,13 +27812,6 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(list_value(items)))
             },
 
-            arm "free_call.seed_runner_bool_false_failure_detail" { "seed_runner_bool_false_failure_detail" } => {
-                let witness = expect_str($positional.first().copied(), $name)?;
-                Ok(Some(str_value(crate::cli_run::seed_runner_bool_false_failure_detail(
-                    $ctx, &witness,
-                ))))
-            },
-
             arm "free_call.parsed_import_statements" { "parsed_import_statements" } => {
                 let file = expect_str($positional.first().copied(), $name)?;
                 let source = expect_str($positional.get(1).copied(), $name)?;
@@ -28079,43 +27899,6 @@ macro_rules! v1_builtin_arms {
                     $ctx,
                 )))
             },
-
-            arm "free_call.compile_dag_operation_requires" { "compile_dag_operation_requires" } => {
-                let source = expect_str($positional.first().copied(), $name)?;
-                let service = expect_str($positional.get(1).copied(), $name)?;
-                let operation = expect_str($positional.get(2).copied(), $name)?;
-                match crate::cli_run::compile_dag_operation_requires(&source, &service, &operation) {
-                    Ok(members) => Ok(Some(list_value(
-                        members.into_iter().map(str_value).collect::<Vec<_>>(),
-                    ))),
-                    Err(msg) => Err(InterpError::TypeError { msg }),
-                }
-            },
-
-            arm "free_call.record_generated_artifact_drift_gate_failure_detail" { "record_generated_artifact_drift_gate_failure_detail" } => {
-                if let [Value::Str(detail)] = $positional.as_slice() {
-                    crate::cli_run::record_generated_artifact_drift_gate_failure_detail(detail.to_string());
-                }
-                Ok(Some(Value::Unit))
-            },
-
-            arm "free_call.record_generated_artifact_drift_gate_clean" { "record_generated_artifact_drift_gate_clean" } => {
-                crate::cli_run::record_generated_artifact_drift_gate_clean();
-                Ok(Some(Value::Unit))
-            },
-
-            arm "free_call.consume_generated_artifact_drift_gate_receipt" { "consume_generated_artifact_drift_gate_receipt" } => Ok(Some(gate_receipt_value(
-                crate::cli_run::consume_generated_artifact_drift_gate_receipt(),
-                $ctx,
-            ))),
-
-            arm "free_call.witness_deferral_freeze_population_census" { "witness_deferral_freeze_population_census" } => Ok(Some(str_value(
-                crate::cli_run::witness_deferral_freeze_population_census(),
-            ))),
-
-            arm "free_call.census_corpus_roots_follow_layer_authority" { "census_corpus_roots_follow_layer_authority" } => Ok(Some(Value::Bool(
-                crate::cli_run::census_corpus_roots_follow_layer_authority(),
-            ))),
 
         }
     }};

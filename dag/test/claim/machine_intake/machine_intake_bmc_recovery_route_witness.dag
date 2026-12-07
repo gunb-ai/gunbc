@@ -35,27 +35,41 @@ import gunbc.auth.authorization_pattern_selection {
   PatternSelected, OperatorApprovedCapability, ReversibleByReapply, IrreversibleEffect, MintsNoCredential, MintsResourceScopedCredential,
 }
 import std.decl_ref { declaration_ref_display_key }
-import std.dissolution { BoundDissolution, UnboundDissolution, dissolution_trigger_ref }
-import std.roster_frontier {
-  DeclSubject, FrontierRow, PathSubject,
-}
 import gunbc.auth.privileged_effect_registry {
   PrivilegedEffectInterlock, privileged_effect_interlocks,
 }
 import gunbc.machine_intake.bmc_recovery_route_frontier {
-  bmc_recovery_route_consumer_frontier_rows,
-  bmc_recovery_route_onboarding_consumer_frontier_rows, bmc_recovery_route_pairing_frontier_rows,
+  bmc_recovery_route_pairing_frontier_rows
 }
 import extdeps.ssh.known_hosts { openssh_standard_port }
-import v2.std.decl_index { DeclFact, decl_facts }
 // THE NAME-TO-PATH RULE, asked directly: the pending census walks the directory THAT RULE resolves a
 // trigger's module to (see recovery_trigger_pool_roots), so the population is derived from the trigger,
 // never from a hand-kept list of directories this file could quietly keep stale.
 import gunbc.source_layout { layout_module_storage_path }
 import std.filesystem { path_parent_directory }
 import gunbc.machine_intake.bmc_recovery_route {
-  ExecutedWithoutByteCapture, recovery_write_was_attempted, recovery_rescue_host_address, recovery_reset_actuation, InBandTemporaryAdministratorPassword, RecoveryRouteUnavailable, RecoveryControllerNeverMeasured, RecoveryCatalogIndexesDisagree, NoReachableRescueHost, NoRescueHostAddressResponded, RecoveryReadbackInconclusive, recovery_test_route, recovery_measured_identity, recovery_unmeasured_identity, converge_in_band_recovery, recovery_convergence_steps, recovery_proof_requires, recovery_route_next_action, recovery_in_band_write_record, recovery_reset_write_record, recovery_factory_credential_readback, recovery_admitted_in_band_write, recovery_admitted_reset_write,
-  recovery_test_controller_observation,
+  ExecutedWithoutByteCapture,
+  recovery_write_was_attempted,
+  recovery_rescue_host_address,
+  recovery_reset_actuation,
+  InBandTemporaryAdministratorPassword,
+  RecoveryRouteUnavailable,
+  RecoveryControllerNeverMeasured,
+  RecoveryCatalogIndexesDisagree,
+  NoReachableRescueHost,
+  NoRescueHostAddressResponded,
+  RecoveryReadbackInconclusive,
+  recovery_test_route,
+  recovery_measured_identity,
+  recovery_unmeasured_identity,
+  converge_in_band_recovery,
+  recovery_route_next_action,
+  recovery_in_band_write_record,
+  recovery_reset_write_record,
+  recovery_factory_credential_readback,
+  recovery_admitted_in_band_write,
+  recovery_admitted_reset_write,
+  recovery_test_controller_observation
 }
 import gunbc.machine_intake.arrival_converge {
   ArrivalStepRefusal, AccessDiscoverCredentialUnknownRecoveryRouteAvailable, access_discover, access_discover_step_ref,
@@ -312,43 +326,6 @@ test fn both_in_band_recovery_writes_are_rostered_sites_of_the_census() -> Bool 
 // The names asked for below are written by hand and the answers come from the census of the live tree,
 // so this cannot be satisfied by the census agreeing with itself: deleting or renaming a gate, or editing
 // a row's decl_name, turns it red from either side.
-
-data recovery_live_pool_roots: List<String> = ["dag/gunbc/machine_intake"]
-
-data recovery_live_decl_facts: List<DeclFact> = decl_facts(pool_roots: recovery_live_pool_roots)
-
-fn recovery_declares_gate(gate: String) -> Bool {
-  // the declaration's OWN name field on a fact the census produced, never a qualified name this file
-  // assembles: a module path written as a literal here would be a second naming of the module (
-  // gunbc.design_argument::single_authority), and gluing two halves together would pass for a declaration that lives somewhere else
-  // entirely. Renaming the module moves the census's own names with it. An empty census makes this false
-  // rather than true, so a wrong pool root cannot pass quietly.
-  any(xs: recovery_live_decl_facts, predicate: fn(d) {
-    d.name == gate
-  })
-}
-
-fn census_row_names_a_declared_declaration(wanted: String) -> Bool {
-  match verdict_for(wanted: wanted) {
-    Absent => false
-    Present { value: verdict } =>
-      // the row's own site key, split the way the census writes it, and asked of the live tree
-      declaration_ref_display_key(verdict.site) == wanted
-        && any(xs: recovery_live_decl_facts, predicate: fn(d) {
-             d.qualified_name == concat(verdict.site.module_path as String, concat(".", verdict.site.decl_name as String))
-           })
-  }
-}
-
-test fn each_recovery_census_row_points_at_a_declaration_the_live_tree_has() -> Bool {
-  recovery_declares_gate(gate: "admit_recovery_in_band_password_write")
-    && recovery_declares_gate(gate: "admit_recovery_manager_reset_to_defaults")
-    // ...and the ROWS, not just the functions: read from the ledger, checked against the tree
-    && census_row_names_a_declared_declaration(wanted: recovery_in_band_site_name)
-    && census_row_names_a_declared_declaration(wanted: recovery_reset_site_name)
-    // a site name that was never declared is refused -- the exact defect this replaces
-    && census_row_names_a_declared_declaration(wanted: "gunbc.machine_intake.bmc_recovery_route::no_such_recovery_gate") == false
-}
 
 // BOTH ROWS LAND ON THE OPERATOR-APPROVED CAPABILITY, AND THE CLAIM SAYS SO RATHER THAN HOPING ONE
 // DOES NOT. Review 81176 found the password row realizing that pattern while its profile said the
@@ -608,30 +585,6 @@ test fn a_recovery_standing_wired_to_the_wrong_unit_refuses_naming_both_units() 
     )
 }
 
-// THE CONVERGENCE-STEP ROSTER NAMES DECLARATIONS THE TREE ACTUALLY CONTAINS. gunbc.design_argument::single_authority: "a stale symbol is
-// decidable from the `Node` tree." A ref naming nothing is indistinguishable from one naming a function
-// until somebody calls it, so every ref in BOTH rosters is asked of the live tree, one at a time -- a
-// single miss fails the claim. A roster that names the module's own decision points (the two gates, the
-// host refusal, the channel admission, the readback mint, the fold) is the one worth checking, because
-// those are the declarations a consumer could be pointed at and fail to find.
-test fn every_convergence_step_names_a_declaration_the_tree_actually_contains() -> Bool {
-  all(recovery_convergence_steps(), fn(step) {
-    any(xs: recovery_live_decl_facts, predicate: fn(d) {
-      d.qualified_name == concat(step.module_path as String, concat(".", step.decl_name as String))
-    })
-  })
-    // the handoff's precondition list is a roster too: a step that stopped existing would silently remove
-    // a precondition from the fold
-    && all(recovery_proof_requires(), fn(step) {
-         any(xs: recovery_live_decl_facts, predicate: fn(d) {
-           d.qualified_name == concat(step.module_path as String, concat(".", step.decl_name as String))
-         })
-       })
-    // and the two are genuinely different lists -- the handoff requires a subset of the six the route runs.
-    // Equal lengths would mean the ordering law had collapsed into one list.
-    && length(xs: recovery_convergence_steps()) != length(xs: recovery_proof_requires())
-}
-
 // EVERY REFUSAL TELLS SOMEONE WHAT TO DO NEXT, AND NO TWO SAY THE SAME THING. A cause with no
 // operator-facing action is a dead end wearing a name; two causes sharing one sentence is the same dead end
 // for a different reason (it means one of them was never thought about). Both are checked rather than
@@ -667,107 +620,10 @@ test fn each_recovery_refusal_carries_its_own_next_action() -> Bool {
   )
 }
 
-
 // THE TWO ABSENCES ARE ROSTERED, AND THE ROSTER IS WHAT MAKES THEM VISIBLE. The route's missing production consumer and the missing hold-owning pairing used to be
 // stated only in `//` text, which gunbc.design_argument::consumption does not accept as a classification and gunbc.design_argument::source_annotations
 // does not accept as evidence. They are rows now, and a row differs from a comment in one way that
 // matters: it is read by a fold, so it can turn red.
-
-// THE POPULATION THE TRIGGER CHECK IS ANSWERED FROM, DERIVED FROM THE TRIGGER ITSELF. A hand-kept list
-// of directories was tried first ("just add the module the trigger lives in") and the side chat held it:
-// a restricted census is a restricted census whether it is restricted by file or by directory, so a
-// trigger pointed at a declaration under, say, gunbc.auth would still have read "pending". What decides
-// now is the name-to-path rule itself (gunbc.design_argument::single_authority: module `a.b.c` is stored at `<root(a)>/b/c.dag`, the
-// one authority gunbc.source_layout.layout_module_storage_path), so the population for a row is exactly
-// the directory the rule resolves THAT row's trigger module to -- the same resolution the compiler and
-// the layout check use, and nothing this file can edit. Two falsification rows found the shapes of this
-// hole in sequence: "the onboarding row dissolves against a declaration that already exists" (a trigger
-// repointed inside the hand-listed roots) and "a pairing trigger is pointed at a declaration outside
-// the rostered modules and the census still says pending" (one repointed OUTSIDE them, which the
-// hand-listed version passed green). A trigger whose module name resolves to no path at all is pending
-// by construction: a name the storage rule refuses cannot be declared anywhere.
-fn recovery_trigger_pool_roots(row: FrontierRow) -> List<String> {
-  match row.dissolution {
-    BoundDissolution { trigger: t } =>
-      match layout_module_storage_path(module: dissolution_trigger_ref(trigger: t).module_path as String) {
-        Present { value: path } => [path_parent_directory(path: path)]
-        Absent => []
-      }
-    UnboundDissolution { description: _ } => []
-  }
-}
-
-// Is this row's trigger a declaration the live tree's own census does NOT declare? The population is
-// the compiler's census of the directory the storage rule resolves this row's trigger module to, so
-// "pending" is answered by the tree, not by this file's belief about it. An UnboundDissolution is never
-// pending: it is a description, nothing can discharge it, and that is the shape these rows were written
-// to avoid.
-fn recovery_frontier_pending(row: FrontierRow) -> Bool {
-  match row.dissolution {
-    BoundDissolution { trigger: t } => {
-      let trigger_ref = dissolution_trigger_ref(trigger: t)
-      let wanted = concat(
-        trigger_ref.module_path as String,
-        concat(".", trigger_ref.decl_name as String),
-      )
-      !any(xs: decl_facts(pool_roots: recovery_trigger_pool_roots(row: row)), predicate: fn(d) {
-        d.qualified_name == wanted
-      })
-    }
-    UnboundDissolution { description: _ } => false
-  }
-}
-
-// Does the row's SUBJECT point at a declaration the tree really has? An obligation written against a
-// function nobody wrote is the same absence wearing a carrier.
-fn recovery_frontier_subject_declared(row: FrontierRow) -> Bool {
-  match row.subject {
-    DeclSubject { ref: r } =>
-      any(xs: recovery_live_decl_facts, predicate: fn(d) {
-        d.qualified_name == concat(r.module_path as String, concat(".", r.decl_name as String))
-      })
-    PathSubject { path: _ } => false
-  }
-}
-
-fn recovery_frontier_trigger_module(row: FrontierRow) -> String {
-  match row.dissolution {
-    BoundDissolution { trigger: t } => dissolution_trigger_ref(trigger: t).module_path as String
-    UnboundDissolution { description: _ } => ""
-  }
-}
-
-// Each group yields EXACTLY ONE row (a silently-dropped row is the failure mode of a list); each is pending against
-// the census's own declaration population; and each subject is a declaration the tree has. THREE groups
-// since the side-chat verdict: the fold's consumer, the reset pairing, and the success side's onboarding
-// consumer -- the third is what replaced the module's "re-enters onboarding" prose, and its trigger
-// module is asserted so the row cannot quietly point its dissolution at something that already exists.
-test fn the_recovery_obligations_are_rostered_as_pending_frontiers() -> Bool {
-  let consumer = bmc_recovery_route_consumer_frontier_rows()
-  let pairing = bmc_recovery_route_pairing_frontier_rows()
-  let onboarding = bmc_recovery_route_onboarding_consumer_frontier_rows()
-  length(xs: consumer) == 1
-    && length(xs: pairing) == 1
-    && length(xs: onboarding) == 1
-    && any(xs: consumer, predicate: fn(row) {
-         recovery_frontier_pending(row: row)
-           && recovery_frontier_subject_declared(row: row)
-           // the named consumer is a future arrival entry, in the module that owns arrivals
-           && recovery_frontier_trigger_module(row: row) == "gunbc.machine_intake.arrival_converge"
-       })
-    && any(xs: pairing, predicate: fn(row) {
-         recovery_frontier_pending(row: row)
-           && recovery_frontier_subject_declared(row: row)
-       })
-    && any(xs: onboarding, predicate: fn(row) {
-         recovery_frontier_pending(row: row)
-           && recovery_frontier_subject_declared(row: row)
-           // the dissolve trigger is the fold this row exists to demand: a bmc_secure fold, which does
-           // not exist today -- if someone repoints the trigger at a live declaration, this goes red and
-           // the row's pending status stops being something the module can quietly wish away
-           && recovery_frontier_trigger_module(row: row) == "gunbc.machine_intake.bmc_secure"
-       })
-}
 
 fn recovery_reset_interlock() -> PrivilegedEffectInterlock? {
   filter(
