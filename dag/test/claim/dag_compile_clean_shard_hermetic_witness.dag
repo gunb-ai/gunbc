@@ -6,18 +6,14 @@ import gunbc.instruments.dag_compile_clean_shard_roster {
   witness_roster_build_refuses_synthetic_duplicate_facts,
   witness_roster_empty_facts_are_not_nonempty,
 }
-import gunbc.instruments.dag_compile_clean_shard_totality {
-  witness_totality_reds_on_synthetic_orphan,
-  witness_totality_reds_on_synthetic_double_claim,
-  witness_totality_reds_on_synthetic_surplus,
-  witness_totality_fails_closed_on_glob_failure,
-  witness_totality_green_when_glob_matches_roster
-}
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
-// NINE ASSERTIONS THAT NEEDED NO LIVE TREE AND WERE DECLINED FOR SHARING A FILE WITH ONE THAT DOES.
+// THE ASSERTIONS THAT NEEDED NO LIVE TREE AND WERE DECLINED FOR SHARING A FILE WITH ONE THAT DOES.
 //
-// They lived in test.claim.dag_compile_clean_shard_totality_witness, which is stamped ReadsLiveTree.
+// They lived in test.claim.dag_compile_clean_shard_totality_witness (deleted with the compile-clean
+// shard totality instrument in gunbc.plans.interpreter_back_doors /
+// running-program-closure-is-compiler-generated: its subject was the whole-corpus shard census),
+// which is stamped ReadsLiveTree.
 // The stamp is declared once per MODULE while the assertions live per test fn, so a single genuinely
 // live test fn -- compile_clean_shard_totality_holds_on_live_tree, whose closure reaches
 // gunbc.instruments.dag_compile_clean_shard_totality_transport run_live_dag_entry_glob and through it
@@ -27,6 +23,10 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 // A DISPOSITION DECLARED AT A COARSER GRAIN THAN THE ASSERTIONS IT ROUTES PROPAGATES THE STRICTEST
 // REQUIREMENT DOWNWARD TO EVERYTHING SHARING THE DECLARATION. That is the class; this file is one
 // instance of it, and the corpus-wide population is measured elsewhere.
+//
+// THE FIVE SYNTHETIC TOTALITY ASSERTIONS LEFT WITH THEIR INSTRUMENT (same deletion): their subject
+// was compile_clean_partition_totality_verdict_from over the discovered whole-corpus roster. What
+// remains here is the roster builder's mechanism over fixture facts -- the duplicate-refusal guard.
 //
 // Both fns below are hermetic by construction rather than by inspection: every input is a
 // hand-authored fixture row or a literal, and neither closure reaches a shell effect.
@@ -55,18 +55,4 @@ test fn compile_clean_shard_roster_is_well_formed() -> Bool {
     && witness_roster_build_admits_on_fixture_facts()
     && witness_roster_build_refuses_synthetic_duplicate_facts()
     && witness_roster_empty_facts_are_not_nonempty()
-}
-
-// THE TOTALITY ALGEBRA, OVER SYNTHETIC GLOB RESULTS.
-//
-// Every conjunct calls compile_clean_partition_totality_verdict_from with literal inputs -- a
-// glob_success flag, a hand-written stdout listing, and a literal roster -- so the fn never observes
-// the tree at all. Four of the five are discriminating reds (orphan, double claim, surplus, and a
-// fail-closed arm on glob failure) with a green control beside them.
-test fn compile_clean_shard_totality_algebra_holds() -> Bool {
-  witness_totality_reds_on_synthetic_orphan()
-    && witness_totality_reds_on_synthetic_double_claim()
-    && witness_totality_reds_on_synthetic_surplus()
-    && witness_totality_fails_closed_on_glob_failure()
-    && witness_totality_green_when_glob_matches_roster()
 }
