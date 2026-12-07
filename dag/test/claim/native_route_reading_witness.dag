@@ -2072,6 +2072,13 @@ test fn witness_the_recorded_row_25_moved_six_members_and_held_the_pair() -> Boo
              // THE SPLIT, AS COUNTS RATHER THAN AS A SENTENCE. Six members credited to the eval constructor and two
              // to the infer-facts constructor, both read off the table. Pinning only the two named members (as an
              // earlier draft did) left four of the six free to be recredited without any claim reddening.
+             //
+             // WHAT THE COUNTS ARE FOR, STATED WITHOUT OVERCLAIMING. An eval-to-infer recredit of a member named in
+             // no `credited_to` pin is rejected by THIS claim as a whole, and by more than one part of it: these two
+             // count halves, and independently the derived predecessor comparison below, whose whole-record
+             // agreement a stage change cannot survive. So a sabotage that performs that recredit exercises the
+             // COMBINED claim; it does not establish that the counts were the only check catching it, and it is not
+             // reported as if they were.
              && count_authorities_with_constructor(rows: member_diagnostic_authorities, at_seq: 25,
                                                    ctor: eval_diagnostic_constructor) == 6
              && count_authorities_with_constructor(rows: member_diagnostic_authorities, at_seq: 25,
@@ -2145,11 +2152,19 @@ fn every_member_standing_has_predecessor(
 
 // A DECLARATION ABSENT FROM THE PREDECESSOR IS FALSE, not a pass: the later row may not introduce a member the
 // predecessor never had and still call the population held.
+//
+// ON THE FOUND PREDECESSOR THE COMPARISON IS THE SAME WHOLE-RECORD ONE THE UNORDERED PAIR USES, not a two-field
+// shortcut. A predecessor is LOCATED by `declaration`, but agreeing on the declaration is only how the pair is
+// found; what must then agree is everything a reading claims about that member -- `member_module`, `declaration`,
+// `verdict`, the stage through measurement_stage_word, and the located refusal when one was recorded. The earlier
+// version compared only furthest and verdict, so a row could substitute a different module under a retained leaf
+// declaration name and still report the same population; global recordability only requires the module string be
+// nonempty, so nothing else in the corpus closed that hole.
 fn standing_equal_in(rows: List<IdentityStanding>, m: IdentityStanding) -> Bool {
   match rows.first() {
     Absent => false
     Present { value: p } => match p.declaration == m.declaration {
-      true => p.furthest == m.furthest && p.verdict == m.verdict
+      true => identity_standing_agrees(a: p, b: m)
       false => standing_equal_in(rows: rows.skip(n: 1), m: m)
     }
   }
