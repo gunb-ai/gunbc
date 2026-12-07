@@ -547,17 +547,20 @@ type LaunchGraphStanding
 // Ready, and unready here exactly when the spawner withholds it. Before this, the gate held such a child
 // `not_ready_missing_parents` while the spawner listed it, and a claim written against the log caught the
 // two authorities disagreeing. A caller states what it read; `[]` means the log holds nothing off.
+// receipt_mismatched goes in beside them: a node the plan carries with an undetermined acceptance is
+// refused at the readiness gate (LaunchNotReady naming GapAcceptanceReceiptMismatch), never launched.
 fn launch_graph_of_document(
   doc: RoadmapDocument,
   accepted: List<RoadmapNodeId>,
   withheld: List<RoadmapNodeId>,
+  receipt_mismatched: List<RoadmapNodeId>,
 ) -> LaunchGraphStanding {
   let nodes = doc_all_nodes(doc: doc)
   let edges = doc_all_edges(doc: doc)
   LaunchGraphProjected {
     nodes: nodes,
     edges: edges,
-    readiness: readiness_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld),
+    readiness: readiness_graph(nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched),
   }
 }
 
@@ -566,8 +569,8 @@ fn launch_graph_of_projection(proj: RoadmapAuthorityProjection) -> LaunchGraphSt
     RoadmapAuthorityProjectionRefused { detail } => LaunchGraphUnobserved { detail: detail }
     // The sets the projection already carries are passed on, not discarded: this is the production route
     // from the log to the dispatcher's gate.
-    RoadmapAuthorityProjected { doc, accepted, withheld } =>
-      launch_graph_of_document(doc: doc, accepted: accepted, withheld: withheld)
+    RoadmapAuthorityProjected { doc, accepted, withheld, receipt_mismatched } =>
+      launch_graph_of_document(doc: doc, accepted: accepted, withheld: withheld, receipt_mismatched: receipt_mismatched)
   }
 }
 

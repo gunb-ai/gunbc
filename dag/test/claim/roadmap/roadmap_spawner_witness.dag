@@ -71,7 +71,7 @@ test fn witness_satisfied_dep_is_spawnable() -> Bool {
   // off the plan, so its edge left with it and test-b has nothing to wait for. Never as a shape on
   // test-a's own row — a row cannot end itself, which is the carrier the ruling deleted.
   let spawnable = next_spawnable(
-    doc: doc, merged: [100], accepted: [], withheld: [roadmap_spawner_nid(s: "test-a")],
+    doc: doc, merged: [100], accepted: [], withheld: [roadmap_spawner_nid(s: "test-a")], receipt_mismatched: [],
   )
   any(spawnable, n => n.node == roadmap_spawner_nid(s: "test-b"))
 }
@@ -81,14 +81,14 @@ test fn witness_unsatisfied_dep_not_spawnable() -> Bool {
   let node_b = sized_derivable(id: "test-b", prs: [200], title: "Node B")
   let edges = [RoadmapEdge { child: roadmap_spawner_nid(s: "test-b"), parent: roadmap_spawner_nid(s: "test-a") }]
   let doc = fixture_doc(nodes: [node_a, node_b], edges: edges)
-  let spawnable = next_spawnable(doc: doc, merged: [100], accepted: [], withheld: [])
+  let spawnable = next_spawnable(doc: doc, merged: [100], accepted: [], withheld: [], receipt_mismatched: [])
   !any(spawnable, n => n.node == roadmap_spawner_nid(s: "test-b"))
 }
 
 test fn witness_unsized_node_excluded() -> Bool {
   let node_a = undispatchable_derivable(id: "test-unsized", prs: [], title: "NotDispatchable Node")
   let doc = fixture_doc(nodes: [node_a], edges: [])
-  let spawnable = next_spawnable(doc: doc, merged: [], accepted: [], withheld: [])
+  let spawnable = next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
   !any(spawnable, n => n.node == roadmap_spawner_nid(s: "test-unsized"))
 }
 
@@ -99,11 +99,11 @@ test fn witness_closed_node_excluded() -> Bool {
   // that set it IS handed out, so the refusal below cannot be won by a fixture that was never
   // dispatchable to begin with.
   let spawnable = next_spawnable(
-    doc: doc, merged: [999], accepted: [], withheld: [roadmap_spawner_nid(s: "test-done")],
+    doc: doc, merged: [999], accepted: [], withheld: [roadmap_spawner_nid(s: "test-done")], receipt_mismatched: [],
   )
   !any(spawnable, n => n.node == roadmap_spawner_nid(s: "test-done"))
     && any(
-      next_spawnable(doc: doc, merged: [999], accepted: [], withheld: []),
+      next_spawnable(doc: doc, merged: [999], accepted: [], withheld: [], receipt_mismatched: []),
       n => n.node == roadmap_spawner_nid(s: "test-done"),
     )
 }
@@ -111,21 +111,21 @@ test fn witness_closed_node_excluded() -> Bool {
 test fn witness_merged_unsigned_node_remains_spawnable() -> Bool {
   let node = sized_derivable(id: "test-review", prs: [999], title: "Review Node")
   let doc = fixture_doc(nodes: [node], edges: [])
-  let spawnable = next_spawnable(doc: doc, merged: [999], accepted: [], withheld: [])
+  let spawnable = next_spawnable(doc: doc, merged: [999], accepted: [], withheld: [], receipt_mismatched: [])
   any(spawnable, n => n.node == roadmap_spawner_nid(s: "test-review"))
 }
 
 test fn witness_top_level_sized_node_spawnable() -> Bool {
   let node = sized_derivable(id: "test-top", prs: [500], title: "Top Node")
   let doc = fixture_doc(nodes: [node], edges: [])
-  let spawnable = next_spawnable(doc: doc, merged: [], accepted: [], withheld: [])
+  let spawnable = next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
   any(spawnable, n => n.node == roadmap_spawner_nid(s: "test-top"))
 }
 
 test fn witness_json_schema_field_present() -> Bool {
   let node = sized_derivable(id: "test-json", prs: [77], title: "Json Node")
   let doc = fixture_doc(nodes: [node], edges: [])
-  let json = roadmap_spawn_request_json(doc: doc, merged: [], anchor_commit: "abc123", accepted: [], withheld: [])
+  let json = roadmap_spawn_request_json(doc: doc, merged: [], anchor_commit: "abc123", accepted: [], withheld: [], receipt_mismatched: [])
   string_contains(s: json, pattern: "roadmap-spawn-request/v2")
     && string_contains(s: json, pattern: "abc123")
     && string_contains(s: json, pattern: "test-json")
@@ -140,7 +140,7 @@ test fn witness_json_satisfied_dep_in_ready() -> Bool {
   let edges = [RoadmapEdge { child: roadmap_spawner_nid(s: "child-ready-node"), parent: roadmap_spawner_nid(s: "parent-done-node") }]
   let doc = fixture_doc(nodes: [node_a, node_b], edges: edges)
   let json = roadmap_spawn_request_json(
-    doc: doc, merged: [100], anchor_commit: "sha1", accepted: [], withheld: [roadmap_spawner_nid(s: "parent-done-node")],
+    doc: doc, merged: [100], anchor_commit: "sha1", accepted: [], withheld: [roadmap_spawner_nid(s: "parent-done-node")], receipt_mismatched: [],
   )
   string_contains(s: json, pattern: "child-ready-node")
     && !string_contains(s: json, pattern: "\"node_id\": \"parent-done-node\"")
@@ -149,14 +149,14 @@ test fn witness_json_satisfied_dep_in_ready() -> Bool {
 test fn witness_json_title_escaping() -> Bool {
   let node = sized_derivable(id: "escape-test", prs: [1], title: "Title \"quoted\" and \\back")
   let doc = fixture_doc(nodes: [node], edges: [])
-  let json = roadmap_spawn_request_json(doc: doc, merged: [], anchor_commit: "x", accepted: [], withheld: [])
+  let json = roadmap_spawn_request_json(doc: doc, merged: [], anchor_commit: "x", accepted: [], withheld: [], receipt_mismatched: [])
   string_contains(s: json, pattern: "Title \\\"quoted\\\" and \\\\back")
 }
 
 test fn witness_json_newline_escaping() -> Bool {
   let node = sized_derivable(id: "newline-test", prs: [1], title: "line one\nline two")
   let doc = fixture_doc(nodes: [node], edges: [])
-  let json = roadmap_spawn_request_json(doc: doc, merged: [], anchor_commit: "x", accepted: [], withheld: [])
+  let json = roadmap_spawn_request_json(doc: doc, merged: [], anchor_commit: "x", accepted: [], withheld: [], receipt_mismatched: [])
   string_contains(s: json, pattern: "line one\\nline two")
     && !string_contains(s: json, pattern: "line one\nline two")
 }
@@ -164,8 +164,8 @@ test fn witness_json_newline_escaping() -> Bool {
 test fn witness_spawn_frontier_ready_matches_next_spawnable() -> Bool {
   let node = sized_derivable(id: "frontier-ready", prs: [88], title: "Frontier Ready")
   let doc = fixture_doc(nodes: [node], edges: [])
-  let frontier = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [])
-  count(frontier.ready) == count(next_spawnable(doc: doc, merged: [], accepted: [], withheld: []))
+  let frontier = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
+  count(frontier.ready) == count(next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: []))
     && any(frontier.ready, n => n.node == roadmap_spawner_nid(s: "frontier-ready"))
 }
 
@@ -182,11 +182,11 @@ test fn witness_all_parents_gate_spawnability() -> Bool {
     // Both documents are identical; only what the log has taken off the plan differs. One parent
     // gone leaves the other gating; both gone leaves the child with nothing to wait for.
     doc: fixture_doc(nodes: [node_a, node_b_open, node_c], edges: edges),
-    merged: [100, 200], accepted: [], withheld: [roadmap_spawner_nid(s: "mp-a")],
+    merged: [100, 200], accepted: [], withheld: [roadmap_spawner_nid(s: "mp-a")], receipt_mismatched: [],
   )
   let both_parents_done = next_spawnable(
     doc: fixture_doc(nodes: [node_a, node_b_done, node_c], edges: edges),
-    merged: [100, 200], accepted: [], withheld: [roadmap_spawner_nid(s: "mp-a"), roadmap_spawner_nid(s: "mp-b")],
+    merged: [100, 200], accepted: [], withheld: [roadmap_spawner_nid(s: "mp-a"), roadmap_spawner_nid(s: "mp-b")], receipt_mismatched: [],
   )
   !any(one_parent_done, n => n.node == roadmap_spawner_nid(s: "mp-c"))
     && any(both_parents_done, n => n.node == roadmap_spawner_nid(s: "mp-c"))
@@ -202,7 +202,7 @@ test fn witness_dispatch_json_partitions_ready_and_upcoming() -> Bool {
   ]
   let doc = fixture_doc(nodes: [node_done, node_ready, node_gated], edges: edges)
   let json = roadmap_dispatch_json(
-    doc: doc, merged: [100], accepted: [], withheld: [roadmap_spawner_nid(s: "dj-done")],
+    doc: doc, merged: [100], accepted: [], withheld: [roadmap_spawner_nid(s: "dj-done")], receipt_mismatched: [],
   )
   string_contains(s: json, pattern: "roadmap-dispatch/v3")
     && string_contains(s: json, pattern: "\"node_id\": \"dj-ready\"")
@@ -240,11 +240,11 @@ test fn witness_no_row_states_its_own_ending_to_the_spawner() -> Bool {
   // Asked while the log says nothing, the child waits; asked with the log holding node_old off the
   // plan, the child spawns. Same document, same merged set, opposite answers: the ending came from
   // the log and could not have come from the row.
-  let gated = next_spawnable(doc: doc, merged: [], accepted: [], withheld: [])
+  let gated = next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
   let after_the_log = next_spawnable(
-    doc: doc, merged: [], accepted: [], withheld: [roadmap_spawner_nid(s: "sp-old")],
+    doc: doc, merged: [], accepted: [], withheld: [roadmap_spawner_nid(s: "sp-old")], receipt_mismatched: [],
   )
-  let json = roadmap_dispatch_json(doc: doc, merged: [], accepted: [], withheld: [])
+  let json = roadmap_dispatch_json(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
   !any(gated, n => n.node == roadmap_spawner_nid(s: "sp-child"))
     && any(after_the_log, n => n.node == roadmap_spawner_nid(s: "sp-child"))
     && !string_contains(s: json, pattern: "\"superseded\": ")
@@ -265,5 +265,5 @@ test fn witness_open_parent_still_gates() -> Bool {
   let node_child = sized_derivable(id: "sp-child", prs: [200], title: "Child Node")
   let edges = [RoadmapEdge { child: roadmap_spawner_nid(s: "sp-child"), parent: roadmap_spawner_nid(s: "sp-old") }]
   let doc = fixture_doc(nodes: [node_open, node_child], edges: edges)
-  !any(next_spawnable(doc: doc, merged: [], accepted: [], withheld: []), n => n.node == roadmap_spawner_nid(s: "sp-child"))
+  !any(next_spawnable(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: []), n => n.node == roadmap_spawner_nid(s: "sp-child"))
 }
