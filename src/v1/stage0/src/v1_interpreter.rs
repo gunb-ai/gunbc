@@ -13121,7 +13121,7 @@ macro_rules! v1_bridge_family_arms {
                 arm "v4_bridge.host_text_text_of_chars" { "text_of_chars" } =>
                     eval_host_text_text_of_chars(&$args),
                 arm "v4_bridge.host_text_char_at" { "char_at" } =>
-                    eval_host_text_char_at(&$args, $ctx),
+                    eval_host_text_char_at(&$args, $node, $ctx, $env),
                 // Host realization of the projected std.host_text declaration: an evaluated call
                 // answers from the bridge, exactly as the emitted form does through
                 // crate::v1_rt::concat_separated, instead of re-entering the temporary total fold body
@@ -13243,12 +13243,29 @@ fn eval_host_text_concat_separated(
     )))
 }
 
+/// std.host_text.char_at, the host seam the declaration reaches (operator ruling H4, same admission
+/// as `chars`/`text_of_chars`/`concat_separated` above). The two formals are read BY NAME through the
+/// call's declared correspondence, `bind_call_arguments` + `formal_binding`, not by position: the
+/// declaration is `char_at(text: HostText, pos: Nat)`, and a positional read answers a
+/// labels-reversed call with a type error (`char_at(pos: 1, text: "ab")` was refusing "expects a
+/// string argument, got Int") — the same defect the separator join carried, and reachable today
+/// because `char_at` has two formals. A position past the end of the text is `Absent`, never a
+/// plausible character and never a panic.
 fn eval_host_text_char_at(
     args: &[(Option<String>, Value)],
+    node: &Rc<Node>,
     ctx: &InterpContext,
+    env: &Rc<Env>,
 ) -> InterpResult<Value> {
-    let text = expect_str_free_monoid(args.first().map(|(_, value)| value), "char_at")?;
-    let position = expect_int(args.get(1).map(|(_, value)| value), "char_at position")?;
+    let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
+    let text = expect_str_free_monoid(
+        formal_binding(&facts, &bindings, args, "text").as_ref(),
+        "char_at",
+    )?;
+    let position = expect_int(
+        formal_binding(&facts, &bindings, args, "pos").as_ref(),
+        "char_at position",
+    )?;
     match usize::try_from(position)
         .ok()
         .and_then(|position| text.chars().nth(position))
