@@ -416,8 +416,10 @@ fn roadmap_acceptance_record_with_pair(repo_root: String, receipt_line: String, 
     AcceptanceLineRefused { reason: why } => ExitFailure { code: 1, reason: join(["roadmap_acceptance_record_cli: the receipt line is refused: ", why as String], "") }
     AcceptanceLineParsed { line: line } => match roadmap_acceptance_line_acceptance_receipt(line: line) {
       Absent => ExitFailure { code: 1, reason: "roadmap_acceptance_record_cli: only an acceptance line is written by this route; a revocation is written by roadmap_acceptance_revoke_cli" }
-      Present { value: receipt } => if !red_control_names_observation(e: receipt.red_control, o: observation) {
-        ExitFailure { code: 1, reason: "roadmap_acceptance_record_cli: the receipt line's red control does not carry the red observation given by --arg red_at=/--arg green_at= (and --arg red_base=/--arg probe_ref=); the line and the arguments must name the same observation" }
+      Present { value: receipt } => {
+      let mismatch = red_control_observation_mismatch(e: receipt.red_control, o: observation)
+      if mismatch != "" {
+        ExitFailure { code: 1, reason: join(["roadmap_acceptance_record_cli: the receipt line's red control does not carry the red observation given by --arg red_at=/--arg green_at= (and --arg red_base=/--arg probe_ref=); the line and the arguments must name the same observation: ", mismatch], "") }
       } else {
         // THE COMMAND LINE IS THE UNTYPED EDGE, so this is where half a pull request dies. Two arguments
         // arrive; they either spell the whole fact (a thread and the head accepted on it), spell its
@@ -438,15 +440,53 @@ fn roadmap_acceptance_record_with_pair(repo_root: String, receipt_line: String, 
             choice: BuildAcceptCommand { receipt: receipt, evidence: evidence })
         } }
       }
+      }
     }
   }
 }
 
-fn red_control_names_observation(e: RedControlEvidence, o: RedObservation) -> Bool {
+// WHAT DIFFERS between the line's red control and the observation the arguments built, in the words of the
+// receipt line's own members, so the caller can repair the line without guessing; "" when they name the same
+// observation. Equality is still red_observation_eq's: a member list that came out empty while the two
+// disagree is reported as such rather than read as agreement.
+fn red_control_observation_mismatch(e: RedControlEvidence, o: RedObservation) -> String {
   match e {
-    RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: x } => red_observation_eq(a: x, b: o)
-    RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } => false
-    RedControlNotRun => false
+    RedControlNotRun => "the line's red_control is red_control_not_run, which carries no observation"
+    RedControlTreeUnrecorded { witness_module: _, witness_fn: _, executed_on: _ } =>
+      join(["the line's red_control carries no observation members; add ", observation_members_named(o: o), " to it, with the values given as arguments"], "")
+    RedControlExecuted { witness_module: _, witness_fn: _, executed_on: _, observation: x } =>
+      if red_observation_eq(a: x, b: o) { "" }
+      else {
+        let ds = observation_member_differences(line: x, args: o)
+        if count(ds) == 0 { "the line's observation and the arguments' differ" } else { join(["they differ on ", join(ds, "; ")], "") }
+      }
+  }
+}
+
+fn observation_members_named(o: RedObservation) -> String {
+  match o {
+    RedObservedOnMain { red_at: _, green_at: _ } => "red_at and green_at"
+    RedProbe { red_at: _, red_base: _, green_at: _, probe_ref: _ } => "red_kind \"probe\", red_at, red_base, green_at and probe_ref"
+  }
+}
+
+fn observation_member_differs(member: String, line: String, args: String) -> List<String> {
+  if line == args { [] } else { [join([member, " (line \"", line, "\", argument \"", args, "\")"], "")] }
+}
+
+fn observation_member_differences(line: RedObservation, args: RedObservation) -> List<String> {
+  match line {
+    RedObservedOnMain { red_at: lr, green_at: lg } => match args {
+      RedObservedOnMain { red_at: ar, green_at: ag } =>
+        concat(observation_member_differs(member: "red_at", line: lr as String, args: ar as String), observation_member_differs(member: "green_at", line: lg as String, args: ag as String))
+      RedProbe { red_at: _, red_base: _, green_at: _, probe_ref: _ } => ["red_kind (line \"on_main\", argument \"probe\")"]
+    }
+    RedProbe { red_at: lr, red_base: lb, green_at: lg, probe_ref: lp } => match args {
+      RedObservedOnMain { red_at: _, green_at: _ } => ["red_kind (line \"probe\", argument \"on_main\")"]
+      RedProbe { red_at: ar, red_base: ab, green_at: ag, probe_ref: ap } =>
+        concat(concat(observation_member_differs(member: "red_at", line: lr as String, args: ar as String), observation_member_differs(member: "red_base", line: lb as String, args: ab as String)),
+          concat(observation_member_differs(member: "green_at", line: lg as String, args: ag as String), observation_member_differs(member: "probe_ref", line: lp as String, args: ap as String)))
+    }
   }
 }
 
