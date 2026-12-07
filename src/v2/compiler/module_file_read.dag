@@ -184,13 +184,13 @@ fn file_source_read(path: String, prepared: PreparedGrammar, lex: PreparedLexRul
 // taken from the module line of the same text (see the section note).
 fn parse_module_file_text(path: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> ModuleFileReading {
   match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: path), prepared: lex) {
-    Rejected { diagnostics: _ } => ModuleFileUnread { path: path, cause: concat("tokenize ", path) }
+    Rejected { diagnostics: ds } => ModuleFileUnread { path: path, cause: diagnostics_cause_text(stage: "tokenize", path: path, ds: ds) }
     Accepted { value: stream, diagnostics: _ } =>
       match parse_module_prepared(tokens: stream, prepared: prepared) {
-        Rejected { diagnostics: _ } => ModuleFileUnread { path: path, cause: concat("parse ", path) }
+        Rejected { diagnostics: ds } => ModuleFileUnread { path: path, cause: diagnostics_cause_text(stage: "parse", path: path, ds: ds) }
         Accepted { value: artifact, diagnostics: _ } =>
           match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
-            Rejected { diagnostics: _ } => ModuleFileUnread { path: path, cause: concat("normalize ", path) }
+            Rejected { diagnostics: ds } => ModuleFileUnread { path: path, cause: diagnostics_cause_text(stage: "normalize", path: path, ds: ds) }
             Accepted { value: scoped, diagnostics: _ } =>
               match qualified_name_from_module_node(root: scoped.tree.root) {
                 Rejected { diagnostics: _ } => ModuleFileNoDeclaration {
@@ -217,6 +217,18 @@ fn import_names_of_tree(tree: NormalizedTree) -> List<String> {
     init: [],
     f: fn(acc, captured) { list_snoc_item(xs: acc, item: qualified_name_text(qn: captured.target)) }
   )
+}
+
+// A rejected stage's cause, spelled from the compiler's OWN diagnostics: the head diagnostic's
+// reason lexeme and how many more it carried. An I/O or parse failure must never be able to read
+// as a retired module, so the cause is whatever the stage said, not a name we invented for it.
+fn diagnostics_cause_text(stage: String, path: String, ds: NonEmptyDiagnostics) -> String {
+  let base = concat(concat(concat(stage, " "), path), ": ")
+  let head_reason = symbol_lexeme(sym: ds.head.reason)
+  match ds.tail {
+    Empty => concat(base, head_reason)
+    Cons { head: _, tail: _ } => concat(concat(base, head_reason), ", and further diagnostics")
+  }
 }
 
 // A qualified name as its dotted spelling: the segments' lexemes, joined with `.`. Written as
