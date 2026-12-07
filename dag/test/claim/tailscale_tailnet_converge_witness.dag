@@ -15,7 +15,12 @@ import std.types { Bool, Int, List, NonEmptyStr, Secret, String }
 import std.optional { Absent, Present }
 import std.algebra { length, string_contains }
 import std.unicode.scalar { ascii_uppercase }
-import extdeps.tailscale.acl { tag_ci, tag_serving }
+import extdeps.tailscale.acl { tag_ci, tag_serving, tag_dashboard }
+import extdeps.tailscale.acl_api {
+  tailscale_policy_file_post_headers, tailscale_policy_file_answer,
+  TailscalePolicyFileAnswer, TailscalePolicyFileOk, TailscalePolicyFilePreconditionFailed,
+}
+import extdeps.http.header_dump { HeaderDumpRead, http_header_dump_status, http_header_dump_field }
 import extdeps.tailscale.device_api { TailscaleApiDevice }
 import extdeps.tailscale.oauth {
   TailscaleOAuthScope, PolicyFile, PolicyFileRead, DevicesCore, DevicesCoreRead, DevicesPostureAttributes,
@@ -23,7 +28,8 @@ import extdeps.tailscale.oauth {
   tailscale_oauth_token_of, TailscaleOAuthTokenIssued, TailscaleOAuthTokenUnreadable,
 }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv4 }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4 }
+import gunbc.roadmap.roadmap_dashboard_instance { public_builtin_dashboard_instances }
 import gunbc.fleet.fleet_tailnet { tailnet_host_from }
 import gunbc.fleet.fleet_enrollment {
   HostEnrollmentIntent, fleet_enrollments, FleetParticipation,
@@ -41,6 +47,8 @@ import gunbc.tailscale_tailnet_converge {
   TailnetPolicyMemberDiff, TailnetPolicyMemberAdded, TailnetPolicyMemberRemoved, TailnetPolicyMemberChanged,
   tailnet_policy_plan, tailnet_policy_plan_lines,
   TailnetPolicyWriteApproval, tailnet_policy_write_admission, TailnetPolicyWriteAdmitted, TailnetPolicyWriteRefused,
+  tailnet_policy_write_verdict, TailnetPolicyWriteVerdict, TailnetPolicyWriteAccepted, TailnetPolicyWriteSubjectChanged,
+  TailnetPolicyWriteRejected, TailnetPolicyWriteOutcomeUnknown,
   tailnet_policy_readback, TailnetPolicyReadBackMatches, TailnetPolicyReadBackMismatch, TailnetPolicyReadBackUnreadable,
   tailnet_device_lookup, TailnetDeviceFound, TailnetDeviceAbsent, TailnetDeviceAmbiguous,
   TailnetTagSubject, tailnet_tag_subjects, tailnet_host_tags_plan, tailnet_device_tags_plan,
@@ -166,24 +174,112 @@ fn digests_of(plan: TailnetPolicyPlan) -> TailnetPolicyWriteApproval? {
   }
 }
 
-fn admitted(a: TailnetPolicyWriteApproval, emitted: String, live_now: String) -> Bool {
-  match tailnet_policy_write_admission(approved: a, emitted: emitted, live_now: live_now) {
-    TailnetPolicyWriteAdmitted => true
+fn admitted(a: TailnetPolicyWriteApproval, emitted: String, live_now: String, etag: String?) -> Bool {
+  match tailnet_policy_write_admission(approved: a, emitted: emitted, live_now: live_now, etag: etag) {
+    TailnetPolicyWriteAdmitted { if_match: _ } => true
     TailnetPolicyWriteRefused { cause: _ } => false
+  }
+}
+
+fn admitted_if_match(a: TailnetPolicyWriteApproval, emitted: String, live_now: String, etag: String?) -> String {
+  match tailnet_policy_write_admission(approved: a, emitted: emitted, live_now: live_now, etag: etag) {
+    TailnetPolicyWriteAdmitted { if_match: t } => t as String
+    TailnetPolicyWriteRefused { cause: _ } => ""
   }
 }
 
 // THE WRITE IS ADMITTED ONLY OVER THE LIVE POLICY THE APPROVAL REPLACES. Approved over the drifted policy, it is
 // admitted while the tailnet still holds that policy, and refused once the tailnet moved -- here to one in sync
-// (nothing to write) and to a third rendering of the drift with yet another grant.
+// (nothing to write) and to a third rendering of the drift with yet another grant. The admission carries the final
+// read's ETag verbatim as the If-Match to send; a final read with no ETag, or an empty one, cannot make the write
+// conditional and refuses even over the approved policy.
 test fn the_write_is_admitted_only_over_the_approved_live_policy() -> Bool {
+  let e1: String? = Present { value: "\"e1\"" }
+  let no_etag: String? = Absent
+  let empty_etag: String? = Present { value: "" }
   match digests_of(plan: tailnet_policy_plan(emitted: emitted_policy, live: live_policy_drifted)) {
     Absent => false
     Present { value: a } =>
-      admitted(a: a, emitted: emitted_policy, live_now: live_policy_drifted)
-        && !admitted(a: a, emitted: emitted_policy, live_now: live_policy_same_content)
-        && !admitted(a: a, emitted: emitted_policy, live_now: "{\"grants\":[],\"ssh\":[]}")
+      admitted(a: a, emitted: emitted_policy, live_now: live_policy_drifted, etag: e1)
+        && (admitted_if_match(a: a, emitted: emitted_policy, live_now: live_policy_drifted, etag: e1) == "\"e1\"")
+        && !admitted(a: a, emitted: emitted_policy, live_now: live_policy_drifted, etag: no_etag)
+        && !admitted(a: a, emitted: emitted_policy, live_now: live_policy_drifted, etag: empty_etag)
+        && !admitted(a: a, emitted: emitted_policy, live_now: live_policy_same_content, etag: e1)
+        && !admitted(a: a, emitted: emitted_policy, live_now: "{\"grants\":[],\"ssh\":[]}", etag: e1)
   }
+}
+
+// ── The conditional write against a concurrent editor ─────────────────────────────────────────
+
+// A MODEL OF UPSTREAM'S CONDITIONAL WRITE, the test double for the tailnet: setPolicyFile with an If-Match that is
+// not the current ETag answers 412 and stores nothing; one that matches stores the body under a new ETag
+// (extdeps.tailscale.acl_api, the OpenAPI document's 412). It answers as the curl header dump the run reads.
+type WitnessTailnet {
+  policy: String
+  etag: String
+}
+
+type WitnessPost {
+  after: WitnessTailnet
+  dump: String
+}
+
+fn witness_conditional_post(tailnet: WitnessTailnet, if_match: String, body: String, next_etag: String) -> WitnessPost {
+  if if_match == tailnet.etag {
+    WitnessPost { after: WitnessTailnet { policy: body, etag: next_etag }, dump: concat("HTTP/2 200\r\netag: ", concat(next_etag, "\r\n")) }
+  } else {
+    WitnessPost { after: tailnet, dump: "HTTP/2 412\r\ncontent-type: application/json\r\n" }
+  }
+}
+
+fn witness_verdict_of(dump: String) -> TailnetPolicyWriteVerdict {
+  tailnet_policy_write_verdict(answer: tailscale_policy_file_answer(status: http_header_dump_status(dump: HeaderDumpRead { text: dump })), body: "")
+}
+
+fn verdict_kind(v: TailnetPolicyWriteVerdict) -> String {
+  match v {
+    TailnetPolicyWriteAccepted => "accepted"
+    TailnetPolicyWriteSubjectChanged => "subject-changed"
+    TailnetPolicyWriteRejected { cause: _ } => "rejected"
+    TailnetPolicyWriteOutcomeUnknown { cause: _ } => "outcome-unknown"
+  }
+}
+
+data concurrent_editor_policy: String = "{\"grants\":[],\"ssh\":[],\"tagOwners\":{\"tag:other\":[\"autogroup:admin\"]}}"
+
+// AN EDIT BETWEEN THE FINAL READ AND THE POST REFUSES AND LEAVES THE OTHER WRITER'S POLICY UNTOUCHED. The final
+// read returns the drifted policy with ETag "e1" (read from the dump, verbatim, quotes kept); the write is admitted
+// with If-Match "e1" and the request headers carry exactly that; another writer then stores its policy as "e2";
+// the POST answers 412, which is the typed subject-changed refusal, and the tailnet still holds the other
+// writer's policy. RED CONTROL: with no edit in the window the same POST is accepted and stores the emitted policy.
+test fn a_concurrent_edit_refuses_the_write_and_keeps_the_other_writers_policy() -> Bool {
+  let read_dump = "HTTP/2 200\r\ncontent-type: application/json\r\nETag: \"e1\"\r\n"
+  let etag = http_header_dump_field(dump: HeaderDumpRead { text: read_dump }, name: "etag")
+  match digests_of(plan: tailnet_policy_plan(emitted: emitted_policy, live: live_policy_drifted)) {
+    Absent => false
+    Present { value: a } => {
+      let if_match = admitted_if_match(a: a, emitted: emitted_policy, live_now: live_policy_drifted, etag: etag)
+      let headers = tailscale_policy_file_post_headers(token: "tskey-witness" as Secret, etag: if_match as NonEmptyStr)
+      let before = WitnessTailnet { policy: live_policy_drifted, etag: "\"e1\"" }
+      let edited = WitnessTailnet { policy: concurrent_editor_policy, etag: "\"e2\"" }
+      let raced = witness_conditional_post(tailnet: edited, if_match: if_match, body: emitted_policy, next_etag: "\"e3\"")
+      let clear = witness_conditional_post(tailnet: before, if_match: if_match, body: emitted_policy, next_etag: "\"e3\"")
+      (if_match == "\"e1\"")
+        && string_contains(s: headers, pattern: "If-Match: \"e1\"\n")
+        && (verdict_kind(v: witness_verdict_of(dump: raced.dump)) == "subject-changed")
+        && (raced.after.policy == concurrent_editor_policy)
+        && (verdict_kind(v: witness_verdict_of(dump: clear.dump)) == "accepted")
+        && (clear.after.policy == emitted_policy)
+    }
+  }
+}
+
+// THE POST'S ANSWER IS CLASSIFIED BY ITS STATUS, AND NO STATUS IS NOT "NOTHING WRITTEN": a 400 is a rejection, and
+// a dump with no status line (a timeout, a dropped connection) is an unknown outcome the run must observe.
+test fn the_write_verdict_separates_rejection_from_an_unknown_outcome() -> Bool {
+  (verdict_kind(v: witness_verdict_of(dump: "HTTP/2 400\r\n")) == "rejected")
+    && (verdict_kind(v: witness_verdict_of(dump: "")) == "outcome-unknown")
+    && (verdict_kind(v: witness_verdict_of(dump: "HTTP/2 412\r\n")) == "subject-changed")
 }
 
 // THE APPLY'S READBACK REFUSES A MISMATCH: an independent read that is still the drifted policy is a mismatch
@@ -264,8 +360,8 @@ fn plan_kind(p: TailnetHostTagsPlan) -> String {
 // ci-only host carrying tag:ci and tag:serving is a change down to [tag:ci] -- serving is role-gated, not kept.
 test fn the_tag_decision_is_the_role_derived_set_against_the_current_set() -> Bool {
   let name = tailnet_name(host: operator_host_srv4)
-  let serving = TailnetTagSubject { host: operator_host_srv4, participation: [CiRunnerParticipation, InferenceServingParticipation] }
-  let ci_only = TailnetTagSubject { host: operator_host_srv4, participation: [CiRunnerParticipation] }
+  let serving = TailnetTagSubject { host: operator_host_srv4, participation: [CiRunnerParticipation, InferenceServingParticipation], dashboard_instances: [] }
+  let ci_only = TailnetTagSubject { host: operator_host_srv4, participation: [CiRunnerParticipation], dashboard_instances: [] }
   let both_tags = [device(node_id: "n1", name: name, tags: Present { value: ["tag:serving", "tag:ci"] })]
   let ci_tag = [device(node_id: "n1", name: name, tags: Present { value: ["tag:ci"] })]
   let added = match tailnet_host_tags_plan(subject: serving, devices: ci_tag) {
@@ -280,18 +376,74 @@ test fn the_tag_decision_is_the_role_derived_set_against_the_current_set() -> Bo
   (plan_kind(p: tailnet_host_tags_plan(subject: serving, devices: both_tags)) == "in-sync") && added && removed
 }
 
+// THE DESIRED SET IS COMPLETE OVER EVERY ROLE, ON THE REAL SUBJECTS. srv1 and srv2 run dashboard instances
+// (gunbc.roadmap.roadmap_dashboard_instance) and carry [tag:ci, tag:dashboard] today: they plan IN SYNC, never a
+// removal of tag:dashboard. srv3 and srv4 are enrolled to serve and carry only tag:ci: they gain tag:serving. RED
+// CONTROL: the same subjects derived with the dashboard role dropped plan srv1 as a change that strips
+// tag:dashboard -- the write the role-incomplete derivation would have made, and the readback would have agreed with.
+fn real_dashboard_subjects(dashboards_known: Bool) -> List<TailnetTagSubject> {
+  tailnet_tag_subjects(
+    hosts: [operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4],
+    intents: fleet_enrollments,
+    dashboards: if dashboards_known { public_builtin_dashboard_instances() } else { [] },
+  )
+}
+
+fn observed_fleet_devices() -> List<TailscaleApiDevice> {
+  [
+    device(node_id: "n1", name: tailnet_name(host: operator_host_srv1), tags: Present { value: ["tag:ci", "tag:dashboard"] }),
+    device(node_id: "n2", name: tailnet_name(host: operator_host_srv2), tags: Present { value: ["tag:dashboard", "tag:ci"] }),
+    device(node_id: "n3", name: tailnet_name(host: operator_host_srv3), tags: Present { value: ["tag:ci"] }),
+    device(node_id: "n4", name: tailnet_name(host: operator_host_srv4), tags: Present { value: ["tag:ci"] }),
+  ]
+}
+
+fn gains_serving(p: TailnetHostTagsPlan) -> Bool {
+  match p {
+    TailnetHostTagsChange { host: _, name: _, node_id: _, current: c, desired: d } =>
+      (c == ["tag:ci"]) && (length(d) == 2) && any(d, t => t == (tag_ci as String)) && any(d, t => t == (tag_serving as String))
+    _ => false
+  }
+}
+
+fn strips_dashboard(p: TailnetHostTagsPlan) -> Bool {
+  match p {
+    TailnetHostTagsChange { host: _, name: _, node_id: _, current: c, desired: d } =>
+      any(c, t => t == (tag_dashboard as String)) && !any(d, t => t == (tag_dashboard as String))
+    _ => false
+  }
+}
+
+fn first_plan_strips_dashboard(plans: List<TailnetHostTagsPlan>) -> Bool {
+  match plans.first() {
+    Present { value: p } => strips_dashboard(p: p)
+    Absent => false
+  }
+}
+
+test fn the_dashboard_hosts_keep_their_tag_and_the_serving_hosts_gain_theirs() -> Bool {
+  let plans = tailnet_device_tags_plan(subjects: real_dashboard_subjects(dashboards_known: true), devices: observed_fleet_devices())
+  let dropped = tailnet_device_tags_plan(subjects: real_dashboard_subjects(dashboards_known: false), devices: observed_fleet_devices())
+  (length(plans) == 4)
+    && (map(plans, p => plan_kind(p: p)) == ["in-sync", "in-sync", "change", "change"])
+    && all(filter(plans, p => plan_kind(p: p) == "change"), p => gains_serving(p: p))
+    && (length(tailnet_tag_changes(plans: plans)) == 2)
+    && (length(dropped) == 4)
+    && first_plan_strips_dashboard(plans: dropped)
+}
+
 // A HOST WITH NO DEVICE IS A REFUSAL FOR THAT HOST, NEVER A SKIP: it appears in the plan, counts as refused, and
 // contributes no change. So does a host no registry names and a host with two devices. RED CONTROL: the found
 // host in the same plan is neither refused nor dropped.
 test fn a_host_without_exactly_one_device_is_a_counted_refusal() -> Bool {
   let name4 = tailnet_name(host: operator_host_srv4)
   let subjects = [
-    TailnetTagSubject { host: operator_host_srv4, participation: [CiRunnerParticipation] },
-    TailnetTagSubject { host: operator_host_srv1, participation: [CiRunnerParticipation] },
-    TailnetTagSubject { host: "no-such-witness-host" as HostIdentity, participation: [CiRunnerParticipation] },
+    TailnetTagSubject { host: operator_host_srv4, participation: [CiRunnerParticipation], dashboard_instances: [] },
+    TailnetTagSubject { host: operator_host_srv1, participation: [CiRunnerParticipation], dashboard_instances: [] },
+    TailnetTagSubject { host: "no-such-witness-host" as HostIdentity, participation: [CiRunnerParticipation], dashboard_instances: [] },
   ]
   let plans = tailnet_device_tags_plan(subjects: subjects, devices: [device(node_id: "n4", name: name4, tags: Absent)])
-  let twice = tailnet_device_tags_plan(subjects: [TailnetTagSubject { host: operator_host_srv4, participation: [CiRunnerParticipation] }],
+  let twice = tailnet_device_tags_plan(subjects: [TailnetTagSubject { host: operator_host_srv4, participation: [CiRunnerParticipation], dashboard_instances: [] }],
     devices: [device(node_id: "a", name: name4, tags: Absent), device(node_id: "b", name: name4, tags: Absent)])
   (map(plans, p => plan_kind(p: p)) == ["change", "no-device", "no-name"])
     && (map(plans, p => tailnet_host_tags_plan_refused(p: p)) == [false, true, true])
@@ -331,7 +483,7 @@ test fn the_subjects_union_a_hosts_participations() -> Bool {
         HostEnrollmentIntent { host: e.host, participation: [CiRunnerParticipation], backing: e.backing, apply_mode: e.apply_mode, reach_policy: e.reach_policy, run_scoped_federation: e.run_scoped_federation },
         HostEnrollmentIntent { host: e.host, participation: [InferenceServingParticipation], backing: e.backing, apply_mode: e.apply_mode, reach_policy: e.reach_policy, run_scoped_federation: e.run_scoped_federation },
       ]
-      match tailnet_tag_subjects(hosts: [operator_host_srv4], intents: doubled).first() {
+      match tailnet_tag_subjects(hosts: [operator_host_srv4], intents: doubled, dashboards: []).first() {
         Absent => false
         Present { value: s } => length(s.participation) == 2
       }
@@ -344,11 +496,12 @@ test fn the_subjects_union_a_hosts_participations() -> Bool {
 // no-name refusal -- none is dropped.
 test fn the_real_population_plans_every_enrolled_host() -> Bool {
   let hosts = tailscale_join_population()
-  let subjects = tailnet_tag_subjects(hosts: hosts, intents: fleet_enrollments)
+  let subjects = tailnet_tag_subjects(hosts: hosts, intents: fleet_enrollments, dashboards: public_builtin_dashboard_instances())
   let plans = tailnet_device_tags_plan(subjects: subjects, devices: [])
   (length(hosts) > 0)
     && (length(subjects) == length(hosts))
     && all(subjects, s => length(s.participation) > 0)
+    && (length(filter(subjects, s => length(s.dashboard_instances) > 0)) > 0)
     && (length(plans) == length(hosts))
     && all(plans, p => tailnet_host_tags_plan_refused(p: p))
 }
@@ -365,6 +518,7 @@ test fn an_absent_client_id_refuses_and_names_its_remedy() -> Bool {
         && string_contains(s: o as String, pattern: "policy_file")
         && string_contains(s: o as String, pattern: "devices:core")
         && string_contains(s: o as String, pattern: "tag:serving")
+        && string_contains(s: o as String, pattern: "tag:dashboard")
     TailnetAdminClientIdentified { client_id: _ } => false
   }
   let identified = match tailnet_admin_client_standing(client_id: Present { value: "kWitnessClient" as NonEmptyStr }) {
@@ -375,11 +529,14 @@ test fn an_absent_client_id_refuses_and_names_its_remedy() -> Bool {
 }
 
 // THE CLIENT'S CREATION FACTS ARE DERIVED: its scopes are the two writes and what upstream says they require,
-// its tags every tag the role projection can produce, and its secret is a new id pinned at version 1 -- never the
-// CI tailnet client's tailscale-oauth-client-secret.
+// its tags every tag the role projections can produce (tag:dashboard included, so the client may set it), and its
+// secret is a new id pinned at version 1 -- never the CI tailnet client's tailscale-oauth-client-secret. The
+// read-only policy scope's requirements are derived the same way (the narrower plan-mode token's scope set).
 test fn the_client_is_created_with_the_derived_scopes_and_tags() -> Bool {
   (tailscale_tailnet_admin_oauth_client_scope_wires() == ["policy_file", "devices:core", "devices:core:read", "devices:posture_attributes"])
-    && (map(tailscale_tailnet_admin_oauth_client_tags(), t => t as String) == [tag_ci as String, tag_serving as String])
+    && (map(tailscale_oauth_scopes_to_create(wanted: [PolicyFileRead]), sc => tailscale_oauth_scope_wire(scope: sc) as String)
+          == ["policy_file:read", "devices:core:read", "devices:posture_attributes:read"])
+    && (map(tailscale_tailnet_admin_oauth_client_tags(), t => t as String) == [tag_ci as String, tag_serving as String, tag_dashboard as String])
     && ((tailscale_tailnet_admin_oauth_client_secret_ref.version as String) == "1")
     && ((tailscale_tailnet_admin_oauth_client_secret_ref.project as String) == "gunbai-secrets")
     && ((tailscale_tailnet_admin_oauth_client_secret_id as String) != "tailscale-oauth-client-secret")

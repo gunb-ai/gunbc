@@ -12,7 +12,7 @@ import extdeps.languages.json.parse {
 }
 
 // TAILSCALE'S OAUTH CLIENTS, the credential a program uses to call the Tailscale API without a person's API
-// key: https://tailscale.com/kb/1215/oauth-clients (last validated Jun 30 2026). The scope table is upstream's
+// key: https://tailscale.com/docs/features/oauth-clients (formerly KB 1215; read 2026-12-07). The scope table is upstream's
 // trust-credentials reference, https://tailscale.com/docs/reference/trust-credentials. This module holds the
 // upstream SHAPE only -- the token endpoint, the client-credentials form, the scope vocabulary and what each
 // scope requires, and the token response -- and no fleet fact: which scopes and tags THIS fleet's client holds
@@ -20,7 +20,7 @@ import extdeps.languages.json.parse {
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
-    locator: "tailscale.com/kb/1215/oauth-clients"
+    locator: "tailscale.com/docs/features/oauth-clients"
   }
 }
 
@@ -43,14 +43,19 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   further_citations: [tailscale_trust_credentials_reference]
 }
 
-// THE TOKEN ENDPOINT and the grant: the KB's own example posts `client_id` and `client_secret` to this URL as a
+// THE TOKEN ENDPOINT and the grant: the OAuth clients page's own example posts `client_id` and `client_secret` to this URL as a
 // form, under the OAuth 2.0 client-credentials grant (RFC 6749 4.4.2, whose request body is
 // application/x-www-form-urlencoded).
 data tailscale_oauth_token_endpoint: NonEmptyStr = "https://api.tailscale.com/api/v2/oauth/token"
 
 data tailscale_oauth_client_credentials_grant_type: NonEmptyStr = "client_credentials"
 
-// "An API access token expires after one hour." ... "This time cannot be modified." (KB 1215).
+// THE TOKEN REQUEST MAY NAME `scope` AND `tags`: the endpoint accepts both, and "the OAuth client must have
+// permission to grant the requested scopes and tags". The form below sends neither, so the token carries the
+// client's whole grant. A token narrowed to what one request needs (a read-only plan, PolicyFileRead's set) is a
+// grounded follow-up, not modeled here until a consumer asks for it.
+
+// "An API access token expires after one hour." ... "This time cannot be modified." (the OAuth clients page).
 data tailscale_oauth_access_token_lifetime: Second = second(count: 3600)
 
 // ── The scope vocabulary, as upstream spells it ─────────────────────────────────────────────────
@@ -63,12 +68,14 @@ data tailscale_oauth_access_token_lifetime: Second = second(count: 3600)
 //                              machines, and manipulate tags on devices"
 //   devices:core:read         "access to read devices in the tailnet"
 //   devices:posture_attributes "access to read or modify device posture attributes"
+//   devices:posture_attributes:read, the read-only half of the last, which policy_file:read requires.
 type TailscaleOAuthScope
   = PolicyFile
   | PolicyFileRead
   | DevicesCore
   | DevicesCoreRead
   | DevicesPostureAttributes
+  | DevicesPostureAttributesRead
 
 fn tailscale_oauth_scope_wire(scope: TailscaleOAuthScope) -> NonEmptyStr {
   match scope {
@@ -77,20 +84,22 @@ fn tailscale_oauth_scope_wire(scope: TailscaleOAuthScope) -> NonEmptyStr {
     DevicesCore => "devices:core" as NonEmptyStr
     DevicesCoreRead => "devices:core:read" as NonEmptyStr
     DevicesPostureAttributes => "devices:posture_attributes" as NonEmptyStr
+    DevicesPostureAttributesRead => "devices:posture_attributes:read" as NonEmptyStr
   }
 }
 
 // WHAT A SCOPE REQUIRES BESIDE ITSELF. policy_file: "devices:posture_attributes and devices:core:read are
-// required when using this scope." devices:core needs one or more tags at creation instead
-// (tailscale_oauth_scope_requires_tags), and lists no required scope. The read-only policy scope's own
-// requirement (devices:posture_attributes:read) is not modeled because no consumer names that scope.
+// required when using this scope"; policy_file:read requires devices:posture_attributes:read and
+// devices:core:read. devices:core needs one or more tags at creation instead
+// (tailscale_oauth_scope_requires_tags), and lists no required scope.
 fn tailscale_oauth_scope_requires(scope: TailscaleOAuthScope) -> List<TailscaleOAuthScope> {
   match scope {
     PolicyFile => [DevicesCoreRead, DevicesPostureAttributes]
-    PolicyFileRead => [DevicesCoreRead]
+    PolicyFileRead => [DevicesCoreRead, DevicesPostureAttributesRead]
     DevicesCore => []
     DevicesCoreRead => []
     DevicesPostureAttributes => []
+    DevicesPostureAttributesRead => []
   }
 }
 
@@ -102,6 +111,7 @@ fn tailscale_oauth_scope_requires_tags(scope: TailscaleOAuthScope) -> Bool {
     PolicyFileRead => false
     DevicesCoreRead => false
     DevicesPostureAttributes => false
+    DevicesPostureAttributesRead => false
   }
 }
 

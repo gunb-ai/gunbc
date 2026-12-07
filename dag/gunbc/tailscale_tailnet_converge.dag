@@ -7,13 +7,16 @@ module gunbc.tailscale_tailnet_converge
 //
 // THE POLICY IS COMPARED AS A JSON DOCUMENT, NOT AS BYTES. The emitted policy is
 // gunbc.tailscale_operator_acl::expected_tailscale_acl_json; the live one is the tailnet's own rendering of the
-// policy file (extdeps.tailscale.acl_api GetPolicyFile, as JSON). The two agree in content and differ in
+// policy file (extdeps.tailscale.acl_api, getPolicyFile as JSON). The two agree in content and differ in
 // whitespace and possibly in member order, so both are parsed and every object's members are put in key order
 // before they are compared. A byte comparison would report a difference on every read and say nothing.
 //
-// THE DEVICE TAGS ARE DERIVED, NEVER LISTED. A host's desired tags are its role's projection
-// (gunbc.tailscale_fleet_auth_key::tailscale_desired_tags_for_participation) and its device is found by its
-// MagicDNS name (gunbc.fleet.fleet_tailnet::tailnet_host_from), so the plan has no per-host table to drift.
+// THE DEVICE TAGS ARE DERIVED, NEVER LISTED. A host's desired tags are the union of its roles' projections
+// (gunbc.tailscale_fleet_auth_key::tailscale_desired_tags_for_roles: its enrolled participation and the dashboard
+// instances that run on it) and its device is found by its MagicDNS name
+// (gunbc.fleet.fleet_tailnet::tailnet_host_from), so the plan has no per-host table to drift. The set must be
+// complete over every role, because the write replaces the device's whole list: a role the derivation left out
+// would have its tag stripped and the readback would agree.
 
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.optional { Absent, Present }
@@ -26,10 +29,15 @@ import extdeps.languages.json.emit {
 }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text }
 import extdeps.tailscale.device_api { TailscaleApiDevice }
+import extdeps.tailscale.acl_api {
+  TailscalePolicyFileAnswer, TailscalePolicyFileOk, TailscalePolicyFileInvalid, TailscalePolicyFilePreconditionFailed,
+  TailscalePolicyFileOtherStatus, TailscalePolicyFileNoStatus,
+}
 import product.host_identity { HostIdentity }
 import gunbc.fleet.fleet_enrollment { FleetParticipation, HostEnrollmentIntent }
 import gunbc.fleet.fleet_tailnet { tailnet_host_from }
-import gunbc.tailscale_fleet_auth_key { tailscale_desired_tags_for_participation }
+import gunbc.tailscale_fleet_auth_key { tailscale_desired_tags_for_roles }
+import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 
 // ── The policy as a document ────────────────────────────────────────────────────────────────
 
@@ -261,12 +269,16 @@ fn tailnet_policy_write_request(
 }
 
 // THE WRITE IS ADMITTED ONLY OVER THE DOCUMENTS THAT WERE APPROVED, read again at the instant before it: the
-// emitted policy must still be the approved one, and the live policy must still be the one it replaces.
+// emitted policy must still be the approved one, and the live policy must still be the one it replaces. The
+// admission also carries the ETag of that final read, because the digest check alone leaves a window between the
+// final read and the POST in which another writer's edit would be overwritten; the POST presents the ETag as
+// If-Match (extdeps.tailscale.acl_api tailscale_policy_file_post_headers) so upstream refuses it with 412 if the
+// policy moved in that window. A final read that carried no ETag cannot close the window and refuses.
 type TailnetPolicyWriteAdmission
-  = TailnetPolicyWriteAdmitted
+  = TailnetPolicyWriteAdmitted { if_match: NonEmptyStr }
   | TailnetPolicyWriteRefused { cause: NonEmptyStr }
 
-fn tailnet_policy_write_admission(approved: TailnetPolicyWriteApproval, emitted: String, live_now: String) -> TailnetPolicyWriteAdmission {
+fn tailnet_policy_write_admission(approved: TailnetPolicyWriteApproval, emitted: String, live_now: String, etag: String?) -> TailnetPolicyWriteAdmission {
   match tailnet_policy_plan(emitted: emitted, live: live_now) {
     TailnetPolicyEmittedUnreadable { cause: c } => TailnetPolicyWriteRefused { cause: concat("the emitted policy is unreadable: ", c as String) as NonEmptyStr }
     TailnetPolicyLiveUnreadable { cause: c } => TailnetPolicyWriteRefused { cause: concat("the live policy is unreadable: ", c as String) as NonEmptyStr }
@@ -277,8 +289,46 @@ fn tailnet_policy_write_admission(approved: TailnetPolicyWriteApproval, emitted:
       } else if (l as String) != (approved.live_digest as String) {
         TailnetPolicyWriteRefused { cause: join(["the tailnet policy changed since the plan was approved: it is ", l as String, ", the approval replaces ", approved.live_digest as String], "") as NonEmptyStr }
       } else {
-        TailnetPolicyWriteAdmitted
+        match etag {
+          Present { value: t } =>
+            if t == "" {
+              TailnetPolicyWriteRefused { cause: "the final read's ETag is empty, so the write cannot be made conditional on it" as NonEmptyStr }
+            } else {
+              TailnetPolicyWriteAdmitted { if_match: t as NonEmptyStr }
+            }
+          Absent => TailnetPolicyWriteRefused { cause: "the final read carried no ETag, so the write cannot be made conditional on it (If-Match)" as NonEmptyStr }
+        }
       }
+  }
+}
+
+// WHAT THE CONDITIONAL POST'S ANSWER MEANS. 412 is the subject having changed between the final read and the
+// write: upstream wrote nothing, and the approval -- given over a live policy that no longer exists -- is spent,
+// so the remedy is a new plan and a new approval, never a retry of this one. A 400 is a validation or test error
+// the tailnet refused, also with nothing written. No HTTP status at all (a timeout, a dropped connection) is NOT
+// "nothing written": the request may have landed, so its outcome is unknown and the caller must observe it.
+type TailnetPolicyWriteVerdict
+  = TailnetPolicyWriteAccepted
+  | TailnetPolicyWriteSubjectChanged
+  | TailnetPolicyWriteRejected { cause: NonEmptyStr }
+  | TailnetPolicyWriteOutcomeUnknown { cause: NonEmptyStr }
+
+fn tailnet_policy_write_verdict(answer: TailscalePolicyFileAnswer, body: String) -> TailnetPolicyWriteVerdict {
+  match answer {
+    TailscalePolicyFileOk => TailnetPolicyWriteAccepted
+    TailscalePolicyFilePreconditionFailed => TailnetPolicyWriteSubjectChanged
+    TailscalePolicyFileInvalid => TailnetPolicyWriteRejected { cause: concat("the tailnet refused the policy as invalid (400): ", body) as NonEmptyStr }
+    TailscalePolicyFileOtherStatus { status: st } => TailnetPolicyWriteRejected { cause: join(["the tailnet answered ", to_string(st as Int), ": ", body], "") as NonEmptyStr }
+    TailscalePolicyFileNoStatus => TailnetPolicyWriteOutcomeUnknown { cause: concat("the write got no HTTP status, so whether it landed is unknown: ", body) as NonEmptyStr }
+  }
+}
+
+fn tailnet_policy_write_verdict_line(v: TailnetPolicyWriteVerdict) -> String {
+  match v {
+    TailnetPolicyWriteAccepted => "tailnet-policy-apply=written"
+    TailnetPolicyWriteSubjectChanged => "tailnet-policy-apply=refused the tailnet policy changed between the final read and the write (412 If-Match); nothing was written; re-plan and re-approve"
+    TailnetPolicyWriteRejected { cause: c } => concat("tailnet-policy-apply=refused ", c as String)
+    TailnetPolicyWriteOutcomeUnknown { cause: c } => concat("tailnet-policy-apply=outcome-unknown ", c as String)
   }
 }
 
@@ -336,14 +386,17 @@ fn tailnet_tags_equal_as_sets(a: List<String>, b: List<String>) -> Bool {
   all(a, x => any(b, y => y == x)) && all(b, y => any(a, x => x == y))
 }
 
-fn tailnet_desired_tags(participation: List<FleetParticipation>) -> List<String> {
-  map(tailscale_desired_tags_for_participation(participation: participation), t => t as String)
+fn tailnet_desired_tags(subject: TailnetTagSubject) -> List<String> {
+  map(tailscale_desired_tags_for_roles(participation: subject.participation, dashboard_instances: subject.dashboard_instances), t => t as String)
 }
 
-// ONE ENROLLED HOST AND ITS ROLE. The run derives these from the enrolment roster; a witness supplies them.
+// ONE ENROLLED HOST AND ITS ROLES: the participation it is enrolled for and the ids of the dashboard instances that
+// run on it. The run derives these from the enrolment roster and the dashboard instance roster; a witness supplies
+// them.
 type TailnetTagSubject {
   host: HostIdentity
   participation: List<FleetParticipation>
+  dashboard_instances: List<NonEmptyStr>
 }
 
 type TailnetHostTagsPlan
@@ -353,14 +406,18 @@ type TailnetHostTagsPlan
   | TailnetHostNoDevice { host: HostIdentity, name: NonEmptyStr }
   | TailnetHostAmbiguousDevice { host: HostIdentity, name: NonEmptyStr, node_ids: List<String> }
 
-// THE SUBJECTS, ONE PER HOST OF THE POPULATION, each carrying the union of its enrolments' participation. The
-// population is the caller's (the run passes gunbc.tailscale_join_converge::tailscale_join_population, the one
-// authority for which hosts owe tailnet membership); an enrolment roster may name a host twice, and a host's
-// role is every participation it is enrolled for.
-fn tailnet_tag_subjects(hosts: List<HostIdentity>, intents: List<HostEnrollmentIntent>) -> List<TailnetTagSubject> {
+// THE SUBJECTS, ONE PER HOST OF THE POPULATION, each carrying the union of its enrolments' participation and every
+// dashboard instance whose host is it. The population is the caller's (the run passes
+// gunbc.tailscale_join_converge::tailscale_join_population, the one authority for which hosts owe tailnet
+// membership); an enrolment roster may name a host twice, and a host's role is every participation it is enrolled
+// for. The dashboard roster is the caller's too (the run passes
+// gunbc.roadmap.roadmap_dashboard_instance::public_builtin_dashboard_instances); an instance on a host outside the
+// population (an operator workstation) plans nothing, because only the population is planned.
+fn tailnet_tag_subjects(hosts: List<HostIdentity>, intents: List<HostEnrollmentIntent>, dashboards: List<HostDashboardInstance>) -> List<TailnetTagSubject> {
   map(hosts, h => TailnetTagSubject {
     host: h,
     participation: flat_map(filter(intents, e => e.host == h), e => e.participation),
+    dashboard_instances: map(filter(dashboards, i => (i.host_identity as String) == (h as String)), i => i.instance_id),
   })
 }
 
@@ -373,7 +430,7 @@ fn tailnet_host_tags_plan(subject: TailnetTagSubject, devices: List<TailscaleApi
         TailnetDeviceAmbiguous { name: n, node_ids: ids } => TailnetHostAmbiguousDevice { host: subject.host, name: n, node_ids: ids }
         TailnetDeviceFound { device: d } => {
           let current = tailnet_device_tags_of(tags: d.tags)
-          let desired = tailnet_desired_tags(participation: subject.participation)
+          let desired = tailnet_desired_tags(subject: subject)
           if tailnet_tags_equal_as_sets(a: current, b: desired) {
             TailnetHostTagsInSync { host: subject.host, name: name, node_id: d.node_id, tags: current }
           } else {

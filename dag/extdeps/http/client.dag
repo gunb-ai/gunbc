@@ -171,6 +171,12 @@ fn http_client_probe_status_arguments(url: NonEmptyStr, attempts: Nat, delay: Se
 // error status's body, which is where a hosted API's typed refusal lives. The response headers are dumped
 // to a caller-owned file (curl -D) because a refusal's retry hints (Retry-After, X-RateLimit-*) are headers
 // and --fail-with-body returns only the body.
+// GetBoundedWithHeaderFile IS THE GET TWIN OF PostJsonFromFileWithHeaderFile: request headers from a caller-owned
+// file (curl -H @file, so a bearer is never an argv word -- gunbc.credential_argv_exposure -- and a conditional
+// header such as If-Match rides beside it), and the response headers dumped to a caller-owned file (curl -D),
+// because a validator the next request must echo (an ETag, RFC 9110 section 8.8.3) is a RESPONSE HEADER and the
+// body alone does not carry it. --fail-with-body keeps an error status's body; the status itself is the dump's
+// last status line (extdeps.http.header_dump), so a caller reads 412 or 404 from the dump, not from stderr.
 // PostJsonFromFileWithHeaderFilePinned AND GetBoundedWithHeaderFilePinned ARE THE SAME TWO REQUESTS TO AN
 // ENDPOINT WHOSE CERTIFICATE IS PINNED. Trust is the one certificate in ca_file (--cacert) AND the public key in
 // pinned_pubkey_file (--pinnedpubkey, which curl checks in addition to the chain, so a certificate some other
@@ -572,6 +578,31 @@ service http.Client {
     }
     mock_response {
       0 => { body: "", success: false, exit_code: 7 } "hermetic: no live front; the observation refuses rather than fabricate a model list"
+    }
+  }
+
+  operation GetBoundedWithHeaderFile {
+    requires Network
+    input { url: NonEmptyStr, header_file: NonEmptyStr, response_headers_file: NonEmptyStr, max_seconds: NonEmptyStr }
+    output { body: String from "stdout", success: Bool from "exit_success", exit_code: Int from "exit_code" }
+    readonly
+    transport shell {
+      argv: [
+        "curl",
+        "--fail-with-body",
+        "-sS",
+        "--max-time", "{max_seconds}",
+        "-D", "{response_headers_file}",
+        "-H", "@{header_file}",
+        "{url}",
+      ]
+    }
+    exit {
+      0 => Unit
+      nonzero => Unit
+    }
+    mock_response {
+      0 => { body: "", success: false, exit_code: 7 } "hermetic: no live endpoint; a transport that never connects, so the caller answers unreachable rather than fabricating a body"
     }
   }
 

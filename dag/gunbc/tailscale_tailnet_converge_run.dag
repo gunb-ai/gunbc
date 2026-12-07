@@ -11,8 +11,12 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.http.client
 import extdeps.transports.rest { RestAnswered, RestRefused, rest_refusal_text }
 import extdeps.github.actions_environment { github_run_id_variable_name, github_sha_variable_name, github_runner_temp_variable_name }
-import extdeps.tailscale.acl_api
-import extdeps.tailscale.acl_api { tailscale_api_default_tailnet, tailscale_policy_file_url, tailscale_api_authorization_header_line }
+import extdeps.http.header_dump { HttpHeaderDump, HeaderDumpRead, HeaderDumpUnread, http_header_dump_status, http_header_dump_field }
+import extdeps.tailscale.acl_api {
+  tailscale_api_default_tailnet, tailscale_policy_file_url, tailscale_policy_file_get_headers, tailscale_policy_file_post_headers,
+  tailscale_policy_file_answer, TailscalePolicyFileOk, TailscalePolicyFileInvalid, TailscalePolicyFilePreconditionFailed,
+  TailscalePolicyFileOtherStatus, TailscalePolicyFileNoStatus,
+}
 import extdeps.tailscale.device_api
 import extdeps.tailscale.device_api { TailscaleApiDevice }
 import extdeps.tailscale.oauth {
@@ -39,6 +43,7 @@ import gunbc.auth.approval_gate {
 }
 import gunbc.auth.approval_request_client { stored_request_from_authorization }
 import gunbc.fleet.fleet_enrollment { fleet_enrollments }
+import gunbc.roadmap.roadmap_dashboard_instance { public_builtin_dashboard_instances }
 import gunbc.tailscale_join_converge { tailscale_join_population }
 import gunbc.tailscale_operator_acl { expected_tailscale_acl_json }
 import gunbc.tailscale_tailnet_admin_credential {
@@ -50,6 +55,8 @@ import gunbc.tailscale_tailnet_converge {
   tailnet_policy_plan, tailnet_policy_plan_lines,
   TailnetPolicyWriteApproval, tailnet_policy_write_request,
   tailnet_policy_write_admission, TailnetPolicyWriteAdmitted, TailnetPolicyWriteRefused,
+  tailnet_policy_write_verdict, tailnet_policy_write_verdict_line, TailnetPolicyWriteVerdict,
+  TailnetPolicyWriteAccepted, TailnetPolicyWriteSubjectChanged, TailnetPolicyWriteRejected, TailnetPolicyWriteOutcomeUnknown,
   tailnet_policy_readback, TailnetPolicyReadBackMatches, TailnetPolicyReadBackMismatch, TailnetPolicyReadBackUnreadable,
   TailnetTagSubject, tailnet_tag_subjects, TailnetHostTagsPlan, tailnet_device_tags_plan, tailnet_host_tags_plan_refused, tailnet_host_tags_plan_line,
   TailnetTagChange, tailnet_tag_changes, tailnet_tag_change_text, TailnetDeviceTagsWriteApproval, tailnet_device_tags_write_request,
@@ -72,7 +79,9 @@ import gunbc.tailscale_tailnet_converge {
 // THE CREDENTIAL. The run's own GCP identity (gunbc.auth.access_token_source) reads the pinned OAuth client
 // secret (gunbc.tailscale_tailnet_admin_credential), and the run mints a one-hour Tailscale API token from it
 // (extdeps.tailscale.oauth). The client id is recorded, not secret; while it is Absent every mode refuses
-// before any secret is read.
+// before the OAuth client secret is read. That is the run's guard, not the step's: an apply step's Actions
+// prelude (gunbc.auth.approval_ci_step gunbc_ci_submission_key_invoke) fetches the approval-submission MAC key from Secret Manager before
+// this run starts, whatever the client's standing.
 //
 // WHERE IT RUNS. A plan runs on any executor that can reach the API. An apply files its request through
 // gunbc.auth.approval_gate, whose filing admits only the approval origin's own host and refuses anywhere else
@@ -196,14 +205,76 @@ fn tailnet_admin_api_token_minted(client_id: NonEmptyStr, client_secret: Secret)
 
 // ── Reads ───────────────────────────────────────────────────────────────────────────────────
 
+// THE POLICY FILE'S TWO REQUESTS go through the extdeps.http.client curl handler (extdeps.tailscale.acl_api says
+// why not `transport rest`): the request headers -- the bearer, and for the write If-Match -- are staged in an
+// owner-only file under the runner's temp directory, the response headers are dumped beside it, and the status and
+// ETag are read from that dump (extdeps.http.header_dump). Every staged file is removed; a request file that could
+// not be removed is a fault the caller reports, because it holds the token.
+data tailnet_policy_header_file_name: String = "tailnet-policy-request.header"
+data tailnet_policy_response_headers_file_name: String = "tailnet-policy-response.headers"
+data tailnet_policy_body_file_name: String = "tailnet-policy.json"
+data tailnet_policy_request_timeout: Second = second(count: 60)
+
+// A staged file that is already gone is removed; any other refusal to remove it is a fault, named.
+fn tailnet_staged_file_removed(path: String) -> String {
+  let removed = Filesystem.Delete(path: path)
+  if removed.success || (removed.error_kind == "not_found") { "" } else { join([path, ": ", removed.error], "") }
+}
+
+fn tailnet_staged_files_removed(paths: List<String>) -> String {
+  let faults = filter(map(paths, p => tailnet_staged_file_removed(path: p)), f => f != "")
+  if count(faults) == 0 { "" } else { concat("staged files could not be removed: ", join(faults, "; ")) }
+}
+
+fn tailnet_response_header_dump(path: String) -> HttpHeaderDump {
+  let read = Filesystem.Read(path: path)
+  if read.success { HeaderDumpRead { text: read.content } } else { HeaderDumpUnread { cause: read.error } }
+}
+
+fn tailnet_status_text(dump: HttpHeaderDump) -> String {
+  match http_header_dump_status(dump: dump) {
+    Present { value: st } => to_string(st as Int)
+    Absent => "no status"
+  }
+}
+
+fn tailnet_policy_read_refused(dump: HttpHeaderDump, exit_code: Int, body: String) -> TailnetPolicyRead {
+  TailnetPolicyReadRefused { cause: join(["GET the tailnet policy answered ", tailnet_status_text(dump: dump), " (curl exit ", to_string(exit_code), "): ", body], "") }
+}
+
+// THE READ. Its answer carries the ETag the tailnet returned with it, which the write presents as If-Match.
 type TailnetPolicyRead
-  = TailnetPolicyReadAnswered { policy: String }
+  = TailnetPolicyReadAnswered { policy: String, etag: String? }
   | TailnetPolicyReadRefused { cause: String }
 
 fn tailnet_policy_read(token: Secret) -> TailnetPolicyRead uses net: std.resources.Network {
-  match tailscale.AclAdmin.GetPolicyFile(api_key: token, tailnet: tailscale_api_default_tailnet) {
-    RestRefused { refusal: r } => TailnetPolicyReadRefused { cause: concat("GET the tailnet policy refused: ", rest_refusal_text(o: r)) }
-    RestAnswered { answer: got } => TailnetPolicyReadAnswered { policy: got.policy }
+  let tmp = actions_variable_trimmed(name: github_runner_temp_variable_name as NonEmptyStr)
+  if tmp == "" {
+    return TailnetPolicyReadRefused { cause: "RUNNER_TEMP is unset; the policy read cannot be staged" }
+  }
+  let header_path = join([tmp, "/", tailnet_policy_header_file_name], "")
+  let response_headers_path = join([tmp, "/", tailnet_policy_response_headers_file_name], "")
+  let header_written = Filesystem.WriteOwnerOnly(path: header_path, content: tailscale_policy_file_get_headers(token: token))
+  if !header_written.success {
+    return TailnetPolicyReadRefused { cause: join(["the request headers could not be staged: ", header_written.error, " ", tailnet_staged_files_removed(paths: [header_path])], "") }
+  }
+  let got = http.Client.GetBoundedWithHeaderFile(
+    url: tailscale_policy_file_url(tailnet: tailscale_api_default_tailnet),
+    header_file: header_path as NonEmptyStr,
+    response_headers_file: response_headers_path as NonEmptyStr,
+    max_seconds: to_string(second_count(s: tailnet_policy_request_timeout)) as NonEmptyStr,
+  )
+  let dump = tailnet_response_header_dump(path: response_headers_path)
+  let cleanup_fault = tailnet_staged_files_removed(paths: [header_path, response_headers_path])
+  if cleanup_fault != "" {
+    return TailnetPolicyReadRefused { cause: cleanup_fault }
+  }
+  match tailscale_policy_file_answer(status: http_header_dump_status(dump: dump)) {
+    TailscalePolicyFileOk => TailnetPolicyReadAnswered { policy: got.body, etag: http_header_dump_field(dump: dump, name: "etag") }
+    TailscalePolicyFileInvalid => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code, body: got.body)
+    TailscalePolicyFilePreconditionFailed => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code, body: got.body)
+    TailscalePolicyFileOtherStatus { status: _ } => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code, body: got.body)
+    TailscalePolicyFileNoStatus => tailnet_policy_read_refused(dump: dump, exit_code: got.exit_code, body: got.body)
   }
 }
 
@@ -234,62 +305,41 @@ fn tailnet_device_tags_read(token: Secret, node_id: NonEmptyStr) -> TailnetDevic
   }
 }
 
-// THE POLICY WRITE, posted from files (extdeps.tailscale.acl_api says why the document cannot ride
-// `transport rest`): the document and the bearer header line are staged owner-only under the runner's temp
-// directory, curl posts the one with the other, and the staged files are removed. A POST that was answered is
-// reported as answered even when the cleanup then failed -- the write happened, so the caller still reads it back
-// -- and the cleanup fault travels beside it so the run fails loudly: the header file holds the token.
+// THE WRITE, conditional on the final read's ETag. A POST that was answered is reported with its verdict even when
+// the cleanup then failed -- the answer decides whether anything was written -- and the cleanup fault travels
+// beside it so the run fails loudly.
 type TailnetPolicyPost
-  = TailnetPolicyPosted { cleanup_fault: String }
+  = TailnetPolicyPostAnswered { verdict: TailnetPolicyWriteVerdict, cleanup_fault: String }
   | TailnetPolicyPostRefused { cause: String }
 
-data tailnet_policy_post_body_file_name: String = "tailnet-policy.json"
-data tailnet_policy_post_header_file_name: String = "tailnet-policy-auth.header"
-data tailnet_policy_post_response_headers_file_name: String = "tailnet-policy-response.headers"
-data tailnet_policy_post_timeout: Second = second(count: 60)
-
-// A staged file that is already gone is removed; any other refusal to remove it is a fault, named.
-fn tailnet_staged_file_removed(path: String) -> String {
-  let removed = Filesystem.Delete(path: path)
-  if removed.success || (removed.error_kind == "not_found") { "" } else { join([path, ": ", removed.error], "") }
-}
-
-fn tailnet_policy_post(token: Secret, policy: String) -> TailnetPolicyPost uses net: std.resources.Network {
+fn tailnet_policy_post(token: Secret, policy: String, if_match: NonEmptyStr) -> TailnetPolicyPost uses net: std.resources.Network {
   let tmp = actions_variable_trimmed(name: github_runner_temp_variable_name as NonEmptyStr)
   if tmp == "" {
     return TailnetPolicyPostRefused { cause: "RUNNER_TEMP is unset; the policy write cannot be staged" }
   }
-  let body_path = join([tmp, "/", tailnet_policy_post_body_file_name], "")
-  let header_path = join([tmp, "/", tailnet_policy_post_header_file_name], "")
-  let response_headers_path = join([tmp, "/", tailnet_policy_post_response_headers_file_name], "")
+  let body_path = join([tmp, "/", tailnet_policy_body_file_name], "")
+  let header_path = join([tmp, "/", tailnet_policy_header_file_name], "")
+  let response_headers_path = join([tmp, "/", tailnet_policy_response_headers_file_name], "")
   let body_written = Filesystem.WriteOwnerOnly(path: body_path, content: policy)
   if !body_written.success {
-    return TailnetPolicyPostRefused { cause: join(["the policy document could not be staged: ", body_written.error, " ", tailnet_staged_file_removed(path: body_path)], "") }
+    return TailnetPolicyPostRefused { cause: join(["the policy document could not be staged: ", body_written.error, " ", tailnet_staged_files_removed(paths: [body_path])], "") }
   }
-  let header_written = Filesystem.WriteOwnerOnly(path: header_path, content: tailscale_api_authorization_header_line(token: token))
+  let header_written = Filesystem.WriteOwnerOnly(path: header_path, content: tailscale_policy_file_post_headers(token: token, etag: if_match))
   if !header_written.success {
-    return TailnetPolicyPostRefused { cause: join([
-      "the bearer header could not be staged: ", header_written.error, " ",
-      tailnet_staged_file_removed(path: header_path), " ", tailnet_staged_file_removed(path: body_path),
-    ], "") }
+    return TailnetPolicyPostRefused { cause: join(["the request headers could not be staged: ", header_written.error, " ", tailnet_staged_files_removed(paths: [header_path, body_path])], "") }
   }
   let posted = http.Client.PostJsonFromFileWithHeaderFile(
     url: tailscale_policy_file_url(tailnet: tailscale_api_default_tailnet),
     request_body_file: body_path as NonEmptyStr,
     header_file: header_path as NonEmptyStr,
     response_headers_file: response_headers_path as NonEmptyStr,
-    max_seconds: to_string(second_count(s: tailnet_policy_post_timeout)) as NonEmptyStr,
+    max_seconds: to_string(second_count(s: tailnet_policy_request_timeout)) as NonEmptyStr,
   )
-  let faults = filter([
-    tailnet_staged_file_removed(path: header_path),
-    tailnet_staged_file_removed(path: body_path),
-    tailnet_staged_file_removed(path: response_headers_path),
-  ], f => f != "")
-  let cleanup_fault = if count(faults) == 0 { "" } else { concat("staged files could not be removed: ", join(faults, "; ")) }
-  if posted.success {
-    TailnetPolicyPosted { cleanup_fault: cleanup_fault }
-  } else {
-    TailnetPolicyPostRefused { cause: join(["the tailnet refused the policy (a 400 is a validation or test error): ", posted.body, if cleanup_fault == "" { "" } else { concat("; ", cleanup_fault) }], "") }
+  let dump = tailnet_response_header_dump(path: response_headers_path)
+  let cleanup_fault = tailnet_staged_files_removed(paths: [header_path, body_path, response_headers_path])
+  TailnetPolicyPostAnswered {
+    verdict: tailnet_policy_write_verdict(answer: tailscale_policy_file_answer(status: http_header_dump_status(dump: dump)), body: posted.body),
+    cleanup_fault: cleanup_fault,
   }
 }
 
@@ -379,7 +429,7 @@ fn tailnet_policy_plan_wet() -> ProcessExit uses net: std.resources.Network {
     TailnetAdminApiTokenReady { token: token } =>
       match tailnet_policy_read(token: token) {
         TailnetPolicyReadRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-policy=refused ", c)], succeeded: false)
-        TailnetPolicyReadAnswered { policy: live } => {
+        TailnetPolicyReadAnswered { policy: live, etag: _ } => {
           let plan = tailnet_policy_plan(emitted: expected_tailscale_acl_json(), live: live)
           tailnet_receipt(path: path, lines: tailnet_policy_plan_lines(plan: plan), succeeded: tailnet_policy_plan_succeeded(plan: plan))
         }
@@ -420,7 +470,7 @@ fn tailnet_policy_apply_wet() -> ProcessExit uses net: std.resources.Network {
             TailnetAdminApiTokenReady { token: token } =>
               match tailnet_policy_read(token: token) {
                 TailnetPolicyReadRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-policy-apply=refused ", c)], succeeded: false)
-                TailnetPolicyReadAnswered { policy: live } =>
+                TailnetPolicyReadAnswered { policy: live, etag: _ } =>
                   tailnet_policy_apply_over(token: token, run_id: run_id, revision: revision, emitted: expected_tailscale_acl_json(), live: live)
               }
           }
@@ -479,31 +529,48 @@ fn tailnet_policy_write_under(token: Secret, approved: TailnetPolicyWriteApprova
 {
   match tailnet_policy_read(token: token) {
     TailnetPolicyReadRefused { cause: c } => tailnet_effect_refused(line: concat("tailnet-policy-apply=refused not written: ", c))
-    TailnetPolicyReadAnswered { policy: live_now } =>
-      match tailnet_policy_write_admission(approved: approved, emitted: emitted, live_now: live_now) {
+    TailnetPolicyReadAnswered { policy: live_now, etag: etag } =>
+      match tailnet_policy_write_admission(approved: approved, emitted: emitted, live_now: live_now, etag: etag) {
         TailnetPolicyWriteRefused { cause: c } => tailnet_effect_refused(line: concat("tailnet-policy-apply=refused not written: ", c as String))
-        TailnetPolicyWriteAdmitted =>
-          match tailnet_policy_post(token: token, policy: emitted) {
-            TailnetPolicyPostRefused { cause: c } => tailnet_effect_refused(line: concat("tailnet-policy-apply=refused POST the tailnet policy: ", c))
-            TailnetPolicyPosted { cleanup_fault: fault } =>
-              match tailnet_policy_read(token: token) {
-                TailnetPolicyReadRefused { cause: c } =>
-                  tailnet_effect_refused(line: join(["tailnet-policy-apply=written-unverified the readback GET refused: ", c, " ", fault], ""))
-                TailnetPolicyReadAnswered { policy: read_back } =>
-                  match tailnet_policy_readback(emitted: emitted, read_back: read_back) {
-                    TailnetPolicyReadBackMatches { digest: d } =>
-                      if fault == "" {
-                        TailnetEffectLine { line: join(["tailnet-policy-apply=written readback=matches digest=", d as String], ""), succeeded: true }
-                      } else {
-                        tailnet_effect_refused(line: join(["tailnet-policy-apply=written readback=matches digest=", d as String, " but ", fault], ""))
-                      }
-                    TailnetPolicyReadBackMismatch { changes: cs } =>
-                      tailnet_effect_refused(line: join(["tailnet-policy-apply=written readback=MISMATCH members=", to_string(count(cs))], ""))
-                    TailnetPolicyReadBackUnreadable { cause: c } =>
-                      tailnet_effect_refused(line: concat("tailnet-policy-apply=written readback=unreadable: ", c as String))
-                  }
+        TailnetPolicyWriteAdmitted { if_match: tag } =>
+          match tailnet_policy_post(token: token, policy: emitted, if_match: tag) {
+            TailnetPolicyPostRefused { cause: c } => tailnet_effect_refused(line: concat("tailnet-policy-apply=refused not written: ", c))
+            TailnetPolicyPostAnswered { verdict: v, cleanup_fault: fault } =>
+              match v {
+                TailnetPolicyWriteAccepted => tailnet_policy_read_back_after(token: token, emitted: emitted, fault: fault, written: true)
+                TailnetPolicyWriteOutcomeUnknown { cause: _ } => {
+                  let after = tailnet_policy_read_back_after(token: token, emitted: emitted, fault: fault, written: false)
+                  tailnet_effect_refused(line: join([tailnet_policy_write_verdict_line(v: v), "; ", after.line], ""))
+                }
+                TailnetPolicyWriteSubjectChanged => tailnet_effect_refused(line: join([tailnet_policy_write_verdict_line(v: v), " ", fault], ""))
+                TailnetPolicyWriteRejected { cause: _ } => tailnet_effect_refused(line: join([tailnet_policy_write_verdict_line(v: v), " ", fault], ""))
               }
           }
+      }
+  }
+}
+
+// THE READBACK IS AN INDEPENDENT GET, compared to the emitted policy, never the write's own answer. After a write
+// whose outcome is unknown it is the observation of what the tailnet now holds; the caller fails the run either way.
+fn tailnet_policy_read_back_after(token: Secret, emitted: String, fault: String, written: Bool) -> TailnetEffectLine
+  uses net: std.resources.Network
+{
+  let prefix = if written { "tailnet-policy-apply=written" } else { "tailnet-policy-apply=outcome-unknown" }
+  match tailnet_policy_read(token: token) {
+    TailnetPolicyReadRefused { cause: c } =>
+      tailnet_effect_refused(line: join([prefix, " readback=unread: ", c, " ", fault], ""))
+    TailnetPolicyReadAnswered { policy: read_back, etag: _ } =>
+      match tailnet_policy_readback(emitted: emitted, read_back: read_back) {
+        TailnetPolicyReadBackMatches { digest: d } =>
+          if (fault == "") && written {
+            TailnetEffectLine { line: join([prefix, " readback=matches digest=", d as String], ""), succeeded: true }
+          } else {
+            tailnet_effect_refused(line: join([prefix, " readback=matches digest=", d as String, " ", fault], ""))
+          }
+        TailnetPolicyReadBackMismatch { changes: cs } =>
+          tailnet_effect_refused(line: join([prefix, " readback=MISMATCH members=", to_string(count(cs)), " ", fault], ""))
+        TailnetPolicyReadBackUnreadable { cause: c } =>
+          tailnet_effect_refused(line: join([prefix, " readback=unreadable: ", c as String, " ", fault], ""))
       }
   }
 }
@@ -511,7 +578,7 @@ fn tailnet_policy_write_under(token: Secret, approved: TailnetPolicyWriteApprova
 // ── The device-tags modes ───────────────────────────────────────────────────────────────────
 
 fn tailnet_tag_subjects_now() -> List<TailnetTagSubject> {
-  tailnet_tag_subjects(hosts: tailscale_join_population(), intents: fleet_enrollments)
+  tailnet_tag_subjects(hosts: tailscale_join_population(), intents: fleet_enrollments, dashboards: public_builtin_dashboard_instances())
 }
 
 fn tailnet_device_tags_plan_lines(plans: List<TailnetHostTagsPlan>) -> List<String> {
