@@ -22647,6 +22647,7 @@ fn nullary_outcome_parent() -> String { "Outcome" }
 fn nullary_accepted_arm() -> String { "Accepted" }
 fn nullary_value_field() -> String { "value" }
 fn nullary_diagnostics_field() -> String { "diagnostics" }
+fn nullary_diagnostics_none_arm() -> String { "None" }
 fn nullary_synthesized_fn_name(t_name: String) -> String {
   concat("coproduct_nullary_inhabitants_", t_name)
 }
@@ -22900,25 +22901,31 @@ fn nullary_concretize(n: Node, from: String, to: String, m: String) -> Node {
 }
 
 // THE BODY, written the way an author writes it:
-//   Outcome.Accepted { value: [<arm>, <arm>, ...], diagnostics: [] }
-// The list elements are the BARE-NAME nodes the parser produces for a nullary arm (`Absent`, `Empty` --
-// the corpus's one spelling for a unit variant), so the interpreter and every emitter consume them
-// through the same path any hand-written nullary arm takes; which arms appear, and in what order, is
-// decided above from T's resolved declaration. `parent_enum` is stamped, not left to be guessed, because
-// the list's element type is the ONLY thing that could have supplied it and it is a fact this pass holds.
+//   Outcome.Accepted { value: [<arm>, <arm>, ...], diagnostics: None }
+// `Outcome.Accepted`'s `diagnostics` is `v2.std.diagnostic.Diagnostics = None | Some {...}`, so the empty
+// diagnostics is the `Diagnostics.None` unit arm -- the same spelling `src/v2/std/
+// bounded_lattice_complement.dag` and its siblings use by hand. It is NOT an empty list: the deleted host
+// handler stuffed a list value into that field and nothing noticed only because every consumer matched it
+// with `_`.
+//
+// Every arm here -- `Accepted`, `None`, and each of T's arms -- is the BARE-NAME node the parser produces
+// for a unit variant (`Absent`, `Empty`: the corpus's one spelling for a nullary arm), with
+// `binding_kind: none` so the CHECKER stamps the variant binding from the field's or element's declared
+// type, exactly as it does for hand-written source. The interpreter and every emitter then consume them
+// through the path any hand-written nullary arm takes; what this pass decides is WHICH arms and in what
+// order, read from T's resolved declaration above.
 fn nullary_inhabitants_body(arms: List<String>, module_name: String) -> Node {
   let sp = equality_synthetic_span(module_name: module_name, name: nullary_accepted_arm())
   let values = make_expr_node(
     occurrence_identity: OccurrenceSynthetic, expr_data: ExprListLit,
     children: arms |> map(a => nullary_arm_node(arm_name: a, module_name: module_name)),
     inferred: none, span: sp)
-  let diagnostics = make_expr_node(
-    occurrence_identity: OccurrenceSynthetic, expr_data: ExprListLit, children: [], inferred: none, span: sp)
   let value_field = make_field_init_node(
     occurrence_identity: OccurrenceSynthetic, name: nullary_value_field(), value: values, span: sp,
     name_span: equality_synthetic_span(module_name: module_name, name: nullary_value_field()))
   let diagnostics_field = make_field_init_node(
-    occurrence_identity: OccurrenceSynthetic, name: nullary_diagnostics_field(), value: diagnostics, span: sp,
+    occurrence_identity: OccurrenceSynthetic, name: nullary_diagnostics_field(),
+    value: nullary_bare_variant_node(arm_name: nullary_diagnostics_none_arm(), module_name: module_name), span: sp,
     name_span: equality_synthetic_span(module_name: module_name, name: nullary_diagnostics_field()))
   make_named_expr_node(
     occurrence_identity: OccurrenceSynthetic, name: nullary_accepted_arm(),
@@ -22927,11 +22934,16 @@ fn nullary_inhabitants_body(arms: List<String>, module_name: String) -> Node {
     name_span: equality_synthetic_span(module_name: module_name, name: nullary_accepted_arm()))
 }
 
-fn nullary_arm_node(arm_name: String, module_name: String) -> Node {
+// A bare-name reference to a unit variant: the node the parser builds for `Absent`, `Empty`, `None`.
+fn nullary_bare_variant_node(arm_name: String, module_name: String) -> Node {
   let sp = equality_synthetic_span(module_name: module_name, name: arm_name)
   make_named_expr_node(
     occurrence_identity: OccurrenceSynthetic, name: arm_name, expr_data: ExprVar { binding_kind: none },
     children: [], inferred: none, span: sp, name_span: sp)
+}
+
+fn nullary_arm_node(arm_name: String, module_name: String) -> Node {
+  nullary_bare_variant_node(arm_name: arm_name, module_name: module_name)
 }
 
 // THE REDIRECT. An ordinary positional call to the synthesized item in the CALLING module, keyed by
