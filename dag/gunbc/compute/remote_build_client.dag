@@ -56,7 +56,7 @@ import gunbc.compute.remote_build_wire {
   remote_build_payload_stage_pool, remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_entry_admitted,
   remote_build_probe_text, remote_build_split_answer, remote_build_probe_accepts_raw_payload, remote_build_raw_payload_byte_limit, remote_build_raw_payload_words }
 import gunbc.compute.remote_build {
-  RemoteBuildOperation, RemoteCompileEntry, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
+  RemoteBuildOperation, RemoteCompileEntry, RemoteRunClaims, RemoteBuildRequest, RemoteBuildWork, RemoteBuildSourceRef,
   remote_build_source_ref, remote_build_source_ref_name, remote_build_request_work, remote_build_request_words,
   RemoteBuildCandidate, remote_build_candidates, remote_build_admitted_public_keys,
   RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
@@ -1171,6 +1171,10 @@ fn remote_build_attempt_json(a: RemoteBuildAttempt) -> JsonValue {
 fn remote_build_operation_json(op: RemoteBuildOperation) -> JsonValue {
   match op {
     RemoteCompileEntry { entry } => json_object(members: [json_kv(key: "compile", value: json_string(s: entry as String))])
+    RemoteRunClaims { modules } => json_object(members: [json_kv(key: "claims", value: json_array(elements: modules |> map(m => json_object(members: [
+      json_kv(key: "entry", value: json_string(s: m.entry as String)),
+      json_kv(key: "functions", value: json_array(elements: m.functions |> map(name => json_string(s: name as String)))),
+    ]))))])
   }
 }
 

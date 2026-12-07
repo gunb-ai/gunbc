@@ -1894,31 +1894,13 @@ fn detach_owned_children(value: &mut Value, pending: &mut Vec<Value>, detach_car
     }
 }
 
-// A PLANNED `==` IS ONE CALL of the declared function the checker named for it (the ExprBinOp's
-// `derived`): the operand type's synthesized derived equality, or the routed function itself
-// (v1.compiler.infer equality_derived_target). Every per-member decision lives in that declaration's
-// ordinary body, which this interpreter runs like any other function.
-fn derived_equality_call(
-    ctx: &InterpContext,
-    function: &crate::std_decl_ref::DeclarationRef,
-    a: &Value,
-    b: &Value,
-) -> InterpResult<bool> {
-    let qualified = format!("{}.{}", function.module_path, function.decl_name);
-    let fn_node = ctx
-        .lookup_fn(&qualified)
-        .cloned()
-        .ok_or_else(|| InterpError::TypeError {
-            msg: format!("derived equality '{qualified}' is not declared in this frame"),
-        })?;
-    let env = Env::empty();
-    match call_function(ctx, &fn_node, &[(None, a.clone()), (None, b.clone())], &env)? {
-        Value::Bool(v) => Ok(v),
-        other => Err(InterpError::TypeError {
-            msg: format!("derived equality '{qualified}' returned a non-Bool ({other:?})"),
-        }),
-    }
-}
+// A PLANNED `==`/`!=` is an ORDINARY call of the synthesized derived-equality declaration
+// (checker redirect, ruling 2026-12-03 back-door deletion): the checker keys the call to
+// `equality_derived_<T>` in `call_semantics`, `eval_call` resolves it via the qualified
+// recorded target, and this interpreter runs it like any other function. The former
+// `derived_equality_call` helper (a name-keyed lookup + call driven by the ExprBinOp's
+// `derived` field) is DELETED: with the redirect no ExprBinOp ever carries a derived target,
+// and a name-keyed call in the interpreter is exactly the keyed back door this work removes.
 
 impl PartialEq for Value {
     fn eq(&self, other: &Self) -> bool {
@@ -7154,15 +7136,10 @@ impl DemandShareReach<'_> {
                 }
                 _ => {}
             },
-            ExprData::ExprBinOp {
-                derived: Some(derived),
-                ..
-            } => {
-                let identity = format!("{}.{}", derived.module_path, derived.decl_name);
-                if let Some(reason) = self.declaration(&identity) {
-                    return Some(reason);
-                }
-            }
+            // A derived-equality comparison is no longer an ExprBinOp carrying a derived
+            // declaration: the checker redirects it to an ordinary ExprCall to
+            // `equality_derived_<T>`, which the call arm above already walks via its recorded
+            // target. A plain ExprBinOp adds no purity reason (the `_ => {}` below).
             _ => {}
         }
         let nested = node
@@ -10289,7 +10266,7 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
         // `match a { False => False  True => b }`, so the right operand is demanded only under one
         // left value, and the interpreter was the arm disagreeing with the corpus's own logic
         // authority.
-        ExprData::ExprBinOp { op, derived, .. } => {
+        ExprData::ExprBinOp { op, .. } => {
             let left = eval_expr(&binop_left(node.clone()), env, ctx)?;
             match &*crate::std_operator_realization::operand_demand(op.clone()) {
                 crate::std_operator_realization::OperandDemand::DemandsRightOnlyWhenLeftIs {
@@ -10305,15 +10282,13 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
                         None => eval_expr(&binop_right(node.clone()), env, ctx),
                     }
                 }
+                // A derived-equality `Eq`/`Ne` no longer reaches here as a binop: the checker
+                // redirects it to an ordinary positional call to `equality_derived_<T>`
+                // (`SourceDeclarationCall` in `call_semantics`), which `eval_call` runs via the
+                // qualified recorded target. Every node left here is an ordinary operator.
                 _ => {
                     let right = eval_expr(&binop_right(node.clone()), env, ctx)?;
-                    match (op, derived.as_deref()) {
-                        (BinOp::Eq | BinOp::Ne, Some(function)) => {
-                            let equal = derived_equality_call(ctx, function, &left, &right)?;
-                            Ok(Value::Bool(if matches!(op, BinOp::Eq) { equal } else { !equal }))
-                        }
-                        _ => eval_binop(&op, left, right, ctx),
-                    }
+                    eval_binop(&op, left, right, ctx)
                 }
             }
         }
