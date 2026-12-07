@@ -1,0 +1,26 @@
+// Zero-import binding law, class (1): BARE KERNEL SCALARS. (import-cut series, gunbc.plans.names_without_imports)
+// The ruling on the roster witness: String, Int, Bool and Symbol are admitted kernel names and bind
+// with zero imports; every OTHER cross-module reference must be a real home path. This module and its
+// three siblings (v2_rooted, std_rooted_call, std_rooted_value) hold one class each, so a first located
+// stop names ONE class and cannot mask another. First measured run (binary sha256
+// 7458b8c8ac48831b..., tested_tree 70603cd7d7): bare `List` is NOT a kernel name -- all four claims
+// refused here, at bytes 1125..1129 "List" -- which is why List lives in the std_rooted_value module
+// under its real declaring path instead.
+
+module v2.test.claim.compiler.zero_import_kernel_scalars
+
+test fn zik_bare_kernel_scalars_resolve() -> Bool {
+  zik_flag(x: 1) && zik_text(s: "three") == "three" && zik_named(s: ^probe_head)
+}
+
+fn zik_flag(x: Int) -> Bool {
+  x > 0
+}
+
+fn zik_text(s: String) -> String {
+  s
+}
+
+fn zik_named(s: Symbol) -> Bool {
+  zik_flag(x: 1)
+}

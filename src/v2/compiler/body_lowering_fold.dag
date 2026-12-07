@@ -28,6 +28,7 @@ import v2.compiler.fold_lowering {
   StepConsOfCallbackResult,
   StepKeepsMemberUnderCondition,
   callback_step_row,
+  fold_call_lexically_suppressed,
   FoldCallCallbackLowered,
   FoldCallLowered,
   FunctionValueBinder,
@@ -5206,18 +5207,95 @@ fn body_lower_fn_decl_to_census_arrow(shell: Node) -> Outcome<BodyLowering> {
   }
 }
 
+// THE HEAD'S LEXICAL READING IS ESTABLISHED BEFORE THE ROSTER IS CONSULTED. Lowering mints a
+// fold-family Loop from a qualified head (v2.compiler.fold_lowering fold_call_head_declaration_path)
+// because it runs before any scope exists -- and that commit used to fire on the AUTHORED SPINE ALONE,
+// so `fn f(std: Bool, xs: List<Int>) -> List<Int> { std.algebra.map(xs: xs, p: fn(x) { x }) }` stole
+// the binder the author spelled (the P1 the side chat found on the roster PR: the resolve gate could
+// refuse the fabricated Loop but could not restore the ordinary projection). The fix is reading, not
+// refusal: BEFORE this declaration's body lowers, one top-down pass over the body stamps every CALL
+// node whose head is a qualified spine whose FIRST segment is one of this declaration's PARAMETERS.
+// A stamped call answers absent to fold_call_realization_optional (fold_call_lexically_suppressed) and
+// lowers as the ordinary call the author wrote; its head resolves by ordinary scope lookup, and the
+// binder wins (Section 13). The pass stamps only what it can PROVE bound lexically from the parameter
+// list -- everything else stays exactly as before, and v2.compiler.resolve qualified_head_is_projection_reading
+// keeps guarding what the pre-pass cannot see, fail-closed. The stamp is one Authored edge on the call
+// capture, read only by fold_call_lexically_suppressed; consumers read children by label, and an
+// unread label is inert.
+fn body_lower_stamp_lexically_suppressed(node: Node, binders: List<Symbol>) -> Node {
+  let descended = fold(node.children, init: node_rebuild(n: node, children: []), f: fn(acc, e) {
+    node_rebuild(
+      n: acc,
+      children: list_snoc_item(
+        xs: acc.children,
+        item: Edge { label: e.label, target: body_lower_stamp_lexically_suppressed(node: e.target, binders: binders), declaration: e.declaration }
+      )
+    )
+  })
+  match find_named_child(root: descended, name: ^grammar_sequence_left_node_projection) {
+    Rejected { diagnostics: _ } => descended
+    Accepted { value: head, diagnostics: _ } =>
+      if fold_call_lexically_suppressed(fold_call: descended) {
+        descended
+      } else {
+        match body_lower_first_spine_atom_symbol(head: head) {
+          Absent => descended
+          Present { value: sym } =>
+            if body_lower_lexical_binder_contains(binders: binders, sym: sym) {
+              node_rebuild(
+                n: descended,
+                children: list_snoc_item(
+                  xs: descended.children,
+                  item: Edge { label: Authored { name: ^fold_head_lexically_suppressed }, target: head, declaration: NotADeclaration }
+                )
+              )
+            } else {
+              descended
+            }
+        }
+      }
+  }
+}
+
+// The spine's first segment, by the same read the roster takes (qualified_name_from_node). Absent for
+// a bare head -- one segment is the symbol route, never this one -- and for a spine the roster's own
+// reader refuses to parse.
+fn body_lower_first_spine_atom_symbol(head: Node) -> Optional<Symbol> {
+  match qualified_name_from_node(root: head) {
+    Rejected { diagnostics: _ } => optional_absent()
+    Accepted { value: qn, diagnostics: _ } =>
+      if count(qn) >= 2 {
+        match qn {
+          Empty => optional_absent()
+          Cons { head: sym, tail: _ } => optional_present(value: sym)
+        }
+      } else {
+        optional_absent()
+      }
+  }
+}
+
+fn body_lower_lexical_binder_contains(binders: List<Symbol>, sym: Symbol) -> Bool {
+  fold(binders, init: false, f: fn(acc, s) { acc || (s == sym) })
+}
+
 // The signature is read before the body is lowered. A declaration whose signature cannot be read
 // AND whose body refuses therefore now reports retention rather than the body's cause; both refuse,
 // and the signature is the earlier fact.
 fn body_lower_fn_decl_to_arrow_admitted(shell: Node, captured: Node) -> Outcome<BodyLowering> {
-  match body_lower_fn_signature_optional(captured: captured) {
+  let stamp_binder_names = match body_lower_param_binding_symbols_from_fn_captured(captured: captured) {
+    Present { value: ps } => ps
+    Absent => Empty
+  }
+  let read_capture = body_lower_stamp_lexically_suppressed(node: captured, binders: stamp_binder_names)
+  match body_lower_fn_signature_optional(captured: read_capture) {
     Rejected { diagnostics: r } => body_lowering_lowered(o: Rejected { diagnostics: r })
     Accepted { value: Absent, diagnostics: _ } => body_lower_wrapper_retained_shell(shell: shell)
     Accepted { value: Present { value: sig }, diagnostics: _ } =>
       match body_lower_fn_signature_refusal(shell: shell, sig: sig) {
         Present { value: refused } => body_lowering_lowered(o: refused)
         Absent =>
-          match body_lower_body_from_fn_captured(captured: captured) {
+          match body_lower_body_from_fn_captured(captured: read_capture) {
             Rejected { diagnostics: r } => Rejected { diagnostics: r }
             Accepted { value: body_opt, diagnostics: bd0 } =>
               match body_opt {

@@ -5,7 +5,6 @@ import std.types { Bool }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.algebra { collection_first_shape, collection_join_shape, fold_list }
-import v2.compiler.fold_lowering { collection_roster_row_at_path }
 import std.literal_elaboration {
   KernelMintDeclarationAbsent,
   KernelMintDeclarationAmbiguous,
@@ -37,7 +36,7 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // declared at this path carry -- and it also pins that the path IS the row's declaring path, which the
 // old shape-name spelling could not say.
 fn kodi_row_spelling(path: String) -> String {
-  match collection_roster_row_at_path(path: path) {
+  match v2.compiler.fold_lowering.collection_roster_row_at_path(path: path) {
     Present { value: r } => r.template.name
     Absent => ""
   }

@@ -2,13 +2,18 @@ module v2.test.claim.compiler.length_parity_probe
 
 // THE PARITY PROBE, import-free so the seed interpreter can run it alone. `gunbc run --entry
 // src/v2/test/claim/compiler/length_parity_probe.dag --function length_parity_probe` on the seed
-// answers 3: the interpreter realizes std.algebra.length from its builtin-by-spelling free-call
-// arm ('length' | 'count' | 'size', the pre-existing path #17486 records), so a fully qualified
-// call by the size operation's DECLARED path answers from the host, not by evaluating the dag
-// body. The emitted native route answers the same value from the extdeps.languages.rust.emit
-// rt_function_registry row (bridge v1_rt::count); std_algebra's mirror body for the seam is the
-// routed host call, so the emitted target is a host call and not a recursion. Claim coverage
-// lives in collection_roster_named_identity.dag (crni_length_value_answers_the_size_on_both_routes).
+// answers 3: the seed realizes std.algebra.length from its host free-call arm, which the seed still
+// keys on the recorded target's leaf spelling ('length' | 'count' | 'size', the pre-existing path
+// #17486 records -- PR5/6 deletes the spelling disjunct once the corpus is qualified). On the
+// emitted native route answers the same value from the extdeps.languages.rust.emit
+// rt_function_registry row (bridge v1_rt::count), reached by an arm keyed on the recorded target's
+// DECLARATION identity (the length-specific arm in src/v1/05_emit_rust.dag; the identity-keyed row
+// table that generalizes it is the sibling PR's family answer); std_algebra's mirror body for the
+// seam is the routed host call, so the emitted target is a host call and not a recursion. The head's
+// first segment is admitted only as a root-class binding -- a frame-bound `std` keeps the projection
+// reading. Claim coverage
+// lives in collection_roster_named_identity.dag (crni_qualified_length_binds_the_length_declaration,
+// crni_bare_count_reaches_the_length_declaration, crni_roster_is_exactly_the_seven_declaring_paths).
 fn length_parity_probe() -> Int {
   std.algebra.length(xs: [1, 2, 3]) + std.algebra.length(xs: [])
 }
