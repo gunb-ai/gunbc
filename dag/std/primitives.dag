@@ -81,19 +81,20 @@ data starts_with_contract: PrimitiveContract = {
 }
 
 // The declared home's separator join (std.host_text concat_separated). Same cost shape as
-// `join_contract` above. The model is over host bytes, not DAG scalars: with n fields,
-// L total field bytes (total_length) and S separator bytes (sep_length), the join
-// visits each field once, writes L + (n - 1) * S output bytes, and charges one
-// separator copy per interior boundary -- work 1 + n + L + (n - 1) * S. The domain is
-// n >= 1; n = 0 is the separate `concat_empty_contract` row, so no row is charged
-// separator work at a boundary count below zero. "Linear" here means the model charges
+// `join_contract` below. The model is over host bytes, not DAG scalars: with n fields, L
+// total field bytes (total_length) and S separator bytes (sep_length), the join visits each
+// field once, writes L + b * S output bytes, and charges one separator copy per INTERIOR
+// boundary. b is that boundary count, max(n - 1, 0), written in the `if ... then ... else`
+// notation this file already uses for a clamped count (see the `min(n, len)` rows below): a
+// join of no fields writes nothing and charges no separator, so the row makes no negative
+// claim at n = 0 and needs no empty-case partner row. "Linear" here means the model charges
 // each input byte and each output byte once; the seed bridge reaches it by cloning each
 // field into the accumulator, so the row is not a promise of a single host allocation,
 // and the dead fold body in std.host_text is not linear at all.
 data concat_separated_contract: PrimitiveContract = {
   name: "concat_separated",
-  work: "1 + n + total_length + (n - 1) * sep_length",
-  output_size: "total_length + (n - 1) * sep_length",
+  work: "1 + n + total_length + b * sep_length where b = if n < 1 then 0 else n - 1",
+  output_size: "total_length + b * sep_length where b = if n < 1 then 0 else n - 1",
   certainty: Proven,
   carrier_cost: CarrierInsensitive
 }
@@ -306,13 +307,14 @@ data contains_contract: PrimitiveContract = {
   carrier_cost: CarrierInsensitive
 }
 
-// Byte-accurate and linear in the same reading as `concat_separated_contract`: one
-// visit per field, one write per output byte, one separator copy per interior
-// boundary, with n >= 1 and the n = 0 case carried by `concat_empty_contract`.
+// Byte-accurate and linear in the same reading as `concat_separated_contract` above: one
+// visit per field, one write per output byte, one separator copy per interior boundary.
+// b is that boundary count, max(n - 1, 0), so the empty field sequence costs nothing
+// beyond the visit and the row is total over n rather than excluding a case.
 data join_contract: PrimitiveContract = {
   name: "join",
-  work: "1 + n + total_length + (n - 1) * sep_length",
-  output_size: "total_length + (n - 1) * sep_length",
+  work: "1 + n + total_length + b * sep_length where b = if n < 1 then 0 else n - 1",
+  output_size: "total_length + b * sep_length where b = if n < 1 then 0 else n - 1",
   certainty: Proven,
   carrier_cost: CarrierInsensitive
 }
