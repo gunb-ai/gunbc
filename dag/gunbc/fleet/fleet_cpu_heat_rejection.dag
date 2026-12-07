@@ -130,7 +130,11 @@ data cpu_package_power_at_ceiling_readings: List<CpuPackagePowerAtCeilingReading
 // replace the law the way the reading above does -- the cores were not all loaded -- but it can FALSIFY the law from
 // below: at one clock, package power does not fall as more cores get busy, so a partial-load reading is a floor
 // under the loaded power at its clock, and an expected figure below that floor is a law that runs low on that host.
-// gunbc.fleet.fleet_fan_tier_policy reads it exactly that way and nothing more.
+//
+// CONSUMER, A DECLARED FRONTIER: the operating-envelope selection that replaces the equal-split tier policy
+// (operator 2026-12-07; plan gunbc.plans.host_thermal_operating_point, its per-host power term). That selection has
+// not landed, so until it does only the readings' witness reads them. The tier policy, gunbc.fleet.fleet_fan_tier_policy,
+// is frozen and does not read them. TRIGGER: the selection's per-host power term reads these floors.
 type CpuPackagePowerAtPartialLoadReading {
   host: HostIdentity
   ceiling: Hertz

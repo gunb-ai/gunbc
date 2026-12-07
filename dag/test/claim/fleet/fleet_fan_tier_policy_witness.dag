@@ -15,17 +15,14 @@ module test.claim.fleet.fleet_fan_tier_policy_witness
 //     too hot, or a heat anchored on design power where a sustained figure is published;
 //   - an unnamed fan group left unpriced instead of priced as generic fans, or a group with no ceiling answered
 //     with a default duty;
-//   - the SoC backstop borrowing the M128-30's limits for a processor that has none, or the X550 backstop placed
-//     anywhere but Intel's lower design limit less the stated guard band and margin;
-//   - the expected law kept as the selection after a partial-load reading on the host sits above it;
-//   - a chassis zone that does not know the accelerator heat it carries, or that counts an unread card as none;
+//   - the SoC backstop borrowing the M128-30's limits for a processor that has none;
 //   - an observed reading compared against a site-wide duty that no longer exists.
 // The expected figures are worked by hand beside each claim from the cited inputs.
 
 import std.types { Bool, Int, List, NonEmptyStr }
 import std.nat { Nat }
 import std.optional { Absent, Present }
-import std.measure { celsius, celsius_count, hertz, hertz_count, milliwatt, millikelvin_per_watt_count, percent, percent_count, rpm, rpm_count, second, watt_count }
+import std.measure { celsius, celsius_count, hertz_count, millikelvin_per_watt_count, percent, percent_count, rpm, rpm_count, second, watt_count }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.units.iec_61672 { AWeightedLevelDifference, dba_tenths, tenths_dba }
 import extdeps.fans.dynatron { dynatron_df126025bu_pwmh_catalog }
@@ -77,31 +74,23 @@ import product.fan_policy_standing {
 import product.fan_tach { FanTachEndpointIdentity }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import gunbc.fleet.fleet_acoustic_intent { operator_site_tier_scale }
-import gunbc.fleet.fleet_cpu_heat_rejection { ApmXgeneRails, CoolerNotRated, CpuPackagePowerAtPartialLoadReading, ProcessorUnread, fleet_cpu_cooling_subjects, fleet_cpu_heat_rejection_target }
-import product.host_identity { host_identity_eq }
+import gunbc.fleet.fleet_cpu_heat_rejection { CoolerNotRated, ProcessorUnread, fleet_cpu_heat_rejection_target }
 import gunbc.fleet.fleet_host_identity {
   operator_host_6ce85c,
   operator_host_mtcollins1,
   operator_host_srv1,
-  operator_host_srv2,
   operator_host_srv3,
-  operator_host_srv4,
   operator_host_srv14,
   operator_host_srv15,
 }
 import gunbc.fleet.fleet_fan_tier_policy {
   CapCoolerLawGap,
-  AcceleratorHeatBounded,
-  AcceleratorHeatUnread,
   CapProcessorUnread,
-  ChassisAcceleratorHeat,
   ChassisFans,
   ClockFitsUnderLaw,
   CpuClockCapDerived,
   CpuClockCapRefused,
   CpuCoolerFans,
-  ExpectedLawBelowReading,
-  ExpectedLawNotBelowAnyReading,
   FanGroupDutyCeiling,
   FanGroupMembersNotRead,
   GroupLevelPriced,
@@ -112,8 +101,6 @@ import gunbc.fleet.fleet_fan_tier_policy {
   ResidenceHostExcluded,
   TierTwoUnreachableUnderLaw,
   catalog_member,
-  chassis_accelerator_heat,
-  clock_cap_against,
   group_level_at,
   group_share_reduction_tenths,
   host_fan_group_duties,
@@ -131,7 +118,6 @@ import gunbc.bmc.altrad8ud_fan_program {
   fan_host_program,
   soc_backstop_for,
   srv3_fan_host,
-  x550_backstop_temperature,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -257,11 +243,8 @@ test fn w_srv3_holds_tier_two_at_22_and_46_percent_and_selects_1500_megahertz() 
         && match p.chassis { FanGroupDutyCeiling { duty: d, level: l, budget: _ } => percent_count(p: d) == 46 && dba_tenths(level: l) == 205  _ => false }
         && match p.host_level { Present { value: l } => dba_tenths(level: l) == 288  Absent => false }
         && match p.clock_cap {
-          CpuClockCapDerived { duty: _, carried: c, selected: x, bound_evidence: b, law_check: k } =>
+          CpuClockCapDerived { duty: _, carried: c, selected: x, bound_evidence: b } =>
             watt_count(w: c) == 48
-              // srv3's three 2026-12-07 readings (28 and 28 W from the host's rails, 23 W from the regulators, all at
-              // 1.5 GHz) sit under the law's 47 W, so none refutes it.
-              && match k { ExpectedLawNotBelowAnyReading { readings: n } => n == 3  _ => false }
               && match x { ClockFitsUnderLaw { clock: f, power: w } => hertz_count(h: f) == 1500000000 && watt_count(w: w) == 47  _ => false }
               && match b { TierTwoUnreachableUnderLaw { minimum_clock: m, power_at_minimum: w } => hertz_count(h: m) == 1000000000 && watt_count(w: w) == 98  _ => false }
           _ => false
@@ -297,7 +280,7 @@ test fn w_butch_generic_chassis_gets_duties_a_program_and_a_1600_megahertz_cap()
     Present { value: p } =>
       match p.chassis { FanGroupDutyCeiling { duty: d, level: l, budget: _ } => percent_count(p: d) == 79 && dba_tenths(level: l) == 205  _ => false }
         && match p.clock_cap {
-          CpuClockCapDerived { duty: _, carried: _, selected: x, bound_evidence: b, law_check: _ } =>
+          CpuClockCapDerived { duty: _, carried: _, selected: x, bound_evidence: b } =>
             match b { TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: w } => watt_count(w: w) == 86  _ => false }
               && match x { ClockFitsUnderLaw { clock: c, power: w } => hertz_count(h: c) == 1600000000 && watt_count(w: w) == 45  _ => false }
           _ => false
@@ -328,7 +311,7 @@ test fn w_dan_takes_the_worse_candidate_and_selects_its_1500_megahertz_floor() -
         && match p.chassis { FanGroupDutyCeiling { duty: d, level: _, budget: _ } => percent_count(p: d) == 43  _ => false }
         && match p.accelerators { PassiveAcceleratorsInZone { cards: _ } => true  _ => false }
         && match p.clock_cap {
-          CpuClockCapDerived { duty: _, carried: c, selected: x, bound_evidence: b, law_check: _ } =>
+          CpuClockCapDerived { duty: _, carried: c, selected: x, bound_evidence: b } =>
             watt_count(w: c) == 110
               && match x { ClockFitsUnderLaw { clock: f, power: w } => hertz_count(h: f) == 1500000000 && watt_count(w: w) == 102  _ => false }
               && match b { TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: w } => watt_count(w: w) == 165  _ => false }
@@ -351,77 +334,6 @@ test fn w_srv3_program_runs_the_policy_duties_with_a_tm1_backstop() -> Bool {
         json.contains("\"minThermalOutput\": 22")
           && json.contains("\"inputs\": [\"FAN3\", \"FAN4\", \"FAN5\"], \"setpoint\": 46")
           && json.contains("\"reading\": {\"0\": 0, \"1\": 105}")
-    }
-}
-
-// The X550 trigger: the lower of Intel's design limits (103 C case, Table 14-2 of revision 2.7; 105 C junction) less
-// the sensor's 3 C and the 15 C placement margin is 85 C, and the program fires the whole zone there off TEMP_X550
-// alone. Taking the junction limit, the absolute maximum (107), or revision 2.2's 107 C Table 14-2 figure gives 87 or
-// 89 and reds; so does a program that names the sensor but folds it into another trigger.
-test fn w_the_x550_backstop_sits_eighteen_under_intels_case_limit() -> Bool {
-  celsius_count(x550_backstop_temperature()) == 85
-    && match fan_host_program(host: srv3_fan_host) {
-      Absent => false
-      Present { value: json } =>
-        json.contains("{\"name\": \"TEMP_X550\", \"type\": \"temp\", \"readPath\": \"/xyz/openbmc_project/sensors/temperature/TEMP_X550\"")
-          && json.contains("{\"name\": \"TEMP_X550\", \"type\": \"stepwise\", \"inputs\": [\"TEMP_X550\"], \"setpoint\": 22, \"pid\": {\"samplePeriod\": 1, \"positiveHysteresis\": 2, \"negativeHysteresis\": 3, \"isCeiling\": false, \"reading\": {\"0\": 0, \"1\": 85}")
-    }
-}
-
-// ── the expected law against a partial-load reading ──────────────────────────────────────────────────
-
-// A SUPPLIED reading on srv3's real subject and real CPU ceiling: 60 W at 1.5 GHz with only some cores busy sits
-// above the expected law's 47 W there, so the law is refuted on that host and the selection falls to the bound
-// law's answer -- which, at srv3's quiet duty, refuses even the floor (98 W). The real route (srv3's own readings,
-// not refuting) is held in the srv3 claim above.
-data refuting_srv3_reading: CpuPackagePowerAtPartialLoadReading = CpuPackagePowerAtPartialLoadReading {
-  host: operator_host_srv3,
-  ceiling: hertz(count: 1500000000),
-  busy_core_tenths: Present { value: 300 },
-  power: ApmXgeneRails { cpu_power: milliwatt(count: 50000), io_power: milliwatt(count: 10000), instrument: "supplied" },
-  observed_on: "supplied",
-}
-
-test fn w_a_reading_above_the_expected_law_moves_the_selection_to_the_bound() -> Bool {
-  match filter(fleet_cpu_cooling_subjects, s => host_identity_eq(a: s.host, b: operator_host_srv3)).first() {
-    Absent => false
-    Present { value: subject } =>
-      match host_fan_tier_policy(host: operator_host_srv3) {
-        Absent => false
-        Present { value: p } =>
-          match clock_cap_against(subject: subject, cpu_ceiling: p.cpu, partial_loads: [refuting_srv3_reading]) {
-            CpuClockCapDerived { duty: _, carried: _, selected: x, bound_evidence: _, law_check: k } =>
-              match k { ExpectedLawBelowReading { reading: _, expected: e } => watt_count(w: e) == 47  _ => false }
-                && match x { TierTwoUnreachableUnderLaw { minimum_clock: _, power_at_minimum: w } => watt_count(w: w) == 98  _ => false }
-            _ => false
-          }
-      }
-  }
-}
-
-// ── the accelerator heat each chassis zone carries ───────────────────────────────────────────────────
-
-fn heat_is(h: ChassisAcceleratorHeat, watts: Nat, cards: Nat) -> Bool {
-  match h {
-    AcceleratorHeatBounded { limits: l, cards: n } => watt_count(w: l) == watts && n == cards
-    AcceleratorHeatUnread { read_obligation: _ } => false
-  }
-}
-
-// srv1: its two inventoried cards at the limits their devices report (300 + 300). srv4: two inventoried cards at
-// 30 W each. srv3: no inventoried card, but two unidentified RTX 2000 Ada under a mechanism read capping every card
-// at 40 W -- 80 W, not zero. srv2 carries none. dan carries an unidentified T10 under no host-wide cap read, so its
-// heat is unread rather than counted as its R9700s alone. A fold that read srv3's empty containment as "no card", or
-// summed dan's known cards and dropped the T10, reds.
-test fn w_each_chassis_zone_knows_its_accelerator_heat() -> Bool {
-  heat_is(h: chassis_accelerator_heat(host: operator_host_srv1), watts: 600, cards: 2)
-    && heat_is(h: chassis_accelerator_heat(host: operator_host_srv4), watts: 60, cards: 2)
-    && heat_is(h: chassis_accelerator_heat(host: operator_host_srv3), watts: 80, cards: 2)
-    && heat_is(h: chassis_accelerator_heat(host: operator_host_srv2), watts: 0, cards: 0)
-    && match chassis_accelerator_heat(host: operator_host_6ce85c) { AcceleratorHeatUnread { read_obligation: _ } => true  _ => false }
-    && match host_fan_tier_policy(host: operator_host_srv1) {
-      Present { value: p } => heat_is(h: p.chassis_heat, watts: 600, cards: 2)
-      Absent => false
     }
 }
 

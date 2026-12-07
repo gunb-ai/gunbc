@@ -15,7 +15,6 @@ import std.measure {
   percent_count,
   rpm,
   rpm_count,
-  watt,
   watt_count,
 }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
@@ -70,7 +69,6 @@ import gunbc.fleet.fleet_cpu_heat_rejection {
   CoolerLawSource,
   CoolerRatingUnpublished,
   CpuPackagePowerAtCeilingReading,
-  CpuPackagePowerAtPartialLoadReading,
   FromPublishedCurve,
   FromRatedPowerOnly,
   HostCpuCoolingSubject,
@@ -80,19 +78,11 @@ import gunbc.fleet.fleet_cpu_heat_rejection {
   candidate_sources,
   cpu_heat_at_clock,
   cpu_package_power_at_ceiling_readings,
-  cpu_package_power_at_partial_load_readings,
   fleet_cpu_cooling_subjects,
   fleet_cpu_heat_rejection_target,
   law_for_source,
-  partial_load_package_power,
-  partial_load_readings_on,
   reading_for_host,
 }
-import product.placement_supply { HostContainsComponent, PhysicalAssetIdentity }
-import gunbc.fleet.fleet_physical_inventory { installed_gpu_board_containments }
-import gunbc.fleet.gpu_device_observation { GpuDeviceEnumerated, GpuDeviceNotEnumerated, current_gpu_device_observations_of }
-import gunbc.fleet.host_power_constraints { UnidentifiedInstalledGpu, host_power_constraint_rows }
-import gunbc.fleet.gpu_power_cap_boot_state { host_wide_gpu_cap_watts }
 import gunbc.fleet.fleet_host_identity {
   operator_host_6ce85c,
   operator_host_ba61f9,
@@ -497,53 +487,6 @@ fn highest_clock_within(cpu: CpuModelCatalogRow, floor_mhz: Nat, at_mhz: Nat, ca
   }
 }
 
-// THE EXPECTED LAW AGAINST THE HOST'S PARTIAL-LOAD READINGS (gunbc.fleet.fleet_cpu_heat_rejection
-// cpu_package_power_at_partial_load_readings). Each reading is a floor under the loaded power at its own clock, so
-// the expected law is checked there, at the reading's clock rather than the candidate's: a reading above the
-// expected figure falsifies the law on that host, and the policy then selects on the bound law instead -- the
-// remedy the ClockUnderLaw note names, "a lower cap or a reading". A reading below the figure does NOT confirm the
-// law (the cores were not all busy); it only fails to refute it.
-type ExpectedLawAgainstReadings
-  = NoPartialLoadReading
-  | ExpectedLawNotBelowAnyReading { readings: Int }
-  | ExpectedLawBelowReading { reading: CpuPackagePowerAtPartialLoadReading, expected: Watt }
-  // The law gives no figure at the reading's clock, so the reading can neither refute nor fail to refute it: the
-  // policy treats it as refuting, the side that cannot under-cool.
-  | ExpectedLawSilentAtReading { reading: CpuPackagePowerAtPartialLoadReading }
-
-fn expected_law_against_readings(cpu: CpuModelCatalogRow, readings: List<CpuPackagePowerAtPartialLoadReading>) -> ExpectedLawAgainstReadings {
-  fold(
-    readings,
-    init: NoPartialLoadReading,
-    f: (acc, r) =>
-      match acc {
-        ExpectedLawBelowReading { reading: _, expected: _ } => acc
-        ExpectedLawSilentAtReading { reading: _ } => acc
-        _ =>
-          match power_under(reading: cpu_heat_at_clock(cpu: cpu, ceiling: r.ceiling), law: ExpectedLaw) {
-            Absent => ExpectedLawSilentAtReading { reading: r }
-            Present { value: x } =>
-              if watt_count(w: partial_load_package_power(r: r)) > watt_count(w: x) {
-                ExpectedLawBelowReading { reading: r, expected: x }
-              } else {
-                match acc {
-                  ExpectedLawNotBelowAnyReading { readings: n } => ExpectedLawNotBelowAnyReading { readings: n + 1 }
-                  _ => ExpectedLawNotBelowAnyReading { readings: 1 }
-                }
-              }
-          }
-      },
-  )
-}
-
-fn expected_law_holds_against(check: ExpectedLawAgainstReadings) -> Bool {
-  match check {
-    NoPartialLoadReading => true
-    ExpectedLawNotBelowAnyReading { readings: _ } => true
-    _ => false
-  }
-}
-
 type CpuClockCapRefusal
   = CapProcessorUnread { read_obligation: NonEmptyStr }
   | CapNoCoolingSubject
@@ -556,10 +499,8 @@ type CpuClockCapRefusal
 
 type CpuClockCap
   // `selected` is the expected law's answer, and the cap the policy wants; `bound_evidence` is the bound law's
-  // answer at the same duty, reported so the distance between the two stays visible. `law_check` is the expected
-  // law held against the host's partial-load readings: where a reading refutes it, `selected` is the bound law's
-  // answer instead.
-  = CpuClockCapDerived { duty: Percent, carried: Watt, selected: ClockUnderLaw, bound_evidence: ClockUnderLaw, law_check: ExpectedLawAgainstReadings }
+  // answer at the same duty, reported so the distance between the two stays visible.
+  = CpuClockCapDerived { duty: Percent, carried: Watt, selected: ClockUnderLaw, bound_evidence: ClockUnderLaw }
   // A reading on the host replaces both laws: it holds when the measured package power fits what the cooler
   // carries at the quiet duty, at the ceiling the reading was taken under.
   | CpuClockCapMeasured { duty: Percent, carried: Watt, reading: CpuPackagePowerAtCeilingReading, holds: Bool }
@@ -605,10 +546,6 @@ fn carried_over(sources: List<CoolerLawSource>, duty: Nat) -> CarriedFold {
 }
 
 fn clock_cap_for(subject: HostCpuCoolingSubject, cpu_ceiling: FanGroupCeiling) -> CpuClockCap {
-  clock_cap_against(subject: subject, cpu_ceiling: cpu_ceiling, partial_loads: partial_load_readings_on(host: subject.host, readings: cpu_package_power_at_partial_load_readings))
-}
-
-fn clock_cap_against(subject: HostCpuCoolingSubject, cpu_ceiling: FanGroupCeiling, partial_loads: List<CpuPackagePowerAtPartialLoadReading>) -> CpuClockCap {
   match subject.processor {
     ProcessorUnread { read_obligation } => CpuClockCapRefused { cause: CapProcessorUnread { read_obligation: read_obligation } }
     ProcessorKnown { cpu } =>
@@ -631,18 +568,11 @@ fn clock_cap_against(subject: HostCpuCoolingSubject, cpu_ceiling: FanGroupCeilin
                     Present { value: floor } => {
                       let nominal_mhz = hertz_count(h: cpu.nominal_sustained_per_thread_hz) / 1000000
                       let floor_mhz = hertz_count(h: floor.minimum) / 1000000
-                      let bound = highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: BoundLaw)
-                      let check = expected_law_against_readings(cpu: cpu, readings: partial_loads)
                       CpuClockCapDerived {
                         duty: duty,
                         carried: carried,
-                        selected: if expected_law_holds_against(check: check) {
-                          highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: ExpectedLaw)
-                        } else {
-                          bound
-                        },
-                        bound_evidence: bound,
-                        law_check: check,
+                        selected: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: ExpectedLaw),
+                        bound_evidence: highest_clock_within(cpu: cpu, floor_mhz: floor_mhz, at_mhz: nominal_mhz, carried: carried, law: BoundLaw),
                       }
                     }
                   }
@@ -663,87 +593,6 @@ fn clock_cap_against(subject: HostCpuCoolingSubject, cpu_ceiling: FanGroupCeilin
 type ChassisZoneAccelerators
   = NoPassiveAcceleratorInZone
   | PassiveAcceleratorsInZone { cards: NonEmptyStr }
-
-// THE ACCELERATOR HEAT THE CHASSIS ZONE CARRIES (operator 2026-12-07: "the chassis zone must at least know its
-// heat"), passive or not. Every accelerator's heat leaves through the chassis air whatever cools the card itself,
-// and srv1's two cards -- read drawing 222 and 242 W at 83 and 64 C on 2026-12-07 -- put several times the
-// processor's heat into the same zone. The figure is the sum of the power limits in force on the host's cards, each
-// read where it is owned and none restated here:
-//   - an inventoried card (gunbc.fleet.fleet_physical_inventory installed_gpu_board_containments) at the limit its
-//     own device reports (gunbc.fleet.gpu_device_observation power_limit_current);
-//   - a card the inventory has not identified yet (gunbc.fleet.host_power_constraints unidentified_gpus) at the cap
-//     a mechanism read on its host puts on every card (gunbc.fleet.gpu_power_cap_boot_state host_wide_gpu_cap_watts).
-// A limit bounds a card's draw, and its draw is its heat. Whether a card exhausts through its bracket (srv1's Max-Q
-// is a blower) or into the case (its Workstation Edition is flow-through) is not modeled, so every watt is counted
-// into the zone -- the side that cannot under-count. A card whose limit is not read makes the whole figure unread.
-type ChassisAcceleratorHeat
-  = AcceleratorHeatBounded { limits: Watt, cards: Nat }
-  | AcceleratorHeatUnread { read_obligation: NonEmptyStr }
-
-data gpu_limit_unread_obligation: NonEmptyStr = "a card the host contains has no enumerated device reading: a GpuDeviceEnumerated row in gunbc.fleet.gpu_device_observation, whose power_limit_current is the card's limit in force"
-
-fn heat_plus(acc: ChassisAcceleratorHeat, limit: Watt, cards: Nat) -> ChassisAcceleratorHeat {
-  match acc {
-    AcceleratorHeatBounded { limits: l, cards: n } => AcceleratorHeatBounded { limits: watt(count: watt_count(w: l) + watt_count(w: limit)), cards: n + cards }
-    AcceleratorHeatUnread { read_obligation: _ } => acc
-  }
-}
-
-fn heat_unread(acc: ChassisAcceleratorHeat, read_obligation: NonEmptyStr) -> ChassisAcceleratorHeat {
-  match acc {
-    AcceleratorHeatBounded { limits: _, cards: _ } => AcceleratorHeatUnread { read_obligation: read_obligation }
-    AcceleratorHeatUnread { read_obligation: _ } => acc
-  }
-}
-
-fn host_gpu_boards(host: HostIdentity) -> List<PhysicalAssetIdentity> {
-  installed_gpu_board_containments |> flat_map(c => match c {
-    HostContainsComponent { host: h, component: b } => if host_identity_eq(a: h, b: host) { [b] } else { [] as List<PhysicalAssetIdentity> }
-    _ => [] as List<PhysicalAssetIdentity>
-  })
-}
-
-// One card's limit, summed over the devices it presents (an A16 presents several).
-fn board_heat(acc: ChassisAcceleratorHeat, board: PhysicalAssetIdentity) -> ChassisAcceleratorHeat {
-  let devices = current_gpu_device_observations_of(board: board)
-  if count(devices) == 0 {
-    heat_unread(acc: acc, read_obligation: gpu_limit_unread_obligation)
-  } else {
-    heat_plus(
-      acc: fold(devices, init: acc, f: (a, o) => match o {
-        GpuDeviceEnumerated { host: _, board: _, gpu_uuid: _, pci_address: _, power_limit_minimum: _, power_limit_maximum: _, power_limit_current: c, power_limit_default: _, power_limit_control: _, read_on: _ } => heat_plus(acc: a, limit: c, cards: 0)
-        GpuDeviceNotEnumerated { host: _, board: _, cause: _, read_on: _ } => heat_unread(acc: a, read_obligation: gpu_limit_unread_obligation)
-      }),
-      limit: watt(count: 0),
-      cards: 1,
-    )
-  }
-}
-
-fn unidentified_heat(acc: ChassisAcceleratorHeat, host: HostIdentity, gpus: UnidentifiedInstalledGpu) -> ChassisAcceleratorHeat {
-  match host_wide_gpu_cap_watts(host: host) {
-    Absent => heat_unread(acc: acc, read_obligation: gpus.identity_obligation)
-    Present { value: cap } => heat_plus(acc: acc, limit: watt(count: watt_count(w: cap) * gpus.count), cards: gpus.count)
-  }
-}
-
-fn chassis_accelerator_heat(host: HostIdentity) -> ChassisAcceleratorHeat {
-  let identified = fold(host_gpu_boards(host: host), init: AcceleratorHeatBounded { limits: watt(count: 0), cards: 0 }, f: (acc, b) => board_heat(acc: acc, board: b))
-  let unidentified = host_power_constraint_rows |> filter(r => host_identity_eq(a: r.host, b: host)) |> flat_map(r => r.unidentified_gpus)
-  fold(unidentified, init: identified, f: (acc, g) => unidentified_heat(acc: acc, host: host, gpus: g))
-}
-
-// WHAT THE CHASSIS CEILING DOES WITH THAT HEAT: nothing yet, and the gap is stated rather than filled. The chassis
-// group's ceiling is acoustic (the highest duty within its share), and whether the air at that duty carries the
-// zone's heat is not derivable: no chassis fan in the corpus has an airflow curve, and the zone has no allowed air
-// rise. Until both exist, chassis_heat is reported beside the ceiling, and the DIMM and X550 backstops
-// (gunbc.bmc.altrad8ud_fan_program) are what answer a zone the air does not carry -- srv1's DIMMs read 70-79 C at its
-// 71 % chassis duty on 2026-12-07, beside both cards.
-//
-// TRIGGER, stated as the CAPABILITY: the chassis group's required duty derived from the zone's heat -- an airflow
-// at duty for each chassis fan (published or measured) and an allowed air rise for the zone -- so the allocation
-// rule can give the chassis group at least that duty, or refuse the shape.
-data chassis_zone_heat_frontier: DissolutionCondition = unbound_dissolution(description: "dissolves when the chassis group's duty is derived from the heat its zone carries (gunbc.fleet.fleet_fan_tier_policy chassis_accelerator_heat plus the board's own) through an airflow at duty for each chassis fan and an allowed air rise for the zone, and the allocation rule gives the chassis group at least that duty or refuses the shape; until then the chassis ceiling is acoustic only and the DIMM and X550 backstops answer a zone the air does not carry")
 
 // THE LEVEL A SHAPE IS HEARD AT, AS MEASURED, once someone measures it. The correction is the measured 1 m level
 // minus the level this policy predicts for the shape at its ceilings; a positive correction means the shape is
@@ -919,7 +768,6 @@ type HostFanTierPolicy {
   chassis_headers: List<NonEmptyStr>
   chassis: FanGroupCeiling
   accelerators: ChassisZoneAccelerators
-  chassis_heat: ChassisAcceleratorHeat
   // The two groups summed at their ceilings: the 1 m level the shape is predicted at. Absent while either group
   // has no ceiling.
   host_level: AWeightedSoundPressureLevel?
@@ -976,7 +824,6 @@ fn fan_tier_policy_for(shape: HostFanShape, budget: AWeightedSoundPressureLevel)
     chassis_headers: shape.chassis_headers,
     chassis: chassis,
     accelerators: shape.accelerators,
-    chassis_heat: chassis_accelerator_heat(host: shape.host),
     host_level: host_level,
     clock_cap: match subject {
       Absent => CpuClockCapRefused { cause: CapNoCoolingSubject }
@@ -1054,7 +901,7 @@ fn host_selected_clock_cap(host: HostIdentity) -> Hertz? {
     Absent => Absent
     Present { value: p } =>
       match p.clock_cap {
-        CpuClockCapDerived { duty: _, carried: _, selected: ClockFitsUnderLaw { clock, power: _ }, bound_evidence: _, law_check: _ } => Present { value: clock }
+        CpuClockCapDerived { duty: _, carried: _, selected: ClockFitsUnderLaw { clock, power: _ }, bound_evidence: _ } => Present { value: clock }
         CpuClockCapMeasured { duty: _, carried: _, reading: r, holds: h } => if h { Present { value: r.ceiling } } else { Absent }
         _ => Absent
       }
