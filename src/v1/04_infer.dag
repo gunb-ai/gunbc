@@ -12802,7 +12802,17 @@ let bo_texpr = match eq_admission.derived {
       children: eq_arg_nodes,
       inferred: Present { value: Resolved { node: binop_info.result_type } },
       span: span,
-      name_span: span)
+      // THE CALLEE'S NAME SPAN IS SYNTHETIC, NOT THE BINOP'S SOURCE SPAN. The non-Rust emitters
+      // (v1_compiler_emit::emit_typed_call_unified, the Go/Python route) render the callee from the
+      // name that `expr_call_func_at` reads through `authored_name_at`, which reads SOURCE TEXT
+      // whenever the span's file is indexed: with the binop's own `span` here it read the operator
+      // text '=='/'!=' and emitted `==(a, b)`. The Rust emitter and the interpreter resolve the
+      // recorded `SourceDeclarationCall` target, so they were unaffected -- which is exactly why the
+      // defect reached only the unified route. A synthetic name span names the module that HOLDS the
+      // synthesized `equality_derived_<T>` (its SourceDeclarationCall owner, eq_fn.module_path), so
+      // `authored_name_at` falls to the node's own name (`eq_fn.decl_name`) rather than source text.
+      // The expression's `span` above is kept unchanged for diagnostics.
+      name_span: equality_synthetic_span(module_name: eq_fn.module_path as String, name: eq_fn.decl_name as String))
     if (op == Ne) { make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprUnaryOp { op: Not }, children: [eq_call], inferred: Present { value: Resolved { node: binop_info.result_type } }, span: span) } else { eq_call }
   Absent => make_expr_node(occurrence_identity: texpr.occurrence_identity, expr_data: ExprBinOp { op: op, algebra_field: binop_info.algebra_field, operand: operand_declaration_of_type(rt: resolved_type(n: left_typed), scope: scope, fuel: 8) }, children: [left_typed, right_typed], inferred: Present { value: Resolved { node: binop_info.result_type } }, span: span)
 }

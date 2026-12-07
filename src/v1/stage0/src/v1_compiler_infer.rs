@@ -20757,7 +20757,7 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
                             node: binop_info.result_type.clone(),
                         })),
                         span.clone(),
-                        span.clone(),
+                        equality_synthetic_span(eq_fn.module_path.clone(), eq_fn.decl_name.clone()),
                     );
                     if (op.clone() == BinOp::Ne) {
                         crate::v1_std_core::make_expr_node(
