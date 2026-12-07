@@ -24,6 +24,7 @@ import std.optional { Optional, Present, Absent }
 import std.nat { Nat }
 import std.checked_arithmetic { checked_int_to_nat }
 import std.env_binding { EnvBinding }
+import gunbc.host.user_session_runtime { user_session_launcher_env }
 import extdeps.tools.env { env_absolute_program, env_prefixed_args }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.algebra { trim, skip, take_prefix, zip_map, count_where, list_at_optional }
@@ -1422,8 +1423,12 @@ fn compute_seat_stop_observations(instance: HostDashboardInstance, identity: Str
 }
 
 // launcher_env is applied to the systemd-run process via env(1), not as unit --setenv. Empty is
-// inherit; a cold instrument supplies XDG_RUNTIME_DIR / DBUS_SESSION_BUS_ADDRESS when the job env
-// has none. One fold: production and the instrument both call this.
+// inherit. Production binds the launching uid's session bus (gunbc.host.user_session_runtime
+// user_session_launcher_env over the same runtime dir the seat's sccache socket reads), because a provider
+// started from a system unit -- a roadmap worker -- inherits neither XDG_RUNTIME_DIR nor
+// DBUS_SESSION_BUS_ADDRESS, and `systemd-run --user` then fails "Failed to connect to bus: No medium found"
+// with the user manager up (gunbc#14972's cause in the seat-start position). One fold: production and the
+// instrument both call this.
 fn compute_run_unit(instance: HostDashboardInstance, layout: ComputeLayout, identity_hex: String, argv: List<String>, env: List<SystemdSetenvBinding>, launcher_env: List<EnvBinding>, granted: Kibibyte, user_runtime_dir: FilePath, stop_observations: List<ComputeUnitStopObservation>, path_virtualization: ComputeUnitPathVirtualization, lease_expires_at: EpochSecs? = none) -> ComputeUnitRunReading {
   let systemd_run = match instance.toolchain.systemd_run { Present { value: p } => p as String  Absent => "" }
   if systemd_run == "" {
@@ -1544,7 +1549,7 @@ fn compute_run_vm(
     VmStageRefused { reason } => ComputeVmNotRun { reason: reason }
     VmStaged { dir, argv, guest_memory: _ } => {
       let ran = match compute_unit_run_split(identity: identity_hex, reading: compute_run_unit(
-        instance: instance, layout: layout, identity_hex: identity_hex, argv: argv, env: [], launcher_env: [],
+        instance: instance, layout: layout, identity_hex: identity_hex, argv: argv, env: [], launcher_env: user_session_launcher_env(runtime_dir: user_runtime_dir),
         granted: spec.grant, user_runtime_dir: user_runtime_dir, stop_observations: stop_observations,
         path_virtualization: NoPathVirtualization, lease_expires_at: Present { value: lease_expires_at },
       )) {
@@ -4371,7 +4376,7 @@ fn compute_spawn_and_collect(
   if is_compute_command_refused(command: command) {
     compute_claim_refusal_attempt(identity: identity, command: command, launched: launched)
   } else {
-    match compute_unit_run_split(identity: identity, reading: compute_run_unit(instance: instance, layout: layout, identity_hex: identity, argv: compute_command_argv_words_of(command: command), env: compute_operation_env(op: op), launcher_env: [], granted: granted, user_runtime_dir: user_runtime_dir, stop_observations: compute_seat_stop_observations(instance: instance, identity: identity, reference: reference), path_virtualization: NoPathVirtualization, lease_expires_at: Present { value: expires_at })) {
+    match compute_unit_run_split(identity: identity, reading: compute_run_unit(instance: instance, layout: layout, identity_hex: identity, argv: compute_command_argv_words_of(command: command), env: compute_operation_env(op: op), launcher_env: user_session_launcher_env(runtime_dir: user_runtime_dir), granted: granted, user_runtime_dir: user_runtime_dir, stop_observations: compute_seat_stop_observations(instance: instance, identity: identity, reference: reference), path_virtualization: NoPathVirtualization, lease_expires_at: Present { value: expires_at })) {
     // THE SEAT WAS NOT STARTED, AND THE REFUSAL SAYS WHY: no attempt reaches the pool, so no charge is opened for a run
     // that could never have its end observed (compute_unit_run_split names each cause).
     ComputeUnitNotStarted { outcome } =>
