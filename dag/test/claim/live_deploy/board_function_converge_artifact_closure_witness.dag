@@ -211,7 +211,7 @@ fn observed_ok() -> gunbc.host.host_effect_realize.RunArgvTransportOutcome {
 }
 
 fn observed_marker() -> gunbc.host.host_effect_realize.RunArgvTransportOutcome {
-  gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: gunbc.host.host_effect_realize.ShellExecObserved { exit_code: 97, success: false, stdout: "", stderr: enable_marker } }
+  gunbc.host.host_effect_realize.RunArgvTransportObserved { observed: gunbc.host.host_effect_realize.ShellExecObserved { exit_code: 97, success: false, stdout: "", stderr: test.claim.live_deploy.board_function_converge_artifact_closure_witness.enable_marker } }
 }
 
 fn is_converge_enable(command: extdeps.exec.command.ArgvCommand) -> std.types.Bool {
@@ -259,7 +259,7 @@ fn dispatch(plan: gunbc.live_deploy.apply_legs.DeployApplyPlan) -> Optional<Stri
 
 fn dispatched(verdict: Optional<String>) -> std.types.Bool {
   match verdict {
-    std.optional.Present { value: why } => contains(why, enable_marker)
+    std.optional.Present { value: why } => contains(why, test.claim.live_deploy.board_function_converge_artifact_closure_witness.enable_marker)
     std.optional.Absent => false
   }
 }
@@ -392,7 +392,7 @@ test fn the_fleet_dispatch_refuses_a_convergence_whose_unit_reads_what_no_leg_in
     && !any(withheld, l => test.claim.live_deploy.board_function_converge_artifact_closure_witness.is_snapshot_install(leg: l))
     && match test.claim.live_deploy.board_function_converge_artifact_closure_witness.dispatch(plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: withheld }) {
          std.optional.Present { value: why } =>
-           contains(why, gate_step)
+           contains(why, test.claim.live_deploy.board_function_converge_artifact_closure_witness.gate_step)
              && contains(why, gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name as String)
              && all(test.claim.live_deploy.board_function_converge_artifact_closure_witness.unit_read_paths(), p => contains(why, p))
              && !test.claim.live_deploy.board_function_converge_artifact_closure_witness.dispatched(verdict: std.optional.Present { value: why })
@@ -416,7 +416,7 @@ test fn the_fleet_dispatch_refuses_an_empty_directory_standing_where_the_unit_re
        })
     && match test.claim.live_deploy.board_function_converge_artifact_closure_witness.dispatch(plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: substituted }) {
          std.optional.Present { value: why } =>
-           contains(why, gate_step)
+           contains(why, test.claim.live_deploy.board_function_converge_artifact_closure_witness.gate_step)
              && contains(why, gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name as String)
              && all(test.claim.live_deploy.board_function_converge_artifact_closure_witness.unit_read_paths(), p => contains(why, p))
              && !test.claim.live_deploy.board_function_converge_artifact_closure_witness.dispatched(verdict: std.optional.Present { value: why })
@@ -430,7 +430,7 @@ test fn the_fleet_dispatch_delivers_the_genuine_convergence_and_reaches_its_enab
   // command port reports it. Without this, "no enable was dispatched" could be earned by a route that runs
   // no legs at all, or by ports that refuse everything.
   match test.claim.live_deploy.board_function_converge_artifact_closure_witness.dispatch(plan: test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeUngatedStage)) {
-    std.optional.Present { value: why } => test.claim.live_deploy.board_function_converge_artifact_closure_witness.dispatched(verdict: std.optional.Present { value: why }) && !contains(why, gate_step)
+    std.optional.Present { value: why } => test.claim.live_deploy.board_function_converge_artifact_closure_witness.dispatched(verdict: std.optional.Present { value: why }) && !contains(why, test.claim.live_deploy.board_function_converge_artifact_closure_witness.gate_step)
     std.optional.Absent => false
   }
 }
@@ -447,7 +447,7 @@ test fn a_fleet_convergence_that_omits_a_read_artifact_is_refused_before_enablin
     && !any(withheld, l => test.claim.live_deploy.board_function_converge_artifact_closure_witness.is_snapshot_install(leg: l))
     && match gunbc.live_deploy.apply_legs.board_function_converge_closure_gate(plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: withheld }, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev()) {
          gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: step, reason: reason } =>
-           step == gate_step
+           step == test.claim.live_deploy.board_function_converge_artifact_closure_witness.gate_step
              && contains(reason, gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_name as String)
              && all(test.claim.live_deploy.board_function_converge_artifact_closure_witness.unit_read_paths(), p => contains(reason, p))
              && contains(reason, "before any enable leg runs")
@@ -483,7 +483,7 @@ test fn an_enable_leg_naming_an_unmodeled_unit_is_refused_by_name_not_ignored() 
   )
   match gunbc.live_deploy.apply_legs.board_function_converge_closure_gate(plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs }, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev()) {
     gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: step, reason: reason } =>
-      step == gate_step && contains(reason, "unclosed read by [gunbc-some-other.service]")
+      step == test.claim.live_deploy.board_function_converge_artifact_closure_witness.gate_step && contains(reason, "unclosed read by [gunbc-some-other.service]")
     gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
   }
 }
@@ -496,7 +496,7 @@ test fn the_fleet_gate_refuses_a_plan_carrying_a_broker_tree_leg() -> std.types.
   let legs = std.algebra.list_append(left: test.claim.live_deploy.board_function_converge_artifact_closure_witness.ready_legs(plan: test.claim.live_deploy.board_function_converge_artifact_closure_witness.fleet_plan(stage: gunbc.live_deploy.apply_legs.BoardFunctionConvergeUngatedStage)), right: [gunbc.live_deploy.apply_legs.ApplyLegBrokerTree { revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev() }])
   match gunbc.live_deploy.apply_legs.board_function_converge_closure_gate(plan: gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: legs }, revision: test.claim.live_deploy.board_function_converge_artifact_closure_witness.rev()) {
     gunbc.live_deploy.apply_legs.ApplyPlanRefused { step: step, reason: reason } =>
-      step == gate_step && contains(reason, "approval-broker tree leg") && contains(reason, "refuse, never invent")
+      step == test.claim.live_deploy.board_function_converge_artifact_closure_witness.gate_step && contains(reason, "approval-broker tree leg") && contains(reason, "refuse, never invent")
     gunbc.live_deploy.apply_legs.ApplyPlanReady { legs: _ } => false
   }
 }
