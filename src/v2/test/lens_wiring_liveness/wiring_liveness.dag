@@ -3,7 +3,8 @@ module v2.test.lens_wiring_liveness.wiring_liveness
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node_reflection { resolve_type_node }
+import std.decl_ref { decl_ref }
+import v2.std.node_reflection { resolve_type_node_at }
 import v2.std.node { Symbol, Authored, NotADeclaration }
 
 // READS THE LIVE TREE AS OF THE REFLECTION CUTOVER. The reflection read now names pool roots and
@@ -63,18 +64,12 @@ test fn wiring_liveness_dead_input_is_unwired() -> Bool {
   ) == false
 }
 
-// THE ROOTS THE REFLECTION READ CONSULTS, named so the population is re-derivable.
-data wl_reflection_pool_roots: List<String> = ["dag", "src/v2"]
-
 // THE READ CAN NOW REFUSE, and a refusal must not be silently substituted by an empty tree here:
 // this function feeds a wiring walk, and an empty root would make every input read as unwired --
 // a confident false answer built on a question that was never settled. The refusal is surfaced as
 // an Outcome and the caller decides, rather than being flattened at the read.
 fn wl_reflected_dependency_kind() -> Outcome<Node> {
-  resolve_type_node(
-    pool_roots: wl_reflection_pool_roots,
-    type_name: ^DependencyKind
-  )
+  resolve_type_node_at(ref: decl_ref(module_path: "v2.std.dependency", decl_name: "DependencyKind"))
 }
 
 fn wl_edge_target(e: Edge) -> Node {

@@ -1,7 +1,6 @@
 module v2.workflow.roster_home_kind
 
 import std.algebra { FreeMonoid, fold_list, list_snoc_item }
-import std.filesystem { path_parent_directory }
 import std.types { Bool, List, String }
 import std.optional { Absent, Optional, Present }
 import std.occurrence_identity {
@@ -12,7 +11,11 @@ import std.occurrence_identity {
   TypeAnnotationPosition,
   ValuePosition
 }
-import v2.std.decl_index { DataItem, DeclFact, FnItem, ItemKind, OtherItem, ServiceItem, TypeItem, decl_facts_at }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_bindings_named, home_module_read, roster_home_file }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.std.node { symbol_lexeme }
 import v2.compiler.reference_site_collector {
   HeadBoundAtRootValue,
   HeadBoundInFrame,
@@ -21,8 +24,6 @@ import v2.compiler.reference_site_collector {
   ScopedReferenceSite,
   SiteHeadBinding
 }
-import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
-import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
 
 // THE POSITION-TO-HOME-KIND RULE (tidy-ant-251's roster correction on #14435, msg_66a5409b). A site needs its home's
 // import when its head is unbound AND its reference position is compatible with the KIND its home declaration declares
@@ -36,17 +37,15 @@ import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, 
 // site reads TypeAnnotationPosition. "No such declaration" (zero keyed rows) reads as not-a-match in BOTH directions,
 // so a home whose declaration cannot be located imports nothing rather than importing on a guess.
 //
-// WHY THIS MODULE HOLDS IT, AND WHY IT IS THE SWEEP'S ONLY CORPUS READ. v2.workflow.roster_import_sweep has no
-// file-read primitive -- its sweep is pure over (path, text) for one file -- and the home's declared kind is a corpus
-// fact keyed by qualified name. v2.std.decl_index decl_facts_at is the one home for that question ("THE KEYED READ...
-// Both project one census"); this module is its only consumer on the roster route. The declaration that classifies a
-// home is read from the HOME MODULE'S OWN FILE, the one v2.compiler.source_authority module_file assigns <home> over
-// v2.cli.repository_layout repository_storage_layout (gunbc.design_argument::single_authority: paths follow names, one way). The census walk is rooted at
-// that file's directory (it accepts directory roots only) and its rows are then kept only where rel_path is that exact
-// file, because the walk trusts each file's own `module` line: a sibling declaring the home module is read but never
-// classifies it. The pool was the whole corpus (dag, src/v1, src/v2) until Seat 7: gunbc run registers no census memo,
-// so every keyed read re-walked ~9k files (~226s each on srv1, against ~11s for dag/std, same row). A home whose name
-// derives no file reads zero rows and refuses as KindUnclassified -- never a widening back to the corpus.
+// WHY THIS MODULE HOLDS IT, AND WHY IT IS THE SWEEP'S ONLY SOURCE READ. v2.workflow.roster_import_sweep's sweep is
+// pure over (path, text) for one file, and the home's declared kind is a fact of ANOTHER file: the home module's own,
+// the one v2.compiler.source_authority module_file assigns <home> over v2.cli.repository_layout repository_storage_layout
+// (gunbc.design_argument::single_authority: paths follow names, one way). That file is read and put through the
+// compiler's own front end (home_module_read), and the kind is read off the declaration the module root binds
+// (v2.compiler.lexical_scope module_root_bindings, declaration_names_value), so no second declaration reader exists.
+// Only that one file is read, so a sibling file declaring the home module can never classify it. A home whose name
+// derives no file, or whose file does not read, tokenize, parse and normalize, classifies nothing and refuses as
+// KindUnclassified -- never a widening to a directory or the corpus.
 //
 // THE BINDING FACT STAYS WHERE IT WAS. site.head is v2.compiler.reference_site_collector's own classification and this
 // module reads it, never re-decides it (gunbc.design_argument::single_authority). What was missing, and what this file adds, is only the
@@ -59,11 +58,11 @@ import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, 
 //   KindMatched      unbound head, a position that needs a kind, and the home declaration's kind fits -> import needed.
 //   KindNotMatched   unbound head, a position that needs a kind, and the home declaration's kind does NOT fit -> the
 //                    rule decided, and the answer is no. Silence is correct here too (value use of a type home, etc).
-//   KindUnclassified the rule COULD NOT decide: the head is unbound at a value/type position, but the census gives no
-//                    row that classifies the home (zero keyed rows, or only OtherItem rows). This is NOT a "no": the
-//                    sweep must refuse the module, located by home and name (review 83187: a home the census cannot
-//                    classify must not silently plan no import). A home the census holds no row for is the
-//                    measured shape; aliased type homes (std.types List/Map/Set) read TypeItem and are decided.
+//   KindUnclassified the rule COULD NOT decide: the head is unbound at a value/type position, but the home's own file
+//                    binds no declaration of that name (or did not read). This is NOT a "no": the sweep must refuse
+//                    the module, located by home and name (review 83187: a home that cannot be classified must not
+//                    silently plan no import). Aliased type homes (std.types List/Map/Set) bind type declarations and
+//                    are decided.
 type HomeKindVerdict
   = KindNotAsked
   | KindMatched
@@ -104,7 +103,7 @@ fn roster_site_home_kind_verdict(
       // undecided head for any other reason is free for NO position. THEN THE SAME POSITION-x-KIND AUTHORITY, no second
       // filter anywhere (review 83367c): the imported `y: chars` in a type position against a VALUE home decides
       // NotMatched, so it never becomes a label-plan candidate, and after pass 1's import lands the label plan still
-      // counts exactly the call head. An imported head whose kind the census cannot answer decides KindUnclassified,
+      // counts exactly the call head. An imported head whose kind the home read cannot answer decides KindUnclassified,
       // which the sweep refuses located -- refusing typed where kind cannot be answered, never defaulting to Matched.
       if imported_from_home {
         position_verdict(position: site.position, side: side)
@@ -117,10 +116,10 @@ fn roster_site_home_kind_verdict(
 }
 
 // THE PREDICATE THE SWEEP CONSULTS, from the same verdict authority (never a second classifier): this site's head, at
-// THIS position, over this home, is one the census cannot decide.
+// THIS position, over this home, is one the home read cannot decide.
 // THE SAME QUESTION THE SWEEP'S CLASSIFIER ASKS, including the binding fact it passes (roster_symbol_imported's exact
 // home) -- one verdict authority, never two readings. With imported_from_home true, an exact-home-imported head at a
-// value/type position whose home the census cannot classify is KindUnclassified too (review 83367c: refuse typed where
+// value/type position whose home the home read cannot classify is KindUnclassified too (review 83367c: refuse typed where
 // kind cannot be answered, imported heads included); with false it is the pre-PR binding-only path for that row.
 fn roster_site_verdict_is_unclassified(site: ScopedReferenceSite, side: HomeKindSide, imported_from_home: Bool) -> Bool {
   roster_site_home_kind_verdict(site: site, side: side, imported_from_home: imported_from_home) == KindUnclassified
@@ -133,7 +132,7 @@ fn position_verdict(position: ReferencePosition, side: HomeKindSide) -> HomeKind
     LabelPosition => KindNotAsked
     PatternTagPosition => KindNotAsked
     // A value ask and a type ask are DIFFERENT questions about the same single classification, so they get one table
-    // each; the two type positions share theirs. No arm re-reads the census -- `side` was computed once.
+    // each; the two type positions share theirs. No arm re-reads the home -- `side` was computed once.
     ValuePosition =>
       match side {
         SideValue => KindMatched
@@ -155,127 +154,42 @@ fn type_ask_verdict(side: HomeKindSide) -> HomeKindVerdict {
   }
 }
 
-// The keyed census read, opened for the sweep and the controls: the corpus facts under <home>.<import_name>.
-// THE EXACT FILE IS PART OF THE AUTHORITY, NOT ONLY THE DIRECTORY. decl_facts_at's host walk trusts each file's own
-// `module` line and reads every .dag under its root, so a sibling file in the home's directory that declares the home
-// module would contribute rows the compiler never binds. The directory bounds how much source is read; the rows that may
-// classify the home are only those whose rel_path IS the file module_file assigns <home> (side chat on #14870).
-//
-// ONE READ PER DIRECTORY, NOT PER ROW. Every ask whose home file sits in one directory is a demand on the same pool, so
-// the asks are grouped by that directory and each directory is read once with all of its asks' keys; each ask then joins
-// its own key against that read (gunbc.design_argument::demand_before_materialization, materialization ladder step 1: share the read at the demands' common
-// ancestor). Reading per row re-walked one directory once per row of it wherever no census provider was registered.
+// ONE READ PER HOME FILE, NOT PER ROW. Every ask whose home is one module is a demand on the same file, so each home
+// is read once per run and each ask joins its own name against that read (gunbc.design_argument::demand_before_materialization,
+// materialization ladder step 1: share the read at the demands' common ancestor).
 type RosterHomeAsk {
   home: String
   import_name: String
 }
 
-type RosterHomeDirectoryRead {
-  directory: String
-  facts: List<DeclFact>
-}
-
-fn roster_home_ask_key(ask: RosterHomeAsk) -> String {
-  ask.home + "." + ask.import_name
-}
-
-fn roster_home_ask_directory(ask: RosterHomeAsk) -> Optional<String> {
-  match roster_home_file(home: ask.home) {
-    Present { value: file } => Present { value: path_parent_directory(path: file) }
-    Absent => Absent
-  }
-}
-
-fn roster_home_directories(asks: List<RosterHomeAsk>) -> List<String> {
-  fold_list(xs: asks, empty: [], cons: fn(acc, ask) {
-    match roster_home_ask_directory(ask: ask) {
-      Present { value: d } =>
-        if fold_list(xs: acc, empty: false, cons: fn(seen, x) { seen || x == d }) { acc } else { list_snoc_item(xs: acc, item: d) }
-      Absent => acc
-    }
-  })
-}
-
-fn roster_home_directory_keys(asks: List<RosterHomeAsk>, directory: String) -> List<String> {
-  fold_list(xs: asks, empty: [], cons: fn(acc, ask) {
-    match roster_home_ask_directory(ask: ask) {
-      Present { value: d } => if d == directory { list_snoc_item(xs: acc, item: roster_home_ask_key(ask: ask)) } else { acc }
-      Absent => acc
-    }
-  })
-}
-
-fn roster_home_directory_reads(asks: List<RosterHomeAsk>) -> List<RosterHomeDirectoryRead> {
-  fold_list(xs: roster_home_directories(asks: asks), empty: [], cons: fn(acc, d) {
-    list_snoc_item(xs: acc, item: RosterHomeDirectoryRead {
-      directory: d,
-      facts: decl_facts_at(pool_roots: [d], qualified_names: roster_home_directory_keys(asks: asks, directory: d), type_names: [])
-    })
-  })
-}
-
-// The side of one ask, joined from the read of its home's directory: its own key, then its home's exact file.
-fn roster_home_side_in(reads: List<RosterHomeDirectoryRead>, ask: RosterHomeAsk) -> HomeKindSide {
-  match roster_home_file(home: ask.home) {
-    Present { value: file } => {
-      let d = path_parent_directory(path: file)
-      let read = fold_list(xs: reads, empty: [], cons: fn(acc, r) { if r.directory == d { r.facts } else { acc } })
-      let key = roster_home_ask_key(ask: ask)
-      roster_home_side_of_facts(facts: fold_list(xs: read, empty: [], cons: fn(acc, f) { if f.qualified_name == key { list_snoc_item(xs: acc, item: f) } else { acc } }), file: file)
-    }
-    Absent => SideNeither
-  }
-}
-
-fn roster_home_facts_in_file(facts: List<DeclFact>, file: String) -> List<DeclFact> {
-  fold_list(xs: facts, empty: [], cons: fn(acc, f) { if f.rel_path == file { list_snoc_item(xs: acc, item: f) } else { acc } })
-}
-
-// The classification of an already-read fact list against the home's exact file: the controls supply facts here (a real
-// row re-pathed to a sibling) so the exact-file filter is exercised without planting a file in the corpus.
-fn roster_home_side_of_facts(facts: List<DeclFact>, file: String) -> HomeKindSide {
-  fold_list(xs: roster_home_facts_in_file(facts: facts, file: file), empty: SideNeither, cons: fn(side, fact) { side_with_kind(side: side, kind: fact.kind) })
-}
-
-// WHICH SIDE OF THE RULE A HOME'S DECLARATION SITS ON -- the ONE classification of the keyed census rows for
-// <home>.<import_name>. One fold, one pass, one answer; nothing else over ItemKind decides. Zero keyed rows, or rows
-// that all answer OtherItem (the census's own "I cannot classify"), give SideNeither, which the verdict tables read as
-// KindUnclassified -- a refusal, never a silent no-import (review 83187). A name keyed by rows on BOTH sides (the census
-// can key a qualified name more than once) is SideBoth and matches either ask, as the two independent existential reads
-// it replaces did.
+// WHICH SIDE OF THE RULE A HOME'S DECLARATION SITS ON -- the ONE classification of the bindings the home's own file
+// gives <home>.<import_name>. One fold, one pass, one answer. No binding, or a home that did not read, gives SideNeither,
+// which the verdict tables read as KindUnclassified -- a refusal, never a silent no-import (review 83187). A name the
+// module binds on BOTH sides is SideBoth and matches either ask.
 type HomeKindSide
   = SideNeither
   | SideType
   | SideValue
   | SideBoth
 
-// THE KIND GROUNDING, the host's own assignment, item_kind (v1_compiler_infer_items.rs:274): TypeItem = a connective
-// without a transport (an OPAQUE type declaration); ServiceItem = has a transport; FnItem = has a body (with params, or
-// without an annotation); DataItem = has a BODY AND a type annotation (v1_compiler_infer_items.rs:291-293) -- a TYPED
-// CONSTANT, a value definition the emitter treats as a data definition (v1/05_emit_rust.dag:11785/11856
-// `info.kind == DataItem`, v1/04_infer.dag:15105 DataItem => ExportData); OtherItem = none of the above, and this
-// function adds NOTHING to it: OtherItem leaves the side untouched, never defaulting either way. So the value side is
-// FnItem | ServiceItem | DataItem (a `data` row is referenced at VALUE positions -- review 83165 caught an earlier
-// revision classing DataItem as a type, which would have refused a data constant its import at a call head), the type
-// side is TypeItem alone, and OtherItem reaches neither. An ALIASED type declaration (std.types List, `type List<element> =
-// FreeMonoid<element>`) is no longer an OtherItem: decl_index item_kind reads TypeItem from the declaration's own kind, like
-// the opaque `type FreeMonoid<a>`. Nothing downstream can repair a genuine OtherItem: the
-// host marshals its fact's node as a unit node (coproduct_reflection.rs marshal_decl_fact_node:1794, the
-// `_ => unit_type_node(ctx)` arm), so v2.std.type_binder type_decl_view has no shape to read, and the type-name key of
-// v2.std.decl_index decl_facts_at (v1_compiler.coproduct_reflection eval_decl_facts_at) answers TypeItem rows only.
-fn side_with_kind(side: HomeKindSide, kind: ItemKind) -> HomeKindSide {
-  match kind {
-    TypeItem =>
-      match side {
-        SideNeither => SideType
-        SideType => SideType
-        SideValue => SideBoth
-        SideBoth => SideBoth
-      }
-    FnItem => side_as_value(side: side)
-    ServiceItem => side_as_value(side: side)
-    DataItem => side_as_value(side: side)
-    OtherItem => side
+// THE KIND IS READ OFF THE DECLARATION, by the compiler's own rule (v2.compiler.lexical_scope declaration_names_value):
+// a declaration names a value exactly when it is an Arrow -- a fn, or a `data` constant, which body lowering realizes as
+// the nullary function that returns it -- and a type otherwise. A service namespace is a path segment, not a root
+// binding, so it classifies nothing here and refuses as KindUnclassified rather than being guessed a value.
+fn side_of_binding(side: HomeKindSide, binding: ModuleRootBinding) -> HomeKindSide {
+  if declaration_names_value(declaration: binding.declaration) { side_as_value(side: side) } else { side_as_type(side: side) }
+}
+
+fn side_of_home(read: HomeModuleRead, name: String) -> HomeKindSide {
+  fold_list(xs: home_module_bindings_named(read: read, name: name), empty: SideNeither, cons: fn(side, b) { side_of_binding(side: side, binding: b) })
+}
+
+fn side_as_type(side: HomeKindSide) -> HomeKindSide {
+  match side {
+    SideNeither => SideType
+    SideType => SideType
+    SideValue => SideBoth
+    SideBoth => SideBoth
   }
 }
 
@@ -290,19 +204,29 @@ fn side_as_value(side: HomeKindSide) -> HomeKindSide {
 
 // THE KIND IS A PER-ROW FACT, SO IT IS READ ONCE PER ROW PER RUN AND CARRIED (gunbc.design_argument::demand_before_materialization, materialization ladder step 1:
 // the same semantic fact demanded again is authored duplication to carry, not a cache obligation). The sweep reads one
-// RosterHomeSide per row when it starts and hands the table to every site fold; asking the census per site re-walked the
-// pool once per site per row (gunbc run registers no census memo), which is what kept a single-file run from finishing.
+// RosterHomeSide per row when it starts and hands the table to every site fold; asking per site would re-read the home
+// once per site per row.
 type RosterHomeSide {
   home: String
   import_name: String
   side: HomeKindSide
 }
 
-fn roster_home_sides_read(asks: List<RosterHomeAsk>) -> List<RosterHomeSide> {
-  let reads = roster_home_directory_reads(asks: asks)
-  fold_list(xs: asks, empty: [], cons: fn(acc, ask) {
-    list_snoc_item(xs: acc, item: RosterHomeSide { home: ask.home, import_name: ask.import_name, side: roster_home_side_in(reads: reads, ask: ask) })
+fn roster_home_sides_read(asks: List<RosterHomeAsk>, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<RosterHomeSide> {
+  let reads = fold_list(xs: asks, empty: [], cons: fn(acc, ask) {
+    if fold_list(xs: acc, empty: false, cons: fn(seen, r) { seen || home_module_read_home(read: r) == ask.home }) { acc } else { list_snoc_item(xs: acc, item: home_module_read(home: ask.home, prepared: prepared, lex: lex)) }
   })
+  fold_list(xs: asks, empty: [], cons: fn(acc, ask) {
+    let side = fold_list(xs: reads, empty: SideNeither, cons: fn(found, r) { if home_module_read_home(read: r) == ask.home { side_of_home(read: r, name: ask.import_name) } else { found } })
+    list_snoc_item(xs: acc, item: RosterHomeSide { home: ask.home, import_name: ask.import_name, side: side })
+  })
+}
+
+fn home_module_read_home(read: HomeModuleRead) -> String {
+  match read {
+    HomeModuleParsed { home: h, file: _, root: _, imported: _, bindings: _ } => h
+    HomeModuleUnread { home: h, cause: _ } => h
+  }
 }
 
 // The carried side of <home>.<import_name>. A row the table does not hold reads SideNeither, so every site of it refuses
@@ -311,7 +235,7 @@ fn roster_home_side_of(sides: List<RosterHomeSide>, home: String, import_name: S
   fold_list(xs: sides, empty: SideNeither, cons: fn(acc, s) { if s.home == home && s.import_name == import_name { s.side } else { acc } })
 }
 
-// The two control-facing readings, each a single reading OF THE ONE classification (never a second pass over ItemKind).
+// The two control-facing readings, each a single reading OF THE ONE classification (never a second read of the declaration).
 fn roster_home_side_is_type(side: HomeKindSide) -> Bool {
   match side {
     SideType => true
@@ -330,38 +254,26 @@ fn roster_home_side_is_value(side: HomeKindSide) -> Bool {
   }
 }
 
-// THE HOME'S FILE (see the header): the one file the layout assigns <home>. Its directory is the walk's root, and only
-// rows read from this exact file classify the home.
-fn roster_home_file(home: String) -> Optional<String> {
-  match module_file(layout: repository_storage_layout(), name: home) {
-    ModuleFileDerived { file: f } => Present { value: repository_path_of_module_file(file: f) }
-    ModuleNameUnderivable { name: _, cause: _ } => Absent
-  }
-}
-
-// THE EXACT-FILE CONTROL (side chat on #14870). The real producer's row for std.host_text.chars, read from its own file,
-// classifies the home as a VALUE (the inhabitance half); the SAME row re-pathed to a sibling in the same directory -- the
-// shape a stray `module std.host_text` file would give the walk -- must classify nothing, so the home refuses rather than
-// being decided by a file the compiler never binds. Deleting the rel_path filter turns the second reading SideValue.
-fn roster_home_exact_file_control() -> String {
-  let file = "dag/std/host_text.dag"
-  let real = decl_facts_at(pool_roots: [path_parent_directory(path: file)], qualified_names: ["std.host_text.chars"], type_names: [])
-  let moved = fold_list(xs: real, empty: [], cons: fn(acc, f) {
-    list_snoc_item(xs: acc, item: DeclFact { qualified_name: f.qualified_name, name: f.name, kind: f.kind, node: f.node, rel_path: "dag/std/roster_seat7_sibling.dag" })
-  })
-  let own = match roster_home_side_of_facts(facts: real, file: file) {
+// THE HOME-READ CONTROL, over the real producer: std.host_text.chars, read from its home's own file through the
+// compiler's front end, classifies the home as a VALUE, and std.types.List, an aliased type declaration, as a TYPE. A
+// read that bound nothing, or read the kind from anything but the declaration, fails one of the two. (A sibling file
+// cannot classify a home: only the file module_file derives is read, so there is no second file to plant.)
+fn roster_home_exact_file_control(prepared: PreparedGrammar, lex: PreparedLexRules) -> String {
+  let value_home = side_of_home(read: home_module_read(home: "std.host_text", prepared: prepared, lex: lex), name: "chars")
+  let type_home = side_of_home(read: home_module_read(home: "std.types", prepared: prepared, lex: lex), name: "List")
+  let own = match value_home {
     SideValue => ""
-    SideBoth => "CONTROL-FAIL exact-file: std.host_text.chars read from its own file is also a type\n"
-    SideType => "CONTROL-FAIL exact-file: std.host_text.chars read from its own file is a type\n"
-    SideNeither => "CONTROL-FAIL exact-file: std.host_text.chars read from its own file classifies nothing\n"
+    SideBoth => "CONTROL-FAIL home-read: std.host_text.chars read from its own file is also a type\n"
+    SideType => "CONTROL-FAIL home-read: std.host_text.chars read from its own file is a type\n"
+    SideNeither => "CONTROL-FAIL home-read: std.host_text.chars read from its own file classifies nothing\n"
   }
-  let sibling = match roster_home_side_of_facts(facts: moved, file: file) {
-    SideNeither => ""
-    SideValue => "CONTROL-FAIL exact-file: a sibling file's row classified std.host_text\n"
-    SideType => "CONTROL-FAIL exact-file: a sibling file's row classified std.host_text\n"
-    SideBoth => "CONTROL-FAIL exact-file: a sibling file's row classified std.host_text\n"
+  let typed = match type_home {
+    SideType => ""
+    SideBoth => "CONTROL-FAIL home-read: std.types.List read from its own file is also a value\n"
+    SideValue => "CONTROL-FAIL home-read: std.types.List read from its own file is a value\n"
+    SideNeither => "CONTROL-FAIL home-read: std.types.List read from its own file classifies nothing\n"
   }
-  own + sibling
+  own + typed
 }
 
 fn roster_home_pool_roots(home: String) -> List<String> {
@@ -371,7 +283,7 @@ fn roster_home_pool_roots(home: String) -> List<String> {
   }
 }
 
-// The file a home's census was read from, for a failure message: a home missing from its own file is a different fact
+// The file a home's kind was read from, for a failure message: a home missing from its own file is a different fact
 // from a home whose name derives no file at all, and the reader must be able to tell which.
 fn roster_home_pool_roots_text(home: String) -> String {
   fold_list(xs: roster_home_pool_roots(home: home), empty: "", cons: fn(acc, r) { acc + r + " " })

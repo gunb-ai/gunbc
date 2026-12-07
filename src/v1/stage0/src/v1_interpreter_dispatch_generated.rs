@@ -4,8 +4,6 @@
 #[rustfmt::skip]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum EvalBuiltinArm {
-    FreeCallParseStage0CargoManifestBins,
-    FreeCallParseRoadmapAcceptanceEventHistoryJsonl,
     FreeCallToString,
     FreeCallUtf8DecodeBytes,
     FreeCallBytesOctets,
@@ -75,36 +73,21 @@ pub enum EvalBuiltinArm {
     FreeCallReferenceResolutionFacts,
     FreeCallDependencyResolutionFacts,
     FreeCallDependencyResolutionFactsAt,
-    FreeCallConceptDeclFacts,
-    FreeCallDataDeclTypeFacts,
-    FreeCallExtdepsSubjectRefFacts,
-    FreeCallExportSignatureFacts,
-    FreeCallDeclFacts,
-    FreeCallDeclFactsAt,
     FreeCallModuleDeclarationFacts,
     FreeCallModuleDeclarationFactsAt,
     FreeCallShellMaterializeOperationArgv,
     FreeCallShellTransportOperationRows,
-    FreeCallSeedRunnerBoolFalseFailureDetail,
     FreeCallParsedImportStatements,
     FreeCallNamespaceStructuralObservationAdmissions,
     FreeCallCompileDagRustEmitCheck,
     FreeCallCompileDagDiagnosticCensus,
     FreeCallCompileDagMultiModuleFixture,
     FreeCallClaimScopeDagMultiModuleFixture,
-    FreeCallCompileDagOperationRequires,
-    FreeCallRecordGeneratedArtifactDriftGateFailureDetail,
-    FreeCallRecordGeneratedArtifactDriftGateClean,
-    FreeCallConsumeGeneratedArtifactDriftGateReceipt,
-    FreeCallWitnessDeferralFreezePopulationCensus,
-    FreeCallCensusCorpusRootsFollowLayerAuthority,
 }
 
 #[rustfmt::skip]
 pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
     match spelling {
-        "parse_stage0_cargo_manifest_bins" => Some(EvalBuiltinArm::FreeCallParseStage0CargoManifestBins),
-        "parse_roadmap_acceptance_event_history_jsonl" => Some(EvalBuiltinArm::FreeCallParseRoadmapAcceptanceEventHistoryJsonl),
         "to_string" => Some(EvalBuiltinArm::FreeCallToString),
         "utf8_decode_bytes" => Some(EvalBuiltinArm::FreeCallUtf8DecodeBytes),
         "bytes_octets" => Some(EvalBuiltinArm::FreeCallBytesOctets),
@@ -177,37 +160,22 @@ pub fn lookup_eval_builtin_inner(spelling: &str) -> Option<EvalBuiltinArm> {
         "reference_resolution_facts" => Some(EvalBuiltinArm::FreeCallReferenceResolutionFacts),
         "dependency_resolution_facts" => Some(EvalBuiltinArm::FreeCallDependencyResolutionFacts),
         "dependency_resolution_facts_at" => Some(EvalBuiltinArm::FreeCallDependencyResolutionFactsAt),
-        "concept_decl_facts" => Some(EvalBuiltinArm::FreeCallConceptDeclFacts),
-        "data_decl_type_facts" => Some(EvalBuiltinArm::FreeCallDataDeclTypeFacts),
-        "extdeps_subject_ref_facts" => Some(EvalBuiltinArm::FreeCallExtdepsSubjectRefFacts),
-        "export_signature_facts" => Some(EvalBuiltinArm::FreeCallExportSignatureFacts),
-        "decl_facts" => Some(EvalBuiltinArm::FreeCallDeclFacts),
-        "decl_facts_at" => Some(EvalBuiltinArm::FreeCallDeclFactsAt),
         "module_declaration_facts" => Some(EvalBuiltinArm::FreeCallModuleDeclarationFacts),
         "module_declaration_facts_at" => Some(EvalBuiltinArm::FreeCallModuleDeclarationFactsAt),
         "shell_materialize_operation_argv" => Some(EvalBuiltinArm::FreeCallShellMaterializeOperationArgv),
         "shell_transport_operation_rows" => Some(EvalBuiltinArm::FreeCallShellTransportOperationRows),
-        "seed_runner_bool_false_failure_detail" => Some(EvalBuiltinArm::FreeCallSeedRunnerBoolFalseFailureDetail),
         "parsed_import_statements" => Some(EvalBuiltinArm::FreeCallParsedImportStatements),
         "namespace_structural_observation_admissions" => Some(EvalBuiltinArm::FreeCallNamespaceStructuralObservationAdmissions),
         "compile_dag_rust_emit_check" => Some(EvalBuiltinArm::FreeCallCompileDagRustEmitCheck),
         "compile_dag_diagnostic_census" => Some(EvalBuiltinArm::FreeCallCompileDagDiagnosticCensus),
         "compile_dag_multi_module_fixture" => Some(EvalBuiltinArm::FreeCallCompileDagMultiModuleFixture),
         "claim_scope_dag_multi_module_fixture" => Some(EvalBuiltinArm::FreeCallClaimScopeDagMultiModuleFixture),
-        "compile_dag_operation_requires" => Some(EvalBuiltinArm::FreeCallCompileDagOperationRequires),
-        "record_generated_artifact_drift_gate_failure_detail" => Some(EvalBuiltinArm::FreeCallRecordGeneratedArtifactDriftGateFailureDetail),
-        "record_generated_artifact_drift_gate_clean" => Some(EvalBuiltinArm::FreeCallRecordGeneratedArtifactDriftGateClean),
-        "consume_generated_artifact_drift_gate_receipt" => Some(EvalBuiltinArm::FreeCallConsumeGeneratedArtifactDriftGateReceipt),
-        "witness_deferral_freeze_population_census" => Some(EvalBuiltinArm::FreeCallWitnessDeferralFreezePopulationCensus),
-        "census_corpus_roots_follow_layer_authority" => Some(EvalBuiltinArm::FreeCallCensusCorpusRootsFollowLayerAuthority),
         _ => None,
     }
 }
 
 #[rustfmt::skip]
 macro_rules! eval_builtin_inner_arm {
-    ("free_call.parse_stage0_cargo_manifest_bins") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParseStage0CargoManifestBins };
-    ("free_call.parse_roadmap_acceptance_event_history_jsonl") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParseRoadmapAcceptanceEventHistoryJsonl };
     ("free_call.to_string") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallToString };
     ("free_call.utf8_decode_bytes") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallUtf8DecodeBytes };
     ("free_call.bytes_octets") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallBytesOctets };
@@ -277,29 +245,16 @@ macro_rules! eval_builtin_inner_arm {
     ("free_call.reference_resolution_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallReferenceResolutionFacts };
     ("free_call.dependency_resolution_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDependencyResolutionFacts };
     ("free_call.dependency_resolution_facts_at") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDependencyResolutionFactsAt };
-    ("free_call.concept_decl_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallConceptDeclFacts };
-    ("free_call.data_decl_type_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDataDeclTypeFacts };
-    ("free_call.extdeps_subject_ref_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExtdepsSubjectRefFacts };
-    ("free_call.export_signature_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallExportSignatureFacts };
-    ("free_call.decl_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDeclFacts };
-    ("free_call.decl_facts_at") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallDeclFactsAt };
     ("free_call.module_declaration_facts") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallModuleDeclarationFacts };
     ("free_call.module_declaration_facts_at") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallModuleDeclarationFactsAt };
     ("free_call.shell_materialize_operation_argv") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellMaterializeOperationArgv };
     ("free_call.shell_transport_operation_rows") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallShellTransportOperationRows };
-    ("free_call.seed_runner_bool_false_failure_detail") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallSeedRunnerBoolFalseFailureDetail };
     ("free_call.parsed_import_statements") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallParsedImportStatements };
     ("free_call.namespace_structural_observation_admissions") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallNamespaceStructuralObservationAdmissions };
     ("free_call.compile_dag_rust_emit_check") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCompileDagRustEmitCheck };
     ("free_call.compile_dag_diagnostic_census") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCompileDagDiagnosticCensus };
     ("free_call.compile_dag_multi_module_fixture") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCompileDagMultiModuleFixture };
     ("free_call.claim_scope_dag_multi_module_fixture") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallClaimScopeDagMultiModuleFixture };
-    ("free_call.compile_dag_operation_requires") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCompileDagOperationRequires };
-    ("free_call.record_generated_artifact_drift_gate_failure_detail") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallRecordGeneratedArtifactDriftGateFailureDetail };
-    ("free_call.record_generated_artifact_drift_gate_clean") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallRecordGeneratedArtifactDriftGateClean };
-    ("free_call.consume_generated_artifact_drift_gate_receipt") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallConsumeGeneratedArtifactDriftGateReceipt };
-    ("free_call.witness_deferral_freeze_population_census") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallWitnessDeferralFreezePopulationCensus };
-    ("free_call.census_corpus_roots_follow_layer_authority") => { $crate::v1_interpreter_dispatch_generated::EvalBuiltinArm::FreeCallCensusCorpusRootsFollowLayerAuthority };
 }
 #[rustfmt::skip]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -501,24 +456,6 @@ macro_rules! eval_call_bridge__std_machine_word_arm {
 }
 #[rustfmt::skip]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum EvalCallBridgeStdQualifiedNameArm {
-    V4BridgeQualifiedNameFromDottedString,
-}
-
-#[rustfmt::skip]
-pub fn lookup_eval_call_bridge_std_qualified_name(spelling: &str) -> Option<EvalCallBridgeStdQualifiedNameArm> {
-    match spelling {
-        "qualified_name_from_dotted_string" => Some(EvalCallBridgeStdQualifiedNameArm::V4BridgeQualifiedNameFromDottedString),
-        _ => None,
-    }
-}
-
-#[rustfmt::skip]
-macro_rules! eval_call_bridge__v2_std_qualified_name_arm {
-    ("v4_bridge.qualified_name_from_dotted_string") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdQualifiedNameArm::V4BridgeQualifiedNameFromDottedString };
-}
-#[rustfmt::skip]
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum EvalCallBridgeStdNodeReflectionArm {
     V4BridgeCoproductNullaryInhabitants,
 }
@@ -534,60 +471,6 @@ pub fn lookup_eval_call_bridge_std_node_reflection(spelling: &str) -> Option<Eva
 #[rustfmt::skip]
 macro_rules! eval_call_bridge__v2_std_node_reflection_arm {
     ("v4_bridge.coproduct_nullary_inhabitants") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdNodeReflectionArm::V4BridgeCoproductNullaryInhabitants };
-}
-#[rustfmt::skip]
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum EvalCallBridgeStdConceptIndexArm {
-    V4BridgeConceptDeclFactsLive,
-}
-
-#[rustfmt::skip]
-pub fn lookup_eval_call_bridge_std_concept_index(spelling: &str) -> Option<EvalCallBridgeStdConceptIndexArm> {
-    match spelling {
-        "concept_decl_facts_live" => Some(EvalCallBridgeStdConceptIndexArm::V4BridgeConceptDeclFactsLive),
-        _ => None,
-    }
-}
-
-#[rustfmt::skip]
-macro_rules! eval_call_bridge__v2_std_concept_index_arm {
-    ("v4_bridge.concept_decl_facts_live") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdConceptIndexArm::V4BridgeConceptDeclFactsLive };
-}
-#[rustfmt::skip]
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum EvalCallBridgeStdFnIndexArm {
-    V4BridgeFnArrowDeclFactsLive,
-}
-
-#[rustfmt::skip]
-pub fn lookup_eval_call_bridge_std_fn_index(spelling: &str) -> Option<EvalCallBridgeStdFnIndexArm> {
-    match spelling {
-        "fn_arrow_decl_facts_live" => Some(EvalCallBridgeStdFnIndexArm::V4BridgeFnArrowDeclFactsLive),
-        _ => None,
-    }
-}
-
-#[rustfmt::skip]
-macro_rules! eval_call_bridge__v2_std_fn_index_arm {
-    ("v4_bridge.fn_arrow_decl_facts_live") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdFnIndexArm::V4BridgeFnArrowDeclFactsLive };
-}
-#[rustfmt::skip]
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum EvalCallBridgeStdDataIndexArm {
-    V4BridgeDataInitDeclFactsLive,
-}
-
-#[rustfmt::skip]
-pub fn lookup_eval_call_bridge_std_data_index(spelling: &str) -> Option<EvalCallBridgeStdDataIndexArm> {
-    match spelling {
-        "data_init_decl_facts_live" => Some(EvalCallBridgeStdDataIndexArm::V4BridgeDataInitDeclFactsLive),
-        _ => None,
-    }
-}
-
-#[rustfmt::skip]
-macro_rules! eval_call_bridge__v2_std_data_index_arm {
-    ("v4_bridge.data_init_decl_facts_live") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdDataIndexArm::V4BridgeDataInitDeclFactsLive };
 }
 #[rustfmt::skip]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

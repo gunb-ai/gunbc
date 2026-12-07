@@ -1,0 +1,71 @@
+module v2.test.claim.callexec.qualified_variant_reference_exec
+
+import v2.std.integer { Int }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// CONTROL for declaration-identity-switchover slice 1 (gunbc.plans.names_without_imports).
+//
+// A QUALIFIED VARIANT REFERENCE -- a path that reaches a coproduct's arm THROUGH the type -- written the
+// way the two reading-23 members write theirs (v2.std.parse_refusal_reason.ParseRefusalReason.<arm>), and
+// with no string literal anywhere, so nothing here depends on the literal-elaboration lane. Every reference
+// below is fully qualified: no import of the fixture, no leaf-spelling, no bare-name binder -- the ruling
+// gunbc.design_ruling::declaration_references_are_fully_qualified is what makes that legal.
+//
+// The lane adjudicates each `test fn` as its own identity, so each row is a verdict on ONE position a
+// qualified variant reference can occupy. Each test fn is an EXECUTION specimen: the lane executes it and
+// the hold compares integer results. The expectations below about REASON NAMES and LOCI are adjudicated by
+// external inspection of the lane's driver-rows.jsonl (the same artifact the campaign reads), not by
+// assertions inside these fns -- and so is the nonexistent-arm probe.
+//
+//   * the argument the callee does not read: `ignores` never looks at its Color parameter IN ITS BODY.
+//     That is a statement about callee USE, not about evaluation -- the argument is still evaluated at
+//     the call edge, so a refused carrier value still propagates (eval_fold_step under
+//     eval_edge_is_runtime_argument). Before the repair this row refused with
+//     v2.compiler.infer.infer_facts_lookup_miss, raised during eval as the value walk descended from the
+//     typed reference carrier into the identity spine resolve writes beside it
+//     (inferred_facts_witness_for_eval). The repair (eval_fold_is_reference_leaf_edge) stops that descent,
+//     so this row must no longer carry that refusal; it carries instead the carrier's runtime-binding
+//     refusal, propagated because the edge supplies a runtime argument.
+//   * the argument the callee reads: `name_of` matches on the parameter, so its arm's runtime value is
+//     what the position needs. v2.std.runtime RuntimeValue has no tagged-constructor case, so the only
+//     honest answer is the named value refusal eval_rejected_runtime_binding_lookup_miss at the carrier --
+//     read from the row's reason -- and it must NOT be infer_facts_lookup_miss.
+//   * the construction position: an arm WITH a payload built at the call site. This specimen retains its
+//     earlier grounding refusal (eval_rejected_grounding_not_derived) -- unchanged by the new arm, which
+//     is ordered after the data-constant route; it is evidence of non-regression, not of the new route.
+//   * the nonexistent arm is measured OUTSIDE this module, because it is refused before the lane ever sees
+//     it: adding `...Color.NotAnArm` to a consumer here is blocked by the front-end itself with the typed,
+//     located diagnostic "no field 'NotAnArm' on type 'Color'" (compile gate, this slice). The same mutated
+//     path reached through authored source refuses where it is bound, at resolve, with
+//     v2.compiler.resolve.resolve_reason_unbound_symbol (probe row qvr_probe_nonexistent_variant, executed
+//     on the seed binary at base and at head, read from its driver rows). Nothing rescues a missing arm by
+//     spelling, at any stage.
+
+// The callee never reads `c` in its body -- callee use, not argument evaluation: the argument is still
+// evaluated at the call edge, where a refused carrier value propagates into the fold.
+test fn qvre_a_qualified_variant_reference_in_a_position_the_callee_does_not_read_holds() -> Bool {
+  v2.test.claim.callexec.qualified_variant_reference_exec_q.ignores(
+    c: v2.test.claim.callexec.qualified_variant_reference_exec_q.Color.Red,
+    n: 7
+  ) == 7
+}
+
+// The callee matches on `c`: the position needs the arm's runtime value, which the runtime model cannot
+// represent (no constructor tag), so this identity is expected to REFUSE with the runtime-binding miss
+// recorded at the carrier and propagated by the fold -- a named, located refusal, not an absent argument.
+test fn qvre_a_qualified_variant_reference_in_a_demanded_argument_refuses_by_name_holds() -> Bool {
+  v2.test.claim.callexec.qualified_variant_reference_exec_q.name_of(
+    c: v2.test.claim.callexec.qualified_variant_reference_exec_q.Color.Red
+  ) == 1
+}
+
+// The construction position: an arm with a payload, built at the call site and consumed by the match.
+// This specimen retains its earlier grounding refusal (eval_rejected_grounding_not_derived): evidence of
+// non-regression at the new arm's precedence, not of the new route.
+test fn qvre_a_qualified_variant_construction_in_a_demanded_argument_holds() -> Bool {
+  v2.test.claim.callexec.qualified_variant_reference_exec_q.name_of(
+    c: v2.test.claim.callexec.qualified_variant_reference_exec_q.Color.Green { weight: 4 }
+  ) == 4
+}

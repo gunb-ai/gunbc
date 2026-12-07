@@ -10,7 +10,7 @@ import std.measure {
 }
 import std.list { first_where }
 import std.algebra { FreeSemigroup }
-import gunbc.fleet.fleet_host_identity { HostIdentity, operator_host_srv14, operator_host_srv4 }
+import gunbc.fleet.fleet_host_identity { HostIdentity, operator_host_srv14, operator_host_srv4, operator_host_srv3 }
 
 // ── THE SERVING CHILD, THE DOOR, AND THE SLICE-FIT INEQUALITY ─────────────────────────────────
 // ONE DECLARED ANSWER TO "WHAT DOES ONE SERVED REQUEST OCCUPY IN THE CAPPED SLICE", read by every
@@ -165,15 +165,17 @@ type ServingChildHostOverride {
 // so the larger read is the row; the derived count of builds is unchanged by it.
 data serving_child_measured_srv14: ByteSize = byte_size(9649573888)
 
-// srv4 IS BORROWED, NOT MEASURED. srv4 joins the restricted compile route second (gunbc.compute.remote_build_hosts
+// srv4 AND srv3 ARE BORROWED, NOT MEASURED. srv4 joins the restricted compile route second (gunbc.compute.remote_build_hosts
 // remote_build_restricted_compile_hosts) before its own serving child has been read, and the engine bound would
 // price it low: butch's measured child is nearly half again the bound, and a row at the bound would admit a second
 // build the slice cannot hold. So srv4 borrows butch's read -- the same architecture (aarch64) serving the same code
 // on the same route -- and the row reads butch's value by name. It is a bet on that sameness, not a reading of srv4:
 // srv4's own read (the same three uncached requests through the socket, the serving scope's memory.peak) replaces it.
+// srv3 joins third, on the same terms and for the same reason, and borrows the same read by the same name.
 data serving_child_host_overrides: List<ServingChildHostOverride> = [
   ServingChildHostOverride { host: operator_host_srv14, bytes: serving_child_measured_srv14 },
   ServingChildHostOverride { host: operator_host_srv4, bytes: serving_child_measured_srv14 },
+  ServingChildHostOverride { host: operator_host_srv3, bytes: serving_child_measured_srv14 },
 ]
 
 // THE LOOKUP OVER AN EXPLICIT ROW TABLE -- pure, so a claim can hand it rows of its own.

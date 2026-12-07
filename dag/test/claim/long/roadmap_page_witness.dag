@@ -88,7 +88,7 @@ data dispatch_asset_status_contract_note: String = "The dispatch client consumes
 // bands by handing a real list down), and an empty list can never make such a claim pass by accident.
 // Rendered UNFOCUSED deliberately. These claims are about ROW MARKUP, not about which lanes appear; leaving them on the focused page made them silently depend on the focus setting and go red when a lane they sampled was hidden. The served page's own focus behaviour is covered by roadmap_focus_witness_test, where it belongs.
 fn authority_page_html() -> HtmlEmitResult {
-  try_serialize_html_source(node: roadmap_page_for_doc(doc: gunbc.roadmap.roadmap_authority.roadmap_authority(), accepted: [], withheld: []))
+  try_serialize_html_source(node: roadmap_page_for_doc(doc: gunbc.roadmap.roadmap_authority.roadmap_authority(), accepted: [], withheld: [], receipt_mismatched: []))
 }
 
 data header_pin_a1_note: String = "Superseded 2026-10-04 by owner request: use the gunb logo linked to the workspace, preserving page-name and labeled controls. Historical ruling: The header assertions moved TWICE at A1 (presentation recon, operator feedback 2026-08-01). First the content: the unselected site mark (candidate A, whose aria-label said gunb.ai on a gunbc tool surface) is replaced by the text wordmark, the h1 carries the PAGE name alone so it never restates the wordmark, and both toggles are server-rendered with visible content and an accessible name — the theme toggle with its parse-time-true initial state ('theme · auto': no data-theme exists until the client program runs, so prefers-color-scheme governs, which IS auto), the sound toggle with its name only (its state has no parse-time truth; see gunbc.roadmap.roadmap_page.sound_toggle_placement_note). Second the SHAPE of the assertion: the former whole-header byte pin asserted the accidental composition — element order and adjacency that nobody decided — so it redded on any reorder while proving nothing semantic. Each assertion below is now ONE claim (wordmark exists; page-name h1 exists; each control is labeled before JavaScript). Header composition is deliberately NOT pinned: the A1 list layout is a provisional renderer, per the PR's own scope statement."
@@ -102,12 +102,12 @@ fn authority_subtree_page_html() -> HtmlEmitResult {
 
 fn empty_doc_html() -> HtmlEmitResult {
   let empty = RoadmapDocument { preamble: [], lead_lanes: [], sections: [] }
-  try_serialize_html_source(node: roadmap_page(doc: empty, merged: [], accepted: [], withheld: []))
+  try_serialize_html_source(node: roadmap_page(doc: empty, merged: [], accepted: [], withheld: [], receipt_mismatched: []))
 }
 
 test fn witness_empty_doc_is_minimal_shell() -> Bool {
   let empty = RoadmapDocument { preamble: [], lead_lanes: [], sections: [] }
-  match try_serialize_html_source(node: roadmap_page_launch_with_stylesheet(doc: empty, merged: [], launch: launch_host_unobserved_static_render(), stylesheet: site_styles(rules: []), accepted: [], withheld: [])) {
+  match try_serialize_html_source(node: roadmap_page_launch_with_stylesheet(doc: empty, merged: [], launch: launch_host_unobserved_static_render(), stylesheet: site_styles(rules: []), accepted: [], withheld: [], receipt_mismatched: [])) {
     EmitRejected { reason: _ } => false
     EmitOk { html: h } =>
       starts_with(s: h, prefix: "<html lang=\"en\"><head><meta charset=\"utf-8\"")
@@ -186,13 +186,13 @@ fn depth_chain_html(fuel: Int) -> HtmlEmitResult {
   let child = fx_authored(identity: "rnfx_DY971T4PDGRTPY6WDHDR", id: "c", content: "child-node-title")
   let edge = RoadmapEdge { child: child.node, parent: parent.node }
   try_serialize_html_source(node: nodes_ul(items: [parent], nodes: [parent, child], edges: [edge], merged: [], fuel: fuel,
-    launch: gunbc.roadmap.roadmap_page.page_launch_context(doc: launch_fixture_doc(nodes: [parent, child], edges: [edge]), merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [])))
+    launch: gunbc.roadmap.roadmap_page.page_launch_context(doc: launch_fixture_doc(nodes: [parent, child], edges: [edge]), merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: [])))
 }
 
 fn bold_title_html() -> HtmlEmitResult {
   let rn = fx_authored(identity: "rnfx_4JKJ1ZMAYSR30YJW8T8B", id: "bold1", content: "**bold** item")
   try_serialize_html_source(node: nodes_ul(items: [rn], nodes: [rn], edges: [], merged: [], fuel: 0,
-    launch: gunbc.roadmap.roadmap_page.page_launch_context(doc: launch_fixture_doc(nodes: [rn], edges: []), merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [])))
+    launch: gunbc.roadmap.roadmap_page.page_launch_context(doc: launch_fixture_doc(nodes: [rn], edges: []), merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: [])))
 }
 
 test fn witness_bold_title_renders_strong() -> Bool {
@@ -228,7 +228,7 @@ fn dispatch_doc_standing() -> LaunchHostStanding {
 fn dispatch_doc_html_for(rn: RoadmapNode) -> HtmlEmitResult {
   let sec = RoadmapSection { title: "Belt", elements: [ section_group(label: "", nodes: [rn], edges: []) ] }
   let doc = RoadmapDocument { preamble: [], lead_lanes: [], sections: [sec] }
-  try_serialize_html_source(node: roadmap_page_launch(doc: doc, merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: []))
+  try_serialize_html_source(node: roadmap_page_launch(doc: doc, merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: []))
 }
 
 // THE ROW CLAIMS SUPPLY THE STYLESHEET; ONE CLAIM STILL DERIVES IT (gunbc.design_argument::single_authority pairing).
@@ -249,13 +249,13 @@ fn dispatch_doc_html_supplied(rn: RoadmapNode) -> HtmlEmitResult {
 fn dispatch_doc_html_supplied_with_merged(rn: RoadmapNode, merged: List<Int>) -> HtmlEmitResult {
   let sec = RoadmapSection { title: "Belt", elements: [ section_group(label: "", nodes: [rn], edges: []) ] }
   let doc = RoadmapDocument { preamble: [], lead_lanes: [], sections: [sec] }
-  try_serialize_html_source(node: roadmap_page_launch_with_stylesheet(doc: doc, merged: merged, launch: dispatch_doc_standing(), stylesheet: supplied_stylesheet(), accepted: [], withheld: []))
+  try_serialize_html_source(node: roadmap_page_launch_with_stylesheet(doc: doc, merged: merged, launch: dispatch_doc_standing(), stylesheet: supplied_stylesheet(), accepted: [], withheld: [], receipt_mismatched: []))
 }
 
 fn dispatch_doc_html_for_with_merged(rn: RoadmapNode, merged: List<Int>) -> HtmlEmitResult {
   let sec = RoadmapSection { title: "Belt", elements: [ section_group(label: "", nodes: [rn], edges: []) ] }
   let doc = RoadmapDocument { preamble: [], lead_lanes: [], sections: [sec] }
-  try_serialize_html_source(node: roadmap_page_launch(doc: doc, merged: merged, launch: dispatch_doc_standing(), accepted: [], withheld: []))
+  try_serialize_html_source(node: roadmap_page_launch(doc: doc, merged: merged, launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: []))
 }
 
 // The ready fixture carries the launch canary's PARENT id: the canary ids are the admission's owned
@@ -276,7 +276,7 @@ fn unsized_open_dispatch_node() -> RoadmapNode {
 fn dispatch_doc_page(rn: RoadmapNode) -> Fragment {
   let sec = RoadmapSection { title: "Belt", elements: [ section_group(label: "", nodes: [rn], edges: []) ] }
   let doc = RoadmapDocument { preamble: [], lead_lanes: [], sections: [sec] }
-  roadmap_page_launch(doc: doc, merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [])
+  roadmap_page_launch(doc: doc, merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: [])
 }
 
 data server_zero_furniture_note: String = "The attention rule's server half (A2): a rendered row carries NO workflow furniture — no pre-rendered stage chips, no lamp strip, no hidden progress container, no 'waiting' text. Activity DOM exists only when the client paints it from the decided /workflow.json view of a live attempt. The former version of this witness pinned the seven server-rendered pending chips as a POSITIVE; the same patterns are now the discriminating negatives, so reintroducing preloaded furniture reds here."
@@ -431,7 +431,7 @@ fn blocked_dispatch_workspace_html() -> HtmlEmitResult {
     elements: [ section_group(label: "", nodes: [policy_blocker, model_blocker, blocked], edges: edges) ],
   }
   let doc = RoadmapDocument { preamble: [], lead_lanes: [], sections: [sec] }
-  try_serialize_html_source(node: roadmap_page_launch_with_stylesheet(doc: doc, merged: [], launch: dispatch_doc_standing(), stylesheet: supplied_stylesheet(), accepted: [], withheld: []))
+  try_serialize_html_source(node: roadmap_page_launch_with_stylesheet(doc: doc, merged: [], launch: dispatch_doc_standing(), stylesheet: supplied_stylesheet(), accepted: [], withheld: [], receipt_mismatched: []))
 }
 
 // RLM-1 red control (d, page half): the blocked child renders NO ordinary Launch — the button is
@@ -508,7 +508,7 @@ fn updates_fixture(updates: List<gunbc.roadmap.roadmap_status.TicketUpdate>) -> 
 // row route, so real authored data reaches the real renderer without paying for the whole page.
 fn row_html(rn: RoadmapNode) -> HtmlEmitResult {
   try_serialize_html_source(node: nodes_ul(items: [rn], nodes: [rn], edges: [], merged: [], fuel: 0,
-    launch: gunbc.roadmap.roadmap_page.page_launch_context(doc: launch_fixture_doc(nodes: [rn], edges: []), merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [])))
+    launch: gunbc.roadmap.roadmap_page.page_launch_context(doc: launch_fixture_doc(nodes: [rn], edges: []), merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: [])))
 }
 
 fn is_real_structured_ticket(rn: RoadmapNode) -> Bool {
@@ -628,7 +628,7 @@ data combinator_witness_repoint_note: String = "Repointed at A1: the former subj
 fn fx_rules_page_html() -> HtmlEmitResult {
   let sec = RoadmapSection { title: "Belt", elements: [ section_group(label: "", nodes: [ready_dispatch_node()], edges: []) ] }
   let doc = RoadmapDocument { preamble: [], lead_lanes: [], sections: [sec] }
-  try_serialize_html_source(node: roadmap_page_launch_with_stylesheet(doc: doc, merged: [], launch: dispatch_doc_standing(), stylesheet: site_styles(rules: roadmap_rules()), accepted: [], withheld: []))
+  try_serialize_html_source(node: roadmap_page_launch_with_stylesheet(doc: doc, merged: [], launch: dispatch_doc_standing(), stylesheet: site_styles(rules: roadmap_rules()), accepted: [], withheld: [], receipt_mismatched: []))
 }
 
 test fn witness_style_child_combinator_unescaped() -> Bool {
@@ -1308,12 +1308,12 @@ fn fx_chain_top_project_view() -> gunbc.roadmap.roadmap_presentation.ProjectTree
   let doc = fx_page_chain_doc()
   let nodes = gunbc.roadmap.roadmap_spawner.doc_all_nodes(doc: doc)
   let edges = gunbc.roadmap.roadmap_spawner.doc_all_edges(doc: doc)
-  let ctx = gunbc.roadmap.roadmap_page.page_launch_context(doc: doc, merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [])
+  let ctx = gunbc.roadmap.roadmap_page.page_launch_context(doc: doc, merged: [], launch: dispatch_doc_standing(), accepted: [], withheld: [], receipt_mismatched: [])
   let rows = map(nodes, rn => gunbc.roadmap.roadmap_presentation.work_row_view(
     rn: rn, nodes: nodes, edges: edges, merged: [],
     activity: gunbc.roadmap.roadmap_presentation.NoActiveWork,
     rounds: RoundsUnobserved { reason: "no active attempt" as NonEmptyStr },
-    worker_alive: false, standing: none, launch: ctx, attempt_stale: false, profiles: [], accepted: [], withheld: []))
+    worker_alive: false, standing: none, launch: ctx, attempt_stale: false, profiles: [], accepted: [], withheld: [], receipt_mismatched: []))
   match (filter(rows, r => r.node_id == "page-chain-c1")).first() {
     Absent => fx_project_tree_view(auto_open: false)
     Present { value: top } =>
@@ -1899,7 +1899,7 @@ fn fx_summary_only_page_html(stale: Bool) -> HtmlEmitResult {
     doc: fx_page_project_doc(),
     merged: [],
     accepted_ids: [],
-    withheld: [],
+    withheld: [], receipt_mismatched: [],
     attempts: [ completed_attempt_progress(node_id: "page-task-one") ],
     attempts_refused: none,
     standings: StandingsObserved { rows: [
@@ -2143,7 +2143,7 @@ fn fx_long_title_page_html(long: String) -> HtmlEmitResult {
     doc: fx_long_title_doc(long: long),
     merged: [],
     accepted_ids: [],
-    withheld: [],
+    withheld: [], receipt_mismatched: [],
     attempts: [],
     attempts_refused: none,
     standings: StandingsObserved { rows: [] },

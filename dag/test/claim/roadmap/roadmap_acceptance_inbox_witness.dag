@@ -5,8 +5,8 @@ import std.content_hash { content_hash_atom }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.roadmap.roadmap_authority { nid }
 import gunbc.roadmap.roadmap_event_log { RoadmapRetiredNodeIds, RetiredNodeIdsLoaded }
+import gunbc.roadmap.roadmap_operator_acceptance { load_roadmap_acceptance_event_history_from_carrier_text }
 import gunbc.roadmap.roadmap_acceptance_history_carrier {
-  load_roadmap_acceptance_event_history_from_carrier_text,
   RoadmapAcceptanceEventHistoryLoad,
   RoadmapAcceptanceEventHistoryLoaded,
   RoadmapAcceptanceEventHistoryLoadRefused,
@@ -27,6 +27,9 @@ import gunbc.roadmap.roadmap_acceptance_inbox {
   AcceptanceInboxProjectionRefused,
   PriorReceiptRevoked,
   NoReceiptEverRecorded,
+  InboxAwaiting,
+  InboxWithheld,
+  InboxReceiptMismatched,
 }
 import test.claim.roadmap.roadmap_receipt_continuity_acceptance_fixture {
   receipt_continuity_acceptance_carrier_fixture_text,
@@ -150,11 +153,14 @@ test fn witness_inbox_revoked_receipt_reappears_with_prior() -> Bool {
   }
 }
 
-// RED CONTROL: criteria edited on an accepted node (live receipt digest no longer matches) refuses
-// the whole inbox, via frontier_sets_projection, and the node does not surface as a row. The retired set is
-// the carrier's own, so the ONE refusal left standing is the drifted digest: a claim that passed because the
-// frontier law refused an unmet retirement would be testing a different defect.
-test fn witness_inbox_stale_live_receipt_refuses() -> Bool {
+// RED CONTROL: criteria edited on an accepted node (live receipt digest no longer matches) refuses THAT
+// NODE, not the inbox (operator ruling 2026-12-06: a mismatched live receipt refuses its node, not the
+// plan). The inbox still projects; the drifted node is not accepted, so it stays a row, and its status is
+// InboxReceiptMismatched -- never InboxAwaiting, which would invite a second receipt beside the stale one.
+// The retired set is the carrier's own, so the ONE defect in the history is the drifted digest: a claim
+// that passed because the frontier law refused an unmet retirement would be testing a different defect.
+// Before the ruling this history refused the whole inbox, and this claim asserted that refusal.
+test fn witness_inbox_stale_live_receipt_refuses_its_row_not_the_inbox() -> Bool {
   match transport_receipt() {
     Absent => false
     Present { value: r } =>
@@ -164,8 +170,20 @@ test fn witness_inbox_stale_live_receipt_refuses() -> Bool {
         },
         retired: receipt_continuity_acceptance_carrier_retired_ids(),
       ) {
-        AcceptanceInboxProjectionRefused { detail: _ } => true
-        AcceptanceInboxProjected { rows: _ } => false
+        AcceptanceInboxProjectionRefused { detail: _ } => false
+        AcceptanceInboxProjected { rows: rows } =>
+          count(rows) > 1
+            && count(rows |> filter(row => row.node.node == r.node)) == 1
+            && all(rows |> filter(row => row.node.node == r.node), row => match row.status {
+              InboxReceiptMismatched => true
+              InboxAwaiting => false
+              InboxWithheld => false
+            })
+            && all(rows |> filter(row => !(row.node.node == r.node)), row => match row.status {
+              InboxReceiptMismatched => false
+              InboxAwaiting => true
+              InboxWithheld => true
+            })
       }
   }
 }

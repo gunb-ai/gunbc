@@ -1,0 +1,27 @@
+module gunbc.roadmap.roadmap_fabric_write_key
+
+import std.types { NonEmptyStr }
+import extdeps.crypto.mac { MacKeyId }
+import product.host_identity { HostIdentity }
+import gunbc.secret_provision { SecretRef, fleet_secret_ref, secret_ref_pin_version }
+import gunbc.fleet.fleet_host_identity { operator_host_srv1 }
+
+// THE FABRIC WRITE KEY'S IDENTITY, PLACEMENT AND HOST, as a leaf: the verifier
+// (gunbc.roadmap.roadmap_fabric_write) reads the file, and host custody
+// (gunbc.fleet.host_credential_custody_roster RoadmapFabricWriteMacKey) places it there from the store.
+// Neither imports the other's machinery, so the custody roster stays pure data.
+
+// PINNED, like the submission key (gunbc.auth.approval_request_submission): a keyring following `latest`
+// would let a rotation invalidate writes in flight.
+data roadmap_fabric_write_mac_key_secret_ref: SecretRef = secret_ref_pin_version(
+  ref: fleet_secret_ref(secret_id: "roadmap-fabric-write-mac-key"),
+  version: "1",
+)
+
+data roadmap_fabric_write_mac_key_id: MacKeyId = "roadmap-fabric-write-mac-key/1" as MacKeyId
+
+data roadmap_fabric_write_mac_key_path: NonEmptyStr = "/etc/gunbc-roadmap/roadmap-fabric-write-mac-key"
+
+// THE LAB'S HOST: the verifier runs inside gunbc-roadmap.service, beside the approval keys in
+// /etc/gunbc-roadmap (gunbc.auth.approval_keyring_converge approval_keyring_config_dir).
+data roadmap_fabric_write_mac_key_custody_host: HostIdentity = operator_host_srv1

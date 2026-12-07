@@ -130,7 +130,7 @@ fn scheduling_of(
   let edges = doc_all_edges(doc: doc)
   match nodes |> filter(n => n.node == id) |> first {
     Present { value: n } =>
-      Present { value: work_scheduling(rn: n, nodes: nodes, edges: edges, accepted: accepted, withheld: withheld) }
+      Present { value: work_scheduling(rn: n, nodes: nodes, edges: edges, accepted: accepted, withheld: withheld, receipt_mismatched: []) }
     Absent => Absent
   }
 }
@@ -167,10 +167,10 @@ fn is_ready(
   withheld: List<RoadmapNodeId>,
   id: RoadmapNodeId,
 ) -> Bool {
-  let frontier = spawn_frontier(doc: doc, merged: [], accepted: accepted, withheld: withheld)
+  let frontier = spawn_frontier(doc: doc, merged: [], accepted: accepted, withheld: withheld, receipt_mismatched: [])
   any(frontier.ready, n => n.node == id)
     && any(
-      next_spawnable(doc: doc, merged: [], accepted: accepted, withheld: withheld),
+      next_spawnable(doc: doc, merged: [], accepted: accepted, withheld: withheld, receipt_mismatched: []),
       n => n.node == id,
     )
     && (match scheduling_of(doc: doc, id: id, accepted: accepted, withheld: withheld) {
@@ -183,10 +183,10 @@ fn is_ready(
 }
 
 fn blocked_exactly_by(doc: RoadmapDocument, id: RoadmapNodeId, blocker: String) -> Bool {
-  let frontier = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [])
+  let frontier = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
   let blockers = blockers_of(doc: doc, id: id, accepted: [], withheld: [])
   let unmet = node_unmet_parent_ids(
-    nodes: doc_all_nodes(doc: doc), edges: doc_all_edges(doc: doc), accepted: [], withheld: [], id: id,
+    nodes: doc_all_nodes(doc: doc), edges: doc_all_edges(doc: doc), accepted: [], withheld: [], receipt_mismatched: [], id: id,
   )
   any(frontier.upcoming, n => n.node == id)
     && !any(frontier.ready, n => n.node == id)
@@ -221,8 +221,8 @@ test fn witness_canary_child_ready_after_parent_accepted() -> Bool {
   let doc = canary_graph()
   let parent = roadmap_launch_canary_parent_node_id()
   let child = roadmap_launch_canary_child_node_id()
-  let while_open = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [])
-  let after_acceptance = spawn_frontier(doc: doc, merged: [], accepted: [parent], withheld: [])
+  let while_open = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
+  let after_acceptance = spawn_frontier(doc: doc, merged: [], accepted: [parent], withheld: [], receipt_mismatched: [])
   any(while_open.upcoming, n => n.node == child)
     && any(while_open.ready, n => n.node == parent)
     && any(after_acceptance.ready, n => n.node == child)
@@ -447,7 +447,7 @@ test fn finding_unspecified_contract_is_on_the_frontier_but_not_ready() -> Bool 
     execution: ExecutionContractUnspecified,
   )
   let doc = canary_doc(nodes: [unbound], edges: [])
-  let frontier = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [])
+  let frontier = spawn_frontier(doc: doc, merged: [], accepted: [], withheld: [], receipt_mismatched: [])
   let environment = dispatch_environment_admission_decision(
     contract: ExecutionContractUnspecified,
     receipts: [],
@@ -456,7 +456,7 @@ test fn finding_unspecified_contract_is_on_the_frontier_but_not_ready() -> Bool 
   let admission = launch_admission(
     cause: Operator,
     standing: launch_fixture_standing_clear(mode: ManualReady),
-    graph: launch_graph_of_document(doc: doc, accepted: [], withheld: []),
+    graph: launch_graph_of_document(doc: doc, accepted: [], withheld: [], receipt_mismatched: []),
     merged: [],
     node_id: roadmap_launch_canary_child_node_id() as String,
     reserved: 0,

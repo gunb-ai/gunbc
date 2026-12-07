@@ -16,7 +16,7 @@ module test.claim.fleet.runtime_identity_match_witness
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.decl_ref { DeclarationRef, decl_ref }
 import std.dissolution { DissolutionPending, DissolutionFired, BoundDissolution, DeclarationAppears }
-import v2.std.decl_index { DeclFact, decl_facts }
+import v2.std.decl_index { DeclFact }
 import std.optional { Present, Absent }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.network.mac { Eui48Address, mac_address, mac_addresses_are_equal, mac_is_permanent_interface_identity, render_mac_address }
@@ -607,7 +607,6 @@ test fn test_one_shared_address_binds() -> Bool {
   classifies_as_match(verdict: runtime_identity_match(pre: pre_all_read(), post: post_agreeing()))
 }
 
-
 // A DIVERGENCE MUST BE ABLE TO SAY THAT A SIDE SAID NOTHING. The module's own policy makes an empty address
 // set a reading rather than a gap, so this input is reached by a rule the module asserts -- and a report
 // that rendered the sides into NonEmptyStr would have to invent a string for the silent side, or panic on
@@ -651,7 +650,6 @@ fn gap_is_no_eligible(gap: RuntimeIdentityGap) -> Bool {
     _ => false
   }
 }
-
 
 // THE TWO ABSENCES MUST NEVER BE CONFUSABLE, so each is asked about by name. A witness that could only ask
 // "was it a gap?" would pass on a module that reported every failure as `Unread`, which is the fold's oldest
@@ -1307,91 +1305,6 @@ test fn test_the_agreement_rule_follows_the_evidence_not_the_table() -> Bool {
     && !mac_is_permanent_interface_identity(addr: fixture_mac_group())
     && !mac_is_permanent_interface_identity(addr: fixture_mac_null())
     && mac_is_permanent_interface_identity(addr: fixture_mac_b())
-}
-
-// ONE census read for the whole assertion. `decl_facts_at` re-derives the declaration population on every
-// call, and seventeen calls over `dag` plus `src/v2` is what took this witness past any bound an operator
-// would wait for -- it looked like a hang, at the same test, twice. The population is therefore read once,
-// bound, and filtered. The assertions are unchanged in strength: the same eight homes, the same derived-from-
-// the-rows check, and the same negative case (below), which is what stops a positive passing on a census that
-// is empty for an unrelated reason.
-test fn test_axis_table_citations_resolve_against_the_declaration_census() -> Bool {
-  let facts = decl_facts(pool_roots: ["dag", "src/v2"])
-  // The POSITIVE half is derived from the rows, never listed: what every row cites must resolve in the
-  // census. A hand-listed set of eight strings kept passing over three INVENTED citation names I shipped
-  // once, because the list described the table as its author remembered it. If a citation is renamed or
-  // invented today, this line is what goes red.
-  every_row_citation_resolves(rows: runtime_identity_axis_rows, facts: facts)
-    && every_row_cites_two_homes(rows: runtime_identity_axis_rows)
-    && cites_decisive_rows_have_a_binding_home(rows: runtime_identity_axis_rows, facts: facts)
-    // THE CENSUS ITSELF MUST BE ABLE TO FAIL, or every derived check above is vacuous: it must resolve a
-    // name that really exists and refuse one that has never been written. Without this half, an empty or
-    // broken census makes `cites` return false for everything and the positives pass on nothing.
-    && cites(facts: facts, qualified: "gunbc.machine_intake.subject.UnitKey")
-    && !cites(facts: facts, qualified: "gunbc.plans.physical_machine_boot_program.board_serial_is_the_unit")
-    && runtime_identity_axis_rows.length() == 4
-}
-
-// A row may not name one home twice and pretend it covers both claims. Emptiness is not checked here
-// because the field types already forbid it -- both refs are NonEmptyStr, so a blank citation is unnameable
-// and an assertion against it would be a test of the type system, not of the policy. What IS checkable, and
-// what this checks, is that a row cannot satisfy the two-home requirement by citing one declaration under
-// two names: the reading home and the binding home must be different declarations, since a home that owns
-// the field does not thereby own the identity claim (gunbc.design_argument::conformance, scope mismatch).
-// A row may not cite the SAME declaration as both its reading home and its binding home: that is one
-// authority asked to be two, and it is how a citation becomes decorative. A `Present` binding authority
-// that differs from the reading authority is two homes; `Absent` is not a second home at all, it is the
-// statement that this axis binds nothing, so it passes here and is checked where it belongs --
-// `cites_decisive_binding` requires a Decisive row to carry a `Present` one.
-fn every_row_cites_two_homes(rows: List<RuntimeIdentityAxisRow>) -> Bool {
-  rows.all(row => match row.binding_authority {
-    Absent => true
-    Present { value: b } => !(row.reading_authority.module_path == b.module_path
-      && row.reading_authority.decl_name == b.decl_name)
-  })
-}
-
-// EVERY authority the TABLE carries must resolve to exactly one declaration in the corpus. The explicit
-// `cited(...)` literals above name the intended homes and would survive a swap of two real names; this
-// check is derived from the rows themselves, so it cannot be satisfied by updating the literals and
-// forgetting a row. It is the mechanical half of gunbc.design_argument::conformance: an fn cannot judge whether a home OWNS
-// a claim, but it can refuse a row that cites a spelling the corpus does not declare -- the defect review
-// 38602 round 2 found in three rows, and the same defect my own first replacement citations committed.
-// Every citation in the table must name a declaration that EXISTS, read out of the rows themselves rather
-// than from a restated list -- a restated list keeps passing over a row whose citation was renamed or
-// invented, and a citation that resolves to nothing reads as audited. A binding authority may be `Absent`,
-// which is a CLAIM (this axis binds nothing), not a gap to be filled: it resolves by being absent, and the
-// decisive rows are still required to name one, checked below, because a Decisive axis that cites no
-// binding home is borrowing power from nowhere.
-fn every_row_citation_resolves(rows: List<RuntimeIdentityAxisRow>, facts: List<DeclFact>) -> Bool {
-  rows.all(row =>
-    cites(facts: facts, qualified: qualified_of(row.reading_authority))
-      && optional_citation_resolves(opt: row.binding_authority, facts: facts)
-      && cites_decisive_binding(row: row, facts: facts))
-}
-
-fn optional_citation_resolves(opt: DeclarationRef?, facts: List<DeclFact>) -> Bool {
-  match opt {
-    Present { value: r } => cites(facts: facts, qualified: qualified_of(r))
-    Absent => true
-  }
-}
-
-// A Decisive axis asserts that one field can bind two sightings to one unit, so it MUST name the home that
-// granted it that power. A Corroborating axis may say `Absent` (it binds nothing); a Decisive one saying so
-// would be a weight with no source.
-fn cites_decisive_rows_have_a_binding_home(rows: List<RuntimeIdentityAxisRow>, facts: List<DeclFact>) -> Bool {
-  rows.all(row => cites_decisive_binding(row: row, facts: facts))
-}
-
-fn cites_decisive_binding(row: RuntimeIdentityAxisRow, facts: List<DeclFact>) -> Bool {
-  match row.weight {
-    DecisiveAxis => match row.binding_authority {
-      Present { value: r } => cites(facts: facts, qualified: qualified_of(r))
-      Absent => false
-    }
-    CorroboratingAxis => true
-  }
 }
 
 fn qualified_of(d_ref: DeclarationRef) -> String {
