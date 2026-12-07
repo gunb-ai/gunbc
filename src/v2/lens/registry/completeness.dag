@@ -1,21 +1,16 @@
 module v2.lens.registry.completeness
 
 import std.types { List }
-import v2.lens.module_graph { ModuleDeclarationFact, module_declaration_facts_live }
+import v2.lens.module_graph { ModuleDeclarationFact }
 import v2.lens.registry { Bound, LensModulePathV0, LensRegistryEntryV0, Unbound, lens_registry_v0 }
 import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
 import std.disposition { RealizationDispatch }
 import std.algebra { list_snoc_item, contains, count_where, fold_list, length }
 import v2.std.integer { Int }
 import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.roster_frontier { FrontierRow, frontier_row_path, frontier_units }
 
 import std.dissolution { DissolutionCondition, unbound_dissolution }
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
-
-data lens_registry_completeness_pool_roots: List<String> = ["src/v2/lens"]
-
 data lens_registry_completeness_empty_paths: List<String> = []
 
 data lens_registry_infra_row_dissolve: DissolutionCondition = unbound_dissolution(description: "the module becomes an enforcing lens (then it enrolls in lens_registry_v0) or leaves src/v2/lens; row deletes")
@@ -97,21 +92,6 @@ fn lens_registry_completeness_unenrolled_count_from_facts(
   count_where(xs: facts, predicate: fn(fact) {
     lens_registry_completeness_is_candidate(fact.module) && !string_member(xs: bound_module_paths, x: fact.module)
   })
-}
-
-fn lens_registry_completeness_live_facts() -> List<ModuleDeclarationFact> {
-  module_declaration_facts_live(pool_roots: lens_registry_completeness_pool_roots)
-}
-
-fn lens_registry_completeness_unenrolled_count() -> Int {
-  lens_registry_completeness_unenrolled_count_from_facts(
-    facts: lens_registry_completeness_live_facts(),
-    bound_module_paths: lens_registry_completeness_bound_module_paths()
-  )
-}
-
-fn lens_registry_completeness_holds() -> Bool {
-  lens_registry_completeness_unenrolled_count() == 0
 }
 
 data construction_justification: ConstructionJustification = ConstructionJustification {
