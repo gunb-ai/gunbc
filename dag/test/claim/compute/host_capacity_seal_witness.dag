@@ -39,7 +39,7 @@ fn blocking_delta(hostile: String, safe: String, holds: fn(Int) -> Bool) -> Cens
 }
 
 data capacity_baseline_source: String = "module probe_capacity_baseline\nimport std.types { NonEmptyStr }\nimport product.capacity.event_chain { PartitionId }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.compute.host_capacity { ComputeCapacitySubject, ComputeCapacityLedger, ComputeBuildPool, host_capacity_subject_in }\nfn f(n: NonEmptyStr) -> NonEmptyStr {\n  n\n}\n"
-data capacity_forged_literal_source: String = "module probe_capacity_literal\nimport std.types { NonEmptyStr }\nimport std.resource_release_law { FencedResource }\nimport product.capacity.event_chain { PartitionId }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, host_capacity_carrier_of }\nimport gunbc.compute.host_capacity { ComputeCapacitySubject, ComputeCapacityLedger, ComputeBuildPool, host_capacity_subject_in }\nfn f(i: HostDashboardInstance, p: PartitionId) -> ComputeCapacitySubject {\n  ComputeCapacitySubject { home: host_capacity_carrier_of(instance: i), partition: p, release_law: FencedResource }\n}\n"
+data capacity_forged_literal_source: String = "module probe_capacity_literal\nimport std.types { NonEmptyStr }\nimport std.resource_release_law { FencedResource }\nimport product.capacity.event_chain { PartitionId }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, host_capacity_carrier_of }\nimport gunbc.compute.host_capacity { ComputeCapacitySubject, ComputeCapacityLedger, ComputeBuildPool, host_capacity_subject_in }\nfn f(i: HostDashboardInstance, p: PartitionId) -> ComputeCapacitySubject {\n  ComputeCapacitySubject { home: host_capacity_carrier_of(instance: i), partition: p, release_law: FencedResource, writers: 1 }\n}\n"
 data capacity_forged_cast_source: String = "module probe_capacity_cast\nimport std.types { NonEmptyStr }\nimport product.capacity.event_chain { PartitionId }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.compute.host_capacity { ComputeCapacitySubject, ComputeCapacityLedger, ComputeBuildPool, host_capacity_subject_in }\nfn f(r: NonEmptyStr) -> ComputeCapacitySubject {\n  r as ComputeCapacitySubject\n}\n"
 data capacity_path_minter_source: String = "module probe_capacity_path_minter\nimport std.types { NonEmptyStr }\nimport gunbc.fabric.fabric_storage_file_store { fabric_storage_file_root }\nimport product.capacity.event_chain { PartitionId }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }\nimport gunbc.compute.host_capacity { ComputeCapacitySubject, ComputeCapacityLedger, ComputeBuildPool, host_capacity_subject_in }\nfn f(i: HostDashboardInstance) -> NonEmptyStr {\n  \"the subject mint takes no path; the deleted path mint is unreachable\"\n}\n"
 data capacity_root_out_source: String = "module probe_capacity_root_out\nimport std.types { NonEmptyStr }\nimport product.capacity.event_chain { PartitionId }\nimport gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, host_capacity_carrier_of }\nimport gunbc.compute.host_capacity { ComputeCapacitySubject, ComputeCapacityLedger, ComputeBuildPool, host_capacity_subject_in }\nfn f(i: HostDashboardInstance) -> NonEmptyStr {\n  host_capacity_subject_in(requesting: i, host_home: host_capacity_carrier_of(instance: i), pool: ComputeBuildPool).instance.instance_id as NonEmptyStr\n}\n"
@@ -141,11 +141,15 @@ test fn the_admitted_hosts_carve_one_slot_into_the_build_pool() -> Bool {
 // and an off-roster host (srv2 today) do NOT. And a full carved slot becomes a seat that, split across the
 // pool's seats, is re-multiplied by host_capacity_pool_appropriation back to EXACTLY the carved slot -- the
 // slot leaves CI and is held by the ledger pool. PR 5's admission of srv3/srv4 (rostered, no dashboard
-// instance) flips THIS proven rule, so it is not an unexercised one when it lands.
+// instance) flips THIS proven rule, so it is not an unexercised one when it lands. The home it re-multiplies
+// over is srv2's, a host with no ruled or restricted count, so the multiplier is the fleet divisor the carve
+// divides by: every roster host now has a count of its own (srv3, the last, is on the restricted compile row,
+// gunbc.compute.host_capacity build_pool_ruled_seat_count_for_host), which would re-multiply the carved seat
+// by a number the carve never divided by.
 test fn a_rostered_host_with_no_instance_carves_one_slot_and_the_seat_is_derived() -> Bool {
   let one_slot_kib = kibibyte_count(k: kibibyte_from_byte_size_floor(b: gunbc_runner_slot_memory_max))
   let carved_seat = capacity_seat_for_reservation(reservation: gunbc_runner_slot_memory_max)
-  let home = host_capacity_ledger_home(host: "srv3" as NonEmptyStr, build_seat: carved_seat)
+  let home = host_capacity_ledger_home(host: "srv2" as NonEmptyStr, build_seat: carved_seat)
   let pool_kib = kibibyte_count(k: host_capacity_pool_appropriation_carrier(home: home, pool: ComputeBuildPool))
   build_pool_carve_is_due(rostered: true, carries_own_ledger: false)
     && !build_pool_carve_is_due(rostered: true, carries_own_ledger: true)

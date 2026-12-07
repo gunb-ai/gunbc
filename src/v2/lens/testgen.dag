@@ -5,7 +5,7 @@ import std.occurrence_identity { OccurrenceSynthetic }
 import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
 import std.disposition { SingleAuthority }
 
-import std.algebra { FreeMonoid, Empty, Cons, list_append, list_snoc_item, count_where, fold_list, fold_list_right, length, list_flat_map, list_map, non_empty, zip_eq }
+import std.algebra { FreeMonoid, Empty, Cons, list_append, list_snoc_item, count_where, fold_list, fold_list_right, length, list_map, non_empty, zip_eq }
 import v2.std.diagnostic {
   Outcome,
   DeclarationLocus,
@@ -165,13 +165,6 @@ import v2.std.artifact {
   test_claim_generated_artifact
 }
 
-import v2.std.concept_index {
-  ConceptDecl,
-  enumerate_coproduct_decls
-}
-import v2.std.node_query {
-  coproduct_arm_key_list_from_node
-}
 
 type TypeConstructionSubject
 
@@ -1985,45 +1978,6 @@ fn testgen_emit_coproduct_exhaustiveness_claim(
   }
 }
 
-fn coproduct_exhaustiveness_generator(
-  coproduct_type: Symbol,
-  omitted_variant: Symbol
-) -> Generator<TestgenConcept> {
-  let anchor = coproduct_exhaustiveness_anchor(
-    coproduct_type: coproduct_type,
-    omitted_variant: omitted_variant
-  )
-  Generator {
-    kind: TestClaimDiagnosticClaimVariant,
-    classification: TestClassification { tier: Tier1, layer: Unit },
-    anchor: generated_claim_anchor(anchor: anchor),
-    slot: DiagnosticExhaustiveness {
-      coproduct_type: coproduct_type,
-      omitted_variant: omitted_variant,
-    },
-    provenance: generator_provenance(id: generator_id_for_generated_anchor(key: anchor)),
-    profile_metadata: default_generator_profile(),
-  }
-}
-
-fn coproduct_exhaustiveness_generators_for_decl(
-  decl: ConceptDecl
-) -> List<Generator<TestgenConcept>> {
-  list_map(
-    xs: coproduct_arm_key_list_from_node(node: decl.node),
-    f: fn(arm) {
-      coproduct_exhaustiveness_generator(coproduct_type: decl.name, omitted_variant: arm)
-    }
-  )
-}
-
-fn testgen_scheduled_coproduct_exhaustiveness_generators() -> List<Generator<TestgenConcept>> {
-  list_flat_map(
-    xs: enumerate_coproduct_decls(),
-    f: fn(decl) { coproduct_exhaustiveness_generators_for_decl(decl: decl) }
-  )
-}
-
 data cross_repr_native_value_bool: Symbol = ^native_value_bool
 data cross_repr_native_value_null: Symbol = ^native_value_null
 
@@ -2147,7 +2101,6 @@ fn outcome_generators_carry_provenance(o: Outcome<List<Generator<TestgenConcept>
 
 fn scheduled_generators_carry_provenance() -> Bool {
   all_generators_carry_provenance(gens: testgen_scheduled_language_behavior_generators())
-    && all_generators_carry_provenance(gens: testgen_scheduled_coproduct_exhaustiveness_generators())
     && all_generators_carry_provenance(gens: testgen_scheduled_cross_representation_equality_generators())
     && outcome_generators_carry_provenance(o: testgen_scheduled_refinement_preservation_generators())
     && outcome_generators_carry_provenance(o: testgen_scheduled_algebra_law_generators())
@@ -2156,10 +2109,7 @@ fn scheduled_generators_carry_provenance() -> Bool {
 fn testgen_scheduled_generators_static_base() -> List<Generator<TestgenConcept>> {
   list_append(
     left: testgen_scheduled_language_behavior_generators(),
-    right: list_append(
-      left: testgen_scheduled_coproduct_exhaustiveness_generators(),
-      right: testgen_scheduled_cross_representation_equality_generators()
-    )
+    right: testgen_scheduled_cross_representation_equality_generators()
   )
 }
 

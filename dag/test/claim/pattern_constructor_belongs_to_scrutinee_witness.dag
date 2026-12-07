@@ -1,0 +1,88 @@
+module test.claim.pattern_constructor_belongs_to_scrutinee_witness
+
+import std.types { Bool, List }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.compile_diagnostic_census {
+  CensusObserved,
+  CensusNotRunnable,
+  compile_dag_diagnostic_census,
+  census_count_at_key,
+  censuses_differ_by_exactly_the_target_key,
+}
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+data red_foreign_coproduct_source: String = "module pcs_red_foreign_coproduct\n\nfn probe(n: std.integer.Signedness) -> std.types.Bool {\n  match n {\n    std.live_tree.LiveTreeDisposition.ReadsLiveTree => true\n    _ => false\n  }\n}\n"
+
+data green_own_coproduct_source: String = "module pcs_green_own_coproduct\n\nfn probe(n: std.integer.Signedness) -> std.types.Bool {\n  match n {\n    std.integer.Signedness.Signed => true\n    _ => false\n  }\n}\n"
+
+data red_payload_constructor_at_optional_source: String = "module pcs_red_payload_at_optional\n\nfn probe(n: std.integer.Signedness?) -> std.types.Bool {\n  match n {\n    std.integer.Signedness.Signed => true\n    _ => false\n  }\n}\n"
+
+data green_optional_constructor_at_optional_source: String = "module pcs_green_optional_at_optional\n\nfn probe(n: std.integer.Signedness?) -> std.types.Bool {\n  match n {\n    std.optional.Optional.Absent => true\n    _ => false\n  }\n}\n"
+
+data canonical_optional_at_optional_source: String = "module pcs_canonical_optional_at_optional\n\nfn probe(n: std.integer.Signedness?) -> std.types.Bool {\n  match n {\n    std.optional.Optional.Present { value: _ } => true\n    std.optional.Optional.Absent => false\n  }\n}\n"
+
+data ordinary_coproduct_source: String = "module pcs_ordinary_coproduct\n\nfn probe(n: std.integer.Signedness) -> std.types.Bool {\n  match n {\n    std.integer.Signedness.Signed => true\n    std.integer.Signedness.Unsigned => false\n  }\n}\n"
+
+fn census_differs_by_one_refusal(red: String, green: String, subject: String) -> Bool {
+  match compile_dag_diagnostic_census(red) {
+    CensusObserved { rows: red_rows } =>
+      match compile_dag_diagnostic_census(green) {
+        CensusObserved { rows: green_rows } =>
+          censuses_differ_by_exactly_the_target_key(red: red_rows, green: green_rows, target_class: "VariantNotFound", target_subject: subject)
+        CensusNotRunnable { cause: _ } => false
+      }
+    CensusNotRunnable { cause: _ } => false
+  }
+}
+
+fn variant_not_found_blocking_count(source: String, subject: String) -> Int {
+  match compile_dag_diagnostic_census(source) {
+    CensusObserved { rows: rows } =>
+      census_count_at_key(rows: rows, diagnostic_class: "VariantNotFound", subject_name: subject, blocking: true)
+    CensusNotRunnable { cause: _ } => -1
+  }
+}
+
+test fn a_constructor_of_another_coproduct_refuses_at_the_scrutinee() -> Bool {
+  census_differs_by_one_refusal(red: red_foreign_coproduct_source, green: green_own_coproduct_source, subject: "std.live_tree.LiveTreeDisposition.ReadsLiveTree")
+}
+
+test fn a_payload_constructor_refuses_at_an_optional_scrutinee() -> Bool {
+  census_differs_by_one_refusal(red: red_payload_constructor_at_optional_source, green: green_optional_constructor_at_optional_source, subject: "std.integer.Signedness.Signed")
+}
+
+test fn canonical_optional_constructors_are_admitted_at_an_optional_scrutinee() -> Bool {
+  variant_not_found_blocking_count(source: canonical_optional_at_optional_source, subject: "std.optional.Optional.Present") == 0
+    && variant_not_found_blocking_count(source: canonical_optional_at_optional_source, subject: "std.optional.Optional.Absent") == 0
+}
+
+test fn an_ordinary_coproduct_match_is_admitted() -> Bool {
+  variant_not_found_blocking_count(source: ordinary_coproduct_source, subject: "std.integer.Signedness.Signed") == 0
+    && variant_not_found_blocking_count(source: ordinary_coproduct_source, subject: "std.integer.Signedness.Unsigned") == 0
+}
+
+fn first_is_absent(xs: List<std.integer.Signedness>) -> Bool {
+  match xs.first() {
+    std.optional.Optional.Present { value: _ } => false
+    std.optional.Optional.Absent => true
+  }
+}
+
+fn first_is_signed(xs: List<std.integer.Signedness>) -> Bool {
+  match xs.first() {
+    std.optional.Optional.Present { value: v } =>
+      match v {
+        std.integer.Signedness.Signed => true
+        std.integer.Signedness.Unsigned => false
+      }
+    std.optional.Optional.Absent => false
+  }
+}
+
+test fn canonical_optional_constructors_match_a_first_over_a_coproduct() -> Bool {
+  first_is_absent(xs: [])
+    && !first_is_absent(xs: [std.integer.Signedness.Unsigned])
+    && first_is_signed(xs: [std.integer.Signedness.Signed, std.integer.Signedness.Unsigned])
+    && !first_is_signed(xs: [std.integer.Signedness.Unsigned])
+}

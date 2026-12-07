@@ -25,9 +25,9 @@ import gunbc.fabric.fabric_storage_file_store {
   FabricStorageOperations, FabricStoreStanding, FabricStoreReady, FabricStoreUnready,
   fabric_store_open, fabric_store_declared_root, fabric_store_area_paths,
   fabric_storage_slots, fabric_storage_state_slots,
-  fabric_storage_file_head, fabric_storage_file_put, fabric_storage_file_advance, fabric_storage_file_closure,
+  fabric_storage_file_head, fabric_storage_file_append, fabric_storage_file_closure,
 }
-import std.fabric_storage { FabricObject, FabricObjectRef, FabricHeadExpectation, FabricHeadRead, FabricPut, FabricHeadAdvance, FabricClosureRead }
+import std.fabric_storage { FabricObject, FabricObjectRef, FabricHeadExpectation, FabricHeadRead, FabricHeadAdvance, FabricClosureRead }
 import std.nat { Nat }
 import extdeps.filesystem.filesystem_io { Filesystem, filesystem_listing_observation, FilesystemDirectoryListed, FilesystemDirectoryListingRefused, FilesystemDirectorySubjectRefused }
 import extdeps.access.posix { FileMode, PermissionBits, PosixUser, file_mode_bits, file_mode_octal, file_mode_of_octal_text }
@@ -325,8 +325,8 @@ fn fabric_storage_door_directory(instance: HostDashboardInstance) -> ManagedDire
   }
 }
 
-// WHAT ONE LOCAL WRITER MAY ADVANCE. A put is admitted for either grant: a stored object is inert until a
-// head names it, so the head is where a write takes effect and where a grant is enforced.
+// WHAT ONE LOCAL WRITER MAY ADVANCE. The door's only write is an append, which names the head it moves, so
+// the head is where a write takes effect and where a grant is enforced.
 type FabricDoorWriteGrant
   = DoorWritesEveryHead
   | DoorWritesOnlyHead { head: NonEmptyStr }
@@ -406,7 +406,7 @@ fn fabric_storage_entry_mode(instance: HostDashboardInstance) -> FabricStorageEn
 // root is derived here from fabric_storage_slots and that instance, the entry mode from the declared
 // writers (fabric_storage_entry_mode), the directory is listed, and only a listed directory yields a
 // store. It holds DATA -- the instance it was minted for, the derived root and the entry mode -- and the
-// store's operations are the functions below that take it (fabric_namespace_head, _put, _advance,
+// store's operations are the functions below that take it (fabric_namespace_head, _append,
 // _closure), each running the file store over the record's root. No function anywhere takes a path and
 // answers a FabricStorage; spelling one (literal or cast) is a SoleConstructorViolation. The served door
 // (gunbc.fabric.fabric_storage_serve) takes this type. Non-generic and never a variant arm, because the
@@ -497,12 +497,8 @@ fn fabric_namespace_head(namespace: FabricStorageNamespace, name: NonEmptyStr) -
   fabric_storage_file_head(root: fabric_namespace_ops(namespace: namespace), name: name)
 }
 
-fn fabric_namespace_put(namespace: FabricStorageNamespace, object: FabricObject) -> FabricPut {
-  fabric_storage_file_put(root: fabric_namespace_ops(namespace: namespace), object: object)
-}
-
-fn fabric_namespace_advance(namespace: FabricStorageNamespace, name: NonEmptyStr, expected: FabricHeadExpectation, target: FabricObjectRef) -> FabricHeadAdvance {
-  fabric_storage_file_advance(root: fabric_namespace_ops(namespace: namespace), name: name, expected: expected, target: target)
+fn fabric_namespace_append(namespace: FabricStorageNamespace, name: NonEmptyStr, expected: FabricHeadExpectation, object: FabricObject) -> FabricHeadAdvance {
+  fabric_storage_file_append(root: fabric_namespace_ops(namespace: namespace), name: name, expected: expected, object: object)
 }
 
 fn fabric_namespace_closure(namespace: FabricStorageNamespace, name: NonEmptyStr, bound: Nat) -> FabricClosureRead {

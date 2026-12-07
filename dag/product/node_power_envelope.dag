@@ -12,6 +12,8 @@ import std.types { Bool, EpochMs, Int, List, NonEmptyStr, String }
 import extdeps.power.eighty_plus { EfficiencyRating, Plus80, Bronze, Silver, Gold, Platinum, Titanium }
 import std.nat { Nat, nat_ceil_div, nat_ceil_div_by_succ, nat_saturating_sub }
 import std.measure {
+  Hertz,
+  hertz_count,
   Bandwidth,
   Celsius,
   ByteSize,
@@ -684,17 +686,39 @@ fn memory_power(
 // consumer can ask. Partial utilisation has NO cited power curve in this repository, so it refuses
 // rather than interpolating an invented idle point. A power cap bounds any answer from above.
 //
-// Consumers: node_draw (design worst case, which sizes the supply) and the later P3/P5 thermal
-// prediction (usage and cap). product.cooling_qualification reads the row's design power directly.
+// Consumers: node_draw (design worst case, which sizes the supply) and gunbc.fleet.fleet_cpu_heat_rejection
+// (rated usage, at a clock ceiling where one is held, which sizes the cooler -- see the two anchors under
+// cpu_power_at_clock_ceiling). product.cooling_qualification reads the row's design power directly.
 type CpuLoad
   = CpuDesignWorstCase
   | CpuRatedUsageWorkload { usage: CpuUsagePower }
   | CpuPartialUtilisation { utilisation: Permille }
+  // Every core loaded, with the clock held at or below `ceiling` (a cpufreq scaling_max_freq cap, for instance
+  // gunbc.fleet.cpu_freq_cap_boot_state). The design worst case at a lower clock is a smaller number, and how
+  // much smaller is a LAW, not a datasheet row -- see cpu_power_at_clock_ceiling.
+  | CpuDesignWorstCaseAtClockCeiling { ceiling: Hertz }
+  // Every core loaded at the vendor's rated USAGE (sustained) power, with the clock held at or below `ceiling`:
+  // the same clock law anchored on the sustained figure instead of the design one. This is the HEAT question --
+  // what a cooler must carry hour after hour -- and the design arm above stays the SUPPLY question; see
+  // cpu_power_at_clock_ceiling for why the two anchors diverge.
+  | CpuRatedUsageAtClockCeiling { usage: CpuUsagePower, ceiling: Hertz }
 
 type CpuPowerReading
   = CpuPowerDerived { watts: Watt, standing: CitedFigureStanding }
   | CpuPowerRefused { utilisation: Permille, read_obligation: NonEmptyStr }
   | CpuUsageEvidenceForeign { cpu_model: NonEmptyStr, usage_model: NonEmptyStr }
+  // THE ANCHOR POWER (design or rated usage) SCALED DOWN TO A CLOCK CEILING, as TWO numbers. `bound` is the conservative figure a
+  // supply or a cooler must be sized for; `expected` is the figure the same law expects in practice. Both carry
+  // the law's standing (a bet) beside the design figure's own, because the answer is only as grounded as the
+  // weaker of the two: an uncited TDP scaled by an assumed law is still an uncited TDP.
+  | CpuPowerScaledToClock {
+      bound: Watt
+      expected: Watt
+      ceiling: Hertz
+      // The standing of the figure the law was anchored on: the design power's, or the usage power's.
+      anchor_standing: CitedFigureStanding
+      law_standing: CitedFigureStanding
+    }
 
 fn capped_watts(watts: Watt, cap: Watt?) -> Watt {
   match cap {
@@ -718,6 +742,85 @@ fn cpu_power(cpu: CpuModelCatalogRow, load: CpuLoad, cap: Watt?) -> CpuPowerRead
         utilisation: m,
         read_obligation: "a cited per-utilisation power curve for this CPU (Ampere datasheet or a bench measurement): none is held, so partial load is not interpolated" as NonEmptyStr,
       }
+    CpuDesignWorstCaseAtClockCeiling { ceiling: c } => cpu_power_at_clock_ceiling(cpu: cpu, ceiling: c, cap: cap)
+    CpuRatedUsageAtClockCeiling { usage: u, ceiling: c } =>
+      if cpu_model_catalog_row_eq(a: cpu, b: u.subject) {
+        cpu_power_scaled_from(cpu: cpu, anchor: u.watts, anchor_standing: u.standing, ceiling: c, cap: cap)
+      } else {
+        CpuUsageEvidenceForeign { cpu_model: cpu.model_number, usage_model: u.subject.model_number }
+      }
+  }
+}
+
+// --- CPU POWER AT A CLOCK CEILING (operator 2026-12-06) -----------------------------------------------------
+//
+// HOW PACKAGE POWER FALLS WITH CLOCK, as an order-of-magnitude law the repository owns until a reading replaces
+// it (operator: "a general conservative how-these-things-work estimate, and then if we have specific numbers we
+// fill that in"). Package power is a static part (leakage, uncore, I/O -- it does not follow the core clock)
+// plus a dynamic part that goes as C V^2 f. Two readings of that, at the design power P_d and nominal clock f_n:
+//
+//   bound     P <= P_d (s + (1 - s) f / f_n)            s = 30 %   voltage HELD at its nominal value, so the
+//                                                                  dynamic part falls only linearly with clock --
+//                                                                  the most power a lower clock can still draw;
+//   expected  P  ~ P_d (s' + (1 - s') (f / f_n)^3)      s' = 15 %  voltage scaled with clock (DVFS, V roughly
+//                                                                  proportional to f), the usual behaviour.
+//
+// The static shares are judgment, not citation: 30 % is a large share for a server part (making the bound
+// larger), 15 % a typical one. Both figures round UP to the watt. Worked against the M128-30 (250 W at 3.0 GHz)
+// at the fleet's 2.0 GHz ceiling: bound 192 W, expected 101 W.
+//
+// TWO ANCHORS, ONE LAW (operator 2026-12-06). The law scales whatever all-core figure it is anchored on, and two
+// questions anchor it differently:
+//   - SUPPLY (node_draw, the PSU): the DESIGN power (TDP). A supply must carry the transient ceiling -- a burst
+//     the package can reach for milliseconds still has to be delivered, and a supply sized below it browns out.
+//   - HEAT (a cooler, gunbc.fleet.fleet_cpu_heat_rejection): the vendor's rated USAGE power where one is
+//     published (extdeps.cpu.ampere altra_max_m12830_usage_power, 183 W on the M128-30; the operator separately
+//     "about 180 W max sustained"). A heatsink's thermal mass integrates over seconds to minutes, so what it must
+//     reject is the sustained figure, not the transient one. Where a vendor's design figure is ALREADY a
+//     sustained one (AMD's EPYC TDP), or no usage figure is published, the heat question anchors on the design
+//     figure too.
+// The divergence is deliberate and one-directional: heat is never anchored above supply, and the scaling law is
+// the same function for both -- only its anchor is a parameter (cpu_power_scaled_from).
+//
+// A ceiling at or above the nominal clock is no cap at all: the answer is the design figure itself.
+data cpu_clock_law_static_share_bound: Percent = percent(30)
+data cpu_clock_law_static_share_expected: Percent = percent(15)
+
+data cpu_clock_power_law_standing: CitedFigureStanding = TranscribedUncited {
+  read_obligation: "a loaded package-power reading at the clock ceiling on the host itself -- every core busy, the ceiling holding, the package power read from the processor's own sensor (Altra: the apm_xgene hwmon 'CPU power'; EPYC: the amd_energy / RAPL package counter) -- which replaces both figures of the law for that host" as NonEmptyStr,
+}
+
+fn cpu_clock_megahertz(h: Hertz) -> Nat {
+  hertz_count(h: h) / 1000000
+}
+
+fn cpu_power_at_clock_ceiling(cpu: CpuModelCatalogRow, ceiling: Hertz, cap: Watt?) -> CpuPowerReading {
+  cpu_power_scaled_from(cpu: cpu, anchor: cpu.tdp_watts, anchor_standing: cpu.tdp_standing, ceiling: ceiling, cap: cap)
+}
+
+// The law over an anchor: `anchor` is the all-core figure at the part's nominal clock.
+fn cpu_power_scaled_from(cpu: CpuModelCatalogRow, anchor: Watt, anchor_standing: CitedFigureStanding, ceiling: Hertz, cap: Watt?) -> CpuPowerReading {
+  let nominal = cpu_clock_megahertz(h: cpu.nominal_sustained_per_thread_hz)
+  let f = cpu_clock_megahertz(h: ceiling)
+  if f >= nominal {
+    CpuPowerDerived { watts: capped_watts(watts: anchor, cap: cap), standing: anchor_standing }
+  } else {
+    // nominal > f >= 0, so nominal >= 1 and every divisor below is nonzero by construction.
+    let design_milliwatts = watt_count(w: anchor) * 1000
+    let s = percent_count(p: cpu_clock_law_static_share_bound)
+    let bound_numerator = design_milliwatts * (s * nominal + nat_saturating_sub(a: 100, b: s) * f)
+    let bound_milliwatts = nat_ceil_div_by_succ(a: bound_numerator, divisor_prev: nat_saturating_sub(a: 100 * nominal, b: 1))
+    let e = percent_count(p: cpu_clock_law_static_share_expected)
+    let nominal_cubed = nominal * nominal * nominal
+    let expected_numerator = design_milliwatts * (e * nominal_cubed + nat_saturating_sub(a: 100, b: e) * f * f * f)
+    let expected_milliwatts = nat_ceil_div_by_succ(a: expected_numerator, divisor_prev: nat_saturating_sub(a: 100 * nominal_cubed, b: 1))
+    CpuPowerScaledToClock {
+      bound: capped_watts(watts: watt(count: nat_ceil_div_by_succ(a: bound_milliwatts, divisor_prev: 999)), cap: cap),
+      expected: capped_watts(watts: watt(count: nat_ceil_div_by_succ(a: expected_milliwatts, divisor_prev: 999)), cap: cap),
+      ceiling: ceiling,
+      anchor_standing: anchor_standing,
+      law_standing: cpu_clock_power_law_standing,
+    }
   }
 }
 
@@ -844,11 +947,43 @@ fn cpu_draw_watts(inputs: NodeElectricalInputs) -> CpuPowerReading {
       CpuUsageEvidenceForeign { cpu_model: c, usage_model: u }
     CpuPowerDerived { watts: w, standing: g } =>
       CpuPowerDerived { watts: watt(count: watt_count(w: w) * inputs.sockets), standing: g }
+    CpuPowerScaledToClock { bound: b, expected: x, ceiling: c, anchor_standing: d, law_standing: l } =>
+      CpuPowerScaledToClock {
+        bound: watt(count: watt_count(w: b) * inputs.sockets),
+        expected: watt(count: watt_count(w: x) * inputs.sockets),
+        ceiling: c,
+        anchor_standing: d,
+        law_standing: l,
+      }
   }
 }
 
 fn wall_from_dc(dc: Watt, efficiency: EfficiencyRating) -> Watt {
   watt(count: watt_count(w: dc) * 100 / percent_count(p: efficiency_percent(e: efficiency)))
+}
+
+fn node_draw_with_cpu(
+  inputs: NodeElectricalInputs,
+  cpu: Watt,
+  cpu_standing: CitedFigureStanding,
+  mem: Watt,
+  memory_grounds: DimmPowerGrounds,
+) -> NodeDrawReading {
+  let dc = watt(
+    count: watt_count(w: cpu)
+      + watt_count(w: mem) * inputs.sockets
+      + watt_count(w: inputs.board_idle_draw),
+  )
+  NodeDrawDerived {
+    dc_load: dc,
+    wall_draw: wall_from_dc(dc: dc, efficiency: inputs.psu_efficiency),
+    standings: NodeDrawStandings {
+      memory: memory_grounds,
+      cpu: cpu_standing,
+      board_idle: board_idle_draw_standing,
+      psu_efficiency: psu_efficiency_table_standing,
+    },
+  }
 }
 
 fn node_draw(inputs: NodeElectricalInputs) -> NodeDrawReading {
@@ -866,23 +1001,12 @@ fn node_draw(inputs: NodeElectricalInputs) -> NodeDrawReading {
               NodeDrawRefused { cause: CpuPowerUnresolved { utilisation: m, read_obligation: o } }
             CpuUsageEvidenceForeign { cpu_model: c, usage_model: u } =>
               NodeDrawRefused { cause: CpuUsageEvidenceForeignToCpu { cpu_model: c, usage_model: u } }
-            CpuPowerDerived { watts: cpu, standing: cs } => {
-              let dc = watt(
-                count: watt_count(w: cpu)
-                  + watt_count(w: mem) * inputs.sockets
-                  + watt_count(w: inputs.board_idle_draw),
-              )
-              NodeDrawDerived {
-                dc_load: dc,
-                wall_draw: wall_from_dc(dc: dc, efficiency: inputs.psu_efficiency),
-                standings: NodeDrawStandings {
-                  memory: g,
-                  cpu: cs,
-                  board_idle: board_idle_draw_standing,
-                  psu_efficiency: psu_efficiency_table_standing,
-                },
-              }
-            }
+            CpuPowerDerived { watts: cpu, standing: cs } =>
+              node_draw_with_cpu(inputs: inputs, cpu: cpu, cpu_standing: cs, mem: mem, memory_grounds: g)
+            // A supply is sized for the law's BOUND, never its expectation, and the node figure carries the law's
+            // standing: the bound is a bet even where the design power it scales is cited.
+            CpuPowerScaledToClock { bound: b, expected: _, ceiling: _, anchor_standing: _, law_standing: l } =>
+              node_draw_with_cpu(inputs: inputs, cpu: b, cpu_standing: l, mem: mem, memory_grounds: g)
           }
       }
   }

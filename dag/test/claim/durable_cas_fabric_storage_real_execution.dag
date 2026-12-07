@@ -18,8 +18,8 @@ import test.claim.fabric.fabric_storage_fixture {
   FabricWetStoreReady, FabricWetStoreUnready, fabric_fixture_instance,
 }
 import gunbc.fabric.durable_cas_fabric_storage { fabric_storage_compare_and_set, fabric_storage_observe_cas_slot, cas_slot_head }
-import gunbc.fabric.fabric_storage_client { fabric_storage_head, fabric_storage_put, fabric_storage_advance }
-import std.fabric_storage { FabricObject, FabricObjectRef, fabric_object_ref_eq, FabricHeadObserved, FabricHeadAt, ExpectHeadAt, FabricObjectStored, FabricHeadMoved }
+import gunbc.fabric.fabric_storage_client { fabric_storage_head, fabric_storage_append }
+import std.fabric_storage { FabricObject, FabricObjectRef, fabric_object_ref_eq, FabricHeadObserved, FabricHeadAt, ExpectHeadAt, FabricHeadMoved }
 import std.types { List }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -116,10 +116,10 @@ test fn one_slot_is_one_head_and_two_bindings_see_one_generation_by_real_executi
 // AT. W1 observes the slot at A@1 and keeps the head's exact object ref O1; the slot moves to B@2
 // and back to A@3 (O3). The repair is that O3 != O1 -- each generation object carries the
 // generation it lands, so the same value at another generation is another object -- and W1's
-// advance expecting O1 is FabricHeadMoved carrying the A@3 head. Without the generation in the
+// append expecting O1 is FabricHeadMoved carrying the A@3 head. Without the generation in the
 // object O3 == O1 and that stale advance would pass the head's object comparison; a fresh
 // compare-and-set after the cycle would refuse on either implementation (it re-observes
-// generation 3), so this drives fabric_storage_advance directly with W1's stale expectation.
+// generation 3), so this drives fabric_storage_append directly with W1's stale expectation.
 test fn a_cycled_value_does_not_let_a_stale_writer_advance_by_real_execution() -> Bool {
   dcel_one_binding(body: fn(store) {
     let key = "cycling-slot" as NonEmptyStr
@@ -133,12 +133,8 @@ test fn a_cycled_value_does_not_let_a_stale_writer_advance_by_real_execution() -
                       Absent => false
                       Present { value: o3 } =>
                         !fabric_object_ref_eq(a: o1, b: o3)
-                          && (match fabric_storage_put(binding: store, object: FabricObject { links: [] as List<FabricObjectRef>, body: "{\"value\":\"stale\"}" as NonEmptyStr }) {
-                                FabricObjectStored { object: target } =>
-                                  (match fabric_storage_advance(binding: store, name: cas_slot_head(key: key), expected: ExpectHeadAt { object: o1 }, target: target) {
-                                    FabricHeadMoved { expected: _, observed: FabricHeadAt { object: now, generation: g } } => fabric_object_ref_eq(a: now, b: o3) && cas_generation_count(g: g) == 3
-                                    _ => false
-                                  })
+                          && (match fabric_storage_append(binding: store, name: cas_slot_head(key: key), expected: ExpectHeadAt { object: o1 }, object: FabricObject { links: [] as List<FabricObjectRef>, body: "{\"value\":\"stale\"}" as NonEmptyStr }) {
+                                FabricHeadMoved { expected: _, observed: FabricHeadAt { object: now, generation: g } } => fabric_object_ref_eq(a: now, b: o3) && cas_generation_count(g: g) == 3
                                 _ => false
                               })
                           && dcel_reads(store: store, key: key, generation: 3, value: "first")

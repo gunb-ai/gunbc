@@ -6,12 +6,12 @@ import extdeps.http.server { ServeWireResponse }
 import std.fabric_storage {
   FabricObject, FabricObjectRef, fabric_object_decode, fabric_object_ref_of_wire, FabricHeadExpectation, ExpectHeadAbsent, ExpectHeadAt,
   FabricReplyUndecodable, FabricHeadNameRefused,
-  FabricPutRefused, FabricHeadReadRefused, FabricHeadAdvanceRefused, FabricClosureRefused,
+  FabricHeadReadRefused, FabricHeadAdvanceRefused, FabricClosureRefused,
 }
 import gunbc.fabric.fabric_storage_placement {
-  FabricStorageNamespace, fabric_namespace_head, fabric_namespace_put, fabric_namespace_advance, fabric_namespace_closure,
+  FabricStorageNamespace, fabric_namespace_head, fabric_namespace_append, fabric_namespace_closure,
 }
-import gunbc.fabric.fabric_storage_wire { fabric_storage_wire_head, fabric_storage_wire_put, fabric_storage_wire_advance, fabric_storage_wire_closure, fabric_storage_wire_identity, DoorProxied }
+import gunbc.fabric.fabric_storage_wire { fabric_storage_wire_head, fabric_storage_wire_advance, fabric_storage_wire_closure, fabric_storage_wire_identity, DoorProxied }
 import extdeps.tailscale.identity { tailnet_identity_of }
 
 import std.algebra { skip }
@@ -49,9 +49,12 @@ fn malformed(detail: String) -> ServeWireResponse {
 // Request bodies:
 //   head      <name>
 //   closure   <name> <bound>
-//   put       <canonical preimage>
-//   advance   <name> absent <target>   |   <name> at <expected-ref> <target>
+//   append    <name> absent \n <canonical preimage>   |   <name> at <expected-ref> \n <canonical preimage>
+//             The head line ends at the first newline; the object is everything after it, whole.
 //   identity  (no body)
+// There is no put: an object reaches a store only inside the append that commits it, so a request that
+// would store an object on its own -- the retired put -- names no operation and is answered 404 with
+// nothing written.
 // The store is a sealed namespace store (gunbc.fabric.fabric_storage_placement FabricStorageNamespace),
 // never a root: which store it is is the caller's minted value, and this module reads no file itself.
 fn fabric_storage_respond(store: FabricStorageNamespace, operation: String, body: String, tailscale_identity: String) -> ServeWireResponse {
@@ -74,45 +77,45 @@ fn fabric_storage_respond(store: FabricStorageNamespace, operation: String, body
               else { ok(body: fabric_storage_wire_closure(read: fabric_namespace_closure(namespace: store, name: n, bound: b))) }
           }
       }
-    "put" =>
-      match fabric_object_decode(preimage: body) {
-        Absent => malformed(detail: "put body is not one fabric object")
-        Present { value: o } => ok(body: fabric_storage_wire_put(put: fabric_namespace_put(namespace: store, object: o)))
-      }
-    "advance" =>
+    "append" =>
       match head_name(w: word(ws: ws, i: 0)) {
-        Absent => malformed(detail: "advance names no head")
+        Absent => malformed(detail: "append names no head")
         Present { value: n } =>
-          match advance_request(ws: ws) {
-            Absent => malformed(detail: "advance expectation or target unreadable")
-            Present { value: req } => ok(body: fabric_storage_wire_advance(advance: fabric_namespace_advance(namespace: store, name: n, expected: req.expected, target: req.target)))
+          match append_request(ws: ws, body: body) {
+            Absent => malformed(detail: "append expectation or object unreadable")
+            Present { value: req } => ok(body: fabric_storage_wire_advance(advance: fabric_namespace_append(namespace: store, name: n, expected: req.expected, object: req.object)))
           }
       }
     _ => text_response(status: 404, body: join(["fabric_storage/1 no operation ", operation, "\n"], ""))
   }
 }
 
-type AdvanceRequest {
+type AppendRequest {
   expected: FabricHeadExpectation
-  target: FabricObjectRef
+  object: FabricObject
 }
 
-fn advance_request(ws: List<String>) -> AdvanceRequest? {
-  match word(ws: ws, i: 1) {
-    "absent" =>
-      match fabric_object_ref_of_wire(wire: word(ws: ws, i: 2)) {
-        Present { value: t } => Present { value: AdvanceRequest { expected: ExpectHeadAbsent, target: t } }
-        Absent => none
-      }
-    "at" =>
-      match fabric_object_ref_of_wire(wire: word(ws: ws, i: 2)) {
-        Absent => none
-        Present { value: e } =>
-          match fabric_object_ref_of_wire(wire: word(ws: ws, i: 3)) {
-            Present { value: t } => Present { value: AdvanceRequest { expected: ExpectHeadAt { object: e }, target: t } }
-            Absent => none
-          }
-      }
-    _ => none
+// The object is the body after the head line's newline, decoded whole: a body with no newline, or one
+// whose remainder is not exactly one fabric object, names no object.
+fn append_request(ws: List<String>, body: String) -> AppendRequest? {
+  let line = trim_line(s: body)
+  if length(line) == length(body) {
+    none
+  } else {
+    match fabric_object_decode(preimage: substring(s: body, start: length(line) + 1, end: length(body))) {
+      Absent => none
+      Present { value: o } =>
+        match word(ws: ws, i: 1) {
+          "absent" => if word(ws: ws, i: 2) == "" { Present { value: AppendRequest { expected: ExpectHeadAbsent, object: o } } } else { none }
+          "at" =>
+            if word(ws: ws, i: 3) != "" { none } else {
+              match fabric_object_ref_of_wire(wire: word(ws: ws, i: 2)) {
+                Absent => none
+                Present { value: e } => Present { value: AppendRequest { expected: ExpectHeadAt { object: e }, object: o } }
+              }
+            }
+          _ => none
+        }
+    }
   }
 }

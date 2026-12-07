@@ -4504,20 +4504,34 @@ fn dag_language_model_empty_canonical_symbol_set() -> PointwisePower<Symbol> {
   }
 }
 
-fn dag_language_model_binding_canonical_map(m: Map<Symbol, Bool>) -> Map<Symbol, Bool> {
+// THE ATOMS THE LANGUAGE MODEL MINTS ITSELF, declared apart from any name table: a producer mints
+// these nodes with the identity the compiler selected, and consumers read them BY THAT IDENTITY --
+// the loop bound's measure (dag_loop_measure_node), the fold iteration measure (v2.compiler.fold_lowering
+// fold_iteration_measure_atom), and the pick-literal binding halves that the target model's
+// binding-ref arm reads (v2.std.compilers.target_model target_value_expr_binding_ref_for_literal_atom).
+// They are not names and not lex token classes; resolution must not hand-resolve them against a name
+// table (v2.compiler.resolve resolve_atom_grammar_mint_or_unbound admits them as already resolved).
+// THE RAW PICK-LITERAL SPELLINGS (dag_pick_lit_one/two) ARE NOT HERE and never were in the row this
+// replaces: those atoms are minted by v2.program.dag dag_type_atom_node and read by identity
+// downstream -- they never enter resolution. Carrying the spellings would have made
+// resolved_reference_identity (which tests a resolved path's LAST SEGMENT against the canonical set
+// this map feeds) recast an authored declaration spelled dag_pick_lit_one as ResolvedToKernelSymbol,
+// and would have let the door admit a bare authored dag_pick_lit_one by spelling alone -- a new
+// bare-name binder by text, which the operator's 2026-12-06 import-cut ruling bars ("no more debt is
+// bolted on"). Anything not declared here keeps the typed unbound-symbol refusal.
+// The row this replaces (dag_language_model_binding_canonical_map) fused three concerns: these mints,
+// the kernel value-type bindings (deleted -- their one authority is std.kernel_spelling; the fn
+// dag_kernel_value_type_bindings stays for its remaining cited readers) and six test-fixture binder
+// names (fn_add had NO reader at all; param_x, param_y, fn_one, fn_one_or_two, bind_x are hand-built
+// in tests -- a load-bearing one belongs in its test, not in the production language model).
+fn dag_language_model_minted_atom_map(m: Map<Symbol, Bool>) -> Map<Symbol, Bool> {
   grammar_symbol_list_put(
-    m: grammar_symbol_list_put(m: m, xs: dag_kernel_value_type_bindings()),
+    m: m,
     xs: [
-      ^dag_binding_fn_add,
-      ^dag_binding_param_x,
-      ^dag_binding_param_y,
-      ^dag_binding_fn_one_or_two,
-      ^dag_binding_fn_one,
-      ^dag_binding_bind_x,
-      ^dag_binding_pick_lit_one,
-      ^dag_binding_pick_lit_two,
       ^dag_loop_measure_sym,
-      ^dag_surface_fold_iteration_measure
+      ^dag_surface_fold_iteration_measure,
+      ^dag_binding_pick_lit_one,
+      ^dag_binding_pick_lit_two
     ]
   )
 }
@@ -4527,8 +4541,9 @@ fn dag_language_model_binding_canonical_map(m: Map<Symbol, Bool>) -> Map<Symbol,
 // PointwisePower closure at the consumer; that closure is not the stored value.
 //
 // WHAT THE SET HOLDS: the names the language model mints as atoms a resolved body may carry --
-// the lex token classes (a keyword constant reaches a body as its class atom) and the kernel
-// bindings -- and NOT every atom the grammar's node encoding carries. That encoding is production
+// the lex token classes (a keyword constant reaches a body as its class atom) and the model's own
+// minted atoms (dag_language_model_minted_atom_map) -- and NOT every atom the grammar's node
+// encoding carries. That encoding is production
 // names plus contextual-keyword terminals (`node`, `rest`, `input`, `output`, ...), which parse
 // consumes in their grammar positions; none reaches resolution as a reference. Its consumers read
 // membership as "resolves to the kernel atom" (v2.compiler.resolve resolve_atom_unbound,
@@ -4537,7 +4552,7 @@ fn dag_language_model_binding_canonical_map(m: Map<Symbol, Bool>) -> Map<Symbol,
 // declaration spelled `output` resolve to the kernel symbol rather than to its path. Same cut as
 // the sugar spellings before it (v2.test.claim.normalize.authored_marker_spelling).
 fn dag_canonical_symbol_map() -> Map<Symbol, Bool> {
-  dag_language_model_binding_canonical_map(
+  dag_language_model_minted_atom_map(
     m: lex_rule_set_insert_token_classes(m: empty_map(), rules: dag_lex_rules())
   )
 }
@@ -5556,10 +5571,50 @@ fn dag_node_is_eval_literal_atom(node: Node) -> Bool {
   dag_node_is_kw_true_atom(node: node)
     || dag_node_is_kw_false_atom(node: node)
     || dag_node_is_int_literal_atom(node: node)
+    || dag_node_carries_literal_value_payload(node: node)
     || match node_atom_identity_optional(node: node) {
          Present { value: id } => dag_symbol_is_fixture_body_literal_atom(id: id)
          Absent => false
        }
+}
+
+// THE ONE RULE (root generalization, gunbc.design_argument::root_generalization): a literal atom that
+// CARRIES ITS DECODED VALUE evaluates to that value and never goes to the binding lookup as a name. The
+// class stamp alone is not a value -- two valueless literals of a class are one childless atom -- so
+// admission requires the class's OWN decoded payload to be Present, the value the operand reader
+// (body_lower_operand_raw_read) kept, never a rendering of the tag (the defect eval.dag's binding arm
+// forbids). One predicate governs every value-bearing literal class; each class is read by its own
+// payload reader here and built by its own value constructor on the eval side
+// (v2.extdeps.runtimes.v2_evaluator v2_eval_represent_literal): string -> host text via the kept text's
+// utf8 octets (dag_string_literal_value_symbol_optional); symbol -> the Symbol carried by the caret's
+// symbol_literal_name_field terminal (std.syntax LitSymbol / std.literal_elaboration KernelSymbolLiteral),
+// via dag_symbol_literal_value_symbol_optional. int and bool keep their own arms above. A bare caret (a
+// caret with no symbol_literal_name_field payload, dag_symbol_literal_name_optional Absent) and a
+// valueless string atom are NOT admitted: they stay non-literal, fall to the binding lookup, and refuse.
+// Of the dag_token_*_literal family inspected, the float literal (dag_node_is_float_literal_atom) is the
+// one class NOT admitted here -- v2 eval has no honest float RuntimeValue constructor at this head, so a
+// float literal stays refused, located, rather than fabricating a value; it is listed in the PR.
+fn dag_node_carries_literal_value_payload(node: Node) -> Bool {
+  match dag_string_literal_value_symbol_optional(node: node) {
+    Present { value: _ } => true
+    Absent =>
+      match dag_symbol_literal_value_symbol_optional(node: node) {
+        Present { value: _ } => true
+        Absent => false
+      }
+  }
+}
+
+// THE SYMBOL LITERAL'S VALUE, not a reference: the caret's one named payload (symbol_literal_name_field,
+// std.syntax LitSymbol) is lexeme-stamped by dag_grammar_caret_symbol_expr, so the symbol the literal
+// carries is that payload terminal's own atom identity -- the same read v2.compiler.resolve
+// resolve_atom_answer and reference_site_collector use to return a symbol literal whole. Absent for a
+// bare caret (no payload terminal), which is why a bare caret is NOT a value-bearing literal atom.
+fn dag_symbol_literal_value_symbol_optional(node: Node) -> Optional<Symbol> {
+  match dag_symbol_literal_name_optional(node: node) {
+    Present { value: name } => node_atom_identity_optional(node: name)
+    Absent => optional_absent()
+  }
 }
 
 // THE PARAMETER IS THE NODE-LEVEL OCCURRENCE, NOT THE RAW ID. It is assigned straight into

@@ -4,10 +4,10 @@ import std.types { String, Bool, Int, List, NonEmptyStr, FilePath, EpochSecs }
 import std.optional { Present, Absent }
 import std.retry_law { RetryHintNone, retry_hint_from_delta }
 import extdeps.languages.json.emit { serialize_json }
-import std.process { ProcessExit, ExitSuccess, ExitFailure }
+import std.process { ExitSuccess, ExitFailure }
 import product.host_identity { HostIdentity }
 import extdeps.clock { ClockUnixMillisObserved, ClockUnixMillisRefused }
-import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex }
+import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
 import gunbc.fleet.fleet_known_hosts_anchor {
   SshTargetResolved, SshTargetRefused, ssh_target_wire, anchored_host_key_row,
   FleetLegKind, FleetRemoteLeg, FleetBareWordLeg, ProbeLeg, portable_remote_words,
@@ -26,9 +26,9 @@ import extdeps.ssh.known_hosts { known_hosts_host_field }
 import std.measure { second, second_count, measure_le }
 import std.algebra { string_contains }
 import gunbc.compute.remote_build {
-  RemoteBuildSourceRef, remote_build_source_ref_name, RemoteCompileEntry,
-  RemoteBuildRequest, RemoteBuildRunSnapshot, RemoteBuildSourceHandler, SourceOverSshBundle, SourceThroughGithubRef, remote_build_source_handler,
-  RemoteBuildHeldSnapshot, DeliverHeldSnapshot, DeliverGithubRef, remote_build_execution_requirements,
+  RemoteBuildSourceRef, remote_build_source_ref_name, RemoteCompileEntry, RemoteRunClaims, RemoteClaimModule,
+  RemoteBuildRequest, RemoteBuildRunSnapshot,
+  remote_build_execution_requirements,
   HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildAnswered, RemoteBuildNoHostAvailable, RemoteBuildAttempt,
   HostLegOverran, HostOutcomeUnknown, remote_build_answer_moves_on,
   HostWorkInFlight, HostRefusedRequest, remote_build_pre_seat_budget, remote_build_reattach_opens, remote_build_reattach_reading,
@@ -36,37 +36,36 @@ import gunbc.compute.remote_build {
   RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
 }
 import gunbc.compute.remote_build_hosts {
-  remote_build_serving_hosts, remote_build_serving_candidate_hosts,
+  remote_build_serving_hosts,
 }
+import gunbc.fleet.fleet_enrollment { fleet_enrollments }
 import gunbc.compute.remote_build {
-  RemoteRunClaims, RemoteBuildTryHost, remote_build_next_step, HostRouteDoesNotServe, remote_build_host_route_placement,
-  remote_build_request_words, remote_build_request_work, DeliverSourceBundle,
-  remote_build_execution_requirements_isolated, remote_build_dedicated_kernel_isolation,
+  RemoteBuildTryHost, remote_build_next_step, HostRouteDoesNotServe, remote_build_host_route_placement,
+  remote_build_request_words, remote_build_request_work,
+  remote_build_execution_requirements_isolated,
 }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
-import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, remote_build_raw_payload_words, RestrictedCompileShape, RestrictedShapeRefused }
-import gunbc.fleet.fleet_host_identity { operator_host_srv3, operator_host_srv14 }
+import gunbc.compute.remote_build_wire { remote_build_restricted_request_shape, remote_build_raw_payload_words, remote_build_raw_payload_capability, remote_build_probe_accepts_raw_payload, RestrictedCompileShape, RestrictedShapeRefused }
+import gunbc.fleet.fleet_host_identity { operator_host_srv4, operator_host_srv14 }
+import product.fabric.isolation { IsolationProfile, FreshWritableRoot, DedicatedKernel }
 import gunbc.compute.test_run {
   snapshot_commit_tree_args, compute_snapshot_author_name, compute_snapshot_author_email,
 }
 import gunbc.compute.remote_build_client {
-  remote_build_answer_word, remote_build_answer_text, remote_gate_step_outcome, ReattachNotOpened,
+  remote_build_answer_word, remote_build_answer_text, ReattachNotOpened,
   ReattachSettledBy, ReattachWindowSpent, remote_build_reattach_json,
   RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_next_resend_admitted,
   remote_build_request_leg_kind, RemoteBuildWaitDeadline,
   remote_build_caller_deadline, CallerDeadlinePlaced, CallerDeadlineUnplaceable,
   remote_build_cli_wait_bound, CliWaitUnbounded, CliWaitBounded, CliWaitBoundRefused,
   remote_build_reattach_window, remote_build_reattach_deadline, remote_build_resend_admitted, remote_build_walk_refusal, ReattachNotSentWithinCallerBound, remote_build_reattach_interval, remote_build_reattach_rounds,
-  remote_compile_cli, remote_test_cli, remote_gate_cli,
-  GateNoHostAdmitted, GateVerdictOnCode,
+  remote_compile_cli,
+  remote_build_operator_cli_dispatch, remote_build_operator_cli_not_sent_document, remote_build_cli_text_option, remote_build_client_identity_file_of,
   remote_build_probe_leg_kind, remote_build_work_leg_kind, remote_build_work_leg_overrun_detail,
-  remote_build_client_source_ref, remote_build_client_push_argv, remote_build_client_delete_argv,
-  remote_build_client_target, remote_build_step_served, remote_build_run_served, remote_build_run_clean, remote_build_attempt_json,
-  RemoteBuildRun, RemoteBuildRan, RemoteBuildNotSent, RemoteBuildRequestResult, RemoteBuildRefDeleted, RemoteBuildNoRefPublished,
-  remote_build_source_publication, PublishNothing, PublishGithubRef,
-  RawGitBundle, RemoteBuildPayload, remote_build_bundle_encoding, remote_build_payload_words, remote_build_leg_source, LegSourceReady, LegSourceRefused, remote_build_snapshot_commit_args,
-  RemoteSelectionSent, RemoteSelectionDeclined, RemoteSelectionFailed,
-  remote_selection_operation, remote_selection_declined, remote_selection_failed, remote_not_sent_json,
+  remote_build_client_source_ref,
+  remote_build_client_target, remote_build_step_served, remote_build_run_served, remote_build_attempt_json,
+  RemoteBuildRun, RemoteBuildRan, RemoteBuildNotSent, RemoteBuildRequestResult,
+  remote_build_snapshot_commit_args,
   RemoteBuildClientJobRoot, JobRootReady, JobRootRefused, remote_build_client_job_root_decision,
   materialize_remote_build_client_job_root,
 }
@@ -99,53 +98,10 @@ test fn the_source_ref_is_the_commit_and_the_clock() -> Bool {
     && match remote_build_client_source_ref(commit: w_commit(), clock: ClockUnixMillisRefused { detail: "no clock" }) { Absent => true  Present { value: _ } => false }
 }
 
-// THE DEFAULT RUN PUBLISHES NOTHING. The handler a caller gets by naming none is the bundle over the ssh
-// leg, and its publication is no argv at all: no push, no delete, no URL. This is the claim the GitHub-free
-// default rests on. On the base this change replaces, remote_build_run_pinned ran
-// remote_build_client_push_argv -- `push --quiet https://github.com/gunb-ai/gunbc.git <commit>:<ref>` --
-// before every request, unconditionally, and deleted the ref after.
-// RED CONTROL: make remote_build_source_publication answer PublishGithubRef for SourceOverSshBundle and
-// the first half goes red.
-test fn the_default_run_publishes_nothing_and_names_no_github_url() -> Bool {
-  match w_source() {
-    Absent => false
-    Present { value: r } =>
-      match remote_build_source_handler(text: none) {
-        Absent => false
-        Present { value: default_handler } =>
-          match remote_build_source_publication(handler: default_handler, commit: w_commit(), source: r) {
-            PublishNothing => true
-            PublishGithubRef { push: _, delete: _ } => false
-          }
-      }
-  }
-}
-
-// THE GITHUB HANDLER, WHEN NAMED, is the old route and only it: both pushes name the repository the
-// serving side fetches by its clone URL, never a remote name; the publication maps the snapshot commit
-// onto the ref, and the deletion pushes nothing onto it.
-test fn the_github_handler_pushes_and_deletes_on_the_served_repository() -> Bool {
-  match w_source() {
-    Absent => false
-    Present { value: r } => {
-      let name = remote_build_source_ref_name(r: r) as String
-      match remote_build_source_publication(handler: SourceThroughGithubRef, commit: w_commit(), source: r) {
-        PublishNothing => false
-        PublishGithubRef { push, delete } =>
-          push == ["push", "--quiet", "https://github.com/gunb-ai/gunbc.git", join([w_commit_hex, ":", name], "")]
-            && delete == ["push", "--quiet", "https://github.com/gunb-ai/gunbc.git", concat(":", name)]
-            && push == remote_build_client_push_argv(commit: w_commit(), source: r)
-            && delete == remote_build_client_delete_argv(source: r)
-      }
-    }
-  }
-}
-
 // ── WHAT ONE HOST IS SENT ──────────────────────────────────────────────────────────────────────────
 //
-// The two arms decided without an effect: a host whose listing holds the run's tree is sent nothing and
-// the leg names the commit THAT HOST holds; the GitHub handler is sent nothing and names P. The bundle arms
-// run git and are the wet control's.
+// Every host is sent the whole bundle over the raw byte envelope; building and sending it runs git and is the wet
+// control's (test.claim.compute.remote_build_payload_wet_witness).
 data w_tree_hex: String = "89abcdef0123456789abcdef0123456789abcdef"
 data w_parentless_hex: String = "fedcba9876543210fedcba9876543210fedcba98"
 data w_held_hex: String = "1111111111111111111111111111111111111111"
@@ -154,58 +110,24 @@ fn w_oid(hex: String) -> GitObjectId {
   match git_object_id_from_untagged_hex(hex: hex) { Present { value: c } => c  Absent => w_commit() }
 }
 
-fn w_request(handler: RemoteBuildSourceHandler) -> RemoteBuildRequest? {
+fn w_request() -> RemoteBuildRequest? {
   match w_source() {
     Absent => none
     Present { value: r } => Present { value: RemoteBuildRequest {
       snapshot: RemoteBuildRunSnapshot { worktree_commit: w_commit(), tree: w_oid(hex: w_tree_hex), parentless: w_oid(hex: w_parentless_hex) },
-      source: r, handler: handler, operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath },
+      source: r, operation: RemoteCompileEntry { entry: "dag/x.dag" as FilePath },
       requirements: remote_build_execution_requirements(architecture: none),
     } }
   }
 }
 
-test fn the_ready_receivers_capability_selects_the_bundle_wire() -> Bool {
-  let legacy = remote_build_bundle_encoding(body: "snapshot one two")
-  let raw = remote_build_bundle_encoding(body: "capability remote-build-bytes-v1")
-  let words = ["remote-build-v2", "work"]
-  remote_build_payload_words(payload: Present { value: RemoteBuildPayload { dir: "/stage", path: "/stage/bundle", size: 4, encoding: raw } }, request_words: words)
-    == ["remote-build-bytes-v1", "4", "remote-build-v2", "work"]
-    && remote_build_payload_words(payload: Present { value: RemoteBuildPayload { dir: "/stage", path: "/stage/text", size: 8, encoding: legacy } }, request_words: words) == words
-    && remote_build_payload_words(payload: none, request_words: words) == words
-}
-
-test fn a_host_holding_the_tree_is_sent_nothing_and_named_its_own_commit() -> Bool {
-  match w_request(handler: SourceOverSshBundle) {
-    Absent => false
-    Present { value: req } =>
-      match remote_build_leg_source(worktree: "/nonexistent", request: req, encoding: RawGitBundle, held: [
-        RemoteBuildHeldSnapshot { commit: w_oid(hex: w_held_hex), tree: w_oid(hex: w_tree_hex) },
-      ]) {
-        LegSourceReady { commit, delivery, prerequisite, payload } =>
-          git_object_id_wire_hex(oid: commit) as String == w_held_hex
-            && match delivery { DeliverHeldSnapshot => true  _ => false }
-            && match prerequisite { Absent => true  Present { value: _ } => false }
-            && match payload { Absent => true  Present { value: _ } => false }
-        LegSourceRefused { detail: _ } => false
-      }
-  }
-}
-
-test fn the_github_handler_names_the_parentless_snapshot_and_sends_no_payload() -> Bool {
-  match w_request(handler: SourceThroughGithubRef) {
-    Absent => false
-    Present { value: req } =>
-      match remote_build_leg_source(worktree: "/nonexistent", request: req, encoding: RawGitBundle, held: [
-        RemoteBuildHeldSnapshot { commit: w_oid(hex: w_held_hex), tree: w_oid(hex: w_tree_hex) },
-      ]) {
-        LegSourceReady { commit, delivery, prerequisite: _, payload } =>
-          git_object_id_wire_hex(oid: commit) as String == w_parentless_hex
-            && match delivery { DeliverGithubRef => true  _ => false }
-            && match payload { Absent => true  Present { value: _ } => false }
-        LegSourceRefused { detail: _ } => false
-      }
-  }
+test fn the_raw_envelope_is_the_only_wire_and_its_words_carry_the_length() -> Bool {
+  // GREEN: a ready probe that advertises the raw byte envelope admits the send, and the words carry its length.
+  // RED: a ready probe that does not (the old route's held-snapshot listing) is a host that cannot serve; nothing is
+  // sent it (gunbc.compute.remote_build_client remote_build_try_host).
+  remote_build_probe_accepts_raw_payload(body: join(["remote-build: ready", remote_build_raw_payload_capability()], "\n"))
+    && !remote_build_probe_accepts_raw_payload(body: "snapshot one two")
+    && remote_build_raw_payload_words(byte_count: 4, request_words: ["remote-build-v2", "work"]) == ["remote-build-bytes-v1", "4", "remote-build-v2", "work"]
 }
 
 // THE SNAPSHOT AND EDGE COMMITS ARE SIGNED BY THE MODELED IDENTITY, not ambient git config, and a parentless
@@ -217,34 +139,21 @@ test fn the_snapshot_commit_argv_carries_the_modeled_identity_and_its_parents() 
     && edge == ["-c", concat("user.name=", compute_snapshot_author_name), "-c", concat("user.email=", compute_snapshot_author_email), "commit-tree", w_tree_hex, "-p", w_held_hex, "-m", "m"]
 }
 
-// A HANDLER NOBODY DECLARED REFUSES BEFORE ANY EFFECT, exit 2, at every CLI. The worktree does not exist,
-// so an effect run before the refusal would have refused differently.
-fn w_refused_for_the_handler(e: ProcessExit) -> Bool {
-  match e {
-    ExitFailure { code, reason } => code == 2 && reason.contains("source_delivery must be bundle or github; got r2")
-    ExitSuccess => false
-  }
-}
-
-test fn an_unknown_source_delivery_refuses_before_any_effect() -> Bool {
-  w_refused_for_the_handler(e: remote_compile_cli(worktree: "/nonexistent-rb", entry: "dag/x.dag", receipt_path: "/nonexistent-rb/r.json", source_delivery: Present { value: "r2" }))
-    && w_refused_for_the_handler(e: remote_test_cli(worktree: "/nonexistent-rb", pattern: "//test/claim/compute:all", receipt_path: "/nonexistent-rb/r.json", source_delivery: Present { value: "r2" }))
-}
-
-// srv1 is reached as the remote-build account, at the address its host key is anchored at; a host
-// with no anchored row refuses rather than dialing a name the network resolves.
+// A serving host (butch) is reached as the serving account -- the restricted compile account since the old
+// route left -- at the address its host key is anchored at; a host with no anchored row refuses rather than
+// dialing a name the network resolves.
 test fn a_roster_host_is_reached_as_the_build_account_at_its_anchored_address() -> Bool {
-  match remote_build_client_target(host: "srv1" as HostIdentity) {
+  match remote_build_client_target(host: operator_host_srv14) {
     SshTargetResolved { target } =>
-      target.principal as String == "gunbc-build"
-        && match anchored_host_key_row(host: "srv1" as HostIdentity) { Present { value: row } => ssh_target_wire(target: target) as String == known_hosts_host_field(address: row.address) as String  Absent => false }
+      target.principal as String == "gunbc-compile"
+        && match anchored_host_key_row(host: operator_host_srv14) { Present { value: row } => ssh_target_wire(target: target) as String == known_hosts_host_field(address: row.address) as String  Absent => false }
     SshTargetRefused { endpoint: _, refusal: _ } => false
   }
     && match remote_build_client_target(host: "no-such-host" as HostIdentity) { SshTargetRefused { endpoint: _, refusal: _ } => true  SshTargetResolved { target: _ } => false }
 }
 
 fn w_run(results: List<RemoteBuildRequestResult>) -> RemoteBuildRun {
-  RemoteBuildRan { commit: w_commit_hex, snapshot: w_commit_hex, handler: SourceOverSshBundle, source_ref: "refs/remote-build/x", results: results, cleanup: RemoteBuildNoRefPublished }
+  RemoteBuildRan { commit: w_commit_hex, snapshot: w_commit_hex, source_ref: "refs/remote-build/x", results: results }
 }
 
 // A run is served only when every request was answered served; a work failure, a full roster or a
@@ -270,27 +179,6 @@ test fn the_capacity_receipt_records_the_retry_allowance() -> Bool {
   let no_delay = serialize_json(v: remote_build_attempt_json(a: RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostCapacityFull { detail: "full", retry: RetryHintNone } }))
   let not_capacity = serialize_json(v: remote_build_attempt_json(a: RemoteBuildAttempt { host: "srv1" as HostIdentity, answer: HostWorkFailed { receipt: "{}" } }))
   with_delay.contains("\"retry\": \"30s\"") && no_delay.contains("\"retry\": \"none\"") && !not_capacity.contains("\"retry\"")
-}
-
-// A selected module that could not be sent counts against the run, as the local route counts an
-// unreadable module (gunbc.compute.test_run::module_run_succeeded => false): a pattern selecting one
-// module that ran served and one the snapshot could not read is NOT clean, while a module the floor
-// wholly declined or that is not a witness is reported and does not fail the run. The red half is
-// the mixed case that used to exit 0 with the unreadable module only in a note.
-test fn a_selected_module_that_could_not_be_sent_fails_the_run() -> Bool {
-  let op = RemoteCompileEntry { entry: "dag/x.dag" as FilePath }
-  let served = RemoteBuildRequestResult { operation: op, step: RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: HostServed { receipt: "{}" } }, deliveries: [], reattach: ReattachNotOpened }
-  let unreadable = RemoteSelectionFailed { note: remote_not_sent_json(label: "//dag/y", reason: "git show could not read the file from the snapshot") }
-  let declined = RemoteSelectionDeclined { note: remote_not_sent_json(label: "//dag/z", reason: "not a witness") }
-  let sent = RemoteSelectionSent { operation: op }
-  let selections = [sent, unreadable, declined]
-  let failed = flat_map(selections, remote_selection_failed)
-  count(flat_map(selections, remote_selection_operation)) == 1
-    && count(flat_map(selections, remote_selection_declined)) == 1
-    && count(failed) == 1
-    && remote_build_run_served(r: w_run(results: [served]))
-    && !remote_build_run_clean(run: w_run(results: [served]), failed: failed)
-    && remote_build_run_clean(run: w_run(results: [served]), failed: flat_map([sent, declined], remote_selection_failed))
 }
 
 // THE CLIENT'S OWN JOB ROOT, decided over supplied readback facts (the effect lives in
@@ -347,12 +235,9 @@ test fn the_real_readback_admits_a_directory_the_principal_owns() -> Bool {
 // over wall clock.
 test fn an_overran_leg_carries_its_ceiling_and_never_judges_the_code() -> Bool {
   let overran = HostLegOverran { deadline: second(count: 15) }
-  let step = RemoteBuildAnswered { host: "srv1" as HostIdentity, answer: overran }
   remote_build_answer_word(a: overran) == "probe-leg-overran-at-15s"
     && string_contains(s: remote_build_answer_text(a: overran), pattern: "15s wall-clock deadline")
     && remote_build_answer_moves_on(a: overran)
-    && match remote_gate_step_outcome(s: step) { GateNoHostAdmitted => true  _ => false }
-    && !match remote_gate_step_outcome(s: step) { GateVerdictOnCode => true  _ => false }
 }
 
 // THE HOST PIN -- the operator's/runner's choice to send ONE request to ONE named host. These pin
@@ -397,21 +282,19 @@ test fn no_pin_walks_the_whole_roster_in_order() -> Bool {
   walked == roster && count(walked) == count(roster)
 }
 
-// THE RED CONTROL. The refused host is derived as the SET DIFFERENCE of the serving CANDIDATE row
-// (remote_build_serving_candidate_hosts) minus the DISPATCH roster (remote_build_serving_hosts) -- a
-// host that may hold a checkout but the dispatch gate does not admit -- so no name is transcribed
-// (§fail_closed). Pinning it must REFUSE, the refusal must name BOTH the refused pin AND every roster
-// host checked (mapped from the roster), and the walk must contact NOTHING: a candidate-only host is
-// never a silent fall-through to the admitted roster.
-test fn a_candidate_only_pin_refuses_naming_the_pin_and_the_roster() -> Bool {
-  // THE RED CONTROL -- no host name transcribed (§fail_closed forbids comparing live population to a
-  // copied literal). The candidate-only host is the SET DIFFERENCE of the candidate row minus the
-  // DISPATCH roster (a host that may hold a checkout but the dispatch gate does not admit). Pinning it
-  // must refuse, walk NOTHING (never fall through to the whole roster), and the refusal must name BOTH
-  // the refused pin AND every roster host checked -- names mapped FROM the roster, never spelled.
+// THE RED CONTROL. The refused host is derived as the SET DIFFERENCE of the fleet's enrolled hosts
+// (gunbc.fleet.fleet_enrollment fleet_enrollments) minus the DISPATCH roster (remote_build_serving_hosts) -- a
+// real fleet host the dispatch gate does not admit -- so no name is transcribed (§fail_closed). Until
+// 2026-12-06 the source was the serving CANDIDATE row; with srv1 and srv2 off it (gunbc.design_ruling
+// remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06) every candidate is on
+// the roster, so the pin wall's real subject -- a known host off the roster -- is drawn from the fleet instead.
+// Pinning it must REFUSE, the refusal must name BOTH the refused pin AND every roster host checked (mapped
+// from the roster), and the walk must contact NOTHING: an enrolled host off the roster is never a silent
+// fall-through to the admitted roster.
+test fn an_enrolled_host_off_the_roster_pin_refuses_naming_the_pin_and_the_roster() -> Bool {
   let roster = remote_build_serving_hosts() |> map(h => h as String)
-  let candidate_only = remote_build_serving_candidate_hosts()
-    |> map(h => h as String)
+  let candidate_only = fleet_enrollments
+    |> map(e => e.host as String)
     |> filter(h => !any(roster, r => r == h))
   match candidate_only |> first {
     Absent => false
@@ -589,7 +472,6 @@ test fn red_an_overrun_that_echoes_no_ceiling_is_never_routed_as_an_answer() -> 
 test fn red_an_overran_work_leg_refuses_typed_and_stops_the_walk() -> Bool {
   let ceiling = fleet_leg_wall_deadline(kind: remote_build_work_leg_kind())
   let answer = HostOutcomeUnknown { detail: remote_build_work_leg_overrun_detail(deadline: ceiling) }
-  let step = RemoteBuildAnswered { host: "srv3" as HostIdentity, answer: answer }
   remote_build_answer_word(a: answer) == "outcome-unknown"
     && !remote_build_answer_moves_on(a: answer)
     && string_contains(
@@ -597,7 +479,6 @@ test fn red_an_overran_work_leg_refuses_typed_and_stops_the_walk() -> Bool {
       pattern: join([nat_to_decimal_string(value: second_count(s: ceiling)), "s wall-clock deadline"], ""),
     )
     && string_contains(s: remote_build_answer_text(a: answer), pattern: "walk stops")
-    && !match remote_gate_step_outcome(s: step) { GateVerdictOnCode => true  _ => false }
 }
 
 fn w_request_leg_wall(d: RemoteBuildWaitDeadline?, now: EpochSecs?) -> Nat {
@@ -651,26 +532,77 @@ test fn the_request_leg_listens_until_the_request_deadline_and_never_less_than_t
 // THE RED IS THE INTERPRETER'S OWN: drop a `= none` and these stop being calls, and the claim run fails
 // with the interpreter's contract refusal -- no arm here models that error to catch it.
 //
+// THE ONE CLIENT VERB LEFT, callable with only its required arguments; the gate and test verbs left with the old
+// route (gunbc.design_ruling remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04).
 test fn the_client_clis_are_callable_with_only_their_required_args() -> Bool {
   let nowhere = "/nonexistent.remote-build-client-cli-witness"
-  let compile = remote_compile_cli(worktree: nowhere, entry: "not-a-dag-entry.dag", receipt_path: nowhere)
-  let claims = remote_test_cli(worktree: nowhere, pattern: "not-a-target-pattern", receipt_path: nowhere)
-  let gate = remote_gate_cli(worktree: nowhere, label: "not-a-gate-label", receipt_path: nowhere)
-  match compile {
+  match remote_compile_cli(worktree: nowhere, entry: "not-a-dag-entry.dag", receipt_path: nowhere) {
     ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "entry must be a .dag file under dag/")
     ExitFailure { code: _, reason: _ } => false
     ExitSuccess => false
   }
+}
+
+// `gunbc remote` OFFERS COMPILE AND REFUSES EVERY OTHER WORD BEFORE ANY EFFECT (its dispatch, below the entry's receipt write). The compile subject is
+// malformed, so that run stops at remote_compile_cli's own first refusal -- which proves the word reached it
+// -- before a snapshot or a host is touched. `test` and `gate` are the discriminating reds: both exist as
+// CLIs in this module, and the verb must refuse them with its own reason rather than route to them.
+test fn the_remote_verb_offers_compile_only() -> Bool {
+  let nowhere = "/nonexistent.remote-build-client-cli-witness"
+  let compile = remote_build_operator_cli_dispatch(operation: "compile", target: "not-a-dag-entry.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
+  let claims = remote_build_operator_cli_dispatch(operation: "test", target: "//dag/test/claim:x", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
+  let gate = remote_build_operator_cli_dispatch(operation: "gate", target: "//gunbc/instruments:self-host", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
+  let unknown = remote_build_operator_cli_dispatch(operation: "deploy", target: "dag/x.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
+  match compile {
+    ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote compile: entry must be a .dag file under dag/")
+    ExitFailure { code: _, reason: _ } => false
+    ExitSuccess => false
+  }
     && match claims {
-      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote test: ")
+      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote: test is not offered remotely")
       ExitFailure { code: _, reason: _ } => false
       ExitSuccess => false
     }
     && match gate {
-      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote gate: ")
+      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote: gate is not offered remotely")
       ExitFailure { code: _, reason: _ } => false
       ExitSuccess => false
     }
+    && match unknown {
+      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "OPERATION must be compile; got deploy")
+      ExitFailure { code: _, reason: _ } => false
+      ExitSuccess => false
+    }
+}
+
+// A REFUSAL BEFORE SENDING STILL LEAVES THE LAUNCHER A RECEIPT, in the client's own document shape: not
+// served, refused at the arguments, the reason carried unchanged and nothing sent. The entry's write of it
+// is a host effect claims cannot run; `gunbc remote test x` from a worktree root is that route executed.
+test fn a_refusal_before_sending_has_a_not_sent_receipt() -> Bool {
+  let d = remote_build_operator_cli_not_sent_document(reason: "gunbc remote: OPERATION must be compile; got deploy")
+  string_contains(s: d, pattern: "\"served\": false")
+    && string_contains(s: d, pattern: "\"refused_at\": \"arguments\"")
+    && string_contains(s: d, pattern: "OPERATION must be compile; got deploy")
+}
+
+// ON THE VERB, AN OPTION THE CALLER DID NOT GIVE IS ABSENT. The launcher hands it over as "", so "" must
+// read as absent (an omitted --host walks the roster), while any other text is carried unchanged -- a
+// wrong host name still reaches remote_build_host_pin and refuses there.
+test fn the_remote_verb_reads_an_empty_option_as_absent() -> Bool {
+  remote_build_cli_text_option(text: "") == none
+    && remote_build_cli_text_option(text: "srv3") == Present { value: "srv3" }
+    && remote_build_cli_text_option(text: " ") == Present { value: " " }
+}
+
+// THE KEY WITH NO identity_file: the variable when it names one, else the operator's copy under HOME, else
+// no path at all. A blank variable is not a key path and falls through rather than naming "".
+test fn the_key_path_prefers_the_variable_then_home() -> Bool {
+  let session = "/session-home/.config/ctrl/remote-build/id_ed25519"
+  remote_build_client_identity_file_of(named: Present { value: session }, home: Present { value: "/home/op" }) == Present { value: session as NonEmptyStr }
+    && remote_build_client_identity_file_of(named: none, home: Present { value: "/home/op" }) == Present { value: "/home/op/.ssh/gunbc-remote-build" as NonEmptyStr }
+    && remote_build_client_identity_file_of(named: Present { value: "  " }, home: Present { value: "/home/op" }) == Present { value: "/home/op/.ssh/gunbc-remote-build" as NonEmptyStr }
+    && remote_build_client_identity_file_of(named: none, home: none) == none
+    && remote_build_client_identity_file_of(named: Present { value: "" }, home: Present { value: "" }) == none
 }
 
 // AN OMITTED HOST AND AN EMPTY ONE ARE DIFFERENT CALLS, and only one of them walks the roster:
@@ -827,21 +759,22 @@ test fn a_wait_bound_that_cannot_be_honoured_refuses_rather_than_being_dropped()
 // The client asks the restricted door's own predicate of the words it would send, before it touches the host. The
 // claim asserts the ROUTE, not only the answer: the words the client judged are the words the door judges, so for
 // each request below the client's verdict and the door's verdict over the same raw envelope agree.
-fn w_route_request(op_claims: Bool, dedicated: Bool) -> RemoteBuildRequest? {
-  match w_request(handler: SourceOverSshBundle) {
+// A compile over a named isolation profile: shared-os, or one carrying a guarantee no route serves any more.
+fn w_route_request(dedicated: Bool) -> RemoteBuildRequest? {
+  match w_request() {
     Absent => none
     Present { value: r } => Present { value: RemoteBuildRequest {
-      snapshot: r.snapshot, source: r.source, handler: r.handler,
-      operation: if op_claims { RemoteRunClaims { entry: "dag/x.dag" as FilePath, functions: ["a_claim" as NonEmptyStr] } } else { r.operation },
-      requirements: if dedicated { remote_build_execution_requirements_isolated(architecture: none, isolation: remote_build_dedicated_kernel_isolation) } else { r.requirements },
+      snapshot: r.snapshot, source: r.source, operation: r.operation,
+      requirements: if dedicated { remote_build_execution_requirements_isolated(architecture: none, isolation: IsolationProfile { guarantees: [FreshWritableRoot, DedicatedKernel] }) } else { r.requirements },
     } }
   }
 }
 
 fn w_door_serves(r: RemoteBuildRequest) -> Bool {
-  let words = remote_build_request_words(r: remote_build_request_work(r: r, commit: r.snapshot.worktree_commit, delivery: DeliverSourceBundle))
+  let words = remote_build_request_words(r: remote_build_request_work(r: r, commit: r.snapshot.worktree_commit))
   match remote_build_restricted_request_shape(command: join(remote_build_raw_payload_words(byte_count: 1, request_words: words), " ")) {
     RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => true
+    RestrictedClaimsShape { commit_word: _, source_word: _, operands: _, byte_count: _ } => true
     RestrictedShapeRefused { reason: _ } => false
   }
 }
@@ -854,30 +787,27 @@ fn w_client_offers(r: RemoteBuildRequest, host: HostIdentity) -> Bool {
   }
 }
 
-// GREEN: the one-entry compile over shared-os is offered to the restricted host, and its door serves it. RED: a
-// claims request and a dedicated-kernel compile are not offered there, and its door would refuse both. A host on the
-// shared route is offered all three, since its route serves every request this contract can say.
+// GREEN: the one-entry compile over shared-os, and a hermetic claim run of one module, are offered to the restricted
+// host, and its door serves each. RED: a compile over a dedicated-kernel profile is not offered there, and its door
+// would refuse it.
+fn w_claims_of(r: RemoteBuildRequest) -> RemoteBuildRequest {
+  RemoteBuildRequest {
+    snapshot: r.snapshot, source: r.source,
+    operation: RemoteRunClaims { modules: [RemoteClaimModule { entry: "dag/test/claim/a_witness.dag", functions: ["f" as NonEmptyStr] }] },
+    requirements: r.requirements,
+  }
+}
+
 test fn a_restricted_host_is_offered_exactly_what_its_door_serves() -> Bool {
-  match w_route_request(op_claims: false, dedicated: false) {
+  match w_route_request(dedicated: false) {
     Absent => false
-    Present { value: compile } => match w_route_request(op_claims: true, dedicated: false) {
+    Present { value: compile } => match w_route_request(dedicated: true) {
       Absent => false
-      Present { value: claims } => match w_route_request(op_claims: false, dedicated: true) {
-        Absent => false
-        Present { value: dedicated } =>
-          remote_build_host_is_restricted_compile(host: operator_host_srv14)
-            && !remote_build_host_is_restricted_compile(host: operator_host_srv3)
-            && w_client_offers(r: compile, host: operator_host_srv14) && w_door_serves(r: compile)
-            && !w_client_offers(r: claims, host: operator_host_srv14) && !w_door_serves(r: claims)
-            && !w_client_offers(r: dedicated, host: operator_host_srv14) && !w_door_serves(r: dedicated)
-            && w_client_offers(r: claims, host: operator_host_srv3)
-            && w_client_offers(r: dedicated, host: operator_host_srv3)
-            // A compile whose source goes through a GitHub ref is not the bundle request the door serves.
-            && match w_request(handler: SourceThroughGithubRef) {
-                 Absent => false
-                 Present { value: github } => !w_client_offers(r: github, host: operator_host_srv14) && w_client_offers(r: github, host: operator_host_srv3)
-               }
-      }
+      Present { value: dedicated } =>
+        remote_build_host_is_restricted_compile(host: operator_host_srv14)
+          && w_client_offers(r: compile, host: operator_host_srv14) && w_door_serves(r: compile)
+          && w_client_offers(r: w_claims_of(r: compile), host: operator_host_srv14) && w_door_serves(r: w_claims_of(r: compile))
+          && !w_client_offers(r: dedicated, host: operator_host_srv14) && !w_door_serves(r: dedicated)
     }
   }
 }
@@ -888,14 +818,13 @@ test fn a_restricted_host_is_offered_exactly_what_its_door_serves() -> Bool {
 // treating the route refusal as the request's own fault would stop the walk at the restricted host.
 test fn a_route_refusal_moves_the_walk_on_and_a_request_refusal_settles_it() -> Bool {
   let roster = remote_build_pinned_candidates(pin: none)
-  let candidates = concat(roster |> filter(c => c.host == operator_host_srv14), roster |> filter(c => c.host == operator_host_srv3))
+  let candidates = concat(roster |> filter(c => c.host == operator_host_srv14), roster |> filter(c => c.host == operator_host_srv4))
   let route = HostRouteDoesNotServe { detail: "this host serves only the restricted compile request: not the compile operation" }
   count(candidates) == 2
     && remote_build_answer_moves_on(a: route)
     && remote_build_answer_word(a: route) == "route-does-not-serve"
-    && remote_gate_step_outcome(s: RemoteBuildNoHostAvailable { attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: route }] }) == GateNoHostAdmitted
     && match remote_build_next_step(candidates: candidates, attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: route }]) {
-         RemoteBuildTryHost { candidate } => candidate.host == operator_host_srv3
+         RemoteBuildTryHost { candidate } => candidate.host == operator_host_srv4
          _ => false
        }
     && match remote_build_next_step(candidates: candidates, attempts: [RemoteBuildAttempt { host: operator_host_srv14, answer: HostRefusedRequest { detail: "the request names an empty commit or source id" } }]) {

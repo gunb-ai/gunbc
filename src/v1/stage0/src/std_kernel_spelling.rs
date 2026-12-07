@@ -150,6 +150,33 @@ pub fn is_kernel_spelling(name: String) -> bool {
         > 0)
 }
 
+pub fn kernel_spelling_holds_home(module_path: String, decl_name: String) -> bool {
+    ((Rc::new({
+        let mut __result = Vec::new();
+        for row in kernel_spelling_rows().iter().cloned() {
+            if ((Rc::new({
+                let mut __result = Vec::new();
+                for d in row.declarations.clone().iter().cloned() {
+                    if ((d.module_path.clone() == module_path.clone())
+                        && (d.decl_name.clone() == decl_name.clone()))
+                    {
+                        __result.push(d);
+                    }
+                }
+                __result
+            })
+            .len() as i64)
+                > 0)
+            {
+                __result.push(row);
+            }
+        }
+        __result
+    })
+    .len() as i64)
+        > 0)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ForeignDeclarationRefuses;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

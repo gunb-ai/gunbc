@@ -17,7 +17,7 @@ import gunbc.fabric.fabric_storage_placement {
   fabric_storage_door_local_writers, fabric_storage_door_connectors, fabric_storage_door_dependents,
 }
 import gunbc.fabric.fabric_writer_admission {
-  fabric_door_write_admission_over, fabric_door_whole_door_locals, FabricDoorWrite, DoorWritePut, DoorWriteAdvance,
+  fabric_door_write_admission_over, fabric_door_whole_door_locals,
   FabricDoorWriterAdmission, FabricDoorWriterAdmitted, FabricDoorWriterRefused,
 }
 import gunbc.fabric.fabric_storage_wire { DoorLocalPeer }
@@ -33,8 +33,8 @@ fn admitted(a: FabricDoorWriterAdmission) -> Bool {
   }
 }
 
-fn local_write(account: String, write: FabricDoorWrite) -> FabricDoorWriterAdmission {
-  fabric_door_write_admission_over(logins: [], locals: fabric_storage_door_local_writers(), principal: DoorLocalPeer { user: account as NonEmptyStr }, write: write)
+fn local_write(account: String, head: String) -> FabricDoorWriterAdmission {
+  fabric_door_write_admission_over(logins: [], locals: fabric_storage_door_local_writers(), principal: DoorLocalPeer { user: account as NonEmptyStr }, head: head as NonEmptyStr)
 }
 
 fn writes_every_head(w: FabricDoorLocalWriter) -> Bool {
@@ -61,21 +61,19 @@ test fn the_door_dependents_keep_every_head_and_the_publication_principal_writes
     && all(writers, w => any(fabric_storage_door_connectors(), c => (c as String) == (w.account as String)))
 }
 
-// CONNECT WITHOUT WRITE, AND THE PARTITION. The publication principal may put (an inert object) and advance the
-// quota head; an advance of any other head refuses as outside its partition, naming the head. The operator and the
+// CONNECT WITHOUT WRITE, AND THE PARTITION. The publication principal may append to the quota head; an advance of any other head refuses as outside its partition, naming the head. The operator and the
 // CI runner advance any head as before, and an account in neither roster is refused as unrostered. RED if the
 // partition is not enforced, or if it is enforced on a whole-door writer.
 test fn a_partition_writer_advances_only_its_head() -> Bool {
   let other = "attempt-identity"
-  admitted(a: local_write(account: publication(), write: DoorWritePut))
-    && admitted(a: local_write(account: publication(), write: DoorWriteAdvance { head: quota_head() as NonEmptyStr }))
-    && match local_write(account: publication(), write: DoorWriteAdvance { head: other as NonEmptyStr }) {
+  admitted(a: local_write(account: publication(), head: quota_head()))
+    && match local_write(account: publication(), head: other) {
       FabricDoorWriterRefused { refusal: r } => match r { WriterPeerOutsidePartition { account: a, head: h } => (a as String) == publication() && (h as String) == other  _ => false }
       FabricDoorWriterAdmitted { principal: _ } => false
     }
-    && admitted(a: local_write(account: fleet_posix_operator_user.name as String, write: DoorWriteAdvance { head: other as NonEmptyStr }))
-    && admitted(a: local_write(account: fleet_posix_ci_runner_user.name as String, write: DoorWriteAdvance { head: other as NonEmptyStr }))
-    && match local_write(account: "fabric-outsider", write: DoorWritePut) {
+    && admitted(a: local_write(account: fleet_posix_operator_user.name as String, head: other))
+    && admitted(a: local_write(account: fleet_posix_ci_runner_user.name as String, head: other))
+    && match local_write(account: "fabric-outsider", head: other) {
       FabricDoorWriterRefused { refusal: r } => match r { WriterPeerUnrostered { account: _ } => true  _ => false }
       FabricDoorWriterAdmitted { principal: _ } => false
     }

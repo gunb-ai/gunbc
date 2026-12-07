@@ -10,11 +10,11 @@ import std.fabric_storage {
   FabricObject, FabricObjectRef, fabric_object_ref_wire, fabric_object_ref_of_wire,
   FabricHeadAbsent, FabricHeadAt, ExpectHeadAbsent, ExpectHeadAt, FabricHeadExpectation,
   FabricStorageFault, fabric_storage_fault_wire,
-  FabricObjectStored, FabricPutRefused, FabricHeadObserved, FabricHeadReadRefused,
+  FabricHeadObserved, FabricHeadReadRefused,
   FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
   FabricClosureRead, FabricClosureBudgetExhausted, FabricClosureRefused, FabricStoredObject,
 }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, fabric_storage_head, fabric_storage_put, fabric_storage_advance, fabric_storage_closure }
+import gunbc.fabric.fabric_storage_client { FabricStorageBinding, fabric_storage_head, fabric_storage_append, fabric_storage_closure }
 import product.capacity.pool { Pool, PoolReading, PoolRead, PoolReadingRefused, pool_reading_at, PoolOutcome, PoolAdvanced, PoolRefused, pool_release, pool_refusal_wire }
 import product.capacity.event_chain {
   PartitionId, EventId, ChainEvent, ChainEnvelope, HeadExpectation, HeadAbsent, HeadAt, head_expectation_eq,
@@ -179,9 +179,11 @@ fn event_log_read_partition(store: FabricStorageBinding, partition: PartitionId,
   event_log_read_partition_with(store: store, partition: partition, budget: budget, decode: fn(t) { pool_event_decode(text: t) })
 }
 
-// APPEND: put the event's object, then advance the partition head from the expected one. The store
-// decides the race: a moved head is stale, carrying the head that won; every other failure is the
-// store's typed fault. The object is built from the event, so the bytes published are the bytes
+// APPEND: hand the store the event's object with the expected head, in ONE operation. The store
+// decides the race before it writes: a moved head is stale, carrying the head that won, and leaves no
+// object behind -- the object links to the head this writer read, so no later attempt could commit it
+// (gunbc.recurring_failure_mode an_object_is_written_before_the_compare_and_set_that_commits_it);
+// every other failure is the store's typed fault. The object is built from the event, so the bytes published are the bytes
 // hashed -- no path, no shared scratch, no second writer's bytes (the git realization's empty-blob
 // defect has no constructor here: an object body is NonEmptyStr).
 type EventAppend
@@ -199,14 +201,10 @@ fn event_log_append_with<P>(store: FabricStorageBinding, partition: PartitionId,
         match store_expectation(expected: expected) {
           Absent => EventAppendRefused { cause: match expected { HeadAt { id: i } => EventLogIdUnreadable { id: i }  HeadAbsent => EventLogParentMismatch } }
           Present { value: x } =>
-            match fabric_storage_put(binding: store, object: object) {
-              FabricPutRefused { fault: f } => EventAppendRefused { cause: EventLogStoreFault { fault: f } }
-              FabricObjectStored { object: r } =>
-                match fabric_storage_advance(binding: store, name: partition as String as NonEmptyStr, expected: x, target: r) {
-                  FabricHeadAdvanced { object: o, generation: _ } => EventAppended { id: event_id_of(object: o) }
-                  FabricHeadMoved { expected: _, observed: now } => EventAppendStale { expected: expected, observed: log_head(reading: now) }
-                  FabricHeadAdvanceRefused { fault: f } => EventAppendRefused { cause: EventLogStoreFault { fault: f } }
-                }
+            match fabric_storage_append(binding: store, name: partition as String as NonEmptyStr, expected: x, object: object) {
+              FabricHeadAdvanced { object: o, generation: _ } => EventAppended { id: event_id_of(object: o) }
+              FabricHeadMoved { expected: _, observed: now } => EventAppendStale { expected: expected, observed: log_head(reading: now) }
+              FabricHeadAdvanceRefused { fault: f } => EventAppendRefused { cause: EventLogStoreFault { fault: f } }
             }
         }
     }
@@ -217,22 +215,122 @@ fn event_log_append(store: FabricStorageBinding, partition: PartitionId, event: 
   event_log_append_with(store: store, partition: partition, event: event, expected: expected, encode: fn(e) { pool_event_wire_text(event: e) })
 }
 
+// ── A LOST COMPARE-AND-SET, AND WHY IT IS RETRIED BY COUNT RATHER THAN WAITED OUT BY TIME ───────
+//
+// A writer loses the head when another writer's append moved it between this writer's read and its
+// advance. The store answers with the head that won (EventAppendStale.observed), and that head IS the
+// cause: the loss is charged to one committed event. It used to be discarded -- each attempt answered
+// `none` and exhaustion said only how many times -- so a refusal could not say who it lost to. It is
+// recorded now, and a contended outcome carries the loss of its last attempt.
+//
+// THE HEAD IS HELD FOR NO TIME, SO A LOSER HAS NOTHING TO WAIT FOR. A hold that its holder keeps across
+// its work (the local materialization store's family hold, extdeps.realization.materialization_store_local
+// local_store_hold_refusal_waits_out) is waited out by time, because the holder is still working. A head
+// is a linearization point: by the instant a writer learns it lost, the winner has already committed,
+// and the loser's next read sees that commit. A pause between attempts lets nothing finish that has not
+// finished; it only widens the window in which further writers commit, so it is not taken.
+//
+// WHAT BOUNDS THE RETRIES IS A COUNT OF WRITERS. Each loss is charged to a DISTINCT commit by another
+// writer: the read and advance of one attempt, and of the next, bracket disjoint intervals of the head's
+// history. So a writer among W writers that each commit once loses at most W - 1 times and needs at most
+// W attempts, whatever the interleaving -- the lockstep schedule in which every writer reads the same head
+// and only one wins per round is the worst case, and it reaches exactly W. The count is the caller's,
+// because who can write a partition is a fact of the pool the caller owns (gunbc.compute.host_capacity
+// host_capacity_seat_writers), never a constant here. A loss beyond it is outside the population the
+// count was derived for, and the transaction refuses with that last loss rather than retrying unbounded.
+//
+// A MOVE NO WRITER MADE IS NOT A LOSS. A stale answer whose observed head is absent, or is the head that
+// was expected, names no committed event: it is not progress, and retrying it could spin on a store
+// defect. It refuses at once with what the store reported.
+type HeadLoss {
+  expected: HeadExpectation
+  won: EventId
+}
+
+type HeadLossReading
+  = HeadLostToWriter { loss: HeadLoss }
+  | HeadMovedByNoWriter { expected: HeadExpectation, observed: HeadExpectation }
+
+fn head_loss_of(expected: HeadExpectation, observed: HeadExpectation) -> HeadLossReading {
+  match observed {
+    HeadAbsent => HeadMovedByNoWriter { expected: expected, observed: observed }
+    HeadAt { id: w } =>
+      if head_expectation_eq(a: expected, b: observed) {
+        HeadMovedByNoWriter { expected: expected, observed: observed }
+      } else {
+        HeadLostToWriter { loss: HeadLoss { expected: expected, won: w } }
+      }
+  }
+}
+
+fn head_expectation_wire(head: HeadExpectation) -> String {
+  match head {
+    HeadAbsent => "absent"
+    HeadAt { id: h } => h as String
+  }
+}
+
+fn head_loss_wire(loss: HeadLoss) -> String {
+  join(["another writer's event ", loss.won as String, " took the head this attempt expected at ", head_expectation_wire(head: loss.expected)], "")
+}
+
+fn head_moved_by_no_writer_wire(expected: HeadExpectation, observed: HeadExpectation) -> String {
+  join([
+    "the head's compare-and-set reported a move from ", head_expectation_wire(head: expected),
+    " to ", head_expectation_wire(head: observed), ", which names no other writer's committed event",
+  ], "")
+}
+
 // THE SEAT TRANSACTION, WET AND BOUNDED: read, fold, propose, append; a stale append re-reads and
 // decides again, at most `attempts` times, and exhaustion is its own typed outcome rather than a
-// seat. The grant is minted only from an admitted append.
+// seat. The grant is minted only from an admitted append. A FULL POOL IS ANSWERED ON THE ATTEMPT THAT
+// READ IT: only a lost head is retried, never a refusal for room, so the transaction never waits for a
+// seat to come free -- and a caller already holding a seat cannot end up waiting on its own.
 // EVERY OUTCOME CARRIES THE ATTEMPT IT LANDED ON, so a receipt can say whether the writer won its
 // first compare-and-set or re-folded after a stale one: the difference between "nobody else was
 // there" and "someone was, and the fence held".
 type SeatAcquisition
   = SeatGranted { grant: LeaseGrant, generation: Nat, attempts_used: Nat }
   | SeatFull { wire: String, attempts_used: Nat }
-  | SeatContended { attempts: Nat }
+  | SeatContended { attempts: Nat, lost: HeadLoss }
   | SeatAcquireRefused { step: String, reason: String, attempts_used: Nat }
   | SeatStoreRefused { cause: EventLogRefusal, attempts_used: Nat }
 
+// ONE ATTEMPT'S RESULT: an outcome that ends the transaction, or a head lost to another writer.
+type SeatStep
+  = SeatStepDone { outcome: SeatAcquisition }
+  | SeatStepLost { loss: HeadLoss }
+
+// THE TRANSACTION BETWEEN ATTEMPTS. The three functions below are the whole loop -- fabric_seat_acquire
+// folds them over its bound -- and they are separate so a schedule other than one writer at a time can
+// drive the same loop over the same store (test.claim.fabric.fabric_event_log_wet_witness drives the
+// lockstep schedule through them).
 type SeatAttemptState {
   done: SeatAcquisition?
   attempted: Nat
+  lost: HeadLoss?
+}
+
+fn seat_attempt_start() -> SeatAttemptState {
+  SeatAttemptState { done: none, attempted: 0, lost: none }
+}
+
+fn seat_attempt_next(state: SeatAttemptState, step: SeatStep, attempt: Nat) -> SeatAttemptState {
+  match step {
+    SeatStepDone { outcome: o } => SeatAttemptState { done: Present { value: o }, attempted: attempt, lost: state.lost }
+    SeatStepLost { loss: l } => SeatAttemptState { done: none, attempted: attempt, lost: Present { value: l } }
+  }
+}
+
+fn seat_attempt_end(state: SeatAttemptState) -> SeatAcquisition {
+  match state.done {
+    Present { value: d } => d
+    Absent =>
+      match state.lost {
+        Present { value: l } => SeatContended { attempts: state.attempted, lost: l }
+        Absent => SeatAcquireRefused { step: "bound", reason: "the attempt bound is zero, so no attempt was made", attempts_used: 0 }
+      }
+  }
 }
 
 // ── READING THE POOL WITHOUT TAKING FROM IT ───────────────────────────────────────────────────
@@ -363,27 +461,36 @@ fn fabric_seat_acquisition_of<Q, S>(store: FabricStorageBinding, partition: Part
   }
 }
 
-fn seat_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, budget: Nat, attempt: Nat) -> SeatAcquisition? {
-  match event_log_read_partition(store: store, partition: partition, budget: budget) {
-    PartitionReadRefused { cause: c } => Present { value: SeatStoreRefused { cause: c, attempts_used: attempt } }
+fn seat_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, budget: Nat, attempt: Nat) -> SeatStep {
+  seat_attempt_on(read: event_log_read_partition(store: store, partition: partition, budget: budget), store: store, partition: partition, root: root, actor: actor, request: request, policy: policy, attempt: attempt)
+}
+
+// ONE ATTEMPT FROM A READ ALREADY TAKEN: decide on the read, then append against the head it saw.
+fn seat_attempt_on<Q, S>(read: PartitionRead<PoolEvent>, store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, actor: NonEmptyStr, request: SeatRequest<Q, S>, policy: LeasePolicy, attempt: Nat) -> SeatStep {
+  match read {
+    PartitionReadRefused { cause: c } => SeatStepDone { outcome: SeatStoreRefused { cause: c, attempts_used: attempt } }
     PartitionReadOk { head: head, walk: walk } =>
       match walk {
-        ChainIncomplete { missing: m, newest_first_so_far: _ } => Present { value: SeatAcquireRefused { step: "chain", reason: join(["partition chain is missing event ", m as String], ""), attempts_used: attempt } }
-        ChainBudgetExhausted { at: a } => Present { value: SeatAcquireRefused { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], ""), attempts_used: attempt } }
+        ChainIncomplete { missing: m, newest_first_so_far: _ } => SeatStepDone { outcome: SeatAcquireRefused { step: "chain", reason: join(["partition chain is missing event ", m as String], ""), attempts_used: attempt } }
+        ChainBudgetExhausted { at: a } => SeatStepDone { outcome: SeatAcquireRefused { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], ""), attempts_used: attempt } }
         ChainWalked { oldest_first: xs } =>
           match pool_fold(root: root, oldest_first: xs) {
-            PoolFoldRefused { at_event: e, wire: w } => Present { value: SeatAcquireRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], ""), attempts_used: attempt } }
+            PoolFoldRefused { at_event: e, wire: w } => SeatStepDone { outcome: SeatAcquireRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], ""), attempts_used: attempt } }
             PoolFolded { pool: p, generation: g } =>
               match propose_acquire(pool: p, generation: g, head: head, partition: partition, actor: actor, request: request) {
-                SeatRefused { wire: w } => Present { value: SeatFull { wire: w, attempts_used: attempt } }
+                SeatRefused { wire: w } => SeatStepDone { outcome: SeatFull { wire: w, attempts_used: attempt } }
                 SeatProposed { event: e, expected_head: x } =>
                   match event_log_append(store: store, partition: partition, event: e, expected: x) {
-                    EventAppendRefused { cause: c } => Present { value: SeatStoreRefused { cause: c, attempts_used: attempt } }
-                    EventAppendStale { expected: _, observed: _ } => none
+                    EventAppendRefused { cause: c } => SeatStepDone { outcome: SeatStoreRefused { cause: c, attempts_used: attempt } }
+                    EventAppendStale { expected: ex, observed: ob } =>
+                      match head_loss_of(expected: ex, observed: ob) {
+                        HeadLostToWriter { loss: l } => SeatStepLost { loss: l }
+                        HeadMovedByNoWriter { expected: e2, observed: o2 } => SeatStepDone { outcome: SeatAcquireRefused { step: "head", reason: head_moved_by_no_writer_wire(expected: e2, observed: o2), attempts_used: attempt } }
+                      }
                     EventAppended { id: h } =>
                       match grant_from_admission(request: request, admission: AppendAdmitted { new_head: h, generation: g + 1 }, policy: policy) {
-                        Absent => Present { value: SeatAcquireRefused { step: "grant", reason: "an admitted append minted no grant", attempts_used: attempt } }
-                        Present { value: grant } => Present { value: SeatGranted { grant: grant, generation: g + 1, attempts_used: attempt } }
+                        Absent => SeatStepDone { outcome: SeatAcquireRefused { step: "grant", reason: "an admitted append minted no grant", attempts_used: attempt } }
+                        Present { value: grant } => SeatStepDone { outcome: SeatGranted { grant: grant, generation: g + 1, attempts_used: attempt } }
                       }
                   }
               }
@@ -412,15 +519,11 @@ fn fabric_seat_acquire<Q, S>(store: FabricStorageBinding, partition: PartitionId
       attempts_used: 0,
     }
   } else {
-  let st = fold(nat_range_inclusive(lo: 1, hi: attempts), init: SeatAttemptState { done: none, attempted: 0 }, f: (acc, i) =>
+  seat_attempt_end(state: fold(nat_range_inclusive(lo: 1, hi: attempts), init: seat_attempt_start(), f: (acc, i) =>
     match acc.done {
       Present { value: _ } => acc
-      Absent => SeatAttemptState { done: seat_attempt(store: store, partition: partition, root: root, actor: actor, request: request, policy: policy, budget: budget, attempt: i), attempted: i }
-    })
-  match st.done {
-    Present { value: d } => d
-    Absent => SeatContended { attempts: attempts }
-  }
+      Absent => seat_attempt_next(state: acc, step: seat_attempt(store: store, partition: partition, root: root, actor: actor, request: request, policy: policy, budget: budget, attempt: i), attempt: i)
+    }))
   }
 }
 
@@ -608,26 +711,61 @@ fn pool_transition_wire(t: PoolTransition) -> String {
 type SeatRelease
   = SeatReleased { reference: NonEmptyStr, id: EventId }
   | SeatNotHeld { reference: NonEmptyStr, wire: String }
-  | SeatReleaseContended { attempts: Nat }
+  | SeatReleaseContended { attempts: Nat, lost: HeadLoss }
   | SeatReleaseRefused { step: String, reason: String }
+
+// THE RELEASE LOOP IS THE ACQUIRE'S, FOR THE SAME REASON AND UNDER THE SAME BOUND: a lost head is another
+// writer's commit, retried at once and charged to the caller's count of writers; anything else ends it.
+// A release is never refused for room, so every loss it suffers is contention and nothing else.
+type SeatReleaseStep
+  = SeatReleaseStepDone { outcome: SeatRelease }
+  | SeatReleaseStepLost { loss: HeadLoss }
 
 type SeatReleaseState {
   done: SeatRelease?
+  attempted: Nat
+  lost: HeadLoss?
 }
 
-fn seat_release_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs, budget: Nat) -> SeatRelease? {
-  match event_log_read_partition(store: store, partition: partition, budget: budget) {
-    PartitionReadRefused { cause: c } => Present { value: SeatReleaseRefused { step: "store", reason: event_log_refusal_wire(cause: c) } }
+fn seat_release_start() -> SeatReleaseState {
+  SeatReleaseState { done: none, attempted: 0, lost: none }
+}
+
+fn seat_release_next(state: SeatReleaseState, step: SeatReleaseStep, attempt: Nat) -> SeatReleaseState {
+  match step {
+    SeatReleaseStepDone { outcome: o } => SeatReleaseState { done: Present { value: o }, attempted: attempt, lost: state.lost }
+    SeatReleaseStepLost { loss: l } => SeatReleaseState { done: none, attempted: attempt, lost: Present { value: l } }
+  }
+}
+
+fn seat_release_end(state: SeatReleaseState) -> SeatRelease {
+  match state.done {
+    Present { value: d } => d
+    Absent =>
+      match state.lost {
+        Present { value: l } => SeatReleaseContended { attempts: state.attempted, lost: l }
+        Absent => SeatReleaseRefused { step: "bound", reason: "the attempt bound is zero, so no attempt was made" }
+      }
+  }
+}
+
+fn seat_release_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs, budget: Nat) -> SeatReleaseStep {
+  seat_release_attempt_on(read: event_log_read_partition(store: store, partition: partition, budget: budget), store: store, partition: partition, root: root, reference: reference, reason: reason, at: at)
+}
+
+fn seat_release_attempt_on<Q, S>(read: PartitionRead<PoolEvent>, store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs) -> SeatReleaseStep {
+  match read {
+    PartitionReadRefused { cause: c } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "store", reason: event_log_refusal_wire(cause: c) } }
     PartitionReadOk { head: head, walk: walk } =>
       match walk {
-        ChainIncomplete { missing: m, newest_first_so_far: _ } => Present { value: SeatReleaseRefused { step: "chain", reason: join(["partition chain is missing event ", m as String], "") } }
-        ChainBudgetExhausted { at: a } => Present { value: SeatReleaseRefused { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], "") } }
+        ChainIncomplete { missing: m, newest_first_so_far: _ } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "chain", reason: join(["partition chain is missing event ", m as String], "") } }
+        ChainBudgetExhausted { at: a } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "chain", reason: join(["partition chain exceeded the read budget at ", a as String], "") } }
         ChainWalked { oldest_first: xs } =>
           match pool_fold(root: root, oldest_first: xs) {
-            PoolFoldRefused { at_event: e, wire: w } => Present { value: SeatReleaseRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], "") } }
+            PoolFoldRefused { at_event: e, wire: w } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "fold", reason: join(["event ", e as String, " refused: ", w], "") } }
             PoolFolded { pool: p, generation: _ } =>
               match pool_release(pool: p, reference: reference, reason: reason, at: at) {
-                PoolRefused { refusal: r } => Present { value: SeatNotHeld { reference: reference, wire: pool_refusal_wire(r: r) } }
+                PoolRefused { refusal: r } => SeatReleaseStepDone { outcome: SeatNotHeld { reference: reference, wire: pool_refusal_wire(r: r) } }
                 PoolAdvanced { pool: _ } =>
                   match event_log_append(
                     store: store,
@@ -641,9 +779,13 @@ fn seat_release_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionI
                     },
                     expected: head,
                   ) {
-                    EventAppended { id: h } => Present { value: SeatReleased { reference: reference, id: h } }
-                    EventAppendStale { expected: _, observed: _ } => none
-                    EventAppendRefused { cause: c } => Present { value: SeatReleaseRefused { step: "store", reason: event_log_refusal_wire(cause: c) } }
+                    EventAppended { id: h } => SeatReleaseStepDone { outcome: SeatReleased { reference: reference, id: h } }
+                    EventAppendStale { expected: ex, observed: ob } =>
+                      match head_loss_of(expected: ex, observed: ob) {
+                        HeadLostToWriter { loss: l } => SeatReleaseStepLost { loss: l }
+                        HeadMovedByNoWriter { expected: e2, observed: o2 } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "head", reason: head_moved_by_no_writer_wire(expected: e2, observed: o2) } }
+                      }
+                    EventAppendRefused { cause: c } => SeatReleaseStepDone { outcome: SeatReleaseRefused { step: "store", reason: event_log_refusal_wire(cause: c) } }
                   }
               }
           }
@@ -652,22 +794,18 @@ fn seat_release_attempt<Q, S>(store: FabricStorageBinding, partition: PartitionI
 }
 
 fn fabric_seat_release<Q, S>(store: FabricStorageBinding, partition: PartitionId, root: Pool<Q, S>, reference: NonEmptyStr, reason: NonEmptyStr, at: EpochSecs, attempts: Nat, budget: Nat) -> SeatRelease {
-  let st = fold(nat_range_inclusive(lo: 1, hi: attempts), init: SeatReleaseState { done: none }, f: (acc, _i) =>
+  seat_release_end(state: fold(nat_range_inclusive(lo: 1, hi: attempts), init: seat_release_start(), f: (acc, i) =>
     match acc.done {
       Present { value: _ } => acc
-      Absent => SeatReleaseState { done: seat_release_attempt(store: store, partition: partition, root: root, reference: reference, reason: reason, at: at, budget: budget) }
-    })
-  match st.done {
-    Present { value: d } => d
-    Absent => SeatReleaseContended { attempts: attempts }
-  }
+      Absent => seat_release_next(state: acc, step: seat_release_attempt(store: store, partition: partition, root: root, reference: reference, reason: reason, at: at, budget: budget), attempt: i)
+    }))
 }
 
 fn seat_release_wire(r: SeatRelease) -> String {
   match r {
     SeatReleased { reference: ref_, id: h } => join(["released ", ref_ as String, " at ", h as String], "")
     SeatNotHeld { reference: ref_, wire: w } => join(["the pool is not holding ", ref_ as String, ": ", w], "")
-    SeatReleaseContended { attempts: n } => join(["contended after ", to_string(n), " attempts"], "")
+    SeatReleaseContended { attempts: n, lost: l } => join(["contended after ", to_string(n), " attempts; the last lost because ", head_loss_wire(loss: l)], "")
     SeatReleaseRefused { step: s, reason: why } => join(["refused at ", s, ": ", why], "")
   }
 }
@@ -676,7 +814,7 @@ fn seat_acquisition_wire(a: SeatAcquisition) -> String {
   match a {
     SeatGranted { grant: g, generation: gen, attempts_used: n } => join(["granted ", g.reference as String, " fence=", g.fence.grant as String, "@", to_string(gen), " expires_at=", to_string(g.expires_at), " attempt=", to_string(n)], "")
     SeatFull { wire: w, attempts_used: n } => join(["full ", w, " attempt=", to_string(n)], "")
-    SeatContended { attempts: n } => join(["contended after ", to_string(n), " attempts"], "")
+    SeatContended { attempts: n, lost: l } => join(["contended after ", to_string(n), " attempts; the last lost because ", head_loss_wire(loss: l)], "")
     SeatAcquireRefused { step: s, reason: why, attempts_used: n } => join(["refused at ", s, ": ", why, " attempt=", to_string(n)], "")
     SeatStoreRefused { cause: c, attempts_used: n } => join(["refused by the fabric DB: ", event_log_refusal_wire(cause: c), " attempt=", to_string(n)], "")
   }

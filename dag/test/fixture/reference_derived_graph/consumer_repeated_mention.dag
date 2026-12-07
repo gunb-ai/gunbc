@@ -1,0 +1,18 @@
+module test.fixture.reference_derived_graph.consumer_repeated_mention
+
+// The clause-e subject: TWO independent qualified references to the SAME provider declaration, from two
+// separate fns. This fixture tests MULTIPLICITY, not identity: repeated mentions of one declaration must
+// reach the assessment as EXACTLY ONE raw (importer, target) row, so the projected set has count == 1.
+// The collapse is production's -- edges_from_resolved_owners keys uniqueness on (importer path, target
+// module) via snoc_reference_edge_unique (EXECUTED: one raw row for this subject at a87bad58f5f) -- and
+// the witness passes that projection through with unchanged multiplicity; nothing collapses at the test
+// boundary. A by-spelling fold COULD also collapse repeats; this fixture does not discriminate identity.
+// NO import lines: each name binds by its FULL PATH to a declaration identity (series rule), and Int is
+// an admitted kernel name. The provider is present in the population the fold resolves against.
+fn uses_provider_first() -> Int {
+  test.fixture.reference_derived_graph.provider.provided_value
+}
+
+fn uses_provider_second() -> Int {
+  test.fixture.reference_derived_graph.provider.provided_value
+}

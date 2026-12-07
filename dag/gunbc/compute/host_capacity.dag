@@ -117,10 +117,13 @@ import gunbc.live_deploy.user_work_pool_slots { user_work_pool_slots, UserWorkPo
 // resolve, nor a ledger store around a directory its holder chose.
 // THE SUBJECT ALSO CARRIES ITS POOL'S RELEASE LAW (host_capacity_pool_release_law), so every fold, acquire and
 // release over the partition reads one law and no caller can pass the other.
+// AND HOW MANY WRITERS CAN RACE FOR ITS HEAD (host_capacity_seat_writers), derived from the same pool at the same
+// mint, so the bound every acquire and release on the partition retries under is the pool's and no caller's.
 type ComputeCapacitySubject sole_constructor {
   home: HostCapacityHome
   partition: PartitionId
   release_law: ReleaseLaw
+  writers: Nat
 }
 
 // THE POOL IS A HOST'S, AND KEYING IT BY THE INSTANCE WAS A MIS-KEYING (side-chat review of
@@ -506,33 +509,6 @@ fn compute_capacity_subject(instance: HostDashboardInstance) -> ComputeSubjectRe
   host_capacity_subject(instance: instance, pool: ComputeBuildPool)
 }
 
-// THE HOST-SCOPED CAPACITY DIRECTORY DEMAND. dashboard_instance_directory_demands spells the capacity
-// directories for the instances it has; a host with no dashboard instance (srv3/srv4) has none, so its
-// ledger home would go unensured. This is that home spelled BY HOST -- the same three directories
-// compute_capacity_directories yields for the host home carrier. It deliberately does NOT route the
-// per-instance compute_capacity_directories through any host lookup: the wet witnesses
-// (host_capacity_wet_witness, attempt_discharge_wet_witness, session_placement_wet_witness) pass an
-// ISOLATED instance and expect the ledger rooted in their own test directory, so compute_capacity_-
-// directories stays instance-pure and this function supplies the host root by minting the home itself.
-// Spelled once -- it calls compute_capacity_directories, never a second copy of the rows.
-//
-// DECLARED FRONTIER (gunbc.design_argument::consumption). Named consumer: the remote-build serving-setup
-// converger (remote-build PR 5, gunbc.compute-serve-setup), which ensures these directories for a host
-// and READS THEM BACK before that host is admitted to gunbc.compute.remote_build_hosts
-// remote_build_serving_hosts -- admission follows the home existing on disk, per the fail_closed note
-// there. Trigger: a host being admitted to the roster (the same change that creates and reads back its
-// /opt/gunbc/compute/capacity). Until PR 5 lands this function has no live caller, and that is the honest
-// limit: srv1's host home already flows through dashboard_instance_directory_demands (srv1's home and its
-// live dashboard instance share /opt/gunbc, so the rows are identical), and srv2/3/4 are not yet on the
-// roster, so nothing currently-provisioning depends on this. The cost of the frontier is stated rather
-// than hidden: if PR 5 admits a host without consuming this, that host's host-scoped ledger home would go
-// unensured -- which is exactly the failure this demand exists to prevent, so it is declared here before
-// the converger rather than invented inside it. srv2's switch from its /home/briansrls per-instance ledger
-// to this host home is that converger's actuation (no in-flight reservation carries across it).
-fn host_capacity_home_directories(host: HostIdentity) -> List<OwnedDirectoryTarget> {
-  compute_capacity_directories_carrier(home: host_capacity_ledger_home(host: host as NonEmptyStr, build_seat: host_capacity_build_seat(host: host)))
-}
-
 // THE LEDGER ROWS A CANDIDATE HOST MUST CARRY BEFORE IT CAN BE ADMITTED: the same rows
 // host_capacity_home_directories would yield AFTER admission, taken directly from the shared-posture
 // authority (compute_capacity_directories_admitted) instead of through the roster gate — which a
@@ -856,6 +832,7 @@ fn host_capacity_subject_in(requesting: HostDashboardInstance, host_home: HostCa
       home: host_home,
       partition: host_capacity_pool_partition(pool: pool, host: requesting.host_identity),
       release_law: host_capacity_pool_release_law(pool: pool),
+      writers: host_capacity_seat_writers(seats: host_capacity_pool_slots_for_home(home: host_home, pool: pool)),
     },
     appropriation: host_capacity_pool_appropriation_carrier(home: host_home, pool: pool),
   }
@@ -1065,12 +1042,33 @@ fn compute_memory_root_pool(subject: ComputeCapacitySubject, ceiling: Kibibyte) 
 // DIFFERENT fact with a different remedy (wait, or find out who else is on the host); an
 // unobservable host reserves nothing at all rather than reserving against a guess.
 type ComputeReservation
-  = ComputeReserved { grant: LeaseGrant, partition: PartitionId, amount: Kibibyte, store: FabricStorageBinding }
+  = ComputeReserved { grant: LeaseGrant, partition: PartitionId, amount: Kibibyte, store: FabricStorageBinding, writers: Nat }
   | ComputeCapacityFull { wire: String }
   | ComputeHostBelowFloor { requested: Kibibyte, available: Kibibyte }
   | ComputeReservationRefused { detail: String }
 
-data compute_seat_attempts: Nat = 3
+// HOW MANY TIMES ONE ACQUIRE OR RELEASE ON A POOL'S PARTITION MAY LOSE THE HEAD AND DECIDE AGAIN.
+//
+// It was a constant 3, with no pause, and 8 builds sent to butch at once refused 3 of themselves for it
+// (2026-12-05): every reserve landed within seconds, each loser lost three times running, and the fourth
+// attempt that would have won was never made. The constant was not a slow bound; it was not derived from
+// anything, so it was wrong for any pool with more seats than three.
+//
+// THE BOUND IS A COUNT OF WRITERS, because a lost head is another writer's commit and nothing to wait for
+// (gunbc.fabric.fabric_event_log HeadLoss): a writer among W that each commit once loses at most W - 1 times.
+// Who can commit on this partition while one writer is in flight is a fact of the pool's seats: at most
+// `seats` acquisitions, since the pool is appropriated for that many and the door admits that many; and at
+// most `seats` releases, one per held seat. Counted without crediting the writer its own seat, that is
+// 2 x seats losses, so 2 x seats + 1 attempts -- which is also one attempt for a pool of no seats, whose
+// acquire then answers full rather than refusing for a zero bound.
+//
+// AT THE BOUND THE TRANSACTION REFUSES WITH ITS LAST LOSS (the head that beat it), never a seat and never a
+// further retry. Reaching it means more writers were in flight than the pool's seats account for -- requests
+// that passed the door together before any of them had taken a seat, or seats taken and returned inside one
+// writer's attempt -- and that is a fact for the operator, not a gap to absorb.
+fn host_capacity_seat_writers(seats: Nat) -> Nat {
+  2 * seats + 1
+}
 
 // THE SEAT'S TERM, AS ITS CALLER KNOWS IT. A session seat asks for a span; a build seat asks to expire at one
 // absolute instant (gunbc.compute.compute_seat_term compute_seat_term), so the span is derived from the clock read
@@ -1183,10 +1181,10 @@ fn compute_seat_for(subject: ComputeCapacitySubject, store: FabricStorageBinding
     actor: reference,
     request: SeatRequest { reference: reference, amount: request, at: now, term_seconds: term_seconds },
     policy: compute_lease_policy(term_seconds: term_seconds, release_law: subject.release_law),
-    attempts: compute_seat_attempts,
+    attempts: subject.writers,
     budget: compute_partition_read_budget,
   ) {
-    SeatGranted { grant: g, generation: _, attempts_used: _ } => ComputeReserved { grant: g, partition: subject.partition, amount: request, store: store }
+    SeatGranted { grant: g, generation: _, attempts_used: _ } => ComputeReserved { grant: g, partition: subject.partition, amount: request, store: store, writers: subject.writers }
     SeatFull { wire: w, attempts_used: n } =>
       if starts_with(s: w, prefix: pool_full_wire) {
         ComputeCapacityFull { wire: join([w, " (attempt ", to_string(value: n), ")"], "") }
@@ -1221,9 +1219,17 @@ fn compute_seat_for(subject: ComputeCapacitySubject, store: FabricStorageBinding
 // release: ...` into a REFUSED detail, which is the right sentence in the wrong constructor: a
 // reservation that was never granted has nothing to return, and every reader deciding on the arm
 // rather than the text saw a failure.
+//
+// A RELEASE THAT LOST THE HEAD AT EVERY ATTEMPT IS ITS OWN ARM, NOT A REFUSAL. It is the same transaction
+// under the same writer bound as the acquire (host_capacity_seat_writers), so it is reached only past the
+// population the bound was derived for -- and then the seat is still charged, and stays charged until the
+// fold frees it at its term (FencedResource) or the session is observed ended (QuiescenceRequired). That is
+// a different remedy from a ledger that refused, so the step that decides how a request ends sees it as
+// a different constructor and can say which happened.
 type ComputeRelease
   = ComputeReleased { partition: PartitionId, reference: NonEmptyStr, reason: NonEmptyStr }
   | ComputeNothingToRelease { detail: String }
+  | ComputeReleaseContended { attempts: Nat, detail: String }
   | ComputeReleaseRefused { detail: String }
 
 // THE BUILD POOL'S RELEASE of a reservation it granted (gunbc.compute.work_provider_local). The session pool
@@ -1233,8 +1239,8 @@ fn compute_release(reservation: ComputeReservation, reason: NonEmptyStr) -> Comp
     ComputeCapacityFull { wire: w } => ComputeNothingToRelease { detail: join(["nothing to release: ", w], "") }
     ComputeHostBelowFloor { requested: _, available: _ } => ComputeNothingToRelease { detail: "nothing to release: the host was below its live memory floor" }
     ComputeReservationRefused { detail: d } => ComputeNothingToRelease { detail: join(["nothing to release: ", d], "") }
-    ComputeReserved { grant: g, partition: p, amount: _, store: store } =>
-      compute_release_on(store: store, partition: p, appropriation: kibibyte(count: 0), release_law: compute_build_release_law, reference: g.reference, reason: reason)
+    ComputeReserved { grant: g, partition: p, amount: _, store: store, writers: w } =>
+      compute_release_on(store: store, partition: p, appropriation: kibibyte(count: 0), release_law: compute_build_release_law, writers: w, reference: g.reference, reason: reason)
   }
 }
 
@@ -1259,13 +1265,14 @@ fn compute_release_on(
   partition: PartitionId,
   appropriation: Kibibyte,
   release_law: ReleaseLaw,
+  writers: Nat,
   reference: NonEmptyStr,
   reason: NonEmptyStr,
 ) -> ComputeRelease {
   match now_epoch_seconds() {
     Absent => ComputeReleaseRefused { detail: "the clock could not be read as epoch seconds" }
     Present { value: now } =>
-      match fabric_seat_release(
+      compute_release_of(partition: partition, reason: reason, released: fabric_seat_release(
         store: store,
         partition: partition,
         root: pool_of(
@@ -1277,15 +1284,21 @@ fn compute_release_on(
         reference: reference,
         reason: reason,
         at: now,
-        attempts: compute_seat_attempts,
+        attempts: writers,
         budget: compute_partition_read_budget,
-      ) {
-        SeatReleased { reference: r, id: _ } => ComputeReleased { partition: partition, reference: r, reason: reason }
-        SeatNotHeld { reference: r, wire: w } =>
-          ComputeNothingToRelease { detail: join(["the pool is not holding ", r as String, ", so there is no seat to return: ", w, ". A double release reaches here -- the provider releasing a seat whose term the fold already freed is the ordinary case -- and it is not a ledger failure"], "") }
-        SeatReleaseContended { attempts: a } => ComputeReleaseRefused { detail: seat_release_wire(r: SeatReleaseContended { attempts: a }) }
-        SeatReleaseRefused { step: st, reason: rs } => ComputeReleaseRefused { detail: seat_release_wire(r: SeatReleaseRefused { step: st, reason: rs }) }
-      }
+      ))
+  }
+}
+
+// WHAT THE LEDGER'S RELEASE MEANS FOR THE CALLER: three answers and the contended one, each its own arm.
+fn compute_release_of(partition: PartitionId, reason: NonEmptyStr, released: SeatRelease) -> ComputeRelease {
+  match released {
+    SeatReleased { reference: r, id: _ } => ComputeReleased { partition: partition, reference: r, reason: reason }
+    SeatNotHeld { reference: r, wire: w } =>
+      ComputeNothingToRelease { detail: join(["the pool is not holding ", r as String, ", so there is no seat to return: ", w, ". A double release reaches here -- the provider releasing a seat whose term the fold already freed is the ordinary case -- and it is not a ledger failure"], "") }
+    SeatReleaseContended { attempts: a, lost: l } =>
+      ComputeReleaseContended { attempts: a, detail: join(["the seat is still charged and returns at its term: ", seat_release_wire(r: SeatReleaseContended { attempts: a, lost: l })], "") }
+    SeatReleaseRefused { step: st, reason: rs } => ComputeReleaseRefused { detail: seat_release_wire(r: SeatReleaseRefused { step: st, reason: rs }) }
   }
 }
 
@@ -1604,7 +1617,7 @@ fn compute_capacity_standing_on(subject: ComputeCapacitySubject, appropriation: 
 
 fn compute_reservation_wire(r: ComputeReservation) -> String {
   match r {
-    ComputeReserved { grant: g, partition: p, amount: a, store: _ } =>
+    ComputeReserved { grant: g, partition: p, amount: a, store: _, writers: _ } =>
       join(["reserved ", to_string(value: kibibyte_count(k: a)), " KiB on ", p as String, " as ", g.reference as String, " fence=", g.fence.grant as String, " expires_at=", to_string(value: g.expires_at)], "")
     ComputeCapacityFull { wire: w } => join(["capacity full: ", w], "")
     ComputeHostBelowFloor { requested: rq, available: av } =>

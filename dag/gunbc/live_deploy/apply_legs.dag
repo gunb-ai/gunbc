@@ -117,7 +117,7 @@ import extdeps.systemd.unit_file { serialize_systemd_drop_in }
 import extdeps.systemd.systemctl { systemctl_reload_or_restart_argv }
 import extdeps.sudo.visudo { visudo_check_command }
 import std.measure { Second, watt_count }
-import gunbc.live_deploy.member_identity { plan_reloads_manager, plan_restarts_process }
+import gunbc.live_deploy.member_identity { plan_reloads_manager, plan_restarts_process, plan_reasserts_drain_path_unit, plan_reasserts_serve_route, DrainPathUnit, ServeRoute }
 import gunbc.live_deploy.emit {
   live_deploy_serve_unit_emission, LiveDeployServeUnitEmitted, LiveDeployServeUnitOidcReadbackRefused,
   LiveDeployServeUnitGrammarRefused,
@@ -520,10 +520,11 @@ fn leg_installed_paths(leg: DeployApplyLeg, broker_base_root: String) -> List<Ow
     ApplyLegDiagnosedSystemctl { step: _, action: _, unit: _ } => []
     ApplyLegBrokerStateDirectories { revision: _ } => []
     ApplyLegRootHelperSnapshot { locus: locus, spine: _, revision: revision, action: a } =>
-      // The install arm lays a snapshot at helper_locus_dir(locus, revision); the retire/verify arms write
-      // nothing new. helper_locus_dir is the SAME fold the realization computes its dir from.
+      // The install arm publishes a whole root-owned tree, not an empty directory: the credited content is
+      // helper_snapshot_owned_artifacts (the same fold the realization's tree install writes through). The
+      // retire/verify arms write nothing new.
       match a {
-        HelperSnapshotInstall => [OwnedArtifact { path: helper_locus_dir(locus: locus, revision: revision), kind: DirectoryExists }]
+        HelperSnapshotInstall => gunbc.live_deploy.apply_legs.helper_snapshot_owned_artifacts(locus: locus, revision: revision)
         HelperSnapshotRetireSuperseded => []
         HelperSnapshotVerify => []
       }
@@ -1271,6 +1272,20 @@ fn attempt_helper_snapshot_closure(intent: DeploymentIntent) -> Optional<Attempt
   }
 }
 
+// THE KEEP ARM OF THE DRAIN STEP: the writes are the plan's to skip, the trigger's lifecycle is not. See
+// the AttemptUnitDrainPathUnit arm of deploy_apply_upsert_plan for why a KEEP still converges the `.path`,
+// and why it names no `.service`.
+fn deploy_apply_attempt_drain_keep_plan(spec: DeploymentSpec, plan: ReleaseEffectPlan) -> DeployApplyPlan {
+  match attempt_helper_snapshot_closure(
+    intent: DeploymentIntent { instance_id: spec.instance_id as String, revision: RevisionBoundAtEmission { revision: plan.target.revision } },
+  ) {
+    Absent =>
+      ApplyPlanRefused { step: "attempt-unit-drain", reason: join(["live-deploy apply refused: the attempt-unit drain has no HostDashboardInstance for instance ", spec.instance_id as String, " -- no roster row, so no locus to verify; enabling a drain unit whose snapshot cannot be witnessed is the 127-after-enable this plan exists to refuse"], "") }
+    Present { value: _ } =>
+      ApplyPlanReady { legs: apply_enable_restart_legs(step: "attempt-unit-drain", unit: deployment_attempt_unit_drain_path_unit_name(names: spec.names)) }
+  }
+}
+
 fn deploy_apply_attempt_drain_plan(spec: DeploymentSpec, revision: ReleaseRevisionBinding) -> DeployApplyPlan {
   match attempt_helper_snapshot_closure(
     intent: DeploymentIntent { instance_id: spec.instance_id as String, revision: revision },
@@ -1450,6 +1465,145 @@ fn board_function_converge_gate_legs() -> List<DeployApplyLeg> {
   ])
 }
 
+// ── THE FLEET CONVERGENCE'S ARTIFACT CLOSURE (fleet-converge-artifact-closure) ──────────────────
+//
+// WHICH UNITS A FLEET CONVERGENCE BRINGS UP, and the site that does it -- RE-DERIVED at this
+// revision rather than assumed from the boundary's three (the node's first slice):
+//
+//   gunbc-board-function-converge.service   FLEET ENABLE SITE: gunbc.fleet.board_function_converge_delivery
+//     deliver_to_host, which builds this plan twice (BoardFunctionConvergeUngatedStage, then
+//     BoardFunctionConvergeGateStage) and runs its legs through run_delivery_stage on a host that runs
+//     NO live deployment (srv2-srv4, the other ALTRAD8UD-1L2T hosts). That is the hole this node pays
+//     off: run_delivery_stage ran whatever legs the plan carried and asked nothing about what the unit
+//     it enables reads.
+//   gunbc-srv1-gpu-power-cap.service        NO FLEET ENABLE SITE. Enabled only by
+//     deploy_apply_srv1_gpu_power_cap_plan, on srv1's deploy apply chain (deploy_apply_unit_plan_body);
+//     no fleet route installs or enables it, so this gate declares no read set for it -- a read of
+//     record with no consumer is a second inventory, not a check. Its read of THIS plan's converge
+//     snapshot (the chain installs that snapshot before its plan, per the comment above that builder)
+//     is therefore still unchecked on the deploy route: the deploy gate's rows are the roster
+//     (deployment_owned_steps) and gpu-power-cap is not a roster step. That is the deploy roster --
+//     this node's declared out_of_scope, owned by deploy-intent-owns-artifact-closure -- and is
+//     reported, not silently patched from here.
+//   lil-replica@0 / lil-replica@1 (serving)  NO FLEET ENABLE SITE. Enabled only by
+//     deploy_apply_srv1_serving_engine_plan on the same chain, and their unit files are the operator's
+//     ADOPTED hand install (gunbc.live_deploy.srv1_serving_engine srv1_replica_unit_contract), never
+//     staged by a fleet route.
+//   gunbc-runner-<slot>.service              NOT THIS CONVERGENCE. Brought up by
+//     gunbc.runner.runner_host_file_converge / runner_slot_actuation through a privileged-operation
+//     systemctl argv, OUTSIDE the DeployApplyLeg spine this gate folds -- that route has no
+//     deploy_gate consult of its own and is reported as a separate finding, not quietly folded in here.
+//
+// So exactly ONE plan carries a fleet enable leg: this one, and exactly one route dispatches it as a
+// fleet convergence -- gunbc.fleet.board_function_converge_delivery, whose run_delivery_stage is where a
+// leg becomes a command on a host. THE CLOSURE STANDS THERE, not beside the assembly: a check that sits
+// earlier can be satisfied by a witness that never reaches dispatch, and cannot be told apart from a route
+// that bypasses it (this node's review, REQUEST_CHANGES item 2). Standing at the composition means the
+// claim that clears the closure is the claim that dispatches legs, so "no caller can run an enable leg the
+// closure has not cleared" is a property a control can actually falsify.
+//
+// That reuse, not a fork, is what the node asked for (gunbc.design_argument::root_generalization): the
+// decider is the sibling deploy route's deploy_artifact_closure_gate's OWN primitive,
+// gunbc.live_deploy.deploy_artifact_closure deploy_gate; the rows come from the plan's own typed enable
+// legs; and the installed side is the SAME fold the deploy gate folds (leg_installed_paths), which is why
+// the helper-snapshot ownership extension below serves both routes at once. The deploy route's converge
+// family (deploy_apply_board_function_converge_plan) is dispatched on srv1 by the deploy chain, behind the
+// deploy route's own consult of that same decider (deploy_artifact_closure_gate); what that consult cannot
+// see -- gpu-power-cap and the converge unit read artifacts the roster (deployment_owned_steps) never
+// declares a row for -- is the deploy roster, this node's declared out_of_scope, and is REPORTED rather
+// than silently widened from here.
+
+// WHICH READS A UNIT THIS CONVERGENCE ENABLES HAS OF RECORD -- the fleet path's answer to the same
+// question gunbc.live_deploy.deploy_artifact_read_sets deployment_artifact_read_set answers for the
+// deploy roster, placed beside the plan that enables the unit. The read set itself is the UNIT's, taken
+// from its OWN module (gunbc.live_deploy.board_function_converge_unit board_function_converge_unit_read_set)
+// and handed over UNCHANGED: this function adds no path and no kind of its own, so the rung the unit is
+// checked at is the rung the unit's own argv puts it at -- content, never the existence of the directory
+// around it (single_authority; a list re-spelled beside the unit is what this closure exists to forbid).
+// The else arm is the load-bearing one: it is NOT "unknown, proceed", it is NotYetModeled, which
+// deploy_gate folds into an UnclosedRead halt -- so an enable leg naming some OTHER unit cannot
+// inherit a pass by omission (gunbc.design_argument::fail_closed). That is the same guarantee the
+// deploy adapter gets from a total match over OwnedArtifactKind, expressed here over unit names
+// because a systemctl enable leg identifies its unit by name.
+fn board_function_converge_enabled_read_set(unit: NonEmptyStr, revision: ReleaseRevisionBinding) -> ArtifactReadSet {
+  if unit == board_function_converge_unit_name {
+    gunbc.live_deploy.board_function_converge_unit.board_function_converge_unit_read_set(revision: revision)
+  } else {
+    gunbc.live_deploy.deploy_artifact_closure.NotYetModeled { reason: join(["the board-function converge plan enables ", unit as String, " and this route declares no read of record for it"], "") }
+  }
+}
+
+// THE FLEET ENABLE ROWS: one row per unit this plan brings up, taken from the plan's OWN typed enable
+// legs -- the same (action, unit) fields the matcher leg_systemctl_action_present reads -- so "what
+// does this convergence enable" is read from what the plan DOES, never from a step-name list kept
+// beside it. A plan carrying no enable leg produces no row (the GateStage carries drop-ins and a
+// reload only), which is why the refusal is about ENABLING a unit, not about running a leg.
+fn board_function_converge_enable_rows(legs: List<DeployApplyLeg>, revision: ReleaseRevisionBinding) -> List<DeployReadRow> {
+  match legs {
+    Empty => []
+    Cons { head: l, tail: rest } =>
+      let more = board_function_converge_enable_rows(legs: rest, revision: revision)
+      match l {
+        ApplyLegSystemctl { step: _, action: a, unit: u } =>
+          if a == Enable {
+            list_append(left: [gunbc.live_deploy.deploy_artifact_closure.ReadRow { located: u as String, reads: board_function_converge_enabled_read_set(unit: u, revision: revision) }], right: more)
+          } else { more }
+        ApplyLegDiagnosedSystemctl { step: _, action: a, unit: u } =>
+          if a == Enable {
+            list_append(left: [gunbc.live_deploy.deploy_artifact_closure.ReadRow { located: u as String, reads: board_function_converge_enabled_read_set(unit: u, revision: revision) }], right: more)
+          } else { more }
+        _ => more
+      }
+  }
+}
+
+// WHAT THE PLAN INSTALLS, from the legs' OWN typed destinations -- the WRITES side of the SAME fold
+// the deploy gate's owned set uses (leg_installed_paths), not a fleet copy of it. Its one arm that
+// needs a root the CALLER owns is ApplyLegBrokerTree: this route lays no broker tree (its delivery
+// ports refuse one by name), so a plan that suddenly carried such a leg would be a fact this route
+// cannot decide, and the fold answers Absent -- the gate refuses rather than inventing a release base
+// root to check that leg's content against (fail_closed). The control
+// the_fleet_gate_refuses_a_plan_carrying_a_broker_tree_leg feeds exactly that leg, so "the base root
+// below is never read on this route" is verified rather than assumed.
+fn board_function_converge_plan_owned_artifacts(legs: List<DeployApplyLeg>) -> Optional<List<OwnedArtifact>> {
+  match legs {
+    Empty => Present { value: [] }
+    Cons { head: l, tail: rest } => match l {
+      ApplyLegBrokerTree { revision: _ } => Absent
+      _ => match board_function_converge_plan_owned_artifacts(legs: rest) {
+        Absent => Absent
+        Present { value: owned } =>
+          Present { value: list_append(left: owned, right: leg_installed_paths(leg: l, broker_base_root: board_function_converge_helpers_root)) }
+      }
+    }
+  }
+}
+
+// THE CLOSURE, ON THE FLEET ENABLE AUTHORITY, consulted by the fleet's plan-to-dispatch composition
+// (gunbc.fleet.board_function_converge_delivery run_delivery_stage) before it calls deploy_apply_run_legs.
+// One decider -- deploy_gate, the primitive the deploy route's deploy_artifact_closure_gate consults -- so
+// the fleet convergence and the deploy answer the same question the same way. Proceed returns the plan
+// UNCHANGED and adds no leg; only a Halt adds a refusal, and it refuses the WHOLE plan before a single leg
+// is dispatched, so the stage comes back "<stage> refused at <step>: ..." having touched nothing, and the
+// refusal NAMES the unit and the artifact (render_deploy_halt_causes). Refuse-only: the gate never widens
+// the plan, which is what the_gate_never_widens_a_plan_it_allows pins.
+fn board_function_converge_closure_gate(plan: DeployApplyPlan, revision: ReleaseRevisionBinding) -> DeployApplyPlan {
+  match plan {
+    ApplyPlanRefused { step: s, reason: r } => ApplyPlanRefused { step: s, reason: r }
+    ApplyPlanReady { legs: legs } =>
+      match board_function_converge_plan_owned_artifacts(legs: legs) {
+        Absent =>
+          ApplyPlanRefused { step: "board-function-converge-artifact-gate", reason: "live-deploy apply refused: the board-function converge plan carries an approval-broker tree leg, which this route never installs and has no release base root to check that leg's owned content against (gunbc.design_argument::fail_closed: refuse, never invent)" }
+        Present { value: owned } =>
+          match deploy_gate(rows: board_function_converge_enable_rows(legs: legs, revision: revision), installed: owned) {
+            Proceed => ApplyPlanReady { legs: legs }
+            Halt { causes: causes } =>
+              ApplyPlanRefused { step: "board-function-converge-artifact-gate", reason: join(["live-deploy apply refused: the board-function converge artifact-closure gate halted -- ", render_deploy_halt_causes(causes: causes), "; the plan is refused before any enable leg runs"], "") }
+          }
+      }
+  }
+}
+
 fn board_function_converge_install_plan(host: HostIdentity, revision: ReleaseRevisionBinding, stage: BoardFunctionConvergeStage) -> DeployApplyPlan {
   match board_function_converge_unit_file(host: host, revision: revision) {
     BoardFunctionConvergeUnitRefused { cause: _ } =>
@@ -1474,11 +1628,22 @@ fn board_function_converge_install_plan(host: HostIdentity, revision: ReleaseRev
         apply_systemctl_leg(step: "board-function-converge-run", action: Reload, unit: board_function_converge_unit_name),
       ]
       let retire_superseded = [ApplyLegRootHelperSnapshot { locus: locus, spine: [board_function_converge_helpers_root], revision: revision, action: HelperSnapshotRetireSuperseded }]
-      match stage {
+      let staged: DeployApplyPlan = match stage {
         BoardFunctionConvergeFullStage => ApplyPlanReady { legs: concat(concat(concat(concat(install, gates), retire), run), retire_superseded) }
         BoardFunctionConvergeUngatedStage => ApplyPlanReady { legs: concat(concat(concat(install, retire), run), retire_superseded) }
         BoardFunctionConvergeGateStage => ApplyPlanReady { legs: concat(gates, [apply_root_leg(step: "board-function-converge-gate-reload", argv: systemctl_daemon_reload_argv())]) }
       }
+      // WHY THE CLOSURE IS NOT CONSULTED HERE. This builder's job is to assemble; the closure is consulted
+      // by the route that turns these legs into dispatch, where an enable leg actually becomes a systemctl
+      // call (gunbc.fleet.board_function_converge_delivery run_delivery_stage, which refuses through
+      // board_function_converge_closure_gate before dispatching a single leg). A consult bolted onto the
+      // end of the builder would be checkable only by asking the helper itself -- a witness that never
+      // reaches the dispatch boundary could not tell a consulted route from a bypassed one, and that is the
+      // exact weakness this node's review refused to accept (the control
+      // the_fleet_dispatch_refuses_a_convergence_whose_unit_reads_what_no_leg_installs_before_any_enable_is_dispatched
+      // is red if the consultation is removed from where it stands). The deploy route's own closure is
+      // consulted at its own boundary, in deploy_artifact_closure_gate.
+      staged
     }
   }
 }
@@ -1802,15 +1967,43 @@ fn deploy_apply_upsert_plan(kind: UpsertArtifactKind, path: NonEmptyStr, spec: D
     ServeBinary => deploy_apply_executable_plan(spec: spec, plan: plan, source_root: source_root)
     PublicationHelperPathUnit => ApplyPlanReady { legs: deploy_apply_publication_legs(spec: spec, path: path) }
     BeltEventPathUnit => ApplyPlanReady { legs: deploy_apply_belt_legs(spec: spec, path: path) }
-    AttemptUnitDrainPathUnit => deploy_apply_attempt_drain_plan(spec: spec, revision: RevisionBoundAtEmission { revision: plan.target.revision })
+    // THE DRAIN STEP LAYS ITS WRITES ONLY WHEN THE PLAN RE-ASSERTED THE PAIR. The pair is a
+    // release-consumer member now (roadmap node deploy-release-roster-carries-every-owned-step): the
+    // observer read its two unit documents and the launcher snapshot it watches, so an unchanged redeploy
+    // of the same revision installs neither unit nor snapshot and the artifact gate is satisfied by the
+    // KEEP row's coverage.
+    //
+    // BUT A KEEP NEVER SKIPS THE TRIGGER'S LIFECYCLE. What the member observed is the CONTENT of the two
+    // unit files and the presence of the snapshot -- it observed nothing about the `.path` unit's state in
+    // the unit manager, so files that match say nothing about whether the trigger is enabled or running.
+    // Skipping these legs on a KEEP left a stopped, disabled or failed `.path` unrepaired forever: nothing
+    // else in the deploy starts it, and an idle drain is not an idle deploy -- every attempt's teardown
+    // waits on the path unit firing. So the KEEP arm lays exactly the enable and the restart on the `.path`
+    // (the trigger is the `.path`; the `.service` it starts is a oneshot and being idle is its normal
+    // state, which is why this arm names no `.service`). The witness
+    // the_kept_drain_pair_still_converges_the_path_unit_lifecycle holds the arm: remove these legs and it
+    // goes red while every file-level claim stays green.
+    AttemptUnitDrainPathUnit =>
+      if plan_reasserts_drain_path_unit(plan: plan, path: path) {
+        deploy_apply_attempt_drain_plan(spec: spec, revision: RevisionBoundAtEmission { revision: plan.target.revision })
+      } else {
+        deploy_apply_attempt_drain_keep_plan(spec: spec, plan: plan)
+      }
     DeployedTreeRemoteUnit => ApplyPlanReady { legs: deploy_apply_tree_remote_legs(spec: spec, path: path) }
     TailscaleServeMapping =>
       match deployment_tailnet_door_socket(names: spec.names) {
         Present { value: _ } => ApplyPlanReady { legs: [] }
         Absent => ApplyPlanReady { legs: [host_provision(fact: HostMemberObservedUnconverged { member: path }, leg: apply_serve_route_leg(step: "tailscale-serve-mapping", endpoint: spec.names.tailscale_serve_endpoint))] }
       }
+    // AND SO DOES THE FRONT DOOR'S ROUTE SET: the observer read what `tailscale serve status` answers at
+    // every key the release mounts and the release those routes front, so a kept front door contributes
+    // no mount legs at all.
     ApprovalBrokerFrontDoor =>
-      ApplyPlanReady { legs: map(deployment_approval_broker_front_door_endpoints(), e => host_provision(fact: HostMemberObservedUnconverged { member: path }, leg: apply_serve_route_leg(step: "approval-broker-front-door", endpoint: e))) }
+      if plan_reasserts_serve_route(plan: plan, route: path) {
+        ApplyPlanReady { legs: map(deployment_approval_broker_front_door_endpoints(), e => host_provision(fact: HostMemberObservedUnconverged { member: path }, leg: apply_serve_route_leg(step: "approval-broker-front-door", endpoint: e))) }
+      } else {
+        ApplyPlanReady { legs: [] }
+      }
   }
 }
 
@@ -2028,6 +2221,35 @@ fn deploy_gate_installed_paths(legs: List<DeployApplyLeg>, broker_base_root: Str
 // THE BROKER RELEASE-TREE OWNED FOLD: the locus directory the install lays plus its release
 // executables. ONE function, used by the ApplyLegBrokerTree installed-paths arm above AND by the kept
 // ApprovalBrokerFrontDoor coverage below -- so the two never drift (no gate-local second map).
+// THE ROOT-HELPER SNAPSHOT'S OWNED ARTIFACTS -- the common helper-snapshot ownership representation every
+// route that installs one answers to (the fleet's board-function converge, and the deploy's own drain /
+// gpu-power-cap chains, since this is the SAME fold leg_installed_paths consults for that leg). The
+// install is a TREE PUBLISHER: gunbc.host.host_effect_realize dark_helper_snapshot_at removes the locus and
+// lays the release tree into it through the one tree install, digesting every file and leaving the named
+// members executable. So the credited set is:
+//   DirectoryExists at the locus              -- the install creates it;
+//   FileContent at <locus>/<exe> for each exe  -- the members the install is TOLD to lay executable, from
+//     the install's own row (gunbc.live_deploy.release_locus helper_snapshot_executables), the very row the
+//     realization passes as its `executables` argument;
+//   TreeContent at each source root            -- the CONTENTS the tree install lays, from the release
+//     layout's own row (release_locus_tree_subdirs).
+// Both name-lists belong to the INSTALL, never to the unit that reads them: an install that credited
+// whatever its unit declared would be a second inventory that can never disagree. And the kinds are the
+// point: an ordinary install-directory leg at the same path is credited with DirectoryExists ALONE, so a
+// plan that merely mkdirs the snapshot path satisfies none of these reads
+// (gunbc.design_argument::root_generalization -- one rung, both routes; the kind split this rests on is
+// stated at gunbc.live_deploy.deploy_artifact_closure ReadKind).
+fn helper_snapshot_owned_artifacts(locus: HelperLocus, revision: ReleaseRevisionBinding) -> List<OwnedArtifact> {
+  let dir = gunbc.live_deploy.release_locus.helper_locus_dir(locus: locus, revision: revision)
+  concat(
+    left: [OwnedArtifact { path: dir, kind: DirectoryExists }],
+    right: concat(
+      left: std.algebra.list_map(xs: gunbc.live_deploy.release_locus.helper_snapshot_executables, f: ex => OwnedArtifact { path: join([dir, "/", ex], ""), kind: FileContent }),
+      right: std.algebra.list_map(xs: gunbc.live_deploy.release_locus.release_locus_tree_subdirs, f: sub => OwnedArtifact { path: gunbc.live_deploy.release_locus.helper_locus_member_path(locus: locus, revision: revision, name: sub), kind: TreeContent }),
+    ),
+  )
+}
+
 fn approval_broker_tree_owned_artifacts(broker_base_root: String, revision: ReleaseRevisionBinding) -> List<OwnedArtifact> {
   let locus = release_locus_record(base_root: broker_base_root, revision: revision)
   list_append(
@@ -2074,28 +2296,27 @@ fn kept_member_owned(member: ConvergedMember, spec: DeploymentSpec, instance: Ho
     // Its identity_member_of_step binding (DirectoryRoot) names the member, not the covered content;
     // what a KEEP proves is that the observer found the member's DESIRED identity in place, which for
     // this member is the launcher snapshot the fold mints.
-    DirectoryRoot { path } =>
-      if (path as String) == deployment_attempt_unit_drain_path_unit_path(names: spec.names) {
-        let locus = attempt_system_unit_launcher_locus(instance: instance)
-        [OwnedArtifact { path: helper_locus_dir(locus: locus, revision: revision), kind: DirectoryExists }]
-      // The broker front door's read-of-record (deploy_artifact_read_sets ApprovalBrokerFrontDoor) is its
-      // unit file's own directives: WorkingDirectory (the release locus dir) + argv[0] (its release
-      // executables) via the broker-tree fold, and the required EnvironmentFile (the deployed digest env
-      // file) via the digest-env-file leg's fold. Same two authorities the write legs use.
-      } else if (path as String) == tailscale_serve_route_member_path(endpoint: approval_broker_approve_front_door(https_port: tailscale_default_https_port, backend_port: approval_broker_listen_port)) {
-        let broker_root = spec.approval_broker.repo_root as String
-        let env = [OwnedArtifact { path: device_crypto_deployed_digest_env_file_path(root: broker_root, revision: revision), kind: FileContent }]
-        let tree = approval_broker_tree_owned_artifacts(broker_base_root: broker_root, revision: revision)
-        list_append(left: tree, right: env)
-      } else {
-        [OwnedArtifact { path: path as String, kind: DirectoryExists }]
-      }
-    // The drain path unit and the broker front door do NOT ride the release roster today (member_identity's
-    // roster comment; roadmap node deploy-release-roster-carries-every-owned-step), so a KEEP row naming them
-    // only exists once the plan's verifier carries them -- the controls below pass them through the roster
-    // the plan mints. When such a row exists, its reads (the launcher snapshot dir; the broker release tree
-    // and its digest env file) are covered by the SAME folds the write legs use, above. Meanwhile this is
-    // fail-closed: without the row the read halts; a KEEP claim can cover only what its verifier carried.
+    DirectoryRoot { path } => [OwnedArtifact { path: path as String, kind: DirectoryExists }]
+    // THE DRAIN PAIR'S KEEP COVERS the launcher snapshot directory its helper-snapshot leg installs --
+    // helper_locus_dir over attempt_system_unit_launcher_locus, the SAME fold the read-of-record
+    // enumerates (deploy_artifact_read_sets AttemptUnitDrainPathUnit) and the same fold the install leg
+    // lays. What the KEEP proves is that the observer found the member's DESIRED identity in place, and
+    // that desired identity names this path's standing (member_identity's ReadStanding): a KEEP may cover
+    // only what its verifier carried, which is why the observation asks the path and not just the bytes.
+    DrainPathUnit { path: _ } => {
+      let locus = attempt_system_unit_launcher_locus(instance: instance)
+      [OwnedArtifact { path: helper_locus_dir(locus: locus, revision: revision), kind: DirectoryExists }]
+    }
+    // THE FRONT DOOR'S KEEP COVERS its unit file's own directives: WorkingDirectory (the release locus
+    // dir) + argv[0] (its release executables) via the broker-tree fold, and the required EnvironmentFile
+    // (the deployed digest env file) via the digest-env-file leg's fold -- the same two authorities the
+    // write legs use, and the same paths the observation walked before it minted the KEEP.
+    ServeRoute { route: _ } => {
+      let broker_root = spec.approval_broker.repo_root as String
+      let env = [OwnedArtifact { path: device_crypto_deployed_digest_env_file_path(root: broker_root, revision: revision), kind: FileContent }]
+      let tree = approval_broker_tree_owned_artifacts(broker_base_root: broker_root, revision: revision)
+      list_append(left: tree, right: env)
+    }
     _ => []
   }
 }

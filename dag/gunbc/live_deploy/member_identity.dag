@@ -3,6 +3,7 @@ module gunbc.live_deploy.member_identity
 import std.types { String, Bool, List, Int, NonEmptyStr, CommitSha, HttpStatus }
 import std.optional { Present, Absent }
 import extdeps.crypto.hash { Digest, HashAlgorithm, Sha256, Sha512 }
+import std.algebra { zip_eq }
 import std.content_hash {
   Fnv1a64Structural,
   as_content_hash_structural,
@@ -67,6 +68,20 @@ type ConvergedMember
   // where the worker IS the service user) never carries them -- see the roster's gate.
   | GitWorkerSubtree { path: NonEmptyStr, child: NonEmptyStr }
   | RepositorySharedPosture { path: NonEmptyStr }
+  // DEPLOY-RELEASE-ROSTER-CARRIES-EVERY-OWNED-STEP (gunbc.roadmap.roadmap_authority): the two artifact
+  // steps the deploy owns that the roster did not carry, so the production verifier could never emit a
+  // KEEP row for them and a plan that kept everything halted at the artifact gate on their reads (the
+  // launcher snapshot directory; the broker release tree and its digest env file). They are members of
+  // their OWN kinds because each IS a different thing, and a member's identity has to be grounded in
+  // what it is: the drain path unit is a SYSTEMD UNIT FILE, so its standing is its document read back
+  // (the same instrument gunbc.live_deploy.member_observe observe_unit_file uses for the serve unit);
+  // the broker front door is a TAILSCALE SERVE ROUTE, so its standing is the backend tailscale proxies
+  // at its key (the same instrument gunbc.auth.tailnet_serve_readback reads). Neither is a directory's
+  // standing, which is what emit.dag identity_member_of_step was bound to answer while neither had an
+  // identity of its own -- a DirectoryRoot verifies a top directory's ownership and mode, and these two
+  // members' contents are neither of those.
+  | DrainPathUnit { path: NonEmptyStr }
+  | ServeRoute { route: NonEmptyStr }
 
 fn converged_member_label(m: ConvergedMember) -> String {
   match m {
@@ -79,6 +94,10 @@ fn converged_member_label(m: ConvergedMember) -> String {
     OidcConfigFile => "oidc-config-file"
     GitWorkerSubtree { path, child } => join(["git-worker-subtree:", path as String, ":", child as String], "")
     RepositorySharedPosture { path } => join(["repository-shared-posture:", path as String], "")
+    // THE PATH AND THE ROUTE ARE THE KEYS, so the label renders them -- the same rule the DirectoryRoot
+    // row above follows, and what keeps converged_member_eq right for a payload-carrying member.
+    DrainPathUnit { path } => join(["drain-path-unit:", path as String], "")
+    ServeRoute { route } => join(["serve-route:", route as String], "")
   }
 }
 
@@ -180,6 +199,66 @@ type RepositorySharedPostureIdentity {
   document: Fnv1a64Structural
 }
 
+// WHICH OF THE READS A KEEP-COVERAGE CLAIM EXCUSES THE HOST ACTUALLY SHOWED, in the order the
+// read-of-record enumerates them (gunbc.live_deploy.deploy_artifact_read_sets, over the step's own row).
+// The deploy-artifact gate counts a KEEP row as covering these paths (gunbc.live_deploy.apply_legs
+// kept_member_owned), and a KEEP may cover only what its verifier carried -- so the observation that
+// minted the KEEP has to have looked at each of them. Absence is a real, re-assertable standing rather
+// than a refusal, the same policy member_observe's AbsentIsTheStanding gives the posture's maintenance
+// units: it moves the member off its desired identity, the plan re-runs the step that lays them, and
+// the step's own verify leg still refuses the enable if what it lays is not there. `missing` carries
+// the host's own answer per path, the way GitWorkerSubtreeStanding carries `observed`, so a refusal
+// can name what was not found.
+type ReadStanding
+  = AllReadsHeld
+  | ReadsMissing { missing: List<NonEmptyStr> }
+
+// THE DRAIN PAIR'S IDENTITY IS THE OBLIGATION ITS STEP REALIZES, and every field of it is a fact the
+// observation reads off the host. The two unit documents are the ones that step writes
+// (gunbc.live_deploy.apply_legs deploy_apply_attempt_drain_plan: the .service oneshot and the .path unit
+// that starts it) and they hash as ONE obligation for the same reason RepositorySharedPostureIdentity
+// hashes the three gc keys WITH the maintenance unit they stand in for -- one plan lays them, so one
+// identity has to say whether it is needed. The read-of-record this member's KEEP covers -- the launcher
+// snapshot the helper-snapshot leg installs, over the SAME attempt_unit_drain_read_paths fold the gate's
+// required reads use -- rides with them for the KEEP-covers-what-it-carried reason above.
+type DrainPathUnitIdentity {
+  path: NonEmptyStr
+  document: Fnv1a64Structural
+  service_document: Fnv1a64Structural
+  covered: ReadStanding
+}
+
+// WHAT TAILSCALE ANSWERS AT ONE ROUTE KEY. The declared backend is the endpoint authority's own word
+// (extdeps.tailscale.serve tailscale_serve_proxy_url), so equality asks the question the route's
+// identity actually answers: is THIS route proxied to the backend this deploy declares? `targets` carries
+// the host's own words on the disagreeing arm, the way GitWorkerSubtreeStanding carries `observed`, so a
+// refusal can say what the listener held. RouteNotServed is an established absence -- the projection
+// parsed the status and the key has no proxy -- which is not-applicable, not a malformed read
+// (extdeps.tailscale.serve's own note on the inner absent arms), and it moves the member off its desired
+// identity so the plan re-points the route.
+type ServeRouteServing
+  = RouteServesDeclared
+  | RouteServesAnother { targets: List<String> }
+  | RouteNotServed
+
+type ServeRouteBackend {
+  key: NonEmptyStr
+  serving: ServeRouteServing
+}
+
+// THE BROKER FRONT DOOR'S IDENTITY: the route its step is, the backend every route that step realizes
+// proxies, and the release those routes front. The step configures EVERY endpoint of
+// gunbc.auth.approval_broker_cutover approval_broker_front_door_endpoints under one step, so the identity
+// answers for all of them -- an identity that read only the step's own path would let a KEEP excuse a
+// route the step never pointed. The release rides for the same reason the drain member's snapshot does:
+// the read-of-record this member's KEEP covers is the broker unit's own directives (WorkingDirectory,
+// argv[0], EnvironmentFile), and a KEEP may cover only what its verifier carried.
+type ServeRouteIdentity {
+  route: NonEmptyStr
+  backends: List<ServeRouteBackend>
+  covered: ReadStanding
+}
+
 type MemberIdentity
   = TreeIdentity { tree: TreePublicationIdentity }
   | ExecutableIdentity { digest: Digest }
@@ -190,6 +269,8 @@ type MemberIdentity
   | OidcConfigAt { file: OidcConfigFileIdentity }
   | GitWorkerSubtreeAt { path: NonEmptyStr, child: NonEmptyStr, standing: GitWorkerSubtreeStanding }
   | RepositorySharedPostureAt { posture: RepositorySharedPostureIdentity }
+  | DrainPathUnitAt { unit: DrainPathUnitIdentity }
+  | ServeRouteAt { route: ServeRouteIdentity }
 
 fn member_identity_member(i: MemberIdentity) -> ConvergedMember {
   match i {
@@ -202,6 +283,8 @@ fn member_identity_member(i: MemberIdentity) -> ConvergedMember {
     OidcConfigAt { file: _ } => OidcConfigFile
     GitWorkerSubtreeAt { path, child, standing: _ } => GitWorkerSubtree { path: path, child: child }
     RepositorySharedPostureAt { posture } => RepositorySharedPosture { path: posture.path }
+    DrainPathUnitAt { unit } => DrainPathUnit { path: unit.path }
+    ServeRouteAt { route } => ServeRoute { route: route.route }
   }
 }
 
@@ -304,6 +387,93 @@ fn repository_shared_posture_identity_wire(p: RepositorySharedPostureIdentity) -
   join([p.path as String, ":", structural_digest_wire(h: p.document)], "")
 }
 
+fn read_standing_wire(s: ReadStanding) -> String {
+  match s {
+    AllReadsHeld => "reads-held"
+    ReadsMissing { missing } => join(["reads-missing:", join(map(missing, m => m as String), ",")], "")
+  }
+}
+
+fn drain_path_unit_identity_wire(u: DrainPathUnitIdentity) -> String {
+  join(
+    [
+      u.path as String,
+      ":",
+      structural_digest_wire(h: u.document),
+      ":",
+      structural_digest_wire(h: u.service_document),
+      ":",
+      read_standing_wire(s: u.covered),
+    ],
+    "",
+  )
+}
+
+fn serve_route_serving_wire(s: ServeRouteServing) -> String {
+  match s {
+    RouteServesDeclared => "serves-declared"
+    RouteServesAnother { targets } => join(["serves-another:", join(targets, ",")], "")
+    RouteNotServed => "not-served"
+  }
+}
+
+fn serve_route_backend_wire(b: ServeRouteBackend) -> String {
+  join([b.key as String, "=", serve_route_serving_wire(s: b.serving)], "")
+}
+
+fn serve_route_identity_wire(r: ServeRouteIdentity) -> String {
+  join(
+    [
+      r.route as String,
+      ":",
+      join(map(r.backends, b => serve_route_backend_wire(b: b)), ";"),
+      ":",
+      read_standing_wire(s: r.covered),
+    ],
+    "",
+  )
+}
+
+fn nonempty_str_eq(a: NonEmptyStr, b: NonEmptyStr) -> Bool { (a as String) == (b as String) }
+
+fn str_eq(a: String, b: String) -> Bool { a == b }
+
+fn read_standing_eq(a: ReadStanding, b: ReadStanding) -> Bool {
+  match a {
+    AllReadsHeld => match b { AllReadsHeld => true ReadsMissing { missing: _ } => false }
+    ReadsMissing { missing: ma } => match b {
+      ReadsMissing { missing: mb } => zip_eq(a: ma, b: mb, eq: nonempty_str_eq)
+      AllReadsHeld => false
+    }
+  }
+}
+
+fn serve_route_serving_eq(a: ServeRouteServing, b: ServeRouteServing) -> Bool {
+  match a {
+    RouteServesDeclared => match b {
+      RouteServesDeclared => true
+      RouteServesAnother { targets: _ } => false
+      RouteNotServed => false
+    }
+    RouteServesAnother { targets: ta } => match b {
+      // THE HOST'S OWN WORDS COMPARE: two renderings that saw different backends at one key are not
+      // the same standing, and the plan derived from either re-points that key.
+      RouteServesAnother { targets: tb } => zip_eq(a: ta, b: tb, eq: str_eq)
+      RouteServesDeclared => false
+      RouteNotServed => false
+    }
+    RouteNotServed => match b {
+      RouteNotServed => true
+      RouteServesDeclared => false
+      RouteServesAnother { targets: _ } => false
+    }
+  }
+}
+
+fn serve_route_backend_eq(a: ServeRouteBackend, b: ServeRouteBackend) -> Bool {
+  (a.key as String) == (b.key as String) && serve_route_serving_eq(a: a.serving, b: b.serving)
+}
+
 fn member_identity_wire(i: MemberIdentity) -> String {
   match i {
     TreeIdentity { tree } => join(["tree:", tree_publication_identity_wire(t: tree)], "")
@@ -319,6 +489,8 @@ fn member_identity_wire(i: MemberIdentity) -> String {
         "",
       )
     RepositorySharedPostureAt { posture } => join(["repository-shared-posture:", repository_shared_posture_identity_wire(p: posture)], "")
+    DrainPathUnitAt { unit } => join(["drain-path-unit:", drain_path_unit_identity_wire(u: unit)], "")
+    ServeRouteAt { route } => join(["serve-route:", serve_route_identity_wire(r: route)], "")
   }
 }
 
@@ -450,6 +622,8 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
       OidcConfigAt { file: _ } => false
       GitWorkerSubtreeAt { path: _, child: _, standing: _ } => false
       RepositorySharedPostureAt { posture: _ } => false
+      DrainPathUnitAt { unit: _ } => false
+      ServeRouteAt { route: _ } => false
     }
     ExecutableIdentity { digest: da } => match b {
       ExecutableIdentity { digest: db } => digest_eq(a: da, b: db)
@@ -461,6 +635,8 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
       OidcConfigAt { file: _ } => false
       GitWorkerSubtreeAt { path: _, child: _, standing: _ } => false
       RepositorySharedPostureAt { posture: _ } => false
+      DrainPathUnitAt { unit: _ } => false
+      ServeRouteAt { route: _ } => false
     }
     UnitFileAt { file: fa } => match b {
       UnitFileAt { file: fb } => (fa.unit as String) == (fb.unit as String) && content_hash_eq_structural(left: fa.document, right: fb.document)
@@ -472,6 +648,8 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
       OidcConfigAt { file: _ } => false
       GitWorkerSubtreeAt { path: _, child: _, standing: _ } => false
       RepositorySharedPostureAt { posture: _ } => false
+      DrainPathUnitAt { unit: _ } => false
+      ServeRouteAt { route: _ } => false
     }
     UnitManagerAt { standing: sa } => match b {
       UnitManagerAt { standing: sb } => manager_standing_eq(a: sa, b: sb)
@@ -483,6 +661,8 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
       OidcConfigAt { file: _ } => false
       GitWorkerSubtreeAt { path: _, child: _, standing: _ } => false
       RepositorySharedPostureAt { posture: _ } => false
+      DrainPathUnitAt { unit: _ } => false
+      ServeRouteAt { route: _ } => false
     }
     ProcessAt { process: pa } => match b {
       ProcessAt { process: pb } => process_identity_eq(a: pa, b: pb)
@@ -494,6 +674,8 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
       OidcConfigAt { file: _ } => false
       GitWorkerSubtreeAt { path: _, child: _, standing: _ } => false
       RepositorySharedPostureAt { posture: _ } => false
+      DrainPathUnitAt { unit: _ } => false
+      ServeRouteAt { route: _ } => false
     }
     RootAt { root: ra } => match b {
       RootAt { root: rb } => (ra.path as String) == (rb.path as String) && directory_root_standing_wire(s: ra.standing) == directory_root_standing_wire(s: rb.standing)
@@ -505,6 +687,8 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
       OidcConfigAt { file: _ } => false
       GitWorkerSubtreeAt { path: _, child: _, standing: _ } => false
       RepositorySharedPostureAt { posture: _ } => false
+      DrainPathUnitAt { unit: _ } => false
+      ServeRouteAt { route: _ } => false
     }
     OidcConfigAt { file: fa } => match b {
       OidcConfigAt { file: fb } => (fa.path as String) == (fb.path as String) && content_hash_eq_structural(left: fa.document, right: fb.document)
@@ -516,6 +700,8 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
       RootAt { root: _ } => false
       GitWorkerSubtreeAt { path: _, child: _, standing: _ } => false
       RepositorySharedPostureAt { posture: _ } => false
+      DrainPathUnitAt { unit: _ } => false
+      ServeRouteAt { route: _ } => false
     }
     GitWorkerSubtreeAt { path: pa, child: ca, standing: sa } => match b {
       // THE WHOLE STANDING IS THE FACT: two converged renderings of the same subtree are equal;
@@ -533,6 +719,8 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
       RootAt { root: _ } => false
       OidcConfigAt { file: _ } => false
       RepositorySharedPostureAt { posture: _ } => false
+      DrainPathUnitAt { unit: _ } => false
+      ServeRouteAt { route: _ } => false
     }
     RepositorySharedPostureAt { posture: ua } => match b {
       RepositorySharedPostureAt { posture: ub } =>
@@ -545,7 +733,50 @@ fn member_identity_eq(a: MemberIdentity, b: MemberIdentity) -> Bool {
       RootAt { root: _ } => false
       OidcConfigAt { file: _ } => false
       GitWorkerSubtreeAt { path: _, child: _, standing: _ } => false
+      DrainPathUnitAt { unit: _ } => false
+      ServeRouteAt { route: _ } => false
     }
+    DrainPathUnitAt { unit: ua } => match b {
+      // EVERY FIELD IS A FACT THE OBSERVATION READ, so all four have to agree: the same path holding
+      // either unit's bytes changed, or a read this member's KEEP would excuse gone missing, is a member
+      // the plan has to re-assert.
+      DrainPathUnitAt { unit: ub } =>
+        (ua.path as String) == (ub.path as String)
+          && content_hash_eq_structural(left: ua.document, right: ub.document)
+          && content_hash_eq_structural(left: ua.service_document, right: ub.service_document)
+          && read_standing_eq(a: ua.covered, b: ub.covered)
+      TreeIdentity { tree: _ } => false
+      ExecutableIdentity { digest: _ } => false
+      UnitFileAt { file: _ } => false
+      UnitManagerAt { standing: _ } => false
+      ProcessAt { process: _ } => false
+      RootAt { root: _ } => false
+      OidcConfigAt { file: _ } => false
+      GitWorkerSubtreeAt { path: _, child: _, standing: _ } => false
+      RepositorySharedPostureAt { posture: _ } => false
+      ServeRouteAt { route: _ } => false
+    }
+    ServeRouteAt { route: ra } => match b {
+      // THE WHOLE STANDING IS THE FACT, as for the subtree: the repair re-points every route of the
+      // step and re-lays the release as one group, so two renderings agree only when they saw the same
+      // backend at every key and the same missing release paths -- the renderings above keep the
+      // refusal text honest either way.
+      ServeRouteAt { route: rb } =>
+        (ra.route as String) == (rb.route as String)
+          && zip_eq(a: ra.backends, b: rb.backends, eq: serve_route_backend_eq)
+          && read_standing_eq(a: ra.covered, b: rb.covered)
+      TreeIdentity { tree: _ } => false
+      ExecutableIdentity { digest: _ } => false
+      UnitFileAt { file: _ } => false
+      UnitManagerAt { standing: _ } => false
+      ProcessAt { process: _ } => false
+      RootAt { root: _ } => false
+      OidcConfigAt { file: _ } => false
+      GitWorkerSubtreeAt { path: _, child: _, standing: _ } => false
+      RepositorySharedPostureAt { posture: _ } => false
+      DrainPathUnitAt { unit: _ } => false
+    }
+
   }
 }
 
@@ -771,6 +1002,14 @@ type MemberMutation
   // declared posture, like RepairRootMode.
   | RegroupGitWorkerSubtree
   | AssertRepositorySharedPosture
+  // THE TWO OWNED STEPS THAT ROSE ONTO THE ROSTER. Each is the idempotent re-assertion of one step's
+  // own declaration: the drain pair re-installs its two unit files, reloads, and enables the .path unit;
+  // the front door re-points every route of the release and re-lays the release the routes front. Both
+  // are consumed as the apply arms' premise, exactly as AssertRepositorySharedPosture is
+  // (gunbc.live_deploy.apply_legs deploy_apply_repository_shared_posture_plan): the step contributes its
+  // legs when the plan DECIDED that member's re-assertion, and none when it kept it.
+  | AssertDrainPathUnit
+  | AssertServeRoute
 
 fn member_mutation_label(e: MemberMutation) -> String {
   match e {
@@ -785,6 +1024,8 @@ fn member_mutation_label(e: MemberMutation) -> String {
     RepairRootMode => "repair-root-mode"
     RegroupGitWorkerSubtree => "regroup-git-worker-subtree"
     AssertRepositorySharedPosture => "assert-repository-shared-posture"
+    AssertDrainPathUnit => "assert-drain-path-unit"
+    AssertServeRoute => "assert-serve-route"
   }
 }
 
@@ -847,6 +1088,14 @@ fn release_member_changed(d: MemberDecision) -> Bool {
     // roots: prerequisites, not served inputs.
     GitWorkerSubtree { path: _, child: _ } => false
     RepositorySharedPosture { path: _ } => false
+    // NEITHER MOVES THE SERVE PROCESS, for the same reason roots and subtrees do not. The drain pair
+    // drains the attempt-unit spool -- a root service nobody serves through -- and the front door's
+    // routes are prongs the listener holds on behalf of the broker, which is not this deployment's
+    // process. Re-asserting either leaves a healthy serve process right about the release it serves; if
+    // a missing pair or route really had broken it, ServiceProcess is itself stale and restarts on its
+    // own account.
+    DrainPathUnit { path: _ } => false
+    ServeRoute { route: _ } => false
   }
 }
 
@@ -864,6 +1113,13 @@ fn member_mutation_for(d: MemberDecision, decisions: List<MemberDecision>) -> Me
       if decision_changes(d: d) { RegroupGitWorkerSubtree } else { KeepMember }
     RepositorySharedPosture { path: _ } =>
       if decision_changes(d: d) { AssertRepositorySharedPosture } else { KeepMember }
+    // ONE DECISION PER STEP, and the step's own legs follow it: the apply arm asks plan_mutation_is for
+    // exactly these two, as the repository-posture arm does, so a KEEP means the apply lays nothing for
+    // the member and the gate's kept-artifact fold is what excuses its reads.
+    DrainPathUnit { path: _ } =>
+      if decision_changes(d: d) { AssertDrainPathUnit } else { KeepMember }
+    ServeRoute { route: _ } =>
+      if decision_changes(d: d) { AssertServeRoute } else { KeepMember }
     DirectoryRoot { path: _ } => match d {
       Create { member: _, to: _ } => CreateRoot
       Replace { member: _, from: _, to: _ } => RepairRootMode
@@ -963,6 +1219,8 @@ fn mutation_is_keep(e: MemberMutation) -> Bool {
     RepairRootMode => false
     RegroupGitWorkerSubtree => false
     AssertRepositorySharedPosture => false
+    AssertDrainPathUnit => false
+    AssertServeRoute => false
   }
 }
 
@@ -976,6 +1234,21 @@ fn plan_publishes_tree(plan: ReleaseEffectPlan) -> Bool {
 
 fn plan_writes_unit(plan: ReleaseEffectPlan) -> Bool {
   plan_mutation_is(plan: plan, member: UnitFile, expected: WriteUnit)
+}
+
+// THE DRAIN PAIR AND THE FRONT DOOR INSTALL ON THEIR OWN WORD, the way every other member's apply arm
+// asks the plan what it decided. The step lays its legs exactly when THIS member's row carries THIS
+// mutation: no row, or a row carrying another member's mutation, lays nothing. That is the same R2
+// ruling gunbc.live_deploy.emit owned_directory_will_install carries for the demanded roots -- the
+// roster carries these two members exactly when the deployment owns the step that dispatches the arm, so
+// an absent row is planner drift, and drift fails LOUDLY (the step's reads then have neither a write nor
+// a KEEP covering them, and the artifact gate halts) rather than installing an unblessed write.
+fn plan_reasserts_drain_path_unit(plan: ReleaseEffectPlan, path: NonEmptyStr) -> Bool {
+  plan_mutation_is(plan: plan, member: DrainPathUnit { path: path }, expected: AssertDrainPathUnit)
+}
+
+fn plan_reasserts_serve_route(plan: ReleaseEffectPlan, route: NonEmptyStr) -> Bool {
+  plan_mutation_is(plan: plan, member: ServeRoute { route: route }, expected: AssertServeRoute)
 }
 
 fn plan_writes_oidc_config(plan: ReleaseEffectPlan) -> Bool {
@@ -1006,6 +1279,8 @@ fn member_row_label(r: MemberEffectRow, target: ReleaseTarget) -> List<String> {
     RepairRootMode => [join(["repair-root-mode ", converged_member_label(m: r.member)], "")]
     RegroupGitWorkerSubtree => [join(["regroup-git-worker-subtree ", converged_member_label(m: r.member)], "")]
     AssertRepositorySharedPosture => [join(["assert-repository-shared-posture ", converged_member_label(m: r.member)], "")]
+    AssertDrainPathUnit => [join(["assert-drain-path-unit ", converged_member_label(m: r.member)], "")]
+    AssertServeRoute => [join(["assert-serve-route ", converged_member_label(m: r.member)], "")]
   }
 }
 
@@ -1062,5 +1337,7 @@ fn full_install_plan(roster: List<ConvergedMember>, target: ReleaseTarget) -> Re
     OidcConfigFile => WriteOidcConfig
     GitWorkerSubtree { path: _, child: _ } => RegroupGitWorkerSubtree
     RepositorySharedPosture { path: _ } => AssertRepositorySharedPosture
+    DrainPathUnit { path: _ } => AssertDrainPathUnit
+    ServeRoute { route: _ } => AssertServeRoute
   })
 }

@@ -154,7 +154,7 @@ import gunbc.compute.vm {
 }
 import gunbc.compute.host_capacity {
   ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
-  ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseRefused, compute_reserve, compute_release, compute_reservation_wire, compute_memory_ceiling,
+  ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseContended, ComputeReleaseRefused, compute_reserve, compute_release, compute_reservation_wire, compute_memory_ceiling,
   ComputeCapacityStanding, ComputeCapacityStandingRead, ComputeCapacityStandingUnread, compute_capacity_standing, compute_capacity_standing_wire,
   ComputeCapacitySubject, ComputeSubjectResolution, ComputeSubjectResolved, ComputeSubjectHostUnresolved,
   compute_capacity_subject, compute_capacity_store, compute_release_on, compute_root, compute_attempt_exit_spool_open,
@@ -176,11 +176,11 @@ import std.cache_identity { ArtifactKindId }
 import std.content_hash { Sha256Digest, sha256_digest_wire_form, sha256_hex_digest, sha256_hex_of_text }
 import std.judgment_contract { output_compute_work_outcome, output_compute_work_log, output_compute_work_outputs, length_prefixed_encode }
 import std.materialization_ladder {
-  Frame, FrameDemand, UnboundedSiblingsFrame, LadderVerdict, RefusedNoProvider,
-  materialization_ladder, ladder_verdict_is_green, ladder_verdict_prescribes, verdict_identity,
+  Frame, UnboundedSiblingsFrame, LadderVerdict, RefusedNoProvider,
+  ladder_verdict_is_green, ladder_verdict_prescribes, verdict_identity,
 }
 import std.realization { Materialization, Memoize, Recompute, Share }
-import std.materialization_store_grant { MaterializationStoreRoot, materialization_store_frame, materialization_store_staging_root_path }
+import std.materialization_store_grant { MaterializationStoreRoot, materialization_store_staging_root_path }
 import std.materialization_object {
   ArtifactPayload, ArtifactBlobPart, StoreLookup, StoreLookupHit, StoreLookupMiss, StoreLookupRefused, StoreLookupRefusal,
   StoreLookupObjectUnavailable, StoreLookupObjectMalformed, StoreLookupManifestUninterpretable, StoreLookupPayloadMissing,
@@ -198,7 +198,7 @@ import extdeps.realization.materialization_store_local {
   LocalStoreInitialization, LocalStoreInitialized, LocalStoreInitializationRefused, LocalStoreOpening, LocalStoreOpened, LocalStoreUnavailable,
   LocalStoreUnavailableCause, LocalStoreGrantRefused, LocalStoreNotInitialized, LocalStoreMarkerUnrecognized, LocalStoreMarkerUnavailable,
   LocalStoreMarkerMalformed, LocalStoreCatalogMismatch, LocalStoreCatalogInadmissible, LocalStoreSweepIncomplete, local_store_sweep_text,
-  local_store_initialize, local_store_lookup, local_store_commit, local_store_family_budget, local_store_family_provider,
+  local_store_initialize, local_store_lookup, local_store_commit, local_store_ladder_verdict,
   LocalStoreStagedPart, LocalStorePartsLookup, local_store_lookup_parts, LocalStoreFamilyBudget,
 }
 import gunbc.materialization_store_budgets { materialization_store_family_budgets_for
@@ -2694,7 +2694,7 @@ fn compute_run_opened(
                 compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: HostBelowMemoryFloor { requested: rq, available: av })
               ComputeReservationRefused { detail: d } =>
                 compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: retry_opened, cause: ComputeCapacityLedgerUnavailable { detail: d })
-              ComputeReserved { grant: retry_lease, partition: _, amount: _, store: _ } =>
+              ComputeReserved { grant: retry_lease, partition: _, amount: _, store: _, writers: _ } =>
                 compute_run_ceiling_retry(
                   instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op,
                   dependency: dependency, realization: realization, grant: retry_grant, reference: retry_reference, reservation: retry_reservation, opened: retry_opened, expires_at: retry_lease.expires_at)
@@ -3334,27 +3334,8 @@ type ComputeMaterialization {
   plan: ComputeMaterializationPlan
 }
 
-// The family's provider row is the store's own (local_store_family_provider over the budget the root
-// declares), so the ladder judges against exactly the bound that will hold the bytes; a family the
-// root declares no budget for has no provider and the ladder refuses.
-fn compute_store_providers(budgets: List<LocalStoreFamilyBudget>, family: ArtifactKindId) -> List<std.materialization_ladder.CacheProvider> {
-  match local_store_family_budget(budgets: budgets, family: family) {
-    Present { value: b } => [local_store_family_provider(family: family, budget: b.budget, at_capacity: b.at_capacity)]
-    Absent => []
-  }
-}
-
 fn compute_work_ladder_verdict(budgets: List<LocalStoreFamilyBudget>, req: ArtifactRequest) -> LadderVerdict {
-  let family = request_kind(req: req)
-  let demand = FrameDemand {
-    identity: family as String,
-    site: [materialization_store_frame, compute_requests_frame],
-    nature: request_judgment_contract(req: req).demand_nature,
-  }
-  match materialization_ladder(demands: [demand], providers: compute_store_providers(budgets: budgets, family: family), cost_floor_exempt: []) |> first() {
-    Present { value: v } => v
-    Absent => RefusedNoProvider { identity: family as String, lca: [] }
-  }
+  local_store_ladder_verdict(budgets: budgets, req: req, requests_frame: compute_requests_frame)
 }
 
 fn compute_materialization_judgment(v: LadderVerdict) -> ComputeMaterializationJudgment {
@@ -3902,7 +3883,7 @@ fn compute_reserve_opened(
       compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: opened, cause: HostBelowMemoryFloor { requested: rq, available: av })
     ComputeReservationRefused { detail: d } =>
       compute_refused_after_open(instance: instance, identity: identity, subject: subject, op: op, layout: layout, opened: opened, cause: ComputeCapacityLedgerUnavailable { detail: d })
-    ComputeReserved { grant: lease, partition: _, amount: _, store: _ } =>
+    ComputeReserved { grant: lease, partition: _, amount: _, store: _, writers: _ } =>
       compute_run_opened(
         instance: instance, materialization: materialization, commit: commit, layout: layout, identity: identity, subject: subject, op: op,
         dependency: dependency, realization: realization, grant: grant, reference: reference, reservation: reservation, opened: opened, expires_at: lease.expires_at, term_expires_at: term_expires_at)
@@ -4047,6 +4028,7 @@ fn compute_release_landed(r: ComputeRelease) -> Bool {
   match r {
     ComputeReleased { partition: _, reference: _, reason: _ } => true
     ComputeNothingToRelease { detail: _ } => true
+    ComputeReleaseContended { attempts: _, detail: _ } => false
     ComputeReleaseRefused { detail: _ } => false
   }
 }
@@ -4055,6 +4037,7 @@ fn compute_release_wire(r: ComputeRelease) -> String {
   match r {
     ComputeReleased { partition: _, reference: ref_, reason: why } => join(["released ", ref_ as String, " (", why as String, ")"], "")
     ComputeNothingToRelease { detail: d } => join(["no seat to return -- ", d], "")
+    ComputeReleaseContended { attempts: _, detail: d } => join(["NOT released (contended): ", d], "")
     ComputeReleaseRefused { detail: d } => join(["NOT released: ", d], "")
   }
 }

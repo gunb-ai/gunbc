@@ -551,6 +551,28 @@ fn type_decl_identity_of_declaration(index: TypeDeclIndex, decl: Node) -> String
   }
 }
 
+// THE DECLARING MODULE OF AN INDEX ITEM, recovered from the identity the INDEX holds -- never from
+// the item's span file, and NEVER from the leaf spelling. A caller that fetched an item from
+// by_identity by an owner-qualified identity owes the emitter that identity:
+// v1.compiler.coercion declaration_realization reads the declaring module off item.declaration,
+// which a PARSED alias item does not carry (its declaration is none, its ident_span is real), so an
+// entrance that drops the identity silently reclassifies a corpus-declared alias as identity-absent
+// and realizes it from the bare-name row -- the same identity-vs-spelling split the kernel-home gate
+// closes elsewhere (b1, side chat P1a). When the index has no declaring-span identity, the helper
+// returns no owner (""). The declaration entrance can still use a carried declaration stamp;
+// otherwise its existing provenance behavior remains (declaration_provenance_of: a real span with
+// no stamp can still classify CorpusDeclared -- side chat wording ruling on #17538). A leaf-owner
+// scan would re-ground an absent identity by SPELLING, which this series forbids; the gap is the
+// index's, and it is fixed or declared there.
+fn type_decl_declaring_module(index: TypeDeclIndex, item: Node) -> String {
+  match type_decl_identity_of_declaration(index: index, decl: item) {
+    Present { value: identity } =>
+      let segments = identity |> split(delimiter: ".")
+      if (segments |> count) < 2 { "" } else { segments |> take(n: (segments |> count) - 1) |> join(separator: ".") }
+    Absent => ""
+  }
+}
+
 fn type_decl_index_with_qualified_names(index: TypeDeclIndex, qualified_names: SymbolIndex) -> TypeDeclIndex {
   TypeDeclIndex { by_identity: index.by_identity, identity_by_declaring_span: index.identity_by_declaring_span, leaf_owners: index.leaf_owners, identities_by_leaf: index.identities_by_leaf, qualified_names: qualified_names }
 }
@@ -1251,7 +1273,7 @@ fn add_emit_item_summary(state: EmitInfoBuildState, module_name: String, item: N
   let alias_rhs_name = authored_name_at(source_indices: source_indices, node: alias_rhs)
   let is_type_alias = decl_name != "" && item.connective == NoConnective && item.body == none && (item.params |> count) == 0 && item.transport == none && (item.children |> count) == 0 && alias_rhs_name != "Unit"
   let is_structural_alias = if is_type_alias {
-    match realized_checkpoint(decision: declaration_realization(item: item, dag_name: decl_name, target: Rust)) {
+    match realized_checkpoint(decision: declaration_realization(item: item, dag_name: decl_name, target: Rust, declaring_module: module_name)) {
       Present { value: _ } => false
       Absent => true
     }

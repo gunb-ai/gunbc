@@ -24,7 +24,7 @@ import gunbc.compute.attempt_lifecycle {
 import gunbc.compute.host_capacity { TermSeconds,
   HostCapacityPool, AgentSessionPool, host_capacity_reserve, host_capacity_subject,
   ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused, compute_reservation_wire,
-  ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseRefused, compute_release_on, agent_session_release_law,
+  ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseContended, ComputeReleaseRefused, compute_release_on, agent_session_release_law,
   ComputeSubjectResolution, ComputeSubjectResolved, ComputeSubjectHostUnresolved, compute_capacity_store,
   ComputeCapacityStoreStanding, ComputeCapacityStoreReady, ComputeCapacityStoreUnready,
   host_capacity_session_seat_ceiling,
@@ -456,6 +456,7 @@ type SessionPlacementStores {
   records_dir: String
   store: FabricStorageBinding
   partition: PartitionId
+  writers: Nat
 }
 
 type SessionStoresResolution
@@ -484,6 +485,7 @@ fn session_placement_stores(instance: HostDashboardInstance) -> SessionStoresRes
                   records_dir: session_placement_records_dir(instance: instance),
                   store: ledger,
                   partition: subject.partition,
+                  writers: subject.writers,
                 } }
               }
           }
@@ -548,7 +550,7 @@ fn session_placement_acquire(instance: HostDashboardInstance, stores: SessionPla
               SessionPlacementRefused { detail: join(["the session slot could not be opened, so nothing was reserved: ", d], "") }
             AttemptAdvanced { state: _, generation: g } =>
               match host_capacity_reserve(instance: instance, pool: pool, reference: record.unit as NonEmptyStr, term: TermSeconds { seconds: session_placement_term_seconds }, request: record.granted) {
-                ComputeReserved { grant: lease, partition: p, amount: a, store: _ } =>
+                ComputeReserved { grant: lease, partition: p, amount: a, store: _, writers: _ } =>
                   SessionPlacementGranted { grant: SessionPlacementGrant {
                     node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, unit: record.unit as NonEmptyStr,
                     lease: lease, partition: p, amount: a, class_grant: class_grant, slot: record, slot_generation: g,
@@ -622,7 +624,7 @@ fn session_abandon_release(stores: SessionPlacementStores, grant: SessionPlaceme
   // route opened (and the settlement path releases through it); the grant used to carry a SECOND handle to the
   // same store, which every holder could point somewhere else -- including a witness handing it a directory it
   // picked. The grant is data about what was granted; the capability to move capacity stays in one place.
-  let freed = compute_release_on(store: stores.store, partition: grant.partition, appropriation: session_ledger_fold_ceiling, release_law: agent_session_release_law, reference: grant.lease.reference, reason: reason)
+  let freed = compute_release_on(store: stores.store, partition: grant.partition, appropriation: session_ledger_fold_ceiling, release_law: agent_session_release_law, writers: stores.writers, reference: grant.lease.reference, reason: reason)
   let write = session_placement_release_write(
     records_dir: stores.records_dir, node_id: grant.node_id, attempt_key: grant.attempt_key, ordinal: grant.ordinal,
     grant_binding: Present { value: SessionGrantBinding { grant_identity: grant.lease.fence.grant as String, fence_generation: grant.lease.fence.generation } },
@@ -823,6 +825,7 @@ fn session_release_outcome_wire(r: ComputeRelease) -> String {
   match r {
     ComputeReleased { partition: _, reference: _, reason: _ } => "released"
     ComputeNothingToRelease { detail: _ } => "nothing-to-release"
+    ComputeReleaseContended { attempts: _, detail: _ } => "contended"
     ComputeReleaseRefused { detail: _ } => "refused"
   }
 }
@@ -831,6 +834,7 @@ fn session_release_detail(r: ComputeRelease) -> String {
   match r {
     ComputeReleased { partition: p, reference: rf, reason: rs } => join(["released ", rf as String, " on ", p as String, " (", rs as String, ")"], "")
     ComputeNothingToRelease { detail: d } => d
+    ComputeReleaseContended { attempts: _, detail: d } => d
     ComputeReleaseRefused { detail: d } => d
   }
 }
@@ -2302,7 +2306,7 @@ fn session_settle_release(stores: SessionPlacementStores, host: String, unit: No
     SessionPlacementUnnameable { detail: _ } => none
   }
   let why = join(["settled: ", reason], "") as NonEmptyStr
-  let freed = compute_release_on(store: stores.store, partition: stores.partition, appropriation: session_ledger_fold_ceiling, release_law: agent_session_release_law, reference: unit, reason: why)
+  let freed = compute_release_on(store: stores.store, partition: stores.partition, appropriation: session_ledger_fold_ceiling, release_law: agent_session_release_law, writers: stores.writers, reference: unit, reason: why)
   let write = session_placement_release_write(records_dir: stores.records_dir, node_id: attempt.node_id, attempt_key: attempt.attempt_key, ordinal: ordinal, grant_binding: binding, reason: why, freed: freed)
   SessionSettlementReleaseAttempted { unit: unit as String, freed: freed, detail: join([reason, session_write_note(w: write)], "") }
     }

@@ -1,0 +1,68 @@
+module test.claim.cli_remote_verb_witness
+
+import std.types { Bool, Int, List, String }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import gunbc.cli_dispatch_surface {
+  gunbc_cli_subcommands, modeled_subcommand_bound_fields,
+  admitted_bootstrap_operation_declaration, GunbcRemoteBuildOperation,
+  gunbc_remote_build_operation_ref, gunbc_remote_build_operation_binding,
+  CliSubcommandRow, CliBootstrapDagOperationBinding,
+  CliArmRealization, CliInvokesBootstrapDagOperation, CliInvokesBoundTargetProducer,
+  CliDelegatesToHostFn, CliRetainedHostKernel, CliRefusesUnwired, CliKnownOperationNoRealization,
+}
+
+// `gunbc remote` IS THE REMOTE-BUILD CLIENT: the verb's row selects the bootstrap realization bound to
+// gunbc.compute.remote_build_client remote_build_operator_cli_entry, and nothing else. The control that the
+// binding is executable end to end is the client witness's the_remote_verb_offers_compile_only,
+// which calls that same declaration with the arguments this binding names.
+
+fn remote_rows() -> List<CliSubcommandRow> {
+  gunbc_cli_subcommands() |> filter(sub => sub.verb == "remote")
+}
+
+test fn the_remote_verb_invokes_the_remote_build_client() -> Bool {
+  let rows = remote_rows()
+  (rows |> count) == 1
+    && (rows |> all(sub => match sub.realization {
+      CliInvokesBootstrapDagOperation { binding: b } => b.operation == GunbcRemoteBuildOperation {}
+      CliInvokesBoundTargetProducer => false
+      CliDelegatesToHostFn { symbol: _ } => false
+      CliRetainedHostKernel => false
+      CliRefusesUnwired { successor: _ } => false
+      CliKnownOperationNoRealization { operation: _ } => false
+    }))
+}
+
+test fn the_remote_operation_is_the_client_entry_as_a_whole_declaration() -> Bool {
+  let d = admitted_bootstrap_operation_declaration(identity: GunbcRemoteBuildOperation {})
+  d == gunbc_remote_build_operation_ref()
+    && d.module_path == "gunbc.compute.remote_build_client"
+    && d.decl_name == "remote_build_operator_cli_entry"
+    && d.field == WholeDeclaration
+}
+
+// Every field the binding hands to the operation is a field the row declares, and every field the row
+// declares is handed over: an operand or option the row shows in --help but never binds would be a flag the
+// verb silently ignores.
+test fn the_remote_binding_and_row_name_the_same_fields() -> Bool {
+  let b = gunbc_remote_build_operation_binding()
+  let bound = concat(b.public_operands |> map(o => o.operand_field), b.public_options |> map(o => o.option_field))
+  remote_rows() |> all(sub => {
+    let fields = modeled_subcommand_bound_fields(sub: sub)
+    (bound |> all(f => fields |> any(g => g == f)))
+      && (fields |> all(f => bound |> any(g => g == f)))
+      && (fields |> count) == 6
+  })
+}
+
+// The parameter names the binding supplies are exactly the client entry's parameters other than the receipt,
+// which the launcher appends from the receipt channel.
+// No --source-delivery: the client has one delivery, the bundle that crosses on each request leg, so there is
+// nothing for the verb to select (the published-ref delivery left with the old route on 2026-12-06).
+test fn the_remote_binding_supplies_the_entry_parameters_by_name() -> Bool {
+  let b = gunbc_remote_build_operation_binding()
+  let supplied = concat(b.public_operands |> map(o => o.parameter), b.public_options |> map(o => o.parameter))
+  supplied == ["operation", "target", "identity_file", "host", "isolation", "wait_bound"]
+    && b.receipt.parameter == "receipt_path"
+    && b.receipt.path == ".gunbc-remote-receipts"
+}

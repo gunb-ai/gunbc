@@ -219,6 +219,9 @@ fn request_authentication_evidence_of_standing(standing: SessionCookieStanding) 
 // mechanism so a second mechanism widens this coproduct, never a string.
 type FabricServiceEvidenceKind
   = | FabricServiceEvidenceSubmissionMac
+  // The control plane's write MAC over a fabric write request (gunbc.roadmap.roadmap_fabric_write
+  // fabric_write_verify), minted only at the /fabric routes after the tag verifies.
+    | FabricServiceEvidenceCtrlWriteMac
 
 // THE SERVICE EVIDENCE NAMES THE ONE WORKFLOW PRINCIPAL. There is no principal parameter on the
 // evidence constructor and no other row here: a service write acts as
@@ -364,6 +367,11 @@ type ServeRouteAction
   // route's only refusals are unknown node, already terminal, unauthenticated, stale revision.
   | ServeActionCloseNode
   | ServeActionRetireNode
+  // FABRIC SERVICE WRITES from the control plane (gunbc.roadmap.roadmap_fabric_write): a node's working
+  // lifecycle event and an acceptance, admitted only by service evidence (service_write_authentication_decision),
+  // never by a human session or the agent door.
+  | ServeActionRecordNodeEvent
+  | ServeActionRecordAcceptance
 
 fn serve_route_action_label(action: ServeRouteAction) -> NonEmptyStr {
   match action {
@@ -378,6 +386,8 @@ fn serve_route_action_label(action: ServeRouteAction) -> NonEmptyStr {
     ServeActionPublishNode => "publish-node" as NonEmptyStr
     ServeActionCloseNode => "close-node" as NonEmptyStr
     ServeActionRetireNode => "retire-node" as NonEmptyStr
+    ServeActionRecordNodeEvent => "record-node-event" as NonEmptyStr
+    ServeActionRecordAcceptance => "record-acceptance" as NonEmptyStr
   }
 }
 
@@ -464,6 +474,9 @@ fn serve_route_action_agent_admissible(action: ServeRouteAction) -> Bool {
     // door's grant (2026-11-04) was assign/dispatch only. Both stay human acts.
     ServeActionCloseNode => false
     ServeActionRetireNode => false
+    // Service writes: the agent door admits a host-account principal acting as itself, never Fabric.
+    ServeActionRecordNodeEvent => false
+    ServeActionRecordAcceptance => false
     ServeActionCreateAllocation => false
     ServeActionReleaseAllocation => false
   }
@@ -634,6 +647,8 @@ fn human_action_authorization_decision(
         ServeActionPublishNode => Permit
         ServeActionCloseNode => Permit
         ServeActionRetireNode => Permit
+        ServeActionRecordNodeEvent => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "a Fabric service write; a human session is not service evidence" })
+        ServeActionRecordAcceptance => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "a Fabric service write; a human session is not service evidence" })
         ServeActionCreateAllocation => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "allocation-specific authorization required" })
         ServeActionReleaseAllocation => write_refused(route_path: route_path, action: action, security: security, cause: AccessActionNotGranted { action: "allocation-specific authorization required" })
         ServeActionApproveDecision =>

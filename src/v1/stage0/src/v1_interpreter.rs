@@ -594,6 +594,105 @@ fn record_call_tier(
     });
 }
 
+/// ONE CALL SITE, AS THE LADDER SAW IT. The fields are the ledger's own columns: the rendered site,
+/// the head, what the checker recorded on the occurrence (`recorded_target_label`, the same rendering
+/// the ledger writes), which tier answered it (`census_call_tier`, the same function the ledger
+/// consults), and whether that tier's answer is the node the record names.
+#[cfg(test)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CapturedCallRow {
+    pub site: String,
+    pub head: String,
+    pub recorded: String,
+    pub tier: &'static str,
+    pub same: String,
+}
+
+#[cfg(test)]
+thread_local! {
+    /// THE SAME FACTS, IN MEMORY, FOR ONE ARMED CONTROL AT A TIME.
+    ///
+    /// The file ledger answers "which tier answered this corpus", and a carrier test wants that fact
+    /// at ONE site. Reading a tree instead is not the same fact: `call_semantics` is an `Rc<ExprData>`
+    /// written when the node is BUILT, and the prepared closure carries several copies of one module's
+    /// source. Measured on the bare-seam fixture, a walk of the typed module and of the qualified slot
+    /// finds its two calls with `not_recorded` on each, while `eval_call`, standing on the copy it
+    /// executes, reads a `RuntimePrimitiveCall` there. So a control that means to assert what a call
+    /// was answered FROM asks the ladder, and the ladder answers from the occurrence it is evaluating.
+    /// Arming is per thread, and the whole capture is compiled only under `cfg(test)`: the release
+    /// build the fleet ships (its features come from `ci_release_build.dag`
+    /// `ci_release_features`, which enables `interp_test_witness`) does not contain it. No `.dag`
+    /// witness reads these rows -- the file ledger, gated by the feature, answers the corpus
+    /// question; these rows answer ONE site for a carrier test, and only a carrier test asks.
+    static CAPTURED_CALL_ROWS: std::cell::RefCell<
+        Option<(Vec<CapturedCallRow>, std::collections::HashSet<usize>, usize)>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
+/// ARM THE CAPTURE. A control calls this on its own thread immediately before it evaluates, and
+/// reads the rows back with `captured_call_rows` after. Rows are deduplicated by call-site identity,
+/// as the file ledger is, so a fold that reaches one site a thousand times yields one row.
+#[cfg(test)]
+pub(crate) fn arm_call_row_capture() {
+    CAPTURED_CALL_ROWS.with(|cell| {
+        *cell.borrow_mut() = Some((Vec::new(), std::collections::HashSet::new(), 0));
+    });
+}
+
+/// HOW MANY CALLS REACHED THE LADDER SINCE THE CAPTURE WAS ARMED. Kept beside the rows because
+/// "no rows" has two very different meanings: the ladder ran and wrote nothing (the capture is
+/// broken), or nothing reached the ladder at all (the calls are answered above it, which is a fact
+/// about the program and not about the control).
+#[cfg(test)]
+pub(crate) fn captured_call_ladder_visits() -> usize {
+    CAPTURED_CALL_ROWS.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .map(|(_, _, visits)| *visits)
+            .unwrap_or(0)
+    })
+}
+
+#[cfg(test)]
+fn capture_rows_armed() -> bool {
+    CAPTURED_CALL_ROWS.with(|cell| cell.borrow().is_some())
+}
+
+#[cfg(test)]
+pub(crate) fn captured_call_rows() -> Vec<CapturedCallRow> {
+    CAPTURED_CALL_ROWS.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .map(|(rows, _, _)| rows.clone())
+            .unwrap_or_default()
+    })
+}
+
+#[cfg(test)]
+fn capture_call_row(
+    ctx: &InterpContext,
+    node: &Rc<Node>,
+    head: &str,
+    tier: &'static str,
+    same: &str,
+) {
+    let site = crate::v1_std_core::render_span_location(node.span.clone(), ctx.si());
+    let recorded = recorded_target_label(node);
+    CAPTURED_CALL_ROWS.with(|cell| {
+        if let Some((rows, seen, _)) = cell.borrow_mut().as_mut() {
+            if seen.insert(Rc::as_ptr(node) as usize) {
+                rows.push(CapturedCallRow {
+                    site,
+                    head: head.to_string(),
+                    recorded,
+                    tier,
+                    same: same.to_string(),
+                });
+            }
+        }
+    });
+}
+
 /// WHICH DECLARATION A TIER ANSWERS WITH, in the ledger's words: the declaring module read from
 /// the resolved node's own source file — the same route `site_resolved_module` takes — so a
 /// load-order question is answered by WHAT THE TIER RETURNED rather than by an argument about
@@ -1795,31 +1894,13 @@ fn detach_owned_children(value: &mut Value, pending: &mut Vec<Value>, detach_car
     }
 }
 
-// A PLANNED `==` IS ONE CALL of the declared function the checker named for it (the ExprBinOp's
-// `derived`): the operand type's synthesized derived equality, or the routed function itself
-// (v1.compiler.infer equality_derived_target). Every per-member decision lives in that declaration's
-// ordinary body, which this interpreter runs like any other function.
-fn derived_equality_call(
-    ctx: &InterpContext,
-    function: &crate::std_decl_ref::DeclarationRef,
-    a: &Value,
-    b: &Value,
-) -> InterpResult<bool> {
-    let qualified = format!("{}.{}", function.module_path, function.decl_name);
-    let fn_node = ctx
-        .lookup_fn(&qualified)
-        .cloned()
-        .ok_or_else(|| InterpError::TypeError {
-            msg: format!("derived equality '{qualified}' is not declared in this frame"),
-        })?;
-    let env = Env::empty();
-    match call_function(ctx, &fn_node, &[(None, a.clone()), (None, b.clone())], &env)? {
-        Value::Bool(v) => Ok(v),
-        other => Err(InterpError::TypeError {
-            msg: format!("derived equality '{qualified}' returned a non-Bool ({other:?})"),
-        }),
-    }
-}
+// A PLANNED `==`/`!=` is an ORDINARY call of the synthesized derived-equality declaration
+// (checker redirect, ruling 2026-12-03 back-door deletion): the checker keys the call to
+// `equality_derived_<T>` in `call_semantics`, `eval_call` resolves it via the qualified
+// recorded target, and this interpreter runs it like any other function. The former
+// `derived_equality_call` helper (a name-keyed lookup + call driven by the ExprBinOp's
+// `derived` field) is DELETED: with the redirect no ExprBinOp ever carries a derived target,
+// and a name-keyed call in the interpreter is exactly the keyed back door this work removes.
 
 impl PartialEq for Value {
     fn eq(&self, other: &Self) -> bool {
@@ -7066,15 +7147,10 @@ impl DemandShareReach<'_> {
                 }
                 _ => {}
             },
-            ExprData::ExprBinOp {
-                derived: Some(derived),
-                ..
-            } => {
-                let identity = format!("{}.{}", derived.module_path, derived.decl_name);
-                if let Some(reason) = self.declaration(&identity) {
-                    return Some(reason);
-                }
-            }
+            // A derived-equality comparison is no longer an ExprBinOp carrying a derived
+            // declaration: the checker redirects it to an ordinary ExprCall to
+            // `equality_derived_<T>`, which the call arm above already walks via its recorded
+            // target. A plain ExprBinOp adds no purity reason (the `_ => {}` below).
             _ => {}
         }
         let nested = node
@@ -10201,7 +10277,7 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
         // `match a { False => False  True => b }`, so the right operand is demanded only under one
         // left value, and the interpreter was the arm disagreeing with the corpus's own logic
         // authority.
-        ExprData::ExprBinOp { op, derived, .. } => {
+        ExprData::ExprBinOp { op, .. } => {
             let left = eval_expr(&binop_left(node.clone()), env, ctx)?;
             match &*crate::std_operator_realization::operand_demand(op.clone()) {
                 crate::std_operator_realization::OperandDemand::DemandsRightOnlyWhenLeftIs {
@@ -10217,15 +10293,13 @@ fn eval_expr_inner(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> Inter
                         None => eval_expr(&binop_right(node.clone()), env, ctx),
                     }
                 }
+                // A derived-equality `Eq`/`Ne` no longer reaches here as a binop: the checker
+                // redirects it to an ordinary positional call to `equality_derived_<T>`
+                // (`SourceDeclarationCall` in `call_semantics`), which `eval_call` runs via the
+                // qualified recorded target. Every node left here is an ordinary operator.
                 _ => {
                     let right = eval_expr(&binop_right(node.clone()), env, ctx)?;
-                    match (op, derived.as_deref()) {
-                        (BinOp::Eq | BinOp::Ne, Some(function)) => {
-                            let equal = derived_equality_call(ctx, function, &left, &right)?;
-                            Ok(Value::Bool(if matches!(op, BinOp::Eq) { equal } else { !equal }))
-                        }
-                        _ => eval_binop(&op, left, right, ctx),
-                    }
+                    eval_binop(&op, left, right, ctx)
                 }
             }
         }
@@ -12955,21 +13029,6 @@ macro_rules! v1_bridge_family_arms {
                 arm "v4_bridge.symbol_lexeme" { "symbol_lexeme" } =>
                     crate::coproduct_reflection::eval_symbol_lexeme($ctx, &$args),
             }
-            family STD_QUALIFIED_NAME_BRIDGE_FNS "v2.std.qualified_name"
-                lookup_eval_call_bridge_std_qualified_name eval_call_bridge__v2_std_qualified_name_arm {
-                arm "v4_bridge.qualified_name_from_dotted_string" { "qualified_name_from_dotted_string" } =>
-                    crate::coproduct_reflection::eval_qualified_name_from_dotted_string($ctx, &$args),
-            }
-            family STD_CONCEPT_INDEX_BRIDGE_FNS "v2.std.concept_index"
-                lookup_eval_call_bridge_std_concept_index eval_call_bridge__v2_std_concept_index_arm {
-                arm "v4_bridge.concept_decl_facts_live" { "concept_decl_facts_live" } =>
-                    crate::coproduct_reflection::eval_concept_decl_facts_live($ctx, &$args),
-            }
-            family STD_FN_INDEX_BRIDGE_FNS "v2.std.fn_index"
-                lookup_eval_call_bridge_std_fn_index eval_call_bridge__v2_std_fn_index_arm {
-                arm "v4_bridge.fn_arrow_decl_facts_live" { "fn_arrow_decl_facts_live" } =>
-                    crate::coproduct_reflection::eval_fn_arrow_decl_facts_live($ctx, &$args),
-            }
             // std.host_text chars (operator ruling H4): a HostRealizedSeam reached by DECLARATION, the
             // module literal below, never by the bare spelling -- `is_v4_bridge_family` admits the arm
             // only when the selected declaration's source owner IS std.host_text. Unicode scalar
@@ -12990,11 +13049,6 @@ macro_rules! v1_bridge_family_arms {
                 lookup_eval_call_bridge_std_machine_word eval_call_bridge__std_machine_word_arm {
                 arm "v4_bridge.machine_word_native_operate" { "machine_word_native_operate" } =>
                     eval_machine_word_native_operate(&$args),
-            }
-            family STD_DATA_INDEX_BRIDGE_FNS "v2.std.data_index"
-                lookup_eval_call_bridge_std_data_index eval_call_bridge__v2_std_data_index_arm {
-                arm "v4_bridge.data_init_decl_facts_live" { "data_init_decl_facts_live" } =>
-                    crate::coproduct_reflection::eval_data_init_decl_facts_live($ctx, &$args),
             }
         }
     };
@@ -13144,22 +13198,6 @@ const V2_STD_COLLECTION_MODULE: &str = "std.algebra";
 
 pub fn std_node_reflection_bridge_fn_names() -> &'static [&'static str] {
     STD_NODE_REFLECTION_BRIDGE_FNS
-}
-
-pub fn std_concept_index_bridge_fn_names() -> &'static [&'static str] {
-    STD_CONCEPT_INDEX_BRIDGE_FNS
-}
-
-pub fn std_fn_index_bridge_fn_names() -> &'static [&'static str] {
-    STD_FN_INDEX_BRIDGE_FNS
-}
-
-pub fn std_data_index_bridge_fn_names() -> &'static [&'static str] {
-    STD_DATA_INDEX_BRIDGE_FNS
-}
-
-pub fn std_qualified_name_bridge_fn_names() -> &'static [&'static str] {
-    STD_QUALIFIED_NAME_BRIDGE_FNS
 }
 
 fn is_v2_std_collection_map_grounded_fn(ctx: &InterpContext, fn_node: &Rc<Node>) -> bool {
@@ -13593,7 +13631,7 @@ mod recorded_primitive_disposition_tests {
 
 #[cfg(test)]
 mod imported_seam_builtin_record_tests {
-    use super::{run_in_context, ExecutionMode, InterpError, Value};
+    use super::{run_in_context, run_in_context_with_args, ExecutionMode, Value};
     use std::rc::Rc;
 
     // THE FIXTURE, AND WHY IT EXISTS. A `data` item whose initializer calls a head that is both a
@@ -13610,7 +13648,12 @@ mod imported_seam_builtin_record_tests {
     const IMPORTED_SEAM_FIXTURE: &str = "dag/test/fixture/imported_seam_builtin_data_item.dag";
     const IMPORTED_SEAM_MODULE: &str = "test.fixture.imported_seam_builtin_data_item";
 
-    fn tree_context(entry_rel: &str) -> super::InterpContext {
+    fn tree_graph_and_context(
+        entry_rel: &str,
+    ) -> (
+        Rc<crate::v1_compiler_infer_items::ResolvedGraph>,
+        super::InterpContext,
+    ) {
         let root = crate::cli_run::workspace_root();
         let roots = vec![
             root.join("dag").to_string_lossy().into_owned(),
@@ -13619,7 +13662,12 @@ mod imported_seam_builtin_record_tests {
         let entry = root.join(entry_rel).to_string_lossy().into_owned();
         let (graph, indices) = crate::cli_run::resolve_entry_graph(&roots, &entry)
             .expect("the imported-seam fixture resolves");
-        crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Wet)
+        let ctx = crate::cli_run::make_eval_context(&graph, indices, ExecutionMode::Wet);
+        (graph, ctx)
+    }
+
+    fn tree_context(entry_rel: &str) -> super::InterpContext {
+        tree_graph_and_context(entry_rel).1
     }
 
     /// The controls run on a 64 MB stack like the rest of the interpreter's tests, and they
@@ -13679,63 +13727,126 @@ mod imported_seam_builtin_record_tests {
         });
     }
 
-    // THE CONTROL, AT RUNTIME. The census pair in
-    // `dag/test/claim/imported_seam_builtin_record_witness.dag` shows why it has to live here: a
-    // bare `chars` with NO import compiles clean -- the builtin arm resolves the head, so the
-    // frontend's unbound refusal never fires for a builtin-armed head -- and what separates the two
-    // shapes is therefore the record's completeness, read at the call. No declaration in the record
-    // means nothing to realize and no host table entry: the located refusal, never a spelling, never
-    // a silent hang. If the frontend begins refusing this head earlier, this test goes red at the
-    // `diagnostics.is_empty()` assert and says so, rather than passing vacuously.
+    // THE CONTROL, AT RUNTIME: a bare seam head whose primitive the host realizes, asserted on BOTH
+    // halves of the ruling. `std.content_hash.sha256_hex_of_text` is `fn sha256_hex_of_text(text:
+    // String) -> String { sha256_hex_of_text(text: text) }` -- a host seam -- and this fixture calls
+    // it with NO import of that module, so the census hands the site no declaration: the record can
+    // only be `RuntimePrimitiveCall { primitive_name: "sha256_hex_of_text", projected_from: none }`.
+    // The ruling says such a call is realized FROM THAT RECORD, through the interpreter's host table,
+    // and never by a spelling; a primitive with neither a host realization nor a seam refuses, located
+    // -- and that refusal half is pinned where it belongs, by
+    // `recorded_primitive_disposition_tests::a_recorded_primitive_with_neither_realization_nor_declaration_refuses`.
+    //
+    // WHY THE TEXT ARRIVES AS A PARAMETER, AND WHY HEADS DIFFER. Measured on this head with the
+    // capture armed: a bare `chars` under `count` with a literal text is CONSTANT-FOLDED above the
+    // ladder -- the value comes back 2 with zero calls reaching `eval_call` (`visits=0`) -- so a record
+    // assertion at that site would be an assertion about a call that never ran. `sha256_hex_of_text`
+    // has no such fold: the same run reports one call reaching the ladder and its row. The value below
+    // is therefore also a fact about that call having RUN -- the digest of "ab" is not a value any
+    // spelling tier could produce, and the two spelling tiers this node deletes no longer exist.
+    //
+    // WHY THE LADDER IS ASKED RATHER THAN A TREE WALKED. `call_semantics` is an `Rc<ExprData>` written
+    // when the node is built, and the prepared closure holds several copies of one module's source;
+    // measured, a walk of the typed module and of the qualified slot finds this fixture's calls with
+    // `not_recorded` on each. So the control arms `arm_call_row_capture` and reads what `eval_call`
+    // itself read at the occurrence -- `census_call_tier` and `recorded_target_label`, the same two
+    // functions the file ledger consults. An assertion that the ladder answered from a bare recorded
+    // primitive is then a statement about the answerer, not about a copy someone guessed right.
     #[test]
-    fn the_same_head_with_no_declaration_in_scope_refuses_located_not_by_spelling() {
-        const SOURCE: &str = "module probe_bare_seam_head\nfn bare_chars_head() -> Int { count(chars(text: \"ab\")) }\n";
-        let holder = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
-        let sink = holder.clone();
+    fn a_bare_seam_head_with_no_declaration_in_scope_is_realized_from_its_recorded_primitive() {
+        const BARE_SEAM_FIXTURE: &str = "dag/test/fixture/bare_seam_sha256_head.dag";
+        const BARE_SEAM_MODULE: &str = "test.fixture.bare_seam_sha256_head";
+        const BARE_SEAM_FILE: &str = "bare_seam_sha256_head.dag";
+        // sha256("ab"), computed outside this repo (`python3 -c "import hashlib;
+        // print(hashlib.sha256(b'ab').hexdigest())") -- the point is that the number is not this
+        // file's opinion of what the primitive returns.
+        const SHA256_OF_AB: &str =
+            "fb8e20fc2e4c3f248c60c39bd652f3c1347298bb977b8b4d5903b85055620603";
+        let value_sink = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
+        let rows_sink = std::sync::Arc::new(std::sync::Mutex::new(None::<(Vec<_>, usize)>));
+        let value_holder = std::sync::Arc::clone(&value_sink);
+        let rows_holder = std::sync::Arc::clone(&rows_sink);
         in_big_stack(move || {
-            let sources: Vec<Rc<crate::v1_compiler_compile::SourceFile>> =
-                vec![Rc::new(crate::v1_compiler_compile::SourceFile {
-                    path: "probe_bare_seam_head.dag".to_string(),
-                    content: SOURCE.to_string(),
-                })];
-            let resolved = crate::v1_compiler_compile::compile_to_resolved(Rc::new(
-                sources.into_iter().collect(),
-            ));
-            assert!(
-                resolved.diagnostics.is_empty(),
-                "the bare seam head must still REACH the interpreter for this to be the runtime's                  control -- a frontend refusal here is a different cut, not a pass: {:?}",
-                resolved.diagnostics
-            );
-            let graph = resolved.graph.as_ref().expect("fixture resolves");
-            let ctx = crate::cli_run::make_eval_context(
-                graph,
-                resolved.source_indices.clone(),
-                ExecutionMode::Wet,
-            );
-            match run_in_context(&ctx, "probe_bare_seam_head.bare_chars_head", false) {
-                Err(InterpError::TypeError { msg }) => {
-                    *sink.lock().expect("the control's refusal sink is single-owner") = Some(msg);
-                }
-                Err(other) => {
-                    panic!("expected the located refusal, got {other:?}");
-                }
-                Ok(value) => panic!(
-                    "a seam head with no declaration in the record was ANSWERED -- by what? {value:?}"
+            // ARMED BEFORE THE CONTEXT EXISTS: the row has to be written by the evaluation that
+            // answers the call, whenever that evaluation happens.
+            super::arm_call_row_capture();
+            let ctx = tree_context(BARE_SEAM_FIXTURE);
+            let value = match run_in_context_with_args(
+                &ctx,
+                &format!("{BARE_SEAM_MODULE}.bare_sha256_head"),
+                &[(Some("text".to_string()), Value::Str("ab".into()))],
+                false,
+            ) {
+                Ok(value) => value,
+                Err(other) => panic!(
+                    "a host-realized recorded primitive refused instead of answering: {other:?}"
                 ),
-            }
+            };
+            let rendered = match &value {
+                Value::Str(text) => text.to_string(),
+                other => panic!("expected the digest as a Str, got {other:?}"),
+            };
+            *value_holder.lock().expect("the value sink is single-owner") = Some(rendered);
+            *rows_holder.lock().expect("the row sink is single-owner") = Some((
+                super::captured_call_rows(),
+                super::captured_call_ladder_visits(),
+            ));
         });
-        let message = holder
+        let answered = value_sink
             .lock()
-            .expect("the control produced a refusal message")
+            .expect("the control produced a value")
             .clone()
-            .expect("the control produced a refusal message");
-        assert!(
-            message.contains("no host realization") && message.contains("chars"),
-            "the refusal must name the missing realization and the head, not be a generic error: {message}"
+            .expect("the control produced a value");
+        assert_eq!(
+            answered, SHA256_OF_AB,
+            "the bare head must be answered by the host realization of the primitive the record NAMES, which is the only thing left that can answer it"
         );
+        let (rows, visits) = rows_sink
+            .lock()
+            .expect("the control read the ladder's rows")
+            .clone()
+            .expect("the control read the ladder's rows");
+        assert!(
+            visits > 0,
+            "no call reached the ladder at all, so this control would be asserting a record nobody read: {rows:?}"
+        );
+        let at_the_fixture: Vec<_> = rows
+            .iter()
+            .filter(|row| row.site.contains(BARE_SEAM_FILE))
+            .collect();
+        let seam_rows: Vec<_> = at_the_fixture
+            .iter()
+            .filter(|row| row.head == "sha256_hex_of_text")
+            .collect();
+        assert_eq!(
+            seam_rows.len(),
+            1,
+            "the fixture holds exactly one call to the seam head, and the ladder reported it ({} calls reached the ladder; every row it wrote: {rows:?})",
+            visits
+        );
+        let row = seam_rows.into_iter().next().expect("one seam row");
+        assert_eq!(
+            row.recorded, "runtime_primitive(sha256_hex_of_text)",
+            "the record must name the primitive by its own spelling, with NO projected_from -- site-module plus leaf, or a declaration found downstream by spelling, are both the deficit this node deletes"
+        );
+        assert_eq!(
+            row.tier, "served_recorded_primitive",
+            "the call must be answered by the host realization of the RECORDED primitive; any other tier is a second answerer, and `native_intercept_by_spelling` here is the spelling this node retires"
+        );
+        assert_eq!(
+            row.same, "n/a",
+            "the record names no declaration for this call, so there is nothing for a tier's answer to match -- a `yes` here would mean the record grew a declaration the site never had in scope"
+        );
+        for spelling_row in at_the_fixture
+            .iter()
+            .filter(|row| row.tier == "native_intercept_by_spelling")
+        {
+            panic!(
+                "a call in the fixture was answered by the by-spelling intercept: {spelling_row:?}"
+            );
+        }
     }
 }
-
 fn eval_call(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResult<Value> {
     if !ctx.demand_share.borrow().root_open {
         return eval_call_unshared(node, env, ctx, None);
@@ -13774,6 +13885,12 @@ fn eval_call_unshared(
     ctx: &InterpContext,
     keyed_declaration: Option<&Rc<Node>>,
 ) -> InterpResult<Value> {
+    #[cfg(test)]
+    CAPTURED_CALL_ROWS.with(|cell| {
+        if let Some((_, _, visits)) = cell.borrow_mut().as_mut() {
+            *visits += 1;
+        }
+    });
     let func_name = {
         let key = Rc::as_ptr(node) as usize;
         let existing = ctx.call_func_name_cache.borrow().get(&key).cloned();
@@ -13814,6 +13931,17 @@ fn eval_call_unshared(
                 census_call_tier(ctx, env, &func_name, keyed_declaration, &recorded, true);
             record_call_tier(ctx, node, &func_name, tier, &answer, &same);
         }
+    }
+
+    // THE SAME CENSUS, FOR A CONTROL THAT ASKED FOR IT IN PROCESS. `census_call_tier` is the ladder's
+    // own reading of this occurrence, so an armed control asserts the tier and the record without
+    // reaching for a node copy this function never evaluated. The `false` here is the no-renderings
+    // form: the label and `same` are comparisons, and the renderings only the file ledger needs.
+    #[cfg(test)]
+    if capture_rows_armed() {
+        let (tier, _answer, same) =
+            census_call_tier(ctx, env, &func_name, keyed_declaration, &recorded, false);
+        capture_call_row(ctx, node, &func_name, tier, &same);
     }
 
     let arg_nodes = &node.children;
@@ -19409,40 +19537,6 @@ fn occurrence_category_value(
             OccurrenceCategory::MethodOccurrence => "MethodOccurrence",
         }),
         fields: Rc::new(vec![]),
-    }
-}
-
-/// Projects a host gate receipt into the `gunbc.ci.ci_gate` `GateReceipt` coproduct. Arms stay
-/// distinct to the substrate as `compile_diagnostic_census_value`'s do: `GateNotRun` must
-/// never arrive as a clean verdict — could-not-measure and passing are different facts with
-/// different owners, and a `Bool` at this seam made them one value.
-fn gate_receipt_value(receipt: crate::cli_run::GateReceipt, ctx: &InterpContext) -> Value {
-    let observed = |outcome: Value| Value::Variant {
-        type_name: ctx.sym("GateReceipt"),
-        variant_name: ctx.sym("GateObserved"),
-        fields: Rc::new(sorted_fields(vec![(ctx.sym("outcome"), outcome)])),
-    };
-    match receipt {
-        crate::cli_run::GateReceipt::Clean => observed(Value::Variant {
-            type_name: ctx.sym("GateOutcome"),
-            variant_name: ctx.sym("GateClean"),
-            fields: Rc::new(vec![]),
-        }),
-        crate::cli_run::GateReceipt::Failed { detail } => observed(Value::Variant {
-            type_name: ctx.sym("GateOutcome"),
-            variant_name: ctx.sym("GateFailed"),
-            fields: Rc::new(sorted_fields(vec![(ctx.sym("detail"), str_value(detail))])),
-        }),
-        crate::cli_run::GateReceipt::NotApplicable { reason } => Value::Variant {
-            type_name: ctx.sym("GateReceipt"),
-            variant_name: ctx.sym("GateNotApplicable"),
-            fields: Rc::new(sorted_fields(vec![(ctx.sym("reason"), str_value(reason))])),
-        },
-        crate::cli_run::GateReceipt::NotRun { cause } => Value::Variant {
-            type_name: ctx.sym("GateReceipt"),
-            variant_name: ctx.sym("GateNotRun"),
-            fields: Rc::new(sorted_fields(vec![(ctx.sym("cause"), str_value(cause))])),
-        },
     }
 }
 
@@ -26687,54 +26781,6 @@ macro_rules! v1_builtin_arms {
         $cb! {
             $name, $positional, $ctx;
 
-            arm "free_call.parse_stage0_cargo_manifest_bins" { "parse_stage0_cargo_manifest_bins" } => {
-                let manifest = expect_str(
-                    $positional.first().copied(),
-                    "parse_stage0_cargo_manifest_bins manifest",
-                )?;
-                let parsed = crate::cli_run::parse_stage0_cargo_manifest_bin_paths(&manifest);
-                let variant = match parsed {
-                    crate::cli_run::Stage0CargoManifestBinParse::Parsed {
-                        authored_relative_paths,
-                    } => Value::Variant {
-                        type_name: $ctx.sym("CargoManifestBinParse"),
-                        variant_name: $ctx.sym("CargoManifestBinsParsed"),
-                        fields: Rc::new(sorted_fields(vec![(
-                            $ctx.sym("authored_relative_paths"),
-                            list_value(
-                                authored_relative_paths
-                                    .into_iter()
-                                    .map(str_value)
-                                    .collect::<Vec<_>>(),
-                            ),
-                        )])),
-                    },
-                    crate::cli_run::Stage0CargoManifestBinParse::Refused { detail } => {
-                        Value::Variant {
-                            type_name: $ctx.sym("CargoManifestBinParse"),
-                            variant_name: $ctx.sym("CargoManifestBinsParseRefused"),
-                            fields: Rc::new(sorted_fields(vec![(
-                                $ctx.sym("detail"),
-                                str_value(detail),
-                            )])),
-                        }
-                    }
-                };
-                Ok(Some(variant))
-            },
-
-            arm "free_call.parse_roadmap_acceptance_event_history_jsonl" { "parse_roadmap_acceptance_event_history_jsonl" } => {
-                let text = expect_str(
-                    $positional.first().copied(),
-                    "parse_roadmap_acceptance_event_history_jsonl text",
-                )?;
-                crate::cli_run::roadmap_acceptance_history_carrier::parse_roadmap_acceptance_event_history_jsonl_builtin(
-                    &text,
-                    $ctx,
-                )
-                .map(Some)
-            },
-
             arm "free_call.to_string" { "to_string" } => {
                 let v = $positional.first().ok_or_else(|| InterpError::TypeError {
                     msg: "to_string requires 1 argument".to_string(),
@@ -27634,61 +27680,6 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(list_value(items)))
             },
 
-            arm "free_call.concept_decl_facts" { "concept_decl_facts" } => {
-                let pool_roots = expect_str_list($positional.first().copied(), "concept_decl_facts")?;
-                Ok(Some(crate::coproduct_reflection::eval_concept_decl_facts(
-                    $ctx,
-                    &pool_roots,
-                )?))
-            },
-
-            arm "free_call.data_decl_type_facts" { "data_decl_type_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "data_decl_type_facts")?;
-                Ok(Some(crate::coproduct_reflection::eval_data_decl_type_facts(
-                    $ctx,
-                    &pool_roots,
-                )?))
-            },
-
-            arm "free_call.extdeps_subject_ref_facts" { "extdeps_subject_ref_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "extdeps_subject_ref_facts")?;
-                Ok(Some(crate::coproduct_reflection::eval_extdeps_subject_ref_facts(
-                    $ctx,
-                    &pool_roots,
-                )?))
-            },
-
-            arm "free_call.export_signature_facts" { "export_signature_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "export_signature_facts")?;
-                Ok(Some(
-                    crate::coproduct_reflection::eval_export_signature_facts($ctx, &pool_roots)?,
-                ))
-            },
-
-            arm "free_call.decl_facts" { "decl_facts" } => {
-                let pool_roots = expect_str_list($positional.first().copied(), "decl_facts")?;
-                Ok(Some(crate::coproduct_reflection::eval_decl_facts(
-                    $ctx,
-                    &pool_roots,
-                )?))
-            },
-
-            arm "free_call.decl_facts_at" { "decl_facts_at" } => {
-                let pool_roots = expect_str_list($positional.first().copied(), "decl_facts_at")?;
-                let qualified_names =
-                    expect_str_list($positional.get(1).copied(), "decl_facts_at")?;
-                let type_names = expect_str_list($positional.get(2).copied(), "decl_facts_at")?;
-                Ok(Some(crate::coproduct_reflection::eval_decl_facts_at(
-                    $ctx,
-                    &pool_roots,
-                    &qualified_names,
-                    &type_names,
-                )?))
-            },
-
             arm "free_call.module_declaration_facts_at" { "module_declaration_facts_at" } => {
                 let pool_roots =
                     expect_str_list($positional.first().copied(), "module_declaration_facts_at")?;
@@ -27796,13 +27787,6 @@ macro_rules! v1_builtin_arms {
                 Ok(Some(list_value(items)))
             },
 
-            arm "free_call.seed_runner_bool_false_failure_detail" { "seed_runner_bool_false_failure_detail" } => {
-                let witness = expect_str($positional.first().copied(), $name)?;
-                Ok(Some(str_value(crate::cli_run::seed_runner_bool_false_failure_detail(
-                    $ctx, &witness,
-                ))))
-            },
-
             arm "free_call.parsed_import_statements" { "parsed_import_statements" } => {
                 let file = expect_str($positional.first().copied(), $name)?;
                 let source = expect_str($positional.get(1).copied(), $name)?;
@@ -27890,43 +27874,6 @@ macro_rules! v1_builtin_arms {
                     $ctx,
                 )))
             },
-
-            arm "free_call.compile_dag_operation_requires" { "compile_dag_operation_requires" } => {
-                let source = expect_str($positional.first().copied(), $name)?;
-                let service = expect_str($positional.get(1).copied(), $name)?;
-                let operation = expect_str($positional.get(2).copied(), $name)?;
-                match crate::cli_run::compile_dag_operation_requires(&source, &service, &operation) {
-                    Ok(members) => Ok(Some(list_value(
-                        members.into_iter().map(str_value).collect::<Vec<_>>(),
-                    ))),
-                    Err(msg) => Err(InterpError::TypeError { msg }),
-                }
-            },
-
-            arm "free_call.record_generated_artifact_drift_gate_failure_detail" { "record_generated_artifact_drift_gate_failure_detail" } => {
-                if let [Value::Str(detail)] = $positional.as_slice() {
-                    crate::cli_run::record_generated_artifact_drift_gate_failure_detail(detail.to_string());
-                }
-                Ok(Some(Value::Unit))
-            },
-
-            arm "free_call.record_generated_artifact_drift_gate_clean" { "record_generated_artifact_drift_gate_clean" } => {
-                crate::cli_run::record_generated_artifact_drift_gate_clean();
-                Ok(Some(Value::Unit))
-            },
-
-            arm "free_call.consume_generated_artifact_drift_gate_receipt" { "consume_generated_artifact_drift_gate_receipt" } => Ok(Some(gate_receipt_value(
-                crate::cli_run::consume_generated_artifact_drift_gate_receipt(),
-                $ctx,
-            ))),
-
-            arm "free_call.witness_deferral_freeze_population_census" { "witness_deferral_freeze_population_census" } => Ok(Some(str_value(
-                crate::cli_run::witness_deferral_freeze_population_census(),
-            ))),
-
-            arm "free_call.census_corpus_roots_follow_layer_authority" { "census_corpus_roots_follow_layer_authority" } => Ok(Some(Value::Bool(
-                crate::cli_run::census_corpus_roots_follow_layer_authority(),
-            ))),
 
         }
     }};
@@ -31140,6 +31087,62 @@ mod wall_deadline_kill_tests {
         assert!(!overran, "a fast green leg must not report overran");
         let output = output_opt.expect("non-overrun wait always captures");
         assert!(output.exit_status.success(), "the green leg must exit 0");
+    }
+
+    /// Output-preservation control for the fleet leg's completion half (side-chat review of the
+    /// fleet-leg-wall-clock-deadline acceptance, gunbc #17555, 2026-12-07). The control above
+    /// spawns with both streams on `Stdio::null`, so it can only ever establish completion, exit
+    /// success and the absence of an overrun — it never sees a byte the leg wrote. A leg that
+    /// converges inside its ceiling must still hand back the output it produced, so this control
+    /// spawns the way the production sink does (`dispatch_shell` pipes stdout and stderr) and
+    /// compares what the bounded drain retained, byte for byte, against what the command wrote.
+    /// A per-leg deadline that swallowed a converging leg's output fails HERE, where the control
+    /// above cannot notice.
+    #[test]
+    fn green_leg_under_per_leg_deadline_preserves_captured_output() {
+        let ctx = wet_ctx();
+        let expected = "fleet-leg-output-preserved";
+        let expected_bytes = format!("{expected}\n").into_bytes();
+        let mut cmd = Command::new("echo");
+        cmd.arg(expected)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        configure_shell_process_group_for_wall_kill(
+            &mut cmd,
+            &ctx,
+            Some(std::time::Duration::from_secs(30)),
+        );
+        let child = cmd.spawn().expect("spawn echo");
+        let (output_opt, overran) = wait_child_honoring_wall_deadline(
+            child,
+            &ctx,
+            "echo",
+            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
+            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            Some(std::time::Duration::from_secs(30)),
+        )
+        .expect("a green leg under a generous deadline must succeed");
+        assert!(
+            !overran,
+            "a fast green leg must not report overran, or its output is not a completion's output"
+        );
+        let output = output_opt.expect("non-overrun wait always captures");
+        assert!(output.exit_status.success(), "the green leg must exit 0");
+        assert!(
+            !output.stdout.truncated,
+            "the leg's stdout must be retained whole, not truncated: {:?}",
+            output.stdout
+        );
+        assert_eq!(
+            output.stdout.retained, expected_bytes,
+            "the completed leg's stdout must survive the per-leg deadline path unchanged"
+        );
+        assert_eq!(
+            output.stdout.total_bytes,
+            expected_bytes.len() as u64,
+            "the drain must account for every byte the leg wrote (the line and its newline)"
+        );
     }
 
     /// Review 96717: when the drain worker does not return within 5s after the group kill,

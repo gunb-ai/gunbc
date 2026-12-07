@@ -54,13 +54,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
         (
             Label {
                 package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "bare-reference-channel-outcome".to_string(),
-            },
-            TargetProducer::BareReferenceChannelOutcome,
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
                 target: "self-host-behavioral-equivalence".to_string(),
             },
             TargetProducer::SelfHostBehavioralEquivalence,
@@ -97,26 +90,6 @@ pub fn instrument_registry_rows() -> Vec<(Label, TargetProducer)> {
             TargetProducer::CliWireProgram {
                 entry: "dag/gunbc/instruments/known_red_derivation.dag",
                 function: "known_red_derivation_exit",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "roster-reach-inhabitance".to_string(),
-            },
-            TargetProducer::CliWireProgram {
-                entry: "dag/gunbc/instruments/roster_reach_inhabitance.dag",
-                function: "roster_reach_inhabitance_exit",
-            },
-        ),
-        (
-            Label {
-                package_segments: vec!["gunbc".to_string(), "instruments".to_string()],
-                target: "witness-deferral-freeze-population".to_string(),
-            },
-            TargetProducer::CliWireProgram {
-                entry: "dag/gunbc/instruments/witness_deferral_freeze_population.dag",
-                function: "witness_deferral_freeze_population_exit",
             },
         ),
         (
@@ -471,8 +444,4 @@ pub fn v2_native_cli_source_roots() -> Vec<String> {
 
 pub fn emitted_crate_workspace_source_roots() -> Vec<String> {
     vec!["dag".to_string(), "src/v2".to_string()]
-}
-
-pub fn bare_reference_channel_source_roots() -> Vec<String> {
-    vec!["fixtures/bare_reference_channel".to_string()]
 }

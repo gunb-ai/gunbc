@@ -1,6 +1,6 @@
 module test.claim.compute.restricted_compile_source_subject_witness
 
-import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.types { String, Bool, List, NonEmptyStr }
 import std.optional { Present, Absent }
 import std.algebra { string_contains }
 import std.content_hash { Sha256Digest, sha256_hex_digest, serialize_content_hash }
@@ -10,7 +10,7 @@ import std.materialization_provider {
   addressed_request, RequestAddressed, RequestAddressRefused,
 }
 import std.materialization_store_grant { MaterializationStoreRoot, DurableHostVolume, PersistentInstanceWorkspace, FrameJobWorkspace, WitnessScratchRoot }
-import gunbc.persistent_instance_roots { MacbookLocal, Srv2Deploy, RemoteBuildServing, RestrictedCompileServing }
+import gunbc.persistent_instance_roots { MacbookLocal, Srv2Deploy, RestrictedCompileServing }
 import gunbc.materialization_store_budgets { materialization_store_family_budgets_for, materialization_store_durable_family_budgets }
 import extdeps.realization.materialization_store_local { store_marker_catalog_field }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex }
@@ -69,7 +69,6 @@ test fn every_other_store_scope_keeps_the_catalog_its_marker_already_carries() -
     DurableHostVolume,
     PersistentInstanceWorkspace { scope: MacbookLocal },
     PersistentInstanceWorkspace { scope: Srv2Deploy },
-    PersistentInstanceWorkspace { scope: RemoteBuildServing },
     FrameJobWorkspace { frame: 7 },
     WitnessScratchRoot { root: "/tmp/gunbc_witness" },
   ]
@@ -128,7 +127,7 @@ fn plan_word_of(budgets_root: MaterializationStoreRoot, req: ArtifactRequest) ->
 // THE LADDER ANSWERS FROM THE STORE'S OWN CATALOG: memoize where the family is declared, refuse where it is not.
 test fn the_ladder_memoizes_source_subjects_only_where_the_catalog_declares_them() -> Bool {
   plan_word(budgets_root: PersistentInstanceWorkspace { scope: RestrictedCompileServing }) == "memoized"
-    && plan_word(budgets_root: PersistentInstanceWorkspace { scope: RemoteBuildServing }) == "refused"
+    && plan_word(budgets_root: PersistentInstanceWorkspace { scope: Srv2Deploy }) == "refused"
     && plan_word(budgets_root: DurableHostVolume) == "refused"
 }
 

@@ -1805,6 +1805,52 @@ fn eval_callee_body_refusal_reason(form: ArrowBodyForm) -> Symbol {
 // re-resolved: eval is a consumer of resolution's answer here, never a second naming
 // authority. A callee that is not a declaration reference (a lambda) yields Absent and
 // its formals stay on the lexical route.
+// A HOST-REALIZED-SEAM SELF-CALL, TOLD FROM AST SHAPE ALONE -- NO PROJECTION IMPORT, NO OP LIST.
+// A std.primitive_projection HostRealizedSeam body is one self-call and nothing else (std.host_text.chars,
+// std.bytes.bytes_octets/utf8_encode_bytes carry that body; their host bridge is emitted, keyed by the
+// declaration). A body whose whole content is a single call back to the SAME declaration it lives in is
+// therefore the seam marker; it is not a .dag computation to walk -- walking it recurses forever, and a
+// valueless answer at the bottom is the fabricated value both the evaluator and eval.dag's binding arm
+// forbid. This is a SELF relation (the declaration references itself), read off the paths resolution already
+// answered, so eval stays a consumer of resolution's answer (the comment above eval_transform_node), not a
+// second naming authority: it compares the callee's own declaring path to the body's call head's declaring
+// path. A genuine recursive .dag function is NOT caught: its top body node is a branch/match/fold, not a
+// bare call to itself. Detection deliberately does NOT import std.primitive_projection and keeps no list of
+// which spellings the host realizes -- the identity-keyed seam authority that would replace the spelling
+// rt_function_registry is gunbc.recurring_failure_mode
+// ::host_seam_realization_is_keyed_by_primitive_spelling's unbuilt ceiling (its own plan, not this change).
+fn eval_callee_body_is_host_seam_self_call(callee_reference: Node, body: Node) -> Bool {
+  match declaration_reference_path_optional(node: callee_reference) {
+    Absent => false
+    Present { value: callee_path } =>
+      if !eval_transform_has_callee_reference(node: body) {
+        false
+      } else {
+        match eval_transform_callee_edge(node: body) {
+          Accepted { value: head_edge, diagnostics: _ } =>
+            match declaration_reference_path_optional(node: head_edge.target) {
+              Present { value: head_path } =>
+                qualified_name_to_dotted_string(qn: head_path)
+                  == qualified_name_to_dotted_string(qn: callee_path)
+              Absent => false
+            }
+          Rejected { diagnostics: _ } => false
+        }
+      }
+  }
+}
+
+// THE ONE CONSTRUCTOR for the refusal: a typed, located reason naming the seam declaration, with no value.
+// eval must NOT recurse into the self-call and must NOT return a fabricated RuntimeValue here.
+fn eval_host_realized_seam_refusal(callee_reference: Node) -> Outcome<RuntimeValue> {
+  outcome_rejected(
+    d: eval_diagnostic(
+      reason: ^eval_rejected_host_realized_seam_self_call_unrealized,
+      node: callee_reference
+    )
+  )
+}
+
 fn eval_transform_node(
   node: Node,
   args: List<RuntimeValue>,
@@ -1841,7 +1887,9 @@ fn eval_transform_node(
                   match find_arrow_body_child(root: callee_target) {
                     Accepted { value: body, diagnostics: _ } =>
                       let body_form = classify_arrow_body_form(target: body)
-                      if eval_arrow_admits_callee_dispatch(arrow: callee_target)
+                      if eval_callee_body_is_host_seam_self_call(callee_reference: callee_edge.target, body: body) {
+                        eval_host_realized_seam_refusal(callee_reference: callee_edge.target)
+                      } else if eval_arrow_admits_callee_dispatch(arrow: callee_target)
                         && arrow_body_admits_eval_entry(form: body_form) {
                         bind_outcome(
                           o: eval_bind_arrow_params(
@@ -3059,6 +3107,59 @@ fn eval_fold_list_head_child_state(edge: Edge) -> EvalFoldState {
   }
 }
 
+// THE CHILD-EDGE ROUTE TO A REFERENCE CARRIER IS A LEAF OF THE VALUE WALK. A reference's carrier is the
+// node resolve mints beside the reference holding its dot-path as ONE identity (v2.compiler.resolve
+// resolved_reference_node mints v2.std.qualified_name declaration_reference_node, recording the whole path
+// on an OccurrenceSynthetic spine), and infer types that carrier by walking the spine to the declaration it
+// reaches -- a fn, data, coproduct or variant arm (v2.compiler.infer infer_declaration_reference_facts,
+// infer_variant_arm_value_reference_facts, infer_coproduct_path_of_variant_arm). The spine is data about
+// WHICH declaration, never data the value walk runs, and infer publishes no fact beside it by design. The
+// carrier's child edge leads exactly there, so when the ordinary recursive arm takes it, eval asks facts of
+// nodes that carry none and refuses v2.compiler.infer.infer_facts_lookup_miss_diagnostic anchored on the
+// spine's head atom (inferred_facts_witness_for_eval) -- a refusal on a path resolve had already bound.
+//
+// So: when a recognized declaration-reference carrier is reached through a child edge, and the earlier
+// callee/closure handling (eval_fold_is_callee_reference_edge, eval_fold_is_closure_argument_edge) and the
+// existing data-constant route (eval_constant_reference_body) do not apply, this arm checks the carrier's
+// own inferred facts without descending its identity spine. It records a runtime-binding refusal at the
+// carrier. The enclosing fold propagates that refusal when the edge supplies a runtime argument:
+// eval_fold_step appends the child's value under eval_edge_is_runtime_argument, so a position that DEMANDS
+// a value receives this refusal -- never an absent argument. A qualified variant arm is the case at hand:
+// its value needs a constructor tag the runtime model does not yet carry
+// (gunbc.integration_concern.qualified_variant_reference_has_no_tagged_runtime_value), so the refusal
+// stands until that gap is closed. Scope of "a reference is a leaf": this child-edge route only -- a
+// nonconstant reference entered as the ROOT of eval_runtime_node still reaches eval_fold_tree_walk
+// unintercepted, and each such route remains its own boundary. A reference that IS a `data` constant keeps
+// its own route (eval_constant_reference_body, eval_constant_member_value mint the constant's value), so
+// this arm admits only the references that route declines.
+fn eval_fold_is_reference_leaf_edge(edge: Edge, tree: InferredTree) -> Bool {
+  match declaration_reference_path_optional(node: edge.target) {
+    Absent => false
+    Present { value: _ } =>
+      match eval_constant_reference_body(tree: tree, node: edge.target) {
+        Present { value: _ } => false
+        Absent => true
+      }
+  }
+}
+
+fn eval_fold_reference_leaf_child_state(edge: Edge, tree: InferredTree) -> EvalFoldState {
+  EvalFoldState {
+    node: edge.target,
+    progress: Interpreted,
+    structural: eval_structural_node_for_eval(tree: tree, node: edge.target),
+    child_values: Accepted { value: empty_runtime_values(), diagnostics: None },
+    // The leaf awaits nothing; its value is the located miss for the runtime binding this reference names
+    // and the interpreter cannot represent -- the same name eval_runtime_binding_lookup mints when a
+    // demanded binding lookup misses. eval_fold_step propagates it whenever the edge supplies a runtime
+    // argument (eval_edge_is_runtime_argument), so a demanded position fails with this located diagnostic
+    // instead of running on an absent argument.
+    value: outcome_rejected(
+      d: eval_diagnostic(reason: ^eval_rejected_runtime_binding_lookup_miss, node: edge.target)
+    )
+  }
+}
+
 fn eval_fold_child_for_edge(
   acc: EvalFoldState,
   edge: Edge,
@@ -3087,6 +3188,8 @@ fn eval_fold_child_for_edge(
       tree: tree,
       environment: environment
     )
+  } else if eval_fold_is_reference_leaf_edge(edge: edge, tree: tree) {
+    eval_fold_reference_leaf_child_state(edge: edge, tree: tree)
   } else {
     eval_fold_tree(
       n: edge.target,

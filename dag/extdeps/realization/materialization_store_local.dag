@@ -60,7 +60,10 @@ import std.optional { Absent }
 import std.access { Permit, Deny }
 import std.effect_grant { Verb, Read, Write, NamespacePosition }
 import std.filesystem_path_grant { absolute_path_position }
-import std.materialization_ladder { Frame, CacheProvider, provider_row, persistent_retention, CoversIdentities, ArtifactTier, ContentKeyed }
+import std.materialization_ladder {
+  Frame, CacheProvider, provider_row, persistent_retention, CoversIdentities, ArtifactTier, ContentKeyed,
+  FrameDemand, LadderVerdict, RefusedNoProvider, materialization_ladder,
+}
 import std.artifact_store {
   ArtifactStore, ArtifactRow, StoreConstruction, StoreReady, StoreRefusedRetention,
   store_over_provider, store_refused, store_replacement_supported, store_put, StorePutOutcome, StorePutAdmitted, StorePutDidNotFit, StorePutAtCapacity, StorePutPolicyRefused,
@@ -109,7 +112,7 @@ import gunbc.process_hold_identity {
 }
 import std.durable_compare_and_set { CasGeneration, cas_generation_count }
 import std.materialization_provider {
-  ResultContentIdentity, ArtifactRequest, request_key, request_kind, evaluation_store_address,
+  ResultContentIdentity, ArtifactRequest, request_key, request_kind, request_judgment_contract, evaluation_store_address,
   Admitted, IdentityComponentsRefused, AddressedRequest, addressed_request, RequestAddressed, RequestAddressRefused
 }
 import std.materialization_store_grant {
@@ -625,6 +628,36 @@ fn local_store_family_provider(family: ArtifactKindId, budget: ByteSize, at_capa
 
 fn local_store_family_budget(budgets: List<LocalStoreFamilyBudget>, family: ArtifactKindId) -> LocalStoreFamilyBudget? {
   budgets |> filter(b => b.family == family) |> first
+}
+
+// A REQUEST'S LADDER VERDICT AGAINST THIS STORE, one authority for every consumer that memoizes through it
+// (gunbc.compute.work_provider_local compute requests; gunbc.resolved_program_materialization resolved
+// programs). The family's provider row is the store's own (local_store_family_provider over the budget
+// the root declares), so the ladder judges against exactly the bound that will hold the bytes; a family
+// the root declares no budget for has no provider and the ladder refuses. A consumer supplies only the
+// frame its requests arrive under; the demand's nature is the request family's own contract.
+fn local_store_family_providers(budgets: List<LocalStoreFamilyBudget>, family: ArtifactKindId) -> List<CacheProvider> {
+  match local_store_family_budget(budgets: budgets, family: family) {
+    Present { value: b } => [local_store_family_provider(family: family, budget: b.budget, at_capacity: b.at_capacity)]
+    Absent => []
+  }
+}
+
+fn local_store_request_demand(req: ArtifactRequest, requests_frame: Frame) -> FrameDemand {
+  FrameDemand {
+    identity: request_kind(req: req) as String,
+    site: [materialization_store_frame, requests_frame],
+    nature: request_judgment_contract(req: req).demand_nature,
+  }
+}
+
+fn local_store_ladder_verdict(budgets: List<LocalStoreFamilyBudget>, req: ArtifactRequest, requests_frame: Frame) -> LadderVerdict {
+  let family = request_kind(req: req)
+  let demand = local_store_request_demand(req: req, requests_frame: requests_frame)
+  match materialization_ladder(demands: [demand], providers: local_store_family_providers(budgets: budgets, family: family), cost_floor_exempt: []) |> first() {
+    Present { value: v } => v
+    Absent => RefusedNoProvider { identity: family as String, lca: [] }
+  }
 }
 
 // The object's size is its UTF-8 byte count, the same quantity std.materialization_object payload_part

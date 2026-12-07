@@ -1,10 +1,10 @@
 module gunbc.persistent_instance_roots
 
 import std.types { String }
-import gunbc.fleet.fleet_posix_accounts { fleet_posix_remote_build_home, fleet_posix_restricted_compile_home }
+import gunbc.fleet.fleet_posix_accounts { fleet_posix_restricted_compile_home }
 
 // THE INSTANCES WHOSE MATERIALIZATION STORE OUTLIVES A RUN, as a closed set. They are facts about
-// deployment instances (macbook_local, srv2_deploy, and each host's remote-build serving instance), so
+// deployment instances (macbook_local, srv2_deploy, and each host's restricted compile serving instance), so
 // they live in the gunbc layer;
 // std.materialization_store_grant's PersistentInstanceWorkspace arm carries one of these and grants
 // exactly its root, and gunbc.roadmap.roadmap_dashboard_instance reads the same root as that
@@ -12,7 +12,6 @@ import gunbc.fleet.fleet_posix_accounts { fleet_posix_remote_build_home, fleet_p
 type PersistentInstanceScope
   = MacbookLocal
   | Srv2Deploy
-  | RemoteBuildServing
   | RestrictedCompileServing
   | Srv1Lab
 
@@ -22,16 +21,9 @@ data materialization_store_persistent_srv2_scope: String = "/home/briansrls/.loc
 // scope, so lab workers can run their acceptance claims on srv1. Main keeps the lab row at `none`; this arm
 // is reverted when remote builds run claim tests (operator 2026-12-04: lab workers validate remotely).
 data materialization_store_persistent_srv1_lab_scope: String = "/opt/gunbc-lab/codex-provider-feedback-v0"
-// The remote-build account's own instance root (gunbc.compute.remote_build_serving_identity remote_build_serving_instance),
-// under that account's home and the same path on every serving host: one host's store is that host's, so
-// equal paths on two machines are two stores, as the srv1 and srv2 /home trees already are.
-fn materialization_store_persistent_remote_build_scope() -> String {
-  join([fleet_posix_remote_build_home(), "/.local/share/gunbc-remote-build"], "")
-}
-
 // The restricted compile account's own instance root, under ITS home: a restricted compile host's serving
 // checkout, binary and result store belong to that account and to nothing the remote-build account ever
-// held, so the store starts empty and no old store is read (gunbc.compute.restricted_compile_serve).
+// held, so the store started empty and no old store is read (gunbc.compute.restricted_compile_serve).
 fn materialization_store_persistent_restricted_compile_scope() -> String {
   join([fleet_posix_restricted_compile_home(), "/.local/share/gunbc-compile"], "")
 }
@@ -40,7 +32,6 @@ fn persistent_instance_scope_root(scope: PersistentInstanceScope) -> String {
   match scope {
     MacbookLocal => materialization_store_persistent_macbook_scope
     Srv2Deploy => materialization_store_persistent_srv2_scope
-    RemoteBuildServing => materialization_store_persistent_remote_build_scope()
     RestrictedCompileServing => materialization_store_persistent_restricted_compile_scope()
     Srv1Lab => materialization_store_persistent_srv1_lab_scope
   }

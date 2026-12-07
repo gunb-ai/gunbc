@@ -480,8 +480,10 @@ test fn butch_ruled_pool_is_live_once_the_roster_admits_him() -> Bool {
             Present { value: s } => s == seats
             Absent => false
           }
-        // EIGHT restricted seats at today's rows (CPU binds; memory alone would fit twelve), where the fleet
-        // footprint division of the same pool gives six.
+        // EIGHT restricted seats under the final limits at 8 jobs (5,305,860,096 bytes a build,
+        // gunbc.design_ruling restricted_compile_final_limits_at_eight_jobs_operator_approved_2026_12_06: CPU
+        // binds at eight, memory would fit thirteen), where the fleet footprint division of the same pool
+        // gives six.
         && seats == 8
         && ruled_pool_seat_count_from_footprint(host: operator_host_srv14, reservation: pool) == 6
         && byte_size_count(b: host_capacity_build_seat(host: operator_host_srv14)) * seats <= byte_size_count(b: pool)
@@ -540,17 +542,20 @@ test fn a_ruled_pool_of_many_footprint_sizes_admits_many_builds_not_two() -> Boo
     // here from the same authority rows and demanded equal -- a literal that ever creeps into
     // ruled_seats_driven_pool fails this claim. And the pools admit exactly their seats: srv3's
     // TWO-seat pool holds two requests and REFUSES A THIRD (the CI-cost card's count); ken's
-    // one-seat pool refuses a second.
+    // one-seat pool refuses a second. srv3 is on the restricted compile row, so its seat-driven pool
+    // is priced at the engine bound its ruling was priced at, not at its borrowed residency
+    // (gunbc.runner.runner_slot_desired ruled_seats_driven_pool; the restricted count over that pool is
+    // pinned in test.claim.compute.restricted_compile_witness).
     && byte_size_count(b: ruled_seats_driven_pool(host: operator_host_srv3, seats: 2))
       == 2 * byte_size_count(b: user_work_request_footprint_of(
            unit_memory_max: compute_build_memory_ceiling_default,
-           child_residency: serving_child_residency(host: operator_host_srv3),
+           child_residency: serving_child_engine_bound.bytes,
          )) + byte_size_count(b: user_work_serving_census_headroom)
     && user_work_slice_fits(
         slots: 2,
         footprint: user_work_request_footprint_of(
           unit_memory_max: compute_build_memory_ceiling_default,
-          child_residency: serving_child_residency(host: operator_host_srv3),
+          child_residency: serving_child_engine_bound.bytes,
         ),
         slice_max: ruled_seats_driven_pool(host: operator_host_srv3, seats: 2),
       )
@@ -558,7 +563,7 @@ test fn a_ruled_pool_of_many_footprint_sizes_admits_many_builds_not_two() -> Boo
         slots: 3,
         footprint: user_work_request_footprint_of(
           unit_memory_max: compute_build_memory_ceiling_default,
-          child_residency: serving_child_residency(host: operator_host_srv3),
+          child_residency: serving_child_engine_bound.bytes,
         ),
         slice_max: ruled_seats_driven_pool(host: operator_host_srv3, seats: 2),
       )

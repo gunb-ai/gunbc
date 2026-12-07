@@ -94,6 +94,7 @@ pub enum Quantity {
     Velocity,
     Acceleration,
     ResistancePerLength,
+    ThermalResistance,
     Dimensionless,
 }
 
@@ -2555,6 +2556,19 @@ pub fn microohm_per_metre_count(r: MicroohmPerMetre) -> Nat {
     measure_count(r)
 }
 
+pub type MillikelvinPerWatt = Rc<Measure<ThermalResistance, Milli, Nat>>;
+
+pub fn millikelvin_per_watt(count: Nat) -> MillikelvinPerWatt {
+    Rc::new(Measure {
+        count: count.clone(),
+        _phantom: std::marker::PhantomData,
+    })
+}
+
+pub fn millikelvin_per_watt_count(r: MillikelvinPerWatt) -> Nat {
+    measure_count(r)
+}
+
 pub type Kilogram = Rc<Measure<Mass, One, Nat>>;
 
 pub fn kilogram(count: Nat) -> Kilogram {
@@ -2666,6 +2680,8 @@ pub struct Velocity;
 pub struct Acceleration;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ResistancePerLength;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ThermalResistance;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Dimensionless;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

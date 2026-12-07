@@ -9,7 +9,7 @@ import gunbc.roadmap.roadmap_session_placement {
   session_operator_settle_one, session_settlement_wire,
   SessionSettlement, SessionSettlementReleaseAttempted, SessionSettlementKept, SessionSettlementDone, SessionSettlementRefused, SessionSettlementRetiredUncharged,
 }
-import gunbc.compute.host_capacity { ComputeReleased, ComputeNothingToRelease, ComputeReleaseRefused }
+import gunbc.compute.host_capacity { ComputeReleased, ComputeNothingToRelease, ComputeReleaseContended, ComputeReleaseRefused }
 import extdeps.filesystem.filesystem_io { Filesystem }
 
 // AN OPERATOR-DIRECTED RELEASE OF ONE srv1 SESSION-MEMORY LEASE, through the settle pass's own fence and
@@ -47,6 +47,7 @@ fn operator_release_succeeded(s: SessionSettlement) -> Bool {
       match freed {
         ComputeReleased { partition: _, reference: _, reason: _ } => true
         ComputeNothingToRelease { detail: _ } => true
+        ComputeReleaseContended { attempts: _, detail: _ } => false
         ComputeReleaseRefused { detail: _ } => false
       }
     SessionSettlementDone { unit: _, why: _ } => true

@@ -181,7 +181,7 @@ type ArtifactRequest
       direct_import_interfaces: List<InterfaceHash>,
       compiler: DeclaredInput
     }
-  | ResolveClosureRequest { closure_digest: Fnv1a64Structural, compiler: DeclaredInput }
+  | ResolveClosureRequest { closure_digest: Sha256Digest, scope: Sha256Digest, compiler: DeclaredInput }
   | NativeCompilerArtifactRequest { generation: PreMaterializationIdentity }
   | UniverseArtifactRequest { tested_tree_identity: ContentHash, route_binary: DeclaredInput }
   | NativeModuleVerdictBundleRequest(NativeModuleVerdictBundleSubject)
@@ -431,7 +431,7 @@ fn request_evaluation_bucket(identity: EvaluationIdentity, req: ArtifactRequest)
           compiler_identity: identity_component_index_fingerprint(component: c.component)
         )
       ),
-    resolve_closure: (cd, c) => evaluation_identity_index_bucket(evaluation: identity),
+    resolve_closure: (cd, sc, c) => evaluation_identity_index_bucket(evaluation: identity),
     native_compiler: g => evaluation_identity_index_bucket(evaluation: identity),
     universe: (tt, rb) => evaluation_identity_index_bucket(evaluation: identity),
     module_verdict_bundle: s => evaluation_identity_index_bucket(evaluation: identity),
@@ -523,7 +523,7 @@ fn request_git_object_rows(req: ArtifactRequest) -> List<EvaluationIdentityCompo
     parse_module: (sd, c) => [],
     parse_verdict: (sd, c) => [],
     typecheck_module: (sd, ii, c) => [],
-    resolve_closure: (cd, c) => [],
+    resolve_closure: (cd, sc, c) => [],
     native_compiler: g => [],
     universe: (tt, rb) => [],
     module_verdict_bundle: s => [],
@@ -873,12 +873,24 @@ fn typecheck_module_judgment_contract(
   }
 }
 
-fn resolve_closure_judgment_contract(closure_digest: Fnv1a64Structural, compiler: DeclaredInput) -> JudgmentContract {
+// THE RESOLVED PROGRAM OF ONE `gunbc run` (gunbc.design_ruling resolved_program_reuse_operator_ruled_2026_12_05).
+// Revised in place, not forked: the family's first consumer, a v1 disk tier, was deleted on 2026-10-03,
+// and its identity was not complete for the consumer the ruling names. Both digests are SHA-256 because a
+// collision here serves a wrong program. closure_digest is the CONTENT axis at the grain the resolve
+// consulted (the read set it recorded: every file read with its digest, every absent probe, every
+// directory listing, every followed link), not a guessed file list. scope is what argv makes of the run:
+// workspace root, source roots in order, entry, requested functions in order, and the persisted format
+// version -- a run resolves only what is reachable from the functions it names, so closure and compiler
+// alone do not identify its graph. compiler is the running image, as for every other family here.
+fn resolve_closure_judgment_contract(closure_digest: Sha256Digest, scope: Sha256Digest, compiler: DeclaredInput) -> JudgmentContract {
   JudgmentContract {
     demand_identity: DemandIdentity {
       kind: resolved_graph_artifact_kind,
-      subject: identity_structural_component(digest: closure_digest),
-      declared_inputs: [compiler]
+      subject: identity_digest_component(hash: as_content_hash_cryptographic(digest: closure_digest)),
+      declared_inputs: [
+        DeclaredInput { ref: "resolve_closure.scope", component: identity_digest_component(hash: as_content_hash_cryptographic(digest: scope)) },
+        compiler
+      ]
     },
     result: ResultContract {
       carries_semantic_value: true,
@@ -1217,7 +1229,7 @@ fn request_fold<T>(
   parse_module: fn(Fnv1a64Structural, DeclaredInput) -> T,
   parse_verdict: fn(Fnv1a64Structural, DeclaredInput) -> T,
   typecheck_module: fn(Fnv1a64Structural, List<InterfaceHash>, DeclaredInput) -> T,
-  resolve_closure: fn(Fnv1a64Structural, DeclaredInput) -> T,
+  resolve_closure: fn(Sha256Digest, Sha256Digest, DeclaredInput) -> T,
   native_compiler: fn(PreMaterializationIdentity) -> T,
   universe: fn(ContentHash, DeclaredInput) -> T,
   module_verdict_bundle: fn(NativeModuleVerdictBundleSubject) -> T,
@@ -1230,7 +1242,7 @@ fn request_fold<T>(
     ParseVerdictRequest { source_digest: sd, compiler: c } => parse_verdict(sd, c)
     TypecheckModuleRequest { source_digest: sd, direct_import_interfaces: ii, compiler: c } =>
       typecheck_module(sd, ii, c)
-    ResolveClosureRequest { closure_digest: cd, compiler: c } => resolve_closure(cd, c)
+    ResolveClosureRequest { closure_digest: cd, scope: sc, compiler: c } => resolve_closure(cd, sc, c)
     NativeCompilerArtifactRequest { generation: g } => native_compiler(g)
     UniverseArtifactRequest { tested_tree_identity: tt, route_binary: rb } => universe(tt, rb)
     NativeModuleVerdictBundleRequest(subject) => module_verdict_bundle(subject)
@@ -2045,10 +2057,6 @@ type Fnv1a64StructuralAdmission
   = Fnv1a64StructuralAdmitted { digest: Fnv1a64Structural }
   | CrossFamilyContentHashRefused { family: HashFamily }
 
-type ResolveClosureRequestKeyOutcome
-  = ResolveClosureRequestKeyReady { key: ContentHash }
-  | ResolveClosureRequestKeyRefused { lookup: ProviderLookup }
-
 type ResolvedGraphPartsSemanticDigestOutcome
   = ResolvedGraphPartsSemanticDigestReady { digest: ContentHash }
   | ResolvedGraphPartsSemanticDigestRefused { lookup: ProviderLookup }
@@ -2180,42 +2188,6 @@ fn wire_content_hash_to_hex(hash: ContentHash) -> String {
 
 fn wire_byte_size(count: Int) -> ByteSize {
   byte_size(count: count)
-}
-
-fn resolve_closure_request_key_outcome(
-  closure_digest: ContentHash,
-  compiler_digest: ContentHash
-) -> ResolveClosureRequestKeyOutcome {
-  match fnv1a64_structural_if_admitted(hash: closure_digest) {
-    Present { value: closure_admitted } =>
-      match fnv1a64_structural_if_admitted(hash: compiler_digest) {
-        Present { value: compiler_admitted } =>
-          ResolveClosureRequestKeyReady {
-            key: request_key(
-              req: ResolveClosureRequest {
-                closure_digest: closure_admitted,
-                compiler: compiler_identity_input(
-                  digest: compiler_admitted
-                )
-              }
-            )
-          }
-        Absent =>
-          ResolveClosureRequestKeyRefused {
-            lookup: provider_refused_cross_family_from_admission(
-              key: closure_digest,
-              hash: compiler_digest
-            )
-          }
-      }
-    Absent =>
-      ResolveClosureRequestKeyRefused {
-        lookup: provider_refused_cross_family_from_admission(
-          key: closure_digest,
-          hash: closure_digest
-        )
-      }
-  }
 }
 
 fn resolved_graph_parts_semantic_digest_outcome(

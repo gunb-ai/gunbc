@@ -30,7 +30,7 @@ module test.claim.fleet.fleet_converge_roster_closed_sum_witness
 // hand-written number, which is the shape the concern rules out -- a bare count is satisfied by a
 // roster that drops one mode and invents another, and invites the next author to bump it. What it
 // actually does is read the arm keys out of the declaration index
-// (v2.std.node_reflection.coproduct_arm_keys) and compare them to what the roster actually holds,
+// (v2.std.node_reflection.coproduct_arm_keys_at) and compare them to what the roster actually holds,
 // arm by arm; the defect tally those comparisons produce is itself the subject of rows, never a
 // constant the wall is tuned to. The nested arm's expected multiplicity is itself derived -- the arm keys of
 // Srv1RootMutationMode, read from the same index -- rather than a number written down; and because the language
@@ -68,13 +68,13 @@ module test.claim.fleet.fleet_converge_roster_closed_sum_witness
 // before that happens.
 
 import std.algebra { bag_eq }
-import std.decl_ref { decl_ref }
+import std.decl_ref { DeclarationRef, decl_ref }
 import gunbc.integration_concern { RetainedExecutionResult }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.types { Bool, Int, List, String }
 import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.node { Symbol, symbol_eq, symbol_lexeme }
-import v2.std.node_reflection { coproduct_arm_keys, coproduct_nullary_inhabitants }
+import v2.std.node_reflection { coproduct_arm_keys_at, coproduct_nullary_inhabitants }
 import gunbc.fleet.fleet_converge_workflow {
   FleetConvergeWorkflowMode,
   fleet_converge_mode_options,
@@ -89,7 +89,7 @@ import test.fixture.fleet_converge_roster_closed_sum.roster_fixture {
 }
 
 // READS THE LIVE TREE: every row below consults the live declaration index through
-// coproduct_arm_keys. std.live_tree carries the fact that a SubstrateInputsOnly row over a live read
+// coproduct_arm_keys_at. std.live_tree carries the fact that a SubstrateInputsOnly row over a live read
 // is re-checked by nothing, so an understated row here would be a lie no consumer catches.
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -98,18 +98,15 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 data fleet_converge_mode_type_name: Symbol = ^FleetConvergeWorkflowMode
 data srv1_root_mutation_arm_name: Symbol = ^Srv1RootMutation
 data srv1_root_mutation_mode_type_name: Symbol = ^Srv1RootMutationMode
-data fixture_mode_type_name: Symbol = ^FleetRosterWallFixtureMode
 data fixture_nested_arm_name: Symbol = ^FixtureNested
-data fixture_nested_mode_type_name: Symbol = ^FleetRosterWallFixtureNestedMode
 
-// THE ROOTS THE ARM-KEY REFLECTION CONSULTS. coproduct_arm_keys resolves a spelling over a named pool
-// and REFUSES a forked spelling rather than answering from one of two (gunbc#11291), so the roots are
-// part of the claim: naming the directory that carries the declaration is what makes a Rejected read
-// a refusal to be red about rather than an empty arm set that would let every row below pass by
-// vacuity. Both sums of each pair live in the one directory, and the fixture keeps to its own home,
-// so no row pays for a whole-tree keyed read.
-data fleet_converge_mode_pool_roots: List<String> = ["dag/gunbc/fleet"]
-data fixture_pool_roots: List<String> = ["dag/test/fixture/fleet_converge_roster_closed_sum"]
+// THE DECLARATIONS THE ARM-KEY REFLECTION READS, each cited by its module: coproduct_arm_keys_at reads
+// the one file the module's name derives, so a Rejected read is a refusal to be red about rather than
+// an empty arm set that would let every row below pass by vacuity.
+data fleet_converge_mode_type_ref: DeclarationRef = decl_ref(module_path: "gunbc.fleet.fleet_converge_workflow", decl_name: "FleetConvergeWorkflowMode")
+data srv1_root_mutation_mode_type_ref: DeclarationRef = decl_ref(module_path: "gunbc.fleet.srv1_root_mutation_mode", decl_name: "Srv1RootMutationMode")
+data fixture_mode_type_ref: DeclarationRef = decl_ref(module_path: "test.fixture.fleet_converge_roster_closed_sum.roster_fixture", decl_name: "FleetRosterWallFixtureMode")
+data fixture_nested_mode_type_ref: DeclarationRef = decl_ref(module_path: "test.fixture.fleet_converge_roster_closed_sum.roster_fixture", decl_name: "FleetRosterWallFixtureNestedMode")
 
 // Discrimination is the LANGUAGE's (gunbc.design_argument::sum_types_are_discriminated): the arm a
 // roster entry belongs to is read off the value, so the wall cannot be satisfied by a roster whose
@@ -126,8 +123,8 @@ fn srv1_nested_mode_discriminant(mode: Srv1RootMutationMode) -> Symbol {
 // Every row that compares against these keys also pins the keys are many, so a Rejected read lands as
 // "the roster is missing 0 arms it must hold" plus a non-vacuity row going red, and the non-vacuity
 // rows are what make the empty set loud rather than comfortable.
-fn reflected_arm_keys_or_empty(pool_roots: List<String>, type_name: Symbol) -> List<Symbol> {
-  match coproduct_arm_keys(pool_roots: pool_roots, type_name: type_name) {
+fn reflected_arm_keys_or_empty(declared: DeclarationRef) -> List<Symbol> {
+  match coproduct_arm_keys_at(ref: declared) {
     Accepted { value: arms, diagnostics: _ } => arms
     Rejected { diagnostics: _ } => []
   }
@@ -150,13 +147,12 @@ fn reflected_arm_keys_or_empty(pool_roots: List<String>, type_name: Symbol) -> L
 // 4 would need editing every time a root mutation mode lands, and a wall that needs editing is the
 // hand-kept roster again, one level up.
 fn roster_defect_count(
-  pool_roots: List<String>,
-  type_name: Symbol,
+  declared: DeclarationRef,
   nested_arm: Symbol,
   nested_entries: Int,
   roster_arms: List<Symbol>
 ) -> Int {
-  let arms = reflected_arm_keys_or_empty(pool_roots: pool_roots, type_name: type_name)
+  let arms = reflected_arm_keys_or_empty(declared: declared)
   count(filter(arms, arm => {
     let expected = if symbol_eq(a: arm, b: nested_arm) { nested_entries } else { 1 }
     count(filter(roster_arms, held => symbol_eq(a: arm, b: held))) != expected
@@ -170,15 +166,13 @@ fn roster_defect_count(
 // time one lands, and a wall that needs editing is the hand-kept roster again, one level up.
 fn srv1_nested_entry_count() -> Int {
   count(reflected_arm_keys_or_empty(
-    pool_roots: fleet_converge_mode_pool_roots,
-    type_name: srv1_root_mutation_mode_type_name
+    declared: srv1_root_mutation_mode_type_ref
   ))
 }
 
 fn fixture_nested_entry_count() -> Int {
   count(reflected_arm_keys_or_empty(
-    pool_roots: fixture_pool_roots,
-    type_name: fixture_nested_mode_type_name
+    declared: fixture_nested_mode_type_ref
   ))
 }
 
@@ -190,8 +184,7 @@ fn fixture_nested_entry_count() -> Int {
 // by a number written here.
 test fn witness_fleet_converge_roster_holds_every_closed_sum_arm_exactly_once() -> Bool {
   roster_defect_count(
-    pool_roots: fleet_converge_mode_pool_roots,
-    type_name: fleet_converge_mode_type_name,
+    declared: fleet_converge_mode_type_ref,
     nested_arm: srv1_root_mutation_arm_name,
     nested_entries: srv1_nested_entry_count(),
     roster_arms: map(fleet_converge_workflow_modes, m => fleet_mode_discriminant(mode: m))
@@ -204,8 +197,7 @@ test fn witness_fleet_converge_roster_holds_every_closed_sum_arm_exactly_once() 
 // the roster must be at least as many as they are.
 test fn witness_arm_key_reflection_is_non_vacuous_over_the_fleet_converge_mode_sum() -> Bool {
   let arms = reflected_arm_keys_or_empty(
-    pool_roots: fleet_converge_mode_pool_roots,
-    type_name: fleet_converge_mode_type_name
+    declared: fleet_converge_mode_type_ref
   )
   count(arms) > 0
     && count(arms) <= count(map(fleet_converge_workflow_modes, m => fleet_mode_discriminant(mode: m)))
@@ -234,8 +226,7 @@ test fn witness_arm_key_reflection_is_non_vacuous_over_the_fleet_converge_mode_s
 // string would make every comparison below answer the same question about every arm.
 test fn witness_symbol_comparison_used_by_this_wall_discriminates() -> Bool {
   let arms = reflected_arm_keys_or_empty(
-    pool_roots: fleet_converge_mode_pool_roots,
-    type_name: fleet_converge_mode_type_name
+    declared: fleet_converge_mode_type_ref
   )
   symbol_eq(a: ^FullHostPlan, b: ^FullHostPlan)
     && !symbol_eq(a: ^FullHostPlan, b: ^FleetApply)
@@ -344,8 +335,7 @@ test fn witness_the_run_receipt_carrier_records_this_wall_and_says_how_it_ran() 
 // fail to add up rather than pass quietly.
 test fn witness_nested_arm_entries_are_the_nested_sum_arms() -> Bool {
   let nested_arms = reflected_arm_keys_or_empty(
-    pool_roots: fleet_converge_mode_pool_roots,
-    type_name: srv1_root_mutation_mode_type_name
+    declared: srv1_root_mutation_mode_type_ref
   )
   let nested_labels = map(fleet_converge_workflow_modes, m => match m {
     Srv1RootMutation(inner) => srv1_nested_mode_discriminant(mode: inner)
@@ -417,8 +407,7 @@ test fn witness_value_level_enumeration_refuses_the_fleet_converge_mode_sum() ->
 // satisfied by a wall that answers "everything is broken" to any input.
 test fn witness_the_wall_refuses_a_planted_roster_missing_and_duplicating_arms() -> Bool {
   roster_defect_count(
-    pool_roots: fixture_pool_roots,
-    type_name: fixture_mode_type_name,
+    declared: fixture_mode_type_ref,
     nested_arm: fixture_nested_arm_name,
     nested_entries: fixture_nested_entry_count(),
     roster_arms: map(fixture_roster_missing_and_duplicated(), m => fixture_mode_discriminant(mode: m))
@@ -431,8 +420,7 @@ test fn witness_the_wall_refuses_a_planted_roster_missing_and_duplicating_arms()
 test fn witness_the_wall_passes_the_planted_honest_roster() -> Bool {
   fixture_nested_entry_count() == 2
     && roster_defect_count(
-      pool_roots: fixture_pool_roots,
-      type_name: fixture_mode_type_name,
+      declared: fixture_mode_type_ref,
       nested_arm: fixture_nested_arm_name,
       nested_entries: fixture_nested_entry_count(),
       roster_arms: map(fixture_roster_honest(), m => fixture_mode_discriminant(mode: m))

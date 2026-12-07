@@ -54,7 +54,7 @@ import v2.std.node { Node, node_same_occurrence, NodeOccurrenceIdentity, node_su
 import v2.std.provenance { node_occurrence_id_optional, occurrence_identity_id_optional }
 import v2.compiler.lexical_scope { bind_binder, bind_value }
 import v2.compiler.resolve {
-  BoundAmbient,
+  BoundAdmittedKernelName,
   BoundByExpectedType,
   BoundByGeneratedReference,
   BoundByLexicalBinder,
@@ -259,7 +259,10 @@ fn value_use_dispose_record(
     BoundToTypeParameter { canonical: _ } => value_use_as_input(acc: acc, key: key, binding: record.binding)
     BoundToDeclaration { identity: _ } => value_use_as_input(acc: acc, key: key, binding: record.binding)
 // Workaround for gunbc.recurring_failure_mode accepted_source_emits_uncompilable_target (x): bind one field of an all-wildcard multi-field pattern; delete when the emitter keeps the braces.
-    BoundAmbient { table: _table, identity: _ } => value_use_as_input(acc: acc, key: key, binding: record.binding)
+    BoundAdmittedKernelName { identity: _identity } => value_use_as_input(acc: acc, key: key, binding: record.binding)
+    v2.compiler.resolve.BoundByGrammarTokenClass { token_class: _ } => value_use_as_input(acc: acc, key: key, binding: record.binding)
+    v2.compiler.resolve.BoundByLanguageModelMint { identity: _ } => value_use_as_input(acc: acc, key: key, binding: record.binding)
+    v2.compiler.resolve.BoundCollectionRosterRung { identity: _ } => value_use_as_input(acc: acc, key: key, binding: record.binding)
     BoundByExpectedType { identity: _ } => value_use_as_input(acc: acc, key: key, binding: record.binding)
     BoundByGeneratedReference { identity: _ } => value_use_as_input(acc: acc, key: key, binding: record.binding)
   }

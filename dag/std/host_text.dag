@@ -1,10 +1,10 @@
 module std.host_text
 
-import std.types { Char, List }
-import std.algebra { Cons, Empty, FreeMonoid, fold_list, list_head, list_reverse, skip }
+import std.types { Char, List, char_eq }
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, is_prefix_of, list_head, list_reverse, skip, split_on }
 import std.nat { Nat, Zero, Succ }
 import std.optional { Absent, Optional, Present }
-import std.error_primitives { pure_dag_seam_unreachable_int, pure_dag_seam_unreachable_string }
+import std.error_primitives { absurd, pure_dag_seam_unreachable, pure_dag_seam_unreachable_int, pure_dag_seam_unreachable_string }
 
 // THE HOST-TEXT CARRIER AND THE OPERATIONS WHOSE SEMANTICS NEED IT (operator ruling H2, 2026-10-17,
 // v2-namespace-cutover). HostText is the opaque, native representation of text a host hands the
@@ -90,6 +90,26 @@ fn string_length(text: HostText) -> Nat {
   fold_list(xs: chars(text: text), empty: Zero, cons: fn(n, _) { Succ { prev: n } })
 }
 
+// WHETHER A HOST TEXT BEGINS WITH ANOTHER (native-seven seed-only class, ad hoc under quiet-bear-113,
+// 2026-12-06): `text` starts with `prefix`, the ambient operation's answer as src/v1/runtime_rust.dag
+// `v1_rt::starts_with` gives it. Host text only, exactly as string_length above: the lexemes at the call
+// sites are the kernel String this module is the home of (ruling H2), so the structural twin over
+// FreeMonoid<Char> is the wrong carrier -- it fails the emitted cargo build with E0308, measured on #17516
+// with string_substring.
+//
+// A HOST SEAM, LIKE string_length: the realization binds by THIS declaration's identity
+// (std.primitive_projection primitive_starts_with, a HostRealizedSeam row added with this declaration), and a
+// target without that realization refuses at realization rather than falling back to a name.
+// THE BODY IS DEAD UNTIL THE ROW IS ON MAIN, as string_length's was: heal round 1 builds its generator from
+// main's stage0 mirrors, which carry no primitive_starts_with row until this lands, so a self-call here would
+// emit as bare Rust recursion. The fold keeps the emitted body total meanwhile -- it is the scalar-sequence
+// prefix test, the declared answer computed over chars rather than the host's bytes; every call routes through
+// the row, so nothing executes it. Trigger: primitive_starts_with is on main; the follow-up replaces the body
+// with the self-call starts_with(text: text, prefix: prefix) and drops is_prefix_of from the std.algebra import.
+fn starts_with(text: HostText, prefix: HostText) -> Bool {
+  is_prefix_of(prefix: chars(text: prefix), xs: chars(text: text), eq: char_eq)
+}
+
 // THE WINDOW OF A HOST TEXT BETWEEN TWO SCALAR POSITIONS (tidy-ant-251 ruling msg_870db9ee, 2026-11-07, the
 // family of string_length and char_at above: host-text layer, positions typed Nat). The host text of the
 // Unicode scalars of `text` at CODE-POINT positions [start, end), never bytes, UTF-16 code units or grapheme
@@ -124,6 +144,53 @@ fn substring(text: HostText, start: Nat, end: Nat) -> HostText {
     if acc.left > 0 { SubstringWindow { left: acc.left - 1, kept: Cons { head: c, tail: acc.kept } } } else { acc }
   })
   text_of_chars(scalars: list_reverse(xs: window.kept))
+}
+
+// THE ONE HOST-TEXT SPLIT EVERY KERNEL SITE CALLS. Splits host text (the kernel String / HostText the seed
+// realizes on -- trim, containment, prefix/suffix, separator joins and reads already live in this module) on a
+// NONEMPTY delimiter into its fields, in source order. The crossing lives INSIDE it: source and delimiter cross
+// to the code-point sequence through the DECLARED unfolding chars (ruling
+// gunbc.design_ruling::text_crossings_go_through_the_unfold), the actual split delegates to the single
+// algorithmic authority #std.algebra::split_on (the generic FreeMonoid split -- the third member of the
+// #std.algebra::is_prefix_of / #std.algebra::is_suffix_of family, structural over FreeMonoid<T>, multi-char
+// faithful via is_prefix_of + skip-by-length; v2.std.text.string_split is a SIBLING Char instance that
+// delegates to the SAME split_on, not this adapter's authority), and each field crosses back through its
+// declared inverse text_of_chars. This module does NOT depend on v2.std.text. The signature stays in the
+// host-text carrier the sites already hold (bare String = the kernel host text this module is the home of), so
+// no caller crosses. Param names s/delimiter mirror the roster call form. A NONEMPTY delimiter is the contract:
+// split_on's FreeSemigroup delimiter has no empty inhabitant (its head field is the construction wall), and no
+// split site passes an empty delimiter (uri:98 prefix is a namespace prefix cast from uri_scheme_wire;
+// scalar:87/91 p.upper/p.lower are ASCII letters from AsciiLetterPair). An empty delimiter is a contract
+// violation and fails LOUDLY via the divergent seam below, never as a fabricated whole-source answer.
+// Deliberately not spelled `split`: a second declaration under the roster name would silently rebind every
+// site to a new implementation without the change being visible (the #17406 / list_head lesson). The
+// algorithm has one home -- #std.algebra::split_on -- this only adds the host-text-delimiter form the sites call.
+fn string_split_on(s: String, delimiter: String) -> FreeMonoid<String> {
+  match chars(text: delimiter) {
+    Cons { head: hd, tail: tl } =>
+      list_reverse(xs: fold_list(
+        xs: split_on(xs: chars(text: s), delimiter: FreeSemigroup { head: hd, tail: tl }, eq: char_eq),
+        empty: Empty,
+        cons: fn(acc, field) {
+          Cons { head: text_of_chars(scalars: field), tail: acc }
+        }
+      ))
+    Empty => string_split_on_empty_delimiter()
+  }
+}
+
+// PER-RESULT-TYPE LEAF OF THE ONE DIVERGENT SEAM (see #std.error_primitives::pure_dag_seam_unreachable_string).
+// Eliminates the SAME Never seam (std.error_primitives::pure_dag_seam_unreachable) into a NEW result type,
+// FreeMonoid<String>, so string_split_on's contract-excluded empty-delimiter arm fails loudly at a located site
+// rather than answering plausibly (fail_closed). It adds no primitive and fabricates no value: absurd over the
+// Never seam diverges before any value of the carrier exists. The emitter grants this item allow(unreachable_code)
+// because it is registered in std.primitive_projection::never_projection_declarations (rustc refuses an
+// uninhabited argument at a caller, so the elimination lives in this item and no caller allows).
+// GENERAL REPAIR / TRIGGER: these per-result-type leaves exist only because .dag has no bottom coercion; a
+// generic projection (or caller-side elimination) would subsume this row and the three scalar leaves, and is the
+// trigger to revisit this shape -- that generalization is NOT work for this PR.
+fn string_split_on_empty_delimiter() -> FreeMonoid<String> {
+  absurd(pure_dag_seam_unreachable())
 }
 
 // THE INDEXED READ OF A HOST TEXT, WITH ABSENCE TYPED (tidy-ant-251 ruling, 2026-11-01, the F5 row of the

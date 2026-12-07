@@ -26,7 +26,7 @@ fn primitive_identity_slug(name: String) -> PrimitiveIdentity {
 // would let the two disagree; the prefix is one row and this is its exact inverse.
 fn primitive_identity_runtime_name(identity: PrimitiveIdentity) -> String {
   let slug = identity.slug as String
-  substring(s: slug, start: string_length(s: primitive_identity_slug_prefix), end: string_length(s: slug))
+  substring(s: slug, start: std.integer.nat_to_int(std.host_text.string_length(text: primitive_identity_slug_prefix)), end: std.integer.nat_to_int(std.host_text.string_length(text: slug)))
 }
 
 // The projection is keyed on std.decl_ref DeclarationRef, which is the namespace layer's own
@@ -50,8 +50,8 @@ fn primitive_identity_runtime_name(identity: PrimitiveIdentity) -> String {
 // HostRealizedSeam and ModeledProjection agree at the resolver -- both mean the declaration and the
 // primitive are ONE authority, so a candidate collector must not report them as two. They are kept
 // apart because they are different facts with different futures, and averaging them into one flag
-// would erase the difference. A HostRealizedSeam body is a SELF-CALL (v2.std.decl_index decl_facts
-// is decl_facts(pool_roots: pool_roots)): it is correct by construction, because a body that could
+// would erase the difference. A HostRealizedSeam body is a SELF-CALL (std.bytes bytes_octets
+// calls bytes_octets): it is correct by construction, because a body that could
 // never survive being reached is exactly what a declared host seam should look like -- reaching it
 // recurses to the evaluation-budget refusal. A ModeledProjection body is REAL CODE that the builtin
 // arm intercepts ahead of user-fn dispatch (std.algebra length has a genuine fold_list body no
@@ -84,16 +84,8 @@ data primitive_map_get: PrimitiveIdentity = primitive_identity_slug(name: "map_g
 data primitive_lookup: PrimitiveIdentity = primitive_identity_slug(name: "lookup")
 data primitive_get: PrimitiveIdentity = primitive_identity_slug(name: "get")
 data primitive_empty_map: PrimitiveIdentity = primitive_identity_slug(name: "empty_map")
-data primitive_decl_facts: PrimitiveIdentity = primitive_identity_slug(name: "decl_facts")
-data primitive_decl_facts_at: PrimitiveIdentity = primitive_identity_slug(name: "decl_facts_at")
-data primitive_export_signature_facts: PrimitiveIdentity = primitive_identity_slug(name: "export_signature_facts")
-data primitive_data_decl_type_facts: PrimitiveIdentity = primitive_identity_slug(name: "data_decl_type_facts")
-data primitive_extdeps_subject_ref_facts: PrimitiveIdentity = primitive_identity_slug(name: "extdeps_subject_ref_facts")
-data primitive_concept_decl_facts: PrimitiveIdentity = primitive_identity_slug(name: "concept_decl_facts")
-data primitive_concept_decl_facts_live: PrimitiveIdentity = primitive_identity_slug(name: "concept_decl_facts_live")
 data primitive_symbol_lexeme: PrimitiveIdentity = primitive_identity_slug(name: "symbol_lexeme")
 data primitive_symbol_intern_lexeme: PrimitiveIdentity = primitive_identity_slug(name: "symbol_intern_lexeme")
-data primitive_data_init_decl_facts_live: PrimitiveIdentity = primitive_identity_slug(name: "data_init_decl_facts_live")
 data primitive_bytes_octets: PrimitiveIdentity = primitive_identity_slug(name: "bytes_octets")
 data primitive_utf8_encode_bytes: PrimitiveIdentity = primitive_identity_slug(name: "utf8_encode_bytes")
 data primitive_utf8_decode_bytes: PrimitiveIdentity = primitive_identity_slug(name: "utf8_decode_bytes")
@@ -126,7 +118,10 @@ data never_eliminator_declaration: DeclarationRef = decl_ref(module_path: "std.e
 data never_projection_declarations: List<DeclarationRef> = [
   decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_int"),
   decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_float"),
-  decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_string")
+  decl_ref(module_path: "std.error_primitives", decl_name: "pure_dag_seam_unreachable_string"),
+  // string_split_on's empty-delimiter arm: the same Never seam eliminated into FreeMonoid<String>. The emitter's
+  // rust_uninhabited_elim_allow_attr keys on this row to grant the std.host_text item its allow(unreachable_code).
+  decl_ref(module_path: "std.host_text", decl_name: "string_split_on_empty_delimiter")
 ]
 
 fn never_type_qualified_path() -> String {
@@ -138,6 +133,7 @@ data primitive_string_contains: PrimitiveIdentity = primitive_identity_slug(name
 data primitive_chars: PrimitiveIdentity = primitive_identity_slug(name: "chars")
 data primitive_text_of_chars: PrimitiveIdentity = primitive_identity_slug(name: "text_of_chars")
 data primitive_string_length: PrimitiveIdentity = primitive_identity_slug(name: "string_length")
+data primitive_starts_with: PrimitiveIdentity = primitive_identity_slug(name: "starts_with")
 data primitive_char_at: PrimitiveIdentity = primitive_identity_slug(name: "char_at")
 // std.host_text.char_at returns Optional<HostText>: a DIFFERENT contract from the ambient
 // builtin char_at (spelling char_at, primitive_char_at, whose bridge v1_rt::char_at answers the
@@ -172,16 +168,10 @@ data primitive_contiguous_loop_elementwise_kernel: PrimitiveIdentity = primitive
 data primitive_contiguous_loop_elementwise_float_kernel: PrimitiveIdentity = primitive_identity_slug(name: "contiguous_loop_elementwise_float_kernel")
 data primitive_toolchain_home_interference_probe: PrimitiveIdentity = primitive_identity_slug(name: "toolchain_home_interference_probe")
 data primitive_emit_host_native_cache_evict: PrimitiveIdentity = primitive_identity_slug(name: "emit_host_native_cache_evict")
-data primitive_record_generated_artifact_drift_gate_failure_detail: PrimitiveIdentity = primitive_identity_slug(name: "record_generated_artifact_drift_gate_failure_detail")
-data primitive_record_generated_artifact_drift_gate_clean: PrimitiveIdentity = primitive_identity_slug(name: "record_generated_artifact_drift_gate_clean")
-data primitive_consume_generated_artifact_drift_gate_receipt: PrimitiveIdentity = primitive_identity_slug(name: "consume_generated_artifact_drift_gate_receipt")
 data primitive_compile_dag_multi_module_fixture: PrimitiveIdentity = primitive_identity_slug(name: "compile_dag_multi_module_fixture")
 data primitive_claim_scope_dag_multi_module_fixture: PrimitiveIdentity = primitive_identity_slug(name: "claim_scope_dag_multi_module_fixture")
 data primitive_compile_dag_rust_emit_check: PrimitiveIdentity = primitive_identity_slug(name: "compile_dag_rust_emit_check")
-data primitive_compile_dag_operation_requires: PrimitiveIdentity = primitive_identity_slug(name: "compile_dag_operation_requires")
-data primitive_seed_runner_bool_false_failure_detail: PrimitiveIdentity = primitive_identity_slug(name: "seed_runner_bool_false_failure_detail")
 data primitive_shell_transport_operation_rows: PrimitiveIdentity = primitive_identity_slug(name: "shell_transport_operation_rows")
-data primitive_witness_deferral_freeze_population_census: PrimitiveIdentity = primitive_identity_slug(name: "witness_deferral_freeze_population_census")
 
 data symbol_lexeme_seam_disposition_note: String = "THE TWO SYMBOL BRIDGES WERE HOST SEAMS THAT NOTHING SAID WERE HOST SEAMS, and the cost of that silence is why they are rostered here rather than left alone. v2.std.compilers.lexing symbol_lexeme and symbol_intern_lexeme have self-call bodies -- the HostRealizedSeam shape exactly, correct by construction because reaching one recurses to the evaluation-budget refusal -- and the interpreter has carried real arms for both since they were written (gunbc.v1.v1_interpreter_primitive_surface v4_bridge.symbol_lexeme, v4_bridge.symbol_intern_lexeme). But with no roster row the RESOLVER saw an ordinary declaration, so Rust emission emitted the declaration, and `pub fn symbol_lexeme(sym: String) -> String { symbol_lexeme(sym) }` COMPILES. The emitted v2 compiler closure therefore carried two functions that type-check, pass every gate we own, and diverge from the interpreter by not terminating -- the gunbc.design_argument::fail_closed fabricated-plausible-output failure in its quietest form, since unlike the sibling seams (decl_facts and friends, which at least refuse loudly as unresolved v1_rt symbols) nothing anywhere reports this one.
 
@@ -205,20 +195,12 @@ fn primitive_projection_row(primitive: PrimitiveIdentity, module_path: String, d
 
 fn primitive_projection_roster() -> List<PrimitiveProjection> {
   [
-    primitive_projection_row(primitive: primitive_decl_facts, module_path: "v2.std.decl_index", decl_name: "decl_facts", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_decl_facts_at, module_path: "v2.std.decl_index", decl_name: "decl_facts_at", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_export_signature_facts, module_path: "v2.std.decl_index", decl_name: "export_signature_facts", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_data_decl_type_facts, module_path: "v2.std.decl_index", decl_name: "data_decl_type_facts", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_extdeps_subject_ref_facts, module_path: "v2.std.decl_index", decl_name: "extdeps_subject_ref_facts", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_concept_decl_facts, module_path: "v2.std.concept_index", decl_name: "concept_decl_facts", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_concept_decl_facts_live, module_path: "v2.std.concept_index", decl_name: "concept_decl_facts_live", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_empty_map, module_path: "std.algebra", decl_name: "empty_map_primitive_delegate", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_map_insert, module_path: "std.algebra", decl_name: "map_insert_primitive_delegate", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_lookup, module_path: "std.algebra", decl_name: "map_lookup_primitive_delegate", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_get, module_path: "std.algebra", decl_name: "list_at_primitive_delegate", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_symbol_lexeme, module_path: "v2.std.node", decl_name: "symbol_lexeme", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_symbol_intern_lexeme, module_path: "v2.std.node", decl_name: "symbol_intern_lexeme", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_data_init_decl_facts_live, module_path: "v2.std.data_index", decl_name: "data_init_decl_facts_live", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_bytes_octets, module_path: "std.bytes", decl_name: "bytes_octets", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_utf8_encode_bytes, module_path: "std.bytes", decl_name: "utf8_encode_bytes", fidelity: HostRealizedSeam),
     // A HOST SEAM THAT IS ALSO AN AUTHORED `fn` NEEDS ITS ROW, OR A BOUND CALL EVALUATES THE PLACEHOLDER.
@@ -279,18 +261,13 @@ fn primitive_projection_roster() -> List<PrimitiveProjection> {
     primitive_projection_row(primitive: primitive_contiguous_loop_elementwise_float_kernel, module_path: "extdeps.languages.simd.kernel", decl_name: "contiguous_loop_elementwise_float_kernel", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_toolchain_home_interference_probe, module_path: "v2.extdeps.toolchain_interference", decl_name: "toolchain_home_interference_probe", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_emit_host_native_cache_evict, module_path: "extdeps.realization.emit_on_demand_host", decl_name: "emit_host_native_cache_evict", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_record_generated_artifact_drift_gate_failure_detail, module_path: "gunbc.instruments.generated_artifact_gate", decl_name: "record_generated_artifact_drift_gate_failure_detail", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_record_generated_artifact_drift_gate_clean, module_path: "gunbc.instruments.generated_artifact_gate", decl_name: "record_generated_artifact_drift_gate_clean", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_consume_generated_artifact_drift_gate_receipt, module_path: "gunbc.instruments.generated_artifact_gate", decl_name: "consume_generated_artifact_drift_gate_receipt", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_compile_dag_multi_module_fixture, module_path: "gunbc.instruments.multi_module_compile_fixture", decl_name: "compile_dag_multi_module_fixture", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_claim_scope_dag_multi_module_fixture, module_path: "gunbc.instruments.multi_module_compile_fixture", decl_name: "claim_scope_dag_multi_module_fixture", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_compile_dag_rust_emit_check, module_path: "gunbc.compile_diagnostic_census", decl_name: "compile_dag_rust_emit_check", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_compile_dag_operation_requires, module_path: "gunbc.compile_diagnostic_census", decl_name: "compile_dag_operation_requires", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_seed_runner_bool_false_failure_detail, module_path: "gunbc.compile_diagnostic_census", decl_name: "seed_runner_bool_false_failure_detail", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_shell_transport_operation_rows, module_path: "gunbc.compile_diagnostic_census", decl_name: "shell_transport_operation_rows", fidelity: HostRealizedSeam),
-    primitive_projection_row(primitive: primitive_witness_deferral_freeze_population_census, module_path: "gunbc.instruments.witness_deferral_freeze_population", decl_name: "witness_deferral_freeze_population_census", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_length, module_path: "std.algebra", decl_name: "length", fidelity: ModeledProjection),
     primitive_projection_row(primitive: primitive_string_length, module_path: "std.host_text", decl_name: "string_length", fidelity: HostRealizedSeam),
+    primitive_projection_row(primitive: primitive_starts_with, module_path: "std.host_text", decl_name: "starts_with", fidelity: HostRealizedSeam),
     primitive_projection_row(primitive: primitive_map_insert, module_path: "std.algebra", decl_name: "map_insert", fidelity: ModeledProjection),
     primitive_projection_row(primitive: primitive_lookup, module_path: "std.algebra", decl_name: "map_lookup", fidelity: ModeledProjection),
     primitive_projection_row(primitive: primitive_get, module_path: "std.algebra", decl_name: "list_at_optional", fidelity: ModeledProjection),

@@ -112,25 +112,6 @@ fn git_bundle_head_of_line(line: String) -> GitBundleHead? {
   }
 }
 
-// git for-each-ref listing each commit ref under `prefix` as "<commit> <tree>", newest committer date
-// first. `%(tree)` is the commit's tree id, which a sender compares against the tree it is about to send:
-// an equal tree means the receiver already holds that exact source.
-fn git_for_each_ref_commit_tree_args(prefix: NonEmptyStr) -> List<String> {
-  ["for-each-ref", "--sort=-committerdate", "--format=%(objectname) %(tree)", prefix as String]
-}
-
-// git for-each-ref listing ref NAMES under `prefix`, newest committer date first: what a retention pass
-// reads to decide which refs fall past its bound.
-fn git_for_each_ref_names_args(prefix: NonEmptyStr) -> List<String> {
-  ["for-each-ref", "--sort=-committerdate", "--format=%(refname)", prefix as String]
-}
-
-// git update-ref -d <ref>: delete one ref, unconditionally. A retention pass deletes only names it just
-// listed.
-fn git_delete_ref_args(ref_name: NonEmptyStr) -> List<String> {
-  ["update-ref", "-d", ref_name as String]
-}
-
 // git update-ref <ref> <object>: point one ref at one object, whatever it named before. git refuses an
 // object this repository does not have.
 fn git_set_ref_args(ref_name: NonEmptyStr, object: NonEmptyStr) -> List<String> {
