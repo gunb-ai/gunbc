@@ -4,15 +4,19 @@ import std.types { String, NonEmptyStr, Bool, Int, List }
 import std.algebra { list_snoc_item, list_push }
 import std.decl_ref { DeclarationRef }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import gunbc.ci.ci_layer_roots { witness_layer_roots }
-import v2.std.decl_ref_resolution_host {
-  resolve_declaration_ref_live,
-  DeclarationRefAmbiguous,
-  DeclarationRefDeclarationAbsent,
-  DeclarationRefFieldAbsent,
-  DeclarationRefModuleAbsent,
-  DeclarationRefResolved,
-}
+// resolve_declaration_ref_live IS IMPORTED NO MORE (2026-12-07). The host resolver's live corpus read was
+// deleted with the interpreter back doors and landed on main at 3839fd3e9b7 (#17517, 2026-12-07T02:51:02Z),
+// which left this file importing a name the module no longer exports and every claim in the label
+// UNOBSERVED -- a claim module red on main that no required lane notices, since neither
+// heal-generated-artifacts nor v2-bootstrap runs this label. The retirement of what that import PROVED is
+// recorded at witness_the_recorded_constructors_are_pinned_by_declaration_reference, together with what is
+// lost; the gap itself is claimed by
+// dag/gunbc/guarantee_stall/decl_ref_host_resolver_awaits_native_claim_evaluation_stall.dag, which already
+// says the live arm is gone and that consumers resolve over facts they are handed. No seed-run claim can
+// ask the corpus whether a declaration exists: std.live_tree is a declared DISPOSITION marker, not a feed,
+// and the native model (v2.test.claim.decl_ref_resolution_native_witness) resolves over a one-module
+// fixture, not the real census. Restoring the lost coverage is that stall row's work, not this file's.
+import v2.compiler.inferred_tree { MatchFrontier }
 import gunbc.roadmap.native_route_reading {
   ArtifactSha256,
   EmittedClosureIdentity,
@@ -21,6 +25,12 @@ import gunbc.roadmap.native_route_reading {
   IdentityStanding,
   LocatedRefusal,
   MemberDiagnosticAuthority,
+  MemberGroundingEvidence,
+  MemberGroundingJudgment,
+  GroundingObservedDerived,
+  GroundingObservedNotDerived,
+  GroundingObservedNoValue,
+  member_grounding_evidence,
   MeasurementStage,
   NoReadings,
   RefusedBeforeInfer,
@@ -55,6 +65,7 @@ import gunbc.roadmap.native_route_reading {
   reading_is_recordable,
   reading_is_typed,
   reading_is_typed_with,
+  reading_is_typed_with_grounding,
   readings_for,
   standing_at_latest_any_head,
   standing_of_latest_main_line,
@@ -337,17 +348,6 @@ fn member_verdicts_all_equal(rows: List<IdentityStanding>, expected: NonEmptyStr
   }
 }
 
-// DOES A RECORDED CONSTRUCTOR REFERENCE STILL NAME A REAL DECLARATION? Asked of the live index, so renaming
-// or deleting a constructor reddens the witness instead of silently disarming the gate.
-fn declaration_ref_resolves(ref: DeclarationRef) -> Bool {
-  match resolve_declaration_ref_live(ref: ref, pool_roots: witness_layer_roots) {
-    DeclarationRefResolved { declaration_identity: _ } => true
-    DeclarationRefModuleAbsent { reference: _ } => false
-    DeclarationRefDeclarationAbsent { reference: _ } => false
-    DeclarationRefFieldAbsent { reference: _ } => false
-    DeclarationRefAmbiguous { reference: _, candidates: _ } => false
-  }
-}
 
 fn all_members_at(rows: List<IdentityStanding>, stage: MeasurementStage, verdict: NonEmptyStr) -> List<IdentityStanding> {
   match rows.first() {
@@ -668,7 +668,12 @@ data standing_of_record_anchor: NonEmptyStr = not_recorded
 // earliest_member_stage still yields "eval", and every first_refusal is Absent, so first_located_anchor still
 // yields not_recorded. The six members' stop moved onto a located diagnostic NODE, which is not a located
 // REFUSAL -- a node locus is not a file position, and claiming the anchor moved would misstate that.
-data standing_of_record_seq: Int = 25
+// ADVANCED 2026-12-07 AGAIN with reading 26 (tested d7b73aeee9c), for the same reason and by the same rule:
+// standing_seq_is_the_row_it_claims pins this to the seq standing_of_latest_main_line derives. It moves because
+// row 26 exists and is the latest main-line row -- NOT because the standing changed. Row 26 is refused before
+// typed, so !planning_standing_is_typed still holds, and the two constants above still read "eval" and
+// not_recorded: all eight members are StageEvaluated and every first_refusal is Absent.
+data standing_of_record_seq: Int = 26
 
 test fn witness_the_log_holds_executed_readings_and_is_recordable() -> Bool {
   all_recordable(rows: native_route_readings)
@@ -750,13 +755,38 @@ fn standing_seq_is_the_row_it_claims(node: NonEmptyStr, rows: List<NativeRouteRe
   }
 }
 
+// THE GATE IS UNIVERSAL, AND THE SUBJECT IS NONEMPTY. REWRITTEN 2026-12-07 ON PURPOSE. This claim used to
+// begin with `!reading_is_typed(r: real)` -- it required the LATEST RECORDED ROW to be untyped in order to
+// 'prove' universality, which had nothing to do with universality and would have failed on legitimate progress
+// (it is what would have reddened when row 26 was appended). The claim now drives the gate with supplied,
+// nonempty fixtures, so it measures the SHAPE of the rule and stays green when a reading genuinely becomes
+// typed. Whether the real row is typed is asserted where it belongs: by the planning-standing claim and by the
+// row-26 evidence pins.
 test fn witness_the_typed_gate_is_universal_not_existential() -> Bool {
   let real = latest_witness_row()
-  let all_typed = with_identities(r: real, rows: all_typed_identities(rows: real.identities))
-  let one_left_refusing = one_member_refusing_at(rows: real.identities, stage: StageResolved)
-  !reading_is_typed(r: real)
-    && reading_is_typed(r: all_typed)
-    && !reading_is_typed(r: with_identities(r: real, rows: one_left_refusing))
+  let members = all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
+  let row = with_identities(r: real, rows: members)
+  let auths = all_authorities(rows: members, at_seq: real.seq, ctor: eval_diagnostic_constructor)
+  // THE POPULATION IS EIGHT, NOT ZERO: a universal over an empty list is vacuous, which is why the count is
+  // asserted here rather than assumed.
+  count_identities(rows: members) == 8
+    // ALL EIGHT POSITIVELY GROUNDED: certified.
+    && reading_is_typed_with_grounding(
+         r: row,
+         authorities: auths,
+         groundings: all_groundings(rows: members, at_seq: real.seq),
+       )
+    // ONE UNDERIVED MEMBER AMONG EIGHT: refused. If this ever holds, every_member_typed has become existential
+    // and the handback condition the campaign depends on is gone.
+    && !reading_is_typed_with_grounding(
+         r: row,
+         authorities: auths,
+         groundings: groundings_with_head(
+                        rows: members,
+                        at_seq: real.seq,
+                        head_judgment: GroundingObservedNotDerived { site: MatchFrontier },
+                      ),
+       )
 }
 
 // THE DISCLOSURE IS NOT OPTIONAL. Each row's derived-field count is pinned below, in the order the log was
@@ -1220,15 +1250,28 @@ test fn witness_reading_23s_measured_shape_is_not_typed() -> Bool {
        )
 }
 
-// (C) THE CONTROL THAT MUST GO GREEN. The same eight members, the same refusal verdicts, and every diagnostic
-// credited to eval's OWN constructor: then they did get through inference and failed afterwards, so the row
-// reads typed. This is the pair that makes (B) a measurement of authorship rather than of mood -- one argument
-// differs, and the verdict moves.
+// (C) THE CONTROL THAT MUST GO GREEN -- AND THE ASSUMPTION IT USED TO smuggle. The same eight members, the same
+// refusal verdicts, every diagnostic credited to eval's OWN constructor: they got through inference and failed
+// afterwards, so the row reads typed. Until 2026-12-07 the comment here INFERRED 'got through inference' from
+// constructor ownership alone, which is exactly the step the gate no longer accepts -- eval credits a refusal
+// over an underived node just as readily. So the control now SUPPLIES the grounding evidence it always assumed
+// and says so: one argument differs from (B) in the authorship, and a second differs here in the grounding log.
 test fn witness_a_row_refusing_only_past_infer_reads_typed() -> Bool {
   let real = latest_witness_row()
   let members = all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
   let row = with_identities(r: real, rows: members)
-  reading_is_typed_with(r: row, authorities: all_authorities(rows: members, at_seq: real.seq, ctor: eval_diagnostic_constructor))
+  reading_is_typed_with_grounding(
+    r: row,
+    authorities: all_authorities(rows: members, at_seq: real.seq, ctor: eval_diagnostic_constructor),
+    groundings: all_groundings(rows: members, at_seq: real.seq),
+  )
+    // AND WITHOUT THE GROUNDING LOG THE SAME ROW IS NOT CERTIFIED -- the pair that makes this a measurement of
+    // the evidence rather than of mood.
+    && !reading_is_typed_with_grounding(
+         r: row,
+         authorities: all_authorities(rows: members, at_seq: real.seq, ctor: eval_diagnostic_constructor),
+         groundings: [],
+       )
 }
 
 // (D) FAIL-CLOSED ON AUTHORSHIP. Past infer with NO authorship recorded is not typed. Claiming a member got
@@ -1256,9 +1299,15 @@ test fn witness_typed_never_implies_admitted() -> Bool {
   let admitted = all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestPassed@NativeTestStageEval" as NonEmptyStr)
   let refused_row = with_identities(r: real, rows: refused)
   let admitted_row = with_identities(r: real, rows: admitted)
-  reading_is_typed_with(r: refused_row, authorities: all_authorities(rows: refused, at_seq: real.seq, ctor: eval_diagnostic_constructor))
+  reading_is_typed_with_grounding(
+    r: refused_row,
+    authorities: all_authorities(rows: refused, at_seq: real.seq, ctor: eval_diagnostic_constructor),
+    groundings: all_groundings(rows: refused, at_seq: real.seq),
+  )
     && member_verdicts_all_equal(rows: refused, expected: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
-    && reading_is_typed_with(r: admitted_row, authorities: [])
+    // A PASSING POPULATION NEEDS NEITHER LOG: the admission arm alone carries it, which is the half of this
+    // control that keeps 'typed' from being another spelling of 'refused'.
+    && reading_is_typed_with_grounding(r: admitted_row, authorities: [], groundings: [])
 }
 
 // (F) A HYPOTHETICAL MIXED ROW: six past infer, two refused IN infer, all credited to real constructors. The
@@ -1302,14 +1351,38 @@ test fn witness_only_the_lane_passing_verdict_reads_as_typed() -> Bool {
     && !reading_is_typed_with(r: unknown_stage, authorities: [])
 }
 
-// (I) THE AUTHORITIES ARE REFERENCES, NOT SPELLINGS -- SO THEY CAN BREAK. Both recorded constructors are
-// resolved against the live declaration index over the witness layer roots (dag plus src/v2, where both live).
-// Rename, move or delete either one and this reddens: that is the difference between typing the field and
-// quoting it. A string spelling of a declaration keeps matching after the declaration is gone, and a gate
-// that quietly stops checking anything is worse than one that fails.
-test fn witness_both_recorded_diagnostic_constructors_still_resolve() -> Bool {
-  declaration_ref_resolves(ref: eval_diagnostic_constructor)
-    && declaration_ref_resolves(ref: infer_facts_miss_constructor)
+// (I) THE AUTHORITIES ARE REFERENCES, NOT SPELLINGS -- SO THEY CAN BREAK, PART OF THE WAY.
+//
+// WHAT THIS CLAIM NOW CHECKS. Each recorded constructor is a whole-declaration reference whose MODULE and
+// DECLARATION NAME are compared component by component against the live reference the gate discriminates on
+// (constructor_is_infer_facts_miss, whose _ arm refuses anything that is not WholeDeclaration). So a reference
+// that quietly comes to point at a field, a type parameter, or a different module or name stops being the
+// thing the gate treats as an infer-facts miss, and this reddens.
+//
+// WHAT WAS LOST, SAID PLAINLY INSTEAD OF QUIETLY REPAIRED. Until #17517 this claim ALSO asked the live
+// declaration index whether each cited declaration exists, so renaming or deleting v2.compiler.eval::eval_diagnostic
+// or v2.compiler.infer::infer_facts_lookup_miss_diagnostic reddened it. That capability is gone from seed-run
+// claims (see the import note at the top of this file), and this claim does not pretend to keep it: it cannot
+// detect a rename or a deletion of the underlying declaration any more, only a change in how the reference is
+// shaped. Keeping the old name would have been the worse option -- a claim called 'still_resolve' that no
+// longer resolves anything is how a gate disarms itself in silence. The gap, the capability it needs, and the
+// consumer migration law are recorded by the stall row named above; that row's owner decides whether a native
+// census feed is built. Until it exists, a constructor that is deleted outright is caught downstream, when the
+// compiler fails to build, and NOT by this label.
+test fn witness_the_recorded_constructors_are_pinned_by_declaration_reference() -> Bool {
+  constructor_reference_is_whole(ref: eval_diagnostic_constructor)
+    && constructor_reference_is_whole(ref: infer_facts_miss_constructor)
+    && (eval_diagnostic_constructor.module_path as String) == "v2.compiler.eval"
+    && (eval_diagnostic_constructor.decl_name as String) == "eval_diagnostic"
+    && (infer_facts_miss_constructor.module_path as String) == "v2.compiler.infer"
+    && (infer_facts_miss_constructor.decl_name as String) == "infer_facts_lookup_miss_diagnostic"
+}
+
+fn constructor_reference_is_whole(ref: DeclarationRef) -> Bool {
+  match ref.field {
+    WholeDeclaration => true
+    _ => false
+  }
 }
 
 // (J) THE NEW ARM IS RANKED, ORDERED, AND DOES NOT CAP THE MIN-FOLD. eval sits strictly above infer; its
@@ -2142,6 +2215,21 @@ test fn witness_the_recorded_row_26_moved_all_eight_members_onto_their_match_bod
              && credited_to(rows: member_diagnostic_authorities, at_seq: 25,
                             declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
                             ref: infer_facts_miss_constructor)
+             // THE GROUNDING LOG IS SILENT FOR THIS ROW, AND THE SILENCE IS A MEASUREMENT, NOT AN OMISSION.
+             // All eight members refuse with the reason eval_rejected_grounding_not_derived, and eval mints
+             // that reason from ONE predicate (inferred_facts_grounding_derived, src/v2/compiler/infer.dag at
+             // this revision) which returns false for BOTH GroundingNotDerived { node, site } AND
+             // GroundingNoValue { node }. So the run's retained artifacts establish neither which variant
+             // occurred nor any site: grepping driver-rows.jsonl, native-run.err and native-run.out of this
+             // run directory for GroundingNotDerived, GroundingNoValue, MatchFrontier or 'site' returns ZERO
+             // occurrences, and the only grounding-shaped text is the reason spelling itself. The honest entry
+             // is therefore ABSENT -- NotRecorded -- and the gate withholds certification for that reason, not
+             // because anyone decided the nodes were ungrounded. Pinning the count at zero is what stops a
+             // later edit from quietly certifying this row by adding rows nobody measured.
+             && grounding_entries_at(rows: member_grounding_evidence, at_seq: 26) == 0
+             // AND THE WHOLE READING STILL DOES NOT READ TYPED, asserted directly rather than left to the
+             // standing claim two claims away.
+             && !reading_is_typed(r: r)
        }
 }
 
@@ -2179,6 +2267,276 @@ fn stop_moved_against_predecessor_26(
           && r.driver_rows_bytes > q.driver_rows_bytes
     }
   }
+}
+
+// ============================ GROUNDING EVIDENCE: THE FIXTURES AND THE CONTROL TABLE ============================
+// The rows below are FIXTURES, built by claim authors, and every claim that uses them calls
+// reading_is_typed_with_grounding so the substitution is visible at the call site. The real log is reachable
+// only through reading_is_typed and reading_is_typed_with, so no claim can hand the gate the evidence it is
+// supposed to be checked for. Their `evidence` field says 'fixture' for the same reason: an entry naming a
+// retained artifact it does not have would be a fabricated provenance.
+
+data grounding_fixture_evidence: NonEmptyStr = "fixture authored for a control; names no retained run artifact"
+
+fn grounding_for(i: IdentityStanding, at_seq: Int, judgment: MemberGroundingJudgment) -> MemberGroundingEvidence {
+  MemberGroundingEvidence {
+    reading_seq: at_seq,
+    member_module: i.member_module,
+    declaration: i.declaration,
+    judgment: judgment,
+    evidence: grounding_fixture_evidence,
+  }
+}
+
+fn all_groundings(rows: List<IdentityStanding>, at_seq: Int) -> List<MemberGroundingEvidence> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_snoc_item(
+      xs: all_groundings(rows: rows.skip(n: 1), at_seq: at_seq),
+      item: grounding_for(i: i, at_seq: at_seq, judgment: GroundingObservedDerived),
+    )
+  }
+}
+
+// EVERY member after the head is Derived and the head carries the given judgment: the one-blocker-among-eight
+// shape, which is what separates a universal rule from an existential one.
+fn groundings_with_head(
+  rows: List<IdentityStanding>,
+  at_seq: Int,
+  head_judgment: MemberGroundingJudgment,
+) -> List<MemberGroundingEvidence> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_snoc_item(
+      xs: all_groundings(rows: rows.skip(n: 1), at_seq: at_seq),
+      item: grounding_for(i: i, at_seq: at_seq, judgment: head_judgment),
+    )
+  }
+}
+
+// THE HEAD'S ENTRY REMOVED ALTOGETHER. Absence is NotRecorded, and NotRecorded withholds: this is the control
+// against the specific failure in which an evidence log that LOSES rows makes a row MORE certified.
+fn groundings_without_head(rows: List<IdentityStanding>, at_seq: Int) -> List<MemberGroundingEvidence> {
+  match rows.first() {
+    Absent => []
+    Present { value: _ } => all_groundings(rows: rows.skip(n: 1), at_seq: at_seq)
+  }
+}
+
+// A CONTRADICTION: the head has BOTH a Derived entry and an underived one. Under a first-wins lookup the
+// positive entry hides the underived one and the row certifies; the gate counts associations first, so the
+// pair is refused.
+fn groundings_with_contradiction(rows: List<IdentityStanding>, at_seq: Int) -> List<MemberGroundingEvidence> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_snoc_item(
+      xs: list_snoc_item(
+        xs: all_groundings(rows: rows.skip(n: 1), at_seq: at_seq),
+        item: grounding_for(i: i, at_seq: at_seq, judgment: GroundingObservedDerived),
+      ),
+      item: grounding_for(i: i, at_seq: at_seq, judgment: GroundingObservedNotDerived { site: MatchFrontier }),
+    )
+  }
+}
+
+// THE HEAD'S ENTRY KEYED ON ANOTHER MODULE, same declaration name. The association is checked in full, so a
+// well-formed positive entry for the wrong member cannot certify the head.
+fn groundings_with_foreign_head(rows: List<IdentityStanding>, at_seq: Int) -> List<MemberGroundingEvidence> {
+  match rows.first() {
+    Absent => []
+    Present { value: i } => list_snoc_item(
+      xs: all_groundings(rows: rows.skip(n: 1), at_seq: at_seq),
+      item: MemberGroundingEvidence {
+        reading_seq: at_seq,
+        member_module: "v2.test.claim.a_different_label_entirely" as NonEmptyStr,
+        declaration: i.declaration,
+        judgment: GroundingObservedDerived,
+        evidence: grounding_fixture_evidence,
+      },
+    )
+  }
+}
+
+fn grounding_entries_at(rows: List<MemberGroundingEvidence>, at_seq: Int) -> Int {
+  match rows.first() {
+    Absent => 0
+    Present { value: e } => match e.reading_seq == at_seq {
+      true => 1 + grounding_entries_at(rows: rows.skip(n: 1), at_seq: at_seq)
+      false => grounding_entries_at(rows: rows.skip(n: 1), at_seq: at_seq)
+    }
+  }
+}
+
+fn grounding_entries_at_or_below(rows: List<MemberGroundingEvidence>, bound: Int) -> Int {
+  match rows.first() {
+    Absent => 0
+    Present { value: e } => match e.reading_seq <= bound {
+      true => 1 + grounding_entries_at_or_below(rows: rows.skip(n: 1), bound: bound)
+      false => grounding_entries_at_or_below(rows: rows.skip(n: 1), bound: bound)
+    }
+  }
+}
+
+// THE REFUSING, PAST-INFER, POSITIVELY-GROUNDED POPULATION, factored so every control differs by ONE argument.
+fn refusing_eight_and_their_authorships() -> List<IdentityStanding> {
+  let real = latest_witness_row()
+  all_members_at(rows: real.identities, stage: StageEvaluated, verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr)
+}
+
+fn refusing_eight_row() -> NativeRouteReading {
+  let real = latest_witness_row()
+  with_identities(r: real, rows: refusing_eight_and_their_authorships())
+}
+
+fn refusing_eight_authorships() -> List<MemberDiagnosticAuthority> {
+  let real = latest_witness_row()
+  all_authorities(
+    rows: refusing_eight_and_their_authorships(),
+    at_seq: real.seq,
+    ctor: eval_diagnostic_constructor,
+  )
+}
+
+fn refusing_eight_seq() -> Int {
+  latest_witness_row().seq
+}
+
+// CONTROL 1. The positive refusing row: typed, and STILL not admitted. Typed must never become another spelling
+// of 'passed', which is why the refusal check is inside this control rather than left to its neighbour.
+test fn witness_a_refusing_row_with_positive_grounding_is_typed_but_never_admitted() -> Bool {
+  let members = refusing_eight_and_their_authorships()
+  reading_is_typed_with_grounding(
+    r: refusing_eight_row(),
+    authorities: refusing_eight_authorships(),
+    groundings: all_groundings(rows: members, at_seq: refusing_eight_seq()),
+  )
+    && count_identities(rows: members) == 8
+    && no_member_passed(rows: members)
+}
+
+// CONTROL 2. Seven derived and one underived: the WHOLE reading is untyped, not merely that member. A single
+// underived member among eight is the counterexample a universal rule exists to catch.
+test fn witness_one_underived_member_among_eight_holds_the_reading_back() -> Bool {
+  let members = refusing_eight_and_their_authorships()
+  !reading_is_typed_with_grounding(
+    r: refusing_eight_row(),
+    authorities: refusing_eight_authorships(),
+    groundings: groundings_with_head(
+                   rows: members,
+                   at_seq: refusing_eight_seq(),
+                   head_judgment: GroundingObservedNotDerived { site: MatchFrontier },
+                 ),
+  )
+}
+
+// CONTROL 3. Restore that SOLE blocker and the reading certifies -- which proves control 2 refused because of
+// that one entry and not because the gate always answers false. Distinct from control 2 on purpose: one tests
+// universality, this tests that universality has a positive case.
+test fn witness_restoring_the_sole_blocker_certifies_the_reading() -> Bool {
+  let members = refusing_eight_and_their_authorships()
+  reading_is_typed_with_grounding(
+    r: refusing_eight_row(),
+    authorities: refusing_eight_authorships(),
+    groundings: groundings_with_head(
+                   rows: members,
+                   at_seq: refusing_eight_seq(),
+                   head_judgment: GroundingObservedDerived,
+                 ),
+  )
+}
+
+// CONTROL 4. A MISSING ENTRY withholds. This is the counterexample the design had to kill: with the old
+// constructor-only rule, deleting a row 26's evidence entries made the reading MORE certified. Absence is
+// NotRecorded, and NotRecorded is not evidence of anything.
+test fn witness_a_missing_grounding_entry_withholds_certification() -> Bool {
+  let members = refusing_eight_and_their_authorships()
+  !reading_is_typed_with_grounding(
+    r: refusing_eight_row(),
+    authorities: refusing_eight_authorships(),
+    groundings: groundings_without_head(rows: members, at_seq: refusing_eight_seq()),
+  )
+    // AND THE EXTREME OF THE SAME CASE: no grounding log at all, the eight still credited to eval exactly as a
+    // constructor-only gate would have certified them. Still untyped.
+    && !reading_is_typed_with_grounding(
+         r: refusing_eight_row(),
+         authorities: refusing_eight_authorships(),
+         groundings: [],
+       )
+}
+
+// CONTROL 5. A DECIDED NO-VALUE IS NOT DERIVED, and is not folded into not-derived either. It is its own arm
+// because its content is a made judgment ('this node produces no value'), which is neither ignorance nor a
+// grounding -- and certifying it as Derived would put a value where nothing inhabits it.
+test fn witness_a_decided_no_value_is_not_derived_grounding() -> Bool {
+  let members = refusing_eight_and_their_authorships()
+  !reading_is_typed_with_grounding(
+    r: refusing_eight_row(),
+    authorities: refusing_eight_authorships(),
+    groundings: groundings_with_head(
+                   rows: members,
+                   at_seq: refusing_eight_seq(),
+                   head_judgment: GroundingObservedNoValue,
+                 ),
+  )
+}
+
+// CONTROL 6. A LOOKUP MISS IS NOT OVERIDDEN BY POSITIVE EVIDENCE. The two conditions are conjunctive: naming a
+// derived grounding for a member the infer-facts lookup stopped does not rehabilitate it. Keeps the
+// infer-facts test truthful and separate instead of letting the new arm absorb it.
+test fn witness_positive_grounding_does_not_override_an_infer_facts_miss() -> Bool {
+  let members = refusing_eight_and_their_authorships()
+  let real = latest_witness_row()
+  !reading_is_typed_with_grounding(
+    r: refusing_eight_row(),
+    authorities: reading23_authorities(rows: members, at_seq: real.seq, miss_members: 1),
+    groundings: all_groundings(rows: members, at_seq: real.seq),
+  )
+}
+
+// CONTROL 7. A CONTRADICTORY PAIR IS REFUSED, not resolved by whichever entry the list reaches first.
+test fn witness_a_contradictory_grounding_pair_is_not_resolved_by_first_wins() -> Bool {
+  let members = refusing_eight_and_their_authorships()
+  !reading_is_typed_with_grounding(
+    r: refusing_eight_row(),
+    authorities: refusing_eight_authorships(),
+    groundings: groundings_with_contradiction(rows: members, at_seq: refusing_eight_seq()),
+  )
+}
+
+// CONTROL 8. A FOREIGN-MODULE ENTRY DOES NOT CERTIFY -- an association failure that closes silently if the key
+// is the declaration alone.
+//
+// ONE CASE THIS CONTROL DOES NOT HAVE, AND WHY. It used to also feed an entry naming NO artifact, to prove the
+// gate refuses it. That entry cannot be written: `evidence` is a NonEmptyStr and an empty literal for it does
+// not compile ('type mismatch: expected Product(NonEmptyStr), got Primitive(String)'), which is the TYPE
+// refusing the state rather than a claim catching it -- a stronger position, and one worth recording rather
+// than papering over with a fixture that could not exist. What the type does NOT do is verify that the named
+// artifact exists: 'fixture: ...' and 'driver-rows.jsonl of run X' are both non-empty strings, and the gate
+// reads only the field's emptiness (string_non_empty in grounding_entry_names is defence in depth behind the
+// type, not the primary defence). Whether an entry's evidence names something that is really there is a
+// question about the HOST FILESYSTEM, which is the same read-authority capability that pins other labels
+// behind their own filesystem_read head. It is disclosed here rather than closed, and closing it belongs with
+// that capability, not with this gate.
+test fn witness_the_grounding_association_is_checked_in_full() -> Bool {
+  let members = refusing_eight_and_their_authorships()
+  !reading_is_typed_with_grounding(
+    r: refusing_eight_row(),
+    authorities: refusing_eight_authorships(),
+    groundings: groundings_with_foreign_head(rows: members, at_seq: refusing_eight_seq()),
+  )
+}
+
+// CONTROL 9. WHAT THIS PR DID NOT DO, STATED AS A CHECK AND NOT AS A PROOF. No grounding evidence was
+// back-filled onto any earlier reading: rows 1 through 25 keep the records they measured and gain none. This
+// claim establishes that the PR added no historical evidence. It does NOT establish current-row coverage, gate
+// correctness, or that the earlier rows are correctly untyped -- those are the controls above and the
+// planning-standing claim, and confusing the two is how a regression suite starts certifying its own silence.
+test fn witness_no_earlier_reading_gained_grounding_evidence() -> Bool {
+  let real = latest_witness_row()
+  grounding_entries_at_or_below(rows: member_grounding_evidence, bound: 25) == 0
+    // AND THE HISTORICAL AUTHORSHIP LOG STILL CARRIES WHAT IT CARRIED: the 25-row table's own size is pinned
+    // by the recordability claims, so an edit to history would not survive here either.
+    && real.seq == 26
 }
 
 // THE COMPARISON, DERIVED. Both rows come from the carrier by seq; a missing row on either side is FALSE, never

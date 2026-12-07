@@ -3,6 +3,12 @@ module gunbc.roadmap.native_route_reading
 import std.types { String, NonEmptyStr, Bool, Int, List, CommitSha, commit_sha_text_holds, string_non_empty }
 import std.algebra { list_snoc_item }
 import std.decl_ref { DeclarationRef, decl_ref, WholeDeclaration }
+// THE GROUNDING SITE VOCABULARY IS IMPORTED, NOT RE-DECLARED. The site that left a node on the grounding
+// frontier is owned by v2.compiler.inferred_tree::NotDerivedSite, one arm per producer of
+// GroundingNotDerived, so a new producer must add an arm THERE. A parallel vocabulary here would drift
+// the first time a site is added or renamed on the compiler side, and would let a roadmap record claim a
+// site the compiler cannot produce (gunbc.design_argument::single_authority).
+import v2.compiler.inferred_tree { NotDerivedSite }
 
 // A TYPED READING OF ONE LABEL ON THE NATIVE ROUTE, AT ONE HEAD.
 //
@@ -180,6 +186,23 @@ type IdentityStanding {
 // v2.std.decl_ref_resolution_host, and the witness claim
 // witness_both_recorded_diagnostic_constructors_still_resolve reds when a constructor moves -- which is the
 // whole point of typing the field rather than quoting it.
+//
+// TWO NAMES IN THAT PARAGRAPH ARE STALE; IT IS LEFT AS WRITTEN (appended 2026-12-07, jolly-eagle-502).
+// The typing argument stands -- both constructor fields are DeclarationRefs, and a claim reds when either
+// declaration moves. But the corpus-reading arm of v2.std.decl_ref_resolution_host is gone: no claim in
+// this file resolves a reference against the corpus any more. That loss is not new with this reading; it is
+// recorded in dag/gunbc/guarantee_stall/decl_ref_host_resolver_awaits_native_claim_evaluation_stall.dag,
+// whose row dated 2026-12-04 says "THE LIVE ARM IS GONE" and that consumers resolve over facts they are
+// handed. The check was retargeted rather than dropped: the claim formerly named
+// witness_both_recorded_diagnostic_constructors_still_resolve is now
+// witness_the_recorded_constructors_are_pinned_by_declaration_reference, and it pins each recorded
+// constructor by whole-declaration presence -- the module path and the declaration name together -- which
+// catches a rename, a move or a deletion out of the discovered corpus, but not a declaration that exists in
+// a module the corpus never reaches. Restoring the corpus-side half is that stall row's work. The arm has
+// been on both sides of that claim: 44337646f22 (2026-12-04, "Delete the host declaration-fact readers")
+// removed it, reading 25's schema commit 0f80781acef (#17522) put it back so the constructor check could
+// resolve, and 3839fd3e9b7 (#17517, landed 2026-12-07T02:51:02Z) removed it again while this file's import
+// still named it -- which is what left every claim in the witness UNOBSERVED on main until this reading.
 type MemberDiagnosticAuthority {
   reading_seq: Int
   declaration: NonEmptyStr
@@ -517,17 +540,36 @@ fn identities_all_named(rows: List<IdentityStanding>) -> Bool {
 // RECORD-LEVEL evidence obligation, carried by the claims that every member of a row is credited at that row's
 // own seq, not by this function. Do not read this function as checking coverage.
 fn reading_is_typed(r: NativeRouteReading) -> Bool {
-  reading_is_typed_with(r: r, authorities: member_diagnostic_authorities)
+  reading_is_typed_with_grounding(
+    r: r,
+    authorities: member_diagnostic_authorities,
+    groundings: member_grounding_evidence,
+  )
+}
+
+// THE FIXTURE-DRIVEN SIBLING THAT STILL READS THE REAL GROUNDING LOG. A witness may rewrite the members and the
+// authorships it is asking about, but it may NOT hand this name its own grounding evidence -- that would let a
+// claim supply the very thing it is supposed to be checked for. Claims that exercise the grounding arm call
+// reading_is_typed_with_grounding, where the fixture is visible in the argument list.
+fn reading_is_typed_with(r: NativeRouteReading, authorities: List<MemberDiagnosticAuthority>) -> Bool {
+  reading_is_typed_with_grounding(r: r, authorities: authorities, groundings: member_grounding_evidence)
 }
 
 // THE SAME GATE, WITH THE AUTHORSHIP TABLE GIVEN AS AN ARGUMENT. Real readings are adjudicated only against
 // the log (the wrapper above); this sibling exists so a claim can drive the gate with fixture authorships
 // without appending to the log -- a witness may rewrite the members it is asking about, but it must not be
 // able to write the record to make its own assertion pass.
-fn reading_is_typed_with(r: NativeRouteReading, authorities: List<MemberDiagnosticAuthority>) -> Bool {
+// THE FULL GATE, WITH BOTH EVIDENCE LOGS SUPPLIED. This is the honest spelling of 'exercise the gate on a
+// fixture': a claim that hands the gate its own grounding evidence is testing a fixture, not the record, and
+// says so at the call site.
+fn reading_is_typed_with_grounding(
+  r: NativeRouteReading,
+  authorities: List<MemberDiagnosticAuthority>,
+  groundings: List<MemberGroundingEvidence>,
+) -> Bool {
   match r.identities.first() {
     Absent => false
-    Present { value: _ } => every_member_typed(rows: r.identities, at_seq: r.seq, authorities: authorities)
+    Present { value: _ } => every_member_typed(rows: r.identities, at_seq: r.seq, authorities: authorities, groundings: groundings)
   }
 }
 
@@ -535,11 +577,12 @@ fn every_member_typed(
   rows: List<IdentityStanding>,
   at_seq: Int,
   authorities: List<MemberDiagnosticAuthority>,
+  groundings: List<MemberGroundingEvidence>,
 ) -> Bool {
   match rows.first() {
     Absent => true
-    Present { value: i } => match member_is_typed(i: i, at_seq: at_seq, authorities: authorities) {
-      true => every_member_typed(rows: rows.skip(n: 1), at_seq: at_seq, authorities: authorities)
+    Present { value: i } => match member_is_typed(i: i, at_seq: at_seq, authorities: authorities, groundings: groundings) {
+      true => every_member_typed(rows: rows.skip(n: 1), at_seq: at_seq, authorities: authorities, groundings: groundings)
       false => false
     }
   }
@@ -549,6 +592,7 @@ fn member_is_typed(
   i: IdentityStanding,
   at_seq: Int,
   authorities: List<MemberDiagnosticAuthority>,
+  groundings: List<MemberGroundingEvidence>,
 ) -> Bool {
   match verdict_is_pass(verbatim: i.verdict) {
     // ADMISSION FIRST. A member whose verdict is the lane's passing verdict refused nothing, so there is no
@@ -563,7 +607,18 @@ fn member_is_typed(
         false => false
         true => match any_authority_is_infer_facts_miss(rows: authorities, at_seq: at_seq, declaration: i.declaration) {
           true => false
-          false => true
+          // THE THIRD CONDITION IS NOT REDUNDANT WITH THE FIRST TWO, AND THAT IS THE POINT OF THE CHANGE. An
+          // eval-authored refusal over a node whose grounding was never derived satisfies the first two exactly
+          // as a genuine past-infer failure does, because eval mints its refusal from a predicate that is false
+          // for both underived variants. Constructor authorship answers WHO SPOKE; it does not answer WHETHER
+          // THE NODE WAS GROUNDED, and the old gate conflated them. Absence, NotRecorded, a duplicate
+          // association and a well-formed not-derived all withhold here.
+          false => grounding_evidence_is_positive(
+                     rows: groundings,
+                     at_seq: at_seq,
+                     member_module: i.member_module,
+                     declaration: i.declaration,
+                   )
         }
       }
     }
@@ -599,6 +654,92 @@ fn any_authority_is_infer_facts_miss(
       false => any_authority_is_infer_facts_miss(rows: rows.skip(n: 1), at_seq: at_seq, declaration: declaration)
     }
   }
+}
+
+// THE EVIDENCE LOOKUP: EXACTLY ONE ENTRY, AND IT MUST SAY 'DERIVED'. Three ways to fail, all closed: NOTHING
+// recorded (absence is NotRecorded, which withholds); MORE THAN ONE entry for one member, which means the
+// association cannot be trusted and is refused rather than resolved by whichever entry the list reaches first;
+// or one entry whose judgment is not Derived -- including a well-formed NotDerived carrying a real site, which
+// is the compiler telling the truth about the node rather than a member that cleared inference.
+fn grounding_evidence_is_positive(
+  rows: List<MemberGroundingEvidence>,
+  at_seq: Int,
+  member_module: NonEmptyStr,
+  declaration: NonEmptyStr,
+) -> Bool {
+  match grounding_entry_count(rows: rows, at_seq: at_seq, member_module: member_module, declaration: declaration) {
+    1 => grounding_first_entry_is_derived(
+           rows: rows,
+           at_seq: at_seq,
+           member_module: member_module,
+           declaration: declaration,
+         )
+    _ => false
+  }
+}
+
+fn grounding_entry_count(
+  rows: List<MemberGroundingEvidence>,
+  at_seq: Int,
+  member_module: NonEmptyStr,
+  declaration: NonEmptyStr,
+) -> Int {
+  match rows.first() {
+    Absent => 0
+    Present { value: e } => match grounding_entry_names(e: e, at_seq: at_seq, member_module: member_module, declaration: declaration) {
+      true => 1 + grounding_entry_count(
+                rows: rows.skip(n: 1),
+                at_seq: at_seq,
+                member_module: member_module,
+                declaration: declaration,
+              )
+      false => grounding_entry_count(
+                 rows: rows.skip(n: 1),
+                 at_seq: at_seq,
+                 member_module: member_module,
+                 declaration: declaration,
+               )
+    }
+  }
+}
+
+fn grounding_first_entry_is_derived(
+  rows: List<MemberGroundingEvidence>,
+  at_seq: Int,
+  member_module: NonEmptyStr,
+  declaration: NonEmptyStr,
+) -> Bool {
+  match rows.first() {
+    Absent => false
+    Present { value: e } => match grounding_entry_names(e: e, at_seq: at_seq, member_module: member_module, declaration: declaration) {
+      true => match e.judgment {
+        GroundingObservedDerived => true
+        GroundingObservedNotDerived { site: _ } => false
+        GroundingObservedNoValue => false
+      }
+      false => grounding_first_entry_is_derived(
+                 rows: rows.skip(n: 1),
+                 at_seq: at_seq,
+                 member_module: member_module,
+                 declaration: declaration,
+               )
+    }
+  }
+}
+
+// THE ASSOCIATION, CHECKED IN FULL. An entry keyed on another module's same-named declaration is not evidence
+// for this member, and an entry that names no retained artifact is not evidence at all -- it cannot be traced
+// back to the run that allegedly produced it.
+fn grounding_entry_names(
+  e: MemberGroundingEvidence,
+  at_seq: Int,
+  member_module: NonEmptyStr,
+  declaration: NonEmptyStr,
+) -> Bool {
+  e.reading_seq == at_seq
+    && e.member_module == member_module
+    && e.declaration == declaration
+    && string_non_empty(value: e.evidence)
 }
 
 fn authority_names(a: MemberDiagnosticAuthority, at_seq: Int, declaration: NonEmptyStr) -> Bool {
@@ -825,6 +966,50 @@ fn planning_standing_is_typed(node: NonEmptyStr, rows: List<NativeRouteReading>)
 // line; the run's driver-rows.jsonl for the per-member verdicts; n7-context-files.txt for the read set.
 // Where an artifact was lost (the earliest runs reused one run directory before each run got its own) the
 // field carries NOT_RECORDED and no value is invented to fill it.
+
+// WHICH GROUNDING JUDGMENT INFERENCE ACTUALLY MADE AT THE NODE A REFUSAL IS ABOUT, per member per reading.
+//
+// WHY THIS TABLE EXISTS. The typed gate's non-passing branch used to ask one question -- who CONSTRUCTED the
+// diagnostic -- and answered 'past infer' from eval's authorship alone. That is not evidence about grounding.
+// eval mints eval_rejected_grounding_not_derived from ONE predicate (inferred_facts_grounding_derived) that
+// returns false for BOTH GroundingNotDerived { node, site } AND GroundingNoValue { node }, so the reason a
+// member carries establishes neither which variant occurred nor any site; reading 'not on the exclusion list'
+// as 'grounding was derived' certified members no artifact ever showed to be grounded. Positive evidence
+// needs a place to live that is not a reason string.
+//
+// APPENDED, NOT ABSORBED, FOR THE SAME REASON AS THE AUTHORSHIP TABLE ABOVE. A .dag data literal must supply
+// every field of every entry, so giving MemberDiagnosticAuthority a grounding field would rewrite every
+// historical authority record -- records whose driver retained no such judgment, and which must not acquire
+// one now. Here ABSENCE of an entry for (reading_seq, member_module, declaration) means NotRecorded and
+// withholds certification, while presence means somebody inspected a retained artifact of that run and can
+// say what it showed. Absence and 'inspected, undecidable' are the same answer to the gate on purpose: neither
+// is a derivation, and the reading's own prose is where the difference is explained.
+//
+// THE JUDGMENTS MIRROR THE COMPILER'S OWN, AND no-value KEEPS ITS OWN CASE. Before this table there were two
+// answers and a decided no-value was indistinguishable from an unresolved frontier -- which is how a made-up
+// judgment reads as ignorance. No-value is a sibling case, never a site under not-derived, exactly as
+// src/v2/compiler/inferred_tree.dag makes GroundingNoValue a sibling arm of NodeGrounding rather than a site:
+// under the not-derived arm the default is the counted frontier, so folding it in would turn a decided answer
+// back into counted ignorance.
+type MemberGroundingJudgment
+  = GroundingObservedDerived
+  | GroundingObservedNotDerived { site: NotDerivedSite }
+  | GroundingObservedNoValue
+
+type MemberGroundingEvidence {
+  reading_seq: Int
+  // THE FULL MEMBER IDENTITY, module AND declaration. Keyed on the declaration alone, an entry could attach to
+  // a same-named declaration in another module and satisfy the evidence requirement for the wrong member.
+  member_module: NonEmptyStr
+  declaration: NonEmptyStr
+  judgment: MemberGroundingJudgment
+  // WHICH RETAINED ARTIFACT OF THAT RUN ESTABLISHES THE JUDGMENT, and how. 'Derived' must mean an OBSERVED,
+  // ASSOCIATED grounding judgment -- not the absence of a disqualifying reason string -- so an entry naming no
+  // artifact is not evidence, and grounding_entry_names refuses it.
+  evidence: NonEmptyStr
+}
+
+data member_grounding_evidence: List<MemberGroundingEvidence> = []
 
 data native_route_readings: List<NativeRouteReading> = [
   // CORRECTION NOTE 2026-12-06, written while recording reading 23. NO FIELD BELOW IS EDITED: the fields are
