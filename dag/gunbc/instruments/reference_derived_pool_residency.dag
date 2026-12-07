@@ -1836,3 +1836,178 @@ fn scoped_unbound_unreadable() -> std.process.ProcessExit {
     expect_refused: true
   )
 }
+
+// ========================================== THE RESOLUTION CONTEXT, MEASURED (R1/R2 BEFORE ROW)
+// WHY THIS LEG EXISTS. The manager's ruling on the shared carrier (stern-ant-257, msg_d448683a) is that
+// the ONE resolution context is retained for the fold and that the next residency target is precisely
+// what IT holds: validate_module_roots' `seen` (Map<QualifiedName, NormalizedTree>), the resolution
+// SymbolIndex, and the modifier channel -- "a resolver-context change, and it's theirs; measure it first".
+// The producer's own carriers (index, trees) were measured above; the context is a THIRD carrier, and at
+// this head (main, before the stacked fold swap) the producer does not build one, so nothing prints its
+// size. This leg builds the context the same way the stacked producer does -- v2.compiler.name_resolve
+// .resolution_context over the located population's NormalizedTree FreeMonoid, with the empty
+// SourceRootIndex, Empty active_roots and the default policy, which is exactly what
+// reference_derived_resolution_context passes -- and prints a per-field census of what it retains beside
+// the VmHWM step that added it.
+//
+// WHY THE LADDER AND NOT ONE NUMBER. observed_peak_resident_bytes is monotone, so the step between two
+// consecutive checkpoints in ONE process is an upper bound on what the step retained. The steps here are:
+// mint -> ingest -> located_with_trees (the parse/normalize term, the same term discovery_parse measured
+// WITHOUT the tree) -> context_built (the resolver's own retention). Attribution of the gap then comes
+// from the per-field counts, not from a hunch: `ctx_index_entries` is the prediction's candidate,
+// `ctx_roots`/`ctx_by_name` is the syntax candidate, and the located_with_trees step is the parse the
+// prediction says is NOT the gap.
+//
+// IT IS A MEASUREMENT PROBE, NOT A SECOND PRODUCTION ROUTE. Production's composition stays
+// module_declaration_facts_live -> source_refs_from_declared -> source_root_ingest_from_source_refs ->
+// located_roots_from_source_root_ingest. This leg reaches one level below the last step, into
+// v2.compiler.program_assembly::located_module_roots_from_source_root_ingest, because at this head the
+// LocatedModuleRoot projection there DROPS the NormalizedTree (it keeps root, record_declarations,
+// resource_declarations) and the context needs the tree. Reading the tree at its birthplace is the only
+// way to price the context before the stacked producer exists to ask.
+fn context_probe() -> std.process.ProcessExit {
+  let importers = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: manifest_importer_roots),
+    predicate: fn(fact) { in_manifest(path: fact.path) }
+  )
+  let _subject_line = mark(field: "subject", value: concat(manifest_subject_label, ":context_probe"))
+  let _importers_line = mark(field: "importers", value: to_string(value: std.algebra.length(xs: importers)))
+  match v2.lens.module_graph.declared_facts_closing_import_modules(importers: importers, pool_roots: governed_dag_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "declared_facts_closing_import_modules")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the discovery refused; the context row is not measurable")
+    }
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => {
+      let _discovered_line = mark(field: "discovered_modules", value: to_string(value: std.algebra.length(xs: facts)))
+      let _subject = print_reached_subject(facts: facts)
+      match v2.lens.module_graph.source_refs_from_declared(declared: facts, pool_roots: governed_dag_roots) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: "context_mint", diagnostics: d)
+        v2.std.diagnostic.Accepted { value: refs, diagnostics: _ } => {
+          let _refs_line = mark(field: "source_refs_observed", value: to_string(value: std.algebra.length(xs: refs)))
+          let _mint_peak = mark_peak(stage: "context_mint")
+          match v2.compiler.source_authority_read.source_root_ingest_from_source_refs(refs: refs) {
+            v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: "context_ingest", diagnostics: d)
+            v2.std.diagnostic.Accepted { value: ingest, diagnostics: _ } => {
+              let _ingest_peak = mark_peak(stage: "context_ingest")
+              match v2.compiler.program_assembly.located_module_roots_from_source_root_ingest(
+                ingest: ingest,
+                lm: v2.extdeps.languages.dag.dag_language_model()
+              ) {
+                v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: "context_locate", diagnostics: d)
+                v2.std.diagnostic.Accepted { value: located, diagnostics: _ } => {
+                  let _located_line = mark(
+                    field: "located_with_trees",
+                    value: to_string(value: std.algebra.length(xs: located))
+                  )
+                  let _located_nodes_line = mark(
+                    field: "located_with_trees_subtree_nodes",
+                    value: to_string(value: located_tree_nodes(located: located))
+                  )
+                  let _located_peak = mark_peak(stage: "located_with_trees")
+                  let trees = std.algebra.fold_list(
+                    xs: located,
+                    empty: Empty,
+                    cons: fn(acc, item) {
+                      std.algebra.list_snoc_item(xs: acc, item: item.tree)
+                    }
+                  )
+                  match v2.compiler.name_resolve.resolution_context(
+                    lm: v2.extdeps.languages.dag.dag_language_model(),
+                    roots: trees,
+                    index: v2.std.cross_tree.resolution.source_root_index_empty(),
+                    active_roots: Empty,
+                    policy: v2.std.resolution_policy.default_name_resolution_policy()
+                  ) {
+                    v2.std.diagnostic.Rejected { diagnostics: d } => {
+                      let _stage_line = mark(field: "refused_stage", value: "resolution_context")
+                      let _cause_line = mark(
+                        field: "refused_cause",
+                        value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)
+                      )
+                      std.process.exit_failure(reason: "rdpr: the resolution context refused; the row is not measurable")
+                    }
+                    v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+                      let _lines = mark_context(ctx: ctx)
+                      let _peak = mark_peak(stage: "context_built")
+                      let _verdict = mark(
+                        field: "context_row",
+                        value: "one ResolutionContext over the located population; fields counted, VmHWM stepped"
+                      )
+                      std.process.ExitSuccess
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+fn located_tree_nodes(located: FreeMonoid<v2.compiler.program_assembly.LocatedNormalizedTree>) -> Int {
+  std.algebra.fold_list(
+    xs: located,
+    empty: 0,
+    cons: fn(acc, item) { acc + std.algebra.length(xs: v2.std.node.node_subtree_nodes(root: item.tree.root)) }
+  )
+}
+
+// EVERY RETAINED FIELD OF THE CONTEXT, COUNTED. Key counts and node counts are printed separately on
+// purpose: a key count says how many things are held, not how big they are, and the two carriers the
+// prediction names (SymbolIndex.entries and the located trees) are Maps whose keys are tiny and whose
+// values are whole syntax trees.
+fn mark_context(ctx: v2.compiler.name_resolve.ResolutionContext) -> Bool {
+  let _roots_line = mark(field: "ctx_roots", value: to_string(value: std.algebra.length(xs: ctx.roots.roots)))
+  let _roots_nodes_line = mark(
+    field: "ctx_roots_subtree_nodes",
+    value: to_string(value: ctx_tree_nodes(trees: ctx.roots.roots))
+  )
+  let _by_name_line = mark(field: "ctx_by_name", value: to_string(value: count_keys(m: ctx.roots.by_name)))
+  let _test_line = mark(
+    field: "ctx_test_code_marked",
+    value: to_string(value: count_keys(m: ctx.roots.test_code.marked_paths))
+  )
+  let _entries_line = mark(field: "ctx_index_entries", value: to_string(value: count_keys(m: ctx.symbol_index.entries)))
+  let _bare_line = mark(field: "ctx_index_global_bare", value: to_string(value: count_keys(m: ctx.symbol_index.global_bare)))
+  let _decl_line = mark(
+    field: "ctx_index_bound_declarings",
+    value: to_string(value: count_keys(m: ctx.symbol_index.bound_declarings))
+  )
+  let _payload_line = mark(
+    field: "ctx_index_declared_payloads",
+    value: to_string(value: count_keys(m: ctx.symbol_index.declared_payloads))
+  )
+  let _params_line = mark(
+    field: "ctx_index_declared_type_params",
+    value: to_string(value: count_keys(m: ctx.symbol_index.declared_type_params))
+  )
+  let _ns_line = mark(field: "ctx_namespaces", value: to_string(value: count_keys(m: ctx.namespaces)))
+  let _ns_built_line = mark(field: "ctx_namespaces_built", value: to_string(value: ctx.namespaces_built))
+  let _src_index_line = mark(field: "ctx_source_root_index", value: to_string(value: count_keys(m: ctx.index.by_module)))
+  let _closure_line = mark(
+    field: "ctx_closure_declarations",
+    value: match ctx.closure_declarations {
+      std.optional.Absent => "absent"
+      std.optional.Present { value: _ } => "present_built_on_first_demand"
+    }
+  )
+  let _modifier_line = mark(
+    field: "ctx_modifier_modules",
+    value: match ctx.type_declaration_modifiers {
+      v2.compiler.body_lowering_fold.TypeDeclarationModifiersCaptured { by_module: by_module } =>
+        to_string(value: count_keys(m: by_module))
+    }
+  )
+  true
+}
+
+fn ctx_tree_nodes(trees: FreeMonoid<v2.compiler.normalized_tree.NormalizedTree>) -> Int {
+  std.algebra.fold_list(
+    xs: trees,
+    empty: 0,
+    cons: fn(acc, tree) { acc + std.algebra.length(xs: v2.std.node.node_subtree_nodes(root: tree.root)) }
+  )
+}
