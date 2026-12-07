@@ -5,8 +5,10 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
+  expected_blocking_diagnostic,
   inline_fixture_module,
   row_refused,
+  row_refused_named,
   row_with_emitted_text,
   single_module_fixture
 }
@@ -64,7 +66,7 @@ test data control_clean_source_compiles: CompileFixtureRow =
 // Positive control 2 of 2. A source that cannot parse is refused: the surface is not always-true,
 // so a true is an acceptance rather than a harness that cannot say no.
 test data control_broken_source_refuses: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module("module cauc_broken\n\nfn f( -> Int { 1 }\n")), "src/cauc_broken.rs")
+  row_refused_named(single_module_fixture(inline_fixture_module("module cauc_broken\n\nfn f( -> Int { 1 }\n")), "src/cauc_broken.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected name, found Arrow")])
 
 // Positive control 3 of 3, and the one that makes the three REDs discriminating rather than a
 // blanket claim that this primitive never compiles: the CORRECT call — exactly one string — must

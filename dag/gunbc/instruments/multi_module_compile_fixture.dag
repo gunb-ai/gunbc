@@ -587,6 +587,30 @@ fn row_refused(
   )
 }
 
+// THE SAME REFUSAL, LOCATED: the claim names WHICH diagnostics refuse the fixture, and the row is
+// held only when the compile's blocking set is exactly those. Use this for a negative control whose
+// fixture does not parse -- the class and subject are the halves of the compiler's own histogram key
+// (`gunbc.cli_run.compile_clean::compile_clean_diagnostic_histogram_key`), so they are read off one
+// run of the claim (`[fixture-row] ... arm=unnamed_refusal observed=[...]`) and are not invented. A
+// row written with `row_refused` where the compile's reason is known is a weaker assertion than the
+// author had: the unparseable fixture would still "refuse" if the compiler broke for another reason.
+//
+// THE SUBJECT IS COPIED, NOT RETYPED. It is the histogram key's subject half, which the compiler
+// clips at 80 characters with a trailing ellipsis (`truncate_histogram_label`); a
+// long parse message therefore appears in the row with that ellipsis, exactly as the run printed it.
+// Retyping the compiler's message from source would name a subject the host never produces, and the
+// row would go red for the author's transcription rather than for the compiler's behaviour.
+fn row_refused_named(
+  fixture: RunnerFixtureManifest,
+  rendered_path: String,
+  rows: List<ExpectedBlockingDiagnostic>
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: refusal_expected(rendered_path: rendered_path, rows: rows)
+  )
+}
+
 // SEVERAL ROWS, ONE CLAIM: the claim that chained two emit checks with `&&` is one row whose checks
 // are the concatenation, in order. Held when every check holds; the route names the first that does
 // not, so ordering is also the order an author reads the failures in.

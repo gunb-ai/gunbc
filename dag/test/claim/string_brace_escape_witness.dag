@@ -2,8 +2,10 @@ module test.claim.string_brace_escape_witness
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
+  expected_blocking_diagnostic,
   inline_fixture_module,
   row_refused,
+  row_refused_named,
   row_with_emitted_text,
   single_module_fixture
 }
@@ -60,19 +62,19 @@ test data unicode_escape_control_compiles_test: CompileFixtureRow =
   row_with_emitted_text(string_escape_probe_compiles(body_after_backslash: "u\{000d\}"), "src/string_escape_probe.rs", [], [])
 
 test data unicode_escape_empty_body_refuses_test: CompileFixtureRow =
-  row_refused(string_escape_probe_compiles(body_after_backslash: "u\{\}"), "src/string_escape_probe.rs")
+  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{\}"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
 test data unicode_escape_non_hex_refuses_test: CompileFixtureRow =
-  row_refused(string_escape_probe_compiles(body_after_backslash: "u\{xyz\}"), "src/string_escape_probe.rs")
+  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{xyz\}"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
 test data unicode_escape_above_scalar_range_refuses_test: CompileFixtureRow =
-  row_refused(string_escape_probe_compiles(body_after_backslash: "u\{110000\}"), "src/string_escape_probe.rs")
+  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{110000\}"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
 test data unicode_escape_surrogate_refuses_test: CompileFixtureRow =
-  row_refused(string_escape_probe_compiles(body_after_backslash: "u\{d800\}"), "src/string_escape_probe.rs")
+  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{d800\}"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
 test data unicode_escape_unterminated_refuses_test: CompileFixtureRow =
-  row_refused(string_escape_probe_compiles(body_after_backslash: "u\{000d"), "src/string_escape_probe.rs")
+  row_refused_named(string_escape_probe_compiles(body_after_backslash: "u\{000d"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])
 
 test data unknown_string_escape_refuses_test: CompileFixtureRow =
-  row_refused(string_escape_probe_compiles(body_after_backslash: "q"), "src/string_escape_probe.rs")
+  row_refused_named(string_escape_probe_compiles(body_after_backslash: "q"), "src/string_escape_probe.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found Unknown")])

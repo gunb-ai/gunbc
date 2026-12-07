@@ -11,8 +11,11 @@ import gunbc.compile_diagnostic_census {
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
+  ExpectedBlockingDiagnostic,
+  expected_blocking_diagnostic,
   inline_fixture_module,
   row_refused,
+  row_refused_named,
   row_with_emitted_text,
   single_module_fixture
 }
@@ -67,8 +70,8 @@ fn compiles(source: String, out_path: String) -> CompileFixtureRow {
 // SAME rendered path as the positive builder, because the path goes into the compile
 // (`compile_fixture_rendering_only_what_is_read` renders only what is read), so a
 // refusal asserted over a differently scoped compile is a different fact.
-fn compiles_refused(source: String, out_path: String) -> CompileFixtureRow {
-  row_refused(single_module_fixture(inline_fixture_module(source)), out_path)
+fn compiles_refused(source: String, out_path: String, rows: List<ExpectedBlockingDiagnostic>) -> CompileFixtureRow {
+  row_refused_named(single_module_fixture(inline_fixture_module(source)), out_path, rows)
 }
 
 // The stage-naming counters. A single compiles/does-not-compile boolean is GREEN whether parse
@@ -106,24 +109,24 @@ test data w_control_rest_transport_compiles: CompileFixtureRow =
 // RED 1 -- an omitted `path:` refuses instead of fabricating "". Before the fix this compiled
 // clean and emitted a filesystem write against the empty path.
 test data w_red_file_transport_without_path_refuses: CompileFixtureRow =
-  compiles_refused(source: file_no_path_source, out_path: "src/tfr_file_no_path.rs")
+  compiles_refused(source: file_no_path_source, out_path: "src/tfr_file_no_path.rs", rows: [expected_blocking_diagnostic(class: "ParseError", subject: "transport file declares no `path:` field; a file transport must name the path…")])
 
 // RED 2 -- an unrecognized file-transport field refuses instead of being dropped. This is the
 // exact shape extdeps.cloud.gcp carried in tree.
 test data w_red_file_transport_unknown_field_refuses: CompileFixtureRow =
-  compiles_refused(source: file_unknown_source, out_path: "src/tfr_file_unknown.rs")
+  compiles_refused(source: file_unknown_source, out_path: "src/tfr_file_unknown.rs", rows: [expected_blocking_diagnostic(class: "ParseError", subject: "transport file has no field `op`; the declared fields are `path` and `verb`")])
 
 // RED 3 -- the same reflex in the shell field loop.
 test data w_red_shell_transport_unknown_field_refuses: CompileFixtureRow =
-  compiles_refused(source: shell_unknown_source, out_path: "src/tfr_shell_unknown.rs")
+  compiles_refused(source: shell_unknown_source, out_path: "src/tfr_shell_unknown.rs", rows: [expected_blocking_diagnostic(class: "ParseError", subject: "transport shell has no field `env`; the declared fields are `argv`, `stdin`, …")])
 
 // RED 4 -- the same reflex in the rest field loop.
 test data w_red_rest_transport_unknown_field_refuses: CompileFixtureRow =
-  compiles_refused(source: rest_unknown_source, out_path: "src/tfr_rest_unknown.rs")
+  compiles_refused(source: rest_unknown_source, out_path: "src/tfr_rest_unknown.rs", rows: [expected_blocking_diagnostic(class: "ParseError", subject: "transport rest has no field `timeout`; the declared fields are `base_url`, `m…")])
 
 // RED 5 -- the same reflex in the service config field loop.
 test data w_red_service_config_unknown_field_refuses: CompileFixtureRow =
-  compiles_refused(source: config_unknown_source, out_path: "src/tfr_config_unknown.rs")
+  compiles_refused(source: config_unknown_source, out_path: "src/tfr_config_unknown.rs", rows: [expected_blocking_diagnostic(class: "ParseError", subject: "service config has no field `timeout`; the declared fields are `endpoint`, `a…")])
 
 // The emission-refusal fixture: a well-formed declaration whose VERB is unmodeled, so it parses
 // clean and the emission wall is what refuses it. It exists to prove the two counters below

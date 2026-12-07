@@ -322,7 +322,11 @@ pub(crate) fn run_fixture_row_claim(
     }
     for (index, check) in checks.iter().enumerate() {
         match run_check(check) {
-            CheckVerdict::Held => {}
+            CheckVerdict::Held { detail } => {
+                if !detail.is_empty() {
+                    eprintln!("[fixture-row] claim={function} check={index} verdict=held {detail}");
+                }
+            }
             CheckVerdict::DidNotHold { detail } => {
                 // THE MISMATCH, PRINTED. A DID-NOT-HOLD line at this seam carries no payload --
                 // `ClaimOutcome::Fail` is a Bool's verdict and the route's schema puts free text in
@@ -354,8 +358,16 @@ pub(crate) fn run_fixture_row_claim(
 /// about it (fix the row, or the emitter); `Refused` is the runner having no answer at all (fix the
 /// harness, the fixture file, or the row's shape).
 enum CheckVerdict {
-    Held,
-    DidNotHold { detail: String },
+    /// A held check, plus the one line that says WHAT it was held against. Empty for an emitted-text
+    /// check, whose subject is the emitted file and whose held state needs no witness line; filled
+    /// for the two refusal arms, because the located expectation is WRITTEN FROM the observed set and
+    /// an author has to be able to read it off a run rather than guess a diagnostic class.
+    Held {
+        detail: String,
+    },
+    DidNotHold {
+        detail: String,
+    },
     Refused(FixtureCheckRefusal),
 }
 
@@ -437,7 +449,9 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
                 });
             };
             if emitted_text_matches(content, includes, excludes) {
-                CheckVerdict::Held
+                CheckVerdict::Held {
+                    detail: String::new(),
+                }
             } else {
                 let missing: Vec<&String> = includes
                     .iter()
@@ -461,7 +475,9 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
                 .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone()))
                 .collect();
             if blocking_sets_match(rows, &observed) {
-                CheckVerdict::Held
+                CheckVerdict::Held {
+                    detail: format!("arm=refusal expected={rows:?} observed={observed:?}"),
+                }
             } else {
                 CheckVerdict::DidNotHold {
                     detail: format!(
@@ -480,10 +496,12 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
                 ),
             }
         }
-        (ParsedExpectation::UnnamedRefusal { .. }, FixtureCheckReadout::Refused { .. }) => {
-            // The row asserted only that the compile is refused, and it was. Which rows refused it
-            // is on the did-not-hold line of the check that asked for a name.
-            CheckVerdict::Held
+        (ParsedExpectation::UnnamedRefusal { .. }, FixtureCheckReadout::Refused { rows }) => {
+            // The row asserted only that the compile is refused, and it was. The rows that refused
+            // it are printed, because they are what the author of the located expectation reads.
+            CheckVerdict::Held {
+                detail: format!("arm=unnamed_refusal observed={rows:?}"),
+            }
         }
         (ParsedExpectation::UnnamedRefusal { .. }, FixtureCheckReadout::Compiled { files }) => {
             CheckVerdict::DidNotHold {

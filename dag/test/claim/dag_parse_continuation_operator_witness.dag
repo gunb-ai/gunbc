@@ -2,8 +2,11 @@ module test.claim.dag_parse_continuation_operator_witness
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
+  ExpectedBlockingDiagnostic,
+  expected_blocking_diagnostic,
   inline_fixture_module,
   row_refused,
+  row_refused_named,
   row_with_emitted_text,
   single_module_fixture
 }
@@ -25,8 +28,8 @@ fn parse_ok(source: String, path: String) -> CompileFixtureRow {
 // SAME rendered path as the positive builder, because the path goes into the compile
 // (`compile_fixture_rendering_only_what_is_read` renders only what is read), so a
 // refusal asserted over a differently scoped compile is a different fact.
-fn parse_ok_refused(source: String, path: String) -> CompileFixtureRow {
-  row_refused(single_module_fixture(inline_fixture_module(source)), path)
+fn parse_ok_refused(source: String, path: String, rows: List<ExpectedBlockingDiagnostic>) -> CompileFixtureRow {
+  row_refused_named(single_module_fixture(inline_fixture_module(source)), path, rows)
 }
 
 test data w_leading_or_test: CompileFixtureRow =
@@ -74,8 +77,8 @@ test data w_pipe_newline_continuation_test: CompileFixtureRow =
 test data w_dual_role_minus_newline_boundary_refuses_test: CompileFixtureRow =
   parse_ok_refused(
     "module dual_role_minus\nfn foo() -> Int { 0 }\nfn bar(x: Int) -> Int { x }\nfn demo() -> Int {\n  let a = foo\n  -bar(1)\n  a\n}\n",
-    "src/dual_role_minus.rs"
-  )
+    "src/dual_role_minus.rs",
+  rows: [expected_blocking_diagnostic(class: "ParseError", subject: "ambiguous newline before prefix/infix operator '-': move the infix operator b…")])
 
 test data w_trailing_minus_continuation_still_parses_test: CompileFixtureRow =
   parse_ok(

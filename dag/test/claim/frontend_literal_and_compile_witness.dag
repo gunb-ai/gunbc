@@ -2,8 +2,10 @@ module test.claim.frontend_literal_and_compile_witness
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
+  expected_blocking_diagnostic,
   inline_fixture_module,
   row_refused,
+  row_refused_named,
   row_with_emitted_text,
   single_module_fixture
 }
@@ -53,4 +55,4 @@ test data w_tiny_valid_subject_compiles_clean_test: CompileFixtureRow =
 // that never fed the subject to the front end at all, stays green on the arm
 // above and reds here.
 test data w_broken_subject_fails_to_compile_test: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module("module tiny_broken\nfn probe( -> Bool { true }\n")), "src/tiny_broken.rs")
+  row_refused_named(single_module_fixture(inline_fixture_module("module tiny_broken\nfn probe( -> Bool { true }\n")), "src/tiny_broken.rs", [expected_blocking_diagnostic(class: "ParseError", subject: "expected name, found Arrow")])

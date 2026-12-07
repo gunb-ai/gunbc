@@ -2,8 +2,11 @@ module test.claim.required_expr_newline_continuation_witness
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
+  ExpectedBlockingDiagnostic,
+  expected_blocking_diagnostic,
   inline_fixture_module,
   row_refused,
+  row_refused_named,
   row_with_emitted_text,
   single_module_fixture
 }
@@ -15,8 +18,8 @@ fn parses_clean(source: String, path: String) -> CompileFixtureRow {
   row_with_emitted_text(single_module_fixture(inline_fixture_module(source)), path, [], [])
 }
 
-fn refuses_to_compile(source: String, path: String) -> CompileFixtureRow {
-  row_refused(single_module_fixture(inline_fixture_module(source)), path)
+fn refuses_to_compile(source: String, path: String, rows: List<ExpectedBlockingDiagnostic>) -> CompileFixtureRow {
+  row_refused_named(single_module_fixture(inline_fixture_module(source)), path, rows)
 }
 
 test data w_untyped_let_newline_before_initializer_test: CompileFixtureRow =
@@ -59,17 +62,17 @@ test data w_statement_boundary_after_complete_initializer_test: CompileFixtureRo
 test data w_untyped_let_newline_then_rbrace_refuses_test: CompileFixtureRow =
   refuses_to_compile(
     "module untyped_let_newline_rbrace\nfn demo() -> Int {\n  let x =\n}\n",
-    "src/untyped_let_newline_rbrace.rs"
-  )
+    "src/untyped_let_newline_rbrace.rs",
+  rows: [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found RBrace")])
 
 test data w_return_newline_then_rbrace_refuses_test: CompileFixtureRow =
   refuses_to_compile(
     "module return_newline_rbrace\nfn demo() -> Int {\n  return\n}\n",
-    "src/return_newline_rbrace.rs"
-  )
+    "src/return_newline_rbrace.rs",
+  rows: [expected_blocking_diagnostic(class: "ParseError", subject: "expected expression, found RBrace")])
 
 test data w_for_newline_then_block_without_collection_refuses_test: CompileFixtureRow =
   refuses_to_compile(
     "module for_newline_missing_collection\nfn demo() -> List<String> {\n  for x in\n  { x }\n}\n",
-    "src/for_newline_missing_collection.rs"
-  )
+    "src/for_newline_missing_collection.rs",
+  rows: [expected_blocking_diagnostic(class: "ParseError", subject: "expected LBrace, found RBrace")])

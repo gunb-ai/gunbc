@@ -2,8 +2,11 @@ module test.claim.v1_operation_requires_parse_witness
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
+  ExpectedBlockingDiagnostic,
+  expected_blocking_diagnostic,
   inline_fixture_module,
   row_refused,
+  row_refused_named,
   row_with_emitted_text,
   single_module_fixture
 }
@@ -23,8 +26,8 @@ fn compiles(source: String, path: String) -> CompileFixtureRow {
 // SAME rendered path as the positive builder, because the path goes into the compile
 // (`compile_fixture_rendering_only_what_is_read` renders only what is read), so a
 // refusal asserted over a differently scoped compile is a different fact.
-fn compiles_refused(source: String, path: String) -> CompileFixtureRow {
-  row_refused(single_module_fixture(inline_fixture_module(source)), path)
+fn compiles_refused(source: String, path: String, rows: List<ExpectedBlockingDiagnostic>) -> CompileFixtureRow {
+  row_refused_named(single_module_fixture(inline_fixture_module(source)), path, rows)
 }
 
 // The positive control: one member, and two members, on an operation of a module that declares the
@@ -46,8 +49,8 @@ test data an_operation_requiring_two_resources_compiles: CompileFixtureRow =
 test data a_requires_member_that_is_not_a_type_refuses: CompileFixtureRow =
   compiles_refused(
     "module requires_literal\nservice requires_literal.S {\n  operation Op {\n    requires 123\n    output { ok: Bool }\n    transport shell { argv: [\"true\"] }\n  }\n}\n",
-    "src/requires_literal.rs"
-  )
+    "src/requires_literal.rs",
+  rows: [expected_blocking_diagnostic(class: "ParseError", subject: "expected type expression")])
 
 // AN EMPTY `requires` REFUSES AS EMPTY. It is the LAST entry, directly before the operation's closing
 // brace, so the member reader meets `}` where a type expression must start and refuses there -- it
@@ -57,8 +60,8 @@ test data a_requires_member_that_is_not_a_type_refuses: CompileFixtureRow =
 test data a_requires_with_no_member_refuses: CompileFixtureRow =
   compiles_refused(
     "module requires_empty\nservice requires_empty.S {\n  operation Op {\n    output { ok: Bool }\n    transport shell { argv: [\"true\"] }\n    requires\n  }\n}\n",
-    "src/requires_empty.rs"
-  )
+    "src/requires_empty.rs",
+  rows: [expected_blocking_diagnostic(class: "ParseError", subject: "expected type expression")])
 
 test data the_same_operation_without_requires_compiles: CompileFixtureRow =
   compiles(
@@ -69,8 +72,8 @@ test data the_same_operation_without_requires_compiles: CompileFixtureRow =
 test data requires_none_followed_by_a_member_refuses: CompileFixtureRow =
   compiles_refused(
     "module requires_none_member\nservice requires_none_member.S {\n  operation Op {\n    requires none, Net\n    output { ok: Bool }\n  }\n}\n",
-    "src/requires_none_member.rs"
-  )
+    "src/requires_none_member.rs",
+  rows: [expected_blocking_diagnostic(class: "ParseError", subject: "`requires none` is a whole clause and takes no member")])
 
 // ONE CLAUSE PER OPERATION (review 73995). Two clauses could otherwise say both "none" and a resource, and
 // a reader of the merged members would answer one of them silently. A second clause refuses at parse,
@@ -78,11 +81,11 @@ test data requires_none_followed_by_a_member_refuses: CompileFixtureRow =
 test data a_second_requires_clause_after_none_refuses: CompileFixtureRow =
   compiles_refused(
     "module requires_twice_none\nservice requires_twice_none.S {\n  operation Op {\n    requires none\n    requires Net\n    output { ok: Bool }\n  }\n}\n",
-    "src/requires_twice_none.rs"
-  )
+    "src/requires_twice_none.rs",
+  rows: [expected_blocking_diagnostic(class: "ParseError", subject: "an operation declares `requires` once: a second clause would let one declarat…")])
 
 test data a_second_requires_clause_after_opaque_refuses: CompileFixtureRow =
   compiles_refused(
     "module requires_twice_opaque\nservice requires_twice_opaque.S {\n  operation Op {\n    requires opaque\n    requires Net\n    output { ok: Bool }\n  }\n}\n",
-    "src/requires_twice_opaque.rs"
-  )
+    "src/requires_twice_opaque.rs",
+  rows: [expected_blocking_diagnostic(class: "ParseError", subject: "an operation declares `requires` once: a second clause would let one declarat…")])

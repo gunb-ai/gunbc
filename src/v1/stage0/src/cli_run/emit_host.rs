@@ -895,19 +895,7 @@ pub fn compile_fixture_check_readout(
         .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
     record_fixture_closure(&sources);
     let result = compile_fixture_rendering_only_what_is_read(sources, read_path, &module_index)?;
-    let rows: Vec<FixtureBlockingRow> = result
-        .diagnostics
-        .iter()
-        .filter(|d| compile_clean_diagnostic_is_hard(d))
-        .map(|d| {
-            let (diagnostic_class, subject_name) =
-                super::compile_clean::compile_clean_diagnostic_histogram_key(d);
-            FixtureBlockingRow {
-                diagnostic_class,
-                subject_name,
-            }
-        })
-        .collect();
+    let rows = fixture_blocking_rows(&result.diagnostics);
     if !rows.is_empty() {
         return Ok(FixtureCheckReadout::Refused { rows });
     }
@@ -1121,18 +1109,88 @@ fn compile_fixture_rendering_only_what_is_read(
     pool: &impl FixtureSources,
 ) -> Result<Rc<v1_compiler_compile::PipelineResult>, FixtureRenderRefusal> {
     // The witness-root module index is this surface's pool for generated providers.
-    let resolved = super::provider_acquire::compile_to_provider_fixed_point(
-        sources,
-        &|module: &str| fixture_pool_answer(module, pool),
-        &|module: &str| fixture_pool_closure_of(module, pool),
-    )
-    .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })?;
+    let resolved = fixture_fixed_point(sources, pool)?;
+    // A COMPILE THAT ALREADY REFUSED IS ANSWERED BEFORE ANY RENDER IS ASKED FOR (mgr ruling
+    // msg_13bc1b98, on this route's unparseable negative controls).
+    //
+    // `fixture_render_selection` derives the render subject from the COMPILED graph, and a module
+    // that failed to parse never joins it. Asked for a subject on such a compile it refuses --
+    // "none of the 0 compiled module(s) is declared in fixture source" -- and the located parse
+    // diagnostic the compile had ALREADY PRODUCED goes on the floor with the refusal. That is the
+    // RUNNER being unable to compile, delivered as if it were a verdict about the fixture; keeping
+    // the two separate is the whole point of `FixtureCheckRefusal` in the route, and of
+    // gunbc.design_argument::fail_closed (refuse, and name what you refused, rather than answer a question you
+    // did not ask). The census route reached the same place from the other side and says it outright
+    // in [`compile_fixture_rendering_nothing`]: a parse-error fixture must REPORT its parse
+    // diagnostics rather than refuse for lack of a render subject.
+    //
+    // So the diagnostics of the compile are read FIRST, and when it produced any the emit request is
+    // the EMPTY selection: no module renders, no whole-graph render is bought (the counters at
+    // `emit_resolved_for_target_counting` keep that a control failure rather than a slower pass), and
+    // the caller reads the refusal off the diagnostics the compile itself attached. Nothing is
+    // fabricated -- the rows are `compile_clean_diagnostic_histogram_key` over the compile's own
+    // `ErrorNode`s, the same two halves the located expectations are written against.
+    if !fixture_blocking_rows(&resolved.diagnostics).is_empty() {
+        return Ok(emit_fixture_rendering_nothing(resolved));
+    }
     let selection = fixture_render_selection(&resolved, read_path)?;
     Ok(emit_resolved_for_target_counting(
         resolved,
         crate::v1_compiler_artifact::RenderTarget::Rust,
         selection,
     ))
+}
+
+/// THE FIXED-POINT COMPILE BOTH FIXTURE INSTRUMENTS SHARE: identical pool, identical closure
+/// authority, identical resolve. Split out only so the row route can look at the compile's
+/// diagnostics before a render subject is derived from what the compile managed to build.
+fn fixture_fixed_point(
+    sources: Vec<Rc<v1_compiler_compile::SourceFile>>,
+    pool: &impl FixtureSources,
+) -> Result<Rc<v1_compiler_compile::ResolvedPipelineResult>, FixtureRenderRefusal> {
+    super::provider_acquire::compile_to_provider_fixed_point(
+        sources,
+        &|module: &str| fixture_pool_answer(module, pool),
+        &|module: &str| fixture_pool_closure_of(module, pool),
+    )
+    .map_err(|cause| FixtureRenderRefusal::ClosureUnresolvable { cause })
+}
+
+/// THE EMPTY-SELECTION EMIT of a compile that already refused, mirroring the selection
+/// [`compile_fixture_rendering_nothing`] asks for: crate-level scans run, no module renders. It goes
+/// through the counted seam, so a widening to `RenderEveryModule` here would move the whole-graph
+/// counter the census control test reads.
+fn emit_fixture_rendering_nothing(
+    resolved: Rc<v1_compiler_compile::ResolvedPipelineResult>,
+) -> Rc<v1_compiler_compile::PipelineResult> {
+    emit_resolved_for_target_counting(
+        resolved,
+        crate::v1_compiler_artifact::RenderTarget::Rust,
+        Rc::new(
+            crate::v1_compiler_artifact::RustModuleRenderSelection::RenderSelectedMirrors {
+                basenames: Rc::new(Vec::<String>::new().into()),
+            },
+        ),
+    )
+}
+
+/// THE HARD BLOCKING ROWS OF ONE COMPILE'S DIAGNOSTICS, in the same two halves a located
+/// expectation names: the class names the variant, the subject names what it fired on. Soft
+/// diagnostics are not refusals and are not carried (`gunbc.rung_drop.compile_clean_soft_hard_erosion`
+/// is why the hardness test is this function's and not the caller's).
+fn fixture_blocking_rows(diagnostics: &im::Vector<Rc<ErrorNode>>) -> Vec<FixtureBlockingRow> {
+    diagnostics
+        .iter()
+        .filter(|d| compile_clean_diagnostic_is_hard(d))
+        .map(|d| {
+            let (diagnostic_class, subject_name) =
+                super::compile_clean::compile_clean_diagnostic_histogram_key(d);
+            FixtureBlockingRow {
+                diagnostic_class,
+                subject_name,
+            }
+        })
+        .collect()
 }
 
 // RENDER-REQUEST COUNTERS AT THE HOST SEAM (floor repair C1 control, mgr ruling msg_546ed998).
