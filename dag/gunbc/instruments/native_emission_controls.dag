@@ -1050,6 +1050,83 @@ fn control_owed_row_leaf_count(row: ControlOwedRow<Int>) -> Int {
   row.leaves |> count
 }
 
+// RULE (roadmap node emitted-container-heads-take-full-paths): a container head or qualified return
+// type written as a FULL PATH lowers to the declaration it NAMES -- the std.types container home read
+// through std.kernel_spelling -- with the host template reached through the resolved home, NOT the
+// authored text. The bare spelling keeps today's keyed path (that population is PR5/6's). The carriers
+// below author EVERY head as a std.types full path -- List, Map, Set each at a field, a parameter and a
+// return, plus a nested std.types.Map<String, std.types.List<Int>> at a field and at a return.
+//
+// BYTE-IDENTITY IS TESTED AT THE TYPE, NOT THE STRING: each positive compares a full-path-typed value
+// against the BARE spelling of the same content (`full_path_list(xs: [1,2,3]) == [1,2,3]`). A full-path
+// head that leaked the Dag module path into the Rust type position -- the recorded return shape `->
+// std.types.List<String>` verbatim -- would make that comparison a type error, so the whole instrument
+// would fail to build, not just lose a row. The reds confirm the lowering is a GENUINE host collection
+// (order for a Vec, key/insertion-insensitive equality for a HashMap/BTreeSet), not a passthrough that
+// answers equal to everything.
+type FullPathFields {
+  tags: std.types.List<String>
+  bucket: std.types.Set<String>
+  bucket_map: std.types.Map<String, Int>
+  nested: std.types.Map<String, std.types.List<Int>>
+}
+
+// Parameters AND returns, every head a std.types full path.
+fn full_path_list(xs: std.types.List<Int>) -> std.types.List<Int> { xs }
+fn full_path_map(m: std.types.Map<String, Int>) -> std.types.Map<String, Int> { m }
+fn full_path_nested(m: std.types.Map<String, std.types.List<Int>>) -> std.types.Map<String, std.types.List<Int>> { m }
+
+fn full_path_set_of(xs: std.types.List<String>) -> std.types.Set<String> {
+  fold(xs, init: empty_set(), f: (acc, x) => set_insert(acc, x))
+}
+
+fn full_path_map_of(xs: std.types.List<String>) -> std.types.Map<String, Int> {
+  fold(xs, init: empty_map(), f: (acc, x) => map_insert(acc, x, 1))
+}
+
+fn full_path_nested_of(xs: std.types.List<String>, v: Int) -> std.types.Map<String, std.types.List<Int>> {
+  fold(xs, init: empty_map(), f: (acc, x) => map_insert(acc, x, [v]))
+}
+
+fn full_path_fields_count(f: FullPathFields) -> Int {
+  (f.tags |> count) + (f.bucket |> count) + (map_keys(f.bucket_map) |> count) + (map_keys(f.nested) |> count)
+}
+
+fn container_head_full_path_cases() -> List<NativeEmissionCase> {
+  [
+    NativeEmissionCase { identity: "container_head_full_path_list_is_the_bare_list", held: full_path_list(xs: [1, 2, 3]) == [1, 2, 3] },
+    NativeEmissionCase { identity: "container_head_full_path_list_counts", held: (full_path_list(xs: [1, 2, 3]) |> count) == 3 },
+    NativeEmissionCase { identity: "container_head_full_path_list_index_reads_element", held: index_reads_value(xs: full_path_list(xs: [10, 20, 30]), i: 1, want: 20) },
+    NativeEmissionCase { identity: "container_head_full_path_list_red_order_matters", held: !(full_path_list(xs: [1, 2]) == [2, 1]) },
+    NativeEmissionCase { identity: "container_head_full_path_set_is_the_bare_set", held: full_path_set_of(xs: ["a", "b"]) == full_path_set_of(xs: ["b", "a"]) },
+    NativeEmissionCase { identity: "container_head_full_path_set_dedups", held: (full_path_set_of(xs: ["a", "a", "b"]) |> count) == 2 },
+    NativeEmissionCase { identity: "container_head_full_path_map_is_the_bare_map", held: full_path_map_of(xs: ["a", "b"]) == full_path_map_of(xs: ["b", "a"]) },
+    NativeEmissionCase { identity: "container_head_full_path_map_keys_count", held: (map_keys(full_path_map(m: full_path_map_of(xs: ["a", "b"]))) |> count) == 2 },
+    NativeEmissionCase { identity: "container_head_full_path_map_red_keys_not_empty", held: !((map_keys(full_path_map_of(xs: ["a"])) |> count) == 0) },
+    NativeEmissionCase { identity: "container_head_full_path_nested_keys_count", held: (map_keys(full_path_nested(m: full_path_nested_of(xs: ["a", "b"], v: 1))) |> count) == 2 },
+    NativeEmissionCase { identity: "container_head_full_path_nested_red_inner_list_is_compared", held: !(full_path_nested_of(xs: ["a"], v: 1) == full_path_nested_of(xs: ["a"], v: 2)) },
+    NativeEmissionCase { identity: "container_head_full_path_field_carrier_lowers_every_field", held: full_path_fields_count(f: FullPathFields { tags: ["a"], bucket: full_path_set_of(xs: ["x"]), bucket_map: full_path_map_of(xs: ["k"]), nested: full_path_nested_of(xs: ["k"], v: 1) }) == 4 },
+    NativeEmissionCase { identity: "container_head_full_path_field_carrier_red_empty", held: full_path_fields_count(f: FullPathFields { tags: [], bucket: full_path_set_of(xs: []), bucket_map: full_path_map_of(xs: []), nested: full_path_nested_of(xs: [], v: 1) }) == 0 }
+  ]
+}
+
+// FOREIGN HOMONYM CONTROL. gunbc.instruments.native_emission_controls_container_homonym declares its own
+// List/Map/Set RECORDS. Referenced by their FULL PATH they must keep their own representation and be
+// REFUSED the container lowering: their declaring module holds no std.types container home. If the
+// emitter lowered a homonym head to Vec/HashMap/BTreeSet the accessors (.head/.only/.sole) could not be
+// emitted over the host collection (rustc E0609), so the whole instrument fails to build -- that is the
+// red. Held rows here mean the homonym was keyed on its resolved declaration (a non-home), never on the
+// leaf spelling it merely sounds like.
+fn foreign_container_homonym_cases() -> List<NativeEmissionCase> {
+  [
+    NativeEmissionCase { identity: "foreign_container_homonym_list_keeps_its_record_field", held: gunbc.instruments.native_emission_controls_container_homonym.foreign_list_head(xs: gunbc.instruments.native_emission_controls_container_homonym.make_list(head: "solo")) == "solo" },
+    NativeEmissionCase { identity: "foreign_container_homonym_list_red_head_is_the_record_field_not_index", held: gunbc.instruments.native_emission_controls_container_homonym.foreign_list_head(xs: gunbc.instruments.native_emission_controls_container_homonym.make_list(head: "solo")) != "" },
+    NativeEmissionCase { identity: "foreign_container_homonym_map_keeps_its_record_fields", held: gunbc.instruments.native_emission_controls_container_homonym.foreign_map_only(m: gunbc.instruments.native_emission_controls_container_homonym.make_map(key: "k", only: 7)) == 7 && gunbc.instruments.native_emission_controls_container_homonym.foreign_map_key(m: gunbc.instruments.native_emission_controls_container_homonym.make_map(key: "k", only: 7)) == "k" },
+    NativeEmissionCase { identity: "foreign_container_homonym_set_keeps_its_record_field", held: gunbc.instruments.native_emission_controls_container_homonym.foreign_set_sole(s: gunbc.instruments.native_emission_controls_container_homonym.make_set(sole: "one")) == "one" },
+    NativeEmissionCase { identity: "foreign_container_homonym_set_red_sole_is_not_empty", held: gunbc.instruments.native_emission_controls_container_homonym.foreign_set_sole(s: gunbc.instruments.native_emission_controls_container_homonym.make_set(sole: "one")) != "" }
+  ]
+}
+
 fn heap_reference_carrier_cases() -> List<NativeEmissionCase> {
   [
     NativeEmissionCase { identity: "heap_carrier_filled_is_filled", held: control_heap_carrier_is_filled(carrier: ControlHeapFilled { table: ControlHeapRow { routes: [ControlHeapDynamic { handler: 7 }, ControlHeapStatic { path_label: "a" }] } }) },
@@ -1151,6 +1228,24 @@ fn enum_member_identity_cases() -> List<NativeEmissionCase> {
 }
 
 data native_emission_expected_identities: List<String> = [
+  "container_head_full_path_list_is_the_bare_list",
+  "container_head_full_path_list_counts",
+  "container_head_full_path_list_index_reads_element",
+  "container_head_full_path_list_red_order_matters",
+  "container_head_full_path_set_is_the_bare_set",
+  "container_head_full_path_set_dedups",
+  "container_head_full_path_map_is_the_bare_map",
+  "container_head_full_path_map_keys_count",
+  "container_head_full_path_map_red_keys_not_empty",
+  "container_head_full_path_nested_keys_count",
+  "container_head_full_path_nested_red_inner_list_is_compared",
+  "container_head_full_path_field_carrier_lowers_every_field",
+  "container_head_full_path_field_carrier_red_empty",
+  "foreign_container_homonym_list_keeps_its_record_field",
+  "foreign_container_homonym_list_red_head_is_the_record_field_not_index",
+  "foreign_container_homonym_map_keeps_its_record_fields",
+  "foreign_container_homonym_set_keeps_its_record_field",
+  "foreign_container_homonym_set_red_sole_is_not_empty",
   "atom_identity_hash_host_bridge_matches_fnv1a64_of_ascii",
   "atom_identity_hash_host_bridge_matches_fnv1a64_of_non_ascii",
   "atom_identity_hash_host_bridge_distinguishes_inputs",
@@ -1580,7 +1675,7 @@ fn atom_identity_hash_bridge_cases() -> List<NativeEmissionCase> {
 }
 
 fn native_emission_cases() -> List<NativeEmissionCase> {
-  concat(concat(atom_identity_hash_bridge_cases(), char_at_optional_bridge_cases()), concat(enum_member_identity_cases(), concat(catchall_tco_body_cases(), concat(nested_payload_catchall_cases(), concat(imported_result_capture_cases(), concat(local_binder_shadow_cases(), concat(local_binder_shadows_coproduct_arm_cases(), concat(open_init_fold_cases(), concat(concat(nat_as_int_inclusion_cases(), empty_list_cast_cases()), concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(same_leaf_declaration_cases(), concat(concat(concat(concat(concat(concat(header_bound_cases(), fn_value_bound_cases()), filter_in_branch_condition_cases()), claim_driver_filesystem_cases()), effectful_fold_step_cases()), capability_alias_output_cases()), fold_accumulator_formals_cases())), list_index_cases()), optional_data_row_cases()), effectful_generic_return_cases()), generic_empty_map_turbofish_cases()), data_literal_tree_cases()), variant_literal_application_cases()), rc_match_clone_cases()), optional_type_parameter_cases()), algebra_length_on_string_cases()), nested_variant_match_cases()), alias_empty_map_seed_cases()), concat(bare_variant_fold_init_cases(), concat(dual_form_append_accumulator_cases(), concat(list_payload_enum_cases(), concat(concat(mixed_set_carrier_cases(), canonical_set_carrier_cases()), heap_reference_carrier_cases()))))))))))))))
+  concat(concat(atom_identity_hash_bridge_cases(), char_at_optional_bridge_cases()), concat(enum_member_identity_cases(), concat(catchall_tco_body_cases(), concat(nested_payload_catchall_cases(), concat(imported_result_capture_cases(), concat(local_binder_shadow_cases(), concat(local_binder_shadows_coproduct_arm_cases(), concat(open_init_fold_cases(), concat(concat(nat_as_int_inclusion_cases(), empty_list_cast_cases()), concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(concat(same_leaf_declaration_cases(), concat(concat(concat(concat(concat(concat(header_bound_cases(), fn_value_bound_cases()), filter_in_branch_condition_cases()), claim_driver_filesystem_cases()), effectful_fold_step_cases()), capability_alias_output_cases()), fold_accumulator_formals_cases())), list_index_cases()), optional_data_row_cases()), effectful_generic_return_cases()), generic_empty_map_turbofish_cases()), data_literal_tree_cases()), variant_literal_application_cases()), rc_match_clone_cases()), optional_type_parameter_cases()), algebra_length_on_string_cases()), nested_variant_match_cases()), alias_empty_map_seed_cases()), concat(bare_variant_fold_init_cases(), concat(dual_form_append_accumulator_cases(), concat(list_payload_enum_cases(), concat(concat(mixed_set_carrier_cases(), canonical_set_carrier_cases()), concat(heap_reference_carrier_cases(), concat(container_head_full_path_cases(), foreign_container_homonym_cases()))))))))))))))))
 }
 
 fn case_row(c: NativeEmissionCase) -> String {

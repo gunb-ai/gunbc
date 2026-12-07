@@ -3304,11 +3304,25 @@ type ContainerSpellingVerdict
 // ordinary identifier spellings, so a binder or field named `map` would be refused
 // as an unrecognized container. The wall is drawn where the refusal cannot be
 // wrong about what kind of name it is looking at.
+//
+// A DOTTED head is NOT decided here at all. A qualified name asked for a declaration
+// IDENTITY, so its container-ness and arity belong to the resolved declaration at the
+// emitter (v1.compiler.infer_types.container_head_is_lowerable / reground_dotted_container_head),
+// never to the leaf spelling read off the module path. Refusing a dotted head from this
+// leaf key was the bug: it refused std.types.List / Map / Set (which must lower exactly as
+// the bare spelling does) AND refused a List declared in an unrelated module (the foreign
+// homonym, which must keep its own representation). A dotted head that resolves to NO
+// declaration still refuses, located -- v1.compiler.infer 'unresolved type' -- with no
+// fallback to this leaf key. BARE heads keep the leaf path below (that population is PR5/6's).
 fn known_container_leaf(name: String) -> String? {
-  let leaf = qualified_last_segment(name: name)
-  match container_expected_arity(name: leaf) {
-    Present { value: _ } => Present { value: leaf }
-    Absent => none
+  if contains(name, ".") {
+    none
+  } else {
+    let leaf = qualified_last_segment(name: name)
+    match container_expected_arity(name: leaf) {
+      Present { value: _ } => Present { value: leaf }
+      Absent => none
+    }
   }
 }
 

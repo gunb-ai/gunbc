@@ -5699,11 +5699,15 @@ pub enum ContainerSpellingVerdict {
 }
 
 pub fn known_container_leaf(name: String) -> Option<String> {
-    {
-        let leaf = qualified_last_segment(name);
-        match crate::std_types::container_expected_arity(leaf.clone()) {
-            Some(_) => Some(leaf.clone()),
-            std::option::Option::None => std::option::Option::None,
+    if v1_rt::contains(name.clone(), ".".to_string()) {
+        std::option::Option::None
+    } else {
+        {
+            let leaf = qualified_last_segment(name.clone());
+            match crate::std_types::container_expected_arity(leaf.clone()) {
+                Some(_) => Some(leaf.clone()),
+                std::option::Option::None => std::option::Option::None,
+            }
         }
     }
 }

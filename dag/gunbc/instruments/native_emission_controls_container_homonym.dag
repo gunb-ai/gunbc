@@ -1,0 +1,57 @@
+module gunbc.instruments.native_emission_controls_container_homonym
+
+// No import lines (series rule gunbc.plans.names_without_imports): cross-module names are written by their
+// FULL PATH. This module's own List/Map/Set are declared here and referenced bare (local); the std.types
+// scalars below are written std.integer.Int / v2.std.text.String.
+
+// FOREIGN HOMONYMS of std.types' List / Map / Set, for gunbc.instruments.native_emission_controls.
+// Each is a RECORD in an UNRELATED module with its OWN representation -- the shape of a `foo.List`
+// that merely sounds like the container. Referenced by its FULL PATH the emitter must keep THIS record
+// and refuse the container lowering: the head's leaf spells List/Map/Set but its declaring module holds
+// no std.types container home (std.kernel_spelling kernel_spelling_holds_home), so no reground and no
+// Vec/HashMap/BTreeSet template. A head that HAD been lowered would print as the host collection and
+// the `.head`/`.only`/`.sole` accessors below could not be emitted over it (rustc E0609: no such field),
+// which is the red; so a held row over these accessors is the positive that the homonym kept its own
+// representation. The main instrument reaches these only through the builders and accessors below, so
+// neither module spells the other's List/Map/Set and bare List/Map/Set in the main instrument still
+// means std.types'.
+type List<T> {
+  head: T
+}
+
+type Map<K, V> {
+  key: K
+  only: V
+}
+
+type Set<T> {
+  sole: T
+}
+
+fn make_list(head: v2.std.text.String) -> List<v2.std.text.String> {
+  List { head: head }
+}
+
+fn make_map(key: v2.std.text.String, only: std.integer.Int) -> Map<v2.std.text.String, std.integer.Int> {
+  Map { key: key, only: only }
+}
+
+fn make_set(sole: v2.std.text.String) -> Set<v2.std.text.String> {
+  Set { sole: sole }
+}
+
+fn foreign_list_head(xs: List<v2.std.text.String>) -> v2.std.text.String {
+  xs.head
+}
+
+fn foreign_map_only(m: Map<v2.std.text.String, std.integer.Int>) -> std.integer.Int {
+  m.only
+}
+
+fn foreign_map_key(m: Map<v2.std.text.String, std.integer.Int>) -> v2.std.text.String {
+  m.key
+}
+
+fn foreign_set_sole(s: Set<v2.std.text.String>) -> v2.std.text.String {
+  s.sole
+}

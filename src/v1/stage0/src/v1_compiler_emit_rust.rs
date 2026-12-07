@@ -226,7 +226,10 @@ pub fn render_rust_type(
                 }
             }
             _ => render_rust_type_without_applied_binding(
-                n.clone(),
+                crate::v1_compiler_infer_types::reground_dotted_container_head(
+                    n.clone(),
+                    source_indices.clone(),
+                ),
                 shared_types.clone(),
                 source_indices.clone(),
                 emit_info.clone(),
@@ -1398,6 +1401,18 @@ pub fn rust_declaration_checkpoint_grounding_at(
 pub fn rust_seed_host_container_base(name: String) -> Option<String> {
     if crate::std_types::container_spelling_is_algebra(name, "FreeMonoid".to_string()) {
         Some("Vec".to_string())
+    } else {
+        std::option::Option::None
+    }
+}
+
+pub fn rust_seed_host_container_base_of_head(
+    n: Rc<Node>,
+    name: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<String> {
+    if crate::v1_compiler_infer_types::container_head_is_lowerable(n, source_indices) {
+        rust_seed_host_container_base(name)
     } else {
         std::option::Option::None
     }
@@ -2648,7 +2663,11 @@ pub fn render_rust_applied_type(
         }
         let base_name = rust_fn_sig_leaf_name(source_indices.clone(), n.clone());
         if ((n.children.clone().len() as i64) == 0) {
-            match rust_seed_host_container_base(base_name.clone()) {
+            match rust_seed_host_container_base_of_head(
+                n.clone(),
+                base_name.clone(),
+                source_indices.clone(),
+            ) {
                 Some(host) => host.clone(),
                 std::option::Option::None => rust_qualified_type_reference_spelling(
                     n.clone(),
@@ -2674,7 +2693,11 @@ pub fn render_rust_applied_type(
                 std::option::Option::None => {
                     match closed_alias_peel_verdict(env.clone(), n.clone()) {
                         ClosedAliasPeelVerdict::ClosedAliasPeelZeroParam => {
-                            let bare = match rust_seed_host_container_base(base_name.clone()) {
+                            let bare = match rust_seed_host_container_base_of_head(
+                                n.clone(),
+                                base_name.clone(),
+                                source_indices.clone(),
+                            ) {
                                 Some(host) => host.clone(),
                                 std::option::Option::None => {
                                     rust_qualified_type_reference_spelling(
@@ -2737,7 +2760,11 @@ pub fn render_rust_applied_nonpeeling_type(
     env: Rc<TypeEnv>,
 ) -> String {
     {
-        let base = match rust_seed_host_container_base(base_name.clone()) {
+        let base = match rust_seed_host_container_base_of_head(
+            n.clone(),
+            base_name.clone(),
+            source_indices.clone(),
+        ) {
             Some(host) => host.clone(),
             std::option::Option::None => rust_qualified_type_reference_spelling(
                 n.clone(),
@@ -3778,7 +3805,11 @@ break render_rust_shared_type_if_needed(leaf.clone(), rendered, shared_types.clo
                             source_indices.clone(),
                             module_index.clone(),
                         );
-                        let base = match rust_seed_host_container_base(leaf.clone()) {
+                        let base = match rust_seed_host_container_base_of_head(
+                            n.clone(),
+                            leaf.clone(),
+                            source_indices.clone(),
+                        ) {
                             Some(host) => host.clone(),
                             std::option::Option::None => {
                                 if (def_mod.clone() != local_mod.clone()) {
