@@ -50,7 +50,7 @@ import extdeps.uri {
   Uri,
   Https
 }
-import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, collection_join_shape, map_lookup, list_flat_map }
+import std.algebra { concat, length, map, collection_join_shape, map_lookup, list_flat_map }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
@@ -376,6 +376,12 @@ data rt_function_registry: List<RuntimeFunction> = [
   { name: "ends_with",          bridge_name: "ends_with",        passes_by_ref: false, wraps_result: false },
   { name: "trim",               bridge_name: "trim",             passes_by_ref: false, wraps_result: false },
   { name: "count",              bridge_name: "count",            passes_by_ref: false, wraps_result: false },
+  // THE SIZE PRIMITIVE, UNDER ITS OWN NAME. std.algebra length_primitive_delegate is the
+  // HostRealizedSeam that projects it (dag/std/primitive_projection); its realization is the SAME
+  // O(1) host count the `count` spelling shares -- one size realization, one bridge, two names at
+  // the source level with one declaration between them. With no row here the emission guard refuses
+  // every caller located (v1_rt::unrealized_host_seam), it does not emit the self-call body.
+  { name: "length",             bridge_name: "count",            passes_by_ref: false, wraps_result: false },
   { name: "clamp",              bridge_name: "clamp",            passes_by_ref: false, wraps_result: false },
   { name: "atom_identity_hash", bridge_name: "atom_identity_hash", passes_by_ref: false, wraps_result: false },
   { name: "hash_combine",       bridge_name: "hash_combine",     passes_by_ref: false, wraps_result: false },

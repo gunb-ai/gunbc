@@ -117,7 +117,8 @@ fn row_source(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
 }
 
 // A rung row's target, the 6th line field: the declaring path the keyed arm bound. The seven rung
-// rows are the std.algebra collection_*_shape rows and nothing else (gunbc.rung_drop
+// rows are the seven operations' own declaring paths and nothing else, listed by
+// roster_rung_target_is_a_row below (gunbc.rung_drop
 // collection_roster_bare_heads_admitted_until_named_identities_are_qualified).
 fn row_target(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
   match string_split(source: occurrence_resolution_census_line(row: row), delimiter: FreeSemigroup { head: census_field_delimiter, tail: Empty }) {
@@ -126,14 +127,24 @@ fn row_target(row: OccurrenceResolutionCensusRow) -> FreeMonoid<Char> {
   }
 }
 
+// THE SEVEN RUNG TARGETS ARE THE OPERATIONS' OWN DECLARING PATHS. The roster now DERIVES from the
+// std.algebra declarations at these paths (v2.compiler.fold_lowering collection_roster_rows), so a rung
+// row's target is the operation's identity: fold, map, all, filter, any, concat -- and the size head at
+// the one size authority `length` (import-cut ruling decision A1: there is no std.algebra.count). The
+// OLD targets (std.algebra collection_*_shape) were the anonymous template literals the roster restated;
+// those declarations no longer exist, so a census still accepting only them can never be satisfied and
+// the reading would report a roster with zero rows. The seven spellings are this census's OWN allowlist
+// -- the shape it polices by label, kept here so the claim imports no resolver binding constructor
+// (header); v2.compiler.fold_lowering collection_roster_rows remains the single authority for WHAT the
+// rows are, and this list only names the paths a rung binding may answer.
 fn roster_rung_target_is_a_row(target: FreeMonoid<Char>) -> Bool {
-  target == "std.algebra.collection_fold_shape"
-    || target == "std.algebra.collection_map_shape"
-    || target == "std.algebra.collection_all_shape"
-    || target == "std.algebra.collection_filter_shape"
-    || target == "std.algebra.collection_any_shape"
-    || target == "std.algebra.collection_concat_shape"
-    || target == "std.algebra.collection_count_shape"
+  target == "std.algebra.fold"
+    || target == "std.algebra.map"
+    || target == "std.algebra.all"
+    || target == "std.algebra.filter"
+    || target == "std.algebra.any"
+    || target == "std.algebra.concat"
+    || target == "std.algebra.length"
 }
 
 type ReadingTally {

@@ -1,0 +1,14 @@
+// zero_import_kernel_scalars: the binding law for BARE kernel scalar spellings, with zero imports.
+// Ruling (stern-ant-257, 2026-12-06): the prelude-free corpus writes kernel scalars BARE. String, Int,
+// Bool, Symbol are kernel spellings (homes v2.std.node::String, std.host_text::HostText per
+// dag/std/kernel_spelling.dag); std.types declares Bool but NOT String or Int, so std.types.String is a
+// full path to a declaration that does not exist and its refusal is correct, not a gap.
+//
+// The reading is the BINDING lane: the specimen is a declaration the test never EVALUATES; the driver
+// resolves the whole module at prepare, so an unbound spelling refuses at prepare, at its own bytes.
+// A green claim here means: prepared and resolved with no import lines.
+module v2.test.claim.compiler.zero_import_kernel_scalars
+
+fn zik_specimen(x: String, i: Int, b: Bool, s: Symbol) -> Bool { b }
+
+test fn zik_bare_kernel_scalars_bind() -> Bool { true }

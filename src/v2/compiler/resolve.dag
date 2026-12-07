@@ -15,7 +15,7 @@ import v2.extdeps.languages.dag { dag_language_model_minted_atom_map, dag_kernel
 import std.kernel_spelling { ForeignDeclarationBinds, ForeignDeclarationRefuses }
 import v2.compiler.parse { parse_tree_projection_edge }
 import v2.std.anonymous_binder { is_anonymous_param_label }
-import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, fold_list, length, list_find_first, skip, PointwisePower, empty_map, list_at_optional, map_insert, map_lookup, collection_concat_shape, collection_count_shape, list_map, list_head }
+import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, fold_list, length, list_find_first, skip, PointwisePower, empty_map, list_at_optional, map_insert, map_lookup, concat, list_map, list_head }
 import v2.std.witness { map_get_checked }
 import v2.std.grammar { node_atom_identity_optional, parse_production_emitted_identity_optional }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
@@ -2028,6 +2028,21 @@ fn resolve_dotted_path_reading(
   }
 }
 
+// THE SAME DISCRIMINATOR, READ AS A PREDICATE, for the one caller that must not RE-RESOLVE but has to
+// ask the same question before minting a binding: the collection roster's qualified arm in
+// resolve_realized_declaration. One discriminator, two consumers -- not a second rule. A head bound in
+// the frame, or bound at root by a declaration that NAMES a value, is a projection off that binding and
+// is not a roster path; a head nothing binds, or one bound at root by a declaration that names no value
+// (a `data std`: declaration_names_value holds only of Arrow declarations, so a root `data` is not a
+// value), keeps the declaration reading the ordinary route would give it anyway.
+fn qualified_head_is_projection_reading(binding: ScopeBinding, ctx: ResolveContext) -> Bool {
+  match binding {
+    BoundInFrame { canonical: _, kind: _ } => true
+    BoundAtRoot { canonical: canonical } => root_binding_names_value(namespace: ctx.namespace, canonical: canonical)
+    ScopeUnbound => false
+  }
+}
+
 // A DECLARATION PATH THAT NAMES NOTHING REFUSES, AND MAY NOT WIDEN TO THE PROJECTION READING. This arm
 // held a fallback -- no candidate for the path, so re-read it as a field projection off the root binding --
 // and that fallback is the absorbing arm gunbc.design_argument::fail_closed forbids, written into the very repair that was
@@ -2677,26 +2692,19 @@ fn collection_roster_template_visible(ctx: ResolveContext, row: DeclarationRef) 
 }
 
 // THE SEVEN ROWS OF THE COLLECTION-ROSTER RUNG (gunbc.rung_drop
-// collection_roster_bare_heads_admitted_until_named_identities_are_qualified). The restored realized
-// roster arm admits EXACTLY these rows -- the seven heads fold, map, all, filter, any, concat, count,
-// each keyed by its std.algebra AlgebraFieldTemplate row name, module path included so a same-named
-// declaration elsewhere is not the row. An eighth template spelling outside the seven (flat_map: std.algebra
-// collection_flat_map_shape is a template row that v2 never realizes) is NOT one of these seven and
-// refuses; nothing else falls to this arm. The list lives here and nowhere else, and it deletes with
-// the ledger row's restoration trigger (named std.algebra identities that a fully qualified path
-// resolves to, sufficient to qualify every site and delete this arm in one cut).
+// collection_roster_bare_heads_admitted_until_named_identities_are_qualified), ASKED OF THE ONE ROSTER.
+// This used to RESTATE the seven by their std.algebra row names (`collection_fold_shape`, ...), and that
+// second list was the drift this cut removes: the heads the rung admits are exactly the rows
+// v2.compiler.fold_lowering collection_roster_rows declares, module path included so a same-named
+// declaration elsewhere is not the row (gunbc.design_argument::single_authority). The rows now sit at the
+// operations' OWN paths (std.algebra.fold, .map, .all, .filter, .any, .concat, and -- import-cut ruling
+// decision A1 -- std.algebra.length for the size head, which has no std.algebra.count), so the key set
+// moved with them and nothing here had to be edited to follow. An eighth template spelling the roster does
+// not realize (std.algebra.collection_flat_map_shape) answers false here and refuses there; nothing else
+// falls to this arm. The arm deletes with the ledger row's restoration trigger -- every site qualified --
+// and the trigger is now satisfiable: each row's declaring path is a named std.algebra identity.
 fn collection_roster_rung_row_is_seven(row: DeclarationRef) -> Bool {
-  if row.module_path != "std.algebra" {
-    false
-  } else {
-    row.decl_name == "collection_fold_shape"
-      || row.decl_name == "collection_map_shape"
-      || row.decl_name == "collection_all_shape"
-      || row.decl_name == "collection_filter_shape"
-      || row.decl_name == "collection_any_shape"
-      || row.decl_name == "collection_concat_shape"
-      || row.decl_name == "collection_count_shape"
-  }
+  v2.compiler.fold_lowering.collection_roster_row_is_admitted_bare(row: row)
 }
 
 // A NAME NO FRAME AND NO ROOT BINDING ANSWERS: the symbol index, then the kernel types, then a primitive-call
@@ -5173,7 +5181,7 @@ fn resolve_realized_declaration(ctx: ResolveContext, head: Node) -> Outcome<Reso
         Accepted { value: found, diagnostics: pending } =>
           match fold_family_realization(head: identity) {
             Absent => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: pending)
-            Present { value: FoldRealizesRosterOperation { template: t, row: row, slots: _ } } =>
+            Present { value: FoldRealizesRosterOperation { template: _, row: row, slots: _ } } =>
               match found {
                 // THE COLLECTION-ROSTER RUNG (gunbc.rung_drop
                 // collection_roster_bare_heads_admitted_until_named_identities_are_qualified, plan
@@ -5185,8 +5193,15 @@ fn resolve_realized_declaration(ctx: ResolveContext, head: Node) -> Outcome<Reso
                 // refuses, and so does every other name once this rung is restored with its
                 // trigger. Until then this arm, not a table, is the only bare-name answer for the
                 // seven heads (census label "collection_roster_rung").
+                // NO LEAF SPELLING IS READ HERE. `fold_family_realization` already answered for this
+                // head by its interned symbol -- the row's own `name` interned once in
+                // v2.compiler.fold_lowering -- and the admission below asks the row's declaring PATH. The
+                // `symbol_lexeme(sym:) == t.name` test that stood here compared a spelling against a
+                // template field, which is the class of read the import-cut ruling bars
+                // (gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06), and it carried
+                // no information: a head reaches this arm only by a row whose name it already is.
                 RealizedHeadUnbound =>
-                  if symbol_lexeme(sym: identity) == t.name && collection_roster_rung_row_is_seven(row: row) {
+                  if collection_roster_rung_row_is_seven(row: row) {
                     resolve_atom_bound_as(
                       ctx: ctx,
                       n: head,
@@ -5197,7 +5212,29 @@ fn resolve_realized_declaration(ctx: ResolveContext, head: Node) -> Outcome<Reso
                   } else {
                     realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: pending)
                   }
-                RealizedHeadBound { path: _ } => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_shadowed, n: head, pending: pending)
+                // THE HEAD NAMES THE OPERATION BY ITS PATH. Once the operation is a declared
+                // std.algebra identity, an author may reach it the ordinary way -- `std.algebra.map(xs, f)`,
+                // or a bare `map` in a module that IMPORTS the operation -- and the chain binds the head
+                // to that declaration. That binding is not a shadow: the declaration it binds to IS the
+                // row's declaring identity, so the desugar is exactly what the author named, and it is
+                // admitted at the same path the unbound arm binds to. Anything else the chain binds to --
+                // a local, a corpus `fn fold`, an import of some other module's same-named declaration --
+                // stays the shadow it always was: the author wrote a call to THAT declaration and this
+                // desugar has no standing to answer it.
+                RealizedHeadBound { path: bound } =>
+                  if qualified_name_to_dotted_string(qn: bound)
+                    == qualified_name_to_dotted_string(qn: declaration_ref_path(r: row))
+                    && collection_roster_rung_row_is_seven(row: row) {
+                    resolve_atom_bound_as(
+                      ctx: ctx,
+                      n: head,
+                      path: declaration_ref_path(r: row),
+                      recorder: CollectionRosterRungBinding,
+                      pending: pending
+                    )
+                  } else {
+                    realized_declaration_refused(reason: ^resolve_reason_realized_declaration_shadowed, n: head, pending: pending)
+                  }
                 RealizedHeadBoundLocally => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_shadowed, n: head, pending: pending)
                 RealizedHeadAmbiguous { class: _ } => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_shadowed, n: head, pending: pending)
               }
@@ -5212,6 +5249,60 @@ fn resolve_realized_declaration(ctx: ResolveContext, head: Node) -> Outcome<Reso
                 RealizedHeadBoundLocally => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: pending)
                 RealizedHeadAmbiguous { class: _ } => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: pending)
                 RealizedHeadUnbound => realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: pending)
+              }
+          }
+      }
+    // A QUALIFIED HEAD: the author wrote the operation's PATH (`std.algebra.all(xs, p)`). WHAT THE CALLEE
+    // IS, NOT HOW IT WAS WRITTEN -- the read is the reference's own path spine, compared against the one
+    // roster's declaring identities, and no arm here consults a leaf spelling
+    // (gunbc.design_ruling::import_cut_series_exceptions_retired_by_series_end_2026_12_06). A path the roster does not
+    // carry is not the collection family: this edge exists to check that the Loop's realized declaration
+    // is an operation the corpus can name, and a path naming something else is the fabricated claim it
+    // refuses. The lowered Loop is the same encoding the admitted bare head produces, because lowering
+    // reached this head through v2.compiler.fold_lowering fold_call_realization_optional -- the qualified
+    // spelling and the bare spelling answer ONE realization, so they cannot emit two different Loops.
+    // THE HEAD'S FIRST SEGMENT IS DECIDED BEFORE THE ROSTER IS CONSULTED, by the same reading every
+    // other dotted path takes (resolve_dotted_path_reading): BoundInFrame IS a projection off the
+    // binder the author wrote, a root binding that NAMES a value is a projection too, and only a head
+    // nothing binds -- or a root binding that names no value -- is a declaration path. Lowering mints
+    // the Loop from the authored spine (v2.compiler.fold_lowering fold_call_head_declaration_path),
+    // which runs before any scope exists, so a fabricated Loop can reach this arm for a spine whose
+    // first segment is a LEXICAL BINDER -- `fn f(std: Bool, xs: List<Int>) -> List<Int> {
+    // std.algebra.map(xs: xs, p: fn(x) { x }) }`, or a root binding that names a value. Admitting the
+    // roster identity there would bind a name by its TEXT before the declaring path was decided, which
+    // is the by-spelling binding this series removes, and it would steal the binder the author spelled
+    // (Section 13: the author's own name wins). This arm therefore refuses the fabricated production
+    // instead of completing it -- fail_closed, no widening to the other reading -- located at the head,
+    // and the head records NO roster binding. The control is
+    // v2.test.claim.compiler.collection_roster_named_identity crni_local_prefix_head_binds_the_binder_not_the_roster.
+    TypeNode { connective: Conj } =>
+      match qualified_name_from_node(root: head) {
+        Rejected { diagnostics: _ } =>
+          Rejected { diagnostics: diagnostics_singleton(d: malformed_tree_diagnostic(n: head)) }
+        Accepted { value: qn, diagnostics: pending } =>
+          match qualified_head_scope_binding(ctx: ctx, path: qn) {
+            Rejected { diagnostics: r } =>
+              Rejected { diagnostics: rejected_with_pending(pending: pending, rejected: r) }
+            Accepted { value: head_binding, diagnostics: chain_pending } =>
+              if qualified_head_is_projection_reading(binding: head_binding, ctx: ctx) {
+                realized_declaration_refused(
+                  reason: ^resolve_reason_realized_declaration_mismatch,
+                  n: head,
+                  pending: diagnostics_merge(outer: pending, inner: chain_pending)
+                )
+              } else {
+                match v2.compiler.fold_lowering.collection_roster_row_at_path(path: qualified_name_to_dotted_string(qn: qn)) {
+                  Absent =>
+                    realized_declaration_refused(reason: ^resolve_reason_realized_declaration_mismatch, n: head, pending: diagnostics_merge(outer: pending, inner: chain_pending))
+                  Present { value: r } =>
+                    resolve_atom_bound_as(
+                      ctx: ctx,
+                      n: head,
+                      path: declaration_ref_path(r: r.row),
+                      recorder: CollectionRosterRungBinding,
+                      pending: diagnostics_merge(outer: pending, inner: chain_pending)
+                    )
+                }
               }
           }
       }

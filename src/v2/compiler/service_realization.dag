@@ -22,8 +22,8 @@ import std.template { Template, TemplateHolePart, TemplateLiteralPart, TemplateP
 import v2.std.list_introduction { list_introduction_elements_optional }
 import v2.std.node_query { binder_node_parts }
 import v2.std.qualified_name { declaration_reference_path_optional, qualified_name_to_dotted_string }
-import v2.compiler.fold_lowering { collection_concat_shape_declaration_path }
-import std.algebra { Cons, Empty, list_append, list_snoc_item, non_empty, collection_concat_shape, collection_count_shape }
+import v2.compiler.fold_lowering { collection_concat_declaration_path }
+import std.algebra { Cons, Empty, list_append, list_snoc_item, non_empty, concat, length }
 import v2.std.service_realization_labels {
   realization_root_label,
   realization_config_label,
@@ -889,7 +889,7 @@ fn argv_transform_concat_operands_optional(n: Node) -> Optional<ArgvConcatPair> 
 fn argv_is_concat_operator(op: Node) -> Bool {
   match declaration_reference_path_optional(node: op) {
     Present { value: qn } =>
-      qualified_name_to_dotted_string(qn: qn) == qualified_name_to_dotted_string(qn: collection_concat_shape_declaration_path())
+      qualified_name_to_dotted_string(qn: qn) == qualified_name_to_dotted_string(qn: collection_concat_declaration_path())
     Absent => false
   }
 }
