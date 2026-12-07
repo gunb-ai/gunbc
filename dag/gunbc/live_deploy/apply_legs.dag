@@ -3,10 +3,10 @@ module gunbc.live_deploy.apply_legs
 import std.types { String }
 import std.algebra { Cons, Empty, list_append, list_map, non_empty }
 import std.list { first_where }
-import gunbc.live_deploy.deploy_artifact_closure { deploy_gate, render_deploy_halt_causes, render_deploy_halt_cause, DeployGateDecision, DeployReadRow, OwnedArtifact, ArtifactReadSet, Declared, DeclaredRead, ReadKind, FileContent, TreeContent, Proceed, Halt, ConvergerKindUnknown }
+import gunbc.live_deploy.deploy_artifact_closure { deploy_gate, render_deploy_halt_causes, render_deploy_halt_cause, DeployGateDecision, DeployReadRow, ReadRow, OwnedArtifact, ArtifactReadSet, Declared, NotYetModeled, DeclaredRead, ReadKind, FileContent, TreeContent, Proceed, Halt, ConvergerKindUnknown }
 import gunbc.fleet.host_credential_custody_roster { custody_roster_declares }
 import gunbc.fleet.fleet_host_identity { HostIdentity }
-import gunbc.live_deploy.deploy_artifact_read_sets { deployment_artifact_read_rows }
+import gunbc.live_deploy.deploy_artifact_read_sets { deployment_artifact_read_rows, directory_exists_reads }
 import gunbc.live_deploy.spec { deployment_owned_steps, DeploymentArtifactStep }
 import extdeps.exec.command { ArgvCommand }
 import extdeps.tools.findutils { find_owned_regular_files_exec_command }
@@ -109,7 +109,7 @@ import gunbc.live_deploy.srv1_gpu_power_cap_unit {
 import gunbc.serving.gpu_power_state_policy { GpuCapAdmission, GpuCapDevicePending, GpuCapOutsideDeviceRange, GpuCapAdmitted, gpu_cap_admissions_on }
 import gunbc.live_deploy.board_function_converge_unit {
   board_function_converge_unit_name, board_function_converge_unit_path, board_function_converge_locus,
-  board_function_converge_helpers_root, board_function_converge_unit_file,
+  board_function_converge_helpers_root, board_function_converge_unit_file, board_function_converge_unit_read_paths,
   BoardFunctionConvergeUnitReady, BoardFunctionConvergeUnitRefused, retired_hand_installed_removals_on,
   board_function_converge_gated_workloads, board_function_converge_gate_drop_in,
 }
@@ -1464,6 +1464,130 @@ fn board_function_converge_gate_legs() -> List<DeployApplyLeg> {
   ])
 }
 
+// ── THE FLEET CONVERGENCE'S ARTIFACT CLOSURE (fleet-converge-artifact-closure) ──────────────────
+//
+// WHICH UNITS A FLEET CONVERGENCE BRINGS UP, and the site that does it -- RE-DERIVED at this
+// revision rather than assumed from the boundary's three (the node's first slice):
+//
+//   gunbc-board-function-converge.service   FLEET ENABLE SITE: gunbc.fleet.board_function_converge_delivery
+//     deliver_to_host, which builds this plan twice (BoardFunctionConvergeUngatedStage, then
+//     BoardFunctionConvergeGateStage) and runs its legs through run_delivery_stage on a host that runs
+//     NO live deployment (srv2-srv4, the other ALTRAD8UD-1L2T hosts). That is the hole this node pays
+//     off: run_delivery_stage ran whatever legs the plan carried and asked nothing about what the unit
+//     it enables reads.
+//   gunbc-srv1-gpu-power-cap.service        NO FLEET ENABLE SITE. Enabled only by
+//     deploy_apply_srv1_gpu_power_cap_plan, on srv1's deploy apply chain (deploy_apply_unit_plan_body);
+//     no fleet route installs or enables it, so this gate declares no read set for it -- a read of
+//     record with no consumer is a second inventory, not a check. Its read of THIS plan's converge
+//     snapshot (the chain installs that snapshot before its plan, per the comment above that builder)
+//     is therefore still unchecked on the deploy route: the deploy gate's rows are the roster
+//     (deployment_owned_steps) and gpu-power-cap is not a roster step. That is the deploy roster --
+//     this node's declared out_of_scope, owned by deploy-intent-owns-artifact-closure -- and is
+//     reported, not silently patched from here.
+//   lil-replica@0 / lil-replica@1 (serving)  NO FLEET ENABLE SITE. Enabled only by
+//     deploy_apply_srv1_serving_engine_plan on the same chain, and their unit files are the operator's
+//     ADOPTED hand install (gunbc.live_deploy.srv1_serving_engine srv1_replica_unit_contract), never
+//     staged by a fleet route.
+//   gunbc-runner-<slot>.service              NOT THIS CONVERGENCE. Brought up by
+//     gunbc.runner.runner_host_file_converge / runner_slot_actuation through a privileged-operation
+//     systemctl argv, OUTSIDE the DeployApplyLeg spine this gate folds -- that route has no
+//     deploy_gate consult of its own and is reported as a separate finding, not quietly folded in here.
+//
+// So exactly ONE plan carries a fleet enable leg: this one. The gate therefore sits at the END OF THE
+// BUILDER, not at one caller: the fleet delivery and the deploy's own converge family
+// (deploy_apply_board_function_converge_plan) both obtain the plan from this single function, so the
+// refusal is produced by the same closure on both routes and no caller can run an enable leg the
+// closure has not cleared. That reuse, not a fork, is what the node asked for
+// (gunbc.design_argument::root_generalization): the decider is the sibling deploy route's
+// deploy_artifact_closure_gate's OWN primitive, gunbc.live_deploy.deploy_artifact_closure deploy_gate.
+
+// WHICH READS A UNIT THIS CONVERGENCE ENABLES HAS OF RECORD -- the fleet path's answer to the same
+// question gunbc.live_deploy.deploy_artifact_read_sets deployment_artifact_read_set answers for the
+// deploy roster, placed beside the plan that enables the unit. The reads themselves come from the
+// unit's OWN module (board_function_converge_unit_read_paths), never re-spelled here (single_authority).
+// The else arm is the load-bearing one: it is NOT "unknown, proceed", it is NotYetModeled, which
+// deploy_gate folds into an UnclosedRead halt -- so an enable leg naming some OTHER unit cannot
+// inherit a pass by omission (gunbc.design_argument::fail_closed). That is the same guarantee the
+// deploy adapter gets from a total match over OwnedArtifactKind, expressed here over unit names
+// because a systemctl enable leg identifies its unit by name.
+fn board_function_converge_enabled_read_set(unit: NonEmptyStr, revision: ReleaseRevisionBinding) -> ArtifactReadSet {
+  if unit == board_function_converge_unit_name {
+    Declared { reads: directory_exists_reads(board_function_converge_unit_read_paths(revision: revision)) }
+  } else {
+    NotYetModeled { reason: join(["the board-function converge plan enables ", unit as String, " and this route declares no read of record for it"], "") }
+  }
+}
+
+// THE FLEET ENABLE ROWS: one row per unit this plan brings up, taken from the plan's OWN typed enable
+// legs -- the same (action, unit) fields the matcher leg_systemctl_action_present reads -- so "what
+// does this convergence enable" is read from what the plan DOES, never from a step-name list kept
+// beside it. A plan carrying no enable leg produces no row (the GateStage carries drop-ins and a
+// reload only), which is why the refusal is about ENABLING a unit, not about running a leg.
+fn board_function_converge_enable_rows(legs: List<DeployApplyLeg>, revision: ReleaseRevisionBinding) -> List<DeployReadRow> {
+  match legs {
+    Empty => []
+    Cons { head: l, tail: rest } =>
+      let more = board_function_converge_enable_rows(legs: rest, revision: revision)
+      match l {
+        ApplyLegSystemctl { step: _, action: a, unit: u } =>
+          if a == Enable {
+            list_append(left: [ReadRow { located: u as String, reads: board_function_converge_enabled_read_set(unit: u, revision: revision) }], right: more)
+          } else { more }
+        ApplyLegDiagnosedSystemctl { step: _, action: a, unit: u } =>
+          if a == Enable {
+            list_append(left: [ReadRow { located: u as String, reads: board_function_converge_enabled_read_set(unit: u, revision: revision) }], right: more)
+          } else { more }
+        _ => more
+      }
+  }
+}
+
+// WHAT THE PLAN INSTALLS, from the legs' OWN typed destinations -- the WRITES side of the SAME fold
+// the deploy gate's owned set uses (leg_installed_paths), not a fleet copy of it. Its one arm that
+// needs a root the CALLER owns is ApplyLegBrokerTree: this route lays no broker tree (its delivery
+// ports refuse one by name), so a plan that suddenly carried such a leg would be a fact this route
+// cannot decide, and the fold answers Absent -- the gate refuses rather than inventing a release base
+// root to check that leg's content against (fail_closed). The control
+// the_fleet_gate_refuses_a_plan_carrying_a_broker_tree_leg feeds exactly that leg, so "the base root
+// below is never read on this route" is verified rather than assumed.
+fn board_function_converge_plan_owned_artifacts(legs: List<DeployApplyLeg>) -> Optional<List<OwnedArtifact>> {
+  match legs {
+    Empty => Present { value: [] }
+    Cons { head: l, tail: rest } => match l {
+      ApplyLegBrokerTree { revision: _ } => Absent
+      _ => match board_function_converge_plan_owned_artifacts(legs: rest) {
+        Absent => Absent
+        Present { value: owned } =>
+          Present { value: list_append(left: owned, right: leg_installed_paths(leg: l, broker_base_root: board_function_converge_helpers_root)) }
+      }
+    }
+  }
+}
+
+// THE CLOSURE, ON THE FLEET ENABLE AUTHORITY. One decider -- deploy_gate, the primitive the deploy
+// route's deploy_artifact_closure_gate consults -- so the fleet convergence and the deploy answer the
+// same question the same way. Proceed returns the plan UNCHANGED and adds no leg; only a Halt adds a
+// refusal, and it refuses the WHOLE plan before any leg runs: run_delivery_stage turns this into
+// "<stage> refused at <step>: ..." without touching the host, so a converge that would bring up a
+// unit whose artifact it did not install never reaches systemctl enable, and the refusal NAMES the
+// unit and the artifact (render_deploy_halt_causes). Refuse-only: the gate never widens the plan.
+fn board_function_converge_closure_gate(plan: DeployApplyPlan, revision: ReleaseRevisionBinding) -> DeployApplyPlan {
+  match plan {
+    ApplyPlanRefused { step: s, reason: r } => ApplyPlanRefused { step: s, reason: r }
+    ApplyPlanReady { legs: legs } =>
+      match board_function_converge_plan_owned_artifacts(legs: legs) {
+        Absent =>
+          ApplyPlanRefused { step: "board-function-converge-artifact-gate", reason: "live-deploy apply refused: the board-function converge plan carries an approval-broker tree leg, which this route never installs and has no release base root to check that leg's owned content against (gunbc.design_argument::fail_closed: refuse, never invent)" }
+        Present { value: owned } =>
+          match deploy_gate(rows: board_function_converge_enable_rows(legs: legs, revision: revision), installed: owned) {
+            Proceed => ApplyPlanReady { legs: legs }
+            Halt { causes: causes } =>
+              ApplyPlanRefused { step: "board-function-converge-artifact-gate", reason: join(["live-deploy apply refused: the board-function converge artifact-closure gate halted -- ", render_deploy_halt_causes(causes: causes), "; the plan is refused before any enable leg runs"], "") }
+          }
+      }
+  }
+}
+
 fn board_function_converge_install_plan(host: HostIdentity, revision: ReleaseRevisionBinding, stage: BoardFunctionConvergeStage) -> DeployApplyPlan {
   match board_function_converge_unit_file(host: host, revision: revision) {
     BoardFunctionConvergeUnitRefused { cause: _ } =>
@@ -1488,11 +1612,17 @@ fn board_function_converge_install_plan(host: HostIdentity, revision: ReleaseRev
         apply_systemctl_leg(step: "board-function-converge-run", action: Reload, unit: board_function_converge_unit_name),
       ]
       let retire_superseded = [ApplyLegRootHelperSnapshot { locus: locus, spine: [board_function_converge_helpers_root], revision: revision, action: HelperSnapshotRetireSuperseded }]
-      match stage {
+      let staged: DeployApplyPlan = match stage {
         BoardFunctionConvergeFullStage => ApplyPlanReady { legs: concat(concat(concat(concat(install, gates), retire), run), retire_superseded) }
         BoardFunctionConvergeUngatedStage => ApplyPlanReady { legs: concat(concat(concat(install, retire), run), retire_superseded) }
         BoardFunctionConvergeGateStage => ApplyPlanReady { legs: concat(gates, [apply_root_leg(step: "board-function-converge-gate-reload", argv: systemctl_daemon_reload_argv())]) }
       }
+      // THE ARTIFACT CLOSURE, consulted on the assembled legs and BEFORE the caller can run one: every
+      // unit the staged plan enables must have its read of record among what these very legs install, or
+      // the whole plan is refused with the unit and the artifact named. The fleet delivery
+      // (gunbc.fleet.board_function_converge_delivery) and the deploy's converge family both come
+      // through here, so neither can enable a unit whose artifact this revision does not install.
+      board_function_converge_closure_gate(plan: staged, revision: revision)
     }
   }
 }

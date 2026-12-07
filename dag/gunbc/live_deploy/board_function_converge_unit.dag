@@ -53,6 +53,28 @@ fn board_function_converge_locus() -> HelperLocus {
 data board_function_converge_entry: String = "dag/gunbc/fleet/board_function_converge.dag"
 data board_function_converge_function: String = "board_function_converge_cli"
 
+// THE CONVERGE UNIT'S READ-OF-RECORD, exported from the unit's OWN module so the artifact closure
+// consumes it and never re-spells the path (single_authority; the same shape as
+// gunbc.roadmap.attempt_system_unit_launch attempt_unit_drain_read_paths is for the attempt-unit
+// drain, which is the sibling this node reuses rather than forks). The unit's ExecStart runs the seed
+// interpreter out of its revision-bound root-owned snapshot -- the directory below -- so that dir is
+// BOTH what the unit reads AND what the converge plan's root-helper-snapshot install leg writes: the
+// leg's spine is this same board_function_converge_locus. One authority (board_function_converge_locus
+// folded through helper_locus_dir) is the source of the read AND of the owned artifact, so the plan
+// that owns the unit's read and the unit's read of itself cannot disagree -- a list re-spelled beside
+// the unit could, which is what this node's closure exists to make impossible.
+//
+// THE RUNG, stated honestly: the read of record is the DIRECTORY the unit ExecStarts from. The files
+// inside it that the argv names -- the binary at <dir>/<gunbc_release_bin_name> (board_function_converge_argv)
+// and the entry at <dir>/<board_function_converge_entry> -- are laid by that one install leg, which
+// digests every file and the binary on the host and writes its receipt last, so a torn transfer is
+// refused by the leg rather than run (gunbc.fleet.board_function_converge_delivery, stage 1). The
+// closure names the snapshot dir the unit starts in, not each byte inside it -- the same rung the
+// drain's read of record stands on.
+fn board_function_converge_unit_read_paths(revision: ReleaseRevisionBinding) -> List<String> {
+  [helper_locus_dir(locus: board_function_converge_locus(), revision: revision)]
+}
+
 // THE MEMORY BOUND IS THE UNIT'S OWN, sized from a measured run of this entry. On srv1, 2026-11-02, the entry
 // ran as a system service at 1,161,436 KiB maximum resident set and 80 s of wall time (GNU time -v over the
 // seed interpreter, closure at this change's revision). The bound leaves about 2.5 times that for the
