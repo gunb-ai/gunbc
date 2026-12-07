@@ -7,7 +7,7 @@ import gunbc.fleet.site_pxe_edge_live_build_relation { SitePxeEdgeLiveBuildReadi
 import gunbc.fleet.site_pxe_edge_live_evidence { site_pxe_edge_live_cas_path_is, SitePxeEdgeLivePlacementMode, LivePlaceFromStaging, LiveDoNotPlace, SitePxeEdgeLiveBootEvidence, SitePxeEdgeLiveEvidenceReading, LiveEvidenceRead, LiveEvidenceUnread, site_pxe_edge_live_evidence_on, site_pxe_edge_live_root_relative_contained }
 import std.types { String, NonEmptyStr, List, Bool, Int, FilePath, Port, EpochMs, Milliseconds, Set }
 import std.algebra { FreeSemigroup }
-import std.algebra { trim }
+import std.algebra { trim, string_contains }
 import gunbc.systemctl_show_read { SystemdPropertyCapture, SystemdPropertyCaptured, SystemdPropertyBlank, SystemdPropertyCaptureRefused, systemctl_show_property_value_from_stdout }
 import std.filesystem { path_parent_directory }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
@@ -185,7 +185,21 @@ data site_pxe_edge_host: HostIdentity = "srv4" as HostIdentity
 type SitePxeEdgeLanBinding
   = LanBindingObserved { device: NonEmptyStr, interface_address: Ipv4InterfaceAddress }
   | LanBindingRefused { cause: NonEmptyStr }
+  | LanBindingRouteUninterpretable { record: String }
   | LanBindingUnobservable { reason: String }
+
+// A DEFAULT ROUTE THE SELECTOR CAN JUDGE is exactly one gateway (`via`) on exactly one device (`dev`), with no
+// multipath `nexthop`. Every other form -- a device route with no gateway (`default dev eno2`), a multipath
+// default whose nexthops name several devices -- is a route the kernel may PREFER that the selector cannot read,
+// so it is not dropped (a dropped record could be the preferred one, and the selector would then pick another
+// device silently): the whole binding refuses, naming the record. The parser is deliberately not widened to
+// every form; the uncertainty is kept, not resolved.
+fn site_pxe_edge_default_route_interpretable(words: List<String>) -> Bool {
+  (match ip_default_route4_record(words: words) { Present { value: _ } => true  Absent => false })
+    && length(filter(words, w => w == "via")) == 1
+    && length(filter(words, w => w == "dev")) == 1
+    && !any(words, w => string_contains(s: w, pattern: "nexthop"))
+}
 
 fn site_pxe_edge_route_metric(r: IpDefaultRoute4Record) -> Int {
   match r.metric { Absent => 0  Present { value: m } => m }
@@ -195,7 +209,15 @@ fn site_pxe_edge_route_metric(r: IpDefaultRoute4Record) -> Int {
 // kernel prefers the lowest metric (an absent metric is 0), so the preferred default route is the one read;
 // a tie at that metric across two devices is ambiguous and refuses rather than picking one.
 fn site_pxe_edge_lan_binding_of(route_stdout: String, addr_stdout: String) -> SitePxeEdgeLanBinding {
-  let routes = flat_map(ip_oneline_records(stdout: route_stdout), ws => match ip_default_route4_record(words: ws) { Present { value: r } => [r]  Absent => [] })
+  let records = ip_oneline_records(stdout: route_stdout)
+  match first(filter(records, ws => !site_pxe_edge_default_route_interpretable(words: ws))) {
+    Present { value: unread } => LanBindingRouteUninterpretable { record: join(unread, " ") }
+    Absent => site_pxe_edge_lan_binding_of_interpretable(records: records, addr_stdout: addr_stdout)
+  }
+}
+
+fn site_pxe_edge_lan_binding_of_interpretable(records: List<List<String>>, addr_stdout: String) -> SitePxeEdgeLanBinding {
+  let routes = flat_map(records, ws => match ip_default_route4_record(words: ws) { Present { value: r } => [r]  Absent => [] })
   match first(sort_by(routes, r => site_pxe_edge_route_metric(r: r))) {
     Absent => LanBindingRefused { cause: "the host reports no IPv4 default route, so no segment is named" }
     Present { value: best } => {
@@ -243,6 +265,7 @@ fn site_pxe_edge_lan_address(lan: SitePxeEdgeLanBinding) -> Ipv4Address? {
   match lan {
     LanBindingObserved { device: _, interface_address: a } => Present { value: a.address }
     LanBindingRefused { cause: _ } => none
+    LanBindingRouteUninterpretable { record: _ } => none
     LanBindingUnobservable { reason: _ } => none
   }
 }
@@ -252,6 +275,7 @@ fn site_pxe_edge_lan_network(lan: SitePxeEdgeLanBinding) -> Ipv4Address? {
   match lan {
     LanBindingObserved { device: _, interface_address: a } => Present { value: ipv4_network_of(a: a).network }
     LanBindingRefused { cause: _ } => none
+    LanBindingRouteUninterpretable { record: _ } => none
     LanBindingUnobservable { reason: _ } => none
   }
 }
@@ -681,6 +705,7 @@ type SitePxeEdgeSeedOriginReading
 fn observe_site_pxe_edge_seed_origin_resolution(target: SshTarget, context: FleetSshExecutionContext, lan: SitePxeEdgeLanBinding) -> SitePxeEdgeSeedOriginReading {
   match lan {
     LanBindingRefused { cause: c } => SeedOriginUnread { reason: join(["the LAN binding was refused (", c as String, "), so no link names the segment's resolver"], "") }
+    LanBindingRouteUninterpretable { record: r } => SeedOriginUnread { reason: join(["the LAN binding was refused (a default route the selector cannot interpret: ", r, "), so no link names the segment's resolver"], "") }
     LanBindingUnobservable { reason: r } => SeedOriginUnread { reason: join(["the LAN binding was not observed (", r, "), so no link names the segment's resolver"], "") }
     LanBindingObserved { device: device, interface_address: _ } =>
       match typed_argv_exec_over_fleet_ssh(kind: ProbeLeg, target: target, context: context, argv: resolvectl_link_dns_argv(device: device)) {
@@ -708,24 +733,65 @@ fn observe_site_pxe_edge_seed_origin_resolution(target: SshTarget, context: Flee
   }
 }
 
-// The seed origin's resolution, judged against the address the edge serves from NOW (the observed LAN binding):
-// the segment's answer must name that address and nothing else, so an installer handed that resolver reaches this
-// edge. An answer naming another address -- or none -- is a failed probe; an unread answer is UNOBSERVED. Either
-// withholds every install (site_pxe_edge_install_refusals), so an install waits on a read, not on an edit.
-fn site_pxe_edge_seed_origin_resolution(lan: SitePxeEdgeLanBinding, reading: SitePxeEdgeSeedOriginReading, decided_at: EpochMs) -> BootNetworkProbe {
-  let observation = decl_ref(module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "observe_site_pxe_edge_seed_origin_resolution")
+// WHAT THE SEGMENT'S ANSWER MEANS FOR THIS RUN, judged against the address the edge serves from NOW (the observed
+// LAN binding), and carried on the run result whatever the install population is -- an observe dispatch with no
+// install request still reports it. Three arms, because they have three remedies: the segment names the edge (and
+// nothing else); the segment was READ and names something else, or nothing -- a FINDING, which withholds every
+// install; or the answer was not read -- an UNOBSERVED leg, which withholds every install AND fails an observe run,
+// because observe succeeds only when it could see everything.
+type SitePxeEdgeSeedOriginStanding
+  = SeedOriginResolvesToEdge { server: Ipv4Address, address: Ipv4Address }
+  | SeedOriginResolvesElsewhere { server: Ipv4Address, answered: List<Ipv4Address>, edge: Ipv4Address }
+  | SeedOriginUnobserved { reason: String }
+
+fn site_pxe_edge_seed_origin_standing(lan: SitePxeEdgeLanBinding, reading: SitePxeEdgeSeedOriginReading) -> SitePxeEdgeSeedOriginStanding {
   match site_pxe_edge_lan_address(lan: lan) {
-    Absent => BootNetworkProbeUnobserved
+    Absent => SeedOriginUnobserved { reason: "the LAN binding was not observed, so there is no edge address to judge the answer against" }
     Present { value: origin } =>
       match reading {
-        SeedOriginUnread { reason: _ } => BootNetworkProbeUnobserved
-        SeedOriginAnswered { server: _, addresses: answered } =>
+        SeedOriginUnread { reason: r } => SeedOriginUnobserved { reason: r }
+        SeedOriginAnswered { server: server, addresses: answered } =>
           if length(answered) > 0 && all(answered, a => a == origin) {
-            BootNetworkProbeSucceeded { observation: observation, observed_at: decided_at }
+            SeedOriginResolvesToEdge { server: server, address: origin }
           } else {
-            BootNetworkProbeFailed { observation: observation, observed_at: decided_at }
+            SeedOriginResolvesElsewhere { server: server, answered: answered, edge: origin }
           }
       }
+  }
+}
+
+// The probe the install refusals read, derived from the standing: resolves-to-edge passes; resolves-elsewhere is a
+// failed probe; unobserved is an unobserved probe. Both of the last withhold every install
+// (site_pxe_edge_install_refusals), so an install waits on a read, not on an edit.
+fn site_pxe_edge_seed_origin_probe_of(standing: SitePxeEdgeSeedOriginStanding, decided_at: EpochMs) -> BootNetworkProbe {
+  let observation = decl_ref(module_path: "gunbc.fleet.site_pxe_edge_converge", decl_name: "observe_site_pxe_edge_seed_origin_resolution")
+  match standing {
+    SeedOriginResolvesToEdge { server: _, address: _ } => BootNetworkProbeSucceeded { observation: observation, observed_at: decided_at }
+    SeedOriginResolvesElsewhere { server: _, answered: _, edge: _ } => BootNetworkProbeFailed { observation: observation, observed_at: decided_at }
+    SeedOriginUnobserved { reason: _ } => BootNetworkProbeUnobserved
+  }
+}
+
+fn site_pxe_edge_seed_origin_resolution(lan: SitePxeEdgeLanBinding, reading: SitePxeEdgeSeedOriginReading, decided_at: EpochMs) -> BootNetworkProbe {
+  site_pxe_edge_seed_origin_probe_of(standing: site_pxe_edge_seed_origin_standing(lan: lan, reading: reading), decided_at: decided_at)
+}
+
+fn site_pxe_edge_seed_origin_observed(standing: SitePxeEdgeSeedOriginStanding) -> Bool {
+  match standing {
+    SeedOriginResolvesToEdge { server: _, address: _ } => true
+    SeedOriginResolvesElsewhere { server: _, answered: _, edge: _ } => true
+    SeedOriginUnobserved { reason: _ } => false
+  }
+}
+
+fn site_pxe_edge_seed_origin_wire(standing: SitePxeEdgeSeedOriginStanding) -> String {
+  match standing {
+    SeedOriginResolvesToEdge { server: sv, address: a } =>
+      join(["resolves-to-edge name=", site_pxe_edge_seed_origin_name as String, " server=", render_ipv4_address(addr: sv) as String, " address=", render_ipv4_address(addr: a) as String], "")
+    SeedOriginResolvesElsewhere { server: sv, answered: ans, edge: e } =>
+      join(["FINDING resolves-elsewhere name=", site_pxe_edge_seed_origin_name as String, " server=", render_ipv4_address(addr: sv) as String, " answered=[", join(map(ans, a => render_ipv4_address(addr: a) as String), ","), "] edge=", render_ipv4_address(addr: e) as String, " (every install withheld)"], "")
+    SeedOriginUnobserved { reason: r } =>
+      join(["UNOBSERVED name=", site_pxe_edge_seed_origin_name as String, " reason=", r, " (every install withheld)"], "")
   }
 }
 
@@ -2048,6 +2114,7 @@ type SitePxeEdgeChainloaderObservation
 // consumer has to recover a cause from prose. Probe refusals stay a String: that is open-ended stderr.
 type SitePxeEdgeGateCause
   = LanBindingNotOne { cause: NonEmptyStr }
+  | DefaultRouteUninterpretable { record: String }
   | LanBindingUnreadable { reason: String }
   | KnownClientMacUnparseable { error: MacParseError }
   | InstallRequestClientUnparseable { error: MacParseError }
@@ -2072,6 +2139,7 @@ fn site_pxe_edge_gate_causes(
   (match lan {
     LanBindingObserved { device: _, interface_address: _ } => []
     LanBindingRefused { cause: c } => [LanBindingNotOne { cause: c }]
+    LanBindingRouteUninterpretable { record: r } => [DefaultRouteUninterpretable { record: r }]
     LanBindingUnobservable { reason: r } => [LanBindingUnreadable { reason: r }]
   }) + flat_map(known, k => match k {
     MacParsed { address: _ } => []
@@ -2110,6 +2178,7 @@ fn site_pxe_edge_gate_cause_is_unobserved(cause: SitePxeEdgeGateCause) -> Bool {
     AdministratorPrivilegeUnobservable { reason: _ } => true
     AdministratorPrivilegeRefused { reason: _ } => false
     LanBindingNotOne { cause: _ } => false
+    DefaultRouteUninterpretable { record: _ } => false
     LanBindingUnreadable { reason: _ } => true
     KnownClientMacUnparseable { error: _ } => false
     InstallRequestClientUnparseable { error: _ } => false
@@ -2122,6 +2191,7 @@ fn site_pxe_edge_gate_cause_is_unobserved(cause: SitePxeEdgeGateCause) -> Bool {
 fn site_pxe_edge_gate_cause_text(cause: SitePxeEdgeGateCause) -> String {
   match cause {
     LanBindingNotOne { cause: c } => concat("lan-binding-not-one: ", c as String)
+    DefaultRouteUninterpretable { record: r } => concat("default-route-uninterpretable: ", r)
     LanBindingUnreadable { reason: r } => concat("lan-binding-unreadable: ", r)
     KnownClientMacUnparseable { error: _ } => "known-client-mac-unparseable: the measured host NIC observation does not parse as an EUI-48 address"
     InstallRequestClientUnparseable { error: _ } => "install-request-client-unparseable: an install request's client MAC does not parse as an EUI-48 address"
@@ -2615,6 +2685,9 @@ type SitePxeEdgeRun {
   chains: List<SitePxeEdgeChainStanding>
   gate_causes: List<SitePxeEdgeGateCause>
   installs: List<SitePxeEdgeInstallStanding>
+  // The segment's answer for the seed origin's name, read every run and carried here independent of the install
+  // population, so a run with no install request still reports (and, in observe, is judged on) it.
+  seed_origin: SitePxeEdgeSeedOriginStanding
   placement: SitePxeEdgePlacementOutcome
   files: List<SitePxeEdgeFileResult>
   stale_install_files: SitePxeEdgeStaleStanding
@@ -3265,7 +3338,8 @@ fn run_site_pxe_edge(
   let bindings = site_pxe_edge_request_bindings(admissions: admissions)
   let live_admissions = map(site_pxe_edge_live_sources, r => site_pxe_edge_live_source_admission(host: FleetSshCommandHost { target: target, context: context }, source: r, placement: site_pxe_edge_live_placement_of(mode: mode)))
   let lan = observe_site_pxe_edge_lan_binding(target: target, context: context)
-  let name_resolution = site_pxe_edge_seed_origin_resolution(lan: lan, reading: observe_site_pxe_edge_seed_origin_resolution(target: target, context: context, lan: lan), decided_at: decided_at)
+  let seed_origin = site_pxe_edge_seed_origin_standing(lan: lan, reading: observe_site_pxe_edge_seed_origin_resolution(target: target, context: context, lan: lan))
+  let name_resolution = site_pxe_edge_seed_origin_probe_of(standing: seed_origin, decided_at: decided_at)
   let inputs = site_pxe_edge_desired_inputs(servable: servable, known: site_pxe_edge_known_client_observations, bindings: bindings, lan: lan)
   let collisions = match inputs {
     Absent => []
@@ -3355,6 +3429,7 @@ fn run_site_pxe_edge(
     chains: standings,
     gate_causes: causes,
     installs: installs,
+    seed_origin: seed_origin,
     placement: placement,
     files: results,
     stale_install_files: stale,
@@ -3384,6 +3459,7 @@ fn site_pxe_edge_run_succeeded(run: SitePxeEdgeRun) -> Bool {
   match run.mode {
     SitePxeEdgeObserveOnly =>
       !any(run.gate_causes, c => site_pxe_edge_gate_cause_is_unobserved(cause: c))
+        && site_pxe_edge_seed_origin_observed(standing: run.seed_origin)
         && !any(run.chains, st => match st {
           SitePxeEdgeChainServable { chain: _ } => false
           SitePxeEdgeChainWithheld { architecture: _, audience: _, causes: cs } => any(non_empty_to_list(xs: cs), c => site_pxe_edge_chain_cause_is_unobserved(cause: c))
@@ -3509,6 +3585,7 @@ fn site_pxe_edge_run_text(run: SitePxeEdgeRun, overall_succeeded: Bool) -> Strin
     "placement=", site_pxe_edge_placement_wire(placement: run.placement), "\n",
     join(map(run.chains, st => site_pxe_edge_chain_standing_text(standing: st)), ""),
     join(map(run.gate_causes, c => join(["gate-closed ", site_pxe_edge_gate_cause_text(cause: c), "\n"], "")), ""),
+    "seed-origin=", site_pxe_edge_seed_origin_wire(standing: run.seed_origin), "\n",
     join(map(run.files, r => join(["file ", r.file.subject as String, " path=", r.file.path as String, " before=", site_pxe_edge_file_standing_wire(standing: r.before), " outcome=", site_pxe_edge_file_outcome_wire(outcome: r.outcome), "\n"], "")), ""),
     "stale-install-files=", site_pxe_edge_stale_wire(standing: run.stale_install_files), "\n",
     "activation=", site_pxe_edge_probe_wire(probe: run.activation), "\n",
