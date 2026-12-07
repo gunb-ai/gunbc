@@ -1733,6 +1733,7 @@ fn design_rulings() -> List<DesignRuling> {
     remote_build_srv3_srv4_pool_sizes_kept_for_restricted_compile_operator_approved_2026_12_04,
     remote_build_ken_retired_no_x86_remote_builds_2026_12_04,
     restricted_compile_start_rule_operator_approved_2026_12_01,
+    remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06,
     global_minimum_is_always_preferred_2026_11_29,
     demand_identity_is_a_key_tree_the_compiler_derives_2026_11_29,
     remote_build_work_outlives_its_client_2026_11_30,
@@ -2471,6 +2472,13 @@ data interpreter_back_doors_dispositions_2026_12_03: DesignRuling = DesignRuling
 }
 
 // The operator's 2026-12-06 direction: end-to-end pipeline cost leads, main is made clean first, CI may be redesigned, and the defect ledger's use is reviewed.
+data remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06: DesignRuling = DesignRuling {
+  reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06"),
+  decided: "2026-12-06",
+  governs: decl_ref(module_path: "gunbc.compute.remote_build_hosts", decl_name: "remote_build_serving_candidate_hosts"),
+  provenance: "Operator, 2026-12-06, answering two questions relayed by the coordinating session, verbatim. Asked \"srv1/srv2: take them off the old route as well?\", the operator answered \"yeah sounds good\". Asked \"OK to delete the tailnet grant the old hosted-runner check used?\", the operator answered \"yes\". RULED, IN THOSE WORDS: srv1 and srv2 leave the old remote-build route, and the tailnet grant the hosted-runner shadow gate used is deleted. INTERPRETATION, NOT OPERATOR WORDS: srv1 and srv2 were already off the dispatch row (gunbc.compute.remote_build_hosts remote_build_serving_hosts) and stayed on the candidate row this ruling governs only because the old route's account was provisioned on them; with both off the candidate row, no host is left on the old route's provisioned set, and the old arm is deleted in the same change (gunbc.design_ruling remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04). The grant is extdeps.tailscale.acl's tag:ci-dispatch to tag:ci SSH grant, with the tag-owner row of tag:ci-dispatch, which nothing else uses; it is removed from the model in this change, and the live tailnet policy is changed by the operator after the change lands (gunbc.design_ruling hosted_runner_shadow_gate_deleted_with_the_old_remote_build_route_2026_12_04 tied it to this retirement). Neither host's CI runner width changes: srv1 carries its own ledger and srv2 is not carved, so neither held a build pool.",
+}
+
 data pipeline_cost_leads_and_main_is_clean_first_2026_12_06: DesignRuling = DesignRuling {
   reference: decl_ref(module_path: "gunbc.design_ruling", decl_name: "pipeline_cost_leads_and_main_is_clean_first_2026_12_06"),
   decided: "2026-12-06",
