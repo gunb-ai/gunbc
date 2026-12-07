@@ -2236,3 +2236,399 @@ fn layout_fixtures() -> std.process.ProcessExit {
       }
     }
 }
+
+// ==================================================== R2 STAGE 0: WHAT THE CONTEXT FORCES
+// MEASUREMENT PROBES, NOT CAPABILITIES (manager msg_01707470). Each leg builds the pool with the
+// PRODUCTION producer (v2.lens.module_graph reference_derived_pool_from_located_roots over the located
+// population), then copies the production-built ResolutionContext with ONE field emptied INSIDE THIS
+// INSTRUMENT, and refolds the SAME population through production's own fold
+// (emit_reference_edges_for_importer). A field whose removal changes or refuses the projection is
+// FORCED by the fold and must be carried; a field whose removal changes nothing is carried for someone
+// else's benefit and is R2's shrink target. Emptying is a COUNTERFACTUAL ABOUT RETENTION: it is not a
+// production capability, not a name_resolve test boundary, and no production caller can ask for it.
+// Nothing under src/v2 changes for these legs.
+//
+// WHY ONE PROCESS. The locate is production's parse plus normalize, and the executed rows at head
+// c75cdbe02625 put it at nine minutes single-threaded with no child process (live /proc sample:
+// State=R, Threads=1, read_bytes=0, utime rising with wall). A second process pays it again, so every
+// probe of one leg runs over ONE located population and ONE pool.
+//
+// WHY THE INTACT ROW IS A GATE AND NOT A ROW. The pinned digest below is what the same population
+// produces through production's unmodified route: edges=7 with
+// fd434918ca778c96146d09251f511779f24902fbe29f21de69f5b0de772cb0ca (leg producer_manifest, head
+// c75cdbe026254d4c1e0ec0f7ddfe3f3db2f9943d, binary sha256
+// de434918...de419452f1731ad7254ec74102dbb252a0f62a470888dd777b5fc34c275aed6d). Every probe leg REFUSES
+// unless its intact row reproduces that projection, so a harness that drifted from production cannot
+// print a clean set of probe rows.
+
+data pinned_manifest_edge_digest: String = "fd434918ca778c96146d09251f511779f24902fbe29f21de69f5b0de772cb0ca"
+
+data pinned_manifest_edge_count: Int = 7
+
+// The counterfactuals, in the order they run. `intact` is the twin and the gate.
+data r2_probe_labels: List<String> = [
+  "intact",
+  "validated_roots_released",
+  "namespaces_released",
+  "closure_declarations_released",
+  "modifier_channel_released",
+  "symbol_index_released"
+]
+
+type R2Population {
+  importers: List<v2.lens.module_graph.ModuleDeclarationFact>,
+  items: List<v2.lens.module_graph.LocatedModuleRoot>
+}
+
+// The pinned subject, discovered and located through production's doors -- the same ones
+// producer_over_discovered walks, in the same order -- but returned as a value so one locate can feed
+// several folds. Facts are closed over the governed dag root exactly as the producer leg does it.
+fn r2_population() -> v2.std.diagnostic.Outcome<R2Population> {
+  let importers = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: manifest_importer_roots),
+    predicate: fn(fact) {
+      !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude)
+        && in_manifest(path: fact.path)
+    }
+  )
+  match v2.lens.module_graph.declared_facts_closing_import_modules(importers: importers, pool_roots: governed_dag_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: "r2_declared_facts", diagnostics: d)
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      match located_over(
+        declared: facts,
+        roots: governed_dag_roots,
+        mint_stage: "r2_mint",
+        ingest_stage: "r2_ingest",
+        locate_stage: "r2_locate"
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: "r2_locate", diagnostics: d)
+        v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+          v2.std.diagnostic.outcome_accepted(value: R2Population { importers: importers, items: items })
+      }
+  }
+}
+
+// The fold over a GIVEN pool. fold_outcome is this exact code with the pool built in place; delegating
+// keeps ONE fold in this file, so a probe cannot be running a different fold from the leg whose digest
+// it claims to reproduce.
+fn fold_with_pool(
+  roots: List<String>,
+  facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
+  pool: v2.lens.module_graph.ReferenceDerivedPool
+) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDependencyEdge>> {
+  let fold = std.algebra.fold_list(
+    xs: filter(
+      xs: facts,
+      predicate: fn(fact) { v2.lens.module_graph.reference_derived_path_under_roots(path: fact.path, roots: roots) }
+    ),
+    empty: v2.std.diagnostic.outcome_accepted(value: v2.lens.module_graph.empty_reference_derived_edge_fold),
+    cons: fn(acc, fact) {
+      v2.lens.module_graph.append_outcome_edge_folds(
+        acc: acc,
+        more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, pool: pool)
+      )
+    }
+  )
+  v2.std.diagnostic.bind_outcome(o: fold, f: v2.lens.module_graph.outcome_from_reference_derived_edge_fold)
+}
+
+// The pool with a DIFFERENT context and nothing else changed: every other field is copied explicitly,
+// so a ReferenceDerivedPool that grows a field makes this file stop compiling rather than silently
+// drop the field from the probe.
+fn pool_with_context(
+  pool: v2.lens.module_graph.ReferenceDerivedPool,
+  ctx: v2.compiler.name_resolve.ResolutionContext
+) -> v2.lens.module_graph.ReferenceDerivedPool {
+  v2.lens.module_graph.ReferenceDerivedPool {
+    index: pool.index,
+    trees: pool.trees,
+    roster: pool.roster,
+    qn_by_path: pool.qn_by_path,
+    context: v2.std.diagnostic.outcome_accepted(value: ctx)
+  }
+}
+
+// ONE FIELD EMPTIED, every other field left exactly as production built it. Explicit copies again: a
+// ResolutionContext that grows a field must fail here rather than leave a probe claiming to release
+// something it kept.
+fn released_context(
+  probe: String,
+  ctx: v2.compiler.name_resolve.ResolutionContext
+) -> v2.compiler.name_resolve.ResolutionContext {
+  let validated_after = if probe == "validated_roots_released" {
+    v2.compiler.name_resolve.ValidatedModuleRoots {
+      roots: std.algebra.Empty,
+      by_name: std.algebra.empty_map(),
+      test_code: ctx.roots.test_code,
+      blocked_members: std.algebra.Empty
+    }
+  } else {
+    ctx.roots
+  }
+  let namespaces_after = if probe == "namespaces_released" {
+    std.algebra.empty_map()
+  } else {
+    ctx.namespaces
+  }
+  let closure_after = if probe == "closure_declarations_released" {
+    std.optional.Absent {}
+  } else {
+    ctx.closure_declarations
+  }
+  let modifier_after = if probe == "modifier_channel_released" {
+    v2.compiler.body_lowering_fold.type_declaration_modifiers_covering_no_modules()
+  } else {
+    ctx.type_declaration_modifiers
+  }
+  let symbol_index_after = if probe == "symbol_index_released" {
+    v2.std.symbol_index.empty_symbol_index()
+  } else {
+    ctx.symbol_index
+  }
+  v2.compiler.name_resolve.ResolutionContext {
+    lm: ctx.lm,
+    roots: validated_after,
+    symbol_index: symbol_index_after,
+    index: ctx.index,
+    active_roots: ctx.active_roots,
+    policy: ctx.policy,
+    namespaces: namespaces_after,
+    namespaces_built: ctx.namespaces_built,
+    closure_declarations: closure_after,
+    type_declaration_modifiers: modifier_after
+  }
+}
+
+// ONE PROBE ROW: refold the population through production's fold over a pool whose context had one
+// field emptied, and print the projection beside the context that produced it. A refused fold prints
+// as refused -- from B1 on, a resolve that cannot answer names the unreadable root instead of returning
+// zero edges, so "the carrier was needed" and "there were no edges" cannot be confused.
+fn r2_probe(
+  label: String,
+  roots: List<String>,
+  facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
+  pool: v2.lens.module_graph.ReferenceDerivedPool,
+  ctx: v2.compiler.name_resolve.ResolutionContext
+) -> String {
+  let probed_pool = pool_with_context(pool: pool, ctx: released_context(probe: label, ctx: ctx))
+  let fold = fold_with_pool(roots: roots, facts: facts, pool: probed_pool)
+  match fold {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _refused_line = mark(field: concat("r2_probe_", label), value: "refused")
+      let _cause_line = mark(
+        field: concat("r2_probe_", concat(label, "_cause")),
+        value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d)
+      )
+      let _probe_peak = mark_peak(stage: concat("r2_probe_", label))
+      "refused"
+    }
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => {
+      let digest = edge_projection_digest(edges: edges)
+      let count = std.algebra.length(xs: edges)
+      let _row_line = mark(
+        field: concat("r2_probe_", label),
+        value: concat(concat(to_string(value: count), "|"), digest)
+      )
+      let _probe_peak = mark_peak(stage: concat("r2_probe_", label))
+      concat(concat(to_string(value: count), "|"), digest)
+    }
+  }
+}
+
+// The production context, or a refusal: these legs measure what the production context carries, so a
+// pool whose context refused carries nothing to probe.
+fn r2_context_of(
+  pool: v2.lens.module_graph.ReferenceDerivedPool
+) -> v2.std.diagnostic.Outcome<v2.compiler.name_resolve.ResolutionContext> {
+  pool.context
+}
+
+// LEG (a). The split the on-record prediction names, at the population the fold resolves over: the
+// retained syntax (pool.trees keys and the nodes behind the located roots) versus the keyed declaration
+// index (SymbolIndex.entries and its sibling channels), plus the same rows for the retained context.
+// VmHWM is stepped at every checkpoint, so growth attributes to a named carrier rather than to the run.
+// The leg REFUSES unless the population reproduces the pinned edge projection.
+fn retained_nodes_split() -> std.process.ProcessExit {
+  match r2_population() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "r2_population")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the r2 population refused; the split is not measurable")
+    }
+    v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } => {
+      let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop.items)
+      let _pool_peak = mark_peak(stage: "r2_pool")
+      let _pool_lines = mark_pool(pool: pool, items: pop.items)
+      match r2_context_of(pool: pool) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "r2_pool_context")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          std.process.exit_failure(reason: "rdpr: the production context refused; there is no retained context to split")
+        }
+        v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+          let _ctx_lines = mark_context(ctx: ctx)
+          let _ctx_peak = mark_peak(stage: "r2_context_rows")
+          let fold = fold_with_pool(roots: manifest_importer_roots, facts: pop.importers, pool: pool)
+          match fold {
+            v2.std.diagnostic.Rejected { diagnostics: d } => {
+              let _stage_line = mark(field: "refused_stage", value: "r2_fold")
+              let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+              std.process.exit_failure(reason: "rdpr: the intact fold refused; the projection is not measurable")
+            }
+            v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => {
+              let digest = edge_projection_digest(edges: edges)
+              let count = std.algebra.length(xs: edges)
+              let _edges_line = mark(field: "r2_intact_edges", value: to_string(value: count))
+              let _digest_line = mark(field: "r2_intact_edge_digest", value: digest)
+              let _fold_peak = mark_peak(stage: "r2_intact_fold")
+              if digest != pinned_manifest_edge_digest || count != pinned_manifest_edge_count {
+                let _drift_line = mark(field: "refused_stage", value: "r2_intact_drift")
+                std.process.exit_failure(reason: "rdpr: the r2 population did not reproduce edges=7 / fd434918ca")
+              } else {
+                std.process.ExitSuccess
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// LEG (b). Every counterfactual in ONE process, over ONE located population and ONE production pool,
+// with the intact twin FIRST. The leg REFUSES unless the intact row reproduces the pinned projection,
+// which is what makes each released-field row attributable: a harness that had drifted from production
+// cannot get past the first row.
+fn context_forced_arms() -> std.process.ProcessExit {
+  match r2_population() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "r2_population")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the r2 population refused; the probes are not measurable")
+    }
+    v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } => {
+      let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop.items)
+      let _pool_peak = mark_peak(stage: "r2_pool")
+      let _pool_lines = mark_pool(pool: pool, items: pop.items)
+      match r2_context_of(pool: pool) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "r2_pool_context")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          std.process.exit_failure(reason: "rdpr: the production context refused; there is nothing to release")
+        }
+        v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+          let _ctx_lines = mark_context(ctx: ctx)
+          let rows = std.algebra.fold_list(
+            xs: r2_probe_labels,
+            empty: [],
+            cons: fn(acc, label) {
+              std.algebra.list_snoc_item(xs: acc, item: r2_probe(
+                label: label,
+                roots: manifest_importer_roots,
+                facts: pop.importers,
+                pool: pool,
+                ctx: ctx
+              ))
+            }
+          )
+          let intact_row = std.algebra.fold_list(
+            xs: rows,
+            empty: "",
+            cons: fn(acc, row) { if acc == "" { row } else { acc } }
+          )
+          let _summary_line = mark(field: "r2_probes", value: to_string(value: std.algebra.length(xs: rows)))
+          let expected_intact = concat(concat(to_string(value: pinned_manifest_edge_count), "|"), pinned_manifest_edge_digest)
+          if intact_row != expected_intact {
+            let _drift_line = mark(field: "refused_stage", value: "r2_intact_drift")
+            let _expected_line = mark(
+              field: "r2_intact_row",
+              value: concat(concat(to_string(value: pinned_manifest_edge_count), "|"), pinned_manifest_edge_digest)
+            )
+            let _actual_line = mark(field: "r2_intact_row_actual", value: intact_row)
+            std.process.exit_failure(reason: "rdpr: the intact probe did not reproduce edges=7 / fd434918ca")
+          } else {
+            std.process.ExitSuccess
+          }
+        }
+      }
+    }
+  }
+}
+
+// LEG (c). The counterfactual that decides R2's question, standing alone: with validated module roots
+// emptied the fold's resolve sees NO other module's syntax -- only the importer's own located tree, the
+// keyed index and the import map. If it prints the pinned digest, edges need no population syntax and
+// the smallest residency change is the one the node asks for; if it refuses, the fold needs the
+// population trees and the question becomes what to precompute instead. Both rows are legitimate
+// results, so this leg reports rather than gates; the gate lives in the intact rows above.
+fn resolve_with_trees_released() -> std.process.ProcessExit {
+  match r2_population() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "r2_population")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the r2 population refused; the probe is not measurable")
+    }
+    v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } => {
+      let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop.items)
+      let _pool_peak = mark_peak(stage: "r2_pool")
+      match r2_context_of(pool: pool) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "r2_pool_context")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          std.process.exit_failure(reason: "rdpr: the production context refused; there is nothing to release")
+        }
+        v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+          let row = r2_probe(
+            label: "trees_released",
+            roots: manifest_importer_roots,
+            facts: pop.importers,
+            pool: pool,
+            ctx: ctx
+          )
+          let _row_line = mark(field: "r2_trees_released_row", value: row)
+          std.process.ExitSuccess
+        }
+      }
+    }
+  }
+}
+
+// LEG (c) twin: the intact context through the same harness, refusing unless it reproduces edges=7 /
+// fd434918ca. Paired with the row above as the accepted twin of a probe that may legitimately refuse.
+fn resolve_with_intact_context() -> std.process.ProcessExit {
+  match r2_population() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "r2_population")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the r2 population refused; the twin is not measurable")
+    }
+    v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } => {
+      let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop.items)
+      let _pool_peak = mark_peak(stage: "r2_pool")
+      match r2_context_of(pool: pool) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "r2_pool_context")
+          let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+          std.process.exit_failure(reason: "rdpr: the production context refused; the twin cannot run")
+        }
+        v2.std.diagnostic.Accepted { value: ctx, diagnostics: _ } => {
+          let row = r2_probe(
+            label: "intact_twin",
+            roots: manifest_importer_roots,
+            facts: pop.importers,
+            pool: pool,
+            ctx: ctx
+          )
+          let _row_line = mark(field: "r2_intact_twin_row", value: row)
+          let expected = concat(concat(to_string(value: pinned_manifest_edge_count), "|"), pinned_manifest_edge_digest)
+          if row != expected {
+            let _drift_line = mark(field: "refused_stage", value: "r2_intact_twin_drift")
+            std.process.exit_failure(reason: "rdpr: the intact twin did not reproduce edges=7 / fd434918ca")
+          } else {
+            std.process.ExitSuccess
+          }
+        }
+      }
+    }
+  }
+}
