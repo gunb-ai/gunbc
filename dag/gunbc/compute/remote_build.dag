@@ -14,7 +14,6 @@ import std.retry_law {
   RetryHint,
 }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_known_hosts_anchor { fleet_leg_wall_deadline, HostBuildLeg }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex, git_object_id_eq }
 import extdeps.ssh.keys { SshPublicKey, Ed25519 }
 import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
@@ -788,26 +787,6 @@ fn remote_build_next_step(candidates: List<RemoteBuildCandidate>, attempts: List
         Absent => RemoteBuildNoHostAvailable { attempts: attempts }
       }
   }
-}
-
-// ── THE PRE-SEAT BUDGET, AND WHAT A RE-SEND IS WAITING FOR ───────────────────────────────────────────
-//
-// A REQUEST IS A FUNCTION CALL UNDER A LEASE (gunbc.design_ruling
-// remote_build_work_outlives_its_client_2026_11_30). Its work's term is the seat's own
-// (gunbc.compute.compute_seat_term compute_seat_term, which takes no request deadline), so the client's patience
-// bounds nothing on the host. What the host still bounds is the time BEFORE the first seat is taken: a request
-// that has not reached its seat within this budget of the front door's accept refuses to start
-// (gunbc.compute.remote_build_serve remote_build_start_admitted), which is what keeps a request held for hours
-// in a queue from launching work nobody can still attach to. The client adds the SAME quantity to its one wait
-// (gunbc.compute.remote_build_client remote_build_reattach_window), so the host's start-by bound and the
-// client's window are one budget read twice, never two figures that can drift.
-//
-// ITS VALUE IS THE REQUEST LEG'S OWN CEILING, and that is a declared bound, not a measurement: the measured
-// pre-seat overhead (gunbc.recurring_failure_mode request_path_pre_seat_overhead_is_unattributed) sits below
-// it, and the forced command already carries this ceiling as its word, so the bound reaches installed hosts
-// without a reconverge.
-fn remote_build_pre_seat_budget() -> Second {
-  fleet_leg_wall_deadline(kind: HostBuildLeg)
 }
 
 // A WALK THAT SETTLED ON A HOST WHERE THE WORK MAY STILL BE RUNNING OPENS A RE-ATTACH WINDOW AT THAT HOST.
