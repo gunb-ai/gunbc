@@ -2,7 +2,10 @@ module test.claim.coproduct_payload_soundness_witness
 
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow,
+  compile_fixture_row_for,
+  expected_blocking_diagnostic,
   inline_fixture_module,
+  refusal_expected,
   row_refused,
   row_with_emitted_text,
   single_module_fixture
@@ -228,14 +231,44 @@ test data dcp_right_coproduct_still_compiles: CompileFixtureRow =
 // coproduct field is `kernel_value_declared_type_mismatch`'s judgment at this seam, and the new arm
 // excludes kernel names on both sides precisely so that stays one authority rather than two. If the
 // new arm ever starts answering here, this row is what says so.
+// This row NAMES its blocking diagnostics. The claim it replaces asked only
+// `!compile_dag_rust_emit_check(source, path, [], [])`, which a refusal for ANY reason held --
+// including a typo in the fixture. The class and subject are the runner's own readout of this
+// fixture (the `arm=refusal ... observed=[...]` field of its did-not-hold line), pinned, so the
+// row fails when the compile refuses for the WRONG reason. Together with
+// `dcp_primitive_in_coproduct_field_still_refuses` this is the corpus's only consumer of the
+// located `RefusalExpected` arm; the other refusal rows stay `UnnamedRefusalExpected`, because
+// the claim they replace could not name anything and inventing a class would be an assertion
+// nobody measured.
 test data dcp_primitive_in_coproduct_field_still_refuses: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(dcp_primitive_fixture_source())), "src/dcp_primitive.rs")
+  compile_fixture_row_for(
+    fixture: single_module_fixture(inline_fixture_module(dcp_primitive_fixture_source())),
+    expectation: refusal_expected(
+      rendered_path: "src/dcp_primitive.rs",
+      rows: [expected_blocking_diagnostic(class: "TypeMismatch", subject: "Primitive(Int)")]
+    )
+  )
 
 // ALREADY-REFUSING ARM 2, carried forward as the harness control. A name that resolves to nothing
 // must still refuse; without this the passing red above is indistinguishable from a harness that
 // cannot produce a refusal at all.
+// This row NAMES its blocking diagnostics. The claim it replaces asked only
+// `!compile_dag_rust_emit_check(source, path, [], [])`, which a refusal for ANY reason held --
+// including a typo in the fixture. The class and subject are the runner's own readout of this
+// fixture (the `arm=refusal ... observed=[...]` field of its did-not-hold line), pinned, so the
+// row fails when the compile refuses for the WRONG reason. Together with
+// `dcp_primitive_in_coproduct_field_still_refuses` this is the corpus's only consumer of the
+// located `RefusalExpected` arm; the other refusal rows stay `UnnamedRefusalExpected`, because
+// the claim they replace could not name anything and inventing a class would be an assertion
+// nobody measured.
 test data dcp_unresolved_name_in_coproduct_field_still_refuses: CompileFixtureRow =
-  row_refused(single_module_fixture(inline_fixture_module(dcp_unresolved_name_fixture_source())), "src/dcp_unresolved.rs")
+  compile_fixture_row_for(
+    fixture: single_module_fixture(inline_fixture_module(dcp_unresolved_name_fixture_source())),
+    expectation: refusal_expected(
+      rendered_path: "src/dcp_unresolved.rs",
+      rows: [expected_blocking_diagnostic(class: "UnresolvedType", subject: "NoSuchConstructorAnywhere")]
+    )
+  )
 
 // ============================================================================
 // THE FORMAL-SIDE KERNEL EXCLUSION: MEASURED, THEN NARROWED.
