@@ -90,6 +90,17 @@ data named_exclude: List<String> = [
   "src/v2/test",
 ]
 
+// The complement of named_exclude for the src/v2 tree: everything that is NOT the lens subtree, so a
+// leg can measure the lens population WITHOUT passing a subdirectory as a root (see the root discipline
+// above the front-end legs).
+data non_lens_v2_exclude: List<String> = [
+  "src/v2/std",
+  "src/v2/compiler",
+  "src/v2/workflow",
+  "src/v2/extdeps",
+  "src/v2/test",
+]
+
 // THE PRODUCER'S OWN DISCRIMINATING POPULATION, and that is why it is the subject rather than a
 // convenience pick. These eleven authored files are the population the reference-derived producer's
 // existing claims and its pre-existing instrument (dag/gunbc/instruments/reference_derived_graph.dag)
@@ -300,6 +311,12 @@ fn located_over(
 // What the corpus costs BEFORE any pool exists: read + tokenize + parse + normalize, nothing else.
 // The falsifiable prediction on this node says the residency gap is NOT the parse; this is the line
 // that decides it, measured rather than inferred from a verb belonging to another program.
+//
+// ROOT DISCIPLINE, learned the hard way and worth stating: a leg that mints refs must pass a GOVERNED
+// TREE root ("src/v2", "dag"), never a subdirectory. `repository_tree_of_root_argument` refuses
+// anything else with declared_module_source_root_undetermined, so the older form of these legs
+// (roots = ["src/v2/lens"]) died at the mint rather than measuring anything. Narrowing is done by the
+// exclusion list, which is a filter over the population, not a lie about the root.
 fn parse_over_manifest() -> std.process.ProcessExit {
   match corpus_inputs_filtered(roots: governed_dag_roots, exclude: residency_exclude, keep: manifest_corpus) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "rdpr: the manifest corpus refused before any pool existed")
@@ -314,8 +331,8 @@ fn parse_over_manifest() -> std.process.ProcessExit {
   }
 }
 
-fn parse_over(roots: List<String>) -> std.process.ProcessExit {
-  match corpus_inputs(roots: roots) {
+fn parse_over(roots: List<String>, exclude: List<String>) -> std.process.ProcessExit {
+  match corpus_inputs_filtered(roots: roots, exclude: exclude, keep: []) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "rdpr: the corpus refused before any pool existed")
     v2.std.diagnostic.Accepted { value: inputs, diagnostics: _ } => {
       let _nodes_line = mark(
@@ -359,7 +376,7 @@ fn index_only(roots: List<String>, keep: List<String>) -> std.process.ProcessExi
     v2.std.diagnostic.Accepted { value: inputs, diagnostics: _ } => {
       let index = std.algebra.fold_list(
         xs: inputs.items,
-        empty: v2.lens.module_graph.empty_symbol_index(),
+        empty: v2.std.symbol_index.empty_symbol_index(),
         cons: fn(acc, item) {
           v2.compiler.symbol_index_fill.symbol_index_fill_module_root(
             index: acc,
@@ -662,15 +679,15 @@ fn read_check_placeholder() -> std.process.ProcessExit {
 
 // ---------------------------------------------------------------- ENTRYPOINTS (one process each)
 fn parse_lens() -> std.process.ProcessExit {
-  parse_over(roots: lens_roots)
+  parse_over(roots: governed_pool_roots, exclude: non_lens_v2_exclude)
 }
 
 fn parse_v2() -> std.process.ProcessExit {
-  parse_over(roots: v2_roots)
+  parse_over(roots: v2_roots, exclude: [])
 }
 
 fn parse_full() -> std.process.ProcessExit {
-  parse_over(roots: full_roots)
+  parse_over(roots: full_roots, exclude: [])
 }
 
 fn trees_lens() -> std.process.ProcessExit {
