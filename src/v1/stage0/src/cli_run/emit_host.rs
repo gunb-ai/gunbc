@@ -866,6 +866,23 @@ pub(crate) fn observed_occurrence_transport_and_bindings(
 pub struct FixtureBlockingRow {
     pub diagnostic_class: String,
     pub subject_name: String,
+    /// The module the compiler located the diagnostic in. Carried for the report, never compared:
+    /// it is what tells an author whether a fixture refused because of ITS source or because of
+    /// something the fixture imports — a distinction that decides whether to fix the fixture, the
+    /// runner, or nothing.
+    pub located_in: String,
+    /// The diagnostic's own text, clipped for one line of output. Report only, never compared.
+    pub detail: String,
+}
+
+impl FixtureBlockingRow {
+    /// ONE LINE, for a verdict detail: the pair an expectation names, then where and what.
+    pub fn located(&self) -> String {
+        format!(
+            "({:?}, {:?}) in {} -- {}",
+            self.diagnostic_class, self.subject_name, self.located_in, self.detail
+        )
+    }
 }
 
 /// WHAT A FIXTURE COMPILE DECIDED. Two arms, and the third state the builtin conflated with both
@@ -1185,9 +1202,16 @@ fn fixture_blocking_rows(diagnostics: &im::Vector<Rc<ErrorNode>>) -> Vec<Fixture
         .map(|d| {
             let (diagnostic_class, subject_name) =
                 super::compile_clean::compile_clean_diagnostic_histogram_key(d);
+            let detail: String = format!("{:?}", d.diagnostic)
+                .chars()
+                .filter(|c| *c != '\n' && *c != '\r')
+                .take(200)
+                .collect();
             FixtureBlockingRow {
                 diagnostic_class,
                 subject_name,
+                located_in: d.module_name.clone(),
+                detail,
             }
         })
         .collect()

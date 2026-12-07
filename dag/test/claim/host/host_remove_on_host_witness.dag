@@ -60,9 +60,14 @@ fn host_remove_empty_roster_fixture_source() -> String {
 }
 
 // THE POSITIVE CONTROL. The correct spelling must still compile, or the refusal above would be
-// satisfied by a checker that refuses everything and measures nothing.
+// satisfied by a checker that refuses everything and measures nothing. The element carries
+// `as NonEmptyStr` because `RemoveForce.paths` is `FreeSemigroup<NonEmptyStr>` (#gunbc.host.host_effect_realize::HostRemoveTarget):
+// without the cast the element is a plain `String` and the checker refuses the fixture with
+// `TypeMismatch`/`Primitive(String)`. Under the deleted host call that refusal never surfaced — the
+// builtin answered "render refused" before any verdict existed — so this fixture had never compiled,
+// and the pair below measured nothing. The runner route is what made it visible.
 fn host_remove_one_roster_fixture_source() -> String {
-  "module host_remove_one_probe\n\nimport std.algebra { non_empty_singleton }\nimport gunbc.host.host_effect_realize { HostRemoveTarget, RemoveForce }\n\nfn host_remove_probe_one_target() -> HostRemoveTarget {\n  RemoveForce { paths: non_empty_singleton(item: \"/etc/systemd/system/gunbc-oomd-sessions.slice.service\") }\n}\n"
+  "module host_remove_one_probe\n\nimport std.algebra { non_empty_singleton }\nimport gunbc.host.host_effect_realize { HostRemoveTarget, RemoveForce }\n\nfn host_remove_probe_one_target() -> HostRemoveTarget {\n  RemoveForce { paths: non_empty_singleton(item: \"/etc/systemd/system/gunbc-oomd-sessions.slice.service\" as NonEmptyStr) }\n}\n"
 }
 
 // The fixture's `module` name IS its emitted read path (module foo_bar -> src/foo_bar.rs), so both

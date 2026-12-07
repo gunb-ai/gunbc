@@ -470,20 +470,19 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
             }
         }
         (ParsedExpectation::Refusal { rows, .. }, FixtureCheckReadout::Refused { rows: observed }) => {
+            let observed_full = observed.clone();
             let observed: Vec<(String, String)> = observed
                 .iter()
                 .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone()))
                 .collect();
+            let located = located_rows(&observed_full);
             if blocking_sets_match(rows, &observed) {
                 CheckVerdict::Held {
-                    detail: format!("arm=refusal expected={rows:?} observed={observed:?}"),
+                    detail: format!("arm=refusal expected={rows:?} observed={located:?}"),
                 }
             } else {
                 CheckVerdict::DidNotHold {
-                    detail: format!(
-                        "arm=refusal expected={:?} observed={:?}",
-                        rows, observed
-                    ),
+                    detail: format!("arm=refusal expected={rows:?} observed={located:?}"),
                 }
             }
         }
@@ -492,7 +491,7 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
         (ParsedExpectation::Text { emitted_file, .. }, FixtureCheckReadout::Refused { rows }) => {
             CheckVerdict::DidNotHold {
                 detail: format!(
-                    "arm=emitted_text expected=accepted refused={rows:?} emitted_file={emitted_file}"
+                    "arm=emitted_text expected=accepted refused={:?} emitted_file={emitted_file}",                     located_rows(&rows)
                 ),
             }
         }
@@ -500,7 +499,7 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
             // The row asserted only that the compile is refused, and it was. The rows that refused
             // it are printed, because they are what the author of the located expectation reads.
             CheckVerdict::Held {
-                detail: format!("arm=unnamed_refusal observed={rows:?}"),
+                detail: format!("arm=unnamed_refusal observed={:?}", located_rows(&rows)),
             }
         }
         (ParsedExpectation::UnnamedRefusal { .. }, FixtureCheckReadout::Compiled { files }) => {
@@ -529,6 +528,15 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
 /// held, and membership would read held for it. Repeats of one pair are one fact: the host's
 /// histogram key groups a diagnostic class occurring several times on one subject under a row per
 /// occurrence, and the author states WHICH refusals fired, not how many times.
+/// THE OBSERVED BLOCKING ROWS RENDERED FOR A VERDICT LINE: each as the pair an expectation names,
+/// followed by where the compiler located it and what it said. The pair is what comparison uses;
+/// the rest is what an author reads to tell a fixture's own refusal from one its imports carry.
+fn located_rows(rows: &[super::emit_host::FixtureBlockingRow]) -> Vec<String> {
+    rows.iter()
+        .map(super::emit_host::FixtureBlockingRow::located)
+        .collect()
+}
+
 fn blocking_sets_match(expected: &[(String, String)], observed: &[(String, String)]) -> bool {
     let normalized = |rows: &[(String, String)]| {
         let mut rows: Vec<(String, String)> = rows.to_vec();
