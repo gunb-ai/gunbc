@@ -14,6 +14,9 @@ import std.occurrence_identity { OccurrenceSynthetic }
 import std.algebra { Cons, Empty, empty_map, map_insert }
 import v2.std.node {
   Atom,
+  Authored,
+  Conj,
+  Disj,
   Edge,
   Instantiation,
   NotADeclaration,
@@ -23,7 +26,8 @@ import v2.std.node {
   TypeNode,
   node_same_occurrence,
 }
-import v2.std.symbol_index { empty_symbol_index }
+import v2.std.type_binder { type_alias_wrapper, type_binder_set_children }
+import v2.std.symbol_index { empty_symbol_index, symbol_index_insert }
 import v2.std.inhabitance { InhabitanceFormal, TypeVariableInstance }
 import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.qualified_name { declaration_reference_node, qualified_name_from_dotted_string }
@@ -95,6 +99,68 @@ test fn settled_instance_binds_a_to_token_stream() -> Bool {
         bindings: empty_symbol_index()
       )
       // A must appear bound to the supplied token-stream type node.
+      fold(settled, init: false, f: fn(found, inst) {
+        found || (inst.binder == ^cgbi_a && node_same_occurrence(a: inst.instance, b: token_stream_ty))
+      })
+  }
+}
+
+// A binders Conj carrying its declared order edge, for [A] (type_param_names/binder_conj_names read it).
+fn cgbi_binder_conj() -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: type_binder_set_children(
+      binders: [Edge { label: Authored { name: ^cgbi_a }, target: cgbi_atom(id: ^cgbi_a), declaration: NotADeclaration }],
+      source: cgbi_atom(id: ^cgbi_binders_src)
+    ),
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// The alias right-hand side: a coproduct (Disj) that MENTIONS A, mirroring `type Outcome<T> = Accepted
+// { value: T, .. } | Rejected { .. }`. Base alias-normalizes Outcome<A> to this Disj and cannot pair two
+// alternatives (binds nothing); the head-first fix pairs at the Instantiation level before unfolding.
+fn cgbi_aliased() -> Node {
+  Node {
+    kind: TypeNode { connective: Disj },
+    children: [Edge { label: Positional, target: cgbi_atom(id: ^cgbi_a), declaration: NotADeclaration }],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// THE DISCRIMINATOR (real index): Outcome RESOLVES as a generic alias to a coproduct. With Outcome in
+// both the bindings and declarations indexes, base alias-normalizes formal and actual to Disj and binds
+// nothing (refuses); the head-first fix pairs the Instantiation arguments before unfolding and binds
+// A := TokenStream. This is what the empty-index positive above cannot show.
+test fn settled_instance_binds_a_when_alias_resolves() -> Bool {
+  let a_var = cgbi_atom(id: ^cgbi_a)
+  let token_stream_ty = cgbi_atom(id: ^cgbi_token_stream)
+  let o_node = cgbi_atom(id: ^cgbi_o_arg)
+  let outcome_path = qualified_name_from_dotted_string("v2.std.diagnostic.Outcome")
+  let alias_node = type_alias_wrapper(binders: cgbi_binder_conj(), aliased: cgbi_aliased())
+  let declarations = symbol_index_insert(index: empty_symbol_index(), qualified_path: outcome_path, resolved: alias_node)
+  let bindings = symbol_index_insert(index: empty_symbol_index(), qualified_path: outcome_path, resolved: alias_node)
+  let formal_outcome_a = cgbi_outcome_of(payload: a_var)
+  let produced_outcome_ts = cgbi_outcome_of(payload: token_stream_ty)
+  match inferred_facts_from_derived_type(
+    node: o_node,
+    derived_type: produced_outcome_ts,
+    descent: infer_descent_witness_for_node(n: o_node)
+  ) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: facts, diagnostics: _ } =>
+      let entries = map_insert(m: empty_map(), key: o_node, value: [facts])
+      let pair = InhabitanceFormalArg {
+        formal: InhabitanceFormal { parameter_identity: ^cgbi_o, declared: formal_outcome_a },
+        arg: o_node
+      }
+      let settled = infer_settled_actual_instances(
+        pairs: [pair],
+        entries: entries,
+        type_params: [^cgbi_a],
+        declarations: declarations,
+        bindings: bindings
+      )
       fold(settled, init: false, f: fn(found, inst) {
         found || (inst.binder == ^cgbi_a && node_same_occurrence(a: inst.instance, b: token_stream_ty))
       })
