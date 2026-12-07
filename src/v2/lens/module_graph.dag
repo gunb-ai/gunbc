@@ -479,16 +479,39 @@ fn resolved_reference_paths(n: Node, acc: List<QualifiedName>) -> List<Qualified
   fold(n.children, init: here, f: fn(a, e) { resolved_reference_paths(n: e.target, acc: a) })
 }
 
-// The importer's reference-derived dependency set: the distinct module owners of its resolved
-// references, self excluded, in first-seen order, by dotted name.
-fn resolved_owner_dotted(
+// The importer's reference-derived dependency set, PAIRED with the references that have no owner.
+//
+// THE PAIR IS THE POINT. The projection used to be the owners alone: an `Absent` from
+// qualified_name_owning_module fell into `acc` and the reference disappeared. That is the fail-open the
+// roster row answers -- a resolved reference whose owning module the roster cannot answer is NOT a
+// reference with no dependency, it is a question the producer cannot answer, and the answer to that is
+// a REFUSAL that names the reference (reference_edges_for_located_root_sites), not a shorter edge list.
+// A fold that silently dropped it reported a TOTAL projection over a population it could not read: with
+// one roster row removed the projection still "succeeded", having simply lost the edge through it.
+//
+// WHY OWNERS ARE DOTTED STRINGS AND UNANSWERABLE REFERENCES ARE NOT: the owner side is a DISPLAY
+// projection of a qualified name the roster already rosters, which is what ModuleDependencyEdge.target_module
+// has always carried (one accumulator, one projection -- no second fold over the resolved tree). The
+// unanswerable side keeps the QualifiedName STRUCTURALLY: there is no rostersided dotted rendering to
+// read it off, and a refusal whose subject survives only as text is a refusal nobody can join on.
+type ResolvedOwnerReport {
+  owners: List<String>
+  unanswerable: List<QualifiedName>
+}
+
+data empty_resolved_owner_report: ResolvedOwnerReport = ResolvedOwnerReport {
+  owners: [],
+  unanswerable: []
+}
+
+fn resolved_owner_report(
   resolved_root: Node,
   roster: FreeMonoid<QualifiedName>,
   self_qn: QualifiedName
-) -> List<String> {
+) -> ResolvedOwnerReport {
   fold_list(
     xs: resolved_reference_paths(n: resolved_root, acc: []),
-    empty: [],
+    empty: empty_resolved_owner_report,
     cons: fn(acc, p) {
       match v2.std.qualified_name.qualified_name_owning_module(roster: roster, target: p) {
         Present { value: owner } =>
@@ -496,13 +519,20 @@ fn resolved_owner_dotted(
             acc
           } else {
             let dotted = qualified_name_to_dotted_string(qn: owner)
-            if contains(xs: acc, item: dotted, eq: string_eq) {
+            if contains(xs: acc.owners, item: dotted, eq: string_eq) {
               acc
             } else {
-              list_snoc_item(xs: acc, item: dotted)
+              ResolvedOwnerReport {
+                owners: list_snoc_item(xs: acc.owners, item: dotted),
+                unanswerable: acc.unanswerable
+              }
             }
           }
-        Absent => acc
+        Absent =>
+          ResolvedOwnerReport {
+            owners: acc.owners,
+            unanswerable: list_snoc_item(xs: acc.unanswerable, item: p)
+          }
       }
     }
   )
@@ -571,6 +601,7 @@ fn emit_reference_edges_for_located_root(
 ) -> ReferenceDerivedEdgeFold {
   reference_edges_for_located_root_sites(
     path: path,
+    subject_root: root,
     pool: pool,
     collected: sites_for_reference_edge_fold(root: root)
   )
@@ -578,19 +609,34 @@ fn emit_reference_edges_for_located_root(
 
 // Edge derivation over an already-selected site collection. Consumed by the production
 // composition above and by the test-boundary mutant.
-// THE ABSENT ARM IS REACHED ONLY FOR A ROOT THE COLLECTOR HAS ALREADY COUNTED AS UNREADABLE.
-// The pool leaves a path out of qn_by_path exactly when qualified_name_from_module_node
-// rejects the root, and reference_site_collector module_reference_sites rejects on the SAME
-// call and snocs the root into unreadable_roots at its locus - one predicate, two consumers.
-// So `edges: none` here is not a silent drop: `collected.unreadable_roots` carries the root,
-// reference_derived_edge_fold_is_total answers false, and the production Outcome refuses.
-// Executed evidence, both root shapes:
+//
+// EVERY WAY THIS FOLD CAN LOSE THE IMPORTER IS NOW A COUNTED REFUSAL WITH A CAUSE. It used to have two
+// silent-drop arms beside one counted one, and the two looked identical from the outside:
+//  - qn_by_path Absent -- the pool cannot answer WHICH MODULE this importer is. Its edge set is
+//    meaningless, so it refuses with ModuleNameUnanswerable rather than reporting a clean zero.
+//    (The old comment here argued the arm is unreachable -- the collector counts the same root, it said,
+//    so the zero is not silent. That argument is about TODAY'S CALLERS: a fold is reachable from the
+//    test boundary with any `collected`, and an arm whose failure mode is `acc` is the fail-open class
+//    whoever reaches it. Ruling stern-ant-257 on this node: "a silent-drop arm is the fail-open class no
+//    matter who reaches it. It costs one arm.")
+//  - trees Absent -- the pool was not built over this path, so there is no syntax to resolve. Refuses
+//    with SubjectSyntaxAbsent: the name may be perfectly answerable (the arm below it proves the lookup
+//    succeeded), so borrowing ModuleNameUnanswerable here would be one spelling with two meanings.
+//  - resolve REFUSED -- counted as before, and now it carries the RESOLVER'S OWN diagnostics instead of
+//    discarding them (`diagnostics: _` used to be the arm), so the fold's refusal can name
+//    `resolve_reason_unbound_symbol` rather than only its own class.
+//  - a resolved reference with no rostered owner -- REFUSES (OwnerUnanswerable), where it used to vanish;
+//    see resolved_owner_report. The answerable owners are still derived and still reported, because the
+//    fold's job is to answer what it can and to refuse what it cannot -- the refusal, not the edge list,
+//    is what `reference_derived_edge_fold_is_total` and the production Outcome decide on.
+//
+// Executed evidence for the shapes the collector counts, both root shapes:
 // v2.test.claim.reference_derived_graph_witness unreadable_root_is_counted_not_a_silent_leaf
 // (bare Atom) and a_headerless_module_root_is_counted_unreadable_not_zero_edges (a Conj
-// with a body and no header) - review 66859 on gunbc#11461 read this arm as uncounted; it
-// is counted one call earlier, and counting it here again would double the roster.
+// with a body and no header) - review 66859 on gunbc#11461 read this arm as uncounted.
 fn reference_edges_for_located_root_sites(
   path: String,
+  subject_root: Node,
   pool: ReferenceDerivedPool,
   collected: ReferenceSiteCollection
 ) -> ReferenceDerivedEdgeFold {
@@ -598,43 +644,63 @@ fn reference_edges_for_located_root_sites(
     Absent =>
       ReferenceDerivedEdgeFold {
         edges: no_reference_derived_edges,
-        unreadable_roots: collected.unreadable_roots
+        unreadable_roots: list_snoc_item(
+          xs: collected.unreadable_roots,
+          item: UnreadableModuleRoot {
+            locus: v2.std.diagnostic.node_locus(node: subject_root),
+            cause: ModuleNameUnanswerable
+          }
+        )
       }
     Present { value: module_qn } =>
       // Route 2: resolve the importer with the REAL resolver against the ONE retained context,
       // read declaration_reference_path_optional off the RESOLVED nodes, and let the resolved tree
       // go. resolution_provenance (module_dependencies_from_sites) is no longer consulted here.
-      // A refused resolve or an unreadable importer is counted, not a silent zero: it yields no
-      // edges here while collected.unreadable_roots still carries the root (reference_derived_edge_fold_is_total
-      // answers false and the production Outcome refuses) -- same contract as the absent arm above.
       match map_lookup_where_rejected_unreachable(m: pool.trees, key: path) {
         Absent =>
           ReferenceDerivedEdgeFold {
             edges: no_reference_derived_edges,
-            unreadable_roots: collected.unreadable_roots
+            unreadable_roots: list_snoc_item(
+              xs: collected.unreadable_roots,
+              item: UnreadableModuleRoot {
+                locus: v2.std.diagnostic.node_locus(node: subject_root),
+                cause: SubjectSyntaxAbsent
+              }
+            )
           }
         Present { value: root } =>
           match v2.lens.reference_deps.admission_from_module_root(root: root) {
             Accepted { value: admission, diagnostics: _ } =>
               match v2.compiler.name_resolve.resolve_in_context(context: pool.context, admission: admission).resolved {
                 Accepted { value: resolved, diagnostics: _ } =>
+                  let report = resolved_owner_report(
+                    resolved_root: resolved.root,
+                    roster: pool.roster,
+                    self_qn: module_qn
+                  )
                   ReferenceDerivedEdgeFold {
-                    edges: edges_from_resolved_owners(
-                      rel_path: path,
-                      owners: resolved_owner_dotted(resolved_root: resolved.root, roster: pool.roster, self_qn: module_qn)
-                    ),
-                    unreadable_roots: collected.unreadable_roots
+                    edges: edges_from_resolved_owners(rel_path: path, owners: report.owners),
+                    unreadable_roots: owner_unanswerable_roots(
+                      acc: collected.unreadable_roots,
+                      subject_root: subject_root,
+                      unanswerable: report.unanswerable
+                    )
                   }
-                Rejected { diagnostics: _ } =>
+                Rejected { diagnostics: resolver_diagnostics } =>
                   // A resolve that REFUSED (an importer whose qualified reference names a module
                   // outside the located population) is NOT a legitimate zero: fail it closed by
                   // counting the importer unreadable, so reference_derived_edge_fold_is_total answers
                   // false and the production Outcome refuses, rather than silently emitting no edge.
+                  // The resolver's own non-empty diagnostics ride along on the cause, so the refusal
+                  // the caller sees names the resolver's reason and not only this fold's class.
                   ReferenceDerivedEdgeFold {
                     edges: no_reference_derived_edges,
                     unreadable_roots: list_snoc_item(
                       xs: collected.unreadable_roots,
-                      item: UnreadableModuleRoot { locus: v2.std.diagnostic.node_locus(node: root) }
+                      item: UnreadableModuleRoot {
+                        locus: v2.std.diagnostic.node_locus(node: root),
+                        cause: ResolverRefused { diagnostics: resolver_diagnostics }
+                      }
                     )
                   }
               }
@@ -646,6 +712,30 @@ fn reference_edges_for_located_root_sites(
           }
       }
   }
+}
+
+// One counted root per unanswerable reference, at the importer's own locus: the reference is the subject
+// the refusal is about, and the importer's root is where it lives. Kept as a fold (not a filter) because
+// a reference the roster cannot answer is neither dropped nor merged -- every one of them has to reach a
+// diagnostic, or the fold is back to losing references by arithmetic.
+fn owner_unanswerable_roots(
+  acc: FreeMonoid<UnreadableModuleRoot>,
+  subject_root: Node,
+  unanswerable: List<QualifiedName>
+) -> FreeMonoid<UnreadableModuleRoot> {
+  fold_list(
+    xs: unanswerable,
+    empty: acc,
+    cons: fn(items, reference) {
+      list_snoc_item(
+        xs: items,
+        item: UnreadableModuleRoot {
+          locus: v2.std.diagnostic.node_locus(node: subject_root),
+          cause: OwnerUnanswerable { reference: reference }
+        }
+      )
+    }
+  )
 }
 
 fn no_reference_derived_context() -> Outcome<v2.compiler.name_resolve.ResolutionContext> {
@@ -837,19 +927,78 @@ fn append_outcome_edge_folds(
   )
 }
 
+// THE FOLD'S REFUSALS, CAUSE BY CAUSE, as diagnostics to ride BEHIND the head.
+//
+// The head diagnostic names the CLASS (`reference_derived_graph_unreadable_roots`, the reason the census
+// and the production ingest claims pin -- unchanged, deliberately: those consumers ask "did the
+// reference-derived fold refuse?" and their answer must not move under this change). These are the
+// diagnostics that name the SUBJECTS: which reference had no answerable owner, which importer's module
+// name the pool cannot answer, and -- for a refused resolve -- the RESOLVER'S OWN diagnostics, forwarded
+// verbatim instead of dropped at the fold's Rejected arm (`diagnostics: _` used to be that arm, so a
+// caller could not see `resolve_reason_unbound_symbol` anywhere in what the fold handed back).
+//
+// CollectorUnreadable contributes nothing: its subject IS the locus the head already cites, and minting a
+// second diagnostic for the same locus at the same class would double the count without naming anything
+// the head does not.
+fn reference_derived_cause_diagnostics(items: FreeMonoid<UnreadableModuleRoot>) -> List<Diagnostic> {
+  fold_list(
+    xs: items,
+    empty: [],
+    cons: fn(acc, unreadable) {
+      match unreadable.cause {
+        CollectorUnreadable => acc
+        OwnerUnanswerable { reference } =>
+          list_snoc_item(
+            xs: acc,
+            item: Diagnostic {
+              reason: ^reference_derived_owner_unanswerable,
+              at: unreadable.locus,
+              correction: Unavailable {
+                reason: v2.std.diagnostic.RequestedModuleMissing { requested: reference }
+              }
+            }
+          )
+        ModuleNameUnanswerable =>
+          list_snoc_item(
+            xs: acc,
+            item: Diagnostic {
+              reason: ^reference_derived_module_name_unanswerable,
+              at: unreadable.locus,
+              correction: Unavailable { reason: ExternalContractUnknown }
+            }
+          )
+        SubjectSyntaxAbsent =>
+          list_snoc_item(
+            xs: acc,
+            item: Diagnostic {
+              reason: ^reference_derived_subject_syntax_absent,
+              at: unreadable.locus,
+              correction: Unavailable { reason: ExternalContractUnknown }
+            }
+          )
+        ResolverRefused { diagnostics } =>
+          list_append(left: acc, right: concat([diagnostics.head], diagnostics.tail))
+      }
+    }
+  )
+}
+
 fn outcome_from_reference_derived_edge_fold(
   fold: ReferenceDerivedEdgeFold
 ) -> Outcome<List<ModuleDependencyEdge>> {
   match fold.unreadable_roots |> first {
     Absent => outcome_accepted(value: fold.edges)
     Present { value: unreadable } =>
-      outcome_rejected(
-        d: Diagnostic {
-          reason: ^reference_derived_graph_unreadable_roots,
-          at: unreadable.locus,
-          correction: Unavailable { reason: ExternalContractUnknown }
+      Rejected {
+        diagnostics: v2.std.diagnostic.NonEmptyDiagnostics {
+          head: Diagnostic {
+            reason: ^reference_derived_graph_unreadable_roots,
+            at: unreadable.locus,
+            correction: Unavailable { reason: ExternalContractUnknown }
+          },
+          tail: reference_derived_cause_diagnostics(items: fold.unreadable_roots)
         }
-      )
+      }
   }
 }
 

@@ -2236,3 +2236,637 @@ fn layout_fixtures() -> std.process.ProcessExit {
       }
     }
 }
+
+// ============================================================ R3: THE FAIL-OPEN CONTROLS
+// WHY THESE LEGS EXIST.
+//
+// The reference-derived edge fold had four ways to lose an importer and, until this change, three of them
+// reported a CLEAN PROJECTION: a resolved reference whose owning module the roster could not answer was
+// dropped, a path the pool's `qn_by_path` could not name projected zero edges, and a path the pool never
+// held projected zero edges. Measured, that is what the same harness printed before the fix: with the
+// provider's roster row removed, `edges` stayed a number and the fold stayed total -- an edge had vanished
+// and the producer reported success. A fold that answers "which modules does this importer depend on?" by
+// silently omitting the one it cannot attribute is worse than a fold that refuses, because the omission is
+// indistinguishable from the truth (gunbc.design_argument::fail_closed: a failure arm refuses, never widens).
+//
+// THE ARMS AND WHAT EACH ONE ENFORCES. `intact` runs FIRST and nothing else executes unless it reproduces
+// edges=7 / fd434918ca over the twelve-module population: a harness that had drifted from production cannot
+// reach the counterfactuals at all. The rest are enforced, not merely printed, because a control that
+// prints what it expected and continues is a control in name only:
+//   L1  the roster MISSING THE PROVIDER'S ROW (the realistic partial case, not a wholesale emptying) must
+//       REFUSE, and the refusal must NAME THE REFERENCE it could not attribute. Its accepted twin is the
+//       intact row above: same population, one roster row removed, 7 -> refusal.
+//   L2  the intact population reproducing 7 / fd434918ca (the gate; also the "no legitimate reference was
+//       reclassified as unanswerable" check -- if the answerable side had moved, the gate itself would fail).
+//   L3  every pool carrier emptied at once must NOT reproduce the intact projection.
+//   L4  a fold with NO importer facts stays an accepted ZERO (`0|e3b0c442...`), kept DISTINCT from the
+//       refusals above: "nothing to fold" and "cannot answer" must never collapse into each other.
+//   L5  the roster emptied WHOLESALE, and `qn_by_path` emptied, both REFUSE (both were accepted zeros).
+//   L6  a resolver refusal must reach the fold's refusal as DATA: with the provider removed from the
+//       located population AND from the importer list, the fold's own diagnostics -- not just the
+//       resolver's -- must contain `resolve_reason_unbound_symbol`. Before the fix the fold's Rejected arm
+//       read `diagnostics: _` and the resolver's reason was discarded on the floor.
+//
+// Report-only rows are marked as such: the single-carrier releases are the observation the residency
+// question is about, and stipulating their outcome would be reading a conclusion into the instrument.
+
+type R3Population {
+  importers: List<v2.lens.module_graph.ModuleDeclarationFact>,
+  items: List<v2.lens.module_graph.LocatedModuleRoot>
+}
+
+data r3_provider_relative_path: String = "dag/test/fixture/reference_derived_graph/provider.dag"
+
+data r3_provider_module: String = "test.fixture.reference_derived_graph.provider"
+
+data r3_subject_consumer_path: String = "dag/test/fixture/reference_derived_graph/consumer_body_value.dag"
+
+// The two projections this node pins. Anything else from these arms is a drift, not a result.
+data r3_pinned_intact: String = "7|fd434918ca778c96146d09251f511779f24902fbe29f21de69f5b0de772cb0ca"
+
+data r3_pinned_empty: String = "0|e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+fn r3_population() -> v2.std.diagnostic.Outcome<R3Population> {
+  let importers = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: manifest_importer_roots),
+    predicate: fn(fact) {
+      !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude)
+        && in_manifest(path: fact.path)
+    }
+  )
+  match v2.lens.module_graph.declared_facts_closing_import_modules(importers: importers, pool_roots: governed_dag_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: "r3_declared_facts", diagnostics: d)
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      match located_over(
+        declared: facts,
+        roots: governed_dag_roots,
+        mint_stage: "r3_mint",
+        ingest_stage: "r3_ingest",
+        locate_stage: "r3_locate"
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: d } => refused(stage: "r3_locate", diagnostics: d)
+        v2.std.diagnostic.Accepted { value: items, diagnostics: _ } =>
+          v2.std.diagnostic.outcome_accepted(value: R3Population { importers: importers, items: items })
+      }
+  }
+}
+
+// The fold, as the FOLD rather than as its Outcome: the Outcome answers "did the projection hold?" and the
+// causes answer "over what, exactly?". A leg that keeps only the Outcome cannot show that a refusal named
+// the reference it refused on, which is the whole content of L1.
+fn r3_fold(
+  facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
+  pool: v2.lens.module_graph.ReferenceDerivedPool
+) -> v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedEdgeFold> {
+  std.algebra.fold_list(
+    xs: facts,
+    empty: v2.std.diagnostic.outcome_accepted(value: v2.lens.module_graph.empty_reference_derived_edge_fold),
+    cons: fn(acc, fact) {
+      v2.lens.module_graph.append_outcome_edge_folds(
+        acc: acc,
+        more: v2.lens.module_graph.emit_reference_edges_for_importer(fact: fact, pool: pool)
+      )
+    }
+  )
+}
+
+fn r3_row(fold: v2.lens.module_graph.ReferenceDerivedEdgeFold) -> String {
+  match v2.lens.module_graph.outcome_from_reference_derived_edge_fold(fold: fold) {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      concat("refused:", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } =>
+      concat(concat(to_string(value: std.algebra.length(xs: edges)), "|"), edge_projection_digest(edges: edges))
+  }
+}
+
+fn r3_row_of(o: v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedEdgeFold>) -> String {
+  match o {
+    v2.std.diagnostic.Rejected { diagnostics: d } =>
+      concat("fold_accumulation_refused:", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+    v2.std.diagnostic.Accepted { value: fold, diagnostics: _ } => r3_row(fold: fold)
+  }
+}
+
+// ONE CAUSE RENDERING PER COUNTED ROOT. An unanswerable reference is printed in its dotted DISPLAY form
+// and compared structurally: the refusal carries the QualifiedName (the identity a consumer joins on), and
+// this is only how this instrument shows it to a reader.
+fn r3_cause_row(item: v2.compiler.reference_site_collector.UnreadableModuleRoot) -> String {
+  match item.cause {
+    v2.compiler.reference_site_collector.CollectorUnreadable => "collector_unreadable"
+    v2.compiler.reference_site_collector.OwnerUnanswerable { reference } =>
+      concat("owner_unanswerable:", v2.std.qualified_name.qualified_name_to_dotted_string(qn: reference))
+    v2.compiler.reference_site_collector.ModuleNameUnanswerable => "module_name_unanswerable"
+    v2.compiler.reference_site_collector.SubjectSyntaxAbsent => "subject_syntax_absent"
+    v2.compiler.reference_site_collector.ResolverRefused { diagnostics } =>
+      concat("resolver_refused:", v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: diagnostics))
+  }
+}
+
+fn r3_cause_rows(o: v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedEdgeFold>) -> String {
+  match o {
+    v2.std.diagnostic.Accepted { value: fold, diagnostics: _ } => join(std.algebra.list_map(xs: fold.unreadable_roots, f: r3_cause_row), " ; ")
+    v2.std.diagnostic.Rejected { diagnostics: _ } => "fold_accumulation_refused"
+  }
+}
+
+fn r3_fold_of(o: v2.std.diagnostic.Outcome<v2.lens.module_graph.ReferenceDerivedEdgeFold>) -> v2.lens.module_graph.ReferenceDerivedEdgeFold {
+  match o {
+    v2.std.diagnostic.Accepted { value: fold, diagnostics: _ } => fold
+    v2.std.diagnostic.Rejected { diagnostics: _ } => v2.lens.module_graph.empty_reference_derived_edge_fold
+  }
+}
+
+// Does any counted root name this module as the reference it could not attribute? Structural: the cause's
+// QualifiedName is projected to its dotted display form and tested for the module prefix, which is a
+// RENDERING of the identity the cause already carries, not a second lookup by spelling.
+fn r3_some_owner_names(fold: v2.lens.module_graph.ReferenceDerivedEdgeFold, module_dotted: String) -> Bool {
+  std.algebra.fold_list(
+    xs: fold.unreadable_roots,
+    empty: false,
+    cons: fn(found, item) {
+      if found {
+        true
+      } else {
+        match item.cause {
+          v2.compiler.reference_site_collector.OwnerUnanswerable { reference } =>
+            string_contains(
+              s: v2.std.qualified_name.qualified_name_to_dotted_string(qn: reference),
+              pattern: module_dotted
+            )
+          _ => false
+        }
+      }
+    }
+  )
+}
+
+fn r3_cause_count(fold: v2.lens.module_graph.ReferenceDerivedEdgeFold, needle: String) -> Int {
+  std.algebra.fold_list(
+    xs: fold.unreadable_roots,
+    empty: 0,
+    cons: fn(n, item) {
+      if string_contains(s: r3_cause_row(item: item), pattern: needle) {
+        n + 1
+      } else {
+        n
+      }
+    }
+  )
+}
+
+// THE MUTANTS, one carrier at a time. Every field is copied explicitly, so a ReferenceDerivedPool that
+// grows a field stops this file compiling instead of letting a mutant quietly keep the field it claims to
+// drop. These are MEASUREMENT probes over a production-built pool: emptying a carrier here is a counterfactual
+// about what the fold reads, never a production capability and never a test boundary in v2.lens.module_graph.
+fn r3_empty_path_node_map() -> Map<String, v2.std.node.Node> {
+  std.algebra.empty_map()
+}
+
+fn r3_empty_path_qn_map() -> Map<String, v2.std.qualified_name.QualifiedName> {
+  std.algebra.empty_map()
+}
+
+fn r3_pool_roster_without(
+  pool: v2.lens.module_graph.ReferenceDerivedPool,
+  module_dotted: String
+) -> v2.lens.module_graph.ReferenceDerivedPool {
+  v2.lens.module_graph.ReferenceDerivedPool {
+    index: pool.index,
+    trees: pool.trees,
+    roster: filter(
+      xs: pool.roster,
+      predicate: fn(qn) {
+        v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn) != module_dotted
+      }
+    ),
+    qn_by_path: pool.qn_by_path,
+    context: pool.context
+  }
+}
+
+fn r3_pool_roster_emptied(
+  pool: v2.lens.module_graph.ReferenceDerivedPool
+) -> v2.lens.module_graph.ReferenceDerivedPool {
+  v2.lens.module_graph.ReferenceDerivedPool {
+    index: pool.index,
+    trees: pool.trees,
+    roster: std.algebra.Empty,
+    qn_by_path: pool.qn_by_path,
+    context: pool.context
+  }
+}
+
+fn r3_pool_qn_emptied(
+  pool: v2.lens.module_graph.ReferenceDerivedPool
+) -> v2.lens.module_graph.ReferenceDerivedPool {
+  v2.lens.module_graph.ReferenceDerivedPool {
+    index: pool.index,
+    trees: pool.trees,
+    roster: pool.roster,
+    qn_by_path: r3_empty_path_qn_map(),
+    context: pool.context
+  }
+}
+
+fn r3_pool_trees_emptied(
+  pool: v2.lens.module_graph.ReferenceDerivedPool
+) -> v2.lens.module_graph.ReferenceDerivedPool {
+  v2.lens.module_graph.ReferenceDerivedPool {
+    index: pool.index,
+    trees: r3_empty_path_node_map(),
+    roster: pool.roster,
+    qn_by_path: pool.qn_by_path,
+    context: pool.context
+  }
+}
+
+fn r3_pool_all_carriers_emptied(
+  pool: v2.lens.module_graph.ReferenceDerivedPool
+) -> v2.lens.module_graph.ReferenceDerivedPool {
+  v2.lens.module_graph.ReferenceDerivedPool {
+    index: v2.std.symbol_index.empty_symbol_index(),
+    trees: r3_empty_path_node_map(),
+    roster: std.algebra.Empty,
+    qn_by_path: r3_empty_path_qn_map(),
+    context: pool.context
+  }
+}
+
+// A control is enforced or it is not one: `satisfied` records the arm's own stipulation, and the leg
+// refuses at the end listing every arm whose stipulation did not hold.
+fn r3_check(satisfied: Bool, stipulation: String, into: List<String>) -> List<String> {
+  if satisfied {
+    into
+  } else {
+    std.algebra.list_snoc_item(xs: into, item: stipulation)
+  }
+}
+
+// THE LEG. One locate, one production pool, then the arms, with the intact gate first.
+fn fail_open_controls() -> std.process.ProcessExit {
+  match r3_population() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "r3_population")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the r3 population refused; the fail-open controls are not measurable")
+    }
+    v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } => {
+      let _population_line = mark(
+        field: "population_size",
+        value: to_string(value: std.algebra.length(xs: pop.items))
+      )
+      let _importers_line = mark(
+        field: "importer_facts",
+        value: to_string(value: std.algebra.length(xs: pop.importers))
+      )
+      let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop.items)
+      let _pool_peak = mark_peak(stage: "r3_pool")
+      // THE GATE (L2). Refuse out of the gate and no counterfactual below is readable.
+      let intact_o = r3_fold(facts: pop.importers, pool: pool)
+      let intact_row = r3_row_of(o: intact_o)
+      let _intact_line = mark(field: "r3_l2_intact", value: intact_row)
+      // THE ATTRIBUTION ROWS, BEFORE THE GATE. If the intact fold drifts, the rows that say what it
+      // refused on must already be on the record: the fold's counted roots carry the reference they could
+      // not attribute, and the roster is the population the answer was looked for in. Printing these
+      // after the gate would mean a drift exits with the only diagnostic unprinted.
+      let intact_causes_text = r3_cause_rows(o: intact_o)
+      let roster_text = join(
+        std.algebra.list_map(
+          xs: pool.roster,
+          f: fn(qn) { v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn) }
+        ),
+        ","
+      )
+      let importer_text = join(std.algebra.list_map(xs: pop.importers, f: fn(fact) { fact.path }), ",")
+      let _intact_causes = mark(field: "r3_l2_intact_causes", value: intact_causes_text)
+      let _roster_line = mark(field: "r3_roster", value: roster_text)
+      let _importer_lines = mark(field: "r3_importer_paths", value: importer_text)
+      let _intact_peak = mark_peak(stage: "r3_l2_intact")
+      if intact_row != r3_pinned_intact {
+        let _drift_line = mark(field: "refused_stage", value: "r3_l2_intact_drift")
+        // The attribution text is IN the refusal message, not only in a row: a row bound to a let nobody
+        // reads is never forced, and a drift that exits with the diagnostic unforced is a drift with no
+        // evidence. The message is what makes the run's own output attributable.
+        std.process.exit_failure(
+          reason: concat(
+            concat(
+              concat(
+                concat(concat(concat("rdpr: the intact fold did not reproduce edges=7 / fd434918ca; no fail-open arm is readable; row=", intact_row), "; causes=["), intact_causes_text),
+                "]; roster=["
+              ),
+              roster_text
+            ),
+            concat(concat("]; importers=[", importer_text), "]")
+          )
+        )
+      } else {
+        // L1: the roster MISSING ONE ROW -- the provider's. The consumers still mention its symbols.
+        let l1_o = r3_fold(facts: pop.importers, pool: r3_pool_roster_without(pool: pool, module_dotted: r3_provider_module))
+        let l1_row = r3_row_of(o: l1_o)
+        let _l1_line = mark(field: "r3_l1_roster_missing_provider_row", value: l1_row)
+        let _l1_causes = mark(field: "r3_l1_causes", value: r3_cause_rows(o: l1_o))
+        let _l1_peak = mark_peak(stage: "r3_l1")
+        // L3: every pool carrier emptied at once.
+        let l3_o = r3_fold(facts: pop.importers, pool: r3_pool_all_carriers_emptied(pool: pool))
+        let l3_row = r3_row_of(o: l3_o)
+        let _l3_line = mark(field: "r3_l3_all_pool_carriers_emptied", value: l3_row)
+        let _l3_causes = mark(field: "r3_l3_causes", value: r3_cause_rows(o: l3_o))
+        let _l3_peak = mark_peak(stage: "r3_l3")
+        // L4: no importer facts at all -- the accepted zero, kept distinct from every refusal above.
+        let l4_o = r3_fold(facts: [], pool: pool)
+        let l4_row = r3_row_of(o: l4_o)
+        let _l4_line = mark(field: "r3_l4_no_importer_facts", value: l4_row)
+        let _l4_peak = mark_peak(stage: "r3_l4")
+        // L5a/L5b: roster emptied wholesale; qn_by_path emptied.
+        let l5a_o = r3_fold(facts: pop.importers, pool: r3_pool_roster_emptied(pool: pool))
+        let l5a_row = r3_row_of(o: l5a_o)
+        let _l5a_line = mark(field: "r3_l5a_roster_emptied", value: l5a_row)
+        let _l5a_causes = mark(field: "r3_l5a_causes", value: r3_cause_rows(o: l5a_o))
+        let _l5a_peak = mark_peak(stage: "r3_l5a")
+        let l5b_o = r3_fold(facts: pop.importers, pool: r3_pool_qn_emptied(pool: pool))
+        let l5b_row = r3_row_of(o: l5b_o)
+        let _l5b_line = mark(field: "r3_l5b_qn_by_path_emptied", value: l5b_row)
+        let _l5b_causes = mark(field: "r3_l5b_causes", value: r3_cause_rows(o: l5b_o))
+        let _l5b_peak = mark_peak(stage: "r3_l5b")
+        // L3b report-only: one carrier at a time (the residency observation, not a stipulated outcome).
+        let l3b_o = r3_fold(facts: pop.importers, pool: r3_pool_trees_emptied(pool: pool))
+        let l3b_row = r3_row_of(o: l3b_o)
+        let _l3b_line = mark(field: "r3_report_pool_trees_emptied", value: l3b_row)
+        let _l3b_causes = mark(field: "r3_report_pool_trees_causes", value: r3_cause_rows(o: l3b_o))
+        let _l3b_peak = mark_peak(stage: "r3_report_trees")
+        // L6: the provider out of the located population AND out of the importer list, so the refusal that
+        // arrives is the consumers' unattributable mention -- not the provider's own absence as an importer.
+        let items_without_provider = filter(
+          xs: pop.items,
+          predicate: fn(item) { item.path != r3_provider_relative_path }
+        )
+        let facts_without_provider = filter(
+          xs: pop.importers,
+          predicate: fn(fact) { fact.path != r3_provider_relative_path }
+        )
+        let _excluded_line = mark(
+          field: "r3_l6_excluded",
+          value: concat(
+            concat(
+              concat(to_string(value: std.algebra.length(xs: pop.items) - std.algebra.length(xs: items_without_provider)), "/items "),
+              to_string(value: std.algebra.length(xs: pop.importers) - std.algebra.length(xs: facts_without_provider))
+            ),
+            "/facts"
+          )
+        )
+        let provider_pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: items_without_provider)
+        let _provider_pool_peak = mark_peak(stage: "r3_l6_pool")
+        let l6_o = r3_fold(facts: facts_without_provider, pool: provider_pool)
+        let l6_row = r3_row_of(o: l6_o)
+        let _l6_line = mark(field: "r3_l6_provider_removed_from_population", value: l6_row)
+        let _l6_causes = mark(field: "r3_l6_causes", value: r3_cause_rows(o: l6_o))
+        let _l6_peak = mark_peak(stage: "r3_l6")
+        let violations0 = r3_check(
+          satisfied: string_contains(s: l1_row, pattern: "refused:")
+            && r3_some_owner_names(fold: r3_fold_of(o: l1_o), module_dotted: r3_provider_module),
+          stipulation: "L1 roster missing the provider's row must REFUSE and name the unattributable provider reference",
+          into: []
+        )
+        let violations1 = r3_check(
+          satisfied: l3_row != r3_pinned_intact,
+          stipulation: "L3 emptying every pool carrier must not reproduce the intact projection",
+          into: violations0
+        )
+        let violations2 = r3_check(
+          satisfied: l4_row == r3_pinned_empty,
+          stipulation: "L4 a fold with no importer facts must be the accepted zero 0|e3b0c442..., distinct from a refusal",
+          into: violations1
+        )
+        let violations3 = r3_check(
+          satisfied: string_contains(s: l5a_row, pattern: "refused:"),
+          stipulation: "L5a emptying the roster wholesale must REFUSE, not project zero edges",
+          into: violations2
+        )
+        let violations4 = r3_check(
+          satisfied: string_contains(s: l5b_row, pattern: "refused:"),
+          stipulation: "L5b emptying qn_by_path must REFUSE, not project zero edges",
+          into: violations3
+        )
+        let violations5 = r3_check(
+          satisfied: string_contains(s: l6_row, pattern: "refused:")
+            && string_contains(s: l6_row, pattern: "resolve_reason_unbound_symbol"),
+          stipulation: "L6 the resolver's own reason must survive into the fold's refusal (P3)",
+          into: violations4
+        )
+        let violations6 = r3_check(
+          satisfied: std.algebra.length(xs: pop.items) - std.algebra.length(xs: items_without_provider) == 1
+            && std.algebra.length(xs: pop.importers) - std.algebra.length(xs: facts_without_provider) == 1,
+          stipulation: "L6 the provider exclusion must remove exactly one located root and one importer fact",
+          into: violations5
+        )
+        let _verdict_line = mark(field: "r3_violations", value: to_string(value: std.algebra.length(xs: violations6)))
+        if std.algebra.length(xs: violations6) == 0 {
+          std.process.ExitSuccess
+        } else {
+          let _violation_lines = std.algebra.fold_list(
+            xs: violations6,
+            empty: true,
+            cons: fn(acc, violation) {
+              mark(field: "r3_control_violation", value: violation)
+            }
+          )
+          let _stage_line = mark(field: "refused_stage", value: "r3_fail_open_controls")
+          std.process.exit_failure(reason: "rdpr: a fail-open control did not hold; see the r3_control_violation rows")
+        }
+      }
+    }
+  }
+}
+
+// ============================== R3 STEP 1 (ruling stern-ant-257 msg_c3bf43a5): WHICH SIDE OF THE
+// AUTHORED/INTRODUCED DOOR THE TWELVE CANONICAL REFERENCES FALL ON -- MEASURED, NOT ASSUMED.
+//
+// The ruling takes (b) in INTENT -- the owner question belongs to references the SUBJECT authored -- and
+// rejects the mechanism I proposed. Matching route-2 paths against route-1 ReferenceSite spellings compares
+// an AUTHORED spelling with a RESOLVED identity: a bare imported `provided_value` is spelled one way and
+// resolves to provider.provided_value, the match fails, and its edge disappears. That is the fail-open
+// re-admitted through a filter, and a by-spelling decision the series rule forbids. So no route-1
+// cross-check appears anywhere below.
+//
+// THE PREDICATE IS THE CORPUS'S OWN KEYING AUTHORITY, named here and printed by name beside every count
+// (still-cat-267, msg_f21b721b: print the predicate, so "authored" and "not synthetic" cannot drift):
+// std.occurrence_identity.authored_occurrence_of (dag/std/occurrence_identity.dag ~400, "the single keying
+// authority for every consumer that keys anything by occurrence"). Its own arms decide: OccurrenceMinted,
+// OccurrenceProjected (through its CAUSE's occurrence) and OccurrencePending answer Present; OccurrenceSynthetic
+// keys nothing, Absent. This is deliberately NOT a synthetic-tag match: if a canonical FreeMonoid node comes
+// back OccurrenceProjected, this predicate counts it authored, the leg REFUSES below, and what is on the record
+// is the normalize carriage question the manager flagged -- not a fold that quietly re-decided it.
+//
+// THE LEG DECIDES NOTHING ABOUT THE FOLD. It resolves each importer the way the fold resolves it (the same
+// admission door, the same retained context) and prints one row per reference-bearing node: the reference's
+// dotted DISPLAY form (rendering only -- the decision above is structural) and its occurrence arm. Step 2 of
+// the ruling -- moving the owner question onto this predicate in the fold -- waits for these rows.
+data r3_occurrence_predicate: String = "std.occurrence_identity.authored_occurrence_of"
+
+data r3_canonical_reference: String = "std.algebra.FreeMonoid"
+
+fn r3_occurrence_arm(node: v2.std.node.Node) -> String {
+  match std.occurrence_identity.authored_occurrence_of(identity: node.occurrence_id) {
+    std.optional.Present { value: _ } => "authored"
+    std.optional.Absent => "synthetic"
+  }
+}
+
+fn r3_occurrence_row(path_dotted: String, arm: String) -> String {
+  let text = concat(concat(path_dotted, "="), arm)
+  let _line = mark(field: "r3_occurrence_reference", value: text)
+  text
+}
+
+fn r3_occurrence_rows_under(node: v2.std.node.Node, acc: List<String>) -> List<String> {
+  let here = match v2.std.qualified_name.declaration_reference_path_optional(node: node) {
+    std.optional.Present { value: p } =>
+      std.algebra.list_snoc_item(
+        xs: acc,
+        item: r3_occurrence_row(
+          path_dotted: v2.std.qualified_name.qualified_name_to_dotted_string(qn: p),
+          arm: r3_occurrence_arm(node: node)
+        )
+      )
+    std.optional.Absent => acc
+  }
+  std.algebra.fold_list(
+    xs: node.children,
+    empty: here,
+    cons: fn(a, edge) { r3_occ_rows_via_target(target: edge.target, acc: a) }
+  )
+}
+
+fn r3_occ_rows_via_target(target: v2.std.node.Node, acc: List<String>) -> List<String> {
+  r3_occurrence_rows_under(node: target, acc: acc)
+}
+
+fn r3_occurrence_rows_for(
+  facts: List<v2.lens.module_graph.ModuleDeclarationFact>,
+  pool: v2.lens.module_graph.ReferenceDerivedPool
+) -> List<String> {
+  std.algebra.fold_list(
+    xs: facts,
+    empty: [],
+    cons: fn(acc, fact) {
+      match std.algebra.map_lookup(m: pool.trees, key: fact.path) {
+        std.optional.Absent =>
+          std.algebra.list_snoc_item(
+            xs: acc,
+            item: r3_occurrence_row(path_dotted: fact.path, arm: "subject_syntax_absent")
+          )
+        std.optional.Present { value: root } =>
+          match v2.lens.reference_deps.admission_from_module_root(root: root) {
+            v2.std.diagnostic.Rejected { diagnostics: _ } =>
+              std.algebra.list_snoc_item(
+                xs: acc,
+                item: r3_occurrence_row(path_dotted: fact.path, arm: "admission_refused")
+              )
+            v2.std.diagnostic.Accepted { value: admission, diagnostics: _ } =>
+              match v2.compiler.name_resolve.resolve_in_context(
+                context: pool.context,
+                admission: admission
+              ).resolved {
+                v2.std.diagnostic.Rejected { diagnostics: _ } =>
+                  std.algebra.list_snoc_item(
+                    xs: acc,
+                    item: r3_occurrence_row(path_dotted: fact.path, arm: "resolve_refused")
+                  )
+                v2.std.diagnostic.Accepted { value: resolved, diagnostics: _ } =>
+                  r3_occurrence_rows_under(node: resolved.root, acc: acc)
+              }
+          }
+      }
+    }
+  )
+}
+
+fn r3_occurrence_count(rows: List<String>, needle: String) -> Int {
+  std.algebra.fold_list(
+    xs: rows,
+    empty: 0,
+    cons: fn(n, row) {
+      if string_contains(s: row, pattern: needle) {
+        n + 1
+      } else {
+        n
+      }
+    }
+  )
+}
+
+// Any row whose reference is the canonical introduction AND whose occurrence is authored is a defect
+// upstream of this fold: lowering reused an authored identity for a node whose meaning it changed. The
+// fold must not paper over it, so the leg refuses and names it instead of reporting a bound.
+fn r3_canonical_authored_exists(rows: List<String>) -> Bool {
+  std.algebra.fold_list(
+    xs: rows,
+    empty: false,
+    cons: fn(found, row) {
+      found
+        || (string_contains(s: row, pattern: r3_canonical_reference)
+          && string_contains(s: row, pattern: "=authored"))
+    }
+  )
+}
+
+fn occurrence_identity_probe() -> std.process.ProcessExit {
+  match r3_population() {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "r3_population")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the probe population refused; occurrence identity is not measurable")
+    }
+    v2.std.diagnostic.Accepted { value: pop, diagnostics: _ } => {
+      let pool = v2.lens.module_graph.reference_derived_pool_from_located_roots(items: pop.items)
+      let _pool_peak = mark_peak(stage: "r3_occurrence_pool")
+      let rows = r3_occurrence_rows_for(facts: pop.importers, pool: pool)
+      // The counts fold over the rows, which is what FORCES them: a row that is never demanded is never
+      // printed, and a probe whose rows go unprinted is a probe that printed nothing (runs 1 and 2 of
+      // fail_open_controls learned this the expensive way).
+      let total = std.algebra.length(xs: rows)
+      let authored = r3_occurrence_count(rows: rows, needle: "=authored")
+      let synthetic = r3_occurrence_count(rows: rows, needle: "=synthetic")
+      let canonical = r3_occurrence_count(rows: rows, needle: r3_canonical_reference)
+      let canonical_synthetic = r3_occurrence_count(
+        rows: rows,
+        needle: concat(r3_canonical_reference, "=synthetic")
+      )
+      let _predicate_line = mark(field: "r3_occurrence_predicate", value: r3_occurrence_predicate)
+      let _summary_line = mark(
+        field: "r3_occurrence_summary",
+        value: concat(
+          concat(
+            concat(concat(concat(concat("total=", to_string(value: total)), ",authored="), to_string(value: authored)), ",synthetic="),
+            to_string(value: synthetic)
+          ),
+          concat(concat(concat(",canonical=", to_string(value: canonical)), ",canonical_synthetic="), to_string(value: canonical_synthetic))
+        )
+      )
+      let _peak = mark_peak(stage: "r3_occurrence_probe")
+      if total != authored + synthetic {
+        std.process.exit_failure(
+          reason: concat(concat("rdpr: the occurrence probe is not total (authored+synthetic != total); rows=", join(rows, " ; ")), "; the predicate is a total match on NodeOccurrenceIdentity, so a gap means a row was minted outside it")
+        )
+      } else {
+        if total == 0 {
+          std.process.exit_failure(reason: "rdpr: the occurrence probe found no reference at all; nothing was measured")
+        } else {
+          if r3_canonical_authored_exists(rows: rows) {
+            std.process.exit_failure(
+              reason: concat(
+                concat(
+                  concat("rdpr: STOP -- a canonical ", r3_canonical_reference),
+                  " reference carries an AUTHORED occurrence; that is a normalize carriage defect upstream of the fold and the fold must not paper over it; rows="
+                ),
+                join(rows, " ; ")
+              )
+            )
+          } else {
+            std.process.ExitSuccess
+          }
+        }
+      }
+    }
+  }
+}

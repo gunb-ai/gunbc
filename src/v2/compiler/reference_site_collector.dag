@@ -386,8 +386,40 @@ fn reference_sites_in_node(
   }
 }
 
+// WHY THE ROOT WAS NOT READ, carried WITH the root. An UnreadableModuleRoot used to be a locus and
+// nothing else: a consumer could see THAT a fold lost a root but not what it lost, and the fold's one
+// refusal channel (v2.lens.module_graph outcome_from_reference_derived_edge_fold) reported the class
+// `reference_derived_graph_unreadable_roots` while DISCARDING the resolver's own diagnostics at its
+// Rejected arm. A reader of a refused fold therefore could not tell "the resolver refused this
+// importer" from "this reference's owning module is not in the located population", and an operator
+// could not tell WHICH reference. The cause travels with the result (gunbc.design_argument::fail_closed) so
+// the reason a fold refused survives to the diagnostic that reports it.
+//
+// THE FIVE ARMS ARE THE FIVE WAYS A REFERENCE-DERIVED FOLD LOSES A ROOT, one per producer of the
+// loss, and they are not interchangeable:
+//  - CollectorUnreadable: THIS module refused to read the root at all (no module spine: the
+//    qualified-name fold rejects it), so no site exists to attribute.
+//  - OwnerUnanswerable: the reference RESOLVED, and the roster cannot answer which located module
+//    declares it. This is a population question, not a parse question: the fold REFUSES rather than
+//    dropping the edge, because a dropped edge is the fail-open class (gunbc.design_argument::fail_closed).
+//  - ModuleNameUnanswerable: the IMPORTER's own path is not answerable as a module name from the pool
+//    (its qn_by_path row is missing), so nothing about its references can be attributed.
+//  - ResolverRefused: the resolver itself refused the importer, and the NON-EMPTY DIAGNOSTICS IT
+//    REFUSED UNDER are carried verbatim rather than dropped, so the fold's refusal names the resolver's
+//    reason (`resolve_reason_unbound_symbol` today) instead of only its own class.
+//  - SubjectSyntaxAbsent: the pool holds no root for this path at all, so there is nothing to resolve --
+//    the name may be perfectly answerable (the arm above it is the one that looked it up), which is exactly
+//    why it is not folded into ModuleNameUnanswerable: one spelling with two meanings is a meaning fork.
+type ReferenceUnreadableCause
+  = CollectorUnreadable
+  | OwnerUnanswerable { reference: QualifiedName }
+  | ModuleNameUnanswerable
+  | SubjectSyntaxAbsent
+  | ResolverRefused { diagnostics: v2.std.diagnostic.NonEmptyDiagnostics }
+
 type UnreadableModuleRoot {
   locus: Locus
+  cause: ReferenceUnreadableCause
 }
 
 // The collector's answer is the pair, never the sites alone, so a caller cannot take the population
@@ -604,7 +636,10 @@ fn module_reference_sites(
         sites: acc.sites,
         unreadable_roots: list_snoc_item(
           xs: acc.unreadable_roots,
-          item: UnreadableModuleRoot { locus: node_locus(node: root) }
+          item: UnreadableModuleRoot {
+          locus: node_locus(node: root),
+          cause: CollectorUnreadable
+        }
         )
       }
   }
