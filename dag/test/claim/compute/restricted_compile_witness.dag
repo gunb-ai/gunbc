@@ -7,6 +7,7 @@ import std.bytes { utf8_encode_bytes }
 import std.measure { kibibyte_from_byte_size_floor, byte_size, byte_size_count, hardware_thread_count, hardware_thread_count_value, HardwareThreadCount }
 import std.nat { Nat, nat_range_inclusive, nat_to_decimal_string }
 import std.measure { kibibyte_count, Kibibyte, ByteSize, Memory, Kibi }
+import std.measure { hertz, hertz_count }
 import product.capacity.pool { Pool, pool_of, pool_acquire, NoReplenishment, PoolAdvanced, PoolRefused }
 import std.resource_release_law { FencedResource }
 import gunbc.fleet.fleet_host_identity { operator_host_srv14 }
@@ -36,12 +37,17 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved, restricted_compile_standing_of,
   restricted_compile_start_step_names, restricted_compile_empty_root, restricted_compile_tree_receipt_member, restricted_compile_approved_net_dev,
   restricted_compile_unit_of_attribution, restricted_compile_slice_unit_name,
+  restricted_compile_seconds_within_lease, restricted_compile_client_request_seconds,
 }
 import gunbc.compute.restricted_compile_capacity {
   RestrictedCompileLimits, restricted_compile_concurrency_of, RestrictedCompileConcurrency, restricted_compile_slice_bounds, restricted_compile_cpu_budget_for,
   restricted_compile_request_footprint, restricted_compile_user_slice_memory, restricted_compile_approved_limits,
   RestrictedCompileMemoryLimit, restricted_compile_memory_bytes, restricted_compile_memory_granule_bytes,
   restricted_compile_memory_limit_for_peak, restricted_compile_measured_memory_peak,
+  RestrictedCompileSlowestClock, RestrictedCompileHostUnclocked, RestrictedCompileNoHost,
+  RestrictedCompileSecondsDerived, RestrictedCompileSecondsUnclocked, RestrictedCompileSecondsAboveLeaseMaximum,
+  restricted_compile_build_work, restricted_compile_seconds_at, restricted_compile_slowest_clock, restricted_compile_slower,
+  restricted_compile_host_clock, restricted_compile_build_seconds, restricted_compile_seconds_value,
 }
 import gunbc.compute.restricted_compile_source {
   restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused,
@@ -362,6 +368,97 @@ test fn w_limits_above_maximum_refuse() -> Bool {
     && !restricted_compile_limits_within_maximums(limits: more_memory)
     && !restricted_compile_limits_within_maximums(limits: no_time)
     && match restricted_compile_unit_texts(bundle: w_bundle, limits: more_memory, slots: 1) { RestrictedCompileUnitsRefused { reason: _ } => true  RestrictedCompileUnitsRendered { units: _ } => false }
+}
+
+// ── THE TIME RULE (gunbc.design_ruling restricted_compile_time_limits_are_a_rule_2026_12_07) ───────────────────
+//
+// TODAY'S FACTS, BY REAL EXECUTION: the fan tier policy selects 1.6 GHz for srv14 and 1.5 GHz for srv4 and srv3, so
+// the slowest intended host is srv4 (the first at 1.5 GHz), the build unit time is 2 x 699 Gcycles / 1.5 GHz = 932 s
+// and the client request ceiling is 2 x (902 + 699) Gcycles / 1.5 GHz = 2134.67 s, rounded up to 2135; both sit under
+// the lease maximum (2320 s). The approved per-command time is the first and the route stands approved with it.
+test fn the_time_rule_derives_todays_limits() -> Bool {
+  let slowest = match restricted_compile_slowest_clock(hosts: remote_build_restricted_compile_intended_hosts()) {
+    RestrictedCompileSlowestClock { host, clock } => host as String == operator_host_srv4 as String && hertz_count(h: clock) == 1500000000
+    _ => false
+  }
+  let approved = match restricted_compile_approved_limits { Present { value: l } => l.command_seconds == 932  Absent => false }
+  let standing = match restricted_compile_standing() { RestrictedCompileApproved { bundle: _, limits: l } => l.command_seconds == 932  RestrictedCompileUnapproved { reason: _ } => false }
+  slowest && approved && standing
+    && restricted_compile_seconds_value(s: restricted_compile_build_seconds()) == 932
+    && restricted_compile_seconds_value(s: restricted_compile_client_request_seconds()) == 2135
+}
+
+// A LOWER CLOCK RAISES THE LIMIT, AND THE SLOWER OF TWO HOSTS IS THE ONE TAKEN, in either order. RED: the same
+// build work at 3.0 GHz is 466 s, not 874.
+test fn a_lower_clock_raises_the_time_limit() -> Bool {
+  let fast = RestrictedCompileSlowestClock { host: operator_host_srv14, clock: hertz(count: 3000000000) }
+  let slow = RestrictedCompileSlowestClock { host: operator_host_srv14, clock: hertz(count: 1600000000) }
+  let at_fast = restricted_compile_seconds_value(s: restricted_compile_seconds_at(cycles: restricted_compile_build_work.cycles, clock: fast))
+  let at_slow = restricted_compile_seconds_value(s: restricted_compile_seconds_at(cycles: restricted_compile_build_work.cycles, clock: slow))
+  let slower_arrives = match restricted_compile_slower(acc: fast, host: operator_host_srv4, clock: Present { value: hertz(count: 2000000000) }) {
+    RestrictedCompileSlowestClock { host, clock } => host as String == operator_host_srv4 as String && hertz_count(h: clock) == 2000000000
+    _ => false
+  }
+  let faster_arrives = match restricted_compile_slower(acc: slow, host: operator_host_srv4, clock: Present { value: hertz(count: 2000000000) }) {
+    RestrictedCompileSlowestClock { host, clock } => host as String == operator_host_srv14 as String && hertz_count(h: clock) == 1600000000
+    _ => false
+  }
+  at_fast == 466 && at_slow == 874 && at_slow > at_fast && slower_arrives && faster_arrives
+}
+
+// A HOST WITH NO CLOCK REFUSES: no selected cap and no known processor is no clock, the slowest-clock fold
+// answers that host wherever it stands in the list, and the derivation is unclocked, which is zero seconds. No
+// host at all refuses the same way.
+data w_unclocked_host: HostIdentity = "witness-host-without-a-clock"
+
+test fn a_host_with_no_clock_refuses() -> Bool {
+  let unread = match restricted_compile_host_clock(host: w_unclocked_host) { Absent => true  Present { value: _ } => false }
+  let after = match restricted_compile_slowest_clock(hosts: [operator_host_srv14, w_unclocked_host]) {
+    RestrictedCompileHostUnclocked { host } => host as String == w_unclocked_host as String
+    _ => false
+  }
+  let before = match restricted_compile_slowest_clock(hosts: [w_unclocked_host, operator_host_srv14]) {
+    RestrictedCompileHostUnclocked { host } => host as String == w_unclocked_host as String
+    _ => false
+  }
+  let refused = match restricted_compile_seconds_at(cycles: restricted_compile_build_work.cycles, clock: restricted_compile_slowest_clock(hosts: [operator_host_srv14, w_unclocked_host])) {
+    RestrictedCompileSecondsUnclocked { clock: _ } => true
+    _ => false
+  }
+  let no_host = match restricted_compile_seconds_at(cycles: restricted_compile_build_work.cycles, clock: restricted_compile_slowest_clock(hosts: [])) {
+    RestrictedCompileSecondsUnclocked { clock: RestrictedCompileNoHost } => true
+    _ => false
+  }
+  let positive = match restricted_compile_slowest_clock(hosts: [operator_host_srv14]) {
+    RestrictedCompileSlowestClock { host: _, clock: _ } => true
+    _ => false
+  }
+  unread && after && before && refused && no_host && positive
+    && restricted_compile_seconds_value(s: restricted_compile_seconds_at(cycles: restricted_compile_build_work.cycles, clock: restricted_compile_slowest_clock(hosts: [w_unclocked_host]))) == 0
+}
+
+// A DERIVED TIME ABOVE THE LEASE MAXIMUM REFUSES: at 100 MHz the build work is 13980 s, above the 2320 s
+// per-command maximum, so the lease check answers above-maximum and approved limits carrying it stand unapproved.
+// Today's derivation passes the same check.
+test fn a_time_above_the_lease_maximum_refuses() -> Bool {
+  let max = restricted_compile_limit_maximums().command_seconds
+  let crawl = RestrictedCompileSlowestClock { host: operator_host_srv14, clock: hertz(count: 100000000) }
+  let over = match restricted_compile_seconds_within_lease(s: restricted_compile_seconds_at(cycles: restricted_compile_build_work.cycles, clock: crawl), maximum: max) {
+    RestrictedCompileSecondsAboveLeaseMaximum { seconds, maximum } => seconds == 13980 && maximum == max
+    _ => false
+  }
+  let today = match restricted_compile_seconds_within_lease(s: restricted_compile_build_seconds(), maximum: max) {
+    RestrictedCompileSecondsDerived { seconds: _, clock: _ } => true
+    _ => false
+  }
+  let stands_unapproved = match restricted_compile_approved_limits {
+    Absent => false
+    Present { value: l } => {
+      let slow = RestrictedCompileLimits { memory: l.memory, cpu: l.cpu, tasks: l.tasks, command_seconds: 13980, stop_seconds: l.stop_seconds, output_bytes: l.output_bytes, free_disk_floor: l.free_disk_floor }
+      match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Present { value: slow }) { RestrictedCompileUnapproved { reason: _ } => true  RestrictedCompileApproved { bundle: _, limits: _ } => false }
+    }
+  }
+  max == 2320 && over && today && stands_unapproved
 }
 
 // THE FREE-DISK FLOOR MAY ONLY BE RAISED: a floor above the least is admitted, and one byte below it refuses.

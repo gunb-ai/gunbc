@@ -10,7 +10,9 @@ import std.retry_law {
   RetryHint,
 }
 import product.host_identity { HostIdentity }
-import gunbc.fleet.fleet_known_hosts_anchor { fleet_leg_wall_deadline, HostBuildLeg }
+import std.checked_arithmetic { checked_int_to_nat }
+import gunbc.compute.restricted_compile_capacity { restricted_compile_seconds_value }
+import gunbc.compute.restricted_compile_units { restricted_compile_client_request_seconds }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_object_id_wire_hex, git_object_id_eq }
 import extdeps.ssh.keys { SshPublicKey, Ed25519 }
 import extdeps.cloud.gcp.secret_ref { SecretRef, HashPending }
@@ -659,12 +661,16 @@ fn remote_build_next_step(candidates: List<RemoteBuildCandidate>, attempts: List
 // (gunbc.compute.remote_build_client remote_build_reattach_window), so the host's start-by bound and the
 // client's window are one budget read twice, never two figures that can drift.
 //
-// ITS VALUE IS THE REQUEST LEG'S OWN CEILING, and that is a declared bound, not a measurement: the measured
-// pre-seat overhead (gunbc.recurring_failure_mode request_path_pre_seat_overhead_is_unattributed) sits below
-// it, and the forced command already carries this ceiling as its word, so the bound reaches installed hosts
-// without a reconverge.
+// ITS VALUE IS THE CLIENT REQUEST CEILING OF THE TIME RULE (gunbc.design_ruling
+// restricted_compile_time_limits_are_a_rule_2026_12_07; gunbc.compute.restricted_compile_units
+// restricted_compile_client_request_seconds): the margin times a request's recorded work outside and inside its
+// build, over the slowest intended host's clock, refused above the lease-derived per-command maximum. It replaces
+// the 900 s request-leg share it used to read (gunbc.fleet.fleet_known_hosts_anchor HostBuildLeg). The forced
+// command carries it as its leg_ceiling word, so a changed value reaches an installed host at its next setup. A
+// refused derivation is zero, which the entry parses as no bound and refuses (gunbc.compute.remote_build_wire
+// remote_build_wall_of_arguments).
 fn remote_build_pre_seat_budget() -> Second {
-  fleet_leg_wall_deadline(kind: HostBuildLeg)
+  second(count: match checked_int_to_nat(n: restricted_compile_seconds_value(s: restricted_compile_client_request_seconds())) { Present { value: n } => n  Absent => 0 })
 }
 
 // A WALK THAT SETTLED ON A HOST WHERE THE WORK MAY STILL BE RUNNING OPENS A RE-ATTACH WINDOW AT THAT HOST.

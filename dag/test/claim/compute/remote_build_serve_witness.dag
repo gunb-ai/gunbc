@@ -38,7 +38,8 @@ import gunbc.compute.remote_build_serve { ServeBinaryIdentity, ServeReceiptAugme
   remote_build_clock_unreadable_refusal, remote_build_forced_command_words,
 }
 import gunbc.compute.unit_bounds { compute_unit_lease_margin, compute_grant_unit_properties, compute_unit_lease_bound_at, compute_unit_lease_properties, ComputeUnitLeasePropertiesRendered, ComputeUnitLeasePropertiesRefused }
-import gunbc.fleet.fleet_known_hosts_anchor { fleet_leg_wall_deadline, HostBuildLeg }
+import gunbc.compute.restricted_compile_capacity { restricted_compile_seconds_value }
+import gunbc.compute.restricted_compile_units { restricted_compile_client_request_seconds }
 import extdeps.systemd { RuntimeMaxSecProperty }
 import extdeps.systemd.systemd_run { NamedUnitSetting, SystemdRunProperty }
 import extdeps.languages.json.emit { JsonString, JsonValue }
@@ -362,9 +363,11 @@ fn w_entry_is_restricted_and_forced(candidate: RemoteBuildCandidate, client_key:
         && line.contains(join(["'--arg' 'repo_root=", candidate.instance.repo_root as String, "'"], ""))
         // The host-declared pre-seat budget rides in the installed line, rendered from the one authority the
         // client also adds to its re-attach window -- so an old client cannot bypass it and a budget change
-        // needs a reconverge to reach authorized_keys. Its value is the request leg's own ceiling.
+        // needs a reconverge to reach authorized_keys. Its value is the time rule's client request ceiling
+        // (gunbc.design_ruling restricted_compile_time_limits_are_a_rule_2026_12_07), and it is not zero.
         && line.contains(join(["'--arg' 'leg_ceiling=", nat_to_decimal_string(value: second_count(s: remote_build_pre_seat_budget())), "'"], ""))
-        && second_count(s: remote_build_pre_seat_budget()) == second_count(s: fleet_leg_wall_deadline(kind: HostBuildLeg))
+        && (second_count(s: remote_build_pre_seat_budget()) as Int) == restricted_compile_seconds_value(s: restricted_compile_client_request_seconds())
+        && second_count(s: remote_build_pre_seat_budget()) > 0
         && line.contains(client_key.public_key.material as String)
     }
   }

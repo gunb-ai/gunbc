@@ -44,6 +44,7 @@ import gunbc.compute.restricted_compile_capacity {
   RestrictedCompileLimits, restricted_compile_approved_limits, restricted_compile_cpu_budget_for,
   RestrictedCompileSliceBounds, restricted_compile_slice_bounds,
   RestrictedCompileMemoryLimit, restricted_compile_memory_bytes, restricted_compile_memory_granule_bytes,
+  RestrictedCompileSeconds, RestrictedCompileSecondsDerived, RestrictedCompileSecondsAboveLeaseMaximum, restricted_compile_request_seconds,
 }
 
 // THE RESTRICTED COMPILE ROUTE'S UNITS: THE START RULE AS FILES ROOT INSTALLS.
@@ -271,6 +272,21 @@ fn restricted_compile_limits_within_maximums(limits: RestrictedCompileLimits) ->
     && limits.stop_seconds > 0 && limits.stop_seconds <= max.stop_seconds
     && limits.output_bytes > 0 && limits.output_bytes <= max.output_bytes
     && byte_size_count(b: limits.free_disk_floor) >= byte_size_count(b: max.free_disk_floor)
+}
+
+// THE TIME RULE UNDER THE LEASE MAXIMUM (gunbc.design_ruling restricted_compile_time_limits_are_a_rule_2026_12_07).
+// A derived time above the per-command maximum is refused, typed. The build unit time reaches the maximum through
+// the approved limits (restricted_compile_limits_within_maximums above); the client request ceiling reaches it here.
+fn restricted_compile_seconds_within_lease(s: RestrictedCompileSeconds, maximum: Int) -> RestrictedCompileSeconds {
+  match s {
+    RestrictedCompileSecondsDerived { seconds, clock: _ } =>
+      if seconds > maximum { RestrictedCompileSecondsAboveLeaseMaximum { seconds: seconds, maximum: maximum } } else { s }
+    _ => s
+  }
+}
+
+fn restricted_compile_client_request_seconds() -> RestrictedCompileSeconds {
+  restricted_compile_seconds_within_lease(s: restricted_compile_request_seconds(), maximum: restricted_compile_limit_maximums().command_seconds)
 }
 
 // ── THE APPROVED VALUES ─────────────────────────────────────────────────────────────────────────────
