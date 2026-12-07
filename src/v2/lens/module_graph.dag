@@ -1109,12 +1109,13 @@ fn closure_step_for_module_minted(
       // imports, so its body is never tokenized, parsed or normalized here. It is NOT true that nothing is
       // checked. A row the keyed door answers is a NAME, and a name can be backed by nothing: the census
       // carries five rows whose files do not exist (dag/gunbc/instruments/reference_derived_pool_residency
-      // .dag, leg read_check, prints census_phantom_rows=5 over the governed census). Accepting such a row
-      // as reached is the silent half of the edge-loss defect -- the producer would report an edge to a
-      // provider nothing can load, and the acceptance check that reads only unreadable roots would see
-      // nothing wrong. So mint and locate the row before accepting it: that reads its bytes for their
-      // digest and stops there. No source ref means the demand is unreadable, and an unreadable demand
-      // refuses by name (closure_load_refused_diagnostic) instead of being reached.
+      // .dag, leg read_check, prints census_phantom_rows=5 over the governed census). What the old closure
+      // did with such a row was ACCEPT IT INTO ITS REACHED SET IN SILENCE; the failure surfaced two phases
+      // later, where load_reference_derived_pool was already refusing over the same missing file before any
+      // edge could be emitted. So the repair is EARLY, NAMED REFUSAL AT THE FRONTIER, not a new edge rule:
+      // mint and locate the row here, which reads its bytes for their digest and stops there. No source ref
+      // means the demand is unreadable, and an unreadable demand refuses here, by name
+      // (closure_load_refused_diagnostic), instead of being reached and refused downstream.
       match source_refs_from_declared_minted(declared: facts, pool_roots: pool_roots, mint: mint) {
         Accepted { value: refs, diagnostics: _ } =>
           if is_empty(xs: refs) || !demanded_refs_are_readable(refs: refs) {

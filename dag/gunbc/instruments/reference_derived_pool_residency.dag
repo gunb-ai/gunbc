@@ -16,10 +16,14 @@ module gunbc.instruments.reference_derived_pool_residency
 // syntax tree per file) and SymbolIndex.entries (Map<QualifiedName, Node>, one per declaration). One
 // RSS figure cannot tell them apart, so an obligation discharged by moving retention from one into
 // the other measures nothing. Hence trees_only and index_only run the SAME population through ONE
-// carrier at a time, and producer runs the producer's own fold of both; the peak difference between
-// them attributes the residency to a named carrier instead of asserting it. Each carrier line
-// reports BOTH a key count and the nodes behind the keys -- a key count is not a measure of what is
-// held.
+// carrier at a time, and producer runs the producer's own fold of both. WHAT THAT DOES NOT BUY: a
+// peak difference between those two legs is not an attribution, because both legs pay the same
+// module_declaration_facts_live census before either carrier exists -- the difference they can show
+// is bounded by the census they share, and attribution AMONG the parse, the located roots and the
+// retained resolution state stays OPEN, a hypothesis for R1/R2 and not a finding of this file. What
+// IS on record: the census prelude is expensive, and the bounded discovery executes and preserves the
+// fixture edge projection. Each carrier line reports BOTH a key count and the nodes behind the keys
+// -- a key count is not a measure of what is held.
 //
 // WHAT PEAK BYTES IS, HONESTLY. observed_peak_resident_bytes is VmHWM: the high-water mark of the
 // WHOLE process up to that checkpoint, monotone, never the retained size of one data structure. The
@@ -29,18 +33,21 @@ module gunbc.instruments.reference_derived_pool_residency
 // THE LEGS RUN IN SEPARATE PROCESSES on purpose: one process's peak is the high-water of everything
 // that process did, so a leg measuring two routes would report the larger twice.
 //
-// THE CORPUS IS BUILT BY THE PRODUCER'S OWN COMPOSITION, with ONE documented substitution. The
-// production composition is module_declaration_facts_live -> source_refs_from_declared ->
-// source_root_ingest_from_source_refs -> located_roots_from_source_root_ingest. The second step mints
-// every SourceRef with content_hash_of_value("selection-unpinned") -- a selection-grain placeholder
-// (src/v2/compiler/source_authority.dag:418, "content-hash-as-selection-key belongs to the
-// resolve-cost lane") -- while the third step VERIFIES content identity against that hash before
-// parsing (src/v2/compiler/source_authority_read.dag:157, ContentHashDifferent -> refuse). A
-// placeholder can never verify: the read_check leg prints it executed, every ref of the corpus
-// carrying the identical expected digest against a per-file observed digest. So this instrument mints
-// its refs with source_ref_for_observed_storage_path -- the same module, the same path, the hash read
-// from the bytes -- and keeps every later step production's. Nothing the pool retains depends on the
-// substitution: it changes how a ref is labelled, not what the pool holds.
+// THE CORPUS IS BUILT BY THE PRODUCER'S OWN COMPOSITION, WITH NO SUBSTITUTION IN IT. The production
+// composition is module_declaration_facts_live -> source_refs_from_declared ->
+// source_root_ingest_from_source_refs -> located_roots_from_source_root_ingest, and this instrument
+// DELEGATES BOTH MINTING AND LOCATING TO PRODUCTION: the mint is
+// v2.compiler.source_authority.source_ref_for_observed_storage_path (the production default since
+// #17566), the locate is production's dag_source_read_result_from_ref, and LocatedModuleRoot carries
+// no source_ref field at this head, so there is nothing here for the instrument to fake. An injected
+// placeholder mint is used ONLY as a test boundary, by read_check_placeholder, to prove the read
+// authority actually refuses an unverifiable digest (it prints mismatches=10677 against read_check's
+// read_hash_mismatches=0) -- production never loads with it.
+// WHAT DELEGATION COSTS, HONESTLY: one additional mint-and-read phase. Four physical reads happen
+// end to end -- discovery mints a ref and the frontier reads its bytes for their digest, then pool
+// loading mints and reads the same file again. That duplicate is ACCEPTED for R0 and its lifetime is
+// an R1/R2 decision; the frontier needs the read to answer "is this demand loadable at all", and
+// only the keyed door can answer that without the census.
 //
 // THE EDGE DIGEST IS THE EQUIVALENCE CONTROL. The projection is canonicalized (sorted
 // "path|target|declared" rows) and hashed, so a residency rewrite is judged by whether the corpus
@@ -369,7 +376,9 @@ fn trees_only(roots: List<String>, keep: List<String>) -> std.process.ProcessExi
 }
 
 // index_only: the same population folded into the SymbolIndex through the producer's own fill step,
-// with no trees map. Its peak, against trees_only's, attributes the residency to a named carrier.
+// with no trees map. Against trees_only's it is NOT an attribution -- both legs pay the same census
+// and the same located-root phase before either carrier exists, so the pair cannot separate the two
+// carriers; it shows what one carrier adds over the shared prelude.
 fn index_only(roots: List<String>, keep: List<String>) -> std.process.ProcessExit {
   match corpus_inputs_filtered(roots: roots, exclude: residency_exclude, keep: keep) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.process.exit_failure(reason: "rdpr: the corpus refused before any pool existed")
@@ -552,8 +561,10 @@ fn host_route() -> std.process.ProcessExit {
 }
 
 // ---------------------------------------------------------------- THE CORPUS DIAGNOSTICS
-// Which placeholder the producer's own refs carry, and that it can never verify. Executed evidence
-// for the substitution documented in the header.
+// The two digests the read authority compares bytes against, printed so the placeholder arm of
+// read_check_placeholder is readable as a number rather than a claim. Production does not mint either
+// one: the header records that minting and locating are delegated to production, and this leg only
+// supplies the injected boundary the placeholder control needs.
 fn sentinel() -> std.process.ProcessExit {
   let _unpinned = mark(field: "sentinel_selection_unpinned", value: std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: "selection-unpinned" as std.types.NonEmptyStr)) as String)
   let _failed = mark(field: "sentinel_filesystem_read_failed", value: std.content_hash.serialize_content_hash(hash: std.content_hash.content_hash_of_value(value: "filesystem-read-failed" as std.types.NonEmptyStr)) as String)
@@ -1039,13 +1050,19 @@ fn discovery_refusal_named() -> std.process.ProcessExit {
   }
 }
 
-// THE SAME SEED, THE PROVIDER GENUINELY UNLOADABLE (review item P1, control 2 in its specific form).
-// The general form above refuses because NOTHING is loadable (placeholder mint) and so names the first
-// module it tried. This one loads everything the walk reached, then removes the provider file from the
-// population while KEEPING the demand the walk recorded, so the only thing missing is the provider the
-// consumer's qualified reference names. The fold must refuse and name it. An accepted fold with zero
-// edges here would be the exact silent loss the reviewer described (.unresolved -> unbound -> not
-// folded, acceptance checks only unreadable roots), so this leg fails if production is silent.
+// AN UNREADABLE DEMAND IS NAMED AND PROPAGATED, NOT SWALLOWED (review item P1, control 2 in its
+// specific form). The general form above refuses because NOTHING is loadable (an injected placeholder
+// mint, a test boundary) and so names the first module it tried. This one keeps the population loadable
+// and removes ONE file -- the module a qualified reference names -- so the question is whether the
+// producer reports a demand it cannot satisfy. Note what the leg actually exercises: the refusal is
+// raised on the SEED CONSUMER, whose demand the closure walks first, before any provider is discovered;
+// so this is a control on NAMING AND PROPAGATING AN UNREADABLE DEMAND, not a provider-specific test.
+// An accepted run with zero edges would be the silent loss the reviewer described (.unresolved ->
+// ProvenanceUnbound -> not folded, acceptance checks only unreadable roots), so this leg fails if
+// production is silent. Today it prints exactly that (reached_without_provider=2, edges=0): the
+// discovery's own readability gate holds (the removed file is readable ON DISK -- population absence is
+// not unreadability), and the loud half belongs to the stacked fold's resolve arm, which this leg
+// guards.
 fn discovery_refusal_names_provider() -> std.process.ProcessExit {
   match seeded_facts(modules: ["test.fixture.reference_derived_graph.consumer_body_value"]) {
     v2.std.diagnostic.Rejected { diagnostics: _ } =>
@@ -2051,10 +2068,14 @@ fn ctx_tree_nodes(trees: List<v2.compiler.normalized_tree.NormalizedTree>) -> In
 // directories ARE declared one entry each in dag/gunbc/layout_namespace_row/gunbc_tree.dag
 // (test.fixture.reference_derived_graph, test.fixture.machine_intake, ...), so the fix is that list, in
 // sorted position -- not a new kind of row, and not moving the fixtures out of the governed tree to dodge
-// the gate. Asserting that from the shape of the file is a reading, not an execution; this leg runs the
-// SAME production verb the native CLI's `check-layout` runs (v2.cli.population_verbs.check_layout over the
-// bound governed roots), so the before/after pair is executed: without the row the verb refuses and prints
-// one line per refused file, with the row it holds.
+// the gate.
+// WHAT THIS LEG IS AND IS NOT. It is the WHOLE-TREE verb, v2.cli.population_verbs.check_layout over both
+// governed roots -- the same call the native CI job makes, kept here so the whole-population verdict has a
+// home next to the bounded one. It is NOT the leg whose before/after pair is on record: its walk over
+// ~11k files is interpreter-quadratic and a 15-minute run did not finish, so at this head it is PARSED,
+// NOT EXECUTED, and the native CI job is its certification. The executed RED/GREEN pair is
+// layout_fixtures below, which runs the ONE production clause that produced the refusal
+// (headers_position_refusals) over the six fixture headers.
 fn layout_probe() -> std.process.ProcessExit {
   match v2.cli.source_root_bindings.source_root_bindings(roots: ["dag", "src/v2"]) {
     v2.cli.source_root_bindings.SourceRootsBound { bindings: bindings } => {
