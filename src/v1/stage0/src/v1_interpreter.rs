@@ -31331,6 +31331,62 @@ mod wall_deadline_kill_tests {
         assert!(output.exit_status.success(), "the green leg must exit 0");
     }
 
+    /// Output-preservation control for the fleet leg's completion half (side-chat review of the
+    /// fleet-leg-wall-clock-deadline acceptance, gunbc #17555, 2026-12-07). The control above
+    /// spawns with both streams on `Stdio::null`, so it can only ever establish completion, exit
+    /// success and the absence of an overrun — it never sees a byte the leg wrote. A leg that
+    /// converges inside its ceiling must still hand back the output it produced, so this control
+    /// spawns the way the production sink does (`dispatch_shell` pipes stdout and stderr) and
+    /// compares what the bounded drain retained, byte for byte, against what the command wrote.
+    /// A per-leg deadline that swallowed a converging leg's output fails HERE, where the control
+    /// above cannot notice.
+    #[test]
+    fn green_leg_under_per_leg_deadline_preserves_captured_output() {
+        let ctx = wet_ctx();
+        let expected = "fleet-leg-output-preserved";
+        let expected_bytes = format!("{expected}\n").into_bytes();
+        let mut cmd = Command::new("echo");
+        cmd.arg(expected)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        configure_shell_process_group_for_wall_kill(
+            &mut cmd,
+            &ctx,
+            Some(std::time::Duration::from_secs(30)),
+        );
+        let child = cmd.spawn().expect("spawn echo");
+        let (output_opt, overran) = wait_child_honoring_wall_deadline(
+            child,
+            &ctx,
+            "echo",
+            super::bounded_shell_host_drain::default_shell_stdout_capture_policy(),
+            super::bounded_shell_host_drain::default_shell_stderr_capture_policy(),
+            Some(std::time::Duration::from_secs(30)),
+        )
+        .expect("a green leg under a generous deadline must succeed");
+        assert!(
+            !overran,
+            "a fast green leg must not report overran, or its output is not a completion's output"
+        );
+        let output = output_opt.expect("non-overrun wait always captures");
+        assert!(output.exit_status.success(), "the green leg must exit 0");
+        assert!(
+            !output.stdout.truncated,
+            "the leg's stdout must be retained whole, not truncated: {:?}",
+            output.stdout
+        );
+        assert_eq!(
+            output.stdout.retained, expected_bytes,
+            "the completed leg's stdout must survive the per-leg deadline path unchanged"
+        );
+        assert_eq!(
+            output.stdout.total_bytes,
+            expected_bytes.len() as u64,
+            "the drain must account for every byte the leg wrote (the line and its newline)"
+        );
+    }
+
     /// Review 96717: when the drain worker does not return within 5s after the group kill,
     /// the function must still return Ok((None, true)) — an overrun is a VALUE, not an error.
     /// This test forces the scenario by spawning a process whose stdout goes to a pipe that a
