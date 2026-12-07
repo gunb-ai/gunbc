@@ -5,23 +5,23 @@ import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.tools.mkdir { mkdir_parents_command }
 import gunbc.command_runner { run_shell_commands }
 
-data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
 
 data apply_receipt_fixture_r: String = "0123456789abcdef0123456789abcdef01234567"
 data apply_receipt_fixture_tree: String = "fedcba9876543210fedcba9876543210fedcba98"
 
-fn fixture_dashboard_receipt() -> LiveDeployApplyReceipt {
-  LiveDeployApplyReceipt {
+fn fixture_dashboard_receipt() -> gunbc.live_deploy.apply_receipt.LiveDeployApplyReceipt {
+  gunbc.live_deploy.apply_receipt.LiveDeployApplyReceipt {
     target: "srv1",
     instance_id: "srv1-live",
     candidate_revision: apply_receipt_fixture_r,
     candidate_surface_identity: "0011223344556677",
     candidate_tree_oid: apply_receipt_fixture_tree,
-    apply_outcome: LiveDeployApplyConverged,
-    role_singleton_disposition: RoleSingletonsNoop,
-    readiness: LiveDeployReadinessObserved { revision: apply_receipt_fixture_r, surface: "0011223344556677" },
-    provenance: FleetTransactionProvenance {
-      run: ActionsRunBinding {
+    apply_outcome: gunbc.live_deploy.apply_receipt.LiveDeployApplyConverged,
+    role_singleton_disposition: gunbc.live_deploy.apply_receipt.RoleSingletonsNoop,
+    readiness: gunbc.live_deploy.apply_receipt.LiveDeployReadinessObserved { revision: apply_receipt_fixture_r, surface: "0011223344556677" },
+    provenance: gunbc.live_deploy.apply_receipt.FleetTransactionProvenance {
+      run: gunbc.actions_run_binding.ActionsRunBinding {
         repository: "gunb-ai/gunbc",
         workflow_ref: "gunb-ai/gunbc/.github/workflows/fleet-converge.yml@refs/heads/main",
         run_id: "1003",
@@ -29,74 +29,74 @@ fn fixture_dashboard_receipt() -> LiveDeployApplyReceipt {
         execution_revision: apply_receipt_fixture_r,
       },
       expected_revision: apply_receipt_fixture_r,
-      fleet: LiveDeployFleetProvenance { plan_run_id: "1001", apply_run_id: "1002", plan_artifact_hash: "a1b2c3d4e5f60718", plan_receipt_identity: "1111111111111111", apply_receipt_identity: "2222222222222222" },
+      fleet: gunbc.live_deploy.apply_receipt.LiveDeployFleetProvenance { plan_run_id: "1001", apply_run_id: "1002", plan_artifact_hash: "a1b2c3d4e5f60718", plan_receipt_identity: "1111111111111111", apply_receipt_identity: "2222222222222222" },
     },
     completed_at: "2026-08-30T12:00:00Z",
   }
 }
 
-fn fixture_operator_local_in_place_receipt() -> LiveDeployApplyReceipt {
-  LiveDeployApplyReceipt {
+fn fixture_operator_local_in_place_receipt() -> gunbc.live_deploy.apply_receipt.LiveDeployApplyReceipt {
+  gunbc.live_deploy.apply_receipt.LiveDeployApplyReceipt {
     target: "srv1",
     instance_id: "srv1-lab-codex-feedback-v0",
     candidate_revision: apply_receipt_fixture_r,
     candidate_surface_identity: "0011223344556677",
     candidate_tree_oid: apply_receipt_fixture_tree,
-    apply_outcome: LiveDeployApplyConverged,
-    role_singleton_disposition: RoleSingletonsInPlace { global_unobservable: ["srv2"] },
-    readiness: LiveDeployReadinessObserved { revision: apply_receipt_fixture_r, surface: "0011223344556677" },
-    provenance: OperatorLocalApply { host: "srv1" as HostIdentity, principal: "ubuntu" as NonEmptyStr },
+    apply_outcome: gunbc.live_deploy.apply_receipt.LiveDeployApplyConverged,
+    role_singleton_disposition: gunbc.live_deploy.apply_receipt.RoleSingletonsInPlace { global_unobservable: ["srv2"] },
+    readiness: gunbc.live_deploy.apply_receipt.LiveDeployReadinessObserved { revision: apply_receipt_fixture_r, surface: "0011223344556677" },
+    provenance: gunbc.live_deploy.apply_receipt.OperatorLocalApply { host: "srv1" as product.host_identity.HostIdentity, principal: "ubuntu" as std.types.NonEmptyStr },
     completed_at: "2026-10-12T03:00:00Z",
   }
 }
 
 test fn witness_dashboard_receipt_round_trips() -> Bool {
   let r = fixture_dashboard_receipt()
-  match live_deploy_apply_receipt_decode(raw: serialize_json(v: live_deploy_apply_receipt_json(r: r))) {
-    LiveDeployApplyReceiptDecoded { receipt: back } =>
-      live_deploy_apply_receipt_identity_hex(r: back) == live_deploy_apply_receipt_identity_hex(r: r)
+  match gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_decode(raw: extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_json(r: r))) {
+    gunbc.live_deploy.apply_receipt.LiveDeployApplyReceiptDecoded { receipt: back } =>
+      gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_identity_hex(r: back) == gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_identity_hex(r: r)
         && back.candidate_tree_oid == apply_receipt_fixture_tree
         && back.completed_at == "2026-08-30T12:00:00Z"
         && back.instance_id == "srv1-live"
-        && (match back.readiness { LiveDeployReadinessObserved { revision: rv, surface: _ } => rv == apply_receipt_fixture_r  LiveDeployReadinessRefused { detail: _ } => false })
-    LiveDeployApplyReceiptUnreadable { reason: _ } => false
+        && (match back.readiness { gunbc.live_deploy.apply_receipt.LiveDeployReadinessObserved { revision: rv, surface: _ } => rv == apply_receipt_fixture_r  gunbc.live_deploy.apply_receipt.LiveDeployReadinessRefused { detail: _ } => false })
+    gunbc.live_deploy.apply_receipt.LiveDeployApplyReceiptUnreadable { reason: _ } => false
   }
 }
 
 test fn witness_dashboard_receipt_not_converged_round_trips_its_reason() -> Bool {
   let base = fixture_dashboard_receipt()
-  let r = LiveDeployApplyReceipt {
+  let r = gunbc.live_deploy.apply_receipt.LiveDeployApplyReceipt {
     target: base.target, instance_id: base.instance_id, candidate_revision: base.candidate_revision,
     candidate_surface_identity: base.candidate_surface_identity, candidate_tree_oid: base.candidate_tree_oid,
-    apply_outcome: LiveDeployApplyNotConverged { reason: "terminal no-op: this run installed nothing" },
-    role_singleton_disposition: RoleSingletonsNoop,
-    readiness: LiveDeployReadinessRefused { detail: "not observed" },
+    apply_outcome: gunbc.live_deploy.apply_receipt.LiveDeployApplyNotConverged { reason: "terminal no-op: this run installed nothing" },
+    role_singleton_disposition: gunbc.live_deploy.apply_receipt.RoleSingletonsNoop,
+    readiness: gunbc.live_deploy.apply_receipt.LiveDeployReadinessRefused { detail: "not observed" },
     provenance: base.provenance, completed_at: base.completed_at,
   }
-  match live_deploy_apply_receipt_decode(raw: serialize_json(v: live_deploy_apply_receipt_json(r: r))) {
-    LiveDeployApplyReceiptDecoded { receipt: back } =>
-      (match back.apply_outcome { LiveDeployApplyNotConverged { reason: why } => string_contains(s: why, pattern: "terminal no-op")  LiveDeployApplyConverged => false })
-    LiveDeployApplyReceiptUnreadable { reason: _ } => false
+  match gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_decode(raw: extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_json(r: r))) {
+    gunbc.live_deploy.apply_receipt.LiveDeployApplyReceiptDecoded { receipt: back } =>
+      (match back.apply_outcome { gunbc.live_deploy.apply_receipt.LiveDeployApplyNotConverged { reason: why } => std.algebra.string_contains(s: why, pattern: "terminal no-op")  gunbc.live_deploy.apply_receipt.LiveDeployApplyConverged => false })
+    gunbc.live_deploy.apply_receipt.LiveDeployApplyReceiptUnreadable { reason: _ } => false
   }
 }
 
 // RED: a tampered candidate revision fails the identity check.
 test fn witness_dashboard_receipt_with_tampered_candidate_refuses() -> Bool {
-  let wire = serialize_json(v: live_deploy_apply_receipt_json(r: fixture_dashboard_receipt()))
-  let tampered = replace(wire, join(["\"candidate_revision\": \"", apply_receipt_fixture_r, "\""], ""), "\"candidate_revision\": \"89abcdef0123456789abcdef0123456789abcdef\"")
+  let wire = extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_json(r: fixture_dashboard_receipt()))
+  let tampered = std.host_text.replace(wire, join(["\"candidate_revision\": \"", apply_receipt_fixture_r, "\""], ""), "\"candidate_revision\": \"89abcdef0123456789abcdef0123456789abcdef\"")
   tampered != wire
-    && (match live_deploy_apply_receipt_decode(raw: tampered) {
-      LiveDeployApplyReceiptDecoded { receipt: _ } => false
-      LiveDeployApplyReceiptUnreadable { reason: r } => string_contains(s: r, pattern: "identity does not match")
+    && (match gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_decode(raw: tampered) {
+      gunbc.live_deploy.apply_receipt.LiveDeployApplyReceiptDecoded { receipt: _ } => false
+      gunbc.live_deploy.apply_receipt.LiveDeployApplyReceiptUnreadable { reason: r } => std.algebra.string_contains(s: r, pattern: "identity does not match")
     })
 }
 
 test fn witness_dashboard_receipt_without_completed_at_refuses() -> Bool {
-  let wire = serialize_json(v: live_deploy_apply_receipt_json(r: fixture_dashboard_receipt()))
-  let tampered = replace(wire, "\"completed_at\"", "\"finished_at\"")
-  match live_deploy_apply_receipt_decode(raw: tampered) {
-    LiveDeployApplyReceiptDecoded { receipt: _ } => false
-    LiveDeployApplyReceiptUnreadable { reason: r } => string_contains(s: r, pattern: "completed_at")
+  let wire = extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_json(r: fixture_dashboard_receipt()))
+  let tampered = std.host_text.replace(wire, "\"completed_at\"", "\"finished_at\"")
+  match gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_decode(raw: tampered) {
+    gunbc.live_deploy.apply_receipt.LiveDeployApplyReceiptDecoded { receipt: _ } => false
+    gunbc.live_deploy.apply_receipt.LiveDeployApplyReceiptUnreadable { reason: r } => std.algebra.string_contains(s: r, pattern: "completed_at")
   }
 }
 
@@ -108,44 +108,44 @@ test fn witness_dashboard_receipt_without_completed_at_refuses() -> Bool {
 
 // RED: a substituted predecessor receipt identity fails the identity check (review 5061891290 P1-4).
 test fn witness_dashboard_receipt_with_tampered_plan_receipt_identity_refuses() -> Bool {
-  let wire = serialize_json(v: live_deploy_apply_receipt_json(r: fixture_dashboard_receipt()))
-  let tampered = replace(wire, "1111111111111111", "9999999999999999")
+  let wire = extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_json(r: fixture_dashboard_receipt()))
+  let tampered = std.host_text.replace(wire, "1111111111111111", "9999999999999999")
   tampered != wire
-    && (match live_deploy_apply_receipt_decode(raw: tampered) {
-      LiveDeployApplyReceiptDecoded { receipt: _ } => false
-      LiveDeployApplyReceiptUnreadable { reason: r } => string_contains(s: r, pattern: "identity does not match")
+    && (match gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_decode(raw: tampered) {
+      gunbc.live_deploy.apply_receipt.LiveDeployApplyReceiptDecoded { receipt: _ } => false
+      gunbc.live_deploy.apply_receipt.LiveDeployApplyReceiptUnreadable { reason: r } => std.algebra.string_contains(s: r, pattern: "identity does not match")
     })
 }
 
 test fn witness_operator_local_receipt_round_trips_in_place_disposition_naming_srv2() -> Bool {
   let r = fixture_operator_local_in_place_receipt()
-  match live_deploy_apply_receipt_decode(raw: serialize_json(v: live_deploy_apply_receipt_json(r: r))) {
-    LiveDeployApplyReceiptUnreadable { reason: _ } => false
-    LiveDeployApplyReceiptDecoded { receipt: back } =>
-      live_deploy_apply_receipt_identity_hex(r: back) == live_deploy_apply_receipt_identity_hex(r: r)
+  match gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_decode(raw: extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_json(r: r))) {
+    gunbc.live_deploy.apply_receipt.LiveDeployApplyReceiptUnreadable { reason: _ } => false
+    gunbc.live_deploy.apply_receipt.LiveDeployApplyReceiptDecoded { receipt: back } =>
+      gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_identity_hex(r: back) == gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_identity_hex(r: r)
         && (match back.role_singleton_disposition {
-          RoleSingletonsInPlace { global_unobservable } =>
+          gunbc.live_deploy.apply_receipt.RoleSingletonsInPlace { global_unobservable } =>
             join(global_unobservable, ",") == "srv2"
-          RoleSingletonsNoop => false
-          RoleSingletonsInstalled { deployment: _, host: _ } => false
-          RoleSingletonsRefusedBeforeApply { detail: _ } => false
+          gunbc.live_deploy.apply_receipt.RoleSingletonsNoop => false
+          gunbc.live_deploy.apply_receipt.RoleSingletonsInstalled { deployment: _, host: _ } => false
+          gunbc.live_deploy.apply_receipt.RoleSingletonsRefusedBeforeApply { detail: _ } => false
         })
         && (match back.provenance {
-          OperatorLocalApply { host, principal } => (host as String) == "srv1" && (principal as String) == "ubuntu"
-          FleetTransactionProvenance { run: _, expected_revision: _, fleet: _ } => false
+          gunbc.live_deploy.apply_receipt.OperatorLocalApply { host, principal } => (host as String) == "srv1" && (principal as String) == "ubuntu"
+          gunbc.live_deploy.apply_receipt.FleetTransactionProvenance { run: _, expected_revision: _, fleet: _ } => false
         })
   }
 }
 
 test fn witness_v3_apply_receipt_schema_is_unreadable() -> Bool {
-  let v4 = serialize_json(v: live_deploy_apply_receipt_json(r: fixture_dashboard_receipt()))
-  let v3 = replace(v4, "live-deploy-apply-receipt/v4", "live-deploy-apply-receipt/v3")
+  let v4 = extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_json(r: fixture_dashboard_receipt()))
+  let v3 = std.host_text.replace(v4, "live-deploy-apply-receipt/v4", "live-deploy-apply-receipt/v3")
   v3 != v4
-    && (match live_deploy_apply_receipt_decode(raw: v3) {
-      LiveDeployApplyReceiptDecoded { receipt: _ } => false
-      LiveDeployApplyReceiptUnreadable { reason: r } =>
-        string_contains(s: r, pattern: "live-deploy-apply-receipt/v4")
-          && string_contains(s: r, pattern: "live-deploy-apply-receipt/v3")
+    && (match gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_decode(raw: v3) {
+      gunbc.live_deploy.apply_receipt.LiveDeployApplyReceiptDecoded { receipt: _ } => false
+      gunbc.live_deploy.apply_receipt.LiveDeployApplyReceiptUnreadable { reason: r } =>
+        std.algebra.string_contains(s: r, pattern: "live-deploy-apply-receipt/v4")
+          && std.algebra.string_contains(s: r, pattern: "live-deploy-apply-receipt/v3")
     })
 }
 
@@ -156,9 +156,9 @@ test fn witness_v3_apply_receipt_schema_is_unreadable() -> Bool {
 // shares the receipt DIRECTORY with the apply receipt while remaining a distinct FILE -- the
 // rollback readback reads only the apply-receipt filename and must never mistake one for the other.
 
-fn fixture_transaction_refusal() -> LiveDeployTransactionRefusalReceipt {
-  LiveDeployTransactionRefusalReceipt {
-    schema: live_deploy_transaction_refusal_schema,
+fn fixture_transaction_refusal() -> gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceipt {
+  gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceipt {
+    schema: gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_schema,
     transaction: "live_deploy_apply_prod_role_transaction_wet",
     target: "srv1",
     instance_id: "srv1-live",
@@ -171,26 +171,26 @@ fn fixture_transaction_refusal() -> LiveDeployTransactionRefusalReceipt {
 
 test fn witness_transaction_refusal_round_trips() -> Bool {
   let r = fixture_transaction_refusal()
-  let raw = serialize_json(v: live_deploy_transaction_refusal_json(r: r))
-  match live_deploy_transaction_refusal_receipt_decode(raw: raw) {
-    LiveDeployTransactionRefusalReceiptDecoded { receipt: back } =>
+  let raw = extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_json(r: r))
+  match gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_receipt_decode(raw: raw) {
+    gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceiptDecoded { receipt: back } =>
       back.transaction == r.transaction && back.target == r.target && back.instance_id == r.instance_id
         && back.arm == r.arm && back.detail == r.detail && back.completed_at == r.completed_at
-    LiveDeployTransactionRefusalReceiptUnreadable { reason: _ } => false
+    gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceiptUnreadable { reason: _ } => false
   }
 }
 
 test fn witness_transaction_refusal_forged_identity_refuses() -> Bool {
   let r = fixture_transaction_refusal()
   let forged = join([
-    "{\"schema\": \"", live_deploy_transaction_refusal_schema, "\", \"transaction\": \"", r.transaction,
+    "{\"schema\": \"", gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_schema, "\", \"transaction\": \"", r.transaction,
     "\", \"target\": \"", r.target, "\", \"instance_id\": \"", r.instance_id,
     "\", \"arm\": \"RunUnbound\", \"detail\": \"", r.detail,
     "\", \"completed_at\": \"", r.completed_at, "\", \"receipt_identity\": \"0000000000000000000000000000000000000000000000000000000000000000\"}",
   ], "")
-  match live_deploy_transaction_refusal_receipt_decode(raw: forged) {
-    LiveDeployTransactionRefusalReceiptUnreadable { reason: reason } => string_has_prefix(text: reason, prefix: "transaction refusal receipt identity does not match")
-    LiveDeployTransactionRefusalReceiptDecoded { receipt: _ } => false
+  match gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_receipt_decode(raw: forged) {
+    gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceiptUnreadable { reason: reason } => string_has_prefix(text: reason, prefix: "transaction refusal receipt identity does not match")
+    gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceiptDecoded { receipt: _ } => false
   }
 }
 
@@ -202,15 +202,15 @@ test fn witness_transaction_refusal_foreign_schema_refuses() -> Bool {
     "\", \"arm\": \"", r.arm, "\", \"detail\": \"", r.detail,
     "\", \"completed_at\": \"", r.completed_at, "\", \"receipt_identity\": \"0000000000000000000000000000000000000000000000000000000000000000\"}",
   ], "")
-  match live_deploy_transaction_refusal_receipt_decode(raw: foreign) {
-    LiveDeployTransactionRefusalReceiptUnreadable { reason: reason } => string_has_prefix(text: reason, prefix: "transaction refusal receipt schema is not ")
-    LiveDeployTransactionRefusalReceiptDecoded { receipt: _ } => false
+  match gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_receipt_decode(raw: foreign) {
+    gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceiptUnreadable { reason: reason } => string_has_prefix(text: reason, prefix: "transaction refusal receipt schema is not ")
+    gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceiptDecoded { receipt: _ } => false
   }
 }
 
 test fn witness_transaction_refusal_arm_changes_identity() -> Bool {
   let r = fixture_transaction_refusal()
-  let other = LiveDeployTransactionRefusalReceipt {
+  let other = gunbc.live_deploy.apply_receipt.LiveDeployTransactionRefusalReceipt {
     schema: r.schema,
     transaction: r.transaction,
     target: r.target,
@@ -220,13 +220,13 @@ test fn witness_transaction_refusal_arm_changes_identity() -> Bool {
     completed_at: r.completed_at,
     receipt_identity: r.receipt_identity,
   }
-  live_deploy_transaction_refusal_identity_hex(r: r) != live_deploy_transaction_refusal_identity_hex(r: other)
+  gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_identity_hex(r: r) != gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_identity_hex(r: other)
 }
 
 test fn witness_transaction_refusal_shares_dir_not_file_with_apply_receipt() -> Bool {
-  let dir = live_deploy_apply_receipt_dir_for(instance_id: "srv1-live")
-  let refusal = live_deploy_transaction_refusal_path_for(instance_id: "srv1-live")
-  let apply = live_deploy_apply_receipt_artifact_path_for(instance_id: "srv1-live")
+  let dir = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_dir_for(instance_id: "srv1-live")
+  let refusal = gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_path_for(instance_id: "srv1-live")
+  let apply = gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_artifact_path_for(instance_id: "srv1-live")
   string_has_prefix(text: refusal, prefix: dir)
     && string_has_prefix(text: apply, prefix: dir)
     && refusal != apply
@@ -244,58 +244,58 @@ fn string_has_prefix(text: String, prefix: String) -> Bool {
 
 data receipt_assert_scratch_dir: String = "target/live-deploy-receipt-assert-witness"
 
-fn receipt_assert_verdict_tag(verdict: DashboardReceiptAssertVerdict) -> String {
+fn receipt_assert_verdict_tag(verdict: gunbc.live_deploy.apply_receipt.DashboardReceiptAssertVerdict) -> String {
   match verdict {
-    AssertAdmitted { kind: kind, name: _ } => join(["admitted:", kind], "")
-    AssertListingUnreadable { reason: _ } => "listing-unreadable"
-    AssertZeroReceipts { conclusion: _ } => "zero"
-    AssertMultipleReceipts { names: _ } => "multiple"
-    AssertUnreadableReceipt { name: _, reason: _ } => "unreadable"
-    AssertConclusionMismatch { kind: kind, conclusion: _ } => join(["mismatch:", kind], "")
+    gunbc.live_deploy.apply_receipt.AssertAdmitted { kind: kind, name: _ } => join(["admitted:", kind], "")
+    gunbc.live_deploy.apply_receipt.AssertListingUnreadable { reason: _ } => "listing-unreadable"
+    gunbc.live_deploy.apply_receipt.AssertZeroReceipts { conclusion: _ } => "zero"
+    gunbc.live_deploy.apply_receipt.AssertMultipleReceipts { names: _ } => "multiple"
+    gunbc.live_deploy.apply_receipt.AssertUnreadableReceipt { name: _, reason: _ } => "unreadable"
+    gunbc.live_deploy.apply_receipt.AssertConclusionMismatch { kind: kind, conclusion: _ } => join(["mismatch:", kind], "")
   }
 }
 
 test fn witness_receipt_assert_zero_never_passes_on_either_conclusion() -> Bool {
-  receipt_assert_verdict_tag(admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "success")) == "zero"
-    && receipt_assert_verdict_tag(admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "failure")) == "zero"
+  receipt_assert_verdict_tag(gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "success")) == "zero"
+    && receipt_assert_verdict_tag(gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "failure")) == "zero"
 }
 
 test fn witness_receipt_assert_two_receipts_refused() -> Bool {
-  receipt_assert_verdict_tag(admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "live_deploy_transaction_refusal.json\nlive_deploy_apply_receipt.json\nnotes.txt", conclusion: "success")) == "multiple"
+  receipt_assert_verdict_tag(gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "live_deploy_transaction_refusal.json\nlive_deploy_apply_receipt.json\nnotes.txt", conclusion: "success")) == "multiple"
 }
 
 test fn witness_receipt_assert_listing_failure_is_named() -> Bool {
-  receipt_assert_verdict_tag(admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: false, listing_error: "transport gone", listing: "", conclusion: "success")) == "listing-unreadable"
+  receipt_assert_verdict_tag(gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: false, listing_error: "transport gone", listing: "", conclusion: "success")) == "listing-unreadable"
 }
 
 test fn witness_receipt_assert_non_json_files_do_not_count() -> Bool {
   // The zero rule counts .json documents; a stray notes file is not a receipt and does not rescue an empty directory.
-  receipt_assert_verdict_tag(admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "notes.txt\n", conclusion: "success")) == "zero"
+  receipt_assert_verdict_tag(gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "notes.txt\n", conclusion: "success")) == "zero"
 }
 
 fn assert_scratch_written(name: String, content: String) -> Bool {
-  run_shell_commands(commands: [mkdir_parents_command(path: receipt_assert_scratch_dir)], transport: LocalExec) == ExitSuccess
+  run_shell_commands(commands: [mkdir_parents_command(path: receipt_assert_scratch_dir)], transport: LocalExec) == std.process.ExitSuccess
     && Filesystem.Write(path: join([receipt_assert_scratch_dir, "/", name], ""), content: content).success
 }
 
 test fn witness_receipt_assert_apply_receipt_admits_only_with_success() -> Bool {
-  let body = serialize_json(v: live_deploy_apply_receipt_json(r: fixture_dashboard_receipt()))
+  let body = extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_apply_receipt_json(r: fixture_dashboard_receipt()))
   assert_scratch_written(name: "live_deploy_apply_receipt.json", content: body)
-    && receipt_assert_verdict_tag(admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "live_deploy_apply_receipt.json", conclusion: "success")) == "admitted:apply"
-    && receipt_assert_verdict_tag(admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "live_deploy_apply_receipt.json", conclusion: "failure")) == "mismatch:apply"
+    && receipt_assert_verdict_tag(gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "live_deploy_apply_receipt.json", conclusion: "success")) == "admitted:apply"
+    && receipt_assert_verdict_tag(gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "live_deploy_apply_receipt.json", conclusion: "failure")) == "mismatch:apply"
 }
 
 test fn witness_receipt_assert_refusal_admits_only_with_failure() -> Bool {
-  let body = serialize_json(v: live_deploy_transaction_refusal_json(r: fixture_transaction_refusal()))
+  let body = extdeps.languages.json.emit.serialize_json(v: gunbc.live_deploy.apply_receipt.live_deploy_transaction_refusal_json(r: fixture_transaction_refusal()))
   assert_scratch_written(name: "live_deploy_transaction_refusal.json", content: body)
-    && receipt_assert_verdict_tag(admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "live_deploy_transaction_refusal.json", conclusion: "failure")) == "admitted:refusal"
-    && receipt_assert_verdict_tag(admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "live_deploy_transaction_refusal.json", conclusion: "success")) == "mismatch:refusal"
+    && receipt_assert_verdict_tag(gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "live_deploy_transaction_refusal.json", conclusion: "failure")) == "admitted:refusal"
+    && receipt_assert_verdict_tag(gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "live_deploy_transaction_refusal.json", conclusion: "success")) == "mismatch:refusal"
 }
 
 test fn witness_receipt_assert_garbage_refuses_naming_both_decoders() -> Bool {
   assert_scratch_written(name: "live_deploy_apply_receipt.json", content: "{ not json")
-    && match admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "live_deploy_apply_receipt.json", conclusion: "failure") {
-      AssertUnreadableReceipt { name: n, reason: why } =>
+    && match gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(dir: receipt_assert_scratch_dir, listed_success: true, listing_error: "", listing: "live_deploy_apply_receipt.json", conclusion: "failure") {
+      gunbc.live_deploy.apply_receipt.AssertUnreadableReceipt { name: n, reason: why } =>
         n == "live_deploy_apply_receipt.json"
           && string_has_prefix(text: why, prefix: "apply-receipt decode: ")
           && why != "apply-receipt decode: "
