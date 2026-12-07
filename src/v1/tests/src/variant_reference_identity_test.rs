@@ -1,0 +1,254 @@
+//! RED/GREEN for gunbc.full-path-direct-read's variant-reference slice
+//! (gunbc.declaration-identity-switchover, (a) on the manager's PR 2 list):
+//! qualified constructor arms bind by DECLARATION IDENTITY, not by the leaf
+//! spelling. Fixtures under fixtures/kernel_spelling_variant/:
+//!   fx_client_foreign                  RED  same-name foreign constructors under a foreign prefix
+//!   fx_client_own                      twin own prefix, binds by identity, must keep compiling
+//!   fx_client_wrong_kind               RED  arm head is a top-level record (no constructors)
+//!   fx_d2                              RED  foreign declaration SPOOFED as Optional, referenced
+//!                                        BARE in its own module: main's old
+//!                                        authored_name == "Optional" test synthesized Some/None
+//!                                        sugar for the plain record `type Optional { tag: Int }`
+//!                                        (executed on the pinned main binary: exit 0, emitted
+//!                                        `Some(n) => n`); the identity test sends it to its own
+//!                                        constructors, which declare no Present/Absent
+//!   fx_client_optional_spelled_foreign CONTROL same spoof reached by FULL PATH: refused on main
+//!                                        already, by the declaration-identity census ("ambiguous
+//!                                        reference 'Optional'"), before any pattern branch --
+//!                                        identical on both binaries, so it pins the pre-existing
+//!                                        census wall rather than this PR's branch
+//!   fx_client_optional_ok              twin canonical std.optional::Optional sugar keeps working
+//!
+//! The refusals are located `variant ... not found` diagnostics; emission does
+//! not run for a refused entry, so `emissions` is the discriminator. Executed
+//! evidence (main vs b2 binaries) is linked from the PR; this test pins it in
+//! the suite.
+
+use std::rc::Rc;
+
+use v1_compiler::cli_run::compile_entry_emission;
+use v1_compiler::v1_compiler_artifact::RenderTarget;
+use v1_compiler::v1_std_core::{
+    diagnostic_disposition, diagnostic_to_message, diagnostic_to_span, located_span_of,
+    DiagnosticGateDisposition,
+};
+
+use crate::helpers::workspace_root;
+
+const ROOTS: [&str; 4] = [
+    "dag",
+    "src/v2",
+    "fixtures/kernel_spelling_variant",
+    "fixtures/kernel_spelling_generic",
+];
+
+fn compile(entry: &str) -> v1_compiler::cli_run::CompileRun {
+    std::env::set_current_dir(workspace_root()).expect("cwd");
+    compile_entry_emission(
+        &ROOTS.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+        entry,
+        true,
+        RenderTarget::Rust,
+    )
+}
+
+fn refused(
+    entry: &str,
+    label: &str,
+    expected_diag: &str,
+    file_suffix: &str,
+    want_line: i64,
+    want_col: i64,
+) {
+    // AN OBSERVED REFUSAL, NOT MERELY AN EMPTY OUTPUT. files.is_empty() alone also
+    // passes on NotExecuted (cli_run.rs:5732: emissions holds one record per render
+    // target even for a refused transaction) and on any unrelated earlier refusal.
+    // An accepted refusal must show: the run reached the subject, it carries the
+    // EXPECTED GATE-BLOCKING diagnostic verbatim, located at the expected arm
+    // (line and column resolved through the run's own newline indices -- the same
+    // authority the CLI prints), and no files.
+    let run = compile(entry);
+    assert!(
+        !matches!(
+            &run.disposition,
+            v1_compiler::cli_run::CompileDisposition::NotExecuted { .. }
+        ),
+        "{label}: {entry} must reach the subject to count as an observed refusal; disposition: {}",
+        run.measurement_line("variant-identity-probe")
+    );
+    let mut observed = false;
+    for emission in &run.emissions {
+        let index: im::HashMap<String, Rc<v1_compiler::v1_std_core::NewlineIndex>> = emission
+            .result
+            .newline_indices
+            .iter()
+            .map(|i| (i.file.clone(), i.clone()))
+            .collect();
+        for d in emission.result.diagnostics.iter() {
+            let message = diagnostic_to_message(d.diagnostic.clone());
+            if !message.contains(expected_diag) {
+                continue;
+            }
+            assert!(
+                matches!(
+                    diagnostic_disposition(d.diagnostic.clone()).gate.as_ref(),
+                    DiagnosticGateDisposition::GateBlocking
+                ),
+                "{label}: {entry}: refusal diagnostic must be gate-blocking; got {message:?}"
+            );
+            let span = diagnostic_to_span(d.diagnostic.clone());
+            assert!(
+                span.file.ends_with(file_suffix),
+                "{label}: {entry}: refusal must be located in {file_suffix}, got {}",
+                span.file
+            );
+            let at = located_span_of(span.clone(), Rc::new(index.clone()))
+                .unwrap_or_else(|| panic!("{label}: {entry}: refusal at unlocated span"));
+            assert_eq!(at.start_line, want_line, "{label}: {entry}: refusal line");
+            assert_eq!(at.start_col, want_col, "{label}: {entry}: refusal column");
+            observed = true;
+        }
+    }
+    assert!(
+        observed,
+        "{label}: {entry} must refuse with {expected_diag:?} in {file_suffix}:{want_line}:{want_col}; disposition: {}",
+        run.measurement_line("variant-identity-probe")
+    );
+    assert!(
+        run.emissions.iter().all(|e| e.result.files.is_empty()),
+        "{label}: {entry} must be refused (no emitted files); disposition: {}",
+        run.measurement_line("variant-identity-probe")
+    );
+}
+
+fn accepted(entry: &str, label: &str, must_contain: &str) {
+    let run = compile(entry);
+    let emission = run.emissions.first().unwrap_or_else(|| {
+        panic!(
+            "{label}: {entry} must reach emission; disposition: {}",
+            run.measurement_line("variant-identity-probe")
+        )
+    });
+    let text: String = emission
+        .result
+        .files
+        .iter()
+        .map(|f| f.content.clone())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        text.contains(must_contain),
+        "{label}: emitted output must contain {must_contain:?}"
+    );
+}
+
+#[test]
+fn qualified_ctor_under_foreign_prefix_refuses() {
+    refused(
+        "fixtures/kernel_spelling_variant/fx_client_foreign.dag",
+        "RED same-name foreign constructors",
+        "variant 'fixtures.kernel_spelling_variant.fx_b.Leaf' not found in type 'Tree'",
+        "fx_client_foreign.dag",
+        9,
+        5,
+    );
+}
+
+#[test]
+fn qualified_ctor_under_own_prefix_still_binds() {
+    accepted(
+        "fixtures/kernel_spelling_variant/fx_client_own.dag",
+        "accepted twin own prefix",
+        "fn pick_own",
+    );
+}
+
+#[test]
+fn wrong_kind_head_refuses() {
+    refused(
+        "fixtures/kernel_spelling_variant/fx_client_wrong_kind.dag",
+        "RED wrong-kind head (record under a constructor arm)",
+        "variant 'fixtures.kernel_spelling_variant.fx_b.Rec' not found in type 'Tree'",
+        "fx_client_wrong_kind.dag",
+        9,
+        5,
+    );
+}
+
+#[test]
+fn foreign_declaration_spelled_optional_does_not_get_coproduct_sugar() {
+    // fx_d2 declares `type Optional { tag: Int }` in the SAME module as the client,
+    // so the scrutinee reference is BARE: main's leaf test (authored name ==
+    // "Optional") answered "canonical" and synthesized Some/None sugar for a plain
+    // record (executed at pinned main binary 1b6e970f...: exit 0, emitted
+    // `Some(n) => n` / `Option::None => 0`). The identity test must refuse it: the
+    // declaration is not std.optional::Optional.
+    refused(
+        "fixtures/kernel_spelling_variant/fx_d2.dag",
+        "RED foreign Optional spelling (identity swap discriminator, same-module bare)",
+        "variant 'Present' not found in type 'Optional'",
+        "fx_d2.dag",
+        13,
+        5,
+    );
+}
+
+#[test]
+fn qualified_reference_to_foreign_optional_spelling_is_refused_by_census_both_sides() {
+    // CONTROL, not a RED: the full-path reference `...fx_d.Optional` is refused on
+    // MAIN already, by the declaration-identity census ("ambiguous reference
+    // 'Optional': 1 candidates"), BEFORE any pattern branch -- identical refusal on
+    // the b2 binary. Recorded to document the census wall over kernel-layer leaf
+    // spellings reached by full path (pre-existing, outside this PR's branch).
+    refused(
+        "fixtures/kernel_spelling_variant/fx_client_optional_spelled_foreign.dag",
+        "census-wall control: foreign Optional spelling via full path (asserted separately: its refusal is the census, not the arm gate)",
+        "ambiguous reference 'Optional'",
+        "fx_client_optional_spelled_foreign.dag",
+        1,
+        1,
+    );
+}
+
+#[test]
+fn qualified_ctor_arm_on_applied_generic_record_is_accepted() {
+    // THE QUALIFIED-VS-BARE GENERIC CONTROL (side-chat P2-1). An applied generic record
+    // (Box<Int>) carries its declaration with the USE-SITE span, so a span-derived
+    // scrutinee identity cannot see it; the gate consumed only the derivation and refused
+    // where main admitted the arm (executed: exit 1 "variant ... not found in type ..."
+    // on b2 head aa515fa5d7e vs exit 0 on the main twin). The gate now consumes
+    // the CARRIED identity first: qualified and bare arms accept alike, on both routes.
+    accepted(
+        "fixtures/kernel_spelling_generic/fx_generic_client.dag",
+        "accepted: qualified arm on applied generic record (carried identity)",
+        "pub fn test",
+    );
+    accepted(
+        "fixtures/kernel_spelling_generic/fx_generic_bare.dag",
+        "accepted twin: bare arm, never enters the qualified guard",
+        "fn accepts",
+    );
+}
+
+#[test]
+fn optional_arms_over_record_named_optional_decide_by_identity() {
+    // THE DISCRIMINATING OPTIONAL CONTROL (side-chat P2-3). Scrutinee is a USER RECORD
+    // named Optional with optional cardinality; qualified std.optional constructor arms.
+    // Payload synthesis must ask the IDENTITY question, not `authored_name != "Optional"`,
+    // so the spelling changes nothing: the Present/Absent sugar over T? is admitted for any
+    // T and the value binder reads the record payload.
+    accepted(
+        "fixtures/kernel_spelling_generic/fx_client_optional_spoof.dag",
+        "accepted: identity-decided sugar over a record named Optional",
+        "fn reads",
+    );
+}
+
+#[test]
+fn canonical_optional_sugar_still_binds() {
+    accepted(
+        "fixtures/kernel_spelling_variant/fx_client_optional_ok.dag",
+        "accepted twin canonical std.optional::Optional",
+        "fn optional_ok",
+    );
+}

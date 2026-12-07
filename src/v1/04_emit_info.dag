@@ -558,10 +558,12 @@ fn type_decl_identity_of_declaration(index: TypeDeclIndex, decl: Node) -> String
 // which a PARSED alias item does not carry (its declaration is none, its ident_span is real), so an
 // entrance that drops the identity silently reclassifies a corpus-declared alias as identity-absent
 // and realizes it from the bare-name row -- the same identity-vs-spelling split the kernel-home gate
-// closes elsewhere (b1, side chat P1a). When the index holds NO declaring-span identity for the item
-// the answer is "": the entrance takes its explicitly separate GroundedByUnidentifiedBareRow ground.
-// A leaf-owner scan would re-ground an absent identity by SPELLING, which this series forbids; the
-// gap is the index's, and it is fixed or declared there.
+// closes elsewhere (b1, side chat P1a). When the index has no declaring-span identity, the helper
+// returns no owner (""). The declaration entrance can still use a carried declaration stamp;
+// otherwise its existing provenance behavior remains (declaration_provenance_of: a real span with
+// no stamp can still classify CorpusDeclared -- side chat wording ruling on #17538). A leaf-owner
+// scan would re-ground an absent identity by SPELLING, which this series forbids; the gap is the
+// index's, and it is fixed or declared there.
 fn type_decl_declaring_module(index: TypeDeclIndex, item: Node) -> String {
   match type_decl_identity_of_declaration(index: index, decl: item) {
     Present { value: identity } =>

@@ -1,0 +1,96 @@
+module gunbc.instruments.reference_derived_edge_projection
+//
+// THE EQUIVALENCE CONTROL FOR THE REFERENCE-DERIVED PRODUCER'S RESIDENCY CHANGE, as a leg that runs
+// IDENTICALLY at two heads. The residency change (node
+// dag/gunbc/roadmap/roadmap_authority.dag namespace-reference-derived-producer-bounded) claims the
+// producer can answer its question without the corpus resident. The claim is worth nothing unless the
+// ANSWER is unchanged, and the answer is the edge projection. So this file asks the production route
+// one question over a pinned subject and prints the projection itself - every row, sorted, then
+// digested - and nothing else.
+//
+// WHY A SEPARATE FILE. The residency instrument carries legs that read carriers the rewrite adds;
+// those legs cannot resolve at the head BEFORE the rewrite, and an equivalence control that compiles
+// on only one side of a change is not a control. This file asks for nothing the before head does not
+// already export, so the same bytes run on both sides: before = main, after = the rewrite, one
+// binary, the corpus read from the working tree (which is why the printed head and tree lines are
+// part of every verdict). The digest is IMPORTED from
+// dag/gunbc/instruments/reference_derived_pool_residency.dag (edge_projection_digest, edge_row)
+// rather than restated here - one implementation, which is also the one the closure lane imports
+// (session still-cat-267), so the two lanes print the same number.
+//
+// THE SUBJECT, STATED. Importers: the files under the reference-derived-graph fixture directory,
+// narrowed to the authored eleven-file manifest membership by the residency instrument's
+// manifest_corpus. Pool: the governed tree "dag" - a governed TREE directory, because
+// v2.lens.module_graph source_refs_from_declared validates the pool root with
+// v2.cli.repository_layout::repository_tree_of_root_argument and a subdirectory pool root refuses
+// with declared_module_source_root_undetermined (executed by session still-cat-267; reproduced here
+// in the residency instrument's header).
+//
+// WHAT THE TWO SIDES POPULATE, so a difference can be read as a finding rather than a surprise:
+// before, the pool is every module the census over "dag" reported; after, it is the importers plus
+// the transitive modules their own demands made loadable, enumerated through the keyed door
+// (v2.lens.module_graph declared_facts_closing_import_modules). The claim under test is that the
+// projection is equal although the populations are not - which is exactly the residency claim, since
+// the population difference IS the corpus that stops being resident.
+//
+// HOW TO RUN (one process per leg, so the peak belongs to the leg):
+//   gunbc run --source-root dag --source-root src/v2 \
+//     --entry dag/gunbc/instruments/reference_derived_edge_projection.dag --function manifest
+
+data projection_prefix: String = "[rdep]"
+
+data manifest_importer_roots: List<String> = ["dag/test/fixture/reference_derived_graph"]
+
+data governed_dag_roots: List<String> = ["dag"]
+
+data no_projection_excludes: List<String> = []
+
+fn mark(field: String, value: String) -> Bool {
+  gunbc.instruments.reference_derived_projection_support.mark_under(prefix: projection_prefix, field: field, value: value)
+}
+
+fn mark_peak(stage: String) -> Bool {
+  gunbc.instruments.reference_derived_projection_support.mark_peak_under(prefix: projection_prefix, stage: stage)
+}
+
+fn refused_demands(diagnostics: v2.std.diagnostic.NonEmptyDiagnostics) -> Bool {
+  gunbc.instruments.reference_derived_projection_support.refused_demands_under(prefix: projection_prefix, diagnostics: diagnostics)
+}
+
+// THE LEG. Every row of the projection, in sorted order, then the digest. A refusal is printed with
+// its cause and each demanded subject, and fails: an empty projection and a refused projection must
+// never look the same in a log.
+fn manifest() -> std.process.ProcessExit {
+  let _prefix_line = mark(field: "instrument", value: projection_prefix)
+  let _roots_line = mark(field: "pool_roots", value: "dag")
+  let _importer_roots_line = mark(field: "importer_roots", value: "dag/test/fixture/reference_derived_graph")
+  let edges_outcome = v2.lens.module_graph.reference_derived_resolution_facts(
+    pool_roots: governed_dag_roots,
+    importer_roots: manifest_importer_roots,
+    exclude_substrings: no_projection_excludes
+  )
+  let _peak = mark_peak(stage: "producer_route")
+  match edges_outcome {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "reference_derived_resolution_facts")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      let _demand_lines = refused_demands(diagnostics: d)
+      std.process.exit_failure(reason: "rdep: the production route refused; the projection is not measurable")
+    }
+    v2.std.diagnostic.Accepted { value: edges, diagnostics: _ } => {
+      let _edges_line = mark(field: "edges", value: to_string(value: std.algebra.length(xs: edges)))
+      let sorted = std.algebra.list_sort_by_key(
+        xs: std.algebra.list_map(xs: edges, f: gunbc.instruments.reference_derived_pool_residency.edge_row),
+        key: fn(row) { row },
+        order: std.algebra.string_total_order()
+      )
+      let _row_lines = std.algebra.fold_list(
+        xs: sorted,
+        empty: true,
+        cons: fn(acc, row) { mark(field: "edge_row", value: row) }
+      )
+      let _digest_line = mark(field: "edge_digest", value: gunbc.instruments.reference_derived_pool_residency.edge_projection_digest(edges: edges))
+      std.process.ExitSuccess
+    }
+  }
+}

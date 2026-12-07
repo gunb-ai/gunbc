@@ -46,7 +46,6 @@ import v1.std.core { Unmarked, expr_literal_int_optional,
   ParsedModuleItemKind, ModuleItemTypeDeclaration, ModuleItemFunction, ModuleItemDataValue,
   ModuleItemService, ModuleItemResource, ModuleItemUnrecognized, NotAModuleItem,
   resolved_node_is_kernel_identity_for_name,
-  resolved_reference_is_kernel_name,
   match_pattern_is_irrefutable,
   declaration_provenance_of, type_reference_provenance,
   Node, InferredNode, Resolved, CompilerError, TypeVariable, is_compiler_error,
@@ -165,13 +164,12 @@ import v1.compiler.coercion {
   coerce_primitive_type, is_copy, target_callable, rust_lookup_exact_binding,
   declaration_realizes_natively_on_rust, type_reference_realization, declaration_realization,
   type_realization_decision, realized_checkpoint, realization_host_numeric_spelling,
-  target_has_checkpoint_row,
   realization_is_host_numeric, target_checkpoints,
   rust_variant_value_realization, rust_variant_arm_is_bound_somewhere
 }
 import std.coercion {
   TypeDeclarationProvenance, CorpusDeclared, KernelMinted, DeclarationIdentityAbsent,
-  TypeRealizationDecision, Unrealized
+  TypeRealizationDecision
 }
 import v1.compiler.dag_collect_support { connective_name }
 import v1.compiler.trait_derive_emit {
@@ -257,7 +255,7 @@ import v1.compiler.infer {
 import v1.compiler.infer_emit_info {
   EmitGraphInfo, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf,
   lookup_emit_type_summary, empty_emit_graph_info,
-  DataVariantSpellingRefused, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf, type_decl_declaring_module,
+  DataVariantSpellingRefused, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf,
   TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared, resolve_type_decl_reference,
   emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type,
   is_enum_in_summaries, find_variant_parent, is_known_variant,
@@ -1021,8 +1019,8 @@ fn type_reference_realization_in_env(n: Node, dag_name: String, env: TypeEnv, so
     Present { value: d } => std.kernel_spelling.kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String))
     Absent => true
   }
-  if !identity_ok && target_has_checkpoint_row(target: Rust, name: dag_name) {
-    Unrealized
+  if !identity_ok && v1.compiler.coercion.target_has_checkpoint_row(target: Rust, name: dag_name) {
+    std.coercion.Unrealized
   } else {
     type_realization_decision(target: Rust, dag_name: dag_name, provenance: type_reference_provenance_in_env(n: n, env: env, source_indices: source_indices))
   }
@@ -2113,7 +2111,7 @@ fn reference_is_kernel_identity(n: Node, env: TypeEnv, name: String) -> Bool {
     false
   } else {
     let resolved = match lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
-    resolved_reference_is_kernel_name(node: resolved, name: name)
+    v1.std.core.resolved_reference_is_kernel_name(node: resolved, name: name)
   }
 }
 
@@ -4028,7 +4026,7 @@ fn v1_map_key_seed_type_exprs(modules: List<TypedModule>, type_decl_items: TypeD
       Present { value: item } => v1_item_field_type_exprs(
         item: item,
         source_indices: source_indices,
-        declaring_module: type_decl_declaring_module(index: type_decl_items, item: item)
+        declaring_module: v1.compiler.infer_emit_info.type_decl_declaring_module(index: type_decl_items, item: item)
       )
       Absent => []
     }
@@ -8734,7 +8732,7 @@ fn emit_item_clone_bound_refusal(item: Node, item_name: String, emit_info: EmitG
     type_exprs: v1_item_field_type_exprs(
       item: item,
       source_indices: source_indices,
-      declaring_module: type_decl_declaring_module(index: emit_info.type_decl_items, item: item)
+      declaring_module: v1.compiler.infer_emit_info.type_decl_declaring_module(index: emit_info.type_decl_items, item: item)
     ),
     type_decl_items: emit_info.type_decl_items,
     source_indices: source_indices
@@ -8748,7 +8746,7 @@ fn emit_item_clone_bound_refusal(item: Node, item_name: String, emit_info: EmitG
       item: item,
       type_decl_items: emit_info.type_decl_items,
       source_indices: source_indices,
-      declaring_module: type_decl_declaring_module(index: emit_info.type_decl_items, item: item)
+      declaring_module: v1.compiler.infer_emit_info.type_decl_declaring_module(index: emit_info.type_decl_items, item: item)
     )
     if head == "" {
       ""
@@ -13698,8 +13696,8 @@ fn emit_rust_expr_slice(expr: Node, registry: Map<String, ItemInfo>, scope: Infe
 
 fn emit_rust_expr_bin_op(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
-    ExprBinOp { op: op, algebra_field: algebra, operand: od, derived: eqp } =>
-      emit_typed_bin_op(op: op, algebra_field: algebra, operand: od, derived: eqp, left: binop_left(texpr: expr), right: binop_right(texpr: expr), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
+    ExprBinOp { op: op, algebra_field: algebra, operand: od } =>
+      emit_typed_bin_op(op: op, algebra_field: algebra, operand: od, left: binop_left(texpr: expr), right: binop_right(texpr: expr), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
     _ => emit_error_expr(message: "emit_rust_expr_bin_op expected ExprBinOp", target: Rust)
   }
 }
@@ -17445,50 +17443,11 @@ fn rust_zero_value(type_name: String) -> String? {
   else { none }
 }
 
-fn emit_typed_bin_op(op: BinOp, algebra_field: AlgebraFieldKind?, operand: OperandDeclaration?, derived: DeclarationRef?, left: Node, right: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_bin_op(op: BinOp, algebra_field: AlgebraFieldKind?, operand: OperandDeclaration?, left: Node, right: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
   let l_str = emit_typed_expr(texpr: left, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   let r_str = emit_typed_expr(texpr: right, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   if is_null_coalesce(op: op) {
     emit_null_coalesce(l_str: l_str, r_str: r_str, target: Rust)
-  } else if derived != none && (op == Eq || op == Ne) {
-    // A PLANNED `==` IS AN ORDINARY CALL of the declared function the checker named for it (the
-    // ExprBinOp's `derived`): the operand type's synthesized derived equality, or the routed
-    // function itself (v1.compiler.infer equality_derived_target). It goes through the same call
-    // lowering as any other call -- emit_typed_call_expr with a SourceDeclarationCall identity --
-    // so argument handling, module spelling, and effect suffixes come from the ordinary rules, not
-    // from a second call-emission path.
-    let eq_fn = derived.value
-    let eq_target = SourceDeclarationCall {
-      owner_module_path: eq_fn.module_path as String,
-      decl_name: eq_fn.decl_name as String
-    }
-    let eq_args = [left, right] |> map(a => make_arg_node(occurrence_identity: OccurrenceSynthetic, name: none, value: a, span: left.span, name_span: left.span))
-    let eq_call = emit_typed_call_expr(
-      func: eq_fn.decl_name as String,
-      args: eq_args,
-      inferred: none,
-      call_semantics: Present { value: PlainCallSemantics { target: eq_target } },
-      callee_is_function_value: false,
-      call_target: eq_target,
-      registry: registry,
-      scope: scope,
-      depth: depth,
-      shared_types: shared_types,
-      emit_info: emit_info
-    )
-    // `!=` is that call's result under `not`, one operator out: the negation is the TARGET
-    // LANGUAGE'S DECLARED `not` keyword row (extdeps.languages.rust emit, key "not"), applied by
-    // the shared unary-operator emitter -- the same route a `!x` written in source takes. No `!`
-    // is spliced as a string literal here: a spliced one would be a second spelling of the
-    // operator beside the declared row.
-    //
-    // THE CONDITION IS PARENTHESIZED, AND THAT IS NOT COSMETIC: written `if op == Ne {`, the seed
-    // parser reads `== Ne { ... }` as a COPRODUCT CONSTRUCTION of variant `Ne` and swallows the
-    // block, so the refusal arrives as an unrelated token inside it (two revisions of this line
-    // were refused that way -- first at the comma of `concat("!", eq_call)`, then at the colon of
-    // `emit_unary_op(op: ...)`, both blaming the block's contents for the condition's shape).
-    // `v1_src_dag_parse` is the check that sees this before a runner does.
-    if (op == Ne) { emit_unary_op(op: Not, operand_str: eq_call, target: Rust) } else { eq_call }
   } else {
     match binop_operator_realization(op: op, operand: operand, left: left, scope: scope) {
       OperatorRealizationRefused { cause: c } =>
