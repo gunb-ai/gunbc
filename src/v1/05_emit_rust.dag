@@ -198,7 +198,6 @@ import v1.compiler.trait_bound_witness {
 }
 
 import std.types { is_container_type, is_kernel_type, container_template_algebra, container_spelling_is_algebra }
-import std.kernel_spelling { kernel_spelling_holds_home }
 import std.serialization { CoproductWireContract, VariantEncoding, VariantNaming }
 import v1.compiler.infer_env {
   is_static_width_index_arm, static_width_index_arm_name, static_width_index_declaring_module, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent, UnitVariantPhantomAbsent, UnitVariantPhantomEvidenceUnavailable,
@@ -1019,7 +1018,7 @@ fn type_reference_realization_in_env(n: Node, dag_name: String, env: TypeEnv, so
     _ => match lookup_type_for(env: env, node: n) { Present { value: d } => d  Absent => n }
   }
   let identity_ok = match resolved.declaration {
-    Present { value: d } => kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String))
+    Present { value: d } => std.kernel_spelling.kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String))
     Absent => true
   }
   if !identity_ok && target_has_checkpoint_row(target: Rust, name: dag_name) {
@@ -1172,7 +1171,7 @@ fn rust_host_text_carrier_elem_name(n: Node, source_indices: Map<String, Newline
 // files, which named only text.dag and so answered "kernel" for any other non-home String module.
 fn string_reference_is_kernel_host_text(n: Node) -> Bool {
   match n.declaration {
-    Present { value: d } => kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String))
+    Present { value: d } => std.kernel_spelling.kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String))
     Absent => true
   }
 }
@@ -6198,10 +6197,10 @@ fn signature_leaves_bound_to_another_declaration(item: Node, env: TypeEnv) -> Li
 // (manager ruling msg_7fdc0bb5), NOT widening the walk and NOT re-pointing the import at std.types.
 fn kernel_name_reexport_chain_holds_home(name: String, module_name: String, typed_modules: List<TypedModule>, export_sets: Map<String, Map<String, Bool>>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex) -> Bool {
   match reexport_source_module_name(name: name, import_module: module_name, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index) {
-    Absent => kernel_spelling_holds_home(module_path: module_name, decl_name: name)
+    Absent => std.kernel_spelling.kernel_spelling_holds_home(module_path: module_name, decl_name: name)
     Present { value: src } =>
       if src == module_name {
-        kernel_spelling_holds_home(module_path: module_name, decl_name: name)
+        std.kernel_spelling.kernel_spelling_holds_home(module_path: module_name, decl_name: name)
       } else {
         kernel_name_reexport_chain_holds_home(name: name, module_name: src, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
       }
@@ -6223,7 +6222,7 @@ fn candidate_path_is_kernel_home(name: String, registry: Map<String, ItemInfo>, 
     if !is_kernel_type(name: leaf) {
       false
     } else if module_owns_declared_item(leaf: leaf, module_name: qualifier, registry: registry) {
-      kernel_spelling_holds_home(module_path: qualifier, decl_name: leaf)
+      std.kernel_spelling.kernel_spelling_holds_home(module_path: qualifier, decl_name: leaf)
     } else {
       kernel_name_reexport_chain_holds_home(name: leaf, module_name: qualifier, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
     }
@@ -6239,7 +6238,7 @@ fn imported_name_denotes_kernel_builtin(name: String, import_module: String, reg
   if !is_kernel_type(name: name) {
     false
   } else if module_owns_declared_item(leaf: name, module_name: import_module, registry: registry) {
-    kernel_spelling_holds_home(module_path: import_module, decl_name: name)
+    std.kernel_spelling.kernel_spelling_holds_home(module_path: import_module, decl_name: name)
   } else {
     kernel_name_reexport_chain_holds_home(name: name, module_name: import_module, typed_modules: typed_modules, export_sets: export_sets, source_indices: source_indices, module_index: module_index)
   }

@@ -31,7 +31,6 @@ pub use crate::std_coercion::{TypeDeclarationProvenance, TypeRealizationDecision
 pub use crate::std_compiler_entry::{NativeEffectDenominator, native_compiler_route_denominator, native_ingress_route_denominator, native_claim_route_denominator};
 pub use crate::std_decl_ref::{decl_ref, DeclarationRef, declaration_ref_in_list, declaration_ref_eq, DeclField};
 pub use crate::std_induction::{InductiveField, SubValueRelation};
-pub use crate::std_kernel_spelling::{kernel_spelling_holds_home};
 pub use crate::std_literal_elaboration::{kernel_grounding_for, kernel_mint_ownership, kernel_mint_declaration_for, LiteralSourceKind, KernelGroundingLookup, KernelMintOwnership, KernelMintDeclarationLookup};
 pub use crate::std_measure::{millisecond_count};
 pub use crate::std_occurrence_identity::{authored_occurrence_of, NodeOccurrenceIdentity};

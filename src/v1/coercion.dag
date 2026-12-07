@@ -14,7 +14,6 @@ import std.coercion {
 }
 
 import std.decl_ref { DeclarationRef }
-import std.kernel_spelling { kernel_spelling_holds_home }
 
 import std.target_representation {
   ExactBindingResolution, ResolvedExactBinding, ExactBindingAbsent, ExactBindingAmbiguous, ExactSourceIdentityUnavailable,
@@ -402,7 +401,7 @@ fn type_reference_realization(n: Node, dag_name: String, target: RenderTarget) -
   // realization is the declaration's own fact, preserved unchanged.
   match n.declaration {
     Present { value: d } =>
-      if target_has_checkpoint_row(target: target, name: dag_name) && !kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String)) {
+      if target_has_checkpoint_row(target: target, name: dag_name) && !std.kernel_spelling.kernel_spelling_holds_home(module_path: (d.module_path as String), decl_name: (d.decl_name as String)) {
         Unrealized
       } else {
         type_realization_decision(target: target, dag_name: dag_name, provenance: type_reference_provenance(n: n))
@@ -432,7 +431,7 @@ fn declaration_realization(item: Node, dag_name: String, target: RenderTarget, d
     } else {
       match item.declaration { Present { value: d } => (d.module_path as String)  Absent => "" }
     }
-  if identity_module != "" && target_has_checkpoint_row(target: target, name: dag_name) && !kernel_spelling_holds_home(module_path: identity_module, decl_name: dag_name) {
+  if identity_module != "" && target_has_checkpoint_row(target: target, name: dag_name) && !std.kernel_spelling.kernel_spelling_holds_home(module_path: identity_module, decl_name: dag_name) {
     Unrealized
   } else {
     type_realization_decision(target: target, dag_name: dag_name, provenance: declaration_provenance_of(item: item))
