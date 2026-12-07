@@ -1,0 +1,505 @@
+module gunbc.instruments.reference_derived_pool_residency
+
+// RESIDENCY MEASUREMENT for roadmap node namespace-reference-derived-producer-bounded
+// (dag/gunbc/roadmap/roadmap_authority.dag; carrier src/v2/lens/module_graph.dag).
+//
+// WHAT IT MEASURES. It runs the reference-derived producer over a named corpus grain and prints, at
+// checkpoints, the size of EVERY carrier ReferenceDerivedPool holds plus the process peak resident
+// bytes. It asserts nothing about boundedness: the residency qualification
+// (gunbc.namespace_cut.namespace_reference_derived_residency_qualification, reached through
+// v2.lens.reference_derived_residency_reading) remains the only thing that admits a
+// bounded-realization claim. Numbers here are read; an admission is not.
+//
+// WHY THE CARRIERS ARE COUNTED SEPARATELY, AND WHY THERE ARE THREE POOL-SHAPED LEGS. The filed class
+// (gunbc.recurring_failure_mode.semantic_independence_consumed_as_resource_independence) names TWO
+// whole-corpus syntax carriers on one producer: ReferenceDerivedPool.trees (Map<String, Node>, one
+// syntax tree per file) and SymbolIndex.entries (Map<QualifiedName, Node>, one per declaration). One
+// RSS figure cannot tell them apart, so an obligation discharged by moving retention from one into
+// the other measures nothing. Hence trees_only and index_only run the SAME population through ONE
+// carrier at a time, and producer runs the producer's own fold of both; the peak difference between
+// them attributes the residency to a named carrier instead of asserting it. Each carrier line
+// reports BOTH a key count and the nodes behind the keys -- a key count is not a measure of what is
+// held.
+//
+// WHAT PEAK BYTES IS, HONESTLY. observed_peak_resident_bytes is VmHWM: the high-water mark of the
+// WHOLE process up to that checkpoint, monotone, never the retained size of one data structure. The
+// allocator counters (observed_allocation_bytes) have no registered provider in this binary, so no
+// per-allocation attribution exists; carrier populations are the attribution, RSS is the demand.
+//
+// THE LEGS RUN IN SEPARATE PROCESSES on purpose: one process's peak is the high-water of everything
+// that process did, so a leg measuring two routes would report the larger twice.
+//
+// THE CORPUS IS BUILT BY THE PRODUCER'S OWN COMPOSITION, with ONE documented substitution. The
+// production composition is module_declaration_facts_live -> source_refs_from_declared ->
+// source_root_ingest_from_source_refs -> located_roots_from_source_root_ingest. The second step mints
+// every SourceRef with content_hash_of_value("selection-unpinned") -- a selection-grain placeholder
+// (src/v2/compiler/source_authority.dag:418, "content-hash-as-selection-key belongs to the
+// resolve-cost lane") -- while the third step VERIFIES content identity against that hash before
+// parsing (src/v2/compiler/source_authority_read.dag:157, ContentHashDifferent -> refuse). A
+// placeholder can never verify: the read_check leg prints it executed, every ref of the corpus
+// carrying the identical expected digest against a per-file observed digest. So this instrument mints
+// its refs with source_ref_for_observed_storage_path -- the same module, the same path, the hash read
+// from the bytes -- and keeps every later step production's. Nothing the pool retains depends on the
+// substitution: it changes how a ref is labelled, not what the pool holds.
+//
+// THE EDGE DIGEST IS THE EQUIVALENCE CONTROL. The projection is canonicalized (sorted
+// "path|target|declared" rows) and hashed, so a residency rewrite is judged by whether the corpus
+// projection moved, not by whether the rewrite looks smaller. Order is not part of a projection; it
+// never was, so it is not allowed to change the verdict. An EMPTY projection still has a digest, so
+// "nothing projected" can never be reported as "not measured" -- the failure mode this node is
+// exposed to is an absence read as a pass.
+//
+// RUN, one process per leg (the grain suffix is the corpus; full is the authored pair):
+//   gunbc run --source-root dag --source-root src/v2 \
+//     --entry dag/gunbc/instruments/reference_derived_pool_residency.dag --function producer_full
+//   ... --function parse_full | trees_full | index_full | host_route | read_check | sentinel
+
+import std.types { Bool, Int, List, Map, NonEmptyStr, String }
+import std.process { ExitSuccess, ProcessExit, exit_failure }
+import std.algebra {
+  empty_map,
+  fold_list,
+  map_insert,
+  length,
+  list_map,
+  list_sort_by_key,
+  map_support_keys,
+  string_total_order,
+}
+import std.realization_measurement { observed_peak_resident_bytes, trace_mark }
+import std.optional { Absent, Present }
+import std.content_hash { content_hash_of_value, serialize_content_hash, sha256_hex_of_text }
+import v2.std.diagnostic {
+  Accepted,
+  NonEmptyDiagnostics,
+  Outcome,
+  Rejected,
+  bind_outcome,
+  diagnostics_fatal,
+  diagnostics_reason_lexemes,
+  outcome_accepted,
+  outcome_rejected,
+}
+import v2.std.node { node_subtree_nodes }
+import v2.compiler.source_authority_read {
+  SourceRef,
+  SourceRefFilesystemReadRefused,
+  SourceRefReadAccepted,
+  SourceRefReadHashMismatch,
+  dag_source_read_result_from_ref,
+  source_ref_for_observed_storage_path,
+  source_root_ingest_from_source_refs,
+}
+import v2.compiler.symbol_index_fill { symbol_index_fill_module_root }
+import v2.std.symbol_index { empty_symbol_index }
+import v2.lens.module_graph {
+  LocatedModuleRoot,
+  ModuleDeclarationFact,
+  ModuleDependencyEdge,
+  ReferenceDerivedPool,
+  append_outcome_edge_folds,
+  dependency_resolution_facts_live,
+  emit_reference_edges_for_importer,
+  empty_reference_derived_edge_fold,
+  empty_symbol_index,
+  located_roots_from_source_root_ingest,
+  module_declaration_facts_live,
+  outcome_from_reference_derived_edge_fold,
+  reference_derived_path_excluded,
+  reference_derived_path_under_roots,
+  reference_derived_pool_from_located_roots,
+  source_refs_from_declared,
+}
+import v2.cli.repository_layout { repository_tree_of_root_argument }
+import v2.std.cross_tree.import_model { V2Tree }
+
+// THE SUBJECT'S CORPUS, fixed here rather than passed in. An instrument whose subject can drift
+// between the before leg and the after leg cannot certify an equivalence, and the before/after pair
+// is what this instrument exists for. Three grains, so the residency trend is visible and a leg that
+// cannot be held by the machine fails at a named grain rather than silently truncating.
+data full_roots: List<String> = ["src/v2", "dag"]
+
+data v2_roots: List<String> = ["src/v2"]
+
+data lens_roots: List<String> = ["src/v2/lens"]
+
+data residency_exclude: List<String> = []
+
+data instrument_prefix: String = "[rdpr]"
+
+fn mark(field: String, value: String) -> Bool {
+  let _emitted = trace_mark(
+    label: concat(concat(concat(instrument_prefix, " "), field), concat("=", value))
+  )
+  true
+}
+
+// VmHWM at this checkpoint: the process high-water so far, not this structure's size.
+fn mark_peak(stage: String) -> Bool {
+  mark(
+    field: concat("peak_bytes_after_", stage),
+    value: to_string(value: observed_peak_resident_bytes())
+  )
+}
+
+fn count_keys<K, V>(m: Map<K, V>) -> Int {
+  length(xs: map_support_keys(m: m))
+}
+
+// The retained-syntax figure is TWO numbers: keys, and the nodes behind them. Reporting only keys
+// would let a producer holding one huge tree per key read like a producer holding nothing. Folded
+// over the located roots rather than over a Map<String, Node>'s values: that population IS the pool's
+// trees (map_insert(m: pool.trees, key: item.path, value: item.root)), and a Map<String, Node> cannot
+// be enumerated by value at runtime, Node not being a runtime Value, so a value enumeration here
+// would be a refusal posing as a measurement.
+fn retained_tree_nodes(items: List<LocatedModuleRoot>) -> Int {
+  fold_list(
+    xs: items,
+    empty: 0,
+    cons: fn(acc, item) {
+      acc + length(xs: node_subtree_nodes(root: item.root))
+    }
+  )
+}
+
+fn edge_row(edge: ModuleDependencyEdge) -> String {
+  concat(
+    concat(concat(edge.path, "|"), edge.target_module),
+    if edge.target_declared {
+      "|1"
+    } else {
+      "|0"
+    }
+  )
+}
+
+fn edge_projection_digest(edges: List<ModuleDependencyEdge>) -> String {
+  let sorted = list_sort_by_key(
+    xs: list_map(xs: edges, f: edge_row),
+    key: fn(row) { row },
+    order: string_total_order()
+  )
+  sha256_hex_of_text(text: join(sorted, "\n"))
+}
+
+type CorpusInputs {
+  declared: List<ModuleDeclarationFact>
+  items: List<LocatedModuleRoot>
+}
+
+// A refusal is PRINTED, not swallowed. An instrument that reports "nothing to measure" without
+// naming which stage refused and why is a measurement that fails closed in the wrong direction: the
+// reader cannot tell a corpus problem from an instrument bug.
+fn refused(stage: String, diagnostics: NonEmptyDiagnostics) -> Outcome<CorpusInputs> {
+  let _stage_line = mark(field: "refused_stage", value: stage)
+  let _cause_line = mark(
+    field: "refused_cause",
+    value: diagnostics_reason_lexemes(diagnostics: diagnostics)
+  )
+  outcome_rejected(d: diagnostics_fatal(d: diagnostics))
+}
+
+// The producer's own composition, with the ref-minting step on OBSERVED content hashes (see header).
+// The roots arrive as a parameter so the same code measures every grain.
+fn corpus_inputs(roots: List<String>) -> Outcome<CorpusInputs> {
+  let declared = filter(
+    xs: module_declaration_facts_live(pool_roots: roots),
+    predicate: fn(fact) { !reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude) }
+  )
+  let refs: List<SourceRef> = list_map(
+    xs: declared,
+    f: fn(fact) {
+      match repository_tree_of_root_argument(argument: fact.path) {
+        Present { value: tree } => source_ref_for_observed_storage_path(path: fact.path, source_root: tree)
+        Absent => source_ref_for_observed_storage_path(path: fact.path, source_root: V2Tree)
+      }
+    }
+  )
+  match source_root_ingest_from_source_refs(refs: refs) {
+    Rejected { diagnostics: d } => refused(stage: "source_root_ingest_from_source_refs", diagnostics: d)
+    Accepted { value: ingest, diagnostics: _ } =>
+      match located_roots_from_source_root_ingest(ingest: ingest) {
+        Rejected { diagnostics: d } => refused(stage: "located_roots_from_source_root_ingest", diagnostics: d)
+        Accepted { value: items, diagnostics: _ } =>
+          outcome_accepted(value: CorpusInputs { declared: declared, items: items })
+      }
+  }
+}
+
+fn mark_corpus(inputs: CorpusInputs) -> Bool {
+  let _declared_line = mark(field: "declared_modules", value: to_string(value: length(xs: inputs.declared)))
+  let _items_line = mark(field: "located_roots", value: to_string(value: length(xs: inputs.items)))
+  true
+}
+
+// ---------------------------------------------------------------- THE FRONT END, ALONE
+// What the corpus costs BEFORE any pool exists: read + tokenize + parse + normalize, nothing else.
+// The falsifiable prediction on this node says the residency gap is NOT the parse; this is the line
+// that decides it, measured rather than inferred from a verb belonging to another program.
+fn parse_over(roots: List<String>) -> ProcessExit {
+  match corpus_inputs(roots: roots) {
+    Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the corpus refused before any pool existed")
+    Accepted { value: inputs, diagnostics: _ } => {
+      let _marked = mark_corpus(inputs: inputs)
+      let _nodes_line = mark(
+        field: "located_roots_subtree_nodes",
+        value: to_string(value: retained_tree_nodes(items: inputs.items))
+      )
+      let _peak = mark_peak(stage: "parse_only")
+      ExitSuccess
+    }
+  }
+}
+
+// ---------------------------------------------------------------- ONE CARRIER AT A TIME
+// trees_only: the located roots folded into Map<String, Node> and nothing else. No index, no roster,
+// no qn_by_path. Its peak is what the syntax carrier alone demands.
+fn trees_only(roots: List<String>) -> ProcessExit {
+  match corpus_inputs(roots: roots) {
+    Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the corpus refused before any pool existed")
+    Accepted { value: inputs, diagnostics: _ } => {
+      let _marked = mark_corpus(inputs: inputs)
+      let trees = fold_list(
+        xs: inputs.items,
+        empty: empty_map(),
+        cons: fn(m, item) { map_insert(m: m, key: item.path, value: item.root) }
+      )
+      let _trees_line = mark(field: "carrier_trees_keys", value: to_string(value: count_keys(m: trees)))
+      let _nodes_line = mark(
+        field: "carrier_trees_subtree_nodes",
+        value: to_string(value: retained_tree_nodes(items: inputs.items))
+      )
+      let _peak = mark_peak(stage: "trees_only")
+      ExitSuccess
+    }
+  }
+}
+
+// index_only: the same population folded into the SymbolIndex through the producer's own fill step,
+// with no trees map. Its peak, against trees_only's, attributes the residency to a named carrier.
+fn index_only(roots: List<String>) -> ProcessExit {
+  match corpus_inputs(roots: roots) {
+    Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the corpus refused before any pool existed")
+    Accepted { value: inputs, diagnostics: _ } => {
+      let _marked = mark_corpus(inputs: inputs)
+      let index = fold_list(
+        xs: inputs.items,
+        empty: empty_symbol_index(),
+        cons: fn(acc, item) {
+          symbol_index_fill_module_root(
+            index: acc,
+            root: item.root,
+            record_declarations: item.record_declarations,
+            resource_declarations: item.resource_declarations
+          )
+        }
+      )
+      let _entries_line = mark(field: "carrier_index_entries", value: to_string(value: count_keys(m: index.entries)))
+      let _bare_line = mark(field: "carrier_index_global_bare", value: to_string(value: count_keys(m: index.global_bare)))
+      let _declarings_line = mark(
+        field: "carrier_index_bound_declarings",
+        value: to_string(value: count_keys(m: index.bound_declarings))
+      )
+      let _payloads_line = mark(
+        field: "carrier_index_declared_payloads",
+        value: to_string(value: count_keys(m: index.declared_payloads))
+      )
+      let _params_line = mark(
+        field: "carrier_index_declared_type_params",
+        value: to_string(value: count_keys(m: index.declared_type_params))
+      )
+      let _peak = mark_peak(stage: "index_only")
+      ExitSuccess
+    }
+  }
+}
+
+// ---------------------------------------------------------------- THE PRODUCER
+// Same helpers, same composition order as production's load_reference_derived_pool plus the importer
+// fold of reference_derived_resolution_facts, so what is measured is the subject and not a lookalike.
+fn producer_over(roots: List<String>) -> ProcessExit {
+  match corpus_inputs(roots: roots) {
+    Rejected { diagnostics: _ } => exit_failure(reason: "rdpr: the corpus refused before any pool existed")
+    Accepted { value: inputs, diagnostics: _ } => {
+      let _marked = mark_corpus(inputs: inputs)
+      let pool = reference_derived_pool_from_located_roots(items: inputs.items)
+      let _pool_peak = mark_peak(stage: "pool")
+      let _lines = mark_pool(pool: pool, items: inputs.items)
+      let fold = fold_list(
+        xs: filter(
+          xs: inputs.declared,
+          predicate: fn(fact) { reference_derived_path_under_roots(path: fact.path, roots: roots) }
+        ),
+        empty: outcome_accepted(value: empty_reference_derived_edge_fold),
+        cons: fn(acc, fact) {
+          append_outcome_edge_folds(acc: acc, more: emit_reference_edges_for_importer(fact: fact, pool: pool))
+        }
+      )
+      let edges_outcome = bind_outcome(o: fold, f: outcome_from_reference_derived_edge_fold)
+      match edges_outcome {
+        Rejected { diagnostics: d } => {
+          let _stage_line = mark(field: "refused_stage", value: "importer_edge_fold")
+          let _cause_line = mark(field: "refused_cause", value: diagnostics_reason_lexemes(diagnostics: d))
+          exit_failure(reason: "rdpr: the importer edge fold refused; the projection is not measurable")
+        }
+        Accepted { value: edges, diagnostics: _ } => {
+          let _edges_line = mark(field: "edges", value: to_string(value: length(xs: edges)))
+          let _digest_line = mark(field: "edge_digest", value: edge_projection_digest(edges: edges))
+          let _fold_peak = mark_peak(stage: "edge_fold")
+          ExitSuccess
+        }
+      }
+    }
+  }
+}
+
+fn mark_pool(pool: ReferenceDerivedPool, items: List<LocatedModuleRoot>) -> Bool {
+  let _trees_line = mark(field: "carrier_trees_keys", value: to_string(value: count_keys(m: pool.trees)))
+  let _nodes_line = mark(
+    field: "carrier_trees_subtree_nodes",
+    value: to_string(value: retained_tree_nodes(items: items))
+  )
+  let _entries_line = mark(field: "carrier_index_entries", value: to_string(value: count_keys(m: pool.index.entries)))
+  let _bare_line = mark(field: "carrier_index_global_bare", value: to_string(value: count_keys(m: pool.index.global_bare)))
+  let _declarings_line = mark(
+    field: "carrier_index_bound_declarings",
+    value: to_string(value: count_keys(m: pool.index.bound_declarings))
+  )
+  let _payloads_line = mark(
+    field: "carrier_index_declared_payloads",
+    value: to_string(value: count_keys(m: pool.index.declared_payloads))
+  )
+  let _params_line = mark(
+    field: "carrier_index_declared_type_params",
+    value: to_string(value: count_keys(m: pool.index.declared_type_params))
+  )
+  let _roster_line = mark(field: "carrier_roster", value: to_string(value: length(xs: pool.roster)))
+  let _qn_line = mark(field: "carrier_qn_by_path", value: to_string(value: count_keys(m: pool.qn_by_path)))
+  true
+}
+
+// ---------------------------------------------------------------- THE NATIVE CONTROL
+// The same question answered by the host realization, which answers from a name table and retains no
+// syntax population. Its own process, so its peak is its own. Its digest is over the UNION the native
+// route produces (import facts plus reference-derived facts), so it is NOT expected to equal the
+// producer leg's reference-only digest; compare like with like.
+fn host_route() -> ProcessExit {
+  let edges = dependency_resolution_facts_live(
+    pool_roots: full_roots,
+    importer_roots: full_roots,
+    exclude_substrings: residency_exclude
+  )
+  let _edges_line = mark(field: "host_edges", value: to_string(value: length(xs: edges)))
+  let _digest_line = mark(field: "host_edge_digest", value: edge_projection_digest(edges: edges))
+  let _peak = mark_peak(stage: "host_route")
+  ExitSuccess
+}
+
+// ---------------------------------------------------------------- THE CORPUS DIAGNOSTICS
+// Which placeholder the producer's own refs carry, and that it can never verify. Executed evidence
+// for the substitution documented in the header.
+fn sentinel() -> ProcessExit {
+  let _unpinned = mark(field: "sentinel_selection_unpinned", value: serialize_content_hash(hash: content_hash_of_value(value: "selection-unpinned" as NonEmptyStr)) as String)
+  let _failed = mark(field: "sentinel_filesystem_read_failed", value: serialize_content_hash(hash: content_hash_of_value(value: "filesystem-read-failed" as NonEmptyStr)) as String)
+  ExitSuccess
+}
+
+fn read_one(acc: Int, ref: SourceRef) -> Int {
+  match dag_source_read_result_from_ref(ref: ref) {
+    SourceRefReadHashMismatch { ref: r, expected: e, observed: o } => {
+      let _mismatch_line = mark(
+        field: "read_mismatch",
+        value: concat(
+          concat(
+            concat(concat(concat(r.path, " expected="), serialize_content_hash(hash: e) as String), " observed="),
+            serialize_content_hash(hash: o) as String
+          ),
+          ""
+        )
+      )
+      acc + 1
+    }
+    SourceRefFilesystemReadRefused { ref: r, error: err } => {
+      let _refused_line = mark(field: "read_refused", value: concat(concat(r.path, " error="), err))
+      acc + 1
+    }
+    SourceRefReadAccepted { witness: _, observed_hash: _ } => acc
+  }
+}
+
+// Walks the PRODUCTION ref mint (source_refs_from_declared) through the PRODUCTION read-through and
+// counts refusals. A single repeated expected digest across every path is the placeholder, not a
+// corrupted corpus.
+fn read_check() -> ProcessExit {
+  let declared = filter(
+    xs: module_declaration_facts_live(pool_roots: full_roots),
+    predicate: fn(fact) { !reference_derived_path_excluded(path: fact.path, exclude_substrings: residency_exclude) }
+  )
+  let _declared_line = mark(field: "declared_modules", value: to_string(value: length(xs: declared)))
+  match source_refs_from_declared(declared: declared, pool_roots: full_roots) {
+    Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "source_refs_from_declared")
+      let _cause_line = mark(field: "refused_cause", value: diagnostics_reason_lexemes(diagnostics: d))
+      exit_failure(reason: "rdpr: the corpus refused before any ref existed")
+    }
+    Accepted { value: refs, diagnostics: _ } => {
+      let _refs_line = mark(field: "source_refs", value: to_string(value: length(xs: refs)))
+      let bad = fold_list(xs: refs, empty: 0, cons: fn(acc, ref) { read_one(acc: acc, ref: ref) })
+      let _bad_line = mark(field: "read_refusals", value: to_string(value: bad))
+      if bad > 0 {
+        exit_failure(reason: "rdpr: the producer's own read-through refuses on this corpus")
+      } else {
+        ExitSuccess
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- ENTRYPOINTS (one process each)
+fn parse_lens() -> ProcessExit {
+  parse_over(roots: lens_roots)
+}
+
+fn parse_v2() -> ProcessExit {
+  parse_over(roots: v2_roots)
+}
+
+fn parse_full() -> ProcessExit {
+  parse_over(roots: full_roots)
+}
+
+fn trees_lens() -> ProcessExit {
+  trees_only(roots: lens_roots)
+}
+
+fn trees_v2() -> ProcessExit {
+  trees_only(roots: v2_roots)
+}
+
+fn trees_full() -> ProcessExit {
+  trees_only(roots: full_roots)
+}
+
+fn index_lens() -> ProcessExit {
+  index_only(roots: lens_roots)
+}
+
+fn index_v2() -> ProcessExit {
+  index_only(roots: v2_roots)
+}
+
+fn index_full() -> ProcessExit {
+  index_only(roots: full_roots)
+}
+
+fn producer_lens() -> ProcessExit {
+  producer_over(roots: lens_roots)
+}
+
+fn producer_v2() -> ProcessExit {
+  producer_over(roots: v2_roots)
+}
+
+fn producer_full() -> ProcessExit {
+  producer_over(roots: full_roots)
+}
