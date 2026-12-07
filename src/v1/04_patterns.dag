@@ -296,6 +296,21 @@ fn constructor_owner_is_std_optional(owner: Node, env: TypeEnv) -> Bool {
   }
 }
 
+// THE SCRUTINEE'S std.optional IDENTITY, CARRIER FIRST. An applied or aliased scrutinee can carry
+// Node.declaration where the span-matching derivation is blind (use-site span), so the carrier is
+// consulted before the declaring derivation; neither answering is NOT std.optional -- under the
+// series rule this question is identity, never the authored spelling.
+fn scrutinee_is_std_optional_identity(n: Node, env: TypeEnv) -> Bool {
+  match n.declaration {
+    Present { value: d } => declaration_is_std_optional(d: d)
+    Absent =>
+      match declaration_ref_of_declaration_node(decl: n, source_indices: env.source_indices, env: env) {
+        Present { value: d } => declaration_is_std_optional(d: d)
+        Absent => false
+      }
+  }
+}
+
 fn qualified_constructor_is_std_optional(variant_name: String, env: TypeEnv) -> Bool {
   if contains(variant_name, ".") {
     match symbol_index_lookup(index: env.symbol_index, qualified_name: variant_name) {
@@ -349,9 +364,18 @@ fn qualified_head_identity_agrees(resolved: Node, scrut_node: Node, variant_name
   } else {
     match declaration_ref_of_declaration_node(decl: resolved, source_indices: env.source_indices, env: env) {
       Present { value: head_ref } =>
-        match declaration_ref_of_declaration_node(decl: scrut_node, source_indices: env.source_indices, env: env) {
+        // THE SCRUTINEE'S CARRIED IDENTITY FIRST. An applied generic record (Box<Int>) carries its
+        // declaration with the USE-SITE span, so the span-matching derivation cannot see it; the
+        // carrier is what resolution recorded. Only when no identity is carried does the declaring
+        // derivation run, and a scrutinee with neither refuses -- an absent identity is a refusal,
+        // never a fallback to leaf matching.
+        match scrut_node.declaration {
           Present { value: scrut_ref } => declaration_ref_eq(a: head_ref, b: scrut_ref)
-          Absent => false
+          Absent =>
+            match declaration_ref_of_declaration_node(decl: scrut_node, source_indices: env.source_indices, env: env) {
+              Present { value: scrut_ref } => declaration_ref_eq(a: head_ref, b: scrut_ref)
+              Absent => false
+            }
         }
       Absent => false
     }
@@ -377,7 +401,7 @@ fn lookup_variant_in_type(scrut: PatternSubject, variant_name: String, site: Sou
               match find_variant_child_keyed(n: resolved, variant_name: variant_name, source_indices: source_indices) {
                 Present { value: variant_child } =>
                   let expanded_scrut = expand_scrut_type_for_variant_lookup(scrut_node: scrut_node, env: env)
-                  if expanded_scrut.return_cardinality == CardOptional && authored_name_at(source_indices: source_indices, node: expanded_scrut) != "Optional" {
+                  if expanded_scrut.return_cardinality == CardOptional && !scrutinee_is_std_optional_identity(n: expanded_scrut, env: env) {
                     if constructor_owner_is_std_optional(owner: resolved, env: env) && qualified_last_segment(name: variant_name) == "Present" {
                       node_lookup_resolved(node: synthesize_optional_present_variant(scrut: expanded_scrut))
                     } else if constructor_owner_is_std_optional(owner: resolved, env: env) && qualified_last_segment(name: variant_name) == "Absent" {

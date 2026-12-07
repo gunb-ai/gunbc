@@ -644,6 +644,22 @@ pub fn constructor_owner_is_std_optional(owner: Rc<Node>, env: Rc<TypeEnv>) -> b
     }
 }
 
+pub fn scrutinee_is_std_optional_identity(n: Rc<Node>, env: Rc<TypeEnv>) -> bool {
+    match n.declaration.clone() {
+        Some(d) => crate::v1_compiler_infer_types::declaration_is_std_optional(d.clone()),
+        std::option::Option::None => {
+            match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                n.clone(),
+                env.source_indices.clone(),
+                env.clone(),
+            ) {
+                Some(d) => crate::v1_compiler_infer_types::declaration_is_std_optional(d.clone()),
+                std::option::Option::None => false,
+            }
+        }
+    }
+}
+
 pub fn qualified_constructor_is_std_optional(variant_name: String, env: Rc<TypeEnv>) -> bool {
     if v1_rt::contains(variant_name.clone(), ".".to_string()) {
         match crate::v1_compiler_infer_env::symbol_index_lookup(
@@ -709,19 +725,24 @@ pub fn qualified_head_identity_agrees(
                 env.source_indices.clone(),
                 env.clone(),
             ) {
-                Some(head_ref) => {
-                    match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
-                        scrut_node.clone(),
-                        env.source_indices.clone(),
-                        env.clone(),
-                    ) {
-                        Some(scrut_ref) => crate::std_decl_ref::declaration_ref_eq(
-                            head_ref.clone(),
-                            scrut_ref.clone(),
-                        ),
-                        std::option::Option::None => false,
+                Some(head_ref) => match scrut_node.declaration.clone() {
+                    Some(scrut_ref) => {
+                        crate::std_decl_ref::declaration_ref_eq(head_ref.clone(), scrut_ref.clone())
                     }
-                }
+                    std::option::Option::None => {
+                        match crate::v1_compiler_infer_env::declaration_ref_of_declaration_node(
+                            scrut_node.clone(),
+                            env.source_indices.clone(),
+                            env.clone(),
+                        ) {
+                            Some(scrut_ref) => crate::std_decl_ref::declaration_ref_eq(
+                                head_ref.clone(),
+                                scrut_ref.clone(),
+                            ),
+                            std::option::Option::None => false,
+                        }
+                    }
+                },
                 std::option::Option::None => false,
             }
         }
@@ -785,10 +806,10 @@ pub fn lookup_variant_in_type(
                                         );
                                         if ((expanded_scrut.return_cardinality.clone()
                                             == Cardinality::CardOptional)
-                                            && (crate::v1_std_core::authored_name_at(
-                                                source_indices.clone(),
+                                            && !scrutinee_is_std_optional_identity(
                                                 expanded_scrut.clone(),
-                                            ) != "Optional".to_string()))
+                                                env.clone(),
+                                            ))
                                         {
                                             if (constructor_owner_is_std_optional(
                                                 resolved.clone(),
