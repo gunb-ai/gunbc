@@ -852,12 +852,18 @@ type SeedFacts {
   unanswered: List<String>
 }
 
-fn seeded_facts(modules: List<String>) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDeclarationFact>> {
+// THE SEED, THROUGH THE KEYED DOOR, over a caller-named pool root. seeded_facts is the dag-rooted
+// case the closure legs use; qualification_invocation needs the src/v2 door for the carrier modules.
+// One body, two entries, so there is no second enumerator of "what the door answered".
+fn seeded_facts_at(
+  roots: List<String>,
+  modules: List<String>
+) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDeclarationFact>> {
   let pairs = std.algebra.fold_list(
     xs: modules,
     empty: SeedFacts { facts: no_facts, unanswered: [] },
     cons: fn(acc, name) {
-      let rows = v2.lens.module_graph.module_declaration_facts_at_live(pool_roots: closure_roots, module_path: name)
+      let rows = v2.lens.module_graph.module_declaration_facts_at_live(pool_roots: roots, module_path: name)
       if std.algebra.length(xs: rows) == 0 {
         SeedFacts {
           facts: acc.facts,
@@ -887,6 +893,12 @@ fn seeded_facts(modules: List<String>) -> v2.std.diagnostic.Outcome<List<v2.lens
   } else {
     v2.std.diagnostic.outcome_accepted(value: pairs.facts)
   }
+}
+
+// THE dag-ROOTED CASE, kept as the entry the closure and discovery legs call so their subject (and the
+// printed closure_file= list) is unchanged by the parameterization above.
+fn seeded_facts(modules: List<String>) -> v2.std.diagnostic.Outcome<List<v2.lens.module_graph.ModuleDeclarationFact>> {
+  seeded_facts_at(roots: closure_roots, modules: modules)
 }
 
 fn print_reached_subject(facts: List<v2.lens.module_graph.ModuleDeclarationFact>) -> Bool {
@@ -1367,4 +1379,316 @@ fn probe_fact_paths(facts: List<v2.lens.module_graph.ModuleDeclarationFact>) -> 
       }
     }
   )
+}
+
+// ============================================================ THE PARSE ROW, ON THE CENSUS-FREE ROUTE
+// WHY THIS EXISTS SEPARATELY FROM parse_manifest. parse_manifest is honest but it is not a parse row on
+// its own: its population is selected through module_declaration_facts_live, so its peak carries the
+// ~4.5 GB census BEFORE the parse begins (peak_bytes_after_declared=4518166528 at head 6a39f92b867), and
+// a term that large swamps whatever the parse itself costs. This leg reaches the SAME twelve files the
+// edge digest is certified over by the keyed door and the discovery walk, then stops at the located
+// roots: read + tokenize + parse + normalize, no pool, no index, no census. That is the number the
+// falsifiable prediction on this node ("the gap is NOT the parse") is decided by, measured against the
+// same population as the door row (668532736), the walk row (1539141632) and the full producer row
+// (3445608448).
+//
+// THE src/v2/lens POPULATION IS NOT MEASURABLE THIS WAY AND THAT IS A FINDING, NOT A WORKAROUND: a
+// parse-only leg over src/v2/lens refuses inside lowering with cause
+// body_lowering_reason_statement_let_in_tail_position (executed at head 0e799792750, leg parse_lens,
+// refused after 42 minutes over 87 declared modules), so the only parse row available on this node is
+// over a population that lowers. Stated rather than quietly narrowed.
+fn discovery_parse() -> std.process.ProcessExit {
+  let importers = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: manifest_importer_roots),
+    predicate: fn(fact) { in_manifest(path: fact.path) }
+  )
+  let _subject_line = mark(field: "subject", value: concat(manifest_subject_label, ":discovery_parse"))
+  let _importers_line = mark(field: "importers", value: to_string(value: std.algebra.length(xs: importers)))
+  match v2.lens.module_graph.declared_facts_closing_import_modules(importers: importers, pool_roots: governed_dag_roots) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => {
+      let _stage_line = mark(field: "refused_stage", value: "declared_facts_closing_import_modules")
+      let _cause_line = mark(field: "refused_cause", value: v2.std.diagnostic.diagnostics_reason_lexemes(diagnostics: d))
+      std.process.exit_failure(reason: "rdpr: the discovery refused; the parse row is not measurable")
+    }
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } => {
+      let _discovered_line = mark(field: "discovered_modules", value: to_string(value: std.algebra.length(xs: facts)))
+      let _subject = print_reached_subject(facts: facts)
+      match located_over(
+        declared: facts,
+        roots: governed_dag_roots,
+        mint_stage: "mint",
+        ingest_stage: "source_root_ingest_from_source_refs",
+        locate_stage: "located_roots_from_source_root_ingest"
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          std.process.exit_failure(reason: "rdpr: the discovered population refused to load")
+        v2.std.diagnostic.Accepted { value: items, diagnostics: _ } => {
+          let _nodes_line = mark(
+            field: "parse_row_subtree_nodes",
+            value: to_string(value: retained_tree_nodes(items: items))
+          )
+          let _verdict = mark(
+            field: "parse_row",
+            value: "read + parse + normalize over the discovered population; no pool, no index, no census"
+          )
+          let _peak = mark_peak(stage: "parse_row_only")
+          std.process.ExitSuccess
+        }
+      }
+    }
+  }
+}
+
+// ==================================================== THE QUALIFICATION, INVOKED ON THE REAL PRODUCER
+// THE HANDBACK'S OTHER HALF, AND WHY IT IS NOT THE WITNESS. The landed qualification
+// (gunbc.namespace_cut.namespace_reference_derived_residency_qualification) is exercised today by
+// dag/test/claim/namespace_reference_derived_residency_qualification_witness.dag, whose readings are
+// HAND-SUPPLIED declarations. That is the accepted twin and it is not the qualification passing on this
+// producer: v2.lens.reference_derived_residency_reading says plainly that hand-authoring a reading
+// "transcribes an instrument's output ... and produces a row that keeps whatever it was set to after the
+// producer is bounded". So this leg takes the reading from the PRODUCER'S OWN DECLARATIONS -- the live
+// module roots of v2.lens.module_graph and v2.std.symbol_index, filled through the producer's own fill
+// step, the declaration resolved by its qualified name -- derives grain, population and readability from
+// them, and INVOKES qualify_bounded_realization on the result. A pass here moves when the declaration
+// moves, which is the only kind of pass that means anything on this node.
+//
+// BOTH CARRIERS ENTER ONE READING, by the authority's own argument: the pool's syntax population is
+// reachable twice (ReferenceDerivedPool.trees: Map<String, Node> and SymbolIndex.entries:
+// Map<QualifiedName, Node>), so an obligation discharged against either alone measures nothing and a
+// rewrite that MOVES retention from one to the other is refused. LocatedModuleRoot is the third carrier
+// and the only one whose syntax is legitimate: it is the single subject under production, keyed by
+// nothing.
+//
+// CONSTRUCTED AND RETAINED ARE THE SAME LIST, deliberately. What the pool builds is what it hands back
+// today: `load_reference_derived_pool` returns the ReferenceDerivedPool it constructed. The two
+// boundaries separate only when the rewrite makes them differ, and when they do differ this leg is
+// edited to report each honestly -- not to report the smaller one twice.
+//
+// THE LEG PRINTS THE VERDICT AND EXITS 0 EITHER WAY; the verdict is the measurement. It fails only when
+// the derivation cannot resolve a carrier's declaration, because a reading minted from absence is the
+// exact defect this authority was written against (review 68724: ignorance must not return the answer
+// that qualifies).
+type QualificationCarrier {
+  module_path: String
+  file_path: String
+  decl_name: String
+}
+
+data qualification_carriers: List<QualificationCarrier> = [
+  QualificationCarrier {
+    module_path: "v2.lens.module_graph",
+    file_path: "src/v2/lens/module_graph.dag",
+    decl_name: "ReferenceDerivedPool"
+  },
+  QualificationCarrier {
+    module_path: "v2.lens.module_graph",
+    file_path: "src/v2/lens/module_graph.dag",
+    decl_name: "LocatedModuleRoot"
+  },
+  QualificationCarrier {
+    module_path: "v2.std.symbol_index",
+    file_path: "src/v2/std/symbol_index.dag",
+    decl_name: "SymbolIndex"
+  }
+]
+
+data qualification_roots: List<String> = ["src/v2"]
+
+data qualification_subject_module: String = "v2.lens.module_graph"
+
+data qualification_subject_decl: String = "load_reference_derived_pool"
+
+type QualificationCollection {
+  readings: List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading>
+  unresolved: List<String>
+}
+
+data empty_qualification_readings: List<gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProducerCarrierReading> = []
+
+data empty_qualification_unresolved: List<String> = []
+
+fn grain_text(grain: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierPayloadGrain) -> String {
+  match grain {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.SyntaxNodePerKey => "syntax_node_per_key"
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.IdentityDigestPerKey => "identity_digest_per_key"
+  }
+}
+
+fn population_text(population: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierKeyPopulation) -> String {
+  match population {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.KeyedByWholePoolPopulation => "keyed_by_whole_pool_population"
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.KeyedBySingleSubject => "keyed_by_single_subject"
+  }
+}
+
+fn readability_text(readability: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierReadability) -> String {
+  match readability {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeRecognized => "recognized"
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierTypeUnrecognized { spelling: spelling } =>
+      concat("unrecognized:", v2.std.node.symbol_lexeme(sym: spelling))
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierMemberNotABinder { member: member } =>
+      concat("member_not_a_binder:", v2.std.node.symbol_lexeme(sym: member))
+  }
+}
+
+fn qualification_failure_text(failure: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ResidencyBoundFailure) -> String {
+  match failure {
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.WholeCorpusSyntaxAtConstructionPeak { carrier: carrier } =>
+      concat("whole_corpus_syntax_at_construction_peak:", std.decl_ref.declaration_ref_display_key(ref: carrier))
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.WholeCorpusSyntaxRetainedAtReturn { carrier: carrier } =>
+      concat("whole_corpus_syntax_retained_at_return:", std.decl_ref.declaration_ref_display_key(ref: carrier))
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierReadingUndecidable { carrier: carrier, spelling: spelling } =>
+      concat(
+        concat("carrier_reading_undecidable:", std.decl_ref.declaration_ref_display_key(ref: carrier)),
+        concat(":", v2.std.node.symbol_lexeme(sym: spelling))
+      )
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.CarrierMemberUnreadable { carrier: carrier, member: member } =>
+      concat(
+        concat("carrier_member_unreadable:", std.decl_ref.declaration_ref_display_key(ref: carrier)),
+        concat(":", v2.std.node.symbol_lexeme(sym: member))
+      )
+    gunbc.namespace_cut.namespace_reference_derived_residency_qualification.LifecycleReadingAbsent => "lifecycle_reading_absent"
+  }
+}
+
+fn qualification_reading_of_item(
+  carrier: QualificationCarrier,
+  item: v2.lens.module_graph.LocatedModuleRoot,
+  acc: QualificationCollection
+) -> QualificationCollection {
+  match v2.extdeps.languages.dag.qualified_name_from_module_node(root: item.root) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      QualificationCollection {
+        readings: acc.readings,
+        unresolved: std.algebra.list_snoc_item(
+          xs: acc.unresolved,
+          item: concat(carrier.file_path, concat("#", carrier.decl_name))
+        )
+      }
+    v2.std.diagnostic.Accepted { value: mqn, diagnostics: _ } =>
+      match v2.std.symbol_index.symbol_index_lookup(
+        index: v2.compiler.symbol_index_fill.symbol_index_fill_module_root(
+          index: v2.std.symbol_index.empty_symbol_index(),
+          root: item.root,
+          record_declarations: item.record_declarations,
+          resource_declarations: item.resource_declarations
+        ),
+        qualified_path: v2.std.qualified_name.qualified_name_snoc(
+          qn: mqn,
+          segment: v2.std.node.symbol_intern_lexeme(lexeme: carrier.decl_name)
+        )
+      ) {
+        std.optional.Absent =>
+          QualificationCollection {
+            readings: acc.readings,
+            unresolved: std.algebra.list_snoc_item(
+              xs: acc.unresolved,
+              item: concat(carrier.file_path, concat("#", carrier.decl_name))
+            )
+          }
+        std.optional.Present { value: node } =>
+          QualificationCollection {
+            readings: std.algebra.list_snoc_item(
+              xs: acc.readings,
+              item: v2.lens.reference_derived_residency_reading.carrier_reading_from_type_decl(
+                carrier: std.decl_ref.decl_ref(module_path: carrier.module_path, decl_name: carrier.decl_name),
+                decl: node
+              )
+            ),
+            unresolved: acc.unresolved
+          }
+      }
+  }
+}
+
+fn qualification_invocation() -> std.process.ProcessExit {
+  let _subject_line = mark(field: "subject", value: concat(qualification_subject_module, concat("::", qualification_subject_decl)))
+  match seeded_facts_at(roots: qualification_roots, modules: ["v2.lens.module_graph", "v2.std.symbol_index"]) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
+      std.process.exit_failure(reason: "rdpr: a carrier module was not answered by the keyed door")
+    v2.std.diagnostic.Accepted { value: facts, diagnostics: _ } =>
+      match located_over(
+        declared: facts,
+        roots: qualification_roots,
+        mint_stage: "qualification_mint",
+        ingest_stage: "qualification_ingest",
+        locate_stage: "qualification_locate"
+      ) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } =>
+          std.process.exit_failure(reason: "rdpr: the carrier modules refused to load")
+        v2.std.diagnostic.Accepted { value: items, diagnostics: _ } => {
+          let collected = std.algebra.fold_list(
+            xs: qualification_carriers,
+            empty: QualificationCollection {
+              readings: empty_qualification_readings,
+              unresolved: empty_qualification_unresolved
+            },
+            cons: fn(acc, carrier) {
+              let matches = filter(
+                xs: items,
+                predicate: fn(item) { item.path == carrier.file_path }
+              )
+              if std.algebra.length(xs: matches) == 0 {
+                QualificationCollection {
+                  readings: acc.readings,
+                  unresolved: std.algebra.list_snoc_item(
+                    xs: acc.unresolved,
+                    item: concat(carrier.file_path, concat("#", carrier.decl_name))
+                  )
+                }
+              } else {
+                std.algebra.fold_list(
+                  xs: matches,
+                  empty: acc,
+                  cons: fn(inner, item) { qualification_reading_of_item(carrier: carrier, item: item, acc: inner) }
+                )
+              }
+            }
+          )
+          let _absent_lines = std.algebra.list_map(
+            xs: collected.unresolved,
+            f: fn(name) { mark(field: "qual_carrier_unresolved", value: name) }
+          )
+          if std.algebra.length(xs: collected.unresolved) > 0 {
+            std.process.exit_failure(reason: "rdpr: the derivation could not resolve a carrier declaration; no reading is minted from absence")
+          } else {
+            let _reading_lines = std.algebra.list_map(
+              xs: collected.readings,
+              f: fn(r) {
+                mark(
+                  field: "qual_carrier",
+                  value: concat(
+                    concat(std.decl_ref.declaration_ref_display_key(ref: r.carrier), " grain="),
+                    concat(
+                      grain_text(grain: r.grain),
+                      concat(" population=", concat(population_text(population: r.population), concat(" readability=", readability_text(readability: r.readability))))
+                    )
+                  )
+                )
+              }
+            )
+            let _peak = mark_peak(stage: "qualification_readings_derived")
+            match gunbc.namespace_cut.namespace_reference_derived_residency_qualification.qualify_bounded_realization(
+              reading: gunbc.namespace_cut.namespace_reference_derived_residency_qualification.ProductionLifecycleReading {
+                subject: std.decl_ref.decl_ref(module_path: qualification_subject_module, decl_name: qualification_subject_decl),
+                constructed: collected.readings,
+                retained_at_return: collected.readings
+              }
+            ) {
+              gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationQualified { subject: _ } => {
+                let _verdict = mark(field: "qualification_verdict", value: "qualified")
+                let _how = mark(field: "qualification_by", value: "invocation on the producer's own declarations")
+                std.process.ExitSuccess
+              }
+              gunbc.namespace_cut.namespace_reference_derived_residency_qualification.BoundedRealizationRefused { subject: _, failure: failure } => {
+                let _verdict = mark(field: "qualification_verdict", value: "refused")
+                let _cause = mark(field: "qualification_failure", value: qualification_failure_text(failure: failure))
+                let _how = mark(field: "qualification_by", value: "invocation on the producer's own declarations")
+                std.process.ExitSuccess
+              }
+            }
+          }
+        }
+      }
+    }
 }
