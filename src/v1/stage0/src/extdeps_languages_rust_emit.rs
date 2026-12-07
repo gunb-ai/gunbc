@@ -18,7 +18,7 @@ pub use crate::std_algebra::{
     list_flat_map, map_lookup,
 };
 use crate::std_decl_ref::DeclField::WholeDeclaration;
-pub use crate::std_decl_ref::{decl_ref, DeclField, DeclarationRef};
+pub use crate::std_decl_ref::{DeclField, DeclarationRef};
 use crate::std_dissolution::DissolutionCondition::*;
 pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
 pub use crate::std_emit_model::SimpleMethodSpec;
@@ -26,9 +26,8 @@ use crate::std_host_seam_realization::HostSeamDeclarationSelection::{
     AmbiguousProjectionRows, NotAHostRealizedSeam, SeamSelected,
 };
 pub use crate::std_host_seam_realization::{
-    host_seam_declaration_is_ambiguous, host_seam_first_matching_projection_row,
-    host_seam_matching_row_count, host_seam_primitive_eq, host_seam_select_declaration,
-    HostSeamDeclarationSelection, HostSeamRealization,
+    host_seam_first_matching_projection_row, host_seam_matching_row_count, host_seam_primitive_eq,
+    host_seam_select_declaration, HostSeamDeclarationSelection, HostSeamRealization,
 };
 pub use crate::std_integer::int_to_decimal_string;
 pub use crate::std_optional::Optional;
@@ -1286,12 +1285,6 @@ pub fn rust_seam_bridge_for_declaration_with_rows(
             }
         }
     }
-}
-
-pub fn rust_host_seam_declaration_is_ambiguous(module_path: String, decl_name: String) -> bool {
-    crate::std_host_seam_realization::host_seam_declaration_is_ambiguous(
-        crate::std_decl_ref::decl_ref(module_path, decl_name),
-    )
 }
 
 pub fn rust_host_seam_bridge_by_primitive(
