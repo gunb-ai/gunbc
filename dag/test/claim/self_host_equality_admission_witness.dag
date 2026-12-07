@@ -356,11 +356,23 @@ test fn node_occurrence_root_emits_the_declared_route_function() -> Bool {
 // equality_derived_<decl> and the declaring module must synthesize that function. The emitted module that
 // calls it must define it; measured red before the fix by cargo check, E0425 cannot find function
 // equality_derived_deq_route_wrap.
+//
+// REWRITTEN CLAIM (this node). Before, the call assertion was the spelling `equality_derived_deq_route_wrap(a.clone(), b.clone())`.
+// That spelling came from the deleted binop branch of the emitter, which cloned both operands unconditionally. Now that
+// derived equality is redirected by the checker to an ordinary call, `a == b` is an ordinary call, and the ownership proof
+// moves each single-use by-value Rc parameter into it: the emitted call is `equality_derived_deq_route_wrap(a, b)`, not the
+// clone form. (With two uses of the same operand, e.g. `(a == b) && (a == b)`, the proof keeps both operands live and the
+// emitted calls are `equality_derived_deq_route_wrap(a.clone(), b.clone())` -- one use vs two use, the clone is the proof's
+// doing, not the redirect's.) So the call assertion now pins the move-once call the redirect actually produces, plus the
+// definition the declaring module synthesizes. The call is asserted as `equality_derived_deq_route_wrap(a, b)` (not the bare
+// prefix) so it does NOT match the always-emitted definition text `fn equality_derived_deq_route_wrap(a: ...`: with the
+// redirect disabled the call disappears while the definition stays (eager synthesis is independent of the call-side
+// redirect), so the claim reddens for the right reason -- the call lost its lowering -- which is the discriminating red.
 test fn a_planned_equality_call_has_its_definition_in_the_emitted_module() -> Bool {
   compile_dag_rust_emit_check(
     "module test.claim.deq_route_node_probe\nimport v2.std.node { Node }\ntype DeqRouteWrap { n: Node }\nfn same(a: DeqRouteWrap, b: DeqRouteWrap) -> Bool { a == b }\n",
     "src/test_claim_deq_route_node_probe.rs",
-    ["equality_derived_deq_route_wrap(a.clone(), b.clone())", "fn equality_derived_deq_route_wrap("],
+    ["equality_derived_deq_route_wrap(a, b)", "fn equality_derived_deq_route_wrap("],
     []
   )
 }
