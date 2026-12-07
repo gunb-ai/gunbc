@@ -1444,10 +1444,10 @@ type HostCapacityHome sole_constructor {
 //    never re-owned" posture prevents the converge from re-owning them, so the declared owner MUST remain
 //    the operator to keep their ledger rows byte-identical to the live state.
 //
-// 3. A host with neither (ken, butch, fresh serving hosts): the remote-build account. This is the only
-//    principal that reserves in a host-home ledger on a host with no dashboard instance; its account is
-//    ensured by the converge itself (converge_add_account), so every group_member the converge emits
-//    names a principal the converge guarantees to exist at apply time.
+// 3. A host with neither (butch, fresh serving hosts): the serving account
+//    (gunbc.compute.remote_build_hosts remote_build_serving_account). This is the only principal that
+//    reserves in a host-home ledger on a host with no dashboard instance; the restricted compile setup
+//    creates the account before the ledger directories it owns.
 //
 // THE DISCRIMINATOR IS THE DECLARED FRONTIER'S OWN MEMBERSHIP, NOT A LIVE-ROSTER PREDICATE: it is not
 // keyed on remote_build_host_is_serving (the live roster) or remote_build_host_is_serving_candidate,
@@ -1478,17 +1478,21 @@ type CapacityLedgerFrontierDischarge {
   entry_owner_read: CapacityLedgerEntryOwnerRead
   // The INSTRUMENT that performs that read, named by reference. The read only counts as discharging when
   // performed by THIS instrument — so the field is consumed by the gate, not a caption. It is the
-  // converge's own ledger-row owner reader, serving_ledger_row_read.
+  // ledger-row owner-name read (capacity_ledger_entry_owner_read_instrument).
   read_instrument: DeclarationRef
   // Whether the re-own ruling that ends the frontier has been authored. Not yet, for srv3/srv4.
   re_own_ruling: CapacityLedgerReOwnRuling
 }
 
-// THE designated discharge read instrument: the converge's own ledger-row owner stat reader. The gate
-// compares a discharge's read_instrument against THIS row, so a discharge cannot claim a clear read from
-// some unrelated instrument — the named instrument is load-bearing, closing the dangling-field defect.
+// THE designated discharge read instrument: the ledger-row owner-name stat read. The gate compares a
+// discharge's read_instrument against THIS row, so a discharge cannot claim a clear read from some unrelated
+// instrument — the named instrument is load-bearing, closing the dangling-field defect. Until 2026-12-06 it
+// named the old serving converge's row reader, which wrapped this read in a peer SSH leg; that converge left
+// with the old route (gunbc.design_ruling
+// remote_build_old_route_retirement_and_srv3_srv4_restricted_compile_operator_approved_2026_12_04), so the row
+// now names the owner read itself, and the host change that archives the old ledgers performs it.
 data capacity_ledger_entry_owner_read_instrument: DeclarationRef =
-  decl_ref(module_path: "gunbc.compute.remote_build_serving_converge", decl_name: "serving_ledger_row_read")
+  decl_ref(module_path: "extdeps.tools.stat", decl_name: "stat_owner_user_name_command")
 
 // THE SINGLE CONSUMER of the whole discharge: true while the frontier confers operator ownership on its
 // members (their live rows stay byte-identical), false once the frontier is discharged. Discharged means:
@@ -1536,8 +1540,7 @@ data capacity_ledger_legacy_owner_frontier: CapacityLedgerLegacyOwnerFrontier = 
 // old remote-build account is disabled there at cutover and holds nothing. Its ledger is therefore that
 // account's -- fresh, empty directories, no old state copied -- so the serving principal check
 // (gunbc.compute.remote_build_serve_principal) finds the ledger owner in the ledger group without the old
-// account ever being a member of it. Every other host is unchanged: its serving account IS the
-// remote-build account.
+// account ever being a member of it.
 fn capacity_ledger_owner_for_membership(host: NonEmptyStr, members: List<HostIdentity>, discharge: CapacityLedgerFrontierDischarge, serving: PosixUser) -> PosixOwnerNames {
   if any(members, h => (h as String) == (host as String))
     && capacity_ledger_frontier_confers_operator_ownership(discharge: discharge) {

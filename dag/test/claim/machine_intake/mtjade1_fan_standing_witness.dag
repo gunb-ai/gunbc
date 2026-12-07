@@ -1,7 +1,7 @@
 module test.claim.machine_intake.mtjade1_fan_standing_witness
 
 import std.types { Bool }
-import std.measure { percent_count }
+import extdeps.units.iec_61672 { dba_le, dba_tenths }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.bmc.endpoint { AmiMegaRac, OpenBmc }
 import gunbc.machine_intake.bmc_first_contact_standing { FamilyObserved }
@@ -13,7 +13,7 @@ import product.fan_policy_standing {
   HostPoweredOff,
   HostPoweredOnPrePost,
 }
-import gunbc.fleet.fleet_acoustic_intent { operator_residence_duty_ceiling }
+import gunbc.fleet.fleet_acoustic_intent { operator_site_tier_scale }
 import gunbc.machine_intake.mtjade1_fan_standing {
   AwaitingFirstPostWithDimms,
   ChassisHostPowerOff,
@@ -32,13 +32,13 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // THE RED MOVED WHEN THE FORK WAS DELETED, AND IT MOVED TO A STRONGER PLACE. This claim used to
 // match a local UnboundedFailsafeFullDutyNotTolerated / FailsafeFullDutyAdmitted pair, so it could
-// only go red if THIS module re-bound its own row. The receipt now carries the fleet ceiling, so
-// the claim reds if gunbc.fleet.fleet_acoustic_intent raises that ceiling to full duty -- which is the
-// change that would actually make unbounded full duty tolerable at this site, and which the old
-// two-arm version could not see at all.
+// only go red if THIS module re-bound its own row. The receipt now carries the fleet's tier scale, so
+// the claim reds if the receipt stops carrying the site's row, or if the site's quiet-across-the-room
+// edge is raised to the audible one -- the change that would make a loud failsafe tolerable at this
+// site, and which the old two-arm version could not see at all.
 test fn w_mtjade1_residence_refuses_indefinite_full_failsafe() -> Bool {
-  percent_count(p: mtjade1_residence_acoustic_intent.ceiling.duty) < 100
-    && percent_count(p: mtjade1_residence_acoustic_intent.ceiling.duty) == percent_count(p: operator_residence_duty_ceiling.duty)
+  !dba_le(a: mtjade1_residence_acoustic_intent.ceiling.audible_at_most, b: mtjade1_residence_acoustic_intent.ceiling.across_room_quiet_at_most)
+    && dba_tenths(level: mtjade1_residence_acoustic_intent.ceiling.across_room_quiet_at_most) == dba_tenths(level: operator_site_tier_scale.across_room_quiet_at_most)
     && match mtjade1_failsafe_window_close {
       ChassisHostPowerOff => true
       FailsafeWindowUnbounded => false

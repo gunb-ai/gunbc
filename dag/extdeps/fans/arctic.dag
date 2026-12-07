@@ -212,3 +212,32 @@ data arctic_p12_pro_reverse_catalog: FanCatalogRow = FanCatalogRow {
 data arctic_p12_pro_reverse_figures_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "Read the speed range, the 0 rpm-below-5 %-PWM behaviour and the bearing for ACFAN00331A from Arctic's own specification sheet (www.arctic.de/en/P12-Pro-Reverse/ACFAN00331A or support.arctic.de) and cite it in place of this transcription.",
 }
+
+// THE P12 PRO, ACFAN00305A: the forward-airflow sibling of the installed P12 Pro Reverse, declared so an
+// independent measurement of it has a subject to name (extdeps.cybenetics.fan_evaluation
+// cybenetics_arctic_p12_pro_evaluation). ARCTIC prints no noise figure for it -- the page carries "at just
+// 25 dB(A)" only inside a marketing sentence, which is not a rating at any stated speed -- so the row
+// carries no levels, and its levels live with the lab that measured them rather than here, where they
+// would read as the vendor's.
+data arctic_p12_pro_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri { scheme: Https, locator: "www.arctic.de/en/P12-Pro/ACFAN00305A" }
+}
+
+data arctic_p12_pro_catalog: FanCatalogRow = FanCatalogRow {
+  model: "P12 Pro",
+  manufacturer: arctic,
+  frame_size: millimeter(120),
+  bearing: FluidDynamicBearing,
+  pwm_controlled: true,
+  published_points: [],
+  published_speed_range: FanSpeedRangePublished {
+    nonzero_minimum: rpm(600),
+    maximum: rpm(3000),
+  },
+  published_stop_behavior: FanStopsBelowPwm { threshold: percent(5) },
+  free_air_flow: FreeAirFlowUnread { read_obligation: "Read the free-air flow for the P12 Pro from ARCTIC's own specification sheet and convert it to mL/s." },
+}
+
+data arctic_p12_pro_figures_standing: CitedFigureStanding = TranscribedUncited {
+  read_obligation: "The 600-3000 rpm range was read from ARCTIC's P12 Pro product page as fetched 2026-12-06, which did not render its specification table in full; the stop below 5 % PWM is carried over from the P12 Pro Reverse listing. Read both from ARCTIC's specification sheet and cite it in place of this transcription.",
+}

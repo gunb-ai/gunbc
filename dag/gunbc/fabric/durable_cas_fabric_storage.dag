@@ -20,10 +20,10 @@ import product.capacity.event_json { member_string, member_nonempty, member_nat 
 import std.fabric_storage {
   FabricObject, FabricObjectRef, FabricStoredObject, fabric_storage_fault_wire,
   FabricHeadAbsent, FabricHeadAt, ExpectHeadAbsent, ExpectHeadAt, FabricHeadExpectation,
-  FabricObjectStored, FabricPutRefused, FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
+  FabricHeadAdvanced, FabricHeadMoved, FabricHeadAdvanceRefused,
   FabricClosureRead, FabricClosureBudgetExhausted, FabricClosureRefused,
 }
-import gunbc.fabric.fabric_storage_client { FabricStorageBinding, fabric_storage_put, fabric_storage_advance, fabric_storage_closure }
+import gunbc.fabric.fabric_storage_client { FabricStorageBinding, fabric_storage_append, fabric_storage_closure }
 
 // ── A SECOND REALIZATION OF THE DURABLE COMPARE-AND-SET: ONE SLOT IS ONE FABRIC-DB HEAD ────────
 //
@@ -174,23 +174,19 @@ fn fabric_storage_compare_and_set(store: FabricStorageBinding, verified: Verifie
 
 fn cas_slot_advance(store: FabricStorageBinding, verified: VerifiedCasAttempt, expected: FabricHeadExpectation, target: CasGeneration) -> CasOutcome<NonEmptyStr> {
   let attempt = verified.attempt
-  match fabric_storage_put(binding: store, object: cas_slot_object(value: attempt.proposed, content: attempt.proposed_content, generation: target)) {
-    FabricPutRefused { fault: f } => CasStoreRefused { cause: CasGenerationPublicationRefused { detail: fabric_storage_fault_wire(fault: f) as NonEmptyStr } }
-    FabricObjectStored { object: stored } =>
-      match fabric_storage_advance(binding: store, name: cas_slot_head(key: attempt.key), expected: expected, target: stored) {
-        FabricHeadAdvanced { object: _, generation: g } =>
-          if cas_generation_count(g: g) != cas_generation_count(g: target) {
-            CasStoreRefused { cause: CasGenerationPublicationRefused { detail: join(["the store advanced the head to generation ", to_string(cas_generation_count(g: g)), ", not the ", to_string(cas_generation_count(g: target)), " this writer derived from its observation"], "") as NonEmptyStr } }
-          } else {
-            CasCommitted { committed: CasSlotVersion { generation: g, content: attempt.proposed_content, value: attempt.proposed } }
-          }
-        FabricHeadAdvanceRefused { fault: f } =>
-          CasStoreRefused { cause: CasGenerationPublicationRefused { detail: fabric_storage_fault_wire(fault: f) as NonEmptyStr } }
-        FabricHeadMoved { expected: _, observed: _ } =>
-          match fabric_storage_observe_cas_slot(store: store, key: attempt.key) {
-            CasObservedUnreadable { cause: c } => CasStoreRefused { cause: CasSlotObservationRefused { cause: c } }
-            CasObservedReadable { readable: r } => CasPreconditionFailed { expected: attempt.expected, observed: r }
-          }
+  match fabric_storage_append(binding: store, name: cas_slot_head(key: attempt.key), expected: expected, object: cas_slot_object(value: attempt.proposed, content: attempt.proposed_content, generation: target)) {
+    FabricHeadAdvanced { object: _, generation: g } =>
+      if cas_generation_count(g: g) != cas_generation_count(g: target) {
+        CasStoreRefused { cause: CasGenerationPublicationRefused { detail: join(["the store advanced the head to generation ", to_string(cas_generation_count(g: g)), ", not the ", to_string(cas_generation_count(g: target)), " this writer derived from its observation"], "") as NonEmptyStr } }
+      } else {
+        CasCommitted { committed: CasSlotVersion { generation: g, content: attempt.proposed_content, value: attempt.proposed } }
+      }
+    FabricHeadAdvanceRefused { fault: f } =>
+      CasStoreRefused { cause: CasGenerationPublicationRefused { detail: fabric_storage_fault_wire(fault: f) as NonEmptyStr } }
+    FabricHeadMoved { expected: _, observed: _ } =>
+      match fabric_storage_observe_cas_slot(store: store, key: attempt.key) {
+        CasObservedUnreadable { cause: c } => CasStoreRefused { cause: CasSlotObservationRefused { cause: c } }
+        CasObservedReadable { readable: r } => CasPreconditionFailed { expected: attempt.expected, observed: r }
       }
   }
 }

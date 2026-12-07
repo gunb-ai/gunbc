@@ -3,6 +3,7 @@ module gunbc.bmc.altrad8ud_fan_program
 import std.algebra { trim }
 import std.content_hash { sha256_hex_of_text }
 import std.measure { Celsius, Percent, celsius, celsius_count, percent, percent_count }
+import std.optional { Absent, Present }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import std.types { Bool, Int, List, NonEmptyStr, Secret, String }
 import extdeps.bmc.openbmc { openbmc_factory_login }
@@ -56,6 +57,10 @@ import gunbc.fleet.fleet_intent {
   srv14_host,
 }
 import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
+import gunbc.fleet.fleet_fan_tier_policy { FanGroupDuties, host_fan_group_duties }
+import gunbc.fleet.fleet_cpu_heat_rejection { ProcessorKnown, ProcessorUnread, fleet_cpu_cooling_subjects }
+import product.host_identity { host_identity_eq }
+import extdeps.cpu.ampere { ampere_altra_thermal_limits_for_catalog }
 import gunbc.host.host_cli_dependency {
   first_absent_password_session_host_cli_dependency,
   host_dependency_absent_wire,
@@ -72,30 +77,38 @@ import gunbc.host.host_layout { bmc_known_hosts_path }
 // firmware update or factory reset that wipes the overlay brings the stock program back; `check`
 // reports that as drift and `apply` restores it.
 //
-// The program (operator, 2026-12-05: "i never want to hear the fan - i don't mind if the CPU gets hot",
-// then "could you try 30-40% instead - and the chassis fans can all be at 100%"): the chassis headers
-// are pinned at full duty, and the CPU cooler runs at one quiet duty. Two emergency triggers take the
-// CPU cooler to full and nothing else does: TEMP_SOC reaching 100 C, and any populated
-// DIMM reaching 85 C (srv3 logged a memory-failure storm with DIMMs at 82-95 C on 2026-11-15). The
-// 100 C trigger is an operator threshold, not a derived limit: it equals the M128-30's maximum
-// continuous junction temperature (extdeps.cpu.ampere ampere_altra_max_m12830_thermal_limits, which
-// throttles at 105 C), and butch's Q80-30 has no cited limits in extdeps.cpu.ampere, so nothing here
-// borrows that row for it. Each trigger is a swampd stepwise
-// controller whose output is the zone's demand; the CPU group passes that demand through.
+// THE PROGRAM (operator 2026-12-06, superseding the 2026-12-05 "CPU fan 35 %, chassis 100 %, full at SoC 100 C /
+// DIMM 85 C"): every fan group runs at ONE FIXED DUTY, the ceiling gunbc.fleet.fleet_fan_tier_policy derives for
+// that host so the machine stays quiet across the room, and heat is bounded by holding the processor's clock
+// (the same policy's clock cap), not by ramping fans. There is no quiet-to-loud curve any more.
 //
-// FAILSAFE IS THE QUIET DUTY, deliberately. swampd puts the whole zone in failsafe when any input
+// FULL DUTY SURVIVES ONLY AS A BACKSTOP, and its firing is an INCIDENT, not a mode: the duty search and the clock
+// cap were supposed to keep the processor and the memory below these temperatures, so reaching one means a link
+// in that chain was wrong and the chain is re-derived before the backstop is trusted again. The likeliest wrong
+// link is named in advance: the policy selects the clock cap on the EXPECTED power law (operator 2026-12-06), so
+// a SoC backstop firing is first the calibration signal that the expected law ran low on that host. Two triggers, each
+// taking every group to full:
+//   - TEMP_SOC at the processor's own thermal-throttle temperature (TM1), read from its catalog row's limits
+//     (extdeps.cpu.ampere ampere_altra_thermal_limits_for_catalog: 105 C on the M128-30). The SoC throttles itself
+//     there, so the fans join the throttle rather than pre-empt it. butch's Q80-30 has no cited limits, so its
+//     trigger stays the operator's 100 C and says so (SocBackstopOperatorThreshold).
+//   - any populated DIMM at 85 C, the top of DDR4's normal operating range (srv3 logged a memory-failure storm
+//     with DIMMs at 82-95 C on 2026-11-15). The chassis fans, not the CPU fan, cool the DIMMs, which is why the
+//     backstop ramps the chassis group too: each group's passthrough is clamped between its fixed duty and full,
+//     and the zone's demand sits at the lower of the two duties until a trigger lifts it.
+// A host whose policy is unresolved (a group with no ceiling: butch's chassis fans are unread) has no program;
+// check reports it, and apply refuses rather than writing a default.
+//
+// FAILSAFE IS THE LOWER GROUP DUTY, deliberately. swampd puts the whole zone in failsafe when any input
 // fails, and a slow fan's tach reading 0 counts as failed: on 2026-12-05 srv1's FAN4/FAN5 (about 800
 // RPM at 50 %) read 0 often enough to put srv1 in failsafe 120 times in five minutes, each one a burst
 // to the failsafe duty. The per-controller failsafePercent is not honoured by this swampd (its log
 // reports 0 for every pid), so the zone value is the only one. The cost is stated: a lost temperature
-// sensor leaves the fans at the quiet duty; the SoC still throttles itself at 105 C and shuts down
-// at 120 C.
+// sensor leaves each group at its fixed duty; the SoC still throttles itself at TM1 and shuts down
+// at TM2.
 
 type FanProgram {
-  quiet_duty: Percent
   full_duty: Percent
-  chassis_duty: Percent
-  soc_full_at: Celsius
   dimm_full_at: Celsius
   rising_hysteresis: Int
   falling_hysteresis: Int
@@ -103,35 +116,62 @@ type FanProgram {
 }
 
 data altrad8ud_fleet_fan_program: FanProgram = FanProgram {
-  quiet_duty: percent(count: 35),
   full_duty: percent(count: 100),
-  chassis_duty: percent(count: 100),
-  soc_full_at: celsius(count: 100),
   dimm_full_at: celsius(count: 85),
   rising_hysteresis: 2,
   falling_hysteresis: 3,
   slew_per_second: 3,
 }
 
-// ONE ROW PER BOARD. The BMC address comes from the host's baseboard row; cpu_fans and chassis_fans
-// name the headers that carry a fan on that machine, and dimms names the populated DIMM slots. A
-// header or sensor the program names that the board does not report holds the zone in failsafe
-// (srv2's FAN1 header has no fan, read 2026-12-05), so each list is exactly what the board reports.
+// THE SoC BACKSTOP'S TEMPERATURE, and where it came from.
+type SocBackstop
+  = SocBackstopAtThrottle { at: Celsius }
+  | SocBackstopOperatorThreshold { at: Celsius, read_obligation: NonEmptyStr }
+
+data soc_backstop_operator_threshold: SocBackstop = SocBackstopOperatorThreshold {
+  at: celsius(count: 100),
+  read_obligation: "the processor has no cited thermal limits (extdeps.cpu.ampere carries them for the M128-30 only): the operator's 2026-12-05 100 C holds until its datasheet's TM1 is read",
+}
+
+fn soc_backstop_for(host: FanHost) -> SocBackstop {
+  match filter(fleet_cpu_cooling_subjects, s => host_identity_eq(a: s.host, b: host.host.identity)).first() {
+    Absent => soc_backstop_operator_threshold
+    Present { value: subject } =>
+      match subject.processor {
+        ProcessorUnread { read_obligation: _ } => soc_backstop_operator_threshold
+        ProcessorKnown { cpu } =>
+          match ampere_altra_thermal_limits_for_catalog(row: cpu) {
+            Absent => soc_backstop_operator_threshold
+            Present { value: limits } => SocBackstopAtThrottle { at: limits.thermal_throttle_temperature }
+          }
+      }
+  }
+}
+
+fn soc_backstop_temperature(backstop: SocBackstop) -> Celsius {
+  match backstop {
+    SocBackstopAtThrottle { at } => at
+    SocBackstopOperatorThreshold { at, read_obligation: _ } => at
+  }
+}
+
+// ONE ROW PER BOARD. The BMC address comes from the host's baseboard row and dimms names the populated DIMM slots;
+// which headers carry which fan group is the tier policy's (gunbc.fleet.fleet_fan_tier_policy fleet_fan_shapes),
+// read with the duties. A header or sensor the program names that the board does not report holds the zone in
+// failsafe, so each list is exactly what the board reports.
 type FanHost {
   host: ComputeHost
   bmc_host: NonEmptyStr
-  cpu_fans: List<NonEmptyStr>
-  chassis_fans: List<NonEmptyStr>
   dimms: List<NonEmptyStr>
 }
 
 data altrad8ud_all_dimms: List<NonEmptyStr> = ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1"]
 
-data srv1_fan_host: FanHost = FanHost { host: srv1_host, bmc_host: srv1_baseboard.bmc.host, cpu_fans: ["FAN1"], chassis_fans: ["FAN2", "FAN3", "FAN4", "FAN5"], dimms: altrad8ud_all_dimms }
-data srv2_fan_host: FanHost = FanHost { host: srv2_host, bmc_host: srv2_baseboard.bmc.host, cpu_fans: [], chassis_fans: ["FAN2", "FAN3", "FAN4", "FAN5"], dimms: altrad8ud_all_dimms }
-data srv3_fan_host: FanHost = FanHost { host: srv3_host, bmc_host: srv3_baseboard.bmc.host, cpu_fans: ["FAN1"], chassis_fans: ["FAN3", "FAN4", "FAN5"], dimms: altrad8ud_all_dimms }
-data srv4_fan_host: FanHost = FanHost { host: srv4_host, bmc_host: srv4_baseboard.bmc.host, cpu_fans: ["FAN1"], chassis_fans: ["FAN2", "FAN3", "FAN4"], dimms: altrad8ud_all_dimms }
-data butch_fan_host: FanHost = FanHost { host: srv14_host, bmc_host: srv14_baseboard.bmc.host, cpu_fans: ["FAN1"], chassis_fans: ["FAN2", "FAN3", "FAN4"], dimms: ["A1", "B1", "E1", "F1"] }
+data srv1_fan_host: FanHost = FanHost { host: srv1_host, bmc_host: srv1_baseboard.bmc.host, dimms: altrad8ud_all_dimms }
+data srv2_fan_host: FanHost = FanHost { host: srv2_host, bmc_host: srv2_baseboard.bmc.host, dimms: altrad8ud_all_dimms }
+data srv3_fan_host: FanHost = FanHost { host: srv3_host, bmc_host: srv3_baseboard.bmc.host, dimms: altrad8ud_all_dimms }
+data srv4_fan_host: FanHost = FanHost { host: srv4_host, bmc_host: srv4_baseboard.bmc.host, dimms: altrad8ud_all_dimms }
+data butch_fan_host: FanHost = FanHost { host: srv14_host, bmc_host: srv14_baseboard.bmc.host, dimms: ["A1", "B1", "E1", "F1"] }
 
 data altrad8ud_fan_hosts: List<FanHost> = [srv1_fan_host, srv2_fan_host, srv3_fan_host, srv4_fan_host, butch_fan_host]
 
@@ -190,7 +230,7 @@ fn passthrough_controller_json(
     json_kv(key: "name", value: json_string(s: name)),
     json_kv(key: "type", value: json_string(s: "fan")),
     json_kv(key: "inputs", value: json_array(elements: inputs |> map(i => json_string(s: i as String)))),
-    json_kv(key: "setpoint", value: json_int(n: percent_count(program.quiet_duty))),
+    json_kv(key: "setpoint", value: json_int(n: percent_count(minimum))),
     json_kv(key: "pid", value: json_object(members: [
       json_kv(key: "samplePeriod", value: json_int(n: 1)),
       json_kv(key: "proportionalCoeff", value: json_int(n: 0)),
@@ -216,13 +256,13 @@ fn indexed_json_map(values: List<Int>) -> JsonValue {
   ))
 }
 
-// An emergency trigger: quiet duty below full_at, full duty at or above it, over the hottest input.
-fn emergency_stepwise_json(name: String, inputs: List<String>, full_at: Celsius, program: FanProgram) -> JsonValue {
+// A backstop trigger: the zone's resting demand below full_at, full duty at or above it, over the hottest input.
+fn emergency_stepwise_json(name: String, inputs: List<String>, full_at: Celsius, resting: Percent, program: FanProgram) -> JsonValue {
   json_object(members: [
     json_kv(key: "name", value: json_string(s: name)),
     json_kv(key: "type", value: json_string(s: "stepwise")),
     json_kv(key: "inputs", value: json_array(elements: inputs |> map(i => json_string(s: i)))),
-    json_kv(key: "setpoint", value: json_int(n: percent_count(program.quiet_duty))),
+    json_kv(key: "setpoint", value: json_int(n: percent_count(resting))),
     json_kv(key: "pid", value: json_object(members: [
       json_kv(key: "samplePeriod", value: json_int(n: 1)),
       json_kv(key: "positiveHysteresis", value: json_int(n: program.rising_hysteresis)),
@@ -230,20 +270,23 @@ fn emergency_stepwise_json(name: String, inputs: List<String>, full_at: Celsius,
       json_kv(key: "isCeiling", value: json_bool(b: false)),
       json_kv(key: "reading", value: indexed_json_map(values: [0, celsius_count(full_at)])),
       json_kv(key: "output", value: indexed_json_map(values: [
-        percent_count(program.quiet_duty) as Int,
+        percent_count(resting) as Int,
         percent_count(program.full_duty) as Int,
       ])),
     ])),
   ])
 }
 
-// THE GENERATED config-asrr.json for one host: the bytes `apply` writes and `check` hashes.
-fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost) -> String {
+// THE GENERATED config-asrr.json for one host: the bytes `apply` writes and `check` hashes. The zone rests at the
+// lower of the two group duties (its minThermalOutput and failsafe), and each group's passthrough lifts that to the
+// group's own fixed duty; a backstop raises the demand to full and both groups follow.
+fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost, duties: FanGroupDuties, soc_full_at: Celsius) -> String {
+  let resting = if percent_count(duties.cpu) < percent_count(duties.chassis) { duties.cpu } else { duties.chassis }
   let dimm_names = host.dimms |> map(d => dimm_sensor_name(slot: d))
-  let cpu_controllers = if count(host.cpu_fans) == 0 {
+  let cpu_controllers = if count(duties.cpu_headers) == 0 {
     []
   } else {
-    [passthrough_controller_json(name: "CPU", inputs: host.cpu_fans, program: program, minimum: program.quiet_duty, maximum: program.full_duty)]
+    [passthrough_controller_json(name: "CPU", inputs: duties.cpu_headers, program: program, minimum: duties.cpu, maximum: program.full_duty)]
   }
   let fans = [
     fan_sensor_json(header: 1),
@@ -258,14 +301,14 @@ fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost) -> String {
     json_kv(key: "zones", value: json_array(elements: [
       json_object(members: [
         json_kv(key: "id", value: json_int(n: 0)),
-        json_kv(key: "minThermalOutput", value: json_int(n: percent_count(program.quiet_duty))),
-        json_kv(key: "failsafePercent", value: json_int(n: percent_count(program.quiet_duty))),
+        json_kv(key: "minThermalOutput", value: json_int(n: percent_count(resting))),
+        json_kv(key: "failsafePercent", value: json_int(n: percent_count(resting))),
         json_kv(key: "cycleIntervalTimeMS", value: json_int(n: 1000)),
         json_kv(key: "updateThermalsTimeMS", value: json_int(n: 1000)),
         json_kv(key: "pids", value: json_array(elements: concat(cpu_controllers, [
-          passthrough_controller_json(name: "CHASSIS", inputs: host.chassis_fans, program: program, minimum: program.chassis_duty, maximum: program.chassis_duty),
-          emergency_stepwise_json(name: "TEMP_SOC", inputs: ["TEMP_SOC"], full_at: program.soc_full_at, program: program),
-          emergency_stepwise_json(name: "TEMP_DIMM", inputs: dimm_names, full_at: program.dimm_full_at, program: program),
+          passthrough_controller_json(name: "CHASSIS", inputs: duties.chassis_headers, program: program, minimum: duties.chassis, maximum: program.full_duty),
+          emergency_stepwise_json(name: "TEMP_SOC", inputs: ["TEMP_SOC"], full_at: soc_full_at, resting: resting, program: program),
+          emergency_stepwise_json(name: "TEMP_DIMM", inputs: dimm_names, full_at: program.dimm_full_at, resting: resting, program: program),
         ]))),
       ]),
     ])),
@@ -273,9 +316,20 @@ fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost) -> String {
   concat(serialize_json(v: doc), "\n")
 }
 
-fn fan_host_program(host: FanHost) -> String {
-  altrad8ud_fan_program_json(program: altrad8ud_fleet_fan_program, host: host)
+// THE PROGRAM FOR ONE HOST, or none while its tier policy is unresolved.
+fn fan_host_program(host: FanHost) -> String? {
+  match host_fan_group_duties(host: host.host.identity) {
+    Absent => Absent
+    Present { value: duties } => Present { value: altrad8ud_fan_program_json(
+      program: altrad8ud_fleet_fan_program,
+      host: host,
+      duties: duties,
+      soc_full_at: soc_backstop_temperature(backstop: soc_backstop_for(host: host)),
+    ) }
+  }
 }
+
+data fan_policy_unresolved_reason: String = "the tier policy has no duty for every fan group on this host (gunbc.fleet.fleet_fan_tier_policy host_fan_group_duties)"
 
 fn fan_host_label(host: FanHost) -> String {
   concat(host.host.identity as String, concat(" (BMC ", concat(host.bmc_host as String, ")")))
@@ -353,20 +407,31 @@ fn fan_check_session(host: FanHost, session: PasswordSshSession) -> FanCheck {
         match openbmc_file_sha256(session: session, path: swampd_board_config) {
           OpenBmcDigestRefused { reason: reason } =>
             FanCheckRefused { reason: concat("config-asrr.json could not be hashed: ", reason) }
-          OpenBmcDigestObserved { digest: live } => {
-            let wanted = sha256_hex_of_text(text: fan_host_program(host: host))
-            if (live.hex as String) == wanted {
-              FanProgramCurrent
-            } else {
-              FanProgramDrift { reason: concat("config-asrr.json is ", concat(live.hex as String, concat(", generated program is ", wanted))) }
+          OpenBmcDigestObserved { digest: live } =>
+            match fan_host_program(host: host) {
+              Absent => FanCheckRefused { reason: fan_policy_unresolved_reason }
+              Present { value: program } => {
+                let wanted = sha256_hex_of_text(text: program)
+                if (live.hex as String) == wanted {
+                  FanProgramCurrent
+                } else {
+                  FanProgramDrift { reason: concat("config-asrr.json is ", concat(live.hex as String, concat(", generated program is ", wanted))) }
+                }
+              }
             }
-          }
         }
       }
   }
 }
 
 fn fan_check(host: FanHost) -> FanCheck {
+  match fan_host_program(host: host) {
+    Absent => FanCheckRefused { reason: fan_policy_unresolved_reason }
+    Present { value: _ } => fan_check_open(host: host)
+  }
+}
+
+fn fan_check_open(host: FanHost) -> FanCheck {
   match fan_session(host: host) {
     FanSessionRefused { reason: reason } => FanCheckRefused { reason: reason }
     FanSessionOpen { session: session } => fan_check_session(host: host, session: session)
@@ -402,9 +467,9 @@ fn fan_step(label: String, ok: Bool, stderr: String) -> String? {
   if ok { Absent } else { Present { value: concat(label, concat(": ", trim(stderr))) } }
 }
 
-fn fan_apply_session(host: FanHost, session: PasswordSshSession) -> ProcessExit {
+fn fan_apply_session(host: FanHost, session: PasswordSshSession, program: String) -> ProcessExit {
   let local = concat("/tmp/gunbc-altrad8ud-fan-", concat(host.host.identity as String, ".json"))
-  let wrote = Filesystem.Write(path: local, content: fan_host_program(host: host))
+  let wrote = Filesystem.Write(path: local, content: program)
   if !wrote.success {
     return exit_failure(reason: concat("writing the generated program locally failed: ", wrote.error))
   }
@@ -432,9 +497,13 @@ fn fan_apply_session(host: FanHost, session: PasswordSshSession) -> ProcessExit 
 }
 
 fn fan_apply(host: FanHost) -> ProcessExit {
-  match fan_session(host: host) {
-    FanSessionRefused { reason: reason } => exit_failure(reason: reason)
-    FanSessionOpen { session: session } => fan_apply_session(host: host, session: session)
+  match fan_host_program(host: host) {
+    Absent => exit_failure(reason: fan_policy_unresolved_reason)
+    Present { value: program } =>
+      match fan_session(host: host) {
+        FanSessionRefused { reason: reason } => exit_failure(reason: reason)
+        FanSessionOpen { session: session } => fan_apply_session(host: host, session: session, program: program)
+      }
   }
 }
 

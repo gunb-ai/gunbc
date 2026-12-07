@@ -1,0 +1,78 @@
+module test.claim.stage0_cargo_manifest_bins_witness
+
+import std.types { String, Bool, List }
+import std.algebra { string_contains }
+import gunbc.stage0.stage0_cargo_manifest {
+  CargoManifestBinParse,
+  CargoManifestBinsParsed,
+  CargoManifestBinsParseRefused,
+  parse_stage0_cargo_manifest_bins
+}
+
+// The [[bin]] reader's laws, as supplied manifest texts. The real manifest reaches this reader
+// through gunbc.stage0.stage0_rust_host_observation current_stage0_rust_source_observation, whose
+// live read is test.claim.stage0_rust_host_observation_live_witness
+// scaffold_host_observation_is_live_and_observed.
+
+fn bins_parse_to(manifest: String, expected: List<String>) -> Bool {
+  match parse_stage0_cargo_manifest_bins(manifest: manifest) {
+    CargoManifestBinsParsed { authored_relative_paths: paths } => paths == expected
+    CargoManifestBinsParseRefused { detail: _ } => false
+  }
+}
+
+fn bins_refuse_with(manifest: String, pattern: String) -> Bool {
+  match parse_stage0_cargo_manifest_bins(manifest: manifest) {
+    CargoManifestBinsParsed { authored_relative_paths: _ } => false
+    CargoManifestBinsParseRefused { detail: d } => string_contains(s: d, pattern: pattern)
+  }
+}
+
+test fn cargo_bins_parse_to_authored_relative_paths() -> Bool {
+  bins_parse_to(
+    manifest: "\n[[bin]]\nname = \"gunbc\"\npath = \"src/main.rs\"\n\n[[bin]]\nname = \"claim_executor\"\npath = \"src/bin/claim_executor.rs\"\n",
+    expected: ["src/main.rs", "src/bin/claim_executor.rs"]
+  )
+}
+
+// Other tables, comments and the root table's keys carry no bin path and are not judged.
+test fn cargo_bins_ignore_other_tables_and_comments() -> Bool {
+  bins_parse_to(
+    manifest: "[package]\nname = \"v1-compiler\"\n\n# one binary\n[[bin]]\n# its name\nname = \"gunbc\"\npath = \"src/main.rs\"  # the entry\n\n[dependencies]\npath = \"not-a-bin\"\n",
+    expected: ["src/main.rs"]
+  )
+}
+
+test fn cargo_bin_missing_path_is_typed_refusal() -> Bool {
+  bins_refuse_with(manifest: "[[bin]]\nname = \"orphan\"\n", pattern: "[[bin]] table missing path")
+}
+
+// A table closed by the next header is judged at that header, not only at the end of the text.
+test fn cargo_bin_missing_path_before_another_table_refuses() -> Bool {
+  bins_refuse_with(manifest: "[[bin]]\nname = \"orphan\"\n[[bin]]\npath = \"src/main.rs\"\n", pattern: "[[bin]] table missing path")
+}
+
+test fn unterminated_path_string_is_typed_refusal() -> Bool {
+  bins_refuse_with(manifest: "[[bin]]\npath = \"unterminated\n", pattern: "line 2")
+}
+
+test fn escaped_path_string_refuses_rather_than_guessing_its_value() -> Bool {
+  bins_refuse_with(manifest: "[[bin]]\npath = \"src\\\\main.rs\"\n", pattern: "basic string with no escape")
+}
+
+test fn path_given_twice_refuses() -> Bool {
+  bins_refuse_with(manifest: "[[bin]]\npath = \"a.rs\"\npath = \"b.rs\"\n", pattern: "names path twice")
+}
+
+test fn a_bin_header_in_another_form_refuses() -> Bool {
+  bins_refuse_with(manifest: "[bin]\npath = \"src/main.rs\"\n", pattern: "[[bin]]")
+}
+
+test fn a_root_bin_key_refuses() -> Bool {
+  bins_refuse_with(manifest: "bin = [{ path = \"src/main.rs\" }]\n", pattern: "root table")
+}
+
+// Path policy is the observation's (repository-path normalization), not the reader's.
+test fn path_policy_is_not_applied_by_the_reader() -> Bool {
+  bins_parse_to(manifest: "[[bin]]\npath = \"../../outside.rs\"\n", expected: ["../../outside.rs"])
+}

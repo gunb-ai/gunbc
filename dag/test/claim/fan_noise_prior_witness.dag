@@ -1,0 +1,146 @@
+module test.claim.fan_noise_prior_witness
+
+import std.types { Bool, Int }
+import std.nat { Nat }
+import std.measure { millimeter, rpm }
+import extdeps.units.iec_61672 { dba_tenths }
+import extdeps.fans.types {
+  FanBearingUnpublished,
+  FanCatalogRow,
+  FanSpeedRangeUnpublished,
+  FanStopBehaviorUnpublished,
+  FreeAirFlowUnread,
+}
+import extdeps.vendor.arctic { arctic }
+import extdeps.fans.dynatron { dynatron_df126025bu_pwmh_catalog }
+import product.fan_noise_prior {
+  FanLevelEstimate,
+  FanLevelVendorPublished,
+  FanLevelLabMeasured,
+  FanLevelBetweenLabMeasured,
+  FanLevelBelowLabMeasured,
+  FanLevelPriorBand,
+  FanLevelBeyondPriorTable,
+  FanVendorTableOnly,
+  FanFrameSizeOnly,
+  LabMeasuredSiblingModel,
+  LabMeasuredThisModel,
+  fan_level_estimate_at,
+  fan_tip_speed_millimetres_per_second,
+}
+import gunbc.fleet.fleet_fan_level_evidence { supermicro_h11ssl_unit1_fanb_level_evidence }
+
+// AN UNCATALOGUED 60 MM FAN: a model nobody has read, with no published speed or level, which is the
+// state the H11 CPU coolers' fans are in. It must reach the default band through the same route a
+// catalogued fan takes when its figures run out, not through a side door.
+data uncatalogued_60mm_fixture: FanCatalogRow = FanCatalogRow {
+  model: "fixture: uncatalogued 60 mm fan",
+  manufacturer: arctic,
+  frame_size: millimeter(60),
+  bearing: FanBearingUnpublished,
+  pwm_controlled: true,
+  published_points: [],
+  published_speed_range: FanSpeedRangeUnpublished,
+  published_stop_behavior: FanStopBehaviorUnpublished,
+  free_air_flow: FreeAirFlowUnread { read_obligation: "fixture: no published flow" },
+}
+
+fn lab_level_is(e: FanLevelEstimate, tenths: Int) -> Bool {
+  match e {
+    FanLevelLabMeasured { level, source } => dba_tenths(level: level) == tenths && match source.subject {
+      LabMeasuredSiblingModel { measured: _, standing: _ } => true
+      LabMeasuredThisModel => false
+    }
+    _ => false
+  }
+}
+
+fn bracket_is(e: FanLevelEstimate, lo: Int, hi: Int) -> Bool {
+  match e {
+    FanLevelBetweenLabMeasured { at_least, at_most, source: _ } => dba_tenths(level: at_least) == lo && dba_tenths(level: at_most) == hi
+    _ => false
+  }
+}
+
+fn below_is(e: FanLevelEstimate, hi: Int) -> Bool {
+  match e {
+    FanLevelBelowLabMeasured { at_most, source: _ } => dba_tenths(level: at_most) == hi
+    _ => false
+  }
+}
+
+fn prior_band_is(e: FanLevelEstimate, band_mps: Nat, high: Int) -> Bool {
+  match e {
+    FanLevelPriorBand { band, tip_speed_millimetres_per_second: _, sources } =>
+      band.tip_speed_metres_per_second == band_mps && dba_tenths(level: band.high) == high && sources.length() > 0
+    _ => false
+  }
+}
+
+fn beyond_table(e: FanLevelEstimate) -> Bool {
+  match e {
+    FanLevelBeyondPriorTable { tip_speed_millimetres_per_second: _ } => true
+    _ => false
+  }
+}
+
+fn vendor_level_is(e: FanLevelEstimate, tenths: Int) -> Bool {
+  match e {
+    FanLevelVendorPublished { level } => dba_tenths(level: level) == tenths
+    _ => false
+  }
+}
+
+// THE ROUTE, NOT ONLY THE ANSWER. Each claim names the arm it expects, so an answer reached through a
+// different arm -- a lab point silently priced by the default band, a vendor anchor silently bracketed --
+// is red even where the number would happen to agree. The installed P12 Pro Reverse is read through its
+// real fleet evidence row, so these claims also execute the borrowed Cybenetics curve.
+
+test fn witness_lab_series_answers_at_a_measured_point() -> Bool {
+  lab_level_is(e: fan_level_estimate_at(evidence: supermicro_h11ssl_unit1_fanb_level_evidence, speed: rpm(3022)), tenths: 397)
+}
+
+// 2000 rpm sits between the 1759 and 2009 rpm points: it must bracket to 24.1..27.9 dB(A), not reach the
+// default band, which would answer 40.2 at its 14 m/s tip speed.
+test fn witness_lab_series_brackets_between_measured_points() -> Bool {
+  bracket_is(e: fan_level_estimate_at(evidence: supermicro_h11ssl_unit1_fanb_level_evidence, speed: rpm(2000)), lo: 241, hi: 279)
+}
+
+test fn witness_lab_series_below_its_slowest_point_is_an_upper_bound() -> Bool {
+  below_is(e: fan_level_estimate_at(evidence: supermicro_h11ssl_unit1_fanb_level_evidence, speed: rpm(800)), hi: 97)
+}
+
+// Above 3022 rpm the series bounds nothing, so 3100 rpm (19.5 m/s) prices at the 20 m/s band.
+test fn witness_lab_series_above_its_fastest_point_falls_to_the_band() -> Bool {
+  prior_band_is(e: fan_level_estimate_at(evidence: supermicro_h11ssl_unit1_fanb_level_evidence, speed: rpm(3100)), band_mps: 20, high: 495)
+}
+
+// 60 mm at 11100 rpm: 60 x 11100 x 355 / 6780 = 34871.6..., rounded up.
+test fn witness_tip_speed_rounds_up_in_integers() -> Bool {
+  fan_tip_speed_millimetres_per_second(frame: millimeter(60), speed: rpm(11100)) == 34872
+}
+
+// The uncatalogued 60 mm fan at 11100 rpm (34.9 m/s) must round UP to the 38 m/s band and answer 66.2,
+// not down to 32 m/s and 62.8.
+test fn witness_uncatalogued_fan_rounds_up_to_the_louder_band() -> Bool {
+  prior_band_is(
+    e: fan_level_estimate_at(evidence: FanVendorTableOnly { row: uncatalogued_60mm_fixture }, speed: rpm(11100)),
+    band_mps: 38,
+    high: 662,
+  )
+}
+
+// 20000 rpm on 60 mm is 62.8 m/s, above the top row: it refuses rather than answering the top band.
+test fn witness_tip_speed_above_the_table_refuses() -> Bool {
+  beyond_table(e: fan_level_estimate_at(evidence: FanFrameSizeOnly { frame: millimeter(60) }, speed: rpm(20000)))
+}
+
+// A vendor table answers at its own anchor and is never bracketed: off the anchor it prices at the band.
+test fn witness_vendor_table_answers_only_at_its_anchor() -> Bool {
+  vendor_level_is(e: fan_level_estimate_at(evidence: FanVendorTableOnly { row: dynatron_df126025bu_pwmh_catalog }, speed: rpm(5400)), tenths: 444)
+    && prior_band_is(
+      e: fan_level_estimate_at(evidence: FanVendorTableOnly { row: dynatron_df126025bu_pwmh_catalog }, speed: rpm(6033)),
+      band_mps: 20,
+      high: 495,
+    )
+}

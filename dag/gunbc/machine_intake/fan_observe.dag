@@ -49,7 +49,18 @@ import gunbc.machine_intake.bmc_fan_observation {
   render_series,
   samples_of_round,
 }
-import gunbc.fleet.fleet_acoustic_intent { residence_duty_verdict }
+import gunbc.fleet.fleet_fan_tier_policy {
+  ChassisFans,
+  CpuCoolerFans,
+  FanGroupRole,
+  ResidenceAgainstGroupCeiling,
+  ResidenceDutyVerdict,
+  ResidenceGroupCeilingUnresolved,
+  ResidenceHeaderUnattributed,
+  ResidenceHostExcluded,
+  ResidenceHostOutsidePolicy,
+  residence_duty_verdict,
+}
 
 // ONE MANAGED HOST'S FAN OBSERVATION, OVER ITS BINDING (managed-host cut 5; first written for Mt.
 // Collins). The producer (gunbc.machine_intake.bmc_fan_observation) reads the sensor series over IPMI,
@@ -171,8 +182,28 @@ fn render_sample_standing(host: FanObserveHost, window: Second, sample: FanPolic
     "  standing fan=", sample.endpoint.name as String,
     " at=", sample.observed_at as String,
     " verdict=", fan_policy_standing_label(standing: standing) as String,
-    " residence_duty=", render_duty_verdict(verdict: residence_duty_verdict(standing: standing)),
+    " residence_duty=", render_residence_verdict(verdict: residence_duty_verdict(host: host.host, header: sample.endpoint.name, standing: standing)),
   ], "")
+}
+
+// THE RESIDENCE VERDICT NAMES WHICH GROUP'S CEILING A READING WAS HELD TO, or why it was held to none: the ceiling
+// is per fan group now (gunbc.fleet.fleet_fan_tier_policy), and a host out of the policy is not read against a
+// site-wide duty that no longer exists.
+fn render_residence_verdict(verdict: ResidenceDutyVerdict) -> String {
+  match verdict {
+    ResidenceAgainstGroupCeiling { group: g, verdict: v } => join([render_group(group: g), ":", render_duty_verdict(verdict: v)], "")
+    ResidenceHostExcluded { reason: _ } => "HostExcludedFromTierPolicy"
+    ResidenceHostOutsidePolicy => "HostOutsideTierPolicy"
+    ResidenceHeaderUnattributed { header: _ } => "HeaderNotAttributedToAFanGroup"
+    ResidenceGroupCeilingUnresolved { group: g } => join([render_group(group: g), ":CeilingUnresolved"], "")
+  }
+}
+
+fn render_group(group: FanGroupRole) -> String {
+  match group {
+    CpuCoolerFans => "cpu"
+    ChassisFans => "chassis"
+  }
 }
 
 // THE TWO OVER-ARMS RENDER DISTINCTLY, because their remedies differ: a curve over the ceiling is

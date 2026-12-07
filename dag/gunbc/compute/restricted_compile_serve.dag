@@ -31,18 +31,18 @@ import gunbc.cli_wire { CliWireResponse }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import gunbc.compute.host_capacity { restricted_compile_slots_for_host, host_capacity_build_seat, compute_reserve, compute_release, ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused, ComputeReleased, ComputeNothingToRelease, ComputeReleaseContended, ComputeReleaseRefused, TermSeconds }
 import gunbc.compute.remote_build_hosts { remote_build_host_is_restricted_compile }
-import gunbc.compute.remote_build_wire {
-  RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull, ServeHostCannotServe,
-  remote_build_serve_answer, remote_build_ssh_command_variable,
-  RemoteBuildRestrictedShape, RestrictedCompileShape, RestrictedShapeRefused, remote_build_restricted_request_shape,
+import gunbc.compute.remote_build_wire { RemoteBuildServeEnding, ServeServed, RemoteBuildRestrictedShape,
+  ServeWorkEndedUnsuccessfully, ServeRequestRefused, ServeHostFull, ServeHostCannotServe, remote_build_serve_answer,
+  remote_build_ssh_command_variable, RestrictedCompileShape, RestrictedShapeRefused,
+  remote_build_restricted_request_shape, remote_build_wall_of_arguments,
 }
 import gunbc.compute.remote_build {
-  RemoteBuildWork, RemoteCompileEntry, DeliverSourceBundle, RemoteBuildWorkDecoded, RemoteBuildRequestRefused,
+  RemoteBuildWork, RemoteCompileEntry, RemoteBuildWorkDecoded, RemoteBuildRequestRefused,
   remote_build_decode_request, remote_build_request_refusal_text, remote_build_work_operation,
 }
 import gunbc.compute.remote_build_serve {
-  RemoteBuildWall, remote_build_wall_of_arguments, remote_build_candidate_for_host, remote_build_serve_ledger_owner,
-  ServeLedgerOwnerDeclared, ServeLedgerOwnerUndeclared, remote_build_serving_envelope, RawRequestFile,
+  RemoteBuildWall, remote_build_candidate_for_host, remote_build_serve_ledger_owner,
+  ServeLedgerOwnerDeclared, ServeLedgerOwnerUndeclared, remote_build_serving_envelope,
   RemoteBuildServingGit, remote_build_serving_git_exec, remote_build_verified_bundle_import, SourceDelivered, SourceDeliveryRefused,
   remote_build_launch_clock, LaunchClockAt, LaunchClockUnreadable, remote_build_start_admitted, remote_build_wait_bound_refusal, remote_build_clock_unreadable_refusal,
   remote_build_serve_settled, remote_build_realization_join,
@@ -226,8 +226,8 @@ fn restricted_compile_answer_succeeded(a: RestrictedCompileAnswer) -> Bool {
 // the rendered ones, so a drift refuses), the bundle's manifest, every installed package and its
 // version, the kernel release, the running systemd version, and the serving program's sha256 -- the one
 // its identity file records (gunbc.compute.remote_build_serve read_serve_binary_identity), which the
-// serving converge holds equal to the binary the host runs (gunbc.compute.remote_build_serving_setup
-// IdentityShaMismatch). An absent or unreadable identity file, or a sha256 that is not 64 lowercase hex
+// setup's apply writes from the sha256 of the binary it installed (gunbc.compute.restricted_compile_setup
+// rcs_serve_binary). An absent or unreadable identity file, or a sha256 that is not 64 lowercase hex
 // digits, leaves the environment unread. It is read before the build and again after; a change or a
 // failed read refuses the save. Package versions stand for the host tools' bytes:
 // the accepted risk gunbc.integration_concern.restricted_compile_key_names_package_versions_not_tool_bytes.
@@ -569,9 +569,8 @@ fn restricted_compile_serve_cli(host: String, leg_ceiling: String, accept_instan
 // THE REQUEST, CHECKED TWICE: the restricted shape on the raw words, then the full decode, and the two
 // must agree on the commit, the source and the entry.
 fn restricted_compile_work_admitted(work: RemoteBuildWork, entry: String) -> Bool {
-  work.delivery == DeliverSourceBundle
-    && isolation_material(profile: work.isolation) == isolation_material(profile: compute_shared_os_isolation)
-    && match work.operation { RemoteCompileEntry { entry: e } => (e as String) == entry  _ => false }
+  isolation_material(profile: work.isolation) == isolation_material(profile: compute_shared_os_isolation)
+    && match work.operation { RemoteCompileEntry { entry: e } => (e as String) == entry }
 }
 
 fn restricted_compile_serve_request(instance: HostDashboardInstance, wall: RemoteBuildWall, staged_payload: String?, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits) -> CliWireResponse {
@@ -584,26 +583,22 @@ fn restricted_compile_serve_request(instance: HostDashboardInstance, wall: Remot
           match remote_build_serving_envelope(command: text, staged_payload: staged_payload) {
             Absent => restricted_compile_refused(text: "invalid payload envelope or missing staging")
             Present { value: envelope } =>
-              match envelope.input {
-                RawRequestFile { path } =>
-                  match remote_build_decode_request(text: envelope.request) {
-                    RemoteBuildRequestRefused { cause } => restricted_compile_refused(text: remote_build_request_refusal_text(cause: cause))
-                    RemoteBuildWorkDecoded { work } =>
-                      if !restricted_compile_work_admitted(work: work, entry: entry) {
-                        restricted_compile_refused(text: "the decoded request is not one bundle, shared-OS compile of the checked entry")
-                      } else {
-                        match remote_build_launch_clock() {
-                          LaunchClockUnreadable { detail } => remote_build_clock_unreadable_refusal(detail: detail)
-                          LaunchClockAt { at: now } =>
-                            if !remote_build_start_admitted(wall: wall, launch_now: now) {
-                              remote_build_wait_bound_refusal(wall: wall)
-                            } else {
-                              restricted_compile_in_scratch(instance: instance, work: work, entry: entry as NonEmptyStr, bundle_path: path, bundle: bundle, limits: limits)
-                            }
+              match remote_build_decode_request(text: envelope.request) {
+                RemoteBuildRequestRefused { cause } => restricted_compile_refused(text: remote_build_request_refusal_text(cause: cause))
+                RemoteBuildWorkDecoded { work } =>
+                  if !restricted_compile_work_admitted(work: work, entry: entry) {
+                    restricted_compile_refused(text: "the decoded request is not one bundle, shared-OS compile of the checked entry")
+                  } else {
+                    match remote_build_launch_clock() {
+                      LaunchClockUnreadable { detail } => remote_build_clock_unreadable_refusal(detail: detail)
+                      LaunchClockAt { at: now } =>
+                        if !remote_build_start_admitted(wall: wall, launch_now: now) {
+                          remote_build_wait_bound_refusal(wall: wall)
+                        } else {
+                          restricted_compile_in_scratch(instance: instance, work: work, entry: entry as NonEmptyStr, bundle_path: envelope.payload_path, bundle: bundle, limits: limits)
                         }
-                      }
+                    }
                   }
-                _ => restricted_compile_refused(text: "only the raw byte envelope is accepted")
               }
           }
       }
@@ -894,7 +889,7 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
   match compute_store_read(store: store, req: request) {
     ComputeStoreRefused { detail } => restricted_compile_cannot_serve(text: concat("the private result store refused the lookup: ", detail))
     ComputeStoreServed { ending, identity: stored, document } =>
-      remote_build_serve_settled(instance: instance, result: ProvideAttached { identity: stored, ending: ending, document: document, host_record: HostRecordWritten }, join: remote_build_realization_join(work: work, dependency: none))
+      remote_build_serve_settled(instance: instance, result: ProvideAttached { identity: stored, ending: ending, document: document, host_record: HostRecordWritten }, join: remote_build_realization_join(work: work))
     ComputeStoreNotConsulted => restricted_compile_cannot_serve(text: "the private result store was not consulted")
     ComputeStoreAbsent => {
       let slots = restricted_compile_instance_slots(instance: instance)
@@ -1030,7 +1025,7 @@ fn restricted_compile_start_refusal_text(step: String, detail: String) -> String
 
 fn restricted_compile_build_answer(instance: HostDashboardInstance, work: RemoteBuildWork, ending: RestrictedCompileBuildEnding) -> CliWireResponse {
   match ending {
-    RestrictedCompileBuildSettled { result } => remote_build_serve_settled(instance: instance, result: result, join: remote_build_realization_join(work: work, dependency: none))
+    RestrictedCompileBuildSettled { result } => remote_build_serve_settled(instance: instance, result: result, join: remote_build_realization_join(work: work))
     RestrictedCompileBuildFailed { document, output } => remote_build_serve_answer(ending: ServeWorkEndedUnsuccessfully, text: restricted_compile_failed_answer_text(document: document, output: output))
     RestrictedCompileBuildRefusedAtStart { step, detail } => restricted_compile_cannot_serve(text: restricted_compile_start_refusal_text(step: step, detail: detail))
   }

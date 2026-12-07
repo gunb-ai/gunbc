@@ -73,6 +73,7 @@ type Quantity =
   | Velocity
   | Acceleration
   | ResistancePerLength
+  | ThermalResistance
 
   | Dimensionless
 
@@ -2268,6 +2269,14 @@ fn micrometre_per_second_squared_count(a: MicrometrePerSecondSquared) -> Nat { m
 type MicroohmPerMetre = Measure<ResistancePerLength, Micro, Nat>
 fn microohm_per_metre(count: Nat) -> MicroohmPerMetre { Measure { count: count } }
 fn microohm_per_metre_count(r: MicroohmPerMetre) -> Nat { measure_count(r) }
+
+// THERMAL RESISTANCE at millikelvin per watt: the temperature rise across a heat path per watt carried
+// through it. A cooler datasheet's 0.166 C/W is 166 mK/W (a rise in kelvin and in degrees Celsius is the same
+// number). The first consumer is product.cooler_heat_rejection, which needs a cooler's published curve as a
+// measure rather than a bare Int whose unit lives only in a field name.
+type MillikelvinPerWatt = Measure<ThermalResistance, Milli, Nat>
+fn millikelvin_per_watt(count: Nat) -> MillikelvinPerWatt { Measure { count: count } }
+fn millikelvin_per_watt_count(r: MillikelvinPerWatt) -> Nat { measure_count(r) }
 
 // KILOGRAM, now that a consumer stores whole-kilogram counts: the stack-mechanics mass roster
 // sums grams and reports kilograms at the floor.

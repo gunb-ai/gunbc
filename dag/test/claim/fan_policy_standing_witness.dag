@@ -1,9 +1,8 @@
 module test.claim.fan_policy_standing_witness
 
 import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.measure { RevolutionsPerMinute, celsius_count, fan_count, fan_count_value, percent, percent_count, published_level_count_value, rpm, rpm_count, second, second_count }
+import std.measure { RevolutionsPerMinute, celsius_count, percent, percent_count, rpm, rpm_count, second, second_count }
 import extdeps.units.iec_61672 { dba_difference_tenths, tenths_dba }
-import extdeps.fans.dynatron { dynatron_df126025bu_pwmh_catalog }
 import extdeps.bmc.endpoint { AmiMegaRac, Ipmi, OpenBmc }
 import extdeps.bmc.phosphor_fan_control {
   ZoneSensorNonFunctional,
@@ -50,16 +49,11 @@ import product.acoustic_ceiling {
   AcousticOverCeiling,
   AcousticPositionsIncomparable,
   AcousticWithinCeiling,
-  DutyCeilingMultipleFansUnpriced,
-  DutyCeilingNoPublishedPointWithin,
-  DutyCeilingPositionIncomparable,
-  DutyCeilingPublished,
   FanDatasheetPosition,
   MeasuredAtPosition,
   OperatorStatedTolerance,
   SiteListeningPosition,
   acoustic_level_against_ceiling,
-  duty_ceiling_for_fan,
 }
 import product.fan_policy_standing {
   FailsafeBeforeHostTelemetry,
@@ -92,7 +86,9 @@ import product.fan_policy_standing {
   FanPolicyFailsafeWindowOverCeiling,
   FanPolicySteadyCurveOverCeiling,
   FanPolicyWithinSiteCeiling,
+  FanDutyCeilingVerdict,
   fan_drive_against_duty_ceiling,
+  fan_policy_against_duty_ceiling,
   fan_policy_against_ceiling,
   fan_policy_standing_label,
   fan_policy_standing_of_sample,
@@ -121,10 +117,6 @@ import gunbc.machine_intake.bmc_fan_observation {
   first_posted_round_index,
   samples_of_round,
   render_series,
-}
-import gunbc.fleet.fleet_acoustic_intent {
-  operator_residence_duty_ceiling,
-  residence_duty_verdict,
 }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import gunbc.fleet.fleet_fan_converge_routes { fan_converge_route_for_family }
@@ -667,81 +659,35 @@ test fn witness_cross_position_comparison_refuses() -> Bool {
   }
 }
 
-// THE DUTY CEILING IS THE HIGHEST PUBLISHED POINT WITHIN THE BUDGET, DERIVED FROM A REAL CATALOGUED
-// FAN AND NEVER INTERPOLATED. The Dynatron publishes 20%/25.8, 50%/44.4 and 100%/59.8 dBA; under a
-// 45.0 budget the answer is 50% - the highest point that fits, because the ceiling is a bound and
-// not a target.
-test fn witness_duty_ceiling_selects_the_highest_published_point_within() -> Bool {
-  match duty_ceiling_for_fan(row: dynatron_df126025bu_pwmh_catalog, ceiling: witness_datasheet_ceiling, fan_count: fan_count(count: 1)) {
-    DutyCeilingPublished { duty: d, level: _ } => percent_count(p: d) == 50
-    _ => false
-  }
-}
+// ── a supplied duty ceiling, which the tier policy's per-group ceilings are fed through ───────
 
-// THE THREE REFUSALS, EACH REACHABLE: a budget below every published point, a listening-position
-// ceiling, and more than one fan. The last is the one that would otherwise be quietly wrong - six
-// fans are louder than one and combining levels needs a logarithm this substrate does not have.
-test fn witness_duty_ceiling_refusals_are_each_reachable() -> Bool {
-  match duty_ceiling_for_fan(row: dynatron_df126025bu_pwmh_catalog, ceiling: witness_datasheet_ceiling, fan_count: fan_count(count: 6)) {
-    DutyCeilingMultipleFansUnpriced { fan_count: n } => fan_count_value(c: n) == 6
-    _ => false
-  } && match duty_ceiling_for_fan(row: dynatron_df126025bu_pwmh_catalog, ceiling: witness_listening_ceiling, fan_count: fan_count(count: 1)) {
-    DutyCeilingPositionIncomparable => true
-    _ => false
-  } && match duty_ceiling_for_fan(
-    row: dynatron_df126025bu_pwmh_catalog,
-    ceiling: AcousticCeiling {
-      site: "witness-site" as SiteIdentity,
-      level: tenths_dba(100),
-      position: FanDatasheetPosition,
-      basis: MeasuredAtPosition { instrument: "witness fixture" },
-    },
-    fan_count: fan_count(count: 1),
-  ) {
-    DutyCeilingNoPublishedPointWithin { published_level_count: n } => published_level_count_value(c: n) == 3
-    _ => false
-  }
-}
-
-// ── the residence intent, which is the enforceable bound today ─────────────────────────────────
-
-// THE SITE'S CEILING IS OPERATOR POLICY AND THE MODEL SAYS SO. The claim reads the BASIS COPRODUCT
-// directly rather than a Bool predicate over it: an earlier revision flattened these two arms to
-// true/false in product.acoustic_ceiling, which is a predicate that exists only to be asserted about
-// and whose sole caller chain ended at this witness. If this ever greens against a measured basis,
-// somebody has replaced a stated tolerance with a reading and not said so.
-test fn witness_residence_ceiling_is_policy_not_measurement() -> Bool {
-  match operator_residence_duty_ceiling.basis {
-    OperatorStatedTolerance { statement: st } => (st as String) != ""
-    MeasuredAtPosition { instrument: _ } => false
-  } && percent_count(p: operator_residence_duty_ceiling.duty) == 60
-}
-
-// THE ARMS REACHABLE THROUGH THE SITE'S OWN CEILING, INCLUDING THE TACH REFUSAL -- which is not
+// THE ARMS REACHABLE THROUGH A SUPPLIED DUTY CEILING, INCLUDING THE TACH REFUSAL -- which is not
 // decoration: it is the arm Mt. Collins actually landed on, 108 samples out of 108, on
-// fleet-converge run 35402673990.
+// fleet-converge run 35402673990. The ceiling is a fixture (sixty), supplied at this one interface;
+// gunbc.fleet.fleet_fan_tier_policy residence_duty_verdict feeds each fan group's derived ceiling
+// through the same fold, and test.claim.fleet_fan_tier_policy_witness runs that route for real.
 //
 // EIGHTY AND NOT ONE HUNDRED FOR THE CURVE ARM. At the supplied failsafe duty of 100, a reading of
 // 100 is AT the fixed output and is an excursion, never a curve; this claim asserted 100 into the
 // curve arm until the curve/excursion split made the two distinguishable and red it.
-test fn witness_residence_duty_verdict_arms_are_reachable() -> Bool {
-  match residence_duty_verdict(standing: fan_policy_standing_of_sample(
+test fn witness_supplied_duty_ceiling_verdict_arms_are_reachable() -> Bool {
+  match fan_policy_against_duty_ceiling(standing: fan_policy_standing_of_sample(
     host: witness_host, authority: witness_authority,
     sample: witness_sample(duty_count: 40, post: HostPosted),
     failsafe_duty: percent(100), catalog_maximum: Absent, at_maximum_tolerance: percent(95),
     elapsed_since_post: Present { value: second(count: 90) }, transition_window: second(count: 60),
-  )) {
+  ), ceiling: percent(60)) {
     FanDutyWithinCeiling { duty: d, ceiling: c } => percent_count(p: d) == 40 && percent_count(p: c) == 60
     _ => false
-  } && match residence_duty_verdict(standing: fan_policy_standing_of_sample(
+  } && match fan_policy_against_duty_ceiling(standing: fan_policy_standing_of_sample(
     host: witness_host, authority: witness_authority,
     sample: witness_sample(duty_count: 80, post: HostPosted),
     failsafe_duty: percent(100), catalog_maximum: Absent, at_maximum_tolerance: percent(95),
     elapsed_since_post: Present { value: second(count: 90) }, transition_window: second(count: 60),
-  )) {
+  ), ceiling: percent(60)) {
     FanDutySteadyCurveOverCeiling { duty: d, ceiling: _ } => percent_count(p: d) == 80
     _ => false
-  } && match fan_drive_against_duty_ceiling(drive: FanDriveTachOnly { speed: rpm(8600) }, ceiling: operator_residence_duty_ceiling.duty) {
+  } && match fan_drive_against_duty_ceiling(drive: FanDriveTachOnly { speed: rpm(8600) }, ceiling: percent(60)) {
     FanDutyNotReported { cause: _ } => true
     _ => false
   }
@@ -870,18 +816,8 @@ test fn witness_ceiling_within_and_its_two_refusals() -> Bool {
   }
 }
 
-// THE SITE'S OWN DATASHEET-ROUTE WRAPPER IS EXECUTED TOO, so the declared frontier's other half is
-// evidence rather than a promise: it answers exactly what the ceiling module answers, and the
-// wrapper exists only to be the named production consumer when a dB(A) ceiling lands.
-test fn witness_residence_datasheet_route_is_executed() -> Bool {
-  match duty_ceiling_for_fan(
-    row: dynatron_df126025bu_pwmh_catalog,
-    ceiling: witness_datasheet_ceiling,
-    fan_count: fan_count(count: 1),
-  ) {
-    DutyCeilingPublished { duty: d, level: _ } => percent_count(p: d) == 50
-    _ => false
-  }
+fn witness_duty_verdict(standing: FanPolicyStanding) -> FanDutyCeilingVerdict {
+  fan_policy_against_duty_ceiling(standing: standing, ceiling: percent(60))
 }
 
 // EIGHTY PERCENT POSTED IS THE CURVE CASE AND ONE HUNDRED IS NOT, which is worth stating because
@@ -900,8 +836,8 @@ test fn witness_residence_datasheet_route_is_executed() -> Bool {
 // carried duty_verdict_is_over_ceiling for that question and nothing in production ever asked it,
 // which made it a gunbc.design_argument::consumption dangling declaration whose only callers were these assertions.
 test fn witness_duty_ceiling_separates_curve_from_excursion() -> Bool {
-  let curve = residence_duty_verdict(standing: witness_standing(duty_count: 80, post: HostPosted, elapsed: 90))
-  let prepost = residence_duty_verdict(standing: witness_standing(duty_count: 100, post: HostPoweredOnPrePost, elapsed: 0))
+  let curve = witness_duty_verdict(standing: witness_standing(duty_count: 80, post: HostPosted, elapsed: 90))
+  let prepost = witness_duty_verdict(standing: witness_standing(duty_count: 100, post: HostPoweredOnPrePost, elapsed: 0))
   match curve {
     FanDutySteadyCurveOverCeiling { duty: d, ceiling: c } => percent_count(p: d) == 80 && percent_count(p: c) == 60
     _ => false
@@ -911,21 +847,21 @@ test fn witness_duty_ceiling_separates_curve_from_excursion() -> Bool {
       _ => false
     }
     _ => false
-  } && match residence_duty_verdict(standing: witness_standing(duty_count: 100, post: HostPosted, elapsed: 90)) {
+  } && match witness_duty_verdict(standing: witness_standing(duty_count: 100, post: HostPosted, elapsed: 90)) {
       FanDutyExcursionOverCeiling { duty: _, ceiling: _, bound: b } => match b {
         OutlivedPostTransitionWindow { elapsed: e, window: w } => second_count(s: e) == 90 && second_count(s: w) == 60
         _ => false
       }
       _ => false
     }
-    && match residence_duty_verdict(standing: witness_standing(duty_count: 100, post: HostPosted, elapsed: 30)) {
+    && match witness_duty_verdict(standing: witness_standing(duty_count: 100, post: HostPosted, elapsed: 30)) {
       FanDutyExcursionOverCeiling { duty: _, ceiling: _, bound: b } => match b {
         WithinPostTransitionWindow { elapsed: e, window: w } => second_count(s: e) == 30 && second_count(s: w) == 60
         _ => false
       }
       _ => false
     }
-    && match residence_duty_verdict(standing: witness_standing(duty_count: 40, post: HostPosted, elapsed: 90)) {
+    && match witness_duty_verdict(standing: witness_standing(duty_count: 40, post: HostPosted, elapsed: 90)) {
       FanDutyWithinCeiling { duty: _, ceiling: _ } => true
       _ => false
     }

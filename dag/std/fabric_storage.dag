@@ -201,8 +201,11 @@ type FabricHeadRead
   = FabricHeadObserved { reading: FabricHeadReading }
   | FabricHeadReadRefused { fault: FabricStorageFault }
 
-// ADVANCING A HEAD. The store refuses to point a head at an object it does not hold
-// (FabricObjectMissing), so a head is never published over a hole.
+// APPENDING TO A HEAD. The writer hands the store the OBJECT the head is to move to together with its
+// expectation, and the store reads the head before it writes: an expectation the head no longer
+// admits is FabricHeadMoved with nothing stored, so a writer that has already lost leaves nothing
+// behind. The object the commit names is the one the operation stored, so a head is never published
+// over a hole and no caller can name a ref the store does not hold.
 type FabricHeadAdvance
   = FabricHeadAdvanced { object: FabricObjectRef, generation: CasGeneration }
   | FabricHeadMoved { expected: FabricHeadExpectation, observed: FabricHeadReading }
