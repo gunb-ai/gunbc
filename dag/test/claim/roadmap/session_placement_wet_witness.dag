@@ -48,7 +48,7 @@ import gunbc.compute.host_capacity { TermSeconds,
   compute_seat_acquisition_at, SeatAcquisitionRead, SeatAcquisitionNotHeld, SeatAcquisitionRefused,
   compute_seat_charge_returned, ComputeSeatCharge, SeatChargeReturned, SeatChargeStillHeld, SeatChargeNeverAcquired, SeatChargeUnproven, ReturnedByRelease,
   ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused,
-  ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseRefused,
+  ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseContended, ComputeReleaseRefused,
 }
 import gunbc.compute.work_class_grant { WorkClassAgentSession, GrantAtCeiling, ClassUnmeasured }
 import gunbc.compute.work_provider_local { compute_layout, compute_unit_properties }
@@ -60,12 +60,12 @@ import gunbc.compute.attempt_lifecycle {
   UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedCauseUnknown, UnitStillRunning, UnitLifecycleUnknown,
 }
 import gunbc.roadmap.roadmap_dashboard_instance { srv2_deploy_dashboard_instance }
-import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_worker_unit_properties, AttemptUnitAbsent }
+import gunbc.roadmap.roadmap_dispatch_actuator { dispatch_worker_unit_properties, AttemptUnitAbsent, AttemptUnitStartStanding, AttemptUnitStartRecorded, AttemptUnitNeverStarted, AttemptUnitStartUnread }
 import gunbc.owned_directory { owned_directory_path }
 import gunbc.roadmap.operator_session_lease_release { operator_release_succeeded }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitRunOnSystemManager }
 import gunbc.roadmap.roadmap_session_placement {
-  SessionPlacementGrant, SessionPlacementStores, session_unit_wire, session_attempt_record, session_placement_record_of, session_placement_record_json, session_placement_record_write, session_placement_record_basename, session_placement_release_basename, session_attempt_identity, session_placement_note_basename, SessionPlacementObservation, SessionPlacementObserved, SessionPlacementAbsent, SessionPlacementUnreadable, SessionPlacementForeign, SessionPlacementUnnameable, SessionGrantReading, SessionGrantRecorded, SessionGrantNotRecorded, SessionGrantUnreadable, SessionGrantForeign, SessionReleaseObservation, SessionReleaseNotRecorded, SessionReleased, SessionReleaseNothingHeld, SessionReleaseRefused, SessionReleaseUnreadable, session_placement_observation_of, session_placement_observe_at, SessionAbandonment, session_placement_abandon_at, SessionSettleDecision, SettleTerminateAndRelease, SettleReleaseOnly, SettleKeep, SettleDone, session_settle_decide, SessionSettlePass, SessionSettlePassRan, SessionSettlePassRefused, session_placement_settle_pass_at, session_placement_settle_pass, session_worker_unit_lifecycle_with_standing, session_operator_settle_one, session_operator_settle_decide, session_settle_execute, SessionHolderEvidence, SessionHolderEvidenceReading, SessionHolderEvidenceRead, SessionHolderEvidenceRefused, SessionSettlement, SessionSettlementReleaseAttempted, SessionSettlementKept, SessionSettlementDone, SessionSettlementRefused, SettleRetireUncharged, SessionSettlementRetiredUncharged, session_settle_release, session_worker_ordinals_in_store, SessionWorkerOrdinalReading, SessionWorkerOrdinals, SessionWorkerOrdinalsUnobservable }
+  SessionPlacementGrant, SessionPlacementStores, session_unit_wire, session_attempt_record, session_placement_record_of, session_placement_record_json, session_placement_record_write, session_placement_record_basename, session_placement_release_basename, session_attempt_identity, session_placement_note_basename, SessionPlacementObservation, SessionPlacementObserved, SessionPlacementAbsent, SessionPlacementUnreadable, SessionPlacementForeign, SessionPlacementUnnameable, SessionGrantReading, SessionGrantRecorded, SessionGrantNotRecorded, SessionGrantUnreadable, SessionGrantForeign, SessionReleaseObservation, SessionReleaseNotRecorded, SessionReleased, SessionReleaseNothingHeld, SessionReleaseRefused, SessionReleaseUnreadable, session_placement_observation_of, session_placement_observe_at, SessionAbandonment, session_placement_abandon_at, SessionSettleDecision, SettleTerminateAndRelease, SettleReleaseOnly, SettleKeep, SettleDone, session_settle_decide, SessionSettlePass, SessionSettlePassRan, SessionSettlePassRefused, session_placement_settle_pass_at, session_placement_settle_pass, session_worker_unit_lifecycle_with_standing, session_operator_settle_one, session_operator_settle_decide, session_settle_execute, SessionHolderEvidence, SessionHolderEvidenceReading, SessionHolderEvidenceRead, SessionHolderEvidenceRefused, SessionSettlement, SessionSettlementReleaseAttempted, SessionSettlementKept, SessionSettlementDone, SessionSettlementRefused, SettleRetireUncharged, SessionSettlementRetiredUncharged, session_settle_release, session_worker_ordinals_in_store, SessionWorkerOrdinalReading, SessionWorkerOrdinals, SessionWorkerOrdinalsUnobservable, session_worker_start_standing, SessionPlacementWrite, SessionPlacementWritten, SessionPlacementWriteFailed }
 import extdeps.filesystem.filesystem_io {
   Filesystem, FilesystemFileObservation, filesystem_listing_observation, filesystem_read_outcome, filesystem_file_observation,
 }
@@ -182,6 +182,7 @@ fn stores_at(dir: String) -> SessionPlacementStores? {
         records_dir: dir,
         store: ledger,
         partition: subject_at(dir: dir).partition,
+        writers: subject_at(dir: dir).writers,
       } }
     }
   }
@@ -213,7 +214,7 @@ fn launched_without_a_ledger_seat(dir: String) -> Bool {
 fn reserve_real(dir: String) -> LeaseGrant? {
   if !capacity_provisioned(dir: dir) { none } else {
   match compute_reserve_against(subject: subject_at(dir: dir), appropriation: fixture_appropriation, request: kibibyte(count: 1024), reference: unit_a() as NonEmptyStr, term: TermSeconds { seconds: 14400 }, total: kibibyte(count: 1073741824), available: kibibyte(count: 1073741824)) {
-    ComputeReserved { grant, partition: _, amount: _, store: _ } => Present { value: grant }
+    ComputeReserved { grant, partition: _, amount: _, store: _, writers: _ } => Present { value: grant }
     ComputeCapacityFull { wire: _ } => none
     ComputeHostBelowFloor { requested: _, available: _ } => none
     ComputeReservationRefused { detail: _ } => none
@@ -226,9 +227,10 @@ fn reserve_real(dir: String) -> LeaseGrant? {
 fn ledger_still_holds(dir: String) -> Bool {
   match compute_capacity_store(subject: subject_at(dir: dir)) {
     ComputeCapacityStoreUnready { area: _, detail: _ } => false
-    ComputeCapacityStoreReady { store: ledger } => match compute_release_on(store: ledger, partition: subject_at(dir: dir).partition, appropriation: kibibyte(count: 0), release_law: agent_session_release_law, reference: unit_a() as NonEmptyStr, reason: "witness probe") {
+    ComputeCapacityStoreReady { store: ledger } => match compute_release_on(store: ledger, partition: subject_at(dir: dir).partition, appropriation: kibibyte(count: 0), release_law: agent_session_release_law, writers: subject_at(dir: dir).writers, reference: unit_a() as NonEmptyStr, reason: "witness probe") {
       ComputeReleased { partition: _, reference: _, reason: _ } => true
       ComputeNothingToRelease { detail: _ } => false
+      ComputeReleaseContended { attempts: _, detail: _ } => false
       ComputeReleaseRefused { detail: _ } => false
     }
   }
@@ -238,6 +240,7 @@ fn ledger_returned(r: ComputeRelease?) -> Bool {
   match r {
     Present { value: ComputeReleased { partition: _, reference: _, reason: _ } } => true
     Present { value: ComputeNothingToRelease { detail: _ } } => false
+    Present { value: ComputeReleaseContended { attempts: _, detail: _ } } => false
     Present { value: ComputeReleaseRefused { detail: _ } } => false
     Absent => false
   }
@@ -347,6 +350,7 @@ fn released_unit(s: SessionSettlement) -> String {
     SessionSettlementReleaseAttempted { unit, freed, detail: _ } => match freed {
       ComputeReleased { partition: _, reference: _, reason: _ } => unit
       ComputeNothingToRelease { detail: _ } => ""
+      ComputeReleaseContended { attempts: _, detail: _ } => ""
       ComputeReleaseRefused { detail: _ } => ""
     }
     SessionSettlementKept { unit: _, why: _ } => ""
@@ -1670,7 +1674,7 @@ test fn a_charge_returned_before_any_pass_reached_the_slot_is_read_from_the_part
       // ledger state through session_settle_release would ALSO write a settled-release placement record,
       // which is a different state and would send the next pass down the "closed and released" arm instead
       // of the one under test. So the release goes straight to gunbc.compute.host_capacity.compute_release_on.
-      ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, release_law: agent_session_release_law, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
+      ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, release_law: agent_session_release_law, writers: s.writers, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
   }
   let charge = match stores {
     Absent => SeatChargeUnproven { detail: "no fixture stores" }
@@ -1704,7 +1708,7 @@ test fn an_orphan_whose_charge_the_ledger_already_returned_is_retired_as_bookkee
       // ledger state through session_settle_release would ALSO write a settled-release placement record,
       // which is a different state and would send the next pass down the "closed and released" arm instead
       // of the one under test. So the release goes straight to gunbc.compute.host_capacity.compute_release_on.
-      ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, release_law: agent_session_release_law, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
+      ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, release_law: agent_session_release_law, writers: s.writers, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
   }
   let before = match stores {
     Absent => 0
@@ -1755,7 +1759,7 @@ test fn a_slot_already_retired_as_bookkeeping_reports_done_and_owes_no_second_re
       // ledger state through session_settle_release would ALSO write a settled-release placement record,
       // which is a different state and would send the next pass down the "closed and released" arm instead
       // of the one under test. So the release goes straight to gunbc.compute.host_capacity.compute_release_on.
-      ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, release_law: agent_session_release_law, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
+      ledger_returned(Present { value: compute_release_on(store: s.store, partition: s.partition, appropriation: fixture_appropriation, release_law: agent_session_release_law, writers: s.writers, reference: unit_a() as NonEmptyStr, reason: "witness: the ledger release that ran while the slot was unreachable" as NonEmptyStr) })
   }
   let first = match stores {
     Absent => SessionSettlementRefused { unit: unit_a(), detail: "no fixture stores" }
@@ -1829,6 +1833,7 @@ test fn a_launching_slot_whose_holder_is_observed_alive_is_kept_even_though_the_
       partition: v.partition,
       appropriation: fixture_appropriation,
       release_law: agent_session_release_law,
+      writers: v.writers,
       reference: unit_a() as NonEmptyStr,
       reason: "returned by hand while the holder was still up",
     ))
@@ -2196,6 +2201,88 @@ test fn the_census_enumerates_the_base_and_the_resumed_ordinal_of_one_attempt() 
             _ => false
           }
         _ => false
+      }
+  }
+}
+
+// ── THE REAL WRITER AND THE REAL READER OF THE START RECEIPT ─────────────────────────────────────────────
+//
+// The spawn's own abandonment (session_placement_abandon_at, reason "spawn did not complete" -- the call
+// gunbc.roadmap.roadmap_belt_actuate belt_spawn_release_unless_spawned makes) over a real slot store and a real
+// ledger seat, then the production reader (session_placement_observe_at) and start-standing read. A spawn that
+// failed before its placement record was written reads back never-started (srv1 lab 2026-12-04, attempt
+// a3b722c0019fd9e1: slot reserved -> terminal, release present, no record); the same abandonment after the record
+// was written reads back started, because the record precedes the launch gate and the start request.
+fn wet_start_never_started(s: AttemptUnitStartStanding) -> Bool {
+  match s {
+    AttemptUnitNeverStarted => true
+    AttemptUnitStartRecorded => false
+    AttemptUnitStartUnread { reason: _ } => false
+  }
+}
+
+fn wet_start_recorded(s: AttemptUnitStartStanding) -> Bool {
+  match s {
+    AttemptUnitStartRecorded => true
+    AttemptUnitNeverStarted => false
+    AttemptUnitStartUnread { reason: _ } => false
+  }
+}
+
+fn reserved_with_real_seat(dir: String) -> SessionPlacementGrant? {
+  match reserve_real(dir: dir) {
+    Absent => none
+    Present { value: lease } => {
+      let rec = slot_a(opened: 1000)
+      match slot_store_at(dir: dir) {
+        Absent => none
+        Present { value: slots } =>
+          match attempt_open(store: slots, record: rec) {
+            AttemptAdvanced { state: _, generation: g1 } => Present { value: real_grant(dir: dir, lease: lease, slot: rec, generation: g1) }
+            AttemptLostRace { expected: _, observed: _ } => none
+            AttemptTransitionRefused { detail: _ } => none
+          }
+      }
+    }
+  }
+}
+
+test fn a_spawn_abandoned_before_its_placement_record_reads_back_never_started() -> Bool {
+  let dir = fresh_dir(tag: "ns")
+  match stores_at(dir: dir) {
+    Absent => false
+    Present { value: stores } =>
+      match reserved_with_real_seat(dir: dir) {
+        Absent => false
+        Present { value: grant } => {
+          let a = session_placement_abandon_at(stores: stores, grant: grant, reason: "spawn did not complete", lifecycle_of: lifecycle_absent)
+          let standing = session_worker_start_standing(observation: session_placement_observe_at(stores: stores, host: host, node_id: node_a, attempt_key: key_a, ordinal: 0))
+          ledger_returned(r: a.freed) && slot_is_terminal(dir: dir)
+            && string_contains(s: release_text(dir: dir), pattern: "spawn did not complete")
+            && wet_start_never_started(s: standing)
+        }
+      }
+  }
+}
+
+test fn a_spawn_abandoned_after_its_placement_record_reads_back_started() -> Bool {
+  let dir = fresh_dir(tag: "nr")
+  match stores_at(dir: dir) {
+    Absent => false
+    Present { value: stores } =>
+      match launched_with_real_seat(dir: dir) {
+        Absent => false
+        Present { value: stale } => {
+          let wrote = match session_placement_record_write(stores: stores, host: host, grant: stale, launch_manager: UnitRunOnSystemManager, unit_properties: ["MemoryMax=1048576"]) {
+            SessionPlacementWritten { path: _ } => true
+            SessionPlacementWriteFailed { path: _, error: _ } => false
+          }
+          let a = session_placement_abandon_at(stores: stores, grant: stale, reason: "spawn did not complete", lifecycle_of: lifecycle_absent)
+          let standing = session_worker_start_standing(observation: session_placement_observe_at(stores: stores, host: host, node_id: node_a, attempt_key: key_a, ordinal: 0))
+          wrote && ledger_returned(r: a.freed) && slot_is_terminal(dir: dir)
+            && string_contains(s: release_text(dir: dir), pattern: "spawn did not complete")
+            && wet_start_recorded(s: standing)
+        }
       }
   }
 }

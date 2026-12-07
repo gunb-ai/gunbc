@@ -11,7 +11,19 @@ import test.claim.fabric.fabric_storage_fixture { fabric_wet_run, fabric_fixture
 import gunbc.fabric.fabric_event_log {
   event_log_append, EventAppended, EventAppendStale, EventAppendRefused,
   event_log_read_partition, PartitionReadOk, PartitionReadRefused,
+  HeadLoss, HeadLostToWriter, HeadMovedByNoWriter, head_loss_of,
+  SeatAcquisition, SeatGranted, SeatFull, SeatContended, SeatAcquireRefused, SeatStoreRefused,
+  SeatAttemptState, seat_attempt_start, seat_attempt_next, seat_attempt_end, seat_attempt_on, fabric_seat_acquire,
+  SeatRelease, SeatReleased, SeatNotHeld, SeatReleaseContended, SeatReleaseRefused,
+  SeatReleaseState, seat_release_start, seat_release_next, seat_release_end, seat_release_attempt_on,
 }
+import std.nat { Nat, nat_range_inclusive }
+import std.measure { Measure, Count, One }
+import product.capacity.pool { Pool, NoReplenishment, pool_of }
+import product.capacity.pool_events { SeatRequest }
+import product.capacity.lease { LeasePolicy }
+import std.resource_release_law { QuiescenceRequired }
+import gunbc.compute.host_capacity { host_capacity_seat_writers }
 
 // THE EVENT LOG OVER THE FABRIC DB, by real execution against a store in a temporary directory: the
 // production append and read, through the file binding the placed host uses. This is the route the
@@ -113,3 +125,201 @@ test fn an_admitted_event_is_stored_as_exactly_its_wire_text_by_real_execution()
   })
 }
 
+
+// ── CONTENDED SEATS: THE LOCKSTEP SCHEDULE, OVER THE PRODUCTION LOOP AND A REAL STORE ───────────────
+//
+// THE SUBJECT IS THE RETRY BOUND OF THE SEAT TRANSACTION, at the interface where it acts: whether N writers
+// racing for N free seats all get one. 8 builds sent to butch at once refused 3 of themselves under a bound
+// of 3 attempts, so the claim is about the schedule that bound could not survive.
+//
+// THE SCHEDULE IS THE WORST ONE, CONSTRUCTED. In lockstep, every writer still in its transaction reads the
+// partition before any of them appends, then each appends against what it read: the first takes the head
+// and every later one loses it to the first, so writer k wins in round k and needs k attempts. Any real
+// interleaving charges a writer at most as many losses (gunbc.fabric.fabric_event_log HeadLoss). The
+// schedule is the witness's; everything a round does is production's -- the read
+// (event_log_read_partition), the attempt from that read (seat_attempt_on), the loop's own state step and
+// conclusion (seat_attempt_next, seat_attempt_end), the bound (gunbc.compute.host_capacity
+// host_capacity_seat_writers) -- against a real file store, whose compare-and-set decides every race. One
+// read per round stands for every writer's read in it: they read the same head, which is what lockstep is.
+//
+// THE CLAIMS ASSERT THE ROUTE, NOT ONLY THE COUNT: under the derived bound, writer k is granted on exactly
+// attempt k, so the eighth really lost seven times and won anyway; under the old bound of 3, writers 4 to 8
+// are contended, and each names as its last loss the event writer 3 committed. Deleting the derivation (a
+// bound back to 3) turns the first claim red with the second's outcome.
+
+data lockstep_seats: Nat = 8
+
+fn lockstep_pool() -> Pool<Count, One> {
+  pool_of(identity: "witness-seats" as NonEmptyStr, ceiling: Measure { count: lockstep_seats }, replenishment: NoReplenishment, release_law: QuiescenceRequired)
+}
+
+fn lockstep_policy() -> LeasePolicy {
+  LeasePolicy { maximum_duration_seconds: 600, release_law: QuiescenceRequired }
+}
+
+fn lockstep_reference(k: Nat) -> NonEmptyStr {
+  join(["writer-", to_string(value: k)], "") as NonEmptyStr
+}
+
+fn lockstep_request(k: Nat) -> SeatRequest<Count, One> {
+  SeatRequest { reference: lockstep_reference(k: k), amount: Measure { count: 1 }, at: 1000, term_seconds: 600 }
+}
+
+type LockstepAcquirer {
+  k: Nat
+  state: SeatAttemptState
+}
+
+fn acquirer_pending(w: LockstepAcquirer) -> Bool {
+  match w.state.done { Present { value: _ } => false  Absent => true }
+}
+
+fn lockstep_acquire_round(store: FabricStorageBinding, writers: List<LockstepAcquirer>, round: Nat) -> List<LockstepAcquirer> {
+  if all(writers, w => !acquirer_pending(w: w)) { writers } else {
+    let read = event_log_read_partition(store: store, partition: witness_partition(), budget: 64)
+    map(writers, w =>
+      if !acquirer_pending(w: w) { w } else {
+        LockstepAcquirer {
+          k: w.k,
+          state: seat_attempt_next(
+            state: w.state,
+            step: seat_attempt_on(read: read, store: store, partition: witness_partition(), root: lockstep_pool(), actor: lockstep_reference(k: w.k), request: lockstep_request(k: w.k), policy: lockstep_policy(), attempt: round),
+            attempt: round,
+          ),
+        }
+      })
+  }
+}
+
+fn lockstep_acquire(store: FabricStorageBinding, bound: Nat) -> List<SeatAcquisition> {
+  let start = map(nat_range_inclusive(lo: 1, hi: lockstep_seats), k => LockstepAcquirer { k: k, state: seat_attempt_start() })
+  let finished = fold(nat_range_inclusive(lo: 1, hi: bound), init: start, f: (ws, r) => lockstep_acquire_round(store: store, writers: ws, round: r))
+  map(finished, w => seat_attempt_end(state: w.state))
+}
+
+// "granted@k", "contended@n:<won>", or the arm's name: one word per outcome, so a whole schedule compares at once.
+fn acquisition_word(a: SeatAcquisition) -> String {
+  match a {
+    SeatGranted { grant: _, generation: _, attempts_used: n } => join(["granted@", to_string(value: n)], "")
+    SeatContended { attempts: n, lost: l } => join(["contended@", to_string(value: n), ":", l.won as String], "")
+    SeatFull { wire: _, attempts_used: _ } => "full"
+    SeatAcquireRefused { step: s, reason: _, attempts_used: _ } => join(["refused:", s], "")
+    SeatStoreRefused { cause: _, attempts_used: _ } => "store-refused"
+  }
+}
+
+fn granted_fence(a: SeatAcquisition) -> String {
+  match a {
+    SeatGranted { grant: g, generation: _, attempts_used: _ } => g.fence.grant as String
+    SeatContended { attempts: _, lost: _ } => ""
+    SeatFull { wire: _, attempts_used: _ } => ""
+    SeatAcquireRefused { step: _, reason: _, attempts_used: _ } => ""
+    SeatStoreRefused { cause: _, attempts_used: _ } => ""
+  }
+}
+
+test fn eight_lockstep_writers_on_eight_free_seats_are_all_granted_within_the_derived_bound_by_real_execution() -> Bool {
+  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    let outcomes = lockstep_acquire(store: FabricStorageLocalFiles { operations: ops }, bound: host_capacity_seat_writers(seats: lockstep_seats))
+    map(outcomes, o => acquisition_word(a: o))
+      == ["granted@1", "granted@2", "granted@3", "granted@4", "granted@5", "granted@6", "granted@7", "granted@8"]
+  })
+}
+
+type FenceScan {
+  seen: Int
+  fence: String
+}
+
+test fn the_old_bound_of_three_leaves_five_of_the_same_eight_contended_on_writer_three_by_real_execution() -> Bool {
+  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    let outcomes = lockstep_acquire(store: FabricStorageLocalFiles { operations: ops }, bound: 3)
+    let third = fold(outcomes, init: FenceScan { seen: 0, fence: "" }, f: (acc, o) => FenceScan { seen: acc.seen + 1, fence: if acc.seen == 2 { granted_fence(a: o) } else { acc.fence } }).fence
+    let lost = join(["contended@3:", third], "")
+    third != "" && map(outcomes, o => acquisition_word(a: o))
+      == ["granted@1", "granted@2", "granted@3", lost, lost, lost, lost, lost]
+  })
+}
+
+// THE RELEASE IS THE SAME LOOP UNDER THE SAME BOUND, and its schedule is the same: eight holders, each
+// returning its seat at once. The seats are taken first one writer at a time (no race, so one attempt
+// each), then released in lockstep.
+type LockstepReleaser {
+  k: Nat
+  state: SeatReleaseState
+}
+
+fn releaser_pending(w: LockstepReleaser) -> Bool {
+  match w.state.done { Present { value: _ } => false  Absent => true }
+}
+
+fn lockstep_release_round(store: FabricStorageBinding, writers: List<LockstepReleaser>, round: Nat) -> List<LockstepReleaser> {
+  if all(writers, w => !releaser_pending(w: w)) { writers } else {
+    let read = event_log_read_partition(store: store, partition: witness_partition(), budget: 64)
+    map(writers, w =>
+      if !releaser_pending(w: w) { w } else {
+        LockstepReleaser {
+          k: w.k,
+          state: seat_release_next(
+            state: w.state,
+            step: seat_release_attempt_on(read: read, store: store, partition: witness_partition(), root: lockstep_pool(), reference: lockstep_reference(k: w.k), reason: "done" as NonEmptyStr, at: 1001),
+            attempt: round,
+          ),
+        }
+      })
+  }
+}
+
+fn lockstep_release(store: FabricStorageBinding, bound: Nat) -> List<String> {
+  let held = map(nat_range_inclusive(lo: 1, hi: lockstep_seats), k =>
+    acquisition_word(a: fabric_seat_acquire(store: store, partition: witness_partition(), root: lockstep_pool(), actor: lockstep_reference(k: k), request: lockstep_request(k: k), policy: lockstep_policy(), attempts: 1, budget: 64)))
+  if held != ["granted@1", "granted@1", "granted@1", "granted@1", "granted@1", "granted@1", "granted@1", "granted@1"] {
+    map(held, h => join(["setup:", h], ""))
+  } else {
+    let start = map(nat_range_inclusive(lo: 1, hi: lockstep_seats), k => LockstepReleaser { k: k, state: seat_release_start() })
+    let finished = fold(nat_range_inclusive(lo: 1, hi: bound), init: start, f: (ws, r) => lockstep_release_round(store: store, writers: ws, round: r))
+    map(finished, w => release_word(r: seat_release_end(state: w.state), attempts: w.state.attempted))
+  }
+}
+
+fn release_word(r: SeatRelease, attempts: Nat) -> String {
+  match r {
+    SeatReleased { reference: _, id: _ } => join(["released@", to_string(value: attempts)], "")
+    SeatReleaseContended { attempts: n, lost: _ } => join(["contended@", to_string(value: n)], "")
+    SeatNotHeld { reference: _, wire: _ } => "not-held"
+    SeatReleaseRefused { step: s, reason: _ } => join(["refused:", s], "")
+  }
+}
+
+test fn eight_lockstep_releases_of_eight_held_seats_all_land_within_the_derived_bound_by_real_execution() -> Bool {
+  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    lockstep_release(store: FabricStorageLocalFiles { operations: ops }, bound: host_capacity_seat_writers(seats: lockstep_seats))
+      == ["released@1", "released@2", "released@3", "released@4", "released@5", "released@6", "released@7", "released@8"]
+  })
+}
+
+test fn the_old_bound_of_three_leaves_five_of_the_same_eight_releases_contended_by_real_execution() -> Bool {
+  fabric_wet_run(members: fabric_storage_slots, instance: fresh_instance(), body: fn(ops) {
+    lockstep_release(store: FabricStorageLocalFiles { operations: ops }, bound: 3)
+      == ["released@1", "released@2", "released@3", "contended@3", "contended@3", "contended@3", "contended@3", "contended@3"]
+  })
+}
+
+// A STALE ANSWER IS A LOSS ONLY WHEN IT NAMES ANOTHER WRITER'S EVENT. Supplied heads, at head_loss_of's own
+// interface: a move to a new event is a loss charged to it; a move to nothing, or to the head that was
+// expected, names no commit and is refused by the transaction rather than retried.
+test fn a_head_move_that_names_no_other_writer_is_not_a_loss() -> Bool {
+  let a = HeadAt { id: "a" as EventId }
+  let b = HeadAt { id: "b" as EventId }
+  (match head_loss_of(expected: a, observed: b) { HeadLostToWriter { loss: l } => (l.won as String) == "b"  HeadMovedByNoWriter { expected: _, observed: _ } => false })
+    && (match head_loss_of(expected: HeadAbsent, observed: b) { HeadLostToWriter { loss: l } => (l.won as String) == "b"  HeadMovedByNoWriter { expected: _, observed: _ } => false })
+    && (match head_loss_of(expected: a, observed: a) { HeadLostToWriter { loss: _ } => false  HeadMovedByNoWriter { expected: _, observed: _ } => true })
+    && (match head_loss_of(expected: a, observed: HeadAbsent) { HeadLostToWriter { loss: _ } => false  HeadMovedByNoWriter { expected: _, observed: _ } => true })
+}
+
+// A ZERO BOUND MAKES NO ATTEMPT AND SAYS SO: it is not a contended outcome, which would claim a loss that
+// never happened.
+test fn a_zero_attempt_bound_refuses_without_claiming_a_loss() -> Bool {
+  (match seat_attempt_end(state: seat_attempt_start()) { SeatAcquireRefused { step: s, reason: _, attempts_used: n } => s == "bound" && n == 0  other => false })
+    && (match seat_release_end(state: seat_release_start()) { SeatReleaseRefused { step: s, reason: _ } => s == "bound"  other => false })
+}

@@ -1336,8 +1336,8 @@ fn live_deploy_belt_credential_recovery_timer_unit_file(spec: DeploymentSpec) ->
 // /standings.json is otherwise produced ONLY by a belt tick, and a tick fires ONLY on a worker exit
 // or an operator action, so an idle host freezes the standings while still answering 200. Both the
 // timer and an event-driven tick can run the fold: the fold reads the carrier through a PRIVATE
-// snapshot worktree (roadmap_event_carrier::roadmap_event_private_snapshot — every operation owns
-// its worktree) and every body read is digest-verified, so the two are idempotent by construction and
+// snapshot repository (roadmap_event_carrier::roadmap_event_private_snapshot — every operation owns
+// its snapshot) and every body read is digest-verified, so the two are idempotent by construction and
 // cannot corrupt one another; whichever runs last leaves the same-or-newer document.
 // Its TimeoutStartSec is the fold's bounded runtime, `belt_tick_run_bound` (2700 s, a cold fold
 // measures 13-16 min) — NOT a standings-specific copy. The staleness gate's horizon is derived from
@@ -1586,8 +1586,13 @@ fn identity_member_of_step(step: DeploymentStep) -> ConvergedMember? {
         TailscaleServeMapping => none
         DeployedTreeRemoteUnit => none
         PublicationHelperPathUnit => none
-        AttemptUnitDrainPathUnit => Present { value: DirectoryRoot { path: art.path } }
-        ApprovalBrokerFrontDoor => Present { value: DirectoryRoot { path: art.path } }
+        // EACH ON ITS OWN KIND, since both ARE something else. The drain pair is a systemd unit file
+        // (two of them, installed as one obligation) and the broker front door is a Tailscale serve route;
+        // binding them as DirectoryRoot asked the release plan to verify a directory mode for facts that
+        // are neither (roadmap node deploy-release-roster-carries-every-owned-step). The path is still the
+        // step's own row, so the roster's member and this member are one string.
+        AttemptUnitDrainPathUnit => Present { value: DrainPathUnit { path: art.path } }
+        ApprovalBrokerFrontDoor => Present { value: ServeRoute { route: art.path } }
       }
       ComposeOwned { kind: ck } => match ck {
         SystemdUnit => Present { value: UnitFile }
@@ -1628,6 +1633,12 @@ fn step_renders_its_own_member_commands(step: DeploymentStep) -> Bool {
       // total-and-unreached, not a behaviour.
       GitWorkerSubtree { path: _, child: _ } => false
       RepositorySharedPosture { path: _ } => false
+      // THE DRAIN PAIR AND THE FRONT DOOR RENDER THEIR OWN STEP'S COMMANDS too, exactly as the roots do:
+      // their identity decides WHETHER the step lays anything (gunbc.live_deploy.apply_legs
+      // deploy_apply_member_gated_plan asks the plan row), and the commands themselves still come from the
+      // step, so they stay in the reconcile and stay gated.
+      DrainPathUnit { path: _ } => false
+      ServeRoute { route: _ } => false
       TreePublication => true
       Executable => true
       UnitFile => true

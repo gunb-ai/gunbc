@@ -3207,7 +3207,7 @@ fn deploy_slot_entry_readings(paths: List<String>, exit_code: Int, stdout: Strin
   let entries = map(filter(split(s: stdout, delimiter: "\n"), l => trim(s: l) != ""), l => ls_long_entry_of_line(line: l))
   map(paths, p => fold(entries, init: DeploySlotPathUnread { path: p as NonEmptyStr, reason: join(["ls printed no entry for it (exit=", to_string(exit_code), ")"], "") }, f: (acc, e) =>
     match e {
-      LsLongEntryRead { name: n, directory: d, ownership: o, mode: m } => if n == p { DeploySlotPathRead { path: p as NonEmptyStr, directory: d, ownership: o, mode: m } } else { acc }
+      LsLongEntryRead { name: n, directory: d, entry_type: _, ownership: o, mode: m } => if n == p { DeploySlotPathRead { path: p as NonEmptyStr, directory: d, ownership: o, mode: m } } else { acc }
       LsLongEntryRefused { name: n, reason: why } => if n == p { DeploySlotPathUnread { path: p as NonEmptyStr, reason: why } } else { acc }
     }))
 }
@@ -3223,7 +3223,7 @@ fn deploy_slot_listing_readings(directory: String, paths: List<String>, exit_cod
       let name = substring(s: p, start: string_length(s: directory) + 1, end: string_length(s: p))
       fold(entries, init: DeploySlotPathAbsent { path: p as NonEmptyStr }, f: (acc, e) =>
         match e {
-          LsLongEntryRead { name: n, directory: d, ownership: o, mode: m } => if n == name { DeploySlotPathRead { path: p as NonEmptyStr, directory: d, ownership: o, mode: m } } else { acc }
+          LsLongEntryRead { name: n, directory: d, entry_type: _, ownership: o, mode: m } => if n == name { DeploySlotPathRead { path: p as NonEmptyStr, directory: d, ownership: o, mode: m } } else { acc }
           LsLongEntryRefused { name: n, reason: why } => if n == name { DeploySlotPathUnread { path: p as NonEmptyStr, reason: why } } else { acc }
         })
     })

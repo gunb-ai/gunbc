@@ -231,7 +231,7 @@ test fn not_yet_modeled_is_unclosed_never_allowed() -> Bool {
 test fn refused_wins_over_unclosed_regardless_of_order() -> Bool {
   let unclosed_row = ReadRow { located: "/etc/gunbc/oidc.json", reads: NotYetModeled { reason: "reader read-set not declared" } }
   let refused_row = ReadRow { located: "/srv/gunbc/bin/gunbc", reads: Declared { reads: declb(["/srv/gunbc/bin/gunbc"]) } }
-  let installed_only_oidc = ["/etc/gunbc/oidc.json"]
+  let installed_only_oidc = ownb(["/etc/gunbc/oidc.json"])
   let order_unclosed_first = deploy_closure_halts(rows: [unclosed_row, refused_row], installed: installed_only_oidc)
   let order_refused_first = deploy_closure_halts(rows: [refused_row, unclosed_row], installed: installed_only_oidc)
   refused_names(order_unclosed_first, "/srv/gunbc/bin/gunbc", "/srv/gunbc/bin/gunbc") && refused_names(order_refused_first, "/srv/gunbc/bin/gunbc", "/srv/gunbc/bin/gunbc")

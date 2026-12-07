@@ -14,7 +14,7 @@ import gunbc.compute.work_provider_local { compute_layout_in, compute_unit_prope
 import std.materialization_store_grant { WitnessScratchRoot }
 import gunbc.compute.attempt_lifecycle {
   DirectInvocation,
-  AttemptRecord, AttemptReserved, AttemptLaunching, AttemptTerminal,
+  AttemptRecord, AttemptReserved, AttemptLaunching, AttemptTerminal, AttemptRecovered,
   AttemptSlotReading, AttemptSlotAbsent, AttemptSlotHeld, AttemptSlotUnreadable, attempt_slot_read,
   attempt_open, attempt_begin_launch, AttemptAdvanced, AttemptLostRace, AttemptTransitionRefused,
   UnitLifecycle, UnitTerminatedSuccess, UnitTerminatedCauseUnknown, UnitStillRunning, UnitLifecycleUnknown,
@@ -24,11 +24,12 @@ import gunbc.compute.host_capacity { host_capacity_pool_slots, host_capacity_poo
 import gunbc.roadmap.roadmap_dispatch_actuator {
   dispatch_worker_unit_properties,
   AttemptUnitUnreadable, AttemptUnitAbsent, AttemptUnitActive, AttemptUnitFinished, attempt_unit_route,
+  AttemptUnitStartStanding, AttemptUnitStartRecorded, AttemptUnitNeverStarted, AttemptUnitStartUnread,
 }
 import extdeps.systemd { systemd_unit_property_wire }
 import extdeps.systemd.systemd_run { SystemdRunProperty, systemd_run_property_assignment, SystemdRunPropertyAssignmentReady, SystemdRunPropertyAssignmentRefused }
 
-import gunbc.roadmap.roadmap_session_placement { SettleRetireUncharged, SessionPlacementGrant, session_unit_wire, session_attempt_record, session_placement_record_of, session_placement_record_json, session_placement_record_write, session_placement_record_basename, session_placement_release_basename, session_placement_note_basename, SessionPlacementObservation, SessionPlacementObserved, SessionPlacementAbsent, SessionPlacementUnreadable, SessionPlacementForeign, SessionPlacementUnnameable, SessionGrantReading, SessionGrantRecorded, SessionGrantNotRecorded, SessionGrantUnreadable, SessionGrantForeign, SessionReleaseObservation, SessionReleaseNotRecorded, SessionReleased, SessionReleaseNothingHeld, SessionReleaseRefused, SessionReleaseUnreadable, session_placement_observation_of, session_placement_observe_at, attempt_worker_unit_observe_for_instance, SessionSettleDecision, SettleTerminateAndRelease, SettleReleaseOnly, SettleKeep, SettleDone, session_settle_decide, SessionSettlePass, SessionSettlePassRan, SessionSettlePassRefused, session_placement_settle_pass_at, SessionSettlement, SessionSettlementReleaseAttempted, SessionSettlementKept, SessionSettlementDone, SessionSettlementRefused, session_placement_pool, session_placement_schema, SessionPlacementRecord, session_placement_record_decode, SessionLaunchManagerReading, LaunchManagerRead, LaunchManagerUnreadable, SessionManagerAdmission, ManagerAdmissionGranted, ManagerAdmissionLegacy, ManagerAdmissionRefused, session_launch_manager_admissible, session_legacy_recorded_manager_absent_references, session_absent_unit_lifecycle, SessionHolderEvidenceReading, SessionHolderEvidenceRefused, session_reference_ordinal, session_reference_is_this_attempt_unit, session_durable_hold_instant, SessionDurableHoldInstant, SessionDurableInstantRead, SessionDurableInstantRefused, SessionHolderEvidence, SessionHolderEvidenceRead, session_durable_from_bound, session_durable_admission_verdict }
+import gunbc.roadmap.roadmap_session_placement { SettleRetireUncharged, SessionPlacementGrant, session_unit_wire, session_attempt_record, session_placement_record_of, session_placement_record_json, session_placement_record_write, session_placement_record_basename, session_placement_release_basename, session_placement_note_basename, SessionPlacementObservation, SessionPlacementObserved, SessionPlacementAbsent, SessionPlacementUnreadable, SessionPlacementForeign, SessionPlacementUnnameable, SessionGrantReading, SessionGrantRecorded, SessionGrantNotRecorded, SessionGrantUnreadable, SessionGrantForeign, SessionReleaseObservation, SessionReleaseNotRecorded, SessionReleased, SessionReleaseNothingHeld, SessionReleaseRefused, SessionReleaseUnreadable, session_placement_observation_of, session_placement_observe_at, attempt_worker_unit_observe_for_instance, SessionSettleDecision, SettleTerminateAndRelease, SettleReleaseOnly, SettleKeep, SettleDone, session_settle_decide, SessionSettlePass, SessionSettlePassRan, SessionSettlePassRefused, session_placement_settle_pass_at, SessionSettlement, SessionSettlementReleaseAttempted, SessionSettlementKept, SessionSettlementDone, SessionSettlementRefused, session_placement_pool, session_placement_schema, SessionPlacementRecord, session_placement_record_decode, SessionLaunchManagerReading, LaunchManagerRead, LaunchManagerUnreadable, SessionManagerAdmission, ManagerAdmissionGranted, ManagerAdmissionLegacy, ManagerAdmissionRefused, session_launch_manager_admissible, session_legacy_recorded_manager_absent_references, session_absent_unit_lifecycle, SessionHolderEvidenceReading, SessionHolderEvidenceRefused, session_reference_ordinal, session_reference_is_this_attempt_unit, session_durable_hold_instant, SessionDurableHoldInstant, SessionDurableInstantRead, SessionDurableInstantRefused, SessionHolderEvidence, SessionHolderEvidenceRead, session_durable_from_bound, session_durable_admission_verdict, session_worker_start_standing }
 import gunbc.systemd_unit_invocation_liveness { SystemManager, unit_invocation_observation, unit_boot_observation, HolderObservedLive, HolderObservedDead, HolderLivenessUnobservable }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitRunOnSystemManager, UnitRunOnUserManager }
 import extdeps.filesystem.filesystem_io {
@@ -714,4 +715,53 @@ test fn the_durable_admission_gate_refuses_a_non_system_unit_and_proceeds_for_a_
     Present { value: _ } => false
   }
   refused && proceed
+}
+
+// ── THE START RECEIPT IS THE PLACEMENT RECORD, NOT THE HELD SLOT ─────────────────────────────────────────
+//
+// The slot is opened at acquisition, before any host step of the spawn; the record is written later, just ahead of
+// the launch gate and the start request. srv1 lab 2026-12-04 (attempt a3b722c0019fd9e1): slot reserved -> terminal
+// ("spawn did not complete"), a release receipt bound to the grant, no record -- and the reader called it started.
+// These claims run the production observation fold over planted readings and the production start-standing read.
+fn closed(rec: AttemptRecord) -> AttemptRecord {
+  AttemptRecord { identity: rec.identity, reference: rec.reference, unit: rec.unit, granted: rec.granted, opened_at: rec.opened_at, launch_deadline: rec.launch_deadline, state: AttemptTerminal { verdict: AttemptRecovered, detail: "spawn did not complete" }, owner: rec.owner }
+}
+
+fn spawn_release() -> FilesystemFileObservation {
+  planted(name: rel_name(), content: join(["{\"schema\":\"gunbc.session-placement/v1\",\"node_id\":\"", node_a, "\",\"attempt_key\":\"", key_a,
+    "\",\"reference\":\"", unit_a(), "\",\"outcome\":\"released\",\"reason\":\"spawn did not complete\",\"detail\":\"released ", unit_a(),
+    " on session-memory-srv2 (spawn did not complete)\",\"grant\":{\"grant_identity\":\"evt-7\",\"fence_generation\":7}}"], ""))
+}
+
+fn never_started(s: AttemptUnitStartStanding) -> Bool {
+  match s {
+    AttemptUnitNeverStarted => true
+    AttemptUnitStartRecorded => false
+    AttemptUnitStartUnread { reason: _ } => false
+  }
+}
+
+fn start_recorded(s: AttemptUnitStartStanding) -> Bool {
+  match s {
+    AttemptUnitStartRecorded => true
+    AttemptUnitNeverStarted => false
+    AttemptUnitStartUnread { reason: _ } => false
+  }
+}
+
+// DISCRIMINATING RED (on main a held slot read as started): a closed slot with no placement record never started
+// its unit -- with the spawn's own release receipt, and equally without one (the receipt is not what proves it).
+test fn a_closed_slot_whose_spawn_never_wrote_its_placement_record_never_started_its_unit() -> Bool {
+  never_started(s: session_worker_start_standing(observation: observe_a(slot: held(rec: closed(rec: slot_a(opened: 1000))), record: missing(name: rec_name()), released: spawn_release())))
+    && never_started(s: session_worker_start_standing(observation: observe_a(slot: held(rec: closed(rec: slot_a(opened: 1000))), record: missing(name: rec_name()), released: missing(name: rel_name()))))
+}
+
+// CONTROLS: the same "spawn did not complete" release beside a placement record is still read as started (the
+// record precedes the launch gate, so the spawn may have enqueued its start); an open slot with no record --
+// Reserved (a spawn in flight) or Launching -- is never read as never-started; an unreadable record is not either.
+test fn a_recorded_placement_or_an_open_slot_is_never_read_as_never_started() -> Bool {
+  start_recorded(s: session_worker_start_standing(observation: observe_a(slot: held(rec: closed(rec: slot_a(opened: 1000))), record: planted(name: rec_name(), content: record_bytes(node_id: node_a, attempt_key: key_a)), released: spawn_release())))
+    && start_recorded(s: session_worker_start_standing(observation: observe_a(slot: held(rec: slot_a(opened: 1000)), record: missing(name: rec_name()), released: missing(name: rel_name()))))
+    && start_recorded(s: session_worker_start_standing(observation: observe_a(slot: held(rec: launching(rec: slot_a(opened: 1000))), record: missing(name: rec_name()), released: missing(name: rel_name()))))
+    && !never_started(s: session_worker_start_standing(observation: observe_a(slot: held(rec: closed(rec: slot_a(opened: 1000))), record: planted(name: rec_name(), content: "{\"schema\":"), released: spawn_release())))
 }

@@ -28,7 +28,7 @@ import gunbc.fabric.fabric_storage_client { FabricStorageBinding, FabricStorageS
 import gunbc.fabric.fabric_event_log {
   SeatGranted, SeatFull, SeatContended, SeatAcquireRefused, SeatStoreRefused, fabric_seat_acquire, seat_acquisition_wire,
   PartitionReadOk, PartitionReadRefused, event_log_read_partition, EventAppended, EventAppendStale, EventAppendRefused,
-  event_log_append, event_log_refusal_wire,
+  event_log_append, event_log_refusal_wire, head_loss_wire,
 }
 
 // TWO LIVE RECEIPTS FOR THE SEAT TRANSACTION ON THE PLACED EVENT LOG.
@@ -107,7 +107,7 @@ fn fabric_seat_collision_probe(endpoint: NonEmptyStr, partition: NonEmptyStr, re
       match outcome {
         SeatGranted { grant: _, generation: _, attempts_used: _ } => ExitSuccess
         SeatFull { wire: _, attempts_used: _ } => ExitSuccess
-        SeatContended { attempts: n } => exit_failure(reason: join(["collision probe: contended after ", to_string(n)], ""))
+        SeatContended { attempts: n, lost: l } => exit_failure(reason: join(["collision probe: contended after ", to_string(n), ": ", head_loss_wire(loss: l)], ""))
         SeatAcquireRefused { step: s, reason: why, attempts_used: _ } => exit_failure(reason: join(["collision probe: refused at ", s, ": ", why], ""))
         SeatStoreRefused { cause: c, attempts_used: _ } => exit_failure(reason: join(["collision probe: refused by the fabric DB: ", event_log_refusal_wire(cause: c)], ""))
       }

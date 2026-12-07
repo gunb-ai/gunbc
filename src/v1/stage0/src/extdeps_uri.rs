@@ -3,7 +3,8 @@
 
 use self::ParsedHrefScheme::*;
 use self::UriScheme::*;
-pub use crate::std_algebra::{collection_concat_shape, collection_join_shape, trim};
+pub use crate::std_algebra::{collection_concat_shape, collection_join_shape, skip, trim};
+pub use crate::std_host_text::string_split_on;
 pub use crate::std_optional::Optional;
 pub use crate::std_types::{List, NonEmptyStr};
 use crate::v1_rt;
@@ -100,15 +101,10 @@ pub fn uri_from_wire(url: String) -> Option<Rc<Uri>> {
             ParsedHrefScheme::UnknownHref => std::option::Option::None,
             ParsedHrefScheme::HrefScheme { scheme: scheme, .. } => {
                 let prefix = uri_scheme_wire(scheme.clone());
-                let locator = Rc::new(v1_rt::list_skip(
-                    &Rc::new(
-                        s.clone()
-                            .split(&prefix.clone())
-                            .map(|s| s.to_string())
-                            .collect::<Vec<_>>(),
-                    ),
+                let locator = crate::std_algebra::skip(
+                    crate::std_host_text::string_split_on(s.clone(), prefix.clone()),
                     1,
-                ))
+                )
                 .join(&prefix.clone());
                 if (v1_rt::starts_with(s.clone(), prefix.clone())
                     && !(locator.clone() == "".to_string()))
@@ -147,7 +143,7 @@ pub fn href_is_relative_reference(s: String) -> bool {
         || v1_rt::starts_with(s.clone(), "#".to_string()))
         || v1_rt::starts_with(s.clone(), "./".to_string()))
         || v1_rt::starts_with(s.clone(), "../".to_string()))
-        || !v1_rt::contains(s.clone(), ":".to_string()))
+        || !v1_rt::string_contains(&s, ":".to_string()))
 }
 
 pub fn parse_href_scheme(url: String) -> Rc<ParsedHrefScheme> {

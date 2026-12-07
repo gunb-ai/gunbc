@@ -1,0 +1,37 @@
+module gunbc.recurring_failure_mode.per_operation_scratch_registered_in_a_registry_every_reader_walks
+
+import std.types { NonEmptyStr }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import gunbc.guarantee_rung { Mitigatable, StructurallyImpossible }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+import gunbc.recurring_failure_mode { RecurringFailureMode, RungRead, FoundOnRung, BelowCeiling }
+
+data per_operation_scratch_registered_in_a_registry_every_reader_walks: RecurringFailureMode = RecurringFailureMode {
+  identity: "per_operation_scratch_registered_in_a_registry_every_reader_walks" as NonEmptyStr,
+
+  rung: RungRead {
+    found_at: FoundOnRung { rung: Mitigatable },
+    standing: BelowCeiling {
+      current: FoundOnRung { rung: Mitigatable },
+      ceiling: StructurallyImpossible,
+      blocker: ClimbableButUnbuilt,
+      trigger_capability: "every per-operation git scratch an instance opens realized as a repository of its own that borrows the shared repository's objects and configuration and registers nothing in it, as gunbc.roadmap.roadmap_event_carrier roadmap_event_private_snapshot now is; until then any `git worktree add` in a shared repository can leave a null-id HEAD that every fetch in that repository walks",
+    },
+  },
+
+  receipts: [
+    "INVALID STATE: a short-lived scratch that one operation opens is REGISTERED in a registry shared with every other operation on the same resource, and every reader of that resource walks the whole registry -- so a registration in an intermediate state, or one abandoned by a killed owner, fails operations that have nothing to do with it. The specimen: the roadmap event carrier took each per-operation snapshot as `git worktree add --detach --no-checkout <snapshot> HEAD` in the instance's shared source repository. git builtin/worktree.c add_worktree writes the registration's HEAD as the null object id (\"This is to keep resolve_ref() happy\") before a child `update-ref` sets the real one, and git connected.c check_connected runs `rev-list --not --all`, which includes every registered worktree's HEAD.",
+
+    "HARM: srv1 prod, 2026-12-06 ~01:49Z. The daily page and /standings.json refused with `event log read refused at sync/fetch: exit 1: fatal: bad object worktrees/gunbc-roadmap-event-snapshot.e52bd445c7ff44dd.DYU1W317P7/HEAD ... did not send all necessary objects`. The registration was gone by 02:11Z and the same fetch then succeeded: a fetch that lands inside another reader's add window fails, and a reader killed inside it fails every fetch in the repository -- dispatch fetches included -- until the registration is removed.",
+
+    "DISTINGUISHING FACT: the failing operation and the registration's owner share nothing but the registry. The refusal names a worktree the failing operation never opened, so reading the refusing link alone suggests a corrupt object store or a bad remote; the cause is one registry walk upstream.",
+
+    "RUNG FOUND AT: 1, mitigatable -- the refusal was typed and located (sync/fetch, git's own words), nothing silent was published. REPAIR FOR THE CARRIER PATH: the snapshot is a repository of its own (init, alternates naming the shared object directory, include.path of the shared config), so the carrier has no constructor for the registration at all. The discriminating claim plants exactly prod's registration and requires the log to stay readable and appendable: test.claim.roadmap.roadmap_event_snapshot_isolation_wet_witness a_dead_worktree_registration_in_the_shared_repository_does_not_break_the_event_log (RED on the worktree-registered snapshot at step fetch naming the planted HEAD; GREEN on the private repository).",
+
+    "WHY THE CLASS STAYS AT 1: the carrier was one registrant. Dispatch and compute attempt worktrees are also created with `git worktree add` in the instance's shared repository, so their add windows still exist and a fetch in that repository can still be failed by them; that population is named here and was not measured in this change. The census and the convergence exemption that existed to manage leaked carrier registrations were the lower-rung handling of the carrier path; the census was deleted with the registration.",
+  ],
+
+  evidence: [
+    DeclarationRef { module_path: "gunbc.roadmap.roadmap_event_carrier", decl_name: "roadmap_event_private_snapshot", field: WholeDeclaration },
+  ],
+}

@@ -8,8 +8,10 @@ use self::UrlPathToken::*;
 pub use crate::extdeps_external_authority::ExternalAuthority;
 use crate::extdeps_uri::UriScheme::Https;
 pub use crate::extdeps_uri::{Uri, UriScheme};
-pub use crate::std_algebra::{collection_concat_shape, collection_count_shape, list_head};
+pub use crate::std_algebra::{collection_concat_shape, collection_count_shape, list_head, skip};
+pub use crate::std_host_text::string_split_on;
 pub use crate::std_optional::Optional;
+pub use crate::std_types::List;
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -73,7 +75,7 @@ pub fn last_path_param(template: Rc<PathTemplate>) -> Option<String> {
             }
             __result
         });
-        match params.clone().last().cloned() {
+        match crate::std_algebra::list_last(params) {
             Some(tok) => match (*tok.clone()).clone() {
                 UrlPathToken::ParamToken { name: n, .. } => Some(n.clone()),
                 UrlPathToken::LiteralToken { .. } => std::option::Option::None,
@@ -142,8 +144,8 @@ pub enum PathTemplateParseResult {
 }
 
 pub fn parse_segment_tokens(seg: String) -> Rc<PathSegmentTokensResult> {
-    if !v1_rt::contains(seg.clone(), "{".to_string()) {
-        if v1_rt::contains(seg.clone(), "}".to_string()) {
+    if !v1_rt::string_contains(&seg, "{".to_string()) {
+        if v1_rt::string_contains(&seg, "}".to_string()) {
             Rc::new(PathSegmentTokensResult::MalformedPathSegment {
                 segment: seg.clone(),
                 reason: "stray closing brace".to_string(),
@@ -157,12 +159,8 @@ pub fn parse_segment_tokens(seg: String) -> Rc<PathSegmentTokensResult> {
         }
     } else {
         {
-            let before_and_rest = Rc::new(
-                seg.clone()
-                    .split(&"{".to_string())
-                    .map(|s| s.to_string())
-                    .collect::<Vec<_>>(),
-            );
+            let before_and_rest =
+                crate::std_host_text::string_split_on(seg.clone(), "{".to_string());
             if ((before_and_rest.clone().len() as i64) != 2) {
                 return Rc::new(PathSegmentTokensResult::MalformedPathSegment {
                     segment: seg.clone(),
@@ -178,10 +176,10 @@ pub fn parse_segment_tokens(seg: String) -> Rc<PathSegmentTokensResult> {
                     })
                 }
             };
-            let after_open = match crate::std_algebra::list_head(Rc::new(v1_rt::list_skip(
-                &before_and_rest.clone(),
+            let after_open = match crate::std_algebra::list_head(crate::std_algebra::skip(
+                before_and_rest.clone(),
                 1,
-            ))) {
+            )) {
                 Some(r) => r.clone(),
                 std::option::Option::None => {
                     return Rc::new(PathSegmentTokensResult::MalformedPathSegment {
@@ -190,14 +188,9 @@ pub fn parse_segment_tokens(seg: String) -> Rc<PathSegmentTokensResult> {
                     })
                 }
             };
-            let name_and_suffix = Rc::new(
-                after_open
-                    .clone()
-                    .split(&"}".to_string())
-                    .map(|s| s.to_string())
-                    .collect::<Vec<_>>(),
-            );
-            if (v1_rt::contains(prefix.clone(), "}".to_string())
+            let name_and_suffix =
+                crate::std_host_text::string_split_on(after_open, "}".to_string());
+            if (v1_rt::string_contains(&prefix, "}".to_string())
                 || ((name_and_suffix.clone().len() as i64) != 2))
             {
                 return Rc::new(PathSegmentTokensResult::MalformedPathSegment {
@@ -215,10 +208,10 @@ pub fn parse_segment_tokens(seg: String) -> Rc<PathSegmentTokensResult> {
                     })
                 }
             };
-            let suffix = match crate::std_algebra::list_head(Rc::new(v1_rt::list_skip(
-                &name_and_suffix.clone(),
+            let suffix = match crate::std_algebra::list_head(crate::std_algebra::skip(
+                name_and_suffix.clone(),
                 1,
-            ))) {
+            )) {
                 Some(s) => s.clone(),
                 std::option::Option::None => {
                     return Rc::new(PathSegmentTokensResult::MalformedPathSegment {
@@ -249,8 +242,8 @@ pub fn parse_segment_tokens(seg: String) -> Rc<PathSegmentTokensResult> {
                 Rc::new(vec![])
             };
             if (((param_name.clone() == "".to_string())
-                || v1_rt::contains(suffix.clone(), "{".to_string()))
-                || v1_rt::contains(suffix.clone(), "}".to_string()))
+                || v1_rt::string_contains(&suffix, "{".to_string()))
+                || v1_rt::string_contains(&suffix, "}".to_string()))
             {
                 Rc::new(PathSegmentTokensResult::MalformedPathSegment {
                     segment: seg.clone(),
@@ -290,17 +283,12 @@ pub fn match_path_segments(path_only: String) -> Rc<Vec<String>> {
         Rc::new(vec![])
     } else {
         {
-            let raw_segs = Rc::new(
-                path_only
-                    .clone()
-                    .split(&"/".to_string())
-                    .map(|s| s.to_string())
-                    .collect::<Vec<_>>(),
-            );
+            let raw_segs =
+                crate::std_host_text::string_split_on(path_only.clone(), "/".to_string());
             match crate::std_algebra::list_head(raw_segs.clone()) {
                 Some(lead) => {
                     if (lead.clone() == "".to_string()) {
-                        Rc::new(v1_rt::list_skip(&raw_segs.clone(), 1))
+                        crate::std_algebra::skip(raw_segs.clone(), 1)
                     } else {
                         raw_segs.clone()
                     }
@@ -328,8 +316,8 @@ pub fn match_path_tokens(
             Some(tok) => match crate::std_algebra::list_head(segs.clone()) {
                 std::option::Option::None => Rc::new(PathTemplateMatch::PathNotMatched),
                 Some(seg) => match (*match_path_tokens(
-                    Rc::new(v1_rt::list_skip(&tokens.clone(), 1)),
-                    Rc::new(v1_rt::list_skip(&segs.clone(), 1)),
+                    crate::std_algebra::skip(tokens.clone(), 1),
+                    crate::std_algebra::skip(segs.clone(), 1),
                 ))
                 .clone()
                 {
@@ -368,11 +356,9 @@ pub fn match_path_tokens(
 
 pub fn match_path_template(template: Rc<PathTemplate>, path: String) -> Rc<PathTemplateMatch> {
     {
-        let path_only = match crate::std_algebra::list_head(Rc::new(
-            path.clone()
-                .split(&"?".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
+        let path_only = match crate::std_algebra::list_head(crate::std_host_text::string_split_on(
+            path.clone(),
+            "?".to_string(),
         )) {
             Some(p) => p.clone(),
             std::option::Option::None => path.clone(),
@@ -383,26 +369,18 @@ pub fn match_path_template(template: Rc<PathTemplate>, path: String) -> Rc<PathT
 
 pub fn parse_path_template(raw: String) -> Rc<PathTemplateParseResult> {
     {
-        let path_only = match crate::std_algebra::list_head(Rc::new(
-            raw.clone()
-                .split(&"?".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
+        let path_only = match crate::std_algebra::list_head(crate::std_host_text::string_split_on(
+            raw.clone(),
+            "?".to_string(),
         )) {
             Some(p) => p.clone(),
             std::option::Option::None => raw.clone(),
         };
         let segments = Rc::new({
             let mut __result = Vec::new();
-            for s in Rc::new(
-                path_only
-                    .clone()
-                    .split(&"/".to_string())
-                    .map(|s| s.to_string())
-                    .collect::<Vec<_>>(),
-            )
-            .iter()
-            .cloned()
+            for s in crate::std_host_text::string_split_on(path_only, "/".to_string())
+                .iter()
+                .cloned()
             {
                 if (s.clone() != "".to_string()) {
                     __result.push(s);
@@ -430,7 +408,7 @@ pub fn parse_path_template(raw: String) -> Rc<PathTemplateParseResult> {
                     tokens: first_tokens,
                     ..
                 } => {
-                    let parsed = Rc::new(v1_rt::list_skip(&segments.clone(), 1))
+                    let parsed = crate::std_algebra::skip(segments.clone(), 1)
                         .iter()
                         .cloned()
                         .fold(
@@ -480,15 +458,10 @@ pub fn parse_path_template(raw: String) -> Rc<PathTemplateParseResult> {
 }
 
 pub fn uri_query_string(path: String) -> String {
-    match crate::std_algebra::list_head(Rc::new(v1_rt::list_skip(
-        &Rc::new(
-            path.clone()
-                .split(&"?".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        ),
+    match crate::std_algebra::list_head(crate::std_algebra::skip(
+        crate::std_host_text::string_split_on(path, "?".to_string()),
         1,
-    ))) {
+    )) {
         Some(q) => q.clone(),
         std::option::Option::None => "".to_string(),
     }
@@ -504,85 +477,68 @@ pub fn parse_query_template(raw: String) -> Rc<PathTemplateParseResult> {
                 }),
             })
         } else {
-            Rc::new(
-                q.clone()
-                    .split(&"&".to_string())
-                    .map(|s| s.to_string())
-                    .collect::<Vec<_>>(),
-            )
-            .iter()
-            .cloned()
-            .fold(
-                Rc::new(PathTemplateParseResult::ParsedPathTemplate {
-                    template: Rc::new(PathTemplate {
-                        tokens: Rc::new(vec![]),
+            crate::std_host_text::string_split_on(q.clone(), "&".to_string())
+                .iter()
+                .cloned()
+                .fold(
+                    Rc::new(PathTemplateParseResult::ParsedPathTemplate {
+                        template: Rc::new(PathTemplate {
+                            tokens: Rc::new(vec![]),
+                        }),
                     }),
-                }),
-                |acc: Rc<PathTemplateParseResult>, pair: String| match (*acc.clone()).clone() {
-                    PathTemplateParseResult::MalformedPathTemplate { .. } => acc.clone(),
-                    PathTemplateParseResult::ParsedPathTemplate { template: t, .. } => {
-                        if (pair.clone() == "".to_string()) {
-                            Rc::new(PathTemplateParseResult::ParsedPathTemplate {
-                                template: t.clone(),
-                            })
-                        } else {
-                            match (*parse_segment_tokens(pair.clone())).clone() {
-                                PathSegmentTokensResult::MalformedPathSegment {
-                                    segment: s,
-                                    reason: r,
-                                    ..
-                                } => Rc::new(PathTemplateParseResult::MalformedPathTemplate {
-                                    raw: raw.clone(),
-                                    segment: s.clone(),
-                                    reason: r.clone(),
-                                }),
-                                PathSegmentTokensResult::ParsedSegmentTokens {
-                                    tokens: toks,
-                                    ..
-                                } => Rc::new(PathTemplateParseResult::ParsedPathTemplate {
-                                    template: Rc::new(PathTemplate {
-                                        tokens: v1_rt::concat(t.tokens.clone(), toks.clone()),
+                    |acc: Rc<PathTemplateParseResult>, pair: String| match (*acc.clone()).clone() {
+                        PathTemplateParseResult::MalformedPathTemplate { .. } => acc.clone(),
+                        PathTemplateParseResult::ParsedPathTemplate { template: t, .. } => {
+                            if (pair.clone() == "".to_string()) {
+                                Rc::new(PathTemplateParseResult::ParsedPathTemplate {
+                                    template: t.clone(),
+                                })
+                            } else {
+                                match (*parse_segment_tokens(pair.clone())).clone() {
+                                    PathSegmentTokensResult::MalformedPathSegment {
+                                        segment: s,
+                                        reason: r,
+                                        ..
+                                    } => Rc::new(PathTemplateParseResult::MalformedPathTemplate {
+                                        raw: raw.clone(),
+                                        segment: s.clone(),
+                                        reason: r.clone(),
                                     }),
-                                }),
+                                    PathSegmentTokensResult::ParsedSegmentTokens {
+                                        tokens: toks,
+                                        ..
+                                    } => Rc::new(PathTemplateParseResult::ParsedPathTemplate {
+                                        template: Rc::new(PathTemplate {
+                                            tokens: v1_rt::concat(t.tokens.clone(), toks.clone()),
+                                        }),
+                                    }),
+                                }
                             }
                         }
-                    }
-                },
-            )
+                    },
+                )
         }
     }
 }
 
 pub fn uri_query_param(path: String, key: String) -> String {
     {
-        let pairs = Rc::new(
-            uri_query_string(path)
-                .split(&"&".to_string())
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>(),
-        );
+        let pairs = crate::std_host_text::string_split_on(uri_query_string(path), "&".to_string());
         pairs
             .iter()
             .cloned()
             .fold("".to_string(), |acc: String, pair: String| {
-                let k = match crate::std_algebra::list_head(Rc::new(
-                    pair.clone()
-                        .split(&"=".to_string())
-                        .map(|s| s.to_string())
-                        .collect::<Vec<_>>(),
+                let k = match crate::std_algebra::list_head(crate::std_host_text::string_split_on(
+                    pair.clone(),
+                    "=".to_string(),
                 )) {
                     Some(x) => x.clone(),
                     std::option::Option::None => "".to_string(),
                 };
-                let v = match crate::std_algebra::list_head(Rc::new(v1_rt::list_skip(
-                    &Rc::new(
-                        pair.clone()
-                            .split(&"=".to_string())
-                            .map(|s| s.to_string())
-                            .collect::<Vec<_>>(),
-                    ),
+                let v = match crate::std_algebra::list_head(crate::std_algebra::skip(
+                    crate::std_host_text::string_split_on(pair.clone(), "=".to_string()),
                     1,
-                ))) {
+                )) {
                     Some(x) => x.clone(),
                     std::option::Option::None => "".to_string(),
                 };

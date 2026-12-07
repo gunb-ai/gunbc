@@ -1,0 +1,200 @@
+module v2.test.claim.native_census.mint_grammar_doors
+
+import std.types { Bool, Int }
+import std.algebra { Cons, Empty, FreeMonoid, FreeSemigroup, fold_list, length }
+import v2.std.diagnostic { Accepted, None, Rejected }
+import v2.compiler.name_resolve { Admission, ResolutionSubject, resolve_with_admission }
+import v2.compiler.normalized_tree { NormalizedTree, admit_normalized_tree, no_import_bindings, no_imported_modules, no_type_declaration_kinds, no_type_declaration_modifiers }
+import v2.std.declaration_marker { test_marker_channel_empty }
+import v2.extdeps.languages.dag { dag_grammar_atom, dag_language_model, dag_surface_edge }
+import std.occurrence_identity { OccurrenceSynthetic }
+import v2.std.node { Atom, Authored, Conj, Edge, Node, NotADeclaration, Symbol, TypeNode, fold_list_node }
+import v2.compiler.fold_lowering { CollectionRosterRow, FoldCallOperands, collection_roster_rows, fold_recurrence_encoding }
+import v2.compiler.resolve { collection_roster_rung_row_is_seven }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+
+// ---- THE SHARED DOORS AT SYNTHETIC GRAIN, PARSED tier (ruling msg_4c0f056f) -----------------------
+//
+// TIER (operator msg rework, 2026-12-05): this module is a claim-route TYPECHECKED witness (parsed). It
+// drives the same resolve code the n7 reading uses, but its execution witness is the native pair on
+// v2.test.claim.native_census.ambient_deletion_pair (the measure atoms and keyword constants cross
+// the mint and lex-class doors there, carried in the selected module), not any run of this module.
+//
+// The census reading above witnesses the doors inside the production module reading. These witnesses
+// drive resolve_with_admission directly over a hand-admitted module root (the admission_fail_closed
+// pattern -- through the real admission door, never cast past it), so each admitted population runs
+// through the SAME resolve code path the n7 reading uses: the fold iteration measure and the loop
+// bound measure are accepted as the language model's own mints, the keyword constants as lex token
+// classes, the RAW pick-literal spellings are NOT mints and refuse (review fix 1), and an atom that
+// is neither still refuses as unbound. The
+// fold-identity acceptance is cited parsed until the native route reaches it (manager msg_944e5f2f).
+
+fn mint_probe_atom(sym: Symbol) -> Node {
+  Node { kind: TypeNode { connective: Atom { identity: sym } }, children: [], occurrence_id: OccurrenceSynthetic }
+}
+
+fn mint_probe_qn_node(seg: Symbol) -> Node {
+  fold_list_node(xs: Cons { head: seg, tail: Empty }, item_node: fn(sym) { mint_probe_atom(sym: sym) })
+}
+
+fn mint_probe_root(member_sym: Symbol) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      dag_surface_edge(edge: ^dag_surface_module_header, target: dag_grammar_atom(id: ^dag_surface_module_header)),
+      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name, target: mint_probe_qn_node(seg: ^amb_mint_probe_mod)),
+      Edge { label: Authored { name: ^amb_mint_probe_export }, target: mint_probe_atom(sym: member_sym), declaration: NotADeclaration }
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn mint_probe_accepted(sym: Symbol) -> Bool {
+  match admit_normalized_tree(
+    import_bindings: no_import_bindings(),
+    imported_modules: no_imported_modules(),
+    type_declaration_kinds: no_type_declaration_kinds(),
+    type_declaration_modifiers: no_type_declaration_modifiers(),
+    test_markers: test_marker_channel_empty(),
+    root: mint_probe_root(member_sym: sym),
+    diagnostics: None
+  ) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: tree, diagnostics: _ } =>
+      match resolve_with_admission(
+        lm: dag_language_model(),
+        roots: Cons { head: tree, tail: Empty },
+        admission: Admission {
+          subject: ResolutionSubject { name: Cons { head: ^amb_mint_probe_mod, tail: Empty } },
+          imports: Empty
+        }
+      ) {
+        Accepted { value: _, diagnostics: _ } => true
+        Rejected { diagnostics: _ } => false
+      }
+  }
+}
+
+// RED then GREEN (mint door): the fold iteration measure -- the identity fold_lowering mints on every
+// fold it lowers to Loop -- names no declaration and no token class; it stands as the model's own mint.
+test fn fold_measure_atom_is_a_mint_not_a_name() -> Bool {
+  mint_probe_accepted(sym: ^dag_surface_fold_iteration_measure)
+}
+
+// GREEN (mint door): the loop bound measure, minted by dag_loop_measure_node on every lowered loop.
+test fn loop_measure_atom_is_a_mint_not_a_name() -> Bool {
+  mint_probe_accepted(sym: ^dag_loop_measure_sym)
+}
+
+// RED (mint door, review fix 1): the RAW pick-literal spellings are NOT resolution mints. The atoms
+// v2.program.dag mints are read by identity downstream (target_model) and never enter resolution;
+// carrying the spellings here would recast an authored declaration named dag_pick_lit_one as
+// ResolvedToKernelSymbol (resolved_reference_identity tests the path's last segment against the
+// canonical set this map feeds) and admit a bare authored dag_pick_lit_one by spelling -- a bare-name
+// binder by text, barred by the operator's 2026-12-06 import-cut ruling. They refuse like any name
+// no binder answers. (The BINDING halves, dag_binding_pick_lit_one/two, are the base row's own mints
+// and stay admitted -- see ambient_kernel_binding, whose pick-literal rows cross the door there.)
+test fn pick_literal_spellings_are_not_mints() -> Bool {
+  !mint_probe_accepted(sym: ^dag_pick_lit_one) && !mint_probe_accepted(sym: ^dag_pick_lit_two)
+}
+
+// GREEN (grammar door): the keyword constants are classes of the lex rules, not names.
+test fn keyword_constants_are_grammar_not_names() -> Bool {
+  mint_probe_accepted(sym: ^dag_token_kw_true) && mint_probe_accepted(sym: ^dag_token_kw_false)
+}
+
+// RED CONTROL (the doors are not a catch-all): an atom that is neither a lex class nor a declared mint
+// -- not a binder, not a kernel spelling, not a roster row -- still refuses as the unbound-symbol
+// refusal. This is the witness that the two doors admit populations, not everything.
+test fn atom_that_is_neither_class_nor_mint_still_refuses() -> Bool {
+  !mint_probe_accepted(sym: ^amb_probe_neither_class_nor_mint)
+}
+
+// ---- THE COLLECTION-ROSTER RUNG, at the arm's own grain (ruling msg_445e4b37) --------------------
+//
+// The restored realized-head arm (v2.compiler.resolve resolve_realized_declaration, gunbc.rung_drop
+// collection_roster_bare_heads_admitted_until_named_identities_are_qualified) admits EXACTLY the seven
+// roster rows. These witnesses build the production fold encoding (v2.compiler.fold_lowering
+// fold_recurrence_encoding -- the same shape body lowering writes, never a forked one) with resolvable
+// operands and hand the head in by symbol: the five realized fold-family heads must be admitted; the
+// eighth template spelling outside the seven, flat_map (std.algebra collection_flat_map_shape, realized by nothing)
+// must refuse; and the key itself is read, over the production roster rows and a flat_map row reference,
+// so the pin is the predicate that binds, not a paraphrase of it.
+
+fn roster_probe_member(head_sym: Symbol) -> Node {
+  fold_recurrence_encoding(operands: FoldCallOperands {
+    head: mint_probe_atom(sym: head_sym),
+    collection: mint_probe_atom(sym: ^dag_pick_lit_one),
+    init: mint_probe_atom(sym: ^dag_pick_lit_two),
+    step: mint_probe_atom(sym: ^dag_pick_lit_one),
+    carrier: ^amb_roster_carrier
+  })
+}
+
+fn roster_probe_root_node(member: Node) -> Node {
+  Node {
+    kind: TypeNode { connective: Conj },
+    children: [
+      dag_surface_edge(edge: ^dag_surface_module_header, target: dag_grammar_atom(id: ^dag_surface_module_header)),
+      dag_surface_edge(edge: ^dag_surface_module_header_qualified_name, target: mint_probe_qn_node(seg: ^amb_mint_probe_mod)),
+      Edge { label: Authored { name: ^amb_mint_probe_export }, target: member, declaration: NotADeclaration }
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn node_module_accepted(member: Node) -> Bool {
+  match admit_normalized_tree(
+    import_bindings: no_import_bindings(),
+    imported_modules: no_imported_modules(),
+    type_declaration_kinds: no_type_declaration_kinds(),
+    type_declaration_modifiers: no_type_declaration_modifiers(),
+    test_markers: test_marker_channel_empty(),
+    root: roster_probe_root_node(member: member),
+    diagnostics: None
+  ) {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: tree, diagnostics: _ } =>
+      match resolve_with_admission(
+        lm: dag_language_model(),
+        roots: Cons { head: tree, tail: Empty },
+        admission: Admission {
+          subject: ResolutionSubject { name: Cons { head: ^amb_mint_probe_mod, tail: Empty } },
+          imports: Empty
+        }
+      ) {
+        Accepted { value: _, diagnostics: _ } => true
+        Rejected { diagnostics: _ } => false
+      }
+  }
+}
+
+fn roster_head_accepted(sym: Symbol) -> Bool {
+  node_module_accepted(member: roster_probe_member(head_sym: sym))
+}
+
+// GREEN (the rung): the five realized fold-family heads bind to their std.algebra rows through the
+// restored arm. These are the bindings the n7 closure depends on (content_hash's `all`, fold's `fold`).
+test fn the_rung_admits_the_realized_roster_heads() -> Bool {
+  roster_head_accepted(sym: ^fold)
+    && roster_head_accepted(sym: ^map)
+    && roster_head_accepted(sym: ^all)
+    && roster_head_accepted(sym: ^filter)
+    && roster_head_accepted(sym: ^any)
+}
+
+// RED CONTROL (the arm admits ONLY the seven -- main's roster has exactly seven rows, all/any/concat/count/filter/fold/map): the eighth template spelling outside the seven, flat_map, refuses the
+// same encoding, and the key itself -- read over the PRODUCTION roster rows and a flat_map row
+// reference -- admits exactly the seven collection_*_shape rows of std.algebra and nothing else.
+fn flat_map_row_ref() -> DeclarationRef {
+  DeclarationRef { module_path: "std.algebra", decl_name: "collection_flat_map_shape", field: WholeDeclaration }
+}
+
+test fn the_rung_admits_only_the_seven() -> Bool {
+  !roster_head_accepted(sym: ^flat_map)
+    && length(xs: collection_roster_rows) == 7
+    && fold_list(xs: collection_roster_rows, empty: true, cons: fn(acc, r) {
+      acc && collection_roster_rung_row_is_seven(row: r.row)
+    })
+    && !collection_roster_rung_row_is_seven(row: flat_map_row_ref())
+}

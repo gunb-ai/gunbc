@@ -1,0 +1,230 @@
+module gunbc.roadmap.roadmap_fabric_write
+
+// FABRIC WRITES FROM THE CONTROL PLANE (operator, 2026-12-06: "sessions who have roadmap entries need to
+// have access to the fabric principal so they can run acceptance/do node work"; "we should own everything
+// here, but ... keep it in dashboard CLI"). The session dashboard (ctrl) holds one MAC key, checks that the
+// calling session owns the node (or, for an acceptance, is its manager), and signs the request; the lab
+// verifies the tag here and admits the write as Fabric's own service evidence, authored by the one workflow
+// principal (gunbc.principal_projection fabric_workflow_principal). Model-run session containers never hold
+// the key: custody is the dashboard's (extdeps.crypto.mac symmetric_verification_is_issuance_note).
+//
+// The write itself is the one writer's (gunbc.roadmap.roadmap_event_cli roadmap_event_record_cli and
+// roadmap_acceptance_record_cli): these routes add authentication, never a second write path.
+// Ruling: gunbc.design_ruling::model_run_sessions_write_node_events_as_fabric_2026_12_06.
+
+import std.types { Bool, Int, List, NonEmptyStr, String }
+import std.optional { Present, Absent }
+import std.algebra { trim }
+import extdeps.crypto.mac {
+  MacKeyId, MacVerification, MacVerified, MacTagMismatch, MacKeyUnknown, MacKeyRetired, MacSuiteMismatch, MacTagMalformed,
+  mac_verify, mac_verification_reason,
+}
+import extdeps.http.form_urlencoded { FormRead, FormDecoded, FormRefused, FormField, form_decode }
+import extdeps.clock { ClockUnixMillisRead, ClockUnixMillisObserved, ClockUnixMillisRefused }
+import gunbc.secret_provision { SecretRef, fleet_secret_ref, secret_ref_pin_version }
+import gunbc.roadmap.roadmap_operator_acceptance { roadmap_operator_acceptance_line_parse, AcceptanceLineParsed, AcceptanceLineRefused }
+import gunbc.roadmap.roadmap_model { roadmap_acceptance_line_acceptance_receipt }
+import gunbc.auth.mac_keyring { ApprovalKeyringRead, ApprovalKeyLoaded, ApprovalKeyringRefused, ApprovalKeyFileAbsent, ApprovalKeyFileUnreadable, ApprovalKeyMalformed, read_mac_keyring }
+
+// ── the key ────────────────────────────────────────────────────────────────────────────────────
+
+// PINNED, like the submission key (gunbc.auth.approval_request_submission): a keyring following `latest`
+// would let a rotation invalidate writes in flight.
+data roadmap_fabric_write_mac_key_secret_ref: SecretRef = secret_ref_pin_version(
+  ref: fleet_secret_ref(secret_id: "roadmap-fabric-write-mac-key"),
+  version: "1",
+)
+
+data roadmap_fabric_write_mac_key_id: MacKeyId = "roadmap-fabric-write-mac-key/1" as MacKeyId
+
+data roadmap_fabric_write_mac_key_path: NonEmptyStr = "/etc/gunbc-roadmap/roadmap-fabric-write-mac-key"
+
+fn read_roadmap_fabric_write_keyring() -> ApprovalKeyringRead {
+  read_mac_keyring(path: roadmap_fabric_write_mac_key_path, key_id: roadmap_fabric_write_mac_key_id)
+}
+
+// A SIGNED REQUEST IS ADMITTED ONLY NEAR ITS ISSUE TIME, either side, so a captured body stops working
+// within minutes. Within the window a replay is answered by the one writer's own idempotence: an
+// acceptance already recorded answers EventAlreadyPresent, and a node event's parent check refuses a
+// write on top of a history it did not read.
+data roadmap_fabric_write_freshness_ms: Int = 300000
+
+// ── the two writes ─────────────────────────────────────────────────────────────────────────────
+
+type FabricWriteAction
+  = FabricRecordNodeEvent
+  | FabricRecordAcceptance
+
+data roadmap_fabric_node_event_route_prefix: String = "/fabric/node/"
+data roadmap_fabric_node_event_route_suffix: String = "/event"
+data roadmap_fabric_acceptance_route: String = "/fabric/acceptance"
+
+// THE FIELDS EACH WRITE SIGNS, in signing order. Every field is required (an empty value is a value), and
+// a body carrying any other field besides `tag` refuses: a field the MAC does not cover must not reach
+// the writer. `session` is the ctrl session that asked; it is signed so the dashboard's attribution cannot
+// be edited in flight, and written into the note of a node event.
+fn fabric_write_signed_fields(action: FabricWriteAction) -> List<String> {
+  match action {
+    FabricRecordNodeEvent => ["node", "kind", "text", "leaf_stage", "leaf_piece", "leaf_member", "session", "issued_at_ms"]
+    FabricRecordAcceptance => ["node", "receipt_line", "pr_url", "head_sha", "red_kind", "red_at", "green_at", "red_base", "probe_ref", "worker_session", "session", "issued_at_ms"]
+  }
+}
+
+// THE KINDS A FABRIC NODE EVENT MAY BE. The node's working lifecycle only: retirement is the operator's
+// (ServeActionRetireNode admits a Workspace human), and red_tree / pull_request_merged are evidence the
+// acceptance route and the merge recorder own.
+data roadmap_fabric_node_event_kinds: List<String> = ["claim", "release", "progress", "block", "handback"]
+
+fn roadmap_fabric_node_event_kind_admitted(kind: String) -> Bool {
+  any(roadmap_fabric_node_event_kinds, k => k == kind)
+}
+
+// ── the signed bytes ───────────────────────────────────────────────────────────────────────────
+
+// LENGTH-PREFIXED, so no value can forge a boundary: a newline inside a note cannot shift one field into
+// the next. Lengths count Unicode scalar values (string_length); the ctrl signer counts the same unit.
+// The method and path are signed, so a tag for a node event cannot be replayed as an acceptance or against
+// another node.
+data roadmap_fabric_write_message_version: String = "gunbc-roadmap-fabric-write/1"
+
+fn fabric_write_message_field(name: String, value: String) -> String {
+  join([to_string(value: string_length(s: name)), ":", name, "=", to_string(value: string_length(s: value)), ":", value, "\n"], "")
+}
+
+fn fabric_write_message(path: String, fields: List<FormField>) -> String {
+  let header = join([roadmap_fabric_write_message_version, "\nPOST ", path, "\n"], "")
+  concat(header, join(fields |> map(f => fabric_write_message_field(name: f.name, value: f.value)), ""))
+}
+
+// ── verification ───────────────────────────────────────────────────────────────────────────────
+
+type FabricWriteVerdict
+  = FabricWriteVerified { fields: List<FormField>, session: String }
+  | FabricWriteRefused { status: Int, reason: String }
+
+fn fabric_form_value(fields: List<FormField>, name: String) -> String? {
+  match filter(fields, f => f.name == name).first() {
+    Absent => none
+    Present { value: f } => Present { value: f.value }
+  }
+}
+
+fn fabric_keyring_refusal_reason(keyring: ApprovalKeyringRead) -> String {
+  match keyring {
+    ApprovalKeyLoaded { key: _ } => ""
+    ApprovalKeyringRefused { cause: ApprovalKeyFileAbsent { path } } => join(["the fabric write key is not installed at ", path as String], "")
+    ApprovalKeyringRefused { cause: ApprovalKeyFileUnreadable { path, error } } => join(["the fabric write key at ", path as String, " is unreadable: ", error], "")
+    ApprovalKeyringRefused { cause: ApprovalKeyMalformed { path, length } } => join(["the fabric write key at ", path as String, " is malformed (", to_string(value: length), " characters, 64 lowercase hex expected)"], "")
+  }
+}
+
+fn fabric_issued_at_fresh(issued_at: String, now: ClockUnixMillisRead) -> String? {
+  match parse_int(s: issued_at) {
+    Absent => Present { value: concat("issued_at_ms is not a decimal integer: ", issued_at) }
+    Present { value: at } => match now {
+      ClockUnixMillisRefused { detail } => Present { value: concat("the lab cannot read its clock: ", detail) }
+      ClockUnixMillisObserved { millis } => {
+        let skew = (millis as Int) - at
+        if skew > roadmap_fabric_write_freshness_ms || skew < (0 - roadmap_fabric_write_freshness_ms) {
+          Present { value: join(["the request was issued ", to_string(value: skew), " ms from the lab's clock; the window is ", to_string(value: roadmap_fabric_write_freshness_ms), " ms either side"], "") }
+        } else { none }
+      }
+    }
+  }
+}
+
+// THE WHOLE ADMISSION, as a fold over supplied readings (the keyring and the clock are the caller's), so
+// every refusal arm is witnessed without a key file or a clock. Order: the body must decode, carry exactly
+// the signed fields plus `tag`, be fresh, and verify under the loaded key over the bytes rebuilt HERE --
+// the verified message is compared with those bytes, never trusted on its own (extdeps.crypto.mac
+// verified_message_is_the_join_note).
+fn fabric_write_verify(action: FabricWriteAction, path: String, body: String, keyring: ApprovalKeyringRead, now: ClockUnixMillisRead) -> FabricWriteVerdict {
+  let names = fabric_write_signed_fields(action: action)
+  match form_decode(wire: body) {
+    FormRefused { reason } => FabricWriteRefused { status: 400, reason: concat("the body is not a well-formed form: ", reason) }
+    FormDecoded { fields } => {
+      let unsigned = filter(fields, f => f.name != "tag" && !any(names, n => n == f.name))
+      let missing = filter(names, n => !any(fields, f => f.name == n))
+      match unsigned.first() {
+        Present { value: extra } => FabricWriteRefused { status: 400, reason: concat("the body carries a field the signature does not cover: ", extra.name) }
+        Absent => match missing.first() {
+          Present { value: absent } => FabricWriteRefused { status: 400, reason: concat("the body is missing a signed field: ", absent) }
+          Absent => match fabric_form_value(fields: fields, name: "tag") {
+            Absent => FabricWriteRefused { status: 401, reason: "the body carries no tag" }
+            Present { value: tag } => {
+              let signed = names |> map(n => FormField { name: n, value: match fabric_form_value(fields: fields, name: n) { Present { value: v } => v  Absent => "" } })
+              let session = match fabric_form_value(fields: fields, name: "session") { Present { value: s } => s  Absent => "" }
+              let issued = match fabric_form_value(fields: fields, name: "issued_at_ms") { Present { value: s } => s  Absent => "" }
+              if trim(s: session) == "" {
+                FabricWriteRefused { status: 400, reason: "the request names no ctrl session" }
+              } else { match fabric_issued_at_fresh(issued_at: issued, now: now) {
+                Present { value: why } => FabricWriteRefused { status: 401, reason: why }
+                Absent => match keyring {
+                  ApprovalKeyringRefused { cause: _ } => FabricWriteRefused { status: 503, reason: fabric_keyring_refusal_reason(keyring: keyring) }
+                  ApprovalKeyLoaded { key } => {
+                    let message = fabric_write_message(path: path, fields: signed)
+                    if tag == "" || message == "" {
+                      FabricWriteRefused { status: 401, reason: "the tag is empty" }
+                    } else {
+                      let verification: MacVerification = mac_verify(key: key, message: message as NonEmptyStr, tag_hex: tag as NonEmptyStr)
+                      match verification {
+                        MacVerified { verified: v } =>
+                          if (v.message as String) == message { FabricWriteVerified { fields: signed, session: trim(s: session) } }
+                          else { FabricWriteRefused { status: 401, reason: "the verified message is not the request's signed bytes" } }
+                        MacTagMismatch { key_id: _ } => FabricWriteRefused { status: 401, reason: mac_verification_reason(v: verification) }
+                        MacKeyUnknown { key_id: _ } => FabricWriteRefused { status: 401, reason: mac_verification_reason(v: verification) }
+                        MacKeyRetired { key_id: _, retired_at: _ } => FabricWriteRefused { status: 401, reason: mac_verification_reason(v: verification) }
+                        MacSuiteMismatch { expected: _, key_suite: _ } => FabricWriteRefused { status: 503, reason: mac_verification_reason(v: verification) }
+                        MacTagMalformed { octets_declared: _, octets_expected: _ } => FabricWriteRefused { status: 401, reason: mac_verification_reason(v: verification) }
+                      }
+                    }
+                  }
+                }
+              } }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// The value of one signed field, by name, out of a verified request.
+fn fabric_verified_value(fields: List<FormField>, name: String) -> String {
+  match fabric_form_value(fields: fields, name: name) { Present { value: v } => v  Absent => "" }
+}
+
+// NO SESSION ACCEPTS ITS OWN WORK. On an acceptance `session` is the deciding ctrl session (the node's
+// manager) and `worker_session` the session whose work it accepts; the dashboard checks the hierarchy, and
+// the lab refuses the one case it can decide from the signed fields alone.
+fn fabric_acceptance_self_refusal(fields: List<FormField>) -> String? {
+  let decider = trim(s: fabric_verified_value(fields: fields, name: "session"))
+  let worker = trim(s: fabric_verified_value(fields: fields, name: "worker_session"))
+  if worker == "" { Present { value: "the acceptance names no worker session" } }
+  else if worker == decider { Present { value: join(["session ", decider, " cannot accept its own work"], "") } }
+  else { none }
+}
+
+// THE ACCEPTANCE IS BOUND TO THE NODE THE DASHBOARD AUTHORIZED. The recorder takes its node from the
+// receipt line (gunbc.roadmap.roadmap_event_cli roadmap_acceptance_record_cli), so without this check a
+// manager authorized for one node could sign a receipt line naming another. The signed `node` is the one
+// the dashboard checked against its hierarchy; the line must name the same node, read by the operator
+// law's own parser.
+fn fabric_acceptance_node_refusal(fields: List<FormField>) -> String? {
+  let node = trim(s: fabric_verified_value(fields: fields, name: "node"))
+  match roadmap_operator_acceptance_line_parse(text: fabric_verified_value(fields: fields, name: "receipt_line")) {
+    AcceptanceLineRefused { reason } => Present { value: concat("the receipt line does not parse: ", reason as String) }
+    AcceptanceLineParsed { line } => match roadmap_acceptance_line_acceptance_receipt(line: line) {
+      Absent => Present { value: "the receipt line is not an acceptance" }
+      Present { value: receipt } =>
+        if (receipt.node as String) == node { none }
+        else { Present { value: join(["the receipt accepts ", receipt.node as String, ", not the signed node ", node], "") } }
+    }
+  }
+}
+
+// THE NOTE A NODE EVENT CARRIES names the ctrl session that asked, so the log says which session did the
+// work even though every fabric write is authored by the one workflow principal.
+fn fabric_node_event_note(session: String, text: String) -> String {
+  if trim(s: text) == "" { "" } else { join(["[ctrl session ", session, "] ", trim(s: text)], "") }
+}

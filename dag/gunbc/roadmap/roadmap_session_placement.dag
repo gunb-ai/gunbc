@@ -24,7 +24,7 @@ import gunbc.compute.attempt_lifecycle {
 import gunbc.compute.host_capacity { TermSeconds,
   HostCapacityPool, AgentSessionPool, host_capacity_reserve, host_capacity_subject,
   ComputeReservation, ComputeReserved, ComputeCapacityFull, ComputeHostBelowFloor, ComputeReservationRefused, compute_reservation_wire,
-  ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseRefused, compute_release_on, agent_session_release_law,
+  ComputeRelease, ComputeReleased, ComputeNothingToRelease, ComputeReleaseContended, ComputeReleaseRefused, compute_release_on, agent_session_release_law,
   ComputeSubjectResolution, ComputeSubjectResolved, ComputeSubjectHostUnresolved, compute_capacity_store,
   ComputeCapacityStoreStanding, ComputeCapacityStoreReady, ComputeCapacityStoreUnready,
   host_capacity_session_seat_ceiling,
@@ -410,6 +410,7 @@ type SessionPlacementStores {
   records_dir: String
   store: FabricStorageBinding
   partition: PartitionId
+  writers: Nat
 }
 
 type SessionStoresResolution
@@ -438,6 +439,7 @@ fn session_placement_stores(instance: HostDashboardInstance) -> SessionStoresRes
                   records_dir: session_placement_records_dir(instance: instance),
                   store: ledger,
                   partition: subject.partition,
+                  writers: subject.writers,
                 } }
               }
           }
@@ -502,7 +504,7 @@ fn session_placement_acquire(instance: HostDashboardInstance, stores: SessionPla
               SessionPlacementRefused { detail: join(["the session slot could not be opened, so nothing was reserved: ", d], "") }
             AttemptAdvanced { state: _, generation: g } =>
               match host_capacity_reserve(instance: instance, pool: pool, reference: record.unit as NonEmptyStr, term: TermSeconds { seconds: session_placement_term_seconds }, request: record.granted) {
-                ComputeReserved { grant: lease, partition: p, amount: a, store: _ } =>
+                ComputeReserved { grant: lease, partition: p, amount: a, store: _, writers: _ } =>
                   SessionPlacementGranted { grant: SessionPlacementGrant {
                     node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, unit: record.unit as NonEmptyStr,
                     lease: lease, partition: p, amount: a, class_grant: class_grant, slot: record, slot_generation: g,
@@ -576,7 +578,7 @@ fn session_abandon_release(stores: SessionPlacementStores, grant: SessionPlaceme
   // route opened (and the settlement path releases through it); the grant used to carry a SECOND handle to the
   // same store, which every holder could point somewhere else -- including a witness handing it a directory it
   // picked. The grant is data about what was granted; the capability to move capacity stays in one place.
-  let freed = compute_release_on(store: stores.store, partition: grant.partition, appropriation: session_ledger_fold_ceiling, release_law: agent_session_release_law, reference: grant.lease.reference, reason: reason)
+  let freed = compute_release_on(store: stores.store, partition: grant.partition, appropriation: session_ledger_fold_ceiling, release_law: agent_session_release_law, writers: stores.writers, reference: grant.lease.reference, reason: reason)
   let write = session_placement_release_write(
     records_dir: stores.records_dir, node_id: grant.node_id, attempt_key: grant.attempt_key, ordinal: grant.ordinal,
     grant_binding: Present { value: SessionGrantBinding { grant_identity: grant.lease.fence.grant as String, fence_generation: grant.lease.fence.generation } },
@@ -777,6 +779,7 @@ fn session_release_outcome_wire(r: ComputeRelease) -> String {
   match r {
     ComputeReleased { partition: _, reference: _, reason: _ } => "released"
     ComputeNothingToRelease { detail: _ } => "nothing-to-release"
+    ComputeReleaseContended { attempts: _, detail: _ } => "contended"
     ComputeReleaseRefused { detail: _ } => "refused"
   }
 }
@@ -785,6 +788,7 @@ fn session_release_detail(r: ComputeRelease) -> String {
   match r {
     ComputeReleased { partition: p, reference: rf, reason: rs } => join(["released ", rf as String, " on ", p as String, " (", rs as String, ")"], "")
     ComputeNothingToRelease { detail: d } => d
+    ComputeReleaseContended { attempts: _, detail: d } => d
     ComputeReleaseRefused { detail: d } => d
   }
 }
@@ -1822,13 +1826,52 @@ fn session_durable_hold_instant(grant: SessionGrantReading) -> SessionDurableHol
 // AttemptUnitStartStanding): this attempt's placement record. It is written immediately before the
 // worker unit is started, so its presence means dispatch committed to a unit; its absence means the
 // attempt never had one.
+//
+// THE RECEIPT IS THE RECORD, NOT THE SLOT. The slot is opened at acquisition, before any host step of the
+// spawn runs (gunbc.roadmap.roadmap_belt_actuate belt_session_placement_for_container), so a held slot is
+// not evidence that the spawn reached its unit. Reading a held slot as the start receipt made an attempt
+// whose spawn failed in its worktree or attempt-state steps -- slot opened, then closed by the spawn's own
+// abandonment (session_placement_abandon, reason "spawn did not complete"), no record ever written -- read
+// as a started unit that left no exit record, so its worker was WorkerProcessUnobserved and every
+// continuation joined it (srv1 lab, 2026-12-04: a3b722c0019fd9e1, slot reserved -> terminal, no record).
+// See session_worker_start_standing_of_slot for which slot states settle the question.
 fn session_worker_start_standing(observation: SessionPlacementObservation) -> AttemptUnitStartStanding {
   match observation {
-    SessionPlacementObserved { slot: _, grant: _, returned: _ } => AttemptUnitStartRecorded
+    SessionPlacementObserved { slot, grant, returned: _ } => session_worker_start_standing_of_slot(slot: slot, grant: grant)
     SessionPlacementAbsent { unit: _ } => AttemptUnitNeverStarted
     SessionPlacementUnreadable { unit: _, detail } => AttemptUnitStartUnread { reason: detail }
     SessionPlacementForeign { unit: _, detail } => AttemptUnitStartUnread { reason: detail }
     SessionPlacementUnnameable { detail } => AttemptUnitStartUnread { reason: detail }
+  }
+}
+
+// A HELD SLOT WITH NO PLACEMENT RECORD NEVER STARTED ITS UNIT ONLY ONCE THE SLOT IS CLOSED. The one route
+// that starts a worker unit (belt_session_container_create) writes the record, THEN passes the launch gate
+// (session_placement_begin_launch: Reserved -> Launching, a CAS on the grant's slot generation), THEN
+// enqueues the start request the root drain acts on. So:
+//   - Terminal, no record: the record was never written before the slot closed, and a closed slot refuses
+//     the launch gate at every later generation, so no start request was or can be enqueued under this
+//     grant: the unit never started. The abandonment's release receipt is not what proves it -- its reason
+//     names no step, and the launch path writes it after a refused start answer or an unreadable one too --
+//     and its absence (a launcher that died between the close and the receipt) does not unprove it.
+//   - Reserved, no record: a spawn may be between acquisition and the record write right now; it is a
+//     start in flight, never a never-started worker, and stays as it read before.
+//   - Launching, no record: the gate passed without the record the route writes first; nothing here
+//     explains that, so it is not concluded never-started.
+//   - a record present, or one that cannot be read: the spawn reached (or may have reached) the gate. The
+//     record precedes the gate, so it does not prove a start either, but a closed slot does not retain
+//     whether it passed Launching, so a recorded placement stays read as started -- fail-closed.
+fn session_worker_start_standing_of_slot(slot: AttemptRecord, grant: SessionGrantReading) -> AttemptUnitStartStanding {
+  match grant {
+    SessionGrantRecorded { record: _ } => AttemptUnitStartRecorded
+    SessionGrantUnreadable { path: _, detail: _ } => AttemptUnitStartRecorded
+    SessionGrantForeign { path: _, detail: _ } => AttemptUnitStartRecorded
+    SessionGrantNotRecorded { path: _ } =>
+      match slot.state {
+        AttemptTerminal { verdict: _, detail: _ } => AttemptUnitNeverStarted
+        AttemptReserved => AttemptUnitStartRecorded
+        AttemptLaunching => AttemptUnitStartRecorded
+      }
   }
 }
 
@@ -2184,7 +2227,7 @@ fn session_settle_release(stores: SessionPlacementStores, host: String, unit: No
     SessionPlacementUnnameable { detail: _ } => none
   }
   let why = join(["settled: ", reason], "") as NonEmptyStr
-  let freed = compute_release_on(store: stores.store, partition: stores.partition, appropriation: session_ledger_fold_ceiling, release_law: agent_session_release_law, reference: unit, reason: why)
+  let freed = compute_release_on(store: stores.store, partition: stores.partition, appropriation: session_ledger_fold_ceiling, release_law: agent_session_release_law, writers: stores.writers, reference: unit, reason: why)
   let write = session_placement_release_write(records_dir: stores.records_dir, node_id: attempt.node_id, attempt_key: attempt.attempt_key, ordinal: ordinal, grant_binding: binding, reason: why, freed: freed)
   SessionSettlementReleaseAttempted { unit: unit as String, freed: freed, detail: join([reason, session_write_note(w: write)], "") }
     }

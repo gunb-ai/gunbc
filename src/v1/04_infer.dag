@@ -46,7 +46,7 @@ import v1.compiler.type_head_exposure {
 }
 import v1.std.core { leaf_node_with_span, make_pattern_binder_declaration_node, Unmarked, ModuleItemTypeDeclaration, ModuleItemFunction, ModuleItemDataValue, NotAModuleItem, ParsedModuleItemKind, declaration_provenance_of,
   callable_identity, DeclaredCallableIdentity,
-  resolved_node_is_kernel_identity_for_name, type_variable_binder_name,
+  resolved_node_is_kernel_identity_for_name, resolved_reference_is_kernel_name, type_variable_binder_name,
   Node, InternTable,
   intern, intern_str, empty_intern_table,
   authored_name_at, generic_param_name_at, NewlineIndex, find_child_named, find_property_string, has_child_named, build_newline_index,
@@ -71,7 +71,7 @@ import v1.std.core { leaf_node_with_span, make_pattern_binder_declaration_node, 
   ErrorNode, make_error_node, is_error_diagnostic, is_interpreter_blocking_diagnostic, diagnostic_to_span,
   AlgebraApplicationEvidenceUnavailable,
   FrontierOccurrenceKey, diagnostic_frontier_occurrence_key,
-  InternalError, TypeMismatch, UnresolvedType, UnresolvedQualifiedReference, TypeParameterInValuePosition, TextRepresentationUnidentifiedAtBoundary, VariantCollision, SoleConstructorViolation, OptionalCastNotEliminated, BareNoneNotAdmittedByFieldType, ConstructorCallAdmissionRefused, UnresolvedType, FieldNotFound, MethodNotFound, MethodExistenceUndecided, MethodExistenceFrontierAdmitted, ReceiverTypeUnestablished, FrontierOccurrenceBudgetExceeded, MissingField, AmbiguousReference, ServiceConfigReferenceJudgmentDeferred, UnlistedVariantValueUse, TextCrossingHasNoImplicitRoute, KernelMintShapeMismatch, RefinementCastRefused,
+  InternalError, TypeMismatch, UnresolvedType, UnresolvedQualifiedReference, DuplicateDeclaration, TypeParameterInValuePosition, TextRepresentationUnidentifiedAtBoundary, VariantCollision, SoleConstructorViolation, OptionalCastNotEliminated, BareNoneNotAdmittedByFieldType, ConstructorCallAdmissionRefused, UnresolvedType, FieldNotFound, MethodNotFound, MethodExistenceUndecided, MethodExistenceFrontierAdmitted, ReceiverTypeUnestablished, FrontierOccurrenceBudgetExceeded, MissingField, AmbiguousReference, ServiceConfigReferenceJudgmentDeferred, UnlistedVariantValueUse, TextCrossingHasNoImplicitRoute, KernelMintShapeMismatch, RefinementCastRefused,
   CallArgumentNameUnknown, CallPositionalSurplus, CallPositionalDeficit, CallNamedArgOnFunctionValue, CallArgumentDuplicate,
   EqualityOnFunctionMember, EqualityMemberUnjudgeable, EqualityOnInadmissibleType, EqualityOptionalityMismatch, EqualityInstantiationBlindGenericSite, CollectionKeyReachesEqualityRoute,
   TypeArgumentArityMismatch,
@@ -246,7 +246,8 @@ import v1.compiler.infer_patterns {
   ConstructorRoster, ConstructorsClosed, ConstructorsOpen,
   expand_scrut_type_for_variant_lookup, instantiate_scrutinee_expansion,
   pattern_matches_constructor,
-  constructor_fields
+  constructor_fields,
+  qualified_constructor_is_std_optional
 }
 import v1.compiler.infer_lookup {
   KnownMethodResolution,
@@ -2256,12 +2257,17 @@ fn record_lit_expected_instantiation(type_name: String?, expected: Node?, scope:
 }
 
 fn record_lit_instantiated_fields(type_name: String?, expected: Node?, scope: InferScope) -> List<Node>? {
-  let si = scope.type_env.source_indices
   match record_lit_expected_instantiation(type_name: type_name, expected: expected, scope: scope) {
     Absent => none
-    Present { value: inst } =>
-      let subst = inst.owner_subst
-      Present { value: inst.template_fields |> map(sf =>
+    Present { value: inst } => Present { value: record_lit_fields_under_instantiation(inst: inst, scope: scope) }
+  }
+}
+
+// The template fields with the expected application's arguments substituted for the owner's parameters.
+fn record_lit_fields_under_instantiation(inst: RecordLitExpectedInstantiation, scope: InferScope) -> List<Node> {
+  let si = scope.type_env.source_indices
+  let subst = inst.owner_subst
+  inst.template_fields |> map(sf =>
                         let applied = template_field_carrier(sf: sf)
                         Node {
                           ident: Absent,
@@ -2277,8 +2283,7 @@ fn record_lit_instantiated_fields(type_name: String?, expected: Node?, scope: In
                           has_non_tail_self_call: sf.has_non_tail_self_call, match_pattern: sf.match_pattern,
                           module_item_kind: sf.module_item_kind, declaration_marker: sf.declaration_marker, declaration: sf.declaration, expr_data: sf.expr_data
                         }
-      ) }
-  }
+  )
 }
 
 type KernelListTyDiag {
@@ -3332,11 +3337,15 @@ fn type_is_std_optional_declaration(t: Node, scope: InferScope) -> Bool {
 // payload-carrying arm typed bare would ride this rule wrongly, so that typing must not be introduced
 // without revisiting it. std.optional::Optional is identified by the census
 // (type_is_std_optional_declaration), so a user coproduct that spells `Present`/`Absent` arms never matches.
+// The Optional arm yields only as a BARE declaration (Required cardinality: `Absent` typed as Optional
+// itself) and only to a DISTINCT optional sibling. `Present { value: Absent }` is the same Optional
+// declaration made CardOptional: a value of Optional<Optional<..>>, not a bare arm, so it neither yields
+// nor justifies its own removal (beside `1` it refuses; beside an `Int?` it is not discarded).
 fn arm_is_bare_declaration_of_sibling(t: Node, siblings: List<Node>, scope: InferScope) -> Bool {
-  t.connective == Disj && (siblings |> any(s =>
-    (s != t && t.declaration != none && s.declaration == t.declaration)
-      || (s.return_cardinality == CardOptional && type_is_std_optional_declaration(t: t, scope: scope))
-  ))
+  t.connective == Disj && (siblings |> any(s => s != t && (
+    (t.declaration != none && s.declaration == t.declaration)
+      || (t.return_cardinality == Required && s.return_cardinality == CardOptional && type_is_std_optional_declaration(t: t, scope: scope))
+  )))
 }
 
 // THE ARM-JOIN AND THE BRANCH-JOIN SHARE ONE RULE: a bare declaration arm yields to a sibling that
@@ -4296,7 +4305,16 @@ fn equality_argument_by_target(n: Node, scope: InferScope, depth: Int) -> Bool {
                 false
               } else if (peeled.connective == Conj || peeled.connective == Disj) {
                 peeled.children |> all(k => equality_argument_by_target(n: child_type_node(ch: k), scope: scope, depth: depth + 1))
-              } else if is_kernel_type(name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: peeled))) {
+              } else if is_kernel_type(name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: peeled)))
+                && resolved_reference_is_kernel_name(node: peeled, name: qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: peeled))) {
+                // SCALAR POPULATION, ASKED BY IDENTITY (P2, msg_04546a1e). The old authority here was
+                // is_kernel_type over the eight scalars (String Int Bool Float Secret Json Unit Bytes);
+                // the kernel-scalar shortcut below checks ONLY the type arguments, which is sound only for
+                // a true scalar (no body to expand). resolved_reference_is_kernel_name admits all 15
+                // kernel_spelling rows -- containers, optionals and Witness<C> -- and Witness's equality
+                // also depends on Diagnostic (Violates{diagnostic}), which is not a type argument. So the
+                // population stays is_kernel_type's eight, and resolved_reference_is_kernel_name only adds
+                // the identity that rejects a lookalike (other.m.Bool is not the kernel's Bool).
                 equality_arguments_by_target(arguments: peeled.children, scope: scope, depth: depth + 1)
               } else {
                 match map_get(equality_extensional_container_rows, qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: peeled))) {
@@ -5941,8 +5959,14 @@ fn product_at_scalar_declared_type(declared: Node, produced: Node, scope: InferS
 // `if`-condition over-refusal that pinned the produced-side guard, and the controls that pin them) are in
 // #gunbc.recurring_failure_mode.declared_type_wall_keyed_on_the_value_being_a_kernel::declared_type_wall_keyed_on_the_value_being_a_kernel.
 fn declared_head_is_kernel_scalar_by_name(declared: Node, scope: InferScope) -> Bool {
-  is_kernel_type(name: qualified_last_segment(name: authored_name_at(
-    source_indices: scope.type_env.source_indices, node: declared)))
+  // Exact kernel identity (declaration-identity-switchover): the head is a kernel scalar only
+  // when its resolved node carries the kernel-mint span for that spelling
+  // (resolved_node_is_kernel_identity_for_name). A match on the last segment alone never makes a
+  // reference a kernel name -- `other.m.String` is not kernel String -- while a full path that
+  // resolves to a kernel name's own home is.
+  resolved_node_is_kernel_identity_for_name(
+    node: declared,
+    name: qualified_last_segment(name: authored_name_at(source_indices: scope.type_env.source_indices, node: declared)))
 }
 
 // THE ARM ASSERTS A ROUTE CLAIM, SO THE ROUTE AUTHORITIES DECIDE IT. A refusal here says "a different
@@ -9868,7 +9892,8 @@ fn annotate_pattern_parent_enums(pattern: MatchPattern, scrutinee_subject: Patte
           let optional_cardinality_subject = resolved_scrut_node.return_cardinality == CardOptional && scrutinee_name != "Optional"
           let optional_coproduct_subject = scrutinee_name == "Optional" && (variant_name == "Present" || variant_name == "Absent")
           let witness_container_subject = is_witness_type_name(name: scrutinee_name) && (variant_name == "Holds" || variant_name == "Violates")
-          if (optional_cardinality_subject || optional_coproduct_subject) && (variant_name == "Present" || variant_name == "Absent") {
+          let qualified_optional_constructor = optional_cardinality_subject && qualified_constructor_is_std_optional(variant_name: variant_name, env: scope.type_env)
+          if ((optional_cardinality_subject || optional_coproduct_subject) && (variant_name == "Present" || variant_name == "Absent")) || qualified_optional_constructor {
             PatternParentReading { parent_enum: Present { value: "Optional" }, identity: kernel_mint_parent_identity(minted_name: kernel_optional_mint_name) }
           } else if witness_container_subject {
             PatternParentReading { parent_enum: Present { value: "Witness" }, identity: VariantParentUnrecovered { cause: "the arm belongs to the witness wrapper, not to the scrutinee's declared coproduct" as NonEmptyStr } }
@@ -10193,13 +10218,19 @@ fn arg_has_name(arg: Node, name: String, source_indices: Map<String, NewlineInde
   if n == none { false } else { n.value == name }
 }
 
+// WHICH ARGUMENT IS A FOLD'S INIT: the one labelled `init`, else the first after the receiver. One rule, read
+// by the init's typing (extract_fold_init_info) and by the call route that must not type it again.
+fn fold_init_method_arg_index(method_args: List<Node>, source_indices: Map<String, NewlineIndex>) -> Int {
+  match method_args |> enumerate |> filter(p => arg_has_name(arg: p.second, name: "init", source_indices: source_indices)) |> first {
+    Present { value: p } => p.first
+    Absent => 0
+  }
+}
+
 fn extract_fold_init_info(method_name: String?, method_args: List<Node>, min_args: Int, scope: InferScope, expected: Node?) -> ArgInferResult? {
   let is_fold = method_name_is(opt: method_name, expected: "fold")
   if is_fold && method_args |> count >= min_args {
-    let init_arg = match method_args |> filter(a => arg_has_name(arg: a, name: "init", source_indices: scope.type_env.source_indices)) |> first {
-      Present { value: a } => Present { value: a }
-      Absent => method_args |> first
-    }
+    let init_arg = method_args |> skip(fold_init_method_arg_index(method_args: method_args, source_indices: scope.type_env.source_indices)) |> first
     match init_arg {
       Present { value: ia } =>
         let init_result = infer_expr(texpr: arg_value(n: ia), scope: scope, expected: expected)
@@ -10612,6 +10643,11 @@ type ScheduledCallArgument { index: Int, arg: Node, settled: ArgInferResult? }
 
 type ScheduledCallArgumentFold { slots: List<ScheduledCallArgument>, subst: Map<String, Node> }
 
+// An argument the call already typed before its arguments are scheduled: a builtin fold's init, which
+// extract_fold_init_info types under the call's expected type. The schedule takes it as settled and binds
+// nothing from it, so it is typed once (a nested fold in its init would otherwise double per level).
+type SettledCallArgument { index: Int, result: ArgInferResult }
+
 // A GENERIC CALL'S ARGUMENTS ARE INFERRED ONCE EACH, NON-LAMBDA ARGUMENTS FIRST. This is the schedule
 // v2.compiler.infer keeps (infer_application_schedules_before_callbacks, infer_callback_argument_frame): every
 // argument that is not a lambda is inferred in authored order and binds the call's generics; then every lambda
@@ -10626,9 +10662,15 @@ type ScheduledCallArgumentFold { slots: List<ScheduledCallArgument>, subst: Map<
 // x: 1, r: true)` judges the body against fn(Int) -> Bool and refuses the mismatch, and a lambda written
 // before the argument that fixes its parameter now solves the generic its return determines. The results
 // keep authored order; the call's correspondence is read, never rebuilt.
-fn infer_call_arguments_generic(call_args: List<Node>, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<ResolvedFormal>, generic_names: List<String>, scope: InferScope) -> ArgGenericFoldState {
+fn infer_call_arguments_generic(call_args: List<Node>, arg_formal_correspondence: CallArgumentFormalCorrespondence, formals: List<ResolvedFormal>, generic_names: List<String>, already_settled: SettledCallArgument?, scope: InferScope) -> ArgGenericFoldState {
   let settled = fold(call_args |> enumerate, init: ScheduledCallArgumentFold { slots: [], subst: empty_map() }, f: (st, pair) =>
-    if is_lambda_expr(e: arg_value(n: pair.second)) {
+    let presettled = match already_settled {
+      Present { value: s } => if s.index == pair.first { Present { value: s.result } } else { none }
+      Absent => none
+    }
+    if presettled != none {
+      ScheduledCallArgumentFold { slots: concat(st.slots, [ScheduledCallArgument { index: pair.first, arg: pair.second, settled: presettled }]), subst: st.subst }
+    } else if is_lambda_expr(e: arg_value(n: pair.second)) {
       ScheduledCallArgumentFold { slots: concat(st.slots, [ScheduledCallArgument { index: pair.first, arg: pair.second, settled: none }]), subst: st.subst }
     } else {
       let step = infer_generic_call_argument(a: pair.second, argument_index: pair.first, arg_formal_correspondence: arg_formal_correspondence, formals: formals, generic_names: generic_names, subst: st.subst, scope: scope)
@@ -11665,7 +11707,15 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       let has_lambda = call_args |> any(a => is_lambda_expr(e: arg_value(n: a)))
       let call_method_args = call_args |> skip(1)
       let call_method_name = Present { value: func_name }
-      let call_fold_info = extract_fold_init_info(method_name: call_method_name, method_args: call_method_args, min_args: 2, scope: scope, expected: expected)
+      // A FOLD'S INIT IS TYPED ONCE. Its fold-specific typing (under the call's expected type) is read only
+      // by the routes with no signature: the lambda route below and the method bridge. A declared `fold` has a
+      // signature, so its arguments are typed by the generic route alone; a builtin fold whose step is not a
+      // lambda reaches the generic route with its init already settled. A locally bound callee also has no
+      // signature, but a local function value named `fold` is not the builtin: its arguments bear no
+      // accumulator relation to the call's result, so it gets no fold typing and is typed as any local callee.
+      let call_fold_info = if sig != none || call_target_is_locally_bound(outcome: call_target) { none } else {
+        extract_fold_init_info(method_name: call_method_name, method_args: call_method_args, min_args: 2, scope: scope, expected: expected)
+      }
       let call_fold_acc_type: Node? = match call_fold_info {
         Present { value: fi } => Present { value: fold_init_joined_with_expected(init_type: resolved_type(n: arg_value(n: fi.typed_arg)), expected: expected, scope: scope) }
         Absent => none
@@ -11720,7 +11770,11 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
         // build sits in the scope where its consumer runs, so no path computes a correspondence nobody
         // reads -- the failure and lambda paths run no generic fold and build none.
         let call_arg_formal_correspondence = build_call_argument_formal_correspondence(arguments: call_args, value_params: value_params, source_indices: scope.type_env.source_indices)
-        infer_call_arguments_generic(call_args: call_args, arg_formal_correspondence: call_arg_formal_correspondence, formals: resolved_formals, generic_names: generic_names, scope: scope)
+        let settled_fold_init = match call_fold_info {
+          Present { value: fi } => Present { value: SettledCallArgument { index: fold_init_method_arg_index(method_args: call_method_args, source_indices: scope.type_env.source_indices) + 1, result: fi } }
+          Absent => none
+        }
+        infer_call_arguments_generic(call_args: call_args, arg_formal_correspondence: call_arg_formal_correspondence, formals: resolved_formals, generic_names: generic_names, already_settled: settled_fold_init, scope: scope)
       }
       let arg_infer_results = payload_arm_tag_reference_waiver_results(func_name: func_name, callee_is_body_binding: call_target_is_locally_bound(outcome: call_target), results: arg_call.results, scope: scope)
 
@@ -14237,7 +14291,7 @@ fn anonymous_record_literal_expectation(type_name: String?, expected: Node?, sco
 
 // THE FIELDS A RECORD LITERAL'S FIELD INFERENCE READS FROM ITS LITERAL, bundled so one field is inferred by
 // one function whichever order the literal's fields are scheduled in (infer_record_fields_lambdas_last).
-type RecordFieldInferContext { construction_field_names: List<String>?, expected: Node?, instantiated_struct_fields: List<Node>?, presence_variant_owner: Node?, roster_label: String, scope: InferScope, struct_fields: List<Node>, tn_str: String, type_name: String?, unbound_owner_param_variables: Map<String, Node>, uninstantiated_owner_param_names: List<String> }
+type RecordFieldInferContext { caller_instantiation: RecordLitExpectedInstantiation?, construction_field_names: List<String>?, expected: Node?, instantiated_struct_fields: List<Node>?, presence_variant_owner: Node?, roster_label: String, scope: InferScope, struct_fields: List<Node>, tn_str: String, type_name: String?, unbound_owner_param_variables: Map<String, Node>, uninstantiated_owner_param_names: List<String> }
 
 // ONE FIELD OF A RECORD LITERAL. sibling_bound_expected, when Present, is the field's declared type under
 // the record type's parameters as its already-inferred sibling fields bound them, and is the field's
@@ -14512,6 +14566,14 @@ type ScheduledRecordFieldFold { slots: List<ScheduledRecordField>, owner_subst: 
 // under those bindings. So `Sink { emit: xs => xs |> count, seed: [1, 2, 3] }` types `xs` as the List<Int>
 // that `seed` fixes, without the enclosing call re-inferring the literal. A lambda field whose type mentions
 // no bound parameter keeps the expectation the literal's expected type gives. The results keep authored order.
+// A caller's type argument answers a record parameter unless it is a bare leaf naming no type: a free
+// type variable or an unresolved slot. An application with open positions still answers its known shape.
+fn caller_binding_is_an_answer(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  unify_binding_is_concrete(n: n, source_indices: source_indices)
+    || (n.children |> count) > 0
+    || n.connective != NoConnective
+}
+
 fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInferContext) -> List<FieldInferResult> {
   let si = ctx.scope.type_env.source_indices
   let owner_fields = match lookup_type_by_name(env: ctx.scope.type_env, name: ctx.tn_str) {
@@ -14525,13 +14587,16 @@ fn infer_record_fields_lambdas_last(field_inits: List<Node>, ctx: RecordFieldInf
   // The caller's application binds first: a sibling binds only what the expected type left open (an
   // unconcrete binding is refined by a concrete one, unify_generics' own rule), so a lambda field of a
   // literal expected as `Hooks<Int, Row>` is typed against `fn(Int, Row) -> Int`, not against the
-  // template under its siblings' bindings alone (`fn(Int, B) -> Int`, which refused `b.n`). Only a
-  // concrete argument of the expected application seeds a binding: at `use_sink(s: Sink { .. })` the
-  // expected type is `Sink<R>` with the callee's R still free, which is no answer, so `seed` binds R.
-  let caller_owner_subst = match record_lit_expected_instantiation(type_name: ctx.type_name, expected: ctx.expected, scope: ctx.scope) {
+  // template under its siblings' bindings alone (`fn(Int, B) -> Int`, which refused `b.n`). Every
+  // argument that carries structure seeds its binding, open positions included: expected as
+  // `Hooks<Int, BoxedRow<T>>`, `b` is a BoxedRow<T> and `b.n` an Int for every T. A sibling refines a
+  // non-concrete binding with a concrete one (unify_generics). Only a bare free leaf is no answer and seeds
+  // nothing: at `use_sink(s: Sink { .. })` the expected type is `Sink<R>` with the callee's R still free,
+  // so `seed` binds R.
+  let caller_owner_subst = match ctx.caller_instantiation {
     Present { value: inst } => fold(map_keys(inst.owner_subst), init: empty_map(), f: (acc, k) =>
       match map_get(inst.owner_subst, k) {
-        Present { value: v } => if unify_binding_is_concrete(n: v, source_indices: si) { map_insert(acc, k, v) } else { acc }
+        Present { value: v } => if caller_binding_is_an_answer(n: v, source_indices: si) { map_insert(acc, k, v) } else { acc }
         Absent => acc
       }
     )
@@ -14578,7 +14643,11 @@ fn record_owner_field_declared_type(owner_fields: List<Node>, field_name: String
 }
 
 fn infer_record_lit_structural(occurrence_identity: NodeOccurrenceIdentity, type_name: String?, field_inits: List<Node>, span: SourceSpan, name_span: SourceSpan, scope: InferScope, expected: Node?) -> InferResult {
-  let instantiated_struct_fields = record_lit_instantiated_fields(type_name: type_name, expected: expected, scope: scope)
+  let caller_instantiation = record_lit_expected_instantiation(type_name: type_name, expected: expected, scope: scope)
+  let instantiated_struct_fields = match caller_instantiation {
+    Present { value: inst } => Present { value: record_lit_fields_under_instantiation(inst: inst, scope: scope) }
+    Absent => none
+  }
   let anonymous_expectation = anonymous_record_literal_expectation(type_name: type_name, expected: expected, scope: scope)
   let expected_struct_fields = if instantiated_struct_fields != none { none } else {
     match anonymous_expectation {
@@ -14773,7 +14842,7 @@ fn infer_record_lit_structural(occurrence_identity: NodeOccurrenceIdentity, type
   let unbound_owner_param_variables = fold(uninstantiated_owner_param_names, init: empty_map(), f: (acc, g) =>
     map_insert(acc, g, type_variable_node(id: g))
   )
-  let record_field_ctx = RecordFieldInferContext { construction_field_names: construction_field_names, expected: expected, instantiated_struct_fields: instantiated_struct_fields, presence_variant_owner: presence_variant_owner, roster_label: roster_label, scope: scope, struct_fields: struct_fields, tn_str: tn_str, type_name: type_name, unbound_owner_param_variables: unbound_owner_param_variables, uninstantiated_owner_param_names: uninstantiated_owner_param_names }
+  let record_field_ctx = RecordFieldInferContext { caller_instantiation: caller_instantiation, construction_field_names: construction_field_names, expected: expected, instantiated_struct_fields: instantiated_struct_fields, presence_variant_owner: presence_variant_owner, roster_label: roster_label, scope: scope, struct_fields: struct_fields, tn_str: tn_str, type_name: type_name, unbound_owner_param_variables: unbound_owner_param_variables, uninstantiated_owner_param_names: uninstantiated_owner_param_names }
   let fi_infer_results = if field_inits |> any(fi => is_lambda_expr(e: field_init_node_value(n: fi))) {
     infer_record_fields_lambdas_last(field_inits: field_inits, ctx: record_field_ctx)
   } else {
@@ -20023,7 +20092,7 @@ fn census_upgrade_sig_binding(binding: TypeBinding, module_path: String, census:
         let env = census_declaration_type_env(census: census, module_path: module_path, tp_names: tp_names, source_indices: source_indices)
         let ret_result = resolve_node(n: raw_ret, env: env, module_name: module_path)
         if (ret_result.diagnostics |> count) == 0 {
-          let preserved = preserve_nominal_brand_on_resolve(identity: raw_ret, structural: ret_result.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw_ret), source_indices: source_indices)
+          let preserved = preserve_nominal_brand_on_resolve(identity: raw_ret, structural: ret_result.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw_ret), source_indices: source_indices, env: env)
           TypeBinding {
             name: binding.name,
             resolved: node_with_inferred(n: node, inferred: Present { value: Resolved { node: preserved } }),
@@ -20126,7 +20195,7 @@ fn census_upgrade_type_expr(raw: Node, env: TypeEnv, module_path: String, source
   } else {
     let r = resolve_node(n: raw, env: env, module_name: module_path)
     if (r.diagnostics |> count) == 0 {
-      preserve_nominal_brand_on_resolve(identity: raw, structural: r.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw), source_indices: source_indices)
+      preserve_nominal_brand_on_resolve(identity: raw, structural: r.resolved, brand_name: authored_name_at(source_indices: source_indices, node: raw), source_indices: source_indices, env: env)
     } else { raw }
   }
 }
@@ -20226,6 +20295,71 @@ fn build_symbol_index_census_nodes(module_nodes: List<Node>, source_indices: Map
   let raw = build_symbol_index_census_raw_nodes(module_nodes: module_nodes, source_indices: source_indices)
   census_with_resolved_fn_sigs(index: raw, source_indices: source_indices)
 }
+
+// ONE DUPLICATE-PROVIDER DIAGNOSTIC AUTHORITY WHOSE RESULT BLOCKS EMISSION, not an index redesign
+// (gunbc.design_ruling::full_path_is_read_directly_2026_12_01; full-path-direct-read first_slice). The
+// qualified symbol index is built and read FIRST and still keys one provider per path (map_insert, last
+// provider written wins during reads); this pass runs at final diagnostic assembly (typecheck_with_provider_roots),
+// prepends its result to the graph diagnostics, and thereby BLOCKS EMISSION of a two-provider path. No
+// index redesign happens here.
+// The resolve-time DuplicateDeclaration (v1.compiler.resolve) guards two declarations of one name WITHIN a
+// module; it cannot see two files that share a module-header path, whose declarations the census merges
+// under one qualified key. This pass reads the same (module-header, item) pairs the census folds and
+// refuses, located, any full path held by two DISTINCT declarations. A re-insert of the same declaration
+// (identical span) is one provider, not two, so namespace/shortcut aliases that point at an existing
+// declaration do not read as a collision.
+type ProviderEntry {
+  module_path: String
+  name: String
+  span: SourceSpan
+}
+
+fn provider_identity(e: ProviderEntry) -> String {
+  concat(e.span.file, ":", to_string(value: e.span.start))
+}
+
+fn provider_errors_for(providers: Map<String, List<ProviderEntry>>, path: String) -> List<ErrorNode> {
+  let xs = match map_get(providers, path) { Present { value: v } => v Absent => [] }
+  xs |> map(p => make_error_node(
+    diagnostic: DuplicateDeclaration { module_name: p.module_path, name: p.name, span: p.span },
+    module_name: p.module_path
+  ))
+}
+
+fn has_two_distinct_providers(xs: List<ProviderEntry>) -> Bool {
+  match xs |> first {
+    Absent => false
+    Present { value: h } => xs |> any(p => provider_identity(e: p) != provider_identity(e: h))
+  }
+}
+
+fn census_duplicate_provider_diagnostics(module_nodes: List<Node>, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+  let providers = fold(module_nodes, init: empty_map(), f: (acc, module_node) =>
+    let module_path = authored_name_at(source_indices: source_indices, node: module_node)
+    fold(module_items(n: module_node), init: acc, f: (a, item) =>
+      let name = authored_name_at(source_indices: source_indices, node: item)
+      if name == "" || contains(name, ".") {
+        a
+      } else {
+        let path = concat(module_path, ".", name)
+        let entry = ProviderEntry { module_path: module_path, name: name, span: item.span }
+        match map_get(a, path) {
+          Absent => map_insert(a, path, [entry])
+          Present { value: xs } => map_insert(a, path, list_push(xs, entry))
+        }
+      }
+    )
+  )
+  map_keys(providers)
+    |> filter(path =>
+      match map_get(providers, path) {
+        Absent => false
+        Present { value: xs } => has_two_distinct_providers(xs: xs)
+      }
+    )
+    |> flat_map(path => provider_errors_for(providers: providers, path: path))
+}
+
 
 // Fill composition overlays the CLOSURE onto the shared underlay, never the reverse. Both
 // directions denote the same map (union of key sets, closure wins the intersection); only the cost
@@ -22765,7 +22899,7 @@ fn topo_resolve_types(
           let pre = binding.resolved
           let result = resolve_node(n: pre, env: env, module_name: module_name)
           let resolved = preserve_nominal_brand_on_resolve(
-            identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices)
+            identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices, env: env)
           let updated_binding = TypeBinding { name: name, resolved: resolved, provenance: SubValueUnknown, alias_rhs: alias_rhs_reference(pre: pre, env: env) }
           bindings_accum_insert(acc: acc, ident: ident, updated_binding: updated_binding, parents: env.parents, source_indices: env.source_indices, result_diagnostics: result.diagnostics)
         Absent => acc
@@ -22784,7 +22918,7 @@ fn topo_resolve_types(
         let pre = binding.resolved
         let result = resolve_node(n: pre, env: env, module_name: module_name)
         let resolved = preserve_nominal_brand_on_resolve(
-          identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices)
+          identity: pre, structural: result.resolved, brand_name: binding.name, source_indices: env.source_indices, env: env)
         let updated_binding = TypeBinding { name: name, resolved: resolved, provenance: SubValueUnknown, alias_rhs: alias_rhs_reference(pre: pre, env: env) }
         bindings_accum_insert(acc: acc, ident: ident, updated_binding: updated_binding, parents: env.parents, source_indices: env.source_indices, result_diagnostics: result.diagnostics)
       Absent => acc
@@ -23351,7 +23485,7 @@ fn typecheck_with_provider_roots(graph: ModuleGraph, source_indices: Map<String,
     graph: TypedGraph {
       modules: modules,
       item_registry: analysed_registry,
-      diagnostics: concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(realization: realization, provider_roots: provider_roots, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices))
+      diagnostics: concat(census_duplicate_provider_diagnostics(module_nodes: graph.modules |> map(rm => rm.module), source_indices: source_indices), concat(concat(flat_map(diag_chunks, c => c), incompleteness_diagnostics), realization_profile_diagnostic(realization: realization, provider_roots: provider_roots, modules: graph.modules, diagnostics: flat_map(diag_chunks, c => c), source_indices: source_indices)))
     },
     provider_demands: group_provider_demands(demands: flat_map(demand_chunks, c => c))
   }

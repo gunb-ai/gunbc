@@ -12,6 +12,7 @@ import gunbc.roadmap.roadmap_closing_contract_authoring {
   ClosingContractWitnessPassed,
   ClosingContractWitnessResolveRefused,
   ClosingContractWitnessRefused,
+  ClosingContractWitnessUnobserved,
   ClosingContractRunner,
   ClosingContractRunnerResolved,
   ClosingContractRunnerUnavailable,
@@ -34,7 +35,7 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // refusal is correct (a mocked Run would let the discrimination claims pass against a fabricated
 // exit status, which is precisely the defect they exist to detect).
 
-data planted_pass_fixture: String = "module test.planted.closing_contract_pass_fixture
+data planted_pass_fixture: String = "module test.claim.planted.closing_contract_pass_fixture
 
 import std.types { Bool }
 
@@ -43,7 +44,7 @@ test fn planted_pass_holds() -> Bool {
 }
 "
 
-data planted_failing_fixture: String = "module test.planted.closing_contract_failing_fixture
+data planted_failing_fixture: String = "module test.claim.planted.closing_contract_failing_fixture
 
 import std.types { Bool }
 
@@ -54,8 +55,10 @@ test fn planted_failing_holds() -> Bool {
 
 // The shape of the production failure, reduced: imports of names that do not exist in the
 // imported module. Two invented names stand for the 21 the live witness carried -- the resolve
-// refusal does not depend on the count.
-data planted_unresolvable_fixture: String = "module test.planted.closing_contract_unresolvable_fixture
+// refusal does not depend on the count. `gunbc test` reports a claim whose closure does not resolve as
+// UNOBSERVED (exit 2: a resolve finding is not evidence the claim evaluated), so this fixture is also the
+// executing inhabitance of the child's no-observation route.
+data planted_unresolvable_fixture: String = "module test.claim.planted.closing_contract_unresolvable_fixture
 
 import std.types { Bool }
 import gunbc.ci.ci_gate { HostLoad, gate_verdict }
@@ -77,10 +80,12 @@ fn plant_fixtures(root: String) -> PlantedFixture {
     PlantedFixturesUnwritable { detail: "mktemp under target/ failed" }
   } else {
     let d = dir.path as String
-    let p = Filesystem.Write(path: concat(d, "/planted_pass_fixture_test.dag"), content: planted_pass_fixture)
-    let f = Filesystem.Write(path: concat(d, "/planted_failing_fixture_test.dag"), content: planted_failing_fixture)
-    let u = Filesystem.Write(path: concat(d, "/planted_unresolvable_fixture_test.dag"), content: planted_unresolvable_fixture)
-    if p.success && f.success && u.success {
+    let package = concat(d, concat("/", planted_package))
+    let made = shell.Mkdir.Parents(path: package as FilePath)
+    let p = Filesystem.Write(path: concat(package, "/closing_contract_pass_fixture.dag"), content: planted_pass_fixture)
+    let f = Filesystem.Write(path: concat(package, "/closing_contract_failing_fixture.dag"), content: planted_failing_fixture)
+    let u = Filesystem.Write(path: concat(package, "/closing_contract_unresolvable_fixture.dag"), content: planted_unresolvable_fixture)
+    if made.success && p.success && f.success && u.success {
       PlantedFixturesReady { dir: d }
     } else {
       PlantedFixturesUnwritable {
@@ -94,9 +99,16 @@ fn planted_source_root_args(dir: String) -> List<String> {
   ["--source-root", "dag", "--source-root", "src/v2", "--source-root", dir]
 }
 
+// THE PLANTED ROOT IS A SOURCE ROOT, AND THE FIXTURES SIT INSIDE THE CLAIM UNIVERSE OF IT. The oracle's entry is
+// the module's path RELATIVE TO THAT ROOT (`test/claim/planted/<file>`), because the route names a claim by label
+// (gunbc.instruments.claim_operand claim_identity_operand) and an absolute path under target/ is outside the
+// universe: it is refused before any child runs, which is how these claims stopped executing the child at all
+// once the driver moved to `gunbc test`.
+data planted_package: String = "test/claim/planted"
+
 fn planted_oracle(dir: String, file: String, function: String) -> ValidationOracleRef {
   ValidationOracleRef {
-    entry: join([dir, "/", file], "") as FilePath,
+    entry: join([planted_package, "/", file], "") as FilePath,
     function: function as NonEmptyStr,
   }
 }
@@ -128,21 +140,22 @@ test fn a_planted_witness_that_resolves_and_passes_executes_green() -> Bool {
       match plant_fixtures(root: root) {
         PlantedFixturesUnwritable { detail: _ } => false
         PlantedFixturesReady { dir } => {
-          let run = run_planted(root: root, runner: binary, dir: dir, file: "planted_pass_fixture_test.dag", function: "planted_pass_holds")
+          let run = run_planted(root: root, runner: binary, dir: dir, file: "closing_contract_pass_fixture.dag", function: "planted_pass_holds")
           let cleaned = shell.Remove.RecursiveForce(path: dir as FilePath)
           cleaned.success && match run {
             ClosingContractWitnessPassed { entry, function } =>
-              string_contains(s: entry as String, pattern: "planted_pass_fixture_test.dag")
+              string_contains(s: entry as String, pattern: "closing_contract_pass_fixture.dag")
                 && (function as String) == "planted_pass_holds"
             ClosingContractWitnessResolveRefused { entry: _, function: _, exit_code: _, detail: _ } => false
             ClosingContractWitnessRefused { entry: _, function: _, exit_code: _, detail: _ } => false
+            ClosingContractWitnessUnobserved { entry: _, function: _, exit_code: _, detail: _ } => false
           }
         }
       }
   }
 }
 
-test fn a_planted_witness_with_unresolvable_imports_refuses_as_resolve() -> Bool {
+test fn a_planted_witness_with_unresolvable_imports_is_unobserved_not_failed() -> Bool {
   let root = git.Inspect.Toplevel().path
   match closing_contract_default_runner(root: root) {
     ClosingContractRunnerUnavailable { detail: _ } => false
@@ -150,15 +163,16 @@ test fn a_planted_witness_with_unresolvable_imports_refuses_as_resolve() -> Bool
       match plant_fixtures(root: root) {
         PlantedFixturesUnwritable { detail: _ } => false
         PlantedFixturesReady { dir } => {
-          let run = run_planted(root: root, runner: binary, dir: dir, file: "planted_unresolvable_fixture_test.dag", function: "planted_unresolvable_holds")
+          let run = run_planted(root: root, runner: binary, dir: dir, file: "closing_contract_unresolvable_fixture.dag", function: "planted_unresolvable_holds")
           let cleaned = shell.Remove.RecursiveForce(path: dir as FilePath)
           cleaned.success && match run {
-            ClosingContractWitnessResolveRefused { entry, function, exit_code, detail } =>
-              string_contains(s: entry as String, pattern: "planted_unresolvable_fixture_test.dag")
-                && exit_code != 0
-                && string_contains(s: detail, pattern: "not found in module")
+            ClosingContractWitnessUnobserved { entry, function: _, exit_code, detail } =>
+              string_contains(s: entry as String, pattern: "closing_contract_unresolvable_fixture.dag")
+                && exit_code == 2
+                && string_contains(s: detail, pattern: "1 unobserved")
             ClosingContractWitnessPassed { entry: _, function: _ } => false
             ClosingContractWitnessRefused { entry: _, function: _, exit_code: _, detail: _ } => false
+            ClosingContractWitnessResolveRefused { entry: _, function: _, exit_code: _, detail: _ } => false
           }
         }
       }
@@ -173,15 +187,16 @@ test fn a_planted_witness_whose_arm_fails_refuses_as_failed() -> Bool {
       match plant_fixtures(root: root) {
         PlantedFixturesUnwritable { detail: _ } => false
         PlantedFixturesReady { dir } => {
-          let run = run_planted(root: root, runner: binary, dir: dir, file: "planted_failing_fixture_test.dag", function: "planted_failing_holds")
+          let run = run_planted(root: root, runner: binary, dir: dir, file: "closing_contract_failing_fixture.dag", function: "planted_failing_holds")
           let cleaned = shell.Remove.RecursiveForce(path: dir as FilePath)
           cleaned.success && match run {
             ClosingContractWitnessRefused { entry, function, exit_code, detail } =>
-              string_contains(s: entry as String, pattern: "planted_failing_fixture_test.dag")
-                && exit_code != 0
-                && string_contains(s: detail, pattern: "FAIL planted_failing_holds")
+              string_contains(s: entry as String, pattern: "closing_contract_failing_fixture.dag")
+                && exit_code == 1
+                && string_contains(s: detail, pattern: "1 did not hold")
             ClosingContractWitnessPassed { entry: _, function: _ } => false
             ClosingContractWitnessResolveRefused { entry: _, function: _, exit_code: _, detail: _ } => false
+            ClosingContractWitnessUnobserved { entry: _, function: _, exit_code: _, detail: _ } => false
           }
         }
       }

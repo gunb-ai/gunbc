@@ -191,11 +191,13 @@ type CliBootstrapExecutionClass = BootstrapSuccessorOperation {}
 type AdmittedBootstrapOperationIdentity
   = GunbcProductBuildBootstrapOperation {}
   | GunbcFleetConvergeOperation {}
+  | GunbcRemoteBuildOperation {}
 
 fn admitted_bootstrap_operation_declaration(identity: AdmittedBootstrapOperationIdentity) -> DeclarationRef {
   match identity {
     GunbcProductBuildBootstrapOperation {} => gunbc_build_operation_ref()
     GunbcFleetConvergeOperation {} => gunbc_fleet_converge_operation_ref()
+    GunbcRemoteBuildOperation {} => gunbc_remote_build_operation_ref()
   }
 }
 
@@ -255,6 +257,10 @@ type CliOperandValue
   | CliTargetPatternOperand {}
   | CliScmReadVerbOperand {}
   | CliProgramOperand {}
+  // `gunbc remote`'s two operands: the operation word and its subject. Both are decoded by
+  // gunbc.compute.remote_build_client, never here: which words are admitted (today only `compile`, whose
+  // subject is a dag/ entry path) is that module's decision.
+  | CliRemoteBuildRequestOperand {}
   | CliStage0OperationAndPaths {}
 
 // EXACTLY ONE, AND THE ARITY IS ITS OWN COPRODUCT RATHER THAN `CliOptionArity` REUSED.
@@ -390,6 +396,41 @@ fn gunbc_fleet_converge_operation_binding() -> CliBootstrapDagOperationBinding {
       CliBootstrapOptionBinding { parameter: "candidate_branch", option_field: "candidate_branch" },
     ],
     receipt: CliBootstrapReceiptChannel { parameter: "receipt_path", path: ".gunbc-converge-receipts" },
+    execution_class: BootstrapSuccessorOperation {},
+  }
+}
+
+// `gunbc remote` IS THE REMOTE-BUILD CLIENT. The client was a .dag program reachable only as
+// `gunbc run --entry dag/gunbc/compute/remote_build_client.dag --function remote_test_cli --arg ...`,
+// so every caller needed a wrapper that chose an interpreter revision and spelled the --arg list,
+// and a wrapper pinned to one revision while the client moved on main drifted from it (a stale roster
+// and a parameter-list mismatch, both measured in ctrl's session wrapper). Bound here, the verb and
+// the client it runs are one revision, and the argv is checked against the declaration when the
+// dispatch is generated. Every option is text with an empty default because the launcher carries
+// only text (see CliBootstrapOptionBinding); the operation reads an empty option as absent.
+fn gunbc_remote_build_operation_ref() -> DeclarationRef {
+  DeclarationRef {
+    module_path: "gunbc.compute.remote_build_client",
+    decl_name: "remote_build_operator_cli_entry",
+    field: WholeDeclaration,
+  }
+}
+
+fn gunbc_remote_build_operation_binding() -> CliBootstrapDagOperationBinding {
+  CliBootstrapDagOperationBinding {
+    operation: GunbcRemoteBuildOperation {},
+    source_roots: ["dag", "src/v2"],
+    public_operands: [
+      CliBootstrapOperandBinding { parameter: "operation", operand_field: "operation" },
+      CliBootstrapOperandBinding { parameter: "target", operand_field: "target" },
+    ],
+    public_options: [
+      CliBootstrapOptionBinding { parameter: "identity_file", option_field: "identity_file" },
+      CliBootstrapOptionBinding { parameter: "host", option_field: "host" },
+      CliBootstrapOptionBinding { parameter: "isolation", option_field: "isolation" },
+      CliBootstrapOptionBinding { parameter: "wait_bound", option_field: "wait_bound" },
+    ],
+    receipt: CliBootstrapReceiptChannel { parameter: "receipt_path", path: ".gunbc-remote-receipts" },
     execution_class: BootstrapSuccessorOperation {},
   }
 }
@@ -680,6 +721,71 @@ fn gunbc_cli_subcommands() -> List<CliSubcommandRow> {
         }
       ],
       realization: CliInvokesBootstrapDagOperation { binding: gunbc_fleet_converge_operation_binding() },
+      emission: CarriedByGeneratedDispatch
+    },
+    CliSubcommandRow {
+      verb: "remote",
+      variant: "Remote",
+      doc: [
+        "Compile one .dag entry on a remote-build serving host instead of this one:",
+        "`gunbc remote compile dag/<path>.dag`. Run it from the worktree root. The worktree is",
+        "snapshotted (no ref moves) and sent; the first roster host with a free slot serves it, a full",
+        "roster refuses rather than queues, and the receipt names every host tried and its answer.",
+        "Only `compile` is offered: running claims remotely is not approved, so use `gunbc test` locally."
+      ],
+      operands: [
+        CliOperandRow {
+          field: "operation",
+          placeholder: "OPERATION",
+          value: CliRemoteBuildRequestOperand {},
+          arity: CliExactlyOneOperand {},
+          doc: ["compile (the only operation offered)"],
+          emission: CarriedByGeneratedDispatch
+        },
+        CliOperandRow {
+          field: "target",
+          placeholder: "TARGET",
+          value: CliRemoteBuildRequestOperand {},
+          arity: CliExactlyOneOperand {},
+          doc: ["The .dag entry to compile, relative to the worktree root and under dag/"],
+          emission: CarriedByGeneratedDispatch
+        }
+      ],
+      options: [
+        CliOptionRow {
+          field: "identity_file",
+          long: "identity-file",
+          value: CliTextValue { text_default: Present { value: "" } },
+          arity: CliRequired,
+          doc: ["SSH key for the serving hosts. Empty: $GUNBC_REMOTE_BUILD_IDENTITY_FILE when set, else $HOME/.ssh/gunbc-remote-build"],
+          emission: CarriedByGeneratedDispatch
+        },
+        CliOptionRow {
+          field: "host",
+          long: "host",
+          value: CliTextValue { text_default: Present { value: "" } },
+          arity: CliRequired,
+          doc: ["Pin the request to one dispatch-roster host. Empty: walk the roster"],
+          emission: CarriedByGeneratedDispatch
+        },
+        CliOptionRow {
+          field: "isolation",
+          long: "isolation",
+          value: CliTextValue { text_default: Present { value: "" } },
+          arity: CliRequired,
+          doc: ["shared-os | dedicated-kernel. Empty: shared-os"],
+          emission: CarriedByGeneratedDispatch
+        },
+        CliOptionRow {
+          field: "wait_bound",
+          long: "wait-bound",
+          value: CliTextValue { text_default: Present { value: "" } },
+          arity: CliRequired,
+          doc: ["Seconds this caller will wait, from the start of the run. Empty: the whole re-attach window"],
+          emission: CarriedByGeneratedDispatch
+        }
+      ],
+      realization: CliInvokesBootstrapDagOperation { binding: gunbc_remote_build_operation_binding() },
       emission: CarriedByGeneratedDispatch
     },
     CliSubcommandRow {

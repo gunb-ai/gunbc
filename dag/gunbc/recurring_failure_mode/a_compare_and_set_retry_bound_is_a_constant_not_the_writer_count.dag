@@ -1,0 +1,36 @@
+module gunbc.recurring_failure_mode.a_compare_and_set_retry_bound_is_a_constant_not_the_writer_count
+
+import std.types { NonEmptyStr }
+import std.decl_ref { decl_ref }
+import gunbc.recurring_failure_mode { BelowCeiling, FoundOnRung, RecurringFailureMode, RungRead }
+import gunbc.guarantee_rung { Mitigatable, StructurallyGuaranteed }
+import gunbc.rung_climb { ClimbableButUnbuilt }
+
+data a_compare_and_set_retry_bound_is_a_constant_not_the_writer_count: RecurringFailureMode = RecurringFailureMode {
+  identity: "a_compare_and_set_retry_bound_is_a_constant_not_the_writer_count" as NonEmptyStr,
+
+  rung: RungRead { found_at: FoundOnRung { rung: Mitigatable }, standing: BelowCeiling { current: FoundOnRung { rung: Mitigatable }, ceiling: StructurallyGuaranteed, blocker: ClimbableButUnbuilt, trigger_capability: "the attempt bound of a partition's compare-and-set transaction read from the pool's own declared writer population rather than passed by each caller, so no caller of the seat, release, settlement or redemption transaction can retry a partition under a number not derived from who can write it" } },
+
+  receipts: [
+    "INVALID STATE: a transaction that retries a lost compare-and-set at most a fixed number of times, where the number was chosen rather than derived from how many writers can commit on that head while the transaction is in flight. Every loss is another writer's commit, so a bound below the writer count refuses a writer that would have won on its next read. The refusal is typed, so nothing is silently wrong; the harm is a request with capacity behind it refused as contended.",
+
+    "SPECIMEN (2026-12-05, butch, 8 restricted compiles sent at once against 8 seats): every reserve landed within about 18 s, and 3 of the 8 refused with `no reservation was taken: contended after 3 attempts`, each having lost the head three times in about 3 s. The re-sent identities were granted at once. gunbc.compute.host_capacity declared `compute_seat_attempts: Nat = 3`, used for both acquire and release, with no pause between attempts; the losing attempts discarded the head that beat them, so the refusal could not say who it lost to.",
+
+    "DISCRIMINATOR: the lockstep schedule -- every writer reads the same head, then each appends, so writer k wins in round k -- is the worst interleaving, and it reaches exactly the writer count. test.claim.fabric.fabric_event_log_wet_witness runs it over the production loop and a real file store: under the derived bound all 8 are granted, writer k on attempt k; under 3, writers 4 to 8 are contended and each names writer 3's event as its last loss. The release loop is run the same way.",
+
+    "NOT A PAUSE. A lost head is a linearization point already passed, not a hold still being worked under: the winner has committed by the time the loser learns it lost, so a pause lets nothing finish and only widens the window for further commits. A time-shaped wait is right for a hold (extdeps.realization.materialization_store_local local_store_hold_refusal_waits_out) and wrong here.",
+
+    "REPAIR AT THIS ROW'S FILING: gunbc.compute.host_capacity host_capacity_seat_writers derives the bound from the pool's seats (2 x seats + 1: seats acquisitions and seats releases that can commit in one writer's flight, plus its own attempt), the subject carries it from the mint, and the reservation carries it to its release. gunbc.fabric.fabric_event_log records each loss (HeadLoss), refuses a stale answer that names no writer's commit, and ends a contended transaction with its last loss. A release contended at its bound is its own arm (ComputeReleaseContended): the seat stays charged until its term.",
+
+    "RUNG: mitigatable across the class. The host capacity pools are now mechanically preventable (the lockstep claims go red if the derivation is replaced by a constant), but the transaction still takes its bound as a parameter, and other callers still pass constants: gunbc.harness.harness_seat (3), gunbc.fabric.fabric_quota, gunbc.fabric.fabric_event_log fabric_grant_redeem (3), and the probes. The current rung is the minimum over those paths.",
+
+    "CEILING: structurally guaranteed -- once the bound is a fact of the pool rather than an argument of the transaction, no caller can supply one that was not derived.",
+  ],
+
+  evidence: [
+    decl_ref(module_path: "gunbc.compute.host_capacity", decl_name: "host_capacity_seat_writers"),
+    decl_ref(module_path: "gunbc.fabric.fabric_event_log", decl_name: "HeadLoss"),
+    decl_ref(module_path: "test.claim.fabric.fabric_event_log_wet_witness", decl_name: "eight_lockstep_writers_on_eight_free_seats_are_all_granted_within_the_derived_bound_by_real_execution"),
+    decl_ref(module_path: "test.claim.fabric.fabric_event_log_wet_witness", decl_name: "the_old_bound_of_three_leaves_five_of_the_same_eight_contended_on_writer_three_by_real_execution"),
+  ],
+}

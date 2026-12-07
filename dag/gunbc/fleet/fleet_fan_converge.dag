@@ -28,15 +28,15 @@ import product.fleet_fan_policy { FirmwareAutomatic, FleetFanControl, FleetFanPo
 // unbound MegaRAC route, and a "no projection from FleetFanControl to the family writer target" text
 // for the bound OpenBMC route. The write change
 // derives the OpenBMC config (OpenBmcFanConfigDesired) and the MegaRAC plan from FleetFanPolicy
-// and, in that same change, retires the overlapping authorities: gunbc.bmc.bmc_intent
-// fleet_bmc_valid_state's fan fields (it becomes derived), and megarac_fan_boot_phase_desire (the boot
-// change deletes it). Until then this fold is the single policy and those are the named leftovers.
+// and, in that same change, retires megarac_fan_boot_phase_desire (the boot change deletes it).
 //
-// gunbc.bmc.bmc_fan_converge SURVIVES as the per-host apply realization (BmcFanRequestedAction and its
-// backup/restore receipts); it is not a second decision. This fold decides Noop/Refuse from the fleet
-// policy and consumes the SAME per-family route, gunbc.fleet.fleet_fan_converge_routes
-// fan_converge_route_for_family, that bmc_fan_route_admission judges; the write change makes the
-// BmcFanRequestedAction derived from FleetFanPolicy rather than authored beside it.
+// THE ALTRAD8UD OPENBMC PROGRAM IS NOT DERIVED FROM FleetFanPolicy YET. On 2026-12-05 the operator chose
+// one curve for every ALTRAD8UD board ("match srv4/srv3"), and gunbc.bmc.altrad8ud_fan_program declares,
+// checks and writes it; gunbc.bmc.bmc_fan_converge, gunbc.bmc.bmc_intent (fleet_bmc_valid_state and its
+// 5-step curve) and the alignment/projection modules were deleted in that change. FleetFanPolicy says
+// FirmwareAutomatic, which the ALTRAD8UD boards no longer run, so the two disagree until the write change
+// derives the per-family program from one fleet policy; the OpenBMC route in
+// gunbc.fleet.fleet_fan_converge_routes already names altrad8ud_fan_program as its write and readback.
 //
 // ADMISSION PRECEDES EVERYTHING: the desired control is admitted for the family first, so an
 // inexpressible target can never be Noop or Converged by happening to equal an observation.

@@ -37,8 +37,8 @@ pub fn primitive_identity_runtime_name(identity: Rc<PrimitiveIdentity>) -> Strin
         let slug = identity.slug.clone();
         v1_rt::substring(
             &slug,
-            v1_rt::string_length(&primitive_identity_slug_prefix()),
-            v1_rt::string_length(&slug),
+            crate::std_integer::nat_to_int(v1_rt::string_length(&primitive_identity_slug_prefix())),
+            crate::std_integer::nat_to_int(v1_rt::string_length(&slug)),
         )
     }
 }
@@ -274,7 +274,7 @@ pub fn never_eliminator_declaration() -> Rc<DeclarationRef> {
 pub fn never_projection_declarations() -> Rc<Vec<Rc<DeclarationRef>>> {
     thread_local! {
         static CACHED: Rc<Vec<Rc<DeclarationRef>>> = {
-            Rc::new(vec![crate::std_decl_ref::decl_ref("std.error_primitives".to_string(), "pure_dag_seam_unreachable_int".to_string()), crate::std_decl_ref::decl_ref("std.error_primitives".to_string(), "pure_dag_seam_unreachable_float".to_string()), crate::std_decl_ref::decl_ref("std.error_primitives".to_string(), "pure_dag_seam_unreachable_string".to_string())])
+            Rc::new(vec![crate::std_decl_ref::decl_ref("std.error_primitives".to_string(), "pure_dag_seam_unreachable_int".to_string()), crate::std_decl_ref::decl_ref("std.error_primitives".to_string(), "pure_dag_seam_unreachable_float".to_string()), crate::std_decl_ref::decl_ref("std.error_primitives".to_string(), "pure_dag_seam_unreachable_string".to_string()), crate::std_decl_ref::decl_ref("std.host_text".to_string(), "string_split_on_empty_delimiter".to_string())])
         };
     }
     CACHED.with(|c: &Rc<Vec<Rc<DeclarationRef>>>| c.clone())
@@ -339,6 +339,15 @@ pub fn primitive_string_length() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
             primitive_identity_slug("string_length".to_string())
+        };
+    }
+    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
+}
+
+pub fn primitive_starts_with() -> Rc<PrimitiveIdentity> {
+    thread_local! {
+        static CACHED: Rc<PrimitiveIdentity> = {
+            primitive_identity_slug("starts_with".to_string())
         };
     }
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
@@ -909,6 +918,12 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             primitive_string_length(),
             "std.host_text".to_string(),
             "string_length".to_string(),
+            Rc::new(ProjectionFidelity::HostRealizedSeam),
+        ),
+        primitive_projection_row(
+            primitive_starts_with(),
+            "std.host_text".to_string(),
+            "starts_with".to_string(),
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(

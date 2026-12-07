@@ -4144,6 +4144,45 @@ error: could not compile `probe` (lib) due to 1 previous error
         let _ = std::fs::remove_dir_all(&workspace.root);
     }
 
+    /// A FAILED RESTORE ENDS THE RUN, AND NO GREEN BUILD FOLLOWS IT. The planted crate's own build
+    /// script makes the restore fail for real: when it sees the probe in `src/m.rs` it replaces the
+    /// file with a directory, so the producer's write-back of the emitted bytes fails. No fault hook
+    /// is added to the producer; the test drives the same code path a broken tree would.
+    #[test]
+    #[ignore = "spawns cargo over a planted crate; run with --ignored"]
+    fn a_failed_restore_is_terminal_and_runs_no_green_build() {
+        let (workspace, target) = planted_red_crate("restore_fails", "pub mod m;\n", PLANTED_M);
+        std::fs::write(
+            workspace.root.join("build.rs"),
+            format!(
+                "fn main() {{\n    \
+                 let m = std::path::Path::new(&std::env::var(\"CARGO_MANIFEST_DIR\").unwrap()).join(\"src/m.rs\");\n    \
+                 println!(\"cargo:rerun-if-changed=src/m.rs\");\n    \
+                 if std::fs::read_to_string(&m).map(|t| t.contains(\"{MUTATION_PROBE_SYMBOL}\")).unwrap_or(false) {{\n        \
+                 std::fs::remove_file(&m).unwrap();\n        \
+                 std::fs::create_dir(&m).unwrap();\n    \
+                 }}\n}}\n"
+            ),
+        )
+        .expect("build.rs");
+        let built = build_with_discriminating_red(&workspace, &target, "m", FaultExperiment::Run);
+        assert!(
+            matches!(built.mutation, MutationVerdict::RestoreFailed { .. }),
+            "{}",
+            mutation_verdict_summary(&built.mutation)
+        );
+        assert!(
+            matches!(built.green, CargoVerdict::NotAttempted { .. }),
+            "{}",
+            cargo_verdict_summary(&built.green)
+        );
+        assert!(
+            workspace.module_dir.join("m.rs").is_dir(),
+            "the fixture's build script must have run and replaced the file"
+        );
+        let _ = std::fs::remove_dir_all(&workspace.root);
+    }
+
     /// A SKIPPED EXPERIMENT RUNS THE GREEN BUILD ONLY, and carries why.
     #[test]
     #[ignore = "spawns cargo over a planted crate; run with --ignored"]
