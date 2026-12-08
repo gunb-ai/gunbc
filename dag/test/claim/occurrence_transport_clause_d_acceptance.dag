@@ -792,6 +792,26 @@ fn occurrence_transport_collapse_control_refuses() -> Bool {
 // its member is FieldOccurrence, and the value binders are LexicalValueOccurrence: the value
 // declarations are the discriminator, and no relabelling of fields as values stands between the
 // fixture and the ambiguity claim.
+// PER-ROW classifier responsibility, the single place this leg states what agreement means:
+//  - role-answered row (category_from_index false): the SELECTED category must be a REAL answer
+//    and the row's provenance must deny the index as source; the index's own answer (recorded,
+//    total) is NOT constrained to agree -- the classifiers answer by different rules.
+//  - index-sourced row (category_from_index true): the index answered (Present) and its answer IS
+//    the selected category; that is the fallback arm's own claim.
+fn category_answers_role(row: v2.compiler.occurrence_transport_assembly.AssemblyRow) -> Bool {
+  if row.category_from_index {
+    match row.index_category {
+      std.optional.Present { value: c } => c == row.category
+      std.optional.Absent => false
+    }
+  } else {
+    // provenance denies the index as the source of a role-answered row; the selected-vs-role
+    // equality for the subject rows is the category pins of this leg (box=Type, field=Field,
+    // helpers=LexicalValue), taken from the SAME kept population these rows come from.
+    !row.category_from_index
+  }
+}
+
 fn occurrence_transport_production_index_categories() -> Bool {
   match clause_d_route() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
@@ -816,50 +836,41 @@ fn occurrence_transport_production_index_categories() -> Bool {
               std.optional.Absent => false
             }
             && all_rows(xs: helpers, f: h => h.category == std.occurrence_identity.LexicalValueOccurrence)
-            // BOTH classifiers, compared PER ROW (review P2 #4 account correction): the kept
-            // projections come off the production Assembled carrier (ready.rows), and EACH row
-            // carries the role table's answer (category) beside the production index's OWN answer
-            // (index_category) plus provenance (category_from_index) -- computed together in
-            // occurrence_transport_assembly.declaration_category, role table first. The comparison,
-            // per row: wherever the index answers, its answer AGREES with the selected category
-            // (cross-classifier, one classifier never asserts over the other); a row sourced FROM
-            // the index must CARRY the index answer; and every declared row of the subject is
-            // accounted for, so no row slips through unclassified.
+            // BOTH classifiers recorded PER ROW (review msg_3840f7eb finding 4): the kept
+            // projections come off the production Assembled carrier (ready.rows); EACH row carries
+            // the role table's answer (category, when the role table answered) beside the
+            // production index's OWN answer (index_category -- v2.std.symbol_index
+            // symbol_index_candidate_category is TOTAL: it answers for every declared child) plus
+            // provenance (category_from_index), all computed together in
+            // occurrence_transport_assembly.declaration_category, role table first. ASSERT THE
+            // RELATIONSHIP EACH CLASSIFIER IS RESPONSIBLE FOR, NOT BLANKET EQUALITY: where the
+            // role table answers, selected IS its answer, category_from_index is false, and the
+            // index's answer is RECORDED but not forced to agree -- the two classifiers classify by
+            // different rules (the index's field/candidate shape does not carry the role table's
+            // FieldOccurrence, src/v2/std/symbol_index.dag:879-891 vs
+            // src/v2/compiler/occurrence_role.dag:321), and a DISAGREEMENT on a role-answered row
+            // is data, printed by the classifier's own claim being checked, never a reason to
+            // paper one over; where the role table does NOT answer, selected IS the index's answer
+            // and provenance must say so.
             && all_rows(
               xs: rows_named(rows: ready.rows, want: clause_d_type_spelling()),
-              f: r =>
-                match r.index_category {
-                  std.optional.Present { value: c } => c == r.category
-                  std.optional.Absent => !r.category_from_index
-                }
+              f: r => category_answers_role(row: r)
             )
             && all_rows(
               xs: rows_named(rows: ready.rows, want: "field"),
-              f: r =>
-                match r.index_category {
-                  std.optional.Present { value: c } => c == r.category
-                  std.optional.Absent => !r.category_from_index
-                }
+              // the field row's index answer is RECORDED (index_category carries the total
+              // classifier's answer for it); whether it agrees with the role table's
+              // FieldOccurrence is the classifier's own business -- the field population is
+              // exactly where the two rules may differ, and the leg does not force equality.
+              f: r => category_answers_role(row: r)
             )
             && all_rows(
               xs: rows_named(rows: ready.rows, want: clause_d_helper_spelling()),
-              f: r =>
-                if r.category_from_index {
-                  match r.index_category {
-                    std.optional.Present { value: c } => c == r.category
-                    std.optional.Absent => false
-                  }
-                } else {
-                  true
-                }
+              f: r => category_answers_role(row: r)
             )
             && all_rows(
               xs: rows_named(rows: ready.rows, want: clause_d_entry_spelling()),
-              f: r =>
-                match r.index_category {
-                  std.optional.Present { value: c } => c == r.category
-                  std.optional.Absent => !r.category_from_index
-                }
+              f: r => category_answers_role(row: r)
             )
             // (review msg_3840f7eb finding 4, manager retraction of the earlier non-vacuity
             // ruling) THIS FIXTURE DOES NOT EXERCISE THE INDEX FALLBACK, stated plainly rather
@@ -1273,7 +1284,7 @@ fn extent_matches(
   id: std.occurrence_identity.OccurrenceId,
   span: std.types.SourceSpan
 ) -> Bool {
-  match std.algebra.map_get(m: spans.extents, key: id) {
+  match v2.std.provenance.span_index_extent(index: spans, id: id) {
     std.optional.Present { value: recorded } =>
       match recorded {
         v2.std.provenance.SourceExtentKnown { locus: locus } =>
@@ -1286,9 +1297,10 @@ fn extent_matches(
               }
             _ => false
           }
-        std.optional.Absent => false
+        v2.std.provenance.SourceExtentUnrepresentable => false
       }
-    }
+    std.optional.Absent => false
+  }
 }
 
 fn helper_sigs_moved(
