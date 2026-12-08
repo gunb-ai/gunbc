@@ -159,12 +159,12 @@ fn clause_d_route_over(text: String) -> v2.std.diagnostic.Outcome<ClauseDRoute> 
                           kept_rows: kept_rows
                         } =>
                           match picks_declaration_of(transport: transport) {
-                            std.optional.Absent => v2.std.diagnostic.outcome_accepted(
+                            Absent => v2.std.diagnostic.outcome_accepted(
                               value: test.claim.occurrence_transport_clause_d_acceptance.RouteRefused {
                                 why: "no-picks-declaration"
                               }
                             )
-                            std.optional.Present { value: picks_row } =>
+                            Present { value: picks_row } =>
                               v2.std.diagnostic.outcome_accepted(
                                 value: test.claim.occurrence_transport_clause_d_acceptance.RouteReady {
                                   ready: ClauseDReady {
@@ -317,10 +317,10 @@ fn entry_authored_name(
     init: std.optional.Absent,
     f: fn(acc, entry) {
       match acc {
-        std.optional.Present { value: _ } => acc
-        std.optional.Absent =>
+        Present { value: _ } => acc
+        Absent =>
           if entry.projection.occurrence.value == occurrence.value {
-            std.optional.Present { value: entry.projection.authored_name }
+            Present { value: entry.projection.authored_name }
           } else {
             std.optional.Absent
           }
@@ -342,7 +342,7 @@ fn scan_declarations(
     },
     f: fn(acc, row) {
       match entry_authored_name(transport: transport, occurrence: row.occurrence) {
-        std.optional.Present { value: name } =>
+        Present { value: name } =>
           if name == want {
             if acc.n == 0 {
               DeclScan {
@@ -362,7 +362,7 @@ fn scan_declarations(
           } else {
             acc
           }
-        std.optional.Absent => acc
+        Absent => acc
       }
     }
   )
@@ -398,13 +398,13 @@ fn scan_decl_rows(
     init: empty,
     f: fn(acc, row) {
       match entry_authored_name(transport: transport, occurrence: row.occurrence) {
-        std.optional.Present { value: name } =>
+        Present { value: name } =>
           if name == want {
             concat(acc, [row])
           } else {
             acc
           }
-        std.optional.Absent => acc
+        Absent => acc
       }
     }
   )
@@ -420,13 +420,13 @@ fn scan_ref_rows(
     init: empty,
     f: fn(acc, row) {
       match entry_authored_name(transport: transport, occurrence: row.occurrence) {
-        std.optional.Present { value: name } =>
+        Present { value: name } =>
           if name == want {
             concat(acc, [row])
           } else {
             acc
           }
-        std.optional.Absent => acc
+        Absent => acc
       }
     }
   )
@@ -441,7 +441,7 @@ fn scan_references(
     init: RefScan { n: 0, only: std.optional.Absent },
     f: fn(acc, row) {
       match entry_authored_name(transport: transport, occurrence: row.occurrence) {
-        std.optional.Present { value: name } =>
+        Present { value: name } =>
           if name == want {
             if acc.n == 0 {
               RefScan { n: 1, only: std.optional.Present { value: row } }
@@ -451,7 +451,7 @@ fn scan_references(
           } else {
             acc
           }
-        std.optional.Absent => acc
+        Absent => acc
       }
     }
   )
@@ -492,29 +492,29 @@ fn homonym_parts(
   )
   if decls.n == 2 && count(mentions) == 1 {
     match decls.first {
-      std.optional.Present { value: first_decl } =>
+      Present { value: first_decl } =>
         match decls.second {
-          std.optional.Present { value: second_decl } =>
+          Present { value: second_decl } =>
             if first_decl.occurrence.value != second_decl.occurrence.value
               && first_decl.containment.terminal.value
                 != second_decl.containment.terminal.value {
               match std.algebra.list_head(xs: mentions) {
-                std.optional.Present { value: mention } =>
-                  std.optional.Present {
+                Present { value: mention } =>
+                  Present {
                     value: HomonymParts {
                       first_decl: first_decl,
                       second_decl: second_decl,
                       mention: mention
                     }
                   }
-                std.optional.Absent => std.optional.Absent
+                Absent => std.optional.Absent
               }
             } else {
               std.optional.Absent
             }
-          std.optional.Absent => std.optional.Absent
+          Absent => std.optional.Absent
         }
-      std.optional.Absent => std.optional.Absent
+      Absent => std.optional.Absent
     }
   } else {
     std.optional.Absent
@@ -730,7 +730,11 @@ fn assess_homonym(
 // the EXISTING admission rule assesses Established. Also pins the assembly's multiplicity honesty on
 // a clean input: rows_walked == rows_projected (no coalescing happened that the report hides) and
 // every projected row entered the transport.
-fn occurrence_transport_clause_d_established() -> Bool {
+fn occurrence_transport_clause_d_established() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_clause_d_established_verdict())
+}
+
+fn occurrence_transport_clause_d_established_verdict() -> Bool {
   match clause_d_route() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -742,8 +746,8 @@ fn occurrence_transport_clause_d_established() -> Bool {
             && count(ready.transport.index.entries)
               == count(ready.transport.declarations) + count(ready.transport.references)
             && match homonym_parts(ready: ready) {
-              std.optional.Absent => false
-              std.optional.Present { value: parts } =>
+              Absent => false
+              Present { value: parts } =>
                 match assess_homonym(
                   transport: ready.transport,
                   mention: parts.mention,
@@ -766,7 +770,11 @@ fn occurrence_transport_clause_d_established() -> Bool {
 // two candidates hand-collapsed to one declaration identity must REFUSE with
 // DistinctDeclarationCollapsed. Nothing here reads the pool or the tree: an injected collapsed
 // projection, and the existing rule is what refuses it.
-fn occurrence_transport_collapse_control_refuses() -> Bool {
+fn occurrence_transport_collapse_control_refuses() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_collapse_control_refuses_verdict())
+}
+
+fn occurrence_transport_collapse_control_refuses_verdict() -> Bool {
   match clause_d_route() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -774,8 +782,8 @@ fn occurrence_transport_collapse_control_refuses() -> Bool {
         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match homonym_parts(ready: ready) {
-            std.optional.Absent => false
-            std.optional.Present { value: parts } =>
+            Absent => false
+            Present { value: parts } =>
               match gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(
                 observation: std.reference_binding_observation.DistinctHomonymObservation {
                   first_declaration: parts.first_decl.occurrence,
@@ -844,8 +852,8 @@ fn category_answers_role(
 ) -> Bool {
   if row.category_from_index {
     match row.index_category {
-      std.optional.Present { value: c } => c == row.category
-      std.optional.Absent => false
+      Present { value: c } => c == row.category
+      Absent => false
     }
   } else if row.is_declaration {
     // A DECLARATION row whose provenance says the role table answered: the map declaration_category
@@ -853,9 +861,9 @@ fn category_answers_role(
     // artifact's recorded atoms) MUST answer this occurrence, and the selected category must EQUAL
     // its answer. Absent here means provenance claimed an answer nobody gave: refused.
     match std.algebra.map_lookup(m: roles, key: row.occurrence) {
-      std.optional.Present { value: role_row } =>
+      Present { value: role_row } =>
         role_row.category == row.category
-      std.optional.Absent => false
+      Absent => false
     }
   } else {
     // A REFERENCE row answers the bearer-chain authority (resolve_bearer_occurrence /
@@ -867,7 +875,11 @@ fn category_answers_role(
   }
 }
 
-fn occurrence_transport_production_index_categories() -> Bool {
+fn occurrence_transport_production_index_categories() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_production_index_categories_verdict())
+}
+
+fn occurrence_transport_production_index_categories_verdict() -> Bool {
   match clause_d_route() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -881,14 +893,14 @@ fn occurrence_transport_production_index_categories() -> Bool {
             && count(fields) == 1
             && count(helpers) == 2
             && match std.algebra.list_head(xs: boxes) {
-              std.optional.Present { value: box } =>
+              Present { value: box } =>
                 box.category == std.occurrence_identity.TypeOccurrence
-              std.optional.Absent => false
+              Absent => false
             }
             && match std.algebra.list_head(xs: fields) {
-              std.optional.Present { value: field } =>
+              Present { value: field } =>
                 field.category == std.occurrence_identity.FieldOccurrence
-              std.optional.Absent => false
+              Absent => false
             }
             && all_rows(xs: helpers, f: h => h.category == std.occurrence_identity.LexicalValueOccurrence)
             // BOTH classifiers recorded PER ROW (review msg_3840f7eb finding 4): the kept
@@ -953,7 +965,11 @@ fn occurrence_transport_production_index_categories() -> Bool {
 // binding verdict agrees with each: the type mention keeps the category that ADMITS the TypeOccurrence
 // declaration, while the value mention against the same declaration is Inadmissible (that is the
 // discriminator showing the category actually decides, not decoration).
-fn occurrence_transport_type_mention_admits_declaration() -> Bool {
+fn occurrence_transport_type_mention_admits_declaration() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_type_mention_admits_declaration_verdict())
+}
+
+fn occurrence_transport_type_mention_admits_declaration_verdict() -> Bool {
   match clause_d_route() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -963,8 +979,8 @@ fn occurrence_transport_type_mention_admits_declaration() -> Bool {
           let boxes = scan_decl_rows(transport: ready.transport, want: clause_d_type_spelling())
           let mentions = scan_ref_rows(transport: ready.transport, want: clause_d_type_spelling())
           match std.algebra.list_head(xs: boxes) {
-            std.optional.Absent => false
-            std.optional.Present { value: box } =>
+            Absent => false
+            Present { value: box } =>
               count(boxes) == 1
                 && any(
                   mentions,
@@ -1000,7 +1016,11 @@ fn occurrence_transport_type_mention_admits_declaration() -> Bool {
 // edge) in the tree the assembly consumed, then running the ORDINARY route again (real
 // normalize_scoped + assembly), must MOVE the projected rows -- a witness that re-derived spans by
 // the projected id would sit through that swap and stays RED here.
-fn occurrence_transport_authored_identity_survives_lowering() -> Bool {
+fn occurrence_transport_authored_identity_survives_lowering() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_authored_identity_survives_lowering_verdict())
+}
+
+fn occurrence_transport_authored_identity_survives_lowering_verdict() -> Bool {
   match clause_d_route() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -1008,8 +1028,8 @@ fn occurrence_transport_authored_identity_survives_lowering() -> Bool {
         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match homonym_parts(ready: ready) {
-            std.optional.Absent => false
-            std.optional.Present { value: parts } => {
+            Absent => false
+            Present { value: parts } => {
               let rows = scan_decl_rows(transport: ready.transport, want: clause_d_helper_spelling())
               let mention_under_picks = chain_carries(
                 ancestors: parts.mention.containment.ancestors,
@@ -1019,8 +1039,8 @@ fn occurrence_transport_authored_identity_survives_lowering() -> Bool {
                 xs: rows,
                 f: fn(r) {
                   match entry_authored_name(transport: ready.transport, occurrence: r.occurrence) {
-                    std.optional.Present { value: n } => n == clause_d_helper_spelling()
-                    std.optional.Absent => false
+                    Present { value: n } => n == clause_d_helper_spelling()
+                    Absent => false
                   }
                 }
               )
@@ -1086,8 +1106,8 @@ fn first_of<T>(xs: List<T>) -> std.optional.Optional<T> {
 
 fn second_of<T>(xs: List<T>) -> std.optional.Optional<T> {
   match std.algebra.list_tail(xs: xs) {
-    std.optional.Present { value: t } => std.algebra.list_head(xs: t)
-    std.optional.Absent => std.optional.Absent
+    Present { value: t } => std.algebra.list_head(xs: t)
+    Absent => std.optional.Absent
   }
 }
 
@@ -1152,11 +1172,11 @@ fn mutation_detected(
   rows: List<std.occurrence_identity.DeclarationOccurrence>
 ) -> Bool {
   match first_of(xs: rows) {
-    std.optional.Absent => false
-    std.optional.Present { value: r1 } =>
+    Absent => false
+    Present { value: r1 } =>
       match second_of(xs: rows) {
-        std.optional.Absent => false
-        std.optional.Present { value: r2 } => {
+        Absent => false
+        Present { value: r2 } => {
           let twin = test.claim.occurrence_transport_clause_d_acceptance.mutation_route_over(
             parse_root: ready.parse_root,
             spans: ready.spans,
@@ -1340,7 +1360,7 @@ fn extent_matches(
   span: std.types.SourceSpan
 ) -> Bool {
   match v2.std.provenance.span_index_extent(index: spans, id: id) {
-    std.optional.Present { value: recorded } =>
+    Present { value: recorded } =>
       match recorded {
         v2.std.provenance.SourceExtentKnown { locus: locus } =>
           match locus {
@@ -1354,7 +1374,7 @@ fn extent_matches(
           }
         v2.std.provenance.SourceExtentUnrepresentable => false
       }
-    std.optional.Absent => false
+    Absent => false
   }
 }
 
@@ -1468,7 +1488,11 @@ fn swap_tree(node: v2.std.node.Node, a: Int, b: Int) -> v2.std.node.Node {
 // file, the SAME tree, only the extent carrier broken -- the assembly must REFUSE with a typed
 // MissingSourceExtent naming a reference occurrence, never quietly drop the row (manager
 // condition 3: an assembly refuses rather than skips).
-fn occurrence_transport_missing_reference_extent_refuses() -> Bool {
+fn occurrence_transport_missing_reference_extent_refuses() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_missing_reference_extent_refuses_verdict())
+}
+
+fn occurrence_transport_missing_reference_extent_refuses_verdict() -> Bool {
   match clause_d_route() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -1534,8 +1558,8 @@ fn drop_reference_extents(
         acc
       } else {
         match std.algebra.map_lookup(m: spans.entries, key: key) {
-          std.optional.Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
-          std.optional.Absent => acc
+          Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
+          Absent => acc
         }
       }
     }
@@ -1548,8 +1572,8 @@ fn drop_reference_extents(
         acc
       } else {
         match std.algebra.map_lookup(m: spans.extents, key: key) {
-          std.optional.Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
-          std.optional.Absent => acc
+          Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
+          Absent => acc
         }
       }
     }
@@ -1575,11 +1599,11 @@ fn synth_atom(name: String, id: std.optional.Optional<Int>) -> v2.std.node.Node 
     },
     children: [],
     occurrence_id: match id {
-      std.optional.Present { value: v } =>
+      Present { value: v } =>
         std.occurrence_identity.OccurrenceMinted {
           id: std.occurrence_identity.OccurrenceId { value: v }
         }
-      std.optional.Absent => std.occurrence_identity.OccurrenceSynthetic
+      Absent => std.occurrence_identity.OccurrenceSynthetic
     }
   }
 }
@@ -1632,7 +1656,7 @@ fn renormalize_for_probe(
     spans: spans
   ) {
     v2.std.diagnostic.Accepted { value: scoped, diagnostics: _ } =>
-      std.optional.Present { value: scoped.tree }
+      Present { value: scoped.tree }
     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
@@ -1727,7 +1751,11 @@ fn role_for(
 // LEG 9 (RED, accepted twin: LEG 10): one bearer node reached under TWO different declaration
 // chains -- the door must refuse (InconsistentBearerChains), never pick the first chain it found.
 // This is the exact shape of the first cut's defect (locate_bearer returned the first bearer).
-fn occurrence_transport_bearer_inconsistent_chains_refuse() -> Bool {
+fn occurrence_transport_bearer_inconsistent_chains_refuse() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_bearer_inconsistent_chains_refuse_verdict())
+}
+
+fn occurrence_transport_bearer_inconsistent_chains_refuse_verdict() -> Bool {
   let bearer = synth_atom("s", std.optional.Present { value: 7777 })
   let root_bad = synth_conj([
     synth_plain(
@@ -1763,7 +1791,11 @@ fn occurrence_transport_bearer_inconsistent_chains_refuse() -> Bool {
 // the row keys to the BEARER'S OWN authored occurrence, carries the bearer's ACTUAL containment
 // (the holder's id as ancestor, the bearer as terminal), the category the position answers, and
 // is not a declaration.
-fn occurrence_transport_bearer_single_chain_projects() -> Bool {
+fn occurrence_transport_bearer_single_chain_projects() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_bearer_single_chain_projects_verdict())
+}
+
+fn occurrence_transport_bearer_single_chain_projects_verdict() -> Bool {
   let bearer = synth_atom("s", std.optional.Present { value: 7777 })
   let root_good = synth_conj([synth_plain("p", holder(label: "a", holder_id: 4241, bearer: bearer))])
   match v2.compiler.occurrence_transport_assembly.resolve_bearer_occurrence(
@@ -1798,7 +1830,11 @@ fn occurrence_transport_bearer_single_chain_projects() -> Bool {
 // the parse role table ANSWERS the bearer as a DECLARATION it refuses (never projects), and where
 // it answers a category that DISAGREES with the position it refuses. Each refusal is its own case;
 // none is a skipped row.
-fn occurrence_transport_bearer_role_refusals() -> Bool {
+fn occurrence_transport_bearer_role_refusals() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_bearer_role_refusals_verdict())
+}
+
+fn occurrence_transport_bearer_role_refusals_verdict() -> Bool {
   let bearer = synth_atom("s", std.optional.Present { value: 7777 })
   let root_good = synth_conj([synth_plain("p", holder(label: "a", holder_id: 4241, bearer: bearer))])
   let wrong_role = match v2.compiler.occurrence_transport_assembly.resolve_bearer_occurrence(
@@ -1905,7 +1941,19 @@ fn control_row_full(
 
 // LEG 12 (accepted twin of LEG 13): an AGREEING clone coalesces to one row -- and the transport
 // carrying that one row passes the existing validator.
-fn occurrence_transport_agreeing_clone_coalesces() -> Bool {
+fn claim_verdict_exit(verdict: Bool) -> std.process.ProcessExit {
+  if verdict {
+    std.process.ExitSuccess
+  } else {
+    std.process.ExitFailure { code: 1, reason: "occurrence_transport claim verdict false" }
+  }
+}
+
+fn occurrence_transport_agreeing_clone_coalesces() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_agreeing_clone_coalesces_verdict())
+}
+
+fn occurrence_transport_agreeing_clone_coalesces_verdict() -> Bool {
   let r = control_row(category: std.occurrence_identity.LexicalValueOccurrence)
   let c = v2.compiler.occurrence_transport_assembly.coalesce_rows(rows: [r, r])
   count(c.kept) == 1 && count(c.dropped) == 1
@@ -1915,7 +1963,11 @@ fn occurrence_transport_agreeing_clone_coalesces() -> Bool {
 // coalescing never picks -- and they reach the EXISTING validator, which refuses the duplicate
 // identity. This is the first cut's defect (first_wins erased the evidence before the validator
 // could see it): the refusal names the occurrence.
-fn occurrence_transport_disagreeing_clones_refuse_validator() -> Bool {
+fn occurrence_transport_disagreeing_clones_refuse_validator() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_disagreeing_clones_refuse_validator_verdict())
+}
+
+fn occurrence_transport_disagreeing_clones_refuse_validator_verdict() -> Bool {
   let a = control_row(category: std.occurrence_identity.LexicalValueOccurrence)
   let b = control_row(category: std.occurrence_identity.CallableOccurrence)
   let co = v2.compiler.occurrence_transport_assembly.coalesce_rows(rows: [a, b])
@@ -1971,7 +2023,11 @@ fn occurrence_transport_disagreeing_clones_refuse_validator() -> Bool {
 // sequence read again. The invariant is what survives, not the counts: in BOTH orders every
 // disagreement keeps BOTH rows (coalescing never picks) and the transport reaches the EXISTING
 // validator's DuplicateAuthoredOccurrenceIdentity refusal.
-fn occurrence_transport_order_reversal_changes_nothing() -> Bool {
+fn occurrence_transport_order_reversal_changes_nothing() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_order_reversal_changes_nothing_verdict())
+}
+
+fn occurrence_transport_order_reversal_changes_nothing_verdict() -> Bool {
   let a1 = control_row_full(
     occ_value: 9001,
     category: std.occurrence_identity.LexicalValueOccurrence,
@@ -2088,7 +2144,11 @@ fn keep_occurrence(
 // ordered path authority's verdict, so the two chains DISAGREE and the door refuses
 // BearerInconsistentChains. The first cut's membership test called these equal and projected the
 // first chain it found.
-fn occurrence_transport_bearer_chain_order_refuses() -> Bool {
+fn occurrence_transport_bearer_chain_order_refuses() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_bearer_chain_order_refuses_verdict())
+}
+
+fn occurrence_transport_bearer_chain_order_refuses_verdict() -> Bool {
   let bearer = synth_atom("s", std.optional.Present { value: 7777 })
   let path_a = holder(
     label: "m1",
@@ -2123,7 +2183,11 @@ fn occurrence_transport_bearer_chain_order_refuses() -> Bool {
 
 // LEG 17 (accepted twin of LEG 16): the same members in the SAME order on both paths -- one chain,
 // projected, terminal at the bearer, both holders as ORDERED ancestors.
-fn occurrence_transport_bearer_chain_order_twin_projects() -> Bool {
+fn occurrence_transport_bearer_chain_order_twin_projects() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_bearer_chain_order_twin_projects_verdict())
+}
+
+fn occurrence_transport_bearer_chain_order_twin_projects_verdict() -> Bool {
   let bearer = synth_atom("s", std.optional.Present { value: 7777 })
   let path_a = holder(
     label: "m1",
@@ -2169,7 +2233,11 @@ fn occurrence_transport_bearer_chain_order_twin_projects() -> Bool {
 // carries the same members in a different ORDER must NOT agree -- both rows survive and reach the
 // existing validator's DuplicateAuthoredOccurrenceIdentity refusal. The membership test called
 // them equal and dropped the evidence before the validator saw it.
-fn occurrence_transport_coalesce_containment_order_refuses() -> Bool {
+fn occurrence_transport_coalesce_containment_order_refuses() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_coalesce_containment_order_refuses_verdict())
+}
+
+fn occurrence_transport_coalesce_containment_order_refuses_verdict() -> Bool {
   let a_row = control_row_full(
     occ_value: 9501,
     category: std.occurrence_identity.LexicalValueOccurrence,
@@ -2195,7 +2263,11 @@ fn occurrence_transport_coalesce_containment_order_refuses() -> Bool {
 
 // LEG 19 (accepted twin of LEG 18): identical ORDER agrees -- one kept row, one dropped receipt,
 // and the single-row transport passes the validator.
-fn occurrence_transport_coalesce_containment_order_twin() -> Bool {
+fn occurrence_transport_coalesce_containment_order_twin() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_coalesce_containment_order_twin_verdict())
+}
+
+fn occurrence_transport_coalesce_containment_order_twin_verdict() -> Bool {
   let a = control_row_full(
     occ_value: 9001,
     category: std.occurrence_identity.LexicalValueOccurrence,
@@ -2315,7 +2387,11 @@ fn coalesce_pair_reaches_duplicate(
 // authored identity at all -- under the first cut it answered 0 and matched the bearer AT THE ROOT,
 // projecting a root-level chain. The bearer's only home is the holder: the projected containment
 // must carry the holder's id as ancestor.
-fn occurrence_transport_bearer_zero_id_refuses() -> Bool {
+fn occurrence_transport_bearer_zero_id_refuses() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_bearer_zero_id_refuses_verdict())
+}
+
+fn occurrence_transport_bearer_zero_id_refuses_verdict() -> Bool {
   let bearer = synth_atom("s", std.optional.Absent)
   let root = synth_conj([synth_plain("p", holder(label: "a", holder_id: 4240, bearer: bearer))])
   match v2.compiler.occurrence_transport_assembly.resolve_bearer_occurrence(
@@ -2338,7 +2414,11 @@ fn occurrence_transport_bearer_zero_id_refuses() -> Bool {
 
 // LEG 21 (accepted twin of LEG 20): the SAME holder shape with a positive id -- green before and
 // after the repair; it is the pair-mate that shows LEG 20's verdict comes from the zero id.
-fn occurrence_transport_bearer_positive_id_twin() -> Bool {
+fn occurrence_transport_bearer_positive_id_twin() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_bearer_positive_id_twin_verdict())
+}
+
+fn occurrence_transport_bearer_positive_id_twin_verdict() -> Bool {
   let bearer = synth_atom("s", std.optional.Present { value: 7 })
   let root = synth_conj([synth_plain("p", holder(label: "a", holder_id: 4241, bearer: bearer))])
   match v2.compiler.occurrence_transport_assembly.resolve_bearer_occurrence(
@@ -2387,7 +2467,11 @@ fn occurrence_transport_bearer_positive_id_twin() -> Bool {
 // are checked: the exposure construction and the chain answer come from one containment fact, and
 // this leg refuses to let either quietly disagree. The fixture's literal initializers could not
 // show any of this -- the initializer has to MENTION the binder's spelling.
-fn occurrence_transport_initializer_does_not_see_own_binder() -> Bool {
+fn occurrence_transport_initializer_does_not_see_own_binder() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_initializer_does_not_see_own_binder_verdict())
+}
+
+fn occurrence_transport_initializer_does_not_see_own_binder_verdict() -> Bool {
   match clause_d_route_over(text: clause_d_init_source()) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -2401,29 +2485,29 @@ fn occurrence_transport_initializer_does_not_see_own_binder() -> Bool {
             key: fn(r) { r.diagnostic_span },
             smallest: true
           ) {
-            std.optional.Absent => false
-            std.optional.Present { value: d1 } =>
+            Absent => false
+            Present { value: d1 } =>
               match pick_by_span(
                 xs: x_decls,
                 key: fn(r) { r.diagnostic_span },
                 smallest: false
               ) {
-                std.optional.Absent => false
-                std.optional.Present { value: d2 } =>
+                Absent => false
+                Present { value: d2 } =>
                   match pick_by_span(
                     xs: x_refs,
                     key: fn(r) { r.diagnostic_span },
                     smallest: true
                   ) {
-                    std.optional.Absent => false
-                    std.optional.Present { value: r_init } =>
+                    Absent => false
+                    Present { value: r_init } =>
                       match pick_by_span(
                         xs: x_refs,
                         key: fn(r) { r.diagnostic_span },
                         smallest: false
                       ) {
-                        std.optional.Absent => false
-                        std.optional.Present { value: r_body } =>
+                        Absent => false
+                        Present { value: r_body } =>
                           d1.occurrence.value != d2.occurrence.value
                             && r_init.occurrence.value != r_body.occurrence.value
                             && !chain_carries(
@@ -2538,8 +2622,8 @@ fn pick_by_span<T>(
     init: start,
     f: fn(acc, x) {
       match acc {
-        std.optional.Absent => std.optional.optional_present(value: x)
-        std.optional.Present { value: a } =>
+        Absent => std.optional.optional_present(value: x)
+        Present { value: a } =>
           if smallest {
             if key(x).start < key(a).start {
               std.optional.optional_present(value: x)
@@ -2572,7 +2656,11 @@ fn pick_by_span<T>(
 // initializer's ADMISSION of the binder back. Guard-fired:
 // the leg returns true exactly when that admission is observed. It also refuses (false) if any of
 // the fixture population disappears -- a lost population is not a passing RED.
-fn occurrence_transport_binder_rule_removed_admits() -> Bool {
+fn occurrence_transport_binder_rule_removed_admits() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_binder_rule_removed_admits_verdict())
+}
+
+fn occurrence_transport_binder_rule_removed_admits_verdict() -> Bool {
   match clause_d_route_over(text: clause_d_init_source()) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -2580,8 +2668,8 @@ fn occurrence_transport_binder_rule_removed_admits() -> Bool {
         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match init_fixture_parts(ready: ready) {
-            std.optional.Absent => false
-            std.optional.Present { value: parts } =>
+            Absent => false
+            Present { value: parts } =>
               binding_visible_over(
                 transport: ready.transport,
                 inputs: inputs_with_binder_slot(
@@ -2604,7 +2692,11 @@ fn occurrence_transport_binder_rule_removed_admits() -> Bool {
 // candidates, while the body STILL admits it. The pair 23/24 is what makes the rule's home an
 // observation, not an assertion: one input (the bind-slot fact) moved, the verdict moved,
 // everything else identical.
-fn occurrence_transport_binder_rule_present_excludes() -> Bool {
+fn occurrence_transport_binder_rule_present_excludes() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_binder_rule_present_excludes_verdict())
+}
+
+fn occurrence_transport_binder_rule_present_excludes_verdict() -> Bool {
   match clause_d_route_over(text: clause_d_init_source()) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -2612,8 +2704,8 @@ fn occurrence_transport_binder_rule_present_excludes() -> Bool {
         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match init_fixture_parts(ready: ready) {
-            std.optional.Absent => false
-            std.optional.Present { value: parts } =>
+            Absent => false
+            Present { value: parts } =>
               !binding_visible_over(
                 transport: ready.transport,
                 inputs: inputs_with_binder_slot(
@@ -2649,23 +2741,23 @@ fn init_fixture_parts(
   let x_decls = scan_decl_rows(transport: ready.transport, want: "x")
   let x_refs = scan_ref_rows(transport: ready.transport, want: "x")
   match pick_by_span(xs: x_decls, key: fn(r) { r.diagnostic_span }, smallest: true) {
-    std.optional.Absent => std.optional.Absent
-    std.optional.Present { value: d1 } =>
+    Absent => std.optional.Absent
+    Present { value: d1 } =>
       match pick_by_span(xs: x_decls, key: fn(r) { r.diagnostic_span }, smallest: false) {
-        std.optional.Absent => std.optional.Absent
-        std.optional.Present { value: d2 } =>
+        Absent => std.optional.Absent
+        Present { value: d2 } =>
           match pick_by_span(xs: x_refs, key: fn(r) { r.diagnostic_span }, smallest: true) {
-            std.optional.Absent => std.optional.Absent
-            std.optional.Present { value: r_init } =>
+            Absent => std.optional.Absent
+            Present { value: r_init } =>
               match pick_by_span(xs: x_refs, key: fn(r) { r.diagnostic_span }, smallest: false) {
-                std.optional.Absent => std.optional.Absent
-                std.optional.Present { value: r_body } =>
+                Absent => std.optional.Absent
+                Present { value: r_body } =>
                   if count(x_decls) == 2
                     && count(x_refs) == 2
                     && d1.occurrence.value != d2.occurrence.value
                     && r_init.occurrence.value != r_body.occurrence.value
                   {
-                    std.optional.Present {
+                    Present {
                       value: InitFixtureParts {
                         first_decl: d1,
                         second_decl: d2,
@@ -2740,7 +2832,11 @@ fn all_x_declarations_role_read(rows: List<v2.compiler.occurrence_transport_asse
   count(x_decl_rows) == 2 && all_rows(xs: x_decl_rows, f: r => r.role_read)
 }
 
-fn occurrence_transport_full_route_let_binder_role_read() -> Bool {
+fn occurrence_transport_full_route_let_binder_role_read() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_full_route_let_binder_role_read_verdict())
+}
+
+fn occurrence_transport_full_route_let_binder_role_read_verdict() -> Bool {
   match clause_d_route_over(text: clause_d_init_source()) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -2748,19 +2844,19 @@ fn occurrence_transport_full_route_let_binder_role_read() -> Bool {
         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match init_fixture_parts(ready: ready) {
-            std.optional.Absent => false
-            std.optional.Present { value: parts } =>
+            Absent => false
+            Present { value: parts } =>
               match full_route_binder_row(
                 rows: ready.rows,
                 value: parts.second_decl.occurrence.value
               ) {
-                std.optional.Absent => false
-                std.optional.Present { value: row } =>
+                Absent => false
+                Present { value: row } =>
                   row.is_declaration
                     && row.role_read
                     && match row.bind_slot {
-                      std.optional.Absent => false
-                      std.optional.Present { value: slot } =>
+                      Absent => false
+                      Present { value: slot } =>
                         slot == std.occurrence_identity.BindBinderSlot
                           && std.occurrence_binding_candidates.declaration_exposure_from_containment(
                             module_path: clause_d_module_dotted() as std.types.NonEmptyStr,
@@ -2812,7 +2908,11 @@ fn slot_control_row(
 // Present(BindBinderSlot) -- the state the assembly reaches by construction now that BOTH
 // producers ask role_read_binder_slot / the admitted population -- coalesce to one kept row and
 // one dropped row, and arrival order changes nothing.
-fn occurrence_transport_agreeing_slot_twin() -> Bool {
+fn occurrence_transport_agreeing_slot_twin() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_agreeing_slot_twin_verdict())
+}
+
+fn occurrence_transport_agreeing_slot_twin_verdict() -> Bool {
   let slot = std.optional.optional_present(value: std.occurrence_identity.BindBinderSlot)
   let declared = slot_control_row(occ_value: 9101, role_read: false, is_decl: true, slot: slot)
   let minted = slot_control_row(occ_value: 9101, role_read: true, is_decl: true, slot: slot)
@@ -2834,7 +2934,11 @@ fn occurrence_transport_agreeing_slot_twin() -> Bool {
 // disagreement with RoleReadSlotDisagrees (authority pair: the skip runs covering_slots_agree
 // over the covering rows -- reachable at authority level only, the full route cannot mint a
 // disagreeing pair any more, which is the named gap in the PR body).
-fn occurrence_transport_disagreeing_slot_control() -> Bool {
+fn occurrence_transport_disagreeing_slot_control() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_disagreeing_slot_control_verdict())
+}
+
+fn occurrence_transport_disagreeing_slot_control_verdict() -> Bool {
   let present = std.optional.optional_present(value: std.occurrence_identity.BindBinderSlot)
   let absent = std.optional.optional_absent()
   let declared = slot_control_row(occ_value: 9102, role_read: false, is_decl: true, slot: absent)
@@ -2884,7 +2988,7 @@ fn site_extent(
   id: std.occurrence_identity.OccurrenceId
 ) -> std.optional.Optional<std.types.SourceSpan> {
   match v2.std.provenance.span_index_extent(index: ready.spans, id: id) {
-    std.optional.Present { value: recorded } =>
+    Present { value: recorded } =>
       match recorded {
         v2.std.provenance.SourceExtentKnown { locus: locus } =>
           match locus {
@@ -2904,7 +3008,7 @@ fn site_extent(
           }
         v2.std.provenance.SourceExtentUnrepresentable => std.optional.optional_absent()
       }
-    std.optional.Absent => std.optional.optional_absent()
+    Absent => std.optional.optional_absent()
   }
 }
 
@@ -2927,11 +3031,11 @@ fn helper_binder_sites(
         acc
       } else {
         match acc {
-          std.optional.Absent => std.optional.optional_absent()
-          std.optional.Present { value: rows } =>
+          Absent => std.optional.optional_absent()
+          Present { value: rows } =>
             match site_extent(ready: ready, id: binder.occurrence) {
-              std.optional.Absent => std.optional.optional_absent()
-              std.optional.Present { value: span } =>
+              Absent => std.optional.optional_absent()
+              Present { value: span } =>
                 match v2.compiler.occurrence_transport_assembly.scan_bearers(
                   node: ready.tree.root,
                   bearer_value: binder.occurrence.value,
@@ -2940,7 +3044,7 @@ fn helper_binder_sites(
                 ) {
                   v2.compiler.occurrence_transport_assembly.BearerFound { chains: chains } =>
                     match std.algebra.list_head(chains) {
-                      std.optional.Present { value: path } =>
+                      Present { value: path } =>
                         std.optional.optional_present(
                           value: concat(
                             rows,
@@ -2952,7 +3056,7 @@ fn helper_binder_sites(
                             }]
                           )
                         )
-                      std.optional.Absent => std.optional.optional_absent()
+                      Absent => std.optional.optional_absent()
                     }
                   v2.compiler.occurrence_transport_assembly.BearerNone => std.optional.optional_absent()
                   v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } => std.optional.optional_absent()
@@ -2997,13 +3101,13 @@ fn helper_mention_site(
       std.optional.optional_absent()
     } else {
       match std.algebra.list_head(sites) {
-        std.optional.Absent => std.optional.optional_absent()
-        std.optional.Present { value: s } =>
+        Absent => std.optional.optional_absent()
+        Present { value: s } =>
           match s.occurrence {
             std.occurrence_identity.OccurrenceMinted { id: id } =>
               match site_extent(ready: ready, id: id) {
-                std.optional.Absent => std.optional.optional_absent()
-                std.optional.Present { value: span } =>
+                Absent => std.optional.optional_absent()
+                Present { value: span } =>
                   match v2.compiler.occurrence_transport_assembly.resolve_bearer_occurrence(
                     bearer: s.occurrence,
                     root: ready.tree.root,
@@ -3059,11 +3163,11 @@ fn sites_match<T>(
         )
         count(hits) == 1
           && match std.algebra.list_head(hits) {
-            std.optional.Present { value: r } =>
+            Present { value: r } =>
               span_of(r).start == e.span_start
                 && span_of(r).end == e.span_end
                 && chain_text(ids: chain_of(r).ancestors) == chain_text(ids: e.ancestors)
-            std.optional.Absent => false
+            Absent => false
           }
       }
     )
@@ -3092,8 +3196,8 @@ fn anchor_binders(
   ready: ClauseDReady
 ) -> std.optional.Optional<List<v2.compiler.occurrence_transport_assembly.RoleBinder>> {
   match admitted_production_table() {
-    std.optional.Absent => std.optional.optional_absent()
-    std.optional.Present { value: by_emitted } =>
+    Absent => std.optional.optional_absent()
+    Present { value: by_emitted } =>
       match v2.compiler.occurrence_transport_assembly.collect_role_read_binders(
         parse_root: ready.parse_root,
         by_emitted: by_emitted
@@ -3105,7 +3209,11 @@ fn anchor_binders(
   }
 }
 
-fn occurrence_transport_anchor_correspondence_twin() -> Bool {
+fn occurrence_transport_anchor_correspondence_twin() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_anchor_correspondence_twin_verdict())
+}
+
+fn occurrence_transport_anchor_correspondence_twin_verdict() -> Bool {
   match clause_d_route() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -3113,14 +3221,14 @@ fn occurrence_transport_anchor_correspondence_twin() -> Bool {
         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match anchor_binders(ready: ready) {
-            std.optional.Absent => false
-            std.optional.Present { value: binders } =>
+            Absent => false
+            Present { value: binders } =>
               match helper_binder_sites(ready: ready, binders: binders) {
-                std.optional.Absent => false
-                std.optional.Present { value: binder_sites } =>
+                Absent => false
+                Present { value: binder_sites } =>
                   match helper_mention_site(ready: ready, binders: binders) {
-                    std.optional.Absent => false
-                    std.optional.Present { value: mention_site } =>
+                    Absent => false
+                    Present { value: mention_site } =>
                       count(binder_sites) == 2
                         && sites_match(
                           expected: binder_sites,
@@ -3157,7 +3265,11 @@ fn occurrence_transport_anchor_correspondence_twin() -> Bool {
 // (post-route mutation of the projected rows only -- no re-parse, no re-assembly), yet the
 // per-site bijection must REFUSE. The four whole-population anchors of the old anchored_row all
 // passed this mutant; that is the defect class this pair retires.
-fn occurrence_transport_anchor_misassignment_control() -> Bool {
+fn occurrence_transport_anchor_misassignment_control() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_anchor_misassignment_control_verdict())
+}
+
+fn occurrence_transport_anchor_misassignment_control_verdict() -> Bool {
   match clause_d_route() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -3165,11 +3277,11 @@ fn occurrence_transport_anchor_misassignment_control() -> Bool {
         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match anchor_binders(ready: ready) {
-            std.optional.Absent => false
-            std.optional.Present { value: binders } =>
+            Absent => false
+            Present { value: binders } =>
               match helper_binder_sites(ready: ready, binders: binders) {
-                std.optional.Absent => false
-                std.optional.Present { value: binder_sites } => {
+                Absent => false
+                Present { value: binder_sites } => {
                   let projected = scan_decl_rows(
                     transport: ready.transport,
                     want: clause_d_helper_spelling()
@@ -3179,8 +3291,8 @@ fn occurrence_transport_anchor_misassignment_control() -> Bool {
                   } else {
                     let no_rest_decl: List<std.occurrence_identity.DeclarationOccurrence> = []
                     match std.algebra.list_head(projected) {
-                      std.optional.Absent => false
-                      std.optional.Present { value: r1 } =>
+                      Absent => false
+                      Present { value: r1 } =>
                         match std.algebra.list_head(
                           fold(
                             projected,
@@ -3194,8 +3306,8 @@ fn occurrence_transport_anchor_misassignment_control() -> Bool {
                             }
                           )
                         ) {
-                          std.optional.Absent => false
-                          std.optional.Present { value: r2 } => {
+                          Absent => false
+                          Present { value: r2 } => {
                             let m1 = std.occurrence_identity.DeclarationOccurrence {
                               occurrence: r2.occurrence,
                               containment: r1.containment,
@@ -3231,7 +3343,11 @@ fn occurrence_transport_anchor_misassignment_control() -> Bool {
   }
 }
 
-fn occurrence_transport_validates_through_existing_authorities() -> Bool {
+fn occurrence_transport_validates_through_existing_authorities() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_validates_through_existing_authorities_verdict())
+}
+
+fn occurrence_transport_validates_through_existing_authorities_verdict() -> Bool {
   match clause_d_route() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -3239,8 +3355,8 @@ fn occurrence_transport_validates_through_existing_authorities() -> Bool {
         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match homonym_parts(ready: ready) {
-            std.optional.Absent => false
-            std.optional.Present { value: parts } =>
+            Absent => false
+            Present { value: parts } =>
               count(ready.validated.declarations) == count(ready.transport.declarations)
                 && count(ready.validated.references) == count(ready.transport.references)
                 && match homonym_resolution_of(
@@ -3257,7 +3373,7 @@ fn occurrence_transport_validates_through_existing_authorities() -> Bool {
                         result: result
                       } =>
                         match result {
-                          std.occurrence_identity.OccurrenceAmbiguous { occurrence: _, candidates: candidates } =>
+                          std.occurrence_binding.OccurrenceAmbiguous { occurrence: _, candidates: candidates } =>
                             count(candidates.rest) == 0
                               && candidates.first.containment.terminal.value
                                 == parts.first_decl.occurrence.value
@@ -3383,7 +3499,11 @@ fn digit_text(d: Int) -> String {
 // production path; the production-reachable declaration gate is the EXTENT check, fed by the parser
 // stage's SpanIndex). Dropping the picks declaration's extent from the spans -- a parser-stage fact
 // -- must make the existing walk refuse with MissingSourceExtent for exactly that occurrence.
-fn occurrence_transport_missing_authored_declaration_refuses() -> Bool {
+fn occurrence_transport_missing_authored_declaration_refuses() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_missing_authored_declaration_refuses_verdict())
+}
+
+fn occurrence_transport_missing_authored_declaration_refuses_verdict() -> Bool {
   match clause_d_route() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -3428,7 +3548,11 @@ fn occurrence_transport_missing_authored_declaration_refuses() -> Bool {
 // LEG 8 (accepted twin of LEG 7): the SAME call with the spans the parser stage actually produced
 // -- the extent gate does NOT fire, the route assembles. The refusal in LEG 7 is caused by the
 // dropped extent and nothing else.
-fn occurrence_transport_authored_declaration_twin_accepts() -> Bool {
+fn occurrence_transport_authored_declaration_twin_accepts() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_authored_declaration_twin_accepts_verdict())
+}
+
+fn occurrence_transport_authored_declaration_twin_accepts_verdict() -> Bool {
   match clause_d_route() {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -3476,8 +3600,8 @@ fn drop_declaration_extents(
         acc
       } else {
         match std.algebra.map_lookup(m: spans.entries, key: key) {
-          std.optional.Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
-          std.optional.Absent => acc
+          Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
+          Absent => acc
         }
       }
     }
@@ -3490,8 +3614,8 @@ fn drop_declaration_extents(
         acc
       } else {
         match std.algebra.map_lookup(m: spans.extents, key: key) {
-          std.optional.Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
-          std.optional.Absent => acc
+          Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
+          Absent => acc
         }
       }
     }
@@ -3554,11 +3678,11 @@ fn kind_control(
           let decls = scan_decl_rows(transport: ready.transport, want: binder)
           let refs = scan_ref_rows(transport: ready.transport, want: binder)
           match pick_by_span(xs: decls, key: fn(r) { r.diagnostic_span }, smallest: true) {
-            std.optional.Absent => false
-            std.optional.Present { value: d } =>
+            Absent => false
+            Present { value: d } =>
               match pick_by_span(xs: refs, key: fn(r) { r.diagnostic_span }, smallest: true) {
-                std.optional.Absent => false
-                std.optional.Present { value: r } => {
+                Absent => false
+                Present { value: r } => {
                   let real = binding_visible_over(
                     transport: ready.transport,
                     inputs: inputs_from_transport(transport: ready.transport),
@@ -3584,18 +3708,30 @@ fn kind_control(
   }
 }
 
-fn occurrence_transport_kind_param_body_read_binds() -> Bool {
+fn occurrence_transport_kind_param_body_read_binds() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_kind_param_body_read_binds_verdict())
+}
+
+fn occurrence_transport_kind_param_body_read_binds_verdict() -> Bool {
   kind_control(text: kind_param_source(), binder: "p", expect: true)
 }
 
-fn occurrence_transport_kind_param_two_params_bind() -> Bool {
+fn occurrence_transport_kind_param_two_params_bind() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_kind_param_two_params_bind_verdict())
+}
+
+fn occurrence_transport_kind_param_two_params_bind_verdict() -> Bool {
   kind_control(text: kind_two_param_source(), binder: "a", expect: true)
     && kind_control(text: kind_two_param_source(), binder: "b", expect: true)
 }
 
 // The param row's REAL production bind-slot fact is Absent, read from the transport itself:
 // non-vacuity for the param kind -- a true param binding exists while the arm is asked nothing.
-fn occurrence_transport_kind_param_row_fact_absent() -> Bool {
+fn occurrence_transport_kind_param_row_fact_absent() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_kind_param_row_fact_absent_verdict())
+}
+
+fn occurrence_transport_kind_param_row_fact_absent_verdict() -> Bool {
   match clause_d_route_over(text: kind_param_source()) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -3603,8 +3739,8 @@ fn occurrence_transport_kind_param_row_fact_absent() -> Bool {
         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match std.algebra.list_head(xs: scan_decl_rows(transport: ready.transport, want: "p")) {
-            std.optional.Present { value: row } => row.bind_slot == std.optional.Absent
-            std.optional.Absent => false
+            Present { value: row } => row.bind_slot == std.optional.Absent
+            Absent => false
           }
       }
   }
@@ -3617,7 +3753,11 @@ fn occurrence_transport_kind_param_row_fact_absent() -> Bool {
 // not answerable from this transport today: no rows, exposure-mediated or not. The leg pins the
 // refusal, and if the route ever accepts it demands the measured p-row absence with the boxy
 // rows present -- a future mint moves this leg (a finding, not noise).
-fn occurrence_transport_kind_lambda_param_not_exposure_mediated() -> Bool {
+fn occurrence_transport_kind_lambda_param_not_exposure_mediated() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_kind_lambda_param_not_exposure_mediated_verdict())
+}
+
+fn occurrence_transport_kind_lambda_param_not_exposure_mediated_verdict() -> Bool {
   match clause_d_route_over(text: kind_lambda_param_source()) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -3632,7 +3772,11 @@ fn occurrence_transport_kind_lambda_param_not_exposure_mediated() -> Bool {
 
 // fn_literal kind, measured: the nested-fn-statement fixture does not parse through the
 // ordinary route; the transport mints no rows at all (not even boxy). Pins the refusal shape.
-fn occurrence_transport_kind_fn_literal_route_gap() -> Bool {
+fn occurrence_transport_kind_fn_literal_route_gap() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_kind_fn_literal_route_gap_verdict())
+}
+
+fn occurrence_transport_kind_fn_literal_route_gap_verdict() -> Bool {
   match clause_d_route_over(text: kind_fn_literal_source()) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => true
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
@@ -3651,7 +3795,11 @@ fn occurrence_transport_kind_fn_literal_route_gap() -> Bool {
 // project: the assembly refuses the WHOLE route with assembly-refused:missing-authored:reference-
 // ancestor. Pinned so the day the bearer chains cover call/operator heads, this leg moves --
 // a finding, not noise, and the two_params leg keeps the healthy a(b) shape meanwhile.
-fn occurrence_transport_kind_call_head_ref_route_gap() -> Bool {
+fn occurrence_transport_kind_call_head_ref_route_gap() -> std.process.ProcessExit {
+  claim_verdict_exit(verdict: occurrence_transport_kind_call_head_ref_route_gap_verdict())
+}
+
+fn occurrence_transport_kind_call_head_ref_route_gap_verdict() -> Bool {
   match clause_d_route_over(text: kind_operator_ref_source()) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => true
     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
