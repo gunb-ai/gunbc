@@ -1,0 +1,34 @@
+module extdeps.systemd.resolved
+
+import std.types { NonEmptyStr }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.uri { Uri, Https }
+
+// systemd-resolved, the name-resolution service a systemd host runs. Read against systemd 255 (Ubuntu
+// 24.04's 255.4-1ubuntu8), whose manual states the stub: "systemd-resolved provides a local DNS stub listener
+// on the IP addresses 127.0.0.53 and 127.0.0.54 on the local loopback interface" -- .53 forwarding to the
+// per-link servers it manages (which is how a Tailscale node's MagicDNS names resolve: tailscaled registers
+// its resolver on the tailscale0 link), .54 the proxy-only listener without that routing.
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "www.freedesktop.org/software/systemd/man/255/systemd-resolved.service.html"
+  }
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.systemd.resolved",
+      decl_name: "resolved_stub_listener_address",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+// THE ROUTING STUB: the loopback address a process on the host (or in a container sharing the host's network
+// namespace) asks to get the host's full per-link resolution, MagicDNS included.
+data resolved_stub_listener_address: NonEmptyStr = "127.0.0.53" as NonEmptyStr

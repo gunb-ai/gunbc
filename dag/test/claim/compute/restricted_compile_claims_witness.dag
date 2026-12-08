@@ -2,12 +2,15 @@ module test.claim.compute.restricted_compile_claims_witness
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
-import gunbc.compute.work_request { WorkOutcome, WorkSucceeded, WorkFailed }
+import gunbc.compute.work_request { WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, UnitMemoryGrantExceeded, UnitEndedWithoutResult, work_refusal_detail, work_outcome_ending }
+import gunbc.compute.restricted_compile_units { restricted_compile_limit_maximums }
+import std.algebra { string_contains }
 import gunbc.compute.remote_build { RemoteClaimModule, remote_build_claim_module_operation }
 import gunbc.compute.remote_build_wire { remote_build_restricted_words_refusal }
 import gunbc.compute.restricted_compile_serve {
-  RestrictedClaimRunMember, RestrictedClaimModuleDecided, RestrictedClaimRunOutcomes, RestrictedClaimRunNoResult, RestrictedClaimRunDecided,
+  RestrictedClaimRunMember, RestrictedClaimModuleDecided, RestrictedClaimRunOutcomes, RestrictedClaimRunNoResult, RestrictedClaimRunDecided, RestrictedClaimRunEndedWithoutAnswer,
   restricted_claim_run_outcomes, restricted_claim_outcome_is_stored, restricted_claim_attempt_identity,
+  RestrictedUnitEndingRead, RestrictedUnitEndingUnread, restricted_unit_ending_of_markers, restricted_unit_ending_refusal,
 }
 
 // THE CLAIMS ANSWER, READ FROM SUPPLIED BODIES (gunbc.design_ruling
@@ -46,14 +49,23 @@ fn w_body(lines: List<String>) -> String {
   join(concat([w_build_output], lines), "\n")
 }
 
-fn w_outcomes(lines: List<String>, service_result: String, exit_code: String, exit_status: String) -> RestrictedClaimRunOutcomes {
-  restricted_claim_run_outcomes(members: w_members(), body: w_body(lines: lines), service_result: service_result, exit_code: exit_code, exit_status: exit_status)
+// The three end markers as the unit printed them, decoded by the serving side's own reader; Absent when they describe
+// no ending at all, which no claim below expects.
+fn w_outcomes(lines: List<String>, service_result: String, exit_code: String, exit_status: String) -> RestrictedClaimRunOutcomes? {
+  match restricted_unit_ending_of_markers(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
+    RestrictedUnitEndingUnread { reason: _ } => none
+    RestrictedUnitEndingRead { ending } => Present { value: restricted_claim_run_outcomes(members: w_members(), body: w_body(lines: lines), ending: ending) }
+  }
 }
 
-fn w_is_no_result(o: RestrictedClaimRunOutcomes) -> Bool {
+fn w_is_no_result(o: RestrictedClaimRunOutcomes?) -> Bool {
   match o {
-    RestrictedClaimRunNoResult { reason: _ } => true
-    RestrictedClaimRunDecided { modules: _ } => false
+    Absent => false
+    Present { value: v } => match v {
+      RestrictedClaimRunEndedWithoutAnswer { ending: _ } => true
+      RestrictedClaimRunNoResult { exit_status: _, reason: _ } => true
+      RestrictedClaimRunDecided { modules: _ } => false
+    }
   }
 }
 
@@ -66,10 +78,14 @@ fn w_outcome_word(o: WorkOutcome) -> String {
   }
 }
 
-fn w_decided_words(o: RestrictedClaimRunOutcomes) -> String {
+fn w_decided_words(o: RestrictedClaimRunOutcomes?) -> String {
   match o {
-    RestrictedClaimRunNoResult { reason } => concat("no-result: ", reason)
-    RestrictedClaimRunDecided { modules } => join(map(modules, m => join([m.member.entry, w_outcome_word(o: m.outcome), to_string(value: count(m.verdicts))], " ")), "; ")
+    Absent => "unread"
+    Present { value: v } => match v {
+      RestrictedClaimRunEndedWithoutAnswer { ending: _ } => "ended-without-answer"
+      RestrictedClaimRunNoResult { exit_status: _, reason } => concat("no-result: ", reason)
+      RestrictedClaimRunDecided { modules } => join(map(modules, m => join([m.member.entry, w_outcome_word(o: m.outcome), to_string(value: count(m.verdicts))], " ")), "; ")
+    }
   }
 }
 
@@ -106,6 +122,53 @@ test fn a_killed_claim_run_is_no_result() -> Bool {
     && w_is_no_result(o: w_outcomes(lines: lines, service_result: "timeout", exit_code: "killed", exit_status: "TERM"))
     && w_is_no_result(o: w_outcomes(lines: lines, service_result: "exit-code", exit_code: "exited", exit_status: "125"))
     && !w_is_no_result(o: w_outcomes(lines: lines, service_result: "success", exit_code: "exited", exit_status: "0"))
+}
+
+// THE ANSWER TO A RUN KILLED AT ITS MEMORY GRANT (the 2026-12-08 launch check: the manager reported oom-kill, the main
+// process killed by TERM). The refusal each module is answered with is the one the serving side builds from that ending
+// (restricted_unit_ending_refusal), rendered as the document's cause (work_refusal_detail).
+fn w_refusal_of(service_result: String, exit_code: String, exit_status: String) -> WorkInfrastructureRefusal? {
+  match w_outcomes(lines: [w_af_held, w_ag_held, w_bh_held], service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
+    Present { value: o } => match o {
+      RestrictedClaimRunEndedWithoutAnswer { ending } =>
+        match w_members() |> first {
+          Present { value: m } => Present { value: restricted_unit_ending_refusal(ending: ending, op: m.op, limits: restricted_compile_limit_maximums()) }
+          Absent => none
+        }
+      _ => none
+    }
+    Absent => none
+  }
+}
+
+fn w_cause_of(r: WorkInfrastructureRefusal?) -> String {
+  match r { Present { value: c } => work_refusal_detail(r: c)  Absent => "" }
+}
+
+// The discriminator the launch check's answer failed: the cause of a killed unit names the grant it exceeded and
+// reports no exit, because a killed process had none.
+fn w_cause_reports_the_kill(cause: String) -> Bool {
+  string_contains(s: cause, pattern: "OOM-killed at its memory grant") && !string_contains(s: cause, pattern: "exited")
+}
+
+// The cause the launch check's answer carried for that unit, verbatim.
+data w_launch_check_cause: String = "the unit exited 0 and its ending could not be classified, so it is neither reported as failed nor as grant-exceeded: the unit ended oom-kill killed TERM, which is not a claim run that answered"
+
+// RED: an out-of-memory kill is the grant exceeded -- at the one grant this route gives, so there is nothing larger to
+// retry under -- and its cause reports no exit; the launch check's text fails the same discriminator. The module is
+// refused by infrastructure and not stored, so the client's exit stays 2. CONTROL: a timeout and a wrapper's own exit
+// are reported as their endings, the signal and the exit status each as itself, and neither as the grant exceeded.
+test fn a_run_killed_at_its_memory_grant_is_answered_as_the_grant_exceeded() -> Bool {
+  let oom = w_refusal_of(service_result: "oom-kill", exit_code: "killed", exit_status: "TERM")
+  let timeout = w_cause_of(r: w_refusal_of(service_result: "timeout", exit_code: "killed", exit_status: "TERM"))
+  let wrapper = w_cause_of(r: w_refusal_of(service_result: "exit-code", exit_code: "exited", exit_status: "125"))
+  let refused = match oom { Present { value: c } => WorkRefusedByInfrastructure { identity: "identity-a", cause: c }  Absent => WorkSucceeded { identity: "identity-a", outputs: [], log_path: "" } }
+  (match oom { Present { value: c } => match c { UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling } => grant_was_ceiling  _ => false }  Absent => false })
+    && w_cause_reports_the_kill(cause: w_cause_of(r: oom))
+    && !w_cause_reports_the_kill(cause: w_launch_check_cause)
+    && work_outcome_ending(o: refused) == "refused_by_infrastructure" && !restricted_claim_outcome_is_stored(o: refused)
+    && string_contains(s: timeout, pattern: "result timeout") && string_contains(s: timeout, pattern: "signal(TERM)") && !string_contains(s: timeout, pattern: "exited") && !w_cause_reports_the_kill(cause: timeout)
+    && string_contains(s: wrapper, pattern: "exit(125)") && !w_cause_reports_the_kill(cause: wrapper)
 }
 
 // RED: an ending that disagrees with the lines -- success with a claim that did not hold, or 123 with every claim

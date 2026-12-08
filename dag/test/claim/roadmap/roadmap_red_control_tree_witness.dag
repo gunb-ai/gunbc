@@ -287,6 +287,18 @@ test fn the_pre_ruling_line_reads_as_the_standing_it_holds() -> Bool {
     && string_contains(s: cli_line_reason(line: old_line, arm: "on_main", r: red(), g: green(), b: "", ref: ""), pattern: "does not carry the red observation")
 }
 
+// THE REFUSAL NAMES WHAT TO REPAIR: a line with no observation is told which members to add for the arm the
+// arguments named, and a line whose observation disagrees is told which member differs, with both values.
+test fn a_mismatched_red_control_names_the_members_to_repair() -> Bool {
+  let old_line = line_spelling(observation: "")
+  let main_line = line_spelling(observation: pair_members())
+  string_contains(s: cli_line_reason(line: old_line, arm: "on_main", r: red(), g: green(), b: "", ref: ""), pattern: "add red_at and green_at to it")
+    && string_contains(s: cli_line_reason(line: old_line, arm: "probe", r: red(), g: green(), b: base(), ref: pref()), pattern: "add red_kind \"probe\", red_at, red_base, green_at and probe_ref to it")
+    && string_contains(s: cli_line_reason(line: main_line, arm: "on_main", r: red(), g: base(), b: "", ref: ""), pattern: "they differ on green_at (line")
+    && !string_contains(s: cli_line_reason(line: main_line, arm: "on_main", r: red(), g: base(), b: "", ref: ""), pattern: "red_at (line")
+    && string_contains(s: cli_line_reason(line: main_line, arm: "probe", r: red(), g: green(), b: base(), ref: pref()), pattern: "red_kind (line \"on_main\", argument \"probe\")")
+}
+
 // A line that carries the pair is READ on both arms and reaches the route beneath, which refuses for its own
 // reason (here: no instance is rooted at the probe path). Before the fix the pair-carrying line never got
 // this far — the reader refused it as an unknown field.
