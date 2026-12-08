@@ -6,15 +6,18 @@ module test.claim.shared_type_consistency_guard_witness
 
 // Rc-identity follow-up (roadmap node emitted-container-heads-take-full-paths).
 //
-// THE GUARD RED AND ITS TWIN. The (1b) consistency guard, computed in
-// build_shared_types, compares the leaf answer with every declarer's identity
-// answer for each collection-spelled leaf. A FOREIGN, non-generic, all-scalar
-// record literally named Set is a plain record (is_dag_value_type_name(String)
-// is false), so its identity answer is NOT-shared while the collection-spelled
-// leaf is forced shared by the residual -- the two answers disagree, so the
-// guard refuses located (class AmbiguousReference, subject Set). The twin uses
-// a generic Set<T>, whose identity answer IS shared, agreeing with the forced
-// leaf, so the guard stays silent. Executed over the self-built binary.
+// THE GUARD CELLS. The (1b) consistency guard, computed in build_shared_types, reads EVERY declarer's
+// identity answer (the ONE marking rule, maybe_mark_shared_type) for every leaf with declarers: a leaf
+// with both a marked and an unmarked declarer is refused located (class SharedTypeSharingDisagreement,
+// declarers named in the message); the (B) arm compares the identity route against a residual-served
+// shared leaf. THE PAIR (manager msg_88fb0df5): a foreign homonym whose marking AGREES with std's
+// renders identically and builds (w_homonym_foreign_value_ops_emit_own_representation); one whose
+// marking DIFFERS -- a foreign constant, all-scalar record literally named DeclarationRef beside the
+// marked std.decl_ref one -- is REFUSED, located, naming both declarers (w_homonym_marking_differs_...),
+// never silently taking the partner's Rc; its twin (single unmarked declarer) renders bare. The
+// collection-spelled Set cells exercise the same rule on the forced-collection population; whether the
+// lone constant Set refuses depends on std.types' Set roster row carrying a marked summary -- the gate
+// run reports the exact message and location for whichever the corpus is. Executed over the gate binary.
 
 data guard_red_source: String = "module guard_red_constant_set\ntype Set \{ card: Int \}\nfn tag(s:Set)->Int\{s.card\}\n"
 data guard_twin_source: String = "module guard_twin_generic_set\ntype Set<T> \{ card: T \}\nfn tag(s:Set<Int>)->Int\{0\}\n"
@@ -35,7 +38,7 @@ fn blocking_rows_at(census: gunbc.compile_diagnostic_census.CompileDiagnosticCen
 
 // RED: the inconsistent leaf is refused, located, as a program diagnostic.
 test fn w_shared_type_consistency_guard_refuses_inconsistent_leaf() -> Bool {
-  let rows = blocking_rows_at(gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(guard_red_source), "AmbiguousReference", "Set")
+  let rows = blocking_rows_at(gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(guard_red_source), "SharedTypeSharingDisagreement", "Set")
   (rows |> count) >= 1
 }
 
@@ -63,7 +66,30 @@ test fn w_homonym_std_value_ops_emit_shared() -> Bool {
   gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(homonym_std_source, "fx_homonym_std_out", ["Rc<DeclarationRef>"], [])
 }
 test fn w_homonym_foreign_value_ops_emit_own_representation() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(homonym_foreign_source, "fx_homonym_foreign_out", ["pub struct DeclarationRef"], ["Rc<DeclarationRef>"])
+  // MARKING-AGREES cell (manager msg_88fb0df5): the foreign DeclarationRef's own summary is marked
+  // (its ForeignField enum field is a non-unit disjunction), agreeing with std's marked DeclarationRef,
+  // so it renders IDENTICALLY to the std arm -- its OWN pub struct, at the SAME Rc answer -- and builds.
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(homonym_foreign_source, "fx_homonym_foreign_out", ["pub struct DeclarationRef", "Rc<DeclarationRef>"], [])
+}
+
+// MARKING-DIFFERS cell (manager msg_88fb0df5): a foreign, constant, all-scalar record literally named
+// DeclarationRef beside the imported (marked) std.decl_ref.DeclarationRef. One declarer marked, one
+// not: the residual leaf answer and the identity answer could not both hold at value and type sites
+// (Option B keeps value sites on the leaf), so the (1b) guard refuses the leaf, located, naming both
+// declarers -- it never silently takes std's Rc.
+data homonym_const_clash_source: String = "module fx.homonym.const_clash\nimport std.decl_ref \{ DeclarationRef \}\nimport std.types \{ Bool, Int, String \}\n\ntype DeclarationRef \{ name: String, kind: String \}\n\nfn read_std(r: DeclarationRef) -> String \{ r.decl_name \}\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ name: \"n\", kind: \"k\" \} \}\n"
+
+test fn w_homonym_marking_differs_is_refused_naming_declarers() -> Bool {
+  let rows = blocking_rows_at(gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(homonym_const_clash_source), "SharedTypeSharingDisagreement", "DeclarationRef")
+  (rows |> count) >= 1
+}
+
+// Its TWIN: the same constant foreign homonym compiled WITHOUT the std import has one unmarked
+// declarer -- no disagreement exists -- renders bare (its own representation) and builds.
+data homonym_foreign_only_const_source: String = "module fx.homonym.foreign_only_const\nimport std.types \{ Bool, Int, String \}\n\ntype DeclarationRef \{ name: String, kind: String \}\n\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ name: \"n\", kind: \"k\" \} \}\nfn read_local(r: DeclarationRef) -> String \{ r.name \}\n"
+
+test fn w_homonym_marking_agrees_bare_renders_bare() -> Bool {
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(homonym_foreign_only_const_source, "fx_homonym_foreign_only_const_out", ["pub struct DeclarationRef"], ["Rc<DeclarationRef>"])
 }
 
 // THE BARE-VS-DOTTED RETURN PAIR (the 1856 analog at unit scope). A fn whose
@@ -79,4 +105,22 @@ test fn w_rcpair_bare_emits_shared_return() -> Bool {
 }
 test fn w_rcpair_dotted_emits_shared_return_identically() -> Bool {
   gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(rcpair_dotted_source, "fx_rcpair_dotted_out", ["Rc<DeclarationRef>"], [])
+}
+
+// THE PARTIALFUNCTION PAIR (node://adhoc-2340aeea-457, the gate-1c952465 E0282 shape): the same
+// program with an APPLIED-GENERIC return -- the shared std.algebra.PartialFunction declaration, so
+// the Rc answer is forced -- spelled BARE and spelled by FULL PATH. Both must emit the Rc-wrapped
+// applied type: the qualified head's wrap decision is made on the resolved declaration
+// (render_rust_shared_type_with_optional_on_declaration), not on the authored spelling string,
+// which matched nothing in the leaf-keyed population and rendered the return bare over an Rc::new
+// body. Byte-identity of the emitted function between the two spellings, and against main's bare
+// emission, is the gate row (self-host emission diff of facts_partial_function_of_index).
+data pfpair_bare_source: String = "module fx_pfpair_bare\nimport std.algebra \{ PartialFunction \}\nimport std.optional \{ Present \}\nimport std.types \{ Int \}\nfn pf_of() -> PartialFunction<Int, Int> \{ PartialFunction \{ lookup: fn(_) \{ Present \{ value: 0 \} \} \} \}\n"
+data pfpair_dotted_source: String = "module fx_pfpair_dotted\nimport std.algebra \{ PartialFunction \}\nimport std.optional \{ Present \}\nimport std.types \{ Int \}\nfn pf_of() -> std.algebra.PartialFunction<Int, Int> \{ PartialFunction \{ lookup: fn(_) \{ Present \{ value: 0 \} \} \} \}\n"
+
+test fn w_pfpair_bare_emits_shared_applied_return() -> Bool {
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(pfpair_bare_source, "fx_pfpair_bare_out", ["Rc<PartialFunction<"], [])
+}
+test fn w_pfpair_dotted_emits_shared_applied_return_identically() -> Bool {
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(pfpair_dotted_source, "fx_pfpair_dotted_out", ["Rc<PartialFunction<"], [])
 }

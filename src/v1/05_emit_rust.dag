@@ -2040,6 +2040,28 @@ fn render_rust_applied_type_shared(n: Node, generic_param_names: List<String>, s
   render_rust_shared_type_with_optional(n: n, type_name: type_name, rendered: rendered, shared_types: shared_types)
 }
 
+// THE APPLIED-GENERIC FN-SIGNATURE WRAP IS MADE ON THE RESOLVED DECLARATION, NOT THE AUTHORED
+// TEXT (node://adhoc-2340aeea-457, emitted-container-heads-take-full-paths). The tail of
+// render_rust_decl_type's children>0 arm asked render_rust_shared_type_if_needed, a membership test
+// of the AUTHORED spelling string against the leaf-keyed population -- a head written as a full path
+// (std.algebra.PartialFunction<Node, InferredFacts>) matched nothing and rendered BARE over an
+// Rc::new body (the gate-1c952465 E0282 class). Here the decision asks the one decision source,
+// resolve_type_decl_routed, on THIS node: TypeDeclResolved -> that declaration's answer in
+// identity_shared; a readable-declaration gap -> the residual leaf_shared under the leaf. The bare
+// spelling keeps today's answer (its routed resolution resolves to the same declaration, and the
+// NotDeclared residual reads leaf_shared -- the population PR5/6 owns). The machine-scalar guard
+// keeps reading the authored name, exactly as the site did before.
+fn render_rust_shared_type_with_optional_on_declaration(n: Node, leaf: String, type_name: String, rendered: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
+  if rust_carrier_realizes_as_machine_scalar(n: n, type_name: type_name) {
+    return rust_carrier_optional_wrap(n: n, rendered: rendered)
+  }
+  if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: env, family: "decl_type_applied") && !rust_type_is_rc_wrapped(type_name: rendered) {
+    rust_carrier_optional_wrap(n: n, rendered: wrap_shared_type(target: Rust, inner: rendered))
+  } else {
+    rust_carrier_optional_wrap(n: n, rendered: rendered)
+  }
+}
+
 fn render_rust_decl_type(n: Node, generic_param_names: List<String>, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   if rust_type_node_is_arrow(n: n) {
     return render_rust_arrow_type_in_scope(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
@@ -2108,7 +2130,7 @@ fn render_rust_decl_type(n: Node, generic_param_names: List<String>, shared_type
     } else {
       concat(base, "<", arg_list |> join(separator: ", "), ">")
     }
-    render_rust_shared_type_with_optional(n: n, type_name: name, rendered: applied_ty, shared_types: shared_types)
+    render_rust_shared_type_with_optional_on_declaration(n: n, leaf: qualified_last_segment(name: name), type_name: name, rendered: applied_ty, shared_types: shared_types, source_indices: source_indices, env: env)
     }
     }
   } else if type_node_has_unbound_type_variable(n: n, generic_param_names: generic_param_names, source_indices: source_indices) {
@@ -4081,8 +4103,11 @@ fn shared_type_declaration_is_marked_shared(module_path: String, name: String, e
 // conditions). A reference that still resolves to a declaration for that leaf would take the identity
 // route, MISS, and render bare against the leaf-keyed value position's Rc::new -- the E0282/E0308 class of
 // the qualified std.algebra.PartialFunction return, gate 1c952465 -- so it refuses located instead;
-// (2) the index holds a declarer the image did not admit (by construction unreachable while the image
-// folds over this same index -- it is the regression wall that keeps it that way).
+// (2) the index holds a declarer that identity_shared does not admit while the residual arm serves its
+// leaf as shared. Under the one-mint construction (the marking pass inserts summary.key, the routed
+// resolver answers with the INDEX mint, and both are type_decl_identity of the same fold module_name and
+// declaration name) every marked declarer's identity is in identity_shared, so a miss is exactly a mint
+// or membership drift between the two passes -- the same E0282/E0308 class -- and it refuses located.
 fn shared_leaf_route_divergent(type_summaries: TypeSummaryIndex, leaf: String, keys: List<String>, identity_shared: Set<String>, type_decl_items: TypeDeclIndex, recursive_type_set: Set<String>, target_needs_sharing: Bool) -> Bool {
   let identities = type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf)
   if identities |> count == 0 {
@@ -4111,34 +4136,40 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
     set_insert(acc, pascal)
   )
 
-  // THE COLLECTION SPELLINGS enter leaf_with_containers above (the Pascal name of every collection key),
-  // and the algebra carriers they lower to -- std.algebra.FreeMonoid (List), FinitePowerSet (Set),
-  // FinitelySupportedFunction (Map), PointwisePower -- are marked by the ONE rule (generic, non-unit), so
-  // shared_by_every_declarer already serves their leaves as shared and the identity image below keys them
-  // by their real owner module, read through the index and never by parsing a path. (The earlier identity
-  // arm hardcoded owner "std.types" for every collection key and missed std.algebra.FreeMonoid behind the
-  // alias String = FreeMonoid<Char>: the Rc answer was missed and the emitted std_algebra call sites took
-  // an unwrapped Vec -- the 16 x E0308 class in v2_std_text.rs / v2_std_cross_tree_import_model.rs.)
-  // THE IDENTITY IMAGE OF THE SHARED POPULATION, keyed by declaration. identity_shared holds every
-  // declaration identity that NAMES a leaf the residual population serves as shared -- read through
-  // type_decl_items.identities_by_leaf, the SAME index resolve_type_decl_routed consults, so a reference
-  // the resolver resolves to a declaration finds that declaration's answer with no dependence on whether
-  // a summary was ever indexed under its key (the mint gap that rendered the qualified
-  // std.algebra.PartialFunction return at v2/compiler/infer.dag:1856 bare against its own Rc::new body:
-  // the E0282/E0308 class, gate 1c952465, manager msg_4a8cffb6). The population is the ONE authority
-  // (manager msg_0285666d): main keyed the Rc decision on the spelling, so every declarer of a shared leaf
-  // is shared at every position -- executed on the main-base binary 1393d2555eb7 (a foreign DeclarationRef
-  // homonym referenced by its own path emits Rc<DeclarationRef> at every type position); keying that same
-  // population by identity keeps emitted bytes equal to main while the decision reads the resolved
-  // declaration, not the authored text. Per-declaration marking folds are GONE here: they admitted marked
-  // declarers whose leaf the residual declines (the Word64 shape: identity Rc at type positions against a
-  // bare value position) -- the E0308 class by the reverse route.
-  let identity_with_containers = map_keys(type_summaries.keys_by_leaf) |> fold(init: empty_set(), f: (acc, leaf) =>
-    if !set_contains(leaf_with_containers, leaf) { acc }
-    else {
-      type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf) |> fold(init: acc, f: (inner, identity) =>
-        set_insert(inner, identity))
-    }
+  // Identity arm: the declaration identity (TypeSummaryIndex's own key) of every declaration the ONE
+  // marking rule marks shared, read per-declaration, NOT gated by shared_by_every_declarer. A
+  // full-path head and the bare spelling of the same resolved declaration take this same answer; a
+  // foreign homonym is answered by its own declaration, not std's.
+  // THE COLLECTIONS THE OLD FORCED-COLLECTION LEAF SET SHARED, NOW KEYED BY IDENTITY. The residual
+  // arm below inserts the LEAF to_pascal(key) for each collection spelling; a reference that the routed
+  // resolver resolves to a DECLARATION (not a spelling) must find the same answer under that
+  // declaration's identity. The collection spellings lower to algebra carriers that live in std.algebra,
+  // not std.types: std.types.List = std.algebra.FreeMonoid, Set = FinitePowerSet, Map =
+  // FinitelySupportedFunction, plus std.algebra.PointwisePower and the FreeMonoid carrier itself. So the
+  // identity arm must carry, for each collection spelling, the identity of BOTH the spelling's own
+  // declaration and the carrier its std.types roster row names -- read through type_summaries so each
+  // identity uses the declaration's real owner module. (The earlier hardcode of owner "std.types" for
+  // every key put std.types.FreeMonoid in the set while the alias right-hand side FreeMonoid<Char>
+  // resolved to std.algebra.FreeMonoid, so the Rc answer was missed and the emitted std_algebra call
+  // sites took an unwrapped Vec -- the 16 x E0308 class in v2_std_text.rs / v2_std_cross_tree_import_model.rs.)
+  // container_template_algebra is std.types' existing roster face (spelling -> carrier), already
+  // imported: no new by-spelling binder is minted here.
+  let forced_collection_names = collection_keys |> fold(init: empty_set(), f: (acc, key) =>
+    let pascal = to_pascal(name: key)
+    let with_self = set_insert(acc, pascal)
+    match container_template_algebra(name: pascal) {
+      Present { value: carrier } => set_insert(with_self, carrier)
+      Absent => with_self
+    })
+  // ONE pass over type_summary_values (build_shared_types runs per policy unit, so a second scan here
+  // doubled the per-unit cost and blew up emit): a declaration's identity enters identity_shared when
+  // EITHER the ONE marking rule marks its leaf shared, OR its name is a forced collection spelling or
+  // one of their algebra carriers (read through type_summaries for the real owner module).
+  let identity_with_containers = type_summary_values(index: type_summaries) |> fold(init: empty_set(), f: (acc, summary) =>
+    if set_contains(maybe_mark_shared_type(acc: empty_set(), summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing), summary.name)
+      || set_contains(forced_collection_names, summary.name) {
+      set_insert(acc, summary.key)
+    } else { acc }
   )
 
   // (1b) consistency guard, COMPUTED -- not a tautology. A leaf is INCONSISTENT only when it has at
@@ -4162,29 +4193,18 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
   // SAME one declaration, so they cannot produce a divergent render. Requiring BOTH a marked and an
   // unmarked declarer keeps every single-declarer leaf (all of self-host's, including FreeMonoid) safe,
   // while still refusing the collection-spelling homonym (a foreign `Set` beside std.types' `Set`, one
-  // unmarked one marked), which is the only non-vacuous shape. Leaves NOT residual-served (a
-  // structurally mixed Word64, excluded because shared_by_every_declarer is false and it is not a
-  // collection key) stay out of scope: they are bare everywhere and render on one route.
-  // (1b) consistency guard, COMPUTED -- not a tautology. Two non-vacuous conditions, both read through
-  // the resolved declaration, never the authored text:
-  // (A) the TWO-DECLARER disagreement: at least one declarer the ONE marking rule marks shared AND one it
-  //     does not (the collection-spelled foreign record beside std's, the accepted RED twin).
-  // (B) THE ROUTE DIVERGENCE (manager ruling (b), gate 1c952465): shared_leaf_route_divergent above -- a
-  //     leaf the residual arm serves as shared whose declaration the identity route cannot see (the two
-  //     index-building passes disagree), or an index declarer the image did not admit. Either way the
-  //     identity route and the residual route would render the SAME declaration with different Rc answers
-  //     -- the E0308/E0282 class, and the shape of the std.algebra.PartialFunction return -- so it refuses
-  //     located at build time instead of emitting a crate rustc then refuses.
+  // unmarked one marked), which is the only non-vacuous shape. SCOPE (manager msg_88fb0df5): (A) is
+  // computed over EVERY leaf with declarers, not only the residual-served ones -- a foreign constant
+  // (all-scalar) homonym beside std's marked declaration must REFUSE, located, naming both declarers;
+  // it never silently adopts the partner's Rc answer through the leaf. (B) keeps the residual-served
+  // scope (leaf_with_containers), where the two routes' answers are compared for a leaf the population
+  // already serves as shared.
   let inconsistent_leaves = map_keys(type_summaries.keys_by_leaf) |> fold(init: [], f: (acc, leaf) =>
-    if !set_contains(leaf_with_containers, leaf) {
-      acc
-    } else {
-      let keys = type_summary_keys_of_leaf(index: type_summaries, leaf: leaf)
-      let any_marked = keys |> any(key => type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
-      let any_unmarked = keys |> any(key => !type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
-      let route_divergent = shared_leaf_route_divergent(type_summaries: type_summaries, leaf: leaf, keys: keys, identity_shared: identity_with_containers, type_decl_items: type_decl_items, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing)
-      if (any_marked && any_unmarked) || route_divergent { concat(acc, [leaf]) } else { acc }
-    }
+    let keys = type_summary_keys_of_leaf(index: type_summaries, leaf: leaf)
+    let any_marked = keys |> any(key => type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
+    let any_unmarked = keys |> any(key => !type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
+    let route_divergent = set_contains(leaf_with_containers, leaf) && shared_leaf_route_divergent(type_summaries: type_summaries, leaf: leaf, keys: keys, identity_shared: identity_with_containers, type_decl_items: type_decl_items, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing)
+    if (any_marked && any_unmarked) || route_divergent { concat(acc, [leaf]) } else { acc }
   )
 
   v1.compiler.infer_emit_info.SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, type_decl_items: type_decl_items, inconsistent_leaves: inconsistent_leaves }
@@ -4210,24 +4230,7 @@ fn reference_is_shared_type(n: Node, leaf: String, shared_types: v1.compiler.inf
   // / NotDeclared -> the residual leaf_shared (a reader gap, not a language ambiguity). env and family are
   // retained for call-shape stability and census attribution; the routed resolver needs no caller env.
   match v1.compiler.infer_emit_info.resolve_type_decl_routed(index: shared_types.type_decl_items, type_expr: n, source_indices: source_indices).resolution {
-    // TOTAL on the resolved declaration -- two answers, no silent miss:
-    // 1. the identity is in identity_shared: identity_shared is the IMAGE of the residual leaf population
-    //    under type_decl_items.identities_by_leaf, so every declaration of a shared leaf is in it, keyed
-    //    by identity, with no dependence on whether a summary reached it (the mint gap that rendered the
-    //    qualified std.algebra.PartialFunction return at v2/compiler/infer.dag:1856 bare against its own
-    //    Rc::new body -- the E0282/E0308 class, gate 1c952465, manager msg_4a8cffb6).
-    // 2. otherwise the resolved declaration's OWN leaf answers, from the guarded residual population.
-    //    The leaf is read through the IDENTITY (its last segment), never the authored text, so this is the
-    //    same answer the residual arm serves -- and what main emits, which emitted-byte-identity to main
-    //    requires (executed, main-base binary 1393d2555eb7: a foreign DeclarationRef homonym referenced by
-    //    its own path emits Rc<DeclarationRef> at every type position, because std's shared leaf names the
-    //    same spelling; its OWN struct representation is kept and the container lowering is refused
-    //    elsewhere, by the container route, not here).
-    //    The routed resolution STILL decides the CENSUS route (emitter_decl_route), so the (1c) counts stay
-    //    exact; the sharing DECISION is total and agrees with the value position by construction.
-    TypeDeclResolved { identity: identity, decl: _ } =>
-      if set_contains(shared_types.identity_shared, identity) { true }
-      else { set_contains(shared_types.leaf_shared, qualified_last_segment(name: identity)) }
+    TypeDeclResolved { identity: identity, decl: _ } => set_contains(shared_types.identity_shared, identity)
     TypeDeclLeafAmbiguous { leaf: ambiguous } => set_contains(shared_types.leaf_shared, ambiguous)
     TypeDeclKernelSpellingUndecided { leaf: undecided } => set_contains(shared_types.leaf_shared, undecided)
     TypeDeclNotDeclared => set_contains(shared_types.leaf_shared, leaf)
