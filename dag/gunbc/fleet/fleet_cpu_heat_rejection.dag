@@ -1,8 +1,9 @@
 module gunbc.fleet.fleet_cpu_heat_rejection
 
 import std.types { Int, List, NonEmptyStr }
+import std.nat { Nat }
 import std.optional { Absent, Present }
-import std.measure { Hertz, Watt, celsius }
+import std.measure { Hertz, Milliwatt, Watt, celsius, hertz, milliwatt, milliwatt_count, milliwatt_to_watt_floor, watt, watt_count }
 import product.host_identity { HostIdentity, host_identity_eq }
 import extdeps.cpu.types { CpuModelCatalogRow, CpuUsagePower, cpu_model_catalog_row_eq }
 import extdeps.cpu.ampere { altra_max_m12830_catalog, altra_max_m12830_usage_power, altra_q8030_catalog }
@@ -115,7 +116,7 @@ type HostCpuCoolingSubject {
 // A PACKAGE-POWER READING TAKEN ON THE HOST WITH EVERY CORE LOADED AND THE CEILING HOLDING. It replaces both
 // figures of the law for its host. The list is empty because no such reading has been taken: the 2026-11-24
 // readings in gunbc.fleet.fleet_host_power are confounded (the load moved between them), and a reading at
-// partial load is not this one.
+// partial load is not this one: those are CpuPackagePowerAtPartialLoadReading below.
 type CpuPackagePowerAtCeilingReading {
   host: HostIdentity
   ceiling: Hertz
@@ -124,6 +125,110 @@ type CpuPackagePowerAtCeilingReading {
 }
 
 data cpu_package_power_at_ceiling_readings: List<CpuPackagePowerAtCeilingReading> = []
+
+// A PACKAGE-POWER READING TAKEN WITH ONLY SOME CORES BUSY, under the clock ceiling the host held that day. It cannot
+// replace the law the way the reading above does -- the cores were not all loaded -- but it can FALSIFY the law from
+// below: at one clock, package power does not fall as more cores get busy, so a partial-load reading is a floor
+// under the loaded power at its clock, and an expected figure below that floor is a law that runs low on that host.
+//
+// CONSUMER, A DECLARED FRONTIER: the operating-envelope selection that replaces the equal-split tier policy
+// (operator 2026-12-07; plan gunbc.plans.host_thermal_operating_point, its per-host power term). That selection has
+// not landed, so until it does only the readings' witness reads them. The tier policy, gunbc.fleet.fleet_fan_tier_policy,
+// is frozen and does not read them. TRIGGER: the selection's per-host power term reads these floors.
+type CpuPackagePowerAtPartialLoadReading {
+  host: HostIdentity
+  ceiling: Hertz
+  // The busy fraction over the sample (/proc/stat) times the host's cores, in tenths of a core; absent where the
+  // sample read no load.
+  busy_core_tenths: Nat?
+  power: PartialLoadRailPower
+  observed_on: NonEmptyStr
+}
+
+// THE RAILS A READING COMES FROM, one arm per instrument, because the two instruments see the package from
+// different sides and their rails are not the same quantities:
+//   - the host's apm_xgene hwmon "CPU power" and "IO power" inputs, the SoC's own report of its two domains;
+//   - the board regulators' outputs, as the BMC publishes them (gunbc.bmc.altrad8ud_rail_power reads them):
+//     PWR_Core_VRD feeds the cores, PWR_SOC_VRD the rest of the SoC, and PWR_DIMM_VR1 + PWR_DIMM_VR2 the memory.
+//     Each figure is a span over the reads taken, because the BMC reports whole watts and a single read is noise.
+// The heat into the cooler is the two package rails of either arm -- both sit on the die under it. The DIMM rails
+// are not package heat and the floor below never counts them; they are carried as the memory's partial-load
+// evidence (see product.dimm_class_power_bound).
+type PartialLoadRailPower
+  = ApmXgeneRails { cpu_power: Milliwatt, io_power: Milliwatt, instrument: NonEmptyStr }
+  | BmcRegulatorRails { core_vrd: RailPowerSpan, soc_vrd: RailPowerSpan, dimm_vrs: RailPowerSpan, reads: Nat }
+
+type RailPowerSpan { low: Watt, high: Watt }
+
+fn rail_span(low: Nat, high: Nat) -> RailPowerSpan {
+  RailPowerSpan { low: watt(count: low), high: watt(count: high) }
+}
+
+// THE FLOOR A PARTIAL-LOAD READING PUTS UNDER LOADED POWER: the two package rails, rounded down, and from a span its
+// low end -- a floor taken from anything higher would not be a floor.
+fn partial_load_package_power(r: CpuPackagePowerAtPartialLoadReading) -> Watt {
+  match r.power {
+    ApmXgeneRails { cpu_power: c, io_power: i, instrument: _ } =>
+      milliwatt_to_watt_floor(w: milliwatt(count: milliwatt_count(w: c) + milliwatt_count(w: i)))
+    BmcRegulatorRails { core_vrd: c, soc_vrd: s, dimm_vrs: _, reads: _ } =>
+      watt(count: watt_count(w: c.low) + watt_count(w: s.low))
+  }
+}
+
+// THE 2026-12-07 READINGS (operator approved recording them 2026-12-07), with every host at its ceiling of the day --
+// srv1 and srv2 at 2.0 GHz, srv3 and srv4 at 1.5 GHz and butch at 1.6 GHz since that morning
+// (gunbc.fleet.cpu_freq_cap_boot_state) -- under whatever work the fleet was running, so the load is what it was, not
+// a chosen point. Temperatures read beside them are in observed_on, as read and not as facts any fold uses: the
+// BMC's TEMP_SOC, its CPU-fan tach where it was read, and TEMP_MB at 42-50 C across the hosts.
+//
+// About 08:50 UTC, from the host: two 10 s samples per host.
+data partial_load_instrument_2026_12_07: NonEmptyStr = "two 10 s samples per host over ssh: the busy fraction from /proc/stat over each sample, and the apm_xgene hwmon CPU power and IO power inputs, each the mean of ten 1 s reads"
+
+fn apm_xgene_reading(host: HostIdentity, ceiling_khz: Nat, busy_core_tenths: Nat, cpu_milliwatts: Nat, io_milliwatts: Nat, observed_on: NonEmptyStr) -> CpuPackagePowerAtPartialLoadReading {
+  CpuPackagePowerAtPartialLoadReading {
+    host: host,
+    ceiling: hertz(count: ceiling_khz * 1000),
+    busy_core_tenths: Present { value: busy_core_tenths },
+    power: ApmXgeneRails { cpu_power: milliwatt(count: cpu_milliwatts), io_power: milliwatt(count: io_milliwatts), instrument: partial_load_instrument_2026_12_07 },
+    observed_on: observed_on,
+  }
+}
+
+// About 09:20 UTC, from the BMC: three reads 2 s apart of each regulator's Value on the AmpereCPUSensor service --
+// the reads gunbc.bmc.altrad8ud_rail_power altrad8ud_rail_power_observe now makes as a run. No busy fraction was
+// read with them.
+fn regulator_reading(host: HostIdentity, ceiling_khz: Nat, core: RailPowerSpan, soc: RailPowerSpan, dimm: RailPowerSpan) -> CpuPackagePowerAtPartialLoadReading {
+  CpuPackagePowerAtPartialLoadReading {
+    host: host,
+    ceiling: hertz(count: ceiling_khz * 1000),
+    busy_core_tenths: Absent,
+    power: BmcRegulatorRails { core_vrd: core, soc_vrd: soc, dimm_vrs: dimm, reads: 3 },
+    observed_on: "2026-12-07 ~09:20 UTC, three BMC reads 2 s apart",
+  }
+}
+
+data cpu_package_power_at_partial_load_readings: List<CpuPackagePowerAtPartialLoadReading> = [
+  apm_xgene_reading(host: operator_host_srv1, ceiling_khz: 2000000, busy_core_tenths: 171, cpu_milliwatts: 29200, io_milliwatts: 8200, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 57 C"),
+  apm_xgene_reading(host: operator_host_srv1, ceiling_khz: 2000000, busy_core_tenths: 282, cpu_milliwatts: 35300, io_milliwatts: 9100, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
+  apm_xgene_reading(host: operator_host_srv2, ceiling_khz: 2000000, busy_core_tenths: 163, cpu_milliwatts: 25800, io_milliwatts: 10800, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 45 C"),
+  apm_xgene_reading(host: operator_host_srv2, ceiling_khz: 2000000, busy_core_tenths: 157, cpu_milliwatts: 27800, io_milliwatts: 11300, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
+  apm_xgene_reading(host: operator_host_srv3, ceiling_khz: 1500000, busy_core_tenths: 71, cpu_milliwatts: 20600, io_milliwatts: 7800, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 65-67 C with the W1's fan at 2400 rpm (22 % duty)"),
+  apm_xgene_reading(host: operator_host_srv3, ceiling_khz: 1500000, busy_core_tenths: 62, cpu_milliwatts: 20600, io_milliwatts: 7900, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
+  apm_xgene_reading(host: operator_host_srv4, ceiling_khz: 1500000, busy_core_tenths: 113, cpu_milliwatts: 19800, io_milliwatts: 7300, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 57 C"),
+  apm_xgene_reading(host: operator_host_srv4, ceiling_khz: 1500000, busy_core_tenths: 77, cpu_milliwatts: 19500, io_milliwatts: 7300, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
+  apm_xgene_reading(host: operator_host_srv14, ceiling_khz: 1600000, busy_core_tenths: 0, cpu_milliwatts: 21400, io_milliwatts: 6700, observed_on: "2026-12-07 ~08:50 UTC, first sample; TEMP_SOC 63 C with the W1's fan at 2600 rpm"),
+  apm_xgene_reading(host: operator_host_srv14, ceiling_khz: 1600000, busy_core_tenths: 0, cpu_milliwatts: 21000, io_milliwatts: 6700, observed_on: "2026-12-07 ~08:50 UTC, second sample"),
+  // srv1 8 x 64 GB DDR4-2133, srv2 8 x 16 GB DDR4-2666, srv3 and srv4 8 x 64 GB DDR4-2133, butch 4 x 64 GB DDR4-2666.
+  regulator_reading(host: operator_host_srv1, ceiling_khz: 2000000, core: rail_span(low: 34, high: 38), soc: rail_span(low: 8, high: 9), dimm: rail_span(low: 36, high: 39)),
+  regulator_reading(host: operator_host_srv2, ceiling_khz: 2000000, core: rail_span(low: 22, high: 27), soc: rail_span(low: 10, high: 12), dimm: rail_span(low: 13, high: 17)),
+  regulator_reading(host: operator_host_srv3, ceiling_khz: 1500000, core: rail_span(low: 16, high: 17), soc: rail_span(low: 7, high: 8), dimm: rail_span(low: 24, high: 26)),
+  regulator_reading(host: operator_host_srv4, ceiling_khz: 1500000, core: rail_span(low: 19, high: 21), soc: rail_span(low: 7, high: 8), dimm: rail_span(low: 27, high: 29)),
+  regulator_reading(host: operator_host_srv14, ceiling_khz: 1600000, core: rail_span(low: 20, high: 21), soc: rail_span(low: 6, high: 6), dimm: rail_span(low: 11, high: 12)),
+]
+
+fn partial_load_readings_on(host: HostIdentity, readings: List<CpuPackagePowerAtPartialLoadReading>) -> List<CpuPackagePowerAtPartialLoadReading> {
+  filter(readings, r => host_identity_eq(a: r.host, b: host))
+}
 
 data w1_law_source: CoolerLawSource = FromRatedPowerOnly { cooler: dynatron_w1_catalog, fan: dynatron_df126025bu_pwmh_catalog, fan_count: 1 }
 

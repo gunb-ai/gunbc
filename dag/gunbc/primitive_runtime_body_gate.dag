@@ -5,7 +5,8 @@ import std.primitive_identity {
   PrimitiveRuntimeBodiesComplete, PrimitiveRuntimeBodiesMissing, PrimitiveRuntimeBodiesUnreadable,
   primitive_runtime_body_check_in,
 }
-import extdeps.languages.rust.emit { RuntimeFunction }
+import extdeps.languages.rust.emit { RustHostBridgeShape }
+import std.primitive_projection { primitive_identity_runtime_name }
 import std.process { ProcessExit, ExitSuccess, ExitFailure }
 import std.types { String, List }
 
@@ -27,17 +28,17 @@ fn runtime_body_check_exit(check: PrimitiveRuntimeBodyCheck) -> ProcessExit {
 // Permanent discrimination on the required path, not a historical probe. Keep a real builtin's
 // operation and calling convention, change only its bridge, and demand that the SAME checker
 // refuse exactly that missing body. A constant-green checker cannot pass this phase.
-fn runtime_body_required_check_census_in(registry: List<RuntimeFunction>, census: PrimitiveRuntimeBodyCensus) -> ProcessExit {
+fn runtime_body_required_check_census_in(registry: List<RustHostBridgeShape>, census: PrimitiveRuntimeBodyCensus) -> ProcessExit {
   let standing = primitive_runtime_body_check_in(registry: registry, census: census)
   match standing {
     PrimitiveRuntimeBodiesComplete => {
-      let control_rows = registry |> filter(row => row.name == "map_insert")
+      let control_rows = registry |> filter(row => primitive_identity_runtime_name(identity: row.primitive) == "map_insert")
       if count(control_rows) != 1 {
         ExitFailure { code: 1, reason: "runtime-body control requires exactly one live map_insert bridge" }
       } else {
-        let mutated = registry |> map(row => if row.name == "map_insert" {
-          RuntimeFunction {
-            name: row.name, bridge_name: "runtime_body_missing_control",
+        let mutated = registry |> map(row => if primitive_identity_runtime_name(identity: row.primitive) == "map_insert" {
+          RustHostBridgeShape {
+            primitive: row.primitive, bridge_name: "runtime_body_missing_control",
             passes_by_ref: row.passes_by_ref, wraps_result: row.wraps_result
           }
         } else { row })

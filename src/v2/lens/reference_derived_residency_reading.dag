@@ -54,13 +54,39 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // Map<String, Node>` from `LocatedModuleRoot.root: Node`: both mention `Node`, and only the first
 // scales with the corpus.
 //
-// SCOPE, STATED BECAUSE IT IS NOT A GENERAL RESIDENCY ANALYSER. This reads ONE declaration at a time
-// and does not follow a field's type into the module that declares it. That is deliberate rather than
-// unfinished: the two carriers the filed class names -- `v2.lens.module_graph ReferenceDerivedPool`
-// and `v2.std.symbol_index SymbolIndex` -- are each read as their own reading and both enter one
-// ProductionLifecycleReading, which is exactly what makes an obligation written against either one
-// alone insufficient. A transitive reader would let `index: SymbolIndex` answer for the index without
-// the index's own declaration being present, which is a weaker check, not a stronger one.
+// TWO FORMS, AND WHY BOTH ARE SHIPPED.
+//
+// FORM ONE, `carrier_reading_from_type_decl`, reads ONE declaration and does not follow a field's type
+// into the module that declares it. Its reason for not following is on record and still holds for it: the
+// two carriers the filed class names -- `v2.lens.module_graph ReferenceDerivedPool` and
+// `v2.std.symbol_index SymbolIndex` -- must each enter the ProductionLifecycleReading as their own reading,
+// and a reader that let `index: SymbolIndex` answer for the index without the index's own declaration being
+// present would be a weaker check, not a stronger one.
+//
+// FORM TWO, `carrier_readings_from_type_decl`, follows a field's type into the declaration the CALLER
+// supplies in a DeclarationEnvironment -- and it does so only by emitting every declaration it reaches as
+// its OWN reading, which is what removes the objection above: following `index: SymbolIndex` never
+// substitutes for the index's reading, because the index's reading is in the returned list. It also closes
+// the hole form one leaves open: `constructed` is a list the caller assembles, so a wrapper whose own
+// reading reported only its own fields would admit a producer whose caller dropped the nested carrier from
+// the list. Under form two the wrapper's reading reports the WORST field anywhere in the declarations it
+// transitively holds -- syntax is syntax through a field, whatever type it was given -- and the nested
+// carrier is reported too.
+//
+// THE ENVIRONMENT IS NOT A BINDER, AND THAT IS THE POINT. Resolving a type expression to its declaration is
+// blocked today (gunbc#11574, established by execution in this module's witnesses), so this module must not
+// try: an environment is the CALLER's already-resolved answer -- spelling to declaration identity, produced
+// by a full-path lookup the caller performed -- and the reading module only asks whether the caller ANSWERED
+// an atom. It adds no by-spelling binder of its own: it holds no roster of module names, opens no module,
+// and reads no file. Two properties follow, and both are the fail-closed half of this design. (1) An atom the
+// environment does not answer is UNRECOGNISED and refuses; supplying an environment can only ever turn
+// "cannot tell" into "told", never into an admission. (2) An atom answered TWICE is not answered: ambiguity
+// is absence, and the reading refuses as unrecognised rather than picking the nearest entry, which is
+// gunbc.design_argument::fail_closed's widen-instead-of-refuse in the only form it can take here.
+//
+// NO ROSTER WAS WIDENED TO MAKE THIS POSSIBLE. `recognised_*` below is unchanged; the environment is data
+// the caller passes, so a producer cannot qualify by editing this file -- only by being honest about what it
+// builds, which is the authority's whole point.
 
 fn node_atom_is(n: Node, needle: Symbol) -> Bool {
   match n.kind {
@@ -88,10 +114,17 @@ fn subtree_mentions_atom(root: Node, needle: Symbol) -> Bool {
 //
 // WHY A ROSTER RATHER THAN RESOLUTION, which is the honest form of gunbc.design_argument::closed_grounded_substrate's "a heuristic is
 // never necessary". The richer source is the field type's DECLARATION, and reading it would decide
-// alias and unknown constructors properly. That read is blocked: a type declaration cannot be
-// resolved from a live tree today (gunbc#11574), which this module's own witnesses establish by
-// execution. So the roster is the fail-closed interim, its unknown arm REFUSES rather than widening,
-// and resolving the reference instead of matching the spelling is what #11574 unblocks.
+// alias and unknown constructors properly. That read used to be blocked -- gunbc#11574, whose landing on
+// 2026-10-01 is recorded as having flipped this module's frontier witness
+// `a_type_declaration_resolves_from_a_live_module_root` (src/v2/test/claim/reference_derived_residency_reading.dag)
+// from asserting absence to asserting presence, exactly as its flip note predicted. PARSED, NOT EXECUTED AT
+// THIS HEAD: that claim file is not discovered by the claim route (`test
+// //test/claim/reference_derived_residency_reading:all` reports OperandSelectedNothing), so its flip note is
+// the record being cited, not a run. The reading module still does not do that read itself: a field's type
+// expression carries only an interned atom spelling, and turning it into a declaration identity is a resolve,
+// which belongs to the caller that holds the population.
+// The declaration ENVIRONMENT form below is the route in: the caller hands the pairing over, the roster
+// remains for the spellings it knows, and its unknown arm still REFUSES rather than widening.
 
 data recognised_collection_constructors: List<Symbol> = [^Map, ^List, ^FreeMonoid]
 
@@ -292,6 +325,537 @@ fn carrier_reading_from_type_decl(
     population: carrier_key_population_of(decl: decl),
     readability: carrier_readability_of(decl: decl),
   }
+}
+
+// ============================================= THE DECLARATION ENVIRONMENT (form two)
+// WHY THE ENVIRONMENT IS AN ARGUMENT AND NOT A LOOKUP INSIDE THIS MODULE. Deciding what `index:
+// SymbolIndex` holds requires that module's declaration, and a field's type expression in a live tree carries
+// only an interned atom spelling -- no module, no path. Turning that spelling into a declaration identity is
+// a RESOLVE, and the authority that owns resolving is v2.compiler.name_resolve over a population; this module
+// has no population, is called by legs that do, and making it resolve would put a second resolve authority
+// beside the one that exists. So the caller -- which located the population and answered names through the
+// keyed door by their FULL PATH -- hands over, for each field-type OCCURRENCE it resolved, the DeclarationRef
+// its resolver selected and that declaration's node. This module resolves nothing and opens no file.
+// The pairing is recorded as working: this module's frontier witness
+// `a_type_declaration_resolves_from_a_live_module_root`
+// (src/v2/test/claim/reference_derived_residency_reading.dag) records that gunbc#11574's landing flipped it
+// from asserting absence to asserting presence -- PARSED, NOT EXECUTED AT THIS HEAD, since that claim file is
+// not discovered by the claim route. What even the executed version of that witness would not give the reading
+// module is the CONTEXT, and that is the whole of the seam.
+//
+// WHY THE KEY IS THE OCCURRENCE AND NEVER THE SPELLING (review stern-ant-257 on #17589). An earlier revision
+// of this section keyed entries by spelling and selected with `e.spelling == spelling`, with the
+// DeclarationRef merely copied into the output. Two reached declarations each having a field of the same name
+// -- one bounded, one a Map<QualifiedName, Node> -- then BOTH read the one answer the caller happened to
+// supply, the unreadable field was never examined, and the aggregate qualified. A reading that answers by name
+// where the corpus distinguishes by identity is the by-spelling binder this series forbids, wearing a caller's
+// clothes. So: an occurrence is identified by the DeclarationRef of the declaration holding the field plus the
+// field name; the binding carries the resolver-selected DeclarationRef for that occurrence alone; traversal
+// and the cycle guard run on DeclarationRef identity through std.decl_ref.declaration_ref_eq; and a missing
+// declaration stays unreadable even when a homonym is present in the environment.
+//
+// WHAT IT CANNOT BE USED FOR. An environment is not a way to make a carrier look bounded: a binding makes one
+// REACHED declaration's own fields visible, every reached declaration is emitted as its own reading under its
+// own DeclarationRef, and it can only refuse on its own fields. A binding that lied -- naming a declaration
+// other than the one the caller resolved for that occurrence -- would be a lie about the corpus, and the same
+// lie would have to be told in whatever leg assembled the environment; the reading module owns no source that
+// could be softened to permit it.
+
+// ONE FIELD-TYPE OCCURRENCE. `FieldOf` is a field of a named declaration; `AliasBodyOf` is the aliased type
+// expression of a type alias -- `type Pool = Entries` holds what Entries holds, and it holds it as the
+// declaration the ref names, not as a field. Both are occurrences: each is a place where a type expression
+// appears whose meaning only the caller's resolver can settle.
+type FieldTypeOccurrence
+  = FieldOf { carrier: DeclarationRef, field: Symbol }
+  | AliasBodyOf { carrier: DeclarationRef }
+
+fn occurrence_eq(a: FieldTypeOccurrence, b: FieldTypeOccurrence) -> Bool {
+  match a {
+    FieldOf { carrier: ca, field: fa } =>
+      match b {
+        FieldOf { carrier: cb, field: fb } => std.decl_ref.declaration_ref_eq(a: ca, b: cb) && (fa == fb)
+        AliasBodyOf { carrier: _ } => false
+      }
+    AliasBodyOf { carrier: ca } =>
+      match b {
+        AliasBodyOf { carrier: cb } => std.decl_ref.declaration_ref_eq(a: ca, b: cb)
+        FieldOf { carrier: _, field: _ } => false
+      }
+  }
+}
+
+// THE CALLER'S ANSWER FOR ONE OCCURRENCE: the DeclarationRef its resolver selected for that occurrence and
+// nothing else, and that declaration's node.
+type FieldDeclarationBinding {
+  occurrence: FieldTypeOccurrence
+  declaration: DeclarationRef
+  decl: Node
+}
+
+type DeclarationEnvironment { bindings: List<FieldDeclarationBinding> }
+
+data empty_declaration_environment: DeclarationEnvironment = DeclarationEnvironment { bindings: [] }
+
+fn declaration_environment(bindings: List<FieldDeclarationBinding>) -> DeclarationEnvironment {
+  DeclarationEnvironment { bindings: bindings }
+}
+
+// THE TWO CONSTRUCTORS A CALLER NEEDS, and each names the occurrence it answers. There is no constructor that
+// takes a spelling alone: an answer without an occurrence is unconstructible here.
+fn field_binding(
+  carrier: DeclarationRef,
+  field: Symbol,
+  declaration: DeclarationRef,
+  decl: Node
+) -> FieldDeclarationBinding {
+  FieldDeclarationBinding {
+    occurrence: FieldOf { carrier: carrier, field: field },
+    declaration: declaration,
+    decl: decl
+  }
+}
+
+fn alias_body_binding(
+  carrier: DeclarationRef,
+  declaration: DeclarationRef,
+  decl: Node
+) -> FieldDeclarationBinding {
+  FieldDeclarationBinding {
+    occurrence: AliasBodyOf { carrier: carrier },
+    declaration: declaration,
+    decl: decl
+  }
+}
+
+// AN ANSWERED TWICE IS NOT ANSWERED, and an answer bound to another occurrence is not an answer at all. Both
+// refuse to an Absent: the first is a proximity binder, the second is the homonym hole closed.
+fn binding_count_for(environment: DeclarationEnvironment, occurrence: FieldTypeOccurrence) -> Int {
+  fold(environment.bindings, init: 0, f: fn(n, b) {
+    if occurrence_eq(a: b.occurrence, b: occurrence) {
+      n + 1
+    } else {
+      n
+    }
+  })
+}
+
+fn binding_for(
+  environment: DeclarationEnvironment,
+  occurrence: FieldTypeOccurrence
+) -> Optional<FieldDeclarationBinding> {
+  if binding_count_for(environment: environment, occurrence: occurrence) != 1 {
+    optional_absent()
+  } else {
+    fold(environment.bindings, init: optional_absent(), f: fn(acc, b) {
+      match acc {
+        Present { value: _ } => acc
+        Absent =>
+          if occurrence_eq(a: b.occurrence, b: occurrence) {
+            optional_present(value: b)
+          } else {
+            acc
+          }
+      }
+    })
+  }
+}
+
+// WHAT A DECLARATION HOLDS, read through v2.std.type_binder.type_decl_view -- THE ONE place the type shapes are
+// told apart, and this module never pattern-matches a raw wrapper (gunbc#12240 review 71065). Each shape
+// contributes its own occurrences, and a shape this module cannot read contributes an EXPLICIT refusal rather
+// than silence. The silence was the second hole (review stern-ant-257 on #17589): field_type_atoms walked only
+// Authored member edges and dropped StructuralLabel edges, so a wrapper -- an alias, or a generic body under
+// TypeBodyEdge -- yielded an EMPTY atom list, which the reading reported as RECOGNIZED. A reading whose list of
+// questions is empty has not answered them; it has not asked them. `type TreePool = Map<QualifiedName, Node>`
+// therefore read as IdentityDigestPerKey / KeyedBySingleSubject over a syntax map. Now: an alias contributes its
+// aliased expression as an occurrence, a generic body contributes its member's fields, and opaque, non-type,
+// generic-alias and unsupported-structural shapes refuse by name.
+type HeldTypeExpression
+  = HoldsExpression { occurrence: FieldTypeOccurrence, target: Node }
+  | HoldsUnreadably { occurrence: FieldTypeOccurrence, why: Symbol }
+
+// The leftmost atom of a type expression: the head whose meaning the caller's resolver settled. `Map<K, V>`
+// has head Map, which the bounded rosters answer directly; `Entries` has head Entries, which only a binding for
+// THIS occurrence can answer.
+fn head_atom_optional(target: Node) -> Optional<Symbol> {
+  fold(node_subtree_nodes(root: target), init: optional_absent(), f: fn(acc, n) {
+    match acc {
+      Present { value: _ } => acc
+      Absent => atom_identity_optional(n: n)
+    }
+  })
+}
+
+// THE FIELDS OF A MEMBER, each becoming an occurrence. A parameter-headed field (`value: T`) is NOT a
+// declaration -- a type parameter has no declaration identity to bind -- so it refuses rather than contributing
+// an atom some other declaration's answer might accidentally satisfy. A member carrying a structural edge this
+// module has no rule for refuses too: an unsupported shape is refused, never skipped.
+fn field_occurrences(
+  carrier: DeclarationRef,
+  member: Node,
+  parameters: List<Symbol>
+) -> List<HeldTypeExpression> {
+  fold(member.children, init: [], f: fn(acc, edge) {
+    match edge.label {
+      Authored { name: field } =>
+        match member_edge_type_node(e: edge) {
+          Present { value: target } =>
+            match head_atom_optional(target: target) {
+              Absent =>
+                std.algebra.list_snoc_item(
+                  xs: acc,
+                  item: HoldsUnreadably {
+                    occurrence: FieldOf { carrier: carrier, field: field },
+                    why: ^field_type_expression_has_no_head
+                  }
+                )
+              Present { value: head } =>
+                if symbol_in(xs: parameters, needle: head) {
+                  std.algebra.list_snoc_item(
+                    xs: acc,
+                    item: HoldsUnreadably {
+                      occurrence: FieldOf { carrier: carrier, field: field },
+                      why: ^type_parameter_is_not_a_declaration
+                    }
+                  )
+                } else {
+                  std.algebra.list_snoc_item(
+                    xs: acc,
+                    item: HoldsExpression { occurrence: FieldOf { carrier: carrier, field: field }, target: target }
+                  )
+                }
+            }
+          Absent =>
+            std.algebra.list_snoc_item(
+              xs: acc,
+              item: HoldsUnreadably {
+                occurrence: FieldOf { carrier: carrier, field: field },
+                why: ^field_type_expression_unreadable
+              }
+            )
+        }
+      StructuralLabel { label: _ } =>
+        std.algebra.list_snoc_item(
+          xs: acc,
+          item: HoldsUnreadably {
+            occurrence: AliasBodyOf { carrier: carrier },
+            why: ^member_carries_an_unsupported_structural_edge
+          }
+        )
+      Positional => acc
+    }
+  })
+}
+
+fn occurrences_of(carrier: DeclarationRef, decl: Node) -> List<HeldTypeExpression> {
+  match v2.std.type_binder.type_decl_view(target: decl) {
+    v2.std.type_binder.PlainTypeDecl { member: member } =>
+      field_occurrences(carrier: carrier, member: member, parameters: [])
+    v2.std.type_binder.GenericTypeDecl { binders: _, member: member } =>
+      // type_param_names reads the TypeParamsEdge CHILD of the declaration node -- the wrapper, not the
+      // binder conj the view extracts -- so it is handed the declaration itself.
+      field_occurrences(
+        carrier: carrier,
+        member: member,
+        parameters: v2.std.type_binder.type_param_names(decl)
+      )
+    v2.std.type_binder.TypeAlias { binders: _, aliased: aliased } =>
+      if length(xs: v2.std.type_binder.type_param_names(decl)) == 0 {
+        [HoldsExpression { occurrence: AliasBodyOf { carrier: carrier }, target: aliased }]
+      } else {
+        // Substituting a caller's type arguments into an aliased expression is inference, not reading, and the
+        // reading module owns neither. Refuse by name instead of guessing what the alias holds.
+        [HoldsUnreadably {
+          occurrence: AliasBodyOf { carrier: carrier },
+          why: ^generic_type_alias_not_read_here
+        }]
+      }
+    v2.std.type_binder.OpaqueTypeDecl { binders: _ } =>
+      // An opaque type declares no payload: what it holds is not visible to any reader, so the honest answer is
+      // "cannot tell", which refuses, and never "nothing".
+      [HoldsUnreadably {
+        occurrence: AliasBodyOf { carrier: carrier },
+        why: ^opaque_type_declares_no_payload
+      }]
+    v2.std.type_binder.NotATypeDecl =>
+      [HoldsUnreadably {
+        occurrence: AliasBodyOf { carrier: carrier },
+        why: ^not_a_type_declaration
+      }]
+  }
+}
+
+// A PAIR the closure walks: a declaration identity and its node. Cycle and dedupe run on the identity.
+type ReadableDeclaration {
+  carrier: DeclarationRef
+  decl: Node
+}
+
+fn readable_declaration(carrier: DeclarationRef, decl: Node) -> ReadableDeclaration {
+  ReadableDeclaration { carrier: carrier, decl: decl }
+}
+
+fn carrier_of(readable: ReadableDeclaration) -> DeclarationRef {
+  readable.carrier
+}
+
+// THE ONE DEDUPE PREDICATE, ON IDENTITY. Two guards, because they stop two different things, and the
+// head before this one lost the second while fixing the first.
+// `entered` is the PATH guard: it stops a self-referential or mutually-recursive pair of carriers from
+// descending forever. `emitted` is the SIBLING guard: the same declaration can be reached twice from one
+// carrier through two different field occurrences (`type Pair { first: Entry, second: Entry }` with both
+// occurrences bound to the same Entry), and a path-only guard walks it twice, emits two readings for it,
+// and expands exponentially under repeated sharing. Both are checked before anything is appended or
+// descended, so one declaration contributes exactly one reading and one descent however many occurrences
+// name it. Both lists are DeclarationRef lists, never spelling lists: two homonymous declarations are two
+// entries, and neither can stand in for the other.
+fn declaration_already_read(
+  target: DeclarationRef,
+  entered: List<DeclarationRef>,
+  emitted: List<ReadableDeclaration>
+) -> Bool {
+  std.decl_ref.declaration_ref_in_list(target: target, refs: entered)
+    || std.decl_ref.declaration_ref_in_list(target: target, refs: std.algebra.list_map(xs: emitted, f: carrier_of))
+}
+
+// THE TRANSITIVE CLOSURE, ON IDENTITY: one reading and one descent per reached DeclarationRef, however
+// many occurrences name it and however the carriers reference each other. See declaration_already_read.
+fn reached_readable(
+  seed: List<ReadableDeclaration>,
+  environment: DeclarationEnvironment,
+  entered: List<DeclarationRef>,
+  root: ReadableDeclaration
+) -> List<ReadableDeclaration> {
+  fold(occurrences_of(carrier: root.carrier, decl: root.decl), init: seed, f: fn(acc, held) {
+    match held {
+      HoldsExpression { occurrence: occurrence, target: _ } =>
+        match binding_for(environment: environment, occurrence: occurrence) {
+          Absent => acc
+          Present { value: b } =>
+            if declaration_already_read(target: b.declaration, entered: entered, emitted: acc) {
+              acc
+            } else {
+              let child = readable_declaration(carrier: b.declaration, decl: b.decl)
+              reached_readable(
+                seed: std.algebra.list_snoc_item(xs: acc, item: child),
+                environment: environment,
+                entered: std.algebra.list_snoc_item(xs: entered, item: b.declaration),
+                root: child
+              )
+            }
+        }
+      HoldsUnreadably { occurrence: _, why: _ } => acc
+    }
+  })
+}
+
+// The closure INCLUDING the root, which is what a reading is asked over. The root's own ref enters the guard,
+// so a carrier whose field binds back to itself terminates on identity.
+fn readable_closure(root: ReadableDeclaration, environment: DeclarationEnvironment) -> List<ReadableDeclaration> {
+  reached_readable(
+    seed: [root],
+    environment: environment,
+    entered: [root.carrier],
+    root: root
+  )
+}
+
+// THE THREE QUESTIONS, OVER THE CLOSURE, EACH STILL ON ITS OWN. The two axes stay separate -- a field held per
+// key anywhere in what a carrier transitively holds makes it a population, syntax anywhere makes its payload
+// syntax -- which is the review 68711 separation, now scoped to the identity closure rather than to one
+// declaration's authored members. Every occurrence of every reached declaration is asked, including an alias
+// body's, which is where the syntax map used to slip through.
+fn closure_first_unreadable(
+  declarations: List<ReadableDeclaration>,
+  environment: DeclarationEnvironment
+) -> Optional<Symbol> {
+  fold(declarations, init: optional_absent(), f: fn(acc, d) {
+    match acc {
+      Present { value: _ } => acc
+      Absent =>
+        fold(occurrences_of(carrier: d.carrier, decl: d.decl), init: optional_absent(), f: fn(inner, held) {
+          match inner {
+            Present { value: _ } => inner
+            Absent =>
+              match held {
+                HoldsUnreadably { occurrence: _, why: why } => optional_present(value: why)
+                HoldsExpression { occurrence: occurrence, target: target } =>
+                  // Every atom in the type expression must be answerable: by the bounded rosters, or by the
+                  // binding attached to THIS occurrence. A homonym bound to another occurrence answers nothing.
+                  fold(node_subtree_nodes(root: target), init: optional_absent(), f: fn(probe, n) {
+                    match probe {
+                      Present { value: _ } => probe
+                      Absent =>
+                        match atom_identity_optional(n: n) {
+                          Absent => optional_absent()
+                          Present { value: id } =>
+                            if atom_is_recognised(id: id) {
+                              optional_absent()
+                            } else if match binding_for(environment: environment, occurrence: occurrence) {
+                              Present { value: _ } => true
+                              Absent => false
+                            } {
+                              optional_absent()
+                            } else {
+                              optional_present(value: id)
+                            }
+                        }
+                    }
+                  })
+              }
+          }
+        })
+    }
+  })
+}
+
+fn closure_holds_syntax(declarations: List<ReadableDeclaration>, environment: DeclarationEnvironment) -> Bool {
+  fold(declarations, init: false, f: fn(hit, d) {
+    hit || fold(occurrences_of(carrier: d.carrier, decl: d.decl), init: false, f: fn(seen, held) {
+      seen || match held {
+        HoldsExpression { occurrence: _, target: target } => type_expr_holds_syntax(target: target)
+        HoldsUnreadably { occurrence: _, why: _ } => false
+      }
+    })
+  })
+}
+
+fn closure_holds_keyed_population(
+  declarations: List<ReadableDeclaration>,
+  environment: DeclarationEnvironment
+) -> Bool {
+  fold(declarations, init: false, f: fn(hit, d) {
+    hit || fold(occurrences_of(carrier: d.carrier, decl: d.decl), init: false, f: fn(seen, held) {
+      seen || match held {
+        HoldsExpression { occurrence: _, target: target } => type_expr_is_keyed_population(target: target)
+        HoldsUnreadably { occurrence: _, why: _ } => false
+      }
+    })
+  })
+}
+
+// WHAT THE CALLER MUST SUPPLY, printed by the legs so a refusal names the occurrence instead of leaving the
+// reader to guess which question the reading choked on. An occurrence is missing when its head is not on a
+// roster and no binding answers that occurrence; the row carries the holder's declaration path and the field,
+// because "absent from the environment" is only honest when it says absent WHERE.
+fn missing_occurrence_rows(
+  declarations: List<ReadableDeclaration>,
+  environment: DeclarationEnvironment
+) -> List<String> {
+  fold(declarations, init: [], f: fn(acc, d) {
+    fold(occurrences_of(carrier: d.carrier, decl: d.decl), init: acc, f: fn(inner, held) {
+      match held {
+        HoldsUnreadably { occurrence: _, why: _ } =>
+          std.algebra.list_snoc_item(
+            xs: inner,
+            item: concat(d.carrier.decl_name as String, " unreadable_shape")
+          )
+        HoldsExpression { occurrence: occurrence, target: target } =>
+          match fold(node_subtree_nodes(root: target), init: optional_absent(), f: fn(probe, n) {
+            match probe {
+              Present { value: _ } => probe
+              Absent =>
+                match atom_identity_optional(n: n) {
+                  Absent => optional_absent()
+                  Present { value: id } =>
+                    if atom_is_recognised(id: id) {
+                      optional_absent()
+                    } else if match binding_for(environment: environment, occurrence: occurrence) {
+                      Present { value: _ } => true
+                      Absent => false
+                    } {
+                      optional_absent()
+                    } else {
+                      optional_present(value: id)
+                    }
+                }
+            }
+          }) {
+            Absent => inner
+            Present { value: id } =>
+              std.algebra.list_snoc_item(
+                xs: inner,
+                item: concat(d.carrier.decl_name as String, " head_unanswered")
+              )
+          }
+      }
+    })
+  })
+}
+
+// THE CALLER-SIDE FORM OF THE SAME ROWS: give it the carrier you gave the reading, and it prints what the
+// caller still owes for that reading -- one row per occurrence that is unreadable or whose head nothing
+// answers. The legs print these, so a refusal never leaves the reader to guess which question went unasked.
+fn missing_occurrence_rows_for(
+  carrier: DeclarationRef,
+  decl: Node,
+  environment: DeclarationEnvironment
+) -> List<String> {
+  missing_occurrence_rows(
+    declarations: readable_closure(
+      root: readable_declaration(carrier: carrier, decl: decl),
+      environment: environment
+    ),
+    environment: environment
+  )
+}
+
+// THE READING OF ONE DECLARATION, over its identity closure.
+fn carrier_reading_from_readable(
+  carrier: DeclarationRef,
+  root: ReadableDeclaration,
+  environment: DeclarationEnvironment
+) -> ProducerCarrierReading {
+  let closure = readable_closure(root: root, environment: environment)
+  ProducerCarrierReading {
+    carrier: carrier,
+    grain: if closure_holds_syntax(declarations: closure, environment: environment) {
+      SyntaxNodePerKey
+    } else {
+      IdentityDigestPerKey
+    },
+    population: if closure_holds_keyed_population(declarations: closure, environment: environment) {
+      KeyedByWholePoolPopulation
+    } else {
+      KeyedBySingleSubject
+    },
+    // THE ARM THE AUTHORITY HAS, AND ONLY IT. CarrierReadability admits three arms; there is no "cannot tell"
+    // arm and none was invented. An unanswered question therefore travels as CarrierTypeUnrecognized, whose
+    // payload names what could not be answered -- a field's head atom when the caller supplied no binding for
+    // that occurrence, or the name of the shape (opaque_type_declares_no_payload, not_a_type_declaration,
+    // generic_type_alias_not_read_here, type_parameter_is_not_a_declaration,
+    // member_carries_an_unsupported_structural_edge, field_type_expression_unreadable,
+    // field_type_expression_has_no_head) when the declaration's shape is one this module does not read. The
+    // qualification renders either as CarrierMemberUnreadable { carrier, member } under the carrier's own name.
+    readability: match closure_first_unreadable(declarations: closure, environment: environment) {
+      Absent => CarrierTypeRecognized
+      Present { value: why } => CarrierTypeUnrecognized { spelling: why }
+    }
+  }
+}
+
+// THE ENTRY POINT OF FORM TWO. The reading of the carrier the caller named comes FIRST, then one reading per
+// declaration its fields transitively reach -- each under its own DeclarationRef, so the qualification judges
+// every carrier by name and no reached declaration can be dropped from the list without its own fields going
+// unexamined. A field whose declaration nothing answers still refuses, and missing_occurrence_rows names the
+// occurrence, so "absent from the environment" is a printed fact and never a silent pass.
+fn carrier_readings_from_type_decl(
+  carrier: DeclarationRef,
+  decl: Node,
+  environment: DeclarationEnvironment
+) -> List<ProducerCarrierReading> {
+  let root = readable_declaration(carrier: carrier, decl: decl)
+  let root_reading = carrier_reading_from_readable(carrier: carrier, root: root, environment: environment)
+  fold(
+    xs: reached_readable(seed: [], environment: environment, entered: [carrier], root: root),
+    init: [root_reading],
+    f: fn(acc, d) {
+      std.algebra.list_snoc_item(
+        xs: acc,
+        item: carrier_reading_from_readable(carrier: d.carrier, root: d, environment: environment)
+      )
+    }
+  )
 }
 
 // WHY THIS IS A LENS AND NOT CONSTRUCTION. The reading is derived from a declaration a producer

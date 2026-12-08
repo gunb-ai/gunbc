@@ -135,6 +135,9 @@ pub mod extdeps_ietf_http_semantics;
 #[path = "../../stage0/src/std_primitive_projection.rs"]
 pub mod std_primitive_projection;
 #[rustfmt::skip]
+#[path = "../../stage0/src/std_host_seam_realization.rs"]
+pub mod std_host_seam_realization;
+#[rustfmt::skip]
 #[path = "../../stage0/src/extdeps_container_oci_digest.rs"]
 pub mod extdeps_container_oci_digest;
 #[rustfmt::skip]
