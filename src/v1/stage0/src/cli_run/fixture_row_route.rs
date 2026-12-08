@@ -94,6 +94,35 @@ enum ParsedExpectation {
     /// and an observed census that cannot be taken is the runner's `CensusNotRunnable`, reported as a
     /// typed refusal -- never a held histogram (the red control of this work item).
     Census { rows: Vec<(String, String, i64)> },
+    /// TWO COMPILES COMPARED, one claim = one row. The `compile_dag_diagnostic_census` corpus that
+    /// did not assert one histogram but a RELATION between two compiles (the deleted accessors
+    /// `census_histograms_equal`, `census_blocking_histograms_equal`,
+    /// `censuses_differ_by_exactly_the_target_key`). `source_a` is the row's single module (compiled by
+    /// the census fold, as `Census`); `source_b` is the second source carried in the expectation.
+    /// Both compiles reuse the SAME fold inside the SAME panic boundary; if either is not runnable the
+    /// result is the typed `CensusPairNotRunnable` naming which side -- never a clean or equal verdict
+    /// (the pair arm's own red control). It is deliberately NOT two `Census` rows with pinned
+    /// histograms: pinning both sides' counts freezes today's numbers and turns a relation into a
+    /// change detector, and a relation needs an independent referent, not two snapshots
+    /// (gunbc.design_argument::fail_closed).
+    CensusPair {
+        source_b: String,
+        relation: CensusPairRelation,
+    },
+}
+
+/// THE CLOSED RELATION between two censuses. Exactly the three the deleted accessors spelled -- no
+/// per-relation arm types, so adding a fourth relation is a new variant here plus a new runner branch,
+/// never a silently accepted shape. Compared on the histogram key `(class, subject, blocking)` with the
+/// SUMMED count at each key, over the UNION of the two sides' key sets, so a key present on one side
+/// only is as visible as one present on both. `DifferByExactlyKey` is directional: `red` (the row's own
+/// module, source_a) carries EXACTLY one more occurrence than `green` (source_b) at the named key, and
+/// every other key agrees -- a comparator that also passed on two identical censuses would witness
+/// nothing, so the target's `+1` is asserted separately from the all-other-keys walk.
+enum CensusPairRelation {
+    HistogramsEqual,
+    BlockingHistogramsEqual,
+    DifferByExactlyKey { class: String, subject: String },
 }
 
 struct ParsedCheck {
@@ -157,6 +186,42 @@ fn record_fields<'a>(
         }
         other => Err(format!(
             "expected a `{expected_type}` record, got `{}`",
+            ctx.format_value(other)
+        )),
+    }
+}
+
+fn parse_census_pair_relation(
+    ctx: &InterpContext,
+    expectation_fields: &[(crate::v1_interpreter::Symbol, Value)],
+) -> Result<CensusPairRelation, String> {
+    let relation = ctx
+        .field(expectation_fields, "relation")
+        .ok_or_else(|| "`relation` is absent".to_string())?;
+    match relation {
+        Value::Variant {
+            variant_name,
+            fields: relation_fields,
+            ..
+        } => match ctx.resolve(*variant_name).as_str() {
+            "HistogramsEqual" => Ok(CensusPairRelation::HistogramsEqual),
+            "BlockingHistogramsEqual" => Ok(CensusPairRelation::BlockingHistogramsEqual),
+            "DifferByExactlyKey" => {
+                let key = ctx
+                    .field(relation_fields, "key")
+                    .ok_or_else(|| "`key` is absent".to_string())?;
+                let key_fields = record_fields(ctx, key, "CensusRelationKey")?;
+                Ok(CensusPairRelation::DifferByExactlyKey {
+                    class: str_field(ctx, key_fields, "diagnostic_class")?,
+                    subject: str_field(ctx, key_fields, "subject_name")?,
+                })
+            }
+            other => Err(format!(
+                "`CensusPairRelation` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        other => Err(format!(
+            "`relation` is `{}`, expected a CensusPairRelation",
             ctx.format_value(other)
         )),
     }
@@ -308,6 +373,11 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
                         ));
                     }
                     ParsedExpectation::Census { rows }
+                }
+                "CensusPairExpected" => {
+                    let source_b = str_field(ctx, expectation_fields, "source_b")?;
+                    let relation = parse_census_pair_relation(ctx, expectation_fields)?;
+                    ParsedExpectation::CensusPair { source_b, relation }
                 }
                 other => {
                     return Err(format!(
@@ -513,6 +583,17 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
     if let ParsedExpectation::Census { rows } = &check.expectation {
         return run_census_check(rows, &source);
     }
+    // THE CENSUS-PAIR ARM ALSO TAKES THE CENSUS FOLD, TWICE, IN THE SAME PANIC BOUNDARY. Both
+    // `source_a` (the row's module, already resolved above) and `source_b` (carried in the
+    // expectation) go through `emit_host::compile_dag_diagnostic_census`, so the comparison is between
+    // two compiles the reader could take itself -- a relation needs both operands measured, not one
+    // measured and one asserted. A side that cannot be taken is `CensusPairNotRunnable { side }`, which
+    // the fold's own `NotRunnable` carries -- never a verdict that one side answered clean. This whole
+    // function runs inside `run_fixture_row_claim`'s `catch_unwind` (handoff note #1), so both compiles
+    // are under the one panic boundary, as the pair arm's contract requires.
+    if let ParsedExpectation::CensusPair { source_b, relation } = &check.expectation {
+        return run_census_pair_check(&source, source_b, relation);
+    }
     let read_path = match &check.expectation {
         ParsedExpectation::Text { emitted_file, .. } => Some(emitted_file.as_str()),
         ParsedExpectation::Refusal { rendered_path, .. }
@@ -520,7 +601,7 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
         // UNREACHABLE: the census arm returned above via `run_census_check`, which takes the census
         // fold and reads no emitted file. Named only to keep this match total, so a future arm of
         // `ParsedExpectation` is a compile error here rather than a silently dropped path.
-        ParsedExpectation::Census { .. } => None,
+        ParsedExpectation::Census { .. } | ParsedExpectation::CensusPair { .. } => None,
     };
     // THE TEST-ONLY PANIC SEAM. The boundary above is worth nothing if nothing can make this
     // compile unwind, and there is no honest way to manufacture a compiler panic from a fixture -- a
@@ -633,7 +714,8 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
         // never calls `compile_fixture_check_readout`), so no `(Census, _)` pair reaches this match. Named
         // so a future arm of `ParsedExpectation` is a compile error here rather than a silently dropped
         // expectation -- the same reason the `read_path` match names the census arm.
-        (ParsedExpectation::Census { .. }, _) => {
+        (ParsedExpectation::Census { .. }, _)
+        | (ParsedExpectation::CensusPair { .. }, _) => {
             unreachable!("a census check takes the census fold, never the fixture readout")
         }
     }
@@ -693,6 +775,166 @@ fn census_histograms_match(
         rows
     };
     normalized(expected) == normalized(observed)
+}
+
+/// THE CENSUS-PAIR ARM'S DECISION. Take BOTH censuses with the identical fold the deleted seed call
+/// drove (`emit_host::compile_dag_diagnostic_census`, measure-armed, rendering nothing), then decide
+/// the row's relation between them. A side that cannot be taken is the typed
+/// `CensusPairNotRunnable { side }` carrying that side's `NotRunnable` cause verbatim -- never a clean
+/// histogram, never an "equal" verdict computed against an operand that was never observed (the pair
+/// arm's own red control). The relation is decided over the histogram key `(class, subject, blocking)`
+/// with the SUMMED count at each key, so it reproduces the deleted accessors
+/// (`census_histograms_equal`, `census_blocking_histograms_equal`,
+/// `censuses_differ_by_exactly_the_target_key`) key-for-key rather than re-deriving a notion of equal.
+fn run_census_pair_check(
+    source_a: &str,
+    source_b: &str,
+    relation: &CensusPairRelation,
+) -> CheckVerdict {
+    let rows_a = match super::emit_host::compile_dag_diagnostic_census(source_a) {
+        super::CompileDiagnosticCensus::Observed(rows) => rows,
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return CheckVerdict::Refused(FixtureCheckRefusal::CensusPairNotRunnable {
+                side: "a".to_string(),
+                cause,
+            });
+        }
+    };
+    let rows_b = match super::emit_host::compile_dag_diagnostic_census(source_b) {
+        super::CompileDiagnosticCensus::Observed(rows) => rows,
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return CheckVerdict::Refused(FixtureCheckRefusal::CensusPairNotRunnable {
+                side: "b".to_string(),
+                cause,
+            });
+        }
+    };
+    let triples_a: Vec<(String, String, bool, i64)> = rows_a
+        .iter()
+        .map(|r| {
+            (
+                r.diagnostic_class.clone(),
+                r.subject_name.clone(),
+                r.blocking,
+                r.count,
+            )
+        })
+        .collect();
+    let triples_b: Vec<(String, String, bool, i64)> = rows_b
+        .iter()
+        .map(|r| {
+            (
+                r.diagnostic_class.clone(),
+                r.subject_name.clone(),
+                r.blocking,
+                r.count,
+            )
+        })
+        .collect();
+    let held = census_pair_relation_holds(&triples_a, &triples_b, relation);
+    let relation_label = match relation {
+        CensusPairRelation::HistogramsEqual => "histograms_equal".to_string(),
+        CensusPairRelation::BlockingHistogramsEqual => "blocking_histograms_equal".to_string(),
+        CensusPairRelation::DifferByExactlyKey { class, subject } => {
+            format!("differ_by_exactly_key(class={class}, subject={subject})")
+        }
+    };
+    if held {
+        CheckVerdict::Held {
+            detail: format!(
+                "arm=census_pair relation={relation_label} source_a_hist={:?} source_b_hist={:?}",
+                census_histogram_map(&triples_a),
+                census_histogram_map(&triples_b)
+            ),
+        }
+    } else {
+        // Both histograms printed: a pair row is written and debugged by reading what the two compiles
+        // actually reported against each other, not by guessing the differential.
+        CheckVerdict::DidNotHold {
+            detail: format!(
+                "arm=census_pair relation={relation_label} source_a_hist={:?} source_b_hist={:?}",
+                census_histogram_map(&triples_a),
+                census_histogram_map(&triples_b)
+            ),
+        }
+    }
+}
+
+type CensusRowTriple = (String, String, bool, i64);
+type CensusKey = (String, String, bool);
+type CensusHist = std::collections::HashMap<CensusKey, i64>;
+
+fn census_histogram_map(rows: &[CensusRowTriple]) -> CensusHist {
+    let mut hist: CensusHist = std::collections::HashMap::new();
+    for (class, subject, blocking, count) in rows {
+        *hist
+            .entry((class.clone(), subject.clone(), *blocking))
+            .or_insert(0) += count;
+    }
+    hist
+}
+
+fn census_key_count(hist: &CensusHist, key: &CensusKey) -> i64 {
+    hist.get(key).copied().unwrap_or(0)
+}
+
+/// THE RELATION, decided over the histogram maps. Pure over already-extracted row triples so it is unit
+/// testable without the compiler (the same reason `census_histograms_match` is pure). `HistogramsEqual`
+/// and `BlockingHistogramsEqual` require every key of EITHER side to carry the same count on the other
+/// (a key present on one side only has count 0 there, so it is visible); the blocking variant restricts
+/// to blocking rows first, exactly as `census_blocking_histograms_equal = census_histograms_equal .
+/// census_blocking_rows` did. `DifferByExactlyKey` is the directional red-minus-green-by-one of
+/// `censuses_differ_by_exactly_the_target_key`: the named key (forced to `blocking == true`, the
+/// accessor's target) carries EXACTLY one more occurrence on source_a than source_b, AND every other key
+/// of either side agrees. The `+1` at the target is asserted separately from the all-other-keys walk, so
+/// this still refuses on two identical censuses (the target would be a 0, not a 1).
+fn census_pair_relation_holds(
+    a: &[CensusRowTriple],
+    b: &[CensusRowTriple],
+    relation: &CensusPairRelation,
+) -> bool {
+    match relation {
+        CensusPairRelation::HistogramsEqual => {
+            census_histograms_equal_maps(&census_histogram_map(a), &census_histogram_map(b))
+        }
+        CensusPairRelation::BlockingHistogramsEqual => {
+            let blocking_only = |rows: &[CensusRowTriple]| -> Vec<CensusRowTriple> {
+                rows.iter().filter(|(_, _, blk, _)| *blk).cloned().collect()
+            };
+            census_histograms_equal_maps(
+                &census_histogram_map(&blocking_only(a)),
+                &census_histogram_map(&blocking_only(b)),
+            )
+        }
+        CensusPairRelation::DifferByExactlyKey { class, subject } => {
+            let ha = census_histogram_map(a);
+            let hb = census_histogram_map(b);
+            let target = (class.clone(), subject.clone(), true);
+            // The target is asserted FIRST and separately: a comparator that passed on two identical
+            // censuses (target count 0 on both) would witness nothing.
+            if census_key_count(&ha, &target) - census_key_count(&hb, &target) != 1 {
+                return false;
+            }
+            // Then every key of either side, over the UNION, at offset 0 except the target at +1.
+            ha.keys().chain(hb.keys()).all(|key| {
+                let da = census_key_count(&ha, key);
+                let db = census_key_count(&hb, key);
+                if *key == target {
+                    da - db == 1
+                } else {
+                    da == db
+                }
+            })
+        }
+    }
+}
+
+fn census_histograms_equal_maps(a: &CensusHist, b: &CensusHist) -> bool {
+    // Union of keys, both directions, missing == 0: an offsetting pair (one diagnostic gone, another
+    // arrived) cannot hide, because ranging over both supports makes the union the domain.
+    a.keys()
+        .chain(b.keys())
+        .all(|key| census_key_count(a, key) == census_key_count(b, key))
 }
 
 /// SET EQUALITY, NOT MEMBERSHIP: an extra blocking row is the fixture refusing for a reason its
@@ -1011,6 +1253,14 @@ mod tests {
             FixtureCheckRefusal::CensusNotRunnable {
                 cause: "compile_dag_diagnostic_census: the compile panicked".to_string(),
             },
+            // THE PAIR WHOSE SECOND SIDE (or first) NEVER ANSWERED is a refusal too, never a verdict.
+            // An "equal" or "differs by one key" verdict read against an operand that was never
+            // observed is the same could-not-measure fallback as the single census's, one layer out.
+            FixtureCheckRefusal::CensusPairNotRunnable {
+                side: "b".to_string(),
+                cause: "compile_dag_diagnostic_census: the second source's compile panicked"
+                    .to_string(),
+            },
         ] {
             let outcome = ClaimOutcome::FixtureCheckRefused { cause };
             assert!(
@@ -1072,6 +1322,119 @@ mod tests {
                 triple("TypeMismatch", "text_len", 1),
                 triple("UnresolvedType", "std.gone", 1)
             ]
+        ));
+    }
+
+    /// THE RED CONTROL OF THE CENSUS-PAIR ARM. A relation between two compiles must be decided by
+    /// MEASURING BOTH sides, never by pinning two snapshots -- so each of the three relations is checked
+    /// against the failure the manager named. `HistogramsEqual` / `BlockingHistogramsEqual` must refuse
+    /// when a count moved (an equal verdict against a moved count would be the change-detector
+    /// `gunbc.design_argument::fail_closed` rejects); `DifferByExactlyKey` must refuse on two identical
+    /// censuses (the target's `+1` is asserted separately) AND when a SECOND key differs (a comparator
+    /// that let a second key slide would read a real regression as "differ by exactly the target"); and a
+    /// key present on only one side must count as differing, since the union is the domain.
+    #[test]
+    fn a_census_pair_relation_holds_only_on_the_measured_relation() {
+        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), s.to_string(), blk, n)
+        };
+
+        // ---- HistogramsEqual ----
+        let eq_rel = CensusPairRelation::HistogramsEqual;
+        let a = vec![row("TypeMismatch", "text_len", true, 1)];
+        assert!(census_pair_relation_holds(&a, &a.clone(), &eq_rel));
+        // A count that moved is NOT equal -- a relation needs an independent referent, not a snapshot.
+        assert!(!census_pair_relation_holds(
+            &a,
+            &vec![row("TypeMismatch", "text_len", true, 2)],
+            &eq_rel
+        ));
+        // A key present on one side only is visible; an offsetting pair cannot hide.
+        assert!(!census_pair_relation_holds(
+            &a,
+            &vec![
+                row("TypeMismatch", "text_len", true, 1),
+                row("UnresolvedType", "x", true, 1)
+            ],
+            &eq_rel
+        ));
+        // `blocking` is part of the key, so a class/subject that differs only on severity is NOT equal.
+        assert!(!census_pair_relation_holds(
+            &vec![row("T", "s", true, 1)],
+            &vec![row("T", "s", false, 1)],
+            &eq_rel
+        ));
+
+        // ---- BlockingHistogramsEqual: advisory rows are outside the relation ----
+        let beq = CensusPairRelation::BlockingHistogramsEqual;
+        let a2 = vec![
+            row("TypeMismatch", "text_len", true, 1),
+            row("Deprecation", "note", false, 5),
+        ];
+        let b2 = vec![
+            row("TypeMismatch", "text_len", true, 1),
+            row("Deprecation", "note", false, 9),
+        ];
+        // The advisory count differs but the blocking histogram is equal -> holds.
+        assert!(census_pair_relation_holds(&a2, &b2, &beq));
+        // A blocking difference is caught even though the advisory rows would have matched.
+        assert!(!census_pair_relation_holds(
+            &a2,
+            &vec![row("TypeMismatch", "text_len", true, 2)],
+            &beq
+        ));
+
+        // ---- DifferByExactlyKey: red(a) - green(b) == +1 at target, every other key equal ----
+        let diff = CensusPairRelation::DifferByExactlyKey {
+            class: "TypeMismatch".to_string(),
+            subject: "text_len".to_string(),
+        };
+        let red = vec![
+            row("TypeMismatch", "text_len", true, 2),
+            row("UnresolvedType", "x", true, 1),
+        ];
+        let green = vec![
+            row("TypeMismatch", "text_len", true, 1),
+            row("UnresolvedType", "x", true, 1),
+        ];
+        assert!(census_pair_relation_holds(&red, &green, &diff));
+        // TWO IDENTICAL CENSUSES do not witness a differential.
+        assert!(!census_pair_relation_holds(&green, &green.clone(), &diff));
+        // A SECOND differing key turns it red (a weakened relation must fail, not pass).
+        let red_two = vec![
+            row("TypeMismatch", "text_len", true, 2),
+            row("UnresolvedType", "x", true, 2),
+        ];
+        let green_two = vec![
+            row("TypeMismatch", "text_len", true, 1),
+            row("UnresolvedType", "x", true, 1),
+        ];
+        assert!(!census_pair_relation_holds(&red_two, &green_two, &diff));
+        // The target is forced to `blocking == true`: an ADVISORY movement at that class/subject is not
+        // the blocking differential, so it must not read held.
+        assert!(!census_pair_relation_holds(
+            &vec![
+                row("TypeMismatch", "text_len", true, 1),
+                row("TypeMismatch", "text_len", false, 2),
+            ],
+            &vec![
+                row("TypeMismatch", "text_len", true, 1),
+                row("TypeMismatch", "text_len", false, 1),
+            ],
+            &diff
+        ));
+        // A key present on only the red side is a differential at that key (the union is the domain).
+        let diff_newwall = CensusPairRelation::DifferByExactlyKey {
+            class: "NewWall".to_string(),
+            subject: "y".to_string(),
+        };
+        assert!(census_pair_relation_holds(
+            &vec![
+                row("TypeMismatch", "text_len", true, 1),
+                row("NewWall", "y", true, 1),
+            ],
+            &vec![row("TypeMismatch", "text_len", true, 1)],
+            &diff_newwall
         ));
     }
 }

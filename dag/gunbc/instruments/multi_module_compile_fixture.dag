@@ -443,6 +443,23 @@ type ExpectedCensusRow {
   count: Int
 }
 
+// THE KEY A DIFFERENTIAL NAMES: a diagnostic class at a subject, on the BLOCKING side. The runner
+// forces `blocking == true` at the target, reproducing `censuses_differ_by_exactly_the_target_key`.
+type CensusRelationKey {
+  diagnostic_class: NonEmptyStr
+  subject_name: String
+}
+
+// THE CLOSED RELATION between two censuses -- exactly the three the deleted accessors spelled, so a
+// fourth relation is a new variant here plus a new runner branch, never an accepted-by-shape surprise.
+// `HistogramsEqual` / `BlockingHistogramsEqual` are `census_histograms_equal` and
+// `census_blocking_histograms_equal`; `DifferByExactlyKey` is the directional red-minus-green-by-one at
+// `key`, all other keys of either side equal, over the union of keys.
+type CensusPairRelation
+  = HistogramsEqual
+  | BlockingHistogramsEqual
+  | DifferByExactlyKey { key: CensusRelationKey }
+
 // WHAT THE COMPILE IS EXPECTED TO DECIDE. `EmittedTextExpected` is the accepted arm: zero blocking
 // diagnostics AND the named emitted file carries every `includes` and none of `excludes`.
 // `RefusalExpected` is the refused arm: the compile's BLOCKING diagnostic set is EXACTLY this set,
@@ -475,6 +492,7 @@ type CompileExpectation
     }
   | UnnamedRefusalExpected { rendered_path: NonEmptyStr }
   | CensusExpected { rows: List<ExpectedCensusRow> }
+  | CensusPairExpected { source_b: String, relation: CensusPairRelation }
 
 // ONE COMPILE AND WHAT IT MUST DECIDE. A claim that used to chain two `&&`-ed emit checks is one
 // row with two checks; the row is held when every check holds.
@@ -659,6 +677,45 @@ fn expected_census_row(
 
 fn census_expected(rows: List<ExpectedCensusRow>) -> CompileExpectation {
   CensusExpected { rows: rows }
+}
+
+// ONE CLAIM, TWO COMPILES. `fixture` is source_a (the row's own module) and `source_b` is the second
+// source carried in the expectation; the runner compiles BOTH with the same census fold inside the same
+// panic boundary and decides `relation` between them. A side that cannot be taken is the runner's typed
+// CensusPairNotRunnable naming which side, never an equal-or-differing verdict.
+fn row_census_pair(
+  fixture: RunnerFixtureManifest,
+  source_b: String,
+  relation: CensusPairRelation
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: census_pair_expected(source_b: source_b, relation: relation)
+  )
+}
+
+fn census_pair_expected(source_b: String, relation: CensusPairRelation) -> CompileExpectation {
+  CensusPairExpected { source_b: source_b, relation: relation }
+}
+
+fn census_relation_histograms_equal() -> CensusPairRelation {
+  HistogramsEqual
+}
+
+fn census_relation_blocking_histograms_equal() -> CensusPairRelation {
+  BlockingHistogramsEqual
+}
+
+fn census_relation_differ_by_exactly_key(
+  diagnostic_class: String,
+  subject_name: String
+) -> CensusPairRelation {
+  DifferByExactlyKey {
+    key: CensusRelationKey {
+      diagnostic_class: diagnostic_class as NonEmptyStr,
+      subject_name: subject_name
+    }
+  }
 }
 
 // SEVERAL ROWS, ONE CLAIM: the claim that chained two emit checks with `&&` is one row whose checks

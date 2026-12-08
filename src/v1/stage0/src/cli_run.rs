@@ -8983,6 +8983,13 @@ pub enum FixtureCheckRefusal {
     /// `CompileRefused` (which is the measure-off render path's refusal) because it is a DIFFERENT
     /// compile's failure and its text is the census fold's own.
     CensusNotRunnable { cause: String },
+    /// ONE SIDE OF A CENSUS PAIR COULD NOT BE TAKEN. `run_census_pair_check` compiles both `source_a`
+    /// and `source_b` with the census fold; if either returns `NotRunnable`, the relation cannot be
+    /// decided -- there is no operand to compare the other against. `side` names which (`"a"` is the
+    /// row's own module, `"b"` the expectation's second source) so the reader knows which compile to
+    /// fix. A relation read as equal, or as differing by the named key, when one side never answered
+    /// would be could-not-measure wearing the subject's verdict -- the pair arm's red control.
+    CensusPairNotRunnable { side: String, cause: String },
 }
 
 impl FixtureCheckRefusal {
@@ -8999,6 +9006,7 @@ impl FixtureCheckRefusal {
             FixtureCheckRefusal::ReadPathNotEmitted { .. } => "read_path_not_emitted",
             FixtureCheckRefusal::CompileRefused { .. } => "compile_refused",
             FixtureCheckRefusal::CensusNotRunnable { .. } => "census_not_runnable",
+            FixtureCheckRefusal::CensusPairNotRunnable { .. } => "census_pair_not_runnable",
         }
     }
 }
@@ -9043,6 +9051,12 @@ impl std::fmt::Display for FixtureCheckRefusal {
                 f,
                 "the census could not be taken; the compile did not answer, so no histogram was \
                  observed and none may be read as clean: {cause}"
+            ),
+            FixtureCheckRefusal::CensusPairNotRunnable { side, cause } => write!(
+                f,
+                "the census pair could not be decided: the '{side}' side's census could not be \
+                 taken, so there is no operand to relate the other to, and no equal-or-differing \
+                 verdict may be read from it: {cause}"
             ),
         }
     }
