@@ -73,6 +73,9 @@ import gunbc.integration_concern { RetainedExecutionResult }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.types { Bool, Int, List, String }
 import v2.std.diagnostic { Accepted, Rejected }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.tokenize { PreparedLexRules }
 import v2.std.node { Symbol, symbol_eq, symbol_lexeme }
 import v2.std.node_reflection { coproduct_arm_keys_at, coproduct_nullary_inhabitants }
 import gunbc.fleet.fleet_converge_workflow {
@@ -123,8 +126,8 @@ fn srv1_nested_mode_discriminant(mode: Srv1RootMutationMode) -> Symbol {
 // Every row that compares against these keys also pins the keys are many, so a Rejected read lands as
 // "the roster is missing 0 arms it must hold" plus a non-vacuity row going red, and the non-vacuity
 // rows are what make the empty set loud rather than comfortable.
-fn reflected_arm_keys_or_empty(declared: DeclarationRef) -> List<Symbol> {
-  match coproduct_arm_keys_at(ref: declared) {
+fn reflected_arm_keys_or_empty(declared: DeclarationRef, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<Symbol> {
+  match coproduct_arm_keys_at(ref: declared, prepared: prepared, lex: lex) {
     Accepted { value: arms, diagnostics: _ } => arms
     Rejected { diagnostics: _ } => []
   }
@@ -150,9 +153,11 @@ fn roster_defect_count(
   declared: DeclarationRef,
   nested_arm: Symbol,
   nested_entries: Int,
-  roster_arms: List<Symbol>
+  roster_arms: List<Symbol>,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules
 ) -> Int {
-  let arms = reflected_arm_keys_or_empty(declared: declared)
+  let arms = reflected_arm_keys_or_empty(declared: declared, prepared: prepared, lex: lex)
   count(filter(arms, arm => {
     let expected = if symbol_eq(a: arm, b: nested_arm) { nested_entries } else { 1 }
     count(filter(roster_arms, held => symbol_eq(a: arm, b: held))) != expected
@@ -164,15 +169,19 @@ fn roster_defect_count(
 // are exactly what the index reports for it -- so a root-mutation mode landing changes the expectation
 // without an edit here, which is the whole point: a wall that hard-codes 4 would need editing every
 // time one lands, and a wall that needs editing is the hand-kept roster again, one level up.
-fn srv1_nested_entry_count() -> Int {
+fn srv1_nested_entry_count(prepared: PreparedGrammar, lex: PreparedLexRules) -> Int {
   count(reflected_arm_keys_or_empty(
-    declared: srv1_root_mutation_mode_type_ref
+    declared: srv1_root_mutation_mode_type_ref,
+    prepared: prepared,
+    lex: lex
   ))
 }
 
-fn fixture_nested_entry_count() -> Int {
+fn fixture_nested_entry_count(prepared: PreparedGrammar, lex: PreparedLexRules) -> Int {
   count(reflected_arm_keys_or_empty(
-    declared: fixture_nested_mode_type_ref
+    declared: fixture_nested_mode_type_ref,
+    prepared: prepared,
+    lex: lex
   ))
 }
 
@@ -183,12 +192,20 @@ fn fixture_nested_entry_count() -> Int {
 // defects is the whole claim; the shape of a non-zero answer is pinned by the fixture rows below, not
 // by a number written here.
 test fn witness_fleet_converge_roster_holds_every_closed_sum_arm_exactly_once() -> Bool {
-  roster_defect_count(
-    declared: fleet_converge_mode_type_ref,
-    nested_arm: srv1_root_mutation_arm_name,
-    nested_entries: srv1_nested_entry_count(),
-    roster_arms: map(fleet_converge_workflow_modes, m => fleet_mode_discriminant(mode: m))
-  ) == 0
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      roster_defect_count(
+        declared: fleet_converge_mode_type_ref,
+        nested_arm: srv1_root_mutation_arm_name,
+        nested_entries: srv1_nested_entry_count(prepared: prepared, lex: lex),
+        roster_arms: map(fleet_converge_workflow_modes, m => fleet_mode_discriminant(mode: m)),
+        prepared: prepared,
+        lex: lex
+      ) == 0
+    }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 // THE NON-VACUITY CONTROL THIS WALL WOULD OTHERWISE LACK. Without it, a wall whose reflection refuses
@@ -196,11 +213,19 @@ test fn witness_fleet_converge_roster_holds_every_closed_sum_arm_exactly_once() 
 // honest, which is the loudest failure a wall can have: it passes. So the arm keys must be many, and
 // the roster must be at least as many as they are.
 test fn witness_arm_key_reflection_is_non_vacuous_over_the_fleet_converge_mode_sum() -> Bool {
-  let arms = reflected_arm_keys_or_empty(
-    declared: fleet_converge_mode_type_ref
-  )
-  count(arms) > 0
-    && count(arms) <= count(map(fleet_converge_workflow_modes, m => fleet_mode_discriminant(mode: m)))
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let arms = reflected_arm_keys_or_empty(
+        declared: fleet_converge_mode_type_ref,
+        prepared: prepared,
+        lex: lex
+      )
+      count(arms) > 0
+        && count(arms) <= count(map(fleet_converge_workflow_modes, m => fleet_mode_discriminant(mode: m)))
+    }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 // THE CONTROL FOR THE WALL'S OWN TOOLS, WHICH IS WHY THE WALL IS WORTH RUNNING.
@@ -225,14 +250,22 @@ test fn witness_arm_key_reflection_is_non_vacuous_over_the_fleet_converge_mode_s
 // language has no blankness predicate over Symbols to import -- an arm key whose lexeme were the empty
 // string would make every comparison below answer the same question about every arm.
 test fn witness_symbol_comparison_used_by_this_wall_discriminates() -> Bool {
-  let arms = reflected_arm_keys_or_empty(
-    declared: fleet_converge_mode_type_ref
-  )
-  symbol_eq(a: ^FullHostPlan, b: ^FullHostPlan)
-    && !symbol_eq(a: ^FullHostPlan, b: ^FleetApply)
-    && all(arms, arm => symbol_lexeme(sym: arm) != "")
-    && count(arms) > 1
-    && all(arms, arm => count(filter(arms, other => symbol_eq(a: arm, b: other))) == 1)
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let arms = reflected_arm_keys_or_empty(
+        declared: fleet_converge_mode_type_ref,
+        prepared: prepared,
+        lex: lex
+      )
+      symbol_eq(a: ^FullHostPlan, b: ^FullHostPlan)
+        && !symbol_eq(a: ^FullHostPlan, b: ^FleetApply)
+        && all(arms, arm => symbol_lexeme(sym: arm) != "")
+        && count(arms) > 1
+        && all(arms, arm => count(filter(arms, other => symbol_eq(a: arm, b: other))) == 1)
+    }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 // THE CONTROL FOR THE COUNTING IDIOM ITSELF, which is what makes the paragraph above about
@@ -334,19 +367,27 @@ test fn witness_the_run_receipt_carrier_records_this_wall_and_says_how_it_ran() 
 // name, which is not a label of the nested sum: an entry leaking through the fallback makes the bag
 // fail to add up rather than pass quietly.
 test fn witness_nested_arm_entries_are_the_nested_sum_arms() -> Bool {
-  let nested_arms = reflected_arm_keys_or_empty(
-    declared: srv1_root_mutation_mode_type_ref
-  )
-  let nested_labels = map(fleet_converge_workflow_modes, m => match m {
-    Srv1RootMutation(inner) => srv1_nested_mode_discriminant(mode: inner)
-    _ => fleet_converge_mode_type_name
-  })
-  count(nested_arms) > 0
-    && bag_eq(
-      xs: filter(nested_labels, l => !symbol_eq(a: l, b: fleet_converge_mode_type_name)),
-      ys: nested_arms,
-      eq: symbol_eq
-    )
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let nested_arms = reflected_arm_keys_or_empty(
+        declared: srv1_root_mutation_mode_type_ref,
+        prepared: prepared,
+        lex: lex
+      )
+      let nested_labels = map(fleet_converge_workflow_modes, m => match m {
+        Srv1RootMutation(inner) => srv1_nested_mode_discriminant(mode: inner)
+        _ => fleet_converge_mode_type_name
+      })
+      count(nested_arms) > 0
+        && bag_eq(
+          xs: filter(nested_labels, l => !symbol_eq(a: l, b: fleet_converge_mode_type_name)),
+          ys: nested_arms,
+          eq: symbol_eq
+        )
+    }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 // THE CAPABILITY, SHOWN ALIVE WHERE ITS CONTRACT SAYS IT IS. The refusal row below would be a
@@ -355,12 +396,18 @@ test fn witness_nested_arm_entries_are_the_nested_sum_arms() -> Bool {
 // Srv1RootMutationMode is all-nullary, so here the same host arm must ACCEPT and hand back one value
 // per arm -- as many as the index says the sum has arms.
 test fn witness_value_level_enumeration_covers_the_all_nullary_nested_sum() -> Bool {
-  match coproduct_nullary_inhabitants(
-    type_name: srv1_root_mutation_mode_type_name,
-    discriminant_of: srv1_nested_mode_discriminant
-  ) {
-    Accepted { value: inhabitants, diagnostics: _ } =>
-      count(inhabitants) == srv1_nested_entry_count() && count(inhabitants) > 0
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      match coproduct_nullary_inhabitants(
+        type_name: srv1_root_mutation_mode_type_name,
+        discriminant_of: srv1_nested_mode_discriminant
+      ) {
+        Accepted { value: inhabitants, diagnostics: _ } =>
+          count(inhabitants) == srv1_nested_entry_count(prepared: prepared, lex: lex) && count(inhabitants) > 0
+        Rejected { diagnostics: _ } => false
+      }
+    }
     Rejected { diagnostics: _ } => false
   }
 }
@@ -406,23 +453,39 @@ test fn witness_value_level_enumeration_refuses_the_fleet_converge_mode_sum() ->
 // exact count is what makes this a discriminating red rather than a redness that would also be
 // satisfied by a wall that answers "everything is broken" to any input.
 test fn witness_the_wall_refuses_a_planted_roster_missing_and_duplicating_arms() -> Bool {
-  roster_defect_count(
-    declared: fixture_mode_type_ref,
-    nested_arm: fixture_nested_arm_name,
-    nested_entries: fixture_nested_entry_count(),
-    roster_arms: map(fixture_roster_missing_and_duplicated(), m => fixture_mode_discriminant(mode: m))
-  ) == 2
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      roster_defect_count(
+        declared: fixture_mode_type_ref,
+        nested_arm: fixture_nested_arm_name,
+        nested_entries: fixture_nested_entry_count(prepared: prepared, lex: lex),
+        roster_arms: map(fixture_roster_missing_and_duplicated(), m => fixture_mode_discriminant(mode: m)),
+        prepared: prepared,
+        lex: lex
+      ) == 2
+    }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 // AND ONLY THAT: the honest roster of the same fixture, over the same reflection and the same wall,
 // reports zero defects. Without this row the row above would be equally satisfied by a wall that
 // refuses every roster -- the pair is what shows the wall distinguishes the two.
 test fn witness_the_wall_passes_the_planted_honest_roster() -> Bool {
-  fixture_nested_entry_count() == 2
-    && roster_defect_count(
-      declared: fixture_mode_type_ref,
-      nested_arm: fixture_nested_arm_name,
-      nested_entries: fixture_nested_entry_count(),
-      roster_arms: map(fixture_roster_honest(), m => fixture_mode_discriminant(mode: m))
-    ) == 0
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      fixture_nested_entry_count(prepared: prepared, lex: lex) == 2
+        && roster_defect_count(
+          declared: fixture_mode_type_ref,
+          nested_arm: fixture_nested_arm_name,
+          nested_entries: fixture_nested_entry_count(prepared: prepared, lex: lex),
+          roster_arms: map(fixture_roster_honest(), m => fixture_mode_discriminant(mode: m)),
+          prepared: prepared,
+          lex: lex
+        ) == 0
+    }
+    Rejected { diagnostics: _ } => false
+  }
 }
