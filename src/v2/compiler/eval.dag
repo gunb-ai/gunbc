@@ -1956,6 +1956,16 @@ fn v2_eval_host_seam_implementations() -> List<V2EvalHostSeamImplementation> {
 // resolved type is not that declared node, it refuses. Both refusals are located at the call site and hand back
 // no value (gunbc.design_argument::fail_closed). The result's aggregate type remains the declared type infer
 // already gave the call node, never a node minted here.
+//
+// WHICH ACTUAL FILLS THAT PARAMETER IS NOT THIS REALIZATION'S TO GUESS. The actual is read through
+// v2.std.arrow_signature::application_binding_plan -- THE one binding authority for an application, the same plan
+// the ordinary route binds through (v2.compiler.eval::eval_bind_arrow_params) -- and not off the head of `args`.
+// That plan is what refuses a surplus positional actual, an unknown label, a slot bound twice, and a deficit, each
+// with its own typed reason located at the actual that caused it; reading `args[0]` here would silently answer with
+// the FIRST actual's octets for all four, which is a second binding authority beside the one (ruling neat-boar-16:
+// infer and eval consume ONE binding plan). So: the plan first; its refusal propagates with ITS reason; on
+// `ApplicationBound` the parameter's slot carries `actual_index`, and that index is where the argument is read from.
+// NO LOCAL ARITY OR LABEL CHECKER IS ADDED HERE -- none of these questions is this module's to answer.
 fn v2_eval_realize_bytes_octets(
   node: Node,
   callee_arrow: Node,
@@ -1963,62 +1973,78 @@ fn v2_eval_realize_bytes_octets(
   _environment: EvaluationEnvironment,
   facts: InferredFacts
 ) -> Outcome<RuntimeValue> {
-  match eval_seam_declared_parameter_type(arrow: callee_arrow, position: 0) {
-    Absent =>
-      outcome_rejected(
-        d: eval_diagnostic(reason: ^eval_rejected_host_seam_argument_type_unestablished, node: node)
-      )
-    Present { value: declared_parameter } =>
-      match list_at_optional(xs: args, index: 0) {
+  match application_binding_plan(arrow: callee_arrow, actuals: application_actual_edges(site: node)) {
+    // The application itself is malformed -- surplus, unknown label, a slot bound twice, a deficit. The plan's own
+    // typed reason is what the call refuses with, located at the call site, and NO carrier is read.
+    ApplicationBindingRefused { reason: reason, at: _ } =>
+      outcome_rejected(d: eval_diagnostic(reason: reason, node: node))
+    ApplicationBound { slots: slots } =>
+      // THE SLOT, NOT THE HEAD: the plan's slots are in declared order, so the parameter this seam declares is
+      // slot 0, and the actual that fills it is the one at the index the plan bound it to.
+      match list_at_optional(xs: slots, index: 0) {
         Absent =>
           outcome_rejected(
             d: eval_diagnostic(reason: ^eval_rejected_host_seam_argument_unrepresentable, node: node)
           )
-        Present { value: arg } =>
-          match arg {
-            RuntimePrimitive { value: carrier } =>
-              if !node_equal_ignoring_provenance(
-                a: declared_parameter,
-                b: runtime_value_resolved_type(value: arg)
-              ) {
-                // A carrier of some OTHER primitive: its `bytes` are that primitive's own encoding, and reading
-                // them as octets would mint a Bytes value out of, say, an Int's signed-le bytes.
-                outcome_rejected(
-                  d: eval_diagnostic(reason: ^eval_rejected_host_seam_argument_unrepresentable, node: node)
-                )
-              } else {
-                match inferred_facts_resolved_type(facts: facts) {
-                  Violates { diagnostic: _ } =>
-                    outcome_rejected(
-                      d: eval_diagnostic(reason: ^eval_rejected_grounding_not_derived, node: node)
-                    )
-                  Holds { value: declared } =>
-                    outcome_accepted(
-                      value: RuntimeAggregate {
-                        value: RuntimeAggregateValue {
-                          aggregate_type: declared,
-                          fields: fold(
-                            carrier.bytes,
-                            init: [],
-                            f: fn(acc, octet) {
-                              list_snoc_item(
-                                xs: acc,
-                                item: RuntimeFieldValue {
-                                  field: ^list_element,
-                                  value: v2_eval_int_runtime_value(value: integer_u8_from_byte(b: octet))
+        Present { value: bound } =>
+          match eval_seam_declared_parameter_type(arrow: callee_arrow, position: 0) {
+            Absent =>
+              outcome_rejected(
+                d: eval_diagnostic(reason: ^eval_rejected_host_seam_argument_type_unestablished, node: node)
+              )
+            Present { value: declared_parameter } =>
+              match list_at_optional(xs: args, index: bound.actual_index) {
+                Absent =>
+                  outcome_rejected(
+                    d: eval_diagnostic(reason: ^eval_rejected_host_seam_argument_unrepresentable, node: node)
+                  )
+                Present { value: arg } =>
+                  match arg {
+                    RuntimePrimitive { value: carrier } =>
+                      if !node_equal_ignoring_provenance(
+                        a: declared_parameter,
+                        b: runtime_value_resolved_type(value: arg)
+                      ) {
+                        // A carrier of some OTHER primitive: its `bytes` are that primitive's own encoding, and reading
+                        // them as octets would mint a Bytes value out of, say, an Int's signed-le bytes.
+                        outcome_rejected(
+                          d: eval_diagnostic(reason: ^eval_rejected_host_seam_argument_unrepresentable, node: node)
+                        )
+                      } else {
+                        match inferred_facts_resolved_type(facts: facts) {
+                          Violates { diagnostic: _ } =>
+                            outcome_rejected(
+                              d: eval_diagnostic(reason: ^eval_rejected_grounding_not_derived, node: node)
+                            )
+                          Holds { value: declared } =>
+                            outcome_accepted(
+                              value: RuntimeAggregate {
+                                value: RuntimeAggregateValue {
+                                  aggregate_type: declared,
+                                  fields: fold(
+                                    carrier.bytes,
+                                    init: [],
+                                    f: fn(acc, octet) {
+                                      list_snoc_item(
+                                        xs: acc,
+                                        item: RuntimeFieldValue {
+                                          field: ^list_element,
+                                          value: v2_eval_int_runtime_value(value: integer_u8_from_byte(b: octet))
+                                        }
+                                      )
+                                    }
+                                  )
                                 }
-                              )
-                            }
-                          )
+                              }
+                            )
                         }
                       }
-                    )
-                }
+                    _ =>
+                      outcome_rejected(
+                        d: eval_diagnostic(reason: ^eval_rejected_host_seam_argument_unrepresentable, node: node)
+                      )
+                  }
               }
-            _ =>
-              outcome_rejected(
-                d: eval_diagnostic(reason: ^eval_rejected_host_seam_argument_unrepresentable, node: node)
-              )
           }
       }
   }
