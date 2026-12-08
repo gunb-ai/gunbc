@@ -257,7 +257,6 @@ fn restricted_compile_limit_maximums() -> RestrictedCompileLimits {
     memory: RestrictedCompileMemoryLimit { granules: measure_fit_count_floor(capacity: compute_build_memory_ceiling_default, each: byte_size(count: restricted_compile_memory_granule_bytes)) },
     cpu: restricted_compile_cpu_ceiling(),
     tasks: 4096,
-    command_seconds: ((compute_reservation_term_seconds as Int) - (compute_unit_lease_margin() as Int)) / restricted_compile_slow_commands,
     stop_seconds: second_count(s: compute_unit_stop_timeout) as Int,
     output_bytes: 16777216,
     free_disk_floor: restricted_compile_least_free_disk_floor,
@@ -272,10 +271,20 @@ fn restricted_compile_limits_within_maximums(limits: RestrictedCompileLimits) ->
   (limits.memory.granules as Int) > 0 && limits.memory.granules <= max.memory.granules
     && (hardware_thread_count_value(t: limits.cpu) as Int) > 0 && hardware_thread_count_value(t: limits.cpu) <= hardware_thread_count_value(t: max.cpu)
     && limits.tasks > 0 && limits.tasks <= max.tasks
-    && limits.command_seconds > 0 && limits.command_seconds <= max.command_seconds
     && limits.stop_seconds > 0 && limits.stop_seconds <= max.stop_seconds
     && limits.output_bytes > 0 && limits.output_bytes <= max.output_bytes
     && byte_size_count(b: limits.free_disk_floor) >= byte_size_count(b: max.free_disk_floor)
+}
+
+// THE PER-COMMAND TIME'S MAXIMUM: the reservation term less the lease margin, shared by every slow command, so
+// a build that uses its whole allowance still ends inside its seat. The time itself is the time rule's
+// (gunbc.compute.restricted_compile_time_rule), supplied at render; a time of zero or above this refuses the render.
+fn restricted_compile_command_seconds_maximum() -> Int {
+  ((compute_reservation_term_seconds as Int) - (compute_unit_lease_margin() as Int)) / restricted_compile_slow_commands
+}
+
+fn restricted_compile_command_seconds_admitted(command_seconds: Int) -> Bool {
+  command_seconds > 0 && command_seconds <= restricted_compile_command_seconds_maximum()
 }
 
 // ── THE APPROVED VALUES ─────────────────────────────────────────────────────────────────────────────
@@ -327,8 +336,8 @@ fn restricted_compile_slots_admitted(slots: Nat) -> Bool {
 // THE TRANSFER'S RUN BOUND: every slow command at its full time plus the stop, so a transfer outlives a
 // build that used its whole allowance and nothing longer; it fits inside the reservation term because
 // the per-command time was derived from that term less the lease margin.
-fn restricted_compile_transfer_seconds(limits: RestrictedCompileLimits) -> Int {
-  restricted_compile_slow_commands * limits.command_seconds + limits.stop_seconds
+fn restricted_compile_transfer_seconds(limits: RestrictedCompileLimits, command_seconds: Int) -> Int {
+  restricted_compile_slow_commands * command_seconds + limits.stop_seconds
 }
 
 // ── COMMAND LINES ───────────────────────────────────────────────────────────────────────────────────
@@ -623,7 +632,7 @@ fn rc_labelled(step: RestrictedCompileStartStep) -> List<List<String>> {
   [restricted_compile_step_label_command(step: step), step.command]
 }
 
-fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, slots: Nat) -> RestrictedCompileServiceRendering {
+fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, slots: Nat) -> RestrictedCompileServiceRendering {
   let checks = concat([restricted_compile_attribution_command()], flat_map(restricted_compile_check_commands(slice: restricted_compile_slice_bounds(limits: limits, slots: slots)), st => rc_labelled(step: st)))
   let mains = concat(rc_labelled(step: restricted_compile_unpack_step()), restricted_compile_main_commands(bundle: bundle, limits: limits))
   let all_commands = concat(concat(checks, mains), [restricted_compile_end_command()])
@@ -648,7 +657,7 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: Rest
             ServiceResourceControl { directive: service_memory_swap_max(bytes: byte_size(count: 0)) },
             ServiceResourceControl { directive: service_cpu_quota(threads: limits.cpu) },
             ServiceTasksMax { count: limits.tasks },
-            TimeoutStartSec { duration: to_string(value: limits.command_seconds) as NonEmptyStr },
+            TimeoutStartSec { duration: to_string(value: command_seconds) as NonEmptyStr },
             TimeoutStopSec { duration: to_string(value: limits.stop_seconds) as NonEmptyStr },
             ServiceKillMode { mode: KillModeControlGroup },
           ],
@@ -670,14 +679,14 @@ fn restricted_compile_service_unit(bundle: RestrictedCompileBundle, limits: Rest
 // stdout the answer file, LimitFSIZE= bounds that file at the returned-output limit, and RuntimeMaxSec=
 // bounds the wait at restricted_compile_transfer_seconds. nc -N half-closes after the archive, so the
 // build's tar reads end-of-file and the connection stays open for the answer.
-fn restricted_compile_transfer_command(unit: NonEmptyStr, archive: NonEmptyStr, answer: NonEmptyStr, limits: RestrictedCompileLimits) -> SystemdRunCommandReading {
+fn restricted_compile_transfer_command(unit: NonEmptyStr, archive: NonEmptyStr, answer: NonEmptyStr, limits: RestrictedCompileLimits, command_seconds: Int) -> SystemdRunCommandReading {
   systemd_run_user_wait_file_streams_command(
     unit: unit,
     properties: [
       NamedUnitSetting { property: StandardInputProperty, value: concat("file:", archive as String) as NonEmptyStr },
       NamedUnitSetting { property: StandardOutputProperty, value: concat("truncate:", answer as String) as NonEmptyStr },
       NamedUnitSetting { property: LimitFSIZEProperty, value: to_string(value: limits.output_bytes) as NonEmptyStr },
-      NamedUnitSetting { property: RuntimeMaxSecProperty, value: to_string(value: restricted_compile_transfer_seconds(limits: limits)) as NonEmptyStr },
+      NamedUnitSetting { property: RuntimeMaxSecProperty, value: to_string(value: restricted_compile_transfer_seconds(limits: limits, command_seconds: command_seconds)) as NonEmptyStr },
     ],
     command_argv: concat([restricted_compile_nc_program as String], nc_unix_stream_half_close_arguments(socket_path: restricted_compile_socket_path)),
   )
@@ -693,13 +702,15 @@ type RestrictedCompileUnitsRendering
   = RestrictedCompileUnitsRendered { units: List<RestrictedCompileUnitText> }
   | RestrictedCompileUnitsRefused { reason: String }
 
-fn restricted_compile_unit_texts(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, slots: Nat) -> RestrictedCompileUnitsRendering {
+fn restricted_compile_unit_texts(bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, slots: Nat) -> RestrictedCompileUnitsRendering {
   if !restricted_compile_limits_within_maximums(limits: limits) {
     RestrictedCompileUnitsRefused { reason: "a limit is zero or above its maximum (restricted_compile_limit_maximums)" }
+  } else if !restricted_compile_command_seconds_admitted(command_seconds: command_seconds) {
+    RestrictedCompileUnitsRefused { reason: concat("the per-command time is zero or above its maximum (restricted_compile_command_seconds_maximum): ", to_string(value: command_seconds)) }
   } else if !restricted_compile_slots_admitted(slots: slots) {
     RestrictedCompileUnitsRefused { reason: "the count of builds at once is zero (restricted_compile_concurrency_of)" }
   } else {
-    match restricted_compile_service_unit(bundle: bundle, limits: limits, slots: slots) {
+    match restricted_compile_service_unit(bundle: bundle, limits: limits, command_seconds: command_seconds, slots: slots) {
       RestrictedCompileServiceUnrenderable { command } => RestrictedCompileUnitsRefused { reason: concat("a command line carries a word systemd would reinterpret: ", command) }
       RestrictedCompileServiceRendered { file } => RestrictedCompileUnitsRendered { units: [
         RestrictedCompileUnitText { name: restricted_compile_socket_unit_name, text: serialize_systemd_unit_file(file: restricted_compile_socket_unit(slots: slots)) },

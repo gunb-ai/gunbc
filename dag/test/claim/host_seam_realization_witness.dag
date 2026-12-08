@@ -1,0 +1,811 @@
+module test.claim.host_seam_realization_witness
+
+// THE WITNESS FOR gunbc.plans.host_seams_realize_by_identity (staffed by gunbc.design_ruling
+// ::host_seam_realization_by_declaration_identity_is_its_own_plan_2026_12_06), against
+// gunbc.recurring_failure_mode::host_seam_realization_is_keyed_by_primitive_spelling.
+//
+// WHAT THIS CLAIMS AND WHAT IT DELIBERATELY DOES NOT. Everything below is asked of the ONE generated
+// authority -- `std.host_seam_realization`, whose rows are a filter over `std.primitive_projection`'s
+// roster -- and of the Rust target's identity join over
+// `extdeps.languages.rust.emit::rust_host_bridge_shapes`. Nothing here asks a spelling: the same leaf
+// spelling appears twice on purpose, once as the rostered seam `std.host_text::chars` and once as a
+// stranger in another module, and the two must answer apart. That is done-when (ii)/(iii) of the plan in
+// miniature: the FULL identity (module path and declaration name) controls the realization, and a
+// declaration with no projection row is not realized by either realizer -- the emitter side is asserted
+// here, and the evaluator side enrolls with the dynamic arm in the change that lands it. The conflict
+// controls are PURE OVER A ROW LIST: a conflict is planted without touching the roster, so the detector
+// is exercised on the ambiguity it exists to refuse, and the live table is separately checked to carry
+// none. The row-level refusal at generation (the located emission refusals) is witnessed by
+// test.claim.rt_bridge_inventory_witness and the emission claims.
+//
+// THE AMBIGUITY REFUSAL IS EXECUTED HERE, AT THE SELECTOR'S BOUNDARY, and it is the same decision the
+// emitter's two selectors run. `extdeps.languages.rust.emit::rust_host_seam_bridge_decision` takes the roster
+// as a PARAMETER, so a claim can hand it a two-row roster for one declaration -- which no honest place in
+// `std.primitive_projection` can hold, since that table is what every emission reads to decide what the
+// product realizes -- and see the refusal the emitter would have to write. the reach of an executed
+// claim in this tree is bounded, and the bound is stated rather than hidden. `v1.compiler.emit_rust` (where
+// `emit_typed_call` and its seam arm live) and `v1.std.core` are NOT importable from a claim that executes:
+// `src/v1` is not a `--source-root` in any workflow -- which is why `test.claim.checkpoint_identity_keying_witness`
+// was migrated out of `src/v1/tests/claim/` to reproduce the emitter black-box instead, and why
+// `test.claim.hash_checkpoint_retired_witness` carries its own "why this lives here rather than beside the
+// emitter" note. The in-process compile instrument's contract also forbids emitted-contents assertions
+// (`gunbc.instruments.multi_module_compile_fixture`: "THIS IS NOT A CONTENTS GREP SURFACE"), and claims that
+// read the tree's emitted files come back UNOBSERVED under the required route (measured at this head:
+// `test.claim.v1_source_audit_witness` 7 held / 36 unobserved, the 36 being its `filesystem_read` cases). So
+// what is executed here is the DECISION every seam selector must pass through, with the real roster where the
+// emitter uses the real roster -- not the source text of the call arm. The route-level control the plan's
+// done-when (iii) asks for is owed on the manager's ruling about giving the fixture instrument a realization
+// projection (that instrument's own header names such a projection as its next rung); it is not silently
+// substituted by a weaker one here.
+
+import std.types { Bool, Int, List, String }
+import std.algebra { string_contains }
+import std.decl_ref { DeclarationRef, decl_ref, declaration_ref_eq }
+import std.primitive_projection {
+  HostRealizedSeam,
+  ModeledProjection,
+  PrimitiveIdentity,
+  PrimitiveProjection,
+  primitive_identity_runtime_name,
+  primitive_identity_slug,
+  primitive_projection_roster,
+}
+import std.host_seam_realization {
+  HostSeamRealization,
+  host_seam_declaration_ambiguity,
+  host_seam_declaration_is_ambiguous,
+  host_seam_declaration_is_host_realized,
+  host_seam_matching_host_row_count,
+  host_seam_matching_row_count,
+  host_seam_realization_for_declaration,
+  host_seam_realization_rows,
+}
+import extdeps.languages.rust.emit {
+  RustHostSeamBridge,
+  AmbiguousHostSeam,
+  HostSeamRealizationAbsent,
+  NotAHostSeam,
+  SeamRealized,
+  rust_host_seam_ambiguity_refusal_message,
+  rust_host_bridge_exists_by_runtime_name,
+  rust_host_seam_bridge_decision,
+  rust_host_seam_bridge_selection,
+  RustHostSeamCallShape, CarriesDeclaration, CarriesNoDeclaration,
+  rust_host_seam_call_decision_with_rows,
+  rust_host_seam_call_refusal,
+  rust_host_seam_definition_refusal,
+  rust_host_seam_missing_realization_refusal_message,
+  rust_host_seam_bridge_by_declaration,
+  rust_seam_bridge_for_declaration,
+  rust_seam_bridge_for_declaration_with_rows,
+  rust_host_seam_call_ambiguity_refusal_reason,
+  rust_host_seam_call_ambiguity_refusal_reason_for_emission,
+  rust_host_string_op_override_applies_with_rows,
+}
+
+fn seam_decl(module_path: String, decl_name: String) -> DeclarationRef {
+  decl_ref(module_path: module_path, decl_name: decl_name)
+}
+
+// THE ROSTER CARRIES NO AMBIGUITY, COUNTED OVER THE POPULATION. The check is
+// #std.host_seam_realization::host_seam_declaration_ambiguity, which counts EVERY projection row a declaration
+// carries -- not the `HostRealizedSeam`-filtered table -- because a mixed-fidelity pair is exactly the case a
+// filtered count cannot see. Standing control: the production roster is one-row-per-declaration.
+fn every_rostered_declaration_carries_exactly_one_row() -> Bool {
+  primitive_projection_roster()
+    |> fold(init: true, f: fn(all_ok, row) {
+      all_ok && host_seam_declaration_ambiguity(declaration: row.declaration) == 1
+    })
+}
+
+// A SUPPLIED PAIR FOR ONE DECLARATION, COUNTED AND REPORTED WITH ITS ROW COUNT, without touching the roster.
+// THE ROWS ARE `PrimitiveProjection`s AND NOT `HostSeamRealization`s precisely because the count that decides
+// refusal runs over fidelities: a fixture expressed in the filtered shape could not state the case this repair
+// exists for.
+fn counted_row_count(rows: List<PrimitiveProjection>, declaration: DeclarationRef) -> Bool {
+  host_seam_matching_row_count(rows: rows, declaration: declaration) == 2
+}
+
+fn one_row_count(rows: List<PrimitiveProjection>, declaration: DeclarationRef) -> Bool {
+  host_seam_matching_row_count(rows: rows, declaration: declaration) == 1
+}
+
+// A SEAM ROW AND A MODELED ROW FOR THE SAME DECLARATION: the two fidelities the resolver and the
+// definition-side join read differently, which is why a host-filtered count let them pick different bridges.
+fn seam_row_for(primitive_name: String, declaration: DeclarationRef) -> PrimitiveProjection {
+  PrimitiveProjection {
+    primitive: primitive_identity_slug(name: primitive_name),
+    declaration: declaration,
+    fidelity: HostRealizedSeam,
+  }
+}
+
+fn modeled_row_for(primitive_name: String, declaration: DeclarationRef) -> PrimitiveProjection {
+  PrimitiveProjection {
+    primitive: primitive_identity_slug(name: primitive_name),
+    declaration: declaration,
+    fidelity: ModeledProjection,
+  }
+}
+
+test fn a_rostered_seam_is_returned_by_its_declaration_identity() -> Bool {
+  match host_seam_realization_for_declaration(declaration: seam_decl(module_path: "std.host_text", decl_name: "chars")) {
+    Present { value: seam } =>
+      primitive_identity_runtime_name(identity: seam.primitive) == "chars"
+        && declaration_paths_match(left: seam.declaration, right: seam_decl(module_path: "std.host_text", decl_name: "chars"))
+    Absent => false
+  }
+}
+
+fn declaration_paths_match(left: DeclarationRef, right: DeclarationRef) -> Bool {
+  left.module_path == right.module_path && left.decl_name == right.decl_name
+}
+
+// THE SAME LEAF SPELLING IN ANOTHER MODULE IS NOT THE SEAM (done-when (ii), the control the defect is
+// named for). `chars` is a realizable seam in `std.host_text` and must be NOTHING in another module: not
+// a seam to the std authority, and no bridge to the Rust target's join. Under the displaced hand list
+// this pair answered the same way -- the lookup consulted a name -- which is exactly how a
+// same-name self-call came to be emitted as unconditional recursion in the failure mode's 2026-10-22
+// receipt.
+test fn the_same_leaf_spelling_in_another_module_is_not_a_seam() -> Bool {
+  let stranger = seam_decl(module_path: "test.fixture.unrostered", decl_name: "chars")
+  !host_seam_declaration_is_host_realized(declaration: stranger)
+    && match host_seam_realization_for_declaration(declaration: stranger) {
+      Absent => true
+      Present { value: _ } => false
+    }
+    && match rust_host_seam_bridge_by_declaration(declaration: stranger) {
+      Absent => true
+      Present { value: _ } => false
+    }
+    && match rust_seam_bridge_for_declaration(declaration: stranger) {
+      Absent => true
+      Present { value: _ } => false
+    }
+    && host_seam_declaration_is_host_realized(declaration: seam_decl(module_path: "std.host_text", decl_name: "chars"))
+}
+
+// A DECLARATION WITH NO PROJECTION ROW REFUSES AT THE EMITTER (the no-row control the plan owes its red,
+// and the arm the evaluator's dynamic refusal keeps as its own Absent case). `bytes_octets` is a seam
+// with a bridge in `std.bytes`; the same spelling in a module that never rostered it gets no realization
+// from the join, so the emitter writes its located refusal rather than a call to a bridge the
+// declaration never projected.
+test fn an_unrostered_declaration_gets_no_bridge_from_the_join() -> Bool {
+  let stranger = seam_decl(module_path: "test.fixture.unrostered", decl_name: "bytes_octets")
+  match rust_seam_bridge_for_declaration(declaration: stranger) {
+    Absent => match rust_host_seam_bridge_by_declaration(declaration: stranger) {
+      Absent => true
+      Present { value: _ } => false
+    }
+    Present { value: _ } => false
+  }
+}
+
+// THE RENAME IS THE ROW'S OWN WORD FOR ITS SYMBOL, REACHED BY IDENTITY. `std.algebra::list_push`
+// projects the `list_push` primitive, whose bridge is `rc_list_push` -- the declaration's spelling and
+// the bridge symbol differ, and only the row's identity connects them. A table consulted by spelling
+// could not produce this answer at all.
+test fn the_bridge_symbol_comes_from_the_rows_identity_not_the_declarations_spelling() -> Bool {
+  match rust_host_seam_bridge_by_declaration(declaration: seam_decl(module_path: "std.algebra", decl_name: "list_push")) {
+    Present { value: bridge } => bridge.bridge_name == "rc_list_push"
+    Absent => false
+  }
+}
+
+// THE LIVE ROSTER CARRIES NO AMBIGUITY (done-when (iv)'s standing control): one declaration, one projected
+// primitive, counted over the whole roster -- every row a declaration carries, not only its seam rows.
+test fn the_generated_table_carries_no_declaration_conflicts() -> Bool {
+  every_rostered_declaration_carries_exactly_one_row()
+}
+
+// A PLANTED PAIR IS COUNTED AS TWO, WITHOUT TOUCHING THE ROSTER. Two rows for ONE `DeclarationRef` are the
+// ambiguity `std.primitive_projection`'s first-wins lookup would silently decide; the counter must report two,
+// because both emitter routes refuse on it.
+test fn a_planted_conflict_is_reported_with_its_row_count() -> Bool {
+  let pair = [seam_row_for(primitive_name: "string_length", declaration: ambiguous_declaration()),
+    seam_row_for(primitive_name: "char_at", declaration: ambiguous_declaration())]
+  counted_row_count(rows: pair, declaration: ambiguous_declaration())
+}
+
+// DISTINCT DECLARATIONS SHARING ONE PRIMITIVE ARE ADMISSIBLE: that is a family of seams over one primitive, and
+// the plan refuses ambiguity, not multiplicity. Each declaration counts its own single row.
+test fn distinct_declarations_sharing_one_primitive_are_not_a_conflict() -> Bool {
+  let text_length = seam_decl(module_path: "test.fixture.family", decl_name: "text_length")
+  let utf8_length = seam_decl(module_path: "test.fixture.family", decl_name: "utf8_length")
+  let family = [seam_row_for(primitive_name: "string_length", declaration: text_length),
+    seam_row_for(primitive_name: "string_length", declaration: utf8_length)]
+  one_row_count(rows: family, declaration: text_length)
+    && one_row_count(rows: family, declaration: utf8_length)
+    && host_seam_matching_host_row_count(rows: family, declaration: text_length) == 1
+    && host_seam_matching_host_row_count(rows: family, declaration: utf8_length) == 1
+}
+
+// AN ADMITTED DECLARATION IS NOT AMBIGUOUS, and its ambiguity count is the single row the roster
+// carries: the refusal arm fires on >1 only, never on the honest 1.
+test fn an_admitted_declaration_carries_exactly_one_row() -> Bool {
+  host_seam_declaration_ambiguity(declaration: seam_decl(module_path: "std.host_text", decl_name: "chars")) == 1
+    && !host_seam_declaration_is_ambiguous(declaration: seam_decl(module_path: "std.host_text", decl_name: "chars"))
+}
+
+// ---------------------------------------------------------------------------
+// THE ONE DECISION, ASKED WITH A SUPPLIED ROSTER (gunbc.design_argument::witness_one_interface).
+//
+// The rows below are SUPPLIED AT THE SELECTOR'S BOUNDARY, not planted in `std.primitive_projection`: a
+// fixture row in the production roster would put a test's module path into the table every emission reads,
+// and the roster would no longer mean "the declarations the product realizes". So the ambiguity decision is a
+// function of the roster it is handed -- `extdeps.languages.rust.emit::rust_host_seam_bridge_decision` -- and
+// the emitter's seam selectors (`extdeps.languages.rust.emit::rust_host_seam_bridge_by_declaration`, and the
+// call arm in `v1.compiler.emit_rust::emit_typed_call`) consume that same decision, so no selector can take a
+// first row for itself. An ambiguity is therefore refused before any declaration selects or emits a bridge, on
+// the call path as well as at the definition, and this claim exercises the refusal without a `panic!` standing
+// in for enforcement. The call arm's own text is out of a claim's reach (see the bound above): what is executed
+// is the decision it must pass through.
+// ---------------------------------------------------------------------------
+
+fn ambiguous_declaration() -> DeclarationRef {
+  seam_decl(module_path: "test.fixture.ambiguous", decl_name: "two_rows")
+}
+
+// THE TWO PRIMITIVES ARE REAL, AND EACH IS INDIVIDUALLY REALIZABLE: `list_push` (whose inventory row
+// publishes the bridge symbol `rc_list_push`, so the expected symbol is NOT the identity's spelling) and
+// `chars` (bridge `chars`). A conflict is therefore a refusal of the PAIR, never an artifact of a name the
+// inventory does not carry -- the row that is missing is what the `HostSeamRealizationAbsent` control below
+// plants on purpose, with a name no inventory row can answer.
+fn two_rows_for_one_declaration() -> List<PrimitiveProjection> {
+  [seam_row_for(primitive_name: "list_push", declaration: ambiguous_declaration()),
+    seam_row_for(primitive_name: "chars", declaration: ambiguous_declaration())]
+}
+
+// THE SAME PAIR, OPPOSITE ORDER -- written out, not reversed by a helper, so the control does not depend on a
+// list function the refusal's meaning has nothing to do with.
+fn swapped_rows_for_one_declaration() -> List<PrimitiveProjection> {
+  [seam_row_for(primitive_name: "chars", declaration: ambiguous_declaration()),
+    seam_row_for(primitive_name: "list_push", declaration: ambiguous_declaration())]
+}
+
+fn one_row_for_one_declaration() -> List<PrimitiveProjection> {
+  [seam_row_for(primitive_name: "list_push", declaration: ambiguous_declaration())]
+}
+
+// THE MIXED-FIDELITY PAIR THE REVIEW COUNTERED WITH, IN BOTH ROSTER ORDERS, PLUS ITS SINGLE-ROW CONTROLS.
+// Row 1 projects the declaration as a `ModeledProjection` onto `list_push`; row 2 projects the SAME declaration
+// as a `HostRealizedSeam` onto `chars`. Both primitives carry inventory bridges, and both would be individually
+// realizable -- so the refusal below is a refusal of the PAIR. Before this repair the decision counted only
+// `HostRealizedSeam` rows, saw one clean seam and selected `chars`, while the resolver recorded the FIRST row's
+// primitive and the definition-side join (fidelity-agnostic by design) selected `list_push`: the caller and the
+// definition emitted two different, type-compatible bridges for one declaration, with no located refusal on
+// either route. Order is exercised because the bug was a first-wins lookup.
+fn mixed_fidelity_declaration() -> DeclarationRef {
+  seam_decl(module_path: "test.fixture.mixed_fidelity", decl_name: "one_declaration_two_fidelities")
+}
+
+fn modeled_first_mixed_rows() -> List<PrimitiveProjection> {
+  [modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration()),
+    seam_row_for(primitive_name: "chars", declaration: mixed_fidelity_declaration())]
+}
+
+fn seam_first_mixed_rows() -> List<PrimitiveProjection> {
+  [seam_row_for(primitive_name: "chars", declaration: mixed_fidelity_declaration()),
+    modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration())]
+}
+
+fn only_the_modeled_row() -> List<PrimitiveProjection> {
+  [modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration())]
+}
+
+fn only_the_seam_row() -> List<PrimitiveProjection> {
+  [seam_row_for(primitive_name: "chars", declaration: mixed_fidelity_declaration())]
+}
+
+// THE SAME THREE CASES AT THE CALL ARM'S OWN BOUNDARY, ON THE SHAPE AN ORDINARY PROJECTED CALL ARRIVES IN.
+// `extdeps.languages.rust.emit::rust_host_seam_call_decision_with_rows` is the decision
+// `v1.compiler.emit_rust::rust_host_seam_call_bridge` and `emit_typed_call`'s seam arm reach through their
+// shape mapping (`extdeps.languages.rust.emit::rust_host_seam_call_decision` with the real roster), so these
+// are the controls the arm runs -- not a weaker sibling underneath it. The shape is supplied rather than
+// constructed because `CallTargetIdentity` is homed in `v1.std.core` and `src/v1` is not a `--source-root` in
+// any workflow, which is the same bound the header records; what the shape is able to say is the thing the
+// gap hinged on -- that a `RuntimePrimitiveCall` carrying its seam is a declaration-carrying target, exactly
+// like a `SourceDeclarationCall`.
+//
+// WHAT THESE THREE DO NOT DO, STATED PLAINLY AFTER REVIEW: they construct `CarriesDeclaration` /
+// `CarriesNoDeclaration` BY HAND and never call `v1.compiler.emit_rust::rust_host_seam_call_target_shape`, so
+// they test the decision AFTER shape extraction and they cannot detect deletion of that mapping. If the mapping
+// regressed to `CarriesNoDeclaration`, the ordinary emitter would fall to `Absent -> NotAHostSeam -> name-keyed
+// membership` and the emitted control below would still print its `v1_rt::string_length(`, while the unbridged
+// control below prints its runtime refusal either way (that identity has no bridge on either route). The earlier
+// wording here and in the pull request claimed those controls go red on a deleted mapping; that claim is
+// WITHDRAWN. The mapping is directly inspectable at `src/v1/05_emit_rust.dag` and its `RuntimePrimitiveCall` arm
+// carries the declaration; what the controls below establish is the decision, and what the emitted controls
+// establish is an executed example of projected-call emission and of unbridged runtime refusal.
+fn projected_call_to_ambiguous_declaration() -> RustHostSeamCallShape {
+  CarriesDeclaration { declaration: ambiguous_declaration() }
+}
+
+// A PROJECTED CALL WITH ONE ROW SELECTS THAT ROW'S BRIDGE -- the valid control at the call boundary, and the
+// reason the two-row refusal below is a refusal of the ambiguity rather than of the declaration.
+test fn a_projected_call_with_one_row_selects_its_bridge() -> Bool {
+  match rust_host_seam_call_decision_with_rows(
+    call_shape: projected_call_to_ambiguous_declaration(),
+    projection_rows: one_row_for_one_declaration(),
+  ) {
+    Present { value: SeamRealized { bridge: bridge } } =>
+      bridge.bridge_name == "rc_list_push"
+        && bridge.passes_by_ref == false
+        && bridge.wraps_result == false
+        && declaration_ref_eq(a: bridge.declaration, b: ambiguous_declaration())
+    _ => false
+  }
+}
+
+// A PROJECTED CALL WITH TWO INDIVIDUALLY REALIZABLE ROWS REFUSES AND SELECTS NOTHING. The order of the pair is
+// swapped against the definition-boundary control above: list order is not a realization, so the refusal is
+// the same answer in either order.
+test fn a_projected_call_with_two_rows_refuses_and_selects_no_bridge() -> Bool {
+  match rust_host_seam_call_decision_with_rows(
+    call_shape: projected_call_to_ambiguous_declaration(),
+    projection_rows: two_rows_for_one_declaration(),
+  ) {
+    Present { value: AmbiguousHostSeam { declaration: refused, row_count: row_count } } =>
+      declaration_ref_eq(a: refused, b: ambiguous_declaration()) && row_count == 2
+    _ => false
+  }
+}
+
+test fn a_projected_call_pair_refuses_whichever_row_is_first() -> Bool {
+  match rust_host_seam_call_decision_with_rows(
+    call_shape: projected_call_to_ambiguous_declaration(),
+    projection_rows: swapped_rows_for_one_declaration(),
+  ) {
+    Present { value: AmbiguousHostSeam { row_count: row_count } } => row_count == 2
+    _ => false
+  }
+}
+
+// THE ROUTE ITSELF, EXECUTED THROUGH THE REAL EMITTER. `compile_dag_rust_emit_check`
+// (`gunbc.compile_diagnostic_census`, the sanctioned emitted-contents witness surface -- the same instrument
+// `test.claim.checkpoint_identity_keying_witness` uses) compiles the fixture below with the real corpus and
+// the real projection roster, and answers whether the emitted file contains the strings asked for. The
+// fixture calls `std.host_text::string_length`, a `HostRealizedSeam` declaration the resolver therefore
+// delivers as `RuntimePrimitiveCall { primitive_name: "string_length", projected_from: Present }`, and the
+// assertion is on the CALL SITE's rendering: the identity row's bridge, and neither the declaration's own
+// crate-qualified body (that is the recursion this plan exists to keep out, and what the arm's absence
+// produces) nor a refusal.
+//
+// AN EXECUTED EXAMPLE OF PROJECTED-CALL EMISSION, AND NOTHING MORE. It pins what the real emitter renders for a
+// real `HostRealizedSeam` callee today. It is NOT a guard on the shape mapping: were
+// `v1.compiler.emit_rust::rust_host_seam_call_target_shape` deleted for `RuntimePrimitiveCall`, the arm would
+// take `Absent -> NotAHostSeam`, the name-keyed membership question would answer for `string_length`, and this
+// control would still see `v1_rt::string_length(`. The claim that it detects that deletion was withdrawn on
+// review; the mapping's correctness rests on inspection of the arm and on the decision controls above.
+fn projected_seam_call_fixture() -> String {
+  "module test.claim.host_seam_projected_call\nimport std.host_text { string_length }\nimport std.nat { Nat }\n\nfn probe(text: String) -> Nat {\n  string_length(text: text)\n}\n"
+}
+
+test fn the_projected_seam_call_emits_its_identity_bridge() -> Bool {
+  compile_dag_rust_emit_check(
+    projected_seam_call_fixture(),
+    "src/test_claim_host_seam_projected_call.rs",
+    ["v1_rt::string_length("],
+    ["crate::std_host_text::string_length(", "compile_error!("]
+  )
+}
+
+// THE ROW THAT ARRIVED FROM A SIBLING IS CARRIED, NOT DROPPED. #17548 merged `std.host_text::concat_separated`
+// as a `HostRealizedSeam` whose realization is the runtime's one separator join, and it carried that realization
+// as a row of the hand list this plan deletes. Whoever lands the deletion second converts it (the sequencing
+// ruling), so this is the NAMED emitted-route control that the conversion happened: the merge moved the row's
+// three properties - bridge symbol `concat_separated`, first argument by reference, result unwrapped - into
+// `extdeps.languages.rust.emit::rust_host_bridge_shapes`, keyed by the primitive identity, and the REAL emitter on
+// the REAL roster renders the call site as that bridge: never the located runtime refusal
+// (`v1_rt::unrealized_host_seam::<`, which is exactly what an identity-keyed MISS would emit here), never the
+// declaration's own emitted body (the total fold, which is not an admissible realization), never a refusal. A
+// silently dropped row is a regression; this claim is what makes it loud instead of quiet. The family guard above
+// counts the same declaration into its population, so a dropped row now fails in two places for two different
+// reasons. Arguments are parameters, not literals, so nothing here can be constant-folded away before emission.
+fn carried_sibling_seam_fixture() -> String {
+  "module test.claim.host_seam_carried_sibling\nimport std.host_text { concat_separated }\nimport std.algebra { FreeMonoid }\n\nfn join_probe(fields: FreeMonoid<String>, separator: String) -> String {\n  concat_separated(fields: fields, separator: separator)\n}\n"
+}
+
+test fn the_carried_concat_separated_seam_emits_its_bridge_not_a_refusal() -> Bool {
+  compile_dag_rust_emit_check(
+    carried_sibling_seam_fixture(),
+    "src/test_claim_host_seam_carried_sibling.rs",
+    ["v1_rt::concat_separated("],
+    ["v1_rt::unrealized_host_seam::<", "crate::std_host_text::concat_separated(", "compile_error!("]
+  )
+}
+
+// AN UNBRIDGED SEAM'S CALL NEVER TOUCHES THE RUNTIME-NAME LOOKUP. One of the 18 seam identities the bridge
+// inventory does not carry (`std.content_hash::sha256_hex_of_text`, whose `PrimitiveIdentity` has no
+// `rust_host_bridge_shapes` row, and which has live callers across the corpus -- the count is on the pull
+// request) is called from a fixture and
+// compiled by the real emitter. What the call site renders is the located RUNTIME refusal
+// `v1_rt::unrealized_host_seam::<T>(..)` NAMING THE IDENTITY, and what it must never render is a bridge call
+// derived from the spelling -- `v1_rt::sha256_hex_of_text(` is what a name-keyed fallback would produce, for a
+// symbol the Rust target does not even have. It must not become a `compile_error!` either: refusing that class
+// at emission is the rung after every reachable seam is realized or deleted
+// (`dag/gunbc/roadmap/roadmap_authority.dag:3644`), and this slice does not take it. See the pull request's
+// divergence section for the population and its owner. (`std.reflection::discriminant` cannot witness this:
+// its call is folded to the type name before the realization decision is reached, so it renders neither a
+// bridge nor a refusal.)
+fn unbridged_seam_call_fixture() -> String {
+  "module test.claim.host_seam_unbridged_call\nimport std.content_hash { sha256_hex_of_text }\n\nfn hash_probe(s: String) -> String {\n  sha256_hex_of_text(text: s)\n}\n"
+}
+
+test fn an_unbridged_seam_call_emits_the_located_refusal_not_a_name_bridge() -> Bool {
+  compile_dag_rust_emit_check(
+    unbridged_seam_call_fixture(),
+    "src/test_claim_host_seam_unbridged_call.rs",
+    ["v1_rt::unrealized_host_seam::<", "sha256_hex_of_text"],
+    ["v1_rt::sha256_hex_of_text(", "compile_error!("]
+  )
+}
+
+// A TARGET CARRYING NO DECLARATION AT ALL GETS NO DECISION, which is where the name-keyed bridge arms still
+// answer -- the stated divergence of this slice (35 of the inventory's 67 bridges), named in the inventory's
+// header and on the pull request. A `RuntimePrimitiveCall` whose `projected_from` is `Absent` is one of them:
+// the registered builtin tier.
+test fn a_call_shape_with_no_declaration_yields_no_decision() -> Bool {
+  match rust_host_seam_call_decision_with_rows(
+    call_shape: CarriesNoDeclaration,
+    projection_rows: one_row_for_one_declaration(),
+  ) {
+    Absent => true
+    _ => false
+  }
+}
+
+// THE CALL ARM REFUSES AN AMBIGUOUS PAIR BEFORE IT CAN CHOOSE A BRIDGE. This is the decision the emitter's
+// call arm runs, so a second `HostRealizedSeam` row for one declaration cannot be resolved by list order at
+// the call site -- which is what the displaced first-wins lookup did, and what a `panic!` in the declaration's
+// own body does NOT stop (an ordinary projected call never executes that definition).
+test fn an_ambiguous_roster_refuses_before_a_bridge_is_chosen() -> Bool {
+  match rust_host_seam_bridge_decision(
+    declaration: ambiguous_declaration(),
+    projection_rows: two_rows_for_one_declaration(),
+  ) {
+    AmbiguousHostSeam { declaration: refused, row_count: row_count, host_row_count: host_row_count } =>
+      declaration_ref_eq(a: refused, b: ambiguous_declaration()) && row_count == 2 && host_row_count == 2
+    _ => false
+  }
+}
+
+// THE REFUSAL IS LOCATED, AND IT REALIZES NOTHING AT THE CALL SITE: it names the declaration and the row
+// count, it is a `compile_error!` (so generation is refused, not compiled into a runtime surprise), and it is
+// neither a `v1_rt::` bridge call nor the declaration's own self-call. The self-call is the load-bearing half:
+// falling through to the declaration's body is the well-formed, compiling, NONTERMINATING sibling of this
+// refusal (gunbc.recurring_failure_mode::host_seam_self_call_diverges_when_its_arm_is_absent), so the refusal
+// must be the only thing the arm can produce.
+test fn the_ambiguity_refusal_is_located_and_realizes_nothing() -> Bool {
+  let refusal = rust_host_seam_call_refusal(
+    scope_module: "test.claim.probe",
+    reason: rust_host_seam_ambiguity_refusal_message(
+      declaration: ambiguous_declaration(), row_count: 2, host_row_count: 2),
+  )
+  string_contains(s: refusal, pattern: "compile_error!")
+    && string_contains(s: refusal, pattern: "EMIT REFUSED: test.claim.probe")
+    && string_contains(s: refusal, pattern: "test.fixture.ambiguous.two_rows")
+    && string_contains(s: refusal, pattern: "carries 2 projection rows")
+    && string_contains(s: refusal, pattern: "2 of them HostRealizedSeam")
+    && !string_contains(s: refusal, pattern: "v1_rt::")
+    && !string_contains(s: refusal, pattern: "two_rows(")
+}
+
+// THE DECLARATION'S OWN DEFINITION CARRIES THE SAME REFUSAL, as a `panic!` rather than a `compile_error!`: an
+// uncalled seam must not take the emitted crate down, while a call that reaches it fails on contact. Same
+// reason text, one account of the ambiguity.
+test fn the_definition_refusal_compiles_as_a_refusal_not_as_recursion() -> Bool {
+  let refusal = rust_host_seam_definition_refusal(
+    reason: rust_host_seam_ambiguity_refusal_message(
+      declaration: ambiguous_declaration(), row_count: 2, host_row_count: 2),
+  )
+  string_contains(s: refusal, pattern: "panic!")
+    && string_contains(s: refusal, pattern: "test.fixture.ambiguous.two_rows")
+    && !string_contains(s: refusal, pattern: "v1_rt::")
+    && !string_contains(s: refusal, pattern: "two_rows(")
+}
+
+// THE VALID CONTROL: THE SAME DECLARATION, ONE ROW, EMITS ITS BRIDGE. Same decision, same function, one row
+// shorter -- which is what makes the refusal above a refusal of the AMBIGUITY rather than of the declaration.
+test fn a_single_row_roster_selects_the_bridge_the_identity_carries() -> Bool {
+  match rust_host_seam_bridge_decision(
+    declaration: ambiguous_declaration(),
+    projection_rows: one_row_for_one_declaration(),
+  ) {
+    SeamRealized { bridge: bridge } =>
+      bridge.bridge_name == "rc_list_push" && declaration_ref_eq(a: bridge.declaration, b: ambiguous_declaration())
+    _ => false
+  }
+}
+
+// THE MIXED-FIDELITY PAIR REFUSES, IN EITHER ROSTER ORDER. THE CASE THIS REVISION EXISTS FOR. One declaration,
+// two projection rows, two fidelities: a `ModeledProjection` onto `list_push` and a `HostRealizedSeam` onto
+// `chars`, each individually realizable. Counting only seam rows, the decision saw one clean seam, selected
+// `chars`, and said nothing -- while the resolver had recorded the FIRST row's primitive and the definition-side
+// join is fidelity-agnostic, so the caller emitted one bridge and the definition another, two type-compatible
+// renderings of one declaration with no located refusal. Both orders are exercised because the defect was a
+// first-wins lookup, and a repair that only refused in one order would have been the same bug wearing a coat.
+test fn a_mixed_fidelity_pair_refuses_whichever_row_is_first() -> Bool {
+  match rust_host_seam_bridge_decision(
+    declaration: mixed_fidelity_declaration(),
+    projection_rows: modeled_first_mixed_rows(),
+  ) {
+    AmbiguousHostSeam { declaration: refused, row_count: row_count, host_row_count: host_row_count } =>
+      declaration_ref_eq(a: refused, b: mixed_fidelity_declaration()) && row_count == 2 && host_row_count == 1
+    _ => false
+  }
+    && match rust_host_seam_bridge_decision(
+      declaration: mixed_fidelity_declaration(),
+      projection_rows: seam_first_mixed_rows(),
+    ) {
+      AmbiguousHostSeam { declaration: refused, row_count: row_count, host_row_count: host_row_count } =>
+        declaration_ref_eq(a: refused, b: mixed_fidelity_declaration()) && row_count == 2 && host_row_count == 1
+      _ => false
+    }
+}
+
+// THE DEFINITION ROUTE REFUSES THE SAME PAIR, because it counts through the same population in
+// #std.host_seam_realization. THIS is the half that made the counterexample possible: the definition-side join is
+// fidelity-agnostic by design (a lone modeled row still gets its bridge -- see the control below), and that is
+// exactly why it must not be allowed to read a first row out of a two-row population. Selecting nothing here is
+// not a silence: both emitter arms ask `rust_host_seam_bridge_selection`, whose ambiguity answer renders the
+// located refusal, and this route returns `none` only so that list order can never pick a winner.
+test fn the_definition_route_selects_no_bridge_for_the_mixed_pair() -> Bool {
+  match rust_seam_bridge_for_declaration_with_rows(
+    declaration: mixed_fidelity_declaration(),
+    projection_rows: modeled_first_mixed_rows(),
+  ) {
+    Absent => true
+    Present { value: _ } => false
+  }
+    && match rust_seam_bridge_for_declaration_with_rows(
+      declaration: mixed_fidelity_declaration(),
+      projection_rows: seam_first_mixed_rows(),
+    ) {
+      Absent => true
+      Present { value: _ } => false
+    }
+}
+
+// THE CONTROL THAT KEEPS THE PAIR A REFUSAL OF THE PAIR: each row alone is realizable, on the route that owns
+// it. Alone, the seam row selects its own bridge on the call route; alone, the modeled row still gets its
+// bridge on the definition route (fidelity-agnostic by design -- the modeled collection rows, `std.algebra
+// map_insert` among them, are realized that way today), while the CALL route leaves it to the name-keyed arms,
+// which is the fidelity boundary this slice preserves rather than widens. So the refusal above cannot be
+// reinterpreted as "modeled rows are broken" or as "this declaration is unrealizable": it is the second row.
+test fn each_half_of_the_mixed_pair_is_individually_realizable() -> Bool {
+  match rust_host_seam_bridge_decision(
+    declaration: mixed_fidelity_declaration(),
+    projection_rows: only_the_seam_row(),
+  ) {
+    SeamRealized { bridge: seam_side } => seam_side.bridge_name == "chars"
+    _ => false
+  }
+    && match rust_seam_bridge_for_declaration_with_rows(
+      declaration: mixed_fidelity_declaration(),
+      projection_rows: only_the_modeled_row(),
+    ) {
+      Present { value: modeled_side } => modeled_side.bridge_name == "rc_list_push"
+      Absent => false
+    }
+    && match rust_host_seam_bridge_decision(
+      declaration: mixed_fidelity_declaration(),
+      projection_rows: only_the_modeled_row(),
+    ) {
+      NotAHostSeam { declaration: left } => declaration_ref_eq(a: left, b: mixed_fidelity_declaration())
+      _ => false
+    }
+}
+
+// THE DECISION, AND ITS MESSAGE, FOR A ROW WHOSE REALIZATION CANNOT BE PRODUCED: the projection row says
+// `HostRealizedSeam`, the Rust inventory carries no bridge for that `PrimitiveIdentity`, so the decision answers
+// `HostSeamRealizationAbsent` and the message names the identity whose row is missing -- the reader is told which
+// row to add, not that something went wrong. WHAT THIS CLAIM OBSERVES IS THE DECISION AND THE TEXT OF ITS
+// MESSAGE, not an emitted file: what the emitter WRITES for this class today is the located RUNTIME refusal
+// (`v1_rt::unrealized_host_seam::<T>(..)`), asserted as an executed control below, and the measured reason the
+// call arm does not refuse it at generation is on the pull request and at
+// `dag/gunbc/roadmap/roadmap_authority.dag:3644`. Done-when (d) of the plan is therefore established for the
+// ambiguity at generation and for this class as a located runtime refusal, and nothing beyond that.
+test fn a_row_without_its_bridge_refuses_naming_the_identity() -> Bool {
+  let stranded = seam_decl(module_path: "test.fixture.stranded", decl_name: "no_bridge_row")
+  let rows = [seam_row_for(primitive_name: "no_such_bridge_identity_zz", declaration: stranded)]
+  match rust_host_seam_bridge_decision(declaration: stranded, projection_rows: rows) {
+    HostSeamRealizationAbsent { declaration: refused, primitive: missing } =>
+      declaration_ref_eq(a: refused, b: stranded)
+        && string_contains(
+          s: rust_host_seam_missing_realization_refusal_message(declaration: refused, primitive: missing),
+          pattern: "no_such_bridge_identity_zz")
+    _ => false
+  }
+}
+
+// THE PRODUCTION SELECTION REACHES THIS DECISION WITH THE REAL ROSTER, on a real seam. `std.host_text::starts_with`
+// is a `HostRealizedSeam` declaration the emitter emits today, and `rust_host_seam_bridge_selection` is THE
+// entry the emitter's seam arms call when the roster is the production one: it reads `std.primitive_projection`
+// itself, joins the row's `PrimitiveIdentity` to `rust_host_bridge_shapes`, and answers through
+// `rust_host_seam_bridge_decision`. Not a hand-fed fixture, then -- the same call the emitter makes, over the
+// same roster, returning the shape (name, by-ref, wrap) the plain-call renderers bind. It is the selection, not
+// the call-site text; see the reach bound at the top of this file.
+test fn the_production_seam_selection_reaches_the_decision_with_the_real_roster() -> Bool {
+  let starts_with = seam_decl(module_path: "std.host_text", decl_name: "starts_with")
+  match rust_host_seam_bridge_selection(declaration: starts_with) {
+    SeamRealized { bridge: decision_bridge } =>
+      decision_bridge.bridge_name == "starts_with"
+        // The shape is the IDENTITY ROW's, not the declaration's spelling: `starts_with` takes its first
+        // argument by value and does not wrap, both recorded on the row. Re-keying either table alone takes one
+        // of these assertions red, which is what keeps a spelling from quietly becoming the authority again.
+        && decision_bridge.passes_by_ref == false
+        && decision_bridge.wraps_result == false
+        && rust_host_bridge_exists_by_runtime_name(runtime_name: decision_bridge.bridge_name)
+    _ => false
+  }
+}
+
+// THE CONTROL THAT KEEPS THE SELECTION HONEST ABOUT NAMES: a declaration the roster carries no seam row for
+// reaches NO bridge, even though that spelling IS present in the inventory as a method bridge. A name hitting
+// the inventory is a shape answer to a method question and is never a seam realization; this is the plan's
+// "a declaration with no row still refuses" control on the production selection, and the inventory row's
+// presence is what makes it bite -- only the roster can be the thing that answers here.
+test fn a_stranger_spelling_reaches_no_bridge_on_the_production_selection() -> Bool {
+  let stranger = seam_decl(module_path: "test.fixture.stranger", decl_name: "contains")
+  match rust_host_seam_bridge_selection(declaration: stranger) {
+    NotAHostSeam { declaration: refused_declaration } =>
+      declaration_ref_eq(a: refused_declaration, b: stranger)
+        && rust_host_bridge_exists_by_runtime_name(runtime_name: "contains")
+    _ => false
+  }
+}
+
+
+// ============================================================================================
+// THE TWO EARLY PATHS THAT USED TO REACH EMISSION WITHOUT ASKING THE DECISION
+// (side-chat REQUEST_CHANGES at d30e4cac548, items 1 and 2). Both controls drive the function the
+// production path itself calls, with the roster supplied, and no row is planted in the product's
+// roster: `v1.compiler.emit_rust::emit_typed_call_expr` asks
+// `extdeps.languages.rust.emit::rust_host_seam_call_ambiguity_refusal_reason_for_emission` at its top, before
+// the `empty_map` / `empty_set` branches, and `v1.compiler.emit_rust::rust_host_string_contains_bridge_applies`
+// is a one-line call to `extdeps.languages.rust.emit::rust_host_string_op_override_applies`. What these two
+// controls can establish, and what they cannot: they exercise the ENFORCEMENT FUNCTIONS the production path owns,
+// with the roster supplied, over populations the production roster does not carry. That production actually CALLS
+// them at those two sites -- `emit_typed_call_expr` at its top and `rust_host_string_contains_bridge_applies` as a
+// one-line delegation -- is established by INSPECTION of those two call sites, quoted in the pull request; no
+// control here can see the call itself, and none is offered as if it did.
+// ============================================================================================
+
+// THE EARLY COLLECTION DISPATCH IS THE THING THAT OWES THE ROSTER QUESTION. `empty_map` and `empty_set` are
+// rendered by `emit_typed_call_expr` itself and only everything else falls through to `emit_typed_call`, where
+// the ambiguity arm lived: the review's counterexample is the projected `std.algebra::empty_map`, which arrives
+// as a runtime call carrying its declaration, took its constructor from that early branch, and whose wrapper
+// then asked a wrapping helper that has no ambiguity answer and falls back to the name-keyed query. So the
+// control asks the function BOTH renderers now ask, with the pair in each order. Order is exercised because the
+// bypass was, again, a first-wins lookup.
+test fn the_early_collection_dispatch_refuses_the_mixed_pair_in_either_order() -> Bool {
+  let modeled_first_refusal = rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: CarriesDeclaration { declaration: mixed_fidelity_declaration() },
+    projection_rows: modeled_first_mixed_rows())
+  let seam_first_refusal = rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: CarriesDeclaration { declaration: mixed_fidelity_declaration() },
+    projection_rows: seam_first_mixed_rows())
+  string_contains(s: modeled_first_refusal, pattern: "ambiguous host seam ")
+    && string_contains(s: modeled_first_refusal, pattern: "one_declaration_two_fidelities")
+    && string_contains(s: modeled_first_refusal, pattern: "carries 2 projection rows")
+    && string_contains(s: modeled_first_refusal, pattern: "1 of them HostRealizedSeam")
+    && string_contains(s: seam_first_refusal, pattern: "carries 2 projection rows")
+    && string_contains(s: seam_first_refusal, pattern: "1 of them HostRealizedSeam")
+    && !string_contains(s: modeled_first_refusal, pattern: "v1_rt::")
+    && !string_contains(s: seam_first_refusal, pattern: "v1_rt::")
+}
+
+// ...AND IT REFUSES NOTHING THAT IS NOT AMBIGUOUS. One row per route answers the empty string, so the early
+// branches still render their constructors for a well-formed roster: the pair's refusal cannot be re-read as
+// "collection calls now refuse". The production forms are read too -- a rostered seam and a declaration the
+// roster carries no row for both answer empty, which is the no-row control kept visible at this boundary.
+test fn the_early_collection_dispatch_emits_no_refusal_for_one_valid_row() -> Bool {
+  let single_seam = rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: CarriesDeclaration { declaration: mixed_fidelity_declaration() },
+    projection_rows: only_the_seam_row())
+  let single_modeled = rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: CarriesDeclaration { declaration: mixed_fidelity_declaration() },
+    projection_rows: only_the_modeled_row())
+  let production_seam = rust_host_seam_call_ambiguity_refusal_reason_for_emission(
+    call_shape: CarriesDeclaration { declaration: seam_decl(module_path: "std.host_text", decl_name: "chars") })
+  let unrostered_stranger = rust_host_seam_call_ambiguity_refusal_reason_for_emission(
+    call_shape: CarriesDeclaration { declaration: seam_decl(module_path: "test.fixture.unrostered", decl_name: "chars") })
+  single_seam == "" && single_modeled == "" && production_seam == "" && unrostered_stranger == ""
+}
+
+fn string_contains_seam_row() -> PrimitiveProjection {
+  seam_row_for(primitive_name: "string_contains", declaration: mixed_fidelity_declaration())
+}
+
+// THE DISCRIMINATING PAIR FOR THE OVERRIDE. The first cut of the two negative controls above passed the mixed
+// `list_push`/`chars` pair, which does NOT project onto `string_contains` at all: a first-wins read of that
+// population answers `list_push` or `chars`, neither of which is the override's primitive, so the OLD defective
+// predicate returned false there too and both controls held under the very bug they were written to catch. These
+// two populations carry, for the SAME declaration, the `string_contains` seam row AND a competing modeled row, so
+// a first-wins read answers `string_contains` and FIRES the override while the full-population count refuses it.
+// Only the seam-first order is discriminating -- with the modeled row first the old predicate also answered false,
+// which is why both orders are kept: one proves the repair changed the answer, the other proves the refusal is not
+// an accident of ordering. The sabotage receipt in the pull request names the seam-first order going true.
+fn string_override_modeled_first_rows() -> List<PrimitiveProjection> {
+  [modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration()),
+    string_contains_seam_row()]
+}
+
+fn string_override_seam_first_rows() -> List<PrimitiveProjection> {
+  [string_contains_seam_row(),
+    modeled_row_for(primitive_name: "list_push", declaration: mixed_fidelity_declaration())]
+}
+
+// THE STRING-OP OVERRIDE CANNOT FIRE FOR AN AMBIGUOUS DECLARATION. `emit_fn_def` renders `string_contains` from
+// this override and RETURNS, before its own definition-side arm is reached, so while the predicate read the
+// first projection row a declaration carrying a second row of any fidelity still emitted the bridge, in either
+// order. It now asks the shared selection over the whole matching population: the pair refuses in both orders, on
+// the DISCRIMINATING populations defined above -- rows that actually project onto `string_contains`, so the
+// first-wins predicate is asked the question it gets wrong rather than one it happens to answer correctly.
+// The runtime-refusal policy of the definition is untouched: what changed is only that an ambiguous declaration
+// emits no realization here.
+test fn the_string_op_override_refuses_an_ambiguous_declaration_in_either_order() -> Bool {
+  let modeled_first = rust_host_string_op_override_applies_with_rows(
+    declaration: mixed_fidelity_declaration(),
+    projection_rows: string_override_modeled_first_rows())
+  let seam_first = rust_host_string_op_override_applies_with_rows(
+    declaration: mixed_fidelity_declaration(),
+    projection_rows: string_override_seam_first_rows())
+  modeled_first == false && seam_first == false
+}
+
+// THE VALID CONTROLS FOR THAT OVERRIDE, so the refusal above cannot be re-read as "the override is dead". The
+// single seam row whose primitive is `string_contains` fires it; a lone modeled row does not (that row is not a
+// host realization); and rows that belong to a DIFFERENT declaration do not fire it for this one, which is the
+// same-leaf-spelling control kept visible at this boundary.
+test fn the_string_op_override_fires_only_for_the_single_seam_row() -> Bool {
+  let selected = rust_host_string_op_override_applies_with_rows(
+    declaration: mixed_fidelity_declaration(),
+    projection_rows: [string_contains_seam_row()])
+  let lone_modeled = rust_host_string_op_override_applies_with_rows(
+    declaration: mixed_fidelity_declaration(),
+    projection_rows: only_the_modeled_row())
+  let wrong_declaration = rust_host_string_op_override_applies_with_rows(
+    declaration: seam_decl(module_path: "test.fixture.unrostered", decl_name: "string_contains"),
+    projection_rows: [string_contains_seam_row()])
+  selected == true && lone_modeled == false && wrong_declaration == false
+}
+
+// THE HOST-TEXT FAMILY IS REALIZED END TO END, WITH ITS POPULATION TAKEN FROM THE ROSTER, NOT THE INVENTORY.
+// The family is selected by MODULE -- `std.host_text` and `std.bytes`. That is a population selector inside a
+// claim, not a realization decision, and it is not a match over op-name spellings, which is what this plan
+// deletes. The declarations come from `std.primitive_projection`, the authority; the bridge comes from the Rust
+// target's identity join over `rust_host_bridge_shapes`. The ORDER of those two sources is what makes this claim
+// worth having: because the population is the roster's, a seam row that arrives WITHOUT its inventory row cannot
+// quietly remove itself from the check. That is the shape a rebase takes when another PR lands a host-text seam
+// first and its inventory row is lost in the resolution -- the case in which a deleted hand list would otherwise
+// let the primitive fall through to a refusal while nothing at generation said so. Population today: 14
+// declarations, 11 in `std.host_text` and 3 in `std.bytes` -- `concat_separated` among them, carried through the
+// merge with #17548 -- every one realized; the non-empty guard is what
+// stops an accidental empty selection from passing vacuously. If a future member is deliberately unbridged -- one
+// of the 18 the roadmap node host-seams-realized-or-refused-at-emission owns -- that PR must say why here as
+// well as there, because a family member without a bridge is a defect in this family's standing.
+fn host_text_family_declaration(declaration: DeclarationRef) -> Bool {
+  declaration.module_path == "std.host_text" || declaration.module_path == "std.bytes"
+}
+
+fn family_realized_count(declarations: List<DeclarationRef>) -> Int {
+  fold(declarations, init: 0, f: fn(n, d) {
+    match rust_host_seam_bridge_by_declaration(declaration: d) {
+      Present { value: bridge } => if bridge.bridge_name == "" { n } else { n + 1 }
+      Absent => n
+    }
+  })
+}
+
+test fn every_host_text_family_seam_realizes_its_bridge_by_identity() -> Bool {
+  let family = primitive_projection_roster()
+    |> filter(row => host_text_family_declaration(declaration: row.declaration))
+    |> map(row => row.declaration)
+  let seams = fold(family, init: [], f: fn(acc, d) {
+    if host_seam_declaration_is_host_realized(declaration: d) { concat(acc, [d]) } else { acc }
+  })
+  let total = fold(seams, init: 0, f: fn(n, d) { n + 1 })
+  total > 0 && family_realized_count(declarations: seams) == total
+}

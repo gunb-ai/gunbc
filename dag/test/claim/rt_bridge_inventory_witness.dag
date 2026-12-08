@@ -1,0 +1,60 @@
+module test.claim.rt_bridge_inventory_witness
+
+import extdeps.languages.rust.emit { rust_host_bridge_shapes, rust_host_bridge_by_runtime_name }
+import std.primitive_projection { primitive_identity_runtime_name }
+import std.host_seam_realization { host_seam_primitive_eq }
+
+// This witness lives in its own module rather than beside the other inventory checks in
+// test.claim.v1_source_audit_witness because that module declares ReadsLiveTree, and the required
+// floor DECLINES the whole live-tree arm: measured on run 32778297671, every one of its identities
+// is declined_live_tree -- discovered, counted, folded never. This fold reads no live tree at all
+// (rust_host_bridge_shapes is an in-corpus declaration), so declining it would have enrolled
+// evidence that cannot execute, which is worse than no evidence because it is cited as coverage.
+//
+// WHAT IT HOLDS SINCE gunbc.plans.host_seams_realize_by_identity: the inventory's key is DERIVED
+// from each row's `PrimitiveIdentity` (`primitive_identity_runtime_name` is the slug's exact
+// inverse), so every row's identity must round-trip through that derived key back to a row carrying
+// the same identity and the same bridge -- and exactly one row may carry an identity, because the
+// lookup takes the first match. A row whose bridge was renamed without its identity, an identity
+// duplicated across rows, or a hand-written key that drifted from the slug goes red here instead of
+// emitting a call to a `v1_rt` symbol that does not exist. It holds no count and no tree-copied
+// literal: the join is over the row population, by identity.
+test fn bridge_name_agrees_with_registry_on_every_row() -> Bool {
+  rust_host_bridge_shapes |> all(entry =>
+    match rust_host_bridge_by_runtime_name(runtime_name: primitive_identity_runtime_name(identity: entry.primitive)) {
+      Present { value: found } =>
+        host_seam_primitive_eq(left: found.primitive, right: entry.primitive)
+          && found.bridge_name == entry.bridge_name
+      Absent => false
+    })
+}
+
+// THE KEY IS THE IDENTITY, SO AN IDENTITY MAY OWN ONLY ONE ROW. The lookup stops at the first
+// match; a second row under the same identity would be silently unreachable, which is how the
+// predecessor's spelling-keyed list accumulated a row nothing consulted.
+test fn bridge_identity_is_unique_per_row() -> Bool {
+  rust_host_bridge_shapes |> all(entry =>
+    count(rust_host_bridge_shapes |> filter(other =>
+      host_seam_primitive_eq(left: other.primitive, right: entry.primitive))) == 1)
+}
+
+// Review 80809: a leftover { name: "never", bridge_name: "never" } sat in the displaced
+// the hand-authored registry after never() was deleted, while pure_dag_seam_unreachable (which v1_rt still
+// defines) was dropped. bridge_name_agrees_with_registry_on_every_row cannot see that: it only
+// checks each row against its own derived key. gunbc.primitive_runtime_body
+// primitive_runtime_body_check_in IS the subset check (every inventory bridge_name must be a
+// v1.runtime_rust body) and test.claim.primitive_runtime_body_witness
+// registered_bridge_without_body_refuses proves the checker would have refused. It did not catch
+// this on the required path because v2-bootstrap does not run the primitive-runtime-body phase
+// (gunbc.rung_drop v1_required_lanes_withdrawn). These two rows are the floor-visible control,
+// restated over the inventory.
+test fn never_is_absent_from_rust_host_bridge_shapes() -> Bool {
+  !(rust_host_bridge_shapes |> any(entry =>
+    primitive_identity_runtime_name(identity: entry.primitive) == "never" || entry.bridge_name == "never"))
+}
+
+test fn pure_dag_seam_unreachable_is_in_rust_host_bridge_shapes() -> Bool {
+  rust_host_bridge_shapes |> any(entry =>
+    primitive_identity_runtime_name(identity: entry.primitive) == "pure_dag_seam_unreachable"
+      && entry.bridge_name == "pure_dag_seam_unreachable")
+}

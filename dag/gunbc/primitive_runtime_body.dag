@@ -17,7 +17,8 @@ import std.decl_ref { decl_ref }
 import gunbc.primitive_runtime_body_gate { runtime_body_required_check_census_in }
 import gunbc.rust_item_scan { scan_rust_source, RustFileScanned, RustFileScanRefused }
 import gunbc.rust_item_identity { RustFunction, RustItemIdentity }
-import extdeps.languages.rust.emit { RuntimeFunction }
+import extdeps.languages.rust.emit { RustHostBridgeShape }
+import std.primitive_projection { primitive_identity_runtime_name }
 
 fn primitive_runtime_item_has_body(item: RustItemIdentity, lines: List<String>) -> Bool {
   match lines |> skip(item.start_line + item.loc - 2) |> first {
@@ -27,11 +28,13 @@ fn primitive_runtime_item_has_body(item: RustItemIdentity, lines: List<String>) 
 }
 
 fn primitive_runtime_body_rows_for_symbol(
-  registry: List<RuntimeFunction>, symbol: String,
+  registry: List<RustHostBridgeShape>, symbol: String,
 ) -> List<PrimitiveSurfaceRow> {
   let bridges = registry |> filter(entry => entry.bridge_name == symbol)
   let identities = if count(bridges) == 0 { [none] } else {
-    bridges |> map(entry => primitive_identity_for_symbol(authority: EmitHandler, authored_symbol: entry.name))
+    bridges |> map(entry => primitive_identity_for_symbol(
+      authority: EmitHandler,
+      authored_symbol: primitive_identity_runtime_name(identity: entry.primitive)))
   }
   identities |> map(identity => surface_row(
     authority: RuntimeBody,
@@ -43,7 +46,7 @@ fn primitive_runtime_body_rows_for_symbol(
 }
 
 fn primitive_runtime_body_census_in(
-  registry: List<RuntimeFunction>,
+  registry: List<RustHostBridgeShape>,
   source: String,
 ) -> PrimitiveRuntimeBodyCensus {
   let lines = split(s: source, delimiter: "\n")
@@ -62,7 +65,7 @@ fn primitive_runtime_body_census_in(
   }
 }
 
-fn runtime_body_required_check_in(registry: List<RuntimeFunction>, source: String) -> ProcessExit {
+fn runtime_body_required_check_in(registry: List<RustHostBridgeShape>, source: String) -> ProcessExit {
   let census = primitive_runtime_body_census_in(registry: registry, source: source)
   runtime_body_required_check_census_in(registry: registry, census: census)
 }
