@@ -50,6 +50,7 @@ type TypeSummary {
   variant_name_set: Map<String, Bool>
   generic_param_names: List<String>
   has_fn_fields: Bool
+  reaches_equality_route: Bool
 }
 
 // THE TYPE SUMMARIES, KEYED BY DECLARATION. A summary is stored under its declaration's identity
@@ -1076,7 +1077,8 @@ fn build_type_summary(item: Node, source_indices: Map<String, NewlineIndex>) -> 
       field_import_surface_names: field_types.import_surface_names,
       variant_name_set: empty_map(),
       generic_param_names: gpn,
-      has_fn_fields: has_fn
+      has_fn_fields: has_fn,
+      reaches_equality_route: false
     } }
   } else {
     let unit_only = item.children |> all(child => child.children |> count == 0)
@@ -1089,7 +1091,8 @@ fn build_type_summary(item: Node, source_indices: Map<String, NewlineIndex>) -> 
       field_import_surface_names: enum_variant_payload_surface_names(variants: item.children, source_indices: source_indices),
       variant_name_set: fold(item.children, init: empty_map(), f: (acc, child) => map_insert(acc, authored_name_at(source_indices: source_indices, node: child), true)),
       generic_param_names: gpn,
-      has_fn_fields: has_fn || enum_variant_payload_has_fn(variants: item.children)
+      has_fn_fields: has_fn || enum_variant_payload_has_fn(variants: item.children),
+      reaches_equality_route: false
     } }
   }
 }
@@ -1253,7 +1256,81 @@ fn close_fn_fields(summaries: TypeSummaryIndex, structural_alias_fn_surface_name
               field_import_surface_names: s.field_import_surface_names,
               variant_name_set: s.variant_name_set,
               generic_param_names: s.generic_param_names,
-              has_fn_fields: true
+              has_fn_fields: true,
+              reaches_equality_route: s.reaches_equality_route
+            })
+          } else { acc }
+        Absent => acc
+      }
+    ),
+    keys_by_leaf: summaries.keys_by_leaf
+  }
+}
+
+// THE EQUALITY-ROUTE DERIVE-ELIGIBILITY FIXPOINT.
+//
+// A type reaches a routed equality declaration when it transitively has a field whose type IS one of the
+// routed declarations (Edge, Node, NodeOccurrence, Locus) or reaches one that does. Modelled on
+// close_fn_fields: same walk (field_type_map + field_import_surface_names through realized containers),
+// same fixpoint shape, but the seed set is the routed declarations rather than types with fn fields.
+//
+// The roots are passed in rather than imported from v1.compiler.infer (which imports THIS module), so the
+// one roster remains v1.compiler.infer::equality_route_declarations.
+fn equality_reach_targets(name: String, summaries: TypeSummaryIndex, structural_alias_fn_surface_names: Map<String, List<String>>) -> List<String> {
+  let spelled = match map_get(summaries.by_key, name) {
+    Present { value: s } => concat(map_values(s.field_type_map), s.field_import_surface_names)
+    Absent =>
+      match map_get(structural_alias_fn_surface_names, name) {
+        Present { value: targets } => targets
+        Absent => []
+      }
+  }
+  spelled |> filter(t => !field_type_is_realized_container(name: t))
+    |> fold(init: [], f: (acc, t) => concat(acc, fn_reach_target_keys(index: summaries, target: t)))
+}
+
+fn equality_reaching_names_fixpoint(candidates: List<String>, summaries: TypeSummaryIndex, structural_alias_fn_surface_names: Map<String, List<String>>, routed_names: Set<String>, reached: Set<String>) -> Set<String> {
+  let round = fold(candidates, init: FnReachRound { reached: reached, grew: false }, f: (acc, name) =>
+    if set_contains(acc.reached, name) { acc }
+    else if set_contains(routed_names, name)
+      || (equality_reach_targets(name: name, summaries: summaries, structural_alias_fn_surface_names: structural_alias_fn_surface_names)
+        |> any(target => set_contains(acc.reached, target))) {
+      FnReachRound { reached: set_insert(acc.reached, name), grew: true }
+    } else { acc }
+  )
+  if round.grew {
+    equality_reaching_names_fixpoint(candidates: candidates, summaries: summaries, structural_alias_fn_surface_names: structural_alias_fn_surface_names, routed_names: routed_names, reached: round.reached)
+  } else { round.reached }
+}
+
+fn equality_reaching_names(summaries: TypeSummaryIndex, structural_alias_fn_surface_names: Map<String, List<String>>, routed_declaration_names: List<String>) -> Set<String> {
+  equality_reaching_names_fixpoint(
+    candidates: concat(map_keys(summaries.by_key), map_keys(structural_alias_fn_surface_names)),
+    summaries: summaries,
+    structural_alias_fn_surface_names: structural_alias_fn_surface_names,
+    routed_names: routed_declaration_names |> fold(init: empty_set(), f: (acc, n) => set_insert(acc, n)),
+    reached: empty_set()
+  )
+}
+
+fn close_equality_route(summaries: TypeSummaryIndex, structural_alias_fn_surface_names: Map<String, List<String>>, routed_declaration_names: List<String>) -> TypeSummaryIndex {
+  let reaching = equality_reaching_names(summaries: summaries, structural_alias_fn_surface_names: structural_alias_fn_surface_names, routed_declaration_names: routed_declaration_names)
+  TypeSummaryIndex {
+    by_key: fold(map_keys(summaries.by_key), init: summaries.by_key, f: (acc, key) =>
+      match map_get(summaries.by_key, key) {
+        Present { value: s } =>
+          if !s.reaches_equality_route && set_contains(reaching, key) {
+            map_insert(acc, key, TypeSummary {
+              name: s.name,
+              key: s.key,
+              repr: s.repr,
+              field_summaries: s.field_summaries,
+              field_type_map: s.field_type_map,
+              field_import_surface_names: s.field_import_surface_names,
+              variant_name_set: s.variant_name_set,
+              generic_param_names: s.generic_param_names,
+              has_fn_fields: s.has_fn_fields,
+              reaches_equality_route: true
             })
           } else { acc }
         Absent => acc
@@ -1334,7 +1411,8 @@ fn add_emit_item_summary(state: EmitInfoBuildState, module_name: String, item: N
                 field_import_surface_names: variant_field_types.import_surface_names,
                 variant_name_set: empty_map(),
                 generic_param_names: [],
-                has_fn_fields: v_has_fn
+                has_fn_fields: v_has_fn,
+                reaches_equality_route: false
               })
             } else { acc }
           )
@@ -1363,7 +1441,8 @@ fn type_summary_with_key(summary: TypeSummary, key: String) -> TypeSummary {
     field_import_surface_names: summary.field_import_surface_names,
     variant_name_set: summary.variant_name_set,
     generic_param_names: summary.generic_param_names,
-    has_fn_fields: summary.has_fn_fields
+    has_fn_fields: summary.has_fn_fields,
+    reaches_equality_route: summary.reaches_equality_route
   }
 }
 
