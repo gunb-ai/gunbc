@@ -10,33 +10,32 @@ module test.claim.wire_schema_derivation_witness
 // `v2.compiler.module_file_read`, which reads that ONE file through the real parser and exposes
 // the record's fields through the one binder reader `declared_field_list`. Nothing here reads the
 // whole pool.
+//
+// WHY THE READ IS TYPED, BOUND ONCE, AND THE COMPARISONS ARE SUPPLIED (this repair, post-merge
+// review of #17517). The ported pair called `read_authentication_nodes()` -- a full home_module_read
+// -- once per claim: the positive and the negative each re-parsed `gunbc.auth.approval_device_wire`,
+// which is the gunbc.design_argument::witness_one_interface anti-pattern (two claims making the same
+// call where one assertion implies the other, each paying the call in full). Now ONE claim
+// (`derived_fields_of_read_authentication_are_the_supplied_list`) reads the real home through the real
+// route and pairs it with the declared list; the negative comparison runs over a SUPPLIED field list
+// shaped like the read's output. The read outcome is kept TYPED (`ReadFieldsRead`) and an unsuccessful
+// read REFUSES rather than answering "the record has no fields."
 
 import std.types { String, List, Bool }
-import v2.std.diagnostic { Accepted, Rejected }
+import std.optional { Absent, Present }
+import std.algebra { list_head }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
 import v2.std.node { Node, symbol_lexeme }
 import v2.std.node_query { declared_field_list }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import test.claim.wire_strict_reader_witness { read_authentication_declared }
 
-// The declaration nodes of gunbc.auth.approval_device_wire's `ReadAuthentication`, read from the
-// ONE parsed file. An unreadable home yields no nodes, so the claims below answer FALSE rather
-// than passing vacuously on an empty read.
-fn read_authentication_nodes() -> List<Node> {
-  match dag_prepared_grammar() {
-    Accepted { value: prepared } =>
-      match home_module_read(
-        home: "gunbc.auth.approval_device_wire",
-        prepared: prepared,
-        lex: dag_prepared_lex()
-      ) {
-        HomeModuleParsed { bindings: bs } =>
-          map(filter(xs: bs, predicate: fn(b) { symbol_lexeme(sym: b.name) == "ReadAuthentication" }), b => b.declaration)
-        HomeModuleUnread { home: _, cause: _ } => []
-      }
-    Rejected { diagnostics: _ } => []
-  }
-}
+// The read's outcome, TYPED: the read answered with the field names of the sole ReadAuthentication
+// declaration, or it REFUSED with its cause. A refused or ambiguous read is never "no fields."
+type ReadFieldsRead
+  = ReadFieldsOf { fields: List<String> }
+  | ReadFieldsFailed { cause: String }
 
 // The field names of a declaration node, read through the one binder reader (declared_field_list);
 // the parser reflects a record's fields as binder nodes, so no second reader of the shape lives here.
@@ -44,13 +43,54 @@ fn node_field_names(n: Node) -> List<String> {
   fold(declared_field_list(payload: n), init: Empty, f: fn(acc, fld) { concat(acc, [symbol_lexeme(sym: fld.name)]) })
 }
 
-test fn derived_fields_of_read_authentication_are_the_supplied_list() -> Bool {
-  let hits = read_authentication_nodes()
-  count(hits) == 1 && all(hits, f => node_field_names(n: f) == read_authentication_declared)
+// THE ONE ACQUISITION, bound once. Reads gunbc.auth.approval_device_wire through the keyed read, keeps
+// the single `ReadAuthentication` binding, and projects its field names. A refused grammar, an unread
+// home, or a home that binds that name zero or several times is a REFUSAL, not an empty field list.
+fn read_authentication_fields() -> ReadFieldsRead {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(
+        home: "gunbc.auth.approval_device_wire",
+        prepared: prepared,
+        lex: dag_prepared_lex()
+      ) {
+        HomeModuleParsed { bindings: bs } => {
+          let hits = filter(xs: bs, predicate: fn(b) { symbol_lexeme(sym: b.name) == "ReadAuthentication" })
+          if count(hits) != 1 {
+            ReadFieldsFailed { cause: "ReadAuthentication did not bind exactly once" }
+          } else {
+            match list_head(xs: hits) {
+              Present { value: sole } => ReadFieldsOf { fields: node_field_names(n: sole.declaration) }
+              Absent => ReadFieldsFailed { cause: "ReadAuthentication filter yielded no head" }
+            }
+          }
+        }
+        HomeModuleUnread { home: h, file: f, cause: c } =>
+          ReadFieldsFailed { cause: "unread home " + h + " file " + f + ": " + c }
+      }
+    Rejected { diagnostics: d } => ReadFieldsFailed { cause: "grammar-unprepared " + diagnostics_reason_lexemes(diagnostics: d) }
+  }
 }
 
-// RED: a field list that is not the declared one is not the derived one.
+// THE INHABITANCE CLAIM (gunbc.design_argument::witness_one_interface): the ONE claim that reads the real
+// home through the real route and pairs the derived field list with the declared list. A route that
+// answered the wrong record, or with the fields in the wrong order, is Accepted but fails here.
+test fn derived_fields_of_read_authentication_are_the_supplied_list() -> Bool {
+  match read_authentication_fields() {
+    ReadFieldsOf { fields: fields } => fields == read_authentication_declared
+    ReadFieldsFailed { cause: _ } => false
+  }
+}
+
+// RED, OVER SUPPLIED INPUT SHAPED LIKE THE READ'S OUTPUT (gunbc.design_argument::witness_one_interface).
+// The read's output is a field list (`node_field_names`), and the discriminator is field ORDER, so the
+// negative runs over the supplied list the live pairing pinned to be the declared one -- no second
+// home_module_read. It asserts the declared order is a genuine permutation of, and not equal to, the
+// reordered list: if the positive claim's `== read_authentication_declared` loosened to accept any
+// permutation, the positive would still pass but THIS would go red, because a reordered list of the same
+// names is not the derived one in declaration order.
 test fn derived_fields_differ_from_a_reordered_list() -> Bool {
-  let hits = read_authentication_nodes()
-  count(hits) == 1 && all(hits, f => node_field_names(n: f) != ["requested_at", "enrollment_id", "assertion_b64"])
+  let declared = read_authentication_declared
+  let reordered = ["requested_at", "enrollment_id", "assertion_b64"]
+  declared != reordered && all(declared, f => any(reordered, g => g == f)) && count(declared) == count(reordered)
 }

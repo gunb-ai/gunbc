@@ -8,11 +8,12 @@ import v2.compiler.lexical_scope { ModuleRootBinding, module_root_bindings }
 import v2.compiler.normalize { normalize_with, NormalizeWithIsolatedAllocator }
 import v2.compiler.parse { parse_artifact_span_index, PreparedGrammar, parse_module_prepared }
 import v2.compiler.tokenize { PreparedLexRules, tokenize_prepared }
-import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
 import v2.std.namespace_alias { AliasBindingRow }
 import v2.std.node { Node, symbol_intern_lexeme, symbol_lexeme }
 import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
 import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, module_file }
+import v2.compiler.module_header { HeaderAdmitsCitedModule, HeaderDisagreesWithCitedModule, HeaderLineAbsent, HeaderLineMalformed, module_header_admits_cited, module_header_of_parsed_root }
 
 // ONE MODULE'S ROOT DECLARATIONS, READ FROM THE ONE FILE ITS NAME DERIVES. The file is the one
 // v2.compiler.source_authority module_file assigns the module name over v2.cli.repository_layout
@@ -23,34 +24,51 @@ import v2.compiler.source_authority { ModuleFileDerived, ModuleNameUnderivable, 
 
 // A HOME MODULE'S ROOT DECLARATIONS, read from its own file through the compiler's front end: Filesystem.Read, then
 // tokenize, parse and normalize exactly as the compiler does, then the module root's bindings. A home that derives no
-// file, or whose file does not read, tokenize, parse or normalize, is carried as unread WITH ITS CAUSE and classifies
+// file, whose file does not read, tokenize, parse or normalize, or whose file's own header names a DIFFERENT module
+// than the one asked for, is carried as unread WITH ITS CAUSE, its cited home and the file it refused, and classifies
 // nothing -- never an empty module that would answer "declares no such name". v2.workflow.roster_rehome reads its
-// pair's two homes through this same read.
+// pair's two homes through this same read. `HomeModuleUnread` carries `home` (the cited module), `file` (the derived
+// path it refused, or the module name itself when no file derives) and `cause` (the underlying refusal: the
+// filesystem error, or the tokenize/parse/normalize reason, or the module the file headed itself as), so a consumer
+// can report WHY it refused and WHERE, not only THAT it did (v2.std.node_reflection resolve_type_node_in).
 type HomeModuleRead
   = HomeModuleParsed { home: String, file: String, root: Node, imported: List<AliasBindingRow>, bindings: List<ModuleRootBinding> }
-  | HomeModuleUnread { home: String, cause: String }
+  | HomeModuleUnread { home: String, file: String, cause: String }
 
 fn home_module_read(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleRead {
   match roster_home_file(home: home) {
-    Absent => HomeModuleUnread { home: home, cause: "no-home-file " + home }
+    Absent => HomeModuleUnread { home: home, file: home, cause: "no-home-file " + home }
     Present { value: file } => {
       let read = Filesystem.Read(path: file)
-      if !read.success { HomeModuleUnread { home: home, cause: "unreadable " + file } } else { home_module_text_read(home: home, file: file, text: read.content, prepared: prepared, lex: lex) }
+      if !read.success { HomeModuleUnread { home: home, file: file, cause: "unreadable " + file + ": " + read.error } } else { home_module_text_read(home: home, file: file, text: read.content, prepared: prepared, lex: lex) }
     }
   }
 }
 
+// THE ADMITTED READ OF ONE HOME'S OWN TEXT. The file is admitted only by its own module header naming the
+// requested home, checked by v2.compiler.module_header module_header_admits_cited -- the SAME admission
+// v2.compiler.source_authority reference_present applies to a reference lookup -- over the declaration read off
+// THIS parse (module_header_of_parsed_root), not a second header reader and not a text scan. A header naming
+// another module refuses rather than answering for the home it was asked for; a refused or empty parse carries its
+// own reason in `cause` rather than a stage name alone.
 fn home_module_text_read(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleRead {
   match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: file), prepared: lex) {
-    Rejected { diagnostics: _ } => HomeModuleUnread { home: home, cause: "tokenize " + file }
+    Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: "tokenize " + file + ": " + diagnostics_reason_lexemes(diagnostics: d) }
     Accepted { value: stream, diagnostics: _ } =>
       match parse_module_prepared(tokens: stream, prepared: prepared) {
-        Rejected { diagnostics: _ } => HomeModuleUnread { home: home, cause: "parse " + file }
+        Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: "parse " + file + ": " + diagnostics_reason_lexemes(diagnostics: d) }
         Accepted { value: artifact, diagnostics: _ } =>
-          match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
-            Rejected { diagnostics: _ } => HomeModuleUnread { home: home, cause: "normalize " + file }
-            Accepted { value: scoped, diagnostics: _ } =>
-              HomeModuleParsed { home: home, file: file, root: scoped.tree.root, imported: scoped.tree.import_bindings, bindings: module_root_bindings(root: scoped.tree.root) }
+          match module_header_admits_cited(read: module_header_of_parsed_root(root: artifact.tree), cited: home) {
+            HeaderDisagreesWithCitedModule { cited: cited, declared: declared } =>
+              HomeModuleUnread { home: home, file: file, cause: "declared-module " + file + ": names " + declared + ", not " + cited }
+            HeaderLineAbsent => HomeModuleUnread { home: home, file: file, cause: "no-module-header " + file }
+            HeaderLineMalformed { cause: cause } => HomeModuleUnread { home: home, file: file, cause: "malformed-module-header " + file + ": " + cause }
+            HeaderAdmitsCitedModule { declared: _ } =>
+              match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
+                Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: "normalize " + file + ": " + diagnostics_reason_lexemes(diagnostics: d) }
+                Accepted { value: scoped, diagnostics: _ } =>
+                  HomeModuleParsed { home: home, file: file, root: scoped.tree.root, imported: scoped.tree.import_bindings, bindings: module_root_bindings(root: scoped.tree.root) }
+              }
           }
       }
   }
@@ -59,7 +77,7 @@ fn home_module_text_read(home: String, file: String, text: String, prepared: Pre
 // The root bindings of a read home spelled `name`, in the order the module binds them.
 fn home_module_bindings_named(read: HomeModuleRead, name: String) -> List<ModuleRootBinding> {
   match read {
-    HomeModuleUnread { home: _, cause: _ } => []
+    HomeModuleUnread { home: _, file: _, cause: _ } => []
     HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: bs } =>
       fold_list(xs: bs, empty: [], cons: fn(acc, b) { if symbol_lexeme(sym: b.name) == name { list_snoc_item(xs: acc, item: b) } else { acc } })
   }
