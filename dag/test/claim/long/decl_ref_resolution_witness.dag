@@ -3,7 +3,7 @@ module test.claim.long.decl_ref_resolution_witness
 import gunbc.ci.ci_layer_roots { witness_layer_roots }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import v2.lens.enforcement.receipts { enforcement_red_probe_body_leaf }
-import v2.lens.module_graph { ModuleDeclarationFact, module_declaration_facts_for }
+import v2.lens.module_graph { ModuleDeclarationFact, ModuleDeclarationRead, module_declaration_reading }
 import v2.std.decl_index { DeclFact, FnItem }
 import v2.std.decl_ref_resolution_host {
   resolve_declaration_ref,
@@ -66,7 +66,17 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // returns no fact, the resolver answers ModuleAbsent, and this claim goes RED. An unreadable file never
 // answers the way a retired declaration does.
 
-test fn decl_ref_refuses_ambiguous_binding() -> Bool {
+test // The keyed door, one file (see the matching note in
+// dag/test/claim/long/dp_m3_subject_ref_resolution_witness.dag): the cited module's own row, read
+// by name; a read failure empties the feed and refuses the claim.
+fn node_subject_rows() -> List<ModuleDeclarationFact> {
+  match module_declaration_reading(module_name: "v2.std.node") {
+    ModuleDeclarationRead { fact: f } => [f]
+    _ => []
+  }
+}
+
+fn decl_ref_refuses_ambiguous_binding() -> Bool {
   let facts = [
     DeclFact {
       qualified_name: "v2.std.node.g1_ambiguous",
@@ -90,7 +100,7 @@ test fn decl_ref_refuses_ambiguous_binding() -> Bool {
       field: WholeDeclaration,
     },
     facts: facts,
-    modules: module_declaration_facts_for(module_names: ["v2.std.node"])
+    modules: node_subject_rows()
   ) {
     DeclarationRefAmbiguous { reference: _, candidates: c } => length(xs: c) == 2
     DeclarationRefResolved { declaration_identity: _ } => false

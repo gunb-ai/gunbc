@@ -40,7 +40,7 @@ import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import extdeps.uri { Https, Uri }
 import v2.lens.enforcement.receipts { enforcement_red_probe_body_leaf }
-import v2.lens.module_graph { ModuleDeclarationFact, module_declaration_facts_for }
+import v2.lens.module_graph { ModuleDeclarationFact, ModuleDeclarationRead, module_declaration_reading }
 import v2.std.decl_index {
   DeclFact,
   FnItem,
@@ -69,12 +69,22 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // RED 4 -- a name declared twice in the target module: Ambiguous. No natural duplicate exists in the pool,
 // so the arm is authored through the same resolver fold the live census drives, over a synthetic fact
 // list -- the established route for this arm (dag/test/claim/long/decl_ref_resolution_witness.dag).
+// The keyed door, one file: the cited module's own row, read by name through the compiler's front
+// end (v2.lens.module_graph module_declaration_reading). A read failure answers as an EMPTY feed,
+// the resolver refuses ModuleAbsent and this claim goes RED -- unreadable never answers as retired.
+fn cron_subject_rows() -> List<ModuleDeclarationFact> {
+  match module_declaration_reading(module_name: "extdeps.cron") {
+    ModuleDeclarationRead { fact: f } => [f]
+    _ => []
+  }
+}
+
 test fn duplicate_subject_name_refuses_ambiguous() -> Bool {
   let facts = [
     DeclFact { qualified_name: "extdeps.cron.dp_m3b_duplicate_subject", name: "dp_m3b_duplicate_subject", kind: FnItem, node: enforcement_red_probe_body_leaf, rel_path: "synthetic/a.dag" },
     DeclFact { qualified_name: "extdeps.cron.dp_m3b_duplicate_subject", name: "dp_m3b_duplicate_subject", kind: FnItem, node: enforcement_red_probe_body_leaf, rel_path: "synthetic/b.dag" },
   ]
-  match resolve_declaration_ref(ref: decl_ref(module_path: "extdeps.cron", decl_name: "dp_m3b_duplicate_subject"), facts: facts, modules: module_declaration_facts_for(module_names: ["extdeps.cron"])) {
+  match resolve_declaration_ref(ref: decl_ref(module_path: "extdeps.cron", decl_name: "dp_m3b_duplicate_subject"), facts: facts, modules: cron_subject_rows()) {
     DeclarationRefAmbiguous { reference: _, candidates: c } => length(xs: c) == 2
     _ => false
   }

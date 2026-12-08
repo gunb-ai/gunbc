@@ -7,7 +7,7 @@ import std.dissolution { DissolutionCondition, unbound_dissolution }
 import v2.lens.common.construction_justification { ConstructionJustification, WallAfterGrounding }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.disposition { Disposition, Scaffold, SingleAuthority }
-import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, contains, fold_list, is_empty, list_map, list_reverse, empty_map, map_insert }
+import std.algebra { Cons, Empty, FreeMonoid, list_append, list_snoc_item, contains, fold_list, is_empty, list_map, list_reverse, empty_map, map_insert, string_contains }
 import v2.std.witness { map_get_checked }
 import std.optional {
   Absent,
@@ -59,10 +59,13 @@ import v2.compiler.resolution_provenance {
   ReferenceSite
 }
 import v2.compiler.source_authority {
+  ModuleNameDerived,
+  ModuleFileNotNamed,
   SourceRef,
-  SourceRootIngest
+  SourceRootIngest,
+  module_name_for_file
 }
-import v2.cli.repository_layout { repository_tree_of_root_argument }
+import v2.cli.repository_layout { repository_tree_of_root_argument, repository_module_file_of_path, repository_storage_layout }
 import v2.compiler.source_authority_read { source_root_ingest_from_source_refs }
 import v2.compiler.symbol_index_fill { symbol_index_fill_module_root }
 import v2.extdeps.languages.dag {
@@ -182,19 +185,6 @@ fn module_declaration_reading(module_name: String) -> ModuleDeclarationReading {
 
 // The facts a caller wants when its question is "which of THESE modules are declared". A caller whose
 // question is "is this one retired?" takes `module_declaration_readings` and discharges `unread`.
-fn module_declaration_facts_for(module_names: List<String>) -> List<ModuleDeclarationFact> {
-  fold_list(
-    xs: module_declaration_readings(module_names: module_names),
-    empty: [],
-    cons: fn(acc, reading) {
-      match reading {
-        ModuleDeclarationRead { fact: f } => list_snoc_item(xs: acc, item: f)
-        ModuleDeclarationNotThere { module_name: _, cause: _ } => acc
-        ModuleDeclarationUnreadable { module_name: _, cause: _ } => acc
-      }
-    },
-  )
-}
 
 fn module_declaration_unread(readings: List<ModuleDeclarationReading>) -> List<ModuleDeclarationReading> {
   fold_list(
@@ -302,7 +292,7 @@ type ModuleDependencyEdge {
   target_declared: Bool
 }
 
-data dependency_edge_source_migration_note: String = "EDGE SOURCE, isolated as the single swappable fact producer (operator constraint, 2026-07-10, on the entry_file_touched reground): today dependency_resolution_facts_live unions import_resolution_facts_live with strict-tier reference_derived_import_resolution_facts_live (host twin selection_adjacency in cli_run.rs). The namespace-only resolution thread (operator-signed 2026-07-06) deletes the import grammar at its terminal step and derives dependencies from container.member references instead — when that lands, dependency_resolution_facts_live swaps to reference_derived_resolution_facts and nothing above it changes: dependency_closure, import_closure, and every consumer of the closure query are edge-source-agnostic by construction (they read ModuleDependencyEdge rows as data, never import syntax). Do not add a second edge producer beside dependency_resolution_facts_live; the swap replaces its body."
+data dependency_edge_source_migration_note: String = "EDGE SOURCE, isolated as the single swappable fact producer (operator constraint, 2026-07-10, on the entry_file_touched reground): today dependency_resolution_facts_live unions import_resolution_facts_live with strict-tier reference_derived_import_resolution_facts_live (host twin selection_adjacency in cli_run.rs). The namespace-only resolution thread (operator-signed 2026-07-06) deletes the import grammar at its terminal step and derives dependencies from container.member references instead — when that lands, dependency_resolution_facts_live swaps to reference_derived_resolution_facts and nothing above it changes: dependency_closure, import_closure, and every consumer of the closure query are edge-source-agnostic by construction (they read ModuleDependencyEdge rows as data, never import syntax). Do not add a second edge producer beside the surviving edge reads; the swap replaces the body of the one that answers the question. (Record updated by gunbc.plans.interpreter_back_doors layer 1: dependency_resolution_facts_live is deleted with the four census builtins; the surviving edge producers are the keyed reads dependency_resolution_facts_at_live and module_source_read, and the reference-derived twin.)"
 
 // Namespace-lane handoff specimens from gunbc#7908 (operator ruling 2026-08-06, msg_8e1c9e9d):
 // three closure-binding failures from #6848 import stripping that whole-tree compile-clean repaired
@@ -329,29 +319,7 @@ data reference_derived_edge_source_disposition: Disposition = Scaffold {
 
 data reference_derived_edge_source_dissolution_note: String = "XL-4 swap body: collect_module_reference_sites.sites plus module_dependencies_from_sites. Unreadable roots travel on ReferenceDerivedEdgeFold; production Outcome refuses on the first unreadable root (outcome_from_reference_derived_edge_fold). Import-syntax mentions dropped in the EDGE fold. File ingest is located_roots_from_source_root_ingest. Collector-only: do not feed v2.lens.reference_deps parse-QN sites. Frontiers: the DissolutionCondition rows beside this carrier."
 
-fn import_resolution_facts_live(
-  pool_roots: List<String>,
-  importer_roots: List<String>,
-  exclude_substrings: List<String>
-) -> List<ImportResolutionFact> {
-  import_resolution_facts(
-    pool_roots: pool_roots,
-    importer_roots: importer_roots,
-    exclude_substrings: exclude_substrings
-  )
-}
 
-fn reference_derived_import_resolution_facts_live(
-  pool_roots: List<String>,
-  importer_roots: List<String>,
-  exclude_substrings: List<String>
-) -> List<ImportResolutionFact> {
-  reference_resolution_facts(
-    pool_roots: pool_roots,
-    importer_roots: importer_roots,
-    exclude_substrings: exclude_substrings
-  )
-}
 
 // THE UNION IS NATIVE NOW; the name is retained because gunbc.stage0_partition_closure and
 // gunbc.repo.repo_atlas_projection cite this row by symbol. HISTORY, all measured: #8044 fixed two
@@ -379,13 +347,14 @@ fn reference_derived_import_resolution_facts_live(
 // the namespace terminal step retires the import producer; then this row's subject is the
 // reference-only producer and the union disappears with it.
 
-fn module_declaration_facts_live(pool_roots: List<String>) -> List<ModuleDeclarationFact> {
-  module_declaration_facts(pool_roots: pool_roots)
-}
 
 // The keyed read beside the population one: the row for one module, or none. Same shape as
 // `module_declaration_facts_live` narrows to, so a consumer that asked "is this module declared,
 // and where" stops paying for every other module's row to find out.
+
+// The keyed declaration read (a keyed FORM of the census, retained per the roadmap boundary: the
+// four builtins deleted are the POPULATION forms and their keyed import/reference/dependency
+// twins; the one-row declaration read stays, its seed-growth row is current).
 fn module_declaration_facts_at_live(
   pool_roots: List<String>,
   module_path: String
@@ -431,17 +400,6 @@ fn dependency_edges_from_import_facts(edges: List<ImportResolutionFact>) -> List
 // same two leaves through the same reference-first exact dedup on
 // \{path, import_module, target_declared\}, keeping first-occurrence order and every
 // target_declared: false row, because the partition-closure census judges unresolved targets.
-fn dependency_resolution_facts_live(
-  pool_roots: List<String>,
-  importer_roots: List<String>,
-  exclude_substrings: List<String>
-) -> List<ModuleDependencyEdge> {
-  dependency_resolution_facts(
-    pool_roots: pool_roots,
-    importer_roots: importer_roots,
-    exclude_substrings: exclude_substrings
-  )
-}
 
 data no_located_roots: List<LocatedModuleRoot> = []
 
@@ -1530,18 +1488,24 @@ fn declared_facts_closing_import_modules(
 
 fn reference_derived_resolution_facts(
   pool_roots: List<String>,
-  importer_roots: List<String>,
+  importers: List<ModuleDeclarationFact>,
   exclude_substrings: List<String>
 ) -> Outcome<List<ModuleDependencyEdge>> {
-  // THE CENSUS IS CUT HERE (ruling stern-ant-257 msg_98c21e0e, gunbc.design_argument::replacement_migration).
+  // THE CENSUS IS CUT HERE AND THE LAST CALL TO A DELETED BUILTIN GOES WITH IT
+  // (ruling stern-ant-257 msg_98c21e0e, gunbc.design_argument::replacement_migration;
+  // gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated layer 1).
   // The population used to be `module_declaration_facts_live(pool_roots:)` - the whole governed
   // tree read to answer a question about a handful of importers - and everything the pool needed
-  // was retained to serve it. What remains a census is the SUBJECT: the importers, which the caller
-  // named by root. Everything the importers demand is discovered through the keyed door. The
-  // behaviour change is the point: a demand that is not in the corpus used to be silently absent
-  // from the census and now refuses the leg.
-  let importers = module_declaration_facts_live(pool_roots: importer_roots)
-    |> filter(fact => !reference_derived_path_excluded(path: fact.path, exclude_substrings: exclude_substrings))
+  // was retained to serve it. What remains a census is the SUBJECT: the importers, which the CALLER
+  // NOW SUPPLIES AS ROWS it read through the keyed door (v2.lens.module_graph
+  // module_declaration_facts_at_live per named module), never a root census. Everything the
+  // importers demand is discovered through the keyed door. The behaviour change is the point: a
+  // demand that is not in the corpus used to be silently absent from the census and now refuses
+  // the leg.
+  let importers = filter(
+    xs: importers,
+    predicate: fn(fact) { !reference_derived_path_excluded(path: fact.path, exclude_substrings: exclude_substrings) }
+  )
   bind_outcome(
     o: declared_facts_closing_import_modules(importers: importers, pool_roots: pool_roots),
     f: fn(closure) {
@@ -1830,7 +1794,7 @@ data module_graph_exclude_substrings: List<String> = []
 
 // THE RUNNING-PROGRAM SOURCE CLOSURE, compiler-supplied. Authored in the corpus's native-segment
 // carrier form -- a self-call declaration whose DeclarationRef names the seam, the same form the
-// four corpus-fact seams above use (gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both:
+// (now deleted) four corpus-fact seams used (gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both:
 // the carrier has the seam form, never an authored answer; the REALIZED item is what has a body).
 // The compiler's realization pass (gunbc.plans.interpreter_back_doors /
 // running-program-closure-is-compiler-generated) REPLACES this carrier with an ordinary function
@@ -1843,9 +1807,10 @@ fn running_program_source_closure() -> List<String> {
 }
 
 // THE KEYED READ OF THE ONE EDGE PRODUCER: the edges whose importer is `importer_path`, as the
-// population read dependency_resolution_facts_live would carry them for that path. The host groups
-// the same reference-first union by importer (v1_compiler.cli_run dependency_resolution_facts_at);
-// it is a narrowing of that authority, not a second reader.
+// (deleted, gunbc.plans.interpreter_back_doors layer 1) population read dependency_resolution_facts_live
+// used to carry them for that path. The host groups the same reference-first union by importer
+// (v1_compiler.cli_run dependency_resolution_facts_at); it is a narrowing of that authority, not a
+// second reader, and it is now the ONLY edge producer left in this module besides the keyed fold.
 fn dependency_resolution_facts_at_live(
   pool_roots: List<String>,
   importer_path: String,
@@ -1869,54 +1834,113 @@ fn dependency_resolution_facts_at_live(
 // module is undeclared contributes no path, as extend_adjacency_for_dependency_edge refuses it, and
 // the reached order is breadth-first from the entry. Visited membership is a keyed map rather than a
 // scan of the reached list, so absorbing a neighbor no longer costs the closure's size.
-type DemandClosureState {
+
+
+
+
+// THE RE-HOMED LIVE CLOSURE -- keyed route, no corpus scan, no host fact census
+// (gunbc.plans.interpreter_back_doors / running-program-closure-is-compiler-generated, layer 1).
+// The walk used to absorb edges from the deleted host builtins (dependency_resolution_facts, the
+// HostRealizedSeam carriers of import/reference/dependency/declaration facts). It now answers from
+// ONE keyed door: each frontier module is ONE file -- the file its name derives under the layout
+// law -- read, tokenized and parsed by the compiler's own front end through
+// v2.compiler.module_file_read module_source_read, whose import list is the normalized tree's
+// captured import targets. Nothing lists a directory, nothing scans a pool: an unreadable or
+// absent module contributes no edge and no path, the same honest narrowing the layer-0 keyed route
+// carries. `pool_roots` is RETIRED on this route -- the name-keyed door derives the file from the
+// name and asks no roots -- and the parameter remains only so the witness signatures stand.
+//
+// ITS STANDING (manager ruling, 2026-12-08): the compiler's compiled-in running-program closure is
+// computed only in Rust, by the loader's per-importer walk (cli_run program_source_closure over
+// dependency_resolution_facts_at). This .dag fold is therefore THE DIFFERENTIAL ORACLE for the
+// compiled-in list: same edge meaning (a module's own import declarations), different door (the
+// compiler's keyed read versus the loader's per-file census). Where the two disagree -- the
+// keyed census refusing a file the pool index accepts is a recorded integration concern
+// (gunbc.layout_namespace_row) -- the disagreement is the finding, and it is reported, not averaged.
+// Cost: each read prepares its own front end; cite
+// gunbc.plans.interpreter_back_doors follow-up keyed-module-reads-prepare-the-front-end-once-per-run
+// (rn_R2BUZNENK9MTWOKHCSS9JBQUL2) for the per-read cost shape.
+type KeyedImportClosureState {
   reached: FreeMonoid<String>
-  seen: Map<String, Bool>
+  visited: FreeMonoid<String>
   queue: List<String>
 }
 
-fn demand_closure_absorb(state: DemandClosureState, path: String) -> DemandClosureState {
-  match map_lookup_where_rejected_unreachable(m: state.seen, key: path) {
-    Present { value: _ } => state
-    Absent =>
-      DemandClosureState {
-        reached: list_snoc_item(xs: state.reached, item: path),
-        seen: map_insert(m: state.seen, key: path, value: true),
-        queue: list_snoc_item(xs: state.queue, item: path)
-      }
+fn keyed_import_excluded(name: String, exclude_substrings: List<String>) -> Bool {
+  fold_list(
+    xs: exclude_substrings,
+    empty: false,
+    cons: fn(acc, sub) { acc || string_contains(s: name, pattern: sub) }
+  )
+}
+
+fn keyed_import_mark_visited(state: KeyedImportClosureState, name: String) -> KeyedImportClosureState {
+  KeyedImportClosureState {
+    reached: state.reached,
+    visited: list_snoc_item(xs: state.visited, item: name),
+    queue: state.queue
   }
 }
 
-fn demand_edge_target_paths(edge: ModuleDependencyEdge, pool_roots: List<String>) -> List<String> {
-  map(module_declaration_facts_at_live(pool_roots: pool_roots, module_path: edge.target_module), d => d.path)
-}
-
-fn demand_closure_walk(
-  state: DemandClosureState,
-  pool_roots: List<String>,
-  exclude_substrings: List<String>
-) -> FreeMonoid<String> {
-  match state.queue |> first {
-    Present { value: importer } =>
-      let rest = state.queue |> skip(1)
-      let edges = dependency_resolution_facts_at_live(
-        pool_roots: pool_roots,
-        importer_path: importer,
-        exclude_substrings: exclude_substrings
-      )
-      let next = fold_list(
-        xs: edges,
-        empty: DemandClosureState { reached: state.reached, seen: state.seen, queue: rest },
-        cons: fn(acc, edge) {
-          fold_list(
-            xs: demand_edge_target_paths(edge: edge, pool_roots: pool_roots),
-            empty: acc,
-            cons: fn(inner, path) { demand_closure_absorb(state: inner, path: path) }
+fn keyed_import_absorb(state: KeyedImportClosureState, name: String, exclude_substrings: List<String>) -> KeyedImportClosureState {
+  if contains(xs: state.visited, item: name, eq: string_eq)
+    || contains(xs: state.queue, item: name, eq: string_eq)
+    || keyed_import_excluded(name: name, exclude_substrings: exclude_substrings) {
+    state
+  } else {
+    match module_source_read(
+      module_name: name,
+      prepared: dag_prepared_grammar(),
+      lex: dag_prepared_lex()
+    ) {
+      ModuleFileRead { path: p, declared_module: _, imports: ims } =>
+        KeyedImportClosureState {
+          reached: list_snoc_item(xs: state.reached, item: p),
+          visited: list_snoc_item(xs: state.visited, item: name),
+          queue: fold_list(
+            xs: ims,
+            empty: state.queue,
+            cons: fn(acc, im) { list_snoc_item(xs: acc, item: im) }
           )
         }
+      // A module the keyed door cannot answer for contributes no edge and no path: refusal is
+      // recorded as absence from the reached list, never as a silent pass.
+      ModuleFileAbsent { path: _, established: _, cause: _ } => keyed_import_mark_visited(state: state, name: name)
+      ModuleFileNoDeclaration { path: _, cause: _ } => keyed_import_mark_visited(state: state, name: name)
+      ModuleFileUnread { path: _, cause: _ } => keyed_import_mark_visited(state: state, name: name)
+      ModuleFileDisagrees { path: _, requested: _, declared: _ } => keyed_import_mark_visited(state: state, name: name)
+    }
+  }
+}
+
+fn keyed_import_walk(state: KeyedImportClosureState, exclude_substrings: List<String>) -> FreeMonoid<String> {
+  match state.queue |> first {
+    Present { value: name } =>
+      let rest = state.queue |> skip(1)
+      let stepped = keyed_import_absorb(
+        state: KeyedImportClosureState {
+          reached: state.reached,
+          visited: state.visited,
+          queue: rest
+        },
+        name: name,
+        exclude_substrings: exclude_substrings
       )
-      demand_closure_walk(state: next, pool_roots: pool_roots, exclude_substrings: exclude_substrings)
+      keyed_import_walk(state: stepped, exclude_substrings: exclude_substrings)
     Absent => state.reached
+  }
+}
+
+// The layout law's own inverse (v2.compiler.source_authority module_name_for_file, the documented
+// inverse of module_file) turns the entry PATH into the module NAME the keyed door asks with. A
+// path the law cannot name contributes no closure.
+fn keyed_module_name_of_path(entry_path: String) -> String {
+  match repository_module_file_of_path(path: entry_path) {
+    Present { value: f } => match module_name_for_file(layout: repository_storage_layout(), file: f) {
+      ModuleNameDerived { name: n } => n
+      ModuleFileNotNamed { file: _, cause: _ } => ""
+    }
+    Absent => ""
   }
 }
 
@@ -1925,15 +1949,19 @@ fn dependency_closure_live_excluding(
   pool_roots: List<String>,
   exclude_substrings: List<String>
 ) -> FreeMonoid<String> {
-  demand_closure_walk(
-    state: DemandClosureState {
-      reached: list_snoc_item(xs: no_paths, item: entry_path),
-      seen: map_insert(m: empty_map(), key: entry_path, value: true),
-      queue: list_snoc_item(xs: no_paths, item: entry_path)
-    },
-    pool_roots: pool_roots,
-    exclude_substrings: exclude_substrings
-  )
+  let entry_name = keyed_module_name_of_path(entry_path: entry_path)
+  if entry_name == "" {
+    no_paths
+  } else {
+    keyed_import_walk(
+      state: KeyedImportClosureState {
+        reached: no_paths,
+        visited: no_paths,
+        queue: [entry_name]
+      },
+      exclude_substrings: exclude_substrings
+    )
+  }
 }
 
 fn import_closure_live_excluding(
@@ -1995,44 +2023,6 @@ data reference_derived_bare_field_type_frontier: DissolutionCondition = unbound_
 // module_declaration_fact_elem the declaration row). std.primitive_projection carries the paired HostRealizedSeam
 // rows: never a seam without a row (the symbol_lexeme note records what that omission emitted). They live HERE
 // because this module owns the element types and already hosts the *_live wrappers that call the builtins.
-fn module_declaration_facts(
-  pool_roots: List<String>
-) -> List<ModuleDeclarationFact> {
-  module_declaration_facts(pool_roots: pool_roots)
-}
 
-fn import_resolution_facts(
-  pool_roots: List<String>,
-  importer_roots: List<String>,
-  exclude_substrings: List<String>
-) -> List<ImportResolutionFact> {
-  import_resolution_facts(
-    pool_roots: pool_roots,
-    importer_roots: importer_roots,
-    exclude_substrings: exclude_substrings
-  )
-}
 
-fn reference_resolution_facts(
-  pool_roots: List<String>,
-  importer_roots: List<String>,
-  exclude_substrings: List<String>
-) -> List<ImportResolutionFact> {
-  reference_resolution_facts(
-    pool_roots: pool_roots,
-    importer_roots: importer_roots,
-    exclude_substrings: exclude_substrings
-  )
-}
 
-fn dependency_resolution_facts(
-  pool_roots: List<String>,
-  importer_roots: List<String>,
-  exclude_substrings: List<String>
-) -> List<ModuleDependencyEdge> {
-  dependency_resolution_facts(
-    pool_roots: pool_roots,
-    importer_roots: importer_roots,
-    exclude_substrings: exclude_substrings
-  )
-}

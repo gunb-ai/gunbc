@@ -28248,98 +28248,6 @@ macro_rules! v1_builtin_arms {
                 )))
             },
 
-            arm "free_call.import_resolution_facts" { "import_resolution_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "import_resolution_facts")?;
-                let importer_roots =
-                    expect_str_list($positional.get(1).copied(), "import_resolution_facts")?;
-                let exclude_substrings =
-                    expect_str_list($positional.get(2).copied(), "import_resolution_facts")?;
-                let facts = crate::cli_run::import_resolution_facts(
-                    &pool_roots,
-                    &importer_roots,
-                    &exclude_substrings,
-                );
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ImportResolutionFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("import_module"), str_value(f.import_module)),
-                            ($ctx.sym("path"), str_value(f.path)),
-                            ($ctx.sym("target_declared"), Value::Bool(f.target_declared)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.reference_resolution_facts" { "reference_resolution_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "reference_resolution_facts")?;
-                let importer_roots =
-                    expect_str_list($positional.get(1).copied(), "reference_resolution_facts")?;
-                let exclude_substrings =
-                    expect_str_list($positional.get(2).copied(), "reference_resolution_facts")?;
-                // Selection tier: Qualified + UniqueBare only (strict = true). AmbiguousBare is
-                // dropped here — same projection `reference_edges_as_import_facts` applies on the
-                // host twin's `selection_adjacency` path in `build_module_graph_facts_live_uncached`.
-                let facts = crate::cli_run::reference_edges_as_import_facts(
-                    &crate::cli_run::reference_resolution_facts(
-                        &pool_roots,
-                        &importer_roots,
-                        &exclude_substrings,
-                    ),
-                    true,
-                );
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ImportResolutionFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("import_module"), str_value(f.import_module)),
-                            ($ctx.sym("path"), str_value(f.path)),
-                            ($ctx.sym("target_declared"), Value::Bool(f.target_declared)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.dependency_resolution_facts" { "dependency_resolution_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "dependency_resolution_facts")?;
-                let importer_roots =
-                    expect_str_list($positional.get(1).copied(), "dependency_resolution_facts")?;
-                let exclude_substrings =
-                    expect_str_list($positional.get(2).copied(), "dependency_resolution_facts")?;
-                refuse_roots_that_are_not_walkable_directories(
-                    "dependency_resolution_facts",
-                    &pool_roots.iter().chain(importer_roots.iter()).cloned().collect::<Vec<_>>(),
-                )?;
-                // Reference-first exact union through the ONE dedup authority, then the
-                // import_module -> target_module rename. Both halves are the host twin of what
-                // `v2.lens.module_graph` composed in the interpreter; moved because it measured
-                // 104,943ms against 151ms for the two leaves it combines.
-                let facts = crate::cli_run::dependency_resolution_facts(
-                    &pool_roots,
-                    &importer_roots,
-                    &exclude_substrings,
-                );
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ModuleDependencyEdge"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("path"), str_value(f.path)),
-                            ($ctx.sym("target_declared"), Value::Bool(f.target_declared)),
-                            ($ctx.sym("target_module"), str_value(f.import_module)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
             arm "free_call.dependency_resolution_facts_at" { "dependency_resolution_facts_at" } => {
                 let pool_roots =
                     expect_str_list($positional.first().copied(), "dependency_resolution_facts_at")?;
@@ -28387,23 +28295,6 @@ macro_rules! v1_builtin_arms {
                 if let Some(f) =
                     crate::cli_run::module_declaration_fact_at(&pool_roots, module_path.as_str())
                 {
-                    items.push(Value::Record {
-                        type_name: $ctx.sym("ModuleDeclarationFact"),
-                        fields: Rc::new(sorted_fields(vec![
-                            ($ctx.sym("module"), str_value(f.module)),
-                            ($ctx.sym("path"), str_value(f.path)),
-                        ])),
-                    });
-                }
-                Ok(Some(list_value(items)))
-            },
-
-            arm "free_call.module_declaration_facts" { "module_declaration_facts" } => {
-                let pool_roots =
-                    expect_str_list($positional.first().copied(), "module_declaration_facts")?;
-                let facts = crate::cli_run::module_declaration_facts(&pool_roots);
-                let mut items: Vec<Value> = Vec::new();
-                for f in facts {
                     items.push(Value::Record {
                         type_name: $ctx.sym("ModuleDeclarationFact"),
                         fields: Rc::new(sorted_fields(vec![
