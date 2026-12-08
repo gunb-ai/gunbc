@@ -63,13 +63,13 @@ data homonym_std_source: String = "module probe.homonym.std_value_ops\nimport st
 data homonym_foreign_source: String = "module fx.homonym.foreign_value_ops\nimport std.types \{ Bool, Int, List, String \}\n\ntype ForeignField = Whole | Named \{ name: String \}\ntype DeclarationRef \{\n  module_path: String\n  decl_name: String\n  field: ForeignField\n\}\n\nfn build() -> DeclarationRef \{ DeclarationRef \{ module_path: \"m\", decl_name: \"d\", field: Whole \} \}\nfn build_variant() -> DeclarationRef \{ DeclarationRef \{ module_path: \"m\", decl_name: \"d\", field: Named \{ name: \"f\" \} \} \}\nfn read_name(r: DeclarationRef) -> String \{ r.decl_name \}\nfn match_field(r: DeclarationRef) -> Bool \{\n  match r.field \{\n    Whole => true\n    Named \{ name: _ \} => false\n  \}\n\}\nfn collect(xs: List<DeclarationRef>) -> List<DeclarationRef> \{ xs \}\n"
 
 test fn w_homonym_std_value_ops_emit_shared() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(homonym_std_source, "fx_homonym_std_out", ["Rc<DeclarationRef>"], [])
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(homonym_std_source, "src/probe_homonym_std_value_ops.rs", ["Rc<DeclarationRef>"], [])
 }
 test fn w_homonym_foreign_value_ops_emit_own_representation() -> Bool {
   // MARKING-AGREES cell (manager msg_88fb0df5): the foreign DeclarationRef's own summary is marked
   // (its ForeignField enum field is a non-unit disjunction), agreeing with std's marked DeclarationRef,
   // so it renders IDENTICALLY to the std arm -- its OWN pub struct, at the SAME Rc answer -- and builds.
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(homonym_foreign_source, "fx_homonym_foreign_out", ["pub struct DeclarationRef", "Rc<DeclarationRef>"], [])
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(homonym_foreign_source, "src/fx_homonym_foreign_value_ops.rs", ["pub struct DeclarationRef", "Rc<DeclarationRef>"], [])
 }
 
 // MARKING-DIFFERS cell (manager msg_88fb0df5): a foreign, constant, all-scalar record literally named
@@ -77,7 +77,7 @@ test fn w_homonym_foreign_value_ops_emit_own_representation() -> Bool {
 // not: the residual leaf answer and the identity answer could not both hold at value and type sites
 // (Option B keeps value sites on the leaf), so the (1b) guard refuses the leaf, located, naming both
 // declarers -- it never silently takes std's Rc.
-data homonym_const_clash_source: String = "module fx.homonym.const_clash\nimport std.decl_ref \{ DeclarationRef \}\nimport std.types \{ Bool, Int, String \}\n\ntype DeclarationRef \{ name: String, kind: String \}\n\nfn read_std(r: DeclarationRef) -> String \{ r.decl_name \}\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ name: \"n\", kind: \"k\" \} \}\n"
+data homonym_const_clash_source: String = "module fx.homonym.const_clash\nimport std.decl_ref \{ DeclarationRef \}\nimport std.types \{ Bool, Int, String \}\n\ntype DeclarationRef \{ count: Int, rank: Int \}\n\nfn read_std(r: DeclarationRef) -> String \{ r.decl_name \}\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ count: 1, rank: 2 \} \}\n"
 
 test fn w_homonym_marking_differs_is_refused_naming_declarers() -> Bool {
   let rows = blocking_rows_at(gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(homonym_const_clash_source), "SharedTypeSharingDisagreement", "DeclarationRef")
@@ -86,10 +86,10 @@ test fn w_homonym_marking_differs_is_refused_naming_declarers() -> Bool {
 
 // Its TWIN: the same constant foreign homonym compiled WITHOUT the std import has one unmarked
 // declarer -- no disagreement exists -- renders bare (its own representation) and builds.
-data homonym_foreign_only_const_source: String = "module fx.homonym.foreign_only_const\nimport std.types \{ Bool, Int, String \}\n\ntype DeclarationRef \{ name: String, kind: String \}\n\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ name: \"n\", kind: \"k\" \} \}\nfn read_local(r: DeclarationRef) -> String \{ r.name \}\n"
+data homonym_foreign_only_const_source: String = "module fx.homonym.foreign_only_const\nimport std.types \{ Int \}\n\ntype DeclarationRef \{ count: Int, rank: Int \}\n\nfn make_local() -> DeclarationRef \{ DeclarationRef \{ count: 1, rank: 2 \} \}\nfn read_local(r: DeclarationRef) -> Int \{ r.count \}\n"
 
 test fn w_homonym_marking_agrees_bare_renders_bare() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(homonym_foreign_only_const_source, "fx_homonym_foreign_only_const_out", ["pub struct DeclarationRef"], ["Rc<DeclarationRef>"])
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(homonym_foreign_only_const_source, "src/fx_homonym_foreign_only_const.rs", ["pub struct DeclarationRef"], ["Rc<DeclarationRef>"])
 }
 
 // THE BARE-VS-DOTTED RETURN PAIR (the 1856 analog at unit scope). A fn whose
@@ -101,10 +101,10 @@ data rcpair_bare_source: String = "module fx_rcpair_bare\nimport std.decl_ref \{
 data rcpair_dotted_source: String = "module fx_rcpair_dotted\nimport std.decl_ref \{ DeclarationRef, decl_ref \}\nimport std.types \{ Int \}\nfn head(s:DeclarationRef)->std.decl_ref.DeclarationRef\{ decl_ref(module_path:\"m\", decl_name:\"d\") \}\n"
 
 test fn w_rcpair_bare_emits_shared_return() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(rcpair_bare_source, "fx_rcpair_bare_out", ["Rc<DeclarationRef>"], [])
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(rcpair_bare_source, "src/fx_rcpair_bare.rs", ["Rc<DeclarationRef>"], [])
 }
 test fn w_rcpair_dotted_emits_shared_return_identically() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(rcpair_dotted_source, "fx_rcpair_dotted_out", ["Rc<DeclarationRef>"], [])
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(rcpair_dotted_source, "src/fx_rcpair_dotted.rs", ["Rc<DeclarationRef>"], [])
 }
 
 // THE PARTIALFUNCTION PAIR (node://adhoc-2340aeea-457, the gate-1c952465 E0282 shape): the same
@@ -119,10 +119,10 @@ data pfpair_bare_source: String = "module fx_pfpair_bare\nimport std.algebra \{ 
 data pfpair_dotted_source: String = "module fx_pfpair_dotted\nimport std.algebra \{ PartialFunction \}\nimport std.optional \{ Present \}\nimport std.types \{ Int \}\nfn pf_of() -> std.algebra.PartialFunction<Int, Int> \{ PartialFunction \{ lookup: fn(_) \{ Present \{ value: 0 \} \} \} \}\n"
 
 test fn w_pfpair_bare_emits_shared_applied_return() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(pfpair_bare_source, "fx_pfpair_bare_out", ["Rc<PartialFunction<"], [])
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(pfpair_bare_source, "src/fx_pfpair_bare.rs", ["Rc<PartialFunction<"], [])
 }
 test fn w_pfpair_dotted_emits_shared_applied_return_identically() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(pfpair_dotted_source, "fx_pfpair_dotted_out", ["Rc<PartialFunction<"], [])
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(pfpair_dotted_source, "src/fx_pfpair_dotted.rs", ["Rc<PartialFunction<"], [])
 }
 
 // THE CONTAINER PAIR (node://adhoc-2340aeea-457, first slice): the same program spelled BARE and
@@ -148,8 +148,8 @@ fn container_pair_include_list() -> List<String> {
 }
 
 test fn w_container_pair_bare_emits_container_lowering() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(container_pair_bare_source, "fx_container_pair_bare_out", container_pair_include_list(), [])
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(container_pair_bare_source, "src/fx_container_pair_bare.rs", container_pair_include_list(), [])
 }
 test fn w_container_pair_dotted_emits_the_same_lowering() -> Bool {
-  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(container_pair_dotted_source, "fx_container_pair_dotted_out", container_pair_include_list(), [])
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(container_pair_dotted_source, "src/fx_container_pair_dotted.rs", container_pair_include_list(), [])
 }
