@@ -52,7 +52,7 @@ import gunbc.compute.remote_build_serve_principal { remote_build_serve_principal
 import gunbc.compute.work_request {
   WorkSubject, GitTreeProvenance, WorkOperation, CompileEntry, WorkToolchainIdentity, AdmittedToolchain, work_toolchain_observed_restricted,
   work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, rustc_verbose_host_triple,
-  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
+  WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitEndedWithoutResult, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
   work_outcome_wire,
 }
 import gunbc.compute.work_provider_local {
@@ -61,8 +61,13 @@ import gunbc.compute.work_provider_local {
   compute_work_identity, ComputeStore, compute_store, compute_store_read, ComputeStoreServed, ComputeStoreAbsent, ComputeStoreRefused, ComputeStoreNotConsulted,
   compute_store_open, ComputeStoreOpened, ComputeStoreOpenRefused, compute_shared_os_isolation, compute_outputs_manifest,
   ProvideResult, ProvideFresh, ProvideAttached, HostRecordWritten, compute_store_commit_refusal_detail, compute_store_unavailable_detail,
-  provide_result_document, provide_result_succeeded,
+  provide_result_document, provide_result_succeeded, seat_stop_record_end_wire,
 }
+import gunbc.compute.work_class_grant { work_class_of, work_class_wire }
+import extdeps.systemd.service_exec {
+  ServiceResult, ServiceResultSuccess, ServiceResultExitCode, ServiceResultOomKill, service_result_of_wire, service_result_wire_label, service_exit_code_of_wire,
+}
+import gunbc.roadmap.roadmap_attempt_exit_spool { AttemptProcessEnd, AttemptProcessExitedWith, AttemptProcessSignaled, attempt_process_end_of, AttemptProcessEndOf, AttemptProcessEndRefused }
 import gunbc.target_invocation {
   ClaimRouteVerdict, ClaimHeld, ClaimDidNotHold, ClaimUnobserved, claim_route_located_line,
   claim_route_termination, invocation_exit_status, claim_route_verdict_word,
@@ -79,7 +84,7 @@ import gunbc.compute.restricted_compile_units {
   restricted_compile_standing, RestrictedCompileApproved, RestrictedCompileUnapproved,
   restricted_compile_unit_of_attribution, restricted_compile_slice_cgroup_dir,
 }
-import gunbc.compute.restricted_compile_capacity { RestrictedCompileLimits }
+import gunbc.compute.restricted_compile_capacity { RestrictedCompileLimits, restricted_compile_memory_bytes }
 import gunbc.compute.restricted_compile_source {
   RestrictedCompileSourceFile, restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused,
   restricted_compile_source_paths, restricted_compile_archive_members, restricted_compile_member_list_text,
@@ -123,7 +128,8 @@ import gunbc.host.host_disk_observation { HostDiskObservation, DiskObserved, Dis
 // build's output, and last the manager's account of how the unit ended (SERVICE_RESULT, EXIT_CODE,
 // EXIT_STATUS, printed by ExecStopPost=). Three readings:
 //   - every label, in the unit's own order, then both markers: the build ran, and it ended as the end
-//     marker says;
+//     marker says -- decoded once, here, into the manager's own vocabulary (RestrictedUnitEnding), so no
+//     consumer compares the three words again and none can read a killed process as an exit;
 //   - some labels, in order, and no start marker after them: the step named by the LAST label failed, so
 //     the unit stopped before reading the source. The manager leaves EXIT_CODE and EXIT_STATUS unset when
 //     a start step fails (measured on systemd 255.4), so what follows the labels is the step's own output
@@ -131,12 +137,75 @@ import gunbc.host.host_disk_observation { HostDiskObservation, DiskObserved, Dis
 //   - anything else -- no label and no start marker, labels out of order, an answer cut off or at the
 //     output bound -- is no result, never a compile failure, because the end of it may be missing.
 type RestrictedCompileAnswer
-  = RestrictedCompileAnswered { invocation: String, body: String, service_result: String, exit_code: String, exit_status: String }
+  = RestrictedCompileAnswered { invocation: String, body: String, ending: RestrictedUnitEnding }
   | RestrictedCompileStartRefused { step: String, detail: String }
   | RestrictedCompileNoResult { reason: String }
 
 fn restricted_compile_is_invocation_id(s: String) -> Bool {
   content_hash_validate_lower_hex_length(text: s, expected_hex_digits: 32)
+}
+
+// HOW THE BUILD UNIT ENDED, IN ITS MANAGER'S OWN VOCABULARY: the service's result (extdeps.systemd.service_exec
+// ServiceResult) and how its main process ended -- an exit WITH a status, or a signal (gunbc.roadmap.roadmap_attempt_exit_spool
+// AttemptProcessEnd, decoded by attempt_process_end_of). A process the manager reports `killed` carries a signal and no
+// status, so a killed unit has no exit to report and none can be printed for it. The end markers were three strings
+// until the 2026-12-08 launch check: an out-of-memory kill (oom-kill killed TERM) was then answered as "the unit
+// exited 0" -- the TRANSFER unit's exit, read in place of the build unit's ending the answer had carried all along.
+type RestrictedUnitEnding {
+  result: ServiceResult
+  end: AttemptProcessEnd
+}
+
+type RestrictedUnitEndingReading
+  = RestrictedUnitEndingRead { ending: RestrictedUnitEnding }
+  | RestrictedUnitEndingUnread { reason: String }
+
+fn restricted_unit_ending_of_markers(service_result: String, exit_code: String, exit_status: String) -> RestrictedUnitEndingReading {
+  match attempt_process_end_of(code: service_exit_code_of_wire(word: exit_code), status: exit_status) {
+    AttemptProcessEndRefused { reason } => RestrictedUnitEndingUnread { reason: concat("the end marker does not describe how the main process ended: ", reason) }
+    AttemptProcessEndOf { end } => RestrictedUnitEndingRead { ending: RestrictedUnitEnding { result: service_result_of_wire(word: service_result), end: end } }
+  }
+}
+
+// The ending as the manager's result word and the process end (exit(N) or signal(NAME), the seat stop record's spelling).
+fn restricted_unit_ending_wire(ending: RestrictedUnitEnding) -> String {
+  join([service_result_wire_label(result: ending.result), " ", seat_stop_record_end_wire(end: ending.end)], "")
+}
+
+fn restricted_unit_exited_with(ending: RestrictedUnitEnding, status: Int) -> Bool {
+  match ending.end {
+    AttemptProcessExitedWith { status: s } => s == status
+    AttemptProcessSignaled { signal: _ } => false
+  }
+}
+
+// THE UNIT SUCCEEDED exactly when the manager says so on both: result success, and the main process exited 0.
+fn restricted_unit_succeeded(ending: RestrictedUnitEnding) -> Bool {
+  (match ending.result { ServiceResultSuccess => true  _ => false }) && restricted_unit_exited_with(ending: ending, status: 0)
+}
+
+// THE UNIT WAS KILLED AT ITS OWN MEMORY GRANT: the manager's result is oom-kill. This is the local provider's reading of
+// the same word (gunbc.compute.work_provider_local compute_unit_ending EndingOomKill), and like it, it is the grant
+// exceeded whatever the main process's end says.
+fn restricted_unit_over_memory_grant(ending: RestrictedUnitEnding) -> Bool {
+  match ending.result { ServiceResultOomKill => true  _ => false }
+}
+
+// A UNIT THAT ENDED WITHOUT A RESULT, AS THE REFUSAL IT IS. An out-of-memory kill is the grant exceeded, at the one grant
+// this route gives a build (the approved limits' MemoryMax): there is no larger reservation to retry under, and the
+// answer says so. Any other ending that is not a result is reported as that ending -- the result word and the process's
+// exit or signal -- never as an exit status the process did not have.
+fn restricted_unit_ending_refusal(ending: RestrictedUnitEnding, op: WorkOperation, limits: RestrictedCompileLimits) -> WorkInfrastructureRefusal {
+  if restricted_unit_over_memory_grant(ending: ending) {
+    UnitMemoryGrantExceeded {
+      class: work_class_wire(c: work_class_of(op: op)),
+      granted: kibibyte_from_byte_size_floor(b: restricted_compile_memory_bytes(memory: limits.memory)),
+      peak_upper: none,
+      grant_was_ceiling: true,
+    }
+  } else {
+    UnitEndedWithoutResult { result: service_result_wire_label(result: ending.result), process_end: seat_stop_record_end_wire(end: ending.end) }
+  }
 }
 
 fn restricted_compile_line_at(lines: List<String>, i: Int) -> String {
@@ -211,18 +280,19 @@ fn restricted_compile_answer_reading(text: String, size_bytes: Int, limits: Rest
         if service_result == "" || exit_code == "" || exit_status == "" {
           RestrictedCompileNoResult { reason: "an end marker is empty" }
         } else {
-          RestrictedCompileAnswered { invocation: opening, body: body, service_result: service_result, exit_code: exit_code, exit_status: exit_status }
+          match restricted_unit_ending_of_markers(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
+            RestrictedUnitEndingUnread { reason } => RestrictedCompileNoResult { reason: reason }
+            RestrictedUnitEndingRead { ending } => RestrictedCompileAnswered { invocation: opening, body: body, ending: ending }
+          }
         }
       }
     }
   }
 }
 
-// THE UNIT SUCCEEDED exactly when the manager says so on all three: result success, exited, status 0.
 fn restricted_compile_answer_succeeded(a: RestrictedCompileAnswer) -> Bool {
   match a {
-    RestrictedCompileAnswered { invocation: _, body: _, service_result, exit_code, exit_status } =>
-      service_result == "success" && exit_code == "exited" && exit_status == "0"
+    RestrictedCompileAnswered { invocation: _, body: _, ending } => restricted_unit_succeeded(ending: ending)
     RestrictedCompileStartRefused { step: _, detail: _ } => false
     RestrictedCompileNoResult { reason: _ } => false
   }
@@ -1149,13 +1219,14 @@ fn restricted_compile_run_claims_text(run: RestrictedCompileRun) -> String {
 
 // THE RUN PRODUCED NO RESULT: a compile's one infrastructure outcome, or one per claim module that ran -- each its
 // own document under its own operation, so no module is reported under another's key.
-fn restricted_compile_run_infrastructure(run: RestrictedCompileRun, transfer_returned: Bool, unit: NonEmptyStr?, cause: WorkInfrastructureRefusal, detail: String) -> RestrictedCompileBuilt {
+// The cause is a function of each operation it refuses, because a grant exceeded names the operation's class.
+fn restricted_compile_run_infrastructure(run: RestrictedCompileRun, transfer_returned: Bool, unit: NonEmptyStr?, cause: fn(WorkOperation) -> WorkInfrastructureRefusal, detail: String) -> RestrictedCompileBuilt {
   match run {
     RestrictedCompileEntryRun { entry: _, subject, op, identity, request: _ } =>
-      restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: transfer_returned, unit: unit, cause: cause, detail: detail)
+      restricted_compile_infrastructure(identity: identity, subject: subject, op: op, transfer_returned: transfer_returned, unit: unit, cause: cause(op), detail: detail)
     RestrictedClaimRunSet { subject, toolchain: _, identity: _, members, attached } => {
       let refused = map(members, m => {
-        let outcome = WorkRefusedByInfrastructure { identity: m.identity, cause: cause }
+        let outcome = WorkRefusedByInfrastructure { identity: m.identity, cause: cause(m.op) }
         RestrictedClaimModuleResult { entry: m.entry, result: ProvideFresh { outcome: outcome, document: work_outcome_wire(o: outcome, subject: subject, op: m.op), host_record: HostRecordWritten }, verdicts: [], consumption: "" }
       })
       RestrictedCompileBuilt { transfer_returned: transfer_returned, unit: unit, ending: RestrictedClaimsSettled { modules: concat(attached, refused), output: "" }, consumption: concat("no result: ", detail) }
@@ -1164,7 +1235,13 @@ fn restricted_compile_run_infrastructure(run: RestrictedCompileRun, transfer_ret
 }
 
 fn restricted_compile_run_unprepared(run: RestrictedCompileRun, detail: String) -> RestrictedCompileBuilt {
-  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: none, cause: CheckoutUnavailable { detail: detail }, detail: detail)
+  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: none, cause: _ => CheckoutUnavailable { detail: detail }, detail: detail)
+}
+
+// THE BUILD UNIT ENDED, AND NOT WITH A RESULT THIS RUN READS (pure): every operation of the run is refused by the
+// ending itself (restricted_unit_ending_refusal), and nothing is stored.
+fn restricted_compile_run_ended_without_result(run: RestrictedCompileRun, unit: NonEmptyStr?, ending: RestrictedUnitEnding, limits: RestrictedCompileLimits) -> RestrictedCompileBuilt {
+  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: unit, cause: op => restricted_unit_ending_refusal(ending: ending, op: op, limits: limits), detail: concat("the unit ended ", restricted_unit_ending_wire(ending: ending)))
 }
 
 data restricted_compile_environment_moved_text: String = "the build environment changed or could not be read again, so the result's key is not the one it was built under"
@@ -1207,7 +1284,7 @@ fn restricted_compile_build(instance: HostDashboardInstance, work: RemoteBuildWo
 fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedCompileRun, bundle: RestrictedCompileBundle, limits: RestrictedCompileLimits, command_seconds: Int, scratch: String, ordinal: Int, before: Sha256Digest, store: ComputeStore, archive: String, answer: String) -> RestrictedCompileBuilt {
   let unit = restricted_compile_transfer_unit(identity: restricted_compile_run_identity(run: run), ordinal: ordinal)
   match restricted_compile_transfer_command(unit: unit, archive: archive as NonEmptyStr, answer: answer as NonEmptyStr, limits: limits, command_seconds: command_seconds) {
-    SystemdRunCommandRefused { cause } => restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: none, cause: UnitLaunchRefused { cause: cause }, detail: "the transfer command could not be rendered")
+    SystemdRunCommandRefused { cause } => restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: none, cause: _ => UnitLaunchRefused { cause: cause }, detail: "the transfer command could not be rendered")
     SystemdRunCommandReady { command } => {
       let words = argv_words(command: command)
       let ran = compute_exec(program: match words |> first { Present { value: p } => p  Absent => "" }, workdir: scratch, args: words |> skip(n: 1))
@@ -1218,14 +1295,17 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedC
       let after = restricted_compile_environment_read(workdir: scratch, serve_binary: instance.serve_binary as String, bundle: bundle, limits: limits, command_seconds: command_seconds, slots: restricted_compile_instance_slots(instance: instance))
       let unchanged = match after { RestrictedCompileEnvironmentRead { digest } => digest.hex == before.hex  RestrictedCompileEnvironmentUnread { reason: _ } => false }
       match reading {
-        RestrictedCompileNoResult { reason } => restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: UnitEndingUnclassifiable { exit_code: compute_exec_exit_code(e: ran), cause: reason }, detail: reason)
+        // NO ENDING WAS READ, so the only exit known is the TRANSFER unit's, and it is reported as that unit's.
+        RestrictedCompileNoResult { reason } => restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: compute_exec_exit_code(e: ran), cause: concat("the transfer returned no ending of the build unit: ", reason) }, detail: reason)
         RestrictedCompileStartRefused { step, detail } =>
           RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildRefusedAtStart { step: step, detail: detail }, consumption: concat("no result: the unit stopped at start step ", step) }
-        RestrictedCompileAnswered { invocation, body, service_result, exit_code, exit_status } => {
-          let consumption = join(["invocation ", invocation, " ended ", service_result, " ", exit_code, " ", exit_status], "")
+        RestrictedCompileAnswered { invocation, body, ending } => {
+          let consumption = join(["invocation ", invocation, " ended ", restricted_unit_ending_wire(ending: ending)], "")
           match run {
             RestrictedCompileEntryRun { entry: _, subject, op, identity, request } =>
-              if !restricted_compile_answer_succeeded(a: reading) {
+              if restricted_unit_over_memory_grant(ending: ending) {
+                restricted_compile_run_ended_without_result(run: run, unit: build_unit, ending: ending, limits: limits)
+              } else if !restricted_unit_succeeded(ending: ending) {
                 let outcome = WorkFailed { identity: identity, exit_code: 1, log_path: restricted_compile_failed_log_locator }
                 RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildFailed { document: work_outcome_wire(o: outcome, subject: subject, op: op), output: body }, consumption: consumption }
               } else {
@@ -1235,9 +1315,10 @@ fn restricted_compile_transfer(instance: HostDashboardInstance, run: RestrictedC
                 RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedCompileBuildSettled { result: restricted_compile_stored_result(identity: identity, subject: subject, op: op, outcome: outcome, document: document, stored: stored) }, consumption: concat(consumption, restricted_compile_stored_consumption(stored: stored)) }
               }
             RestrictedClaimRunSet { subject, toolchain, identity: _, members, attached } =>
-              match restricted_claim_run_outcomes(members: members, body: body, service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
-                RestrictedClaimRunNoResult { reason } =>
-                  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: UnitEndingUnclassifiable { exit_code: compute_exec_exit_code(e: ran), cause: reason }, detail: reason)
+              match restricted_claim_run_outcomes(members: members, body: body, ending: ending) {
+                RestrictedClaimRunEndedWithoutAnswer { ending: e } => restricted_compile_run_ended_without_result(run: run, unit: build_unit, ending: e, limits: limits)
+                RestrictedClaimRunNoResult { exit_status, reason } =>
+                  restricted_compile_run_infrastructure(run: run, transfer_returned: true, unit: build_unit, cause: _ => UnitEndingUnclassifiable { exit_code: exit_status, cause: reason }, detail: reason)
                 RestrictedClaimRunDecided { modules } => {
                   let results = map(modules, m => restricted_claim_module_settled(subject: subject, toolchain: toolchain, store: store, unchanged: unchanged, decided: m))
                   RestrictedCompileBuilt { transfer_returned: true, unit: build_unit, ending: RestrictedClaimsSettled { modules: concat(attached, results), output: body }, consumption: concat(consumption, join(map(results, r => r.consumption), "")) }
@@ -1345,8 +1426,11 @@ type RestrictedClaimModuleDecided {
   verdicts: List<RestrictedClaimVerdict>
 }
 
+// A RUN THAT ENDED WITHOUT AN ANSWER carries its ending, which is the refusal (restricted_unit_ending_refusal); a run
+// that answered, with lines that are not this request's answer, carries the exit the unit's process gave.
 type RestrictedClaimRunOutcomes
-  = RestrictedClaimRunNoResult { reason: String }
+  = RestrictedClaimRunEndedWithoutAnswer { ending: RestrictedUnitEnding }
+  | RestrictedClaimRunNoResult { exit_status: Int, reason: String }
   | RestrictedClaimRunDecided { modules: List<RestrictedClaimModuleDecided> }
 
 // ONE MODULE'S PART OF THE ANSWER: its result as the provider settles it, its verdicts, and what the consumption
@@ -1362,12 +1446,17 @@ type RestrictedClaimModuleResult {
 // when `gunbc test` exited 0 and 123 when it exited 1 to 125 (xargs(1), EXIT STATUS); the claim route exits 1 when
 // a claim did not hold and 2 when one is unobserved, so 123 is a run that answered. Every other ending -- a signal,
 // an out-of-memory kill, a timeout, xargs' own 124 to 127 -- is no result, because the run did not finish
-// answering.
-data restricted_claim_run_xargs_command_failed_status: String = "123"
+// answering. The answer's status is returned, so the reading of the lines is checked against the exit the process gave.
+data restricted_claim_run_xargs_command_failed_status: Int = 123
 
-fn restricted_claim_run_ended_with_an_answer(service_result: String, exit_code: String, exit_status: String) -> Bool {
-  (service_result == "success" && exit_code == "exited" && exit_status == "0")
-    || (service_result == "exit-code" && exit_code == "exited" && exit_status == restricted_claim_run_xargs_command_failed_status)
+fn restricted_claim_run_ended_with_an_answer(ending: RestrictedUnitEnding) -> Int? {
+  if restricted_unit_succeeded(ending: ending) {
+    Present { value: 0 }
+  } else if (match ending.result { ServiceResultExitCode => true  _ => false }) && restricted_unit_exited_with(ending: ending, status: restricted_claim_run_xargs_command_failed_status) {
+    Present { value: restricted_claim_run_xargs_command_failed_status }
+  } else {
+    none
+  }
 }
 
 fn restricted_claim_located_verdicts(body: String) -> List<RestrictedClaimVerdict> {
@@ -1394,21 +1483,21 @@ fn restricted_claim_verdicts_of(verdicts: List<RestrictedClaimVerdict>) -> List<
 //   - each module's outcome is WorkSucceeded when every one of its claims held, and otherwise WorkFailed with the
 //     exit the claim route gives those verdicts (gunbc.target_invocation claim_route_termination): 1 when one did not
 //     hold, 2 when one is unobserved. 123 says only that one of the two happened, so the exit is re-derived.
-fn restricted_claim_run_outcomes(members: List<RestrictedClaimRunMember>, body: String, service_result: String, exit_code: String, exit_status: String) -> RestrictedClaimRunOutcomes {
+fn restricted_claim_run_outcomes(members: List<RestrictedClaimRunMember>, body: String, ending: RestrictedUnitEnding) -> RestrictedClaimRunOutcomes {
   let labels = flat_map(members, m => m.labels)
   let located = restricted_claim_located_verdicts(body: body)
-  if !restricted_claim_run_ended_with_an_answer(service_result: service_result, exit_code: exit_code, exit_status: exit_status) {
-    RestrictedClaimRunNoResult { reason: join(["the unit ended ", service_result, " ", exit_code, " ", exit_status, ", which is not a claim run that answered"], "") }
-  } else {
+  match restricted_claim_run_ended_with_an_answer(ending: ending) {
+    Absent => RestrictedClaimRunEndedWithoutAnswer { ending: ending }
+    Present { value: exit_status } =>
     match located |> filter(v => !any(labels, w => w == v.label)) |> first {
-      Present { value: stray } => RestrictedClaimRunNoResult { reason: concat("a located line answers a label the request did not derive: ", stray.label) }
+      Present { value: stray } => RestrictedClaimRunNoResult { exit_status: exit_status, reason: concat("a located line answers a label the request did not derive: ", stray.label) }
       Absent =>
         match labels |> filter(w => count(located |> filter(v => v.label == w)) != 1) |> first {
-          Present { value: w } => RestrictedClaimRunNoResult { reason: concat("a requested label is not answered by exactly one located line: ", w) }
+          Present { value: w } => RestrictedClaimRunNoResult { exit_status: exit_status, reason: concat("a requested label is not answered by exactly one located line: ", w) }
           Absent => {
             let all_held = invocation_exit_status(t: claim_route_termination(verdicts: restricted_claim_verdicts_of(verdicts: located))) == 0
-            if all_held != (exit_status == "0") {
-              RestrictedClaimRunNoResult { reason: join(["the unit's exit ", exit_status, " and the claim lines disagree about whether every claim held"], "") }
+            if all_held != (exit_status == 0) {
+              RestrictedClaimRunNoResult { exit_status: exit_status, reason: join(["the unit's exit ", to_string(value: exit_status), " and the claim lines disagree about whether every claim held"], "") }
             } else {
               RestrictedClaimRunDecided { modules: map(members, m => restricted_claim_module_decided(member: m, located: located)) }
             }

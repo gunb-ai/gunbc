@@ -1,0 +1,146 @@
+module extdeps.tailscale.device_api
+
+import std.types { Bearer }
+import std.types { List, NonEmptyStr, Secret, String }
+import std.resources { Network }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import extdeps.uri { Uri, Https }
+import extdeps.transports.rest { RestResult }
+
+// THE DEVICE OPERATIONS OF TAILSCALE'S API v2, as the OpenAPI document the API serves at
+// https://api.tailscale.com/api/v2?outputOpenapiSchema=true (`version: v2`) declares them:
+//   GET  /api/v2/tailnet/{tailnet}/devices   -> {"devices": [...]}            (scope devices:core:read)
+//   GET  /api/v2/device/{deviceId}           -> one device                     (scope devices:core:read)
+//   POST /api/v2/device/{deviceId}/tags      body {"tags": [...]}, "The new list of tags for the device";
+//                                            200 "Successful operation."      (scope devices:core)
+// The tag write REPLACES the device's list. `deviceId` takes the device's `nodeId`, "The preferred identifier
+// for a device"; the legacy `id` is also accepted, and this module addresses devices by nodeId only.
+//
+// A DEVICE'S NAMES ARE TWO FACTS: `hostname` is the machine's own name, `name` is its MagicDNS name (the
+// machine name joined to the tailnet's DNS domain). `tags` is absent on a device that carries none.
+//
+// TAGGING IS NOT ALWAYS REVERSIBLE BY ANOTHER WRITE (https://tailscale.com/kb/1068/tags): "Applying a tag to a
+// device previously authenticated with a user account removes the user account", and "You cannot remove all
+// tags from a device. A device with a tag-based identity must have at least one tag." -- a user-owned device
+// that is tagged returns to user ownership only by re-authenticating on the device. The selection of who may
+// perform the write reads that (gunbc.auth.privileged_effect_registry).
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "api.tailscale.com/api/v2?outputOpenapiSchema=true"
+  }
+}
+
+data tailscale_tags_kb: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "tailscale.com/kb/1068/tags"
+  }
+}
+
+// The subject is the device record the three operations read and address (a declaration of this module, not the
+// service's product label, which a DeclarationRef cannot resolve).
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.tailscale.device_api",
+      decl_name: "TailscaleApiDevice",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: [tailscale_tags_kb]
+}
+
+type TailscaleApiDevice {
+  id: String
+  node_id: String from "nodeId"
+  hostname: String
+  name: String
+  tags: List<String>?
+}
+
+type TailscaleDeviceList {
+  devices: List<TailscaleApiDevice>
+}
+
+type TailscaleDeviceApiError {
+  message: String
+}
+
+service tailscale.DeviceAdmin {
+  config {
+    endpoint: "https://api.tailscale.com"
+    auth: Bearer
+    auth_input: api_key
+  }
+
+  operation ListTailnetDevices {
+    requires Network
+    input {
+      api_key: Secret
+      tailnet: NonEmptyStr
+    }
+    output {
+      devices: List<TailscaleApiDevice>
+    }
+    readonly
+    transport rest { method: GET, path: "/api/v2/tailnet/\{tailnet\}/devices" }
+    response {
+      200 => TailscaleDeviceList
+      401 => TailscaleDeviceApiError
+      403 => TailscaleDeviceApiError
+      404 => TailscaleDeviceApiError
+      5xx => TailscaleDeviceApiError
+    }
+  }
+
+  operation GetDevice {
+    requires Network
+    input {
+      api_key: Secret
+      device_id: NonEmptyStr
+    }
+    output {
+      node_id: String from "nodeId"
+      name: String
+      tags: List<String>?
+    }
+    readonly
+    transport rest { method: GET, path: "/api/v2/device/\{device_id\}" }
+    response {
+      200 => TailscaleApiDevice
+      401 => TailscaleDeviceApiError
+      403 => TailscaleDeviceApiError
+      404 => TailscaleDeviceApiError
+      5xx => TailscaleDeviceApiError
+    }
+  }
+
+  operation SetDeviceTags {
+    requires Network
+    input {
+      api_key: Secret
+      device_id: NonEmptyStr
+      tags: List<String>
+    }
+    output {
+      response: String
+    }
+    transport rest {
+      method: POST,
+      path: "/api/v2/device/\{device_id\}/tags",
+      body: { tags: tags },
+      response_format: Text
+    }
+    response {
+      200 => String
+      400 => TailscaleDeviceApiError
+      401 => TailscaleDeviceApiError
+      403 => TailscaleDeviceApiError
+      404 => TailscaleDeviceApiError
+      5xx => TailscaleDeviceApiError
+    }
+  }
+}

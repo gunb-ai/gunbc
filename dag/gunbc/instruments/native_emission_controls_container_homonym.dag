@@ -1,0 +1,110 @@
+module gunbc.instruments.native_emission_controls_container_homonym
+
+// No import lines (series rule gunbc.plans.names_without_imports): cross-module names are written by their
+// FULL PATH. This module's own List/Map/Set are declared here and referenced bare (local); the std.types
+// scalars below are written std.integer.Int / v2.std.text.String.
+
+// FOREIGN HOMONYMS of std.types' List / Map / Set, for gunbc.instruments.native_emission_controls.
+// Each is a RECORD in an UNRELATED module with its OWN representation -- the shape of a `foo.List`
+// that merely sounds like the container. Referenced by its FULL PATH the emitter must keep THIS record
+// and refuse the container lowering: the head's leaf spells List/Map/Set but its declaring module holds
+// no std.types container home (std.kernel_spelling kernel_spelling_holds_home), so no reground and no
+// Vec/HashMap/BTreeSet template. A head that HAD been lowered would print as the host collection and
+// the `.head`/`.only`/`.sole` accessors below could not be emitted over it (rustc E0609: no such field),
+// which is the red; so a held row over these accessors is the positive that the homonym kept its own
+// representation. The main instrument reaches these only through the builders and accessors below, so
+// neither module spells the other's List/Map/Set and bare List/Map/Set in the main instrument still
+// means std.types'.
+type List<T> {
+  head: T
+}
+
+type Map<K, V> {
+  key: K
+  only: V
+}
+
+type Set<T> {
+  sole: T
+}
+
+// Builders for the foreign records. These exist ONLY so the roster references resolve and the
+// instrument COMPILES (heal_check). Constructing a foreign record NAMED List/Map/Set from a Dag
+// record-literal is read by the LEAF spelling and container-lowered (the bare value-construction
+// population, PR5/6's, OUT OF SCOPE for this node), so the emitter cannot realize it as the record
+// today -- the emitted body is a runtime `panic!` (valid Rust), which is why the roster's held rows
+// over constructed foreign carriers cannot run (and the roster's cargo-build is blocked independently
+// by the pre-existing ControlAudience equality refusal). The foreign-homonym REPRESENTATION is a
+// TYPE-position claim (field/parameter/return), proven by emit (the foreign module path, not a host
+// collection) and by the accessors below compiling (a lowered Vec/HashMap/BTreeSet has no .head/.only/
+// .sole field -> rustc E0609). See the PR body; reported to the manager as a finding.
+fn make_list(head: v2.std.text.String) -> gunbc.instruments.native_emission_controls_container_homonym.List<v2.std.text.String> {
+  gunbc.instruments.native_emission_controls_container_homonym.List { head: head }
+}
+
+fn make_map(key: v2.std.text.String, only: std.integer.Int) -> gunbc.instruments.native_emission_controls_container_homonym.Map<v2.std.text.String, std.integer.Int> {
+  gunbc.instruments.native_emission_controls_container_homonym.Map { key: key, only: only }
+}
+
+fn make_set(sole: v2.std.text.String) -> gunbc.instruments.native_emission_controls_container_homonym.Set<v2.std.text.String> {
+  gunbc.instruments.native_emission_controls_container_homonym.Set { sole: sole }
+}
+
+// Accessors over the foreign records. These are the CONSUMERS: they read a foreign record through a
+// record-field access (.head/.only/.sole). If a full-path foreign head had been container-lowered,
+// the field would be a host Vec/HashMap/BTreeSet with no such field and these bodies would fail to
+// compile (rustc E0609) -- so the crate BUILDING is the executed positive that the homonym kept its
+// own record.
+fn foreign_list_head(xs: gunbc.instruments.native_emission_controls_container_homonym.List<v2.std.text.String>) -> v2.std.text.String {
+  xs.head
+}
+
+fn foreign_map_only(m: gunbc.instruments.native_emission_controls_container_homonym.Map<v2.std.text.String, std.integer.Int>) -> std.integer.Int {
+  m.only
+}
+
+fn foreign_map_key(m: gunbc.instruments.native_emission_controls_container_homonym.Map<v2.std.text.String, std.integer.Int>) -> v2.std.text.String {
+  m.key
+}
+
+fn foreign_set_sole(s: gunbc.instruments.native_emission_controls_container_homonym.Set<v2.std.text.String>) -> v2.std.text.String {
+  s.sole
+}
+
+// QUALIFIED FOREIGN CONTAINER TYPES AT A FIELD, A PARAMETER AND A RETURN, consumed by record-field
+// access. This is the manager-required shape: the carrier's FIELDS are written by their full foreign path
+// (the leaf spells List/Set but its declaring module is not a std.types container home, so no container
+// lowering and no <kernel:NAME> reground stamp -- it keeps its own record). Each consumer reads a foreign
+// field (.head / .sole); a lowered host Vec/HashMap/BTreeSet has no such field, so the crate BUILDING is
+// the executed positive that the field, the parameter and the return each kept the foreign representation.
+// No foreign value is CONSTRUCTED here (that is the value-construction population, out of scope): every
+// foreign value reaches a consumer by pass-through, so these bodies compile without the record-literal
+// wall.
+type ForeignCarrierQualified {
+  alist: gunbc.instruments.native_emission_controls_container_homonym.List<v2.std.text.String>
+  aset: gunbc.instruments.native_emission_controls_container_homonym.Set<v2.std.text.String>
+}
+
+// FIELD consumption: record-field access into a qualified foreign container field.
+fn carrier_list_head(c: ForeignCarrierQualified) -> v2.std.text.String {
+  c.alist.head
+}
+
+fn carrier_set_sole(c: ForeignCarrierQualified) -> v2.std.text.String {
+  c.aset.sole
+}
+
+// PARAMETER consumption: a qualified foreign Set parameter, read through its own field.
+fn param_set_sole(s: gunbc.instruments.native_emission_controls_container_homonym.Set<v2.std.text.String>) -> v2.std.text.String {
+  s.sole
+}
+
+// RETURN consumption: a qualified foreign container is the return type; pass-through then field access
+// proves the return type kept the foreign representation (it has .sole).
+fn return_set(s: gunbc.instruments.native_emission_controls_container_homonym.Set<v2.std.text.String>) -> gunbc.instruments.native_emission_controls_container_homonym.Set<v2.std.text.String> {
+  s
+}
+
+fn return_set_sole(s: gunbc.instruments.native_emission_controls_container_homonym.Set<v2.std.text.String>) -> v2.std.text.String {
+  return_set(s: s).sole
+}

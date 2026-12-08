@@ -1,0 +1,66 @@
+module gunbc.rung_drop.altrad8ud_program_runs_operator_held_duties
+
+import std.types { NonEmptyStr }
+import std.algebra { FreeSemigroup }
+import gunbc.rung_drop { RungDrop, Standing, TypedDeclaration, Enumerated, ReplacementStaged }
+import gunbc.guarantee_rung { MechanicallyPreventable, Mitigatable }
+
+// DECLARED 2026-12-08 with the change that makes the ALTRAD8UD program equal what srv1, srv3 and srv4 run by hand,
+// under gunbc.design_ruling::operator_hand_fan_duties_declared_interim_2026_12_08 (the operator's approval, verbatim,
+// lives there and not here). The duties are gunbc.fleet.fleet_fan_tier_policy operator_interim_fan_duty_holds, read
+// through the one route the program already had (host_fan_group_duties); the program
+// (gunbc.bmc.altrad8ud_fan_program) emits no DIMM backstop for a host whose chassis group runs at full.
+//
+// WHAT FELL. Before this change every ALTRAD8UD board's program ran the duties the tier policy derives, and
+// test.claim.fleet.fleet_fan_tier_policy_witness went red if srv3's program carried any chassis duty but the derived
+// 46: MECHANICALLY PREVENTABLE, for the class "a board's declared duty is not the model's derivation". For the held
+// groups the duty is now an authored figure that no derivation produces and no fact justifies yet: MITIGATABLE. What
+// contains it: a hold may only raise a group above its derived ceiling (a lower one refuses the host's duties and
+// program, gunbc.fleet.fleet_fan_tier_policy held_group_duty), so the clock cap derived at the CPU ceiling still
+// stands on a fan at least that fast; the SoC backstop at TM1 is kept on every board; and every held group runs at
+// full, the most airflow it has. The harm the hold trades for is noise: srv3 and srv4 run their chassis above the
+// quiet ceiling, and the residence verdict still says so because the ceilings stay derived.
+//
+// THE DIMM BACKSTOP IS THE SECOND LOSS, AND IT IS A REAL ONE ON TWO BOARDS. On srv1, srv3 and srv4 nothing reacts
+// to a DIMM at 85 C any more. On srv1 that loses nothing, because both groups already run at full. On srv3 and srv4
+// the backstop's only effect was to take the W1 CPU fan to full; what remains against a DIMM excursion there is the
+// chassis held at full and the 1.5 GHz clock cap, and nothing in the program records that an excursion happened.
+// Whether the W1's airflow over the DIMMs is worth anything is not measured; the program's own premise, and the
+// operator's words in gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07, are that it is not.
+//
+// BUTCH (srv14) IS NOT IN THE POPULATION: it has no hold, its chassis runs below full so it keeps both backstops,
+// and its program is the derivation, unchanged. srv2 IS, though its program is unchanged too, because its CPU fan
+// runs at a duty set by hand that no program declares (its member below).
+//
+// WHAT THE PROGRAM DOES NOT REPRODUCE, so "matches what they already run" is not read wider than it is. srv1's
+// emitted program rests its zone, its failsafe and TEMP_SOC's resting output at 100, the lower of its two held
+// duties; the hand-edited file on the board still carries 47 there, left from the derivation. Every fan's output is
+// the same under both, since each group clamps at 100, but the bytes are not. And the hand-edited files on srv1,
+// srv3 and srv4 were written without the program's trailing newline. So gunbc.bmc.altrad8ud_fan_program
+// altrad8ud_fan_check reports those three boards as drift until the program is applied to them, and applying it
+// changes no fan's duty.
+
+data altrad8ud_program_runs_operator_held_duties: RungDrop = RungDrop {
+  identity: "altrad8ud_program_runs_operator_held_duties" as NonEmptyStr,
+
+  subject: "the ALTRAD8UD fan program for srv1, srv3 and srv4 runs duties the operator set by hand, held above the tier policy's derived ceilings, and emits no DIMM backstop where the chassis group runs at full; srv2's CPU fan runs at a duty set by hand outside every program",
+
+  declared: "2026-12-08",
+
+  standing: Standing { declaration: TypedDeclaration {
+    previous: MechanicallyPreventable,
+    temporary: Mitigatable,
+    reason: ReplacementStaged {
+      replacement: "cut 1 of gunbc.plans.host_thermal_operating_point: one std.decision selection of each host's fan duties and caps in product.fleet_operating_point (roadmap node rn_79HT41WVNA86SJWXN7C705698X, fleet-operating-envelope-selection, in gunbc.roadmap.roadmap_authority), which every host answers SelectionNeedsEvidence today because no DIMM margin or DIMM receipt is recorded",
+    },
+    population: Enumerated { members: FreeSemigroup {
+      head: "srv1: CPU group (FAN1, the NH-D9's fans) held at 100 where the policy derives 47, chassis group (FAN2-FAN5) held at 100 where it derives 71; no DIMM backstop, which loses no response because both groups already run at full",
+      tail: [
+        "srv3: chassis group (FAN3-FAN5, three ARCTIC P8) held at 100 where the policy derives 46; CPU group (FAN1, the W1) at the derived 22; no DIMM backstop, so a DIMM at 85 C no longer takes the W1 to full and nothing else reacts",
+        "srv4: chassis group (FAN2-FAN4, three ARCTIC P8) held at 100 where the policy derives 46; CPU group (FAN1, the W1) at the derived 22; no DIMM backstop, so a DIMM at 85 C no longer takes the W1 to full and nothing else reacts",
+        "srv2: an UNDECLARED HAND STATE, not a hold. Its program is the derivation (chassis FAN2-FAN5 at 71, both backstops) and drives no CPU fan, because FAN1 reports no tach behind its Y-splitter and a swampd fan controller whose input tach reads 0 holds the whole zone in failsafe (gunbc.bmc.altrad8ud_fan_program, the FAILSAFE note). The CPU fan runs at pwm 255, written by hand to /sys/class/hwmon/hwmon1/pwm1 on the BMC: it is in no config, nothing reads it back, and a BMC reboot drops it to whatever the board's PWM default is, which has not been read. Whether this board's swampd runs a fan entry with no tach input has not been established, so the program does not emit one. LEAVES THIS POPULATION WHEN the program drives srv2's FAN1 at a declared duty with a readback on srv2: either a fan entry this swampd build is shown to run without a tach and without holding the zone in failsafe, or the CPU fan reporting a tach",
+      ],
+    } },
+    restoration_trigger: "THE CAPABILITY: cut 1's selection (product.fleet_operating_point, gunbc.plans.host_thermal_operating_point) chooses each ALTRAD8UD host's fan duties from that host's recorded DIMM temperature receipts against a cited DIMM margin, and gunbc.bmc.altrad8ud_fan_program generates every board's program from that selection, with every fan group the selection gives a duty written by the program. SUFFICIENT FOR: srv1, srv3 and srv4 each answered SelectedWithin, not SelectionNeedsEvidence, with each group's duty citing the host's DIMM receipts; operator_interim_fan_duty_holds deleted in that change; a DIMM backstop omitted only where the selected chassis duty is full and the receipts hold the margin at it; and srv2's CPU fan driven at its selected duty by the program and read back (its member's condition). A recorded receipt that nothing selects from does not retire this row, nor does the plan, nor a selection whose duties equal these holds without citing receipts.",
+  } }
+}

@@ -197,6 +197,18 @@ data both_participation_enrollment_participation: List<FleetParticipation> = [
   CiRunnerParticipation,
 ]
 
+// srv3 and srv4 SERVE as well as run CI and sessions: each hosts one Strata engine the srv1 router fronts
+// (gunbc.serving.router_dev_policy::router_dev_srv3_namings, ::router_dev_srv4_namings). Their participation
+// said CI and sessions only, so gunbc.tailscale_fleet_auth_key::tailscale_desired_tags_for_participation
+// derived tag:ci alone for them, the dashboard -> tag:serving grant did not reach them, and the router could
+// address them only by LAN address -- which the 2026-12-03 renumber moved out from under it. Declaring the
+// role here is what makes the tag (and so the tailnet reach) a derivation rather than a hand retag.
+data ci_runner_session_and_serving_enrollment_participation: List<FleetParticipation> = [
+  InferenceServingParticipation,
+  CiRunnerParticipation,
+  InteractiveSessionParticipation,
+]
+
 // THE TWO HETZNER CLOUD CAX41 GUESTS (ordered by the operator 2026-10-07 and recreated 2026-10-08: one in Nuremberg, one in Helsinki). Their
 // participation is the CI runner role the operator intends for them; whether that role can RUN is
 // not decided here -- the entitlement says nested virtualization is unavailable on Hetzner Cloud, so
@@ -226,9 +238,9 @@ data fleet_enrollments: List<HostEnrollmentIntent> = concat([
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation },
   HostEnrollmentIntent { host: operator_host_srv2, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv2) },
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginAdmitted, run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_srv3, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv3) },
+  HostEnrollmentIntent { host: operator_host_srv3, participation: ci_runner_session_and_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv3) },
     apply_mode: FreshStandup, reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason }, run_scoped_federation: NoRunScopedFederation },
-  HostEnrollmentIntent { host: operator_host_srv4, participation: ci_runner_and_session_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv4) },
+  HostEnrollmentIntent { host: operator_host_srv4, participation: ci_runner_session_and_serving_enrollment_participation, backing: OwnedMachine { provisioning: provisioning_over_bmc_via_virtual_media(), unit: machine_unit_standing(machine: operator_host_srv4) },
     apply_mode: ExistingHostQuiescentReload, reach_policy: HostKeyLoginRefused { reason: host_key_login_unavailable_reason }, run_scoped_federation: NoRunScopedFederation },
   // srv14/butch: CI-ONLY (operator 2026-11-10 -- CiRunnerParticipation, NO interactive sessions), so it
   // carries ci_runner_enrollment_participation, NOT the session-bearing participation srv1-4 carry. Added
