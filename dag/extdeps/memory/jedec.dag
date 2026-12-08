@@ -115,11 +115,16 @@ type DimmSensorModel {
   active_range_accuracy: RowField<DimmSensorAccuracy>
 }
 
-// JEDEC Standard No. 21-C, the module-and-SPD standard whose section 4.1.6 defines the TSE2004av device.
-data jedec_jesd21c_authority: ExternalAuthority = ExternalAuthority {
+// THE CITATION IS THE DOCUMENT: JEDEC Standard No. 21-C, section 4.1.6, Release 26 -- the module-and-SPD standard's
+// definition of the TSE2004av device -- cited by its tables, never by page. The declaration's name carries that
+// identity. Its locator says only WHERE the copy that was read is retrieved: an internal, gunb.ai-only Drive copy of
+// the licensed JEDEC download. The PDF itself is not committed. JEDEC's own catalog page for the standard
+// (www.jedec.org/standards-documents/docs/jesd-21-c) refused an automated fetch (HTTP 403, 2026-12-08) and serves no
+// copy, so it is not the retrieval pointer.
+data jedec_jesd21c_4_1_6_release_26_authority: ExternalAuthority = ExternalAuthority {
   uri: Uri {
     scheme: Https
-    locator: "www.jedec.org/standards-documents/docs/jesd-21-c"
+    locator: "drive.google.com/file/d/1dgPBFf4dVwtfpGy22MyNFiNaz6iYRP1z/view"
   }
 }
 
@@ -142,9 +147,7 @@ data jedec_jesd21c_authority: ExternalAuthority = ExternalAuthority {
 // to a whole degree, so the instrument's resolution is 1 C. Only the active-range row is carried: it brackets the
 // 85 C and 95 C band edges, which is all a consumer reads. The two manufacturers' restatements read before the
 // standard (onsemi CAT34TS04 Rev. 6, Renesas TSE2004GB2B0, extdeps.memory.renesas_tse2004gb2b0) agree with it.
-//
-// THE LOCATOR is JEDEC's catalog page for JESD21-C. It refused an automated fetch (HTTP 403, 2026-12-08), so it names
-// the document rather than serving it; the citation's content is the document, release and table above.
+// The retrieval pointer is jedec_jesd21c_4_1_6_release_26_authority above.
 // WHICH SENSOR PART IS FITTED is still unread on every fleet host: no SPD or sensor client is enumerated on a host
 // I2C bus (srv1, 2026-12-08), and the BMC relays each slot's reading as TEMP_DIMM_<slot> on the SoC's own sensor
 // service (gunbc.bmc.altrad8ud_rail_power), which suggests -- an inference -- that the DIMM SMBus is the SoC
@@ -154,5 +157,5 @@ data jedec_jesd21c_authority: ExternalAuthority = ExternalAuthority {
 // Consumer: P5 margin derivation (the fallback when no fitted-sensor model is established). Trigger: P5 landing.
 data tse2004av_class_accuracy_requirement: RowField<DimmSensorAccuracy> = FromCitedFigure {
   value: DimmSensorAccuracy { max_error: celsius_delta(1), range_low: celsius(75), range_high: celsius(95) },
-  standing: CitedToAuthority { authority: jedec_jesd21c_authority },
+  standing: CitedToAuthority { authority: jedec_jesd21c_4_1_6_release_26_authority },
 }
