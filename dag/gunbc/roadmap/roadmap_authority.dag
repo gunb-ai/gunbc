@@ -7139,7 +7139,7 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
         headline: "srv4's PXE edge binds from its interface's observed address, not a stated 192.168.1.x address",
         boundary: "The LAN was renumbered to 192.168.0.x around 2026-12-03 and gunbc-site-pxe-edge-http.service on srv4 failed about 00:41Z on 2026-12-07 binding a 192.168.1.x address (gunbc.plans.new_server_bringup section 9.4). The edge's listen address is derived from the interface the edge row names, read from the host, so a renumber moves the edge without an edit. This is the one stateful dependency of the stateless proving path.",
         displaced_cost: "Each renumber breaks the boot edge silently until a host fails to boot, and the fix is a hand edit on srv4.",
-        first_slice: "The local branch pxe-edge-bind-from-interface (14aa608c950): open it as a pull request, with the bind derived from the interface row and a refusal when the interface has no address.",
+        first_slice: "gunbc#17587 (stacked on gunbc#17580): the bind derived from the default route's interface, a refusal when that interface does not hold exactly one IPv4 address or a default route cannot be fully read, and the segment's answer for srv4 re-read on every run.",
         red_control: "An edge row naming an interface with no IPv4 address refuses at converge; an edge on a renumbered interface serves on the new address with no edit.",
         out_of_scope: "The image, the boot chain and the rest of the edge rows.",
         handback: "The PR, its converge readback on srv4 and the served address."
@@ -7201,9 +7201,9 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       carriers: carrier(path: "dag/gunbc/serving/router_dev_policy.dag"),
       line: TicketLine { ticket: fields(
         headline: "Every router upstream and operator route is keyed by a tailnet name, not a LAN address",
-        boundary: "Router upstreams and operator routes name a host by its tailnet name, resolved through the fleet's tailnet authority, so a LAN renumbering (192.168.1.x to 192.168.0.x, about 2026-12-03) moves no route. Work in progress, cited by branch and head: tailnet-serving-names 595b7028d84 (srv3/srv4 serving cells; srv4's operator route by tailnet name, local branch), pxe-edge-bind-from-interface 14aa608c950 (the PXE edge reads its segment's address each run; local branch), tailnet-converge-modes 22f921e367e (tailnet policy and device-tag plan/apply as fleet-converge modes; pushed).",
+        boundary: "Router upstreams and operator routes name a host by its tailnet name, resolved through the fleet's tailnet authority, so a LAN renumbering (192.168.1.x to 192.168.0.x, about 2026-12-03) moves no route. Work in progress, cited by pull request: gunbc#17580 (srv3/srv4 serving cells; serving ports derived from the router roster; srv4's operator route by tailnet name), gunbc#17587 stacked on it (the PXE edge reads its own binding and its segment's answer each run), gunbc#17592 stacked on it (tailnet policy and device-tag plan/apply as fleet-converge modes, with a conditional policy write and the dashboard role in the desired tag set).",
         displaced_cost: "The renumbering broke every route keyed by a LAN literal at once, and each was found and repaired by hand.",
-        first_slice: "Land the three branches in order, each with its own controls.",
+        first_slice: "Land gunbc#17580, then gunbc#17587 and gunbc#17592, each with its own controls; then the operator applies the tailnet policy and device tags before srv1's router switches to tailnet names.",
         red_control: "A route row naming a LAN literal for a fleet host refuses; the same row keyed by the host's tailnet name passes and resolves to the observed address.",
         out_of_scope: "Retiring the LAN itself; BMC addresses, which are not on the tailnet.",
         handback: "The three merged changes and a route census with no LAN literal left."
@@ -7222,7 +7222,7 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
         first_slice: "Read the four Unread front inputs, then the issuance with its declared name set.",
         red_control: "An issued certificate whose names omit a declared one refuses at readback; a front whose cert path does not match the converged one is reported divergent; the full name set passes.",
         out_of_scope: "Other hosts' fronts; the front's proxy routes (the recurring-failure-mode row a_hand_managed_proxy_edge_drops_a_route_its_consumers_read owns those).",
-        handback: "The converge, its readback receipt on srv4, and the front's inputs read."
+        handback: "The converge, its readback receipt on srv4, the front's inputs read, the consumer pin gunbc.harness.harness_operator_route operator_srv4_strata_certificate updated to the issued certificate, and the operator route at https://srv4.tailecbe08.ts.net:18443 verifying with that pin (curl exit 0, not 60)."
       ) },
       parent: in_project(project: "fabric-application-authority", contribution: "A serving front's identity is converged and read back like any other fleet fact."),
     ),
@@ -7235,7 +7235,7 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
         headline: "A modeled converge writes the operator account's authorized_keys on srv1 and srv2",
         boundary: "Trigger (a) of gunbc.host.host_authorized_keys_reconcile node_orch_operator_out_of_band_retirement: a converge writes the briansrls operator account's authorized_keys on srv1 and srv2, its from= sources and forwarding options typed and derived from the fleet's own address authorities. As relayed on 2026-12-07, srv2's live line reads from=\"192.168.1.0/24,...\", so after the LAN renumbering its LAN arm admits no current peer.",
         displaced_cost: "The out-of-band lines carry address literals nobody converges, so the renumbering silently narrowed who can reach the operator account, and the next change will too.",
-        first_slice: "The desired set for srv2 from the existing out-of-band entries, written and read back through gunbc.typed_remote_file_write converge_typed_remote_file.",
+        first_slice: "Read the live operator-account authorized_keys lines on srv1 and srv2 (srv1's mirror entry has not been read since the renumbering), then the desired set from the existing out-of-band entries, written and read back through gunbc.typed_remote_file_write converge_typed_remote_file.",
         red_control: "A desired line whose from= source names an address no fleet authority currently owns refuses; the converged file read back equals the desired set.",
         out_of_scope: "Trigger (b), granting node-orch to FleetAccountOperator; other accounts.",
         handback: "The converge, readback receipts on srv1 and srv2, and the out-of-band rows retired by their trigger."
@@ -7257,6 +7257,86 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
         handback: "The converge receipt for srv3 and both units steady or gone."
       ) },
       parent: in_project(project: "factory", contribution: "The runners the factory lands work through are converged, not left restart-looping."),
+    ),
+    roadmap_node(
+      identity: "rn_J1XCZFC79W9TXWWF0REPQVM76Y",
+      id: "srv4-pxe-edge-serves-an-observed-boot",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/fleet/site_pxe_edge_converge.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "A client on the site LAN is observed receiving srv4's boot offer and fetching the intended boot file from it",
+        boundary: "srv4-pxe-edge-binds-from-its-interface establishes that the edge's files and units converge on the observed binding; that is not evidence the edge serves a boot. This row is the observation that it does: one client on the segment, after the renumbering, receives the ProxyDHCP offer naming srv4's observed address and fetches the boot file and the image the edge's rows declare, read from the edge's own logs or a capture on the segment and joined to the declared artifact digests.",
+        displaced_cost: "A converged edge that no client has booted from is believed to work until the day a host has to install, which is the day it is needed.",
+        first_slice: "After the operator's Apply on srv4, network-boot one held client and read the offer and the fetch from the edge side.",
+        red_control: "A boot whose fetched file digest differs from the declared artifact refuses the observation; an offer naming an address other than the observed binding refuses; unit and file convergence with no observed client fetch leaves this open.",
+        out_of_scope: "Installing the OS on the client; the stateless image (host-image-admitted-only-after-readback); mtcollins1's duties.",
+        handback: "The observed offer and fetch, joined to the declared artifacts, with the client named."
+      ) },
+      parent: in_project(project: "site-boot-and-management-edge", contribution: "The boot edge is shown to serve a boot, not only to be converged."),
+    ),
+    roadmap_node(
+      identity: "rn_31R1WN2JDBNPFQDZBRVAAZY94J",
+      id: "fleet-intent-network-lan-rows-regrounded",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/fleet/fleet_intent_network.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "The LAN addresses gunbc.fleet.fleet_intent_network still authors after the renumbering are replaced by an identity or an observation, consumer by consumer",
+        boundary: "The site LAN moved from 192.168.1.0/24 to 192.168.0.0/24 around 2026-12-03. gunbc#17587 re-grounds srv4's row and the edge's consumers only; every other host row (srv1, srv2, srv3, srv14, ken, the BMCs, the printers) and operator_lan_segment still author 192.168.1.x. For each row: name its consumers (host_lan_address and operator_lan_segment are read by, among others, gunbc.host.host_authorized_keys_reconcile, gunbc.fleet.fleet_host_key_enrollment, gunbc.compute.remote_build_hosts, gunbc.runner.runner_host_deploy, gunbc.harness.harness_wire and gunbc.os_install), then either move the consumer to the host's tailnet name or another identity, or replace the authored address with a read of the host's binding, as the edge now does. A row with no remaining consumer is deleted rather than edited.",
+        displaced_cost: "Each stale literal is a route that works until it is used, and the recurring failure mode a_fleet_route_keyed_by_an_unanchored_address_outlives_its_address has already been paid once per renumbering.",
+        first_slice: "The consumer census of host_lan_address and operator_lan_segment, each consumer with its disposition (identity, observation or deletion).",
+        red_control: "A consumer of a host LAN address that is neither an identity nor a current read keeps this open; a deleted row whose consumer still resolves it refuses at compile.",
+        out_of_scope: "BMC reachability for hosts that do not answer on the new segment (old-segment-hosts-reached); the router's upstreams (routes-keyed-by-tailnet-name).",
+        handback: "No authored 192.168.1.x address left in the fleet's network authority, each former consumer named with where it reads from now."
+      ) },
+      parent: in_project(project: "fleet-truth-follows-the-machine", contribution: "A host's address is read from the network it is reached on, not transcribed from one that moved."),
+    ),
+    roadmap_node(
+      identity: "rn_QZYTQ2MKR8C551D417VMVCVKKJ",
+      id: "old-segment-hosts-reached",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/fleet/fleet_intent_network.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "john, h11 and ken answer on the current segment or the tailnet again, or are recorded as powered off",
+        boundary: "Since the renumbering, john (192.168.1.240), h11 (192.168.1.202, tailnet node dan) and ken (tailnet, offline since about 2026-12-02) answer SSH on no 192.168.0.0/24 address and match no host-key scan. They are likely static on the old segment or powered off, so the first read is the console or BMC, which is the operator's. After the read, each host's address moves to DHCP on the current segment or to its tailnet name through fleet-intent-network-lan-rows-regrounded, and its router rows are restored or deleted.",
+        displaced_cost: "Three hosts' serving and router rows are dead, and nothing says whether the hosts are down or only unaddressed.",
+        first_slice: "The operator reads each host's console or BMC and reports its state and address.",
+        red_control: "A host recorded as reached with no current SSH or tailnet answer keeps this open; a host recorded powered off with a live router row refuses.",
+        out_of_scope: "Hardware repair; the hosts' GPU and serving configuration.",
+        handback: "Each of the three hosts reached by its current address or tailnet name, or recorded powered off with its rows withdrawn."
+      ) },
+      parent: in_project(project: "fleet-truth-follows-the-machine", contribution: "A host the model lists is either reachable or recorded as not, rather than silently unaddressed."),
+    ),
+    roadmap_node(
+      identity: "rn_RSYM81E7N211WHKSFMTDSGGC46",
+      id: "fleet-converge-roster-witness-completes-under-its-cap",
+      owner: "fleet",
+      carriers: carrier(path: "dag/test/claim/fleet/fleet_converge_roster_closed_sum_witness.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "test.claim.fleet.fleet_converge_roster_closed_sum_witness completes under its lane's memory cap again",
+        boundary: "On the seed after main 974ba18a434 the module is killed at a 20 GiB cap after about 1h28m of CPU in witness_arm_key_reflection_is_non_vacuous_over_the_fleet_converge_mode_sum, with and without gunbc#17592's four new modes, so it predates that change. Before that seed it completed under 14 GiB (9 held, 2 unobserved). The cause is unresolved: the slice from the claim through the arm-key reflection to the seed change is re-derived (DESIGN section 6b) before any repair is chosen, and a larger cap is not a repair.",
+        displaced_cost: "The one claim that keeps the fleet-converge mode sum closed cannot report, so every change to the mode list lands without it.",
+        first_slice: "Run the module on clean main and on the seed before 974ba18a434 under the same cap, then read the reflection's demand on the new seed.",
+        red_control: "The module completing under the lane's cap with its claims judged; a planted unrostered mode still makes the sum claim fail.",
+        out_of_scope: "The two unobserved claims' interpreter type error, unless it is the same cause.",
+        handback: "The derived cause, its repair, and the module's completed run under the cap."
+      ) },
+      parent: in_project(project: "claim-loop-is-tight", contribution: "A claim that guards a closed roster runs within its budget again."),
+    ),
+    roadmap_node(
+      identity: "rn_QHZX53470S5G9A1JMDZ352M6YJ",
+      id: "operator-router-upstream-key-rotation-decision",
+      owner: "operator",
+      carriers: carrier(path: "dag/gunbc/serving/router_dev_policy.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "DECISION GATE: whether to rotate the srv1 router's upstream keys",
+        boundary: "On 2026-12-07 the srv1 router's upstream API keys (srv1:~/router/upstreams.json) were printed into a coordinating session's transcript. Rotating them is the operator's decision; this row records the decision, and the rotation, if chosen, is carried out by whatever route the operator names.",
+        displaced_cost: "Without a named gate the exposure reads as either forgotten or handled, and neither is established.",
+        first_slice: "The operator's decision, recorded on this row.",
+        red_control: "A claim that the exposure is closed with no recorded decision refuses.",
+        out_of_scope: "Making the decision; the rotation mechanism itself.",
+        handback: "A recorded decision, and if rotation was chosen, the new keys read back through the router."
+      ) },
+      parent: in_project(project: "managed-identity-access-dependencies", contribution: "A credential exposure ends in a recorded decision, not in memory."),
     ),
     roadmap_node(
       identity: "rn_H1TH1ZJTFQNC5G2Q7YHJ7RMZZF",
@@ -9034,7 +9114,7 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
         red_control: "A duty that cannot name its replacement or its blocker refuses the retirement, so retirement cannot pass by forgetting a duty.",
         out_of_scope: "Anything that needs the operator's GO; the srv4 rows themselves (their own rows); the physical decommissioning of hardware -- duties, not machines.",
         handback: "A boot path with one home, and the fleet's reading of the boot and management edge showing srv4 where mtcollins1 was."
-      ), on: "2026-11-20", note: "Verified 2026-11-20 against the authority: no row in dag/gunbc/roadmap/roadmap_authority.dag carried mtcollins1's boot retirement, and no plan under dag/gunbc/plans named it. Searched before adding, and the nearest existing models are linked rather than duplicated: gunbc.plans.fleet_machine_authority already governs the machine lifecycle as modeled transitions (retire and replace included, and its own bobo-lane line retires srv13's identity rows), and gunbc.plans.fleet_hardware_fact_consumption governs the GPU facts a hardware read produces -- neither says which of mtcollins1's boot duties moves to which srv4 row, which is the gap this row closes. Its prerequisites are the srv4 live-source row and the later-work row; the boot duties stay load-bearing until retirement is modeled; ken's 56G re-read landed on 2026-11-20 (gunbc#16763, ea751f86d6ff) and is recorded on ken's own row, and the trim it confirmed is the 2026-11-19 ruling gunbc.design_ruling::ken_strata_memory_trim_buys_two_build_seats_2026_11_19."), on: "2026-12-07", note: "Re-sequenced (planning-harmony walk, gunbc.plans.planning_consolidation section 10; a decision the operator delegated on 2026-12-07, written as the session's reading of the operator's intent, not the operator's words): the stateless proving path (diskless-host-rolls-images-and-rolls-back) waits on this row, and this row waited on disk-install and runner-qualification work: mtcollins1-boot-later-work (disk rows, the first qualification run), bobo-pxe-install-dispatch with the bobo install items, and srv4-site-pxe-edge-live-source-row, which itself waits on bobo's install user-data drift and reads bobo's client MAC. Premises: the primitive path first; diskless is the default delivery (gunbc.design_ruling::diskless_is_the_default_delivery_2026_12_07); bobo stays a disk install, the exception path. Conclusion: this row waits only on what mtcollins1's boot duties need from srv4 -- the staged edge artifacts as modeled rows (srv4-staging-artifact-ownership), the operator's Apply on srv4 (operator-srv4-site-pxe-edge-apply-go) and the edge binding from its interface (srv4-pxe-edge-binds-from-its-interface). Its first slice, the duty census, may still name another duty; bobo does not block it.")),
+      ), on: "2026-11-20", note: "Verified 2026-11-20 against the authority: no row in dag/gunbc/roadmap/roadmap_authority.dag carried mtcollins1's boot retirement, and no plan under dag/gunbc/plans named it. Searched before adding, and the nearest existing models are linked rather than duplicated: gunbc.plans.fleet_machine_authority already governs the machine lifecycle as modeled transitions (retire and replace included, and its own bobo-lane line retires srv13's identity rows), and gunbc.plans.fleet_hardware_fact_consumption governs the GPU facts a hardware read produces -- neither says which of mtcollins1's boot duties moves to which srv4 row, which is the gap this row closes. Its prerequisites are the srv4 live-source row and the later-work row; the boot duties stay load-bearing until retirement is modeled; ken's 56G re-read landed on 2026-11-20 (gunbc#16763, ea751f86d6ff) and is recorded on ken's own row, and the trim it confirmed is the 2026-11-19 ruling gunbc.design_ruling::ken_strata_memory_trim_buys_two_build_seats_2026_11_19."), on: "2026-12-07", note: "Re-sequenced (planning-harmony walk, gunbc.plans.planning_consolidation section 10; a decision the operator delegated on 2026-12-07, written as the session's reading of the operator's intent, not the operator's words): the stateless proving path (diskless-host-rolls-images-and-rolls-back) waits on this row, and this row waited on disk-install and runner-qualification work: mtcollins1-boot-later-work (disk rows, the first qualification run), bobo-pxe-install-dispatch with the bobo install items, and srv4-site-pxe-edge-live-source-row, which itself waits on bobo's install user-data drift and reads bobo's client MAC. Premises: the primitive path first; diskless is the default delivery (gunbc.design_ruling::diskless_is_the_default_delivery_2026_12_07); bobo stays a disk install, the exception path. Conclusion: this row waits only on what mtcollins1's boot duties need from srv4 -- the staged edge artifacts as modeled rows (srv4-staging-artifact-ownership), the operator's Apply on srv4 (operator-srv4-site-pxe-edge-apply-go) and the edge binding from its interface (srv4-pxe-edge-binds-from-its-interface) -- and, added by gunb-ai/gunbc#17615, an observed boot from the replacement edge (srv4-pxe-edge-serves-an-observed-boot). The two prove different things: the observed PXE exchange proves the replacement service works, while the duty census, this row's first slice, still has to establish what mtcollins1 serves today and which consumers move; the observation does not establish those duties. The duty census may still name another duty; bobo does not block it.")),
       dispatch: dispatchable(),
       parent: in_project(project: "site-boot-and-management-edge", contribution: "The program's closing claim: the boot and management edge lives on srv4 because every duty moved there in the model first."),
     ),
@@ -11557,6 +11637,9 @@ fn declared_roadmap_edges() -> List<RoadmapEdge> {
     edge(child: "lab-workers-validate-on-the-remote-compile-route", parent: "claims-run-on-the-remote-compile-route"),
     edge(child: "claims-run-on-the-remote-compile-route", parent: "remote-compile-reuses-the-compiler-build"),
     edge(child: "mtcollins1-boot-duty-retirement", parent: "srv4-pxe-edge-binds-from-its-interface"),
+    edge(child: "srv4-pxe-edge-serves-an-observed-boot", parent: "srv4-pxe-edge-binds-from-its-interface"),
+    edge(child: "srv4-pxe-edge-serves-an-observed-boot", parent: "operator-srv4-site-pxe-edge-apply-go"),
+    edge(child: "mtcollins1-boot-duty-retirement", parent: "srv4-pxe-edge-serves-an-observed-boot"),
     edge(child: "claim-run-fixed-cost", parent: "claim-route-resolves-on-the-demand-path"),
     edge(child: "corpus-names-homed-and-collisions-discharged", parent: "declaration-identity-switchover"),
     edge(child: "demand-m5", parent: "reuse-decided-by-measurement"),

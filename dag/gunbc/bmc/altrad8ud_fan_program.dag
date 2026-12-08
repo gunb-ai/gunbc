@@ -81,6 +81,10 @@ import gunbc.host.host_layout { bmc_known_hosts_path }
 // DIMM 85 C"): every fan group runs at ONE FIXED DUTY, the ceiling gunbc.fleet.fleet_fan_tier_policy derives for
 // that host so the machine stays quiet across the room, and heat is bounded by holding the processor's clock
 // (the same policy's clock cap), not by ramping fans. There is no quiet-to-loud curve any more.
+// Since 2026-12-08 srv1, srv3 and srv4 run the operator's interim holds above those ceilings instead
+// (gunbc.fleet.fleet_fan_tier_policy operator_interim_fan_duty_holds, declared as
+// gunbc.rung_drop.altrad8ud_program_runs_operator_held_duties); this module reads the held duty through the same
+// host_fan_group_duties and has no second source for it.
 //
 // FULL DUTY SURVIVES ONLY AS A BACKSTOP, and its firing is an INCIDENT, not a mode: the duty search and the clock
 // cap were supposed to keep the processor and the memory below these temperatures, so reaching one means a link
@@ -96,6 +100,13 @@ import gunbc.host.host_layout { bmc_known_hosts_path }
 //     with DIMMs at 82-95 C on 2026-11-15). The chassis fans, not the CPU fan, cool the DIMMs, which is why the
 //     backstop ramps the chassis group too: each group's passthrough is clamped between its fixed duty and full,
 //     and the zone's demand sits at the lower of the two duties until a trigger lifts it.
+//     A HOST WHOSE CHASSIS GROUP ALREADY RUNS AT FULL GETS NO DIMM BACKSTOP. The chassis fans are the ones that cool
+//     the DIMMs, and at full they have nothing left to give, so the backstop's only remaining effect in this one
+//     zone would be to take the CPU fan to full on a memory temperature, which the operator's words in
+//     gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07 rule out ("i wouldn't tie the CPU fan to memory
+//     temperature"), and which on srv3 and srv4 is the W1's screech for no memory benefit. The TEMP_DIMM sensors
+//     stay listed. What this gives up -- any fan response at all to a DIMM at 85 C on those hosts -- is stated in
+//     gunbc.rung_drop.altrad8ud_program_runs_operator_held_duties, the only rows that run the chassis at full.
 // A host whose policy is unresolved (a group with no ceiling: butch's chassis fans are unread) has no program;
 // check reports it, and apply refuses rather than writing a default.
 //
@@ -288,6 +299,11 @@ fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost, duties: FanGro
   } else {
     [passthrough_controller_json(name: "CPU", inputs: duties.cpu_headers, program: program, minimum: duties.cpu, maximum: program.full_duty)]
   }
+  let dimm_backstop = if percent_count(duties.chassis) < percent_count(program.full_duty) {
+    [emergency_stepwise_json(name: "TEMP_DIMM", inputs: dimm_names, full_at: program.dimm_full_at, resting: resting, program: program)]
+  } else {
+    []
+  }
   let fans = [
     fan_sensor_json(header: 1),
     fan_sensor_json(header: 2),
@@ -305,11 +321,10 @@ fn altrad8ud_fan_program_json(program: FanProgram, host: FanHost, duties: FanGro
         json_kv(key: "failsafePercent", value: json_int(n: percent_count(resting))),
         json_kv(key: "cycleIntervalTimeMS", value: json_int(n: 1000)),
         json_kv(key: "updateThermalsTimeMS", value: json_int(n: 1000)),
-        json_kv(key: "pids", value: json_array(elements: concat(cpu_controllers, [
+        json_kv(key: "pids", value: json_array(elements: concat(cpu_controllers, concat([
           passthrough_controller_json(name: "CHASSIS", inputs: duties.chassis_headers, program: program, minimum: duties.chassis, maximum: program.full_duty),
           emergency_stepwise_json(name: "TEMP_SOC", inputs: ["TEMP_SOC"], full_at: soc_full_at, resting: resting, program: program),
-          emergency_stepwise_json(name: "TEMP_DIMM", inputs: dimm_names, full_at: program.dimm_full_at, resting: resting, program: program),
-        ]))),
+        ], dimm_backstop)))),
       ]),
     ])),
   ])
@@ -329,7 +344,7 @@ fn fan_host_program(host: FanHost) -> String? {
   }
 }
 
-data fan_policy_unresolved_reason: String = "the tier policy has no duty for every fan group on this host (gunbc.fleet.fleet_fan_tier_policy host_fan_group_duties)"
+data fan_policy_unresolved_reason: String = "the tier policy has no duty for every fan group on this host, or an interim hold sits below a group's ceiling (gunbc.fleet.fleet_fan_tier_policy host_fan_group_duties)"
 
 fn fan_host_label(host: FanHost) -> String {
   concat(host.host.identity as String, concat(" (BMC ", concat(host.bmc_host as String, ")")))

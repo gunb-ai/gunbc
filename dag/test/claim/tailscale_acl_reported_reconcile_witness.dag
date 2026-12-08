@@ -16,7 +16,8 @@ module test.claim.tailscale_acl_reported_reconcile_witness
 // now reach srv3 (18080) and srv4 (18443) as well as h11. The fixture is NOT rewritten to the model: it is a
 // transcription of what the operator reported, and rewriting it would make it a copy of the model (a change
 // detector). Instead the witness below shows the model equals the report EXCEPT for that one grant's ports.
-// The lead closes when the tailnet is converged and read back (the apply route's readback, not this fixture).
+// The lead closes when the tailnet is converged and read back (the fleet-converge mode tailnet_policy_apply's
+// readback, not this fixture).
 
 import std.logic { Bool }
 import std.algebra { length }
@@ -36,11 +37,17 @@ import extdeps.languages.json.emit { serialize_json }
 import gunbc.tailscale_operator_acl { operator_tailscale_acl_policy }
 import gunbc.tailscale_acl_emit { tailscale_acl_policy_json }
 import gunbc.serving.router_dev_policy { router_dev_host_roster, router_dev_upstream_ports }
-import gunbc.tailscale_acl_phase2_credential { acl_diff_from_authority, PoliciesMatch, PoliciesDiffer }
+import gunbc.tailscale_operator_acl { expected_tailscale_acl_json }
+import gunbc.tailscale_tailnet_converge {
+  TailnetPolicyPlan, TailnetPolicyInSync, TailnetPolicyDiffers, TailnetPolicyEmittedUnreadable, TailnetPolicyLiveUnreadable,
+  TailnetPolicyMemberDiff, TailnetPolicyMemberAdded, TailnetPolicyMemberRemoved, TailnetPolicyMemberChanged,
+  tailnet_policy_plan,
+}
 
 // The policy the operator REPORTED on 2026-11-18 is recorded byte-for-byte in this reference fixture,
-// transcribed by hand from that report. The diff-print route reports PoliciesMatch against this fixture; it
-// is NOT read from the live tailnet. The model matching this fixture shows the model matches the report.
+// transcribed by hand from that report. The policy plan (gunbc.tailscale_tailnet_converge tailnet_policy_plan,
+// the same decision the fleet-converge mode tailnet_policy_plan prints against the live tailnet) is run against
+// it here; it is NOT read from the live tailnet. The model matching this fixture shows the model matches the report.
 // ONE LATER EDIT, NOT A REPORT: on 2026-12-06 the tag:ci-dispatch -> tag:ci tcp:22 grant and the tag:ci-dispatch
 // tag-owner row were removed from the model and from this fixture together, by ruling (gunbc.design_ruling
 // remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06); the operator removes
@@ -94,29 +101,60 @@ fn model_with_the_reported_serving_grant() -> TailscaleAclPolicy {
   }
 }
 
-// THE MODEL LEADS THE OPERATOR-REPORTED FIXTURE BY EXACTLY THE SERVING GRANT'S PORTS. Three facts, each a
-// discriminator: (1) through the read-only diff-print route the emitted policy DIFFERS from the report (the
-// lead is real, so a model edited back to the literal reds here); (2) the model with only that grant's ports
-// put back renders byte-for-byte to the fixture (nothing else drifted -- any other change reds here); and
-// (3) the derived ports reach the two engines the reported range missed, srv3 on 18080 and srv4 on 18443.
-// The fixture is a hand transcription of the 2026-11-18 report, NOT a live read. Internal red control (the
-// "blind" check): the diff route against the empty string must come back PoliciesDiffer.
+fn plan_is_in_sync(plan: TailnetPolicyPlan) -> Bool {
+  match plan {
+    TailnetPolicyInSync { digest: _ } => true
+    TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: _ } => false
+    TailnetPolicyEmittedUnreadable { cause: _ } => false
+    TailnetPolicyLiveUnreadable { cause: _ } => false
+  }
+}
+
+fn change_is_a_changed_member(c: TailnetPolicyMemberDiff, key: String) -> Bool {
+  match c {
+    TailnetPolicyMemberChanged { key: k, adds: a, removes: r } => (k == key) && (length(a) > 0) && (length(r) > 0)
+    TailnetPolicyMemberAdded { key: _, emitted: _ } => false
+    TailnetPolicyMemberRemoved { key: _, live: _ } => false
+  }
+}
+
+// The plan differs from the report in exactly one top-level member, and that member is `grants`.
+fn plan_differs_in_grants_only(plan: TailnetPolicyPlan) -> Bool {
+  match plan {
+    TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: cs } =>
+      (length(cs) == 1) && (length(filter(cs, c => change_is_a_changed_member(c: c, key: "grants"))) == 1)
+    TailnetPolicyInSync { digest: _ } => false
+    TailnetPolicyEmittedUnreadable { cause: _ } => false
+    TailnetPolicyLiveUnreadable { cause: _ } => false
+  }
+}
+
+fn plan_live_unreadable(plan: TailnetPolicyPlan) -> Bool {
+  match plan {
+    TailnetPolicyLiveUnreadable { cause: _ } => true
+    TailnetPolicyInSync { digest: _ } => false
+    TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: _ } => false
+    TailnetPolicyEmittedUnreadable { cause: _ } => false
+  }
+}
+
+// THE MODEL LEADS THE OPERATOR-REPORTED FIXTURE BY EXACTLY THE SERVING GRANT'S PORTS. Four facts, each a
+// discriminator: (1) the policy plan of the emitted policy against the report DIFFERS, in the `grants` member
+// and no other (the lead is real, so a model edited back to the literal reds here, and so does any drift in
+// another member); (2) the model with only that grant's ports put back plans IN SYNC with the fixture and
+// renders byte-for-byte to it (nothing else drifted -- any other change reds here); and (3) the derived ports
+// reach the two engines the reported range missed, srv3 on 18080 and srv4 on 18443. The fixture is a hand
+// transcription of the 2026-11-18 report, NOT a live read. Internal red control (the "blind" check): the plan
+// against the empty string is LiveUnreadable, never in sync.
 test fn a_acl_model_leads_the_reported_fixture_by_the_serving_ports_only() -> Bool {
   let read = Filesystem.Read(path: tailscale_acl_reported_reference_path)
-  let fixture_match = acl_diff_from_authority(live_json: read.content)
-  let blind_control = acl_diff_from_authority(live_json: "")
   let undone = concat(serialize_json(v: tailscale_acl_policy_json(policy: model_with_the_reported_serving_grant())), "\n")
   let roster_ports = router_dev_upstream_ports(roster: router_dev_host_roster())
   read.success
-    && (match fixture_match {
-         PoliciesMatch => false
-         PoliciesDiffer { emitted: _, live: _ } => true
-       })
+    && plan_differs_in_grants_only(plan: tailnet_policy_plan(emitted: expected_tailscale_acl_json(), live: read.content))
+    && plan_is_in_sync(plan: tailnet_policy_plan(emitted: undone, live: read.content))
     && (undone == read.content)
     && (length(filter(roster_ports, p => (p as Int) == 18080)) == 1)
     && (length(filter(roster_ports, p => (p as Int) == 18443)) == 1)
-    && (match blind_control {
-         PoliciesMatch => false
-         PoliciesDiffer { emitted: _, live: _ } => true
-       })
+    && plan_live_unreadable(plan: tailnet_policy_plan(emitted: expected_tailscale_acl_json(), live: ""))
 }

@@ -16,7 +16,10 @@ module test.claim.fleet.fleet_fan_tier_policy_witness
 //   - an unnamed fan group left unpriced instead of priced as generic fans, or a group with no ceiling answered
 //     with a default duty;
 //   - the SoC backstop borrowing the M128-30's limits for a processor that has none;
-//   - an observed reading compared against a site-wide duty that no longer exists.
+//   - an observed reading compared against a site-wide duty that no longer exists;
+//   - an interim hold that lowers a group below its ceiling, moves a ceiling instead of a duty, or misses a board;
+//   - a DIMM backstop emitted where the chassis already runs at full (so it could only drive the CPU fan), or
+//     dropped where the chassis can still rise.
 // The expected figures are worked by hand beside each claim from the cited inputs.
 
 import std.types { Bool, Int, List, NonEmptyStr }
@@ -79,7 +82,9 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_6ce85c,
   operator_host_mtcollins1,
   operator_host_srv1,
+  operator_host_srv2,
   operator_host_srv3,
+  operator_host_srv4,
   operator_host_srv14,
   operator_host_srv15,
 }
@@ -92,6 +97,8 @@ import gunbc.fleet.fleet_fan_tier_policy {
   CpuClockCapRefused,
   CpuCoolerFans,
   FanGroupDutyCeiling,
+  FanGroupDuties,
+  FanGroupDutyHold,
   FanGroupMembersNotRead,
   GroupLevelPriced,
   PassiveAcceleratorsInZone,
@@ -101,11 +108,13 @@ import gunbc.fleet.fleet_fan_tier_policy {
   ResidenceHostExcluded,
   TierTwoUnreachableUnderLaw,
   catalog_member,
+  fan_group_duties_under,
   group_level_at,
   group_share_reduction_tenths,
   host_fan_group_duties,
   host_fan_tier_policy,
   host_selected_clock_cap,
+  operator_interim_fan_duty_holds,
   residence_against,
   residence_duty_verdict,
   speed_at_duty,
@@ -322,19 +331,60 @@ test fn w_dan_takes_the_worse_candidate_and_selects_its_1500_megahertz_floor() -
 
 // ── what the controllers run ─────────────────────────────────────────────────────────────────────────
 
-// srv3's program rests the zone at 22 (the lower group), holds the chassis passthrough at 46, and takes both to
-// full only at the M128-30's TM1 of 105 C. butch's Q80-30 has no cited limits, so its backstop stays the
-// operator's 100 C and says so.
-test fn w_srv3_program_runs_the_policy_duties_with_a_tm1_backstop() -> Bool {
+// srv3's program rests the zone at 22 (the lower group), holds the chassis passthrough at the operator's interim
+// 100, and takes both to full only at the M128-30's TM1 of 105 C. Its chassis already runs at full, so it carries no
+// DIMM backstop (the DIMM sensors stay listed); butch's chassis runs at 79, below full, so butch keeps one. butch's
+// Q80-30 has no cited limits, so its SoC backstop stays the operator's 100 C and says so.
+test fn w_srv3_program_runs_its_held_duties_with_a_tm1_backstop_and_no_dimm_backstop() -> Bool {
   match soc_backstop_for(host: srv3_fan_host) { SocBackstopAtThrottle { at: t } => celsius_count(t) == 105  _ => false }
     && match soc_backstop_for(host: butch_fan_host) { SocBackstopOperatorThreshold { at: t, read_obligation: _ } => celsius_count(t) == 100  _ => false }
     && match fan_host_program(host: srv3_fan_host) {
       Absent => false
       Present { value: json } =>
         json.contains("\"minThermalOutput\": 22")
-          && json.contains("\"inputs\": [\"FAN3\", \"FAN4\", \"FAN5\"], \"setpoint\": 46")
+          && json.contains("\"inputs\": [\"FAN3\", \"FAN4\", \"FAN5\"], \"setpoint\": 100")
           && json.contains("\"reading\": {\"0\": 0, \"1\": 105}")
+          && json.contains("\"name\": \"TEMP_DIMM_A1\"")
+          && !json.contains("\"name\": \"TEMP_DIMM\"")
     }
+    && match fan_host_program(host: butch_fan_host) {
+      Absent => false
+      Present { value: json } => json.contains("\"name\": \"TEMP_DIMM\"")
+    }
+}
+
+// ── the operator's interim holds (gunbc.rung_drop.altrad8ud_program_runs_operator_held_duties) ──────────────────
+
+fn duties_are(d: FanGroupDuties?, cpu: Nat, chassis: Nat) -> Bool {
+  match d {
+    Absent => false
+    Present { value: x } => percent_count(p: x.cpu) == cpu && percent_count(p: x.chassis) == chassis
+  }
+}
+
+// A hold moves srv3's chassis DUTY and nothing else: the same policy under no holds gives the derived 22 / 46, under
+// the real holds 22 / 100, and the chassis CEILING stays the derived 46. A CPU hold of 10, below the 22 ceiling the
+// clock cap was derived at, refuses the host's duties rather than writing 10 or falling back to 22.
+test fn w_a_hold_raises_one_group_above_its_ceiling_and_a_lower_hold_refuses() -> Bool {
+  match host_fan_tier_policy(host: operator_host_srv3) {
+    Absent => false
+    Present { value: p } =>
+      duties_are(d: fan_group_duties_under(p: p, holds: []), cpu: 22, chassis: 46)
+        && duties_are(d: fan_group_duties_under(p: p, holds: operator_interim_fan_duty_holds), cpu: 22, chassis: 100)
+        && match p.chassis { FanGroupDutyCeiling { duty: d, level: _, budget: _ } => percent_count(p: d) == 46  _ => false }
+        && match fan_group_duties_under(p: p, holds: [FanGroupDutyHold { host: operator_host_srv3, cpu: Present { value: percent(count: 10) }, chassis: Absent }]) {
+          Absent => true
+          Present { value: _ } => false
+        }
+  }
+}
+
+// The real route on the other three boards the holds decide: srv1 runs 100 / 100 (derived 47 / 71), srv4 22 / 100,
+// and srv2, which has no hold, its derived 47 / 71.
+test fn w_srv1_and_srv4_run_their_held_duties_and_srv2_its_derivation() -> Bool {
+  duties_are(d: host_fan_group_duties(host: operator_host_srv1), cpu: 100, chassis: 100)
+    && duties_are(d: host_fan_group_duties(host: operator_host_srv4), cpu: 22, chassis: 100)
+    && duties_are(d: host_fan_group_duties(host: operator_host_srv2), cpu: 47, chassis: 71)
 }
 
 // ── an observed reading against the policy ───────────────────────────────────────────────────────────
