@@ -1,0 +1,20 @@
+module fixtures.sk11_regression.fx_gen_hom_use
+
+// OVER-STAMP GUARD (RED, manager #17628 review item 1). Same scrutinee producer as fx_gen_use
+// (an instantiated cross-module generic call, fx_gen_mod.compute -> Outcome<Int>), but the arms
+// name a DIFFERENT module's same-leaf homonym variants (fx_gen_hom_mod.Outcome declares
+// Accepted/Rejected too). The carried identity comes from the callee's declared signature, so it
+// names fx_gen_mod only; the homonym heads must keep refusing, located at the arm, with the same
+// "variant ... not found in type ..." diagnostic shape. If this ever ACCEPTS, the carry is
+// stamping by leaf name and the identity check has been widened from behind.
+
+fn probe(k: Int) -> Int {
+  match fixtures.sk11_regression.fx_gen_mod.compute(k) {
+    fixtures.sk11_regression.fx_gen_hom_mod.Rejected { reason: _ } => 0
+    fixtures.sk11_regression.fx_gen_hom_mod.Accepted { value: v } => v
+  }
+}
+
+fn run() -> Int {
+  probe(1)
+}
