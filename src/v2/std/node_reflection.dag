@@ -3,13 +3,18 @@ import std.algebra { list_head }
 import std.optional { Absent, Optional, Present }
 
 
-import std.types { List }
+import std.types { List, String }
 import std.decl_ref { DeclarationRef }
 import v2.std.diagnostic {
   AmbiguousIntent,
   Diagnostic,
+  ExternalContractUnknown,
+  NonEmptyDiagnostics,
   Outcome,
+  Rejected,
+  Textual,
   Unavailable,
+  WholeFile,
   bind_outcome,
   invariant_port_locus,
   outcome_accepted,
@@ -17,7 +22,8 @@ import v2.std.diagnostic {
 }
 import v2.compiler.lexical_scope { declaration_names_value }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_bindings_named, home_module_read }
-import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.tokenize { PreparedLexRules }
 import v2.std.node { Node, Symbol, symbol_intern_lexeme, symbol_lexeme }
 import v2.std.node_query { coproduct_arm_key_list_from_node, node_is_coproduct }
 
@@ -101,28 +107,25 @@ fn coproduct_nullary_inhabitants<T>(
 // not derive, read, tokenize, parse or normalize refuses with that cause, never as an absent type;
 // a module that binds no type of the name refuses as absent; two type bindings of one name refuse
 // as ambiguous; and a sole binding that is not a closed coproduct refuses at the acceptance law.
-fn resolve_type_node_at(ref: DeclarationRef) -> Outcome<Node> {
+//
+// THE PREPARED FRONT END IS CARRIED IN, NOT RE-DERIVED HERE. `home_module_read` takes the prepared
+// grammar and lex rules as arguments; this function used to call `dag_prepared_grammar()` and
+// `dag_prepared_lex()` itself, once per call -- authored duplication of a pure precondition the run
+// entry already holds (gunbc.recurring_failure_mode::shared_precondition_re_derived_once_per_claim_frame).
+// The caller that assembles the reads binds the value once and hands the same value to every read
+// (v2.compiler.program_assembly PreparedLanguage prior art). No memo, no cache, no host override.
+fn resolve_type_node_at(ref: DeclarationRef, prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcome<Node> {
   let type_name = symbol_intern_lexeme(lexeme: ref.decl_name as String)
-  bind_outcome(
-    o: dag_prepared_grammar(),
-    f: fn(prepared) {
-      resolve_type_node_in(
-        type_name: type_name,
-        read: home_module_read(home: ref.module_path as String, prepared: prepared, lex: dag_prepared_lex())
-      )
-    }
+  resolve_type_node_in(
+    type_name: type_name,
+    read: home_module_read(home: ref.module_path as String, prepared: prepared, lex: lex)
   )
 }
 
 fn resolve_type_node_in(type_name: Symbol, read: HomeModuleRead) -> Outcome<Node> {
   match read {
-    HomeModuleUnread { home: _, cause: _ } =>
-      outcome_rejected(
-        d: scoped_type_reflection_diagnostic(
-          type_name: type_name,
-          invariant: ^cited_type_module_unread
-        )
-      )
+    HomeModuleUnread { home: home, file: file, cause: cause } =>
+      Rejected { diagnostics: cited_module_unread_diagnostics(type_name: type_name, home: home, file: file, cause: cause) }
     HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: _ } => {
       let types = filter(
         xs: home_module_bindings_named(read: read, name: symbol_lexeme(sym: type_name)),
@@ -166,6 +169,39 @@ fn scoped_type_reflection_diagnostic(type_name: Symbol, invariant: Symbol) -> Di
   }
 }
 
+// THE UNREAD HOME'S FINAL DIAGNOSTIC, WITH WHAT THE READ REFUSED. The head keeps the invariant a consumer
+// folds to (^cited_type_module_unread) located at the cited type port -- the refusal a caller joins on is
+// unchanged. Its tail carries the cited module, the file the read refused and the underlying refusal the keyed
+// read dropped at 3839fd3e9b7: the head is interned text naming all three (module, file, cause), and the tail
+// locates Textual at the file. Before this, resolve_type_node_in matched HomeModuleUnread with `home: _, cause: _`
+// and reported only the bare type name, so a caller could not tell WHICH module was unread, WHICH file failed, or
+// WHY (gunbc.design_argument::fail_closed -- the refusal keeps why it refused).
+fn cited_module_unread_diagnostics(type_name: Symbol, home: String, file: Optional<String>, cause: String) -> NonEmptyDiagnostics {
+  // The carried tail locates WHY/WHERE it refused. When a file derived, it is a Textual WholeFile locus AT that
+  // file and the reason names module, file and cause. When no file derived (`Absent`), the read has no file to
+  // name: the tail uses a NON-file locus -- the cited-type invariant port -- so no dotted module name is ever
+  // posed at a Textual file locus (v2.std.diagnostic's locus contract calls that a defect), and the reason says
+  // so and carries the derivation cause.
+  let carried = match file {
+    Present { value: f } =>
+      Diagnostic {
+        reason: symbol_intern_lexeme(lexeme: concat("cited module ", home, " file ", f, ": ", cause)),
+        at: Textual { file: symbol_intern_lexeme(lexeme: f), extent: WholeFile },
+        correction: Unavailable { reason: ExternalContractUnknown }
+      }
+    Absent =>
+      Diagnostic {
+        reason: symbol_intern_lexeme(lexeme: concat("cited module ", home, " has no derived file: ", cause)),
+        at: invariant_port_locus(port: type_name, invariant: ^cited_type_module_unread),
+        correction: Unavailable { reason: ExternalContractUnknown }
+      }
+  }
+  NonEmptyDiagnostics {
+    head: scoped_type_reflection_diagnostic(type_name: type_name, invariant: ^cited_type_module_unread),
+    tail: [ carried ]
+  }
+}
+
 // THE ACCEPTANCE LAW: shape, after uniqueness. A type binding does not separate a closed coproduct
 // from a record, so the sole declaration is accepted only when v2.std.node_query node_is_coproduct
 // holds of it; a record refuses rather than answering an empty or wrong arm set.
@@ -182,10 +218,11 @@ fn accept_sole_type_declaration(type_name: Symbol, declaration: Node) -> Outcome
   }
 }
 
-// The arm keys of the cited closed coproduct, in declaration order.
-fn coproduct_arm_keys_at(ref: DeclarationRef) -> Outcome<List<Symbol>> {
+// The arm keys of the cited closed coproduct, in declaration order. The prepared front end is
+// threaded through to the keyed read (see resolve_type_node_at above): the caller binds it once.
+fn coproduct_arm_keys_at(ref: DeclarationRef, prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcome<List<Symbol>> {
   bind_outcome(
-    o: resolve_type_node_at(ref: ref),
+    o: resolve_type_node_at(ref: ref, prepared: prepared, lex: lex),
     f: fn(node) {
       outcome_accepted(value: coproduct_arm_key_list_from_node(node: node))
     }

@@ -1,0 +1,281 @@
+module test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness
+
+// THE WITNESS FOR ROADMAP NODE deploy-apply-deadline-covers-cold-start.
+//
+// WHAT THE RUN OF RECORD ESTABLISHES, AND WHAT IT DOES NOT. fleet-converge run 45322329169, job
+// 138208015742: the deploy step concluded cancelled at 06:10:27Z, this job's always()-fed receipt
+// assertion then RAN and refused, the receipt upload failed with it, and the job's post steps
+// completed -- the runner survived. The receipt directory held no document. Minutes after the job
+// died, the target answered healthz (06:17:40Z) reporting the deployed revision. What that pair of
+// records supports is narrow and it is what these claims defend: the target SUBSEQUENTLY served that
+// revision, while the interrupted attempt's own outcome was never recorded anywhere inside the job --
+// it stays UNKNOWN. It does NOT support the sentence this module found on main, "the transaction mints
+// a document on every terminal arm (apply or named refusal), so its absence means the fold died before
+// the transaction ran": a fold that reaches no arm leaves no document for any reason, so the absence
+// says nothing about the fold and nothing about the target. An earlier revision of this module's own
+// rendering went the other way and asserted an EXTERNAL termination as the cause. Both are the same
+// error -- a cause read out of a missing file -- and the claims below forbid both directions.
+//
+// WHAT THESE CLAIMS HOLD:
+//   1-2. on EVERY conclusion the workflow can hand this step -- success, failure and cancelled alike,
+//        because the admission takes the word as a String and accepts any of them -- the zero-document
+//        verdict states only observed facts (listed successfully, no document, the conclusion given)
+//        and names the apply outcome and the target outcome UNKNOWN;
+//   3.   the unbounded minting sentence is dead in every arm of the verdict type;
+//   4.   zero documents is never an apply outcome, on either conclusion;
+//   5.   the read of what the target did is handed, IN THE EMITTED TEXT, to the frontier that owns it,
+//        with that frontier's trigger stated;
+//   6.   the surviving-observer and lost-runner cases are told apart in the emitted text, and no arm of
+//        the verdict type speaks for the target. This claim is credited with the EMITTED handoff and
+//        nothing more: it does not construct a job record or execute a lost-runner decision, and the
+//        outside-observer obligation stays with roadmap frontier
+//        deploy-reconcile-lost-runner-receipt;
+//   7.   the readiness wait is sized to observe the cold-compile WINDOW it exists to wait through;
+//   8.   the two measured rows of gunbc.live_deploy.service_ready are NOT the bound of the pair-delivery
+//        oneshot -- that unit carries the figure it has always carried, because its route runs neither
+//        the fold that produced those figures nor any readiness poll. This is an emit-level control: it
+//        asks the emitter directly, so it does not depend on any deployment's PairDelivery row.
+//
+// ALL EIGHT ARE HERMETIC: pure folds over declared rows and emitted unit files. The zero-document
+// verdict is built through the pure admission (an empty listing and a conclusion -- with zero names the
+// admission stops at the count and never reaches Filesystem.Read), the other arms are constructed
+// values, and claim 8 reads an emitted unit file. Nothing here contacts srv1, a runner, or the network.
+//
+// SPELLING: every cross-module reference is written by its fully qualified path, per
+// gunbc.design_ruling::declaration_references_are_fully_qualified. The single import below is a
+// container name, which is the exception gunbc.design_ruling::
+// container_imports_allowed_until_the_emitter_fix_2026_12_06 allows until
+// gunbc.recurring_failure_mode.emitter_element_container_lowering_is_keyed_by_leaf_spelling is fixed.
+
+import std.types { List }
+
+// The scratch dir name is never opened: with an empty listing the admission stops at the count and
+// never reads a document, so the path below is a name and nothing more.
+data absent_receipt_scratch_dir: String = "/tmp/gunbc-claim-deploy-apply-deadline-covers-cold-start"
+
+// The three conclusions the workflow's dashboard-receipt-assert step can actually supply (it passes
+// steps.dashboard_deploy.conclusion through as a String, so 'success' is as reachable as 'cancelled').
+// Every text claim runs against all three: a verdict may not acquire a cause or an outcome for one of
+// them and keep its honesty for the others.
+data conclusions_the_workflow_supplies: List<String> = ["success", "failure", "cancelled"]
+
+// What no verdict about a directory of documents may ever assert: the target's own state. An arm that
+// grew one of these would be reading the deploy's outcome out of the absence of a file.
+data verdict_target_state_markers: List<String> = ["healthz", "listening", "served", "started serving"]
+
+// What no zero-document verdict may ever assert about the FOLD either -- each of these states HOW the
+// fold ended as a finding, which is exactly what a document count cannot establish. The withdrawn
+// main-side cause ("means the fold died before the transaction ran") and the withdrawn earlier
+// revision of this module's own rendering ("externally terminated fold") are both in here, so this
+// claim reds for the over-attribution in either direction.
+data verdict_fold_cause_markers: List<String> = [
+  "mints a document on every terminal arm",
+  "means the fold died before",
+  "externally terminated fold",
+  "terminated from outside reaches no arm",
+]
+
+fn zero_document_text(conclusion: String) -> String {
+  gunbc.live_deploy.apply_receipt.dashboard_receipt_assert_verdict_text(
+    verdict: gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(
+      dir: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.absent_receipt_scratch_dir,
+      listed_success: true,
+      listing_error: "",
+      listing: "",
+      conclusion: conclusion
+    )
+  )
+}
+
+fn no_marker(text: String, markers: List<String>) -> std.types.Bool {
+  std.algebra.for_all(xs: markers, predicate: m => !std.algebra.string_contains(s: text, pattern: m))
+}
+
+// 1. THE OBSERVED FACTS, ON EVERY CONCLUSION. The refusal, the conclusion it was handed, the absence of
+// any document, and both outcomes named UNKNOWN. RED where a conclusion lets the verdict drop the
+// conclusion it was given, stop calling itself a refusal, or assert a known outcome.
+test fn witness_zero_document_verdict_reports_only_observed_facts_on_every_conclusion() -> std.types.Bool {
+  std.algebra.for_all(xs: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.conclusions_the_workflow_supplies, predicate: conclusion => {
+    let text = test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.zero_document_text(conclusion: conclusion)
+    std.algebra.string_contains(s: text, pattern: "dashboard receipt assertion refused")
+      && std.algebra.string_contains(s: text, pattern: "listed successfully")
+      && std.algebra.string_contains(s: text, pattern: "holds no receipt document")
+      && std.algebra.string_contains(s: text, pattern: conclusion)
+      && std.algebra.string_contains(s: text, pattern: "UNKNOWN")
+      && std.algebra.string_contains(s: text, pattern: "neither the apply outcome nor the target's deploy outcome")
+  })
+}
+
+// 2. NO CAUSE, NO OUTCOME, ON ANY CONCLUSION. The count is not evidence about how the fold ended or
+// about what the target did, so neither may be asserted -- not the main-side "the fold died before the
+// transaction ran", and not the external termination this module's own first cut claimed. RED for
+// either direction of over-attribution, on any of the three conclusions.
+test fn witness_zero_document_verdict_never_attributes_a_cause_or_an_outcome() -> std.types.Bool {
+  std.algebra.for_all(xs: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.conclusions_the_workflow_supplies, predicate: conclusion => {
+    let text = test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.zero_document_text(conclusion: conclusion)
+    test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.no_marker(text: text, markers: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.verdict_fold_cause_markers)
+      && test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.no_marker(text: text, markers: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.verdict_target_state_markers)
+  })
+}
+
+// 3. THE FALSE SENTENCE IS DEAD IN EVERY ARM. The minting law is true only of arms the fold REACHES;
+// stated unboundedly it turns an absence into evidence, so it is forbidden wherever a verdict is
+// rendered -- including the arms that are not about absence, which is where a partial fix would leave it.
+fn every_verdict_arm() -> List<gunbc.live_deploy.apply_receipt.DashboardReceiptAssertVerdict> {
+  [
+    gunbc.live_deploy.apply_receipt.AssertAdmitted { kind: "apply", name: "receipt.json" },
+    gunbc.live_deploy.apply_receipt.AssertListingUnreadable { reason: "EACCES" },
+    gunbc.live_deploy.apply_receipt.AssertMultipleReceipts { names: "a.json, b.json" },
+    gunbc.live_deploy.apply_receipt.AssertUnreadableReceipt { name: "c.json", reason: "neither decoder read it" },
+    gunbc.live_deploy.apply_receipt.AssertConclusionMismatch { kind: "apply", conclusion: "failure" },
+    gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(
+      dir: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "success"
+    ),
+    gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(
+      dir: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "failure"
+    ),
+    gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(
+      dir: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "cancelled"
+    ),
+  ]
+}
+
+// 3. THE FALSE SENTENCE IS DEAD IN EVERY ARM. The minting law is true only of arms the fold REACHES;
+// stated unboundedly it turns an absence into evidence, so it is forbidden wherever a verdict is
+// rendered -- including the arms that are not about absence, which is where a partial fix would leave it.
+test fn witness_no_verdict_arm_carries_the_unbounded_minting_claim() -> std.types.Bool {
+  std.algebra.for_all(
+    xs: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.every_verdict_arm(),
+    predicate: a => test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.no_marker(
+      text: gunbc.live_deploy.apply_receipt.dashboard_receipt_assert_verdict_text(verdict: a),
+      markers: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.verdict_fold_cause_markers
+    )
+  )
+}
+
+// 4. ZERO DOCUMENTS IS NEVER AN APPLY OUTCOME. The pairing arm admits only a decodable document, so an
+// empty listing must refuse whatever the conclusion says -- a fold that exited without deciding cannot
+// be admitted by the pairing. RED where an empty listing with a successful conclusion reaches
+// AssertAdmitted, or where the refusal stops being a refusal.
+test fn witness_zero_document_verdict_is_never_an_apply_outcome() -> std.types.Bool {
+  let on_success = gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(
+    dir: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "success"
+  )
+  let on_failure = gunbc.live_deploy.apply_receipt.admit_dashboard_deploy_receipts(
+    dir: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.absent_receipt_scratch_dir, listed_success: true, listing_error: "", listing: "", conclusion: "failure"
+  )
+  match on_success {
+    gunbc.live_deploy.apply_receipt.AssertZeroReceipts { conclusion } =>
+      conclusion == "success"
+        && std.algebra.string_contains(
+             s: gunbc.live_deploy.apply_receipt.dashboard_receipt_assert_verdict_text(verdict: on_success),
+             pattern: "assertion refused"
+           )
+        && (match on_failure {
+            gunbc.live_deploy.apply_receipt.AssertZeroReceipts { conclusion: other } => other == "failure"
+            _ => false
+          })
+    _ => false
+  }
+}
+
+// 5. THE HAND-OFF TRAVELS IN THE TEXT AN OPERATOR READS. The frontier is named by id; its GitHub
+// job-record conditions are pinned as what run 45322329169 RECORDED -- the historical and pure-model
+// subject -- and the text states that the outside observer is still OWED there, restated for the case
+// that will actually exist (a srv1 pair-delivery run holding zero receipt documents, the target serve
+// still reporting a revision) with the trigger that restatement carries. So the next reader is sent to
+// the row that owns the read, and not to a trigger the ledger has since restated, instead of being left
+// to infer an outcome from a missing file. Read from the EMITTED TEXT ONLY: this claim does not cite the
+// row that carries the standing, so the probe that removes that standing from production cannot be
+// answered by a witness that refuses to compile.
+test fn witness_absent_receipt_read_is_handed_to_the_named_frontier() -> std.types.Bool {
+  let text = test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.zero_document_text(conclusion: "cancelled")
+  std.algebra.string_contains(s: text, pattern: "deploy-reconcile-lost-runner-receipt")
+    && std.algebra.string_contains(s: text, pattern: "zero receipt documents")
+    && std.algebra.string_contains(s: text, pattern: "cancelled or failed")
+    && std.algebra.string_contains(s: text, pattern: "no post steps at all")
+    && std.algebra.string_contains(s: text, pattern: "never about the target")
+    && std.algebra.string_contains(s: text, pattern: "historical and pure-model subject")
+    && std.algebra.string_contains(s: text, pattern: "outside observer is still owed there")
+    && std.algebra.string_contains(s: text, pattern: "srv1 pair-delivery run holding zero receipt documents")
+    && std.algebra.string_contains(s: text, pattern: "revisited once pair delivery is active on srv1")
+}
+
+// 6. THE TWO CASES ARE TOLD APART IN THE TEXT, AND NEITHER SPEAKS FOR THE TARGET. (i) The observer that
+// survived -- this step running -- reports the absence and nothing more. (ii) The lost runner: if it is
+// lost BEFORE the receipt assertion and upload, those later observations do not run; earlier deploy
+// steps may already have run, a remote mutation among them, so nothing inside the job may be read as
+// the target's outcome and the read is handed outside. CREDITED SCOPE, stated so it is not over-read:
+// this is a claim about the EMITTED handoff. It does not construct a job record or execute a
+// lost-runner decision; that obligation belongs to roadmap frontier
+// deploy-reconcile-lost-runner-receipt, whose restated trigger and still-owed outside observer this text
+// names.
+test fn witness_the_two_absence_cases_are_distinguished_in_the_text() -> std.types.Bool {
+  let text = test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.zero_document_text(conclusion: "cancelled")
+  std.algebra.string_contains(s: text, pattern: "surviving observer")
+    && std.algebra.string_contains(s: text, pattern: "if the runner is lost before the receipt assertion and upload")
+    && std.algebra.string_contains(s: text, pattern: "those later observations do not run")
+    && std.algebra.string_contains(s: text, pattern: "earlier deploy steps may already have run")
+    && std.algebra.string_contains(s: text, pattern: "remains unknown until an outside observer reads it")
+    && std.algebra.for_all(
+         xs: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.conclusions_the_workflow_supplies,
+         predicate: conclusion => test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.no_marker(text: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.zero_document_text(conclusion: conclusion), markers: test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.verdict_target_state_markers)
+       )
+}
+
+// 7. THE WAIT IS SIZED TO OBSERVE THE COST IT WAITS THROUGH. The poll bound is at least the measured
+// restart-to-observed-answer window at the revision the cancelled fold carried, and it stands in the
+// stated arithmetic relation to the calibration: bound == expected_startup * margin with margin > 1, so
+// a bound equal to the expectation (zero margin by construction) refuses. RED where the window outgrows
+// the bound, or where that relation stops holding. SCOPE, stated so it is not over-read: the claim
+// verifies the relation among the three declared rows; it does not establish how any of them was
+// authored -- a bound written as a literal that happens to equal the product satisfies it. This is one
+// of the two readers of the measured rows; it is the node's surviving readiness relation.
+test fn witness_readiness_poll_bound_covers_the_measured_cold_compile_window() -> std.types.Bool {
+  let bound = std.measure.second_count(s: gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_bound)
+  let window = std.measure.second_count(s: gunbc.live_deploy.service_ready.live_deploy_dashboard_cold_compile_before_healthz)
+  let expectation = std.measure.second_count(s: gunbc.live_deploy.service_ready.live_deploy_roadmap_unit_expected_startup)
+  let margin = gunbc.live_deploy.service_ready.live_deploy_service_ready_poll_bound_margin_factor
+  bound >= window && bound == expectation * margin && margin > 1
+}
+
+// 8. THE MEASURED ROWS DO NOT BOUND A ROUTE THAT DOES NOT PAY THEM. The pair-delivery oneshot's
+// ExecStart is gunbc.live_deploy.release_pair_deliver_cli::release_pair_deliver_once_cli: discovery,
+// fetch, source placement, verification, planning, placement and a restart that returns when the restart
+// command exits. It runs NEITHER the dashboard apply fold that produced the 2266 s and 900 s figures NOR
+// any readiness poll, and the unit it restarts is Type=simple, which systemd considers started once the
+// process forks. So this unit keeps the figure it has always carried, and none of the measured
+// fold/wait figures may be summed into its TimeoutStartSec. Asked of the EMITTER, so it holds whatever
+// any deployment's PairDelivery row says -- an emit-level control, not a consequence of a declaration
+// flip. RED if the unit's TimeoutStartSec moves off the belt figure, or if any measured figure or their
+// sum appears in it.
+
+test fn witness_the_pair_delivery_unit_is_not_bounded_by_the_measured_fold_rows() -> std.types.Bool {
+  let file = gunbc.live_deploy.emit.live_deploy_belt_pair_delivery_unit_file(
+    spec: gunbc.live_deploy.desired.selected_deployment_spec(row: gunbc.live_deploy.desired.srv1_lab_desired_deployment()),
+    base_root: "/srv/lab-not-a-real-root" as std.types.NonEmptyStr
+  )
+  let lines = extdeps.systemd.unit_file.systemd_unit_file_lines(file: file)
+  let timeout_lines = filter(lines, l => std.algebra.string_contains(s: l, pattern: "TimeoutStartSec="))
+  let belt_span = extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.belt_cadence.belt_tick_run_bound)
+  let expected = std.host_text.concat_separated(fields: ["TimeoutStartSec=", belt_span as String], separator: "")
+  let measured_spans: List<String> = [
+    extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.service_ready.live_deploy_dashboard_apply_legs_before_readiness) as String,
+    extdeps.systemd.systemd_time_span_of_seconds(d: gunbc.live_deploy.service_ready.live_deploy_dashboard_cold_compile_before_healthz) as String,
+    extdeps.systemd.systemd_time_span_of_seconds(
+      d: std.measure.second(
+        count: std.measure.second_count(s: gunbc.live_deploy.service_ready.live_deploy_dashboard_apply_legs_before_readiness)
+          + std.measure.second_count(s: gunbc.live_deploy.service_ready.live_deploy_dashboard_cold_compile_before_healthz)
+      )
+    ) as String,
+  ]
+  std.algebra.length(xs: timeout_lines) == 1
+    && std.algebra.for_all(xs: timeout_lines, predicate: l => (l as String) == expected)
+    && std.algebra.for_all(
+         xs: measured_spans,
+         predicate: span => std.algebra.for_all(
+           xs: timeout_lines,
+           predicate: l => !std.algebra.string_contains(s: l, pattern: std.host_text.concat_separated(fields: ["=", span], separator: ""))
+         )
+       )
+}

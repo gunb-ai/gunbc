@@ -116,6 +116,14 @@ import gunbc.fleet.fleet_host_identity {
 // host_selected_clock_cap's pending reader in gunb-ai/gunbc#17572. The tier figures stay where they are
 // (gunbc.fleet.fleet_acoustic_intent), as parameters the replacement reads.
 //
+// ONE DECLARED EXCEPTION TO THE FREEZE, 2026-12-08: operator_interim_fan_duty_holds below. Its duties were applied by
+// hand to srv1, srv3 and srv4 after the DIMM backstop fired at the derived duties, so applying this module's
+// derivation there would lower those boards' fans to the duties under which the backstop fired. That is the "defect
+// that would make a running board wrong" this freeze still admits a fix for, and the operator approved making the
+// hand duties the declared ones for now. It is a growth surface added to a frozen module, so it stands only as the
+// declared drop gunbc.rung_drop.altrad8ud_program_runs_operator_held_duties, and it ends in the change that lands
+// cut 1: that change deletes the holds together with the rest of this module's authority, and adds no hold of its own.
+//
 // THE FLEET'S FAN POLICY BY MACHINE SHAPE: what duty each fan group may run at so the machine stays in the site's
 // second tier (quiet across the room), and what clock the processor must be held to so its cooler carries the heat
 // at that duty (operator 2026-12-06: "bound heat with clock or power caps, not with ramp to 100 % when hot").
@@ -881,7 +889,8 @@ fn fleet_fan_tier_policy() -> List<HostFanTierPolicy> {
 
 // ---- what the controllers run -----------------------------------------------------------------------------------
 
-// THE DUTIES A CONTROLLER IS GIVEN: each group's ceiling, as a fixed duty rather than the bottom of a ramp. None
+// THE DUTIES A CONTROLLER IS GIVEN: each group's ceiling, or the operator's interim hold above it (below), as a
+// fixed duty rather than the bottom of a ramp. None
 // until both groups have one -- a program that held one group and left the other to a default would be choosing
 // for the group the policy could not. The ALTRAD8UD program (gunbc.bmc.altrad8ud_fan_program) consumes this.
 type FanGroupDuties {
@@ -898,23 +907,71 @@ fn ceiling_duty(ceiling: FanGroupCeiling) -> Percent? {
   }
 }
 
+// THE OPERATOR'S INTERIM DUTY HOLDS (2026-12-08): the duties srv1, srv3 and srv4 run by hand, made the declared
+// ones. A hold replaces one group's derived duty and nothing else: the ceilings stay derived, so the residence
+// verdict (residence_duty_verdict) still reads a held group as over its quiet ceiling, which it is, and the clock
+// cap is still derived at the CPU group's ceiling. A group with no hold runs its ceiling. Why the holds exist, what
+// they cost and what ends them is the declared drop gunbc.rung_drop.altrad8ud_program_runs_operator_held_duties,
+// which carries the operator's approval; this list is the duty fact and nothing else.
+type FanGroupDutyHold {
+  host: HostIdentity
+  cpu: Percent?
+  chassis: Percent?
+}
+
+data operator_interim_fan_duty_holds: List<FanGroupDutyHold> = [
+  FanGroupDutyHold { host: operator_host_srv1, cpu: Present { value: percent(count: 100) }, chassis: Present { value: percent(count: 100) } },
+  FanGroupDutyHold { host: operator_host_srv3, cpu: Absent, chassis: Present { value: percent(count: 100) } },
+  FanGroupDutyHold { host: operator_host_srv4, cpu: Absent, chassis: Present { value: percent(count: 100) } },
+]
+
+// A HOLD MAY ONLY RAISE A GROUP ABOVE ITS CEILING. The clock cap is derived for the heat the CPU cooler carries at
+// its ceiling duty, so a CPU hold below that duty would leave the cap standing on a speed the fan no longer runs.
+// A hold below the ceiling therefore refuses the group, and with it the host's duties and program, rather than
+// writing either figure.
+fn held_group_duty(ceiling: Percent, hold: Percent?) -> Percent? {
+  match hold {
+    Absent => Present { value: ceiling }
+    Present { value: h } => if percent_count(p: h) < percent_count(p: ceiling) { Absent } else { Present { value: h } }
+  }
+}
+
+fn duty_hold_for(host: HostIdentity, holds: List<FanGroupDutyHold>) -> FanGroupDutyHold? {
+  filter(holds, h => host_identity_eq(a: h.host, b: host)).first()
+}
+
+// THE DUTIES FOR ONE HOST'S POLICY UNDER A LIST OF HOLDS: each group's ceiling, or its hold where one stands.
+fn fan_group_duties_under(p: HostFanTierPolicy, holds: List<FanGroupDutyHold>) -> FanGroupDuties? {
+  let hold = duty_hold_for(host: p.host, holds: holds)
+  let cpu_hold = match hold { Absent => Absent  Present { value: h } => h.cpu }
+  let chassis_hold = match hold { Absent => Absent  Present { value: h } => h.chassis }
+  match ceiling_duty(ceiling: p.cpu) {
+    Absent => Absent
+    Present { value: cpu_ceiling } =>
+      match ceiling_duty(ceiling: p.chassis) {
+        Absent => Absent
+        Present { value: chassis_ceiling } =>
+          match held_group_duty(ceiling: cpu_ceiling, hold: cpu_hold) {
+            Absent => Absent
+            Present { value: cpu } =>
+              match held_group_duty(ceiling: chassis_ceiling, hold: chassis_hold) {
+                Absent => Absent
+                Present { value: chassis } => Present { value: FanGroupDuties {
+                  cpu_headers: p.cpu_headers,
+                  cpu: cpu,
+                  chassis_headers: p.chassis_headers,
+                  chassis: chassis,
+                } }
+              }
+          }
+      }
+  }
+}
+
 fn host_fan_group_duties(host: HostIdentity) -> FanGroupDuties? {
   match host_fan_tier_policy(host: host) {
     Absent => Absent
-    Present { value: p } =>
-      match ceiling_duty(ceiling: p.cpu) {
-        Absent => Absent
-        Present { value: cpu } =>
-          match ceiling_duty(ceiling: p.chassis) {
-            Absent => Absent
-            Present { value: chassis } => Present { value: FanGroupDuties {
-              cpu_headers: p.cpu_headers,
-              cpu: cpu,
-              chassis_headers: p.chassis_headers,
-              chassis: chassis,
-            } }
-          }
-      }
+    Present { value: p } => fan_group_duties_under(p: p, holds: operator_interim_fan_duty_holds)
   }
 }
 
