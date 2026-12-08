@@ -28664,19 +28664,17 @@ fn note_opaque_host_call_reach(name: &str) {
         // COMPARED AN ARM IDENTITY AGAINST IT. `gunbc.v1.v1_interpreter_opaque_host_call`
         // `opaque_host_call_surface` projects `roster_arms_for_identity(..) |> map(a =>
         // a.authored_spelling)`, and `gunbc.v1.v1_interpreter_primitive_surface` carries
-        // an `authored_spelling` beside the `free_call.` identity for the arm the emit-check cut
-        // deleted. This built the identity form and
-        // compared it to a list of spellings, so the two vocabularies never intersected and no
-        // claim could ever be recorded as reaching an opaque arm.
-        //
-        // (THE ARM NAMED THROUGHOUT THIS ACCOUNT HAS SINCE BEEN DELETED -- gunbc.plans.interpreter_back_doors
-        // layer 1 moved its fixtures onto the test runner. The account stays because it is what the fix
-        // was MEASURED on, and deleting the evidence of a measured defect is how it comes back.)
+        // an `authored_spelling` beside the `free_call.` identity for one free-call arm, since
+        // deleted with its fixtures moved onto the test runner under
+        // `gunbc.plans.interpreter_back_doors` layer 1. This built the identity form and compared it
+        // to a list of spellings, so the two vocabularies never intersected and no claim could ever
+        // be recorded as reaching an opaque arm. The account stays because it is what the fix was
+        // MEASURED on, and deleting the evidence of a measured defect is how it comes back.
         //
         // MEASURED, NOT INFERRED: on run 33832137832 the published column read
         // `cooperatively_pollable` for 3602 of 3602 claims including a witness authored to enter
         // a listed arm, and gunbc#10336's probe then printed `dispatches=2
-        // last_builtin=<the arm the emit-check cut deleted> reach=cooperatively_pollable` -- the hook ran,
+        // last_builtin=<that arm> reach=cooperatively_pollable` -- the hook ran,
         // saw the exact arm, and the identity test rejected it.
         //
         // THE BARE SPELLING IS THE CORRECT SIDE TO MOVE, AND NOT ONLY BECAUSE IT IS THE SMALLER
@@ -33359,10 +33357,9 @@ mod opaque_host_call_reach_tests {
     // vocabulary and never its output -- so they passed while the real surface could never match,
     // and the column read `cooperatively_pollable` for 3602 of 3602 claims in production.
     //
-    // THE SAMPLE ARM NAMES are live members of `gunbc.v1.v1_interpreter_primitive_surface`. They were
-    // retargeted off the arm the emit-check cut deleted, under
-    // gunbc.plans.interpreter_back_doors layer 1: what these fixtures guard is the RECORDER's rule --
-    // a name on the armed surface moves a claim, a name off it does not -- which is no arm's own fact.
+    // THE SAMPLE ARM NAMES must be live members of `gunbc.v1.v1_interpreter_primitive_surface`:
+    // what these fixtures guard is the RECORDER's rule -- a name on the armed surface moves a claim,
+    // a name off it does not -- which is no arm's own fact.
     #[test]
     fn a_listed_arm_is_recorded_and_an_unlisted_one_is_not() {
         set_opaque_host_call_surface(Some(vec!["compile_dag_multi_module_fixture".to_string()]));
@@ -33385,8 +33382,8 @@ mod opaque_host_call_reach_tests {
 
     // THE REGRESSION CONTROL FOR THE DEFECT ITSELF, AND IT IS THE ONE THAT WOULD HAVE CAUGHT IT.
     // A surface spelled the way the AUTHORITY spells it must move a claim out of the benign
-    // population. Under the previous comparison this went red: the hook built
-    // `free_call.` identity of the deleted arm and no bare-spelled surface could ever contain it,
+    // population. Under the previous comparison this went red: the hook built the `free_call.`
+    // identity form of the arm the sample named, and no bare-spelled surface could ever contain it,
     // which is exactly the production reading. The old suite had the mirror of this test asserting
     // that a bare surface must NOT match -- it enshrined the defect as the intended behaviour, so
     // it is deleted rather than kept beside this one.
@@ -33422,9 +33419,8 @@ mod opaque_host_call_reach_tests {
     #[test]
     fn reset_clears_the_reach_but_leaves_the_surface_armed() {
         // THE PRE-RESET ASSERTION IS THE HALF THIS TEST IS NAMED FOR, AND IT WAS DEAD. The
-        // fixture armed the surface with the `free_call.` identity of the deleted arm -- the arm
-        // IDENTITY -- while the recorder compares the bare `authored_spelling` the authority
-        // publishes, so no reach was ever recorded and "reset CLEARS the reach" asserted nothing:
+        // fixture armed the surface with an arm's `free_call.` IDENTITY while the recorder compares
+        // the bare `authored_spelling` the authority publishes, so no reach was ever recorded and "reset CLEARS the reach" asserted nothing:
         // the post-reset value would have been `CooperativelyPollable` whether reset ran or not.
         // Only the surviving half, that the surface stays armed rather than going
         // `SurfaceUnarmed`, was carrying any weight. A vocabulary change under a test leaves the
