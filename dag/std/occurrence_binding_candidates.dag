@@ -3,7 +3,7 @@ module std.occurrence_binding_candidates
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 import std.types { String, Int, Bool, List, NonEmptyStr, CommitSha, FilePath }
-import std.algebra { FreeMonoid, Empty, Cons }
+import std.algebra { FreeMonoid, Empty, Cons, list_push }
 import std.occurrence_binding {
   OccurrenceBound,
   OccurrenceUnbound,
@@ -23,6 +23,7 @@ import std.occurrence_identity {
   ReferenceOccurrence,
   OccurrenceCategory,
   TypeOccurrence,
+  LexicalValueOccurrence,
   occurrence_category_clause_e_dependency_inducing_verdict,
   OccurrenceCategoryClauseEDependencyInducing,
   OccurrenceCategoryClauseEDependencyNotInducing,
@@ -200,7 +201,7 @@ type DeclarationExposureIndexBuild {
   refusal: DeclarationExposureIndexRefusal?
 }
 
-data declaration_exposure_from_containment_note: String = "Single authority for declaration exposure from containment prefix shape and module path. OccurrenceCategory is never consulted. DeclarationExposureGrounding selects how module-root and direct-module-child shapes map to DeclarationExposure: NamespaceStructuralRootExposure (N2 resolve path — empty ancestors => RootExposure); ModuleLocalMemberExposure (in-module binding walk — module-root and direct-module-child => ModuleExposure); CrossFileProviderExportedExposure (cross-file provider declarations exported to consumers — module-root and direct-module-child => RootExposure at derivation, never via a post-hoc upgrade). Nested declarations always derive LexicalExposure via occurrence_containment_parent_scope."
+data declaration_exposure_from_containment_note: String = "Single authority for declaration exposure from containment prefix shape, module path, and (only where it is load-bearing) the declaration category. Category is consulted in EXACTLY ONE arm: ModuleLocalMemberExposure on a LexicalValueOccurrence declaration whose shape derives LexicalExposure — the LEXICAL BINDER CASE. A value binder is visible in its own BODY scope and nowhere else (the same fact the lowering-side per-child authority v2.compiler.lexical_scope bind_slot_sees_binder answers structurally: the slot-bound binder is visible in the BODY positional child only), so its LexicalExposure carries the binder's OWN path (ancestors + binder as terminal) as exposing_scope, and the candidate authority's prefix rule then EXCLUDES a mention in the binder's own initializer (whose containment never carries the binder) while INCLUDING body mentions. Under every other grounding, and for every non-LexicalValue category, category is NOT consulted and behavior is containment-only as before: NamespaceStructuralRootExposure (N2 resolve path — empty ancestors => RootExposure); ModuleLocalMemberExposure (in-module binding walk — module-root and direct-module-child => ModuleExposure; nested non-binder => LexicalExposure via occurrence_containment_parent_scope); CrossFileProviderExportedExposure (cross-file provider declarations exported to consumers — module-root and direct-module-child => RootExposure at derivation, never via a post-hoc upgrade; the binder-body arm NEVER fires here, binder visibility is an in-module lexical claim)."
 
 type DeclarationExposureGrounding
   = NamespaceStructuralRootExposure
@@ -224,7 +225,8 @@ fn occurrence_containment_parent_scope(
 
 fn declaration_exposure_module_local_member(
   module_path: NonEmptyStr,
-  containment: OccurrenceContainmentPath
+  containment: OccurrenceContainmentPath,
+  binder_body_scope: Bool
 ) -> DeclarationExposure {
   match occurrence_containment_parent_scope(ancestors: containment.ancestors) {
     Absent =>
@@ -234,7 +236,21 @@ fn declaration_exposure_module_local_member(
         Empty =>
           ModuleExposure { module: module_path }
         Cons { head: _, tail: _ } =>
-          LexicalExposure { exposing_scope: exposing_scope }
+          if binder_body_scope {
+            // THE LEXICAL BINDER CASE (see declaration_exposure_from_containment_note): the binder's
+            // exposing scope is its own body scope -- the path that carries the binder as terminal --
+            // so a mention passes the prefix rule exactly when it nests under the binder (the body),
+            // and a mention in the binder's own initializer (whose path never carries it) is excluded
+            // HERE, in the authority, not by any consumer.
+            LexicalExposure {
+              exposing_scope: OccurrenceContainmentPath {
+                ancestors: list_push(xs: containment.ancestors, item: containment.terminal),
+                terminal: containment.terminal
+              }
+            }
+          } else {
+            LexicalExposure { exposing_scope: exposing_scope }
+          }
       }
   }
 }
@@ -263,7 +279,8 @@ fn declaration_exposure_namespace_structural_root(
 fn declaration_exposure_from_containment(
   module_path: NonEmptyStr,
   containment: OccurrenceContainmentPath,
-  grounding: DeclarationExposureGrounding
+  grounding: DeclarationExposureGrounding,
+  category: OccurrenceCategory
 ) -> DeclarationExposure {
   match grounding {
     NamespaceStructuralRootExposure =>
@@ -275,11 +292,13 @@ fn declaration_exposure_from_containment(
       declaration_exposure_module_local_member(
         module_path: module_path,
         containment: containment,
+        binder_body_scope: category == LexicalValueOccurrence
       )
     CrossFileProviderExportedExposure =>
       match declaration_exposure_module_local_member(
         module_path: module_path,
         containment: containment,
+        binder_body_scope: false
       ) {
         ModuleExposure { module: _ } => RootExposure
         LexicalExposure { exposing_scope: exposing_scope } =>
