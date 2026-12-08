@@ -600,6 +600,38 @@ fn work_outcome_ending(o: WorkOutcome) -> String {
   work_ending_wire(e: work_outcome_ending_of(o: o))
 }
 
+// WHICH REFUSAL IT IS, AS ONE WORD ON THE OUTCOME DOCUMENT, so a reader can tell refusals apart without reading the
+// prose of work_refusal_detail. One word per variant; the out-of-memory word is named data because a reader
+// (gunbc.compute.remote_build_client remote_test_module_answer) compares it.
+data work_refusal_memory_grant_exceeded_word: NonEmptyStr = "memory-grant-exceeded"
+
+fn work_refusal_kind_word(r: WorkInfrastructureRefusal) -> String {
+  match r {
+    ProducerInFlight { lease_path: _ } => "producer-in-flight"
+    HostComputeCapacityFull { wire: _ } => "host-capacity-full"
+    HostBelowMemoryFloor { requested: _, available: _ } => "host-below-memory-floor"
+    ComputeCapacityLedgerUnavailable { detail: _ } => "capacity-ledger-unavailable"
+    CheckoutUnavailable { detail: _ } => "checkout-unavailable"
+    StoreUnavailable { detail: _ } => "store-unavailable"
+    MaterializationStoreUndeclared { instance_id: _ } => "materialization-store-undeclared"
+    ToolchainUnobserved { detail: _ } => "toolchain-unobserved"
+    DependencyNotSucceeded { dependency_identity: _, ending: _ } => "dependency-not-succeeded"
+    SubjectUnresolved { detail: _ } => "subject-unresolved"
+    ClaimRequestSubjectUnnameable { entry: _, function: _, reason: _ } => "claim-subject-unnameable"
+    ToolchainMismatchRefused { field: _, declared: _, observed: _ } => "toolchain-mismatch"
+    UnitMemoryGrantExceeded { class: _, granted: _, peak_upper: _, grant_was_ceiling: _ } => work_refusal_memory_grant_exceeded_word as String
+    UnitEndingUnclassifiable { exit_code: _, cause: _ } => "unit-ending-unclassifiable"
+    UnitEndedWithoutResult { result: _, process_end: _ } => "unit-ended-without-result"
+    UnitLaunchRefused { cause: _ } => "unit-launch-refused"
+    SeatStopObservationUnrenderable { detail: _ } => "seat-stop-observation-unrenderable"
+    SeatLeaseUnrenderable { detail: _ } => "seat-lease-unrenderable"
+    IsolationUnrealized { missing: _, reason: _ } => "isolation-unrealized"
+    IsolationRequirementDuplicated { guarantee: _ } => "isolation-requirement-duplicated"
+    DedicatedKernelRefused { readback: _, detail: _ } => "dedicated-kernel-refused"
+    ProviderClosedOnRestrictedHost { host: _ } => "provider-closed-on-restricted-host"
+  }
+}
+
 fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
   match r {
     ProducerInFlight { lease_path } => join(["a producer already holds the lease at ", lease_path, "; attach later, do not start a second one"], "")
@@ -680,6 +712,7 @@ fn work_outcome_json_with(o: WorkOutcome, subject_members: List<JsonKeyValue>, o
       json_kv(key: "log_path", value: json_string(s: log_path)),
     ]
     WorkRefusedByInfrastructure { identity: _, cause } => [
+      json_kv(key: "refusal", value: json_string(s: work_refusal_kind_word(r: cause))),
       json_kv(key: "cause", value: json_string(s: work_refusal_detail(r: cause))),
     ]
     WorkCancelled { identity: _, detail } => [

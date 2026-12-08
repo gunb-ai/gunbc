@@ -61,6 +61,7 @@ import extdeps.bazel.target_pattern { TargetPattern, TargetPatternParsed, Target
 import std.algebra { zip_map }
 import extdeps.languages.json.emit { JsonArray }
 import gunbc.compute.remote_build_wire { remote_build_claims_word }
+import gunbc.compute.work_request { work_refusal_memory_grant_exceeded_word }
 import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable, json_document_gap_text, json_field, json_field_string, FieldAbsent, FieldRead, FieldMalformed }
 import gunbc.target_invocation {
   ClaimRouteVerdict, ClaimHeld, claim_route_verdict_of_word, claim_route_verdict_word, claim_route_termination, invocation_exit_status,
@@ -1437,10 +1438,13 @@ fn remote_build_operator_cli_dispatch(operation: String, target: String, receipt
 // `gunbc remote test <pattern>`: the remote twin of gunbc.compute.test_run test_pattern_cli, under the operator's
 // ruling gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07. The selection is the
 // local route's own (gunbc.compute.test_selection): the same pattern selects the same witness modules over the same
-// snapshot, and the same home policy plans the same functions. Every selected module with a planned claim goes into
-// ONE request, so one build serves the whole selection. The answer's verdicts decide the exit the way `gunbc test`
-// decides its own (gunbc.target_invocation claim_route_termination, invocation_exit_status): 0 when every claim held,
-// 1 when one did not hold, 2 when one was not observed or there is no result.
+// snapshot, and the same home policy plans the same functions. Each selected module with a planned claim is ONE
+// request, asked in selection order, one after another (gunbc.design_ruling
+// restricted_compile_claims_one_module_per_request_operator_approved_2026_12_08): one module's run is bounded by one
+// build's limits and answered on its own, so a module too large for the build's memory is that module's answer and
+// not the selection's. The modules' verdicts decide the exit the way `gunbc test` decides its own
+// (gunbc.target_invocation claim_route_termination, invocation_exit_status): 0 when every claim held, 1 when one did
+// not hold, 2 when one was not observed or a module has no result.
 
 // THE MODULES ONE RUN ASKS FOR: each selected module that plans a claim, in selection order, carrying only its
 // planned functions. A module whose every function the home policy declined, and a file that is not a witness, ask
@@ -1453,10 +1457,15 @@ fn remote_test_claim_modules(selections: List<WitnessModuleSelection>) -> List<R
   })
 }
 
-// THE ONE OPERATION A SELECTION SENDS, or the reason nothing is sent. A pattern that plans no claim sends nothing:
+// ONE CLAIMS OPERATION PER MODULE, in the modules' order.
+fn remote_test_operations(modules: List<RemoteClaimModule>) -> List<RemoteBuildOperation> {
+  map(modules, m => RemoteRunClaims { modules: [m] })
+}
+
+// THE OPERATIONS A SELECTION SENDS, or the reason nothing is sent. A pattern that plans no claim sends nothing:
 // there is no request to make, and an empty claim run would answer nothing a caller could read as a verdict.
 type RemoteTestRequest
-  = RemoteTestSend { operation: RemoteBuildOperation }
+  = RemoteTestSend { operations: List<RemoteBuildOperation> }
   | RemoteTestNotSent { step: String, detail: String }
 
 fn remote_test_request_of(pattern: String, selections: List<WitnessModuleSelection>) -> RemoteTestRequest {
@@ -1464,7 +1473,7 @@ fn remote_test_request_of(pattern: String, selections: List<WitnessModuleSelecti
   if count(modules) == 0 {
     RemoteTestNotSent { step: "selection", detail: join(["the pattern selected no planned claim: ", pattern], "") }
   } else {
-    RemoteTestSend { operation: RemoteRunClaims { modules: modules } }
+    RemoteTestSend { operations: remote_test_operations(modules: modules) }
   }
 }
 
@@ -1492,8 +1501,11 @@ type RemoteTestClaim {
   verdict: ClaimRouteVerdict
 }
 
+// ONE REQUEST'S READING: its claims; the module's run killed at the build's memory limit, which is that module's answer
+// and is never retried; or no result.
 type RemoteTestReading
   = RemoteTestClaimsRead { claims: List<RemoteTestClaim> }
+  | RemoteTestTooBigForMemory { entry: String, cause: String }
   | RemoteTestNoReading { detail: String }
 
 fn remote_test_field_string(obj: JsonValue, key: String) -> String? {
@@ -1522,8 +1534,31 @@ fn remote_test_field_array(obj: JsonValue, key: String) -> List<JsonValue>? {
   }
 }
 
-// One answered module's claims, read only if the module is the one asked for and every function it asked for is
-// answered by exactly one claim.
+// ONE ANSWERED MODULE: its claims, read only if the module is the one asked for and every function it asked for is
+// answered by exactly one claim; or, when its outcome was refused for exceeding the build's memory grant -- read from
+// the outcome's refusal word (gunbc.compute.work_request work_refusal_kind_word), never from its prose -- that answer;
+// or nothing.
+type RemoteTestModuleRead
+  = RemoteTestModuleClaimsRead { claims: List<RemoteTestClaim> }
+  | RemoteTestModuleOverMemory { entry: String, cause: String }
+  | RemoteTestModuleUnread
+
+fn remote_test_module_answer(asked: RemoteClaimModule, answered: JsonValue) -> RemoteTestModuleRead {
+  let outcome = match json_field(obj: answered, key: "outcome") { FieldRead { value } => Present { value: value }  FieldAbsent => none  FieldMalformed { cause: _ } => none }
+  let over_memory = match outcome { Present { value: o } => remote_test_field_is(obj: o, key: "refusal", text: work_refusal_memory_grant_exceeded_word as String)  Absent => false }
+  if over_memory && remote_test_field_is(obj: answered, key: "entry", text: asked.entry as String) {
+    RemoteTestModuleOverMemory {
+      entry: asked.entry as String,
+      cause: match outcome { Present { value: o } => match remote_test_field_string(obj: o, key: "cause") { Present { value: c } => c  Absent => "" }  Absent => "" },
+    }
+  } else {
+    match remote_test_module_claims(asked: asked, answered: answered) {
+      Present { value: claims } => RemoteTestModuleClaimsRead { claims: claims }
+      Absent => RemoteTestModuleUnread
+    }
+  }
+}
+
 fn remote_test_module_claims(asked: RemoteClaimModule, answered: JsonValue) -> List<RemoteTestClaim>? {
   let entry = asked.entry as String
   match remote_test_field_string(obj: answered, key: "entry") {
@@ -1568,17 +1603,23 @@ fn remote_test_answer_claims(asked: List<RemoteClaimModule>, text: String) -> Re
               if count(answered) != count(asked) {
                 RemoteTestNoReading { detail: join(["the claims document answers ", to_string(value: count(answered)), " modules; ", to_string(value: count(asked)), " were asked"], "") }
               } else {
+                let reads = zip_map(a: asked, b: answered, f: (m, j) => remote_test_module_answer(asked: m, answered: j))
                 let none_yet: List<RemoteTestClaim> = []
                 let start: List<RemoteTestClaim>? = Present { value: none_yet }
-                match fold(zip_map(a: asked, b: answered, f: (m, j) => remote_test_module_claims(asked: m, answered: j)), init: start, f: (acc, read) => match acc {
+                let over = flat_map(reads, r => match r { RemoteTestModuleOverMemory { entry, cause } => [RemoteTestTooBigForMemory { entry: entry, cause: cause }]  _ => [] as List<RemoteTestReading> })
+                match fold(reads, init: start, f: (acc, read) => match acc {
                   Absent => none
                   Present { value: xs } => match read {
-                    Absent => none
-                    Present { value: cs } => Present { value: concat(xs, cs) }
+                    RemoteTestModuleClaimsRead { claims: cs } => Present { value: concat(xs, cs) }
+                    RemoteTestModuleOverMemory { entry: _, cause: _ } => acc
+                    RemoteTestModuleUnread => none
                   }
                 }) {
                   Absent => RemoteTestNoReading { detail: "a module in the claims document is not the one asked, or does not answer each asked function once" }
-                  Present { value: claims } => RemoteTestClaimsRead { claims: claims }
+                  Present { value: claims } => match over |> first {
+                    Present { value: too_big } => too_big
+                    Absent => RemoteTestClaimsRead { claims: claims }
+                  }
                 }
               }
           }
@@ -1595,10 +1636,12 @@ fn remote_test_answer_reading(asked: List<RemoteClaimModule>, answer: RemoteBuil
   match answer {
     HostServed { receipt } => match remote_test_answer_claims(asked: asked, text: receipt) {
       RemoteTestNoReading { detail } => RemoteTestNoReading { detail: detail }
+      RemoteTestTooBigForMemory { entry: _, cause: _ } => RemoteTestNoReading { detail: "the answer was served, but a module in it was refused for the build's memory" }
       RemoteTestClaimsRead { claims } => if all(claims, c => c.verdict == ClaimHeld) { RemoteTestClaimsRead { claims: claims } } else { RemoteTestNoReading { detail: "the answer was served, but a claim in it did not hold" } }
     }
     HostWorkFailed { receipt } => match remote_test_answer_claims(asked: asked, text: receipt) {
       RemoteTestNoReading { detail } => RemoteTestNoReading { detail: detail }
+      RemoteTestTooBigForMemory { entry, cause } => RemoteTestTooBigForMemory { entry: entry, cause: cause }
       RemoteTestClaimsRead { claims } => if all(claims, c => c.verdict == ClaimHeld) { RemoteTestNoReading { detail: "the work was answered failed, but every claim in it held" } } else { RemoteTestClaimsRead { claims: claims } }
     }
     _ => RemoteTestNoReading { detail: concat("the host answered ", remote_build_answer_word(a: answer)) }
@@ -1613,17 +1656,26 @@ fn remote_test_request_claims(asked: List<RemoteClaimModule>, result: RemoteBuil
   }
 }
 
-fn remote_test_run_reading(asked: List<RemoteClaimModule>, run: RemoteBuildRun) -> RemoteTestReading {
+// ONE MODULE'S PART OF THE RUN: the module asked, and its request's reading.
+type RemoteTestModuleReading {
+  entry: String
+  reading: RemoteTestReading
+}
+
+// THE RUN'S READINGS, one per module asked, each read against the one module its request asked for. The run made one
+// request per module, in order (remote_test_operations); a run whose requests are not exactly those has no reading.
+type RemoteTestRunReading
+  = RemoteTestRunRead { modules: List<RemoteTestModuleReading> }
+  | RemoteTestRunUnread { detail: String }
+
+fn remote_test_run_reading(asked: List<RemoteClaimModule>, run: RemoteBuildRun) -> RemoteTestRunReading {
   match run {
-    RemoteBuildNotSent { step, detail } => RemoteTestNoReading { detail: join(["not sent, refused at ", step, ": ", detail], "") }
+    RemoteBuildNotSent { step, detail } => RemoteTestRunUnread { detail: join(["not sent, refused at ", step, ": ", detail], "") }
     RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results } =>
-      if count(results) != 1 {
-        RemoteTestNoReading { detail: join(["the run made ", to_string(value: count(results)), " requests; one was asked"], "") }
+      if count(results) != count(asked) || count(asked) == 0 {
+        RemoteTestRunUnread { detail: join(["the run made ", to_string(value: count(results)), " requests; ", to_string(value: count(asked)), " modules were asked"], "") }
       } else {
-        match results |> first {
-          Absent => RemoteTestNoReading { detail: "the run made no request" }
-          Present { value: r } => remote_test_request_claims(asked: asked, result: r)
-        }
+        RemoteTestRunRead { modules: zip_map(a: asked, b: results, f: (m, r) => RemoteTestModuleReading { entry: m.entry as String, reading: remote_test_request_claims(asked: [m], result: r) }) }
       }
   }
 }
@@ -1631,14 +1683,32 @@ fn remote_test_run_reading(asked: List<RemoteClaimModule>, run: RemoteBuildRun) 
 fn remote_test_reading_termination(reading: RemoteTestReading) -> InvocationTermination {
   match reading {
     RemoteTestNoReading { detail: _ } => InvocationSubjectUnreached {}
+    RemoteTestTooBigForMemory { entry: _, cause: _ } => InvocationSubjectUnreached {}
     RemoteTestClaimsRead { claims } => claim_route_termination(verdicts: map(claims, c => c.verdict))
+  }
+}
+
+// THE MODULES' TERMINATIONS, JOINED in the claim route's own order (gunbc.target_invocation claim_route_termination): a
+// claim that did not hold decides 1 wherever it is; otherwise a module without a result, or an unobserved claim,
+// decides 2; only every module held is 0.
+fn remote_test_modules_termination(modules: List<RemoteTestModuleReading>) -> InvocationTermination {
+  let terminations = map(modules, m => remote_test_reading_termination(reading: m.reading))
+  if any(terminations, t => match t { InvocationObservationDidNotHold {} => true  _ => false }) {
+    InvocationObservationDidNotHold {}
+  } else if count(terminations) > 0 && all(terminations, t => match t { InvocationObservationHeld {} => true  _ => false }) {
+    InvocationObservationHeld {}
+  } else {
+    InvocationSubjectUnreached {}
   }
 }
 
 fn remote_test_termination(asked: List<RemoteClaimModule>, run: RemoteBuildRun) -> InvocationTermination {
   match run {
     RemoteBuildNotSent { step: _, detail: _ } => InvocationRefused {}
-    RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results: _ } => remote_test_reading_termination(reading: remote_test_run_reading(asked: asked, run: run))
+    RemoteBuildRan { commit: _, snapshot: _, source_ref: _, results: _ } => match remote_test_run_reading(asked: asked, run: run) {
+      RemoteTestRunUnread { detail: _ } => InvocationSubjectUnreached {}
+      RemoteTestRunRead { modules } => remote_test_modules_termination(modules: modules)
+    }
   }
 }
 
@@ -1657,10 +1727,22 @@ fn remote_test_claim_json(c: RemoteTestClaim) -> JsonValue {
 
 // THE RECEIPT: the run's own document (every host tried and its answer), with the claims read from the answer and the
 // exit they decide beside it.
+// One module's reading in the receipt: its claims, the memory answer, or why it has no result.
+fn remote_test_module_reading_json(m: RemoteTestModuleReading) -> JsonValue {
+  json_object(members: [
+    json_kv(key: "entry", value: json_string(s: m.entry)),
+    match m.reading {
+      RemoteTestClaimsRead { claims } => json_kv(key: "claims", value: json_array(elements: map(claims, c => remote_test_claim_json(c: c))))
+      RemoteTestTooBigForMemory { entry: _, cause } => json_kv(key: "too_big_for_the_builds_memory", value: json_string(s: cause))
+      RemoteTestNoReading { detail } => json_kv(key: "no_result", value: json_string(s: detail))
+    },
+  ])
+}
+
 fn remote_test_receipt_json(asked: List<RemoteClaimModule>, run: RemoteBuildRun) -> JsonValue {
   let reading = match remote_test_run_reading(asked: asked, run: run) {
-    RemoteTestClaimsRead { claims } => json_kv(key: "claims", value: json_array(elements: map(claims, c => remote_test_claim_json(c: c))))
-    RemoteTestNoReading { detail } => json_kv(key: "no_result", value: json_string(s: detail))
+    RemoteTestRunRead { modules } => json_kv(key: "modules", value: json_array(elements: map(modules, m => remote_test_module_reading_json(m: m))))
+    RemoteTestRunUnread { detail } => json_kv(key: "no_result", value: json_string(s: detail))
   }
   json_object(members: [
     json_kv(key: "run", value: remote_build_run_json(r: run)),
@@ -1713,10 +1795,10 @@ fn remote_test_cli_bounded(worktree: String, pattern: String, receipt_path: Stri
                     RemoteTestSelected { selections } =>
                       match remote_test_request_of(pattern: render_target_pattern(pattern: parsed), selections: selections) {
                         RemoteTestNotSent { step, detail } => remote_test_not_sent(receipt_path: receipt_path, step: step, detail: detail)
-                        RemoteTestSend { operation } => remote_test_exit(
+                        RemoteTestSend { operations } => remote_test_exit(
                           receipt_path: receipt_path,
                           asked: remote_test_claim_modules(selections: selections),
-                          run: remote_build_run(worktree: worktree, commit_text: commit, operations: [operation], requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound),
+                          run: remote_build_run(worktree: worktree, commit_text: commit, operations: operations, requirements: remote_build_execution_requirements_isolated(architecture: none, isolation: profile), identity_file: identity_file, host: host, wait_bound: bound),
                         )
                       }
                   }

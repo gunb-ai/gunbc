@@ -48,7 +48,7 @@ import gunbc.compute.remote_build_wire {
   remote_build_ending_of_answer,
   remote_build_delivery_bundle_word, remote_build_isolation_shared_os_word, remote_build_compile_word,
   remote_build_entry_admitted, remote_build_restricted_words_refusal,
-  remote_build_claims_word, remote_build_claims_module_limit, remote_build_claims_function_limit,
+  remote_build_claims_word, remote_build_claims_operand_limit,
 }
 import product.fabric.work {
   ExecutionRequirements, Shape, HardRequirements, CapacityClass, ControlPlaneCapacity,
@@ -376,7 +376,7 @@ type RemoteBuildRequestRefusal
   | RequestClaimsEntryNotAClaimModule { entry: String, reason: String }
   | RequestClaimsFunctionUnnameable { entry: String, function: String, reason: String }
   | RequestClaimsDuplicate { entry: String, function: String? }
-  | RequestClaimsOverLimit { modules: Int, functions: Int }
+  | RequestClaimsOverLimit { operands: Int }
 
 type RemoteBuildRequestDecode
   = RemoteBuildWorkDecoded { work: RemoteBuildWork }
@@ -491,8 +491,8 @@ fn remote_build_decode_claims(operands: List<String>) -> RemoteBuildOperationDec
   if !remote_build_word_opens_claim_module(word: opening) {
     // A function before any module, or no operand at all: the first operand is where an entry belongs.
     RemoteBuildOperationRefused { cause: RequestEntryOutsideCorpus { entry: opening } }
-  } else if count(entries) > remote_build_claims_module_limit || count(tagged) > remote_build_claims_function_limit {
-    RemoteBuildOperationRefused { cause: RequestClaimsOverLimit { modules: count(entries), functions: count(tagged) } }
+  } else if count(operands) > remote_build_claims_operand_limit {
+    RemoteBuildOperationRefused { cause: RequestClaimsOverLimit { operands: count(operands) } }
   } else {
     match entries |> filter(e => !remote_build_entry_admitted(entry: e)) |> first {
       Present { value: outside } => RemoteBuildOperationRefused { cause: RequestEntryOutsideCorpus { entry: outside } }
@@ -570,9 +570,8 @@ fn remote_build_request_refusal_text(cause: RemoteBuildRequestRefusal) -> String
       Present { value: name } => join(["the function ", name, " is named twice for ", entry], "")
       Absent => concat("the claims module is named twice: ", entry)
     }
-    RequestClaimsOverLimit { modules, functions } => join([
-      "a claims request names at most ", to_string(value: remote_build_claims_module_limit), " modules and ", to_string(value: remote_build_claims_function_limit),
-      " functions; saw ", to_string(value: modules), " and ", to_string(value: functions),
+    RequestClaimsOverLimit { operands } => join([
+      "a claims request names at most ", to_string(value: remote_build_claims_operand_limit), " modules and functions together; saw ", to_string(value: operands),
     ], "")
   }
 }
