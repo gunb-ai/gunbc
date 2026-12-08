@@ -101,7 +101,7 @@ pub fn ascii_lowercase(s: String) -> String {
         .iter()
         .cloned()
         .fold(s.clone(), |acc: String, p: Rc<AsciiLetterPair>| {
-            crate::std_host_text::string_split_on(acc, p.upper.clone()).join(&p.lower.clone())
+            v1_rt::replace(acc, p.upper.clone(), p.lower.clone())
         })
 }
 

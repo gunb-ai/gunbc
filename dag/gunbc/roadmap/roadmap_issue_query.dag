@@ -88,7 +88,7 @@ fn issue_query_sort(rows: List<IssueQueryRow>, sorts: List<ViewSortTerm>) -> Lis
 fn issue_query_matches(row: IssueQueryRow, prefs: IssueViewPreferences) -> Bool {
   (prefs.band == "all" || row.band == prefs.band)
     && (prefs.project == "" || row.project == prefs.project)
-    && string_contains(s: issue_query_fold(text: row.search), pattern: issue_query_fold(text: prefs.query))
+    && (prefs.query == "" || string_contains(s: issue_query_fold(text: row.search), pattern: issue_query_fold(text: prefs.query)))
 }
 fn issue_query_response_body(rows: List<IssueQueryRow>, prefs: IssueViewPreferences, offset: Int, snapshot: String) -> String {
   let selected = issue_query_sort(rows: filter(rows, row => issue_query_matches(row: row, prefs: prefs)), sorts: prefs.sorts)

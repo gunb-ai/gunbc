@@ -18,3 +18,12 @@ test fn complete_snapshot_roundtrips_and_filter_intersects() -> Bool {
     && issue_query_matches(row: row, prefs: prefs)
     && issue_query_rows_of(body: "malformed") == none
 }
+test fn blank_search_still_filters_band_and_project() -> Bool {
+  let row = query_fixture(id: "Hidden issue", priority: 2, status: 4)
+  let matches = fn(band, project) {
+    issue_query_matches(row: row, prefs: IssueViewPreferences {
+      sorts: [], query: "", band: band, project: project, selected: "", expanded: false,
+    })
+  }
+  matches("ready", "project") && !matches("done", "project") && !matches("ready", "other")
+}
