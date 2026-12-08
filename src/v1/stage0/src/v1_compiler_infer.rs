@@ -33336,38 +33336,46 @@ pub fn unify_record_lit_generics(
 pub fn carry_instantiated_coproduct_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> Rc<Node> {
     match n.declaration.clone() {
         Some(_) => n.clone(),
-        std::option::Option::None => match n.inferred.clone().as_deref().cloned() {
-            Some(InferredNode::CompilerError { .. }) => n.clone(),
-            Some(InferredNode::TypeVariable { id: _, .. }) => n.clone(),
-            Some(InferredNode::Divergent) => n.clone(),
-            _ => match carry_candidate(n.clone(), env) {
-                Some(d) => Rc::new(Node {
-                    ident: n.ident.clone(),
-                    occurrence_identity: n.occurrence_identity.clone(),
-                    name: n.name.clone(),
-                    span: n.span.clone(),
-                    ident_span: n.ident_span.clone(),
-                    children: n.children.clone(),
-                    connective: n.connective.clone(),
-                    params: n.params.clone(),
-                    inferred: n.inferred.clone(),
-                    return_cardinality: n.return_cardinality.clone(),
-                    uses: n.uses.clone(),
-                    body: n.body.clone(),
-                    transport: n.transport.clone(),
-                    properties: n.properties.clone(),
-                    type_annotation: n.type_annotation.clone(),
-                    is_self_recursive: n.is_self_recursive.clone(),
-                    has_non_tail_self_call: n.has_non_tail_self_call.clone(),
-                    match_pattern: n.match_pattern.clone(),
-                    module_item_kind: n.module_item_kind.clone(),
-                    declaration_marker: n.declaration_marker.clone(),
-                    declaration: Some(d.clone()),
-                    expr_data: n.expr_data.clone(),
-                }),
-                std::option::Option::None => n.clone(),
-            },
-        },
+        std::option::Option::None => {
+            if !((n.connective.clone() == Connective::NoConnective)
+                && ((n.children.clone().len() as i64) > 0))
+            {
+                n.clone()
+            } else {
+                match n.inferred.clone().as_deref().cloned() {
+                    Some(InferredNode::CompilerError { .. }) => n.clone(),
+                    Some(InferredNode::TypeVariable { id: _, .. }) => n.clone(),
+                    Some(InferredNode::Divergent) => n.clone(),
+                    _ => match carry_candidate(n.clone(), env) {
+                        Some(d) => Rc::new(Node {
+                            ident: n.ident.clone(),
+                            occurrence_identity: n.occurrence_identity.clone(),
+                            name: n.name.clone(),
+                            span: n.span.clone(),
+                            ident_span: n.ident_span.clone(),
+                            children: n.children.clone(),
+                            connective: n.connective.clone(),
+                            params: n.params.clone(),
+                            inferred: n.inferred.clone(),
+                            return_cardinality: n.return_cardinality.clone(),
+                            uses: n.uses.clone(),
+                            body: n.body.clone(),
+                            transport: n.transport.clone(),
+                            properties: n.properties.clone(),
+                            type_annotation: n.type_annotation.clone(),
+                            is_self_recursive: n.is_self_recursive.clone(),
+                            has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+                            match_pattern: n.match_pattern.clone(),
+                            module_item_kind: n.module_item_kind.clone(),
+                            declaration_marker: n.declaration_marker.clone(),
+                            declaration: Some(d.clone()),
+                            expr_data: n.expr_data.clone(),
+                        }),
+                        std::option::Option::None => n.clone(),
+                    },
+                }
+            }
+        }
     }
 }
 

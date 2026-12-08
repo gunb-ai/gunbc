@@ -11905,8 +11905,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
             span: span,
             name_span: node_name_span(n: texpr)
           ),
-          emissions: infer_emissions_concat_all(chunks: [infer_emissions_of_diagnostics(diagnostics: formal_authority_diags), arg_emissions, infer_emissions_of_diagnostics(diagnostics: concat(arg_shape_diags, arg_compat_diags, structured_arg_diags, inhabitance_arg_diags, generic_type_argument_inhabitance_diags, sibling_effect_order_arg_diags))
-          ])
+          emissions: infer_emissions_concat_all(chunks: [infer_emissions_of_diagnostics(diagnostics: formal_authority_diags), arg_emissions, infer_emissions_of_diagnostics(diagnostics: concat(arg_shape_diags, arg_compat_diags, structured_arg_diags, inhabitance_arg_diags, generic_type_argument_inhabitance_diags, sibling_effect_order_arg_diags))])
         }
         }
       } else {
@@ -19064,51 +19063,86 @@ fn unify_record_lit_generics(formal: Node, record: Node, generic_names: List<Str
   }
 }
 
-// CARRY THE COPRODUCT IDENTITY THE RESOLVER ALREADY RECORDED onto the instantiated return
-// type of a direct call. substitute_generics_apply copies declaration, but a declared return
-// type is a USE node whose carrier is Absent, and its span is the use site inside the callee's
-// signature -- span derivation cannot see the coproduct from there. Before #17586 this field
-// was never consulted for qualified pattern heads; after #17586 the qualified arm is a
-// declaration-identity gate, so the inferred instantiation at a cross-module call site
-// (match m.f(x) { m.V {..} => .. } over a generic coproduct) reached the gate with neither a
+// CARRY THE COPRODUCT IDENTITY THE RESOLVER ALREADY RECORDED onto the instantiated type node
+// a match scrutinee converges into. Every producer -- call substitution, FIELD materialization
+// of an instantiated record member, bound-chain pass-through -- hands the qualified-arm identity
+// gate the INNER node pattern_subject_from_inferred unwraps from the scrutinee's Resolved
+// inference. substitute_generics_apply copies declaration, but a declared return/member type is
+// a USE node whose carrier is Absent, and its span is the use site inside the callee's signature
+// or record declaration -- span derivation cannot see the coproduct from there. Before #17586
+// this field was never consulted for qualified pattern heads; after #17586 the qualified arm is
+// a declaration-identity gate, so the inferred instantiation reached the gate with neither a
 // carrier nor a derivable span and refused with "variant not found". This is the producer the
-// gate assumed but which did not carry identity. The identity minted here is not a new
-// authority: it is the one derived from the RESOLVED FORM the resolver already recorded on the
-// return type -- the same derivation generic_declaration_application runs on its resolved
-// declaration for annotated uses -- so an annotated-let scrutinee and an inferred one now
-// present the same identity at the same gate. When no identity derives the node stays Absent
-// and the qualified arm keeps refusing; no leaf-spelling fallback is added.
+// gate assumed but which did not carry identity, carried at the ONE boundary every producer
+// shares. The carry is RESTRICTED TO THE SUBJECT'S OWN IDENTITY: only a nominal application
+// shape -- the existing subject authority, NoConnective with arguments -- may be stamped from
+// below, because an Arrow's inferred is its CODOMAIN (child_type_node / make_callable_type,
+// 04_types) and stamping through it would treat a function value as its result. The reading
+// itself is not a new authority: declaration_ref_of_type_node first mints from the node's own
+// declaring span via the declaration index, then consults the qualified-name reader, which
+// JOINS the module prefix plus leaf against the census (global_bare) -- it does consult
+// spelling, as every existing reading in this area does; what is not added is any
+// last-segment-only or leaf-name fallback. When no identity derives the node stays Absent and
+// the qualified arm keeps refusing.
 fn carry_instantiated_coproduct_declaration(n: Node, env: TypeEnv) -> Node {
+  // CARRY THE COPRODUCT IDENTITY THE RESOLVER ALREADY RECORDED onto the instantiated type node
+  // a match scrutinee converges into. Every producer -- call substitution, FIELD materialization
+  // of an instantiated record member, bound-chain pass-through -- hands the qualified-arm identity
+  // gate the INNER node pattern_subject_from_inferred unwraps from the scrutinee's Resolved
+  // inference. substitute_generics_apply copies declaration, but a declared return/member type is
+  // a USE node whose carrier is Absent, and its span is the use site inside the callee's signature
+  // or record declaration -- span derivation cannot see the coproduct from there. Before #17586
+  // this field was never consulted for qualified pattern heads; after #17586 the qualified arm is
+  // a declaration-identity gate, so the inferred instantiation reached the gate with neither a
+  // carrier nor a derivable span and refused with "variant not found". This is the producer the
+  // gate assumed but which did not carry identity, carried at the ONE boundary every producer
+  // shares. The carry is RESTRICTED TO THE SUBJECT'S OWN IDENTITY: only a nominal application
+  // shape -- the existing subject authority, NoConnective with arguments -- may be stamped from
+  // below, because an Arrow's inferred is its CODOMAIN (child_type_node / make_callable_type,
+  // 04_types) and stamping through it would treat a function value as its result. The reading
+  // itself is not a new authority: declaration_ref_of_type_node first mints from the node's own
+  // declaring span via the declaration index, then consults the qualified-name reader, which
+  // JOINS the module prefix plus leaf against the census (global_bare) -- it does consult
+  // spelling, as every existing reading in this area does; what is not added is any
+  // last-segment-only or leaf-name fallback. When no identity derives the node stays Absent and
+  // the qualified arm keeps refusing.
   match n.declaration {
     // Already carries an identity: nothing to add, nothing to invent.
     Present { value: _ } => n
     Absent =>
-      // A compiler-error, type-variable or divergent instantiation is no coproduct to carry:
-      // the identity stays absent and the qualified arm keeps refusing. No verdict is invented.
-      match n.inferred {
-        Present { value: CompilerError { message: _, span: _ } } => n
-        Present { value: TypeVariable { id: _ } } => n
-        Present { value: Divergent } => n
+      // NOMINAL-APPLICATION SHAPE ONLY (pattern_subject_from_node's own authority: connective ==
+      // NoConnective with children). A callable (Arrow), a bare name, or any other shape is NOT
+      // stamped from below: its inferred may name something else entirely (an Arrow's inferred is
+      // its codomain), and the recovered identity must belong to the subject itself. Unstamped
+      // means the qualified-arm refusal stands. A compiler-error, type-variable or divergent
+      // instantiation is likewise no coproduct to carry: no verdict is invented.
+      if !(n.connective == NoConnective && n.children |> count > 0) { n }
+      else {
         // THE SCRUTINEE THAT PATTERNS ACTUALLY READ. lookup_variant_in_type hands the identity
         // check the PatternResolved node -- for a call scrutinee that is the instantiated TYPE
         // node, not the call wrapper -- so the stamp goes wherever the carrier is absent: first
         // what the instantiation itself carries, then what the resolve left on it (authored join,
         // then the resolve-bound node), then the same reading of the resolve-bound node itself.
-        // Each hop is an existing identity authority; none is a lookup by spelling.
-        _ =>
-          match carry_candidate(n: n, env: env) {
-            Present { value: d } => Node {
-              ident: n.ident,
-              occurrence_identity: n.occurrence_identity, name: n.name, span: n.span, ident_span: n.ident_span,
-              children: n.children, connective: n.connective, params: n.params, inferred: n.inferred,
-              return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
-              properties: n.properties, type_annotation: n.type_annotation,
-              is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call,
-              match_pattern: n.match_pattern, module_item_kind: n.module_item_kind,
-              declaration_marker: n.declaration_marker, declaration: Present { value: d }, expr_data: n.expr_data
+        // Each hop is an existing identity authority; none is a last-segment lookup.
+        match n.inferred {
+          Present { value: CompilerError { message: _, span: _ } } => n
+          Present { value: TypeVariable { id: _ } } => n
+          Present { value: Divergent } => n
+          _ =>
+            match carry_candidate(n: n, env: env) {
+              Present { value: d } => Node {
+                ident: n.ident,
+                occurrence_identity: n.occurrence_identity, name: n.name, span: n.span, ident_span: n.ident_span,
+                children: n.children, connective: n.connective, params: n.params, inferred: n.inferred,
+                return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
+                properties: n.properties, type_annotation: n.type_annotation,
+                is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call,
+                match_pattern: n.match_pattern, module_item_kind: n.module_item_kind,
+                declaration_marker: n.declaration_marker, declaration: Present { value: d }, expr_data: n.expr_data
+              }
+              Absent => n
             }
-            Absent => n
-          }
+        }
       }
   }
 }
