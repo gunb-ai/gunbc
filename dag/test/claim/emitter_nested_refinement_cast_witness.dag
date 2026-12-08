@@ -2,7 +2,13 @@ module test.claim.emitter_nested_refinement_cast_witness
 
 import gunbc.compile_diagnostic_census { CensusObserved, CensusNotRunnable, census_blocking_rows_of_class }
 
-
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // PERMANENT REGRESSION EVIDENCE FOR REPRESENTATION-IDENTICAL REFINEMENT AND BRAND CASTS
 // (gunbc#10266). `type NonEmptyStr = String where string_non_empty` and `type PathSegment = NonEmptyStr
 // where brand("PathSegment")` are three .dag types over ONE host carrier -- all three emit as the
@@ -42,31 +48,16 @@ import gunbc.compile_diagnostic_census { CensusObserved, CensusNotRunnable, cens
 // and the generic call typed by their cast (empty_list_cast_emits_the_operand,
 // generic_call_cast_emits_the_operand). std.nat Nat as Int is test.claim.emitter_nat_int_cast_witness's.
 
-fn w_single_refinement_emits_no_unsupported_cast() -> Bool {
-  compile_dag_rust_emit_check(
-    "module emitnested_single\n\nimport std.types { Bool, String }\n\nfn encoded_ok(value: String) -> Bool {\n  !(value == \"\")\n}\n\ntype SingleCarrier = String where encoded_ok\n\nfn parse_single(raw: String) -> SingleCarrier {\n  raw as SingleCarrier\n}\n\nfn render_single(c: SingleCarrier) -> String {\n  c as String\n}\n",
-    "src/emitnested_single.rs",
-    ["fn parse_single"],
-    ["unsupported cast"]
-  )
+fn w_single_refinement_emits_no_unsupported_cast() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module emitnested_single\n\nimport std.types { Bool, String }\n\nfn encoded_ok(value: String) -> Bool {\n  !(value == \"\")\n}\n\ntype SingleCarrier = String where encoded_ok\n\nfn parse_single(raw: String) -> SingleCarrier {\n  raw as SingleCarrier\n}\n\nfn render_single(c: SingleCarrier) -> String {\n  c as String\n}\n"))
 }
 
-fn w_nested_refinement_emits_no_unsupported_cast() -> Bool {
-  compile_dag_rust_emit_check(
-    "module emitnested_nested\n\nimport std.types { Bool, NonEmptyStr, String }\n\nfn encoded_ok(value: String) -> Bool {\n  !(value == \"\")\n}\n\ntype NestedCarrier = NonEmptyStr where encoded_ok\n\nfn parse_nested(raw: String) -> NestedCarrier {\n  raw as NestedCarrier\n}\n\nfn render_nested(c: NestedCarrier) -> String {\n  c as String\n}\n",
-    "src/emitnested_nested.rs",
-    ["fn parse_nested"],
-    ["unsupported cast"]
-  )
+fn w_nested_refinement_emits_no_unsupported_cast() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module emitnested_nested\n\nimport std.types { Bool, NonEmptyStr, String }\n\nfn encoded_ok(value: String) -> Bool {\n  !(value == \"\")\n}\n\ntype NestedCarrier = NonEmptyStr where encoded_ok\n\nfn parse_nested(raw: String) -> NestedCarrier {\n  raw as NestedCarrier\n}\n\nfn render_nested(c: NestedCarrier) -> String {\n  c as String\n}\n"))
 }
 
-fn w_intermediate_refinement_casts_emit_no_unsupported_cast() -> Bool {
-  compile_dag_rust_emit_check(
-    "module emitnested_middle\n\nimport std.types { Bool, String }\n\nfn encoded_ok(value: String) -> Bool {\n  !(value == \"\")\n}\n\ntype SingleCarrier = String where encoded_ok\n\ntype NestedCarrier = SingleCarrier where encoded_ok\n\nfn widen(v: SingleCarrier) -> NestedCarrier {\n  v as NestedCarrier\n}\n\nfn project(c: NestedCarrier) -> SingleCarrier {\n  c as SingleCarrier\n}\n",
-    "src/emitnested_middle.rs",
-    ["fn widen"],
-    ["unsupported cast"]
-  )
+fn w_intermediate_refinement_casts_emit_no_unsupported_cast() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module emitnested_middle\n\nimport std.types { Bool, String }\n\nfn encoded_ok(value: String) -> Bool {\n  !(value == \"\")\n}\n\ntype SingleCarrier = String where encoded_ok\n\ntype NestedCarrier = SingleCarrier where encoded_ok\n\nfn widen(v: SingleCarrier) -> NestedCarrier {\n  v as NestedCarrier\n}\n\nfn project(c: NestedCarrier) -> SingleCarrier {\n  c as SingleCarrier\n}\n"))
 }
 
 // THE DISCRIMINATING RED FOR THE ERASURE ITSELF, and the reason the three poles above are evidence
@@ -83,13 +74,8 @@ fn w_intermediate_refinement_casts_emit_no_unsupported_cast() -> Bool {
 // transparent one -- so a fixture whose every refinement carries an ordinary predicate leaves the
 // named behaviour untested while staying green. This pole brands the outer refinement and nothing
 // else changes, which is what makes it evidence about the brand rather than about nesting.
-fn w_brand_refinement_casts_emit_no_unsupported_cast() -> Bool {
-  compile_dag_rust_emit_check(
-    "module emitnested_brand\n\nimport std.types { Bool, String }\n\nfn encoded_ok(value: String) -> Bool {\n  !(value == \"\")\n}\n\ntype SingleCarrier = String where encoded_ok\n\ntype BrandedCarrier = SingleCarrier where brand(\"BrandedCarrier\")\n\nfn brand_widen(v: SingleCarrier) -> BrandedCarrier {\n  v as BrandedCarrier\n}\n\nfn brand_project(c: BrandedCarrier) -> String {\n  c as String\n}\n",
-    "src/emitnested_brand.rs",
-    ["fn brand_widen"],
-    ["unsupported cast"]
-  )
+fn w_brand_refinement_casts_emit_no_unsupported_cast() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module emitnested_brand\n\nimport std.types { Bool, String }\n\nfn encoded_ok(value: String) -> Bool {\n  !(value == \"\")\n}\n\ntype SingleCarrier = String where encoded_ok\n\ntype BrandedCarrier = SingleCarrier where brand(\"BrandedCarrier\")\n\nfn brand_widen(v: SingleCarrier) -> BrandedCarrier {\n  v as BrandedCarrier\n}\n\nfn brand_project(c: BrandedCarrier) -> String {\n  c as String\n}\n"))
 }
 
 // THE RED IS READ AS A TYPED REFUSAL WITH ITS CAUSE, never as text in an artifact: the compile must
@@ -108,83 +94,55 @@ fn w_unrelated_carriers_refuse_the_cast_at_compile_time() -> Bool {
 // A GENERIC CALL WHOSE RETURN IS UNSOLVED IS INSTANTIATED BY ITS CAST, the call-shaped sibling of
 // the empty list literal: the specimen is gunbc.package_delivery's fold seed
 // `empty_set() as Set<String>`.
-fn w_generic_call_cast_emits_the_operand() -> Bool {
-  compile_dag_rust_emit_check(
-    "module emitnested_generic_call\n\nimport std.types \{ Set, String }\n\nfn seed() -> Set<String> \{\n  empty_set() as Set<String>\n}\n",
-    "src/emitnested_generic_call.rs",
-    ["fn seed"],
-    ["unsupported cast", "compile_error!", "panic!"]
-  )
+fn w_generic_call_cast_emits_the_operand() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module emitnested_generic_call\n\nimport std.types \{ Set, String }\n\nfn seed() -> Set<String> \{\n  empty_set() as Set<String>\n}\n"))
 }
 
 // AN ALIAS OF A REFINEMENT IS ITS CARRIER TOO, read from the alias's declared right-hand side. The
 // specimen is extdeps.git git_remote_url_config_key (`name as String` for name: GitRemoteName, an
 // alias of NonEmptyStr), whose cast the walk used to stop at the alias declaration and emit as a
 // panic; the local alias is the same edge declared beside the cast.
-fn w_alias_of_refinement_cast_emits_the_operand() -> Bool {
-  compile_dag_rust_emit_check(
-    "module emitnested_alias_of_refinement\n\nimport std.types \{ NonEmptyStr, String }\nimport extdeps.git \{ GitRemoteName }\n\ntype LocalName = NonEmptyStr\n\nfn remote_text(name: GitRemoteName) -> String \{\n  name as String\n}\n\nfn local_text(name: LocalName) -> String \{\n  name as String\n}\n",
-    "src/emitnested_alias_of_refinement.rs",
-    ["fn remote_text", "fn local_text"],
-    ["unsupported cast", "compile_error!", "panic!"]
-  )
+fn w_alias_of_refinement_cast_emits_the_operand() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module emitnested_alias_of_refinement\n\nimport std.types \{ NonEmptyStr, String }\nimport extdeps.git \{ GitRemoteName }\n\ntype LocalName = NonEmptyStr\n\nfn remote_text(name: GitRemoteName) -> String \{\n  name as String\n}\n\nfn local_text(name: LocalName) -> String \{\n  name as String\n}\n"))
 }
 
 // AN EMPTY LIST LITERAL CAST TO A LIST TYPE IS TYPED BY THE CAST, so it emits the empty vector and
 // neither a fabricated abort nor a refusal: the specimen is extdeps.linux.cgroup_v2's fold seed.
-fn w_empty_list_cast_emits_the_operand() -> Bool {
-  compile_dag_rust_emit_check(
-    "module emitnested_empty_list\n\nimport std.types \{ Int, List }\n\nfn seed() -> List<Int> \{\n  [] as List<Int>\n}\n",
-    "src/emitnested_empty_list.rs",
-    ["fn seed"],
-    ["unsupported cast", "compile_error!", "panic!"]
-  )
+fn w_empty_list_cast_emits_the_operand() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module emitnested_empty_list\n\nimport std.types \{ Int, List }\n\nfn seed() -> List<Int> \{\n  [] as List<Int>\n}\n"))
 }
 
 // A GENUINE HOST CONVERSION MUST STILL BE ONE. Int -> Float is a real Rust cast (`{expr} as
 // {type}`), so it must be selected from the target's CastSyntax and not erased to the operand by
 // the identity decision sitting in front of it.
-fn w_numeric_conversion_still_uses_cast_syntax() -> Bool {
-  compile_dag_rust_emit_check(
-    "module emitnested_numeric\n\nimport std.types { Int, Float }\n\nfn widen_numeric(i: Int) -> Float {\n  i as Float\n}\n",
-    "src/emitnested_numeric.rs",
-    ["as f64"],
-    ["unsupported cast"]
-  )
+fn w_numeric_conversion_still_uses_cast_syntax() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module emitnested_numeric\n\nimport std.types { Int, Float }\n\nfn widen_numeric(i: Int) -> Float {\n  i as Float\n}\n"))
 }
 
-test fn single_refinement_carrier_emits_no_unsupported_cast() -> Bool {
-  w_single_refinement_emits_no_unsupported_cast()
-}
+test data single_refinement_carrier_emits_no_unsupported_cast: CompileFixtureRow =
+  row_with_emitted_text(w_single_refinement_emits_no_unsupported_cast(), "src/emitnested_single.rs", ["fn parse_single"], ["unsupported cast"])
 
-test fn nested_refinement_carrier_emits_no_unsupported_cast() -> Bool {
-  w_nested_refinement_emits_no_unsupported_cast()
-}
+test data nested_refinement_carrier_emits_no_unsupported_cast: CompileFixtureRow =
+  row_with_emitted_text(w_nested_refinement_emits_no_unsupported_cast(), "src/emitnested_nested.rs", ["fn parse_nested"], ["unsupported cast"])
 
-test fn intermediate_refinement_casts_emit_no_unsupported_cast() -> Bool {
-  w_intermediate_refinement_casts_emit_no_unsupported_cast()
-}
+test data intermediate_refinement_casts_emit_no_unsupported_cast: CompileFixtureRow =
+  row_with_emitted_text(w_intermediate_refinement_casts_emit_no_unsupported_cast(), "src/emitnested_middle.rs", ["fn widen"], ["unsupported cast"])
 
-test fn brand_refinement_casts_emit_no_unsupported_cast() -> Bool {
-  w_brand_refinement_casts_emit_no_unsupported_cast()
-}
+test data brand_refinement_casts_emit_no_unsupported_cast: CompileFixtureRow =
+  row_with_emitted_text(w_brand_refinement_casts_emit_no_unsupported_cast(), "src/emitnested_brand.rs", ["fn brand_widen"], ["unsupported cast"])
 
 test fn unrelated_carriers_refuse_the_cast_at_compile_time() -> Bool {
   w_unrelated_carriers_refuse_the_cast_at_compile_time()
 }
 
-test fn alias_of_refinement_cast_emits_the_operand() -> Bool {
-  w_alias_of_refinement_cast_emits_the_operand()
-}
+test data alias_of_refinement_cast_emits_the_operand: CompileFixtureRow =
+  row_with_emitted_text(w_alias_of_refinement_cast_emits_the_operand(), "src/emitnested_alias_of_refinement.rs", ["fn remote_text", "fn local_text"], ["unsupported cast", "compile_error!", "panic!"])
 
-test fn generic_call_cast_emits_the_operand() -> Bool {
-  w_generic_call_cast_emits_the_operand()
-}
+test data generic_call_cast_emits_the_operand: CompileFixtureRow =
+  row_with_emitted_text(w_generic_call_cast_emits_the_operand(), "src/emitnested_generic_call.rs", ["fn seed"], ["unsupported cast", "compile_error!", "panic!"])
 
-test fn empty_list_cast_emits_the_operand() -> Bool {
-  w_empty_list_cast_emits_the_operand()
-}
+test data empty_list_cast_emits_the_operand: CompileFixtureRow =
+  row_with_emitted_text(w_empty_list_cast_emits_the_operand(), "src/emitnested_empty_list.rs", ["fn seed"], ["unsupported cast", "compile_error!", "panic!"])
 
-test fn numeric_conversion_still_uses_cast_syntax() -> Bool {
-  w_numeric_conversion_still_uses_cast_syntax()
-}
+test data numeric_conversion_still_uses_cast_syntax: CompileFixtureRow =
+  row_with_emitted_text(w_numeric_conversion_still_uses_cast_syntax(), "src/emitnested_numeric.rs", ["as f64"], ["unsupported cast"])

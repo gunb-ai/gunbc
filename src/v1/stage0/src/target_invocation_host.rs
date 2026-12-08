@@ -2154,6 +2154,11 @@ fn evaluated_claim_verdict(outcome: &cli_run::ClaimOutcome) -> ClaimRouteVerdict
             }
         }
         O::Fail | O::NotBool { .. } => ClaimRouteVerdict::ClaimDidNotHold,
+        // THE RUNNER'S REFUSAL, NOT THE SUBJECT'S FAILURE. A fixture the runner could not compile
+        // produced no observation of any compile, and reporting it as a claim that did not hold
+        // would put a broken harness in the same column as a witness that is wrong -- which is the
+        // reading an expected-red enrollment agrees with. It is the absence of an observation.
+        O::FixtureCheckRefused { .. } => ClaimRouteVerdict::ClaimUnobserved,
         O::RuntimeError { .. }
         | O::BudgetInterrupted { .. }
         | O::CompletedOverBudget { .. }
@@ -2297,6 +2302,9 @@ fn claim_route_fold(
                 M::Evaluated(o) => {
                     let cause = match o {
                         O::RuntimeError { cause, .. } => Some(cause.token().to_string()),
+                        // The runner's own refusal of a fixture row: its token is the closed arm
+                        // name, so `cause=` is a key and `detail=` carries the located text.
+                        O::FixtureCheckRefused { cause } => Some(cause.token().to_string()),
                         // The cause token is the TYPED payload kind decided at the catch site, so a
                         // non-string panic renders `non_string_payload`, never `string_payload`.
                         O::Panicked { payload_kind, .. } => Some(payload_kind.token().to_string()),
@@ -2314,6 +2322,7 @@ fn claim_route_fold(
                         O::NotAttempted { halted_by } => Some(halted_by.clone()),
                         O::HostToolUnresolved { name, .. } => Some(name.clone()),
                         O::HostEffectRefused { operation, .. } => Some(operation.clone()),
+                        O::FixtureCheckRefused { cause } => Some(cause.to_string()),
                         _ => None,
                     };
                     (cli_run::claim_outcome_kind(o), cause, code, detail)

@@ -2,6 +2,12 @@ module test.claim.fn_body_clone_bound_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // Executing floor witness for the RETURNED-ARROW DOMAIN half of
@@ -15,20 +21,8 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // cloned: a walk keyed on `M appears on a generic type` would add Clone there and tighten
 // every caller that instantiates M with a non-Clone type.
 
-test fn returned_arrow_domain_generic_earns_clone() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fn_body_clone_witness.earning\n\ntype StateRel<Relation, M, State> {\n  state_of: fn(M) -> State\n  state_eq: fn(State, State) -> Bool\n}\n\nfn value_eq<M, Relation, State>(resource: StateRel<Relation, M, State>) -> fn(M, M) -> Bool {\n  let state_of = resource.state_of\n  let state_eq = resource.state_eq\n  fn(left, right) { state_eq(state_of(left), state_of(right)) }\n}\n",
-    "src/fn_body_clone_witness_earning.rs",
-    ["fn value_eq<M: Clone, Relation, State>"],
-    ["fn value_eq<M, Relation, State>", "fn value_eq<M: Clone, Relation: Clone"]
-  )
-}
+test data returned_arrow_domain_generic_earns_clone: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fn_body_clone_witness.earning\n\ntype StateRel<Relation, M, State> {\n  state_of: fn(M) -> State\n  state_eq: fn(State, State) -> Bool\n}\n\nfn value_eq<M, Relation, State>(resource: StateRel<Relation, M, State>) -> fn(M, M) -> Bool {\n  let state_of = resource.state_of\n  let state_eq = resource.state_eq\n  fn(left, right) { state_eq(state_of(left), state_of(right)) }\n}\n")), "src/fn_body_clone_witness_earning.rs", ["fn value_eq<M: Clone, Relation, State>"], ["fn value_eq<M, Relation, State>", "fn value_eq<M: Clone, Relation: Clone"])
 
-test fn generic_never_cloned_stays_unbounded() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fn_body_clone_witness.bare\n\ntype StateRel<Relation, M, State> {\n  state_of: fn(M) -> State\n  state_eq: fn(State, State) -> Bool\n}\n\nfn hold_only<M, Relation, State>(resource: StateRel<Relation, M, State>) -> Int {\n  0\n}\n",
-    "src/fn_body_clone_witness_bare.rs",
-    ["fn hold_only<M, Relation, State>"],
-    ["M: Clone", "fn hold_only<M: Clone"]
-  )
-}
+test data generic_never_cloned_stays_unbounded: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module fn_body_clone_witness.bare\n\ntype StateRel<Relation, M, State> {\n  state_of: fn(M) -> State\n  state_eq: fn(State, State) -> Bool\n}\n\nfn hold_only<M, Relation, State>(resource: StateRel<Relation, M, State>) -> Int {\n  0\n}\n")), "src/fn_body_clone_witness_bare.rs", ["fn hold_only<M, Relation, State>"], ["M: Clone", "fn hold_only<M: Clone"])

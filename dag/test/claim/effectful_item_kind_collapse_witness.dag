@@ -4,6 +4,12 @@ import std.types { String, Bool, Int }
 import std.process { ProcessExit }
 import gunbc.compile_census_probe { blocking_class_census, total_blocking_census, census_verdict, census_verdict_all, census_premise, census_exit, CensusVerdict }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // ENROLLED EVIDENCE for the FuncItem -> FnItem collapse (gunbc.design_argument::single_authority: one concept, one
 // name) and for the two facts that collapse made observable. `ItemKind.FuncItem` was the node
 // model's shadow of the deleted `func` spelling; its only distinguishing content was that the
@@ -73,27 +79,32 @@ test fn a_zero_parameter_effectful_declaration_binds_its_resource() -> ProcessEx
   census_exit(eik_no_blocking(source: zpe_reads_resource_source))
 }
 
-test fn a_zero_parameter_effectful_declaration_emits_its_resource_parameter() -> Bool {
-  compile_dag_rust_emit_check(zpe_reads_resource_source, "src/zpe_reads_resource.rs", ["net: &"], [])
+test data a_zero_parameter_effectful_declaration_emits_its_resource_parameter: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(zpe_reads_resource_source)), "src/zpe_reads_resource.rs", ["net: &"], [])
+
+// The emitted-text premise of this claim is now a runner-compiled row of its own:
+// `an_effectful_tail_self_call_emits_a_loop` below. The census half keeps this claim's identity; the emitted text is
+// compiled by `gunbc test` with the compiler under test.
+test fn an_effectful_tail_self_call_is_lowered_to_a_loop() -> ProcessExit {
+  census_exit(eik_no_blocking(source: efr_tail_source))
 }
 
-test fn an_effectful_tail_self_call_is_lowered_to_a_loop() -> ProcessExit {
-  census_verdict_all([
-    eik_no_blocking(source: efr_tail_source),
-    census_premise("the tail self-call emits a loop", compile_dag_rust_emit_check(efr_tail_source, "src/efr_tail.rs", ["Ok(loop", "continue;", "net: &"], [".await"]))
-  ])
-}
+test data an_effectful_tail_self_call_emits_a_loop: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(efr_tail_source)), "src/efr_tail.rs", ["Ok(loop", "continue;", "net: &"], [".await"])
 
 test fn an_effectful_non_tail_self_call_is_refused_at_the_rust_emitter() -> ProcessExit {
   census_exit(eik_exactly_one_blocking(source: efr_non_tail_source, wanted: "EffectfulSelfRecursionUnrealized"))
 }
 
+// The emitted-text premise of this claim is now a runner-compiled row of its own:
+// `the_pure_helper_control_emits_its_resource_parameter` below. The census half keeps this claim's identity; the emitted text is
+// compiled by `gunbc test` with the compiler under test.
 test fn an_effectful_declaration_calling_a_pure_recursive_helper_is_admitted() -> ProcessExit {
-  census_verdict_all([
-    eik_no_blocking(source: efr_control_source),
-    census_premise("the pure-helper control emits its resource parameter", compile_dag_rust_emit_check(efr_control_source, "src/efr_control.rs", ["net: &"], ["compile_error!"]))
-  ])
+  census_exit(eik_no_blocking(source: efr_control_source))
 }
+
+test data the_pure_helper_control_emits_its_resource_parameter: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(efr_control_source)), "src/efr_control.rs", ["net: &"], ["compile_error!"])
 
 // Derived service demand and an authored uses row select the same async realization and
 // must reach the same recursion admission. Neither fixture reads a file in this test:
@@ -102,12 +113,15 @@ data efr_derived_tail_source: String = "module efr_derived_tail\nimport extdeps.
 
 data efr_derived_non_tail_source: String = "module efr_derived_non_tail\nimport extdeps.filesystem.filesystem_io { Filesystem }\nfn walk(n: Int) -> Int {\n  let listed = Filesystem.List(path: \".\")\n  if n == 0 { 0 } else if listed.success { n + walk(n: n - 1) } else { 0 }\n}\n"
 
+// The emitted-text premise of this claim is now a runner-compiled row of its own:
+// `the_derived_tail_self_call_emits_a_loop` below. The census half keeps this claim's identity; the emitted text is
+// compiled by `gunbc test` with the compiler under test.
 test fn derived_effectful_tail_calls_share_the_loop_realization() -> ProcessExit {
-  census_verdict_all([
-    eik_no_blocking(source: efr_derived_tail_source),
-    census_premise("the derived tail self-call emits a loop", compile_dag_rust_emit_check(efr_derived_tail_source, "src/efr_derived_tail.rs", ["Ok(loop", "continue;", "filesystem: &"], ["compile_error!"]))
-  ])
+  census_exit(eik_no_blocking(source: efr_derived_tail_source))
 }
+
+test data the_derived_tail_self_call_emits_a_loop: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(efr_derived_tail_source)), "src/efr_derived_tail.rs", ["Ok(loop", "continue;", "filesystem: &"], ["compile_error!"])
 
 test fn derived_effectful_non_tail_recursion_cannot_bypass_admission() -> ProcessExit {
   census_exit(eik_exactly_one_blocking(source: efr_derived_non_tail_source, wanted: "EffectfulSelfRecursionUnrealized"))

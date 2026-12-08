@@ -3,6 +3,13 @@ module test.claim.emitter_qualified_type_shared_wrap_witness
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // Permanent regression control for the bare-keyed-lookup-fed-an-authored-spelling class,
@@ -29,43 +36,25 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // main before the repair: bare true, qualified false. A single-arm fixture could not tell this
 // defect apart from the emitter never wrapping elements at all.
 
-fn w_bare_element_is_shared_wrapped() -> Bool {
-  compile_dag_rust_emit_check(
-    "module sharedwrap.bare\n\nimport std.decl_ref { DeclarationRef }\n\ntype BareHolder {\n  one: DeclarationRef\n  many: List<DeclarationRef>\n}\n",
-    "src/sharedwrap_bare.rs",
-    ["Rc<Vec<Rc<DeclarationRef>>>"],
-    []
-  )
+fn w_bare_element_is_shared_wrapped() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module sharedwrap.bare\n\nimport std.decl_ref { DeclarationRef }\n\ntype BareHolder {\n  one: DeclarationRef\n  many: List<DeclarationRef>\n}\n"))
 }
 
-fn w_qualified_element_is_shared_wrapped() -> Bool {
-  compile_dag_rust_emit_check(
-    "module sharedwrap.qual\n\nimport std.decl_ref { DeclarationRef }\n\ntype QualHolder {\n  one: std.decl_ref.DeclarationRef\n  many: List<std.decl_ref.DeclarationRef>\n}\n",
-    "src/sharedwrap_qual.rs",
-    ["Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>>"],
-    []
-  )
+fn w_qualified_element_is_shared_wrapped() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module sharedwrap.qual\n\nimport std.decl_ref { DeclarationRef }\n\ntype QualHolder {\n  one: std.decl_ref.DeclarationRef\n  many: List<std.decl_ref.DeclarationRef>\n}\n"))
 }
 
 // The qualified spelling must not merely be wrapped -- it must never reach emitted Rust with its
 // dots intact, which is a PARSE error in Rust and masks every later error in the module.
-fn w_qualified_spelling_never_reaches_emitted_rust() -> Bool {
-  compile_dag_rust_emit_check(
-    "module sharedwrap.dots\n\nimport std.decl_ref { DeclarationRef }\n\ntype DotHolder {\n  many: List<std.decl_ref.DeclarationRef>\n}\n",
-    "src/sharedwrap_dots.rs",
-    [],
-    ["std.decl_ref.DeclarationRef"]
-  )
+fn w_qualified_spelling_never_reaches_emitted_rust() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module sharedwrap.dots\n\nimport std.decl_ref { DeclarationRef }\n\ntype DotHolder {\n  many: List<std.decl_ref.DeclarationRef>\n}\n"))
 }
 
-test fn bare_spelling_wraps_the_container_element() -> Bool {
-  w_bare_element_is_shared_wrapped()
-}
+test data bare_spelling_wraps_the_container_element: CompileFixtureRow =
+  row_with_emitted_text(w_bare_element_is_shared_wrapped(), "src/sharedwrap_bare.rs", ["Rc<Vec<Rc<DeclarationRef>>>"], [])
 
-test fn qualified_spelling_wraps_the_container_element_identically() -> Bool {
-  w_qualified_element_is_shared_wrapped()
-}
+test data qualified_spelling_wraps_the_container_element_identically: CompileFixtureRow =
+  row_with_emitted_text(w_qualified_element_is_shared_wrapped(), "src/sharedwrap_qual.rs", ["Rc<Vec<Rc<crate::std_decl_ref::DeclarationRef>>>"], [])
 
-test fn qualified_spelling_is_peeled_before_emission() -> Bool {
-  w_qualified_spelling_never_reaches_emitted_rust()
-}
+test data qualified_spelling_is_peeled_before_emission: CompileFixtureRow =
+  row_with_emitted_text(w_qualified_spelling_never_reaches_emitted_rust(), "src/sharedwrap_dots.rs", [], ["std.decl_ref.DeclarationRef"])

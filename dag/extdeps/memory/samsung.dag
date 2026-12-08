@@ -125,14 +125,14 @@ data m393a8g40d40_crb0q_catalog: DramModuleCatalogRow = DramModuleCatalogRow {
 // Consumer: declared frontier, the P5 decision subject and its margin derivation (trigger: P5 landing).
 // Consumer: P5 hard constraint (part-specific TCASE ceiling). Trigger: P5 landing.
 data m393a8g40d40_crb0q_tcase_limit: RowField<Celsius> = NeedsReading {
-  read_obligation: "Read Samsung's module datasheet or product-selection guide for M393A8G40D40-CRB0Q: its maximum operating TCASE and whether the extended (85-95 C, doubled refresh) range is supported."
+  read_obligation: "Read Samsung's module datasheet or product-selection guide for M393A8G40D40-CRB0Q: its maximum operating TCASE and whether the extended (85-95 C, doubled refresh) range is supported. The document to read is Samsung's '288pin Registered DIMM based on 4Gb D-die' datasheet (a search index lists Rev. 1.3, April 2015, for this part; not read: no Samsung-hosted copy was found on 2026-12-08, and a third-party mirror would not be Samsung's authority)."
 }
 
 // The sensor model the Samsung publication says is fitted, as a symbolic reference to an upstream sensor
 // model declaration (e.g. extdeps.memory.renesas_tse2004gb2b0 tse2004gb2b0), never a part-name string.
 // Consumer: P5 margin derivation (selects the sensor-model accuracy row). Trigger: P5 landing.
 data m393a8g40d40_crb0q_fitted_sensor: RowField<DeclarationRef> = NeedsReading {
-  read_obligation: "Read Samsung's module datasheet for the temperature-sensor/SPD-hub model it states for M393A8G40D40-CRB0Q, and reference that model's declaration."
+  read_obligation: "Read Samsung's module datasheet for the temperature-sensor/SPD-hub model it states for M393A8G40D40-CRB0Q, and reference that model's declaration. The fitted part was not readable in-band: no SPD or temperature-sensor client is enumerated on any host I2C bus (srv1, 2026-12-08), and the BMC publishes each slot's reading on the SoC's own sensor service (xyz.openbmc_project.AmpereCPUSensor), which suggests -- an inference, not a reading -- that the DIMM SMBus is the SoC management processor's and the TS Manufacturer ID and Device ID registers are not reachable from the host. Until a fitted model is named, a consumer reads the class row extdeps.memory.jedec tse2004av_class_accuracy_requirement."
 }
 
 // The DRAM case temperature the JEDEC bands are stated on is not the module sensor's reading, so the

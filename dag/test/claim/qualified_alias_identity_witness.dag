@@ -9,7 +9,12 @@ import gunbc.instruments.multi_module_compile_fixture {
   fixture_source,
   compile_fixture,
   fixture_blocking_rows,
-  fixture_rows_of_class
+  fixture_rows_of_class,
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  single_module_fixture
 }
 
 data homonym_params_source: String = "module qualified_alias_identity\n\nfn takes_both_bit_widths(bits: std.measure.BitWidth, other: test.fixture.qualified_alias_homonym.BitWidth<Int>) -> Bool { true }\n"
@@ -102,9 +107,8 @@ fn completed_clean(o: MultiModuleCompileFixtureOutcome) -> Bool {
   }
 }
 
-test fn a_qualified_homonym_parameter_refuses_at_emit() -> std.types.Bool {
-  compile_dag_rust_emit_check(homonym_params_source, "src/qualified_alias_identity.rs", [], []) == false
-}
+test data a_qualified_homonym_parameter_refuses_at_emit: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(homonym_params_source)), "src/qualified_alias_identity.rs")
 
 test fn a_leaf_rendered_bare_for_two_owners_refuses_as_ambiguous() -> std.types.Bool {
   refused_as_ambiguous_bit_width(two_owner_run())
@@ -126,20 +130,8 @@ test fn a_call_through_a_function_parameter_is_not_an_ambiguous_reference() -> s
   completed_clean(callback_run())
 }
 
-test fn qualified_homonym_fields_render_by_their_declarations() -> std.types.Bool {
-  compile_dag_rust_emit_check(
-    homonym_fields_source,
-    "src/qualified_alias_identity.rs",
-    ["bits: crate::std_measure::BitWidth,", "other: crate::test_fixture_qualified_alias_homonym::BitWidth<i64>"],
-    ["bits: BitWidth", "bits: crate::test_fixture_qualified_alias_homonym::", "other: BitWidth", "other: crate::std_measure::", "use crate::test_fixture_qualified_alias_homonym::BitWidth;", "use crate::std_measure::BitWidth;"]
-  )
-}
+test data qualified_homonym_fields_render_by_their_declarations: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(homonym_fields_source)), "src/qualified_alias_identity.rs", ["bits: crate::std_measure::BitWidth,", "other: crate::test_fixture_qualified_alias_homonym::BitWidth<i64>"], ["bits: BitWidth", "bits: crate::test_fixture_qualified_alias_homonym::", "other: BitWidth", "other: crate::std_measure::", "use crate::test_fixture_qualified_alias_homonym::BitWidth;", "use crate::std_measure::BitWidth;"])
 
-test fn a_qualified_applied_homonym_parameter_renders_by_its_declaration() -> std.types.Bool {
-  compile_dag_rust_emit_check(
-    applied_param_source,
-    "src/qualified_alias_identity.rs",
-    ["other: crate::test_fixture_qualified_alias_homonym::BitWidth<i64>"],
-    ["other: BitWidth", "other: crate::std_measure::", "use crate::test_fixture_qualified_alias_homonym::BitWidth;"]
-  )
-}
+test data a_qualified_applied_homonym_parameter_renders_by_its_declaration: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(applied_param_source)), "src/qualified_alias_identity.rs", ["other: crate::test_fixture_qualified_alias_homonym::BitWidth<i64>"], ["other: BitWidth", "other: crate::std_measure::", "use crate::test_fixture_qualified_alias_homonym::BitWidth;"])

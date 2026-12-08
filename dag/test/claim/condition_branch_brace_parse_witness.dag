@@ -3,37 +3,39 @@ module test.claim.condition_branch_brace_parse_witness
 import std.process { ProcessExit }
 import gunbc.compile_census_probe { total_blocking_census, census_verdict, census_verdict_all }
 
-fn compiles(source: String, path: String) -> Bool {
-  compile_dag_rust_emit_check(source, path, [], [])
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
+fn compiles(source: String, path: String) -> CompileFixtureRow {
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(source)), path, [], [])
 }
 
-test fn w_branch_opening_with_a_field_path_after_a_variant_condition_parses_test() -> Bool {
+test data w_branch_opening_with_a_field_path_after_a_variant_condition_parses_test: CompileFixtureRow =
   compiles(
     "module branch_field_path\ntype Kind = Read | Write\ntype Box {\n  v: Int\n}\nfn pick(k: Kind, b: Box) -> Int {\n  if k == Read { b.v } else { 0 }\n}\n",
     "src/branch_field_path.rs"
   )
-}
 
-test fn w_branch_opening_with_a_module_path_after_a_variant_condition_parses_test() -> Bool {
+test data w_branch_opening_with_a_module_path_after_a_variant_condition_parses_test: CompileFixtureRow =
   compiles(
     "module branch_module_path\ntype Kind = Read | Write\nfn one() -> Int {\n  1\n}\nfn pick(k: Kind) -> Int {\n  if k == Read { branch_module_path.one() } else { 0 }\n}\n",
     "src/branch_module_path.rs"
   )
-}
 
-test fn w_record_literal_condition_before_its_branch_still_parses_test() -> Bool {
+test data w_record_literal_condition_before_its_branch_still_parses_test: CompileFixtureRow =
   compiles(
     "module record_condition\ntype Box {\n  v: Int\n}\nfn pick(b: Box) -> Int {\n  if b == Box { v: 1 } { 1 } else { 0 }\n}\n",
     "src/record_condition.rs"
   )
-}
 
-test fn w_literal_branch_after_a_variant_condition_still_parses_test() -> Bool {
+test data w_literal_branch_after_a_variant_condition_still_parses_test: CompileFixtureRow =
   compiles(
     "module literal_branch\ntype Kind = Read | Write\nfn pick(k: Kind) -> Int {\n  if k == Read { 1 } else { 0 }\n}\n",
     "src/literal_branch.rs"
   )
-}
 
 test fn w_malformed_record_literal_condition_still_refuses() -> ProcessExit {
   census_verdict_all(verdicts: [

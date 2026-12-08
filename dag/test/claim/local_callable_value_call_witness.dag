@@ -4,6 +4,12 @@ import std.types { Bool, Int, String }
 import gunbc.compile_census_probe { census_verdict, total_blocking_census, census_exit}
 import std.process { ProcessExit }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // Enrolled controls for calling a LOCALLY BOUND function value (the extdeps.apple.app_attest
 // first_assertion_refusal idiom before gunbc#12251 rewrote it). The EXECUTION half -- one program
 // interpreted and emitted, built and run to the same line -- is
@@ -36,20 +42,8 @@ test fn a_map_lambda_parameter_bound_to_a_callable_element_is_callable() -> Proc
   census_exit(census_verdict(census: total_blocking_census(source: map_element_called_source), holds: fn(n) { n == 0 }))
 }
 
-test fn a_lambda_list_literal_realizes_each_element_at_the_arrow_carrier() -> Bool {
-  compile_dag_rust_emit_check(
-    "module lcvlist\n\nfn first_some(rs: List<fn() -> Int?>) -> Int? {\n  fold(rs, init: none, f: (acc, r) => match acc {\n    Present { value: a } => Present { value: a }\n    Absent => r()\n  })\n}\n\nfn pick() -> Int? {\n  first_some(rs: [fn() { none }, fn() { Present { value: 7 } }])\n}\n",
-    "src/lcvlist.rs",
-    ["{ let __callable: Rc<dyn Fn() -> Option<i64>> = { Rc::new(move || Some(7)) }; __callable }", "Option::None => r()"],
-    ["vec![||", "compile_error!"]
-  )
-}
+test data a_lambda_list_literal_realizes_each_element_at_the_arrow_carrier: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module lcvlist\n\nfn first_some(rs: List<fn() -> Int?>) -> Int? {\n  fold(rs, init: none, f: (acc, r) => match acc {\n    Present { value: a } => Present { value: a }\n    Absent => r()\n  })\n}\n\nfn pick() -> Int? {\n  first_some(rs: [fn() { none }, fn() { Present { value: 7 } }])\n}\n")), "src/lcvlist.rs", ["{ let __callable: Rc<dyn Fn() -> Option<i64>> = { Rc::new(move || Some(7)) }; __callable }", "Option::None => r()"], ["vec![||", "compile_error!"])
 
-test fn a_let_bound_lambda_is_emitted_with_typed_parameters() -> Bool {
-  compile_dag_rust_emit_check(
-    "module lcvlet\n\nfn apply_it(g: fn(Int) -> Int, v: Int) -> Int {\n  g(v)\n}\n\nfn go() -> Int {\n  let h: fn(Int) -> Int = fn(x) { x * 2 }\n  h(3) + apply_it(g: h, v: 4)\n}\n",
-    "src/lcvlet.rs",
-    ["let h = |x: i64|", "h(3)"],
-    ["let h = |x| ", "compile_error!"]
-  )
-}
+test data a_let_bound_lambda_is_emitted_with_typed_parameters: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module lcvlet\n\nfn apply_it(g: fn(Int) -> Int, v: Int) -> Int {\n  g(v)\n}\n\nfn go() -> Int {\n  let h: fn(Int) -> Int = fn(x) { x * 2 }\n  h(3) + apply_it(g: h, v: 4)\n}\n")), "src/lcvlet.rs", ["let h = |x: i64|", "h(3)"], ["let h = |x| ", "compile_error!"])

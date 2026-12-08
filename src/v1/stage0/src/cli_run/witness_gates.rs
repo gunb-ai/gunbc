@@ -673,6 +673,10 @@ pub(crate) fn witness_execution_outcome_label(outcome: &ClaimOutcome) -> &'stati
         ClaimOutcome::CompletedOverBudget { .. } => "completed_over_budget",
         ClaimOutcome::HostToolUnresolved { .. } => "host_tool_unresolved",
         ClaimOutcome::HostEffectRefused { .. } => "host_effect_refused",
+        // Its own token, not `host_effect_refused`: this is the fixture-row route refusing to
+        // compile a fixture, and a receipt that says "the host effect was refused" about a claim
+        // that never reached a host effect would be a false specific on the ledger.
+        ClaimOutcome::FixtureCheckRefused { .. } => "fixture_check_refused",
         ClaimOutcome::Panicked { .. } => "panicked",
         ClaimOutcome::NotAttempted { .. } => "not_attempted",
     }

@@ -2,6 +2,13 @@ module test.claim.opaque_exact_row_alias_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // AN OPAQUE DECLARATION WITH AN EXACT REALIZATION ROW EMITS AN ALIAS TO THAT ROW; ONE WITH NO ROW
@@ -18,41 +25,23 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 //
 // Each arm is read from the emitted text, not from a pass/fail of the build.
 
-fn w_rowless_opaque_keeps_its_phantom_struct() -> Bool {
-  compile_dag_rust_emit_check(
-    "module oera_rowless\n\ntype OeraOpaque\n\nfn oera_keep(x: OeraOpaque) -> OeraOpaque {\n  x\n}\n",
-    "src/oera_rowless.rs",
-    ["pub struct OeraOpaque(pub std::marker::PhantomData<()>);"],
-    ["pub type OeraOpaque ="]
-  )
+fn w_rowless_opaque_keeps_its_phantom_struct() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module oera_rowless\n\ntype OeraOpaque\n\nfn oera_keep(x: OeraOpaque) -> OeraOpaque {\n  x\n}\n"))
 }
 
-test fn an_opaque_declaration_with_no_row_keeps_its_phantom_struct() -> Bool {
-  w_rowless_opaque_keeps_its_phantom_struct()
+test data an_opaque_declaration_with_no_row_keeps_its_phantom_struct: CompileFixtureRow =
+  row_with_emitted_text(w_rowless_opaque_keeps_its_phantom_struct(), "src/oera_rowless.rs", ["pub struct OeraOpaque(pub std::marker::PhantomData<()>);"], ["pub type OeraOpaque ="])
+
+fn w_symbol_keeps_its_row_alias() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module oera_symbol\n\nimport v2.std.node { Symbol, symbol_lexeme }\nimport std.types { String }\n\nfn oera_name(s: Symbol) -> String {\n  symbol_lexeme(sym: s)\n}\n"))
 }
 
-fn w_symbol_keeps_its_row_alias() -> Bool {
-  compile_dag_rust_emit_check(
-    "module oera_symbol\n\nimport v2.std.node { Symbol, symbol_lexeme }\nimport std.types { String }\n\nfn oera_name(s: Symbol) -> String {\n  symbol_lexeme(sym: s)\n}\n",
-    "src/v2_std_node.rs",
-    ["pub type Symbol = std::string::String;"],
-    ["pub struct Symbol("]
-  )
+test data an_opaque_declaration_with_an_exact_row_emits_its_alias: CompileFixtureRow =
+  row_with_emitted_text(w_symbol_keeps_its_row_alias(), "src/v2_std_node.rs", ["pub type Symbol = std::string::String;"], ["pub struct Symbol("])
+
+fn w_unit_emits_its_row_alias() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module oera_unit\n\nimport std.types { Unit }\n\nfn oera_unit(u: Unit) -> Unit {\n  u\n}\n"))
 }
 
-test fn an_opaque_declaration_with_an_exact_row_emits_its_alias() -> Bool {
-  w_symbol_keeps_its_row_alias()
-}
-
-fn w_unit_emits_its_row_alias() -> Bool {
-  compile_dag_rust_emit_check(
-    "module oera_unit\n\nimport std.types { Unit }\n\nfn oera_unit(u: Unit) -> Unit {\n  u\n}\n",
-    "src/std_types.rs",
-    ["pub type Unit = ();"],
-    ["pub struct Unit("]
-  )
-}
-
-test fn an_opaque_declaration_reached_only_by_its_row_emits_the_row_alias() -> Bool {
-  w_unit_emits_its_row_alias()
-}
+test data an_opaque_declaration_reached_only_by_its_row_emits_the_row_alias: CompileFixtureRow =
+  row_with_emitted_text(w_unit_emits_its_row_alias(), "src/std_types.rs", ["pub type Unit = ();"], ["pub struct Unit("])
