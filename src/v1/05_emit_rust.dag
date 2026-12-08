@@ -264,9 +264,9 @@ import v1.compiler.infer {
 }
 import v1.compiler.infer_emit_info {
   EmitGraphInfo, SharedTypes, empty_shared_types, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf,
-  lookup_emit_type_summary, empty_emit_graph_info,
+  lookup_emit_type_summary, empty_emit_graph_info, empty_type_decl_index,
   DataVariantSpellingRefused, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf,
-  TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared, resolve_type_decl_reference,
+  TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared, resolve_type_decl_reference, resolve_type_decl_routed,
   emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type,
   is_enum_in_summaries, find_variant_parent, is_known_variant,
   variant_belongs_to_enum, variant_summary_key,
@@ -3561,7 +3561,7 @@ fn shared_type_consistency_diagnostics(typed: ResolvedGraph, source_indices: Map
   // never disagree on which residual-served leaves have an unmarked declarer. build_value_ref_graph_info
   // yields the emitter's own type_summaries fold and compute_emit_recursive_type_set the emitter's own
   // recursive set -- the identical inputs build_shared_types is handed at the emit entry.
-  let shared = build_shared_types(type_summaries: index, recursive_type_set: recursive_type_set, target: Rust)
+  let shared = build_shared_types(type_summaries: index, recursive_type_set: recursive_type_set, target: Rust, type_decl_items: empty_type_decl_index())
   shared.inconsistent_leaves |> flat_map(leaf =>
     let candidates = ambiguous_leaf_owner_candidates(leaf: leaf, registry: typed.item_registry)
     match shared_type_first_declaring_site(typed: typed, leaf: leaf, source_indices: source_indices) {
@@ -4072,7 +4072,7 @@ fn shared_type_declaration_is_marked_shared(module_path: String, name: String, e
   }
 }
 
-fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<String>, target: RenderTarget) -> SharedTypes {
+fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<String>, target: RenderTarget, type_decl_items: TypeDeclIndex) -> SharedTypes {
 
   let sharing = sharing_for_target(target: target)
   // Residual leaf arm (unchanged spelling-keyed population): a leaf goes in ONLY when
@@ -4124,7 +4124,7 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
     }
   )
 
-  SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, inconsistent_leaves: inconsistent_leaves }
+  SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, type_decl_items: type_decl_items, inconsistent_leaves: inconsistent_leaves }
 }
 
 // THE SHARED/Rc DECISION, MADE ONCE, ON THE DECLARATION THE REFERENCE NAMES.
@@ -4139,9 +4139,18 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
 // language ambiguity) does the reference fall to the spelling-keyed residual (leaf_shared); it never
 // overrides an identity that IS readable. `family` tags the census (arm + position) at the call site.
 fn reference_is_shared_type(n: Node, leaf: String, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv, family: String) -> Bool {
-  match type_reference_declaration_ref(n: n, source_indices: source_indices, env: env) {
-    Present { value: d } => set_contains(shared_types.identity_shared, type_decl_identity(owner_module: (d.module_path as String), decl_name: (d.decl_name as String)))
-    Absent => set_contains(shared_types.leaf_shared, leaf)
+  // ONE decision source: the routed resolver resolve_type_decl_routed (v1.compiler.infer_emit_info),
+  // which is also what v1.tests.claim.carrier_realization_census reports (emitter_decl_route), so the
+  // census counts are exact for this decision by construction. TypeDeclResolved -> identity_shared (the
+  // reference's OWN declaration answers; a full-path head and the bare spelling of the same declaration
+  // agree; a foreign homonym is answered by its own declaration). LeafAmbiguous / KernelSpellingUndecided
+  // / NotDeclared -> the residual leaf_shared (a reader gap, not a language ambiguity). env and family are
+  // retained for call-shape stability and census attribution; the routed resolver needs no caller env.
+  match resolve_type_decl_routed(index: shared_types.type_decl_items, type_expr: n, source_indices: source_indices).resolution {
+    TypeDeclResolved { identity: identity, decl: _ } => set_contains(shared_types.identity_shared, identity)
+    TypeDeclLeafAmbiguous { leaf: ambiguous } => set_contains(shared_types.leaf_shared, ambiguous)
+    TypeDeclKernelSpellingUndecided { leaf: undecided } => set_contains(shared_types.leaf_shared, undecided)
+    TypeDeclNotDeclared => set_contains(shared_types.leaf_shared, leaf)
   }
 }
 
@@ -4328,7 +4337,7 @@ type EmitRustContext {
 fn build_emit_rust_context(typed: ResolvedGraph) -> EmitRustContext {
   let base_info = build_emit_graph_info(modules: typed.modules, registry: typed.item_registry)
   let ownership = build_ownership_results(modules: typed.modules)
-  let shared = build_shared_types(type_summaries: base_info.type_summaries, recursive_type_set: base_info.recursive_type_set, target: Rust)
+  let shared = build_shared_types(type_summaries: base_info.type_summaries, recursive_type_set: base_info.recursive_type_set, target: Rust, type_decl_items: base_info.type_decl_items)
   let closure_source_indices = merged_module_source_indices(modules: typed.modules)
   let clone_bounded = v1_clone_bounded_type_params(
     type_decl_items: base_info.type_decl_items,
@@ -5056,7 +5065,7 @@ fn emit_lib_rs_from_paths(all_module_paths: List<String>, has_compiler_tests: Bo
 
 fn emit_module(typed_module: TypedModule, registry: Map<String, ItemInfo>) -> TextFile {
   let base_info = build_emit_graph_info(modules: [typed_module], registry: registry)
-  let shared = build_shared_types(type_summaries: base_info.type_summaries, recursive_type_set: base_info.recursive_type_set, target: Rust)
+  let shared = build_shared_types(type_summaries: base_info.type_summaries, recursive_type_set: base_info.recursive_type_set, target: Rust, type_decl_items: base_info.type_decl_items)
   let clone_bounded = v1_clone_bounded_type_params(
     type_decl_items: base_info.type_decl_items,
     source_indices: merged_module_source_indices(modules: [typed_module])

@@ -610,20 +610,27 @@ fn type_decl_routed_resolution_label(routed: TypeDeclRoutedResolution) -> String
 // `leaf_shared` is the residual spelling-keyed set (shared_by_every_declarer population + container
 // templates): consulted ONLY where a reference reaches the emitter with no readable declaration
 // (a reader gap, not a language ambiguity). reference_is_shared_type in the emitter reads this
-// carrier with the identity from type_reference_declaration_ref; the leaf arm never overrides an
-// identity that IS readable.
+// carrier with the resolution of resolve_type_decl_routed (the routed resolver, the census authority);
+// the residual arm never overrides a resolution that IS Resolved. type_decl_items is the routed
+// resolver's own index: the carrier carries it so reference_is_shared_type reaches the routed resolver
+// WITHOUT a new wide context parameter threaded through the render fns.
 type SharedTypes {
   leaf_shared: Set<String>
   identity_shared: Set<String>
+  // The routed resolver's declaration index, carried so the ONE decision source (resolve_type_decl_routed)
+  // is callable from reference_is_shared_type. It is the emitter's EmitGraphInfo.type_decl_items.
+  type_decl_items: TypeDeclIndex
   // Leaves the residual arm serves whose individual declarers DISAGREE with the leaf answer. The
   // emitter refuses at emission (located) rather than let an identity site and a residual site render
-  // the same declaration with different Rc answers (the E0308 class). shared_by_every_declarer keeps
-  // this empty by construction; this is the guard the manager's (1b) requires, not a silent fallback.
+  // the same declaration with different Rc answers (the E0308 class). NON-VACUOUS: a foreign, non-generic,
+  // all-scalar record literally named List/Map/Set is forced-shared by the collection leaf yet answers
+  // NOT-shared through the routed resolver, so it lands here and is refused -- the manager's (1b) guard,
+  // not a silent fallback.
   inconsistent_leaves: List<String>
 }
 
 fn empty_shared_types() -> SharedTypes {
-  SharedTypes { leaf_shared: empty_set(), identity_shared: empty_set(), inconsistent_leaves: [] }
+  SharedTypes { leaf_shared: empty_set(), identity_shared: empty_set(), type_decl_items: empty_type_decl_index(), inconsistent_leaves: [] }
 }
 
 type EmitGraphInfo {
