@@ -127,8 +127,7 @@ fn clause_d_route_over(text: String) -> v2.std.diagnostic.Outcome<ClauseDRoute> 
                 ),
                 f: fn(scoped) {
                   match v2.compiler.occurrence_role.dag_occurrence_roles(artifact: artifact) {
-                    // SET-ASIDE-17586                     v2.compiler.occurrence_role.OccurrenceRolesRead { roles: roles } => {
-                    OccurrenceRolesRead{ roles: roles } => {
+                    v2.compiler.occurrence_role.OccurrenceRolesRead { roles: roles } => {
                       // THE REAL PRODUCTION INDEX -- the same fill the compile route runs on
                       // this normalized root (fix 4: never an empty one).
                       let role_map = v2.compiler.occurrence_role.occurrence_role_index(roles: roles)
@@ -160,14 +159,12 @@ fn clause_d_route_over(text: String) -> v2.std.diagnostic.Outcome<ClauseDRoute> 
                           kept_rows: kept_rows
                         } =>
                           match picks_declaration_of(transport: transport) {
-                            // SET-ASIDE-17586                             std.optional.Absent => v2.std.diagnostic.outcome_accepted(
-                            Absent=> v2.std.diagnostic.outcome_accepted(
+                            std.optional.Absent => v2.std.diagnostic.outcome_accepted(
                               value: test.claim.occurrence_transport_clause_d_acceptance.RouteRefused {
                                 why: "no-picks-declaration"
                               }
                             )
-                            // SET-ASIDE-17586                             std.optional.Present { value: picks_row } =>
-                            Present{ value: picks_row } =>
+                            std.optional.Present { value: picks_row } =>
                               v2.std.diagnostic.outcome_accepted(
                                 value: test.claim.occurrence_transport_clause_d_acceptance.RouteReady {
                                   ready: ClauseDReady {
@@ -232,51 +229,37 @@ fn refusal_role(
     f: fn(acc, r) {
       if acc == "none" {
         match r {
-          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.MissingAuthoredOccurrence { role: role, path: _ } =>
-          MissingAuthoredOccurrence{ role: role, path: _ } =>
+          v2.compiler.occurrence_transport_assembly.MissingAuthoredOccurrence { role: role, path: _ } =>
             concat("missing-authored:", role)
-          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.MissingSourceExtent { occurrence_value: _, role: role } =>
-          MissingSourceExtent{ occurrence_value: _, role: role } =>
+          v2.compiler.occurrence_transport_assembly.MissingSourceExtent { occurrence_value: _, role: role } =>
             concat("missing-extent:", role)
-          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.ReferenceNotInReferenceRole { occurrence_value: _, spelling: _ } =>
-          ReferenceNotInReferenceRole{ occurrence_value: _, spelling: _ } =>
+          v2.compiler.occurrence_transport_assembly.ReferenceNotInReferenceRole { occurrence_value: _, spelling: _ } =>
             "not-in-reference-role"
-          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.ReferenceCategoryDisagree { occurrence_value: _, spelling: _ } =>
-          ReferenceCategoryDisagree{ occurrence_value: _, spelling: _ } =>
+          v2.compiler.occurrence_transport_assembly.ReferenceCategoryDisagree { occurrence_value: _, spelling: _ } =>
             "category-disagree"
-          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.UnsupportedReferencePosition { spelling: _, position_text: position_text } =>
-          UnsupportedReferencePosition{ spelling: _, position_text: position_text } =>
+          v2.compiler.occurrence_transport_assembly.UnsupportedReferencePosition { spelling: _, position_text: position_text } =>
             concat("unsupported-position:", position_text)
-          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.InconsistentBearerChains { occurrence_value: _, spelling: _ } =>
-          InconsistentBearerChains{ occurrence_value: _, spelling: _ } =>
+          v2.compiler.occurrence_transport_assembly.InconsistentBearerChains { occurrence_value: _, spelling: _ } =>
             "inconsistent-chains"
-          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.UnknownReferencePosition { spelling: _ } =>
-          UnknownReferencePosition{ spelling: _ } =>
+          v2.compiler.occurrence_transport_assembly.UnknownReferencePosition { spelling: _ } =>
             "unknown-position"
-          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.CollectorUnreadableRoot { count: _ } =>
-          CollectorUnreadableRoot{ count: _ } =>
+          v2.compiler.occurrence_transport_assembly.CollectorUnreadableRoot { count: _ } =>
             "unreadable-root"
-          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.TransportRefusal { refusal: refusal } =>
-          TransportRefusal{ refusal: refusal } =>
+          v2.compiler.occurrence_transport_assembly.TransportRefusal { refusal: refusal } =>
             transport_refusal_text(refusal: refusal)
-          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.RoleTableRefused { unlisted: _, unknown: _, unkeyed: _ } =>
-          RoleTableRefused{ unlisted: _, unknown: _, unkeyed: _ } =>
+          v2.compiler.occurrence_transport_assembly.RoleTableRefused { unlisted: _, unknown: _, unkeyed: _ } =>
             "role-table-refused"
-          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.RoleReadRefused { production: production, why: why } =>
-          RoleReadRefused{ production: production, why: why } =>
+          v2.compiler.occurrence_transport_assembly.RoleReadRefused { production: production, why: why } =>
             concat("role-read-refused:", concat(production, ":", why))
-          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.RoleReadBinderMissingInTree { occurrence_value: _, spelling: spelling } =>
-          RoleReadBinderMissingInTree{ occurrence_value: _, spelling: spelling } =>
+          v2.compiler.occurrence_transport_assembly.RoleReadBinderMissingInTree { occurrence_value: _, spelling: spelling } =>
             concat("role-read-binder-missing:", spelling)
-          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.RoleReadBinderChainDisagrees { occurrence_value: _, spelling: spelling } =>
-          RoleReadBinderChainDisagrees{ occurrence_value: _, spelling: spelling } =>
+          v2.compiler.occurrence_transport_assembly.RoleReadBinderChainDisagrees { occurrence_value: _, spelling: spelling } =>
             concat("role-read-chains-disagree:", spelling)
           // A covering declared row whose slot fact differs from the admitted binder fact. Not
           // produced by any claim fixture (disagreement is impossible by construction since the
           // slot stamping moved to the ONE admitted population); arm exists for exhaustiveness,
           // the authority-level pair (mint/scan fake rows) owns this class.
-          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.RoleReadSlotDisagrees { occurrence_value: _, spelling: spelling } =>
-          RoleReadSlotDisagrees{ occurrence_value: _, spelling: spelling } =>
+          v2.compiler.occurrence_transport_assembly.RoleReadSlotDisagrees { occurrence_value: _, spelling: spelling } =>
             concat("role-read-slot-disagrees:", spelling)
         }
       } else {
@@ -290,17 +273,13 @@ fn transport_refusal_text(
   refusal: std.occurrence_identity.OccurrenceTransportRefusal
 ) -> String {
   match refusal {
-    // SET-ASIDE-17586     std.occurrence_identity.MissingAuthoredOccurrenceIdentity { diagnostic_span: _ } =>
-    MissingAuthoredOccurrenceIdentity{ diagnostic_span: _ } =>
+    std.occurrence_identity.MissingAuthoredOccurrenceIdentity { diagnostic_span: _ } =>
       "transport-missing-authored"
-    // SET-ASIDE-17586     std.occurrence_identity.DuplicateAuthoredOccurrenceIdentity { occurrence: _, diagnostic_span: _ } =>
-    DuplicateAuthoredOccurrenceIdentity{ occurrence: _, diagnostic_span: _ } =>
+    std.occurrence_identity.DuplicateAuthoredOccurrenceIdentity { occurrence: _, diagnostic_span: _ } =>
       "transport-duplicate-identity"
-    // SET-ASIDE-17586     std.occurrence_identity.DuplicateSuppliedCandidateIdentity { occurrence: _, diagnostic_span: _ } =>
-    DuplicateSuppliedCandidateIdentity{ occurrence: _, diagnostic_span: _ } =>
+    std.occurrence_identity.DuplicateSuppliedCandidateIdentity { occurrence: _, diagnostic_span: _ } =>
       "transport-duplicate-supplied"
-    // SET-ASIDE-17586     std.occurrence_identity.InconsistentOccurrenceContainment { occurrence: _, diagnostic_span: _ } =>
-    InconsistentOccurrenceContainment{ occurrence: _, diagnostic_span: _ } =>
+    std.occurrence_identity.InconsistentOccurrenceContainment { occurrence: _, diagnostic_span: _ } =>
       "transport-inconsistent-containment"
     std.occurrence_identity.WrongOccurrenceRole {
       occurrence: _,
@@ -309,8 +288,7 @@ fn transport_refusal_text(
       diagnostic_span: _
     } =>
       "transport-wrong-role"
-    // SET-ASIDE-17586     std.occurrence_identity.UnknownOccurrenceIdentity { occurrence: _ } =>
-    UnknownOccurrenceIdentity{ occurrence: _ } =>
+    std.occurrence_identity.UnknownOccurrenceIdentity { occurrence: _ } =>
       "transport-unknown-identity"
   }
 }
@@ -339,10 +317,8 @@ fn entry_authored_name(
     init: std.optional.Absent,
     f: fn(acc, entry) {
       match acc {
-        // SET-ASIDE-17586         std.optional.Present { value: _ } => acc
-        Present{ value: _ } => acc
-        // SET-ASIDE-17586         std.optional.Absent =>
-        Absent=>
+        std.optional.Present { value: _ } => acc
+        std.optional.Absent =>
           if entry.projection.occurrence.value == occurrence.value {
             std.optional.Present { value: entry.projection.authored_name }
           } else {
@@ -366,8 +342,7 @@ fn scan_declarations(
     },
     f: fn(acc, row) {
       match entry_authored_name(transport: transport, occurrence: row.occurrence) {
-        // SET-ASIDE-17586         std.optional.Present { value: name } =>
-        Present{ value: name } =>
+        std.optional.Present { value: name } =>
           if name == want {
             if acc.n == 0 {
               DeclScan {
@@ -387,8 +362,7 @@ fn scan_declarations(
           } else {
             acc
           }
-        // SET-ASIDE-17586         std.optional.Absent => acc
-        Absent=> acc
+        std.optional.Absent => acc
       }
     }
   )
@@ -424,15 +398,13 @@ fn scan_decl_rows(
     init: empty,
     f: fn(acc, row) {
       match entry_authored_name(transport: transport, occurrence: row.occurrence) {
-        // SET-ASIDE-17586         std.optional.Present { value: name } =>
-        Present{ value: name } =>
+        std.optional.Present { value: name } =>
           if name == want {
             concat(acc, [row])
           } else {
             acc
           }
-        // SET-ASIDE-17586         std.optional.Absent => acc
-        Absent=> acc
+        std.optional.Absent => acc
       }
     }
   )
@@ -448,15 +420,13 @@ fn scan_ref_rows(
     init: empty,
     f: fn(acc, row) {
       match entry_authored_name(transport: transport, occurrence: row.occurrence) {
-        // SET-ASIDE-17586         std.optional.Present { value: name } =>
-        Present{ value: name } =>
+        std.optional.Present { value: name } =>
           if name == want {
             concat(acc, [row])
           } else {
             acc
           }
-        // SET-ASIDE-17586         std.optional.Absent => acc
-        Absent=> acc
+        std.optional.Absent => acc
       }
     }
   )
@@ -471,8 +441,7 @@ fn scan_references(
     init: RefScan { n: 0, only: std.optional.Absent },
     f: fn(acc, row) {
       match entry_authored_name(transport: transport, occurrence: row.occurrence) {
-        // SET-ASIDE-17586         std.optional.Present { value: name } =>
-        Present{ value: name } =>
+        std.optional.Present { value: name } =>
           if name == want {
             if acc.n == 0 {
               RefScan { n: 1, only: std.optional.Present { value: row } }
@@ -482,8 +451,7 @@ fn scan_references(
           } else {
             acc
           }
-        // SET-ASIDE-17586         std.optional.Absent => acc
-        Absent=> acc
+        std.optional.Absent => acc
       }
     }
   )
@@ -524,17 +492,14 @@ fn homonym_parts(
   )
   if decls.n == 2 && count(mentions) == 1 {
     match decls.first {
-      // SET-ASIDE-17586       std.optional.Present { value: first_decl } =>
-      Present{ value: first_decl } =>
+      std.optional.Present { value: first_decl } =>
         match decls.second {
-          // SET-ASIDE-17586           std.optional.Present { value: second_decl } =>
-          Present{ value: second_decl } =>
+          std.optional.Present { value: second_decl } =>
             if first_decl.occurrence.value != second_decl.occurrence.value
               && first_decl.containment.terminal.value
                 != second_decl.containment.terminal.value {
               match std.algebra.list_head(xs: mentions) {
-                // SET-ASIDE-17586                 std.optional.Present { value: mention } =>
-                Present{ value: mention } =>
+                std.optional.Present { value: mention } =>
                   std.optional.Present {
                     value: HomonymParts {
                       first_decl: first_decl,
@@ -542,17 +507,14 @@ fn homonym_parts(
                       mention: mention
                     }
                   }
-                // SET-ASIDE-17586                 std.optional.Absent => std.optional.Absent
-                Absent=> std.optional.Absent
+                std.optional.Absent => std.optional.Absent
               }
             } else {
               std.optional.Absent
             }
-          // SET-ASIDE-17586           std.optional.Absent => std.optional.Absent
-          Absent=> std.optional.Absent
+          std.optional.Absent => std.optional.Absent
         }
-      // SET-ASIDE-17586       std.optional.Absent => std.optional.Absent
-      Absent=> std.optional.Absent
+      std.optional.Absent => std.optional.Absent
     }
   } else {
     std.optional.Absent
@@ -605,8 +567,7 @@ fn inputs_from_transport(
   transport: std.occurrence_identity.OccurrenceTransport
 ) -> std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs {
   match transport {
-    // SET-ASIDE-17586     std.occurrence_identity.OccurrenceTransport { index: index, declarations: decls, references: _ } =>
-    OccurrenceTransport{ index: index, declarations: decls, references: _ } =>
+    std.occurrence_identity.OccurrenceTransport { index: index, declarations: decls, references: _ } =>
       std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs {
         module_paths: mod_rows(entries: index.entries),
         exposure_rows: exp_rows(decls: decls),
@@ -692,8 +653,7 @@ fn inputs_with_binder_slot(
   binder_slot: std.optional.Optional<std.occurrence_identity.BindSlot>
 ) -> std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs {
   match transport {
-    // SET-ASIDE-17586     std.occurrence_identity.OccurrenceTransport { index: index, declarations: decls, references: _ } =>
-    OccurrenceTransport{ index: index, declarations: decls, references: _ } =>
+    std.occurrence_identity.OccurrenceTransport { index: index, declarations: decls, references: _ } =>
       std.occurrence_binding_candidates.OccurrenceBindingCandidateInputs {
         module_paths: mod_rows(entries: index.entries),
         exposure_rows: std.algebra.list_reverse(
@@ -772,24 +732,18 @@ fn assess_homonym(
 // every projected row entered the transport.
 fn occurrence_transport_clause_d_established() -> Bool {
   match clause_d_route() {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
-        RouteReady{ ready: ready } =>
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           ready.rows_walked == ready.rows_projected + count(ready.coalesced_away)
             && ready.rows_projected == count(ready.transport.index.entries)
             && count(ready.transport.index.entries)
               == count(ready.transport.declarations) + count(ready.transport.references)
             && match homonym_parts(ready: ready) {
-              // SET-ASIDE-17586               std.optional.Absent => false
-              Absent=> false
-              // SET-ASIDE-17586               std.optional.Present { value: parts } =>
-              Present{ value: parts } =>
+              std.optional.Absent => false
+              std.optional.Present { value: parts } =>
                 match assess_homonym(
                   transport: ready.transport,
                   mention: parts.mention,
@@ -814,20 +768,14 @@ fn occurrence_transport_clause_d_established() -> Bool {
 // projection, and the existing rule is what refuses it.
 fn occurrence_transport_collapse_control_refuses() -> Bool {
   match clause_d_route() {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
-        RouteReady{ ready: ready } =>
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match homonym_parts(ready: ready) {
-            // SET-ASIDE-17586             std.optional.Absent => false
-            Absent=> false
-            // SET-ASIDE-17586             std.optional.Present { value: parts } =>
-            Present{ value: parts } =>
+            std.optional.Absent => false
+            std.optional.Present { value: parts } =>
               match gunbc.namespace_cut.namespace_reference_derived_closure_admission.assess_reference_binding_observation(
                 observation: std.reference_binding_observation.DistinctHomonymObservation {
                   first_declaration: parts.first_decl.occurrence,
@@ -896,10 +844,8 @@ fn category_answers_role(
 ) -> Bool {
   if row.category_from_index {
     match row.index_category {
-      // SET-ASIDE-17586       std.optional.Present { value: c } => c == row.category
-      Present{ value: c } => c == row.category
-      // SET-ASIDE-17586       std.optional.Absent => false
-      Absent=> false
+      std.optional.Present { value: c } => c == row.category
+      std.optional.Absent => false
     }
   } else if row.is_declaration {
     // A DECLARATION row whose provenance says the role table answered: the map declaration_category
@@ -907,11 +853,9 @@ fn category_answers_role(
     // artifact's recorded atoms) MUST answer this occurrence, and the selected category must EQUAL
     // its answer. Absent here means provenance claimed an answer nobody gave: refused.
     match std.algebra.map_lookup(m: roles, key: row.occurrence) {
-      // SET-ASIDE-17586       std.optional.Present { value: role_row } =>
-      Present{ value: role_row } =>
+      std.optional.Present { value: role_row } =>
         role_row.category == row.category
-      // SET-ASIDE-17586       std.optional.Absent => false
-      Absent=> false
+      std.optional.Absent => false
     }
   } else {
     // A REFERENCE row answers the bearer-chain authority (resolve_bearer_occurrence /
@@ -925,15 +869,11 @@ fn category_answers_role(
 
 fn occurrence_transport_production_index_categories() -> Bool {
   match clause_d_route() {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => {
-        RouteReady{ ready: ready } => {
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => {
           let boxes = scan_decl_rows(transport: ready.transport, want: clause_d_type_spelling())
           let fields = scan_decl_rows(transport: ready.transport, want: "field")
           let helpers = scan_decl_rows(transport: ready.transport, want: clause_d_helper_spelling())
@@ -941,18 +881,14 @@ fn occurrence_transport_production_index_categories() -> Bool {
             && count(fields) == 1
             && count(helpers) == 2
             && match std.algebra.list_head(xs: boxes) {
-              // SET-ASIDE-17586               std.optional.Present { value: box } =>
-              Present{ value: box } =>
+              std.optional.Present { value: box } =>
                 box.category == std.occurrence_identity.TypeOccurrence
-              // SET-ASIDE-17586               std.optional.Absent => false
-              Absent=> false
+              std.optional.Absent => false
             }
             && match std.algebra.list_head(xs: fields) {
-              // SET-ASIDE-17586               std.optional.Present { value: field } =>
-              Present{ value: field } =>
+              std.optional.Present { value: field } =>
                 field.category == std.occurrence_identity.FieldOccurrence
-              // SET-ASIDE-17586               std.optional.Absent => false
-              Absent=> false
+              std.optional.Absent => false
             }
             && all_rows(xs: helpers, f: h => h.category == std.occurrence_identity.LexicalValueOccurrence)
             // BOTH classifiers recorded PER ROW (review msg_3840f7eb finding 4): the kept
@@ -1019,22 +955,16 @@ fn occurrence_transport_production_index_categories() -> Bool {
 // discriminator showing the category actually decides, not decoration).
 fn occurrence_transport_type_mention_admits_declaration() -> Bool {
   match clause_d_route() {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => {
-        RouteReady{ ready: ready } => {
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => {
           let boxes = scan_decl_rows(transport: ready.transport, want: clause_d_type_spelling())
           let mentions = scan_ref_rows(transport: ready.transport, want: clause_d_type_spelling())
           match std.algebra.list_head(xs: boxes) {
-            // SET-ASIDE-17586             std.optional.Absent => false
-            Absent=> false
-            // SET-ASIDE-17586             std.optional.Present { value: box } =>
-            Present{ value: box } =>
+            std.optional.Absent => false
+            std.optional.Present { value: box } =>
               count(boxes) == 1
                 && any(
                   mentions,
@@ -1072,20 +1002,14 @@ fn occurrence_transport_type_mention_admits_declaration() -> Bool {
 // the projected id would sit through that swap and stays RED here.
 fn occurrence_transport_authored_identity_survives_lowering() -> Bool {
   match clause_d_route() {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
-        RouteReady{ ready: ready } =>
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match homonym_parts(ready: ready) {
-            // SET-ASIDE-17586             std.optional.Absent => false
-            Absent=> false
-            // SET-ASIDE-17586             std.optional.Present { value: parts } => {
-            Present{ value: parts } => {
+            std.optional.Absent => false
+            std.optional.Present { value: parts } => {
               let rows = scan_decl_rows(transport: ready.transport, want: clause_d_helper_spelling())
               let mention_under_picks = chain_carries(
                 ancestors: parts.mention.containment.ancestors,
@@ -1095,10 +1019,8 @@ fn occurrence_transport_authored_identity_survives_lowering() -> Bool {
                 xs: rows,
                 f: fn(r) {
                   match entry_authored_name(transport: ready.transport, occurrence: r.occurrence) {
-                    // SET-ASIDE-17586                     std.optional.Present { value: n } => n == clause_d_helper_spelling()
-                    Present{ value: n } => n == clause_d_helper_spelling()
-                    // SET-ASIDE-17586                     std.optional.Absent => false
-                    Absent=> false
+                    std.optional.Present { value: n } => n == clause_d_helper_spelling()
+                    std.optional.Absent => false
                   }
                 }
               )
@@ -1119,29 +1041,20 @@ fn occurrence_transport_authored_identity_survives_lowering() -> Bool {
 
 fn role_text(r: std.occurrence_identity.OccurrenceRole) -> String {
   match r {
-    // SET-ASIDE-17586     std.occurrence_identity.DeclarationRole => "D"
-    DeclarationRole=> "D"
-    // SET-ASIDE-17586     std.occurrence_identity.ReferenceRole => "R"
-    ReferenceRole=> "R"
+    std.occurrence_identity.DeclarationRole => "D"
+    std.occurrence_identity.ReferenceRole => "R"
   }
 }
 
 fn cat_text(c: std.occurrence_identity.OccurrenceCategory) -> String {
   match c {
-    // SET-ASIDE-17586     std.occurrence_identity.LexicalValueOccurrence => "LV"
-    LexicalValueOccurrence=> "LV"
-    // SET-ASIDE-17586     std.occurrence_identity.TypeOccurrence => "T"
-    TypeOccurrence=> "T"
-    // SET-ASIDE-17586     std.occurrence_identity.CallableOccurrence => "C"
-    CallableOccurrence=> "C"
-    // SET-ASIDE-17586     std.occurrence_identity.ConstructorOccurrence => "K"
-    ConstructorOccurrence=> "K"
-    // SET-ASIDE-17586     std.occurrence_identity.NamespaceSegmentOccurrence => "NS"
-    NamespaceSegmentOccurrence=> "NS"
-    // SET-ASIDE-17586     std.occurrence_identity.FieldOccurrence => "F"
-    FieldOccurrence=> "F"
-    // SET-ASIDE-17586     std.occurrence_identity.MethodOccurrence => "M"
-    MethodOccurrence=> "M"
+    std.occurrence_identity.LexicalValueOccurrence => "LV"
+    std.occurrence_identity.TypeOccurrence => "T"
+    std.occurrence_identity.CallableOccurrence => "C"
+    std.occurrence_identity.ConstructorOccurrence => "K"
+    std.occurrence_identity.NamespaceSegmentOccurrence => "NS"
+    std.occurrence_identity.FieldOccurrence => "F"
+    std.occurrence_identity.MethodOccurrence => "M"
   }
 }
 
@@ -1173,10 +1086,8 @@ fn first_of<T>(xs: List<T>) -> std.optional.Optional<T> {
 
 fn second_of<T>(xs: List<T>) -> std.optional.Optional<T> {
   match std.algebra.list_tail(xs: xs) {
-    // SET-ASIDE-17586     std.optional.Present { value: t } => std.algebra.list_head(xs: t)
-    Present{ value: t } => std.algebra.list_head(xs: t)
-    // SET-ASIDE-17586     std.optional.Absent => std.optional.Absent
-    Absent=> std.optional.Absent
+    std.optional.Present { value: t } => std.algebra.list_head(xs: t)
+    std.optional.Absent => std.optional.Absent
   }
 }
 
@@ -1241,15 +1152,11 @@ fn mutation_detected(
   rows: List<std.occurrence_identity.DeclarationOccurrence>
 ) -> Bool {
   match first_of(xs: rows) {
-    // SET-ASIDE-17586     std.optional.Absent => false
-    Absent=> false
-    // SET-ASIDE-17586     std.optional.Present { value: r1 } =>
-    Present{ value: r1 } =>
+    std.optional.Absent => false
+    std.optional.Present { value: r1 } =>
       match second_of(xs: rows) {
-        // SET-ASIDE-17586         std.optional.Absent => false
-        Absent=> false
-        // SET-ASIDE-17586         std.optional.Present { value: r2 } => {
-        Present{ value: r2 } => {
+        std.optional.Absent => false
+        std.optional.Present { value: r2 } => {
           let twin = test.claim.occurrence_transport_clause_d_acceptance.mutation_route_over(
             parse_root: ready.parse_root,
             spans: ready.spans,
@@ -1269,16 +1176,12 @@ fn mutation_detected(
             module_qn: ready.module_qn
           )
           match twin {
-            // SET-ASIDE-17586             test.claim.occurrence_transport_clause_d_acceptance.MutationFailed { why: _ } => false
-            MutationFailed{ why: _ } => false
-            // SET-ASIDE-17586             test.claim.occurrence_transport_clause_d_acceptance.MutationReady { transport: t1 } =>
-            MutationReady{ transport: t1 } =>
+            test.claim.occurrence_transport_clause_d_acceptance.MutationFailed { why: _ } => false
+            test.claim.occurrence_transport_clause_d_acceptance.MutationReady { transport: t1 } =>
               match mutant {
                 // (c) an arbitrary refusal is NOT detection
-                // SET-ASIDE-17586                 test.claim.occurrence_transport_clause_d_acceptance.MutationFailed { why: _ } => false
-                MutationFailed{ why: _ } => false
-                // SET-ASIDE-17586                 test.claim.occurrence_transport_clause_d_acceptance.MutationReady { transport: t2 } =>
-                MutationReady{ transport: t2 } =>
+                test.claim.occurrence_transport_clause_d_acceptance.MutationFailed { why: _ } => false
+                test.claim.occurrence_transport_clause_d_acceptance.MutationReady { transport: t2 } =>
                   // population kept: no row may vanish on either arm
                   // POPULATION KEPT, compared through the transports themselves (review
                   // msg_3840f7eb finding 2 -- all_rows is the Bool list predicate, never a row
@@ -1320,11 +1223,9 @@ fn mutation_route_over(
     },
     spans: spans
   ) {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } =>
-    Rejected{ diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } =>
       test.claim.occurrence_transport_clause_d_acceptance.MutationFailed { why: "normalize" }
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: scoped, diagnostics: _ } =>
-    Accepted{ value: scoped, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: scoped, diagnostics: _ } =>
       match v2.compiler.occurrence_transport_assembly.assemble_occurrence_transport(
         tree: scoped.tree,
         spans: spans,
@@ -1333,8 +1234,7 @@ fn mutation_route_over(
         roles: roles,
         parse_root: parse_root
       ) {
-        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.Refused { refusals: _ } =>
-        Refused{ refusals: _ } =>
+        v2.compiler.occurrence_transport_assembly.Refused { refusals: _ } =>
           test.claim.occurrence_transport_clause_d_acceptance.MutationFailed { why: "assemble" }
         v2.compiler.occurrence_transport_assembly.Assembled {
           transport: t,
@@ -1440,27 +1340,21 @@ fn extent_matches(
   span: std.types.SourceSpan
 ) -> Bool {
   match v2.std.provenance.span_index_extent(index: spans, id: id) {
-    // SET-ASIDE-17586     std.optional.Present { value: recorded } =>
-    Present{ value: recorded } =>
+    std.optional.Present { value: recorded } =>
       match recorded {
-        // SET-ASIDE-17586         v2.std.provenance.SourceExtentKnown { locus: locus } =>
-        SourceExtentKnown{ locus: locus } =>
+        v2.std.provenance.SourceExtentKnown { locus: locus } =>
           match locus {
-            // SET-ASIDE-17586             v2.std.diagnostic.Textual { file: _, extent: extent } =>
-            Textual{ file: _, extent: extent } =>
+            v2.std.diagnostic.Textual { file: _, extent: extent } =>
               match extent {
-                // SET-ASIDE-17586                 v2.std.diagnostic.ByteRange { start: start, end: end } =>
-                ByteRange{ start: start, end: end } =>
+                v2.std.diagnostic.ByteRange { start: start, end: end } =>
                   span.start == start && span.end == end
                 _ => false
               }
             _ => false
           }
-        // SET-ASIDE-17586         v2.std.provenance.SourceExtentUnrepresentable => false
-        SourceExtentUnrepresentable=> false
+        v2.std.provenance.SourceExtentUnrepresentable => false
       }
-    // SET-ASIDE-17586     std.optional.Absent => false
-    Absent=> false
+    std.optional.Absent => false
   }
 }
 
@@ -1511,8 +1405,7 @@ fn swap_ident(
   b: Int
 ) -> std.occurrence_identity.NodeOccurrenceIdentity {
   match ident {
-    // SET-ASIDE-17586     std.occurrence_identity.OccurrenceMinted { id: i } =>
-    OccurrenceMinted{ id: i } =>
+    std.occurrence_identity.OccurrenceMinted { id: i } =>
       if i.value == a {
         std.occurrence_identity.OccurrenceMinted {
           id: std.occurrence_identity.OccurrenceId { value: b }
@@ -1524,8 +1417,7 @@ fn swap_ident(
       } else {
         ident
       }
-    // SET-ASIDE-17586     std.occurrence_identity.OccurrenceProjected { id: i, caused_by: c } =>
-    OccurrenceProjected{ id: i, caused_by: c } =>
+    std.occurrence_identity.OccurrenceProjected { id: i, caused_by: c } =>
       if i.value == a {
         std.occurrence_identity.OccurrenceProjected {
           id: std.occurrence_identity.OccurrenceId { value: b },
@@ -1549,11 +1441,9 @@ fn swap_decl(
   b: Int
 ) -> v2.std.node.EdgeDeclaration {
   match d {
-    // SET-ASIDE-17586     v2.std.node.DeclaresAt { occurrence: ident } =>
-    DeclaresAt{ occurrence: ident } =>
+    v2.std.node.DeclaresAt { occurrence: ident } =>
       v2.std.node.DeclaresAt { occurrence: swap_ident(ident: ident, a: a, b: b) }
-    // SET-ASIDE-17586     v2.std.node.NotADeclaration => d
-    NotADeclaration=> d
+    v2.std.node.NotADeclaration => d
   }
 }
 
@@ -1580,15 +1470,11 @@ fn swap_tree(node: v2.std.node.Node, a: Int, b: Int) -> v2.std.node.Node {
 // condition 3: an assembly refuses rather than skips).
 fn occurrence_transport_missing_reference_extent_refuses() -> Bool {
   match clause_d_route() {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => {
-        RouteReady{ ready: ready } => {
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => {
           let dropped = drop_reference_extents(spans: ready.spans, refs: ready.transport.references)
           match v2.compiler.occurrence_transport_assembly.assemble_occurrence_transport(
             tree: ready.tree,
@@ -1604,8 +1490,7 @@ fn occurrence_transport_missing_reference_extent_refuses() -> Bool {
               rows_walked: _,
               rows_projected: _
             } => false
-            // SET-ASIDE-17586             v2.compiler.occurrence_transport_assembly.Refused { refusals: refusals } =>
-            Refused{ refusals: refusals } =>
+            v2.compiler.occurrence_transport_assembly.Refused { refusals: refusals } =>
               any(
                 refusals,
                 r =>
@@ -1649,10 +1534,8 @@ fn drop_reference_extents(
         acc
       } else {
         match std.algebra.map_lookup(m: spans.entries, key: key) {
-          // SET-ASIDE-17586           std.optional.Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
-          Present{ value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
-          // SET-ASIDE-17586           std.optional.Absent => acc
-          Absent=> acc
+          std.optional.Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
+          std.optional.Absent => acc
         }
       }
     }
@@ -1665,10 +1548,8 @@ fn drop_reference_extents(
         acc
       } else {
         match std.algebra.map_lookup(m: spans.extents, key: key) {
-          // SET-ASIDE-17586           std.optional.Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
-          Present{ value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
-          // SET-ASIDE-17586           std.optional.Absent => acc
-          Absent=> acc
+          std.optional.Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
+          std.optional.Absent => acc
         }
       }
     }
@@ -1694,13 +1575,11 @@ fn synth_atom(name: String, id: std.optional.Optional<Int>) -> v2.std.node.Node 
     },
     children: [],
     occurrence_id: match id {
-      // SET-ASIDE-17586       std.optional.Present { value: v } =>
-      Present{ value: v } =>
+      std.optional.Present { value: v } =>
         std.occurrence_identity.OccurrenceMinted {
           id: std.occurrence_identity.OccurrenceId { value: v }
         }
-      // SET-ASIDE-17586       std.optional.Absent => std.occurrence_identity.OccurrenceSynthetic
-      Absent=> std.occurrence_identity.OccurrenceSynthetic
+      std.optional.Absent => std.occurrence_identity.OccurrenceSynthetic
     }
   }
 }
@@ -1752,11 +1631,9 @@ fn renormalize_for_probe(
     },
     spans: spans
   ) {
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: scoped, diagnostics: _ } =>
-    Accepted{ value: scoped, diagnostics: _ } =>
+    v2.std.diagnostic.Accepted { value: scoped, diagnostics: _ } =>
       std.optional.Present { value: scoped.tree }
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
-    Rejected{ diagnostics: _ } => std.optional.Absent
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.Absent
   }
 }
 
@@ -1898,8 +1775,7 @@ fn occurrence_transport_bearer_single_chain_projects() -> Bool {
     binders: [],
     spelling: "s"
   ) {
-    // SET-ASIDE-17586     v2.compiler.occurrence_transport_assembly.BearerRow { row: row } =>
-    BearerRow{ row: row } =>
+    v2.compiler.occurrence_transport_assembly.BearerRow { row: row } =>
       row.occurrence.value == 7777
         && row.containment.terminal.value == 7777
         && std.occurrence_identity.occurrence_containment_paths_equal(
@@ -2077,8 +1953,7 @@ fn occurrence_transport_disagreeing_clones_refuse_validator() -> Bool {
         references: []
       }
     ) {
-      // SET-ASIDE-17586       std.occurrence_identity.OccurrenceTransportRefused { refusal: refusal } =>
-      OccurrenceTransportRefused{ refusal: refusal } =>
+      std.occurrence_identity.OccurrenceTransportRefused { refusal: refusal } =>
         match refusal {
           std.occurrence_identity.DuplicateAuthoredOccurrenceIdentity {
             occurrence: occurrence,
@@ -2086,8 +1961,7 @@ fn occurrence_transport_disagreeing_clones_refuse_validator() -> Bool {
           } => occurrence.value == 9001
           _ => false
         }
-      // SET-ASIDE-17586       std.occurrence_identity.OccurrenceTransportValidated { transport: _ } => false
-      OccurrenceTransportValidated{ transport: _ } => false
+      std.occurrence_identity.OccurrenceTransportValidated { transport: _ } => false
     }
 }
 
@@ -2177,8 +2051,7 @@ fn order_keeps_disagreement(rows: List<v2.compiler.occurrence_transport_assembly
         references: []
       }
     ) {
-      // SET-ASIDE-17586       std.occurrence_identity.OccurrenceTransportRefused { refusal: refusal } =>
-      OccurrenceTransportRefused{ refusal: refusal } =>
+      std.occurrence_identity.OccurrenceTransportRefused { refusal: refusal } =>
         match refusal {
           std.occurrence_identity.DuplicateAuthoredOccurrenceIdentity {
             occurrence: occurrence,
@@ -2186,8 +2059,7 @@ fn order_keeps_disagreement(rows: List<v2.compiler.occurrence_transport_assembly
           } => occurrence.value == 9001 || occurrence.value == 9002
           _ => false
         }
-      // SET-ASIDE-17586       std.occurrence_identity.OccurrenceTransportValidated { transport: _ } => false
-      OccurrenceTransportValidated{ transport: _ } => false
+      std.occurrence_identity.OccurrenceTransportValidated { transport: _ } => false
     }
 }
 
@@ -2276,8 +2148,7 @@ fn occurrence_transport_bearer_chain_order_twin_projects() -> Bool {
     binders: [],
     spelling: "s"
   ) {
-    // SET-ASIDE-17586     v2.compiler.occurrence_transport_assembly.BearerRow { row: row } =>
-    BearerRow{ row: row } =>
+    v2.compiler.occurrence_transport_assembly.BearerRow { row: row } =>
       row.occurrence.value == 7777
         && row.containment.terminal.value == 7777
         && std.occurrence_identity.occurrence_containment_paths_equal(
@@ -2380,10 +2251,8 @@ fn occurrence_transport_coalesce_containment_order_twin() -> Bool {
         references: []
       }
     ) {
-      // SET-ASIDE-17586       std.occurrence_identity.OccurrenceTransportValidated { transport: _ } => true
-      OccurrenceTransportValidated{ transport: _ } => true
-      // SET-ASIDE-17586       std.occurrence_identity.OccurrenceTransportRefused { refusal: _ } => false
-      OccurrenceTransportRefused{ refusal: _ } => false
+      std.occurrence_identity.OccurrenceTransportValidated { transport: _ } => true
+      std.occurrence_identity.OccurrenceTransportRefused { refusal: _ } => false
     }
 }
 
@@ -2426,8 +2295,7 @@ fn coalesce_pair_reaches_duplicate(
         references: []
       }
     ) {
-      // SET-ASIDE-17586       std.occurrence_identity.OccurrenceTransportRefused { refusal: refusal } =>
-      OccurrenceTransportRefused{ refusal: refusal } =>
+      std.occurrence_identity.OccurrenceTransportRefused { refusal: refusal } =>
         match refusal {
           std.occurrence_identity.DuplicateAuthoredOccurrenceIdentity {
             occurrence: occurrence,
@@ -2435,8 +2303,7 @@ fn coalesce_pair_reaches_duplicate(
           } => occurrence.value == want_value
           _ => false
         }
-      // SET-ASIDE-17586       std.occurrence_identity.OccurrenceTransportValidated { transport: _ } => false
-      OccurrenceTransportValidated{ transport: _ } => false
+      std.occurrence_identity.OccurrenceTransportValidated { transport: _ } => false
     }
 }
 
@@ -2462,10 +2329,8 @@ fn occurrence_transport_bearer_zero_id_refuses() -> Bool {
     binders: [],
     spelling: "s"
   ) {
-    // SET-ASIDE-17586     v2.compiler.occurrence_transport_assembly.BearerRow { row: _ } => false
-    BearerRow{ row: _ } => false
-    // SET-ASIDE-17586     v2.compiler.occurrence_transport_assembly.BearerUnknownPosition { spelling: spelling } =>
-    BearerUnknownPosition{ spelling: spelling } =>
+    v2.compiler.occurrence_transport_assembly.BearerRow { row: _ } => false
+    v2.compiler.occurrence_transport_assembly.BearerUnknownPosition { spelling: spelling } =>
       spelling == "s"
     _ => false
   }
@@ -2487,8 +2352,7 @@ fn occurrence_transport_bearer_positive_id_twin() -> Bool {
     binders: [],
     spelling: "s"
   ) {
-    // SET-ASIDE-17586     v2.compiler.occurrence_transport_assembly.BearerRow { row: row } =>
-    BearerRow{ row: row } =>
+    v2.compiler.occurrence_transport_assembly.BearerRow { row: row } =>
       row.occurrence.value == 7
         && row.containment.terminal.value == 7
         && std.occurrence_identity.occurrence_containment_paths_equal(
@@ -2525,15 +2389,11 @@ fn occurrence_transport_bearer_positive_id_twin() -> Bool {
 // show any of this -- the initializer has to MENTION the binder's spelling.
 fn occurrence_transport_initializer_does_not_see_own_binder() -> Bool {
   match clause_d_route_over(text: clause_d_init_source()) {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => {
-        RouteReady{ ready: ready } => {
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => {
           let x_decls = scan_decl_rows(transport: ready.transport, want: "x")
           let x_refs = scan_ref_rows(transport: ready.transport, want: "x")
           match pick_by_span(
@@ -2541,37 +2401,29 @@ fn occurrence_transport_initializer_does_not_see_own_binder() -> Bool {
             key: fn(r) { r.diagnostic_span },
             smallest: true
           ) {
-            // SET-ASIDE-17586             std.optional.Absent => false
-            Absent=> false
-            // SET-ASIDE-17586             std.optional.Present { value: d1 } =>
-            Present{ value: d1 } =>
+            std.optional.Absent => false
+            std.optional.Present { value: d1 } =>
               match pick_by_span(
                 xs: x_decls,
                 key: fn(r) { r.diagnostic_span },
                 smallest: false
               ) {
-                // SET-ASIDE-17586                 std.optional.Absent => false
-                Absent=> false
-                // SET-ASIDE-17586                 std.optional.Present { value: d2 } =>
-                Present{ value: d2 } =>
+                std.optional.Absent => false
+                std.optional.Present { value: d2 } =>
                   match pick_by_span(
                     xs: x_refs,
                     key: fn(r) { r.diagnostic_span },
                     smallest: true
                   ) {
-                    // SET-ASIDE-17586                     std.optional.Absent => false
-                    Absent=> false
-                    // SET-ASIDE-17586                     std.optional.Present { value: r_init } =>
-                    Present{ value: r_init } =>
+                    std.optional.Absent => false
+                    std.optional.Present { value: r_init } =>
                       match pick_by_span(
                         xs: x_refs,
                         key: fn(r) { r.diagnostic_span },
                         smallest: false
                       ) {
-                        // SET-ASIDE-17586                         std.optional.Absent => false
-                        Absent=> false
-                        // SET-ASIDE-17586                         std.optional.Present { value: r_body } =>
-                        Present{ value: r_body } =>
+                        std.optional.Absent => false
+                        std.optional.Present { value: r_body } =>
                           d1.occurrence.value != d2.occurrence.value
                             && r_init.occurrence.value != r_body.occurrence.value
                             && !chain_carries(
@@ -2643,22 +2495,17 @@ fn binding_visible_over(
     inputs: inputs,
     reference: mention
   ) {
-    // SET-ASIDE-17586     std.reference_binding_observation.StructuralBindingResolved { binding_outcome: outcome } =>
-    StructuralBindingResolved{ binding_outcome: outcome } =>
+    std.reference_binding_observation.StructuralBindingResolved { binding_outcome: outcome } =>
       match outcome {
-        // SET-ASIDE-17586         std.occurrence_binding_resolve.OccurrenceReferenceBindingDecided { result: result } =>
-        OccurrenceReferenceBindingDecided{ result: result } =>
+        std.occurrence_binding_resolve.OccurrenceReferenceBindingDecided { result: result } =>
           match result {
-            // SET-ASIDE-17586             std.occurrence_binding.OccurrenceBound { binding: b } =>
-            OccurrenceBound{ binding: b } =>
+            std.occurrence_binding.OccurrenceBound { binding: b } =>
               b.candidate.containment.terminal.value == decl.occurrence.value
-            // SET-ASIDE-17586             std.occurrence_binding.OccurrenceAmbiguous { occurrence: _, candidates: cs } =>
-            OccurrenceAmbiguous{ occurrence: _, candidates: cs } =>
+            std.occurrence_binding.OccurrenceAmbiguous { occurrence: _, candidates: cs } =>
               cs.first.containment.terminal.value == decl.occurrence.value
                 || cs.second.containment.terminal.value == decl.occurrence.value
                 || candidate_in(list: cs.rest, want: decl.occurrence.value)
-            // SET-ASIDE-17586             std.occurrence_binding.OccurrenceUnbound { occurrence: _ } => false
-            OccurrenceUnbound{ occurrence: _ } => false
+            std.occurrence_binding.OccurrenceUnbound { occurrence: _ } => false
           }
         _ => false
       }
@@ -2691,10 +2538,8 @@ fn pick_by_span<T>(
     init: start,
     f: fn(acc, x) {
       match acc {
-        // SET-ASIDE-17586         std.optional.Absent => std.optional.optional_present(value: x)
-        Absent=> std.optional.optional_present(value: x)
-        // SET-ASIDE-17586         std.optional.Present { value: a } =>
-        Present{ value: a } =>
+        std.optional.Absent => std.optional.optional_present(value: x)
+        std.optional.Present { value: a } =>
           if smallest {
             if key(x).start < key(a).start {
               std.optional.optional_present(value: x)
@@ -2729,20 +2574,14 @@ fn pick_by_span<T>(
 // the fixture population disappears -- a lost population is not a passing RED.
 fn occurrence_transport_binder_rule_removed_admits() -> Bool {
   match clause_d_route_over(text: clause_d_init_source()) {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
-        RouteReady{ ready: ready } =>
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match init_fixture_parts(ready: ready) {
-            // SET-ASIDE-17586             std.optional.Absent => false
-            Absent=> false
-            // SET-ASIDE-17586             std.optional.Present { value: parts } =>
-            Present{ value: parts } =>
+            std.optional.Absent => false
+            std.optional.Present { value: parts } =>
               binding_visible_over(
                 transport: ready.transport,
                 inputs: inputs_with_binder_slot(
@@ -2767,20 +2606,14 @@ fn occurrence_transport_binder_rule_removed_admits() -> Bool {
 // everything else identical.
 fn occurrence_transport_binder_rule_present_excludes() -> Bool {
   match clause_d_route_over(text: clause_d_init_source()) {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
-        RouteReady{ ready: ready } =>
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match init_fixture_parts(ready: ready) {
-            // SET-ASIDE-17586             std.optional.Absent => false
-            Absent=> false
-            // SET-ASIDE-17586             std.optional.Present { value: parts } =>
-            Present{ value: parts } =>
+            std.optional.Absent => false
+            std.optional.Present { value: parts } =>
               !binding_visible_over(
                 transport: ready.transport,
                 inputs: inputs_with_binder_slot(
@@ -2816,25 +2649,17 @@ fn init_fixture_parts(
   let x_decls = scan_decl_rows(transport: ready.transport, want: "x")
   let x_refs = scan_ref_rows(transport: ready.transport, want: "x")
   match pick_by_span(xs: x_decls, key: fn(r) { r.diagnostic_span }, smallest: true) {
-    // SET-ASIDE-17586     std.optional.Absent => std.optional.Absent
-    Absent=> std.optional.Absent
-    // SET-ASIDE-17586     std.optional.Present { value: d1 } =>
-    Present{ value: d1 } =>
+    std.optional.Absent => std.optional.Absent
+    std.optional.Present { value: d1 } =>
       match pick_by_span(xs: x_decls, key: fn(r) { r.diagnostic_span }, smallest: false) {
-        // SET-ASIDE-17586         std.optional.Absent => std.optional.Absent
-        Absent=> std.optional.Absent
-        // SET-ASIDE-17586         std.optional.Present { value: d2 } =>
-        Present{ value: d2 } =>
+        std.optional.Absent => std.optional.Absent
+        std.optional.Present { value: d2 } =>
           match pick_by_span(xs: x_refs, key: fn(r) { r.diagnostic_span }, smallest: true) {
-            // SET-ASIDE-17586             std.optional.Absent => std.optional.Absent
-            Absent=> std.optional.Absent
-            // SET-ASIDE-17586             std.optional.Present { value: r_init } =>
-            Present{ value: r_init } =>
+            std.optional.Absent => std.optional.Absent
+            std.optional.Present { value: r_init } =>
               match pick_by_span(xs: x_refs, key: fn(r) { r.diagnostic_span }, smallest: false) {
-                // SET-ASIDE-17586                 std.optional.Absent => std.optional.Absent
-                Absent=> std.optional.Absent
-                // SET-ASIDE-17586                 std.optional.Present { value: r_body } =>
-                Present{ value: r_body } =>
+                std.optional.Absent => std.optional.Absent
+                std.optional.Present { value: r_body } =>
                   if count(x_decls) == 2
                     && count(x_refs) == 2
                     && d1.occurrence.value != d2.occurrence.value
@@ -2917,35 +2742,25 @@ fn all_x_declarations_role_read(rows: List<v2.compiler.occurrence_transport_asse
 
 fn occurrence_transport_full_route_let_binder_role_read() -> Bool {
   match clause_d_route_over(text: clause_d_init_source()) {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
-        RouteReady{ ready: ready } =>
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match init_fixture_parts(ready: ready) {
-            // SET-ASIDE-17586             std.optional.Absent => false
-            Absent=> false
-            // SET-ASIDE-17586             std.optional.Present { value: parts } =>
-            Present{ value: parts } =>
+            std.optional.Absent => false
+            std.optional.Present { value: parts } =>
               match full_route_binder_row(
                 rows: ready.rows,
                 value: parts.second_decl.occurrence.value
               ) {
-                // SET-ASIDE-17586                 std.optional.Absent => false
-                Absent=> false
-                // SET-ASIDE-17586                 std.optional.Present { value: row } =>
-                Present{ value: row } =>
+                std.optional.Absent => false
+                std.optional.Present { value: row } =>
                   row.is_declaration
                     && row.role_read
                     && match row.bind_slot {
-                      // SET-ASIDE-17586                       std.optional.Absent => false
-                      Absent=> false
-                      // SET-ASIDE-17586                       std.optional.Present { value: slot } =>
-                      Present{ value: slot } =>
+                      std.optional.Absent => false
+                      std.optional.Present { value: slot } =>
                         slot == std.occurrence_identity.BindBinderSlot
                           && std.occurrence_binding_candidates.declaration_exposure_from_containment(
                             module_path: clause_d_module_dotted() as std.types.NonEmptyStr,
@@ -3069,17 +2884,13 @@ fn site_extent(
   id: std.occurrence_identity.OccurrenceId
 ) -> std.optional.Optional<std.types.SourceSpan> {
   match v2.std.provenance.span_index_extent(index: ready.spans, id: id) {
-    // SET-ASIDE-17586     std.optional.Present { value: recorded } =>
-    Present{ value: recorded } =>
+    std.optional.Present { value: recorded } =>
       match recorded {
-        // SET-ASIDE-17586         v2.std.provenance.SourceExtentKnown { locus: locus } =>
-        SourceExtentKnown{ locus: locus } =>
+        v2.std.provenance.SourceExtentKnown { locus: locus } =>
           match locus {
-            // SET-ASIDE-17586             v2.std.diagnostic.Textual { file: _, extent: extent } =>
-            Textual{ file: _, extent: extent } =>
+            v2.std.diagnostic.Textual { file: _, extent: extent } =>
               match extent {
-                // SET-ASIDE-17586                 v2.std.diagnostic.ByteRange { start: start, end: end } =>
-                ByteRange{ start: start, end: end } =>
+                v2.std.diagnostic.ByteRange { start: start, end: end } =>
                   std.optional.optional_present(
                     value: std.types.SourceSpan {
                       file: clause_d_file_name() as std.types.FilePath,
@@ -3091,11 +2902,9 @@ fn site_extent(
               }
             _ => std.optional.optional_absent()
           }
-        // SET-ASIDE-17586         v2.std.provenance.SourceExtentUnrepresentable => std.optional.optional_absent()
-        SourceExtentUnrepresentable=> std.optional.optional_absent()
+        v2.std.provenance.SourceExtentUnrepresentable => std.optional.optional_absent()
       }
-    // SET-ASIDE-17586     std.optional.Absent => std.optional.optional_absent()
-    Absent=> std.optional.optional_absent()
+    std.optional.Absent => std.optional.optional_absent()
   }
 }
 
@@ -3118,26 +2927,20 @@ fn helper_binder_sites(
         acc
       } else {
         match acc {
-          // SET-ASIDE-17586           std.optional.Absent => std.optional.optional_absent()
-          Absent=> std.optional.optional_absent()
-          // SET-ASIDE-17586           std.optional.Present { value: rows } =>
-          Present{ value: rows } =>
+          std.optional.Absent => std.optional.optional_absent()
+          std.optional.Present { value: rows } =>
             match site_extent(ready: ready, id: binder.occurrence) {
-              // SET-ASIDE-17586               std.optional.Absent => std.optional.optional_absent()
-              Absent=> std.optional.optional_absent()
-              // SET-ASIDE-17586               std.optional.Present { value: span } =>
-              Present{ value: span } =>
+              std.optional.Absent => std.optional.optional_absent()
+              std.optional.Present { value: span } =>
                 match v2.compiler.occurrence_transport_assembly.scan_bearers(
                   node: ready.tree.root,
                   bearer_value: binder.occurrence.value,
                   binders: binders,
                   ancestors: []
                 ) {
-                  // SET-ASIDE-17586                   v2.compiler.occurrence_transport_assembly.BearerFound { chains: chains } =>
-                  BearerFound{ chains: chains } =>
+                  v2.compiler.occurrence_transport_assembly.BearerFound { chains: chains } =>
                     match std.algebra.list_head(chains) {
-                      // SET-ASIDE-17586                       std.optional.Present { value: path } =>
-                      Present{ value: path } =>
+                      std.optional.Present { value: path } =>
                         std.optional.optional_present(
                           value: concat(
                             rows,
@@ -3149,13 +2952,10 @@ fn helper_binder_sites(
                             }]
                           )
                         )
-                      // SET-ASIDE-17586                       std.optional.Absent => std.optional.optional_absent()
-                      Absent=> std.optional.optional_absent()
+                      std.optional.Absent => std.optional.optional_absent()
                     }
-                  // SET-ASIDE-17586                   v2.compiler.occurrence_transport_assembly.BearerNone => std.optional.optional_absent()
-                  BearerNone=> std.optional.optional_absent()
-                  // SET-ASIDE-17586                   v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } => std.optional.optional_absent()
-                  BearerRefused{ why: _ } => std.optional.optional_absent()
+                  v2.compiler.occurrence_transport_assembly.BearerNone => std.optional.optional_absent()
+                  v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } => std.optional.optional_absent()
                 }
             }
         }
@@ -3197,18 +2997,13 @@ fn helper_mention_site(
       std.optional.optional_absent()
     } else {
       match std.algebra.list_head(sites) {
-        // SET-ASIDE-17586         std.optional.Absent => std.optional.optional_absent()
-        Absent=> std.optional.optional_absent()
-        // SET-ASIDE-17586         std.optional.Present { value: s } =>
-        Present{ value: s } =>
+        std.optional.Absent => std.optional.optional_absent()
+        std.optional.Present { value: s } =>
           match s.occurrence {
-            // SET-ASIDE-17586             std.occurrence_identity.OccurrenceMinted { id: id } =>
-            OccurrenceMinted{ id: id } =>
+            std.occurrence_identity.OccurrenceMinted { id: id } =>
               match site_extent(ready: ready, id: id) {
-                // SET-ASIDE-17586                 std.optional.Absent => std.optional.optional_absent()
-                Absent=> std.optional.optional_absent()
-                // SET-ASIDE-17586                 std.optional.Present { value: span } =>
-                Present{ value: span } =>
+                std.optional.Absent => std.optional.optional_absent()
+                std.optional.Present { value: span } =>
                   match v2.compiler.occurrence_transport_assembly.resolve_bearer_occurrence(
                     bearer: s.occurrence,
                     root: ready.tree.root,
@@ -3218,8 +3013,7 @@ fn helper_mention_site(
                     binders: binders,
                     spelling: clause_d_helper_spelling()
                   ) {
-                    // SET-ASIDE-17586                     v2.compiler.occurrence_transport_assembly.BearerRow { row: row } =>
-                    BearerRow{ row: row } =>
+                    v2.compiler.occurrence_transport_assembly.BearerRow { row: row } =>
                       std.optional.optional_present(
                         value: ExpectedHelperSite {
                           id: id.value,
@@ -3265,13 +3059,11 @@ fn sites_match<T>(
         )
         count(hits) == 1
           && match std.algebra.list_head(hits) {
-            // SET-ASIDE-17586             std.optional.Present { value: r } =>
-            Present{ value: r } =>
+            std.optional.Present { value: r } =>
               span_of(r).start == e.span_start
                 && span_of(r).end == e.span_end
                 && chain_text(ids: chain_of(r).ancestors) == chain_text(ids: e.ancestors)
-            // SET-ASIDE-17586             std.optional.Absent => false
-            Absent=> false
+            std.optional.Absent => false
           }
       }
     )
@@ -3287,11 +3079,9 @@ fn admitted_production_table() -> std.optional.Optional<Map<v2.std.node.Symbol, 
     root: v2.extdeps.languages.dag.dag_grammar_root(),
     rows: v2.compiler.occurrence_role.dag_name_production_rows()
   ) {
-    // SET-ASIDE-17586     v2.compiler.occurrence_role.NameProductionTableAdmitted { by_emitted: by_emitted } =>
-    NameProductionTableAdmitted{ by_emitted: by_emitted } =>
+    v2.compiler.occurrence_role.NameProductionTableAdmitted { by_emitted: by_emitted } =>
       std.optional.optional_present(value: by_emitted)
-    // SET-ASIDE-17586     v2.compiler.occurrence_role.NameProductionTableRefused { unlisted: _, unknown: _, unkeyed: _ } =>
-    NameProductionTableRefused{ unlisted: _, unknown: _, unkeyed: _ } =>
+    v2.compiler.occurrence_role.NameProductionTableRefused { unlisted: _, unknown: _, unkeyed: _ } =>
       std.optional.optional_absent()
   }
 }
@@ -3302,18 +3092,14 @@ fn anchor_binders(
   ready: ClauseDReady
 ) -> std.optional.Optional<List<v2.compiler.occurrence_transport_assembly.RoleBinder>> {
   match admitted_production_table() {
-    // SET-ASIDE-17586     std.optional.Absent => std.optional.optional_absent()
-    Absent=> std.optional.optional_absent()
-    // SET-ASIDE-17586     std.optional.Present { value: by_emitted } =>
-    Present{ value: by_emitted } =>
+    std.optional.Absent => std.optional.optional_absent()
+    std.optional.Present { value: by_emitted } =>
       match v2.compiler.occurrence_transport_assembly.collect_role_read_binders(
         parse_root: ready.parse_root,
         by_emitted: by_emitted
       ) {
-        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.BindersRefused { refusal: _ } => std.optional.optional_absent()
-        BindersRefused{ refusal: _ } => std.optional.optional_absent()
-        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.BindersCollected { binders: binders } =>
-        BindersCollected{ binders: binders } =>
+        v2.compiler.occurrence_transport_assembly.BindersRefused { refusal: _ } => std.optional.optional_absent()
+        v2.compiler.occurrence_transport_assembly.BindersCollected { binders: binders } =>
           std.optional.optional_present(value: binders)
       }
   }
@@ -3321,30 +3107,20 @@ fn anchor_binders(
 
 fn occurrence_transport_anchor_correspondence_twin() -> Bool {
   match clause_d_route() {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
-        RouteReady{ ready: ready } =>
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match anchor_binders(ready: ready) {
-            // SET-ASIDE-17586             std.optional.Absent => false
-            Absent=> false
-            // SET-ASIDE-17586             std.optional.Present { value: binders } =>
-            Present{ value: binders } =>
+            std.optional.Absent => false
+            std.optional.Present { value: binders } =>
               match helper_binder_sites(ready: ready, binders: binders) {
-                // SET-ASIDE-17586                 std.optional.Absent => false
-                Absent=> false
-                // SET-ASIDE-17586                 std.optional.Present { value: binder_sites } =>
-                Present{ value: binder_sites } =>
+                std.optional.Absent => false
+                std.optional.Present { value: binder_sites } =>
                   match helper_mention_site(ready: ready, binders: binders) {
-                    // SET-ASIDE-17586                     std.optional.Absent => false
-                    Absent=> false
-                    // SET-ASIDE-17586                     std.optional.Present { value: mention_site } =>
-                    Present{ value: mention_site } =>
+                    std.optional.Absent => false
+                    std.optional.Present { value: mention_site } =>
                       count(binder_sites) == 2
                         && sites_match(
                           expected: binder_sites,
@@ -3383,25 +3159,17 @@ fn occurrence_transport_anchor_correspondence_twin() -> Bool {
 // passed this mutant; that is the defect class this pair retires.
 fn occurrence_transport_anchor_misassignment_control() -> Bool {
   match clause_d_route() {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
-        RouteReady{ ready: ready } =>
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match anchor_binders(ready: ready) {
-            // SET-ASIDE-17586             std.optional.Absent => false
-            Absent=> false
-            // SET-ASIDE-17586             std.optional.Present { value: binders } =>
-            Present{ value: binders } =>
+            std.optional.Absent => false
+            std.optional.Present { value: binders } =>
               match helper_binder_sites(ready: ready, binders: binders) {
-                // SET-ASIDE-17586                 std.optional.Absent => false
-                Absent=> false
-                // SET-ASIDE-17586                 std.optional.Present { value: binder_sites } =>
-                Present{ value: binder_sites } => {
+                std.optional.Absent => false
+                std.optional.Present { value: binder_sites } => {
                   let projected = scan_decl_rows(
                     transport: ready.transport,
                     want: clause_d_helper_spelling()
@@ -3411,10 +3179,8 @@ fn occurrence_transport_anchor_misassignment_control() -> Bool {
                   } else {
                     let no_rest_decl: List<std.occurrence_identity.DeclarationOccurrence> = []
                     match std.algebra.list_head(projected) {
-                      // SET-ASIDE-17586                       std.optional.Absent => false
-                      Absent=> false
-                      // SET-ASIDE-17586                       std.optional.Present { value: r1 } =>
-                      Present{ value: r1 } =>
+                      std.optional.Absent => false
+                      std.optional.Present { value: r1 } =>
                         match std.algebra.list_head(
                           fold(
                             projected,
@@ -3428,10 +3194,8 @@ fn occurrence_transport_anchor_misassignment_control() -> Bool {
                             }
                           )
                         ) {
-                          // SET-ASIDE-17586                           std.optional.Absent => false
-                          Absent=> false
-                          // SET-ASIDE-17586                           std.optional.Present { value: r2 } =>
-                          Present{ value: r2 } => {
+                          std.optional.Absent => false
+                          std.optional.Present { value: r2 } => {
                             let m1 = std.occurrence_identity.DeclarationOccurrence {
                               occurrence: r2.occurrence,
                               containment: r1.containment,
@@ -3469,20 +3233,14 @@ fn occurrence_transport_anchor_misassignment_control() -> Bool {
 
 fn occurrence_transport_validates_through_existing_authorities() -> Bool {
   match clause_d_route() {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
-        RouteReady{ ready: ready } =>
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match homonym_parts(ready: ready) {
-            // SET-ASIDE-17586             std.optional.Absent => false
-            Absent=> false
-            // SET-ASIDE-17586             std.optional.Present { value: parts } =>
-            Present{ value: parts } =>
+            std.optional.Absent => false
+            std.optional.Present { value: parts } =>
               count(ready.validated.declarations) == count(ready.transport.declarations)
                 && count(ready.validated.references) == count(ready.transport.references)
                 && match homonym_resolution_of(
@@ -3499,11 +3257,7 @@ fn occurrence_transport_validates_through_existing_authorities() -> Bool {
                         result: result
                       } =>
                         match result {
-                          // SET-ASIDE-17586                       OccurrenceAmbiguous { occurrence: _, candidates: candidates } =>
-                          OccurrenceAmbiguous{
-                            occurrence: _,
-                            candidates: candidates
-                          } =>
+                          std.occurrence_identity.OccurrenceAmbiguous { occurrence: _, candidates: candidates } =>
                             count(candidates.rest) == 0
                               && candidates.first.containment.terminal.value
                                 == parts.first_decl.occurrence.value
@@ -3566,11 +3320,9 @@ fn shape_of(
     init: "",
     f: fn(acc, edge) {
       let hit = match edge.declaration {
-        // SET-ASIDE-17586         v2.std.node.DeclaresAt { occurrence: ident } =>
-        DeclaresAt{ occurrence: ident } =>
+        v2.std.node.DeclaresAt { occurrence: ident } =>
           match ident {
-            // SET-ASIDE-17586             std.occurrence_identity.OccurrenceMinted { id: i } =>
-            OccurrenceMinted{ id: i } =>
+            std.occurrence_identity.OccurrenceMinted { id: i } =>
               if i.value == want {
                 concat(
                   "want=",
@@ -3579,17 +3331,12 @@ fn shape_of(
                     concat(
                       " shape=",
                       match edge.target.kind {
-                        // SET-ASIDE-17586                         v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } } =>
-                        TypeNode{ connective: v2.std.node.Atom { identity: sym } } =>
+                        v2.std.node.TypeNode { connective: v2.std.node.Atom { identity: sym } } =>
                           concat("A:", lexeme_text(sym: sym))
-                        // SET-ASIDE-17586                         v2.std.node.TypeNode { connective: v2.std.node.Conj } => "C"
-                        TypeNode{ connective: v2.std.node.Conj } => "C"
-                        // SET-ASIDE-17586                         v2.std.node.TypeNode { connective: v2.std.node.Disj } => "D"
-                        TypeNode{ connective: v2.std.node.Disj } => "D"
-                        // SET-ASIDE-17586                         v2.std.node.TypeNode { connective: v2.std.node.Arrow } => "R"
-                        TypeNode{ connective: v2.std.node.Arrow } => "R"
-                        // SET-ASIDE-17586                         v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => "I"
-                        TypeNode{ connective: v2.std.node.Instantiation } => "I"
+                        v2.std.node.TypeNode { connective: v2.std.node.Conj } => "C"
+                        v2.std.node.TypeNode { connective: v2.std.node.Disj } => "D"
+                        v2.std.node.TypeNode { connective: v2.std.node.Arrow } => "R"
+                        v2.std.node.TypeNode { connective: v2.std.node.Instantiation } => "I"
                         _ => "?"
                       }
                     )
@@ -3600,8 +3347,7 @@ fn shape_of(
               }
             _ => ""
           }
-        // SET-ASIDE-17586         v2.std.node.NotADeclaration => ""
-        NotADeclaration=> ""
+        v2.std.node.NotADeclaration => ""
       }
       concat(acc, concat(hit, shape_of(node: edge.target, want: want)))
     }
@@ -3639,15 +3385,11 @@ fn digit_text(d: Int) -> String {
 // -- must make the existing walk refuse with MissingSourceExtent for exactly that occurrence.
 fn occurrence_transport_missing_authored_declaration_refuses() -> Bool {
   match clause_d_route() {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => {
-        RouteReady{ ready: ready } => {
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => {
           let dropped = drop_declaration_extents(spans: ready.spans, decls: [ready.picks_declaration])
           match v2.compiler.occurrence_transport_assembly.assemble_occurrence_transport(
             tree: ready.tree,
@@ -3663,8 +3405,7 @@ fn occurrence_transport_missing_authored_declaration_refuses() -> Bool {
               rows_walked: _,
               rows_projected: _
             } => false
-            // SET-ASIDE-17586             v2.compiler.occurrence_transport_assembly.Refused { refusals: refusals } =>
-            Refused{ refusals: refusals } =>
+            v2.compiler.occurrence_transport_assembly.Refused { refusals: refusals } =>
               any(
                 refusals,
                 r =>
@@ -3689,15 +3430,11 @@ fn occurrence_transport_missing_authored_declaration_refuses() -> Bool {
 // dropped extent and nothing else.
 fn occurrence_transport_authored_declaration_twin_accepts() -> Bool {
   match clause_d_route() {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
-        RouteReady{ ready: ready } =>
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match v2.compiler.occurrence_transport_assembly.assemble_occurrence_transport(
             tree: ready.tree,
             spans: ready.spans,
@@ -3712,8 +3449,7 @@ fn occurrence_transport_authored_declaration_twin_accepts() -> Bool {
               rows_walked: _,
               rows_projected: _
             } => true
-            // SET-ASIDE-17586             v2.compiler.occurrence_transport_assembly.Refused { refusals: refusals } => false
-            Refused{ refusals: refusals } => false
+            v2.compiler.occurrence_transport_assembly.Refused { refusals: refusals } => false
           }
       }
   }
@@ -3740,10 +3476,8 @@ fn drop_declaration_extents(
         acc
       } else {
         match std.algebra.map_lookup(m: spans.entries, key: key) {
-          // SET-ASIDE-17586           std.optional.Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
-          Present{ value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
-          // SET-ASIDE-17586           std.optional.Absent => acc
-          Absent=> acc
+          std.optional.Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
+          std.optional.Absent => acc
         }
       }
     }
@@ -3756,10 +3490,8 @@ fn drop_declaration_extents(
         acc
       } else {
         match std.algebra.map_lookup(m: spans.extents, key: key) {
-          // SET-ASIDE-17586           std.optional.Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
-          Present{ value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
-          // SET-ASIDE-17586           std.optional.Absent => acc
-          Absent=> acc
+          std.optional.Present { value: v } => std.algebra.map_insert(m: acc, key: key, value: v)
+          std.optional.Absent => acc
         }
       }
     }
@@ -3814,27 +3546,19 @@ fn kind_control(
   expect: Bool
 ) -> Bool {
   match clause_d_route_over(text: text) {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => {
-        RouteReady{ ready: ready } => {
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => {
           let decls = scan_decl_rows(transport: ready.transport, want: binder)
           let refs = scan_ref_rows(transport: ready.transport, want: binder)
           match pick_by_span(xs: decls, key: fn(r) { r.diagnostic_span }, smallest: true) {
-            // SET-ASIDE-17586             std.optional.Absent => false
-            Absent=> false
-            // SET-ASIDE-17586             std.optional.Present { value: d } =>
-            Present{ value: d } =>
+            std.optional.Absent => false
+            std.optional.Present { value: d } =>
               match pick_by_span(xs: refs, key: fn(r) { r.diagnostic_span }, smallest: true) {
-                // SET-ASIDE-17586                 std.optional.Absent => false
-                Absent=> false
-                // SET-ASIDE-17586                 std.optional.Present { value: r } => {
-                Present{ value: r } => {
+                std.optional.Absent => false
+                std.optional.Present { value: r } => {
                   let real = binding_visible_over(
                     transport: ready.transport,
                     inputs: inputs_from_transport(transport: ready.transport),
@@ -3873,20 +3597,14 @@ fn occurrence_transport_kind_param_two_params_bind() -> Bool {
 // non-vacuity for the param kind -- a true param binding exists while the arm is asked nothing.
 fn occurrence_transport_kind_param_row_fact_absent() -> Bool {
   match clause_d_route_over(text: kind_param_source()) {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => false
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
-        RouteRefused{ why: _ } => false
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
-        RouteReady{ ready: ready } =>
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           match std.algebra.list_head(xs: scan_decl_rows(transport: ready.transport, want: "p")) {
-            // SET-ASIDE-17586             std.optional.Present { value: row } => row.bind_slot == std.optional.Absent
-            Present{ value: row } => row.bind_slot == std.optional.Absent
-            // SET-ASIDE-17586             std.optional.Absent => false
-            Absent=> false
+            std.optional.Present { value: row } => row.bind_slot == std.optional.Absent
+            std.optional.Absent => false
           }
       }
   }
@@ -3901,15 +3619,11 @@ fn occurrence_transport_kind_param_row_fact_absent() -> Bool {
 // rows present -- a future mint moves this leg (a finding, not noise).
 fn occurrence_transport_kind_lambda_param_not_exposure_mediated() -> Bool {
   match clause_d_route_over(text: kind_lambda_param_source()) {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
-    Rejected{ diagnostics: _ } => true
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => true
-        RouteRefused{ why: _ } => true
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
-        RouteReady{ ready: ready } =>
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => true
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           count(scan_decl_rows(transport: ready.transport, want: "boxy")) != 0
             && count(scan_decl_rows(transport: ready.transport, want: "p")) == 0
       }
@@ -3920,15 +3634,11 @@ fn occurrence_transport_kind_lambda_param_not_exposure_mediated() -> Bool {
 // ordinary route; the transport mints no rows at all (not even boxy). Pins the refusal shape.
 fn occurrence_transport_kind_fn_literal_route_gap() -> Bool {
   match clause_d_route_over(text: kind_fn_literal_source()) {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => true
-    Rejected{ diagnostics: _ } => true
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => true
-        RouteRefused{ why: _ } => true
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
-        RouteReady{ ready: ready } =>
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => true
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
           count(scan_decl_rows(transport: ready.transport, want: "boxy")) == 0
       }
   }
@@ -3943,15 +3653,11 @@ fn occurrence_transport_kind_fn_literal_route_gap() -> Bool {
 // a finding, not noise, and the two_params leg keeps the healthy a(b) shape meanwhile.
 fn occurrence_transport_kind_call_head_ref_route_gap() -> Bool {
   match clause_d_route_over(text: kind_operator_ref_source()) {
-    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => true
-    Rejected{ diagnostics: _ } => true
-    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
-    Accepted{ value: route, diagnostics: _ } =>
+    v2.std.diagnostic.Rejected { diagnostics: _ } => true
+    v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
       match route {
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => true
-        RouteRefused{ why: _ } => true
-        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => false
-        RouteReady{ ready: ready } => false
+        test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => true
+        test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } => false
       }
   }
 }
