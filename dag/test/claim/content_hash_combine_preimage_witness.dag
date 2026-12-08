@@ -127,16 +127,25 @@ data chcp_home_file: String = "dag/std/content_hash.dag"
 // ONE DECLARATION'S CALL SKELETON, THE SHAPE THE READ ANSWERS IN. `callees` is the callee lexemes the
 // walk read, `unreadable` the reasons of the calls it could NOT read -- kept, because "no declaration
 // calls X" is only established when nothing was skipped (v2.std.fn_index CalleeScan's contract).
-// WHAT THE SHARED READERS COULD NOT NAME, IN TWO CLASSES THAT ARE NOT ALIKE.
+// WHAT THE SHARED READERS OBSERVED AT A CALL SITE THEY COULD NOT NAME -- THREE CLASSES THAT ARE NOT
+// ALIKE, and the boundary between the last two is the point.
 // `ChcpResolvedArrowHead` is an application whose head is a RESOLVED callee (v2.std.compilers
 // body_lowering: the head is "an atom (a name, before or after resolution) or an Arrow (a resolved
 // callee)") -- it names a callee, it simply does not spell it, so this class can hide a call to the
 // ambient combine and the absence conclusion is WITHHELD whenever it is present.
-// `ChcpHeadNamesNothing` is a Transform the shared head reader refused and the shared qualified-name
-// reader says is NOT a qualified-name spine: neither a name, nor a resolved callee, nor a dotted call.
-// Nothing in that class can carry a callee name, so it does not endanger an absence conclusion.
+// `ChcpHeadUnclassified` is an observation the shared readers did NOT complete: the positional-targets
+// read itself Refused (a `body_view_unexpected_named_edge` and its siblings), or a recognized spine
+// whose leaf is not an atom. Such a head has NOT established that nothing is called there, so it is
+// fail-closed: it is listed, counted, and the absence conclusion is withheld exactly as it is for a
+// resolved Arrow head. It is never survived. An earlier version mapped a Refused targets read straight
+// to "names nothing", which review caught: that is fail-open.
+// `ChcpHeadNamesNothing` is the only class that lets the conclusion through: a Transform the shared head
+// reader refused, that the shared spine reader positively recognizes as NOT a qualified-name spine, AND
+// whose positional targets the shared reader ACCEPTED. That is a bounded observation over the recognized
+// call spellings -- atom, Arrow, spine -- not a general proof of namelessness.
 type ChcpUnnamedHead
   = ChcpResolvedArrowHead
+  | ChcpHeadUnclassified { cause: String }
   | ChcpHeadNamesNothing
 
 // ONE LIST THROUGH THE FOLD, SPLIT ONCE AT THE END -- the shape v2.std.fn_index documents for its own
@@ -195,44 +204,73 @@ fn chcp_sites_at(node: Node) -> List<ChcpCallSite> {
           list_snoc_item(xs: chcp_no_sites, item: ChcpSiteUnnamed { head: ChcpResolvedArrowHead })
       }
     ApplicationHeadRefused { diagnostics: _ } =>
-      match chcp_qualified_callee(node: node) {
-        Present { value: callee } =>
+      match chcp_spine_callee(node: node) {
+        ChcpSpineNamed { callee: callee } =>
           list_snoc_item(xs: chcp_no_sites, item: ChcpSiteNamed { callee: callee })
-        Absent =>
+        ChcpSpineNotASpine { targets_read: true } =>
           list_snoc_item(xs: chcp_no_sites, item: ChcpSiteUnnamed { head: ChcpHeadNamesNothing })
+        ChcpSpineNotASpine { targets_read: false } =>
+          list_snoc_item(
+            xs: chcp_no_sites,
+            item: ChcpSiteUnnamed { head: ChcpHeadUnclassified { cause: "targets_read_refused" } }
+          )
+        ChcpSpineLeafUnnamed =>
+          list_snoc_item(
+            xs: chcp_no_sites,
+            item: ChcpSiteUnnamed { head: ChcpHeadUnclassified { cause: "spine_leaf_not_an_atom" } }
+          )
       }
   }
 }
 
-// THE OPERATOR OF A REFUSED Transform, read as a qualified name by the shared spine reader: the last
-// segment of the spine, when the operator is a spine at all. Absent means the shared reader does not
-// recognize the operator as a dotted call -- which is a POSITIVE answer about the shape, not a shrug.
-fn chcp_qualified_callee(node: Node) -> Optional<String> {
+// THE OPERATOR OF A Transform THE HEAD READER REFUSED, read through the SHARED spine reader -- this
+// module owns no call classifier and no spine shape of its own. Four answers, and only one of them
+// licenses "names nothing":
+//   ChcpSpineNamed          -- the operator IS a qualified-name spine and its leaf is a name: a qualified
+//                              call `m.f(args)`, which lowers to a Transform whose operator is the spine
+//                              (v2.compiler.body_lowering_fold, the PostfixProjection arm) and which the
+//                              head reader refuses as `body_view_transform_head_not_callee`. Read as a
+//                              CALL, never folded into "unreadable" -- this is exactly the class the
+//                              #17517 deletion swallowed.
+//   ChcpSpineNotASpine      -- the spine reader positively answers it is not a dotted call. That licenses
+//                              "names nothing" ONLY when the positional-targets read also Accepted;
+//                              without that it is only "we could not read this".
+//   ChcpSpineLeafUnnamed    -- a recognized spine whose leaf is not an atom: unread, so withheld.
+type ChcpSpineAnswer
+  = ChcpSpineNamed { callee: String }
+  | ChcpSpineNotASpine { targets_read: Bool }
+  | ChcpSpineLeafUnnamed
+
+fn chcp_spine_callee(node: Node) -> ChcpSpineAnswer {
   match application_positional_targets(site: node) {
-    Rejected { diagnostics: _ } => Absent
+    Rejected { diagnostics: _ } => ChcpSpineNotASpine { targets_read: false }
     Accepted { value: targets, diagnostics: _ } =>
       match targets {
-        Empty => Absent
-        Cons { head: first, tail: _ } => chcp_spine_leaf(root: first)
+        Empty => ChcpSpineNotASpine { targets_read: true }
+        Cons { head: first, tail: _ } => match chcp_spine_leaf(root: first) {
+          Present { value: callee } => ChcpSpineNamed { callee: callee }
+          Absent => ChcpSpineNotASpine { targets_read: true }
+        }
       }
   }
 }
 
+// Absent here means the shared reader positively answered "not a qualified-name spine" OR the spine's
+// leaf is not an atom; the caller splits those, because one is an answer and one is not.
 fn chcp_spine_leaf(root: Node) -> Optional<String> {
   match qualified_name_spine_segment_nodes(root: root) {
     Absent => Absent
-    Present { value: segments } =>
-      match segments {
-        Empty => Absent
-        Cons { head: only, tail: rest } => chcp_segment_leaf(node: only, rest: rest)
-      }
+    Present { value: segments } => chcp_segment_leaf(node: segments)
   }
 }
 
-fn chcp_segment_leaf(node: Node, rest: List<Node>) -> Optional<String> {
-  match rest {
-    Empty => view_atom_identity_optional(n: node)
-    Cons { head: next, tail: further } => chcp_segment_leaf(node: next, rest: further)
+fn chcp_segment_leaf(node: List<Node>) -> Optional<String> {
+  match node {
+    Empty => Absent
+    Cons { head: only, tail: rest } => match rest {
+      Empty => view_atom_identity_optional(n: only)
+      Cons { head: next, tail: _ } => chcp_segment_leaf(node: rest)
+    }
   }
 }
 
@@ -331,11 +369,17 @@ fn chcp_kernel_route_is_carried(declarations: List<ChcpDeclRoute>) -> Bool {
 // in review: a qualified call `m.f(args)` lowers to a Transform whose operator is a qualified-name
 // spine (v2.compiler.body_lowering_fold, the PostfixProjection arm), which the head reader refuses as
 // `body_view_transform_head_not_callee` -- "not a readable atom" is not "nameless"; and an Arrow head is
-// the RESOLVED form of a callee, so it names one too. Both classes are now read as much as the shared
-// readers allow: the spine arm yields its leaf name into `callees`, and a resolved Arrow head is
-// retained as `ChcpResolvedArrowHead`, which WITHHOLDS the absence conclusion rather than excusing it.
-// `ChcpHeadNamesNothing` -- refused by the head reader AND not a spine by the spine reader -- is the only
-// class the conclusion survives, and it survives it because two shared readers positively answered.
+// the RESOLVED form of a callee, so it names one too. Both classes are read as far as the shared readers
+// allow: the spine arm yields its leaf name into `callees`, and a resolved Arrow head is retained as
+// `ChcpResolvedArrowHead`, which WITHHOLDS the absence conclusion rather than excusing it. A third class,
+// `ChcpHeadUnclassified`, is an observation the shared readers did NOT complete -- a Refused
+// positional-targets read, or a spine whose leaf is not an atom -- and it withholds the conclusion too.
+// It is counted through the same `unnamed` list, never survived: an earlier version treated a Refused
+// targets read as "names nothing", which is fail-open and was caught in review.
+// `ChcpHeadNamesNothing` is therefore the only class the conclusion survives, and it survives it only
+// where TWO shared readers gave positive answers: the head reader refused the node as an application,
+// the spine reader positively answered it is not a qualified-name spine, AND the positional-targets read
+// ACCEPTED.
 //
 // THE PREREQUISITE THIS LEAVES OPEN, and the reason the ambient-absence row is not claimed to be fully
 // restored: no shared reader answers "these are the only spellings a call can take", so the closure
@@ -350,6 +394,7 @@ fn chcp_every_named_call_read(declarations: List<ChcpDeclRoute>) -> Bool {
       any(xs: d.unnamed, predicate: fn(u) {
         match u {
           ChcpResolvedArrowHead => true
+          ChcpHeadUnclassified { cause: _ } => true
           ChcpHeadNamesNothing => false
         }
       })
