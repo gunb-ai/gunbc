@@ -1,0 +1,61 @@
+module test.claim.host_text_text_concat_interpreted_control
+
+import std.host_text { chars, text_concat, text_of_chars }
+import std.types { Bool }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// Control for the host realization of std.host_text.text_concat: binary concatenation of two host
+// texts, the operation the ambient bare spelling reaches through the runtime's generic concat
+// over impl V2Concat for String. The declaration carries a HostRealizedSeam projection row in
+// std.primitive_projection, so its meaning authority is the identity-keyed route: that row selects the
+// extdeps.languages.rust.emit rust_host_bridge_shapes shape keyed by the same PrimitiveIdentity
+// (bridge_name concat, the bridge the bare spelling reaches today), plus the seed interpreter arm
+// v4_bridge.host_text_text_concat -- and NOT the temporary total body, which crosses to the scalar
+// sequence, lays the halves down in order and is dead on a realizing target. These cases reach the
+// declaration through the import and pin the bridge's answers at the boundaries the ruling named: empty
+// left, empty right, both empty, order kept, text whose bodies are multi-octet, the two labels arriving
+// reversed, and a pair of operands that crossed from the declared unfold. This file is new: the base label
+// carries no claim for it at all (measured: 0 claim(s)), which is the other half of what it measures --
+// the qualified head has a home to bind to only here.
+
+test fn an_empty_left_leaves_the_right_holds() -> Bool {
+  text_concat(left: "", right: "b") == "b"
+}
+
+test fn an_empty_right_leaves_the_left_holds() -> Bool {
+  text_concat(left: "a", right: "") == "a"
+}
+
+test fn two_empty_texts_concatenate_to_the_empty_text_holds() -> Bool {
+  text_concat(left: "", right: "") == ""
+}
+
+test fn order_is_kept_holds() -> Bool {
+  text_concat(left: "one", right: "two") == "onetwo"
+}
+
+test fn non_ascii_on_the_right_survives_holds() -> Bool {
+  text_concat(left: "ab", right: "\u{00E9}") == "ab\u{00E9}"
+}
+
+test fn multi_octet_text_on_the_left_survives_holds() -> Bool {
+  text_concat(left: "a\u{2192}", right: "b") == "a\u{2192}b"
+}
+
+// The arguments are bound to the declaration's formals, not read by position, so the labels may
+// arrive in any order. This is the regression for the positional read that the std.host_text
+// family's host arms were found to carry: with the labels reversed, a positional read would
+// concatenate the right text onto itself instead of the left.
+test fn reversed_label_order_binds_the_declared_formals_holds() -> Bool {
+  text_concat(right: "b", left: "a") == "ab"
+}
+
+// THE DECLARED CROSSING IS THE ONLY ROUTE A SCALAR SEQUENCE HAS TO THIS JOIN. `chars` reads a host text
+// into `Char`s and `text_of_chars` writes them back (gunbc.design_ruling::text_crossings_go_through_the_unfold);
+// both operands here arrive through that pair, so the arm's strict host-text read is exercised on values
+// the program BUILT rather than on literals the reader already knows are text.
+test fn operands_crossed_from_the_declared_unfold_join_holds() -> Bool {
+  text_concat(left: text_of_chars(scalars: chars(text: "ab")), right: text_of_chars(scalars: [99, 100])) == "abcd"
+}
