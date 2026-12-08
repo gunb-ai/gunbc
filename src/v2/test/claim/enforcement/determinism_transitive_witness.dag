@@ -437,6 +437,28 @@ test fn the_same_lexeme_in_call_position_is_a_call_edge() -> Bool {
 // `determinism_live_closure_modules()` is kept as the row had it -- the same origin as
 // `determinism_live_subject_roots`, which the file's comment above says must not be chosen twice.
 
+// OBSERVATION STATE AT THIS HEAD -- THESE ROWS ARE LANDED BUT UNOBSERVED, NOT VERIFIED.
+// The v2-native route refuses to prepare ANY claim of this file, before any claim body runs:
+//   [native-verdict] ... refused at prepare cause=resolve_reason_declarer_refused chain:
+//   resolve_reason_unbound_symbol @ v2:lens/determinism.dag bytes 13868..13874 "concat" ->
+//   resolve_reason_unbound_symbol @ <node occurrence #75292 "concat"> -> resolve_reason_declarer_refused
+//   @ <node occurrence #1501 "determinism_findings">
+// and the lane closes with `refused: positive_population_empty, required_native_pass_regressed`.
+// This is not caused by this PR: the same 11 claim identities, refused at prepare with the same cause,
+// reproduce at origin/main (`6c30003a3d5`) with this file untouched -- an identity comparison, not a
+// count. The refusal is specific to the native lane: the SAME module `v2.lens.determinism` resolves and
+// classifies on the dag route at this head (`//test/claim/canonical_map_rendering_witness:all` --
+// `map_keys_is_still_host_unspecified_by_the_same_route` and
+// `to_string_is_classified_canonical_order_by_the_gate_route` both HELD). `v2.lens.determinism` uses a
+// bare `concat(...)` at its bytes 13868 and imports no module naming `concat`, exactly like every other
+// file under `src/v2/lens/` (12 of them, all `NO-IMPORT`), so the missing ambient `concat` under strict
+// unit resolution is the shape of the gap; the cause is not adjudicated here. The keyed-read route is
+// therefore NOT claimed for `determinism_live_intra_holds`: no verdict, so no verification, and no red
+// control either -- the probe branch `red-control/...-determinism-leak` (`d72d5ac2153`, one commit off
+// the green head, planting `map_keys` in `mark_excluded`'s lookup path) answers with the SAME prepare
+// refusal, which is recorded rather than presented as a red. These rows return observed, with their
+// executed red/green pair, when that refusal clears.
+
 data determinism_live_subject_files: List<String> = ["src/v2/lens/affected_set.dag"]
 
 data determinism_live_entry_module: String = "v2.lens.affected_set"
