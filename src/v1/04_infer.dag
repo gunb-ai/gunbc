@@ -19085,27 +19085,6 @@ fn unify_record_lit_generics(formal: Node, record: Node, generic_names: List<Str
 // last-segment-only or leaf-name fallback. When no identity derives the node stays Absent and
 // the qualified arm keeps refusing.
 fn carry_instantiated_coproduct_declaration(n: Node, env: TypeEnv) -> Node {
-  // CARRY THE COPRODUCT IDENTITY THE RESOLVER ALREADY RECORDED onto the instantiated type node
-  // a match scrutinee converges into. Every producer -- call substitution, FIELD materialization
-  // of an instantiated record member, bound-chain pass-through -- hands the qualified-arm identity
-  // gate the INNER node pattern_subject_from_inferred unwraps from the scrutinee's Resolved
-  // inference. substitute_generics_apply copies declaration, but a declared return/member type is
-  // a USE node whose carrier is Absent, and its span is the use site inside the callee's signature
-  // or record declaration -- span derivation cannot see the coproduct from there. Before #17586
-  // this field was never consulted for qualified pattern heads; after #17586 the qualified arm is
-  // a declaration-identity gate, so the inferred instantiation reached the gate with neither a
-  // carrier nor a derivable span and refused with "variant not found". This is the producer the
-  // gate assumed but which did not carry identity, carried at the ONE boundary every producer
-  // shares. The carry is RESTRICTED TO THE SUBJECT'S OWN IDENTITY: only a nominal application
-  // shape -- the existing subject authority, NoConnective with arguments -- may be stamped from
-  // below, because an Arrow's inferred is its CODOMAIN (child_type_node / make_callable_type,
-  // 04_types) and stamping through it would treat a function value as its result. The reading
-  // itself is not a new authority: declaration_ref_of_type_node first mints from the node's own
-  // declaring span via the declaration index, then consults the qualified-name reader, which
-  // JOINS the module prefix plus leaf against the census (global_bare) -- it does consult
-  // spelling, as every existing reading in this area does; what is not added is any
-  // last-segment-only or leaf-name fallback. When no identity derives the node stays Absent and
-  // the qualified arm keeps refusing.
   match n.declaration {
     // Already carries an identity: nothing to add, nothing to invent.
     Present { value: _ } => n
