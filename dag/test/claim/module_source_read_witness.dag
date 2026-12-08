@@ -1,0 +1,166 @@
+module test.claim.module_source_read_witness
+
+// THE HEADER ADMISSION AT THE ONE READER, EXERCISED. v2.compiler.module_file_read module_source_read
+// asks for ONE module by name; the path follows from the name by the layout law, so a file that
+// DISAGREES with the requested name cannot be planted under a bound root (v2.compiler.source_authority
+// layout_check refuses NotAtRulePosition over the physical walk, and the witnesses workflow runs
+// check-layout over the live roots -- dag and src/v2). The disagreement arm is therefore exercised
+// through the same-text seam module_source_read_text, which runs the identical
+// v2.compiler.source_authority reference_present admission the read route uses. RED DISCRIMINATION:
+// deleting the admission call in v2.compiler.module_file_read admit_or_parse makes the first test
+// receive ModuleFileRead with the foreign declared name -- the exact defect -- and it refuses.
+
+import std.algebra { fold_list }
+import std.optional { Absent, Optional, Present }
+import std.types { Bool, List, String }
+import v2.cli.repository_layout { repository_storage_layout }
+import v2.compiler.module_file_read {
+  ModuleFileAbsent,
+  ModuleFileDisagrees,
+  ModuleFileNoDeclaration,
+  ModuleFileRead,
+  ModuleFileUnread,
+  module_source_read_text
+}
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.source_authority { ModuleFileDerived, ModuleFileRef, ModuleNameUnderivable, module_file }
+import v2.std.diagnostic { Accepted, Rejected }
+
+// The planted text: A's derived file declaring B; A's file declaring A with one import; a file with
+// no module line; a module line that cannot parse. No such file exists on disk -- the layout law
+// forbids it -- these are the fixtures.
+data asked_a: String = "test.fixture.header_pair_a"
+data declared_b: String = "test.fixture.header_pair_b"
+
+data text_declares_b: String = "module test.fixture.header_pair_b\n\nfn b() -> Bool { true }\n"
+
+data text_declares_a_with_import: String = "module test.fixture.header_pair_a\n\nimport std.types { Bool }\n\nfn a() -> Bool { true }\n"
+
+data text_no_header: String = "fn orphan() -> Bool { true }\n"
+
+data text_malformed_header: String = "module 1bad\n"
+
+fn derived_file_of(name: String) -> Optional<ModuleFileRef> {
+  match module_file(layout: repository_storage_layout(), name: name) {
+    ModuleFileDerived { file: f } => Present { value: f }
+    ModuleNameUnderivable { name: _, cause: _ } => Absent
+  }
+}
+
+// THE DEFECT THE REVIEW NAMED: ask for A, hand back B's reading. With the admission in place the
+// reader refuses with the typed disagreement carrying BOTH names; the walk never sees the file.
+test fn the_reader_refuses_a_file_that_declares_another_module() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared } =>
+      match derived_file_of(name: asked_a) {
+        Absent => false
+        Present { value: f } =>
+          match module_source_read_text(
+            module_name: asked_a,
+            file: f,
+            text: text_declares_b,
+            prepared: prepared,
+            lex: dag_prepared_lex()
+          ) {
+            ModuleFileRead { path: _, declared_module: d, imports: _ } => false
+            ModuleFileAbsent { path: _, established: _, cause: _ } => false
+            ModuleFileNoDeclaration { path: _, cause: _ } => false
+            ModuleFileUnread { path: _, cause: _ } => false
+            ModuleFileDisagrees { path: _, requested: r, declared: d } =>
+              r == asked_a && d == declared_b
+          }
+      }
+  }
+}
+
+// THE ADMITTING ARM STAYS ADMITTING: the honest file returns its reading and its imports, so the
+// first test cannot be satisfied by a reader that refuses everything.
+test fn the_reader_admits_the_matching_header_and_reports_its_imports() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared } =>
+      match derived_file_of(name: asked_a) {
+        Absent => false
+        Present { value: f } =>
+          match module_source_read_text(
+            module_name: asked_a,
+            file: f,
+            text: text_declares_a_with_import,
+            prepared: prepared,
+            lex: dag_prepared_lex()
+          ) {
+            ModuleFileRead { path: _, declared_module: d, imports: names } =>
+              d == asked_a
+                && fold_list(
+                  xs: names,
+                  empty: false,
+                  cons: fn(acc, n) {
+                    acc || (n == "std.types")
+                  }
+                )
+            ModuleFileAbsent { path: _, established: _, cause: _ } => false
+            ModuleFileNoDeclaration { path: _, cause: _ } => false
+            ModuleFileUnread { path: _, cause: _ } => false
+            ModuleFileDisagrees { path: _, requested: _, declared: _ } => false
+          }
+      }
+  }
+}
+
+// THE NEIGHBOURING REFUSALS KEEP THEIR OWN ARMS: absence of the module line is a located
+// no-declaration, a malformed line is an unread with its cause -- never a silent ModuleFileRead.
+// THE NEIGHBOURING REFUSALS STAY REFUSALS. A file with no module line is refused at the header
+// door; which typed refusal the ONE header rule gives it -- ModuleFileNoDeclaration, or a located
+// ModuleFileUnread whose cause names the malformed position -- is the door's decision, not this
+// reader's, and both are accepted here (v2.compiler.module_header module_header_read mints
+// ModuleHeaderAbsent only for the empty file; a nonempty file whose first token is not `module`
+// arrives as refused today). What is refused either way is a fabricated ModuleFileRead or a silent
+// pass of the foreign-headed file -- the arms the mismatch claim reds.
+test fn absent_module_line_is_refused_never_a_fabricated_read() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared } =>
+      match derived_file_of(name: asked_a) {
+        Absent => false
+        Present { value: f } =>
+          match module_source_read_text(
+            module_name: asked_a,
+            file: f,
+            text: text_no_header,
+            prepared: prepared,
+            lex: dag_prepared_lex()
+          ) {
+            ModuleFileNoDeclaration { path: _, cause: _ } => true
+            ModuleFileUnread { path: _, cause: _ } => true
+            ModuleFileRead { path: _, declared_module: _, imports: _ } => false
+            ModuleFileAbsent { path: _, established: _, cause: _ } => false
+            ModuleFileDisagrees { path: _, requested: _, declared: _ } => false
+          }
+      }
+  }
+}
+
+test fn malformed_module_line_keeps_its_refusal_arm() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared } =>
+      match derived_file_of(name: asked_a) {
+        Absent => false
+        Present { value: f } =>
+          match module_source_read_text(
+            module_name: asked_a,
+            file: f,
+            text: text_malformed_header,
+            prepared: prepared,
+            lex: dag_prepared_lex()
+          ) {
+            ModuleFileUnread { path: _, cause: _ } => true
+            ModuleFileRead { path: _, declared_module: _, imports: _ } => false
+            ModuleFileAbsent { path: _, established: _, cause: _ } => false
+            ModuleFileNoDeclaration { path: _, cause: _ } => false
+            ModuleFileDisagrees { path: _, requested: _, declared: _ } => false
+          }
+      }
+  }
+}

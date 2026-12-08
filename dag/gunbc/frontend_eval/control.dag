@@ -4,7 +4,7 @@ import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.algebra { FreeMonoid, Cons, Empty }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import v2.compiler.module_file_read {
-  ModuleFileAbsent, ModuleFileNoDeclaration, ModuleFileRead, ModuleFileUnread,
+  ModuleFileAbsent, ModuleFileDisagrees, ModuleFileNoDeclaration, ModuleFileRead, ModuleFileUnread,
   diagnostics_cause_text, file_source_read, module_source_read
 }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
@@ -137,6 +137,13 @@ fn walk_imports(grammar: PreparedGrammar, lex: PreparedLexRules, step: ClosureWa
               ModuleFileUnread { path, cause } => WalkRefused {
                 detail: join(["import ", name, " at ", path, " did not read: ", cause], "")
               }
+              // Refused at the ONE READER (v2.compiler.module_file_read admission via
+              // v2.compiler.source_authority reference_present): a file whose module line
+              // disagrees with the requested name never enters the walk, never marks seen
+              // and never follows its imports.
+              ModuleFileDisagrees { path, requested, declared } => WalkRefused {
+                detail: join(["import ", name, " at ", path, " declares ", declared, ", not ", requested], "")
+              }
             }
           }
       }
@@ -207,6 +214,11 @@ fn copy_closure(workspace: String, entry_path: String, reading: ControlReading) 
         }
         ModuleFileUnread { path, cause } => ClosureRefused {
           detail: join(["entry ", path, " did not read: ", cause], "")
+        }
+        // The entry is asked by PATH, so the reader admits whatever header it carries; this
+        // arm keeps the typing honest and refuses too if a mis-headed file ever arrives.
+        ModuleFileDisagrees { path, requested, declared } => ClosureRefused {
+          detail: join(["entry ", path, " declares ", declared, ", not ", requested], "")
         }
       }
   }

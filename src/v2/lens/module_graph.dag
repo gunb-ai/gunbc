@@ -44,6 +44,7 @@ import v2.compiler.program_assembly {
 }
 import v2.compiler.module_file_read {
   ModuleFileAbsent,
+  ModuleFileDisagrees,
   ModuleFileNoDeclaration,
   ModuleFileRead,
   ModuleFileUnread,
@@ -137,14 +138,14 @@ fn module_declaration_readings(module_names: List<String>) -> List<ModuleDeclara
         f: fn(name) {
           match module_source_read(module_name: name, prepared: prepared, lex: lex) {
             ModuleFileRead { path: p, declared_module: d, imports: _ } =>
-              if string_eq(a: d, b: name) {
-                ModuleDeclarationRead { fact: ModuleDeclarationFact { module: d, path: p } }
-              } else {
-                ModuleDeclarationNotThere {
-                  module_name: name,
-                  cause: concat("the file at ", concat(p, " declares another module: it is not the file this name's path holds")),
-                }
-              }
+              ModuleDeclarationRead { fact: ModuleDeclarationFact { module: d, path: p } },
+            // The reader's own admission (v2.compiler.module_file_read reference_present at the one
+            // boundary) refuses a mis-headed file before this site sees it; no compare lives here.
+            ModuleFileDisagrees { path: p, requested: _, declared: d } =>
+              ModuleDeclarationNotThere {
+                module_name: name,
+                cause: concat("the file at ", concat(p, concat(" declares ", concat(d, ": it is not the file this name's path holds")))),
+              },
             ModuleFileAbsent { path: p, established: e, cause: c } =>
               if e {
                 ModuleDeclarationNotThere { module_name: name, cause: c }
@@ -281,6 +282,7 @@ fn module_import_names(module_name: String) -> List<String> {
         ModuleFileAbsent { path: _, established: _, cause: _ } => []
         ModuleFileNoDeclaration { path: _, cause: _ } => []
         ModuleFileUnread { path: _, cause: _ } => []
+        ModuleFileDisagrees { path: _, requested: _, declared: _ } => []
       }
   }
 }
