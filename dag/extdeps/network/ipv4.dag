@@ -161,3 +161,77 @@ fn parse_ipv4_address(text: String) -> Ipv4ParseResult {
     }
   }
 }
+
+// AN INTERFACE ADDRESS IN CIDR SPELLING ("192.0.2.7/24"), the form `ip -o -4 addr show` prints after `inet`:
+// the host's own address and the prefix length of the network it sits on (RFC 4632 §3.1). Parsed into both
+// facts or refused with the half that failed; a missing or non-numeric length is not defaulted to /32.
+type Ipv4InterfaceAddress {
+  address: Ipv4Address
+  prefix: PrefixLength
+}
+
+type Ipv4CidrParseError =
+    Ipv4CidrAddressRefused { error: Ipv4ParseError }
+  | Ipv4CidrPrefixMissing { text: String }
+  | Ipv4CidrPrefixRefused { raw: String }
+
+type Ipv4CidrParseResult =
+    Ipv4CidrParsed { value: Ipv4InterfaceAddress }
+  | Ipv4CidrParseFailed { error: Ipv4CidrParseError }
+
+fn parse_ipv4_interface_address(text: String) -> Ipv4CidrParseResult {
+  let parts = split(s: text, delimiter: "/")
+  if length(xs: parts) != 2 {
+    Ipv4CidrParseFailed { error: Ipv4CidrPrefixMissing { text: text } }
+  } else {
+    match parts |> get(0) {
+      Absent => Ipv4CidrParseFailed { error: Ipv4CidrPrefixMissing { text: text } }
+      Present { value: a } => match parse_ipv4_address(text: a) {
+        Ipv4ParseFailed { error: e } => Ipv4CidrParseFailed { error: Ipv4CidrAddressRefused { error: e } }
+        Ipv4Parsed { address: addr } => match parts |> get(1) {
+          Absent => Ipv4CidrParseFailed { error: Ipv4CidrPrefixMissing { text: text } }
+          Present { value: raw } => match parse_int(s: raw) {
+            Absent => Ipv4CidrParseFailed { error: Ipv4CidrPrefixRefused { raw: raw } }
+            Present { value: n } =>
+              if n < 0 || n > 32 {
+                Ipv4CidrParseFailed { error: Ipv4CidrPrefixRefused { raw: raw } }
+              } else {
+                Ipv4CidrParsed { value: Ipv4InterfaceAddress { address: addr, prefix: n } }
+              }
+          }
+        }
+      }
+    }
+  }
+}
+
+// The divisor that clears an octet's low (8 - kept) bits by integer division and re-multiplication: 2^(8-kept).
+fn ipv4_octet_mask_divisor(kept: Int) -> Int {
+  if kept >= 8 { 1 }
+  else if kept == 7 { 2 }
+  else if kept == 6 { 4 }
+  else if kept == 5 { 8 }
+  else if kept == 4 { 16 }
+  else if kept == 3 { 32 }
+  else if kept == 2 { 64 }
+  else if kept == 1 { 128 }
+  else { 256 }
+}
+
+fn ipv4_masked_octet(octet: Octet, kept: Int) -> Octet {
+  (octet / ipv4_octet_mask_divisor(kept: kept)) * ipv4_octet_mask_divisor(kept: kept)
+}
+
+// THE NETWORK AN INTERFACE ADDRESS SITS ON: the address with every host bit cleared (RFC 4632 §3.1), exact for
+// every prefix length 0..32 -- octet i keeps (prefix - 8i) bits, clamped to 0..8.
+fn ipv4_network_of(a: Ipv4InterfaceAddress) -> Ipv4Prefix {
+  Ipv4Prefix {
+    network: Ipv4Address {
+      octet1: ipv4_masked_octet(octet: a.address.octet1, kept: a.prefix),
+      octet2: ipv4_masked_octet(octet: a.address.octet2, kept: a.prefix - 8),
+      octet3: ipv4_masked_octet(octet: a.address.octet3, kept: a.prefix - 16),
+      octet4: ipv4_masked_octet(octet: a.address.octet4, kept: a.prefix - 24),
+    },
+    length: a.prefix,
+  }
+}

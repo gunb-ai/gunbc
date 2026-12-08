@@ -24,9 +24,9 @@ import std.induction { CostBound, cost_constant, cost_linear, cost_log }
 import std.decl_ref { DeclarationRef, DeclField, WholeDeclaration, NamedField, decl_ref, decl_field_ref, declaration_ref_eq }
 import std.primitives { primitive_contract_roster, builtin_registry_surface_names }
 import std.types { Bool, Int, List, NonEmptyStr, String }
-import extdeps.languages.rust.emit { RuntimeFunction, rt_function_registry }
+import extdeps.languages.rust.emit { RustHostBridgeShape, rust_host_bridge_shapes }
 import std.primitive_projection {
-  PrimitiveIdentity, primitive_identity_slug,
+  PrimitiveIdentity, primitive_identity_slug, primitive_identity_runtime_name,
   ProjectionFidelity, HostRealizedSeam, ModeledProjection, DivergentProjection,
   PrimitiveProjection, PrimitiveProjectionAnswer,
   DeclarationProjectsPrimitive, DeclarationProjectsNoPrimitive, DeclarationPrimitiveUndisposed,
@@ -34,7 +34,7 @@ import std.primitive_projection {
   primitive_length, primitive_map_insert, primitive_map_get, primitive_lookup, primitive_get, primitive_empty_map,
   primitive_symbol_lexeme, primitive_symbol_intern_lexeme,
   primitive_bytes_octets, primitive_utf8_encode_bytes, primitive_utf8_decode_bytes, primitive_octets_bytes, primitive_pure_dag_seam_unreachable, primitive_to_string,
-  primitive_list_push, primitive_chars, primitive_text_of_chars, primitive_string_length, primitive_starts_with, primitive_substring, primitive_char_at, primitive_char_at_optional, primitive_trim, primitive_string_contains, primitive_machine_word_native_operate,
+  primitive_list_push, primitive_chars, primitive_text_of_chars, primitive_string_length, primitive_starts_with, primitive_concat_separated, primitive_text_concat, primitive_substring, primitive_char_at, primitive_char_at_optional, primitive_trim, primitive_string_contains, primitive_machine_word_native_operate,
   primitive_sha256_hex_of_text, primitive_atom_identity_hash, primitive_compile_dag_diagnostic_census,
 }
 
@@ -73,7 +73,7 @@ import std.primitive_projection {
 // primitive_d0_open_denominator_receipt. Dissolve-on:
 // feature:primitive-realization-single-authority.
 
-data primitive_d0_derived_surface_drift_audit_note: String = "Derived-surface drift audit (review 45947 class): AlgebraTemplate — CLOSED, all_algebra_field_templates flat_maps all_algebra_profiles (2c9c01351). EmitHandler — single authority, rt_function_registry with derived rt_functions/rt_ref_map_functions projections (no parallel roster). BuiltinRegistry — OPEN parallel enumeration: builtin_registry_surface_names hand list beside builtin_function_registry Map (witness cannot map_keys Node at runtime; builtin_registry_surface_names_note). PrimitiveContractRow — OPEN parallel enumeration: primitive_contract_roster hand list beside *_contract data rows (primitive_contract_roster_note). D0 mutation control on those two surfaces discovers drift only when the hand list is updated, not when the primary authority grows alone."
+data primitive_d0_derived_surface_drift_audit_note: String = "Derived-surface drift audit (review 45947 class): AlgebraTemplate — CLOSED, all_algebra_field_templates flat_maps all_algebra_profiles (2c9c01351). EmitHandler — single authority, rust_host_bridge_shapes (extdeps.languages.rust.emit), keyed by PrimitiveIdentity; the seam decision itself is generated in std.host_seam_realization from std.primitive_projection rows, so the roster answers shape, never realizability (gunbc.plans.host_seams_realize_by_identity). BuiltinRegistry — OPEN parallel enumeration: builtin_registry_surface_names hand list beside builtin_function_registry Map (witness cannot map_keys Node at runtime; builtin_registry_surface_names_note). PrimitiveContractRow — OPEN parallel enumeration: primitive_contract_roster hand list beside *_contract data rows (primitive_contract_roster_note). D0 mutation control on those two surfaces discovers drift only when the hand list is updated, not when the primary authority grows alone."
 
 // Typed located counted denominator (rung-honesty receipt): derived_surface_authority_count=5
 // (BuiltinRegistry, PrimitiveContractRow, AlgebraTemplate, EmitHandler, InterpreterDispatch);
@@ -695,7 +695,7 @@ fn algebra_contains_template_name(name: String) -> Bool {
 }
 
 fn emit_contains_symbol(sym: String) -> Bool {
-  rt_function_registry |> any(entry => entry.name == sym)
+  rust_host_bridge_shapes |> any(entry => primitive_identity_runtime_name(identity: entry.primitive) == sym)
 }
 
 fn contract_contains_name(name: String) -> Bool {
@@ -720,7 +720,7 @@ fn primitive_algebra_surface_symbols() -> List<String> {
 }
 
 fn primitive_emit_surface_symbols() -> List<String> {
-  rt_function_registry |> map(entry => entry.name)
+  rust_host_bridge_shapes |> map(entry => primitive_identity_runtime_name(identity: entry.primitive))
 }
 
 
@@ -776,7 +776,7 @@ fn primitive_emit_surface_rows() -> List<PrimitiveSurfaceRow> {
       surface_row(
         authority: EmitHandler,
         authored_symbol: sym,
-        authority_ref: decl_ref(module_path: "extdeps.languages.rust.emit", decl_name: "rt_function_registry"),
+        authority_ref: decl_ref(module_path: "extdeps.languages.rust.emit", decl_name: "rust_host_bridge_shapes"),
         primitive: primitive_identity_for_symbol(authority: EmitHandler, authored_symbol: sym),
         provenance: DerivedFromAuthority,
       )
@@ -1260,6 +1260,8 @@ data primitive_projection_target_canonical_names: List<String> = [
   "trim",
   "string_length",
   "starts_with",
+  "concat_separated",
+  "text_concat",
   "substring",
   "char_at",
   "char_at_optional",
@@ -1686,6 +1688,14 @@ data primitive_string_length_traversal: PrimitiveTraversalOrderFact = PrimitiveT
 // A prefix test answers yes or no; the traversal question belongs to whatever later walks the text, not here.
 data primitive_starts_with_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_starts_with, order: OrderFreeResult }
 
+// A separator join lays its fields down in the order it was given them, and the separator between
+// neighbours keeps that order observable in the result: the traversal question has an answer here, and
+// it is the source order, as for text_of_chars and trim.
+data primitive_concat_separated_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_concat_separated, order: SourcePreservingOrder }
+
+// A binary join lays its two halves down in the order it was handed them.
+data primitive_text_concat_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_text_concat, order: SourcePreservingOrder }
+
 data primitive_substring_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_substring, order: SourcePreservingOrder }
 
 data primitive_char_at_traversal: PrimitiveTraversalOrderFact = PrimitiveTraversalOrderFact { primitive: primitive_char_at, order: OrderFreeResult }
@@ -1741,6 +1751,8 @@ data primitive_projection_traversal_facts: List<PrimitiveTraversalOrderFact> = [
   primitive_trim_traversal,
   primitive_string_length_traversal,
   primitive_starts_with_traversal,
+  primitive_concat_separated_traversal,
+  primitive_text_concat_traversal,
   primitive_substring_traversal,
   primitive_char_at_traversal,
   primitive_char_at_optional_traversal,
@@ -1831,7 +1843,7 @@ type PrimitiveRuntimeBodyCheck
   | PrimitiveRuntimeBodiesUnreadable { line: Int, detail: String }
 
 fn primitive_runtime_body_check_in(
-  registry: List<RuntimeFunction>,
+  registry: List<RustHostBridgeShape>,
   census: PrimitiveRuntimeBodyCensus,
 ) -> PrimitiveRuntimeBodyCheck {
   match census {
@@ -1843,7 +1855,8 @@ fn primitive_runtime_body_check_in(
           rows: rows, authority: RuntimeBody, authored_symbol: entry.bridge_name
         ))
         |> map(entry => PrimitiveRuntimeBodyViolation {
-          authored_symbol: entry.name, bridge_name: entry.bridge_name
+          authored_symbol: primitive_identity_runtime_name(identity: entry.primitive),
+          bridge_name: entry.bridge_name
         })
       if count(missing) == 0 { PrimitiveRuntimeBodiesComplete }
       else { PrimitiveRuntimeBodiesMissing { violations: missing } }

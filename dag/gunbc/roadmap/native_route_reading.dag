@@ -149,16 +149,23 @@ data host_envelope: MemoryEnvelope = MemoryEnvelope {
   swap_peak: SwapPeakMeasured { bytes: 0 },
 }
 
-// ROW 27'S ENVELOPE, same cgroup and same swap permission, DIFFERENT peak claim -- and the difference is in
-// what was measured, not in what was found. The r27 instrument (tools/r27-fire-wrapper.sh, sha256
-// 91d23e04da8240d6...) sampled memory.swap.current at the two endpoints of the pair, both reading 0; it never
-// sampled a maximum, and host-visible swap rose across the window without being attributable to this run. A
-// typed 0 here would state a peak the run did not observe, so the peak is Unmeasured with its reason.
+// THE ENVELOPE FOR ROWS WHOSE INSTRUMENT SAMPLED ENDPOINTS ONLY -- the same cgroup and the same swap permission
+// as host_envelope, DIFFERENT peak claim, and the difference is in what was measured, not in what was found. The
+// r27 and r28 instruments (tools/r27-fire-wrapper.sh sha256 91d23e04da8240d6..., tools/r28-fire-wrapper.sh
+// sha256 96063de134904ad4...) read memory.swap.current at the two endpoints of the pair, both reading 0; neither
+// sampled a maximum. A typed 0 here would state a peak the run did not observe, so the peak is Unmeasured.
+// THIS REASON IS DELIBERATELY WINDOW-NEUTRAL, because the value is SHARED: what a shared value may assert is
+// what is true of every row that points at it. The per-run numbers -- endpoint readings, the peak, and the
+// host-wide swap growth that is neither attributed to the run nor ruled out -- belong to each row's own
+// envelope_source field, where they can differ without anyone having to edit a shared value -- and the rows do
+// differ, which is exactly why such figures cannot live here. A shared value carrying one row's numbers would
+// make the other row assert the wrong window, which is the defect this note exists to prevent rather than merely
+// to describe.
 data host_envelope_swap_peak_unmeasured: MemoryEnvelope = MemoryEnvelope {
   memory_max_bytes: 25769803776,
   swap_permitted: true,
   swap_peak: SwapPeakUnmeasured {
-    reason: "no sampled maximum exists for this run: the fire wrapper read memory.swap.current at the two endpoints of the pair only (both 0), so the peak was never sampled. Host-visible swap usage rose from 35504 KiB to 8388504 KiB inside the window; it is neither attributed to this run nor ruled out." as NonEmptyStr,
+    reason: "no sampled maximum exists for this run: the fire wrapper read memory.swap.current at the two endpoints of the pair only, so the peak was never sampled. Endpoint zeros are not a peak. Host-wide swap usage changed across the fire window; it is neither attributed to this run nor ruled out. This reason carries no numbers on purpose -- a value shared by several rows may assert only what holds for all of them, and each row's own endpoint readings and host-wide swap figures are carried by that row's envelope_source." as NonEmptyStr,
   },
 }
 
@@ -492,7 +499,247 @@ data member_diagnostic_authorities: List<MemberDiagnosticAuthority> = [
     declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
     constructor: eval_diagnostic_constructor,
     locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 28,
+    declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 28,
+    declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 28,
+    declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 28,
+    declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 28,
+    declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 28,
+    declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 28,
+    declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 28,
+    declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 29,
+    declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
   }
+  MemberDiagnosticAuthority {
+    reading_seq: 29,
+    declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  }
+  MemberDiagnosticAuthority {
+    reading_seq: 29,
+    declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  }
+  MemberDiagnosticAuthority {
+    reading_seq: 29,
+    declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  }
+  MemberDiagnosticAuthority {
+    reading_seq: 29,
+    declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  }
+  MemberDiagnosticAuthority {
+    reading_seq: 29,
+    declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  }
+  MemberDiagnosticAuthority {
+    reading_seq: 29,
+    declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  }
+  MemberDiagnosticAuthority {
+    reading_seq: 29,
+    declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 30,
+    declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 30,
+    declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 30,
+    declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 30,
+    declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 30,
+    declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 30,
+    declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 30,
+    declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 30,
+    declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 31,
+    declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 31,
+    declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 31,
+    declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 31,
+    declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 31,
+    declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 31,
+    declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 31,
+    declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 31,
+    declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  }
+  MemberDiagnosticAuthority {
+    reading_seq: 32,
+    declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 32,
+    declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 32,
+    declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 32,
+    declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 32,
+    declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 32,
+    declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 32,
+    declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
+  MemberDiagnosticAuthority {
+    reading_seq: 32,
+    declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+    constructor: eval_diagnostic_constructor,
+    locus_class: "node" as NonEmptyStr,
+  },
 ]
 
 // ONE ROW = ONE EXECUTED RUN OF ONE LABEL ON THE NATIVE ROUTE. Every identity of the label appears in
@@ -4323,6 +4570,475 @@ data native_route_readings: List<NativeRouteReading> = [
       verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
       first_refusal: Absent
     }
+    ],
+  },
+  NativeRouteReading {
+    seq: 28,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStageEval in BOTH arms of the pair" as NonEmptyStr,
+    tested_head: "847d701b3e1a1eb2410f8e670558f5aee18371dd",
+    tested_tree: "2b1e84202a3e866084b8d1945542279734c2e00e",
+    base: "3718c77dd08322c448e8cd7cbb39beac3c62205c",
+    tree_class: MainLineCommit,
+    seed_binary_sha256: "1dc3f55c0ebd5f8283c2b0691c9c0ebf73f00250e3c188b5e03a5e12b598e975" as SeedBinarySha256,
+    seed_build_slice_identity: "c6cc3061045edd5a6fcdc9725326ee98114919afa65202415ceb6abdd898dc49" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "881717b6f81c00cb61a04aca2f00241b90cbf1953ddb62130f303f48b980bf57" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "a1a0e493a59ca91dc9afefa1e7ec9dfc170f6d93de1d2b45e7a31511d9f228e6" as EmittedCompilerSha256,
+    read_set_count: 164,
+    read_set_sha256: "c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4" as ArtifactSha256,
+    driver_rows_sha256: "22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700" as ArtifactSha256,
+    driver_rows_bytes: 531330,
+    envelope: host_envelope_swap_peak_unmeasured,
+    envelope_source: "cgroup v2 in this container, sampled by the fire wrapper BEFORE and AFTER the pair rather than asserted: memory.max=25769803776 (24 GiB, fixed by the cgroup, unreadable-to-me), memory.current 16292704256 pre / 14601527296 post, memory.peak 21066272768 pre rising to 22773080064 post, below the cap, memory.swap.current=0 at both samples, memory.events oom=0 oom_kill=0 max=0. NOT CLAIMED: swap-off. This container cannot enforce it (uid 1000, no sudo, /sys/fs/cgroup read-only): memory.swap.max=8589934592 and the host has /proc/swaps /swap.img 8388604 KiB. DISCLOSED AND UNRESOLVED: host-visible swap use rose from 4725960 KiB to 8388544 KiB across the fire window while THIS cgroup's swap counter read 0 at both samples; the sample cannot attribute that growth to this run and equally cannot rule it out, so the row records a permitted-and-possibly-used swap rather than a clean one. peak_rss_bytes reads 0 in FIRE-META, a broken instrument reading, not evidence that nothing ran (the route process was observed at high CPU during both arms). NOT CLAIMED, AND NOT TYPED AS IF IT WERE: no swap PEAK. With only the two endpoint readings of memory.swap.current there is no sampled maximum for this run, so swap_peak is SwapPeakUnmeasured; the reason is carried by that value, and the endpoint pair plus the unattributed host growth is what this row can actually support.",
+    rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19); rustc_used_for_build and rustc_in_checkout both 1.93.0, cargo 1.93.0 (083ac5135 2025-12-15); rustup_toolchain_env=unset so the repo pin applies; the host channel's rustc 1.100.1 (20ddd0171 2026-11-25) is a probe of the host and is NOT build provenance",
+    run_dir: "/tmp/n7-harness/2026-12-07-native-seven-r28-pair-at-847d701b3e1" as RunDirPath,
+    fields_derived: [
+      "PAIRED FIRE, AND THE SEAL THAT PRECEDED IT. This row is ONE paired fire under the repo toolchain pin (rustc_used_for_build and rustc_in_checkout both rustc 1.93.0 (254b59607 2026-01-19), cargo 1.93.0 (083ac5135 2025-12-15), RUSTUP_TOOLCHAIN unset in the arm's environment so the repo pin applies; the host channel's rustc 1.100.1 is a probe of the host, NOT build provenance). Arm 1 BASELINE = the mover's first parent 3718c77dd08322c448e8cd7cbb39beac3c62205c, obtained by git rev-parse <merge>^1 and never typed. Arm 2 AFTER = the merge 847d701b3e1a1eb2410f8e670558f5aee18371dd, which is PR #17583, the generic-alias instantiation-args fix in src/v2/compiler/infer.dag. It is the read-set hit SELECTED FOR THIS PAIRED FIRE under the widened trigger (a read-set input OR any path under src/v1/stage0/** OR rust-toolchain.toml): its diff hits the read set at src/v2/compiler/infer.dag. It is deliberately NOT called the first widened-trigger hit since row 27, because that would be false: PR #17586 3718c77dd08 hit the SEED class earlier in the same window (five paths under src/v1/stage0/**) and, per quiet-bear-113's ruling, was measured inside this row's baseline arm rather than fired for -- the account is in the window paragraph below. The seal, seals/r28-seal-17583.md sha256 c6d0088c550adea95ee25c4bb58783c5b610aa7634ea090ba85ac134d4979bce, was written 2026-12-07T18:49Z, BEFORE either arm built, fixing P1 roster, P2 stop, P3 driver-row digest, P4 heal, P5 build slice, P6 read set (explicitly not scored) and P7 seeds-and-exit. DISCLOSED, BECAUSE A SEAL THAT HIDES WHAT WAS KNOWN IS THEATRE: the merge sha was already known to the measurer from the mover screen (receipts/watch-movers-4-captured.txt, which printed READSET-HIT v2:compiler/infer.dag) and from quiet-bear-113's ruling naming this pair. The seal's value is that the predictions were fixed from row 27's measurement and from tidy-wren-636's uninstrumented PR-head pair, and NOT from reading #17583's diff, which was not read before the fire.",
+      "RESULT: A NULL PAIR, AND WHAT IT DOES AND DOES NOT LICENCE. All EIGHT members, in BOTH arms, are furthest StageEvaluated with verdict NativeTestRefused at stage NativeTestStageEval, first located refusal reason eval_rejected_grounding_not_derived at a node locus (verdict.diagnostics.head.at is a NodeLocus whose node kind is ComputationNode with behavior Match). driver-rows.jsonl is 22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700 over 531330 bytes in BOTH arms -- byte-identical across the pair, and identical to the rows recorded at rows 26 and 27. The file's ninth line is the structural terminal summary (_terminal complete, admitted false, advised_files 0, file_refusal_tally cause fact_density_hollow_alias_locus), not a ninth member. What this row does NOT licence: it does not show the label passing, it does not show any member typed, and it says nothing about any merge other than the two commits named here.",
+      "WINDOW STATEMENT, AS RULED BY QUIET-BEAR-113. This row's baseline arm was compared against row 27's after arm (3a25714b64bdb34eb248d3f4accede98d1dffd65) field for field: driver rows BYTE-IDENTICAL (same sha256, same byte count) and the per-identity stop and locus EQUAL for all eight members. The recorded driver rows and per-member stops are equal at the two measured endpoints, 3a25714b64b and 3718c77dd08. No net change is observed across that window -- the window 3a25714b64b..3718c77dd08, which contains PR #17586 and its five src/v1/stage0/** seed inputs. Intermediate revisions were not measured individually, so this does not establish that every merge in it left the stop unchanged: an intermediate move-and-revert is not excluded. That is a WINDOW statement, explicitly not a per-merge isolation. #17586 (3718c77dd08, names_without_imports PR 2 b2) sits INSIDE the window and is NOT isolated by this pair: 847d701b3e1's first parent IS 3718c77dd08, so both arms here contain #17586 and no contrast between them can speak about it. Per the ruling no second pair was fired for it. The window was screened by tools/screen-advance.sh: #17586 flagged on five src/v1/stage0/** seed inputs, #17590 96104284ad2 a non-mover, and PR #17596 (0447e5eb89a2e847ebfb41ab03de6be3dd152666, this log's own row 27) scored 2 paths / 0 read-set hits / non-mover on both input families.",
+      "THE SEED AND SLICE AXES, MEASURED AND NOT ASSUMED. Each arm builds its own fresh seed: r28-run.sh lines 172-179 run cargo build --release -p v1-compiler --bin gunbc with CARGO_TARGET_DIR set to that arm's own checkout/target and RUSTUP_TOOLCHAIN unset, so the seed is a per-arm build, not a shared artifact. The two seed digests differ -- e3d68d043b0926dfa1afbd7ff8fe1359f0dde497e900df489dfac0402955238a for the baseline arm, 1dc3f55c0ebd5f8283c2b0691c9c0ebf73f00250e3c188b5e03a5e12b598e975 for the after arm -- while git diff 3718c77dd08..847d701b3e1 restricted to src/v1/stage0 returns 0 paths and restricted to rust-toolchain.toml returns 0 paths. Both arms have the same recorded seed build slice and selected toolchain. Their separately built seeds report different embedded tree stamps matching their respective tested trees. Those stamps establish a build-input difference consistent with different binary bytes; this does not isolate every binary difference or establish reproducibility. The mechanism is in the tree rather than inferred: src/v1/stage0/build.rs consumes a materialized tree identity, validated at L359-368 in the shape tree:sha1:40-lowercase-hex, enrols the git HEAD, resolved ref, packed-refs and index paths as rerun-if-changed inputs at L336-360, and emits that identity into the compiled binary as GUNBC_BUILD_IDENTITY at L390 -- so two arms built on different commits cannot collide on one binary digest through that path. The observations behind the stamps (receipts/r28-pair/seed-embedded-tree-check.txt): each seed binary was re-hashed at check time, reproducing those two digests, and then run with --version, which prints the tree it was built from -- the baseline seed prints gunbc tree:sha1:943250bea53e0df10a5131e5a74ca777dc055a8d and the after seed prints gunbc tree:sha1:2b1e84202a3e866084b8d1945542279734c2e00e, the two values FIRE-META records as tested_tree_object. So the two seeds report different embedded identities, and this row makes NO claim that the seed build is or is not digest-reproducible: no two arms in this campaign have yet shared an embedded identity, so that question is not reachable from here. seed_build_slice_identity c6cc3061045edd5a6fcdc9725326ee98114919afa65202415ceb6abdd898dc49 is identical across both arms and, for the first time in this campaign, is present in FIRE-META AND agrees with the route's own self-report -- the extractor defect that left row 27's copy empty is fixed in the instrument, so the two measurements of that axis now agree instead of one being silently blank.",
+      "SEALED PREDICTIONS SCORED AGAINST THE SEAL QUOTED ABOVE. P1 (roster of exactly eight members, set-equal to row 27's, all in module v2.test.claim.parse.expression_bodied_fn_decl_parse) HELD in both arms. P2 (no member moves stage, verdict, reason string or locus class) HELD in both arms. P3 (driver-rows sha256 22ebbd1587c5... over 531330 bytes in both arms) HELD. P4 (heal-check: FixedPoint mirrors=179 artifacts=11) HELD in both arms. P7 (route_exit 2 in both arms; seeds not predicted equal) HELD. P6 was recorded, not scored, exactly as sealed: 164 entries with digest c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4, re-derived from EACH arm's own checkout. What that value matches, stated precisely: it equals ROW 27's recorded read set (read_set_count 164, read_set_sha256 c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4), and it equals the 164-entry reconstruction described in ROW 26's RE-FIRE entry, produced by tools/readset.py sha256 7ffdd6c59fa82a1e3c1726cbe8770f41e5beafe5e8b1b36fa146262a3acf79ed in the same root-prefixed token format. It does NOT equal row 26's ORIGINAL stored axis (read_set_count 168, read_set_sha256 4dc99a3e2937fbe2878e84ecebac03ab608ca99fdca129145fab7ad12253de2e); that re-fire records those two values as the original record of what the original run read, standing and undisputed but NOT RE-VERIFIED, and this row claims nothing against them. P5 FAILED, AND IT IS A DEFECT OF MINE, NOT A FINDING ABOUT #17583: I pinned the build slice to row 27's a6d0142087f4e56a131e3aabbc71a45c47153bdfe1ea130b0b9f2476d5e8a597, but both arms here are different trees from row 27's, so the reference value was wrong; both arms measured c6cc3061045edd5a6fcdc9725326ee98114919afa65202415ceb6abdd898dc49. The stage discrepancy earlier rows carried -- Prepare and infer_grounding_not_derived baselines reported by a sibling worker -- is settled and recorded here as the carrier's own finding: an instrumentation artifact, not a source or toolchain cause.",
+      "AXES THE COMPARATOR FLAGGED, EACH WITH ITS OWN BACKING AND NOT UNDER ONE GROUP SENTENCE. (a) SEED DIGESTS differ across arms: see the seed paragraph. Both arms record the same seed build slice and selected toolchain, and their separately built seeds report different embedded tree stamps matching their tested trees -- a build-input difference consistent with different binary bytes. Neither cause is isolated by this pair and no reproducibility claim is made. (b) EMITTED CLOSURE differs, d47c9198a66b10c425319233c08a44fe51647f7a8e227b2a68b2ee5aa1c0c547 in the baseline arm versus 881717b6f81c00cb61a04aca2f00241b90cbf1953ddb62130f303f48b980bf57 in the after arm. Backing: the merge's diff is exactly two paths -- src/v2/compiler/infer.dag modified and dag/test/claim/callback_formal_generic_instance.dag added -- and mapping the 164-entry read set to repo paths with the corrected mapping (dag: to dag/, v2: to src/v2/, v1: to src/v1/; 164 entries to 164 paths) yields EXACTLY ONE hit, src/v2/compiler/infer.dag; the added test-claim file is NOT in the closure. Recorded as consistent with the tree change -- INFERENCE, not an isolated cause -- with the seed and toolchain alternatives kept on the record: within this fire the two arms record the same seed build slice and the same selected toolchain, which is an observation about what was recorded, not an exclusion of those alternatives. (c) EMITTED COMPILER differs, 70bdeb9edc438c728532822cc3c39067c652d8ea52bbad66d90f0a974fd4b7b5 in the baseline arm versus a1a0e493a59ca91dc9afefa1e7ec9dfc170f6d93de1d2b45e7a31511d9f228e6 in the after arm: this follows from (b), since the binary is built from that closure. Note the POSITIVE CONTROL in the same pair, scoped to the one stored value it can actually be compared with: the baseline arm's emitted compiler reproduces ROW 27's recorded emitted_compiler_sha256 70bdeb9edc438c728532822cc3c39067c652d8ea52bbad66d90f0a974fd4b7b5 byte for byte, so an unchanged closure does reproduce the same emitted binary across fires. Row 26 is NOT part of this control: its stored emitted_compiler_sha256 is e60c393e31179727d7639579e8306aa567e8a2030230fa9f88b0d2bf691a0c2c, recorded at a different tree and under a different toolchain, and its RE-FIRE entry reproduces that same e60c393e..., so neither of row 26's values is 70bdeb9edc43... and the control would be false if claimed over row 26. (d) route_wall_s 1361 versus 1351 seconds: timing, no claim. (e) tested_head, tested_tree_object and base differ BY DESIGN -- they are the pair. (f) peak_rss_bytes reads 0 in FIRE-META, a broken instrument reading and not evidence that nothing ran; the route process was observed running at high CPU during both arms.",
+      "ENVELOPE, DISCLOSED DEFECTS, STANDING, AND WHAT THIS ROW MUST NOT BE READ AS. Cgroup v2 was sampled by the fire wrapper BEFORE and AFTER the pair rather than asserted (receipts/r28-envelope-17583.txt): memory.current 16292704256 pre and 14601527296 post; memory.peak 21066272768 pre rising to 22773080064 post, still under the cgroup cap 25769803776 fixed by the cgroup and unreadable-to-me; memory.swap.current 0 at BOTH samples; memory.events low 0 high 0 max 0 oom 0 oom_kill 0. NOT CLAIMED, SWAP-OFF: this container cannot enforce it (memory.swap.max=8589934592 and the host has /swap.img of 8388604 KiB). DISCLOSED AND UNRESOLVED: host-visible swap use rose from 4725960 KiB to 8388544 KiB across the fire window while this cgroup's swap counter read 0 at both samples; the sample neither attributes that growth to this run nor rules it out, so the row records permitted-and-possibly-used swap, not a clean one. And with only endpoint readings there is no sampled maximum, so swap_peak is typed SwapPeakUnmeasured rather than a zero: two endpoints do not establish a peak, and prose cannot downgrade a typed field. INSTRUMENT DEFECTS DISCLOSED WITH THE ROW: the mover screen's earlier instance wrote no log because its stdout was bound to a job capture that was never redirected (that capture is transcribed verbatim at receipts/watch-movers-4-captured.txt); its successor wrote receipts/watch-movers-5.log and is what scored #17596 as a non-mover. STANDING: this row is a measurement on the native route for this label's own closure and nothing else -- no certification word applies to any merge in it. A merge is recorded as merged in a sha, never as accepted, and no acceptance is recorded here. N7 remains 0 of 4 typed prerequisites accepted. All eight first stops stay classified as prerequisite-owned: the executed arm's eval-side grounding stop belongs to native-test-verdict-realization, and the four typed prerequisites (declaration-provider-outcomes, literal-elaboration, shared-check-lets-and-matches, native-seven-names-homed) still gate the typed arm; nothing in this row is unowned, and no cause owned by a sibling item was touched by this worker.",
+      "PROVENANCE OF THE ARTIFACTS AND INSTRUMENTS BEHIND THIS ROW, AS COMMITTED. ARCHIVE ROOT, durable absolute: /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/receipts/r28-pair/. Its index is DIGESTS.txt inside that directory, sha256 db7bfdca2751a0a838d17d6c13f63cd1adc48604ecceb642756728cfa070d026, covering 45 sibling files; the index lists its siblings and not itself. RELATIVE NAMES: every relative path quoted in this row (seals/..., tools/..., receipts/...) resolves against the root /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/, and the ephemeral pair directory under /tmp/n7-harness is named in full in run_dir. INSTRUMENT IDENTITIES BY SHA256, each with how it is known. Runner, the per-arm fire script: r28-run.sh 8571731e8f3565ffbfb0f9fbfd9ca7da66e28dd31af3e08d37a9b60f5dc46b11. Pair driver: r28-pair.sh d75b131e3dc91627e96a41223a06d4472b6bed5e19b3e28f5e1b0ab43a7c00f4. Those two are EXECUTION-TIME facts, recorded inside the run itself at receipts/r28-pair/PAIR-META as fire_script_sha256 and this_wrapper_sha256. Fire wrapper, the envelope sampler: tools/r28-fire-wrapper.sh 96063de134904ad4c82ec3da8fb82c4782df3f7a8b883671c50cb9070a88a73c, hashed from the file as it stands, whose mtime 2026-12-07T18:48:40Z precedes the fire start at 18:50:02Z. Scorer: tools/r28-score.py, current identity bf3fa45f579c82ccf9856ff0c03370876088431e596e3893e856552ed1ebe961. Its mtime 20:31:52Z is AFTER the pair completed at 20:24:25Z -- the edit added the per-axis backing -- and the identity quoted earlier in the PR discussion, 63fd4924cc15a708746dec87317d32b2b4fc94816fb937fb3a4e5e2682fd6088, is the pre-edit file. The check that makes this harmless was executed rather than argued: re-running the file as it stands against the archived receipts reproduces the archived scoring output receipts/r28-pair/r28-score.txt, sha256 13dd305dff35e7aca6620c6c1eeb00f911bf90663aeb31d360b9d98be71a150d, byte for byte. Companions, both last modified before this campaign's fires: comparator tools/compare_refire.py 58a0c9f2160cc48317f822fc05760bd15f46b70823362996a886ad58acfeaa6c and read-set generator tools/readset.py 7ffdd6c59fa82a1e3c1726cbe8770f41e5beafe5e8b1b36fa146262a3acf79ed. DISCLOSED WITH THE INDEX: PAIR-META, both arm logs, and each arm's heal-check.log, native-run.out, readset-stderr.txt and seed-build.log were copied out of the ephemeral /tmp pair directory into the archive when this entry was written -- which is why the index digest moved from 98867f98cb3f119f0af9eb36da7f0be53c38e33a86c3ccccffc363e18168e6bf over 34 files, as quoted in the PR discussion, to db7bfdca2751a0a838d17d6c13f63cd1adc48604ecceb642756728cfa070d026 over 45. Both arms' native-run.out are empty at 0 bytes: the route's diagnostics go to native-run.err, archived earlier. No schema change, and no measured value, sealed prediction or receipt identity is altered by this entry: it is one more fields_derived string, following the row-27 precedent for naming the archive root, the index digest and the instrument identities."
+    ],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 29,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStageEval in BOTH arms of the pair" as NonEmptyStr,
+    tested_head: "eae3c253acab8a7dec99552ffe07e8f815bcc509",
+    tested_tree: "3028ee62a7b36b38d88f18f9227380a8aeb69997",
+    base: "b4a744dc8516f3bc22edf53f098c74e90bdaa393",
+    tree_class: MainLineCommit,
+    seed_binary_sha256: "f12afc2596e64e852cc8a217dbccc110ef61033ae3046d94d4a7d866a7e57b0e" as SeedBinarySha256,
+    seed_build_slice_identity: "b8123bfdfd4d711bd529ead415bf10a4bd3b0b9ca0d0396d21e5a33b6578d5eb" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "a32985ef67a6504b500a12e67ac8770199fd5b5e4a6eb45c32b6c8ad862ddcfd" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "2cc185f673e48564d51c99247cc2245258c75661fc754f7d4f374f3c9a36bf1a" as EmittedCompilerSha256,
+    read_set_count: 164,
+    read_set_sha256: "c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4" as ArtifactSha256,
+    driver_rows_sha256: "22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700" as ArtifactSha256,
+    driver_rows_bytes: 531330,
+    envelope: host_envelope_swap_peak_unmeasured,
+    envelope_source: "cgroup v2 in this container, sampled by the fire wrapper BEFORE and AFTER the pair rather than asserted: memory.max=25769803776 (24 GiB, fixed by the cgroup, unreadable-to-me), memory.current 15918792704 pre / 17983852544 post, memory.peak 22773080064 pre rising to 23466680320 post, below the cap, memory.swap.current=0 at both samples, memory.events oom=0 oom_kill=0 max=0. NOT CLAIMED: swap-off. This container cannot enforce it (uid 1000, no sudo, /sys/fs/cgroup read-only): memory.swap.max=8589934592 and the host has /proc/swaps /swap.img 8388604 KiB. DISCLOSED AND UNRESOLVED: host-visible swap use fell from 5330328 KiB to 13048 KiB across the fire window while THIS cgroup's swap counter read 0 at both samples; the sample can neither attribute that movement to this run nor rule it out, so the row records a permitted-and-possibly-used swap rather than a clean one. peak_rss_bytes reads 0 in FIRE-META in both arms, a broken instrument reading, not evidence that nothing ran (both arms were observed at high CPU during their routes). NOT CLAIMED, AND NOT TYPED AS IF IT WERE: no swap PEAK. With only the two endpoint readings of memory.swap.current there is no sampled maximum for this run, so swap_peak is SwapPeakUnmeasured; the reason is carried by that value, and the endpoint pair plus the unattributed host movement is what this row can actually support.",
+    rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19); rustc_used_for_build and rustc_in_checkout both 1.93.0, cargo 1.93.0 (083ac5135 2025-12-15); rustup_toolchain_env=unset so the repo pin applies; the host channel's rustc 1.100.1 (20ddd0171 2026-11-25) is a probe of the host and is NOT build provenance",
+    run_dir: "/tmp/n7-harness/2026-12-07-native-seven-r29-pair-at-eae3c253aca" as RunDirPath,
+    fields_derived: [
+      "PAIRED FIRE, THE SEAL THAT PRECEDED IT, AND THE TRIGGER ACCOUNT, WITHOUT A FIRST CLAIM. This row is ONE paired fire under the repo toolchain pin, both arms built and run by one instrument: r29-pair.sh driving r29-run.sh per arm, launched by tools/r29-fire-wrapper.sh. AFTER arm = the merge this row tests, eae3c253acab8a7dec99552ffe07e8f815bcc509 (#17548, tree object 3028ee62a7b36b38d88f18f9227380a8aeb69997); BASELINE arm = its own parent b4a744dc8516f3bc22edf53f098c74e90bdaa393 (tree object e767288633a44d6749f74b602e0e7f16f2dd7872), so the pair isolates that one merge and nothing else. The seal was written and hashed at 2026-12-07T21:22:18Z, BEFORE either arm was built; the fire ran 21:22:49Z to 22:57:56Z with pair_exit=0. TRIGGER: the widened rule is a read-set hit OR any change under src/v1/stage0/ OR a change to rust-toolchain.toml. This merge hits it on two clauses (two read-set files and seven files under src/v1/stage0/) and was the LATEST hit at fire time, so it was selected with its own parent under the multi-hit exception. It is NOT the first hit and none is claimed: #17585 at 9e511268efe7b8a57c50bde5474c81421257f4fe hit the same class earlier in the window (it changes dag/gunbc/cli_dispatch_surface.dag, dag/gunbc/compute/remote_build_client.dag, three claim files, and two stage0 files src/v1/stage0/src/gunbc_cli_dispatch_generated.rs and src/v1/stage0/src/gunbc_cli_dispatch_surface.rs). #17585 is CONTAINED IN THIS ROW'S BASELINE ARM, so this pair measures it without isolating it, and no separate pair was fired for it. The other merges in the window -- #17596, #17584, #17574 -- screened 0 read-set hits and 0 paths under src/v1/stage0/.",
+      "RESULT: A NULL PAIR, AND WHAT IT DOES AND DOES NOT LICENCE. All EIGHT members, in BOTH arms, stand at furthest StageEvaluated with verdict NativeTestRefused@NativeTestStageEval and first located refusal reason eval_rejected_grounding_not_derived, located at a NodeLocus whose node kind is ComputationNode and whose behavior is Match. All eight members stop at Eval; none stops at Resolve or Infer. Their diagnostics have node loci, so first_refusal remains Absent: the carrier's LocatedRefusal requires a file source and a byte range -- the LocatedRefusal type carries source and byte_range -- that these artifacts do not provide, and the carrier says the same on its own face: the note on MemberDiagnosticAuthority's locus_class field states that node-locus refusals leave first_refusal Absent on purpose, because LocatedRefusal demands a NonEmptyStr source AND byte_range and inventing either would fabricate a position the run never located. The driver rows are THE SAME BYTES in both arms -- sha256 22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700 over 531330 bytes -- and that is also what rows 26, 27 and 28 record: the recorded readings 26-29 have identical driver rows. The terminal row is _terminal=complete with admitted=false and advised_files=0, tally cause fact_density_hollow_alias_locus. WHAT THIS DOES NOT LICENCE: it is not an advance, not an acceptance, and not a certification; it does not show the cause absent, only unmoved under this one merge; and it says nothing about any merge this pair did not test.",
+      "WHAT THIS MERGE CHANGED AND WHAT IT STILL DID NOT MOVE. #17548's own diff spans 17 paths, 15 modified and 2 added, of which exactly 2 lie inside this run's 164-entry read set -- dag/std/host_text.dag and dag/std/primitive_projection.dag -- and 7 lie under src/v1/stage0/: extdeps_languages_rust_emit.rs, std_decimal.rs, std_primitive_projection.rs, v1_compiler_runtime_rust.rs, v1_interpreter.rs, v1_interpreter_dispatch_generated.rs, v1_rt.rs. This is the SECOND merge in this campaign whose arm changed BOTH the emitted closure (from 881717b6f81c00cb61a04aca2f00241b90cbf1953ddb62130f303f48b980bf57 to a32985ef67a6504b500a12e67ac8770199fd5b5e4a6eb45c32b6c8ad862ddcfd) AND the emitted compiler (from a1a0e493a59ca91dc9afefa1e7ec9dfc170f6d93de1d2b45e7a31511d9f228e6 to 2cc185f673e48564d51c99247cc2245258c75661fc754f7d4f374f3c9a36bf1a) while leaving all eight stops byte-identical. Row 28's pair (#17583) is the prior instance of exactly that pattern: its closure moved from the value recorded in row 27 as emitted_closure_identity with prefix d47c9198a66b to 881717b6f81c, and its compiler from the value recorded in row 27 as emitted_compiler_sha256 with prefix 70bdeb9edc43 to a1a0e493a59c, stops byte-identical then too. An earlier draft of this row called this the first such merge; that was wrong and was corrected before commit, and no first is claimed here. READ THIS ROW AS, IN THE WORDING RULED BY QUIET-BEAR-113 AFTER THE SIDE CHAT FLAGGED MY FIRST VERSION AS TOO STRONG, AND IT WAS: #17548 changed the concat-related inputs and the emitted closure/compiler, while both arms retained identical driver rows and the same first located stop. This establishes no observed stop movement under this merge. It does not determine whether the changed concat path was reached before the refusal or whether concat behavior was responsible for that refusal. No stronger inference is licensed here: a read-set intersection plus changed compiler bytes do not show that the changed path was executed before the refusal. The mechanism reading of where the eval stop actually sits belongs to another item and is deliberately NOT recorded here; it stays out of this log until a fix PR's own N7 reading confirms it.",
+      "THE SEED AND SLICE AXES, MEASURED AND NOT ASSUMED. Each arm builds its OWN fresh seed: r29-run.sh line 172 runs cargo build --release -p v1-compiler --bin gunbc into that arm's target, the binary is hashed to seed-sha256.txt, and it is re-hashed at check time. The seeds differ -- baseline e9c3024f57e89969da707176e474544a6180c302ee1df58996f9c088c6e925c1, after f12afc2596e64e852cc8a217dbccc110ef61033ae3046d94d4a7d866a7e57b0e -- each re-hash MATCHES its own arm's FIRE-META seed_sha256, and each prints its own arm's tree from --version, tree:sha1:e767288633a4 for baseline and tree:sha1:3028ee62a7b3 for after (receipt seed-embedded-tree-check.txt). seed_build_slice_identity ALSO differs: baseline 75fe1a3703f9226304bef10c4dbacc412d0b884719c44663d15d06399dd98d82, after b8123bfdfd4d711bd529ead415bf10a4bd3b0b9ca0d0396d21e5a33b6578d5eb. That difference is EXPLAINED by a measurement, not asserted: git diff --name-only across the two arm heads restricted to src/v1/stage0/ returns the 7 paths listed above, so the arms do not build their seed from the same source set -- a slice is a function of its inputs and these inputs differ by construction. The two quantities stay separate in this row, as row 28 corrected: seed_binary_sha256 is one binary's bytes and seed_build_slice_identity is the build slice it came from, and the reader in tools/compare_refire.py keeps them apart. NOT CLAIMED about either: that seeds or emitted compilers are reproducible. src/v1/stage0/build.rs is cited here BY SYMBOL, not by line number, because line numbers drift across revisions and symbols do not: main() takes the materialized tree identity and validates it through validate_materialized_tree_identity, enrols the git paths through watch_git_path -- which prints cargo:rerun-if-changed for each -- for HEAD as resolved by rev-parse --git-path, for the symbolic-ref target and its parent directory, and for packed-refs and index, enrols the build slice through watch_and_stamp_build_slice, and emits the identity into the compiled binary as the cargo:rustc-env=GUNBC_BUILD_IDENTITY line. SCOPE OF THAT MECHANISM, NOT A GENERAL GUARANTEE: the two arms of THIS pair have distinct observed tree objects (e767288633a44d6749f74b602e0e7f16f2dd7872 baseline, 3028ee62a7b36b38d88f18f9227380a8aeb69997 after) and distinct observed seed binary digests, and this stamp is why different bytes are EXPECTED in this pair. No general cannot-collide claim is made anywhere in this row: two different commits can share one tree object, and where they do, this path does not separate them. The differing tree stamp is a differing build INPUT consistent with the differing binaries; it isolates no other difference and establishes no reproducibility either way. DEBT NOTED AND NOT REWRITTEN: row 28's seed axis cites this same build.rs handling by line numbers (L359-368, L336-360, L390) and says two arms on different commits cannot collide on one binary digest. At the revision measured here the handling is validate_materialized_tree_identity plus the GUNBC_BUILD_IDENTITY rustc-env emit in main(), and the collision statement needs scoping to a pair's distinct observed tree objects. Earlier notes are never rewritten and quiet-bear-113 ruled no row-28 edit now, so the correction is recorded here and in this row's PR body.",
+      "SEALED PREDICTIONS, SCORED AGAINST THE SEAL AT seals/r29-seal-17548.md sha256 eeb041582716fd8e6e206aeb620bf81fd2e6724058603f465e34dddae9ab1454. P1 roster of exactly eight members, all in module v2.test.claim.parse.expression_bodied_fn_decl_parse and set-equal to the rows above: HELD in both arms. P2 all eight at the sealed stop -- StageEvaluated, NativeTestRefused@NativeTestStageEval, reason eval_rejected_grounding_not_derived, NodeLocus with node kind ComputationNode and behavior Match: HELD in the after arm. P3 the pair is null, the after arm's driver rows byte-identical to the baseline arm's 22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700 over 531330 bytes: HELD. P4 the two seeds differ, each re-hashing to its own FIRE-META and each stamping its own tested tree: HELD. P5 the baseline arm's emitted compiler reproduces row 28's recorded after-arm value a1a0e493a59ca91dc9afefa1e7ec9dfc170f6d93de1d2b45e7a31511d9f228e6, and -- as this sealed prediction -- the after arm's comes out different, at 2cc185f673e48564d51c99247cc2245258c75661fc754f7d4f374f3c9a36bf1a: HELD on both halves. WHAT P5'S SECOND HALF DOES NOT MEAN, WITHDRAWN AS RULDED: a merge whose inputs the emitter reads can legitimately produce identical emitted compiler bytes and still be a valid null pair, so the differing digest is a prediction that came true here, not a condition the fire could have failed. The earlier wording, which said the after arm had to differ or the fire tested nothing, is withdrawn. P6 heal-check reports FixedPoint on the tested commit in both arms, with mirrors=179 artifacts=11 recorded rather than predicted: HELD. P7 the repo pin in force in both arms: HELD. P8 the baseline arm's read set at 164 entries and c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4 as sealed: HELD -- and the after arm's read set was deliberately NOT predicted, yet came out 164 entries at the same digest. All eight held and none failed. Scoring artifact receipts/r29-pair/r29-score.txt, produced by tools/r28-score.py (the file keeps its row-28 name; it is parameterised by pair directory). OBSERVATION, NOT AN ATTESTATION: the scorer's current hash, sha256 bf3fa45f579c82ccf9856ff0c03370876088431e596e3893e856552ed1ebe961, was taken after the fire, and its recorded mtime 2026-12-07T20:31:52Z precedes the fire; its execution-time identity was not captured by PAIR-META.",
+      "AXES OUTSIDE THE SEALED PREDICTIONS, EACH WITH ITS OWN BACKING AND NOT UNDER ONE GROUP SENTENCE. HEAL: FixedPoint mirrors=179 artifacts=11 in BOTH arms, from each arm's own heal-check-report.txt. ROUTE EXIT: 2 in both arms, which is how this route reports a refused claim set and not a crash; wall time 1362 s baseline against 1452 s after, recorded only so a reader can see the arms were of one kind, not as a claim. TOOLCHAIN: identical across arms -- rustc_used_for_build and rustc_in_checkout both rustc 1.93.0 (254b59607 2026-01-19), cargo 1.93.0 (083ac5135 2025-12-15), rustup_toolchain_env=unset with rustup active only because the checkout's rust-toolchain.toml channel overrides it; the host channel's rustc 1.100.1 (20ddd0171 2026-11-25) is a probe of the host and is NOT build provenance in either arm. READ SET: 164 entries at sha256 c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4, IDENTICAL in both arms and equal to row 27's and row 28's recorded read set; it also matches the 164-entry reconstruction described in row 26's RE-FIRE entry, produced by tools/readset.py at sha256 prefix 7ffdd6c59fa8 in the same key-token format. Row 26's own recorded read_set_count 168 and read_set_sha256 prefix 4dc99a3e stand as that row's record: this row neither re-verifies nor disputes them, and does not claim equality with them. MATERIALIZED ENTRY COUNT differs across arms, 12283 baseline against 12285 after, backed by #17548's own diff adding exactly 2 paths (git diff --name-status over the arm heads reports 2 added and 15 modified). EMITTED CLOSURE AND EMITTED COMPILER: this row's typed values are new measurements of the after arm, and the two baseline-arm values quoted above are reproductions of row 28's recorded after-arm values, checked and not asserted.",
+      "ENVELOPE, DISCLOSED DEFECTS, AND STANDING. Cgroup v2, sampled by the fire wrapper BEFORE and AFTER the pair rather than asserted (capture receipts/r29-envelope-17548.txt, one level above the archive root named below): memory.max=25769803776, 24 GiB, fixed by the cgroup and unreadable-to-me; memory.current 15918792704 pre and 17983852544 post; memory.peak 22773080064 pre rising to 23466680320 post, still below the cap; memory.events low, high, max, oom, oom_kill, oom_group_kill and sock_throttled all zero at both samples. NOT CLAIMED: swap-off. This container cannot enforce it -- uid 1000, no sudo, /sys/fs/cgroup read-only -- and memory.swap.max=8589934592 while the host has /proc/swaps /swap.img at 8388604 KiB. Host-wide swap use moved across this window from 5330328 KiB DOWN to 13048 KiB, a decrease where rows 27 and 28 saw growth; as in those rows, the two endpoints can neither attribute that movement to this run nor rule it out. peak_rss_bytes reads 0 in FIRE-META in both arms: a broken instrument reading, not evidence that nothing ran, since both arms were observed at high CPU for their whole route. NO SWAP PEAK IS CLAIMED OR TYPED: memory.swap.current was read only at the two endpoints, so this run has no sampled maximum and swap_peak is SwapPeakUnmeasured; that shared value carries a window-neutral reason and each row's own numbers live in its own envelope_source, which is the correction row 28 made. STANDING: N7 remains at 0 of 4 typed prerequisites accepted -- declaration-provider-outcomes, literal-elaboration, shared-check-lets-and-matches and native-seven-names-homed still gate the typed arm, and native-test-verdict-realization still gates the executed arm's verdict realization. This row is a main-line executed reading and advances the planning pointer to 29. It records no acceptance, and none can be read from the merge it tests.",
+      "PROVENANCE OF THE ARTIFACTS AND INSTRUMENTS BEHIND THIS ROW. TWO ROOTS, NAMED, FOLLOWING ROW 28's SPLIT. EVIDENCE ROOT, durable absolute: /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/. Every path quoted in this row that begins tools/, seals/ or receipts/ resolves against IT. ARCHIVE ROOT, durable absolute: /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/receipts/r29-pair/ -- 39 files, indexed by DIGESTS.txt inside it at sha256 856cc176f0d26b20def5f34cf61a5c16fd66186eb195ee900f644a65fe547fd5, which lists its siblings and not itself. Paths quoted relative to the ARCHIVE ROOT are named bare: baseline/, after/, PAIR-META, SEAL-r29.md, r29-score.txt and seed-embedded-tree-check.txt. ORIGINAL-TO-ARCHIVE MAP, where the names differ: the fire wrote both arms under /tmp/n7-harness/2026-12-07-native-seven-r29-pair-at-eae3c253aca/ with per-arm directories baseline and after, that directory is named in full in run_dir, and those artifacts now live as baseline/ and after/ under the ARCHIVE ROOT; the seal was authored at seals/r29-seal-17548.md under the EVIDENCE ROOT and is archived as SEAL-r29.md; the scoring output was written by tools/r28-score.py into the archive as r29-score.txt, which the predictions entry cites as receipts/r29-pair/r29-score.txt seen from the EVIDENCE ROOT -- the same file, seen from the two roots; and the envelope capture has no /tmp original, it was authored at receipts/r29-envelope-17548.txt under the EVIDENCE ROOT. Completeness was CHECKED and not assumed: all 35 non-checkout, non-target files the fire produced under the pair directory are present in the archive, and the remaining 4 are the files authored at the EVIDENCE ROOT. INSTRUMENT IDENTITIES: two are execution-time facts transcribed from PAIR-META rather than post-hoc file hashes -- fire_script /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/r29-run.sh at sha256 6456d2e10c31f65fbe742c09ea1d68920bb29724a97ee0789d5350a23055cdc5, the per-arm runner, and this_wrapper_sha256 7208db9e0bf613c2747a5e2c94204e5ee929894bff9d7af4419f7353d1d682c2, the pair driver r29-pair.sh that wrote PAIR-META -- with mtimes 20:57:54Z and 20:58:17Z, both before the fire start. Two are file hashes taken after the fact and labelled as such: the launcher tools/r29-fire-wrapper.sh at sha256 1f6629f1add9f30927b34c19fd2a3417a2d6d293f6681162d32ce11911a2f48d, mtime 21:22:40Z, written seconds before the fire and NOT hashed by PAIR-META, and the scorer tools/r28-score.py at sha256 bf3fa45f579c82ccf9856ff0c03370876088431e596e3893e856552ed1ebe961. FAIL-CLOSED CONTRACT OF THE LAUNCHER, so a future row cannot be fired against the wrong merge: it refuses unless the SEQ and the mover merge agree with the PR_REF it is given, refuses if that pair's archive directory already exists, and names the pair directory from the tested merge's own leading 12 characters. Each arm's FIRE-META records seq=29 and pr_ref=17548 with that arm's own tested_head, tested_tree_object and base, which is what ties every typed value above to the arm that produced it."
+    ],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    }
+    ],
+  },
+  NativeRouteReading {
+    seq: 30,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStageEval in BOTH arms of the pair" as NonEmptyStr,
+    tested_head: "a162e1b4f1f3e4b5bec0fa3d531cd12d759b3897",
+    tested_tree: "60f19e3aa8469887a370b75c279e339dd3d5f547",
+    base: "8dae2340256bc13e53192be7727f1d9dd2551f4d",
+    tree_class: MainLineCommit,
+    seed_binary_sha256: "d5571ab872291421e0054bb8bdc5d384f47909cfb4b21e5e45b67c833f69bade" as SeedBinarySha256,
+    seed_build_slice_identity: "ab519b46656e6135e695a763ce83d836849fd2a75d5e61608d050fdecd06c7f7" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "a32985ef67a6504b500a12e67ac8770199fd5b5e4a6eb45c32b6c8ad862ddcfd" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "2cc185f673e48564d51c99247cc2245258c75661fc754f7d4f374f3c9a36bf1a" as EmittedCompilerSha256,
+    read_set_count: 164,
+    read_set_sha256: "c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4" as ArtifactSha256,
+    driver_rows_sha256: "22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700" as ArtifactSha256,
+    driver_rows_bytes: 531330,
+    envelope: host_envelope_swap_peak_unmeasured,
+    envelope_source: "cgroup v2 in this container, sampled by the fire wrapper BEFORE and AFTER the pair rather than asserted (capture receipts/r30-envelope-17569.txt, archived as receipts/r30-pair/envelope.txt): memory.max=25769803776 (24 GiB, fixed by the cgroup, unreadable-to-me), memory.current 19969024000 pre / 20309495808 post, memory.peak 23672299520 pre / 25769803776 post, that is the peak reached the cgroup limit during the fire, memory.events max rose 0 -> 911 with oom=0 oom_kill=0, memory.swap.current=0 at both samples. CGROUP-SCOPE ONLY: memory.peak counts page cache as well as anonymous memory, so reaching memory.max while the max counter rises shows the cgroup hit its limit and the kernel reclaimed; it does NOT show the process working set was 24 GiB, and NO RSS figure is claimed for this run because peak_rss_bytes reads 0 in FIRE-META in both arms, a broken instrument reading, not a measurement. NOT SAMPLED IN THIS FIRE: memory.stat anon versus file, the fields that would separate cache from anonymous memory; the r31 wrapper adds them. NOT CLAIMED: swap-off. This container cannot enforce it (uid 1000, no sudo, /sys/fs/cgroup read-only): memory.swap.max=8589934592 and the host has /proc/swaps /swap.img 8388604 KiB. DISCLOSED AND UNRESOLVED: host-wide swap use fell from 11788 KiB to 8624 KiB across the fire window while THIS cgroup's swap counter read 0 at both samples; the sample can neither attribute that movement to this run nor rule it out, so the row records a permitted-and-possibly-used swap rather than a clean one. NOT CLAIMED, AND NOT TYPED AS IF IT WERE: no swap PEAK. With only two endpoint readings of memory.swap.current there is no sampled maximum for this run, so the typed swap peak is SwapPeakUnmeasured; the reason is carried by the shared value host_envelope_swap_peak_unmeasured and the per-row numbers live in this field.",
+    rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19); rustc_used_for_build and rustc_in_checkout both 1.93.0, cargo 1.93.0 (083ac5135 2025-12-15); rustup_toolchain_env=unset so the repo pin applies; the host channel's rustc 1.100.1 (20ddd0171 2026-11-25) is a probe of the host and is NOT build provenance",
+    run_dir: "/tmp/n7-harness/2026-12-08-native-seven-r30-pair-at-a162e1b4f1f" as RunDirPath,
+    fields_derived: [
+      "PAIRED FIRE, THE SEAL THAT PRECEDED IT, AND THE TRIGGER ACCOUNT, WITHOUT A FIRST CLAIM. This row is ONE paired fire under the repo toolchain pin, both arms built and run by r30-run.sh from their own checkouts. Baseline arm 8dae2340256bc13e53192be7727f1d9dd2551f4d, tree object 9311a61fab5104774b70f2fe04093f35e78de4da, its own base 9c1d2c0647c3ae10d050157c8e53b3bbb4123b82; after arm a162e1b4f1f3e4b5bec0fa3d531cd12d759b3897, tree object 60f19e3aa8469887a370b75c279e339dd3d5f547, base 8dae2340256bc13e53192be7727f1d9dd2551f4d -- the merge of #17569, 'memo-key-carries-a-fresh-list-suffix-forward: one ordered-list key-evidence contract'. The parent was DERIVED by the pair driver with git rev-parse MERGE first-parent, never typed. TRIGGER, mechanical and without a first claim: the mover watcher (tools/watch-movers-3.sh, live pid 482710, baseline a3ba471db3f) logged a CANDIDATE verdict naming SEED-INPUT src/v1/stage0/src/v1_interpreter.rs, and my re-screen with the single shared implementation (tools/screen-advance.sh at sha256 a2a157f1f75688b10498dbf1ad03f1333bec0d6b3f0303446aec8909d89ed6de) over 8dae2340256b..a162e1b4f1f gives paths=3, in-readset hits=0, one seed input, so it is a candidate under the widened rule that any change under src/v1/stage0/** is a trigger. Exactly one hit, so the plain rule applied and the multi-hit exception was not needed. Screened and named in the same window, each with 0 read-set hits and 0 paths under src/v1/stage0/, therefore neither a candidate mover nor isolated by this run: a3ba471db3f (#17572), d917a4a284e (#17575), b2058c6d2ed (#17593), 9c1d2c0647c (#17604), 8dae2340256 (#17600). THE SEAL PRECEDED THE FIRE: seals/r30-seal-17569.md at sha256 6df468ea396da876fecdb15e3a8536f384d0ae6c76194ee04d165c08eaa087a5, mtime 2026-12-08T00:54:48Z, written and hashed before either arm built; the launcher logged that digest and sampled the envelope at 00:54:59Z, the pair driver wrote PAIR-META at 00:54:59Z, and the fire completed at 02:33:32Z with pair_exit=0. The trigger sha was known from the watcher and the screen before the seal was written; no N7 run against either sha preceded the seal.",
+      "RESULT: A NULL PAIR, AND WHAT IT DOES AND DOES NOT LICENCE. All EIGHT members, in BOTH arms, stand at furthest StageEvaluated with verdict NativeTestRefused@NativeTestStageEval, diagnostics.head.reason eval_rejected_grounding_not_derived, and the located refusal at a NodeLocus over a ComputationNode whose behavior is Match. All eight stop at Eval; none stops at Resolve or Infer. Their diagnostics have node loci, so first_refusal remains Absent: the carrier's LocatedRefusal requires a file source and byte range that these artifacts do not provide, and the note on MemberDiagnosticAuthority's locus_class field states that node-locus refusals leave first_refusal Absent on purpose, because inventing either would fabricate a position the run never located. The two arms' driver-rows.jsonl are byte-identical at 22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700, 531330 bytes, 8 rows, and equal to the values rows 26-29 recorded. The terminal row is _terminal=complete with admitted=false and advised_files=0; route_exit=2 in both arms, walls 1459 s baseline and 1419 s after. THEREFORE: this pair shows no observed stop movement under this merge. It compares two measured endpoints; intermediate revisions were not measured individually, so it does not establish that every merge or every code path left the stop unchanged, and it says nothing about any merge this pair did not test. Prerequisite ownership of the located stop is unchanged: native-test-verdict-realization owns the executed arm's refusal, the four typed items still gate the typed arm, and N7 remains 0 of 4 typed prerequisites accepted.",
+      "WHAT THIS MERGE CHANGED AND WHAT IT DID NOT MOVE. #17569's own diff spans 3 paths, of which ZERO lie inside this run's 164-entry read set (screen: in-readset hits=0) and exactly one lies under src/v1/stage0/: src/v1/stage0/src/v1_interpreter.rs. Its subject is the ordered-list memo key inside the stage0 interpreter. The PR's own description holds that the old key folded a list's whole remaining suffix with the scalar mix while eval_recompute_hash_memo joined entries by Rc::as_ptr, so a self-recursive tail call missed on every step; that account is the PR's, and this row did not re-derive it line by line. WHAT THIS ROW DOES NOT CLAIM: that the change reaches this label's stop. The change lives in the SEED interpreter, while the eight refusals recorded below are produced by a SEPARATE emitted executable, whose digest did not move across the pair. Nothing here shows the changed path was executed before the refusal, and no such link is drawn. What the record does show is where the stop stands, and it is not universal: readings 23 through 30 each record 8x NativeTestRefused@NativeTestStageEval, while readings 1 to 22 stop at NativeTestStagePrepare or earlier, three of them (readings 2, 3 and 4) never reaching a member run at all because the emitted compiler failed to build -- re-read from the carrier's own run_verdict fields at this head rather than recalled. The merge still earned a fire on its own terms: it changes a file inside the seed's build slice, so it can change the binary that prepares the run. What it did not move: every per-member field of the driver rows, and both emitted artifacts. The emitted closure identity a32985ef67a6504b500a12e67ac8770199fd5b5e4a6eb45c32b6c8ad862ddcfd and the emitted compiler sha256 2cc185f673e48564d51c99247cc2245258c75661fc754f7d4f374f3c9a36bf1a are equal across the two arms and equal to row 29's after arm; the read set is equal in both arms at 164 entries and key-set digest c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4. The seed axis DID move: the seed build slice identity is b8123bfdfd4d711bd529ead415bf10a4bd3b0b9ca0d0396d21e5a33b6578d5eb in the baseline arm and ab519b46656e6135e695a763ce83d836849fd2a75d5e61608d050fdecd06c7f7 in the after arm, and the two seed binaries differ. So the seed changed and the emitted artifacts did not.",
+      "THE SEED AND SLICE AXES, MEASURED AND NOT ASSUMED. Each arm builds its OWN fresh seed: r30-run.sh line 172 runs cargo build --release -p v1-compiler --bin gunbc into that arm's own CARGO_TARGET_DIR, line 174 records its exit and wall, and line 177 hashes the binary into seed-sha256.txt. That binary is then used to DRIVE the arm's native route, and it is the preparer, not the adjudicator. THE SEED PREPARES; THE EMITTED COMPILER DECIDES -- src/v1/stage0/src/cli_run/native_lane_runner.rs states that division in its own words, and the arm's own host-facts.tsv keeps the three identities apart: preparation_seed_identity, emitted_closure_identity and executable_identity, the last being a cargo-built executable produced from the emitted closure and spawned by the harness. INSTRUMENT DEFECT, DISCLOSED RATHER THAN PAPERED OVER: r30-run.sh line 247 sets FIRE-META's compiler_sha256 from BIN, and BIN at line 179 is the seed path itself, so in this row's FIRE-META the field compiler_sha256 NAMES THE SEED. It is not the emitted compiler. Wherever this row means the emitted compiler it names emitted_compiler_sha256 (line 259, read from host-facts.tsv's executable_identity) and its value; no verdict in this row is attributed to the seed binary. Baseline seed 2f142b74721ae7e5fb56d5671a805fd0af2670e4e8038ffc44a72c9795bd4ef4, after seed d5571ab872291421e0054bb8bdc5d384f47909cfb4b21e5e45b67c833f69bade. Each re-hashes to its own FIRE-META seed_sha256 (checked against receipts/r30-pair/<arm>/seed-sha256.txt) and each reports its own arm's tree through gunbc --version: baseline prints tree:sha1:9311a61fab5104774b70f2fe04093f35e78de4da and after prints tree:sha1:60f19e3aa8469887a370b75c279e339dd3d5f547, matching each arm's tested_tree_object. Those stamps are a build-INPUT difference -- build.rs's main(), validate_materialized_tree_identity, watch_git_path and watch_and_stamp_build_slice emit GUNBC_BUILD_IDENTITY from the tested tree -- consistent with different binary bytes; they do not isolate every binary difference, and they neither establish nor refute reproducibility, which this campaign has never measured across builds. EQUAL output axes across the arms, each checked: driver rows, emitted closure, emitted compiler, read set, heal, route_exit. DIFFERING axes: the seed binary digest, the seed build slice identity, the wall time, and by design the tested head, tree object and base. The seed build slice identity is a content identity over the seed's build slice and is a different quantity from a binary digest; both are recorded per arm and the two slice measurements for an arm (FIRE-META field and slice-identity.txt) agree.",
+      "SEALED PREDICTIONS, SCORED AGAINST THE SEAL AT seals/r30-seal-17569.md sha256 6df468ea396da876fecdb15e3a8536f384d0ae6c76194ee04d165c08eaa087a5, with nothing rewritten after the fact. P1 HELD: the baseline arm reproduces row 29's after arm byte for byte on the driver rows (22ebbd1587c5..., 531330 bytes, 8 rows) and the comparator reports the per-identity stop and locus EQUAL to that arm. P2 HELD: all eight members in the after arm keep the sealed verdict, stage, reason and located node. P3 HELD: the pair is null, the arms' driver rows byte-identical. P4 HELD: the two seeds differ, each re-hashes to its own FIRE-META, each prints its own arm's tree stamp. P5 SPLIT, AND ITS SECOND HALF IS A MISS, STATED PLAINLY: the first half held -- the baseline arm reproduces row 29's after-arm emitted compiler 2cc185f673e4... and closure a32985ef67a6... -- while I sealed that the after arm's emitted compiler and closure would DIFFER, and they did not: they are byte-identical to the baseline arm's. The read-set reading is CONSISTENT with what rows 28, 29 and 30 measured -- one read-set file changed and the compiler moved, two changed and it moved, zero changed and it did not -- but three points do not establish a rule, and that the emitted compiler is a function of the read set remains a HYPOTHESIS for later rows to test, not something this row may state as established. P6 HELD: heal FixedPoint in both arms. P7 HELD: the pin was in force in both arms. P8 HELD on its predicted half: the baseline arm kept 164 entries and c06d0676cecd..., and the after arm's value, recorded rather than predicted, is the same. A failing prediction would have been reported rather than repaired, and the one that failed is reported here.",
+      "AXES OUTSIDE THE SEALED PREDICTIONS, EACH WITH ITS OWN BACKING AND NOT UNDER ONE GROUP SENTENCE. HEAL: FixedPoint mirrors=179 artifacts=11 in BOTH arms, executed in-run by each arm's own binary and read back from its own heal-check-report.txt; no word beyond the fixed point itself is claimed. READ SET: re-derived from each arm's own checkout with tools/readset.py at sha256 7ffdd6c59fa8..., 164 entries and key-set digest c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4 in both arms, equal to rows 27-29's recorded values; row 26's original 168-entry 4dc99a3e2937... axis remains unreverified, and the 164-entry reconstruction in row 26's re-fire entry is what the comparison is against. WALLS AND EXIT: route_exit=2 in both arms, walls 1459 s and 1419 s, a difference in wall time only. HOST FACTS AND TERMINAL ROW: each arm's host-facts.tsv records its own preparation seed identity, equal to that arm's seed digest, the emitted closure identity a32985ef67a6..., the executable identity 2cc185f673e4... and old_route_disposition=withdrawn; the terminal summary row is _terminal=complete with a file_refusal_tally whose fact_density_hollow_alias_locus entry carries zero file refusals. DRIVER ROWS: identical to rows 26-29's recorded values in every field, which is the standing the record of keeps. TOOLCHAIN: the two arms' toolchain.txt files differ in only one line, the rustup_active path naming each arm's own checkout directory; the receipt is receipts/r30-toolchain-arms-diff.txt, archived as receipts/r30-pair/toolchain-arms-diff.txt.",
+      "ENVELOPE, DISCLOSED DEFECTS, AND STANDING. Cgroup v2, sampled by the fire wrapper BEFORE and AFTER the pair rather than asserted; the raw capture is receipts/r30-envelope-17569.txt, archived as receipts/r30-pair/envelope.txt. The numbers are in the envelope_source field and are read there as CGROUP-SCOPE observations only: memory.peak and memory.max count page cache as well as anonymous memory, so the peak reaching memory.max=25769803776 while memory.events max rose 0 -> 911 with oom=0 and oom_kill=0 shows that the cgroup reached its limit and the kernel reclaimed. It does not show that the process working set was 24 GiB, and this row claims NO RSS figure for the run: FIRE-META's peak_rss_bytes reads 0 in both arms, a broken instrument reading and not a measurement. NOT SAMPLED IN THIS FIRE: memory.stat anon versus file, the fields that would separate page cache from anonymous memory; the r31 wrapper adds them so a later row can make that separation. Swap is permitted at the cgroup level (memory.swap.max=8589934592) and this container cannot enforce swap-off, so the row types its swap peak as Unmeasured through the shared window-neutral value host_envelope_swap_peak_unmeasured rather than claiming a peak from two endpoint samples, and the host-wide movement (11788 KiB to 8624 KiB used) is disclosed as neither attributed nor ruled out. STANDING, SCOPE, AND WHAT THIS ROW MUST NOT BE READ AS. This row is a measurement on the native route for the label's own closure and nothing else: it certifies nothing and records no acceptance, and N7 remains 0 of 4 typed prerequisites accepted -- declaration-provider-outcomes, literal-elaboration, shared-check-lets-and-matches and native-seven-names-homed still gate the typed arm, and native-test-verdict-realization still gates the executed arm's verdict realization. #17569 is merged in a162e1b4f1f; a merge is not an acceptance. The located stop's mechanism reading that a sibling has offered (the Match from source under g_tokenize_parse) is not a fact of this log and stays out of this row until a fix PR's own N7 reading confirms it. STANDING ENVELOPE DISCLOSURE FOR ROWS 27-30, added 2026-12-08 when the manager asked for the envelope condition on this row: rows 27, 28, 29 and 30 all ran in the SAME pre-existing container cgroup, whose values the instruments READ and never imposed. There is no cgroup-creating path in the fire scripts (no systemd-run anywhere in them; /sys/fs/cgroup is read-only to uid 1000 without sudo; the sampled files are read with cat at r31-run.sh lines 62-64 and 218 and at tools/r31-fire-wrapper.sh lines 12-20), so memory.max = 25769803776 (24 GiB) and memory.swap.max = 8589934592 (8 GiB) were the container STANDING values and swap was PERMITTED, not a limit this campaign set. Receipts showing it: receipts/r30-envelope-17569.txt (memory.max, memory.swap.max, memory.peak, memory.events and memory.swap.current pre and post for this row), each arm host-facts.tsv cgroup rows, and the same-shape envelope.txt under receipts/r27-pair/, receipts/r28-pair/ and receipts/r29-pair/, each of which records memory.swap.max 8589934592 pre and post.",
+      "PROVENANCE OF THE ARTIFACTS AND INSTRUMENTS BEHIND THIS ROW. TWO ROOTS, NAMED. EVIDENCE ROOT, durable absolute: /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26 -- a relative name beginning tools/, seals/ or receipts/ resolves against it. ARCHIVE ROOT: that root's receipts/r30-pair/ -- a bare name such as baseline/, after/, baseline.log, after.log, PAIR-META, envelope.txt, SEAL-r30.md, r30-score.txt, seed-embedded-tree-check.txt, toolchain-arms-diff.txt or DIGESTS.txt resolves against it. The archive index is receipts/r30-pair/DIGESTS.txt at sha256 cdb0469b97e90eb54d50945421ab8f67847816183233c36b1b2ff04560b0dcd2, computed over the sorted relative-path-plus-sha256 listing of the 45 archived files, and no file is counted twice: 35 came from the fire directory and 10 were authored at the evidence root, 35+10=45 with no overlap between the two populations. The directory on disk holds 46 files, the 46th being DIGESTS.txt itself, which by construction is not listed in its own listing., and the root these relative names resolve against is the absolute path just given. COMPLETENESS CHECKED, NOT ASSUMED: the fire produced 35 files under the pair directory outside each arm's checkout and target directories, and all 35 are present in the archive; the 10 remaining archived files were authored at the evidence root. ORIGINAL-TO-ARCHIVE MAP, every authored addition named: receipts/r30-envelope-17569.txt is archived as envelope.txt, seals/r30-seal-17569.md as SEAL-r30.md, receipts/r30-score.txt as r30-score.txt, receipts/r30-seed-tree-check.txt as seed-embedded-tree-check.txt, receipts/r30-toolchain-arms-diff.txt as toolchain-arms-diff.txt, receipts/r30-fire-launcher.log as r30-fire-launcher.log, r30-run.sh as fire-r30-run.sh, r30-pair.sh as fire-r30-pair.sh, tools/r30-fire-wrapper.sh as wrapper-r30-fire-wrapper.sh, tools/r30-score.py as tools-r30-score.py. Each archived copy was taken with cp -p and each of the 35 fire files was read end to end after copying, so the archive is known complete and readable rather than assumed so. INSTRUMENT IDENTITIES, two kinds, kept apart. Execution-time facts transcribed from PAIR-META: fire_script /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/r30-run.sh at sha256 21851585160fbec170f8a6f80e63a6eccde276376cde3afa7d31f30e3ffaf0a9, the per-arm runner, and this_wrapper_sha256 92dc0c036c63e6e7c9e4b2e70631c109d606d3de506bef53258d45b4c0797d38, the pair driver r30-pair.sh that wrote PAIR-META -- both with mtime 00:53:10Z, before the fire started. Post-hoc file hashes, labelled as such: the launcher tools/r30-fire-wrapper.sh at sha256 b3b73192db33c02bc35d70f6e26d9f1dce57b177078c633673be0da727448c8a, mtime 00:53:10Z, written seconds before the fire and NOT hashed by PAIR-META, and the scorer tools/r30-score.py at sha256 148b84a6c549365f05a5500614836d3c3d39d0bc538a5845c1734d0f47488c76, mtime 02:12:30Z, which precedes its execution but was not hashed at execution time. OBSERVATION, NOT AN ATTESTATION: the scorer's current hash was taken after the fire, and its observed mtime 2026-12-08T02:12:30Z falls INSIDE the fire window (00:54:59Z to 02:33:32Z) and before the scorer's own execution at about 02:34Z. That establishes only that the file was written before it ran. It does NOT establish that the scorer predates the fire, and no such claim is made here; nor is any claim made that it was unmodified across the campaign. Its predecessor is treated separately, not as this row's instrument: tools/r28-score.py at sha256 bf3fa45f579c82ccf9856ff0c03370876088431e596e3893e856552ed1ebe961 with observed mtime 2026-12-07T20:31:52Z, which does precede this fire's start. Neither had its execution-time identity captured by PAIR-META. The scorer is a label-only derivative of tools/r28-score.py at sha256 bf3fa45f579c82ccf9856ff0c03370876088431e596e3893e856552ed1ebe961, the derivative chain re-verified by normalised diff (163 logic lines, 6 label-only differing lines), and it keeps that name because it is parameterised by pair directory. All three fire scripts are sed name-clones of the r29 originals, each verified byte-identical after normalising the row name. FAIL-CLOSED CONTRACT OF THE LAUNCHER, so a future row cannot be fired against the wrong merge: it refuses unless the SEQ and the mover merge agree with the PR_REF it is given, refuses if that pair's archive directory already exists, and names the pair directory from the tested merge's own leading 12 characters. Each arm's FIRE-META records seq=30 and pr_ref=17569 with that arm's own tested_head, tested_tree_object and base, which is what ties every typed value above to the arm that produced it. CLAIM ROUTE IS RECORDED IN THE PR BODY, NOT HERE, ON PURPOSE: the witness suite //test/claim/native_route_reading_witness:all must be executed at this row's own head with a gate binary built from that same head, because the gate performs a SLICE-COMPATIBILITY CHECK, not a commit check: target_invocation_host.rs compares the build-slice identity the binary carries (CARRIED_BUILD_SLICE_IDENTITY, stamped at compile time) against this checkout's own build slice (cli_run/build_slice_identity.rs build_slice_identity, which hashes each slice file's path and contents) and refuses when they differ -- observed, cause=StaleBinary. Exact-head provenance for the gate therefore rests on this row's build receipt and the binary's own identity, not on that check. Any identity of that gate written into this row would be superseded by the next rebuild of the row itself. The body names the tested revision, the gate path and its self-reported build-slice identity, and the receipt. TWO FAILED ATTEMPTS ARE KEPT AS RECEIPTS, not discarded: receipts/claim-row30-athead-failed-stale-gate-path.txt, exit 127, a launcher pointing at a gate path that no longer existed; and receipts/claim-row30-athead-failed-no-git.txt, exit 101, where the gate's workspace-root guard refused a tree materialised by git archive because it carries no .git -- a correct fail-closed refusal, since a shared binary cannot infer a runtime workspace from the compiling checkout. The successful run's receipt is receipts/claim-row30-athead.txt.",
+    ],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    }
+    ],
+  },
+
+  // READING 31 (2026-12-08, fired): ONE paired pinned native run on the merge of #17528, the widened-trigger
+  // hit selected for this fire. Null pair: the stop did not move between the two measured endpoints.
+  NativeRouteReading {
+    seq: 31,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStageEval in BOTH arms of the pair" as NonEmptyStr,
+    tested_head: "732fd8dcff2b627d851550e483e15cff7eafaa42",
+    tested_tree: "5e01267b43a795b352caf0b2868bab2f76520fab",
+    base: "a162e1b4f1f3e4b5bec0fa3d531cd12d759b3897",
+    tree_class: MainLineCommit,
+    seed_binary_sha256: "b96cece2fdf9a39abb461f84678f13518360f9975c02ef44126a7022e54965d7" as SeedBinarySha256,
+    seed_build_slice_identity: "21b00bc6d7e099e09ef9eafa150a93eca71f9e0267a66d4558d2f64f19737ff9" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "67238752abf4d3b306124d188c5aa3b8239fc116c171b98c2b93629bee21e23f" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "dfb209af67b391d903fb686f699f0ea26f64209f0ee9055ab22c8af901363043" as EmittedCompilerSha256,
+    read_set_count: 164,
+    read_set_sha256: "c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4" as ArtifactSha256,
+    driver_rows_sha256: "22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700" as ArtifactSha256,
+    driver_rows_bytes: 531330,
+    envelope: host_envelope_swap_peak_unmeasured,
+    envelope_source: "cgroup v2 in this container, sampled by the fire wrapper BEFORE and AFTER the pair (capture receipts/r31-envelope-17528.txt, archived as receipts/r31-pair/r31-envelope-17528.txt). CGROUP-SCOPE ENDPOINT SAMPLES ONLY: memory.current 22323851264 pre / 17004277760 post; memory.peak 25769803776 at both samples, equal to memory.max -- the cgroup's cumulative high-water mark, which already equalled the limit BEFORE this fire started, so it is not evidence that this window is where the limit was reached; memory.events max rose 927 -> 1875 with oom=0 oom_kill=0, and that rise inside the window is the in-window observation of reclamation at the limit; memory.stat anon 78041088 pre / 81530880 post against file 20467838976 pre / 15157129216 post: at the two sampled endpoints file greatly exceeded anon, and these endpoint samples do not establish the memory composition at the limit or at the peak -- memory.peak already equalled the limit before the fire, so what filled the cgroup at the peak itself was never sampled. NO RSS figure or working-set size is claimed for this run because peak_rss_bytes reads 0 in both arms' FIRE-META (a broken instrument reading, not a measurement). memory.swap.current=0 at both samples against memory.swap.max=8589934592; host-wide /proc/swaps used moved 8416 KiB -> 47788 KiB across the window, host-wide and not attributed to this run. STANDING ENVELOPE CONDITION FOR ROWS 27 TO 31, stated here once and cited per row: rows 27, 28, 29 and 30 were fired in THIS SAME pre-existing container cgroup, read and not imposed (memory.max=25769803776, memory.swap.max=8589934592, uid 1000 with no sudo and /sys/fs/cgroup read-only), swap permitted; see their own envelope captures receipts/r27-envelope-17567.txt, receipts/r28-envelope-17583.txt, receipts/r29-envelope-17548.txt, receipts/r30-envelope-17569.txt. NO ENFORCEABLE ENVELOPE EXISTS HERE: systemd-run is not installed, unshare is refused (EPERM) and the cgroup fs is read-only to this uid, so MemoryMax and no-swap cannot be imposed from inside; no ulimit stand-in was used, because it would not be the envelope it claims to be.",
+    rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19) x86_64-unknown-linux-gnu in BOTH arms: rustc_used_for_build and rustc_in_checkout both 1.93.0 in each arm's toolchain.txt, rustup_active reports the override coming from that arm's own checkout rust-toolchain.toml (channel = 1.93.0), RUSTUP_TOOLCHAIN unset in both arms; the host's stable 1.100.1 (20ddd0171 2026-11-25) was probed only and is not what built either arm, so a moved toolchain pin is ruled out for this pair.",
+    run_dir: "/tmp/n7-harness/2026-12-08-native-seven-r31-pair-at-732fd8dcff2" as RunDirPath,
+    fields_derived: [
+      "PAIRED FIRE, THE SEAL THAT PRECEDED IT, AND THE TRIGGER ACCOUNT. This row is ONE paired fire under the repo toolchain pin: the merge of #17528 (emit(std): a host seam realizes from the declaration's own projection row), head 732fd8dcff2b627d851550e483e15cff7eafaa42, paired against its OWN derived first parent a162e1b4f1f3e4b5bec0fa3d531cd12d759b3897. Each arm was built and run by r31-run.sh from its own detached checkout, its own seed and the separate emitted compiler that seed prepared, and each arm's own arm log records arm_baseline_exit=0 arm_after_exit=0 with started=2026-12-08T02:57:45Z completed=2026-12-08T04:34:29Z in PAIR-META. WHY THIS MERGE: the widened trigger rule of row 27 fires on a merge that changes this label's transitive read set, the seed inputs under src/v1/stage0/**, or rust-toolchain.toml. #17528 is the read-set hit selected for this paired fire. Its diff a162e1b4f1f..732fd8dcff2 spans 51 paths in one commit, of which THREE map into the 164-entry read set -- dag/std/algebra.dag, dag/std/host_text.dag and src/v2/std/compilers/target_model.dag (read-set keys dag:std/algebra.dag, dag:std/host_text.dag, v2:std/compilers/target_model.dag) -- and SEVEN lie under src/v1/stage0/, the separate seed-input class. Those are what the trigger screen reports: receipts/screen-17528-a162e1b4f1f-to-732fd8dcff2.txt (sha256 d173de359ebba4e86c68e61f62c35ab26356c3c5aaf8ec06e7ba066f6a97bf11), produced by tools/screen-advance.sh at sha256 a2a157f1f75688b10498dbf1ad03f1333bec0d6b3f0303446aec8909d89ed6de against the read set at sha256 c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4, and carried in the archive as postfire-screen-17528-a162e1b4f1f-to-732fd8dcff2.txt. ERRATUM, RECORDED WITHOUT NAMING: an earlier draft of this row named three different paths as the read-set hits. None of them appears anywhere in this diff (the screen receipt counts each at 0), and they came from my own row-generation template rather than from the merge or the screen, so they are withdrawn; the withdrawal and the three names are carried in this row's PR erratum, and every path this row now names was checked to exist at both endpoints of the pair by tools/audit-paths.py. An earlier hit in the same window, #17586, changed seed inputs; it is present in BOTH arms of this pair (both arms contain it) and is therefore not isolated by this pair. No later merge into main had hit any of the three trigger classes when the seal was written, so the latest hit was fired against its own parent, as the rule directs. The whole read set is identical at both arms, which is what makes this a pair rather than two runs.",
+      "RESULT: A NULL PAIR, AND WHAT IT DOES AND DOES NOT LICENCE. All EIGHT members, in BOTH arms, stand at furthest StageEvaluated with verdict NativeTestRefused@NativeTestStageEval, diagnostics.head.reason eval_rejected_grounding_not_derived, and the located refusal at a NodeLocus over a ComputationNode whose behavior is Match. All eight stop at Eval; none stops at Resolve or Infer. Their diagnostics have node loci, so first_refusal remains Absent: the carrier's LocatedRefusal requires a file source and byte range -- the LocatedRefusal type carries source and byte_range -- that these artifacts do not provide, and the note on MemberDiagnosticAuthority's locus_class field says node-locus refusals leave first_refusal Absent on purpose, because inventing either would fabricate a position the run never located. The two arms' driver-rows.jsonl are byte-identical at 22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700, 531330 bytes, 8 rows, and equal to the values rows 26, 27, 28, 29 and 30 recorded; the recorded readings 26 to 31 have identical driver rows. The terminal row is _terminal=complete with admitted=false and advised_files=0 in both arms; route_exit=2 in both arms, walls 1436 s baseline and 1365 s after. THE RECORDED DRIVER ROWS AND PER-MEMBER STOPS ARE EQUAL AT THE TWO MEASURED ENDPOINTS, a162e1b4f1f3e4b5bec0fa3d531cd12d759b3897 and 732fd8dcff2b627d851550e483e15cff7eafaa42. No net change is observed across that window. Intermediate revisions were not measured individually, so this does not establish that every merge left the stop unchanged; #17586 is present in both arms of this pair and is not isolated by it. Prerequisite ownership of the located stop is unchanged: native-test-verdict-realization owns the executed arm's refusal, the four typed items still gate the typed arm, and N7 remains 0 of 4 typed prerequisites accepted.",
+      "WHAT THIS MERGE CHANGED, AND WHAT THAT DOES AND DOES NOT SHOW. #17528 changed three read-set inputs -- dag/std/algebra.dag, dag/std/host_text.dag and src/v2/std/compilers/target_model.dag -- together with 48 further paths including 7 under src/v1/stage0/, and it moved the emitted closure and the emitted compiler, while both arms retained identical driver rows and the same first located stop. This establishes no observed stop movement under this merge. It does not determine whether any changed path was reached before the refusal, nor whether string-concatenation behaviour was responsible for that refusal: a read-set intersection plus changed compiler bytes do not show that a changed path was executed before the refusal. The read-set intersection is only what qualified this merge for the widened trigger. No grouping of these files into a concatenation route is claimed here, and none is inherited: row 26's carrier records no such classification of the read set, so any such grouping would need an external artifact and its author cited, and none is cited. An earlier draft of this entry asserted a different set of changed read-set files, drawn from my own row-generation template; it is withdrawn, named only in the PR erratum, and every path retained here was checked to exist at both endpoints.",
+      "THE SEED, SLICE AND EMITTED-COMPILER AXES, MEASURED AND NOT ASSUMED. Each arm builds its OWN fresh seed (r31-run.sh builds v1-compiler's gunbc into that arm's own CARGO_TARGET_DIR, hashed to seed-sha256.txt) and that seed then PREPARES the separate emitted compiler executable that the native lane spawns; the two are different artifacts with different digests, and host-facts.tsv records them apart as preparation_seed_identity and executable_identity. baseline: seed d5571ab872291421e0054bb8bdc5d384f47909cfb4b21e5e45b67c833f69bade, seed build slice ab519b46656e6135e695a763ce83d836849fd2a75d5e61608d050fdecd06c7f7, emitted compiler 2cc185f673e48564d51c99247cc2245258c75661fc754f7d4f374f3c9a36bf1a, emitted closure a32985ef67a6504b500a12e67ac8770199fd5b5e4a6eb45c32b6c8ad862ddcfd. after: seed b96cece2fdf9a39abb461f84678f13518360f9975c02ef44126a7022e54965d7, seed build slice 21b00bc6d7e099e09ef9eafa150a93eca71f9e0267a66d4558d2f64f19737ff9, emitted compiler dfb209af67b391d903fb686f699f0ea26f64209f0ee9055ab22c8af901363043, emitted closure 67238752abf4d3b306124d188c5aa3b8239fc116c171b98c2b93629bee21e23f. So the seed, the seed build slice, the emitted compiler and the emitted closure all DIFFER across this pair, and the read set, the driver rows and the eight stops do not. The seed binaries were rehashed after the fire (receipts/r31-rehash.txt) and each arm's binary --version prints its own arm's tree (gunbc tree:sha1:60f19e3aa846... for the baseline, gunbc tree:sha1:5e01267b43a7... for the after arm). Both arms have the same recorded seed build slice FORM and selected toolchain; their separately built seeds report different embedded tree stamps matching their respective tested trees -- build.rs's materialized-identity handling emits GUNBC_BUILD_IDENTITY, so the stamp is itself a build INPUT that differs (build.rs consumes it), which is consistent with different binary bytes; that does not isolate every binary difference and does not establish reproducibility. The baseline arm's emitted compiler 2cc185f673e4... is row 29's and row 30's recorded emitted compiler, a positive control on the baseline arm's re-measurement only; row 26's and row 27's recorded emitted values are quoted where they are compared, and row 26's re-fire also records e60c393e3117..., so no claim here depends on a single 'row 26 value'.",
+      "SEALED PREDICTIONS, A SEAL-INTEGRITY FINDING, AND THE PRE-FIRE RECORD THAT RESOLVES PART OF IT. Eight predictions P1 to P8 were sealed in seals/r31-seal-17528.md before the fire; the fire wrapper logged that file's hash at fire start (02:57:45Z) as ff085808a0e4673086ed4a43d078df6c1e69f240cf36158ad9cb305f23a0d232 (receipts/r31-pair/r31-pair-17528.log, line 3). The file was then written to again: two documented addenda (02:40:57Z before the fire, 03:09:12Z after it) and, per stat, a last modification at 2026-12-08T03:12:00Z with ZERO nanoseconds -- after the fire started, and not the kind of timestamp a heredoc append produces. The transcript's last write to the file is the 03:09:12Z append, so the 03:12:00Z stamp is not explained by the transcript and NO CAUSE IS CLAIMED for it. The fire-time FILE is not reproducible and could NOT be reconstructed byte-exactly: the two candidate reconstructions from the transcript's recorded writes hash to f1ca6e97ffa46bdda8f8ade96844c054d653f2bc9a46aee75794d25698633780 (original write plus the first addendum) and cab6d7578e0ed1ae87d01d5ac06c31cacf70f13a5dd10e04faa83a407d652b79 (the current file minus the second addendum block), neither equal to the wrapper-logged value, because two pre-fire inline edits (transcript records 02:37:14Z, 02:37:23Z) cannot be re-derived from the text I hold. The file as it now stands hashes 352c83b7bfe4ce28b5c5f34d433f1c20c0dda2b712149976380787ab98d5f622, and a post-fire verbatim copy is kept at receipts/r31-pair/SEAL-r31.md. THEREFORE the row scores in two tiers, on a distinction of EXPECTATION SOURCE. TIER ONE, PREDICTIVE CREDIT KEPT. The seal's own prediction text is retained by a record that predates the fire: a write_file tool_use record at line 45054 of this worker's own session transcript, session id 9d9792d9-9152-4975-ab46-43a05f026d4e, ts 2026-12-08T02:36:58.705Z -- 20 min 47 s before the 02:57:45.801Z fire start -- path seals/r31-seal-17528.md, retained content sha256 d741b146b164d63a5423f27823596b750caa13d090afba5850d0c094a5997b19 (9207 bytes; 9177 characters, the difference being multi-byte punctuation). A TRANSCRIPT IS NOT DURABLE STORAGE and can be rotated away, so the record itself is retained: receipts/prefire-transcript-record/EXTRACT-META.txt (sha256 2e2479aaef53977a7d1f7189ef9841dc88dca0021fc7a22aefb1b828c0772908) names the session, the transcript path, that file's whole-file sha256 at extraction (84233fee441dd78d1b061e4dc68232bdca7e3e6d5c5ff1607095c8bedab5a727), the line number and the reproduction command; the record's own bytes are kept in receipts/prefire-transcript-record/r31-seal-write-record-line45054.json (sha256 a936e92498af3491a34de65d22be6612f23922dbf958eeb2946263fab50b9251) and the extracted prediction text in receipts/prefire-transcript-record/r31-seal-write-content.md, and all three are carried in the archive as postfire-prefire-transcript-EXTRACT-META.txt, postfire-r31-seal-write-record-line45054.json and postfire-r31-seal-write-content.md, indexed in receipts/r31-pair/DIGESTS-addendum-3.txt. The claim rests on the retained copies, not on the transcript surviving. Against that write all eight predictions P1 to P8 are present, P2 to P7 byte-identical to the file as it now stands and P1 and P8 differing only outside their prediction clauses (P1 drops the antecedent prefix '8dae...->' before a162e1b4f1f3...). That write pins, verbatim, the driver-rows digest 22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700 with 531330 bytes and the phrase '8 rows, all 8 at stage_evaluated / native_test_refused', and P2's stop spec (NativeTestRefused at NativeTestStageEval, reason eval_rejected_grounding_not_derived, locus NodeLocus, node kind ComputationNode, behavior Match, first_refusal Absent). On that basis P1, P2 and P3 are HELD, corroborated by a record the author cannot silently rewrite, independent of the later-edited seal file. The scorer tools/r31-score.py at sha256 dee3f03f9b3a242c7595bbc96f862df24253bd189abdfcba0feda483dfffd022 (observed mtime 2026-12-08T02:37:14.796Z, BEFORE the fire start) emits 7 chk() comparisons in EACH arm, so the scored population is 14 comparisons: 13 HOLD, 1 FAIL. These counts are not taken from prose. tools/r31-check-table.py (sha256 7e6355c1e506a13e09d52134b2536279142e8d3650d7c266cbef26bf39cbea3d) parses the print-restored verdict list together with the pin-split's own classification table, REFUSES TO EMIT when the two disagree, and lists each scored comparison exactly once with its outcome and expectation source; its output receipts/r31-check-table-2026-12-08T07-45-00Z.txt (sha256 4ec729beaccde6becdbfdc2bcac6014c3f3965b36092a8d011470b26ff68d403) is where every count in this entry comes from. Predictive credit is kept for 8 of the 14, whose expectation the retained pre-fire write also states -- driver-rows digest x2, byte count x2, member count 8 x2, per-member stop x2 -- all HOLD. TIER TWO, NO PREDICTIVE CREDIT, SPLIT BY REASON. (a) Scorer-inherited expectations: 4 of the 14 comparisons -- P1 roster set-equal to the eight identity names, and P1 module = v2.test.claim.parse.expression_bodied_fn_decl_parse, in each arm -- agree with the measured artifacts, but neither the eight names nor the module literal appears in the retained pre-fire write, so they are recorded as POST-FIRE AGREEMENTS WITH THE RETAINED SCORER and not as held predictions. The same applies to the scorer's own 'route_exit = 2 (P7 expectation 2: HOLD)' line each arm prints. (b) Sealed predictions whose TEXT is retained pre-fire but which the scorer does not check: P4 (seeds differ, each re-hashes, each reports its own tree), P5 (emitted compiler and closure: baseline reproduces row 30's values, after arm differs), P6 (heal FixedPoint in both arms, mirrors and artifacts recorded not predicted), P7 (toolchain pin in force in both arms) and P8 (read set re-derived per arm, baseline keeps 164 / c06d0676...). Their texts are attested by the same retained pre-fire write; their outcomes are measurements, recorded here, and their values are in receipts/r31-score.txt and in the axes entry above. The check-by-check split with each expectation's source, and the test of every literal against the retained write, is receipts/r31-pin-split.txt (sha256 b242c304c8b96386dda418e975fbcd58ff4e061e6cac6aa74e6ef4a90c647434), carried in the archive as postfire-r31-pin-split.txt. ERRATUM -- the quotation in this sentence is WITHDRAWN TEXT, not a claim of this row: an earlier draft stated 'all twelve of its scored checks report HOLD and none failed'. That was copied from the output shape of the earlier rows' scorers and is wrong for this one, where the derived count is 14 scored comparisons (7 checks in each of two arms) with 13 HOLD and 1 FAIL. The tally line in the pin-split receipt itself said 12 and 11, and is superseded by receipts/r31-pin-split-correction-2026-12-08T07-48-00Z.txt; that receipt also records that the ARCHIVED copy of the pin-split, sha256 b242c304c8b96386dda418e975fbcd58ff4e061e6cac6aa74e6ef4a90c647434, predates a filename fix and names the two recovered-score files with colons in their timestamps, which no longer exist on disk, while the working copy the table reads is sha256 d0aab729344b7c0c40cfb7af025fdc39f00d326abbac2d8d5a3a2982298ccd2a, archived as postfire-r31-pin-split-corrected-working-copy.txt. Neither receipt is rewritten: the error and its correction are both retained, and the derived table decides. The one FAIL is the scorer's P4 heal check: its expectation, inherited from the r27 lineage, is the string 'heal-check: FixedPoint mirrors=179 artifacts=11'; the baseline arm matches it, the after arm does not because that merge moved the mirror count to 180. It is reported as A MISMATCH AGAINST THE RETAINED SCORER'S INHERITED LITERAL, not as a sealed prediction that missed: no mirror count appears anywhere in the retained pre-fire write, and P6's sealed text says mirrors and artifacts are 'measured and recorded, not predicted'. The heal measurement stands on its own terms: FixedPoint in both arms, executed in-run, mirrors 179 in the baseline and 180 in the after arm, artifacts 11 in both. Those two heal comparisons are the remaining 2 of the 14, one HOLD and the single FAIL, which closes the table's arithmetic: 8 predictive + 4 post-fire agreements + 2 heal comparisons = 14 comparisons, 13 HOLD, 1 FAIL. LABEL NOTE, because two different things share a name here: 'seal prediction P4' is the seeds-differ prediction, while 'the scorer check labelled P4' is the heal-string comparison. Wherever a P-number appears this row says which one it means, and the same caution covers P5, P6 and P7, which carry one meaning in the seal and another in the scorer's labels. Two further scorer checks (P5 build slice against the inherited a6d0142087f4... literal, P6 read-set count against 164) emit 'recorded, not scored' and are observations only; this row's slice and read-set values come from each arm's own artifacts instead. INSTRUMENT DEFECT FOUND IN THE SCORER, AND THE LIMIT OF THE FIX: the fire-time scorer accumulates its check verdicts into a list and never prints that list -- the same defect is present in tools/r30-score.py, which is why receipts/r30-score.txt likewise contains no verdict lines -- so receipts/r31-score.txt carries the field dumps and the comparisons but no check verdicts. Re-running the retained scorer UNCHANGED against the archived arm artifacts reproduces receipts/r31-score.txt byte for byte (receipts/r31-score-unchanged-2026-12-08T06-22-37Z.txt, sha256 67e43006466cd43658a4c56863f55ac932a1fcd48d8e9a6d9b69db1aca4162b7; diff against the archived score: 0 lines), so the omission is the instrument's, not the data's. The verdicts are recovered with tools/r31-score-printrestored.py (sha256 9c4042249759cd66ce244707e33ddaeabd3915d18b294773bb166b997143c882), whose ONLY delta from the fire-time file is one statement that prints the already-computed list plus a header line -- no comparison, literal or expectation touched -- output receipts/r31-score-verdicts-2026-12-08T06-22-37Z.txt (sha256 866cd26e31e421623e6392cb247e9623f26baeeee9288a43a1fdbc5bf84aace6). DISCLOSED DEVIATION: that run executed 2026-12-08T06-22-37Z, 1 h 48 min after the fire completed at 04:34:29Z; it reads only content-addressed archived artifacts under receipts/r31-pair/ (verified by sha256sum -c, 41 OK / 0 failures) and executes no build and no route. For r32 the instrument rules change: an addendum goes in a SEPARATE file and the seal file is not written to after its hash is logged; and the scorer must print its verdict list, with the check count asserted rather than implied.",
+      "AXES OUTSIDE THE SEALED PREDICTIONS, EACH WITH ITS OWN BACKING. HEAL: FixedPoint mirrors=179 artifacts=11 in the baseline and FixedPoint mirrors=180 artifacts=11 in the after arm, executed in-run by each arm's own binary, FixedPoint in both with no new diagnostic head and no MirrorUnresolved; #17528 adds an emit(std) kernel declaration, so the mirror count rising by one is the expected shape -- recorded as consistent, not as established. READ SET: 164 entries at c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4 in BOTH arms, derived inside each arm's own checkout by r31-run.sh (readset.py --tree that arm's checkout --out n7-context-files.txt, hashed to FIRE-META), and equal to row 27's recorded read set, to the 164-entry reconstruction described in row 26's RE-FIRE entry (row 26's ORIGINAL 168-entry / 4dc99a3e... axis remains unreverified), and to rows 28, 29 and 30. DRIVER ROWS: identical between arms and to rows 26 to 30. TOOLCHAIN: rustc 1.93.0 (254b59607) in both arms, so a moved pin is ruled out as a cause of difference for this pair. WALLS: 1436 s baseline, 1365 s after, route stage only -- a timing observation, not a finding. READ-SET DELTA ACROSS THE PAIR: exactly the three paths named above. HYPOTHESIS ABOUT THE READ SET, HELD LOOSELY: over r28, r29, r30 and this row the number of read-set files changed was 1, 2, 0 and 3 while the emitted compiler moved, moved, did not move and moved; that line is CONSISTENT with the emitted compiler being a function of the read set, which remains a hypothesis for later rows to test, not an established rule (four points, of which one row is a null, do not establish it).",
+      "INSTRUMENT IDENTITIES, DEVIATIONS AND DEFECTS, DISCLOSED. PAIR-META names its own instruments: fire_script=/home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/r31-run.sh at sha256 57287cd81664b88763e0509999c0780a085785cffe4807635af807d9edc1d969 and this_wrapper_sha256=0de515bf87ac64be14ca4775994d6eba1e9c37999e54b9c34f21b2a742df1243 for r31-pair.sh, which is the launcher that refuses unless SEQ and PR_REF agree with the mover merge it is given and refuses to reuse an existing pair directory. The fire wrapper is tools/r31-fire-wrapper.sh at sha256 f9ee4657a720fd0eb5b93273d2747aec729b3272e4ec3e1fcbf99493ab5bbf49; it is what sampled the envelope and logged the seal hash. The scorer is tools/r31-score.py at sha256 dee3f03f9b3a242c7595bbc96f862df24253bd189abdfcba0feda483dfffd022 with observed mtime 2026-12-08T02:37:14.796Z, which is BEFORE the fire start 2026-12-08T02:57:45.801Z; an earlier draft of this row said the mtime fell INSIDE the fire window, and that was wrong -- the window is 02:57:45Z to 04:34:29Z (PAIR-META started/completed). A POST-FIRE hash of the scorer was taken at 04:35:34Z, which pins the file as it stands now and not as it stood while the route ran; its execution-time identity was not captured by PAIR-META, so no claim is made about what the scorer was during the run. The r31 run was a SINGLE attempt; no retry was needed and no arm was re-run. DEVIATIONS AND KNOWN DEFECTS: (1) FIRE-META's compiler_sha256 field is NOT the emitted compiler -- the writer takes it from the seed binary, so both arms' FIRE-META show compiler_sha256 equal to their seed_sha256; every emitted-compiler digest in this row comes instead from that arm's host-facts.tsv executable_identity, which is the path the native lane spawns. The field is read from the seed and must be fixed for r32. (2) The scorer's build-slice and read-set-count checks emit recorded-not-scored lines against literals inherited from the r27 lineage (slice a6d0142087f4..., count 164); they are observations, not checks of this fire, and the slice and read-set values in this row are re-derived from each arm's own artifacts instead. (3) peak_rss_bytes reads 0 in both arms and is not used. (4) The envelope was READ from the container's own cgroup, not imposed, and swap was permitted. (5) PAIR-META carries the wrapper's started/completed lines appended tee-style after the fact, so no second writer competed for it during the pair.",
+      "PROVENANCE OF THE ARTIFACTS AND INSTRUMENTS BEHIND THIS ROW. TWO ROOTS, NAMED, AND RELATIVE PATHS RESOLVE AGAINST ONE OF THEM. ARCHIVE ROOT, durable absolute: /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/receipts/r31-pair/ -- ONE RETAINED SNAPSHOT IS NAMED HERE, WITH ITS PAYLOAD-VERSUS-INDEX COUNT: 41 payload files on disk excluding the index, inventoried by DIGESTS.txt whose own sha256 is f10146051acb1b72bebef7eacb04236c7acfce6a64e1e60f004db1ea28bc90d7 and which holds exactly 41 entries (41 = 41, so the index is complete), verified by sha256sum -c with 41 OK and 0 failures after the fire. The index sha256 325eed249a2f4303d9e1ff3c44eb7212c25ba3dd14586849a5f8c535b3b73323 cited by an earlier draft of this row is HISTORICAL: it predates the addition of fire-launcher.log and is superseded by the snapshot named here. receipts/r31-archive-inventory.txt (sha256 206c20f737b4c39554998b417d991270be36da27a267abf2d8e93cde50ee6a82) records that regeneration, the counts, and the byte-for-byte comparison of PAIR-META, baseline.log and after.log against the ephemeral run directory while it still existed; it is carried inside the archive as postfire-r31-archive-inventory.txt. POST-FIRE ANALYSIS ARTIFACTS live in the same archive under names beginning postfire- and are indexed SEPARATELY in DIGESTS-addendum.txt (sha256 8bed73a7632cb8c1e0a00407b906a326c7ac3efb396691e6652734249af619b0), never appended to the fire-verified index. Paths of the form baseline/..., after/..., PAIR-META, r31-pair-17528.log, r31-envelope-17528.txt, SEAL-r31.md, fire-r31-pair.sh, fire-r31-run.sh, tools-r31-score.py and wrapper-r31-fire-wrapper.sh resolve against that archive root, copied verbatim from the run directory under the same names. EVIDENCE ROOT, durable absolute: /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26 -- holds the instruments (r31-pair.sh, r31-run.sh, tools/r31-fire-wrapper.sh, tools/r31-score.py, tools/insert-row31.py, tools/archive-r31-fixed.sh), the seal (seals/r31-seal-17528.md), and the receipts cited above (receipts/r31-score.txt, receipts/r31-envelope-17528.txt, receipts/r31-rehash.txt, receipts/r31-pair-17528.log). The run directory itself is /tmp/n7-harness/2026-12-08-native-seven-r31-pair-at-732fd8dcff2, EPHEMERAL per session: nothing in this row rests on a path that exists only there, and every value quoted was copied into one of the two durable roots. The arm checkouts were deliberately NOT archived (a whole-tree copy would index 53541 files and re-hash a working tree); what is archived is each arm's own artifact set, which is what the row's fields are derived from.",
+    ],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    }
+    ],
+  },
+  // READING 32 (2026-12-08, fired): ONE paired pinned native run on the commit that brought PR #17592 onto
+  // main, the only CANDIDATE among the 12 commits between reading 31's tested head and this pair's head
+  // (32 paths changed; 0 files in the 164-file read set; 2 files under src/v1/stage0/, which is what qualifies
+  // it under the widened trigger). Null pair: all eight members stop in the evaluator in both arms, with driver
+  // rows byte-identical to rows 26-31 and to the r31 after arm. Both arms reproduce the r31 after arm's emitted
+  // compiler digest and the same emitted closure digest, and both report heal FixedPoint with 180 mirrors and
+  // 11 artifacts. The one sealed comparison that did not hold is recorded as a seal-authoring error, and the
+  // row says so; the observed closure equality does not establish the read-set hypothesis.
+  NativeRouteReading {
+    seq: 32,
+    node: "native-seven" as NonEmptyStr,
+    label: "//v2/test/claim/parse/expression_bodied_fn_decl_parse:all" as NonEmptyStr,
+    basis: ExecutedNativeRun,
+    run_verdict: "8x NativeTestRefused@NativeTestStageEval in BOTH arms of the pair" as NonEmptyStr,
+    tested_head: "9eed5bd94d8b3d8c2417522f3e52f2aff01735b7",
+    tested_tree: "cd0d157752cb6540c01f0b2d6b8dc50ca5d28dac",
+    base: "6b169c6ddd9e2113a2e81223d2b4c9e55ee7704c",
+    tree_class: MainLineCommit,
+    seed_binary_sha256: "df1d41fd63693bf2548332f35aa7b4282273e37763d4d8c5b8723cca55fd2ffe" as SeedBinarySha256,
+    seed_build_slice_identity: "8b9bdb3d6b28bee7655e964237bab12bc53048d5868aa33204daf171aa8ea328" as SeedBuildSliceIdentity,
+    emitted_closure_identity: "67238752abf4d3b306124d188c5aa3b8239fc116c171b98c2b93629bee21e23f" as EmittedClosureIdentity,
+    emitted_compiler_sha256: "dfb209af67b391d903fb686f699f0ea26f64209f0ee9055ab22c8af901363043" as EmittedCompilerSha256,
+    read_set_count: 164,
+    read_set_sha256: "c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4" as ArtifactSha256,
+    driver_rows_sha256: "22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700" as ArtifactSha256,
+    driver_rows_bytes: 531330,
+    envelope: host_envelope_swap_peak_unmeasured,
+    envelope_source: "ENVELOPE SOURCE. The envelope values above come from one instrument, the fire wrapper /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/tools/r32-fire-wrapper.sh sha256 9aea404f222d9074efd8814d8c1a33e3463bfa47a6ddf2e9ff6e4d4f81c3cb21, which read this container's own cgroup v2 directory /sys/fs/cgroup before the pair at 2026-12-08T07:17:08Z and again after it at 2026-12-08T08:53:22Z and wrote receipts/r32-envelope-17592.txt sha256 479c847c2fd2f6931eae19ea476ad307eb435b9ad9bfb7542c35b29dd480aa6f (archive copy receipts/r32-pair/r32-envelope-17592.txt); that same wrapper logged the seal hash. They are limits READ from the environment, never imposed: the standing instrument probe receipts/r33-envelope-instrument-probe-2026-12-08T09-13-59Z.txt sha256 bd62342678e47bf46a9fd553641ea0f6fc04b3f8efec2bc6e15b00f2168d23ff, taken at 2026-12-08T09:13:59Z, about 20 minutes after this pair completed at 2026-12-08T08:53:22Z, and describing this same container, records systemd-run, systemctl, cgcreate and cgexec not installed, the cgroup2 mount read-only for this uid, unshare failing with EPERM, and the conclusion that no enforceable envelope exists in this container; nothing was faked with ulimit. memory.max 25769803776 and memory.swap.max 8589934592 are therefore the pre-existing container cgroup's own values. All memory figures are cgroup-scope and count page cache as well as anonymous memory; peak_rss_bytes=0 is broken, so no RSS claim is made. Endpoint samples: memory.current 9970417664 before and 9754939392 after; memory.peak 25769803776 at both samples, equal to memory.max, a cumulative high-water mark; memory.events max 1875 before and 1875 after (low, high, oom and oom_kill all 0); memory.stat anon 80556032 before and 81375232 after against file 8636338176 and 8306651136; memory.swap.current 0 at both samples. These endpoint samples do not establish memory composition at the limit or peak. Five intermediate captures the wrapper named are no longer at the paths it gave; where this row needs those facts it cites what survived (the arm logs' route_exit and readset lines, the per-arm readset-stderr.txt files, the pair log's seal_sha256_post_fire line), and no claim here rests on the missing files. From reading 33 every capture is created under the durable evidence root at write time.",
+    rustc_identity: "rustc 1.93.0 (254b59607 2026-01-19) in BOTH arms: each arm's host-facts.tsv records rustc_used_for_build and rustc_in_checkout at that version, and the repo pin rust-toolchain.toml is channel \"1.93.0\" at both endpoints; PAIR-META's toolchain_rule records the repo pin with RUSTUP_TOOLCHAIN unset in both arms." as NonEmptyStr,
+    run_dir: "/tmp/n7-harness/2026-12-08-native-seven-r32-pair-at-9eed5bd94d8" as RunDirPath,
+    fields_derived: [
+      "ROOT AND INSTRUMENTS. Durable evidence root (absolute): /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26. Every relative name in this row resolves against it; the pair's archived copy lives under receipts/r32-pair/ (DIGESTS.txt sha256 2b4017b57836164f2d84518f223bf3581a3196e26062c9df34e42579462ee732). Every hash named in this paragraph and those below is collected, with the file it belongs to, in receipts/r32-instrument-index.txt sha256 b3d9e8a3e3d58f11baddb72f437c1c72e7ced4002a633fdcec1768ef6a64bce0, which is what a reader checks first. Instruments that ran, with their identities: the per-arm fire script /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/r32-run.sh, sha256 1ab642bf75184c37fc75189472726b583a54ee9ca2e7c66899cd3319b83c57d1 (PAIR-META fire_script_sha256); the pair driver r32-pair.sh, whose sha256 ee5b71519c6161753c609c2d5628d29ae5575f9748a4129d0887b8ed03fe4bb1 is what PAIR-META's this_wrapper_sha256 field carries -- it hashes that driver, NOT the fire wrapper, re-derived from the file here at render time; and the fire wrapper, a separate instrument, tools/r32-fire-wrapper.sh sha256 9aea404f222d9074efd8814d8c1a33e3463bfa47a6ddf2e9ff6e4d4f81c3cb21, whose archived fire-time copy is receipts/r32-pair/wrapper-r32-fire-wrapper.sh sha256 9aea404f222d9074efd8814d8c1a33e3463bfa47a6ddf2e9ff6e4d4f81c3cb21 (equal to the instrument index line for it) and which is what sampled the envelope and logged the seal hash. FIRE-META's compiler_sha256 carries the arm's EMITTED compiler identity with its source written beside it (compiler_sha256_source=host-facts.tsv:executable_identity, re-read from the arm's FIRE-META here); through row 31 that field carried the arm's SEED hash instead, while those rows' compiler values came from host-facts.tsv's executable_identity, as pinned in receipts/r26-r32-emitted-compiler-provenance-2026-12-08T09-25Z.txt sha256 772849567601fcfdb37f631d31d85f4ced194422a66bcb72eadb4e05a745204e. The correction is visible in the fire scripts themselves: /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/r31-run.sh writes compiler_sha256 from sha256sum of the seed binary ($BIN), while /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/r32-run.sh writes it from the arm's host-facts executable_identity and adds the source field quoted above; their observed mtimes are 2026-12-08T02:37:14Z and 2026-12-08T07:16:52Z against PAIR-META's started=2026-12-08T07:17:08Z for this pair. The read-set instrument /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/tools/readset.py sha256 7ffdd6c59fa82a1e3c1726cbe8770f41e5beafe5e8b1b36fa146262a3acf79ed; the scorer /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/tools/r32-score.py sha256 632ec0ec7a18e27d234ebaed7d423667312ebe763108727d2c9058488bcd9079; the check-table parser /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/tools/r32-check-table.py sha256 d2731cc8c72851db32654e4067f559123089c0576014d517cc3d046d94a7d9a8, whose rendering receipts/r32-check-table-17592.txt sha256 ac5d5daf005645d164f89b33a32f1557d2b1d72c3b7215b0ab9473d2f441afca is the ONLY source this row quotes counts from; and the trigger screen /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/tools/screen-advance.sh sha256 a2a157f1f75688b10498dbf1ad03f1333bec0d6b3f0303446aec8909d89ed6de. Per arm the script does, in order: materialise the revision, build a fresh seed with cargo build --release -p v1-compiler --bin gunbc, run the in-run heal with that seed, run the label once with that seed (gunbc test <label>), regenerate the read set from that arm's own checkout, take the grounding-token greps, and write FIRE-META; the seed then prepares the separate emitted compiler executable whose identity the arm records as executable_identity, and the driver rows and host facts are copied out of that arm's target/v2-native-lane directory. The seal is /home/briansrls/.worktrees/gunbc/jolly-eagle-502-evidence/2026-12-07-row26/seals/r32-seal-17592.md sha256 7493da032759beaa279a21a67991d53ec3f154cb8ba903b4c78b26e92c3be003, logged before the fire in receipts/r32-seal-hash-17592.txt sha256 a2f4bf6e368eed9ab226ed54101e9e81fd2ccbff07ee8ed13d4fd7a69174019a and re-hashed identical after it (seal_sha256_post_fire equal, seal_unchanged_across_fire=yes in receipts/r32-pair/r32-pair-17592.log). This row's prose is rendered by tools/render-row32.py, which reads those receipts; the render is checked byte-for-byte against the committed block.",
+      "PAIR OBJECTS AND SELECTION. tested_head 9eed5bd94d8b3d8c2417522f3e52f2aff01735b7 (tree cd0d157752cb6540c01f0b2d6b8dc50ca5d28dac) is the commit that brought PR #17592 onto main, titled Tailnet converge: policy and device-tag plan/apply as fleet-converge modes from branch tailnet-converge-modes; git cat-file -t reports a commit with ONE parent, 6b169c6ddd9e2113a2e81223d2b4c9e55ee7704c (tree fbb2afe02f3487c6981f22bfcf98e53f5d2c93de), because this repo squash-merges; the base of this pair is that derived parent. The git objects and diffs behind every value in this paragraph and the next are pinned in receipts/r32-git-facts-2026-12-08T09-07-38Z.txt sha256 86ff0ad9e586a55bbb141e4a1cc456e7728f66605eb829ccaef3699355f20a97. Selection: the whole span from reading 31's tested head 732fd8dcff2b627d851550e483e15cff7eafaa42 to this pair's head is 12 commits, screened one step at a time by tools/screen-advance.sh against receipts/r31-pair/baseline/n7-context-files.txt (164 lines, sha256 c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4) in receipts/r32-window-screens-2026-12-08T09-07-00Z.txt sha256 31a64f8981226286f8ce2f0989d834fe3213d6a493be3a185642932ee48a391b: the 11 earlier steps (PRs #17606, #17607, #17608, #17610, #17609, #17612, #17580, #17614, #17618, #17553, #17620) are non-movers on both classes and this step is the only CANDIDATE, so no earlier hit was displaced. The single-window screen is receipts/screen-17592-6b169c6ddd9-to-9eed5bd94d8b3d.txt sha256 d255ac3260c6613c89f6c3a9d0bb809cbbbc360d23b174130382ccc714fff11e: commits=1, paths=32, in-readset hits=0, and 2 SEED-INPUT lines. This pair's head was NOT main's tip when it was fired (screen 2026-12-08T07:15:10Z, fire start 2026-12-08T07:17:08Z in PAIR-META): at check time 5 commits sat above it on origin/main (PRs #17621, #17568, #17619, #17587, #17615), which are outside this pair and are the starting point of the next window.",
+      "WHAT THIS COMMIT CHANGED, AND WHAT IT DID NOT. git diff --name-status over the pair window lists 32 paths: 23 modified, 7 added, 1 deleted (dag/gunbc/tailscale_acl_phase2_credential.dag), 1 renamed. They are tailscale/gcp/extdeps and gunbc fleet-authority dags plus their claim witnesses, and three source files: the two seed inputs src/v1/stage0/src/declaration_index.rs and src/v1/stage0/tests/namespace_occurrence_serde.rs, and src/v2/compiler/decl_ref_disposition_roster.dag. In declaration_index.rs the change deletes a 7-line entry from the PRE_EXISTING_CITATION_DEBT table naming the deleted gunbc.tailscale_acl_phase2_credential declaration and its tailscale_acl_upsert_wet target; namespace_occurrence_serde.rs has 2 lines changed; decl_ref_disposition_roster.dag loses one line and is not a member of the 164-file read set (the key lookup returns 0 hits in receipts/r32-git-facts-2026-12-08T09-07-38Z.txt). The measured merge has zero intersections with the retained read-set population used for screening, and both arms report the same regenerated read-set count and digest; the two regenerated file lists were not retained; the added dags exist only at the pair head and the deleted one only at the parent, which the per-path existence table in that receipt records. PATH AUDIT: tools/audit-paths.py over this row names 5 repository paths/keys; at the pair head 4 exist and 1 does not (dag/gunbc/tailscale_acl_phase2_credential.dag), while at the pair base all 5 exist -- the expected shape for a pair that deletes that file, which is why the audit runs at BOTH endpoints rather than one (receipts/r32-path-audit-2026-12-08T09-27Z.txt sha256 ae3ca776a8d528d4737e5ca1c121d5baeb1e5dc81762f6619613506431743ef5). This row therefore states NO observed stop movement under this commit, scoped to this pair; it does not determine whether any changed path was reached before the refusal or whether its behaviour was responsible for that refusal.",
+      "ARMS, SEEDS, SLICES, EMITTED ARTIFACTS. Each arm built its own seed, which prepared a separate emitted compiler executable. Seeds DIFFER: baseline 96813b1a1f8fe16bd9842e1b8d5b818b9ae66811356a3ad5ae38c5d865f9e3c2 versus after df1d41fd63693bf2548332f35aa7b4282273e37763d4d8c5b8723cca55fd2ffe (each arm's seed-sha256.txt and FIRE-META seed_sha256). Build slices DIFFER: 21b00bc6d7e099e09ef9eafa150a93eca71f9e0267a66d4558d2f64f19737ff9 versus 8b9bdb3d6b28bee7655e964237bab12bc53048d5868aa33204daf171aa8ea328 (each arm's slice-identity-inline.txt, which is the driver's own \"binary fresh against this checkout's build slice\" line). The EMITTED compiler digest is EQUAL across the pair at dfb209af67b391d903fb686f699f0ea26f64209f0ee9055ab22c8af901363043 and the emitted closure digest EQUAL at 67238752abf4d3b306124d188c5aa3b8239fc116c171b98c2b93629bee21e23f; both come from each arm's host-facts.tsv as executable_identity and emitted_closure_identity; the after arm's FIRE-META compiler_sha256 and emitted_compiler_sha256 agree with that host-facts value, as the instrument paragraph above states with its source field. The SeedBinarySha256 and SeedBuildSliceIdentity fields above carry the AFTER arm's values, as in readings 30 and 31. Both arms exited the route with route_exit=2 in both arms (walls 1389s and 1406s) and 8 driver rows plus a _terminal complete row each, admitted false and advised_files 0.",
+      "READ SET. Regenerated in BOTH arms from each arm's own checkout by tools/readset.py, recording read_set_count=164 and read_set_sha256=c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4 in receipts/r32-pair/baseline/readset-stderr.txt and receipts/r32-pair/after/readset-stderr.txt; those two files are byte-identical to each other (sha256 59326c8aa67ee8123e7658ba73ab4086975a668f8673276083af186c614a0212). That value equals what readings 27-31 recorded and the 164-entry reconstruction described in reading 26's RE-FIRE entry; reading 26's original 168/4dc99a3e axis remains unreverified. What this pair did NOT retain is the two file LISTS: the wrapper saved only the count-and-sha line per arm, so list-level identity between the arms is not evidenced here and is not claimed.",
+      "HEAL IS A MEASUREMENT HERE, NOT A PREDICTION. The seal deliberately does not name heal, and the scorer reports the key as unscored rather than inventing an expectation: Keys the seal did not carry (reported UNSCORED, never assumed): ['heal']. Both arms' heal-check-report.txt reads \"heal-check: FixedPoint mirrors=180 artifacts=11\" with an empty post-heal git status, so the repair loop was at a fixed point at BOTH endpoints of this pair, and the baseline arm reproduces the 180-mirror fixed point that reading 31 first observed at its after arm. The check ran on the seed the arm itself had just built and hashed (the wrapper refuses the arm otherwise, and PAIR-META records heal_preseed_verified).",
+      "THE SEALED COMPARISON, ITS ONE MISS, AND WHOSE ERROR IT WAS. receipts/r32-check-table-17592.txt gives \"PARSED TOTALS: 22 sealed comparisons (across arms: 4, arm:after (merge): 9, arm:baseline (merge parent): 9) = 21 HOLD, 1 FAIL.\" and \"SCORER'S SUMMARY LINE: checks 22, HOLD 21, FAIL 1, unscored 1.\", and the parser asserts that those two agree. The FAIL is | across arms | hostfacts_emitted_closure_identity | FAIL | arms SAME; sealed DIFFERS |: the seal predicted the two arms would emit DIFFERENT closures and they emitted the same one. The sealed closure-inequality prediction MISSED. Its expectation was inconsistent with the working read-set hypothesis and the available screening evidence. This is recorded as a seal-authoring error without withdrawing the prediction or changing its score. The observed closure equality remains consistent with the read-set hypothesis; it does not establish that hypothesis. The other three across-arm comparisons HOLD as sealed (emitted compiler SAME, seed DIFFERS, build slice DIFFERS), and the nine per-arm checks on each arm HOLD (driver rows sha256 22ebbd1587c50548282d4e4253df4843e86145cb99ba83e2858de9b1aae58700 and 531330 bytes, read set 164 and c06d0676cecd858019dd96db16af9d45ad60cf164347f1a9c13929f95e6831c4, the eight-name roster, the module, the member-row count, every member at the sealed stop, route_exit 2).",
+      "TOOLCHAIN AND BINARY FRESHNESS. Each arm records rustc_used_for_build and rustc_in_checkout at 1.93.0 (254b59607 2026-01-19) against the repo pin (rust-toolchain.toml channel \"1.93.0\", identical at both endpoints), with RUSTUP_TOOLCHAIN unset; the arm's own toolchain.txt also records cargo 1.93.0 and the rustup active line overridden by that checkout's rust-toolchain.toml. The seed difference therefore comes from the seed's own inputs, and build.rs (symbols materialize_build_identity and GUNBC_BUILD_IDENTITY emission, cited by symbol rather than line number) treats the embedded tree stamp as a differing build INPUT rather than as an explanation of every binary difference; the stamps here match their respective tested trees and no more is claimed. StaleBinary is a slice-compatibility check -- it compares the binary's carried BUILD-SLICE identity with the checkout's -- and exact-head provenance rests on this row's build receipt and binary identities.",
+      "ENVELOPE, AND THE CAPTURES THAT WERE LOST. cgroup v2 in this container, sampled by the fire wrapper BEFORE and AFTER the pair (receipts/r32-envelope-17592.txt sha256 479c847c2fd2f6931eae19ea476ad307eb435b9ad9bfb7542c35b29dd480aa6f; archive copy receipts/r32-pair/r32-envelope-17592.txt). memory.max 25769803776 and memory.swap.max 8589934592 are READ, not imposed -- no enforceable envelope exists in this container at all -- swap is permitted, and peak_rss_bytes=0 is broken, so no RSS claim is made. At the two sampled endpoints memory.current was 9970417664 before and 9754939392 after; memory.peak read 25769803776 at BOTH samples, the value of memory.max, so it is a cumulative high-water mark already at the limit before this fire and not a within-window observation; memory.events max read 1875 before and 1875 after (low 0, high 0, oom 0, oom_kill 0) -- it did NOT move in this window, unlike the r31 window, where it rose from 927 to 1875; memory.stat anon was 80556032 before and 81375232 after against file 8636338176 and 8306651136; memory.swap.current was 0 at both samples. These endpoint samples do not establish memory composition at the limit or peak. Five intermediate captures written during the fire are no longer at the paths the wrapper named for them (r32-env-probe.txt, r32-post-fire-seal-hash.txt, r32-readset-baseline.txt, r32-readset-after.txt, r32-readset-compare.txt); where this row needs those facts it cites what survived -- the arm logs' route_exit and readset lines, the per-arm readset-stderr.txt files, and the pair log's seal_sha256_post_fire line -- and no claim here rests on the missing files. From reading 33 every capture is created under the durable evidence root at write time.",
+      "CORRECTIONS RECORDED BEFORE THIS ROW IS QUOTED, so the file does not read against itself. (1) An earlier draft of this row gave the two seed digests as 96813b1a1f8fe16b5264... and df1d41fd63693bf2d409...: those long forms were produced by expanding 16-character prefixes by hand and are NOT the recorded values, which are 96813b1a1f8fe16bd9842e1b8d5b818b9ae66811356a3ad5ae38c5d865f9e3c2 and df1d41fd63693bf2548332f35aa7b4282273e37763d4d8c5b8723cca55fd2ffe. (2) The same draft described this head as a merge commit that rewrote a match-arm lowering dag and named a second commit 43d91e052b09.... None of that came from git: the head is a squash commit with ONE parent (git rev-list --parents, git cat-file -t), its title is the tailnet-converge title above, the path that draft named as the rewritten file does not exist in this repository at either endpoint of this pair or at main (git cat-file -e fails at all three), and neither that draft's second commit id 43d91e052b09... nor the long form of the head id it invented, 9eed5bd94d89..., resolves as a git object (receipts/r32-git-facts-2026-12-08T09-07-38Z.txt records the checks). The account above is rebuilt from gh and git output and from the screen receipts, and nothing about match-arm inference is claimed by this row. (3) Two wrapper fixes were made BEFORE the seal hash was logged, so they are inside the sealed window: the read-set step now requires the instrument at the durable root (byte-identical to the copy the earlier arms used, same sha256) and the arm refuses to continue when a regeneration yields an empty read set. The seal's bytes are unchanged across the fire and the fire-time wrapper copy is archived. (4) This row was rewritten to be RENDERED from the receipts by tools/render-row32.py rather than written from memory and then audited, per the manager's ruling of 2026-12-08; the audit tools remain the backstop.",
+      "THE STOP, RENDERED FROM THE DRIVER ROWS. All eight members, in BOTH arms, report verdict NativeTestRefused@NativeTestStageEval at stage StageEvaluated, and every member's diagnostic carries reason eval_rejected_grounding_not_derived at a NodeLocus locus anchored on a ComputationNode whose behavior is Match -- parsed from each arm's driver-rows.jsonl by this renderer, which refuses unless the sixteen tuples are uniform. first_refusal is Absent for every member because the carrier's LocatedRefusal requires a file source and byte range that these artifacts do not provide. No positive grounding evidence is established by this reading.",
+    ],
+    identities: [
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_still_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "braced_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_parses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "expression_bodied_literal_fn_decl_survives_normalize_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_fn_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
+    IdentityStanding {
+      member_module: "v2.test.claim.parse.expression_bodied_fn_decl_parse" as NonEmptyStr,
+      declaration: "empty_eq_data_decl_refuses_holds" as NonEmptyStr,
+      furthest: StageEvaluated,
+      verdict: "NativeTestRefused@NativeTestStageEval" as NonEmptyStr,
+      first_refusal: Absent
+    },
     ],
   },
 ]

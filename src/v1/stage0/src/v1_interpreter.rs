@@ -6819,7 +6819,8 @@ impl CompositeWeak {
     }
 }
 
-type EvalRecomputeHashMemo = std::collections::HashMap<usize, (CompositeWeak, u64)>;
+type EvalRecomputeHashMemo =
+    std::collections::HashMap<usize, (CompositeWeak, EvalCompositeEvidence)>;
 
 struct EvalRecomputeEntry {
     fn_name: Rc<str>,
@@ -9557,44 +9558,56 @@ impl FnParamFacts {
     }
 }
 
-fn call_function_inner(
+/// The declaration's parameter facts, cached per call node. Moved out of
+/// `call_function_inner` unchanged so the named-argument correspondence has ONE owner: the
+/// resolved-declaration realization (`try_resolved_declaration_realization`) binds through it too,
+/// because it runs before that path's binder and cannot wait for it.
+fn cached_param_facts(ctx: &InterpContext, fn_node: &Rc<Node>) -> Rc<FnParamFacts> {
+    let key = Rc::as_ptr(fn_node) as usize;
+    // Bind the lookup to a local so the immutable borrow is released before the
+    // None branch takes a mutable borrow (an `if let ...borrow()` would hold it through `else`).
+    let hit = ctx.param_name_cache.borrow().get(&key).cloned();
+    if let Some(c) = hit {
+        return c;
+    }
+    let c = Rc::new(FnParamFacts::of(ctx, fn_node));
+    ctx.param_name_cache_keepalive
+        .borrow_mut()
+        .push(fn_node.clone());
+    ctx.param_name_cache.borrow_mut().insert(key, c.clone());
+    c
+}
+
+/// A caller label names a declared parameter when it is that parameter's authored name, or the
+/// parameter is marked unused (`_ctx`, `_spelling`, or bare `_`) and the call writes the name
+/// without the underscore. One rule, one owner; `param_name_matches_declared` is its
+/// many-declared-names form and `formal_binding` reads through it.
+fn caller_label_matches_param(param_name: &str, arg_label: &str) -> bool {
+    param_name == arg_label
+        || param_name == "_"
+        || param_name
+            .strip_prefix('_')
+            .is_some_and(|stripped| stripped == arg_label)
+}
+
+/// THE named-argument / positional correspondence authority: bind one call's arguments to that
+/// declaration's formals, filling declared defaults and refusing a label that names no parameter,
+/// a label supplied twice, surplus positional arguments, and a required formal the call left
+/// unbound. `call_function_inner` binds through this before evaluating a body, and the
+/// resolved-declaration realization binds through it as well: `call_function_inner` enters
+/// `try_resolved_declaration_realization` BEFORE the code below runs, inference preserves the
+/// correspondence the source wrote, and the interpreter collects arguments in that authored order
+/// -- so a host-seam arm that reads `args` by position misbinds
+/// `concat_separated(separator: ",", fields: ["a", "b"])` (it would take the separator as the field
+/// list) and cannot see a default-valued formal at all. An arm therefore reads formals through
+/// `formal_binding` over these bindings, never by position.
+fn bind_call_arguments(
     ctx: &InterpContext,
     fn_node: &Rc<Node>,
     args: &[(Option<String>, Value)],
     env: &Rc<Env>,
-) -> InterpResult<Value> {
-    if let Some(result) = try_v2_std_collection_map_primitive_grounding(ctx, fn_node, args) {
-        return result;
-    }
-    if let Some(result) = try_resolved_declaration_realization(ctx, fn_node, args, env) {
-        return result;
-    }
-
-    let body = fn_node
-        .body
-        .as_ref()
-        .ok_or_else(|| InterpError::TypeError {
-            msg: format!("'{}' has no body", fn_node.name),
-        })?;
-
-    let _dag_fn_guard = DagFnGuard::enter(fn_node.name.as_str());
-
-    let cached_params = {
-        let key = Rc::as_ptr(fn_node) as usize;
-        // Bind the lookup to a local so the immutable borrow is released before the
-        // None branch takes a mutable borrow (an `if let ...borrow()` would hold it through `else`).
-        let hit = ctx.param_name_cache.borrow().get(&key).cloned();
-        if let Some(c) = hit {
-            c
-        } else {
-            let c = Rc::new(FnParamFacts::of(ctx, fn_node));
-            ctx.param_name_cache_keepalive
-                .borrow_mut()
-                .push(fn_node.clone());
-            ctx.param_name_cache.borrow_mut().insert(key, c.clone());
-            c
-        }
-    };
+) -> InterpResult<(Rc<FnParamFacts>, HashMap<Symbol, Value>)> {
+    let cached_params = cached_param_facts(ctx, fn_node);
     let param_names: &Vec<String> = &cached_params.positional;
     let all_param_names: &Vec<String> = &cached_params.all;
 
@@ -9690,13 +9703,6 @@ fn call_function_inner(
         }
     }
 
-    let caller_label_matches_param = |param_name: &str, arg_label: &str| {
-        param_name == arg_label
-            || param_name == "_"
-            || param_name
-                .strip_prefix('_')
-                .is_some_and(|stripped| stripped == arg_label)
-    };
     let param_supplied_at_call = |i: usize| {
         if bindings.contains_key(&cached_params.all_syms[i]) {
             return true;
@@ -9730,6 +9736,57 @@ fn call_function_inner(
             });
         }
     }
+
+    Ok((cached_params, bindings))
+}
+
+/// The value a call bound to one of the declaration's formals, read out of the bindings
+/// `bind_call_arguments` produced by the same label-tolerance rule that check uses: a formal
+/// supplied under an underscore-stripped label is found, and a formal the call never reached is
+/// `None` (its declared default is already in the bindings, so `None` means genuinely absent --
+/// which a consuming arm refuses rather than defaulting).
+fn formal_binding(
+    facts: &FnParamFacts,
+    bindings: &HashMap<Symbol, Value>,
+    args: &[(Option<String>, Value)],
+    formal: &str,
+) -> Option<Value> {
+    let index = facts.all.iter().position(|name| name == formal)?;
+    if let Some(value) = bindings.get(&facts.all_syms[index]) {
+        return Some(value.clone());
+    }
+    args.iter()
+        .find(|(label, _)| {
+            label
+                .as_ref()
+                .is_some_and(|label| caller_label_matches_param(formal, label))
+        })
+        .map(|(_, value)| value.clone())
+}
+
+fn call_function_inner(
+    ctx: &InterpContext,
+    fn_node: &Rc<Node>,
+    args: &[(Option<String>, Value)],
+    env: &Rc<Env>,
+) -> InterpResult<Value> {
+    if let Some(result) = try_v2_std_collection_map_primitive_grounding(ctx, fn_node, args) {
+        return result;
+    }
+    if let Some(result) = try_resolved_declaration_realization(ctx, fn_node, args, env) {
+        return result;
+    }
+
+    let body = fn_node
+        .body
+        .as_ref()
+        .ok_or_else(|| InterpError::TypeError {
+            msg: format!("'{}' has no body", fn_node.name),
+        })?;
+
+    let _dag_fn_guard = DagFnGuard::enter(fn_node.name.as_str());
+
+    let (_bound_facts, bindings) = bind_call_arguments(ctx, fn_node, args, env)?;
 
     let call_env = Env::extend(&lexical_base_env(env), bindings);
     #[cfg(any(test, feature = "interp_test_witness"))]
@@ -12881,7 +12938,21 @@ fn match_pattern(
                                         "tail" => {
                                             record_list_cons_tail_split(items.len());
                                             let mut rest = (**items).clone();
-                                            list_value(rest.split_off(1))
+                                            let tail = list_value(rest.split_off(1));
+                                            // PRODUCER 2 OF THE CONTRACT — the front-drop a
+                                            // suffix recursion walks by. The tail is the parent
+                                            // without its first member, so its evidence is one
+                                            // `dropped_front` step on the parent the call's key
+                                            // already paid for, instead of a fresh fold of the
+                                            // whole remaining suffix.
+                                            eval_recompute_extend_range_hash(
+                                                ctx,
+                                                items,
+                                                1,
+                                                items.len(),
+                                                &tail,
+                                            );
+                                            tail
                                         }
                                         _ => return None,
                                     };
@@ -13004,9 +13075,9 @@ fn match_pattern(
 /// `v1_interpreter_authored_roster_arms()` in `.dag`; generated `lookup_eval_call_bridge` routes
 /// spellings before this macro matches on the generated enum variant per arm identity.
 macro_rules! v1_bridge_family_arms {
-    ($cb:ident, $fname:ident, $args:ident, $node:ident, $ctx:ident) => {
+    ($cb:ident, $fname:ident, $args:ident, $node:ident, $ctx:ident, $env:ident) => {
         $cb! {
-            $fname, $args, $node, $ctx;
+            $fname, $args, $node, $ctx, $env;
             // ONE FAMILY, TWO ARMS, AND THE MODULE IS v2.std.node_reflection RATHER THAN THE TWO
             // MODULES THESE ARMS USED TO SIT IN. Both are host type-reflection seams whose body is
             // a self-call, so emission (membership at MODULE grain) wrote them into the v2
@@ -13040,7 +13111,15 @@ macro_rules! v1_bridge_family_arms {
                 arm "v4_bridge.host_text_text_of_chars" { "text_of_chars" } =>
                     eval_host_text_text_of_chars(&$args),
                 arm "v4_bridge.host_text_char_at" { "char_at" } =>
-                    eval_host_text_char_at(&$args, $ctx),
+                    eval_host_text_char_at(&$args, $node, $ctx, $env),
+                // Host realization of the projected std.host_text declaration: an evaluated call
+                // answers from the bridge, exactly as the emitted form does through
+                // crate::v1_rt::concat_separated, instead of re-entering the temporary total fold body
+                // (which answers the same values, but copies its accumulator once per field).
+                arm "v4_bridge.host_text_concat_separated" { "concat_separated" } =>
+                    eval_host_text_concat_separated(&$args, $node, $ctx, $env),
+                arm "v4_bridge.host_text_text_concat" { "text_concat" } =>
+                    eval_host_text_text_concat(&$args, $node, $ctx, $env),
             }
             // std.machine_word machine_word_native_operate: a HostRealizedSeam reached by DECLARATION
             // (same admission as std.host_text above). The operator rows are v1_rt's, the same table the
@@ -13056,7 +13135,7 @@ macro_rules! v1_bridge_family_arms {
 
 /// Expansion 1: the name lists the guard predicate tests.
 macro_rules! v1_bridge_consts {
-    ($f:ident, $a:ident, $n:ident, $c:ident;
+    ($f:ident, $a:ident, $n:ident, $c:ident, $e:ident;
      $(family $cname:ident $module:literal $lookup_fn:ident $arm_macro:ident {
          $(arm $id:tt { $lit:literal } => $body:expr ,)*
      })*) => {
@@ -13064,10 +13143,10 @@ macro_rules! v1_bridge_consts {
     };
 }
 
-v1_bridge_family_arms!(v1_bridge_consts, func_name, args, node, ctx);
+v1_bridge_family_arms!(v1_bridge_consts, func_name, args, node, ctx, env);
 
 macro_rules! v1_bridge_dispatch {
-    ($f:ident, $a:ident, $n:ident, $c:ident;
+    ($f:ident, $a:ident, $n:ident, $c:ident, $e:ident;
      $(family $cname:ident $module:literal $lookup_fn:ident $arm_macro:ident {
          $(arm $id:tt { $lit:literal } => $body:expr ,)*
      })*) => {
@@ -13113,12 +13192,108 @@ fn eval_host_text_text_of_chars(args: &[(Option<String>, Value)]) -> InterpResul
     Ok(str_value(text))
 }
 
+/// `std.host_text.concat_separated(fields, separator)`: host realization of the projected
+/// declaration, admitted in the same std.host_text family block as chars / text_of_chars /
+/// char_at. Its arguments arrive BOUND TO THE DECLARATION'S FORMALS through `bind_call_arguments`
+/// -- the same correspondence authority the ordinary call path uses, which this realization cannot
+/// wait for because `call_function_inner` enters it first -- and are read by formal name through
+/// `formal_binding`, never by position. The field list is decoded through the scalar-sequence
+/// authority the sibling arms use, every element is required to be host text, and the answer is the
+/// runtime join, so an evaluated call matches the emitted bridge and the declared fold without
+/// re-entering the primitive body.
+///
+/// FAIL CLOSED on every argument it cannot decode -- a missing or undecodable `fields`, a missing
+/// separator, a field that is not host text each raise a `TypeError` naming `concat_separated`,
+/// rather than answering with a plausible value. A valid empty `fields` sequence is not a refusal:
+/// it is the empty join, and reaches `v1_rt::concat_separated` below.
+fn eval_host_text_concat_separated(
+    args: &[(Option<String>, Value)],
+    node: &Rc<Node>,
+    ctx: &InterpContext,
+    env: &Rc<Env>,
+) -> InterpResult<Value> {
+    let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
+    let fields = formal_binding(&facts, &bindings, args, "fields")
+        .and_then(|value| free_monoid_items(&value))
+        .ok_or_else(|| InterpError::TypeError {
+            msg: "concat_separated expects a sequence of host text fields".into(),
+        })?;
+    let separator = expect_str_free_monoid(
+        formal_binding(&facts, &bindings, args, "separator").as_ref(),
+        "concat_separated separator",
+    )?;
+    let mut parts: Vec<String> = Vec::new();
+    for (index, item) in fields.iter().enumerate() {
+        parts.push(expect_str_free_monoid(
+            Some(item),
+            &format!("concat_separated field at index {index}"),
+        )?);
+    }
+    Ok(str_value(v1_rt::concat_separated(
+        &Rc::new(parts.into()),
+        separator,
+    )))
+}
+
+/// `std.host_text.text_concat(left, right)`: host realization of the projected binary join, in the
+/// same std.host_text family block as chars / text_of_chars / char_at / concat_separated. Its
+/// arguments arrive bound to the declaration's formals through `bind_call_arguments` and are read
+/// by formal name through `formal_binding`, never by position. Both are decoded with the STRICT host-text
+/// reader `expect_str`, and the answer is `v1_rt::concat` -- the same authority the emitted form reaches,
+/// the declaration's `std.primitive_projection` row (HostRealizedSeam) selecting the
+/// `extdeps.languages.rust.emit` `rust_host_bridge_shapes` shape keyed by that `PrimitiveIdentity`
+/// (bridge_name `concat`) -- so the seed and the emitted Rust cannot disagree on a join.
+///
+/// WHY `expect_str` AND NOT THE FAMILY'S `expect_str_free_monoid`: the latter tries
+/// `free_monoid_to_string` first, which reads a structural `Empty`/`Cons` chain of integer scalars as a
+/// host string. A `Cons { head: 65, tail: Cons { head: 66, tail: Empty } }` reaching this arm would then
+/// answer "AB" with nothing in the value carrying `Char` and no declared crossing behind it -- an implicit
+/// text crossing, the class filed on `gunbc.recurring_failure_mode
+/// .a_structural_pattern_walk_over_host_text_is_admitted_with_no_unfold`. A structural sequence crosses at
+/// the declaration `text_of_chars`, whose arm reads it, and reaches this join as a host text; supplied
+/// directly, an operand is refused here with a `TypeError` naming `text_concat`, as is a missing one. Two
+/// empty texts are the empty join, not a refusal, and the declaration's dead fold body is never entered.
+fn eval_host_text_text_concat(
+    args: &[(Option<String>, Value)],
+    node: &Rc<Node>,
+    ctx: &InterpContext,
+    env: &Rc<Env>,
+) -> InterpResult<Value> {
+    let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
+    let left = expect_str(
+        formal_binding(&facts, &bindings, args, "left").as_ref(),
+        "text_concat left",
+    )?;
+    let right = expect_str(
+        formal_binding(&facts, &bindings, args, "right").as_ref(),
+        "text_concat right",
+    )?;
+    Ok(str_value(v1_rt::concat::<String>(left, right)))
+}
+
+/// std.host_text.char_at, the host seam the declaration reaches (operator ruling H4, same admission
+/// as `chars`/`text_of_chars`/`concat_separated` above). The two formals are read BY NAME through the
+/// call's declared correspondence, `bind_call_arguments` + `formal_binding`, not by position: the
+/// declaration is `char_at(text: HostText, pos: Nat)`, and a positional read answers a
+/// labels-reversed call with a type error (`char_at(pos: 1, text: "ab")` was refusing "expects a
+/// string argument, got Int") — the same defect the separator join carried, and reachable today
+/// because `char_at` has two formals. A position past the end of the text is `Absent`, never a
+/// plausible character and never a panic.
 fn eval_host_text_char_at(
     args: &[(Option<String>, Value)],
+    node: &Rc<Node>,
     ctx: &InterpContext,
+    env: &Rc<Env>,
 ) -> InterpResult<Value> {
-    let text = expect_str_free_monoid(args.first().map(|(_, value)| value), "char_at")?;
-    let position = expect_int(args.get(1).map(|(_, value)| value), "char_at position")?;
+    let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
+    let text = expect_str_free_monoid(
+        formal_binding(&facts, &bindings, args, "text").as_ref(),
+        "char_at",
+    )?;
+    let position = expect_int(
+        formal_binding(&facts, &bindings, args, "pos").as_ref(),
+        "char_at position",
+    )?;
     match usize::try_from(position)
         .ok()
         .and_then(|position| text.chars().nth(position))
@@ -13334,7 +13509,7 @@ enum ExecutedImplementation {
 }
 
 macro_rules! v1_bridge_supplies {
-    ($f:ident, $a:ident, $n:ident, $c:ident;
+    ($f:ident, $a:ident, $n:ident, $c:ident, $e:ident;
      $(family $cname:ident $module:literal $lookup_fn:ident $arm_macro:ident {
          $(arm $id:tt { $lit:literal } => $body:expr ,)*
      })*) => {
@@ -13348,7 +13523,7 @@ macro_rules! v1_bridge_supplies {
 
 /// The bridge family module whose host arm executes `node`, if any.
 fn bridge_family_supplying(ctx: &InterpContext, node: &Rc<Node>) -> Option<&'static str> {
-    v1_bridge_family_arms!(v1_bridge_supplies, func_name, args, node, ctx);
+    v1_bridge_family_arms!(v1_bridge_supplies, func_name, args, node, ctx, env);
     None
 }
 
@@ -13413,7 +13588,7 @@ fn try_resolved_declaration_realization(
 ) -> Option<InterpResult<Value>> {
     let owner = ctx.indexes.file_module_paths.get(node.span.file.as_str())?;
     let func_name = node.name.clone();
-    v1_bridge_family_arms!(v1_bridge_dispatch, func_name, args, node, ctx);
+    v1_bridge_family_arms!(v1_bridge_dispatch, func_name, args, node, ctx, env);
     // These are realizations of the declared list folds, not names that may shadow another fn.
     if owner == "std.algebra" {
         v1_native_intercept_arms!(
@@ -13456,9 +13631,11 @@ fn try_resolved_declaration_realization(
                         msg: format!(
                             "no host realization for {owner}.{func_name} ({primitive_name}): \
                                  the projected declaration is a host seam whose body re-enters \
-                                 the primitive; give it a row in \
-                                 extdeps.languages.rust.emit rt_function_registry and a bridge \
-                                 here, or delete its consumers"
+                                 the primitive; give it a HostRealizedSeam row in \
+                                 std.primitive_projection projecting the declaration, a shape row \
+                                 for that same PrimitiveIdentity in \
+                                 extdeps.languages.rust.emit rust_host_bridge_shapes, and a bridge \
+                                 body in src/v1/runtime_rust, or delete its consumers"
                         ),
                     })),
                 }
@@ -13598,8 +13775,9 @@ mod recorded_primitive_disposition_tests {
             ("std.algebra", "list_push"),
             ("std.host_text", "text_of_chars"),
             ("std.host_text", "chars"),
-            // The one this repo CANNOT realize: `sha256_hex_of_text` has no row in
-            // `rt_function_registry`, so its seam declaration is the only thing the record could
+            // The one this repo CANNOT realize: `sha256_hex_of_text` has a `HostRealizedSeam`
+            // projection row but no shape row in
+            // `extdeps.languages.rust.emit::rust_host_bridge_shapes`, so its seam declaration is the only thing the record could
             // name -- and calling it would be the self-call that hangs. Both realizations ask this
             // same row instead of trusting a name; the emitter's refusal is pinned by
             // `dag/test/claim/sha256_hex_of_text_declared_home_witness.dag`.
@@ -14386,6 +14564,316 @@ fn eval_recompute_canon_key_hash(k: &CanonKey) -> u64 {
     h.finish()
 }
 
+// ══════════════════════════════════════════════════════════════════════════════
+// THE ORDERED-LIST KEY-EVIDENCE CONTRACT
+// (roadmap node `memo-key-carries-a-fresh-list-suffix-forward`; the fourth sighting
+// of gunbc.recurring_failure_mode::memo_key_rehashes_a_growing_persistent_value.)
+// ══════════════════════════════════════════════════════════════════════════════
+//
+// ONE REPRESENTATION, THE CHOICE ON ITS MERITS. The evidence a list allocation carries
+// is the triple `(len, summary, pow)` with
+//
+//     summary = Σ_{i<len} E_i · B^(len-1-i)   (mod 2^64),   pow = B^len
+//
+// where `E_i` is the element's content hash — the very value the whole key derivation
+// computes for that element (`eval_recompute_value_hash`) — and `B` is a fixed odd
+// constant, so a unit of the ring Z/2^64Z and therefore invertible. `summary` is the
+// Horner form of the sequence polynomial; a list's content hash is
+// `mix(mix(FINAL_SEED, summary), len)`, one fixed finalizer over the two facts that
+// define ordered content: the summary and the length.
+//
+// This is candidate (i) of the row's two, a COMPOSABLE SEQUENCE SUMMARY, chosen over
+// (ii) evidence aligned with the persistent sequence structure. The reason is the row's
+// own soundness limit: EQUAL ORDERED CONTENTS MUST KEY EQUAL REGARDLESS OF
+// CONSTRUCTION HISTORY OR RRB BALANCING. The shape of an `im::Vector` IS a function of
+// its update history (that sharing is why a tail is O(log n) rather than a copy), so a
+// structure-aligned digest must be proved invariant under rebalancing — which means it
+// must reduce to a function of the ordered element hashes alone, i.e. it must become
+// (i). (ii) would buy an O(log n) arbitrary-range derivation and pay for it with a
+// soundness argument resting on the layout of a host data structure, which is not a
+// shared time-stable framework (`gunbc.design_argument::grounding_is_intersubjective`)
+// but an implementation detail. Under (i) every producer's derivation is a polynomial
+// identity over Z/2^64Z — a framework the claim does not own — and the three existing
+// leaves keep their shared COST PRINCIPLE (a constructor carries evidence forward in
+// O(1) from an already-paid parent) without sharing an algorithm with the map's
+// commutative sum or the string's carried lazily-computed hash (#12065).
+//
+// ONE DERIVATION RULE. Every value the contract produces comes from four elementary
+// steps (`pushed`, `dropped_front`, `trimmed_back`, `concatenated`) — and the cold fold
+// IS `pushed` applied once per element from `EMPTY`, so there is not a second rule for
+// "derive it fresh": carried evidence and a fresh derivation are the same arithmetic on
+// the same element hashes, hence equal by construction. The producers compose those
+// steps:
+//
+//   push            `pushed(parent, E_x)`                        O(1)  (folds #12066's forward mix in)
+//                   (every spelling that appends ONE member takes this step: the free call,
+//                   the `list_push` method, and `.push(x)` - which dispatches through the
+//                   concat arm's single-non-list-argument case)
+//   tail / skip     `dropped_front` once per member dropped      O(dropped)
+//   take / slice    `dropped_front` + `trimmed_back`             O(dropped)
+//   concat          `concatenated(left, right)`                  O(1)
+//
+// A range therefore costs Θ(min(retained, dropped)): a whole-list summary does NOT
+// answer every slice in constant time, and that is the representation's stated limit,
+// not an omission — the constructor takes the CHEAPER of correcting the parent over the
+// dropped members and folding the retained range from `EMPTY`, so deriving a child's
+// evidence never costs more than keying that child would.
+//
+// DEMAND GATING, kept from #12066: a child is extended only when its parent's evidence
+// is already alive in the memo — a key derivation already paid for that parent. A
+// program that never keys a list never has it hashed here. A closure member bails the
+// derivation and leaves the child unmemoized, to be refused by the ordinary walk, so
+// closure arguments stay unkeyable. A collision recomputes rather than serving a wrong
+// value, because serving still verifies exact arguments (`eval_call_memo_args_match`,
+// which reads values, not this digest). Evidence ownership stays explicit and weak: one
+// entry per allocation joined by the live `Rc` pointer exactly as the other composites
+// do — the contract acquires no strong reference to any historical root.
+//
+// THE ODOMETER (`ListKeyEvidenceWork`) counts the COMPLETE production and consumption
+// of this evidence — cold preparation, constructor-side steps, mixes, entry insertions
+// and carried-evidence reads — so the node's red control is a work COUNT and not a wall
+// time. It is always on, so the instrumented route IS the production route; it is a
+// property of the thread that did the work, and the harness takes a fresh context (and
+// a reset) per size.
+
+/// The base `B` of the ordered-list sequence summary. Odd, hence a unit of Z/2^64Z, so
+/// `dropped_front` and `trimmed_back` can undo a factor of it exactly; its high-bit
+/// density is what spreads an element hash over the summary.
+const EVAL_LIST_EVIDENCE_BASE: u64 = 0x9E37_79B9_7F4A_7C15;
+
+/// The one finalizer over `(summary, len)`. Mixing the length in is what keeps a list
+/// whose members all hash to zero distinct from the empty list.
+const EVAL_LIST_EVIDENCE_FINAL_SEED: u64 = 0xA5A5_0060;
+
+/// The multiplicative inverse of `EVAL_LIST_EVIDENCE_BASE` mod 2^64 (Newton iteration;
+/// the base is odd, so it exists and six doublings of precision reach 64 bits).
+const fn eval_list_evidence_base_inverse() -> u64 {
+    let mut inv = EVAL_LIST_EVIDENCE_BASE;
+    let mut i = 0;
+    while i < 6 {
+        inv = inv.wrapping_mul(2u64.wrapping_sub(EVAL_LIST_EVIDENCE_BASE.wrapping_mul(inv)));
+        i += 1;
+    }
+    inv
+}
+
+const EVAL_LIST_EVIDENCE_BASE_INVERSE: u64 = eval_list_evidence_base_inverse();
+
+/// THE ordered-list key-evidence representation. See the contract header: one triple,
+/// four elementary steps, and a cold fold that is those steps over the whole list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct EvalListEvidence {
+    /// Members. Mixed into the content hash by the finalizer, so length is content.
+    len: u64,
+    /// Σ E_i · B^(len-1-i), the Horner form of the sequence polynomial.
+    summary: u64,
+    /// B^len, carried so a front-drop and a back-trim cost O(1) per member dropped.
+    pow: u64,
+}
+
+impl EvalListEvidence {
+    const EMPTY: Self = Self {
+        len: 0,
+        summary: 0,
+        pow: 1,
+    };
+
+    /// The digest this evidence contributes to a key. One function, used by every
+    /// consumer, so a carried triple and a freshly folded one answer alike. The two
+    /// finalizer ring operations ARE key-evidence work and are counted here, at the one
+    /// place the finalization happens: an uncounted finalizer would let a repair move the
+    /// last two mixes of every list key outside the odometer, which is exactly what the
+    /// node's work bound must not permit (the read/finalization unit is one carried-evidence
+    /// read plus these two mixes).
+    fn content_hash(&self) -> u64 {
+        record_list_evidence_mixes(2);
+        eval_recompute_mix(
+            eval_recompute_mix(EVAL_LIST_EVIDENCE_FINAL_SEED, self.summary),
+            self.len,
+        )
+    }
+
+    /// Append one member: `summary' = summary·B + E`, the forward step the push
+    /// constructor carries. Three ring operations, all counted.
+    fn pushed(&self, item_h: u64) -> Self {
+        record_list_evidence_mixes(3);
+        Self {
+            len: self.len + 1,
+            summary: self
+                .summary
+                .wrapping_mul(EVAL_LIST_EVIDENCE_BASE)
+                .wrapping_add(item_h),
+            pow: self.pow.wrapping_mul(EVAL_LIST_EVIDENCE_BASE),
+        }
+    }
+
+    /// Drop the front member: subtract its term `E_0·B^(len-1)`. The remaining terms
+    /// already stand at the exponents the shorter list gives them, so no rescale.
+    fn dropped_front(&self, head_h: u64) -> Self {
+        record_list_evidence_mixes(4);
+        Self {
+            len: self.len - 1,
+            summary: self.summary.wrapping_sub(
+                head_h.wrapping_mul(self.pow.wrapping_mul(EVAL_LIST_EVIDENCE_BASE_INVERSE)),
+            ),
+            pow: self.pow.wrapping_mul(EVAL_LIST_EVIDENCE_BASE_INVERSE),
+        }
+    }
+
+    /// Drop the back member: subtract its term `E_(len-1)`, then divide the rest by `B`,
+    /// which every remaining member's exponent must lose.
+    fn trimmed_back(&self, last_h: u64) -> Self {
+        record_list_evidence_mixes(3);
+        Self {
+            len: self.len - 1,
+            summary: self
+                .summary
+                .wrapping_sub(last_h)
+                .wrapping_mul(EVAL_LIST_EVIDENCE_BASE_INVERSE),
+            pow: self.pow.wrapping_mul(EVAL_LIST_EVIDENCE_BASE_INVERSE),
+        }
+    }
+
+    /// Concatenate: the polynomial identity `Σa·B^|b| + Σb`, which is why a composable
+    /// summary answers append and front-removal with one algebra.
+    fn concatenated(&self, right: &Self) -> Self {
+        record_list_evidence_mixes(3);
+        Self {
+            len: self.len + right.len,
+            summary: self
+                .summary
+                .wrapping_mul(right.pow)
+                .wrapping_add(right.summary),
+            pow: self.pow.wrapping_mul(right.pow),
+        }
+    }
+
+    /// `B^k` by square-and-multiply — needed once per cold fold, to fill in the pow the
+    /// fold's element steps do not carry. Counted, and O(log k).
+    fn pow_of(len: u64) -> u64 {
+        let mut acc: u64 = 1;
+        let mut base = EVAL_LIST_EVIDENCE_BASE;
+        let mut k = len;
+        while k > 0 {
+            if k & 1 == 1 {
+                record_list_evidence_mixes(1);
+                acc = acc.wrapping_mul(base);
+            }
+            k >>= 1;
+            if k > 0 {
+                record_list_evidence_mixes(1);
+                base = base.wrapping_mul(base);
+            }
+        }
+        acc
+    }
+}
+
+/// WHAT THE CONTENT-HASH MEMO CARRIES FOR ONE COMPOSITE ALLOCATION. The ordered-list
+/// family carries the contract's triple; every other composite (fields, map, set) is
+/// outside that family and keeps its single aggregate. One entry per allocation, joined
+/// by the live pointer — this is not a second cache, it is the entry type of the memo
+/// the interpreter already had.
+#[derive(Clone, Copy, Debug)]
+enum EvalCompositeEvidence {
+    List(EvalListEvidence),
+    Aggregate(u64),
+}
+
+impl EvalCompositeEvidence {
+    fn content_hash(&self) -> u64 {
+        match self {
+            Self::List(ev) => ev.content_hash(),
+            Self::Aggregate(h) => *h,
+        }
+    }
+
+    fn list(&self) -> Option<EvalListEvidence> {
+        match self {
+            Self::List(ev) => Some(*ev),
+            Self::Aggregate(_) => None,
+        }
+    }
+}
+
+/// THE LIST KEY-EVIDENCE ODOMETER. Every unit of work the contract does to produce or
+/// consume list key evidence, so the node's red control can count it instead of timing
+/// it. Always on: an instrument that only exists under a switch is a second route, and
+/// the control must measure the one route production takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ListKeyEvidenceWork {
+    /// Elements the cold fold consumed (each is one element hash the key paid for).
+    pub cold_fold_elements: u64,
+    /// Lists the cold fold had to open — a cold derivation of one whole list.
+    pub cold_fold_lists: u64,
+    /// Constructor-side derivations performed (push, tail, skip, take, slice, concat).
+    pub constructor_derivations: u64,
+    /// Element hashes read by a constructor-side derivation from an already-paid parent.
+    pub constructor_element_reads: u64,
+    /// Ring operations executed by the derivation rule.
+    pub evidence_mixes: u64,
+    /// Evidence entries inserted into a memo.
+    pub evidence_entries: u64,
+    /// Carried evidence read by a consumer (the key path or a constructor's demand gate).
+    pub evidence_reads: u64,
+}
+
+impl ListKeyEvidenceWork {
+    const ZERO: Self = Self {
+        cold_fold_elements: 0,
+        cold_fold_lists: 0,
+        constructor_derivations: 0,
+        constructor_element_reads: 0,
+        evidence_mixes: 0,
+        evidence_entries: 0,
+        evidence_reads: 0,
+    };
+
+    /// THE RED CONTROL'S MEASURE: the complete production and consumption of list key
+    /// evidence as one number. Every field is a unit of that work, so a repair cannot
+    /// dodge the bound by moving work to a field the control does not read.
+    pub fn total(&self) -> u64 {
+        self.cold_fold_elements
+            + self.cold_fold_lists
+            + self.constructor_derivations
+            + self.constructor_element_reads
+            + self.evidence_mixes
+            + self.evidence_entries
+            + self.evidence_reads
+    }
+}
+
+thread_local! {
+    static LIST_KEY_EVIDENCE_WORK: std::cell::Cell<ListKeyEvidenceWork> =
+        const { std::cell::Cell::new(ListKeyEvidenceWork::ZERO) };
+}
+
+fn record_list_evidence_work(f: impl FnOnce(&mut ListKeyEvidenceWork)) {
+    // `.with`, not `.try_with`: a silently dropped count would fail the red control OPEN,
+    // which is the one failure mode an instrument must not have. Same discipline as the
+    // eval-step counter beside it (a destroyed thread-local mid-walk is the panic case).
+    LIST_KEY_EVIDENCE_WORK.with(|c| {
+        let mut w = c.get();
+        f(&mut w);
+        c.set(w);
+    });
+}
+
+fn record_list_evidence_mixes(n: u64) {
+    record_list_evidence_work(|w| w.evidence_mixes += n);
+}
+
+/// Zero the odometer. The harness calls it between sizes, each of which also runs in a
+/// fresh `InterpContext`, so a figure belongs to one traversal of one size.
+pub fn reset_list_key_evidence_work() {
+    record_list_evidence_work(|w| *w = ListKeyEvidenceWork::ZERO);
+}
+
+/// Read the odometer: what this thread has produced and consumed since the last reset.
+pub fn list_key_evidence_work() -> ListKeyEvidenceWork {
+    LIST_KEY_EVIDENCE_WORK.with(|c| c.get())
+}
+
 // Content hash of a Value, memoized per composite allocation. Equal values (Value::eq) hash
 // equal; the pointer memo is validated by Weak-liveness so a freed-then-reused address
 // recomputes rather than serving a stale hash. None when the value contains a Closure (no
@@ -14432,7 +14920,16 @@ fn eval_recompute_frame_child(f: &EvalRecomputeFrame, idx: usize) -> Option<Valu
 fn eval_recompute_frame_integrate(f: &mut EvalRecomputeFrame, child_h: u64) {
     match &f.kind {
         EvalRecomputeFrameKind::List { .. } => {
-            f.h = eval_recompute_mix(f.h, child_h);
+            // THE COLD FOLD IS THE CONTRACT'S `pushed` STEP applied once per member — the
+            // same arithmetic on the same element hashes, which is what makes carried
+            // evidence and a fresh derivation equal by construction rather than by test.
+            record_list_evidence_work(|w| {
+                w.cold_fold_elements += 1;
+                w.evidence_mixes += 2;
+            });
+            f.h =
+                f.h.wrapping_mul(EVAL_LIST_EVIDENCE_BASE)
+                    .wrapping_add(child_h);
         }
         EvalRecomputeFrameKind::Fields {
             field_name_hashes, ..
@@ -14449,15 +14946,37 @@ fn eval_recompute_frame_integrate(f: &mut EvalRecomputeFrame, child_h: u64) {
     }
 }
 
+/// THE ONLY WAY A LIST'S EVIDENCE ENTERS A MEMO. Both the cold fold's close and every
+/// constructor-side derivation insert through here, so the odometer's entry count is a
+/// bound on the entries that exist: metadata copied around this function would show up
+/// as entries the counter never saw, which is what the red control's lower bound reads.
+fn eval_list_evidence_put(
+    memo: &mut EvalRecomputeHashMemo,
+    rc: &Rc<RrbVector<Value>>,
+    ev: EvalListEvidence,
+) {
+    record_list_evidence_work(|w| w.evidence_entries += 1);
+    memo.insert(
+        Rc::as_ptr(rc) as usize,
+        (
+            CompositeWeak::List(Rc::downgrade(rc)),
+            EvalCompositeEvidence::List(ev),
+        ),
+    );
+}
+
 fn eval_recompute_frame_finalize(memo: &mut EvalRecomputeHashMemo, f: EvalRecomputeFrame) -> u64 {
     let EvalRecomputeFrame { kind, h, .. } = f;
     match kind {
         EvalRecomputeFrameKind::List { rc } => {
-            memo.insert(
-                Rc::as_ptr(&rc) as usize,
-                (CompositeWeak::List(Rc::downgrade(&rc)), h),
-            );
-            h
+            let len = rc.len() as u64;
+            let ev = EvalListEvidence {
+                len,
+                summary: h,
+                pow: EvalListEvidence::pow_of(len),
+            };
+            eval_list_evidence_put(memo, &rc, ev);
+            ev.content_hash()
         }
         EvalRecomputeFrameKind::Fields {
             rc,
@@ -14471,7 +14990,10 @@ fn eval_recompute_frame_finalize(memo: &mut EvalRecomputeHashMemo, f: EvalRecomp
             // bakes in the wrapper identity.
             memo.insert(
                 Rc::as_ptr(&rc) as usize,
-                (CompositeWeak::Fields(Rc::downgrade(&rc)), h),
+                (
+                    CompositeWeak::Fields(Rc::downgrade(&rc)),
+                    EvalCompositeEvidence::Aggregate(h),
+                ),
             );
             if is_variant {
                 eval_recompute_mix(
@@ -14489,7 +15011,10 @@ fn eval_recompute_frame_finalize(memo: &mut EvalRecomputeHashMemo, f: EvalRecomp
             let vh = eval_recompute_mix(EVAL_RECOMPUTE_MAP_FINAL_SEED, h);
             memo.insert(
                 Rc::as_ptr(&rc) as usize,
-                (CompositeWeak::Map(Rc::downgrade(&rc)), vh),
+                (
+                    CompositeWeak::Map(Rc::downgrade(&rc)),
+                    EvalCompositeEvidence::Aggregate(vh),
+                ),
             );
             vh
         }
@@ -14526,7 +15051,19 @@ thread_local! {
 /// for tier-served instances. Both are joined by the live allocation the pointer names. While the
 /// served memo is itself being filled (`memo` IS that memo, mutably borrowed), the second read is
 /// skipped.
-fn eval_recompute_memo_get(memo: &EvalRecomputeHashMemo, ptr: usize) -> Option<u64> {
+/// Test-visible presence probe: does an entry for this allocation EXIST and pass the same
+/// liveness rule `eval_recompute_memo_get` applies? One rule, one place - the probe reads
+/// through the consumer, so a producer cannot satisfy the probe while the consumer misses.
+#[cfg(test)]
+pub(crate) fn list_evidence_entry_present(ctx: &InterpContext, rc: &Rc<RrbVector<Value>>) -> bool {
+    let memo = ctx.eval_recompute_hash_memo.borrow();
+    eval_recompute_memo_get(&memo, Rc::as_ptr(rc) as usize).is_some()
+}
+
+fn eval_recompute_memo_get(
+    memo: &EvalRecomputeHashMemo,
+    ptr: usize,
+) -> Option<EvalCompositeEvidence> {
     if let Some((w, h)) = memo.get(&ptr) {
         if w.alive() {
             return Some(*h);
@@ -14587,13 +15124,19 @@ fn eval_recompute_value_hash(
                 Value::Set(s) => {
                     let ptr = Rc::as_ptr(s) as usize;
                     match eval_recompute_memo_get(memo, ptr) {
-                        Some(h) => EvalRecomputeStep::Have(h),
+                        Some(ev) => EvalRecomputeStep::Have(ev.content_hash()),
                         _ => {
                             let mut h: u64 = 0xA5A5_00A0;
                             for item in s.iter() {
                                 h = eval_recompute_mix(h, eval_recompute_str_hash(item));
                             }
-                            memo.insert(ptr, (CompositeWeak::Set(Rc::downgrade(s)), h));
+                            memo.insert(
+                                ptr,
+                                (
+                                    CompositeWeak::Set(Rc::downgrade(s)),
+                                    EvalCompositeEvidence::Aggregate(h),
+                                ),
+                            );
                             EvalRecomputeStep::Have(h)
                         }
                     }
@@ -14601,12 +15144,20 @@ fn eval_recompute_value_hash(
                 Value::List(xs) => {
                     let ptr = Rc::as_ptr(xs) as usize;
                     match eval_recompute_memo_get(memo, ptr) {
-                        Some(h) => EvalRecomputeStep::Have(h),
+                        Some(ev) => {
+                            // CONSUMPTION of carried evidence: the key reads the triple a
+                            // producer already derived instead of walking the members.
+                            record_list_evidence_work(|w| w.evidence_reads += 1);
+                            EvalRecomputeStep::Have(ev.content_hash())
+                        }
                         _ => {
+                            record_list_evidence_work(|w| w.cold_fold_lists += 1);
                             frames.push(EvalRecomputeFrame {
                                 kind: EvalRecomputeFrameKind::List { rc: xs.clone() },
                                 idx: 0,
-                                h: 0xA5A5_0060,
+                                // The fold starts at the empty summary, and each member is
+                                // one `pushed` step (see `eval_recompute_frame_integrate`).
+                                h: 0,
                             });
                             EvalRecomputeStep::Opened
                         }
@@ -14616,9 +15167,9 @@ fn eval_recompute_value_hash(
                     let ptr = Rc::as_ptr(fields) as usize;
                     let type_sym_hash = eval_recompute_str_hash(interner.resolve(*type_name));
                     match eval_recompute_memo_get(memo, ptr) {
-                        Some(h) => EvalRecomputeStep::Have(eval_recompute_mix(
+                        Some(ev) => EvalRecomputeStep::Have(eval_recompute_mix(
                             eval_recompute_mix(0xA5A5_0070, type_sym_hash),
-                            h,
+                            ev.content_hash(),
                         )),
                         _ => {
                             let field_name_hashes = fields
@@ -14649,12 +15200,12 @@ fn eval_recompute_value_hash(
                     let type_sym_hash = eval_recompute_str_hash(interner.resolve(*type_name));
                     let variant_sym_hash = eval_recompute_str_hash(interner.resolve(*variant_name));
                     match eval_recompute_memo_get(memo, ptr) {
-                        Some(h) => EvalRecomputeStep::Have(eval_recompute_mix(
+                        Some(ev) => EvalRecomputeStep::Have(eval_recompute_mix(
                             eval_recompute_mix(
                                 eval_recompute_mix(0xA5A5_0080, type_sym_hash),
                                 variant_sym_hash,
                             ),
-                            h,
+                            ev.content_hash(),
                         )),
                         _ => {
                             let field_name_hashes = fields
@@ -14679,7 +15230,7 @@ fn eval_recompute_value_hash(
                 Value::Map(m) => {
                     let ptr = Rc::as_ptr(m) as usize;
                     match eval_recompute_memo_get(memo, ptr) {
-                        Some(h) => EvalRecomputeStep::Have(h),
+                        Some(ev) => EvalRecomputeStep::Have(ev.content_hash()),
                         _ => {
                             let mut key_hashes = Vec::with_capacity(m.len());
                             let mut values = Vec::with_capacity(m.len());
@@ -14740,19 +15291,19 @@ fn eval_recompute_value_hash(
     }
 }
 
-/// THE PUSH CONSTRUCTOR CARRIES THE LIST KEY FORWARD, because the list content hash is a left
-/// fold with no finalizer: `hash(push(xs, x)) == mix(hash(xs), hash(x))` exactly. A recursion that
-/// threads a growing `list_push` accumulator hands every call a NEW `Rc`, so the identity memo
-/// missed on every step and the key rehashed the whole accumulator: one relation realized at
-/// per-call O(size), the same key-derivation defect #12065 closed for strings. The failing link is
-/// the key derivation, not memo admission -- once the key is O(item), a call that never recurs
-/// costs a bounded constant, so no "can this recur" heuristic is needed to decide admission.
+/// PRODUCER 1 OF THE CONTRACT — PUSH. `hash(push(xs, x))` is the summary step
+/// `summary' = summary·B + E_x`, so the push constructor carries the triple forward in O(1)
+/// from the parent the key already paid for — #12066's forward mix, now one of the contract's
+/// four elementary steps instead of a second mechanism beside it. A recursion that threads a
+/// growing `list_push` accumulator hands every call a NEW `Rc`, so the identity memo missed on
+/// every step and the key rehashed the whole accumulator; once the key is O(item), a call that
+/// never recurs costs a bounded constant, so no "can this recur" heuristic decides admission.
 ///
-/// DEMAND-GATED: it extends only a parent hash that a key derivation already paid for (alive in the
-/// memo). An accumulator no call ever keyed is never hashed here, so a program that does not key
-/// lists pays nothing. The item is hashed through the same memo the key would use, so the result is
-/// the value the full fold would compute; a Closure item bails and the result is simply left
-/// unmemoized, to be refused by the ordinary derivation.
+/// DEMAND-GATED: it extends only a parent whose evidence a key derivation already paid for
+/// (alive in the memo). An accumulator no call ever keyed is never hashed here, so a program
+/// that does not key lists pays nothing. The item is hashed through the same memo the key uses,
+/// so the carried triple is what the whole fold would have derived; a Closure item bails and the
+/// child is simply left unmemoized, to be refused by the ordinary derivation.
 fn eval_recompute_extend_push_hash(
     ctx: &InterpContext,
     parent: &Rc<RrbVector<Value>>,
@@ -14763,20 +15314,142 @@ fn eval_recompute_extend_push_hash(
     let Ok(mut memo) = ctx.eval_recompute_hash_memo.try_borrow_mut() else {
         return;
     };
-    let Some(parent_h) = eval_recompute_memo_get(&memo, Rc::as_ptr(parent) as usize) else {
+    let Some(parent_ev) = eval_list_evidence_of(&memo, parent) else {
         return;
     };
+    record_list_evidence_work(|w| {
+        w.constructor_derivations += 1;
+        w.evidence_reads += 1;
+    });
     let interner = ctx.symbols.borrow();
     let Some(item_h) = eval_recompute_value_hash(&mut memo, &interner, item) else {
         return;
     };
-    memo.insert(
-        Rc::as_ptr(child) as usize,
-        (
-            CompositeWeak::List(Rc::downgrade(child)),
-            eval_recompute_mix(parent_h, item_h),
-        ),
-    );
+    record_list_evidence_work(|w| w.constructor_element_reads += 1);
+    let ev = parent_ev.pushed(item_h);
+    eval_list_evidence_put(&mut memo, child, ev);
+}
+
+/// PRODUCERS 2 AND 3 OF THE CONTRACT — TAIL / FRONT-DROP AND SLICE. `child` is exactly the
+/// members `parent[start..end]`, so its summary is the parent summary with the dropped members'
+/// terms removed: `dropped_front` once for each of the `start` members at the front and
+/// `trimmed_back` once for each of the `end..len` members at the back. That is the whole-list
+/// summary's stated limit — an arbitrary range is Θ(min(retained, dropped)), not O(1) — so the
+/// constructor takes the CHEAPER of correcting the parent and folding the retained range from
+/// `EMPTY`, and both routes are the same derivation rule on the same element hashes. Neither can
+/// cost more than keying the child would.
+///
+/// DEMAND-GATED like push, and it refuses (leaving the ordinary derivation to the key path)
+/// unless the parent's evidence is alive AND `child` really is that exact range of `parent`,
+/// which the length check settles together with the producer's own construction.
+fn eval_recompute_extend_range_hash(
+    ctx: &InterpContext,
+    parent: &Rc<RrbVector<Value>>,
+    start: usize,
+    end: usize,
+    child: &Value,
+) {
+    let Value::List(child_rc) = child else { return };
+    let len = parent.len();
+    if start > end || end > len || child_rc.len() != end - start {
+        return;
+    }
+    let Ok(mut memo) = ctx.eval_recompute_hash_memo.try_borrow_mut() else {
+        return;
+    };
+    let Some(parent_ev) = eval_list_evidence_of(&memo, parent) else {
+        return;
+    };
+    record_list_evidence_work(|w| {
+        w.constructor_derivations += 1;
+        w.evidence_reads += 1;
+    });
+    let interner = ctx.symbols.borrow();
+    let dropped = start + (len - end);
+    let retained = end - start;
+    let element_h = |memo: &mut EvalRecomputeHashMemo, i: usize| -> Option<u64> {
+        let h = eval_recompute_value_hash(memo, &interner, &parent[i])?;
+        record_list_evidence_work(|w| w.constructor_element_reads += 1);
+        Some(h)
+    };
+    let ev = if dropped <= retained {
+        // Correct the parent: one elementary step per dropped member, front first (each drop
+        // exposes the next head), then back last-to-first.
+        let mut ev = parent_ev;
+        let mut i = 0;
+        while i < start {
+            let h = match element_h(&mut memo, i) {
+                Some(h) => h,
+                None => return,
+            };
+            ev = ev.dropped_front(h);
+            i += 1;
+        }
+        let mut i = len;
+        while i > end {
+            i -= 1;
+            let h = match element_h(&mut memo, i) {
+                Some(h) => h,
+                None => return,
+            };
+            ev = ev.trimmed_back(h);
+        }
+        ev
+    } else {
+        // Fold the retained range: the same rule, from the empty summary.
+        let mut ev = EvalListEvidence::EMPTY;
+        let mut i = start;
+        while i < end {
+            let h = match element_h(&mut memo, i) {
+                Some(h) => h,
+                None => return,
+            };
+            ev = ev.pushed(h);
+            i += 1;
+        }
+        ev
+    };
+    eval_list_evidence_put(&mut memo, child_rc, ev);
+}
+
+/// PRODUCER 4 OF THE CONTRACT — CONCAT. `summary(a ++ b) = summary(a)·B^|b| + summary(b)` is the
+/// polynomial identity the representation was chosen for: appending and front-removal share one
+/// algebra, so `list_concat` costs O(1) in already-paid evidence and needs no walk of either
+/// side. Demand-gated on BOTH parents — if either side is a list no key ever paid for, the child
+/// is left unmemoized and the key path derives it the ordinary way.
+fn eval_recompute_extend_concat_hash(
+    ctx: &InterpContext,
+    left: &Rc<RrbVector<Value>>,
+    right: &Rc<RrbVector<Value>>,
+    joined: &Value,
+) {
+    let Value::List(child_rc) = joined else {
+        return;
+    };
+    let Ok(mut memo) = ctx.eval_recompute_hash_memo.try_borrow_mut() else {
+        return;
+    };
+    let Some(left_ev) = eval_list_evidence_of(&memo, left) else {
+        return;
+    };
+    let Some(right_ev) = eval_list_evidence_of(&memo, right) else {
+        return;
+    };
+    record_list_evidence_work(|w| {
+        w.constructor_derivations += 1;
+        w.evidence_reads += 2;
+    });
+    let ev = left_ev.concatenated(&right_ev);
+    eval_list_evidence_put(&mut memo, child_rc, ev);
+}
+
+/// The contract's demand gate: the evidence a list allocation already carries, if a key
+/// derivation paid for it and the allocation is still alive.
+fn eval_list_evidence_of(
+    memo: &EvalRecomputeHashMemo,
+    rc: &Rc<RrbVector<Value>>,
+) -> Option<EvalListEvidence> {
+    eval_recompute_memo_get(memo, Rc::as_ptr(rc) as usize).and_then(|ev| ev.list())
 }
 
 /// THE INSERT CONSTRUCTOR CARRIES THE MAP KEY FORWARD, exactly as the push constructor carries the
@@ -14811,7 +15484,7 @@ fn eval_recompute_extend_insert_hash(
     };
     let interner = ctx.symbols.borrow();
     let key_h = eval_recompute_canon_key_hash(key);
-    let mut sum = eval_recompute_map_sum_from_hash(parent_h);
+    let mut sum = eval_recompute_map_sum_from_hash(parent_h.content_hash());
     if let Some(replaced) = parent.get(key) {
         let Some(replaced_h) = eval_recompute_value_hash(&mut memo, &interner, replaced) else {
             return;
@@ -14826,7 +15499,10 @@ fn eval_recompute_extend_insert_hash(
         Rc::as_ptr(child) as usize,
         (
             CompositeWeak::Map(Rc::downgrade(child)),
-            eval_recompute_mix(EVAL_RECOMPUTE_MAP_FINAL_SEED, sum),
+            EvalCompositeEvidence::Aggregate(eval_recompute_mix(
+                EVAL_RECOMPUTE_MAP_FINAL_SEED,
+                sum,
+            )),
         ),
     );
 }
@@ -16813,7 +17489,13 @@ fn eval_slice(node: &Rc<Node>, env: &Rc<Env>, ctx: &InterpContext) -> InterpResu
             let s = *s as usize;
             let e = (*e as usize).min(items.len());
             let mut work = (*items).clone();
-            Ok(list_value(work.slice(s..e)))
+            let sliced = list_value(work.slice(s..e));
+            // PRODUCER 3 OF THE CONTRACT — slice. A whole-list summary does not answer an
+            // arbitrary range in O(1); the rule derives it in Θ(min(retained, dropped)) and
+            // only from evidence a key derivation already paid for, so a range costs no more
+            // than keying the range would.
+            eval_recompute_extend_range_hash(ctx, &items, s, e, &sliced);
+            Ok(sliced)
         }
         (Value::Str(str_val), Value::Int(s), Value::Int(e)) => {
             if *s >= 0 && *e >= 0 {
@@ -17032,17 +17714,39 @@ macro_rules! v1_algebra_method_arms {
                     let mut result = (*items).clone();
                     let mut merged_items = 0usize;
                     let mut copied_items = 0usize;
+                    // The one shape the concat producer can carry in O(1): a receiver joined to
+                    // exactly one list argument, which is `list_concat` under the method spelling.
+                    let mut concat_right: Option<Rc<RrbVector<Value>>> = None;
+                    // THIS arm also spells PUSH: `.push(x)` dispatches here, and one non-list
+                    // argument is a member append (the counters below already call that case
+                    // `list_push_calls`). Push is the contract's first producer, so the spelling
+                    // advances the parent's evidence through the SAME elementary `pushed` step the
+                    // free call and the interpreter's own constructor use - one derivation rule,
+                    // not a second push leaf.
+                    let mut pushed_single: Option<Value> = None;
                     for arg in $args {
                         if matches!(arg, Value::Str(_)) {
                             result.push_back(arg.clone());
+                            if $args.len() == 1 {
+                                pushed_single = Some(arg.clone());
+                            }
                         } else {
                             match value_to_list_carrier(arg) {
                                 Some((other, copied)) => {
                                     merged_items += other.len();
                                     copied_items += copied as usize;
+                                    if $args.len() == 1 {
+                                        concat_right = Some(Rc::clone(&other));
+                                    }
                                     result.append((*other).clone());
                                 }
-                                None => result.push_back(arg.clone()),
+                                None => {
+                                    result.push_back(arg.clone());
+                                    concat_right = None;
+                                    if $args.len() == 1 {
+                                        pushed_single = Some(arg.clone());
+                                    }
+                                }
                             }
                         }
                     }
@@ -17054,7 +17758,16 @@ macro_rules! v1_algebra_method_arms {
                         counters.list_push_calls += 1;
                     }
                     drop(counters);
-                    return Ok(list_value(result));
+                    let joined = list_value(result);
+                    if let Some(right) = concat_right {
+                        // PRODUCER 4 OF THE CONTRACT, method spelling.
+                        eval_recompute_extend_concat_hash($ctx, &items, &right, &joined);
+                    } else if let Some(item) = pushed_single.as_ref() {
+                        // PRODUCER 1 OF THE CONTRACT, method spelling: `.push(x)` IS a push, so it
+                        // carries the parent's evidence forward by one member.
+                        eval_recompute_extend_push_hash($ctx, &items, item, &joined);
+                    }
+                    return Ok(joined);
                 }
                 Err(InterpError::TypeError {
                     msg: format!("cannot concat on {}", $receiver.type_label()),
@@ -17108,13 +17821,29 @@ macro_rules! v1_algebra_method_arms {
             arm "method_call.skip" { "skip" } => {
                 let items = expect_list(&$receiver, "skip")?;
                 let n = expect_int($args.first(), "skip")?;
-                Ok(Value::List(Rc::new(rrb_skip(&items, n))))
+                let dropped = if n < 0 {
+                    items.len()
+                } else {
+                    (n as usize).min(items.len())
+                };
+                let skipped = Value::List(Rc::new(rrb_skip(&items, n)));
+                // PRODUCER 2 OF THE CONTRACT — front-drop: the same rule `Cons` uses, for k.
+                eval_recompute_extend_range_hash($ctx, &items, dropped, items.len(), &skipped);
+                Ok(skipped)
             },
 
             arm "method_call.take" { "take" } => {
                 let items = expect_list(&$receiver, "take")?;
                 let n = expect_int($args.first(), "take")?;
-                Ok(Value::List(Rc::new(rrb_take(&items, n))))
+                let kept = if n < 0 {
+                    items.len()
+                } else {
+                    (n as usize).min(items.len())
+                };
+                let taken = Value::List(Rc::new(rrb_take(&items, n)));
+                // PRODUCER 3 OF THE CONTRACT — the back-trim half of the range rule.
+                eval_recompute_extend_range_hash($ctx, &items, 0, kept, &taken);
+                Ok(taken)
             },
 
             arm "method_call.enumerate" { "enumerate" } => {
@@ -27202,7 +27931,11 @@ macro_rules! v1_builtin_arms {
                         drop(counters);
                         let mut result = (*a_items).clone();
                         result.append((*b_items).clone());
-                        Ok(Some(list_value(result)))
+                        let joined = list_value(result);
+                        // PRODUCER 4 OF THE CONTRACT — concat, O(1) in the two parents'
+                        // already-paid evidence by the polynomial identity.
+                        eval_recompute_extend_concat_hash($ctx, &a_items, &b_items, &joined);
+                        Ok(Some(joined))
                     }
                     _ => Ok(None),
                 },
@@ -33152,7 +33885,7 @@ mod push_hash_extension_tests {
                 .eval_recompute_hash_memo
                 .borrow()
                 .get(&(Rc::as_ptr(now) as usize))
-                .map(|(_, h)| *h)
+                .map(|(_, ev)| ev.content_hash())
                 .expect("a keyed lineage is extended on push");
             assert_eq!(served, full_fold_hash(&ctx, &acc));
         }
@@ -33233,7 +33966,7 @@ mod push_hash_extension_tests {
                 .eval_recompute_hash_memo
                 .borrow()
                 .get(&(Rc::as_ptr(now) as usize))
-                .map(|(_, h)| *h)
+                .map(|(_, ev)| ev.content_hash())
                 .expect("a keyed lineage is extended on insert");
             assert_eq!(served, full_fold_hash(&ctx, &acc), "step {i}");
         }
@@ -34624,5 +35357,787 @@ mod demand_share_tests {
                 }
             }
         });
+    }
+}
+
+// ========================================================================================
+// THE ORDERED-LIST KEY-EVIDENCE CONTRACT TESTS
+// (roadmap node `memo-key-carries-a-fresh-list-suffix-forward`).
+//
+// Three tiers, each with its own teeth:
+//   - `derivation_rule_tests`: the ONE derivation rule as algebra - every elementary step
+//     equals the cold fold of the same ordered contents.
+//   - `key_evidence_producer_tests`: every producer of the contract (push, tail /
+//     front-drop, slice, concat) carries evidence exactly equal to a fresh derivation,
+//     gates on demand, and is driven through its PRODUCTION route, so deleting an
+//     extension from its arm turns the control that names it red.
+//   - `suffix_witness_tests`: the suffix-recursion workload of the witness carrier, where
+//     the native work odometer must show the contract's linear bound at n and at 2n.
+// ========================================================================================
+
+#[cfg(test)]
+mod witness_carrier {
+    use super::*;
+    use crate::v1_std_core::{make_expr_error_node, no_span, ExprErrorKind};
+
+    /// The carrier's path, spelled once as a repo-relative const the way the other
+    /// `fixtures/` lanes spell theirs (`cli_run/native_lane_runner.rs`'s `fixtures/...`
+    /// consts). It is BOTH the path the file is read from (joined to the workspace root)
+    /// and the path the resolver keys the module on, so the module identity in the graph
+    /// is the file's real location.
+    pub(crate) const FILE_PATH: &str =
+        "fixtures/list_key_evidence_suffix_walk/list_key_evidence_suffix_walk.dag";
+
+    pub(crate) fn node() -> Rc<Node> {
+        make_expr_error_node(
+            Rc::new(crate::std_occurrence_identity::NodeOccurrenceIdentity::OccurrenceSynthetic),
+            ExprErrorKind::InternalExprError,
+            "unused".to_string(),
+            no_span(),
+        )
+    }
+
+    pub(crate) fn test_ctx() -> InterpContext {
+        let graph = crate::v1_compiler_infer_items::ResolvedGraph {
+            modules: Rc::new(im::vector![]),
+            item_registry: Rc::new(im::HashMap::new()),
+            item_leaf_owner_modules: Rc::new(im::HashMap::new()),
+            diagnostics: Rc::new(im::vector![]),
+        };
+        InterpContext::new(&graph, Rc::new(im::HashMap::new()), ExecutionMode::Hermetic)
+    }
+
+    pub(crate) fn ints(ks: &[i64]) -> Value {
+        list_value(ks.iter().map(|k| Value::Int(*k)).collect::<Vec<_>>())
+    }
+
+    pub(crate) fn list_items(v: &Value) -> &Rc<RrbVector<Value>> {
+        match v {
+            Value::List(xs) => xs,
+            other => panic!("expected a list, got {other:?}"),
+        }
+    }
+
+    /// Does this root ALREADY carry an evidence entry? Probing the memo directly is the
+    /// only honest demand-gating test: `key_content` on an unkeyed root cold-folds it, so a
+    /// `None`/`Some` reading there cannot tell a carried entry from a fresh derivation.
+    pub(crate) fn has_entry(ctx: &InterpContext, v: &Value) -> bool {
+        match v {
+            Value::List(xs) => list_evidence_entry_present(ctx, xs),
+            _ => false,
+        }
+    }
+
+    pub(crate) fn int_value(v: &Value) -> i64 {
+        match v {
+            Value::Int(i) => *i,
+            other => panic!("expected an Int, got {other:?}"),
+        }
+    }
+
+    pub(crate) fn key_content(ctx: &InterpContext, list: &Rc<RrbVector<Value>>) -> Option<u64> {
+        let key = eval_recompute_key(ctx, &node(), &[(None, Value::List(Rc::clone(list)))])?;
+        match key.args.as_slice() {
+            [EvalRecomputeArgKey::ContentHash(h)] => Some(*h),
+            _ => None,
+        }
+    }
+
+    /// THE IDENTITY THE CONTRACT STATES: the evidence a producer carried for ITS OWN result
+    /// root equals a fresh derivation of the same ordered contents. Witnessed on the
+    /// producer's own root: in the producing ctx the key path reads the carried entry (zero
+    /// additional cold folds - the entry is joined by allocation, as the memo is), and a ctx
+    /// that never saw the producer derives the same content hash by cold fold.
+    pub(crate) fn assert_carried_evidence_equals_fresh_derivation(
+        ctx: &InterpContext,
+        produced: &Value,
+        ks: &[i64],
+    ) {
+        let xs = list_items(produced);
+        let got: Vec<i64> = xs.iter().map(|v| int_value(v)).collect();
+        assert_eq!(got, ks, "a producer returned the wrong ordered contents");
+        assert!(
+            has_entry(ctx, produced),
+            "the producer left no evidence entry for {ks:?}: the arm's extension is missing"
+        );
+        let folds_before = list_key_evidence_work().cold_fold_lists;
+        let carried = key_content(ctx, xs).expect("the producer must have left an entry");
+        assert_eq!(
+            list_key_evidence_work().cold_fold_lists,
+            folds_before,
+            "reading a carried entry must not re-fold: {ks:?}"
+        );
+        let fresh = key_content(&test_ctx(), xs).expect("cold fold keyable");
+        assert_eq!(
+            carried, fresh,
+            "carried evidence differs from a fresh derivation: {ks:?}"
+        );
+    }
+
+    /// The carrier's IMPORT CLOSURE over the repository's own source roots, built by the
+    /// production closure route (`resolve_virtual_entry_compile_closure`), so the carrier is
+    /// a real program - `std.types` and `std.algebra` arrive the way the CLI brings them.
+    ///
+    /// WHY THE CARRIER LIVES UNDER TOP-LEVEL `fixtures/` AND NOT UNDER `src/v1`. The stage0
+    /// emitted tree's source corpus is `regen_input_sources` (cli_run.rs): every `.dag` file
+    /// with a `module` declaration under the two seed roots `src/v1` and `dag`
+    /// (`regen_source_roots`, pinned by `regen_source_root_tests`), admitted by
+    /// `DemandAcquisition::seed_root_closure` on the strength of its module declaration alone -
+    /// no importer required. A module declared there therefore joins the emitted tree and must
+    /// be covered by a module-bearing partition row in
+    /// `src/v2/workflow/rust_crate_partition.dag` or by the host shell, or
+    /// `gunbc stage0 emit-generated` refuses the candidate with `Stage0EmittedEdgesNotCovered`
+    /// naming its endpoints (established by execution: the heal lane refused this carrier's 7
+    /// endpoints on the first push, and again at `src/v1/tests/fixtures/`; the pre-existing
+    /// carriers there - `v1.tests.claim.*` - are covered precisely because they ARE emitted
+    /// stage0 modules, registered in `lib.rs`, `emitted_population.rs` and
+    /// `v1_compiler_compiler_tests_rust.rs` and called from generated Rust test code, which a
+    /// witness carrier that only the interpreter evaluates is not). The moduleless fragment form
+    /// under `src/v1/stage0/tests/fixtures/` (`fact_cardinality_split_brace.dag`) is not
+    /// available either: the production resolve route this witness is driven through is
+    /// module-mandatory and the fragment refuses at `resolve_virtual_entry_compile_closure`,
+    /// established by execution rather than argued. The repository's answer to exactly this
+    /// shape - a module-declaring `.dag` that a Rust driver resolves but the emitted tree must
+    /// not adopt - is the top-level `fixtures/` corpus, outside both seed roots: 187 such files,
+    /// e.g. `fixtures/algebra_length_homonym/probe.dag` (`module algebra_length_homonym_probe`)
+    /// and the `fixtures/annotation_reference_holds/**` carriers that
+    /// `cli_run/native_lane_runner.rs` names as `fixtures/...` consts. This carrier joins them,
+    /// named by `FILE_PATH` the same way. Nothing about what the witness measures, or the route
+    /// it is driven through, depends on the location: the file is read from its path and resolved
+    /// exactly as the CLI resolves an entry file.
+    pub(crate) fn witness_sources() -> Vec<Rc<crate::v1_compiler_compile::SourceFile>> {
+        let manifest = env!("CARGO_MANIFEST_DIR");
+        let ws = std::fs::canonicalize(format!("{manifest}/../../.."))
+            .expect("the repository root anchors");
+        let path = ws.join(FILE_PATH);
+        let content = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("the witness carrier {} must exist: {e}", path.display()));
+        let roots = vec![
+            ws.join("dag").to_string_lossy().into_owned(),
+            ws.join("src/v2").to_string_lossy().into_owned(),
+        ];
+        crate::cli_run::resolve_virtual_entry_compile_closure(FILE_PATH, &content, &roots)
+            .expect("the witness carrier's import closure builds")
+    }
+
+    pub(crate) fn witness_graph() -> Rc<crate::v1_compiler_infer_items::ResolvedGraph> {
+        // THE PRODUCTION RESOLVE ROUTE: the same source-root module index, import closure
+        // and resolver the CLI `run` uses, so the carrier is evaluated as a real program.
+        let (graph, _nl) = crate::cli_run::resolved_graph_from_sources(witness_sources())
+            .expect("the witness carrier resolves");
+        graph
+    }
+
+    pub(crate) fn run_witness(
+        ctx: &InterpContext,
+        function: &str,
+        args: &[(Option<String>, Value)],
+    ) -> InterpResult<Value> {
+        // The production host route: the entry is looked up in the resolved graph the
+        // production resolve route built, and the interpreter's own call path runs it.
+        // eager_data_env=false, the same setting `cli_run::run_claim` passes: the prelude's
+        // eager data env belongs to the host-binding route, not to a std-only program.
+        run_in_context_with_args(ctx, function, args, false)
+    }
+}
+
+#[cfg(test)]
+mod derivation_rule_tests {
+    use super::witness_carrier::*;
+    use super::*;
+
+    fn hashes(ks: &[i64]) -> Vec<u64> {
+        ks.iter()
+            .map(|k| eval_recompute_mix(0xA5A5_0020, *k as u64))
+            .collect()
+    }
+
+    fn fold(hs: &[u64]) -> EvalListEvidence {
+        let mut ev = EvalListEvidence::EMPTY;
+        for h in hs {
+            ev = ev.pushed(*h);
+        }
+        ev
+    }
+
+    #[test]
+    fn each_elementary_step_equals_the_cold_fold_of_the_same_ordered_contents() {
+        let base = hashes(&[3, 4, 5, 7, 11, 13]);
+        let all = fold(&base);
+        let nine = hashes(&[9]);
+        assert_eq!(
+            all.pushed(nine[0]).content_hash(),
+            fold(&[base.as_slice(), nine.as_slice()].concat()).content_hash(),
+            "push is not the fold's last step"
+        );
+        assert_eq!(
+            all.dropped_front(base[0]).content_hash(),
+            fold(&base[1..]).content_hash(),
+            "front-drop is not the fold minus its first member"
+        );
+        assert_eq!(
+            all.trimmed_back(*base.last().unwrap()).content_hash(),
+            fold(&base[..base.len() - 1]).content_hash(),
+            "back-trim is not the fold minus its last member"
+        );
+        let right = fold(&hashes(&[2, 8]));
+        assert_eq!(
+            all.concatenated(&right).content_hash(),
+            fold(&[base.clone(), hashes(&[2, 8])].concat()).content_hash(),
+            "concat is not the fold of the whole"
+        );
+        // And the producers COMPOSE: drop-drop-trim-concat-drop must equal the direct fold.
+        let composed = all
+            .dropped_front(base[0])
+            .dropped_front(base[1])
+            .trimmed_back(*base.last().unwrap())
+            .concatenated(&right)
+            .dropped_front(base[2]);
+        assert_eq!(
+            composed.content_hash(),
+            fold(&[base[3..base.len() - 1].to_vec(), hashes(&[2, 8])].concat()).content_hash()
+        );
+    }
+
+    #[test]
+    fn an_unextended_list_costs_exactly_one_cold_fold() {
+        // THE ODOMETER SEES THE FOLD, NOT ONLY THE PRODUCERS. Keying an unextended list is
+        // one fold and one entry; a member of another composite kind (a Set here) folds
+        // through the frame stack, so the fold cannot be reduced to a scalar loop; a second
+        // keying of equal contents costs no further fold.
+        let ctx = test_ctx();
+        let mut members: Vec<Value> = (0..64i64).map(Value::Int).collect();
+        let mut set: im::OrdSet<String> = im::OrdSet::new();
+        set.insert("member".to_string());
+        members.push(Value::Set(Rc::new(set)));
+        members.push(str_value("tail"));
+        reset_list_key_evidence_work();
+        let whole_list = list_value(members.clone());
+        let h = key_content(&ctx, list_items(&whole_list)).expect("keyable");
+        let work = list_key_evidence_work();
+        assert_eq!(
+            work.cold_fold_lists, 1,
+            "the cold fold is a production route"
+        );
+        assert_eq!(work.cold_fold_elements, 66);
+        assert!(
+            work.evidence_mixes > 2 * 66,
+            "the fold mixes summary AND length"
+        );
+        assert_eq!(work.evidence_entries, 1);
+        // Presence is a property of the ALLOCATION, not of the contents: the keyed root
+        // carries the entry, and an independently built equal root carries none until it is
+        // keyed itself. (A presence assertion on a fresh allocation would pass only by
+        // pointer luck, so it is asserted FALSE here before that root is ever keyed.)
+        assert!(
+            has_entry(&ctx, &whole_list),
+            "the keyed root must carry its evidence entry"
+        );
+        let twin = list_value(members.clone());
+        assert!(
+            !has_entry(&ctx, &twin),
+            "an unkeyed root of equal contents cannot carry an entry"
+        );
+        // The same ROOT keyed again is a carried read, not a second fold (the memo joins by
+        // allocation); the independently built equal root pays exactly one fresh fold and
+        // derives the same content hash.
+        assert_eq!(key_content(&ctx, list_items(&whole_list)), Some(h));
+        assert_eq!(
+            list_key_evidence_work().cold_fold_lists,
+            1,
+            "re-keying a root that carries evidence must not fold again"
+        );
+        assert_eq!(key_content(&ctx, list_items(&twin)), Some(h));
+        assert_eq!(
+            list_key_evidence_work().cold_fold_lists,
+            2,
+            "a fresh root of equal contents pays exactly one fresh fold"
+        );
+        let mut off: Vec<Value> = (0..64i64).map(Value::Int).collect();
+        off[63] = Value::Int(64);
+        off.push(str_value("tail"));
+        let mut set2: im::OrdSet<String> = im::OrdSet::new();
+        set2.insert("member".to_string());
+        off[64] = Value::Set(Rc::new(set2));
+        assert_ne!(
+            key_content(&ctx, list_items(&list_value(off))),
+            Some(h),
+            "different ordered contents must key differently"
+        );
+    }
+}
+
+#[cfg(test)]
+mod key_evidence_producer_tests {
+    use super::witness_carrier::*;
+    use super::*;
+
+    #[test]
+    fn the_push_arms_carry_evidence_equal_to_a_fresh_derivation() {
+        let ctx = test_ctx();
+        let xs = ints(&[3, 4, 5]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, xs.clone())]);
+        // Free builtin arm.
+        let pushed_free = eval_builtin(
+            "list_push",
+            &[(None, xs.clone()), (None, Value::Int(9))],
+            &ctx,
+        )
+        .expect("push builtin")
+        .expect("list_push is a known builtin");
+        assert_eq!(list_items(&pushed_free).len(), 4);
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &pushed_free, &[3, 4, 5, 9]);
+        // Method arm.
+        let pushed_method =
+            eval_algebra_method_inner("push", xs.clone(), &[Value::Int(9)], &Env::empty(), &ctx)
+                .expect("push method");
+        // The method arm answers to the IDENTITY, not to the free arm's key path: comparing two
+        // key paths passes with either arm's extension deleted (both sides then cold-fold to the
+        // same content), which is the false green this control must not be.
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &pushed_method, &[3, 4, 5, 9]);
+        // Demand gating (#12066's condition, kept): a parent nobody keyed gains no entry
+        // for itself and its pushed child is not eagerly entered either. Probed on the memo,
+        // because keying on demand would fold it regardless.
+        let unkeyed = ints(&[1, 2]);
+        let child = eval_builtin(
+            "list_push",
+            &[(None, unkeyed.clone()), (None, Value::Int(3))],
+            &ctx,
+        )
+        .expect("push builtin")
+        .expect("list_push is a known builtin");
+        assert!(
+            !has_entry(&ctx, &unkeyed),
+            "an unkeyed parent was entered by a producer"
+        );
+        assert!(
+            !has_entry(&ctx, &child),
+            "an unkeyed lineage was entered eagerly"
+        );
+    }
+
+    #[test]
+    fn the_tail_arms_carry_evidence_through_the_cons_pattern_in_the_interpreter() {
+        // The tail arm's evidence is produced where the `Cons` pattern binds `fewer` (the
+        // self-recursive walk's constructor), so this control runs the INTERPRETER over the
+        // witness carrier's `tail_of` - deleting the extension from that match arm turns it
+        // red.
+        let graph = witness_graph();
+        let ctx = InterpContext::new(
+            graph.as_ref(),
+            Rc::new(im::HashMap::new()),
+            ExecutionMode::Hermetic,
+        );
+        // The gate is #12066's: the tail arm extends only a parent a key derivation already
+        // paid for, so the control pays for the argument root first (as the walk's own key
+        // path does at every step) and then demands the tail through the interpreter.
+        let arg = ints(&[9, 4, 7]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, arg.clone())]);
+        reset_list_key_evidence_work();
+        let out = run_witness(&ctx, "tail_of", &[(None, arg)]).expect("tail_of");
+        assert_eq!(list_items(&out).len(), 2);
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[4, 7]);
+        assert!(list_key_evidence_work().constructor_derivations >= 1);
+    }
+
+    #[test]
+    fn the_drop_arms_carry_evidence_equal_to_a_fresh_derivation() {
+        let ctx = test_ctx();
+        let xs = ints(&[3, 4, 5, 7, 11]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, xs.clone())]);
+        // `skip`: the k-member front-drop - the suffix walk's own step.
+        let dropped =
+            eval_algebra_method_inner("skip", xs.clone(), &[Value::Int(2)], &Env::empty(), &ctx)
+                .expect("skip method");
+        assert_eq!(list_items(&dropped).len(), 3);
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &dropped, &[5, 7, 11]);
+        // `take`: the back-trim.
+        let kept =
+            eval_algebra_method_inner("take", xs.clone(), &[Value::Int(3)], &Env::empty(), &ctx)
+                .expect("take method");
+        assert_eq!(list_items(&kept).len(), 3);
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &kept, &[3, 4, 5]);
+        // `slice`: the general range, both ends moving at once. Slicing is an AST form
+        // (`xs[lo..hi]`, ExprSlice -> eval_slice), so the production route is the carrier's
+        // `ranged`, driven by the interpreter's own slice arm.
+        let graph = witness_graph();
+        let rctx = InterpContext::new(
+            graph.as_ref(),
+            Rc::new(im::HashMap::new()),
+            ExecutionMode::Hermetic,
+        );
+        let wide = ints(&[3, 4, 5, 7, 11]);
+        let _ = eval_recompute_key(&rctx, &node(), &[(None, wide.clone())]);
+        let ranged = run_witness(
+            &rctx,
+            "ranged",
+            &[(None, wide), (None, Value::Int(1)), (None, Value::Int(4))],
+        )
+        .expect("ranged");
+        assert_eq!(list_items(&ranged).len(), 3);
+        assert_carried_evidence_equals_fresh_derivation(&rctx, &ranged, &[4, 5, 7]);
+        // The boundary shapes: dropping nothing and dropping everything.
+        let same =
+            eval_algebra_method_inner("skip", xs.clone(), &[Value::Int(0)], &Env::empty(), &ctx)
+                .expect("skip zero");
+        assert_eq!(
+            key_content(&ctx, list_items(&same)),
+            key_content(&ctx, list_items(&xs))
+        );
+        let none = eval_algebra_method_inner("skip", xs, &[Value::Int(99)], &Env::empty(), &ctx)
+            .expect("skip all");
+        assert_eq!(list_items(&none).len(), 0);
+    }
+
+    #[test]
+    fn the_concat_arms_carry_evidence_equal_to_a_fresh_derivation() {
+        let ctx = test_ctx();
+        let left = ints(&[1, 2]);
+        let right = ints(&[3, 4, 5]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, left.clone())]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, right.clone())]);
+        let joined_free = eval_builtin(
+            "list_concat",
+            &[(None, left.clone()), (None, right.clone())],
+            &ctx,
+        )
+        .expect("concat builtin")
+        .expect("list_concat is a known builtin");
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &joined_free, &[1, 2, 3, 4, 5]);
+        let joined_method =
+            eval_algebra_method_inner("concat", left, &[right], &Env::empty(), &ctx)
+                .expect("concat method");
+        // As above: the method arm is held to the identity itself, not to the free arm's key.
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &joined_method, &[1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn equal_ordered_contents_key_alike_whatever_the_construction_history() {
+        // Every producer route - push chain, concat of halves, front-drop, back-trim,
+        // slice - must key equal to the literal. This is also the RRB-shape control: a
+        // push-built vector and a from-iter built vector have different internal shapes
+        // and must still key equal.
+        let ctx = test_ctx();
+        let mut by_push = ints(&[3]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, by_push.clone())]);
+        for k in [4i64, 5, 7] {
+            by_push = eval_builtin("list_push", &[(None, by_push), (None, Value::Int(k))], &ctx)
+                .expect("push chain")
+                .expect("list_push is a known builtin");
+        }
+        let half_a = ints(&[3, 4]);
+        let half_b = ints(&[5, 7]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, half_a.clone())]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, half_b.clone())]);
+        let by_concat = eval_builtin("list_concat", &[(None, half_a), (None, half_b)], &ctx)
+            .expect("concat")
+            .expect("list_concat is a known builtin");
+        let drop_source = ints(&[0, 3, 4, 5, 7]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, drop_source.clone())]);
+        let by_drop = eval_algebra_method_inner(
+            "skip",
+            drop_source.clone(),
+            &[Value::Int(1)],
+            &Env::empty(),
+            &ctx,
+        )
+        .expect("skip one");
+        let trim_source = ints(&[3, 4, 5, 7, 9]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, trim_source.clone())]);
+        let by_trim =
+            eval_algebra_method_inner("take", trim_source, &[Value::Int(4)], &Env::empty(), &ctx)
+                .expect("take four");
+        let graph = witness_graph();
+        let sctx = InterpContext::new(
+            graph.as_ref(),
+            Rc::new(im::HashMap::new()),
+            ExecutionMode::Hermetic,
+        );
+        let wide2 = ints(&[1, 3, 4, 5, 7, 8]);
+        let _ = eval_recompute_key(&sctx, &node(), &[(None, wide2.clone())]);
+        let by_slice = run_witness(
+            &sctx,
+            "ranged",
+            &[(None, wide2), (None, Value::Int(1)), (None, Value::Int(5))],
+        )
+        .expect("slice middle");
+        let whole = key_content(&ctx, list_items(&ints(&[3, 4, 5, 7]))).expect("keyable");
+        for (name, built) in [
+            ("push chain", by_push),
+            ("concat halves", by_concat),
+            ("front-drop", by_drop),
+            ("back-trim", by_trim),
+            ("slice", by_slice),
+        ] {
+            assert!(
+                has_entry(&ctx, &built) || has_entry(&sctx, &built),
+                "the {name} route left no carried entry"
+            );
+            let keyed = if has_entry(&ctx, &built) {
+                key_content(&ctx, list_items(&built))
+            } else {
+                key_content(&sctx, list_items(&built))
+            };
+            assert_eq!(
+                keyed,
+                Some(whole),
+                "the {name} route keyed equal contents differently"
+            );
+        }
+    }
+
+    #[test]
+    fn a_list_with_a_closure_member_stays_unkeyable_through_the_contract() {
+        let ctx = test_ctx();
+        let closure = Value::Closure {
+            params: vec![],
+            body: node(),
+            env: Env::empty(),
+        };
+        let members = vec![Value::Int(1), closure, Value::Int(2)];
+        reset_list_key_evidence_work();
+        assert_eq!(key_content(&ctx, list_items(&list_value(members))), None);
+        assert_eq!(list_key_evidence_work().evidence_entries, 0);
+    }
+}
+
+#[cfg(test)]
+mod suffix_witness_tests {
+    use super::witness_carrier::*;
+    use super::*;
+
+    const N: i64 = 6528;
+
+    fn walk_work(scale: i64) -> (i64, ListKeyEvidenceWork, (u64, u64, u64)) {
+        let xs = ints(&(0..scale).collect::<Vec<_>>());
+        let graph = witness_graph();
+        let ctx = InterpContext::new(
+            graph.as_ref(),
+            Rc::new(im::HashMap::new()),
+            ExecutionMode::Hermetic,
+        );
+        set_eval_call_memo_enabled(&ctx, true);
+        reset_list_key_evidence_work();
+        // THIS context's counters, not the process-wide ones: a parallel test must not be
+        // able to move the positive control.
+        let (hits0, misses0, _) = eval_call_memo_counters(&ctx);
+        let out = run_witness(&ctx, "suffix_sum_twice", &[(None, xs)])
+            .expect("suffix_sum_twice evaluates");
+        let (hits1, misses1, _) = eval_call_memo_counters(&ctx);
+        (
+            int_value(&out),
+            list_key_evidence_work(),
+            (hits1 - hits0, misses1 - misses0, 0),
+        )
+    }
+
+    #[test]
+    fn the_witness_carrier_evaluates_its_producers() {
+        // The carrier is a real program through the production resolve route; each
+        // producer function returns the ordered contents the contract promises, and the
+        // carried evidence equals the cold fold of the same contents.
+        let graph = witness_graph();
+        let ctx = InterpContext::new(
+            graph.as_ref(),
+            Rc::new(im::HashMap::new()),
+            ExecutionMode::Hermetic,
+        );
+        let wide = ints(&[0, 3, 4, 5, 7, 9]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, wide.clone())]);
+        // The tail through the carrier's `Cons` match, against an INDEPENDENT expectation
+        // (the fold built by hand from the member hashes), not against the production fold.
+        let tail_arg = ints(&[9, 4, 7]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, tail_arg.clone())]);
+        let out = run_witness(&ctx, "tail_of", &[(None, tail_arg)]).expect("tail_of");
+        assert!(
+            has_entry(&ctx, &out),
+            "the Cons tail arm left no carried entry"
+        );
+        assert_eq!(key_content(&ctx, list_items(&out)).unwrap(), {
+            let mut ev = EvalListEvidence::EMPTY;
+            for k in [4i64, 7] {
+                ev = ev.pushed(eval_recompute_mix(0xA5A5_0020, k as u64));
+            }
+            ev.content_hash()
+        });
+        let out = run_witness(
+            &ctx,
+            "dropped_front",
+            &[(None, wide.clone()), (None, Value::Int(1))],
+        )
+        .expect("dropped_front");
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[3, 4, 5, 7, 9]);
+        let out = run_witness(
+            &ctx,
+            "kept_front",
+            &[(None, wide.clone()), (None, Value::Int(3))],
+        )
+        .expect("kept_front");
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[0, 3, 4]);
+        let out = run_witness(
+            &ctx,
+            "ranged",
+            &[
+                (None, wide.clone()),
+                (None, Value::Int(2)),
+                (None, Value::Int(5)),
+            ],
+        )
+        .expect("ranged");
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[4, 5, 7]);
+        // The concat arm is exercised THROUGH THE CARRIER too (not only through the Rust
+        // producer controls), so the carrier really evaluates every producer the contract
+        // names: push, tail/front-drop, slice, concat.
+        let head_half = ints(&[0, 3]);
+        let tail_half = ints(&[4, 5, 7, 9]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, head_half.clone())]);
+        let _ = eval_recompute_key(&ctx, &node(), &[(None, tail_half.clone())]);
+        let out =
+            run_witness(&ctx, "joined", &[(None, head_half), (None, tail_half)]).expect("joined");
+        assert_carried_evidence_equals_fresh_derivation(&ctx, &out, &[0, 3, 4, 5, 7, 9]);
+        let _ = run_witness(&ctx, "tail_of", &[(None, wide)]).expect("tail_of wide");
+        let _ = run_witness(&ctx, "tail_of", &[(None, ints(&[]))]).expect("tail_of empty");
+    }
+
+    #[test]
+    fn suffix_recursion_key_work_is_bounded_linearly_at_n_and_2n() {
+        // THE RED CONTROL. The witness walk (receipt #17505's shape) must pay, per step,
+        // O(1) key-evidence work: a bounded number of constructor derivations, member
+        // reads and mixes - never a re-derivation of the remaining suffix. The bound is
+        // stated as an absolute linear ceiling (with the per-step constants of the
+        // implementation: one tail derivation + one push derivation + their member reads
+        // + key-path reads), so it is NOT the ratio claim the old keying could fake by
+        // cheap constants: the quadratic witness at these sizes is orders above the
+        // ceiling. The same claim at 2n is what a restored-old-keying probe fails at with
+        // the quadratic count.
+        let (value_n, work_n, counters_n) = walk_work(N);
+        let (value_2n, work_2n, counters_2n) = walk_work(2 * N);
+        eprintln!(
+            "list-key-evidence work: n={N} total={:?}, 2n={} total={:?}",
+            work_n.total(),
+            2 * N,
+            work_2n.total()
+        );
+        assert_eq!(value_n, N, "the walk must count the even members, twice");
+        assert_eq!(
+            value_2n,
+            2 * N,
+            "the doubled walk must count the even members, twice"
+        );
+        // POSITIVE CONTROL: keys are still built and used - the walk keyed its calls
+        // (misses), repeated equal demands hit (hits), entries exist.
+        // POSITIVE CONTROL: keys are BUILT (the walk's n+1 distinct demands miss) and USED
+        // (the carrier's repeated equal demand hits, once per size).
+        assert!(
+            counters_n.0 >= 1,
+            "the repeated equal demand must hit: {counters_n:?}"
+        );
+        assert!(
+            counters_n.1 >= N as u64,
+            "the walk's distinct demands must miss: {counters_n:?}"
+        );
+        assert!(
+            counters_2n.0 >= 1,
+            "the repeated equal demand must hit at 2n: {counters_2n:?}"
+        );
+        assert!(
+            counters_2n.1 >= 2 * (N as u64),
+            "the doubled walk's demands must miss: {counters_2n:?}"
+        );
+        assert!(work_n.evidence_entries > 0 && work_2n.evidence_entries > 0);
+        // LINEAR CEILING at both sizes. The model per walk step is a constant amount of
+        // field arithmetic: one front-drop derivation (4 mixes) + one push derivation
+        // (3 mixes) + the member-hash reads those constructors need + the entries they
+        // publish + the key path's reads of the carried evidence, including the two finalizer
+        // mixes each content hash charges. That is what the measured 20.5 units per element
+        // at n = 6,528 (133,840 / 6,528) is made of, and the ceiling charges 24 units per
+        // element (measured plus ~17%) with a 4,096 constant for the walk's fixed-size setup.
+        // It is an ABSOLUTE bound, so a keying that folds each fresh suffix is refused by the
+        // count itself - not by a ratio the old keying could satisfy with cheap constants.
+        let ceiling = |scale: i64| 24 * scale + 4096;
+        assert!(
+            work_n.total() as i64 <= ceiling(N),
+            "key-evidence work at n exceeded the linear ceiling: {:?} > {}",
+            work_n.total(),
+            ceiling(N)
+        );
+        assert!(
+            work_2n.total() as i64 <= ceiling(2 * N),
+            "key-evidence work at 2n exceeded the linear ceiling: {:?} > {}",
+            work_2n.total(),
+            ceiling(2 * N)
+        );
+        // The doubling step cannot leave the linear band. This is an UPPER bound on W(2n)
+        // (a lower bound like `2 * W(n) <= 3 * W(2n) / 2 + c` is satisfied by a quadrupling,
+        // so it cannot be the contract). The work model is Theta(n): two linear families
+        // (n front-drop derivations + n push derivations, each a fixed number of member
+        // reads and field operations) plus per-finalization constant field arithmetic, so
+        // doubling may at most double W plus a per-element allowance for the fixed-size
+        // reads and constructor derivations the extra scale brings. 4,096 is one 16-member
+        // RRB node's worth of member reads: far above the real per-element constant
+        // (measured W(n) = 133,840 against W(2n) = 267,665 <= 271,776, i.e. 20.5 units per
+        // element), and orders of magnitude below any quadratic excess (the restored old
+        // keying at the same sizes: 80,127,113 and 320,089,003).
+        assert!(
+            work_2n.total() as i64 <= 2 * work_n.total() as i64 + 4096,
+            "work did not scale like n: total(n)={}, total(2n)={}",
+            work_n.total(),
+            work_2n.total()
+        );
+        // The odometer is not a constant: the walk really produced evidence.
+        assert!(
+            work_n.constructor_derivations >= N as u64,
+            "one tail derivation per step minimum"
+        );
+        assert!(
+            work_n.evidence_reads >= 2 * (N as u64),
+            "the key path reads both argument roots"
+        );
+    }
+
+    #[test]
+    fn memo_off_produces_identical_values_through_the_same_carrier() {
+        // GUNBC_EVAL_MEMO=0 is a values-identical diagnostic: the same program, the same
+        // answer, no key use.
+        let xs = ints(&(0..1024i64).collect::<Vec<_>>());
+        let graph = witness_graph();
+        let ctx = InterpContext::new(
+            graph.as_ref(),
+            Rc::new(im::HashMap::new()),
+            ExecutionMode::Hermetic,
+        );
+        // The comparison arm is enabled EXPLICITLY (the default is an environment read, and
+        // this test's claim is about the two realizations, not about a default).
+        set_eval_call_memo_enabled(&ctx, true);
+        let (on_hits0, on_misses0, _) = eval_call_memo_counters(&ctx);
+        let on = run_witness(&ctx, "suffix_sum", &[(None, xs.clone())]).expect("memo on");
+        let (on_hits1, on_misses1, _) = eval_call_memo_counters(&ctx);
+        let ctx_off = InterpContext::new(
+            graph.as_ref(),
+            Rc::new(im::HashMap::new()),
+            ExecutionMode::Hermetic,
+        );
+        set_eval_call_memo_enabled(&ctx_off, false);
+        let (hits0, misses0, _) = eval_call_memo_counters(&ctx_off);
+        let off = run_witness(&ctx_off, "suffix_sum", &[(None, xs)]).expect("memo off");
+        let (hits1, misses1, _) = eval_call_memo_counters(&ctx_off);
+        assert_eq!(on, off, "memo state changed the value");
+        assert_eq!(int_value(&on), 512);
+        assert_eq!(
+            hits1 - hits0,
+            0,
+            "the disabled diagnostic must not consult the key"
+        );
+        assert_eq!(
+            misses1 - misses0,
+            0,
+            "the disabled diagnostic must not build the key"
+        );
+        // The positive side of the same comparison: with the realization ON, the very same
+        // carrier program does consult built keys.
+        assert!(
+            on_hits1 - on_hits0 > 0 || on_misses1 - on_misses0 > 0,
+            "the enabled realization must build and use keys"
+        );
     }
 }

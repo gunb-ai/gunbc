@@ -1,6 +1,6 @@
 module test.claim.fleet.cpu_freq_cap_boot_state_witness
 
-// WITNESSES ON THE CPU FREQUENCY CEILINGS THE OPERATOR APPLIED ON 2026-11-24, now read on four hosts.
+// WITNESSES ON THE CPU FREQUENCY CEILINGS THE OPERATOR APPLIED ON 2026-11-24 AND 2026-12-07, read on five hosts.
 //
 // What could go wrong with this record, and what each test below refuses:
 //   - a standing being written that no read supports: the rows were once CeilingStandingUnsaid on the strength of
@@ -27,10 +27,11 @@ import std.algebra { string_contains }
 import std.optional { Absent, Present, optional_is_absent }
 import std.measure { hertz, hertz_count }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
-import extdeps.cpu.ampere { altra_max_m12830_catalog }
+import extdeps.cpu.ampere { altra_max_m12830_catalog, altra_q8030_catalog }
 import gunbc.fleet.fleet_host_identity {
-  HostIdentity, operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4,
+  HostIdentity, operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4, operator_host_srv14,
 }
+import product.host_identity { host_identity_eq }
 import gunbc.fleet.gpu_power_cap_boot_state {
   CapUnitDigestMarkedOnly, CapUnitDigestRead, declared_path_host_hash_read,
 }
@@ -38,44 +39,43 @@ import gunbc.fleet.cpu_freq_cap_boot_state {
   CeilingStands, CeilingStandingUnsaid, CeilingSuperseded, CpuFreqCapMechanism, EveryCoreSeenAtCeiling,
   EveryPolicySeenAtCeilingByOutsideRead, FigureStated, FigureUnread, ReadBackNotReported, SomeCoresMissedAtCeiling,
   ceiling_sits_below_the_parts_nominal_clock, cpu_freq_cap_script_sha256, cpu_freq_cap_unit_sha256,
-  cpu_freq_cap_files_are_one_file_below, cpu_freq_cap_relay_history, cpu_freq_cap_row_frontier,
+  cpu_freq_cap_files_shared_as_read, cpu_freq_cap_relay_history, cpu_freq_cap_row_frontier,
+  cpu_freq_cap_script_header_lowered_2026_12_07, cpu_freq_cap_unit_description_2026_11_24,
   CpuFreqCapStanding, cpu_freq_cap_mechanisms, cpu_freq_cap_standing_discharge_read, cpu_freq_cap_standing_reports,
   cpu_freq_cap_applied_on, cpu_freq_ceiling_standing_read,
-  srv1_cpu_freq_cap, srv2_cpu_freq_cap, srv3_cpu_freq_cap, srv4_cpu_freq_cap,
+  srv1_cpu_freq_cap, srv2_cpu_freq_cap, srv3_cpu_freq_cap, srv4_cpu_freq_cap, srv14_cpu_freq_cap,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// FOUR HOSTS, ONE CEILING, ALL READ HOLDING. The operator applied 2.0 GHz on 2026-11-24 and their final-state
-// pass found it in force: enabled, active, scaling_max_freq 2000000 on all 128 policies, on srv1, srv2, srv3 and
-// srv4 -- the fourth is the point of the count, because the record began with two hosts and grew only as reads
-// landed. Every row is CeilingStands now, so the consumers that were blocked -- gunbc.fleet.fleet_work_energy_cost
-// refusing to attribute srv3's and srv4's draw to their power state on the ceiling gap -- see the gap close
-// because a read closed it, and the discharge fn answers Absent on every row. If anyone re-opens a row to a
-// contest, this reds at the arm, and the two claims below on the unsaid machinery say why that would be about a
-// read that has not landed, not about forgetting a field.
-test fn every_recorded_host_is_read_holding_under_one_ceiling() -> Bool {
-  cpu_freq_cap_mechanisms.length() == 4
-    && cpu_freq_cap_mechanisms.all(m =>
-      hertz_count(h: m.ceiling) == 2000000000
-        && m.persists_across_boot
-        && (cpu_freq_cap_applied_on(m: m) as String) == "2026-11-24"
-        && match m.standing {
-          CeilingStands { applied_on } => (applied_on as String) == "2026-11-24"
-          CeilingStandingUnsaid {
-            applied_on: _, unsaid_because: _, competing_reports: _, figure_standing_today: _,
-          } => false
-          CeilingSuperseded {
-            applied_on: _, superseded_on: _, superseded_by: _, figure_standing_today: _, why: _,
-          } => false
-        }
-        && optional_is_absent(opt: cpu_freq_cap_standing_discharge_read(m: m))
-        && optional_is_absent(opt: cpu_freq_cap_row_frontier(m: m)))
-    && match srv1_cpu_freq_cap.standing {
-      CeilingStands { applied_on: _ } => true
+// FIVE HOSTS, THREE CEILINGS, ALL READ HOLDING. The operator applied 2.0 GHz on srv1-srv4 on 2026-11-24 and their
+// final-state pass found it in force; on 2026-12-07 they applied the fan tier policy's selected caps by hand --
+// srv3 and srv4 lowered to 1.5 GHz, butch (srv14) capped for the first time at 1.6 GHz -- and each was read
+// holding (enabled, active, scaling_max_freq on every policy). srv1 and srv2 keep 2.0 GHz. Every row is
+// CeilingStands, dated by the application it records, and the discharge fn answers Absent on every row. A row
+// that kept the 2.0 GHz figure for srv3 after the lowering, or a butch row missing, reds here.
+fn ceiling_applied_as(m: CpuFreqCapMechanism, hz: Int, on: String) -> Bool {
+  hertz_count(h: m.ceiling) == hz
+    && (cpu_freq_cap_applied_on(m: m) as String) == on
+    && match m.standing {
+      CeilingStands { applied_on } => (applied_on as String) == on
       CeilingStandingUnsaid { applied_on: _, unsaid_because: _, competing_reports: _, figure_standing_today: _ } => false
       CeilingSuperseded { applied_on: _, superseded_on: _, superseded_by: _, figure_standing_today: _, why: _ } => false
     }
+}
+
+test fn every_recorded_host_is_read_holding_under_its_applied_ceiling() -> Bool {
+  cpu_freq_cap_mechanisms.length() == 5
+    && cpu_freq_cap_mechanisms.all(m =>
+      m.persists_across_boot
+        && optional_is_absent(opt: cpu_freq_cap_standing_discharge_read(m: m))
+        && optional_is_absent(opt: cpu_freq_cap_row_frontier(m: m)))
+    && ceiling_applied_as(m: srv1_cpu_freq_cap, hz: 2000000000, on: "2026-11-24")
+    && ceiling_applied_as(m: srv2_cpu_freq_cap, hz: 2000000000, on: "2026-11-24")
+    && ceiling_applied_as(m: srv3_cpu_freq_cap, hz: 1500000000, on: "2026-12-07")
+    && ceiling_applied_as(m: srv4_cpu_freq_cap, hz: 1500000000, on: "2026-12-07")
+    && ceiling_applied_as(m: srv14_cpu_freq_cap, hz: 1600000000, on: "2026-12-07")
+    && host_identity_eq(a: srv14_cpu_freq_cap.host, b: operator_host_srv14)
 }
 
 // THE UNSAID ARM STILL REFUSES BOTH DIRECTIONS, tested where it can still be reached: a fixture. The roster no
@@ -127,15 +127,15 @@ test fn the_unsaid_arm_still_refuses_to_say_and_names_its_discharge() -> Bool {
 // the cores on all computers" -- decided the standing while no host had been read; the final-state pass then read
 // the hosts and the rows moved. They stay spelled out for what they are -- relays, with dates and routes -- and
 // two defects stay refused: writing a row for a host no read reached (the reach "all computers" is NOT adopted;
-// the roster is exactly the four hosts read), and letting the raising relay stand as a supersession the read
-// contradicted.
+// the roster is exactly the hosts read -- five since butch's 2026-12-07 read), and letting the raising relay stand
+// as a supersession the read contradicted.
 test fn the_relays_are_history_and_no_host_is_inferred_from_them() -> Bool {
   cpu_freq_cap_relay_history().length() == 2
     && cpu_freq_cap_standing_reports.length() == 2
     && cpu_freq_cap_relay_history().all(r => string_contains(s: r as String, pattern: "2026-11-24"))
     && cpu_freq_cap_relay_history().any(r => string_contains(s: r as String, pattern: "all computers"))
     && cpu_freq_cap_relay_history().any(r => string_contains(s: r as String, pattern: "relayed"))
-    && [srv1_cpu_freq_cap.host, srv2_cpu_freq_cap.host, srv3_cpu_freq_cap.host, srv4_cpu_freq_cap.host].length() == 4
+    && [srv1_cpu_freq_cap.host, srv2_cpu_freq_cap.host, srv3_cpu_freq_cap.host, srv4_cpu_freq_cap.host, srv14_cpu_freq_cap.host].length() == 5
     && cpu_freq_cap_mechanisms.all(m =>
       match m.standing {
         CeilingStands { applied_on: _ } => true
@@ -144,26 +144,43 @@ test fn the_relays_are_history_and_no_host_is_inferred_from_them() -> Bool {
       })
 }
 
-// THE RENDER IS THE HOST'S FILE AND THE TRANSCRIPTION IS THE HOST'S FILE, on all four hosts, and nothing that is
-// still a marking is allowed to read as a value. The unit digests to what extdeps.systemd.unit_file emits; the
-// script digests to its transcribed lines; every row carries its host's own sha256sum, so the claim "one file,
-// four hosts" rests on four reads rather than one quotation spread thin -- and the fold that says it is pinned
-// too. The fixture keeps the OTHER direction honest: a digest recorded as head-and-tail still carries the one
-// discharge read, and an invented full value still cannot be typed in by making digits up.
+// THE RENDER IS THE HOST'S FILE AND THE TRANSCRIPTION IS THE HOST'S FILE, on all five hosts, and nothing that is
+// still a marking is allowed to read as a value. Each row renders its own unit (its Description through
+// extdeps.systemd.unit_file) and its own script (its comment header, then CAP_KHZ rendered from the row's ceiling,
+// then the shared body), and each render is pinned to the sha256sum its host printed: three scripts and two units.
+// The sharing is stated as read -- srv1/srv2 one script, srv3/srv4 another, srv1-4 one unit, butch its own.
+// DISCRIMINATING: srv3's 2026-12-07 header rendered at the old 2.0 GHz is a different file from the one the host
+// hashed, so a row that kept 2.0 GHz beside the new script reds -- the ceiling on the row and the CAP_KHZ on the
+// host are one fact. The marking fixture keeps the other direction honest: a digest recorded as head-and-tail
+// still carries the one discharge read.
+fn script_renders_to(m: CpuFreqCapMechanism, hex: String) -> Bool {
+  match cpu_freq_cap_script_sha256(m: m) {
+    Absent => false
+    Present { value: rendered } => rendered == hex
+  }
+}
+
 test fn the_bytes_this_model_emits_are_the_bytes_the_hosts_hashed() -> Bool {
-  cpu_freq_cap_files_are_one_file_below()
-    && cpu_freq_cap_unit_sha256() == "35b24e44a4384ecd43d70d15a7d2fe8c77a1106565e79bcedee9f5cda3a08630"
-    && cpu_freq_cap_script_sha256() == "4a940fd578f0f99a71af1d88fca92623bdb669e68f92e7b495bb858ee3e3f027"
+  cpu_freq_cap_files_shared_as_read()
+    && cpu_freq_cap_unit_sha256(m: srv1_cpu_freq_cap) == "35b24e44a4384ecd43d70d15a7d2fe8c77a1106565e79bcedee9f5cda3a08630"
+    && cpu_freq_cap_unit_sha256(m: srv14_cpu_freq_cap) == "8a9464161e3a7143d5b374756fe887f505a4c5639c06571272aa6b981cd39e0d"
+    && script_renders_to(m: srv1_cpu_freq_cap, hex: "4a940fd578f0f99a71af1d88fca92623bdb669e68f92e7b495bb858ee3e3f027")
+    && script_renders_to(m: srv3_cpu_freq_cap, hex: "79b5fc0a3ccb1b43dde13125aff4f0b815ea7d183d43185704cdac58a289d1e8")
+    && script_renders_to(m: srv14_cpu_freq_cap, hex: "cc3e3848629086ffd10aceb57c98a8dc71125d4256a236029432b7cf15d070fc")
     && cpu_freq_cap_mechanisms.all(m =>
       match m.unit_digest {
-        CapUnitDigestRead { sha256 } => (sha256 as String) == cpu_freq_cap_unit_sha256()
+        CapUnitDigestRead { sha256 } => (sha256 as String) == cpu_freq_cap_unit_sha256(m: m)
         CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
       }
         && match m.script_digest {
-          CapUnitDigestRead { sha256 } => (sha256 as String) == cpu_freq_cap_script_sha256()
+          CapUnitDigestRead { sha256 } => script_renders_to(m: m, hex: sha256 as String)
           CapUnitDigestMarkedOnly { head: _, tail: _, what_would_discharge_it: _ } => false
         }
         && optional_is_absent(opt: cpu_freq_cap_row_frontier(m: m)))
+    && !script_renders_to(
+      m: fixture_mechanism(host: operator_host_srv3, standing: CeilingStands { applied_on: "fixture stands 2026-12-07" as NonEmptyStr }),
+      hex: "79b5fc0a3ccb1b43dde13125aff4f0b815ea7d183d43185704cdac58a289d1e8",
+    )
     && match fixture_mechanism(
       host: operator_host_srv1,
       standing: CeilingStands { applied_on: "fixture stands 2026-11-24" as NonEmptyStr },
@@ -176,41 +193,35 @@ test fn the_bytes_this_model_emits_are_the_bytes_the_hosts_hashed() -> Bool {
     }
 }
 
-// THE APPLIED FIGURE IS A CEILING AGAINST THE PART IN THE HOST, and every read-back counted the cores or policies
-// that part has. Both sides of each comparison come from elsewhere: the figures from the operator's reads, the
-// part's nominal sustained clock and core count from its extdeps.cpu.ampere catalog row. The two read-back arms
-// are held apart deliberately -- srv3's and srv4's are the script grading its own work and failing if a core
-// misses, srv1's and srv2's are the pass ticking policies from outside -- and a row may not claim the stronger
-// form it did not get: the outside arm carries its instrument, and the script arm is where a missing core would
-// have shown as SomeCoresMissedAtCeiling. This is a claim about 2026-11-24, not a promise about tomorrow.
+// THE APPLIED FIGURE IS A CEILING AGAINST THE PART IN THE HOST, and every read-back counted the policies that part
+// has. Both sides of each comparison come from elsewhere: the figures from the operator's reads, the part's nominal
+// sustained clock and core count from its extdeps.cpu.ampere catalog row -- the M128-30 (128 cores) on srv1-srv4,
+// the Q80-30 (80 cores) on butch. srv1 and srv2 were read by the 2026-11-24 outside pass, srv3, srv4 and butch by
+// the 2026-12-07 one; none of the current rows carries the script's own graded read-back, and a row may not claim
+// that stronger form: the outside arm carries its instrument. A butch row counting 128 policies, or checked against
+// the M128-30, reds.
+fn read_back_counts(m: CpuFreqCapMechanism, cores: Int) -> Bool {
+  match m.read_back {
+    EveryPolicySeenAtCeilingByOutsideRead { policies_read, instrument } =>
+      policies_read == cores
+        && string_contains(s: instrument as String, pattern: "scaling_max_freq")
+        && string_contains(s: instrument as String, pattern: "ssh")
+    EveryCoreSeenAtCeiling { cores_read_back: _ } => false
+    SomeCoresMissedAtCeiling { cores_read_back: _, cores_expected: _ } => false
+    ReadBackNotReported { why: _ } => false
+  }
+}
+
 test fn the_applied_ceiling_sits_below_the_installed_parts_own_catalogued_clock() -> Bool {
-  let nominal = altra_max_m12830_catalog.nominal_sustained_per_thread_hz
-  cpu_freq_cap_mechanisms.all(m =>
-    ceiling_sits_below_the_parts_nominal_clock(m: m, nominal: nominal)
-      && hertz_count(h: nominal) == 3000000000
-      && match m.read_back {
-        EveryCoreSeenAtCeiling { cores_read_back } =>
-          cores_read_back == altra_max_m12830_catalog.cores && cores_read_back == 128
-        EveryPolicySeenAtCeilingByOutsideRead { policies_read, instrument } =>
-          policies_read == altra_max_m12830_catalog.cores
-            && policies_read == 128
-            && string_contains(s: instrument as String, pattern: "scaling_max_freq")
-            && string_contains(s: instrument as String, pattern: "ssh")
-        SomeCoresMissedAtCeiling { cores_read_back: _, cores_expected: _ } => false
-        ReadBackNotReported { why: _ } => false
-      })
-    && match srv3_cpu_freq_cap.read_back {
-      EveryCoreSeenAtCeiling { cores_read_back } => cores_read_back == 128
-      EveryPolicySeenAtCeilingByOutsideRead { policies_read: _, instrument: _ } => false
-      SomeCoresMissedAtCeiling { cores_read_back: _, cores_expected: _ } => false
-      ReadBackNotReported { why: _ } => false
-    }
-    && match srv1_cpu_freq_cap.read_back {
-      EveryPolicySeenAtCeilingByOutsideRead { policies_read: _, instrument: _ } => true
-      EveryCoreSeenAtCeiling { cores_read_back: _ } => false
-      SomeCoresMissedAtCeiling { cores_read_back: _, cores_expected: _ } => false
-      ReadBackNotReported { why: _ } => false
-    }
+  let altra_max = altra_max_m12830_catalog
+  let q80 = altra_q8030_catalog
+  [srv1_cpu_freq_cap, srv2_cpu_freq_cap, srv3_cpu_freq_cap, srv4_cpu_freq_cap].all(m =>
+    ceiling_sits_below_the_parts_nominal_clock(m: m, nominal: altra_max.nominal_sustained_per_thread_hz)
+      && read_back_counts(m: m, cores: altra_max.cores))
+    && ceiling_sits_below_the_parts_nominal_clock(m: srv14_cpu_freq_cap, nominal: q80.nominal_sustained_per_thread_hz)
+    && read_back_counts(m: srv14_cpu_freq_cap, cores: q80.cores)
+    && altra_max.cores == 128
+    && q80.cores == 80
 }
 
 // A fixture builder: the files, the applied figure and the read-back are the recorded ones, because the tests are
@@ -232,6 +243,10 @@ fn fixture_mechanism(host: HostIdentity, standing: CpuFreqCapStanding) -> CpuFre
       tail: "3f027" as NonEmptyStr,
       what_would_discharge_it: declared_path_host_hash_read,
     },
+    unit_description: cpu_freq_cap_unit_description_2026_11_24,
+    // srv3's 2026-12-07 header at the 2026-11-24 figure: a file no host carries, which is the point of the
+    // discriminating render above.
+    script_header: cpu_freq_cap_script_header_lowered_2026_12_07,
     ceiling: hertz(count: 2000000000),
     read_back: EveryCoreSeenAtCeiling { cores_read_back: 128 },
     persists_across_boot: true,

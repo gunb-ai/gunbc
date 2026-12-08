@@ -31,7 +31,7 @@ import gunbc.compute.remote_build {
   remote_build_execution_requirements,
   HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildAnswered, RemoteBuildNoHostAvailable, RemoteBuildAttempt,
   HostLegOverran, HostOutcomeUnknown, remote_build_answer_moves_on,
-  HostWorkInFlight, HostRefusedRequest, remote_build_pre_seat_budget, remote_build_reattach_opens, remote_build_reattach_reading,
+  HostWorkInFlight, HostRefusedRequest, remote_build_reattach_opens, remote_build_reattach_reading,
   ReattachStillRunning, ReattachBehindCapacity, ReattachSettled,
   RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
 }
@@ -52,6 +52,7 @@ import gunbc.compute.test_run {
   snapshot_commit_tree_args, compute_snapshot_author_name, compute_snapshot_author_email,
 }
 import gunbc.compute.remote_build_client {
+  remote_build_pre_seat_budget,
   remote_build_answer_word, remote_build_answer_text, ReattachNotOpened,
   ReattachSettledBy, ReattachWindowSpent, remote_build_reattach_json,
   RemoteBuildAttachKey, WaitBoundBySeatTerm, WaitBoundByCaller, remote_build_wait_deadline, remote_build_next_resend_admitted,
@@ -543,14 +544,14 @@ test fn the_client_clis_are_callable_with_only_their_required_args() -> Bool {
   }
 }
 
-// `gunbc remote` OFFERS COMPILE AND REFUSES EVERY OTHER WORD BEFORE ANY EFFECT (its dispatch, below the entry's receipt write). The compile subject is
+// `gunbc remote` OFFERS COMPILE AND TEST AND REFUSES EVERY OTHER WORD BEFORE ANY EFFECT (its dispatch, below the entry's receipt write). The compile subject is
 // malformed, so that run stops at remote_compile_cli's own first refusal -- which proves the word reached it
-// -- before a snapshot or a host is touched. `test` and `gate` are the discriminating reds: both exist as
-// CLIs in this module, and the verb must refuse them with its own reason rather than route to them.
-test fn the_remote_verb_offers_compile_only() -> Bool {
+// -- before a snapshot or a host is touched; the test word's routing is test.claim.compute.remote_test_client_witness
+// the_remote_verb_routes_test_to_the_remote_test. `gate` is the discriminating red: the verb must refuse it with its
+// own reason.
+test fn the_remote_verb_offers_compile_and_test_only() -> Bool {
   let nowhere = "/nonexistent.remote-build-client-cli-witness"
   let compile = remote_build_operator_cli_dispatch(operation: "compile", target: "not-a-dag-entry.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
-  let claims = remote_build_operator_cli_dispatch(operation: "test", target: "//dag/test/claim:x", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
   let gate = remote_build_operator_cli_dispatch(operation: "gate", target: "//gunbc/instruments:self-host", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
   let unknown = remote_build_operator_cli_dispatch(operation: "deploy", target: "dag/x.dag", receipt_path: nowhere, identity_file: "", host: "", isolation: "", wait_bound: "")
   match compile {
@@ -558,18 +559,13 @@ test fn the_remote_verb_offers_compile_only() -> Bool {
     ExitFailure { code: _, reason: _ } => false
     ExitSuccess => false
   }
-    && match claims {
-      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote: test is not offered remotely")
-      ExitFailure { code: _, reason: _ } => false
-      ExitSuccess => false
-    }
     && match gate {
       ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "gunbc remote: gate is not offered remotely")
       ExitFailure { code: _, reason: _ } => false
       ExitSuccess => false
     }
     && match unknown {
-      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "OPERATION must be compile; got deploy")
+      ExitFailure { code: 2, reason: r } => string_contains(s: r, pattern: "OPERATION must be compile or test; got deploy")
       ExitFailure { code: _, reason: _ } => false
       ExitSuccess => false
     }
@@ -579,10 +575,10 @@ test fn the_remote_verb_offers_compile_only() -> Bool {
 // served, refused at the arguments, the reason carried unchanged and nothing sent. The entry's write of it
 // is a host effect claims cannot run; `gunbc remote test x` from a worktree root is that route executed.
 test fn a_refusal_before_sending_has_a_not_sent_receipt() -> Bool {
-  let d = remote_build_operator_cli_not_sent_document(reason: "gunbc remote: OPERATION must be compile; got deploy")
+  let d = remote_build_operator_cli_not_sent_document(reason: "gunbc remote: OPERATION must be compile or test; got deploy")
   string_contains(s: d, pattern: "\"served\": false")
     && string_contains(s: d, pattern: "\"refused_at\": \"arguments\"")
-    && string_contains(s: d, pattern: "OPERATION must be compile; got deploy")
+    && string_contains(s: d, pattern: "OPERATION must be compile or test; got deploy")
 }
 
 // ON THE VERB, AN OPTION THE CALLER DID NOT GIVE IS ABSENT. The launcher hands it over as "", so "" must
@@ -636,6 +632,9 @@ test fn the_client_waits_one_deadline_the_seat_term_plus_the_pre_seat_budget() -
   let leg = second_count(s: remote_build_step_budget()) as Int
   let deadline = remote_build_reattach_deadline(started: 1000)
   window == compute_reservation_term_seconds + second_count(s: remote_build_pre_seat_budget())
+    // The budget is the time rule's client request ceiling for today's facts (gunbc.design_ruling
+    // restricted_compile_time_limits_are_a_rule_2026_12_07), the value setup renders into each host's forced command.
+    && second_count(s: remote_build_pre_seat_budget()) == 2135
     && deadline == 1000 + (window as Int)
     && remote_build_resend_admitted(now: deadline - leg, deadline: deadline)
     && !remote_build_resend_admitted(now: deadline - leg + 1, deadline: deadline)

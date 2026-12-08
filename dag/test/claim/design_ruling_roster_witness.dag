@@ -23,15 +23,40 @@ module test.claim.design_ruling_roster_witness
 // computed `fn`. That exported reader, not a re-derived arrow encoding (gunbc#12625 owns the one
 // Arrow encoding), is what selects the `data _: DesignRuling` rows from the value bindings of the
 // one parsed file.
+//
+// WHY THE READ IS TYPED AND BOUND ONCE (this repair, post-merge review of #17517). The ported
+// `declared_ruling_names` collapsed a refused grammar or an unread home into an EMPTY list, so
+// `design_ruling_every_declared_ruling_is_rostered` passed when nothing was read (an empty declared
+// set has nothing unrostered). The read outcome is now kept TYPED (`RosterRead`), an unsuccessful read
+// REFUSES, and the inhabitance claim requires a NONEMPTY successful population -- so the claim is RED
+// on an injected failed read, not green on a vacuous one. The read is bound ONCE (`roster_read` is the
+// only call to `home_module_read`); the positive and negative comparisons over `unrostered` run over
+// SUPPLIED lists shaped like the read's output (gunbc.design_argument::witness_one_interface), so no
+// claim re-parses the home beside the one inhabitance claim.
 
 import std.types { String, List, Bool }
 import std.optional { Absent, Optional, Present }
-import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
 import v2.std.node { Node, symbol_lexeme }
 import v2.std.node_query { arrow_constant_member_codomain }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import gunbc.design_ruling { DesignRuling, design_rulings }
+
+// Render the keyed read's refusal for a message, WITHOUT posing a module name as a file: the read's `file` is
+// Optional -- `Absent` when the name derived no file at all (v2.compiler.module_file ModuleNameUnderivable).
+fn home_unread_cause(home: String, file: Optional<String>, cause: String) -> String {
+  match file {
+    Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
+    Absent => concat("unread home ", home, " has no derived file: ", cause)
+  }
+}
+
+// The read outcome, TYPED: the read either answered with its declared row names, or it REFUSED with the
+// cause it refused for. An unsuccessful read is never folded into an empty list.
+type RosterRead
+  = RosterReadNames { declared: List<String> }
+  | RosterReadFailed { cause: String }
 
 fn is_constant_member(arrow: Node) -> Bool {
   match arrow_constant_member_codomain(arrow: arrow) {
@@ -40,18 +65,19 @@ fn is_constant_member(arrow: Node) -> Bool {
   }
 }
 
-// The names of gunbc.design_ruling's `data _: DesignRuling` rows, read from the ONE parsed file by
-// keeping the value bindings whose Arrow is a constant member. An unreadable home or a refused
-// grammar yields no names, so the roster claim below refuses rather than passing vacuously.
-fn declared_ruling_names() -> List<String> {
+// THE ONE ACQUISITION, bound once. Reads gunbc.design_ruling through the keyed read and keeps the value
+// bindings whose Arrow is a constant member (the `data _: DesignRuling` rows). A refused grammar or an
+// unread home becomes `RosterReadFailed`, never an empty population.
+fn roster_read() -> RosterRead {
   match dag_prepared_grammar() {
-    Accepted { value: prepared } =>
+    Accepted { value: prepared, diagnostics: _ } =>
       match home_module_read(home: "gunbc.design_ruling", prepared: prepared, lex: dag_prepared_lex()) {
         HomeModuleParsed { bindings: bs } =>
-          map(filter(xs: bs, predicate: fn(b) { is_constant_member(arrow: b.declaration) }), b => symbol_lexeme(sym: b.name))
-        HomeModuleUnread { home: _, cause: _ } => []
+          RosterReadNames { declared: map(filter(xs: bs, predicate: fn(b) { is_constant_member(arrow: b.declaration) }), b => symbol_lexeme(sym: b.name)) }
+        HomeModuleUnread { home: h, file: f, cause: c } =>
+          RosterReadFailed { cause: home_unread_cause(home: h, file: f, cause: c) }
       }
-    Rejected { diagnostics: _ } => []
+    Rejected { diagnostics: d } => RosterReadFailed { cause: concat("grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)) }
   }
 }
 
@@ -63,19 +89,49 @@ fn unrostered(declared: List<String>, rostered: List<String>) -> List<String> {
   filter(xs: declared, predicate: fn(n) { !any(rostered, m => m == n) })
 }
 
-// The names the roster dropped, for a reader: run this function (gunbc run --function
-// unrostered_ruling_names) to see WHICH ruling is missing; the claim below only answers whether any is.
-fn unrostered_ruling_names() -> List<String> {
-  unrostered(declared: declared_ruling_names(), rostered: rostered_ruling_names(rulings: design_rulings()))
+// THE ROSTER VERDICT, the one interface every claim below discriminates at. A refused read REFUSES
+// (never a vacuous pass); a successful read must be NONEMPTY and must have nothing unrostered.
+fn roster_verdict(read: RosterRead, rostered: List<String>) -> Bool {
+  match read {
+    RosterReadFailed { cause: _ } => false
+    RosterReadNames { declared: declared } =>
+      count(declared) > 0 && length(xs: unrostered(declared: declared, rostered: rostered)) == 0
+  }
 }
 
+// THE INHABITANCE CLAIM (gunbc.design_argument::witness_one_interface): the ONE claim that reads the real
+// home through the real route and pairs it with the real roster. It binds the read once; the comparisons
+// beneath it take supplied inputs.
 test fn design_ruling_every_declared_ruling_is_rostered() -> Bool {
-  length(xs: unrostered_ruling_names()) == 0
+  roster_verdict(read: roster_read(), rostered: rostered_ruling_names(rulings: design_rulings()))
 }
 
-// Control: the read is non-empty and sees the real rows, and a roster missing one name is caught.
+// THE NEGATIVE, OVER SUPPLIED INPUT, THROUGH THE ONE VERDICT (roster_verdict) the inhabitance claim trusts --
+// not a re-spelled `unrostered` check. The declared population is supplied (shaped like the read's output, a
+// List<String> of row names); the claim requires roster_verdict to ACCEPT the complete roster and REJECT a
+// roster shortened by one row. If roster_verdict stopped checking unrostered, the "reject the shortened roster"
+// conjunct would flip this red -- so the control is coupled to the verdict it tests, and no home is re-parsed.
 test fn design_ruling_roster_control_detects_a_missing_row() -> Bool {
-  let declared = declared_ruling_names()
-  let short = filter(xs: rostered_ruling_names(rulings: design_rulings()), predicate: fn(n) { n != "executed_red_control_names_its_failing_commit" })
-  length(xs: declared) > 100 && length(xs: unrostered(declared: declared, rostered: short)) == 1
+  let full = rostered_ruling_names(rulings: design_rulings())
+  let short = filter(xs: full, predicate: fn(n) { n != "executed_red_control_names_its_failing_commit" })
+  count(full) > 100
+    && roster_verdict(read: RosterReadNames { declared: full }, rostered: full)
+    && roster_verdict(read: RosterReadNames { declared: full }, rostered: short) == false
 }
+
+// RED ON AN INJECTED FAILED READ: the same verdict over a read that refused must be FALSE, never vacuously
+// true. If the typed-outcome repair regressed to "a failed read is an empty list," the RosterReadNames arm
+// would be empty, unrostered would be empty, and the vacuous pass the review named would return -- here.
+test fn design_ruling_roster_refuses_an_injected_failed_read() -> Bool {
+  roster_verdict(read: RosterReadFailed { cause: "injected: the home did not read" }, rostered: rostered_ruling_names(rulings: design_rulings())) == false
+}
+
+// AND AN EMPTY SUCCESSFUL POPULATION REFUSES too -- a read that answered "the module declares no ruling rows"
+// is not a roster that is complete, it is a read that read nothing.
+test fn design_ruling_roster_refuses_an_empty_population() -> Bool {
+  roster_verdict(read: RosterReadNames { declared: [] }, rostered: rostered_ruling_names(rulings: design_rulings())) == false
+}
+
+// (No `unrostered_ruling_names` reader: it mapped an unsuccessful read to an empty list -- collapsing the very
+// failure this repair refuses to hide -- and nothing consumed it. `roster_verdict` is the one interface, and it
+// keeps the failure typed; a reader that names WHICH row is missing would have to carry the failure too.)

@@ -4,12 +4,12 @@ import std.types { List }
 import v2.compiler.grammar_reach { Reach, ReachUnbounded, Reaches, grammar_production_tail }
 import v2.compiler.parse { PreparedGrammar, PreparedModeled, PreparedModeledGrammar, PreparedVoidGrammar, parse_production_prefix_prepared }
 import v2.compiler.tokenize { LexWalkUntil, PreparedLexRules, tokenize_prefix_prepared }
-import v2.extdeps.languages.dag { qualified_name_from_parsed_module_root }
+import v2.extdeps.languages.dag { qualified_name_from_module_node, qualified_name_from_parsed_module_root }
 import v2.std.compilers.lexing { Token }
 import std.algebra { is_empty }
 import std.nat { Nat, nat_add }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_fatal_reason }
-import v2.std.node { Symbol, symbol_intern_lexeme, symbol_lexeme }
+import v2.std.node { Node, Symbol, symbol_intern_lexeme, symbol_lexeme }
 import v2.std.qualified_name { qualified_name_to_dotted_string }
 import v2.std.text { String }
 
@@ -65,6 +65,55 @@ type ModuleHeaderRead
   = ModuleHeaderDeclared { module: String }
   | ModuleHeaderAbsent
   | ModuleHeaderRefused { cause: String }
+
+// THE ONE ADMISSION A CITED FILE OWES THE MODULE IT WAS ASKED FOR: a file read on behalf of module
+// `cited` is admitted only by a header that names `cited`. Absent and malformed headers refuse with
+// their own cause; a header naming another module disagrees, carrying both the cited and the declared
+// name so the refusal can be located. ONE rule, applied by v2.compiler.source_authority reference_present
+// (which reads the header through this module's prefix door) and by v2.compiler.module_file_read
+// home_module_text_read (which reads it off the module's own full parse -- see
+// module_header_of_parsed_root below), so a file headed for another module refuses on BOTH routes and
+// never answers for the one it was asked for (gunbc.design_argument::single_authority, the refusal the
+// replacement route dropped at 3839fd3e9b7: gunbc.design_argument::replacement_migration -- the minimum Y
+// preserves every required refusal).
+type ModuleHeaderAdmission
+  = HeaderAdmitsCitedModule { declared: String }
+  | HeaderDisagreesWithCitedModule { cited: String, declared: String }
+  | HeaderLineAbsent
+  | HeaderLineMalformed { cause: String }
+
+// THE SHARED COMPARISON. Both routes hand it their `ModuleHeaderRead` and the module they were asked
+// for; neither spells the `declared == cited` test again. This is the root generalization the keyed read
+// reuses rather than a second header reader or a text scan.
+fn module_header_admits_cited(read: ModuleHeaderRead, cited: String) -> ModuleHeaderAdmission {
+  match read {
+    ModuleHeaderAbsent => HeaderLineAbsent
+    ModuleHeaderRefused { cause: cause } => HeaderLineMalformed { cause: cause }
+    ModuleHeaderDeclared { module: declared } =>
+      if declared == cited {
+        HeaderAdmitsCitedModule { declared: declared }
+      } else {
+        HeaderDisagreesWithCitedModule { cited: cited, declared: declared }
+      }
+  }
+}
+
+// THE DECLARED MODULE OFF THE FULL PARSE, as a `ModuleHeaderRead` so the same admission above admits or
+// refuses it. This is NOT a second header reader: the file has already been tokenized, parsed and
+// normalized by the compiler's front end, and v2.extdeps.languages.dag qualified_name_from_module_node is
+// that parse's OWN authority for the module name it declares -- the very equivalence module_header_read
+// owes (its header comment): whenever the full module parse accepts, the name this reads is the name the
+// prefix door reads. A parse is already a lex plus a parse of the whole file, so its header needs no
+// further windowed attempt; a full parse accepts only a file whose header parses, so a root whose name
+// cannot be read is malformed (with the binder's own reason), never absent.
+fn module_header_of_parsed_root(root: Node) -> ModuleHeaderRead {
+  match qualified_name_from_module_node(root: root) {
+    Rejected { diagnostics: d } =>
+      ModuleHeaderRefused { cause: symbol_lexeme(sym: diagnostics_fatal_reason(d: d)) }
+    Accepted { value: name, diagnostics: _ } =>
+      ModuleHeaderDeclared { module: qualified_name_to_dotted_string(qn: name) }
+  }
+}
 
 // THE TAIL OF THE HEADER PRODUCTION, derived from the grammar once per run. A void grammar has no
 // production, so its tail is unbounded and the reader refuses before any read.

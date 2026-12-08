@@ -244,6 +244,41 @@ data operation_declaration_roster: List<OperationDeclaration> = [
     disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "text_decomposition") },
     shape: NoResourceAccess
   ),
+  // `starts_with` is sealed as a HostRealizedSeam too (std.primitive_projection
+  // primitive_starts_with, gunb-ai/gunbc#17525), and the same pairing claim asks that seam for its
+  // declaration row. It has none on main, so the claim names it there; this row closes that -- same
+  // class, one row per sealed seam. Pure, no resource: a prefix test answers yes or no.
+  operation_declaration_row(
+    module_path: "std.host_text",
+    decl_name: "starts_with",
+    requirement: RequiresNone,
+    semantics: Pure,
+    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "text_prefix_test") },
+    shape: NoResourceAccess
+  ),
+  // The separator join's own row: the projection seals std.host_text.concat_separated as a
+  // HostRealizedSeam (std.primitive_projection primitive_concat_separated), and the pairing claim
+  // (src/v2/test/claim/compiler/operation_declaration_seam) asks every sealed seam for exactly one
+  // declaration row. Pure, no resource: it lays down text it was handed.
+  operation_declaration_row(
+    module_path: "std.host_text",
+    decl_name: "concat_separated",
+    requirement: RequiresNone,
+    semantics: Pure,
+    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "separator_join") },
+    shape: NoResourceAccess
+  ),
+  // Binary concatenation of two host texts: sealed as a HostRealizedSeam by std.primitive_projection
+  // primitive_text_concat, so the pairing claim asks this seam for its declaration row too. Pure, no
+  // resource: it lays down the two halves it was handed, in the order it was handed them.
+  operation_declaration_row(
+    module_path: "std.host_text",
+    decl_name: "text_concat",
+    requirement: RequiresNone,
+    semantics: Pure,
+    disposition: NativeDerivedComputation { derived_from: symbol_intern_lexeme(lexeme: "text_concatenation") },
+    shape: NoResourceAccess
+  ),
   operation_declaration_row(
     module_path: "std.bytes",
     decl_name: "bytes_octets",

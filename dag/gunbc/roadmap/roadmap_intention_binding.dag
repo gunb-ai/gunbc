@@ -57,6 +57,7 @@ data demand_graph_minimization_intention: String = "gunbc.plans.demand_graph_min
 data native_build_pays_once_per_fact_intention: String = "gunbc.plans.native_build_pays_once_per_fact"
 data interpreter_back_doors_intention: String = "gunbc.plans.interpreter_back_doors"
 data pipeline_runs_in_seconds_intention: String = "gunbc.plans.pipeline_runs_in_seconds"
+data host_thermal_operating_point_intention: String = "gunbc.plans.host_thermal_operating_point"
 
 data roadmap_intention_bindings: List<IntentionBinding> = [
   // #gunbc.plans.pipeline_runs_in_seconds::pipeline_runs_in_seconds_plan. Layers are prerequisite depth.
@@ -75,6 +76,7 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "emit-check-fixtures-are-compiled-by-the-test-runner", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 1),
   serves(node: "keyed-module-reads-prepare-the-front-end-once-per-run", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 1),
   serves(node: "keyed-module-read-admits-the-module-it-was-asked-for", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 1),
+  serves(node: "keyed-read-of-a-large-module-parses-in-proportion-to-its-size", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 1),
   serves(node: "layer-zero-bounded-checks-are-ported-to-the-keyed-read", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 2),
   serves(node: "diagnostic-census-fixtures-are-compiled-by-the-test-runner", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 2),
   serves(node: "primitives-are-one-emitter-literal", module_path: interpreter_back_doors_intention, plan: "interpreter_back_doors_plan", layer: 3),
@@ -190,6 +192,10 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "bobo-first-boot-handoff-to-remote-build", module_path: new_server_bringup_intention, plan: "new_server_bringup_plan", layer: 3),
   serves(node: "bobo-first-remote-build-executed", module_path: new_server_bringup_intention, plan: "new_server_bringup_plan", layer: 4),
   serves(node: "bobo-onboarding-end-to-end", module_path: new_server_bringup_intention, plan: "new_server_bringup_plan", layer: 5),
+  // The stateless-host path of the plan's section 9 (2026-12-07); its operator gate is unbound, like the other operator- rows.
+  serves(node: "host-image-built-from-declared-manifest", module_path: new_server_bringup_intention, plan: "new_server_bringup_plan", layer: 0),
+  serves(node: "host-image-admitted-only-after-readback", module_path: new_server_bringup_intention, plan: "new_server_bringup_plan", layer: 1),
+  serves(node: "diskless-host-rolls-images-and-rolls-back", module_path: new_server_bringup_intention, plan: "new_server_bringup_plan", layer: 2),
   // gunbc.plans.gunbhub_source_of_truth: layer is the edge depth (keen-dove-217, 2026-11-24).
   serves(node: "2-scm-git-upstream-model", module_path: gunbhub_source_of_truth_intention, plan: "gunbhub_source_of_truth_plan", layer: 0),
   serves(node: "2-scm-mercurial-upstream-model", module_path: gunbhub_source_of_truth_intention, plan: "gunbhub_source_of_truth_plan", layer: 0),
@@ -234,8 +240,6 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   // import-grammar-and-lines-deleted by edge, and it reaches that terminal, so the path witness holds.
   serves(node: "emitted-container-heads-take-full-paths", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 2),
   serves(node: "corpus-names-homed-and-collisions-discharged", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 3),
-  serves(node: "namespace-ambiguity-discharge", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 3),
-  serves(node: "namespace-v2-import-completion", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 3),
   serves(node: "import-grammar-and-lines-deleted", module_path: names_without_imports_intention, plan: "names_without_imports_plan", layer: 3),
   // gunbc.plans.v2_self_host: layers run FORWARD like every other intention (1 = the frontier, 4 = the deletions and the
   // self-host goal, 5 = the vision separations, 6 = the external specimen); derived from edge depth on 2026-11-17 so a
@@ -403,6 +407,20 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "owed-replan-refuses-dispatch", module_path: findings_reach_a_replan_intention, plan: "findings_reach_a_replan_plan", layer: 1),
   serves(node: "escalations-route-to-the-replan", module_path: findings_reach_a_replan_intention, plan: "findings_reach_a_replan_plan", layer: 2),
   serves(node: "dispatch-brief-asks-for-the-finding", module_path: findings_reach_a_replan_intention, plan: "findings_reach_a_replan_plan", layer: 2),
+  // gunbc.plans.host_thermal_operating_point (2026-12-07). Layer is edge depth. Layer 0: cut 1, the ALTRAD8UD route
+  // proof the zone split waits on, and the existing fan, DIMM-limit and flapping items the plan's sections 4, 7 and 8
+  // already own, each its own line's end. Layer 1: cut 2's two items. Layer 2: cut 3. The fleet-fan-actuation
+  // project node is the grouping and is not bound.
+  serves(node: "fleet-operating-envelope-selection", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 0),
+  serves(node: "altrad8ud-fan-program-converged", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 0),
+  serves(node: "fleet-fan-check-over-every-family", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 0),
+  serves(node: "supermicro-h11-fan-actuation", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 0),
+  serves(node: "megarac-fan-actuation", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 0),
+  serves(node: "dimm-temperature-limits-need-a-citation", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 0),
+  serves(node: "srv3-srv4-fan-threshold-flapping-floods-the-event-log", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 0),
+  serves(node: "altrad8ud-fan-zones-and-failure-arms", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 1),
+  serves(node: "cpu-clock-cap-converged-with-readback", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 1),
+  serves(node: "thermal-allowance-accounted", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 2),
 ]
 
 // EACH INTENTION'S TERMINALS: the nodes whose acceptance is the intention's done-when, from which every bound
@@ -418,7 +436,7 @@ data intention_terminals: List<IntentionTerminals> = [
   // pipeline_runs_in_seconds: every bound item reaches the CI redesign along prerequisite edges, except the claim-run
   // cut, which ends its own line.
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.pipeline_runs_in_seconds", decl_name: "pipeline_runs_in_seconds_plan"), terminals: [nid(s: "ci-redesigned-around-cost"), nid(s: "claim-run-fixed-cost")] },
-  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.interpreter_back_doors", decl_name: "interpreter_back_doors_plan"), terminals: [nid(s: "a-function-has-a-body-or-a-native-literal"), nid(s: "keyed-module-reads-prepare-the-front-end-once-per-run"), nid(s: "layer-zero-bounded-checks-are-ported-to-the-keyed-read")] },
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.interpreter_back_doors", decl_name: "interpreter_back_doors_plan"), terminals: [nid(s: "a-function-has-a-body-or-a-native-literal"), nid(s: "keyed-module-reads-prepare-the-front-end-once-per-run"), nid(s: "layer-zero-bounded-checks-are-ported-to-the-keyed-read"), nid(s: "keyed-read-of-a-large-module-parses-in-proportion-to-its-size")] },
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.native_build_pays_once_per_fact", decl_name: "native_build_pays_once_per_fact_plan"), terminals: [nid(s: "seed-generic-call-infers-each-argument-once"), nid(s: "discriminating-red-builds-the-fault-first")] },
   // demand_graph_minimization's terminals are every bound item no other bound item waits on; the four it has
   // (the ancestor-chain, variant-alias and declaration-scope items, and the claim-route move) reach
@@ -487,7 +505,7 @@ data intention_terminals: List<IntentionTerminals> = [
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.diagnostics_carry_their_fix", decl_name: "diagnostics_carry_their_fix_plan"), terminals: [nid(s: "reach-repair-correction-runs-through-the-dry-run")] },
   // new_server_bringup's terminals: the first milestone, bobo onboarded end to end, and the end of each line of work
   // the plan keeps off bobo's path (later platform routes and generalizations); each such row is its own line's end.
-  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.new_server_bringup", decl_name: "new_server_bringup_plan"), terminals: [nid(s: "bobo-onboarding-end-to-end"), nid(s: "redfish-boot-once-live-route"), nid(s: "bmc-generic-protocol-family"), nid(s: "bmc-located-from-site-network"), nid(s: "bmc-secure-live-rotation"), nid(s: "boot-nic-from-observation"), nid(s: "install-method-selection-consumed"), nid(s: "fleet-admission-hand-lists-fold"), nid(s: "install-chain-selected-by-content"), nid(s: "install-adoption-of-installed-units"), nid(s: "edge-concurrent-install-offers")] },
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.new_server_bringup", decl_name: "new_server_bringup_plan"), terminals: [nid(s: "bobo-onboarding-end-to-end"), nid(s: "redfish-boot-once-live-route"), nid(s: "bmc-generic-protocol-family"), nid(s: "bmc-located-from-site-network"), nid(s: "bmc-secure-live-rotation"), nid(s: "boot-nic-from-observation"), nid(s: "install-method-selection-consumed"), nid(s: "fleet-admission-hand-lists-fold"), nid(s: "install-chain-selected-by-content"), nid(s: "install-adoption-of-installed-units"), nid(s: "edge-concurrent-install-offers"), nid(s: "diskless-host-rolls-images-and-rolls-back")] },
   // gunbhub_source_of_truth's terminal is its cutover; every bound row reaches it along dependency edges.
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.gunbhub_source_of_truth", decl_name: "gunbhub_source_of_truth_plan"), terminals: [nid(s: "gunbhub-authoritative-cutover")] },
   // github_actions_retirement's terminal is the deletion milestone.
@@ -497,6 +515,9 @@ data intention_terminals: List<IntentionTerminals> = [
   // findings_reach_a_replan ends at the continuation route and the brief (both downstream of the model), and at the two
   // independent items, the design text and the reviewer verdict.
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.findings_reach_a_replan", decl_name: "findings_reach_a_replan_plan"), terminals: [nid(s: "escalations-route-to-the-replan"), nid(s: "dispatch-brief-asks-for-the-finding"), nid(s: "how-to-work-names-contributor-ownership"), nid(s: "criterion-reviewer-approves-its-criterion")] },
+  // host_thermal_operating_point ends its cut line at the allowance accounting, which waits on the selection, the zone
+  // split and the cap writer; the five existing fan, DIMM-limit and flapping items it binds are independent lines, each its own end.
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.host_thermal_operating_point", decl_name: "host_thermal_operating_point_plan"), terminals: [nid(s: "thermal-allowance-accounted"), nid(s: "fleet-fan-check-over-every-family"), nid(s: "supermicro-h11-fan-actuation"), nid(s: "megarac-fan-actuation"), nid(s: "dimm-temperature-limits-need-a-citation"), nid(s: "srv3-srv4-fan-threshold-flapping-floods-the-event-log")] },
 ]
 
 fn terminals_of(intention: DeclarationRef) -> List<RoadmapNodeId> {

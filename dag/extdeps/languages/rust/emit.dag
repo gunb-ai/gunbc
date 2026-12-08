@@ -52,6 +52,24 @@ import extdeps.uri {
 }
 import std.algebra { collection_concat_shape, collection_count_shape, collection_map_shape, collection_join_shape, map_lookup, list_flat_map }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
+import std.primitive_projection {
+  PrimitiveIdentity,
+  PrimitiveProjection,
+  primitive_identity_slug,
+  primitive_identity_runtime_name,
+  primitive_projection_roster,
+}
+import std.integer { int_to_decimal_string }
+import std.host_seam_realization {
+  HostSeamRealization,
+  AmbiguousProjectionRows,
+  host_seam_first_matching_projection_row,
+  host_seam_matching_row_count,
+  host_seam_primitive_eq,
+  host_seam_select_declaration,
+  NotAHostRealizedSeam,
+  SeamSelected,
+}
 
 data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   uri: Uri {
@@ -64,7 +82,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   subject: ExternalSubjectRef {
     declaration: DeclarationRef {
       module_path: "extdeps.languages.rust.emit",
-      decl_name: "rt_function_registry",
+      decl_name: "rust_host_bridge_shapes",
       field: WholeDeclaration
     }
   },
@@ -315,128 +333,546 @@ fn rust_refusing_int_operator_helper(op: BinOp) -> String? {
 
 data rust_refusing_int_negation_helper: String = "v1_rt::int_neg"
 
-type RuntimeFunction {
-  name: String
+// THE RUST TARGET'S BRIDGE INVENTORY, KEYED BY PRIMITIVE IDENTITY. This is the calling-shape half of
+// gunbc.plans.host_seam_realize_by_identity, split per gunbc.design_argument::interface_realization_policy:
+// `std.host_seam_realization` holds the target-agnostic fact -- which DECLARATION is a host-realized seam,
+// generated from its own `std.primitive_projection` row -- and this roster holds the fact about the Rust
+// bridges that answer those seams: which `v1_rt` function implements the primitive, whether it takes its
+// carrier by reference, and whether it answers a wrapped `Rc`. The evaluator consumes the std module and never
+// sees any of this; the emitter consumes both, joined by `PrimitiveIdentity` below, and generates the call.
+//
+// WHAT THIS DELETES, AND WHY THE SHAPE HERE IS NOT THE DEFECT. It replaces
+// `extdeps.languages.rust.emit::rt_function_registry` (type `RuntimeFunction` with the derived
+// `rt_functions`/`rt_ref_map_functions`/`rt_wraps_result`/`rt_bridge_function_names` maps, `is_rt_function`,
+// `rt_bridge_name`, `rt_passes_by_ref`) outright -- gunbc.design_argument::replacement_migration: no hand list is
+// kept beside this one. The defect was never that bridge facts were authored -- they are facts about hand-written
+// host functions, and only their author can know them -- it was that a SEAM's realization was selected by looking
+// the call site's SPELLING up in that list, so the list answered a question it does not own
+// (gunbc.recurring_failure_mode::host_seam_realization_is_keyed_by_primitive_spelling; the `std.algebra::list_push`
+// 2026-10-22 receipt and the `empty_map_primitive_delegate` refusal are its two measured forms). Selection now asks
+// `std.host_seam_realization` by `DeclarationRef`/`PrimitiveIdentity`, and a row here only ever completes a
+// realization a projection row already declared: the join below answers Present only when BOTH hold, so a shape row
+// cannot realize anything. A seam row whose identity carries NO shape row here is not realized either: it keeps the located RUNTIME
+// refusal this slice retains (the call renders `v1_rt::unrealized_host_seam`, the definition a `panic!` body), which is done-when (d)
+// recorded UNMET -- not a generation refusal. 'WHO REFUSES WHAT, AND WHERE' below states the vehicles precisely.
+//
+// WHY ROWS STAY AUTHORED HERE: a bridge's shape is a property of hand-written Rust in `v1.runtime_rust`, which
+// `.dag` types do not express (its carriers are host `RefMapParam`-shaped params and `Option`-shaped returns).
+// Deriving it is the deletion trigger for this roster: when `gunbc.rust_item_scan` captures bridge signatures,
+// `gunbc.primitive_runtime_body` already scans the same source and these rows become a fold over scanned items
+// keyed by the same identities. Until then this is the stated divergence of
+// gunbc.design_ruling::host_seam_realization_by_declaration_identity_is_its_own_plan_2026_12_06: authored, but keyed
+// by identity, and consulted for SHAPE only.
+//
+// THE SEVEN ROWS THE ROSTER DOES NOT CARRY. The predecessor held 73; the seven dropped were classified per the
+// staffing ruling and deleted as class (b), no caller: `clamp`, `count`, `empty_set`, `scan_to_eol`, `scan_while`,
+// `skip_horizontal_ws`, `str_eq`. `scan_to_eol`/`scan_while`/`skip_horizontal_ws`/`str_eq` have no production
+// `.dag` call site at all -- the first three are called only from inside the prelude's own Rust and by the
+// interpreter's free-call arms, which read `v1.runtime_rust`, not this roster; `str_eq` appears only in
+// test-fixture definitions of a local `fn str_eq`; `clamp` only in two comment lines. `count` and `empty_set` ARE
+// called (thousands of sites) but render through dedicated arms -- `empty_set` through its dedicated special-call
+// arm and the fold-init arms, `count` through the length renderings -- and the seed's emitted closure carries ZERO
+// `v1_rt::count(`/`v1_rt::rc_empty_set(`/`v1_rt::str_eq(`/`v1_rt::clamp(`/`v1_rt::scan_to_eol(`/`v1_rt::scan_while`/
+// `v1_rt::skip_horizontal_ws(` call sites, which is the stage0-mirror oracle the deletion was taken against. If a
+// closure this emitter writes ever does call one, the join answers Absent: no call is emitted keyed by a dead row, and the site
+// keeps the located RUNTIME refusal this slice retains rather than meeting a generation refusal -- the half of done-when (d) that is
+// UNMET here, whose owner is roadmap node host-seams-realized-or-refused-at-emission in dag/gunbc/roadmap/roadmap_authority.dag.
+//
+// CLASS (c), NAMED AND ROUTED: rows like `contains`, `append`, `reverse`, `set_contains`, `map_has`,
+// `map_contains_key`, `starts_with` are METHOD bridges as well as builtin lowerings -- the method-call arm resolves
+// `xs.contains(y)` to a `v1_rt` bridge, and a method has no declaration, so the key there legitimately IS the
+// method name. Those questions ask this inventory (existence and shape), never `std.host_seam_realization`: a
+// method-name hit here is not a seam realization, and a seam is never realized on a method-name hit alone.
+type RustHostBridgeShape {
+  primitive: PrimitiveIdentity
   bridge_name: String
   passes_by_ref: Bool
   wraps_result: Bool
 }
 
-data rt_function_registry: List<RuntimeFunction> = [
-  { name: "concat",             bridge_name: "concat",           passes_by_ref: false, wraps_result: false },
-  { name: "char_at",            bridge_name: "char_at",          passes_by_ref: true,  wraps_result: false },
-  { name: "char_at_optional",   bridge_name: "char_at_optional", passes_by_ref: true,  wraps_result: false },
-  { name: "string_length",      bridge_name: "string_length",    passes_by_ref: true,  wraps_result: false },
-  { name: "substring",          bridge_name: "substring",        passes_by_ref: true,  wraps_result: false },
-  { name: "string_contains",    bridge_name: "string_contains",  passes_by_ref: true,  wraps_result: false },
-  { name: "chars",              bridge_name: "chars",            passes_by_ref: true,  wraps_result: false },
-  { name: "text_of_chars",      bridge_name: "text_of_chars",    passes_by_ref: true,  wraps_result: false },
-  { name: "machine_word_native_operate", bridge_name: "machine_word_native_operate", passes_by_ref: true, wraps_result: false },
-  { name: "scan_while",         bridge_name: "scan_while",       passes_by_ref: true,  wraps_result: false },
-  { name: "skip_horizontal_ws", bridge_name: "skip_horizontal_ws", passes_by_ref: true, wraps_result: false },
-  { name: "scan_to_eol",        bridge_name: "scan_to_eol",      passes_by_ref: true,  wraps_result: false },
-  { name: "scan_string_end",    bridge_name: "scan_string_end",  passes_by_ref: true,  wraps_result: false },
-  { name: "json_unescape_checked", bridge_name: "json_unescape_checked", passes_by_ref: true, wraps_result: false },
-  { name: "code_point",         bridge_name: "code_point",       passes_by_ref: false, wraps_result: false },
-  { name: "lookup",             bridge_name: "lookup",           passes_by_ref: true,  wraps_result: false },
-  { name: "get",                bridge_name: "list_get_optional", passes_by_ref: true, wraps_result: false },
-  { name: "index_by",           bridge_name: "rc_index_by",      passes_by_ref: false, wraps_result: false },
-  { name: "empty_map",          bridge_name: "rc_empty_map",     passes_by_ref: false, wraps_result: false },
-  { name: "empty_set",          bridge_name: "rc_empty_set",     passes_by_ref: false, wraps_result: false },
-  { name: "set_insert",         bridge_name: "rc_set_insert",    passes_by_ref: false, wraps_result: false },
-  { name: "set_union",          bridge_name: "rc_set_union",     passes_by_ref: false, wraps_result: false },
-  { name: "set_contains",       bridge_name: "set_contains",     passes_by_ref: true,  wraps_result: false },
-  { name: "map_insert",         bridge_name: "rc_map_insert",    passes_by_ref: false, wraps_result: false },
-  { name: "map_merge",          bridge_name: "rc_map_merge",     passes_by_ref: false, wraps_result: false },
-  { name: "list_concat",        bridge_name: "rc_list_concat",   passes_by_ref: false, wraps_result: false },
-  { name: "str_eq",             bridge_name: "str_eq",           passes_by_ref: false, wraps_result: false },
-  { name: "filesystem_read",    bridge_name: "filesystem_read",  passes_by_ref: false, wraps_result: false },
-  { name: "list_push",          bridge_name: "rc_list_push",     passes_by_ref: false, wraps_result: false },
-  { name: "map_get",            bridge_name: "map_get",          passes_by_ref: true,  wraps_result: false },
-  { name: "map_keys",           bridge_name: "map_keys",         passes_by_ref: true,  wraps_result: true },
-  { name: "sorted_map_keys",    bridge_name: "sorted_map_keys",  passes_by_ref: true,  wraps_result: true },
-  { name: "map_values",         bridge_name: "map_values",       passes_by_ref: true,  wraps_result: true },
-  { name: "parse_int",          bridge_name: "parse_int",        passes_by_ref: false, wraps_result: false },
-  { name: "map_contains_key",   bridge_name: "map_contains_key", passes_by_ref: true,  wraps_result: false },
-  { name: "map_has",            bridge_name: "map_has",          passes_by_ref: true,  wraps_result: false },
-  { name: "map_is_empty",       bridge_name: "map_is_empty",     passes_by_ref: true,  wraps_result: false },
-  { name: "reverse",            bridge_name: "reverse",          passes_by_ref: false, wraps_result: false },
-  { name: "replace",            bridge_name: "replace",          passes_by_ref: false, wraps_result: false },
-  { name: "chars_to_string",    bridge_name: "chars_to_string",  passes_by_ref: true,  wraps_result: false },
-  { name: "record_source_chars_index_lookup", bridge_name: "record_source_chars_index_lookup", passes_by_ref: false, wraps_result: false },
-  { name: "resolution_silent_pick_is_enabled", bridge_name: "resolution_silent_pick_is_enabled", passes_by_ref: false, wraps_result: false },
-  { name: "name_resolution_policy_is_namespace_only", bridge_name: "name_resolution_policy_is_namespace_only", passes_by_ref: false, wraps_result: false },
-  { name: "type_ref_hit_ne_bind_measure_active", bridge_name: "type_ref_hit_ne_bind_measure_active", passes_by_ref: false, wraps_result: false },
-  { name: "resolution_silent_pick_record_global_bare_lcp_pick", bridge_name: "resolution_silent_pick_record_global_bare_lcp_pick", passes_by_ref: false, wraps_result: false },
-  { name: "resolution_silent_pick_record_global_bare_lcp_tie", bridge_name: "resolution_silent_pick_record_global_bare_lcp_tie", passes_by_ref: false, wraps_result: false },
-  { name: "resolution_silent_pick_record_fn_parent_first_hit", bridge_name: "resolution_silent_pick_record_fn_parent_first_hit", passes_by_ref: false, wraps_result: false },
-  { name: "append",             bridge_name: "append",           passes_by_ref: false, wraps_result: true },
-  { name: "contains",           bridge_name: "contains",         passes_by_ref: false, wraps_result: false },
-  { name: "starts_with",        bridge_name: "starts_with",      passes_by_ref: false, wraps_result: false },
-  { name: "ends_with",          bridge_name: "ends_with",        passes_by_ref: false, wraps_result: false },
-  { name: "trim",               bridge_name: "trim",             passes_by_ref: false, wraps_result: false },
-  { name: "count",              bridge_name: "count",            passes_by_ref: false, wraps_result: false },
-  { name: "clamp",              bridge_name: "clamp",            passes_by_ref: false, wraps_result: false },
-  { name: "atom_identity_hash", bridge_name: "atom_identity_hash", passes_by_ref: false, wraps_result: false },
-  { name: "hash_combine",       bridge_name: "hash_combine",     passes_by_ref: false, wraps_result: false },
-  { name: "trace_mark",         bridge_name: "trace_mark",       passes_by_ref: false, wraps_result: false },
-  { name: "observed_monotonic_nanos", bridge_name: "observed_monotonic_nanos", passes_by_ref: false, wraps_result: false },
-  { name: "observed_thread_cpu_nanos", bridge_name: "observed_thread_cpu_nanos", passes_by_ref: false, wraps_result: false },
-  { name: "observed_allocation_available", bridge_name: "observed_allocation_available", passes_by_ref: false, wraps_result: false },
-  { name: "observed_allocation_operations", bridge_name: "observed_allocation_operations", passes_by_ref: false, wraps_result: false },
-  { name: "observed_allocation_bytes", bridge_name: "observed_allocation_bytes", passes_by_ref: false, wraps_result: false },
+// The realization the join answers: a seam the projection row declared, completed by the bridge this inventory
+// carries for the SAME primitive identity.
+type RustHostSeamBridge {
+  primitive: PrimitiveIdentity
+  declaration: DeclarationRef
+  bridge_name: String
+  passes_by_ref: Bool
+  wraps_result: Bool
+}
 
-  { name: "rc_ptr_eq",          bridge_name: "rc_ptr_eq",        passes_by_ref: false, wraps_result: false },
-  { name: "rc_vec_ptr_eq",      bridge_name: "rc_vec_ptr_eq",    passes_by_ref: false, wraps_result: false },
-
-  { name: "is_xid_start",       bridge_name: "is_xid_start",     passes_by_ref: false, wraps_result: false },
-  { name: "is_xid_continue",    bridge_name: "is_xid_continue",  passes_by_ref: false, wraps_result: false },
-  { name: "is_emoji_ident",     bridge_name: "is_emoji_ident",   passes_by_ref: false, wraps_result: false },
-
-  { name: "symbol_lexeme",        bridge_name: "symbol_lexeme",        passes_by_ref: false, wraps_result: false },
-  { name: "symbol_intern_lexeme", bridge_name: "symbol_intern_lexeme", passes_by_ref: false, wraps_result: false },
-  { name: "bytes_octets",         bridge_name: "bytes_octets",         passes_by_ref: false, wraps_result: false },
-  { name: "utf8_encode_bytes",    bridge_name: "utf8_encode_bytes",    passes_by_ref: false, wraps_result: false },
-  { name: "octets_bytes",         bridge_name: "octets_bytes",         passes_by_ref: false, wraps_result: false },
-  { name: "pure_dag_seam_unreachable", bridge_name: "pure_dag_seam_unreachable", passes_by_ref: false, wraps_result: false }
+data rust_host_bridge_shapes: List<RustHostBridgeShape> = [
+  { primitive: primitive_identity_slug(name: "concat"), bridge_name: "concat", passes_by_ref: false, wraps_result: false },
+  // std.host_text.text_concat: the declaration is not named concat (std.host_text spells bare concat
+  // on the kernel carrier in concat_separated's fold and would fork its own carrier), but its realization
+  // IS this bridge. Keyed by the identity std.primitive_projection projects for that declaration, so the
+  // row rides the identity route rust_host_seam_bridge_by_primitive asks; no new bridge symbol is minted.
+  { primitive: primitive_identity_slug(name: "text_concat"), bridge_name: "concat", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "char_at"), bridge_name: "char_at", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "char_at_optional"), bridge_name: "char_at_optional", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "string_length"), bridge_name: "string_length", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "substring"), bridge_name: "substring", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "string_contains"), bridge_name: "string_contains", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "chars"), bridge_name: "chars", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "text_of_chars"), bridge_name: "text_of_chars", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "concat_separated"), bridge_name: "concat_separated", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "machine_word_native_operate"), bridge_name: "machine_word_native_operate", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "scan_string_end"), bridge_name: "scan_string_end", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "json_unescape_checked"), bridge_name: "json_unescape_checked", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "code_point"), bridge_name: "code_point", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "lookup"), bridge_name: "lookup", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "get"), bridge_name: "list_get_optional", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "index_by"), bridge_name: "rc_index_by", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "empty_map"), bridge_name: "rc_empty_map", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "set_insert"), bridge_name: "rc_set_insert", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "set_union"), bridge_name: "rc_set_union", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "set_contains"), bridge_name: "set_contains", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "map_insert"), bridge_name: "rc_map_insert", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "map_merge"), bridge_name: "rc_map_merge", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "list_concat"), bridge_name: "rc_list_concat", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "filesystem_read"), bridge_name: "filesystem_read", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "list_push"), bridge_name: "rc_list_push", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "map_get"), bridge_name: "map_get", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "map_keys"), bridge_name: "map_keys", passes_by_ref: true, wraps_result: true },
+  { primitive: primitive_identity_slug(name: "sorted_map_keys"), bridge_name: "sorted_map_keys", passes_by_ref: true, wraps_result: true },
+  { primitive: primitive_identity_slug(name: "map_values"), bridge_name: "map_values", passes_by_ref: true, wraps_result: true },
+  { primitive: primitive_identity_slug(name: "parse_int"), bridge_name: "parse_int", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "map_contains_key"), bridge_name: "map_contains_key", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "map_has"), bridge_name: "map_has", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "map_is_empty"), bridge_name: "map_is_empty", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "reverse"), bridge_name: "reverse", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "replace"), bridge_name: "replace", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "chars_to_string"), bridge_name: "chars_to_string", passes_by_ref: true, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "record_source_chars_index_lookup"), bridge_name: "record_source_chars_index_lookup", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "resolution_silent_pick_is_enabled"), bridge_name: "resolution_silent_pick_is_enabled", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "name_resolution_policy_is_namespace_only"), bridge_name: "name_resolution_policy_is_namespace_only", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "type_ref_hit_ne_bind_measure_active"), bridge_name: "type_ref_hit_ne_bind_measure_active", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "resolution_silent_pick_record_global_bare_lcp_pick"), bridge_name: "resolution_silent_pick_record_global_bare_lcp_pick", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "resolution_silent_pick_record_global_bare_lcp_tie"), bridge_name: "resolution_silent_pick_record_global_bare_lcp_tie", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "resolution_silent_pick_record_fn_parent_first_hit"), bridge_name: "resolution_silent_pick_record_fn_parent_first_hit", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "append"), bridge_name: "append", passes_by_ref: false, wraps_result: true },
+  { primitive: primitive_identity_slug(name: "contains"), bridge_name: "contains", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "starts_with"), bridge_name: "starts_with", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "ends_with"), bridge_name: "ends_with", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "trim"), bridge_name: "trim", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "atom_identity_hash"), bridge_name: "atom_identity_hash", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "hash_combine"), bridge_name: "hash_combine", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "trace_mark"), bridge_name: "trace_mark", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "observed_monotonic_nanos"), bridge_name: "observed_monotonic_nanos", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "observed_thread_cpu_nanos"), bridge_name: "observed_thread_cpu_nanos", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "observed_allocation_available"), bridge_name: "observed_allocation_available", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "observed_allocation_operations"), bridge_name: "observed_allocation_operations", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "observed_allocation_bytes"), bridge_name: "observed_allocation_bytes", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "rc_ptr_eq"), bridge_name: "rc_ptr_eq", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "rc_vec_ptr_eq"), bridge_name: "rc_vec_ptr_eq", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "is_xid_start"), bridge_name: "is_xid_start", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "is_xid_continue"), bridge_name: "is_xid_continue", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "is_emoji_ident"), bridge_name: "is_emoji_ident", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "symbol_lexeme"), bridge_name: "symbol_lexeme", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "symbol_intern_lexeme"), bridge_name: "symbol_intern_lexeme", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "bytes_octets"), bridge_name: "bytes_octets", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "utf8_encode_bytes"), bridge_name: "utf8_encode_bytes", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "octets_bytes"), bridge_name: "octets_bytes", passes_by_ref: false, wraps_result: false },
+  { primitive: primitive_identity_slug(name: "pure_dag_seam_unreachable"), bridge_name: "pure_dag_seam_unreachable", passes_by_ref: false, wraps_result: false },
 ]
 
-fn rt_functions() -> Map<String, Bool> {
-  rt_function_registry
-    |> fold(init: empty_map(), f: (acc, entry) => map_insert(acc, entry.name, true))
-}
+// THE ONE DECISION, AND THE ROSTER IS ITS PARAMETER. This is where a seam's realization is chosen, and it is
+// chosen from the declaration's OWN `std.primitive_projection` rows joined to this inventory by
+// `PrimitiveIdentity` -- never by a spelling, and never by taking a row at list order. The rows are a
+// THE ROSTER IS A PARAMETER because the same decision has to answer for a roster nobody can put in
+// `std.primitive_projection`: the conflict red supplies two rows for one declaration (a fixture in the product's
+// roster would mean the production table every emission reads carries a test fixture, which forks what the roster
+// means -- it is "the declarations the product realizes"), and per `gunbc.design_argument::witness_one_interface`
+// the values are supplied at the selector's boundary instead. Both selectors call this one function --
+// `rust_host_seam_bridge_selection` hands it the real roster, and the emitter's definition arm and call arm both
+// go through that -- so no two routes can disagree about whether a declaration is realized, and an ambiguous pair
+// is refused before any declaration can select or emit a bridge.
+//
+// THE PARAMETER IS THE FULL PROJECTION ROSTER, NOT THE FILTERED SEAM TABLE, AND THAT IS THE WHOLE POINT OF THE
+// AMBIGUITY ARM. `std.host_seam_realization::host_seam_realization_rows` drops non-`HostRealizedSeam` rows, which
+// is right for what a SELECTED row realizes on and wrong for what gets COUNTED: the resolver reads the first
+// matching row of any fidelity, and the definition-side join below is fidelity-agnostic on purpose, so a
+// declaration with one `ModeledProjection` row and one `HostRealizedSeam` row would have the call arm realize on
+// the seam row while the definition realized on the modeled row -- two bridges, one declaration, no refusal. The
+// decision therefore counts through #std.host_seam_realization::host_seam_select_declaration over the population
+// it is handed, and only AFTER the population is validated does it drop fidelity to select a bridge.
+//
+// THE FOUR ANSWERS, AND WHO CONSUMES EACH. `SeamRealized` is the only arm that emits a `v1_rt::` call.
+// `AmbiguousHostSeam` refuses on every route that reaches it, in the vehicle that route owns: on a CALL it is the
+// emitter's own located GENERATION refusal (`rust_host_seam_call_refusal`, a `compile_error!` -- done-when (iv)
+// and (d) of gunbc.plans.host_seams_realize_by_identity), and on a DEFINITION it is written as that declaration's
+// located `panic!` body, which compiles and refuses on contact. On both, the arm that would have realized the
+// seam is never reached: a call never falls through to the declaration's own body, because that body is the
+// seam's self-call -- a compiling, nonterminating sibling of the refusal (the class
+// gunbc.recurring_failure_mode::host_seam_self_call_diverges_when_its_arm_is_absent names).
+// `HostSeamRealizationAbsent` is NOT a refusal at the call in this slice: it answers `false` to bridge admission
+// and the call renders the located `v1_rt::unrealized_host_seam`, a RUNTIME refusal that compiles. Its population
+// and its owner are stated in the acceptance comment below and in the divergence section of
+// #gunbc.plans.host_seams_realize_by_identity; this decision neither widens nor weakens it.
+// `NotAHostSeam` is the only arm that lets a call reach the name-keyed method and builtin arms: those rows
+// carry no `HostRealizedSeam` projection at all, so there is no identity to key on, and they are the stated
+// divergence of this slice named in the inventory's header.
+type RustHostSeamBridgeDecision
+  = SeamRealized { bridge: RustHostSeamBridge }
+  | NotAHostSeam { declaration: DeclarationRef }
+  | AmbiguousHostSeam { declaration: DeclarationRef, row_count: Int, host_row_count: Int }
+  | HostSeamRealizationAbsent { declaration: DeclarationRef, primitive: PrimitiveIdentity }
 
-fn rt_ref_map_functions() -> Map<String, Bool> {
-  rt_function_registry
-    |> filter(f => f.passes_by_ref)
-    |> fold(init: empty_map(), f: (acc, entry) => map_insert(acc, entry.name, true))
-}
-
-fn rt_wraps_result() -> Map<String, Bool> {
-  rt_function_registry
-    |> filter(f => f.wraps_result)
-    |> fold(init: empty_map(), f: (acc, entry) => map_insert(acc, entry.name, true))
-}
-
-fn rt_bridge_function_names() -> Map<String, String> {
-  rt_function_registry
-    |> filter(f => f.name != f.bridge_name)
-    |> fold(init: empty_map(), f: (acc, entry) => map_insert(acc, entry.name, entry.bridge_name))
-}
-
-fn is_rt_function(name: String) -> Bool {
-  map_contains_key(rt_functions(), name)
-}
-
-fn rt_bridge_name(name: String) -> String {
-  match map_lookup(m: rt_bridge_function_names(), key: name) {
-    Present { value: bridge } => bridge
-    Absent => name
+fn rust_host_seam_bridge_decision(
+  declaration: DeclarationRef,
+  projection_rows: List<PrimitiveProjection>,
+) -> RustHostSeamBridgeDecision {
+  match host_seam_select_declaration(declaration: declaration, rows: projection_rows) {
+    AmbiguousProjectionRows {
+      declaration: refused_declaration,
+      row_count: seam_row_count,
+      host_row_count: seam_host_row_count
+    } =>
+      AmbiguousHostSeam {
+        declaration: refused_declaration,
+        row_count: seam_row_count,
+        host_row_count: seam_host_row_count,
+      }
+    NotAHostRealizedSeam { declaration: unrostered_declaration } =>
+      NotAHostSeam { declaration: unrostered_declaration }
+    SeamSelected { realization: row } =>
+      match rust_host_bridge_by_primitive(primitive: row.primitive) {
+        Absent => HostSeamRealizationAbsent { declaration: row.declaration, primitive: row.primitive }
+        Present { value: shape } => SeamRealized { bridge: RustHostSeamBridge {
+            primitive: row.primitive,
+            declaration: row.declaration,
+            bridge_name: shape.bridge_name,
+            passes_by_ref: shape.passes_by_ref,
+            wraps_result: shape.wraps_result,
+          } }
+      }
   }
 }
 
-fn rt_passes_by_ref(name: String) -> Bool {
-  map_contains_key(rt_ref_map_functions(), name)
+// THE PRODUCTION ENTRY, WHICH SUPPLIES THE REAL ROSTER. Both emitter selectors ask THIS, so the roster is
+// read in exactly one place and a claim can substitute its own roster only by calling
+// `rust_host_seam_bridge_decision` directly -- which is what the conflict red and the valid control do.
+fn rust_host_seam_bridge_selection(declaration: DeclarationRef) -> RustHostSeamBridgeDecision {
+  rust_host_seam_bridge_decision(declaration: declaration, projection_rows: primitive_projection_roster())
+}
+
+// THE CALL TARGET'S CARRIED DECLARATION, MIRRORED AS DATA THIS MODULE OWNS.
+// `v1.compiler.emit_rust`'s call arm maps its `CallTargetIdentity` onto this shape and asks
+// `rust_host_seam_call_decision`; the mirror exists because `CallTargetIdentity` is homed in `v1.std.core`,
+// which no executing claim can import (`src/v1` is not a `--source-root` in any workflow). Without it the
+// projected-call controls could only be written against the decision BELOW the arm, which is exactly the gap
+// that let an ordinary projected call walk past the decision: the resolver represents a declared
+// `HostRealizedSeam` as `RuntimePrimitiveCall { primitive_name: <the row's runtime name>, projected_from:
+// Present { value: <the declaration> } }` -- what v1.compiler.infer_lookup::resolved_declaration_call_target
+// records for a declared seam, cited by symbol because the line moves and the symbol does not -- and never leaves it as
+// `SourceDeclarationCall`, so an arm matching only `SourceDeclarationCall` handed the whole projected
+// population to the name-keyed path, where the first projection row realized its bridge past any conflicting
+// second row. `CarriesDeclaration` covers BOTH declaration-carrying arms, because the decision they must get
+// is the same one -- the arm cannot fork it, and it cannot select a bridge either: selecting is this module's
+// job. `CarriesNoDeclaration` is the registered-builtin tier name, the locally-bound callee and the
+// undetermined target: `Absent` from the entry below, which is where the name-keyed bridge arms still answer
+// (the stated divergence of this slice, named in the inventory's header).
+type RustHostSeamCallShape
+  = CarriesDeclaration { declaration: DeclarationRef }
+  | CarriesNoDeclaration
+
+// THE DECISION WITH A SUPPLIED ROSTER: the boundary a claim drives. One valid row for the carried declaration
+// selects that row's bridge; two individually realizable rows for one declaration refuse with no bridge at
+// all; a target carrying no declaration yields `Absent`. Reordering the two-row roster changes nothing --
+// refusal is not a list-order outcome -- which is what the displaced first-wins lookup got wrong.
+fn rust_host_seam_call_decision_with_rows(
+  call_shape: RustHostSeamCallShape,
+  projection_rows: List<PrimitiveProjection>,
+) -> RustHostSeamBridgeDecision? {
+  match call_shape {
+    CarriesDeclaration { declaration: carried } =>
+      Present { value: rust_host_seam_bridge_decision(declaration: carried, projection_rows: projection_rows) }
+    CarriesNoDeclaration => none
+  }
+}
+
+// THE PRODUCTION CALL ARM'S ENTRY, WHICH SUPPLIES THE REAL ROSTER. The definition arm asks
+// `rust_host_seam_bridge_selection` above and the call arm asks THIS; both bottom out in
+// `rust_host_seam_bridge_decision`, so a declaration cannot be told two stories by its two sites.
+fn rust_host_seam_call_decision(call_shape: RustHostSeamCallShape) -> RustHostSeamBridgeDecision? {
+  match call_shape {
+    CarriesDeclaration { declaration: carried } =>
+      Present { value: rust_host_seam_bridge_selection(declaration: carried) }
+    CarriesNoDeclaration => none
+  }
+}
+
+// THE JOIN, IDENTITY-KEYED, ANSWERED BY THE DECISION ABOVE. A seam's realization exists exactly when its
+// projection row (asked by the declaration's own `DeclarationRef`) says `HostRealizedSeam` AND this inventory
+// carries a bridge for the row's `PrimitiveIdentity`.
+fn rust_host_seam_bridge_by_declaration(declaration: DeclarationRef) -> RustHostSeamBridge? {
+  match rust_host_seam_bridge_selection(declaration: declaration) {
+    SeamRealized { bridge: bridge } => Present { value: bridge }
+    _ => none
+  }
+}
+
+// THE TWO REFUSALS, RENDERED ONCE. A refusal is located by the declaration it refuses and by what the roster
+// actually carries, so the message names the row count or the missing bridge's primitive identity -- the
+// reader can find the row to delete or to add without re-deriving anything. Both the definition arm and the
+// call arm render through these, so the two cannot tell two stories about one declaration.
+fn rust_host_seam_ambiguity_refusal_message(
+  declaration: DeclarationRef,
+  row_count: Int,
+  host_row_count: Int
+) -> String {
+  concat(concat(concat(concat("ambiguous host seam '", declaration.module_path), "."), declaration.decl_name),
+    concat("' in its declaring module: std.primitive_projection carries ", int_to_decimal_string(value: row_count)),
+    concat(" projection rows for this one declaration (", int_to_decimal_string(value: host_row_count)),
+    concat(" of them HostRealizedSeam), so its realization cannot be selected without picking a winner by list ",
+      "order. One declaration projects one primitive identity: delete the extra row. This is a refusal, not a ",
+      "realization."))
+}
+
+fn rust_host_seam_missing_realization_refusal_message(declaration: DeclarationRef, primitive: PrimitiveIdentity) -> String {
+  concat(concat(concat(concat("unrealizable host seam '", declaration.module_path), "."), declaration.decl_name),
+    concat("' projects primitive '", primitive_identity_runtime_name(identity: primitive)),
+    concat("' with fidelity HostRealizedSeam, but extdeps.languages.rust.emit rust_host_bridge_shapes carries no ",
+      "bridge row for that PrimitiveIdentity, so no realization can be produced. Give the identity a bridge row ",
+      "here and its body in src/v1/runtime_rust.dag, or lower the row's fidelity. This is a refusal, not a ",
+      "realization."))
+}
+
+// WHO RENDERS WHAT. These reasons are the whole account of the refusal, and this module renders them, so the
+// two selectors cannot tell two stories about one declaration: the emitter calls the two functions below and
+// adds nothing. The definition keeps its declaration intact and fails only if called (`panic!`, so an uncalled
+// seam does not take the crate down -- rustc's denominator is the whole emitted crate while the demand
+// denominator is the entry-reachable closure, the correction
+// test.claim.self_host_emitted_call_target_realization_witness records); the call site refuses at generation
+// with `compile_error!`, because a call is the demand and there is nothing honest to call -- no `v1_rt::`
+// route, and never the declaration's self-call.
+fn rust_host_seam_definition_refusal(reason: String) -> String {
+  concat(concat("panic!(\"", reason), "\")")
+}
+
+fn rust_host_seam_call_refusal(scope_module: String, reason: String) -> String {
+  concat(concat(concat("compile_error!(\"EMIT REFUSED: ", scope_module), ": "), concat(reason, "\")"))
+}
+
+// THE SAME DECISION, ANSWERED AS A STRING FOR AN ARM WITH NOTHING TO BIND. Both seam arms in
+// `v1.compiler.emit_rust` sit in statement position inside very long functions, and a statement `match` over
+// this coproduct whose fallthrough is empty is what rustfmt refuses to format in the regenerated mirror
+// (`error[internal]: left behind trailing whitespace`; heal_repair's `stage0 emit-generated` step exits 1 on
+// it, so the mirrors cannot be refreshed). So the arms ask these two instead: an empty answer means the
+// decision had nothing to refuse and the caller continues. Neither arm re-derives anything -- the ambiguity
+// verdict still comes from `rust_host_seam_bridge_decision`, the one decision the selectors share, so an arm
+// cannot disagree with the selector beside it.
+fn rust_host_seam_definition_refusal_reason(declaration: DeclarationRef) -> String {
+  match rust_host_seam_bridge_selection(declaration: declaration) {
+    AmbiguousHostSeam {
+      declaration: refused_declaration,
+      row_count: seam_row_count,
+      host_row_count: seam_host_row_count
+    } =>
+      rust_host_seam_ambiguity_refusal_message(
+        declaration: refused_declaration,
+        row_count: seam_row_count,
+        host_row_count: seam_host_row_count
+      )
+    _ => ""
+  }
+}
+
+fn rust_host_seam_call_refusal_reason(selection: RustHostSeamBridgeDecision) -> String {
+  match selection {
+    AmbiguousHostSeam {
+      declaration: refused_declaration,
+      row_count: seam_row_count,
+      host_row_count: seam_host_row_count
+    } =>
+      rust_host_seam_ambiguity_refusal_message(
+        declaration: refused_declaration,
+        row_count: seam_row_count,
+        host_row_count: seam_host_row_count
+      )
+    HostSeamRealizationAbsent { declaration: refused_declaration, primitive: refused_primitive } =>
+      rust_host_seam_missing_realization_refusal_message(declaration: refused_declaration, primitive: refused_primitive)
+    _ => ""
+  }
+}
+
+// THE JOIN THE EMITTER'S SEAM ARMS ASK, FIDELITY-AGNOSTIC ON PURPOSE, AND IT REQUIRES A ROW. The
+// displaced hand list answered "is this name realized" for a bare self-call by whether the call site
+// SPELLED a rostered name, and the emitter kept a name fallback for a declaration nobody had rostered
+// (`rust_seam_primitive_name`'s `Absent => name`), so an unrostered self-call whose spelling happened to
+// match a bridge emitted as that bridge's call -- the same-leaf collision this plan's failure mode
+// names. Here the declaration's OWN `std.primitive_projection` row is required: no row, no realization,
+// whatever the declaration or the primitive is called. Fidelity is not asked: a bare self-call whose row
+// projects onto a primitive that carries a bridge realizes through that bridge today (the modeled
+// collection rows, e.g. `std.algebra map_insert`), and whether those rows are seams at all is the
+// projection lane's question, recorded as a stated divergence on the pull request. The `HostRealizedSeam`
+// grain this plan owns is `rust_host_seam_bridge_by_declaration` above, and v2 evaluation will consume
+// THAT one through `std.host_seam_realization`, never a Rust shape.
+fn rust_seam_bridge_for_declaration(declaration: DeclarationRef) -> RustHostSeamBridge? {
+  rust_seam_bridge_for_declaration_with_rows(
+    declaration: declaration,
+    projection_rows: primitive_projection_roster()
+  )
+}
+
+// THE DEFINITION-SIDE JOIN WITH ITS ROSTER SUPPLIED, WHICH IS THE ONLY HONEST WAY TO TEST IT: the call arm's
+// decision and this route count through the same two functions in #std.host_seam_realization, so a control that
+// hands BOTH the same malformed pair sees the same verdict from each, and no fixture has to enter the product's
+// roster to prove it. `none` here is never "realize on the first row": a population of more than one matching row
+// selects no bridge at all, on this route or the call route.
+fn rust_seam_bridge_for_declaration_with_rows(
+  declaration: DeclarationRef,
+  projection_rows: List<PrimitiveProjection>
+) -> RustHostSeamBridge? {
+  if host_seam_matching_row_count(rows: projection_rows, declaration: declaration) > 1 {
+    none
+  } else {
+    match host_seam_first_matching_projection_row(rows: projection_rows, declaration: declaration) {
+      Absent => none
+      Present { value: row } => rust_host_seam_bridge_by_primitive(
+        primitive: row.primitive,
+        declaration: row.declaration,
+      )
+    }
+  }
+}
+
+// WHO REFUSES WHAT, AND WHERE -- done-when (d) read against this head, with the two refusal VEHICLES kept
+// apart, because they are not the same kind of answer and this comment used to claim they were.
+// THE CALL ROUTE REFUSES AT GENERATION. An ambiguous population reaches `rust_host_seam_call_refusal`, which
+// renders `compile_error!("EMIT REFUSED: <calling module>: ...")` into the emitted file: the emitted crate does
+// not compile, and the refusal is located by the module that made the call.
+// THE DEFINITION ROUTE DOES NOT REFUSE AT GENERATION. `rust_host_seam_definition_refusal_reason` and
+// `rust_host_seam_definition_refusal` write a COMPILABLE body whose single statement is
+// `panic!("unrealized host seam ...")` -- a located RUNTIME refusal on contact, honest about what it is, which
+// is the policy this slice keeps (the plan does not change it, and `w_unrealized_self_call_seam_refuses_instead_-
+// _of_emitting_recursion` reads exactly that text).
+// A MISSING REALIZATION refuses at NEITHER site: the definition carries the same located `panic!` and the call
+// renders the located `v1_rt::unrealized_host_seam`, both of which compile. That half of done-when (d) of
+// #gunbc.plans.host_seams_realize_by_identity is UNMET here; its owner is roadmap node
+// `host-seams-realized-or-refused-at-emission` in dag/gunbc/roadmap/roadmap_authority.dag.
+
+// THE ONE AMBIGUITY QUESTION EVERY CALL-SIDE RENDERER ASKS BEFORE IT EMITS ANYTHING, with the roster supplied.
+// Both plain-call renderers ask THIS function -- `v1.compiler.emit_rust::emit_typed_call_expr` at its top, and
+// `emit_typed_call` where the projected call is realized -- so a call cannot reach an early emission branch
+// without the roster being asked first. That mattered: `emit_typed_call_expr` renders the collection
+// constructors `empty_map` and `empty_set` itself and only falls through to `emit_typed_call` for everything
+// else, so an arm that existed only in `emit_typed_call` left those two spellings to the first row of the
+// roster, which is the first-wins lookup this plan exists to retire. Only the ambiguity answers a non-empty
+// string: `HostSeamRealizationAbsent` is the stated divergence of this slice (its callers answer with the
+// located RUNTIME refusal named in the comment above, and refusing it here would be a roster decision taken by
+// a call site), and a target the roster carries no row for is not a seam at all. A claim drives this function
+// with the roster it supplies; the emitter drives `rust_host_seam_call_ambiguity_refusal_reason_for_emission`
+// below, which supplies the real one.
+fn rust_host_seam_call_ambiguity_refusal_reason(
+  call_shape: RustHostSeamCallShape,
+  projection_rows: List<PrimitiveProjection>,
+) -> String {
+  match rust_host_seam_call_decision_with_rows(call_shape: call_shape, projection_rows: projection_rows) {
+    Present {
+      value: AmbiguousHostSeam {
+        declaration: refused_declaration,
+        row_count: seam_row_count,
+        host_row_count: seam_host_row_count
+      }
+    } =>
+      rust_host_seam_ambiguity_refusal_message(
+        declaration: refused_declaration,
+        row_count: seam_row_count,
+        host_row_count: seam_host_row_count
+      )
+    _ => ""
+  }
+}
+
+// THE PRODUCTION FORM, WHICH SUPPLIES THE REAL ROSTER. The roster is read here and not in `src/v1`: one place
+// in the tree asks `std.primitive_projection` for the population this decision counts.
+fn rust_host_seam_call_ambiguity_refusal_reason_for_emission(call_shape: RustHostSeamCallShape) -> String {
+  rust_host_seam_call_ambiguity_refusal_reason(
+    call_shape: call_shape,
+    projection_rows: primitive_projection_roster()
+  )
+}
+
+// THE STRING-OP OVERRIDE ASKS THE DECISION, NOT THE FIRST ROW. `v1.compiler.emit_rust::emit_fn_def` renders
+// `string_contains` from this override and returns before its own definition-side arm can be reached, so while
+// this predicate read `primitive_projection_row_for_declaration` -- the FIRST row, fidelity-agnostic -- a
+// declaration carrying a second projection row of any fidelity still emitted the selected bridge, in either
+// roster order. It now asks the same selection every other route asks: the override fires exactly when the
+// population for this declaration is ONE row, that row is a `HostRealizedSeam`, and that row's
+// `PrimitiveIdentity` is the one this override realizes. An ambiguous declaration gets `false`, emission
+// continues, and the definition-side arm writes its located refusal -- the runtime-refusal policy is unchanged,
+// what changed is that an ambiguous declaration can no longer emit the realization. `trim` stays the name-keyed
+// residue of this class and is untouched (its owner records it as out of scope).
+fn rust_host_string_op_override_applies_with_rows(
+  declaration: DeclarationRef,
+  projection_rows: List<PrimitiveProjection>,
+) -> Bool {
+  match host_seam_select_declaration(declaration: declaration, rows: projection_rows) {
+    SeamSelected { realization: selected } =>
+      primitive_identity_runtime_name(identity: selected.primitive) == "string_contains"
+    _ => false
+  }
+}
+
+// THE PRODUCTION FORM OF THAT OVERRIDE QUESTION, which supplies the real roster.
+fn rust_host_string_op_override_applies(declaration: DeclarationRef) -> Bool {
+  rust_host_string_op_override_applies_with_rows(
+    declaration: declaration,
+    projection_rows: primitive_projection_roster()
+  )
+}
+
+fn rust_host_seam_bridge_by_primitive(primitive: PrimitiveIdentity, declaration: DeclarationRef) -> RustHostSeamBridge? {
+  match rust_host_bridge_by_primitive(primitive: primitive) {
+    Absent => none
+    Present { value: shape } =>
+      Present { value: RustHostSeamBridge {
+        primitive: primitive,
+        declaration: declaration,
+        bridge_name: shape.bridge_name,
+        passes_by_ref: shape.passes_by_ref,
+        wraps_result: shape.wraps_result,
+      } }
+  }
+}
+
+fn rust_host_bridge_by_primitive(primitive: PrimitiveIdentity) -> RustHostBridgeShape? {
+  rust_host_bridge_shapes
+    |> fold(init: none, f: fn(acc, shape) {
+      match acc {
+        Present { value: _ } => acc
+        Absent => if host_seam_primitive_eq(left: shape.primitive, right: primitive) { Present { value: shape } } else { acc }
+      }
+    })
+}
+
+// THE INVENTORY KEY, DERIVED FROM THE IDENTITY, NEVER SUPPLIED AS A SPELLING. Call arms hold the runtime name
+// resolution derived from a projection row or the builtin tier (a `CallTargetIdentity` carries
+// `runtime_primitive_name` only on a `RuntimePrimitiveCall`; it is "" on every other arm) and a method arm holds
+// the method name. Asking this answers: does a bridge exist whose primitive identity's slug carries this name --
+// the slug inverse, so no leaf spelling can hit a row whose identity it does not match. This is a SHAPE question
+// (which bridge, by-ref, wrapped); the seam question is `std.host_seam_realization`, and the two are joined only
+// by the functions above.
+fn rust_host_bridge_by_runtime_name(runtime_name: String) -> RustHostBridgeShape? {
+  rust_host_bridge_shapes
+    |> fold(init: none, f: fn(acc, shape) {
+      match acc {
+        Present { value: _ } => acc
+        Absent =>
+          if primitive_identity_runtime_name(identity: shape.primitive) == runtime_name {
+            Present { value: shape }
+          } else {
+            acc
+          }
+      }
+    })
+}
+
+fn rust_host_bridge_exists_by_runtime_name(runtime_name: String) -> Bool {
+  match rust_host_bridge_by_runtime_name(runtime_name: runtime_name) {
+    Present { value: _ } => true
+    Absent => false
+  }
 }
 
 type HigherOrderMethodSpec {

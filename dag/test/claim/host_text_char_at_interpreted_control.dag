@@ -1,0 +1,43 @@
+module test.claim.host_text_char_at_interpreted_control
+
+import std.host_text { char_at }
+import std.optional { Optional, Absent, Present }
+import std.types { Bool }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// Control for the host realization of std.host_text.char_at. The declaration carries a
+// HostRealizedSeam projection row, so its meaning authority is the bridge (its
+// rust_host_bridge_shapes row in extdeps.languages.rust.emit, keyed by the primitive identity
+// rather than by the spelling, realized by crate::v1_rt::char_at) plus the seed interpreter arm
+// v4_bridge.host_text_char_at in the
+// std.host_text family of gunbc.v1.v1_interpreter_primitive_surface -- NOT the total body,
+// which is dead on a realizing target.
+//
+// THE CASES THAT ARE THE POINT OF THIS FILE ARE THE LABELLED ONES. The arm is entered before
+// call_function_inner's ordinary named-argument binder (try_resolved_declaration_realization
+// runs first), so the arm -- not the checker and not the binder -- is what associates an
+// argument with its formal. Reading the collected arguments by POSITION there answers a call
+// that labels its arguments in declaration order wrongly, and wrongly in a way the checker
+// cannot see because inference preserves the authored correspondence. The reversed-label rows
+// below are the regressions for that: they reach the arm and must bind text to the text and
+// pos to the position regardless of how the call lists them. The ordered, positional and
+// past-the-end rows keep the semantics the fix must NOT disturb: positional calls still bind
+// by order, and a position past the end is Absent, never the ambient builtin's empty text.
+
+test fn char_at_labels_in_declared_order_answer_the_declared_read_holds() -> Bool {
+  char_at(text: "ab", pos: 1) == Present { value: "b" }
+}
+
+test fn char_at_labels_reversed_answer_the_declared_read_holds() -> Bool {
+  char_at(pos: 1, text: "ab") == Present { value: "b" }
+}
+
+test fn char_at_positional_arguments_answer_the_declared_read_holds() -> Bool {
+  char_at("ab", 1) == Present { value: "b" }
+}
+
+test fn char_at_a_position_past_the_end_is_absent_holds() -> Bool {
+  char_at(pos: 2, text: "ab") == Absent
+}

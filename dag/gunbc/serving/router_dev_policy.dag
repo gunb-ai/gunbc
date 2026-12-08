@@ -16,6 +16,9 @@ import std.measure { second, second_count, ByteSize, byte_size_count, mebibyte, 
 import gunbc.serving.serving_context_cap { serving_fleet_context_cap }
 import gunbc.serving.strata_ada_pair_cell { srv3_strata_ada_pair_plan }
 import std.algebra { list_append }
+import std.list { distinct_by_key }
+import extdeps.systemd.resolved { resolved_stub_listener_address }
+import std.integer { int_to_decimal_string }
 import std.content_hash { sha256_hex_of_text }
 import std.decl_ref { DeclarationRef, decl_ref }
 import gunbc.serving.router_proxy_config { router_request_body_limit, router_request_body_buffer }
@@ -28,7 +31,7 @@ import extdeps.proxy.openresty {
   ProxyRequestBufferingDirective, ProxyNextUpstreamDirective, ProxyReadTimeout, ProxySetHeader, HeaderFromVariable,
   HeaderPrefixedVariable, ProxySslServerNameOn, ProxySslName, ProxySslVerifyOn, ProxySslVerifyDepth, ProxySslTrustedCertificate,
   ProxyPassSchemeAndHostVariables, LuaPhaseBlock, InitPhase, AccessPhase, ContentPhase, HeaderFilterPhase, LogPhase, LuaSharedDict, ProxyBufferingOff,
-  ProxyRequestBufferingOff, ProxyNextUpstreamOff, ClientMaxBodySize, ClientBodyBufferSize, nginx_token, nginx_variable, render_nginx_directives,
+  ProxyRequestBufferingOff, ProxyNextUpstreamOff, ClientMaxBodySize, ClientBodyBufferSize, Resolver, nginx_token, nginx_variable, render_nginx_directives,
 }
 
 // THE SRV1 DEV DEPLOYMENT'S ROUTING POLICY, A DECLARED SCAFFOLD (operator decision 2026-10-25, option B,
@@ -917,11 +920,17 @@ fn router_dev_config(site: RouterDevSite) -> RouterDevConfig {
   match var(text: "up_scheme") { Absent => RouterDevConfigRefused { token: "scheme" } Present { value: scheme } =>
   match var(text: "up_key") { Absent => RouterDevConfigRefused { token: "key" } Present { value: key } =>
   match var(text: "up_sni") { Absent => RouterDevConfigRefused { token: "sni" } Present { value: sni } =>
+  match tok(text: resolved_stub_listener_address as String) { Absent => RouterDevConfigRefused { token: "resolver" } Present { value: resolver } =>
     RouterDevConfigRendered { text: render_nginx_directives(rows: [
       WorkerProcesses { count: 1 },
       EventsBlock,
       HttpBlock { body: [
         AccessLogOff,
+        // Every upstream row names its engine by TAILNET NAME (tailnet_host_from), and the location's proxy_pass
+        // is built from variables, so nginx resolves that name per request and needs a resolver: the host's
+        // systemd-resolved stub, which the container reaches on the host's network namespace and which answers
+        // MagicDNS names. Without it every first-party request fails "no resolver defined to resolve".
+        Resolver { address: resolver },
         ClientMaxBodySize { size: router_request_body_limit() },
         ClientBodyBufferSize { size: router_request_body_buffer() },
         LuaSharedDict { name: dict, size: router_state_dict_size() },
@@ -937,7 +946,7 @@ fn router_dev_config(site: RouterDevSite) -> RouterDevConfig {
         ] },
       ] },
     ]) }
-  } } } } } } } } } } } } } } } } } } }
+  } } } } } } } } } } } } } } } } } } } }
 }
 
 // The srv1 site (operator decision 2026-10-25): HTTPS on the host's tailnet address (moved there from the 1G LAN address,
@@ -1447,6 +1456,18 @@ fn router_dev_host_roster() -> List<RouterDevHostRoster> {
     RouterDevHostRoster { host: operator_host_srv3, layout: srv3_layout, namings: router_dev_srv3_namings() },
     RouterDevHostRoster { host: operator_host_srv4, layout: srv4_layout, namings: router_dev_srv4_namings() },
   ]
+}
+
+// THE PORTS THE ROUTER MUST REACH ON THE SERVING PLANE, derived from the same roster the router's rows are
+// projected from: every replica naming's port, once each, ascending. This is the one authority for the
+// tailnet's dashboard -> tag:serving grant (gunbc.tailscale_operator_acl::operator_tailscale_acl_grants): a
+// serving host that gains a naming here gains reach in the emitted policy with no second edit, and a port
+// no naming listens on is not opened. It reads NAMINGS, not projected rows, because reach is a property of
+// where an engine listens, not of whether its layout currently grants it a turn -- an out-of-service row
+// still has to be reachable for the router's health read to see it come back.
+fn router_dev_upstream_ports(roster: List<RouterDevHostRoster>) -> List<Port> {
+  let ports = fold(roster, init: [], f: (acc, r) => concat(acc, map(r.namings, n => n.port)))
+  sort_by(distinct_by_key(ports, p => int_to_decimal_string(value: p as Int)), p => p as Int)
 }
 
 // THE FIRST-PARTY ROWS, FOLDED OVER A HOST-KEYED ROSTER. Every host's projection is collected in roster order; a
