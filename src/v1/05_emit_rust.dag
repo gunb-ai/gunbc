@@ -9128,9 +9128,9 @@ fn key_realization_delegating_impls(name: String, map_key_required: Bool, generi
               let eq_target = concat("crate::", module_to_filename(name: r.function.module_path), "::", r.function.decl_name)
               let hash_target = concat("crate::", module_to_filename(name: a.hash_function.module_path), "::", a.hash_function.decl_name)
               concat(
-                "\nimpl PartialEq for ", name, " { fn eq(&self, other: &Self) -> bool { ", eq_target, "(self, other) } }",
+                "\nimpl PartialEq for ", name, " { fn eq(&self, other: &Self) -> bool { ", eq_target, "(Rc::new(self.clone()), Rc::new(other.clone())) } }",
                 "\nimpl Eq for ", name, " { }",
-                "\nimpl std::hash::Hash for ", name, " { fn hash<__H: std::hash::Hasher>(&self, state: &mut __H) { std::hash::Hash::hash(&({ ", hash_target, "(self).digest }), state) } }"
+                "\nimpl std::hash::Hash for ", name, " { fn hash<__H: std::hash::Hasher>(&self, state: &mut __H) { std::hash::Hash::hash(&(", hash_target, "(Rc::new(self.clone())).digest), state) } }"
               )
             } else { "" }
           Absent => ""
@@ -9163,7 +9163,8 @@ fn emit_struct_from_children(name: String, type_params: String, generic_param_na
     children: children,
     declared_shared: shared_type_declaration_is_marked_shared(module_path: env.module_path, name: name, emit_info: emit_info),
     has_fn_fields: has_fn_fields,
-    map_key_required: if is_key_carrier { false } else { map_key_required },
+    map_key_required: map_key_required,
+    key_realization_delegated: is_key_carrier,
     generic_param_names: generic_param_names,
     bounds: emit_info.clone_bounded_type_params,
     source_indices: env.source_indices,

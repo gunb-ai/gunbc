@@ -1,6 +1,6 @@
 module test.fixture.key_realization_lookup
 
-import std.types { Int, Bool }
+import std.types { Int, Bool, Map }
 import std.algebra { empty_map, map_insert, map_contains_key }
 import std.occurrence_identity { OccurrenceId, OccurrenceMinted, OccurrenceSynthetic }
 import v2.std.node {
@@ -18,6 +18,13 @@ import v2.std.node {
 // (gunbc.instruments.key_realization_lookup_native, label //gunbc/instruments:key-realization-lookup); the
 // two agreeing is the acceptance that interpretation and emission realize one key realization.
 //
+// WHY THE INDEX IS A RECORD FIELD. The emitted map-key discovery registers a key type by its appearance in
+// a declared record field or a function signature (v1_map_key_seed_type_exprs), which is exactly how every
+// other map-key type in the repository reaches the requirement. A local `let` annotation is not a scanned
+// position, so a control that only built maps in local bindings would never make its key a map key and the
+// delegating impls would never be emitted. KrkOccurrenceIndex is therefore the real demand: an index that
+// associates integers with node occurrences, keyed by the declared occurrence relation.
+//
 // WHY EACH ANSWER IS WHAT IT IS (mirrors v2.std.node node_same_occurrence / node_occurrence_hash):
 //  - same authored occurrence -> present;
 //  - structurally equal but distinct occurrence -> ABSENT even though content_hash (which ignores
@@ -25,6 +32,22 @@ import v2.std.node {
 //    derived field-equality would WRONGLY report present here -- this is the discriminating control;
 //  - same occurrence but a rewritten Edge.declaration -> still present (the relation drops declaration);
 //  - synthetic occurrences share one id, so the occurrence question DEGRADES to structure (deliberate).
+
+data KrkOccurrenceIndex {
+  entries: Map<NodeOccurrence, Int>
+}
+
+fn krk_empty_index() -> KrkOccurrenceIndex {
+  KrkOccurrenceIndex { entries: empty_map() }
+}
+
+fn krk_insert(index: KrkOccurrenceIndex, key: NodeOccurrence, value: Int) -> KrkOccurrenceIndex {
+  KrkOccurrenceIndex { entries: map_insert(m: index.entries, key: key, value: value) }
+}
+
+fn krk_contains(index: KrkOccurrenceIndex, key: NodeOccurrence) -> Bool {
+  map_contains_key(m: index.entries, key: key)
+}
 
 fn krk_leaf(name: Symbol, at: Int) -> Node {
   Node {
@@ -58,9 +81,9 @@ fn krk_leaf_with_declared_edge(name: Symbol, at: Int, decl: EdgeDeclaration) -> 
 
 // 1. SAME OCCURRENCE resolves to one entry.
 fn krk_same_occurrence_present() -> Bool {
-  let key = NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }
-  map_contains_key(
-    m: map_insert(m: empty_map<NodeOccurrence, Int>(), key: key, value: 7),
+  let stored = NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }
+  krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
     key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }
   )
 }
@@ -70,8 +93,8 @@ fn krk_same_occurrence_present() -> Bool {
 //    say present.
 fn krk_distinct_occurrence_absent() -> Bool {
   let stored = NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }
-  !map_contains_key(
-    m: map_insert(m: empty_map<NodeOccurrence, Int>(), key: stored, value: 7),
+  !krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
     key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 2) }
   )
 }
@@ -86,31 +109,30 @@ fn krk_declaration_ignored_present() -> Bool {
       decl: DeclaresAt { occurrence: OccurrenceMinted { id: OccurrenceId { value: 99 } } }
     )
   }
-  map_contains_key(m: map_insert(m: empty_map<NodeOccurrence, Int>(), key: stored, value: 7), key: probe)
+  krk_contains(index: krk_insert(index: krk_empty_index(), key: stored, value: 7), key: probe)
 }
 
 // 4. SYNTHETIC occurrences: same structure -> present; different structure -> absent.
 fn krk_synthetic_same_structure_present() -> Bool {
   let stored = NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_a) }
-  map_contains_key(
-    m: map_insert(m: empty_map<NodeOccurrence, Int>(), key: stored, value: 7),
+  krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
     key: NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_a) }
   )
 }
 
 fn krk_synthetic_different_structure_absent() -> Bool {
   let stored = NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_a) }
-  !map_contains_key(
-    m: map_insert(m: empty_map<NodeOccurrence, Int>(), key: stored, value: 7),
+  !krk_contains(
+    index: krk_insert(index: krk_empty_index(), key: stored, value: 7),
     key: NodeOccurrence { node: krk_synthetic_leaf(name: ^krk_b) }
   )
 }
 
 // 5. TWO DISTINCT keys coexist: the coarser shared hash does not merge them (exact equality settles).
 fn krk_two_distinct_keys_coexist() -> Bool {
-  let empty = empty_map<NodeOccurrence, Int>()
-  let m = map_insert(m: empty, key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }, value: 7)
-  let m2 = map_insert(m: m, key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 2) }, value: 9)
-  map_contains_key(m: m2, key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) })
-    && map_contains_key(m: m2, key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 2) })
+  let with_a = krk_insert(index: krk_empty_index(), key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) }, value: 7)
+  let with_b = krk_insert(index: with_a, key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 2) }, value: 9)
+  krk_contains(index: with_b, key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 1) })
+    && krk_contains(index: with_b, key: NodeOccurrence { node: krk_leaf(name: ^krk_a, at: 2) })
 }

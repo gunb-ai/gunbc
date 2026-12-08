@@ -18622,7 +18622,7 @@ pub fn key_realization_delegating_impls(
                                 ),
                                 a.hash_function.decl_name.clone(),
                             );
-                            v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\nimpl PartialEq for ".to_string(), name.clone()), " { fn eq(&self, other: &Self) -> bool { ".to_string()), eq_target.clone()), "(self, other) } }".to_string()), "\nimpl Eq for ".to_string()), name.clone()), " { }".to_string()), "\nimpl std::hash::Hash for ".to_string()), name.clone()), " { fn hash<__H: std::hash::Hasher>(&self, state: &mut __H) { std::hash::Hash::hash(&({ ".to_string()), hash_target.clone()), "(self).digest }), state) } }".to_string())
+                            v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("\nimpl PartialEq for ".to_string(), name.clone()), " { fn eq(&self, other: &Self) -> bool { ".to_string()), eq_target.clone()), "(Rc::new(self.clone()), Rc::new(other.clone())) } }".to_string()), "\nimpl Eq for ".to_string()), name.clone()), " { }".to_string()), "\nimpl std::hash::Hash for ".to_string()), name.clone()), " { fn hash<__H: std::hash::Hasher>(&self, state: &mut __H) { std::hash::Hash::hash(&(".to_string()), hash_target.clone()), "(Rc::new(self.clone())).digest), state) } }".to_string())
                         }
                     } else {
                         "".to_string()
@@ -18674,11 +18674,8 @@ pub fn emit_struct_from_children(
                 emit_info.clone(),
             ),
             has_fn_fields,
-            if is_key_carrier.clone() {
-                false
-            } else {
-                map_key_required.clone()
-            },
+            map_key_required.clone(),
+            is_key_carrier,
             generic_param_names.clone(),
             emit_info.clone_bounded_type_params.clone(),
             env.source_indices.clone(),
