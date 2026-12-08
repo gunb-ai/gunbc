@@ -441,8 +441,8 @@ fn parse_census_cmp(
 ) -> Result<CensusCmp, String> {
     match ctx.field(fields, "cmp") {
         Some(Value::Variant { variant_name, .. }) => match ctx.resolve(*variant_name).as_str() {
-            "Eq" => Ok(CensusCmp::Eq),
-            "AtLeast" => Ok(CensusCmp::AtLeast),
+            "CountEq" => Ok(CensusCmp::Eq),
+            "CountAtLeast" => Ok(CensusCmp::AtLeast),
             other => Err(format!(
                 "`CensusCmp` variant `{other}` is not one the runner realizes"
             )),
@@ -461,9 +461,9 @@ fn parse_census_delta_cmp(
 ) -> Result<CensusDeltaCmp, String> {
     match ctx.field(fields, "cmp") {
         Some(Value::Variant { variant_name, .. }) => match ctx.resolve(*variant_name).as_str() {
-            "Eq" => Ok(CensusDeltaCmp::Eq),
-            "AtLeast" => Ok(CensusDeltaCmp::AtLeast),
-            "AtMost" => Ok(CensusDeltaCmp::AtMost),
+            "DeltaEq" => Ok(CensusDeltaCmp::Eq),
+            "DeltaAtLeast" => Ok(CensusDeltaCmp::AtLeast),
+            "DeltaAtMost" => Ok(CensusDeltaCmp::AtMost),
             other => Err(format!(
                 "`CensusDeltaCmp` variant `{other}` is not one the runner realizes"
             )),

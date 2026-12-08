@@ -465,9 +465,9 @@ type CensusPairRelation
 // `> 0`, `<= 0`). `AtMost` is present only for the `<= 0` not-positive use, which is genuinely different
 // from `Eq { 0 }` because a delta may be negative.
 type CensusDeltaCmp
-  = Eq
-  | AtLeast
-  | AtMost
+  = DeltaEq
+  | DeltaAtLeast
+  | DeltaAtMost
 
 // THE SINGLE-CENSUS PREDICATE, closed to two forms: the whole-histogram multiset pin and one counted
 // form whose selector + comparator subsume every `census_verdict` projection-and-predicate the corpus
@@ -488,8 +488,8 @@ type CensusSelector
 // THE COMPARATORS a single-census `Count` uses. An observed sum is non-negative, so the corpus's `<= 0`
 // bodies are `Eq { 0 }`; there is no `AtMost` because none is used.
 type CensusCmp
-  = Eq
-  | AtLeast
+  = CountEq
+  | CountAtLeast
 
 // WHAT THE COMPILE IS EXPECTED TO DECIDE. `EmittedTextExpected` is the accepted arm: zero blocking
 // diagnostics AND the named emitted file carries every `includes` and none of `excludes`.
@@ -751,11 +751,11 @@ fn selector_located(
 }
 
 fn cmp_eq() -> CensusCmp {
-  Eq
+  CountEq
 }
 
 fn cmp_at_least() -> CensusCmp {
-  AtLeast
+  CountAtLeast
 }
 
 // THE COUNTED ROW. `fixture` is compiled with the census fold, the selector's sum is taken, and `cmp`
@@ -864,15 +864,15 @@ fn census_relation_total_blocking_delta(cmp: CensusDeltaCmp, k: Int) -> CensusPa
 }
 
 fn delta_cmp_eq() -> CensusDeltaCmp {
-  Eq
+  DeltaEq
 }
 
 fn delta_cmp_at_least() -> CensusDeltaCmp {
-  AtLeast
+  DeltaAtLeast
 }
 
 fn delta_cmp_at_most() -> CensusDeltaCmp {
-  AtMost
+  DeltaAtMost
 }
 
 // SEVERAL ROWS, ONE CLAIM: the claim that chained two emit checks with `&&` is one row whose checks
