@@ -22,18 +22,19 @@ module v2.test.claim.manual.keyed_home_read_admits_its_module
 // end-to-end home_module_read over a REAL file (with Filesystem.Read) is inhabited by
 // test.claim.design_ruling_roster_witness and test.claim.wire_schema_derivation_witness, which read real
 // homes through home_module_read on the dag lane. They are pure (no host effect), so they adjudicate on
-// the src/v2 native route.
+// the src/v2 native route. The unread-home DIAGNOSTIC carry (obligation 2, resolve_type_node_in) lives in
+// test.claim.keyed_home_read_diagnostic_witness, on the dag lane where resolve_type_node_in's own body
+// (which filters and measures its candidate list with the prelude filter/length) adjudicates.
 //
 // THE RED CONTROL: keyed_read_refuses_a_file_whose_header_names_another_module is RED at 3839fd3e9b7
 // (the reader answered HomeModuleParsed with the caller's home) and a located refusal at the head --
 // reproduced by the node's red-control probe, which drops the admission back out of home_module_text_read.
 
 import std.types { Bool }
-import std.algebra { fold_list, length }
+import std.algebra { length }
 import v2.std.text { String }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { symbol_intern_lexeme, symbol_lexeme }
 import v2.compiler.module_file_read {
   HomeModuleParsed,
   HomeModuleRead,
@@ -43,7 +44,6 @@ import v2.compiler.module_file_read {
 import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.tokenize { PreparedLexRules }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.std.node_reflection { resolve_type_node_in }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
@@ -136,29 +136,3 @@ test fn keyed_read_admits_a_well_formed_home_and_binds_its_declarations() -> Boo
   }
 }
 
-// THE CARRIED DIAGNOSTIC (obligation 2). resolve_type_node_in receives a HomeModuleRead; for an unread home
-// its final diagnostic must carry the cited module, the file it refused and the underlying refusal. At
-// 3839fd3e9b7 resolve_type_node_in matched HomeModuleUnread with `home: _, cause: _` and reported
-// cited_type_module_unread at the bare type name; these asserts go RED when the diagnostic omits any of the
-// three. The read is SUPPLIED shaped like home_module_read's own output -- the carrier, not the host read.
-fn unread_home_diagnostic_text(read: HomeModuleRead) -> String {
-  match resolve_type_node_in(type_name: symbol_intern_lexeme(lexeme: "Connective"), read: read) {
-    Accepted { value: _, diagnostics: _ } => "<accepted: an unread home answered a type node>"
-    Rejected { diagnostics: d } =>
-      fold_list(
-        xs: d.tail,
-        empty: symbol_lexeme(sym: d.head.reason),
-        cons: fn(acc, diag) { if acc == "" { symbol_lexeme(sym: diag.reason) } else { acc + ", " + symbol_lexeme(sym: diag.reason) } }
-      )
-  }
-}
-
-test fn unread_home_diagnostic_carries_module_file_and_cause() -> Bool {
-  let carried_home = "v2.compiler.some_unread_home"
-  let carried_file = "src/v2/compiler/some_unread_home.dag"
-  let carried_cause = "unreadable src/v2/compiler/some_unread_home.dag: the home did not read"
-  let text = unread_home_diagnostic_text(read: HomeModuleUnread { home: carried_home, file: carried_file, cause: carried_cause })
-  text.contains("cited module " + carried_home)
-    && text.contains(carried_file)
-    && text.contains(carried_cause)
-}
