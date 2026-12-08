@@ -262,7 +262,7 @@ import v1.compiler.infer {
   caller_resource_requirements, established_resource_binding
 }
 import v1.compiler.infer_emit_info {
-  EmitGraphInfo, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf,
+  EmitGraphInfo, SharedTypes, empty_shared_types, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf,
   lookup_emit_type_summary, empty_emit_graph_info,
   DataVariantSpellingRefused, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf,
   TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared, resolve_type_decl_reference,
@@ -330,11 +330,11 @@ import v1.compiler.emit_core_support {
   has_mock_prefix, extract_test_projections
 }
 
-fn render_rust_applied_via_emit_info(n: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn render_rust_applied_via_emit_info(n: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   render_rust_applied_type_shared(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.variant_to_enum, env: emit_info.fn_type_env)
 }
 
-fn render_rust_type(n: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn render_rust_type(n: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   if is_host_text_carrier_type(n: n, source_indices: source_indices) { return rust_carrier_optional_wrap(n: n, rendered: "String") }
   if is_host_optional_carrier_type(n: n, source_indices: source_indices, env: emit_info.fn_type_env) {
     return render_rust_optional_carrier_applied(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.variant_to_enum, env: emit_info.fn_type_env)
@@ -364,7 +364,7 @@ fn render_rust_type(n: Node, shared_types: Set<String>, source_indices: Map<Stri
 // different kind of type from an arrow's parameter, so both positions ask that renderer, and the
 // defect set is whatever that renderer gets wrong, which the parameter side already measures.
 // The callable template and the void arm are the same rows render_node_type consumes.
-fn render_rust_arrow_position(n: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn render_rust_arrow_position(n: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   render_rust_fn_sig_type(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.variant_to_enum, env: emit_info.fn_type_env)
 }
 
@@ -373,7 +373,7 @@ fn rust_type_node_is_arrow(n: Node) -> Bool {
   n.connective == Arrow
 }
 
-fn render_rust_arrow_type(n: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn render_rust_arrow_type(n: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   render_rust_arrow_type_in_scope(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.variant_to_enum, env: emit_info.fn_type_env)
 }
 
@@ -382,7 +382,7 @@ fn render_rust_arrow_type(n: Node, shared_types: Set<String>, source_indices: Ma
 // renderer instead of falling through: `Map<Symbol, fn(String) -> String>` at a record field
 // rendered its value type by the arrow's RESOLVED inference, i.e. the return type, as
 // `HashMap<Symbol, String>` (E0277 x2 at v2.std.compilers.target_model apply_emit_spelling_transform).
-fn render_rust_arrow_type_in_scope(n: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn render_rust_arrow_type_in_scope(n: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   let repr = target_callable(target: Rust)
   let param_strs = n.params |> map(p => render_rust_fn_sig_type(n: param_node_type_expr(n: p), generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env))
   let param_str = param_strs |> join(separator: repr.param_separator)
@@ -454,7 +454,7 @@ fn rust_overlayless_alias_leaf_requires_peel(env: TypeEnv, n: Node) -> Bool {
     && closed_alias_peels_zero_param(env: env, n: n)
 }
 
-fn render_rust_type_without_applied_binding(n: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn render_rust_type_without_applied_binding(n: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   if is_host_text_carrier_type(n: n, source_indices: source_indices) { return rust_carrier_optional_wrap(n: n, rendered: "String") }
   if is_host_optional_carrier_type(n: n, source_indices: source_indices, env: emit_info.fn_type_env) {
     return render_rust_optional_carrier_applied(n: n, generic_param_names: emit_info.fn_generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: emit_info.variant_to_enum, env: emit_info.fn_type_env)
@@ -724,7 +724,7 @@ fn is_host_diagnostics_carrier_type(n: Node, source_indices: Map<String, Newline
   is_host_diagnostics_carrier_alias(name: authored_name_at(source_indices: source_indices, node: n))
 }
 
-fn render_rust_diagnostics_carrier_applied(shared_types: Set<String>) -> String {
+fn render_rust_diagnostics_carrier_applied(shared_types: SharedTypes) -> String {
   concat("Option<", render_rust_shared_type_if_needed(type_name: "NonEmptyDiagnostics", rendered: "NonEmptyDiagnostics", shared_types: shared_types), ">")
 }
 
@@ -736,7 +736,7 @@ fn render_rust_diagnostics_carrier_applied(shared_types: Set<String>) -> String 
 // compile_error! this renderer already uses for missing identity evidence. Whether this
 // renderer should read `.inferred` for the payload is decided when the infer-side stamping of the nested
 // collection lands, not here.
-fn render_rust_optional_carrier_inner(n: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn render_rust_optional_carrier_inner(n: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   match n.children |> first {
     Present { value: elem } =>
       render_rust_applied_type_arg(n: elem, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env, width_position: false)
@@ -748,10 +748,10 @@ fn render_rust_optional_carrier_inner(n: Node, generic_param_names: List<String>
   }
 }
 
-fn render_rust_optional_carrier_applied(n: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn render_rust_optional_carrier_applied(n: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   concat("Option<", render_rust_optional_carrier_inner(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env), ">")
 }
-fn render_rust_text_carrier(shared_types: Set<String>) -> String {
+fn render_rust_text_carrier(shared_types: SharedTypes) -> String {
   render_rust_shared_type_if_needed(type_name: "String", rendered: "String", shared_types: shared_types)
 }
 
@@ -1041,7 +1041,7 @@ fn type_reference_realization_in_env(n: Node, dag_name: String, env: TypeEnv, so
   }
 }
 
-fn rust_render_checkpoint_scalar_bare(n: Node, source_indices: Map<String, NewlineIndex>, shared_types: Set<String>, env: TypeEnv) -> String? {
+fn rust_render_checkpoint_scalar_bare(n: Node, source_indices: Map<String, NewlineIndex>, shared_types: SharedTypes, env: TypeEnv) -> String? {
   if n.children |> count == 0 { none }
   else {
     let leaf = rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
@@ -1055,7 +1055,7 @@ fn rust_render_checkpoint_scalar_bare(n: Node, source_indices: Map<String, Newli
       Absent =>
         match rust_scalar_checkpoint_reference_base(decision: decision) {
           Present { value: scalar } =>
-            if set_contains(shared_types, leaf) && !rust_type_is_rc_wrapped(type_name: scalar) {
+            if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: env, family: "checkpoint_scalar") && !rust_type_is_rc_wrapped(type_name: scalar) {
               Present { value: wrap_shared_type(target: Rust, inner: scalar) }
             } else {
               Present { value: scalar }
@@ -1309,7 +1309,7 @@ fn rust_witness_applied_type_arg_node(type_node: Node, source_indices: Map<Strin
 // 00_compile closure (v2.std.grammar derive_grammar_relation_token_edges_recursive). The fn's return
 // type `Witness<List<Edge>>` was present the whole time and is the authority for the arm's carrier;
 // an erased first source must DECLINE so the second is consulted, never render its own refusal.
-fn rust_witness_carrier_from_type_node(type_node: Node, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
+fn rust_witness_carrier_from_type_node(type_node: Node, shared_types: SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
   if type_node.inferred != none && is_compiler_error(inferred: type_node.inferred.value) { return none }
   if type_node_has_unbound_type_variable(n: type_node, generic_param_names: emit_info.fn_generic_param_names, source_indices: source_indices) { return none }
   let peeled = rust_peel_all_rc_type_node(type_node: type_node, source_indices: source_indices)
@@ -1330,11 +1330,11 @@ fn rust_witness_carrier_from_type_node(type_node: Node, shared_types: Set<String
   }
 }
 
-fn rust_witness_type_arg_render(type_node: Node, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
+fn rust_witness_type_arg_render(type_node: Node, shared_types: SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
   rust_witness_carrier_from_type_node(type_node: type_node, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
 }
 
-fn rust_witness_type_arg_from_holds_value_field(fields: List<Node>, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
+fn rust_witness_type_arg_from_holds_value_field(fields: List<Node>, shared_types: SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
   match fields |> filter(f => field_init_node_name_at(n: f, source_indices: source_indices) == "value") |> first {
     Present { value: f } =>
       let val_rt = resolved_type(n: field_init_node_value(n: f))
@@ -1377,21 +1377,21 @@ fn rust_witness_type_arg_from_holds_value_field(fields: List<Node>, shared_types
 // argument position's, and no per-call type-argument substitution is recorded. Inference recording
 // that substitution makes this
 // source answerable and both fabrications in this class unnecessary at once.
-fn rust_witness_carrier_from_witness_headed_type_node(type_node: Node, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
+fn rust_witness_carrier_from_witness_headed_type_node(type_node: Node, shared_types: SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
   if type_node.inferred != none && is_compiler_error(inferred: type_node.inferred.value) { return none }
   let peeled = rust_peel_all_rc_type_node(type_node: type_node, source_indices: source_indices)
   if qualified_last_segment(name: peeled.name) != "Witness" { none }
   else { rust_witness_carrier_from_type_node(type_node: peeled, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices) }
 }
 
-fn rust_witness_type_arg_from_expected_type(emit_info: EmitGraphInfo, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>) -> String? {
+fn rust_witness_type_arg_from_expected_type(emit_info: EmitGraphInfo, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>) -> String? {
   match emit_info.expected_type {
     Present { value: rt } => rust_witness_carrier_from_witness_headed_type_node(type_node: rt, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
     Absent => none
   }
 }
 
-fn rust_witness_type_arg_for_variant(variant_name: String, resolved_type: Node, fields: List<Node>, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
+fn rust_witness_type_arg_for_variant(variant_name: String, resolved_type: Node, fields: List<Node>, shared_types: SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> String? {
   if variant_name == "Holds" {
     match rust_witness_type_arg_from_holds_value_field(fields: fields, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices) {
       Present { value: arg } => Present { value: arg }
@@ -1420,7 +1420,7 @@ type WitnessCtorPathVerdict
   = WitnessCtorPathResolved { path: String }
   | WitnessCtorPathUnresolved { reason: String }
 
-fn rust_witness_variant_ctor_path(variant_name: String, ctor_name: String, effective_parent: String?, resolved_type: Node, fields: List<Node>, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> WitnessCtorPathVerdict {
+fn rust_witness_variant_ctor_path(variant_name: String, ctor_name: String, effective_parent: String?, resolved_type: Node, fields: List<Node>, shared_types: SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> WitnessCtorPathVerdict {
   match effective_parent {
     Present { value: parent } =>
       if !rust_witness_parent_leaf(parent: parent) {
@@ -1797,7 +1797,7 @@ fn type_leaf_ownership_refusal_type(cause_tag: String, name: String, module_path
   emit_rust_compile_error_expr(message: concat("unit-variant ownership of ", name, " in ", module_path, " is undecidable: ", cause_tag))
 }
 
-fn render_rust_phantom_opaque_applied_type_arg(n: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, scope: InferScope, imports: List<Node>, registry: Map<String, ItemInfo>, module_name: String, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, variant_to_enum: Map<String, String>, width_position: Bool) -> String {
+fn render_rust_phantom_opaque_applied_type_arg(n: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, scope: InferScope, imports: List<Node>, registry: Map<String, ItemInfo>, module_name: String, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, variant_to_enum: Map<String, String>, width_position: Bool) -> String {
   match rust_type_arg_identity_spelling(n: n, generic_param_names: generic_param_names, source_indices: source_indices, env: scope.type_env, width_position: width_position) {
     Present { value: identity } => identity
     Absent =>
@@ -1805,7 +1805,7 @@ fn render_rust_phantom_opaque_applied_type_arg(n: Node, generic_param_names: Lis
   }
 }
 
-fn render_rust_phantom_opaque_applied_decl_arg(n: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv, width_position: Bool) -> String {
+fn render_rust_phantom_opaque_applied_decl_arg(n: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv, width_position: Bool) -> String {
   match rust_type_arg_identity_spelling(n: n, generic_param_names: generic_param_names, source_indices: source_indices, env: env, width_position: width_position) {
     Present { value: identity } => identity
     Absent =>
@@ -1813,7 +1813,7 @@ fn render_rust_phantom_opaque_applied_decl_arg(n: Node, generic_param_names: Lis
   }
 }
 
-fn render_rust_applied_type_arg(n: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv, width_position: Bool) -> String {
+fn render_rust_applied_type_arg(n: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv, width_position: Bool) -> String {
   if rust_type_node_is_arrow(n: n) {
     render_rust_arrow_type_in_scope(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
   } else if rust_type_arg_identity_spelling(n: n, generic_param_names: generic_param_names, source_indices: source_indices, env: env, width_position: width_position) != none {
@@ -1833,7 +1833,7 @@ fn render_rust_applied_type_arg(n: Node, generic_param_names: List<String>, shar
   }
 }
 
-fn render_rust_applied_type(n: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn render_rust_applied_type(n: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   if is_host_text_carrier_type(n: n, source_indices: source_indices) { return rust_carrier_optional_wrap(n: n, rendered: "String") }
   if is_host_optional_carrier_type(n: n, source_indices: source_indices, env: env) {
     return render_rust_optional_carrier_applied(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
@@ -1889,7 +1889,7 @@ fn render_rust_applied_type(n: Node, generic_param_names: List<String>, shared_t
 // predicate, same lowering, same fallback_base shape as the sibling -- no new mechanism. On a corpus
 // that never spells the keyed algebra as an applied declared type the arm answers false and the
 // output is unchanged.
-fn render_rust_applied_nonpeeling_type(n: Node, base_name: String, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn render_rust_applied_nonpeeling_type(n: Node, base_name: String, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   let base = match rust_seed_host_container_base_of_head(n: n, name: base_name, source_indices: source_indices) {
     Present { value: host } => host
     Absent => rust_qualified_type_reference_spelling(n: n, rendered: rust_applied_type_base(name: base_name, decision: type_reference_realization(n: n, dag_name: base_name, target: Rust)), source_indices: source_indices, env: env)
@@ -1915,8 +1915,8 @@ fn render_rust_applied_nonpeeling_type(n: Node, base_name: String, generic_param
   }
 }
 
-fn render_rust_shared_type_if_needed(type_name: String, rendered: String, shared_types: Set<String>) -> String {
-  if set_contains(shared_types, type_name) && !rust_type_is_rc_wrapped(type_name: rendered) {
+fn render_rust_shared_type_if_needed(type_name: String, rendered: String, shared_types: SharedTypes) -> String {
+  if set_contains(shared_types.leaf_shared, type_name) && !rust_type_is_rc_wrapped(type_name: rendered) {
     wrap_shared_type(target: Rust, inner: rendered)
   } else { rendered }
 }
@@ -1970,7 +1970,7 @@ fn rust_carrier_realizes_as_machine_scalar(n: Node, type_name: String) -> Bool {
 // Four call sites below used to answer "is this carrier at the shared reference layer?" and each
 // answered it differently:
 //
-//   the struct-FIELD type position keyed set_contains(shared_types, authored_name_at(..)) -- the
+//   the struct-FIELD type position keyed set_contains(shared_types.leaf_shared, authored_name_at(..)) -- the
 //     name AS AUTHORED, which post-#6848 resolution delivers namespace-QUALIFIED, while
 //     shared_types is keyed on the BARE declared name (the same mismatch
 //     alias_rhs_qualified_name_routing_note records for every other lookup on that path). So a
@@ -2019,28 +2019,28 @@ fn rust_carrier_realizes_as_machine_scalar(n: Node, type_name: String) -> Bool {
 // edit rather than inside it. This function is deliberately Bool-projected rather than a v1-local
 // copy of TargetReferenceLayer, so that when the model becomes reachable there is one authority to
 // route to and no second layer enum to merge away first.
-fn rust_carrier_is_at_shared_layer(n: Node, source_indices: Map<String, NewlineIndex>, shared_types: Set<String>) -> Bool {
+fn rust_carrier_is_at_shared_layer(n: Node, source_indices: Map<String, NewlineIndex>, shared_types: SharedTypes) -> Bool {
   let leaf = rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
   leaf != ""
     && !rust_carrier_realizes_as_machine_scalar(n: n, type_name: leaf)
     && n.return_cardinality != CardOptional
-    && set_contains(shared_types, leaf)
+    && set_contains(shared_types.leaf_shared, leaf)
 }
 
-fn render_rust_shared_type_with_optional(n: Node, type_name: String, rendered: String, shared_types: Set<String>) -> String {
+fn render_rust_shared_type_with_optional(n: Node, type_name: String, rendered: String, shared_types: SharedTypes) -> String {
   if rust_carrier_realizes_as_machine_scalar(n: n, type_name: type_name) {
     return rust_carrier_optional_wrap(n: n, rendered: rendered)
   }
   rust_carrier_optional_wrap(n: n, rendered: render_rust_shared_type_if_needed(type_name: type_name, rendered: rendered, shared_types: shared_types))
 }
 
-fn render_rust_applied_type_shared(n: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn render_rust_applied_type_shared(n: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   let rendered = render_rust_applied_type(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
   let type_name = rust_fn_sig_leaf_name(source_indices: source_indices, n: n)
   render_rust_shared_type_with_optional(n: n, type_name: type_name, rendered: rendered, shared_types: shared_types)
 }
 
-fn render_rust_decl_type(n: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn render_rust_decl_type(n: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   if rust_type_node_is_arrow(n: n) {
     return render_rust_arrow_type_in_scope(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
   }
@@ -2065,7 +2065,7 @@ fn render_rust_decl_type(n: Node, generic_param_names: List<String>, shared_type
     rust_carrier_optional_wrap(n: n, rendered: bare_native_alias.value)
   } else if n.connective == NoConnective && n.children |> count == 0 && is_host_text_carrier_type(n: n, source_indices: source_indices) {
     rust_carrier_optional_wrap(n: n, rendered: render_rust_text_carrier(shared_types: shared_types))
-  } else if n.connective == NoConnective && n.children |> count == 0 && set_contains(shared_types, name) {
+  } else if n.connective == NoConnective && n.children |> count == 0 && reference_is_shared_type(n: n, leaf: name, shared_types: shared_types, source_indices: source_indices, env: env, family: "decl_type") {
     let rendered = rust_qualified_type_reference_spelling(n: n, rendered: rust_render_type_leaf_name(n: n, name: name, env: env), source_indices: source_indices, env: env)
     render_rust_shared_type_with_optional(n: n, type_name: name, rendered: rendered, shared_types: shared_types)
   } else if n.connective == NoConnective && n.children |> count > 0 {
@@ -2173,7 +2173,7 @@ fn rust_carrier_optional_wrap(n: Node, rendered: String) -> String {
   }
 }
 
-fn render_rust_fn_sig_type(n: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn render_rust_fn_sig_type(n: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   if is_host_text_carrier_type(n: n, source_indices: source_indices) { return rust_carrier_optional_wrap(n: n, rendered: "String") }
   if is_host_optional_carrier_type(n: n, source_indices: source_indices, env: env) {
     return render_rust_optional_carrier_applied(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
@@ -2280,7 +2280,7 @@ fn rust_qualified_type_reference_spelling(n: Node, rendered: String, source_indi
   }
 }
 
-fn render_rust_leaf_type_by_declaration(n: Node, tn: String, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
+fn render_rust_leaf_type_by_declaration(n: Node, tn: String, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
   let nominal = coerce_primitive_type(decision: type_reference_realization(n: n, dag_name: tn, target: Rust), dag_name: tn)
   let spelled = rust_qualified_type_reference_spelling(n: n, rendered: nominal, source_indices: source_indices, env: env)
   if n.connective != NoConnective || spelled == nominal || n.children |> count > 0 {
@@ -2333,14 +2333,14 @@ fn rust_alias_rhs_applied_container_or_base(n: Node, leaf: String, base: String,
 // The root alias renderer below never calls rust_type_arg_identity_spelling: a bare
 // alias RHS is a declaration-level type reference, not an argument merely because
 // recursive applied children share the rest of its rendering machinery.
-fn render_rust_alias_rhs_applied_arg(n: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, scope: InferScope, imports: List<Node>, registry: Map<String, ItemInfo>, module_name: String, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, variant_to_enum: Map<String, String>, width_position: Bool) -> String {
+fn render_rust_alias_rhs_applied_arg(n: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, scope: InferScope, imports: List<Node>, registry: Map<String, ItemInfo>, module_name: String, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, variant_to_enum: Map<String, String>, width_position: Bool) -> String {
   match rust_type_arg_identity_spelling(n: n, generic_param_names: generic_param_names, source_indices: source_indices, env: scope.type_env, width_position: width_position) {
     Present { value: identity } => identity
     Absent => render_rust_alias_rhs_type(n: n, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, scope: scope, imports: imports, registry: registry, module_name: module_name, export_sets: export_sets, typed_modules: typed_modules, module_index: module_index, variant_to_enum: variant_to_enum)
   }
 }
 
-fn render_rust_alias_rhs_type(n: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, scope: InferScope, imports: List<Node>, registry: Map<String, ItemInfo>, module_name: String, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, variant_to_enum: Map<String, String>) -> String {
+fn render_rust_alias_rhs_type(n: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, scope: InferScope, imports: List<Node>, registry: Map<String, ItemInfo>, module_name: String, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, variant_to_enum: Map<String, String>) -> String {
   if is_where_refinement_type(ty: n) {
     match n.children |> first {
       Present { value: base_te } =>
@@ -2394,11 +2394,11 @@ fn render_rust_alias_rhs_type(n: Node, generic_param_names: List<String>, shared
     }
     match closed_alias_peel_verdict(env: scope.type_env, n: n) {
       ClosedAliasPeelZeroParam =>
-        if set_contains(shared_types, leaf) && !rust_type_is_rc_wrapped(type_name: base) { wrap_shared_type(target: Rust, inner: base) } else { base }
+        if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_type_is_rc_wrapped(type_name: base) { wrap_shared_type(target: Rust, inner: base) } else { base }
       ClosedAliasBindingAbsent =>
         match alias_decl_arity_verdict(type_name: leaf, def_mod_filename: def_mod, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index, env: scope.type_env) {
           AliasDeclArityZeroParam =>
-            if set_contains(shared_types, leaf) && !rust_type_is_rc_wrapped(type_name: base) { wrap_shared_type(target: Rust, inner: base) } else { base }
+            if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_type_is_rc_wrapped(type_name: base) { wrap_shared_type(target: Rust, inner: base) } else { base }
           AliasDeclArityHasParams => {
     let peel = is_parametric_opaque_type_base(type_name: leaf, def_mod_filename: def_mod, typed_modules: typed_modules, source_indices: source_indices, module_index: module_index)
     let arg_list = n.children |> map(arg =>
@@ -2410,7 +2410,7 @@ fn render_rust_alias_rhs_type(n: Node, generic_param_names: List<String>, shared
     )
     let args = arg_list |> join(separator: ", ")
     let applied_ty = rust_alias_rhs_applied_container_or_base(n: n, leaf: leaf, base: base, arg_list: arg_list, source_indices: source_indices)
-    if set_contains(shared_types, leaf) && !rust_type_is_rc_wrapped(type_name: applied_ty) {
+    if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_type_is_rc_wrapped(type_name: applied_ty) {
       wrap_shared_type(target: Rust, inner: applied_ty)
     } else {
       applied_ty
@@ -2429,7 +2429,7 @@ fn render_rust_alias_rhs_type(n: Node, generic_param_names: List<String>, shared
     )
     let args = arg_list |> join(separator: ", ")
     let applied_ty = rust_alias_rhs_applied_container_or_base(n: n, leaf: leaf, base: base, arg_list: arg_list, source_indices: source_indices)
-    if set_contains(shared_types, leaf) && !rust_type_is_rc_wrapped(type_name: applied_ty) {
+    if reference_is_shared_type(n: n, leaf: leaf, shared_types: shared_types, source_indices: source_indices, env: scope.type_env, family: "applied_generic") && !rust_type_is_rc_wrapped(type_name: applied_ty) {
       wrap_shared_type(target: Rust, inner: applied_ty)
     } else {
       applied_ty
@@ -3713,7 +3713,7 @@ fn rust_async_test_decorator() -> String {
 }
 
 fn emit_rust_block_stmts(remaining: List<Node>, text: List<String>,
-    scope: InferScope, registry: Map<String, ItemInfo>, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> BlockEmitState {
+    scope: InferScope, registry: Map<String, ItemInfo>, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> BlockEmitState {
   match remaining |> first {
     Absent => BlockEmitState { text: text, scope: scope }
     Present { value: stmt } =>
@@ -3726,7 +3726,7 @@ fn emit_rust_block_stmts(remaining: List<Node>, text: List<String>,
 }
 
 fn emit_rust_init_block_stmts(remaining: List<Node>, text: List<String>,
-    scope: InferScope, registry: Map<String, ItemInfo>, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> BlockEmitState {
+    scope: InferScope, registry: Map<String, ItemInfo>, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> BlockEmitState {
   match remaining |> first {
     Absent => BlockEmitState { text: text, scope: scope }
     Present { value: stmt } =>
@@ -3993,17 +3993,20 @@ fn shared_by_every_declarer(type_summaries: TypeSummaryIndex, name: String, recu
 // existing marking rule (maybe_mark_shared_type) would mark it. A spelling this module does not
 // declare keeps the leaf answer, so single-declarer types are unaffected.
 fn shared_type_declaration_is_marked_shared(module_path: String, name: String, emit_info: EmitGraphInfo) -> Bool {
-  set_contains(emit_info.shared_types, name) || match type_summary_decided(index: emit_info.type_summaries, key: type_decl_identity(owner_module: module_path, decl_name: name)) {
+  set_contains(emit_info.shared_types.leaf_shared, name) || match type_summary_decided(index: emit_info.type_summaries, key: type_decl_identity(owner_module: module_path, decl_name: name)) {
     Present { value: summary } =>
       set_contains(maybe_mark_shared_type(acc: empty_set(), summary: summary, recursive_type_set: emit_info.recursive_type_set, target_needs_sharing: sharing_for_target(target: Rust).needs_sharing), summary.name)
     Absent => false
   }
 }
 
-fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<String>, target: RenderTarget) -> Set<String> {
+fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<String>, target: RenderTarget) -> SharedTypes {
 
   let sharing = sharing_for_target(target: target)
-  let user_shared = type_summary_values(index: type_summaries) |> fold(init: empty_set(), f: (acc, summary) =>
+  // Residual leaf arm (unchanged spelling-keyed population): a leaf goes in ONLY when
+  // shared_by_every_declarer agrees, so one spelling has one answer for readers that reach the emitter
+  // with no readable declaration.
+  let leaf_shared = type_summary_values(index: type_summaries) |> fold(init: empty_set(), f: (acc, summary) =>
     if shared_by_every_declarer(type_summaries: type_summaries, name: summary.name, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing) {
       maybe_mark_shared_type(acc: acc, summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing)
     } else { acc }
@@ -4011,10 +4014,56 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
 
   let collection_keys = sorted_map_keys(rust_container_templates)
     |> filter(k => sharing.needs_sharing && k != "optional" && k != "boolean_algebra")
-  collection_keys |> fold(init: user_shared, f: (acc, key) =>
+  let leaf_with_containers = collection_keys |> fold(init: leaf_shared, f: (acc, key) =>
     let pascal = to_pascal(name: key)
     set_insert(acc, pascal)
   )
+
+  // Identity arm: the declaration identity (TypeSummaryIndex's own key) of every declaration the ONE
+  // marking rule marks shared, read per-declaration, NOT gated by shared_by_every_declarer. A
+  // full-path head and the bare spelling of the same resolved declaration take this same answer; a
+  // foreign homonym is answered by its own declaration, not std's.
+  let identity_shared = type_summary_values(index: type_summaries) |> fold(init: empty_set(), f: (acc, summary) =>
+    if set_contains(maybe_mark_shared_type(acc: empty_set(), summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing), summary.name) {
+      set_insert(acc, summary.key)
+    } else { acc }
+  )
+  let identity_with_containers = collection_keys |> fold(init: identity_shared, f: (acc, key) =>
+    set_insert(acc, type_decl_identity(owner_module: "std.types", decl_name: to_pascal(name: key)))
+  )
+
+  // (1b) consistency guard: for every leaf the residual arm serves, EVERY declarer's own identity
+  // answer must equal the leaf answer. shared_by_every_declarer makes this hold by construction, but
+  // if it ever diverges an identity site and a residual site would render the same declaration with
+  // different Rc answers -- the E0308 class. Record the disagreeing leaf; the emit entry refuses,
+  // located.
+  let inconsistent_leaves = map_keys(type_summaries.keys_by_leaf) |> fold(init: [], f: (acc, leaf) =>
+    if set_contains(leaf_with_containers, leaf) && !shared_by_every_declarer(type_summaries: type_summaries, name: leaf, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing) {
+      concat(acc, [leaf])
+    } else if !set_contains(leaf_with_containers, leaf) && shared_by_every_declarer(type_summaries: type_summaries, name: leaf, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing) {
+      concat(acc, [leaf])
+    } else { acc }
+  )
+
+  SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, inconsistent_leaves: inconsistent_leaves }
+}
+
+// THE SHARED/Rc DECISION, MADE ONCE, ON THE DECLARATION THE REFERENCE NAMES.
+//
+// A type reference that carries a resolved declaration (type_reference_declaration_ref: the node's
+// own declaration stamp, then the resolved/inferred node's, then a scoped/global-unique binding)
+// takes the shared answer of THAT declaration, read through the carrier's identity_shared set. So a
+// full-path head std.algebra.PartialFunction<Node, InferredFacts> and the bare spelling of the same
+// resolved declaration make the SAME Rc decision, and a FOREIGN homonym fx.PartialFunction referenced
+// by its full path is answered by fx's declaration, NOT std's -- even when its leaf is in a
+// multi-declarer family. Only when NO declaration is readable at this site (a reader gap, not a
+// language ambiguity) does the reference fall to the spelling-keyed residual (leaf_shared); it never
+// overrides an identity that IS readable. `family` tags the census (arm + position) at the call site.
+fn reference_is_shared_type(n: Node, leaf: String, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv, family: String) -> Bool {
+  match type_reference_declaration_ref(n: n, source_indices: source_indices, env: env) {
+    Present { value: d } => set_contains(shared_types.identity_shared, type_decl_identity(owner_module: (d.module_path as String), decl_name: (d.decl_name as String)))
+    Absent => set_contains(shared_types.leaf_shared, leaf)
+  }
 }
 
 type OwnershipProofEntry {
@@ -5267,7 +5316,7 @@ fn collect_pattern_rc_prelude_parent_enums(pattern: MatchPattern, scrut_type: St
   }
 }
 
-fn collect_rc_pattern_prelude_parent_enums(pattern: MatchPattern, rc_analysis: RcPatternAnalysis, scrut_type: String, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> List<String> {
+fn collect_rc_pattern_prelude_parent_enums(pattern: MatchPattern, rc_analysis: RcPatternAnalysis, scrut_type: String, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> List<String> {
   match pattern {
     VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
       let bare_n = qualified_last_segment(name: n)
@@ -5552,11 +5601,11 @@ fn rust_identifier_tokens(s: String) -> List<String> {
   untokened |> split(delimiter: " ") |> map(t => trim(t)) |> filter(t => t != "")
 }
 
-fn collect_type_node_realized_surface_names(n: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> List<String> {
+fn collect_type_node_realized_surface_names(n: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> List<String> {
   rust_identifier_tokens(s: render_rust_type(n: n, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info))
 }
 
-fn collect_item_realized_surface_names(item: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> List<String> {
+fn collect_item_realized_surface_names(item: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> List<String> {
   let from_ann = match item.type_annotation {
     Present { value: t } => collect_type_node_realized_surface_names(n: t, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info)
     Absent => []
@@ -6068,7 +6117,7 @@ fn canonical_string_set(items: List<String>) -> List<String> {
   sorted_map_keys(presence)
 }
 
-fn reference_derived_use_line_plan(items: List<Node>, unlisted_type_names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, local_type_names: List<String>, already_imported_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, shared_types: Set<String>, emitted_source: String, applied_type_argument_names: List<String>) -> ReferenceDerivedUseLinePlan {
+fn reference_derived_use_line_plan(items: List<Node>, unlisted_type_names: List<String>, this_module_name: String, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, local_type_names: List<String>, already_imported_names: List<String>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, source_indices: Map<String, NewlineIndex>, module_index: ModuleIndex, shared_types: SharedTypes, emitted_source: String, applied_type_argument_names: List<String>) -> ReferenceDerivedUseLinePlan {
   {
     let value_names = unique_strings(items: items |> flat_map(item => collect_value_ref_names(n: item, source_indices: source_indices, type_summaries: emit_info.type_summaries, variant_to_enum: emit_info.variant_to_enum)))
     let item_emit_surface_names = items |> flat_map(item => collect_item_emit_surface_names(item: item, source_indices: source_indices, emit_info: emit_info))
@@ -6381,7 +6430,7 @@ fn emit_module_full_with_dispositions(typed_module: TypedModule, ctx: EmitRustCo
 // sharing one encoding with an absence-that-is-a-gap. The owning identity is already in hand as this
 // module`s own authored name, which `this_mod_filename` reads two lines above, so the question is
 // exact and `Absent` recovers one meaning: this module declares no such item.
-fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, shared_types: Set<String>, svc_module_map: Map<String, String>, data_items: Map<String, Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, unlisted_type_names: List<String>) -> ModuleEmission {
+fn emit_module_full(typed_module: TypedModule, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, shared_types: SharedTypes, svc_module_map: Map<String, String>, data_items: Map<String, Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, unlisted_type_names: List<String>) -> ModuleEmission {
   let m = typed_module.module
   let scope = module_emit_scope(typed_module: typed_module)
   let emit_info = EmitGraphInfo {
@@ -8440,7 +8489,7 @@ fn rust_kernel_grounded_type_decl(module_name: String, item_text: String) -> Str
 // carry, and which therefore stay as walls: the TYPE STRUCTURE axis (Conj/Disj vs leaf vs opaque),
 // which splits one kind and keeps its predicates; and the PRESENCE of body / type_annotation, which
 // stays optional on Node, so the function and data arms match rather than unwrap.
-fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: Set<String>, emit_info: EmitGraphInfo, wire_contract_item: Node?, data_items: Map<String, List<Node>>, module_items: List<Node>, imports: List<Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, svc_module_map: Map<String, String>) -> String {
+fn emit_typed_item(item: Node, module_name: String, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: SharedTypes, emit_info: EmitGraphInfo, wire_contract_item: Node?, data_items: Map<String, List<Node>>, module_items: List<Node>, imports: List<Node>, export_sets: Map<String, Map<String, Bool>>, typed_modules: List<TypedModule>, module_index: ModuleIndex, svc_module_map: Map<String, String>) -> String {
   let env = scope.type_env
   let qualified_name = concat(module_name, ".", authored_name(env: env, node: item))
   let item_text = authored_name(env: env, node: item)
@@ -8649,10 +8698,10 @@ fn emit_rust_item_refusal(item_text: String, reason: String) -> String {
   concat("compile_error!(\"EMIT REFUSED: ", reason, ": ", item_text, "\");")
 }
 
-fn needs_box_wrapping(n: Node, recursive_types: Set<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>) -> Bool {
+fn needs_box_wrapping(n: Node, recursive_types: Set<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>) -> Bool {
   let authored = authored_name_at(source_indices: source_indices, node: n)
   let name = qualified_last_segment(name: authored)
-  if set_contains(shared_types, name) { false }
+  if set_contains(shared_types.leaf_shared, name) { false }
   else if set_contains(recursive_types, name) { true }
   else if n.children |> count == 0 {
     if coerce_primitive_type(decision: type_reference_realization(n: n, dag_name: name, target: Rust), dag_name: name) != name { false }
@@ -8875,7 +8924,7 @@ fn emit_item_clone_bound_refusal(item: Node, item_name: String, emit_info: EmitG
 // a plain-field positive control, and a converse control requiring that a callable over UNBOUNDED
 // parameters still emits bare), PLUS the regen fixed point over the live callable-field carriers
 // as the regression control that the 16 derive carriers did not gain a header bound.
-fn emit_type_def_from_connective(item: Node, recursive_types: Set<String>, shared_types: Set<String>, env: TypeEnv, emit_info: EmitGraphInfo, wire_contract_item: Node?, data_items: Map<String, List<Node>>, module_items: List<Node>, imports: List<Node>) -> String {
+fn emit_type_def_from_connective(item: Node, recursive_types: Set<String>, shared_types: SharedTypes, env: TypeEnv, emit_info: EmitGraphInfo, wire_contract_item: Node?, data_items: Map<String, List<Node>>, module_items: List<Node>, imports: List<Node>) -> String {
   let item_text = authored_name(env: env, node: item)
   let is_product = is_product_type(n: item)
   if is_product {
@@ -9097,7 +9146,7 @@ fn type_reference_seal_reading(type_expr: Node, emit_info: EmitGraphInfo, source
 // `uri_validated_scalar_code_point`, an accessor returning the raw code point), so an
 // emitted shape that also confined reading would refuse programs the model accepts --
 // a different realization, not a faithful one.
-fn emit_sealed_struct_accessors(name: String, type_params: String, generic_param_names: List<String>, children: List<Node>, shared_types: Set<String>, env: TypeEnv, emit_info: EmitGraphInfo) -> String {
+fn emit_sealed_struct_accessors(name: String, type_params: String, generic_param_names: List<String>, children: List<Node>, shared_types: SharedTypes, env: TypeEnv, emit_info: EmitGraphInfo) -> String {
   if children |> count == 0 { return "" }
   let accessor_fns = children |> map(child =>
     let fname = authored_name(env: env, node: child)
@@ -9111,7 +9160,7 @@ fn emit_sealed_struct_accessors(name: String, type_params: String, generic_param
   concat("\nimpl", type_params, " ", name, type_application_params, " {\n", fns_str, "\n}")
 }
 
-fn emit_struct_from_children(name: String, type_params: String, generic_param_names: List<String>, header_clone_param_names: List<String>, children: List<Node>, recursive_types: Set<String>, shared_types: Set<String>, sealed: Bool, deserialize_forbidden: Bool, env: TypeEnv, emit_info: EmitGraphInfo) -> String {
+fn emit_struct_from_children(name: String, type_params: String, generic_param_names: List<String>, header_clone_param_names: List<String>, children: List<Node>, recursive_types: Set<String>, shared_types: SharedTypes, sealed: Bool, deserialize_forbidden: Bool, env: TypeEnv, emit_info: EmitGraphInfo) -> String {
   let has_fn_fields = type_has_fn_fields(name: name, emit_info: emit_info)
   let surface = v1_emit_struct_from_capability_table(
     module_path: env.module_path,
@@ -9146,7 +9195,7 @@ fn emit_struct_from_children(name: String, type_params: String, generic_param_na
   }
 }
 
-fn render_rust_field_type_with_applied_binding(field: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn render_rust_field_type_with_applied_binding(field: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   let authored_type = field_node_type_expr(n: field)
   if generic_param_names |> count > 0 {
     render_rust_decl_type(n: resolved_type(n: field), generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
@@ -9177,7 +9226,7 @@ fn render_rust_field_type_with_applied_binding(field: Node, generic_param_names:
 // field position from re-deriving the layer locally; the next rung is the same modeled layer
 // transition that predicate names.
 
-fn rust_field_carrier_final_type(rt_field: Node, ty: String, recursive_types: Set<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
+fn rust_field_carrier_final_type(rt_field: Node, ty: String, recursive_types: Set<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv) -> String {
   let native_scalar = realization_host_numeric_spelling(decision: type_reference_realization_in_env(n: rt_field, dag_name: rust_fn_sig_leaf_name(source_indices: source_indices, n: rt_field), env: env, source_indices: source_indices))
   if needs_box_wrapping(n: rt_field, recursive_types: recursive_types, shared_types: shared_types, source_indices: source_indices) {
     concat("Box<", ty, ">")
@@ -9188,7 +9237,7 @@ fn rust_field_carrier_final_type(rt_field: Node, ty: String, recursive_types: Se
   } else { ty }
 }
 
-fn emit_struct_field_from_child(struct_name: String, child: Node, generic_param_names: List<String>, recursive_types: Set<String>, shared_types: Set<String>, sealed: Bool, env: TypeEnv, emit_info: EmitGraphInfo) -> String {
+fn emit_struct_field_from_child(struct_name: String, child: Node, generic_param_names: List<String>, recursive_types: Set<String>, shared_types: SharedTypes, sealed: Bool, env: TypeEnv, emit_info: EmitGraphInfo) -> String {
   let rt_child = resolved_type(n: child)
   let ty = if generic_param_names |> count > 0 {
     render_rust_decl_type(n: rt_child, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: emit_info.variant_to_enum, env: env)
@@ -9255,7 +9304,7 @@ fn enum_derives(module_path: String, name: String, children: List<Node>, has_fn_
 // in this scope" -- trading one error for another rather than removing it. The derive decision
 // and the attribute decision are therefore one decision with two renderings, and both read the
 // same has_fn_fields here rather than deriving it twice.
-fn emit_enum_from_children(name: String, type_params: String, generic_param_names: List<String>, header_clone_param_names: List<String>, children: List<Node>, recursive_types: Set<String>, shared_types: Set<String>, env: TypeEnv, serde_policy: RustEnumWireSerde, emit_info: EmitGraphInfo) -> String {
+fn emit_enum_from_children(name: String, type_params: String, generic_param_names: List<String>, header_clone_param_names: List<String>, children: List<Node>, recursive_types: Set<String>, shared_types: SharedTypes, env: TypeEnv, serde_policy: RustEnumWireSerde, emit_info: EmitGraphInfo) -> String {
   let has_fn_fields = type_has_fn_fields(name: name, emit_info: emit_info)
   let deserialize_forbidden = members_forbid_deserialize(owner_identity: type_decl_identity(owner_module: env.module_path, decl_name: name), members: member_type_nodes(is_product: false, children: children), emit_info: emit_info, source_indices: env.source_indices)
   let derives = enum_derives(module_path: env.module_path, name: name, children: children, has_fn_fields: has_fn_fields, deserialize_forbidden: deserialize_forbidden, generic_param_names: generic_param_names, emit_info: emit_info, source_indices: env.source_indices)
@@ -9295,7 +9344,7 @@ fn find_shared_enum_fields(children: List<Node>, env: TypeEnv) -> List<String> {
 // A field whose type rides a recursion cycle is stored Box<T> (rust_field_carrier_final_type, same
 // needs_box_wrapping predicate), so the match binds &Box<T> while the accessor owes the declared T
 // -- the struct-field projection already carries this deref, and the enum arm must carry it too.
-fn emit_enum_shared_accessors(name: String, type_params: String, generic_param_names: List<String>, children: List<Node>, recursive_types: Set<String>, shared_types: Set<String>, env: TypeEnv, emit_info: EmitGraphInfo) -> String {
+fn emit_enum_shared_accessors(name: String, type_params: String, generic_param_names: List<String>, children: List<Node>, recursive_types: Set<String>, shared_types: SharedTypes, env: TypeEnv, emit_info: EmitGraphInfo) -> String {
   let all_shared = find_shared_enum_fields(children: children, env: env)
   if all_shared |> count == 0 { return "" }
   let fielded = children |> filter(child =>
@@ -9515,7 +9564,7 @@ fn enum_variant_field_type_node(env: TypeEnv, enum_name: String, variant_name: S
   }
 }
 
-fn render_variant_payload_type(n: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>) -> String {
+fn render_variant_payload_type(n: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>) -> String {
   if n.connective == NoConnective && n.children |> count > 0 {
     let tn = authored_name_at(source_indices: source_indices, node: n)
     let args = n.children |> map(c => render_rust_type(n: child_type_node(ch: c), shared_types: shared_types, source_indices: source_indices, emit_info: empty_emit_graph_info()))
@@ -9537,7 +9586,7 @@ fn variant_is_synthetic_positional_payload(fields: List<Node>, source_indices: M
   }
 }
 
-fn emit_variant_from_child(child: Node, enum_name: String, generic_param_names: List<String>, recursive_types: Set<String>, shared_types: Set<String>, env: TypeEnv, serde_policy: RustEnumWireSerde, emit_info: EmitGraphInfo) -> String {
+fn emit_variant_from_child(child: Node, enum_name: String, generic_param_names: List<String>, recursive_types: Set<String>, shared_types: SharedTypes, env: TypeEnv, serde_policy: RustEnumWireSerde, emit_info: EmitGraphInfo) -> String {
   let child_text = authored_name(env: env, node: child)
   let rename_attr = wire_variant_rename_attr_for_policy(authored: child_text, policy: serde_policy)
   if child.children |> count == 0 {
@@ -9596,7 +9645,7 @@ fn emit_variant_from_child(child: Node, enum_name: String, generic_param_names: 
 // of the emitter reasoning about it ad hoc at each call site (DESIGN.md S2 -- one derivation, two
 // call sites).
 
-fn v1_fn_body_derived_clone_param_names(params: List<Node>, inferred: Node, body: Node, emit_info: EmitGraphInfo, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>) -> List<String> {
+fn v1_fn_body_derived_clone_param_names(params: List<Node>, inferred: Node, body: Node, emit_info: EmitGraphInfo, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>) -> List<String> {
   let si = source_indices
   let type_params = function_type_params(params: params)
   let value_params = function_value_params(params: params)
@@ -9632,7 +9681,7 @@ fn v1_fn_body_derived_clone_param_names(params: List<Node>, inferred: Node, body
 // satisfied). The traversal is generous and the predicate exact, as in the equality walker below:
 // analyze_rc_match still decides whether this match derefs, and the pure core still keeps only the
 // scrutinee's type arguments that are this fn's own generics.
-fn v1_fn_body_rc_match_clone_bound_param_names(body: Node, generic_param_names: List<String>, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> List<String> {
+fn v1_fn_body_rc_match_clone_bound_param_names(body: Node, generic_param_names: List<String>, shared_types: SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> List<String> {
   let here = match body.expr_data {
     ExprMatch =>
       let scrutinee = match_scrutinee(texpr: body)
@@ -9896,7 +9945,7 @@ fn v1_call_forwarding_clone_bound_param_names(
   body: Node,
   fn_decl_items: Map<String, Node>,
   emit_info: EmitGraphInfo,
-  shared_types: Set<String>,
+  shared_types: SharedTypes,
   source_indices: Map<String, NewlineIndex>,
   visited: List<String>
 ) -> List<String> {
@@ -9943,7 +9992,7 @@ fn v1_callee_clone_bound_param_names(
   callee_body: Node,
   fn_decl_items: Map<String, Node>,
   emit_info: EmitGraphInfo,
-  shared_types: Set<String>,
+  shared_types: SharedTypes,
   source_indices: Map<String, NewlineIndex>,
   visited: List<String>
 ) -> List<String> {
@@ -10103,7 +10152,7 @@ fn v1_fn_result_fn_value_clone_forwarded_param_names(
   body: Node,
   fn_decl_items: Map<String, Node>,
   emit_info: EmitGraphInfo,
-  shared_types: Set<String>,
+  shared_types: SharedTypes,
   source_indices: Map<String, NewlineIndex>,
   visited: List<String>
 ) -> List<String> {
@@ -10191,7 +10240,7 @@ fn v1_call_site_clone_forwarded_param_names(
   generic_param_names: List<String>,
   fn_decl_items: Map<String, Node>,
   emit_info: EmitGraphInfo,
-  shared_types: Set<String>,
+  shared_types: SharedTypes,
   source_indices: Map<String, NewlineIndex>,
   visited: List<String>
 ) -> List<String> {
@@ -10748,7 +10797,7 @@ fn unrealized_seam_emission_refusal(scope_module: String, primitive_name: String
 // RuntimePrimitiveCall and would emit as recursion. The declaration is the one place that still
 // knows it is the seam (rust_host_seam_is_realized above reads the roster directly), and a
 // nullary seam has no by-ref or result-wrapping choice to get wrong.
-fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, registry: Map<String, ItemInfo>, scope: InferScope, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
   let host_text_op = rust_host_string_op_fn_emit(name: name, module_path: scope.module_name)
   if host_text_op != none {
@@ -10993,7 +11042,7 @@ fn rust_callable_return_wrap(body_str: String, texpr: Node, emit_info: EmitGraph
   } else { body_str }
 }
 
-fn emit_rust_fn_body_expr(texpr: Node, return_is_unit: Bool, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_fn_body_expr(texpr: Node, return_is_unit: Bool, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   if return_is_unit {
     emit_rust_unit_discarding_stmt(texpr: texpr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   } else {
@@ -11012,7 +11061,7 @@ fn inferred_expr_is_optional(texpr: Node) -> Bool {
   }
 }
 
-fn emit_rust_unit_discarding_optional_typed(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_unit_discarding_optional_typed(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match texpr.expr_data {
     ExprLiteral { value: v } =>
       match v {
@@ -11035,7 +11084,7 @@ fn emit_rust_unit_discarding_optional_typed(texpr: Node, registry: Map<String, I
   }
 }
 
-fn emit_rust_unit_discarding_stmt(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_unit_discarding_stmt(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
   match texpr.expr_data {
     ExprLet =>
@@ -11093,7 +11142,7 @@ fn emit_rust_unit_discarding_stmt(texpr: Node, registry: Map<String, ItemInfo>, 
   }
 }
 
-fn emit_fn_def_non_tco(name: String, type_params_str: String, params_str: String, ret_str: String, body: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo, needs_stacker: Bool, return_is_unit: Bool) -> String {
+fn emit_fn_def_non_tco(name: String, type_params_str: String, params_str: String, ret_str: String, body: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo, needs_stacker: Bool, return_is_unit: Bool) -> String {
   if needs_stacker {
     let body_str = emit_rust_fn_body_expr(texpr: body, return_is_unit: return_is_unit, registry: registry, scope: scope, depth: depth + 2, shared_types: shared_types, emit_info: emit_info)
     let kw = rust_items().func_keyword
@@ -11120,7 +11169,7 @@ fn emit_func_def(
   body: Node,
   registry: Map<String, ItemInfo>,
   scope: InferScope,
-  shared_types: Set<String>,
+  shared_types: SharedTypes,
   emit_info: EmitGraphInfo,
   svc_module_map: Map<String, String>
 ) -> String {
@@ -11156,7 +11205,7 @@ fn emit_func_def(
     make_indent(level: depth + 1),body_str, "\n}")
 }
 
-fn emit_func_body(body: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_func_body(body: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
   match body.expr_data {
     ExprLet => {
@@ -11196,12 +11245,12 @@ fn emit_func_body(body: Node, registry: Map<String, ItemInfo>, scope: InferScope
   }
 }
 
-fn emit_tco_params(params: List<Node>, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn emit_tco_params(params: List<Node>, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   let strs = params |> map(p => emit_tco_param(param: p, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env))
   strs |> join(separator: ", ")
 }
 
-fn emit_tco_param(param: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn emit_tco_param(param: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   let authored = param_node_type_expr(n: param)
   let ty = if rust_type_node_is_arrow(n: authored) {
     emit_rust_param_type(n: authored, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env, fn_param_needs_static: false)
@@ -11211,7 +11260,7 @@ fn emit_tco_param(param: Node, generic_param_names: List<String>, shared_types: 
   concat("mut ", emit_ident(name: tco_loop_slot_name(param_name: param_node_name_at(n: param, source_indices: source_indices)), target: Rust), rust_items().param_type_sep, ty)
 }
 
-fn emit_func_params(params: List<Node>, uses: List<Node>, service_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, read_only_params: Set<String>, variant_to_enum: Map<String, String>, env: TypeEnv, registry: Map<String, ItemInfo>, svc_module_map: Map<String, String>) -> String {
+fn emit_func_params(params: List<Node>, uses: List<Node>, service_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, read_only_params: Set<String>, variant_to_enum: Map<String, String>, env: TypeEnv, registry: Map<String, ItemInfo>, svc_module_map: Map<String, String>) -> String {
   let param_strs = params |> map(p => emit_param(param: p, generic_param_names: [], shared_types: shared_types, source_indices: source_indices, read_only_params: read_only_params, variant_to_enum: variant_to_enum, env: env, fn_param_needs_static: false))
   let resource_strs = uses |> map(u =>
     let resource = resource_use_resource(n: u)
@@ -11262,7 +11311,7 @@ fn rust_resource_use_type_spelling(n: Node, rendered: String, source_indices: Ma
 // rendered the same argument through the observed env disagreed with it (E0308 `CasOutcome<()>` vs
 // `CasOutcome<String>`). Generic parameters are not threaded here, exactly as emit_func_def's own
 // parameter rendering does not thread them.
-fn emit_func_inferred(inferred: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn emit_func_inferred(inferred: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   concat(" -> std::result::Result<", render_rust_fn_sig_type(n: inferred, generic_param_names: [], shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env), ", std::boxed::Box<dyn std::error::Error>>")
 }
 
@@ -11360,12 +11409,12 @@ fn v1_item_static_fn_param_names(
   }
 }
 
-fn emit_params(params: List<Node>, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, read_only_params: Set<String>, variant_to_enum: Map<String, String>, env: TypeEnv, static_fn_param_names: List<String>) -> String {
+fn emit_params(params: List<Node>, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, read_only_params: Set<String>, variant_to_enum: Map<String, String>, env: TypeEnv, static_fn_param_names: List<String>) -> String {
   let strs = params |> map(p => emit_param(param: p, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, read_only_params: read_only_params, variant_to_enum: variant_to_enum, env: env, fn_param_needs_static: static_fn_param_names |> any(n => n == param_node_name_at(n: p, source_indices: source_indices))))
   strs |> join(separator: ", ")
 }
 
-fn render_rust_param_sig_type(param: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn render_rust_param_sig_type(param: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   let type_node = resolved_type(n: param)
   render_rust_fn_sig_type(n: type_node, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env)
 }
@@ -11438,7 +11487,7 @@ fn render_rust_param_sig_type(param: Node, generic_param_names: List<String>, sh
 // in the checker by gunbc#12143 (v1.compiler.infer type_node_is_arrow); this is its emission twin.
 // Evidence: src/v1/stage0/tests/nullary_fn_value_emitted_rust.rs builds and runs the emitted probe
 // against the interpreter's answer.
-fn emit_rust_param_type(n: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv, fn_param_needs_static: Bool) -> String {
+fn emit_rust_param_type(n: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv, fn_param_needs_static: Bool) -> String {
   if rust_type_node_is_arrow(n: n) {
     let param_types = n.params |> map(p => render_rust_fn_sig_type(n: param_node_type_expr(n: p), generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env))
     let param_str = param_types |> join(separator: ", ")
@@ -11453,7 +11502,7 @@ fn emit_rust_param_type(n: Node, generic_param_names: List<String>, shared_types
   }
 }
 
-fn emit_param(param: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, read_only_params: Set<String>, variant_to_enum: Map<String, String>, env: TypeEnv, fn_param_needs_static: Bool) -> String {
+fn emit_param(param: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, read_only_params: Set<String>, variant_to_enum: Map<String, String>, env: TypeEnv, fn_param_needs_static: Bool) -> String {
   let pname = param_node_name_at(n: param, source_indices: source_indices)
   let authored = param_node_type_expr(n: param)
   let ty = if rust_type_node_is_arrow(n: authored) {
@@ -11464,7 +11513,7 @@ fn emit_param(param: Node, generic_param_names: List<String>, shared_types: Set<
   concat(emit_ident(name: pname, target: Rust), rust_items().param_type_sep, ty)
 }
 
-fn emit_inferred(inferred: Node, generic_param_names: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
+fn emit_inferred(inferred: Node, generic_param_names: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, variant_to_enum: Map<String, String>, env: TypeEnv) -> String {
   concat(rust_items().return_arrow, render_rust_fn_sig_type(n: inferred, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: source_indices, variant_to_enum: variant_to_enum, env: env))
 }
 
@@ -11614,7 +11663,7 @@ fn has_string_lit_with_bind(arms: List<Node>) -> Bool {
   has_lit && has_bind
 }
 
-fn emit_pattern(pattern: MatchPattern, path_prefix: List<String>, shared_types: Set<String>, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn emit_pattern(pattern: MatchPattern, path_prefix: List<String>, shared_types: SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   match pattern {
     Bind { declaration: declaration } => emit_ident(name: declaration.name, target: Rust)
     LitPattern { value: v } => rust_literal_for_pattern(value: v)
@@ -11876,12 +11925,12 @@ fn host_option_arm_reading(identity: VariantParentIdentity, bare_name: String, i
   }
 }
 
-fn emit_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, shared_types: Set<String>, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn emit_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, shared_types: SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
     rendered: emit_resolved_variant_pattern(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info))
 }
 
-fn emit_resolved_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, shared_types: Set<String>, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn emit_resolved_variant_pattern(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, shared_types: SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   let bare_name = qualified_last_segment(name: name)
   let resolved_parent = pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries)
   let host_option = host_option_arm_reading(identity: parent_identity, bare_name: bare_name, inferred_parent: parent_enum, resolved_parent: resolved_parent)
@@ -12011,7 +12060,7 @@ fn field_needs_rc_ref(field_name: String, rc_analysis: RcPatternAnalysis) -> Boo
 // over a scrutinee that renders `Rc<Record>` needs the same deref a shared enum's variant
 // gets; without it the pattern met the Rc (E0308 expected `Rc<AdmitExportsFold>`, found
 // `AdmitExportsFold`, four record sites). The record is decided by the same shared set.
-fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> RcPatternAnalysis {
+fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> RcPatternAnalysis {
   match pattern {
     VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
       let bare_n = qualified_last_segment(name: n)
@@ -12032,10 +12081,10 @@ fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: S
       } else {
         let resolved_parent = pattern_parent_enum(name: bare_n, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries)
         let matches_rc_variant = match resolved_parent {
-          Present { value: enum_name } => set_contains(shared_types, enum_name)
+          Present { value: enum_name } => set_contains(shared_types.leaf_shared, enum_name)
           Absent =>
             match type_summary_decided(index: emit_info.type_summaries, key: bare_n) {
-              Present { value: _ } => set_contains(shared_types, bare_n)
+              Present { value: _ } => set_contains(shared_types.leaf_shared, bare_n)
               Absent => false
             }
         }
@@ -12059,7 +12108,7 @@ fn analyze_rc_pattern(pattern: MatchPattern, scrut_type: String, shared_types: S
   }
 }
 
-fn box_bound_fields_for_pattern(pattern: MatchPattern, shared_types: Set<String>, emit_info: EmitGraphInfo, scope: InferScope) -> List<String> {
+fn box_bound_fields_for_pattern(pattern: MatchPattern, shared_types: SharedTypes, emit_info: EmitGraphInfo, scope: InferScope) -> List<String> {
   match pattern {
     VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
       let bare_n = qualified_last_segment(name: n)
@@ -12086,7 +12135,7 @@ fn box_bound_fields_for_pattern(pattern: MatchPattern, shared_types: Set<String>
   }
 }
 
-fn rc_pattern_analysis_with_box_fields(rc_analysis: RcPatternAnalysis, arm_pat: MatchPattern, shared_types: Set<String>, emit_info: EmitGraphInfo, scope: InferScope) -> RcPatternAnalysis {
+fn rc_pattern_analysis_with_box_fields(rc_analysis: RcPatternAnalysis, arm_pat: MatchPattern, shared_types: SharedTypes, emit_info: EmitGraphInfo, scope: InferScope) -> RcPatternAnalysis {
   let box_fields = box_bound_fields_for_pattern(pattern: arm_pat, shared_types: shared_types, emit_info: emit_info, scope: scope)
   if box_fields |> count == 0 {
     rc_analysis
@@ -12100,7 +12149,7 @@ fn rc_pattern_analysis_with_box_fields(rc_analysis: RcPatternAnalysis, arm_pat: 
   }
 }
 
-fn analyze_rc_match(scrutinee: Node, arms: List<Node>, scrut_type: String, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> RcMatchAnalysis {
+fn analyze_rc_match(scrutinee: Node, arms: List<Node>, scrut_type: String, shared_types: SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>) -> RcMatchAnalysis {
   let arm_analyses = arms |> map(arm =>
     analyze_rc_pattern(pattern: arm_pattern(n: arm), scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
   )
@@ -12142,7 +12191,7 @@ fn rc_field_binder_name(field_name: String) -> String {
   concat("__rc_", emit_ident(name: field_name, target: Rust))
 }
 
-fn emit_pattern_rc_aware(pattern: MatchPattern, path_prefix: List<String>, rc_analysis: RcPatternAnalysis, shared_types: Set<String>, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn emit_pattern_rc_aware(pattern: MatchPattern, path_prefix: List<String>, rc_analysis: RcPatternAnalysis, shared_types: SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   match pattern {
     Bind { declaration: declaration } => emit_ident(name: declaration.name, target: Rust)
     LitPattern { value: v } => rust_literal_for_pattern(value: v)
@@ -12156,12 +12205,12 @@ fn emit_pattern_rc_aware(pattern: MatchPattern, path_prefix: List<String>, rc_an
   }
 }
 
-fn emit_variant_pattern_rc_aware(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, rc_analysis: RcPatternAnalysis, shared_types: Set<String>, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn emit_variant_pattern_rc_aware(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, rc_analysis: RcPatternAnalysis, shared_types: SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   refuse_unresolved_bare_variant_pattern(name: name, parent_enum: parent_enum, scrut_type: scrut_type, emit_info: emit_info,
     rendered: emit_resolved_variant_pattern_rc_aware(name: name, parent_enum: parent_enum, parent_identity: parent_identity, field_bindings: field_bindings, path_prefix: path_prefix, rc_analysis: rc_analysis, shared_types: shared_types, scrut_type: scrut_type, source_indices: source_indices, emit_info: emit_info))
 }
 
-fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, rc_analysis: RcPatternAnalysis, shared_types: Set<String>, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn emit_resolved_variant_pattern_rc_aware(name: String, parent_enum: String?, parent_identity: VariantParentIdentity, field_bindings: List<Node>, path_prefix: List<String>, rc_analysis: RcPatternAnalysis, shared_types: SharedTypes, scrut_type: String, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   let bare_name = qualified_last_segment(name: name)
   let resolved_parent = pattern_parent_enum(name: bare_name, parent_enum: parent_enum, scrut_type: scrut_type, type_summaries: emit_info.type_summaries)
   let host_option = host_option_arm_reading(identity: parent_identity, bare_name: bare_name, inferred_parent: parent_enum, resolved_parent: resolved_parent)
@@ -12296,7 +12345,7 @@ fn resolved_variant_pattern_shape_for(name: String, parent_enum: String?, scrut_
   variant_pattern_shape_str(qualified: qualified, rust_name: rust_name, resolved_parent: resolved_parent, emit_info: emit_info)
 }
 
-fn collect_pattern_rc_variant_guards(pattern: MatchPattern, rc_analysis: RcPatternAnalysis, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn collect_pattern_rc_variant_guards(pattern: MatchPattern, rc_analysis: RcPatternAnalysis, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   match pattern {
     VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
       let bare_n = qualified_last_segment(name: n)
@@ -12348,7 +12397,7 @@ fn collect_pattern_rc_variant_guards(pattern: MatchPattern, rc_analysis: RcPatte
 // nested_pattern_accepted_by_the_interpreter_and_broken_in_emitted_rust). Both now read this one
 // rendering, so the guard tests every refutable level the let-else destructures and the let-else is
 // unreachable by construction rather than by assumption.
-fn rc_field_pattern_str(field_name: String, field_pattern: MatchPattern, owner_variant: String, inner_analysis: RcPatternAnalysis, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn rc_field_pattern_str(field_name: String, field_pattern: MatchPattern, owner_variant: String, inner_analysis: RcPatternAnalysis, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   let prefix = list_push(list_push([], owner_variant), field_name)
   if inner_analysis.needs_rc_pattern {
     emit_pattern_rc_aware(pattern: field_pattern, path_prefix: prefix, rc_analysis: inner_analysis, shared_types: shared_types, scrut_type: "", source_indices: source_indices, emit_info: emit_info)
@@ -12387,7 +12436,7 @@ fn field_binding_with_pattern(field_binding: Node, pattern: MatchPattern) -> Nod
 // The whole selection test for one refutable Rc-bound field: its pattern (every constructor and
 // constant it names), the string literals inside it, and -- recursively -- the same test for each
 // deeper Rc-bound field, which the pattern can only bind by `ref`.
-fn rc_field_selection_test(field_name: String, authored_pattern: MatchPattern, owner_variant: String, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn rc_field_selection_test(field_name: String, authored_pattern: MatchPattern, owner_variant: String, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   let field_pattern = match_pattern_binds_erased(pattern: authored_pattern)
   let inner_analysis = analyze_rc_pattern(pattern: field_pattern, scrut_type: "", shared_types: shared_types, emit_info: emit_info, source_indices: source_indices)
   let pat = rc_field_pattern_str(field_name: field_name, field_pattern: field_pattern, owner_variant: owner_variant, inner_analysis: inner_analysis, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info)
@@ -12427,7 +12476,7 @@ fn rust_as_ref_let_is_irrefutable(pattern: MatchPattern, emit_info: EmitGraphInf
   }
 }
 
-fn rc_pattern_preludes(pattern: MatchPattern, rc_analysis: RcPatternAnalysis, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn rc_pattern_preludes(pattern: MatchPattern, rc_analysis: RcPatternAnalysis, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   match pattern {
     VariantPattern { name: n, parent_enum: parent_enum, field_bindings: fbs, parent_identity: _ } =>
       let bare_n = qualified_last_segment(name: n)
@@ -12472,7 +12521,7 @@ fn rc_pattern_preludes(pattern: MatchPattern, rc_analysis: RcPatternAnalysis, sh
   }
 }
 
-fn explicit_record_struct_name(type_name: String?, inferred_node: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>) -> String? {
+fn explicit_record_struct_name(type_name: String?, inferred_node: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>) -> String? {
   let is_optional = inferred_node.return_cardinality == CardOptional
   if is_optional {
     let result = type_name
@@ -12648,8 +12697,8 @@ fn effective_variant_parent(name: String, binding_kind: VarBindingKind?, resolve
   }
 }
 
-fn variant_ref_self_wraps(name: String, enum_name: String, shared_types: Set<String>) -> Bool {
-  freemonoid_empty_from_variant_parent(leaf_name: name, enum_name: enum_name) || set_contains(shared_types, enum_name)
+fn variant_ref_self_wraps(name: String, enum_name: String, shared_types: SharedTypes) -> Bool {
+  freemonoid_empty_from_variant_parent(leaf_name: name, enum_name: enum_name) || set_contains(shared_types.leaf_shared, enum_name)
 }
 
 // Construction wall for the dotted-render class in VALUE-EXPRESSION position (sibling of
@@ -12726,7 +12775,7 @@ fn emit_none_keyword_for_resolved_type(resolved_type: InferredNode?) -> String {
   }
 }
 
-fn emit_var_ref(name: String, binding_kind: VarBindingKind?, resolved_type: InferredNode?, shared_types: Set<String>, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>, module_name: String) -> String {
+fn emit_var_ref(name: String, binding_kind: VarBindingKind?, resolved_type: InferredNode?, shared_types: SharedTypes, registry: Map<String, ItemInfo>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>, module_name: String) -> String {
   let resolved_name = value_ref_normalize_self_module(name: name, module_name: module_name)
   let leaf_name = value_ref_qualified_leaf(name: resolved_name)
   let variant_parent = effective_variant_parent(name: resolved_name, binding_kind: binding_kind, resolved_type: resolved_type, emit_info: emit_info, source_indices: source_indices)
@@ -12830,7 +12879,7 @@ fn classify_value_ref(texpr: Node, module_name: String, binding_kind: VarBinding
   }
 }
 
-fn emit_typed_expr_base(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_expr_base(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
   match texpr.expr_data {
     ExprVar { binding_kind: binding_kind } =>
@@ -12847,7 +12896,7 @@ fn emit_typed_expr_base(texpr: Node, registry: Map<String, ItemInfo>, scope: Inf
           } else {
             rust_variant_path(parent: enum_name, rust_name: leaf_name)
           }
-          if set_contains(shared_types, enum_name) {
+          if set_contains(shared_types.leaf_shared, enum_name) {
             rust_shared_wrap_ctor(inner_expr: qualified)
           } else { qualified }
           }
@@ -12866,7 +12915,7 @@ fn emit_typed_expr_base(texpr: Node, registry: Map<String, ItemInfo>, scope: Inf
   }
 }
 
-fn field_access_field_is_boxed(base: Node, field: String, scope: InferScope, shared_types: Set<String>, emit_info: EmitGraphInfo) -> Bool {
+fn field_access_field_is_boxed(base: Node, field: String, scope: InferScope, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> Bool {
   let base_struct = expand_type_for_field_access(n: resolved_type(n: base), env: scope.type_env, module_name: scope.module_name).resolved
   match find_child_named(n: base_struct, name: field, source_indices: scope.type_env.source_indices) {
     Present { value: field_child } =>
@@ -12997,11 +13046,11 @@ fn item_forbids_deserialize(item: Node, emit_info: EmitGraphInfo, source_indices
 // `emitter_clones_a_whole_record_to_read_one_field`). `as_receiver` asks the plain stored-field arm
 // for the place expression, so only the outermost read clones. Every other arm (tuple, optional,
 // enum accessor, sealed accessor, boxed deref, anonymous record) already yields a value and ignores it.
-fn emit_typed_field_access(base: Node, field: String, summary: FieldSummary?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_field_access(base: Node, field: String, summary: FieldSummary?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   emit_typed_field_access_as(base: base, field: field, summary: summary, as_receiver: false, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
 }
 
-fn emit_typed_field_access_as(base: Node, field: String, summary: FieldSummary?, as_receiver: Bool, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_field_access_as(base: Node, field: String, summary: FieldSummary?, as_receiver: Bool, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let base_str = match base.expr_data {
     ExprFieldAccess { summary: inner_summary } =>
       let inner_is_optional = resolved_type(n: base).return_cardinality == CardOptional || (match inner_summary {
@@ -13162,7 +13211,7 @@ fn rust_runtime_bridge_name(function_name: String) -> String {
   }
 }
 
-fn rust_empty_map_value_type_str(map_type: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn rust_empty_map_value_type_str(map_type: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   match map_type.children |> skip(1) |> first {
     Present { value: value_child } =>
       let rendered = render_rust_type(n: child_type_node(ch: value_child), shared_types: shared_types, source_indices: source_indices, emit_info: emit_info)
@@ -13171,7 +13220,7 @@ fn rust_empty_map_value_type_str(map_type: Node, shared_types: Set<String>, sour
   }
 }
 
-fn rust_empty_map_kv_type_str(map_type: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn rust_empty_map_kv_type_str(map_type: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   let key_str = match map_type.children |> first {
     Present { value: key_child } =>
       render_rust_type(n: child_type_node(ch: key_child), shared_types: shared_types, source_indices: source_indices, emit_info: emit_info)
@@ -13233,7 +13282,7 @@ fn type_node_child_is_type_variable(c: Node) -> Bool {
 // without its arguments, the fold lambda's accumulator widened to `_` beside the `_` seed, and rustc E0282 had
 // nothing to infer from. A bare head is a type REFERENCE (a Map argument, a field), never an arm; the arms'
 // own children are still searched. Dissolution: adhoc-65526d74-43f, with the rest of this compensation.
-fn type_node_carries_applicationless_parametric_head(n: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> Bool {
+fn type_node_carries_applicationless_parametric_head(n: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> Bool {
   !type_node_is_declaration_structure(n: n) && n.children |> any(c =>
     let t = child_type_node(ch: c)
     (n.connective != Disj && rust_type_renders_bare_parametric_head(t: t, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info))
@@ -13242,7 +13291,7 @@ fn type_node_carries_applicationless_parametric_head(n: Node, shared_types: Set<
 
 // The declaration's parameter count is read from the env binding; the render is bare when it is the head name
 // alone, with or without the shared wrap, whatever children the projected node still carries.
-fn rust_type_renders_bare_parametric_head(t: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> Bool {
+fn rust_type_renders_bare_parametric_head(t: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> Bool {
   if !type_node_declares_parameters(n: t, env: emit_info.fn_type_env) {
     false
   } else {
@@ -13259,7 +13308,7 @@ fn type_node_declares_parameters(n: Node, env: TypeEnv) -> Bool {
   }
 }
 
-fn rust_empty_map_init_expr(map_type: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn rust_empty_map_init_expr(map_type: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   let kv_type_str = rust_empty_map_kv_type_str(map_type: map_type, shared_types: shared_types, source_indices: source_indices, emit_info: emit_info)
   if kv_type_str == "" {
     rust_shared_wrap_ctor(inner_expr: "HashMap::new() /* BRIDGE: empty_map value type unresolved */")
@@ -13283,7 +13332,7 @@ fn rust_btree_set_element_ord_eligible(elem_node: Node, source_indices: Map<Stri
 
 data rust_btree_set_ord_name_grain_note: String = "The name-grain arms admit ONLY CHILDLESS nodes: a scalar/opaque-alias name denotes a childless carrier, and a name roster never examines type arguments, so without this gate any shape wearing an eligible name would be Ord-eligible by name alone (Symbol carrying Float must refuse; the enrolled negative control rust_btree_set_ord_eligibility_requires_nominal_carrier_shape is the discriminating RED). Shape-bearing nominal carriers are judged by rust_nominal_ord_type_eligible, which does examine structure."
 
-fn rust_empty_set_element_type_str(set_type: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn rust_empty_set_element_type_str(set_type: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   match set_type.children |> first {
     Present { value: elem_child } =>
       let elem_node = child_type_node(ch: elem_child)
@@ -13298,7 +13347,7 @@ fn rust_empty_set_element_type_str(set_type: Node, shared_types: Set<String>, so
   }
 }
 
-fn emit_rust_empty_set_expr(set_type: Node, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_empty_set_expr(set_type: Node, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   match set_type.children |> first {
     Present { value: elem_child } =>
       let elem_node = child_type_node(ch: elem_child)
@@ -13368,7 +13417,7 @@ fn rust_plain_call_emits_as_runtime_bridge(func: String, callee_is_function_valu
   callee_is_function_value == false && rust_host_bridge_exists_by_runtime_name(runtime_name: func)
 }
 
-fn emit_rust_expr_var(expr: Node, registry: Map<String, ItemInfo>, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>, module_name: String) -> String {
+fn emit_rust_expr_var(expr: Node, registry: Map<String, ItemInfo>, shared_types: SharedTypes, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>, module_name: String) -> String {
   match expr.expr_data {
     ExprVar { binding_kind: binding_kind } =>
       let n = expr_var_name_at(texpr: expr, source_indices: source_indices)
@@ -13394,7 +13443,7 @@ fn emit_rust_expr_var(expr: Node, registry: Map<String, ItemInfo>, shared_types:
   }
 }
 
-fn emit_rust_expr_field_access(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_expr_field_access(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
   match expr.expr_data {
     ExprFieldAccess { summary: summary } =>
@@ -13602,7 +13651,7 @@ fn rust_runtime_primitive_has_bridge(primitive_name: String) -> Bool {
   rust_host_bridge_exists_by_runtime_name(runtime_name: primitive_name)
 }
 
-fn emit_rust_expr_call(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_expr_call(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
     ExprCall { call_semantics: cs, descent_evidence: _ } =>
       let f = expr_call_func_at(texpr: expr, source_indices: scope.type_env.source_indices)
@@ -13611,7 +13660,7 @@ fn emit_rust_expr_call(expr: Node, registry: Map<String, ItemInfo>, scope: Infer
   }
 }
 
-fn emit_rust_expr_method_call(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_expr_method_call(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
     ExprMethodCall { method_semantics: method_semantics } =>
       let r = method_receiver(texpr: expr)
@@ -13622,7 +13671,7 @@ fn emit_rust_expr_method_call(expr: Node, registry: Map<String, ItemInfo>, scope
   }
 }
 
-fn emit_rust_expr_match(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_expr_match(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
     ExprMatch =>
       let s = match_scrutinee(texpr: expr)
@@ -13632,7 +13681,7 @@ fn emit_rust_expr_match(expr: Node, registry: Map<String, ItemInfo>, scope: Infe
   }
 }
 
-fn emit_rust_expr_if(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_expr_if(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
     ExprIf =>
       let c = if_condition(texpr: expr)
@@ -13643,7 +13692,7 @@ fn emit_rust_expr_if(expr: Node, registry: Map<String, ItemInfo>, scope: InferSc
   }
 }
 
-fn emit_rust_expr_let(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_expr_let(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
     ExprLet =>
       let n = let_binding_name_at(texpr: expr, source_indices: scope.type_env.source_indices)
@@ -13690,7 +13739,7 @@ fn emit_rust_expr_let(expr: Node, registry: Map<String, ItemInfo>, scope: InferS
 // does NOT address nested-refinement lowering, which remains separately tracked by
 // emitter_nested_refinement_cast_witness_test.dag.
 
-fn emit_rust_expr_record_lit(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_expr_record_lit(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
     ExprRecordLit { parent_enum: parent_enum } =>
       let tn = record_lit_type_name_at(texpr: expr, source_indices: scope.type_env.source_indices)
@@ -13732,12 +13781,12 @@ fn emit_rust_expr_record_lit(expr: Node, registry: Map<String, ItemInfo>, scope:
             Absent =>
 
               let expanded_name = authored_name_at(source_indices: si, node: expanded_rt)
-              if expanded_rt.ident_span != none && expanded_name != "" && expanded_name != variant_name && set_contains(shared_types, expanded_name) {
+              if expanded_rt.ident_span != none && expanded_name != "" && expanded_name != variant_name && set_contains(shared_types.leaf_shared, expanded_name) {
                 expanded_name
               } else { variant_name }
           }
       }
-      if rc_name != "" && set_contains(shared_types, rc_name) && !rust_expr_is_grounded_shared_value(expr: raw) {
+      if rc_name != "" && set_contains(shared_types.leaf_shared, rc_name) && !rust_expr_is_grounded_shared_value(expr: raw) {
         rust_shared_wrap_ctor(inner_expr: raw)
       } else { raw }
     _ => emit_error_expr(message: "emit_rust_expr_record_lit expected ExprRecordLit", target: Rust)
@@ -13767,7 +13816,7 @@ fn rust_expr_is_grounded_shared_value(expr: String) -> Bool {
   expr == emit_freemonoid_empty_rc_value()
 }
 
-fn emit_rust_expr_string_interp(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_expr_string_interp(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
     ExprStringInterp =>
       let ps = expr.children |> map(child => match child.expr_data {
@@ -13779,7 +13828,7 @@ fn emit_rust_expr_string_interp(expr: Node, registry: Map<String, ItemInfo>, sco
   }
 }
 
-fn emit_rust_expr_block(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_expr_block(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
     ExprBlock =>
       emit_typed_block(stmts: expr.children, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
@@ -13787,7 +13836,7 @@ fn emit_rust_expr_block(expr: Node, registry: Map<String, ItemInfo>, scope: Infe
   }
 }
 
-fn emit_rust_expr_cast(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_expr_cast(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
     ExprCast =>
       emit_typed_cast_shared(
@@ -13801,7 +13850,7 @@ fn emit_rust_expr_cast(expr: Node, registry: Map<String, ItemInfo>, scope: Infer
   }
 }
 
-fn emit_rust_expr_for_each(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_expr_for_each(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
     ExprForEach =>
       let v = foreach_variable_at(texpr: expr, source_indices: scope.type_env.source_indices)
@@ -13812,7 +13861,7 @@ fn emit_rust_expr_for_each(expr: Node, registry: Map<String, ItemInfo>, scope: I
   }
 }
 
-fn emit_rust_expr_index(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_expr_index(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
     ExprIndex =>
       let b = index_base(texpr: expr)
@@ -13822,7 +13871,7 @@ fn emit_rust_expr_index(expr: Node, registry: Map<String, ItemInfo>, scope: Infe
   }
 }
 
-fn emit_rust_expr_slice(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_expr_slice(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
     ExprSlice =>
       let b = slice_base(texpr: expr)
@@ -13833,7 +13882,7 @@ fn emit_rust_expr_slice(expr: Node, registry: Map<String, ItemInfo>, scope: Infe
   }
 }
 
-fn emit_rust_expr_bin_op(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_expr_bin_op(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match expr.expr_data {
     ExprBinOp { op: op, algebra_field: algebra, operand: od } =>
       emit_typed_bin_op(op: op, algebra_field: algebra, operand: od, left: binop_left(texpr: expr), right: binop_right(texpr: expr), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
@@ -13843,7 +13892,7 @@ fn emit_rust_expr_bin_op(expr: Node, registry: Map<String, ItemInfo>, scope: Inf
 
 // Negation of an Int is the one Int operator that does not reach emit_typed_bin_op, so it is
 // intercepted here and realized from the same row family; every other unary form is shared.
-fn emit_typed_expr(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo, fuel: Int) -> String {
+fn emit_typed_expr(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo, fuel: Int) -> String {
   match texpr.expr_data {
     ExprUnaryOp { op: Neg } =>
       if expr_realizes_as_refusing_int(e: texpr, env: scope.type_env) {
@@ -13879,7 +13928,7 @@ fn rust_list_lit_holds_callables(texpr: Node) -> Bool {
 // others are E0308. A typed let and not an `as` cast, because a cast cuts the expectation that
 // types the closure's body -- `Some(7)` under `as Rc<dyn Fn() -> Option<i64>>` is Option<i32>,
 // E0271; the let is the same coercion site an arrow-typed record field already is.
-fn rust_list_lit_callable_element_type(texpr: Node, shared_types: Set<String>, scope: InferScope, emit_info: EmitGraphInfo) -> String? {
+fn rust_list_lit_callable_element_type(texpr: Node, shared_types: SharedTypes, scope: InferScope, emit_info: EmitGraphInfo) -> String? {
   match resolved_type(n: texpr).children |> first {
     Present { value: el } =>
       let et = child_type_node(ch: el)
@@ -13890,7 +13939,7 @@ fn rust_list_lit_callable_element_type(texpr: Node, shared_types: Set<String>, s
   }
 }
 
-fn rust_callable_list_element(el: Node, element_type: String?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo, fuel: Int) -> String {
+fn rust_callable_list_element(el: Node, element_type: String?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo, fuel: Int) -> String {
   match el.expr_data {
     ExprLambda =>
       let wrapped = rust_callable_field_value_wrap(
@@ -13904,7 +13953,7 @@ fn rust_callable_list_element(el: Node, element_type: String?, registry: Map<Str
   }
 }
 
-fn emit_typed_expr_shared(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo, fuel: Int) -> String {
+fn emit_typed_expr_shared(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo, fuel: Int) -> String {
   emit_shared_expr(
     texpr: texpr,
     target: Rust,
@@ -13928,7 +13977,7 @@ fn emit_typed_expr_shared(texpr: Node, registry: Map<String, ItemInfo>, scope: I
     emit_bin_op: expr => emit_rust_expr_bin_op(expr: expr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info))
 }
 
-fn emit_cloned_arg(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_cloned_arg(texpr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   emit_typed_expr(texpr: texpr, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
 }
 
@@ -14009,7 +14058,7 @@ fn discriminant_zero_field_variant_tag(arg: Node, scope: InferScope, emit_info: 
   }
 }
 
-fn emit_discriminant_call_lowering(value_arg: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_discriminant_call_lowering(value_arg: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let arg = arg_value(n: value_arg)
   match discriminant_zero_field_variant_tag(arg: arg, scope: scope, emit_info: emit_info) {
     Present { value: tag } =>
@@ -14019,7 +14068,7 @@ fn emit_discriminant_call_lowering(value_arg: Node, registry: Map<String, ItemIn
   }
 }
 
-fn emit_discriminant_call_scrutinee_lowering(arg: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_discriminant_call_scrutinee_lowering(arg: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let scrutinee = emit_typed_expr(texpr: arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   let ty_name = resolved_type_name(n: arg, source_indices: scope.type_env.source_indices)
   match lookup_type_by_name(env: scope.type_env, name: ty_name) {
@@ -14038,7 +14087,7 @@ fn emit_discriminant_call_scrutinee_lowering(arg: Node, registry: Map<String, It
         concat("        ", pat, " => ", emit_rust_host_to_dag_string_via_seam(host_expr: concat("\"", child_text, "\".to_string()")), ",")
         )
 
-        let scrut_ref = if set_contains(shared_types, ty_name) {
+        let scrut_ref = if set_contains(shared_types.leaf_shared, ty_name) {
           concat("&*(", scrutinee, ")")
         } else {
           concat("&(", scrutinee, ")")
@@ -14052,7 +14101,7 @@ fn emit_discriminant_call_scrutinee_lowering(arg: Node, registry: Map<String, It
   }
 }
 
-fn emit_typed_call_expr(func: String, args: List<Node>, inferred: InferredNode?, call_semantics: CallSemantics?, callee_is_function_value: Bool, call_target: CallTargetIdentity, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_call_expr(func: String, args: List<Node>, inferred: InferredNode?, call_semantics: CallSemantics?, callee_is_function_value: Bool, call_target: CallTargetIdentity, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   // THE EARLY COLLECTION BRANCHES BELOW DO NOT GET TO SKIP THE ROSTER. `empty_map` and `empty_set` are rendered
   // HERE, without ever reaching `emit_typed_call`, so an ambiguity arm that lived only in `emit_typed_call` left
   // those two spellings to the first row of the roster -- the first-wins lookup this plan retires. The projected
@@ -14246,7 +14295,7 @@ fn rust_call_arg_function_value_adapt(arg_str: String, arg: Node, callee: ItemIn
 // with no diagnostic at all; the measured specimen (fixtures/builtin_shadow) returned the
 // builtin's answer for a program whose own function was never called. 04_infer decides the
 // question once, where scope is known, and records it as FunctionValueCallSemantics.
-fn emit_typed_function_value_call(func: String, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_function_value_call(func: String, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let arg_strs = args |> map(a => emit_cloned_arg(texpr: arg_value(n: a), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info))
   concat(emit_ident(name: func, target: Rust), "(", arg_strs |> join(separator: ", "), ")")
 }
@@ -14375,7 +14424,7 @@ fn rust_call_target_declared_length(target: CallTargetIdentity) -> DeclaredCalla
   }
 }
 
-fn rust_emit_length_on_host_string(call_target: CallTargetIdentity, func: String, args: List<Node>, call_semantics: CallSemantics?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String? {
+fn rust_emit_length_on_host_string(call_target: CallTargetIdentity, func: String, args: List<Node>, call_semantics: CallSemantics?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String? {
   if rust_call_target_is_v2_algebra_length(target: call_target) == false { none } else {
     let length_args = order_typed_call_args_from_semantics(args: args, func: func, call_semantics: call_semantics, scope: scope)
     match length_args |> first {
@@ -14487,7 +14536,7 @@ fn declared_literal_match_result(owner_module: String, fn_name: String, parent: 
 // the declarations that own them (`rust_machine_word_lowering` names which; they are read by module-qualified identity from `fn_decl_identity_items`, never by bare leaf), and the row's template
 // selects the runtime's operator row by that label at build time. No general inliner: a call with a
 // non-literal operator or width, or a declaration that does not fold, keeps the declared call.
-fn emit_machine_word_lowered_call(call_target: CallTargetIdentity, func: String, args: List<Node>, call_semantics: CallSemantics?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String? {
+fn emit_machine_word_lowered_call(call_target: CallTargetIdentity, func: String, args: List<Node>, call_semantics: CallSemantics?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String? {
   let owner = match call_target {
     SourceDeclarationCall { owner_module_path: owner_path, decl_name: decl } => if decl == rust_machine_word_lowering.apply_fn { owner_path } else { "" }
     _ => ""
@@ -14527,7 +14576,7 @@ fn emit_machine_word_lowered_call(call_target: CallTargetIdentity, func: String,
   }
 }
 
-fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call_semantics: CallSemantics?, callee_is_function_value: Bool, call_target: CallTargetIdentity, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call_semantics: CallSemantics?, callee_is_function_value: Bool, call_target: CallTargetIdentity, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   if callee_is_function_value {
     return emit_typed_function_value_call(func: func, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   }
@@ -14641,7 +14690,7 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
       _ => [emit_typed_expr(texpr: update_arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)]
     }
     let fields_str = field_strs |> join(separator: ", ")
-    let needs_rc = set_contains(shared_types, type_name)
+    let needs_rc = set_contains(shared_types.leaf_shared, type_name)
     let sharing = language_spec(target: Rust).sharing
     let spread = if needs_rc { apply_type_template1(template: sharing.deref_clone, arg0: base_str) } else { apply_type_template1(template: sharing.clone_value, arg0: base_str) }
     let raw = concat(type_name, " { ", fields_str, ", ..", spread, " }")
@@ -14837,7 +14886,7 @@ fn callee_typed_params(callee: ItemInfo, emit_info: EmitGraphInfo) -> List<Node>
   }
 }
 
-fn fill_default_args(ordered: List<Node>, callee: ItemInfo?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> List<Node> {
+fn fill_default_args(ordered: List<Node>, callee: ItemInfo?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> List<Node> {
   match callee {
     Present { value: info } =>
       let provided_names = ordered |> map(a => match arg_name_at(n: a, source_indices: scope.type_env.source_indices) { Present { value: n } => n  Absent => "" })
@@ -14854,7 +14903,7 @@ fn fill_default_args(ordered: List<Node>, callee: ItemInfo?, registry: Map<Strin
   }
 }
 
-fn fill_op_default_args(ordered: List<Node>, op_params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> List<Node> {
+fn fill_op_default_args(ordered: List<Node>, op_params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> List<Node> {
   let si = scope.type_env.source_indices
   let arg_map = ordered |> fold(init: empty_map(), f: (acc, a) =>
     match arg_name_at(n: a, source_indices: si) {
@@ -14876,7 +14925,7 @@ fn fill_op_default_args(ordered: List<Node>, op_params: List<Node>, registry: Ma
   concat(named_ordered, unnamed_args)
 }
 
-fn emit_nested_rt_concat(remaining: List<String>, acc: String, shared_types: Set<String>) -> String {
+fn emit_nested_rt_concat(remaining: List<String>, acc: String, shared_types: SharedTypes) -> String {
   match remaining |> first {
     Absent => acc
     Present { value: arg } =>
@@ -14929,7 +14978,7 @@ fn iter_owned_receiver_clone_disposition(receiver: Node, downstream: List<Node>,
   }
 }
 
-fn emit_typed_iter_owned_receiver(receiver: Node, downstream: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_iter_owned_receiver(receiver: Node, downstream: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let disposition = iter_owned_receiver_clone_disposition(receiver: receiver, downstream: downstream, source_indices: scope.type_env.source_indices)
   match disposition {
     IterOwnedReceiverCloneDropped =>
@@ -14939,7 +14988,7 @@ fn emit_typed_iter_owned_receiver(receiver: Node, downstream: List<Node>, regist
   }
 }
 
-fn emit_typed_for_each(variable: String, collection: Node, body: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_for_each(variable: String, collection: Node, body: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let sharing = language_spec(target: Rust).sharing
   let coll_str = emit_typed_iter_owned_receiver(receiver: collection, downstream: [body], registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let elem_type = for_each_element_type_node(n: resolved_type(n: collection), source_indices: scope.type_env.source_indices)
@@ -14958,7 +15007,7 @@ fn emit_typed_for_each(variable: String, collection: Node, body: Node, registry:
     ind0, "}")
 }
 
-fn emit_typed_index(base: Node, index: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_index(base: Node, index: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let spec = language_spec(target: Rust)
   let base_str = emit_typed_expr(texpr: base, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   let index_str = emit_typed_expr(texpr: index, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
@@ -14973,7 +15022,7 @@ fn emit_typed_index(base: Node, index: Node, registry: Map<String, ItemInfo>, sc
   }
 }
 
-fn emit_typed_slice(base: Node, start: Node, end: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_slice(base: Node, start: Node, end: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let spec = language_spec(target: Rust)
   let base_str = emit_typed_expr(texpr: base, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   let start_str = emit_typed_expr(texpr: start, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
@@ -14992,7 +15041,7 @@ fn emit_typed_slice(base: Node, start: Node, end: Node, registry: Map<String, It
   }
 }
 
-fn collection_element_type(receiver_type: InferredNode?, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo, type_env: TypeEnv) -> String {
+fn collection_element_type(receiver_type: InferredNode?, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo, type_env: TypeEnv) -> String {
   match receiver_type {
     Present { value: Resolved { node: rt } } =>
       let __rt_is_container = node_is_element_collection(n: rt, source_indices: source_indices)
@@ -15034,7 +15083,7 @@ fn lambda_scope_from_children(scope: InferScope, params: List<String>, param_nod
 // node-grain check above missed it because the formal's spelling resolves to SOME
 // binding in the whole-pool env; the rendered-string check is the one authority both
 // arms consult, so the two cannot disagree.
-fn lambda_param_type_strs(params: List<String>, param_nodes: List<Node>, fallback_types: List<String>, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo, fold_acc_uses_fallback: Bool, type_env: TypeEnv) -> List<String> {
+fn lambda_param_type_strs(params: List<String>, param_nodes: List<Node>, fallback_types: List<String>, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo, fold_acc_uses_fallback: Bool, type_env: TypeEnv) -> List<String> {
   params |> enumerate |> map(pair =>
     let idx = pair.first
     let param_name = pair.second
@@ -15074,7 +15123,7 @@ fn lambda_param_type_strs(params: List<String>, param_nodes: List<Node>, fallbac
   )
 }
 
-fn emit_typed_collection_lambda(lambda_expr: Node, elem_type_str: String, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_collection_lambda(lambda_expr: Node, elem_type_str: String, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match lambda_expr.expr_data {
     ExprLambda =>
       let ps = lambda_param_names_at(texpr: lambda_expr, source_indices: scope.type_env.source_indices)
@@ -15095,7 +15144,7 @@ fn rust_fold_safe_acc_type(acc_type_str: String) -> String {
   if acc_type_str == "Rc<Vec<()>>" || acc_type_str == "Vec<()>" || acc_type_str == "Option<()>" { "_" } else { acc_type_str }
 }
 
-fn emit_typed_fold_lambda(lambda_expr: Node, acc_type_str: String, elem_type_str: String, elem_borrowed: Bool, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_fold_lambda(lambda_expr: Node, acc_type_str: String, elem_type_str: String, elem_borrowed: Bool, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match lambda_expr.expr_data {
     ExprLambda =>
       let ps = lambda_param_names_at(texpr: lambda_expr, source_indices: scope.type_env.source_indices)
@@ -15159,7 +15208,7 @@ fn emit_typed_fold_lambda(lambda_expr: Node, acc_type_str: String, elem_type_str
 // them from the fold body or refuses loudly. An earlier cut of this repair instead widened the
 // "under-resolved accumulator" test to prefer the contextual type; that was a measured NON-EVENT
 // (falsifier m09: removing it reddened nothing, and the four sites stayed) and is deleted.
-fn emit_rust_fold_method_call(method_call_node: Node, fold_accumulator_type: Node?, result_type: InferredNode?, receiver: Node, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_fold_method_call(method_call_node: Node, fold_accumulator_type: Node?, result_type: InferredNode?, receiver: Node, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let recv_str = emit_typed_iter_owned_receiver(receiver: receiver, downstream: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let elem_type_str = collection_element_type(receiver_type: receiver.inferred, shared_types: shared_types, source_indices: scope.type_env.source_indices, emit_info: emit_info, type_env: scope.type_env)
   let contextual_acc_type = match result_type {
@@ -15207,7 +15256,7 @@ fn emit_rust_fold_method_call(method_call_node: Node, fold_accumulator_type: Nod
   let fold_proof = analyze_single_fold(method_call: method_call_node, si: scope.type_env.source_indices)
   let structural_unwrap = fold_proof.eligible && fold_proof.body_constructs_acc && fold_proof.safe_field_moves
   let structural_move = fold_proof.eligible && fold_proof.whole_acc_single_use
-  let acc_unwrap = structural_unwrap && set_contains(shared_types, acc_type_name)
+  let acc_unwrap = structural_unwrap && set_contains(shared_types.leaf_shared, acc_type_name)
   let fold_emit_info = if acc_unwrap {
     match fold_lambda_node.expr_data {
       ExprLambda =>
@@ -15368,7 +15417,7 @@ fn emit_rust_fold_method_call(method_call_node: Node, fold_accumulator_type: Nod
 // already is. The step's parameters are bound as lets per element in declaration order, so the
 // body is emitted by the ordinary expression emitter against the same lambda scope the closure
 // realization uses; nothing about the body is re-derived here.
-fn emit_rust_effectful_fold_loop(lambda_expr: Node, iter_str: String, init_str: String, acc_type_str: String, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_effectful_fold_loop(lambda_expr: Node, iter_str: String, init_str: String, acc_type_str: String, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match lambda_expr.expr_data {
     ExprLambda =>
       let si = scope.type_env.source_indices
@@ -15435,7 +15484,7 @@ fn fold_lambda_element_unused(lambda_expr: Node, source_indices: Map<String, New
   }
 }
 
-fn emit_rust_sort_by_method_call(receiver: Node, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_sort_by_method_call(receiver: Node, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let recv_str = emit_typed_iter_owned_receiver(receiver: receiver, downstream: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let elem_type_str = match receiver.inferred {
     Present { value: Resolved { node: rt } } =>
@@ -15478,7 +15527,7 @@ fn emit_rust_sort_by_method_call(receiver: Node, args: List<Node>, registry: Map
 // sort_labeled), and where T happened to be ordered it would have sorted by the wrong key with no
 // diagnostic at all. The key function is the semantics; only the closure annotations are optional.
 
-fn emit_rust_map_method_call(receiver: Node, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_map_method_call(receiver: Node, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let recv_is_optional = match receiver.inferred {
@@ -15523,7 +15572,7 @@ fn emit_rust_map_method_call(receiver: Node, args: List<Node>, registry: Map<Str
   }
 }
 
-fn emit_rust_higher_order_method(ho_spec: HigherOrderMethodSpec, receiver: Node, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_higher_order_method(ho_spec: HigherOrderMethodSpec, receiver: Node, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let sharing = language_spec(target: Rust).sharing
   let recv_str = emit_typed_iter_owned_receiver(receiver: receiver, downstream: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   let first_arg_str = emit_typed_first_arg(args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
@@ -15554,7 +15603,7 @@ fn emit_rust_higher_order_method(ho_spec: HigherOrderMethodSpec, receiver: Node,
   }
 }
 
-fn emit_rust_get_method_call(receiver: Node, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_get_method_call(receiver: Node, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let recv_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   let index_str = match args |> first {
     Present { value: a } => emit_typed_expr(texpr: arg_value(n: a), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
@@ -15573,7 +15622,7 @@ fn emit_rust_get_method_call(receiver: Node, args: List<Node>, registry: Map<Str
   }
 }
 
-fn emit_rust_with_method_call(receiver: Node, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_with_method_call(receiver: Node, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let base_str = emit_typed_expr(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   let type_name = match receiver.inferred {
     Present { value: Resolved { node: rt } } =>
@@ -15591,14 +15640,14 @@ fn emit_rust_with_method_call(receiver: Node, args: List<Node>, registry: Map<St
     _ => [emit_typed_expr(texpr: update_arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)]
   }
   let fields_str = field_strs |> join(separator: ", ")
-  let needs_rc = set_contains(shared_types, type_name)
+  let needs_rc = set_contains(shared_types.leaf_shared, type_name)
   let sharing = language_spec(target: Rust).sharing
   let spread = if needs_rc { apply_type_template1(template: sharing.deref_clone, arg0: base_str) } else { apply_type_template1(template: sharing.clone_value, arg0: base_str) }
   let raw = concat(type_name, " { ", fields_str, ", ..", spread, " }")
   if needs_rc { rust_shared_wrap_ctor(inner_expr: raw) } else { raw }
 }
 
-fn emit_rust_first_method_call(receiver: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_first_method_call(receiver: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match receiver.expr_data {
     ExprMethodCall { method_semantics: _ } =>
       if expr_method_name_at(texpr: receiver, source_indices: scope.type_env.source_indices) == "skip" {
@@ -15641,7 +15690,7 @@ fn emit_rust_first_method_call(receiver: Node, registry: Map<String, ItemInfo>, 
 // answers the Rc itself. So the concat form reads the row of the bridge it resolved to, and both the
 // name lookup and the wrap lookup below are keyed on that one resolved spelling rather than on the
 // authored method name; keying the wrap on the name would Rc-wrap the concat expression twice.
-fn emit_rust_generic_method_call(method_name: String, receiver: Node, args: List<Node>, result_type: InferredNode?, runtime_bridge: Bool, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_generic_method_call(method_name: String, receiver: Node, args: List<Node>, result_type: InferredNode?, runtime_bridge: Bool, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let function_name = method_name
   if runtime_bridge == false && rust_receiver_has_callable_method_field(receiver: receiver, method_name: function_name, scope: scope) {
     let recv_str = emit_typed_expr_base(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
@@ -15698,7 +15747,7 @@ fn rust_unrealized_service_op_refusal(service_name: String, method: String, modu
   concat("panic!(\"unrealized host seam: service op ", service_name, ".", method, " in ", module_name, ": the Rust realization binds a service only through an async fn parameter, and this function declares none\")")
 }
 
-fn emit_typed_method_call(method_call_node: Node, receiver: Node, method: String, args: List<Node>, result_type: InferredNode?, method_semantics: MethodSemantics?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_method_call(method_call_node: Node, receiver: Node, method: String, args: List<Node>, result_type: InferredNode?, method_semantics: MethodSemantics?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   if method_semantics != none { match method_semantics.value {
     ServiceMethodSemantics { service_name: svc_name, op_params: op_params } => if !is_typed_service_call_receiver(receiver: receiver, source_indices: scope.type_env.source_indices) {
       rust_unrealized_service_op_refusal(service_name: svc_name, method: method, module_name: scope.module_name)
@@ -15814,7 +15863,7 @@ fn emit_typed_method_call(method_call_node: Node, receiver: Node, method: String
   else { "compile_error!(\"method call missing reconcile semantics\")" }
 }
 
-fn emit_typed_first_arg(args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_first_arg(args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match args |> first {
     Present { value: a } => emit_typed_expr(texpr: arg_value(n: a), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
     Absent => "compile_error!(\"missing method argument\")"
@@ -16224,7 +16273,7 @@ fn fm_chain_from(pieces: List<FmChainPiece>, fuel: Int) -> String {
   }
 }
 
-fn emit_native_freemonoid_match(scrut_str: String, arms: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_native_freemonoid_match(scrut_str: String, arms: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
   let plans = arms |> map(arm => fm_arm_plan(arm: arm, si: si))
   match fm_plans_refusal(plans: plans) {
@@ -16386,7 +16435,7 @@ fn variant_pattern_bare_name(pattern: MatchPattern) -> String {
   }
 }
 
-fn rc_grouped_arm_plan(arm: Node, scope: InferScope, shared_types: Set<String>, emit_info: EmitGraphInfo, scrut_type: String, allow_deeper: Bool) -> RcGroupedArmPlan {
+fn rc_grouped_arm_plan(arm: Node, scope: InferScope, shared_types: SharedTypes, emit_info: EmitGraphInfo, scrut_type: String, allow_deeper: Bool) -> RcGroupedArmPlan {
   let si = scope.type_env.source_indices
   let arm_pat = arm_pattern(n: arm)
   let rc_raw = analyze_rc_pattern(pattern: arm_pat, scrut_type: scrut_type, shared_types: shared_types, emit_info: emit_info, source_indices: si)
@@ -16468,7 +16517,7 @@ fn rc_group_members(entries: List<RcGroupedArmEntry>, variant: String) -> List<R
 }
 
 
-fn emit_rc_grouped_match_arm(members: List<RcGroupedArmEntry>, plan: RcGroupedArmPlan, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo, match_result_type: Node) -> String {
+fn emit_rc_grouped_match_arm(members: List<RcGroupedArmEntry>, plan: RcGroupedArmPlan, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo, match_result_type: Node) -> String {
   let inner_arms = if members |> any(e => e.plan.deeper_rc) {
     emit_rc_deeper_inner_arm_strs(members: members, field: plan.ref_field, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, match_result_type: match_result_type)
   } else {
@@ -16485,7 +16534,7 @@ fn emit_rc_grouped_match_arm(members: List<RcGroupedArmEntry>, plan: RcGroupedAr
 // variant is the inner match's wildcard. Without it the inner arms kept the #8570 guards, which rustc
 // ignores when checking exhaustiveness, so an enumerated nested arm set was E0004 one level in
 // (gunbc.recurring_failure_mode an_exhaustive_nested_variant_match_is_emitted_with_every_arm_guarded).
-fn emit_rc_deeper_inner_arm_strs(members: List<RcGroupedArmEntry>, field: String, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo, match_result_type: Node) -> List<String> {
+fn emit_rc_deeper_inner_arm_strs(members: List<RcGroupedArmEntry>, field: String, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo, match_result_type: Node) -> List<String> {
   let si = scope.type_env.source_indices
   let posed = members |> map(e =>
     let inner_pattern = match variant_pattern_field_binding_named(pattern: arm_pattern(n: e.arm), field_name: field, source_indices: si) {
@@ -16515,7 +16564,7 @@ fn emit_rc_deeper_inner_arm_strs(members: List<RcGroupedArmEntry>, field: String
 // re-emission -- and the interpreter's eval_match read that predicate and decide nothing of their
 // own, so the typing, the emitted pattern and the interpreted arm cannot disagree about which arm
 // sees the payload. The earlier `None` arm keeps the `Some(..)` arms exhaustive.
-fn emit_typed_match_arm_strs(arms: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo, scrut_type: String, match_result_type: Node, scrut_rt: Node, scrutinee_unwrapped: Bool) -> List<String> {
+fn emit_typed_match_arm_strs(arms: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo, scrut_type: String, match_result_type: Node, scrut_rt: Node, scrutinee_unwrapped: Bool) -> List<String> {
   let has_irrefutable = arms |> any(a => match_pattern_is_irrefutable(pattern: arm_pattern(n: a)))
   if has_irrefutable {
     let absent_arm_index = match_unguarded_absent_arm_index(arm_nodes: arms)
@@ -16537,7 +16586,7 @@ fn emit_typed_match_arm_strs(arms: List<Node>, registry: Map<String, ItemInfo>, 
 // exhaustiveness, so an enumerated nested arm set in a tail-recursive fold was E0004
 // (gunbc.recurring_failure_mode tail_call_match_lowering_skips_rc_arm_grouping). `emit_single`
 // receives the arm's source index so a renderer can decide which arm sees an optional's value.
-fn rc_grouped_match_arm_strs(arms: List<Node>, scope: InferScope, shared_types: Set<String>, emit_info: EmitGraphInfo, scrut_type: String, allow_deeper: Bool, emit_group: fn(List<RcGroupedArmEntry>, RcGroupedArmPlan) -> String, emit_single: fn(Int, Node) -> String) -> List<String> {
+fn rc_grouped_match_arm_strs(arms: List<Node>, scope: InferScope, shared_types: SharedTypes, emit_info: EmitGraphInfo, scrut_type: String, allow_deeper: Bool, emit_group: fn(List<RcGroupedArmEntry>, RcGroupedArmPlan) -> String, emit_single: fn(Int, Node) -> String) -> List<String> {
   let entries = arms |> map(arm => RcGroupedArmEntry {
     arm: arm,
     plan: rc_grouped_arm_plan(arm: arm, scope: scope, shared_types: shared_types, emit_info: emit_info, scrut_type: scrut_type, allow_deeper: allow_deeper)
@@ -16562,7 +16611,7 @@ fn rc_grouped_match_arm_strs(arms: List<Node>, scope: InferScope, shared_types: 
   folded.out
 }
 
-fn emit_typed_match(scrutinee: Node, arms: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_match(scrutinee: Node, arms: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let scrut_str = emit_typed_expr(texpr: scrutinee, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   let scrut_type = match scrutinee.inferred {
     Present { value: Resolved { node: rt } } =>
@@ -16605,7 +16654,7 @@ fn emit_typed_match(scrutinee: Node, arms: List<Node>, registry: Map<String, Ite
   }
 }
 
-fn emit_typed_match_arm_body_str(arm: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo, match_result_type: Node) -> String {
+fn emit_typed_match_arm_body_str(arm: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo, match_result_type: Node) -> String {
   let arm_b = arm_body(n: arm)
   let si = scope.type_env.source_indices
   match arm_b.expr_data {
@@ -16637,7 +16686,7 @@ fn rust_match_binding_restore(pattern: MatchPattern, scrutinee_unwrapped: Bool, 
   } else { expression }
 }
 
-fn emit_typed_match_arm(arm: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo, scrut_type: String, match_result_type: Node, string_from_mode: Bool, present_binding: Bool, scrutinee_unwrapped: Bool) -> String {
+fn emit_typed_match_arm(arm: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo, scrut_type: String, match_result_type: Node, string_from_mode: Bool, present_binding: Bool, scrutinee_unwrapped: Bool) -> String {
   let arm_pat = arm_pattern(n: arm)
   let arm_g = arm_guard(n: arm)
   let arm_b = arm_body(n: arm)
@@ -16684,7 +16733,7 @@ fn emit_typed_match_arm(arm: Node, registry: Map<String, ItemInfo>, scope: Infer
   }
 }
 
-fn emit_typed_if(condition: Node, then_branch: Node, else_branch: Node?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_if(condition: Node, then_branch: Node, else_branch: Node?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let cond_str = emit_typed_expr(texpr: condition, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   emit_typed_if_shared(cond_str: cond_str, then_branch: then_branch, else_branch: else_branch,
     if_result_type: none, depth: depth, target: Rust, source_indices: scope.type_env.source_indices,
@@ -16696,7 +16745,7 @@ fn emit_typed_if(condition: Node, then_branch: Node, else_branch: Node?, registr
 // a closure bound to a local has no call site to infer x from before its body is checked, so any
 // method on x (the `.clone()` every operand carries) is E0282. The binding stays a bare closure --
 // the impl Fn slot a function-typed parameter takes it into -- and is called as one.
-fn emit_typed_let(name: String, value: Node, body: Node?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_let(name: String, value: Node, body: Node?, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let val_str = match value.expr_data {
     ExprLambda => emit_typed_collection_lambda(lambda_expr: value, elem_type_str: "_", registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
     _ => emit_typed_expr(texpr: value, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
@@ -16840,7 +16889,7 @@ fn rust_record_field_needs_fn_rc(scope: InferScope, struct_name: String, field_n
 // A receiver that genuinely has a fn-typed field of this name is answering with its OWN structure,
 // which no global roster can outrank -- so the check goes before the tables rather than after them,
 // and one helper serves both arms so the two cannot drift.
-fn rust_callable_field_method_call(method_name: String, receiver: Node, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String? {
+fn rust_callable_field_method_call(method_name: String, receiver: Node, args: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String? {
   if rust_receiver_has_callable_method_field(receiver: receiver, method_name: method_name, scope: scope) {
     let recv_str = emit_typed_expr_base(texpr: receiver, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
     let arg_strs = args |> map(a => emit_cloned_arg(texpr: arg_value(n: a), registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info))
@@ -16915,7 +16964,7 @@ fn rust_struct_field_type_node_from_container(container: Node, field_name: Strin
   }
 }
 
-fn rust_record_field_needs_box(scope: InferScope, emit_info: EmitGraphInfo, shared_types: Set<String>, struct_name: String, field_name: String) -> Bool {
+fn rust_record_field_needs_box(scope: InferScope, emit_info: EmitGraphInfo, shared_types: SharedTypes, struct_name: String, field_name: String) -> Bool {
   match rust_struct_field_type_node_variant_aware(scope: scope, emit_info: emit_info, struct_name: struct_name, field_name: field_name) {
     Present { value: field_type } =>
       needs_box_wrapping(n: field_type, recursive_types: emit_info.recursive_type_set, shared_types: shared_types, source_indices: scope.type_env.source_indices)
@@ -16923,7 +16972,7 @@ fn rust_record_field_needs_box(scope: InferScope, emit_info: EmitGraphInfo, shar
   }
 }
 
-fn wrap_rust_record_field_value(raw: String, value_node: Node?, scope: InferScope, emit_info: EmitGraphInfo, shared_types: Set<String>, struct_name: String, field_name: String) -> String {
+fn wrap_rust_record_field_value(raw: String, value_node: Node?, scope: InferScope, emit_info: EmitGraphInfo, shared_types: SharedTypes, struct_name: String, field_name: String) -> String {
   let is_bounded_lattice_field = struct_name == "BoundedLattice"
   if rust_record_field_needs_fn_rc(scope: scope, struct_name: struct_name, field_name: field_name) {
     rust_callable_field_value_wrap(raw: raw, value_node: value_node, scope: scope)
@@ -17041,7 +17090,7 @@ fn lookup_struct_field_type_name(struct_node: Node, field_name: String, variant_
   }
 }
 
-fn emit_field_value_with_context(field_value: Node, struct_node: Node, outer_type_name: String?, field_name: String, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_field_value_with_context(field_value: Node, struct_node: Node, outer_type_name: String?, field_name: String, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match field_value.expr_data {
     ExprRecordLit { parent_enum: pe } =>
       let inner_fields = field_value.children
@@ -17075,7 +17124,7 @@ fn emit_field_value_with_context(field_value: Node, struct_node: Node, outer_typ
             Present { value: en } => en
             Absent => variant_name
           }
-          if rc_name != "" && set_contains(shared_types, qualified_last_segment(name: rc_name)) && !rust_expr_is_grounded_shared_value(expr: raw) {
+          if rc_name != "" && set_contains(shared_types.leaf_shared, qualified_last_segment(name: rc_name)) && !rust_expr_is_grounded_shared_value(expr: raw) {
             rust_shared_wrap_ctor(inner_expr: raw)
           } else { raw }
         Absent =>
@@ -17270,7 +17319,7 @@ fn record_lit_is_host_freemonoid_cons(tn: String, effective_parent: String?) -> 
   tn == "Cons" && parent_enum_is_freemonoid(p: effective_parent)
 }
 
-fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: String?, resolved_type: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: String?, resolved_type: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let struct_name = explicit_record_struct_name(type_name: type_name, inferred_node: resolved_type, shared_types: shared_types, source_indices: scope.type_env.source_indices)
   let qualified_name = match struct_name {
     Present { value: sn } => Present { value: sn }
@@ -17314,7 +17363,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
                     if rust_record_field_needs_fn_rc(scope: scope, struct_name: r_sn, field_name: fname0) {
                     let wrapped_val = wrap_rust_record_field_value(raw: fval0, value_node: Present { value: field_init_node_value(n: f) }, scope: scope, emit_info: emit_info, shared_types: shared_types, struct_name: r_sn, field_name: fname0)
                     let struct_lit = concat(r_sn, " {\n    ", emit_ident(name: fname0, target: Rust), ": ", wrapped_val, ",\n}")
-                    if set_contains(shared_types, r_sn) {
+                    if set_contains(shared_types.leaf_shared, r_sn) {
                       rust_shared_wrap_ctor(inner_expr: struct_lit)
                     } else { struct_lit }
                   } else { fval0 }
@@ -17353,7 +17402,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
                 )
                 let body = field_strs |> join(separator: "\n")
                 let struct_lit = concat(resolved_sn, " {\n", body, "\n}")
-                if set_contains(shared_types, resolved_sn) {
+                if set_contains(shared_types.leaf_shared, resolved_sn) {
                   rust_shared_wrap_ctor(inner_expr: struct_lit)
                 } else { struct_lit }
               // Unreachable by totality: a count==1 list always has a first element; the
@@ -17504,7 +17553,7 @@ fn emit_typed_record_lit(type_name: String?, fields: List<Node>, parent_enum: St
         let all_field_strs = concat(concat(field_strs, default_strs), phantom_strs)
         let fields_str = all_field_strs |> join(separator: "\n")
         let raw = concat(display_tn, " {\n", fields_str, "\n}")
-        if ctor_alias_resolved && set_contains(shared_types, ctor_name) {
+        if ctor_alias_resolved && set_contains(shared_types.leaf_shared, ctor_name) {
           rust_shared_wrap_ctor(inner_expr: raw)
         } else { raw }
         }
@@ -17521,7 +17570,7 @@ type FieldStorage
   | StoredWrapped
   | StoredDirectRc
 
-fn record_field_storage(f_name: String, f_value: Node, summary_name: String, ctor_name: String, scope: InferScope, shared_types: Set<String>, emit_info: EmitGraphInfo) -> FieldStorage {
+fn record_field_storage(f_name: String, f_value: Node, summary_name: String, ctor_name: String, scope: InferScope, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> FieldStorage {
   if is_optional_struct_field(emit_info: emit_info, struct_name: summary_name, field_name: f_name) {
     if is_already_optional(texpr: f_value, emit_info: emit_info, scope: scope) { StoredOptionalSlot } else { StoredPromotedToSome }
   } else if wrap_rust_record_field_value(raw: "__slot", value_node: none, scope: scope, emit_info: emit_info, shared_types: shared_types, struct_name: ctor_name, field_name: f_name) == "__slot" {
@@ -17533,7 +17582,7 @@ fn record_field_storage(f_name: String, f_value: Node, summary_name: String, cto
 // wrapped Some(..) when the field is optional and the value is not already, then wrapped for the
 // field's storage (callable Rc, Box). The struct literal and the dying-base reuse form both read it,
 // so the two cannot disagree on what a field holds.
-fn emit_stored_record_field(f: Node, resolved_type: Node, outer_type_name: String?, summary_name: String, ctor_name: String, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_stored_record_field(f: Node, resolved_type: Node, outer_type_name: String?, summary_name: String, ctor_name: String, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let f_name = field_init_node_name_at(n: f, source_indices: scope.type_env.source_indices)
   let f_value = field_init_node_value(n: f)
   let val_str = emit_field_value_with_context(field_value: f_value, struct_node: resolved_type, outer_type_name: outer_type_name, field_name: f_name, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
@@ -17576,7 +17625,7 @@ type DyingLitPlan {
   fields: List<DyingLitField>
 }
 
-fn plain_shared_struct_literal_name(lit: Node, scope: InferScope, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String? {
+fn plain_shared_struct_literal_name(lit: Node, scope: InferScope, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String? {
   let si = scope.type_env.source_indices
   match lit.expr_data {
     ExprRecordLit { parent_enum: parent } =>
@@ -17594,7 +17643,7 @@ fn plain_shared_struct_literal_name(lit: Node, scope: InferScope, shared_types: 
                 Present { value: ts } => (sorted_map_keys(ts.field_summaries) |> count) == (lit.children |> count)
                 Absent => false
               }
-              if set_contains(shared_types, tn) && no_generics && covers_all_fields
+              if set_contains(shared_types.leaf_shared, tn) && no_generics && covers_all_fields
                 && authored_name_at(source_indices: si, node: rt) == tn
                 && !set_contains(emit_info.recursive_type_set, tn)
                 && !is_optional_variant_name(name: tn) {
@@ -17607,7 +17656,7 @@ fn plain_shared_struct_literal_name(lit: Node, scope: InferScope, shared_types: 
   }
 }
 
-fn dying_literal_plan(lit: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> DyingLitPlan? {
+fn dying_literal_plan(lit: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> DyingLitPlan? {
   let si = scope.type_env.source_indices
   match plain_shared_struct_literal_name(lit: lit, scope: scope, shared_types: shared_types, emit_info: emit_info) {
     Absent => none
@@ -17697,7 +17746,7 @@ fn rust_zero_value(type_name: String) -> String? {
   else { none }
 }
 
-fn emit_typed_bin_op(op: BinOp, algebra_field: AlgebraFieldKind?, operand: OperandDeclaration?, left: Node, right: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_bin_op(op: BinOp, algebra_field: AlgebraFieldKind?, operand: OperandDeclaration?, left: Node, right: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let l_str = emit_typed_expr(texpr: left, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   let r_str = emit_typed_expr(texpr: right, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
   if is_null_coalesce(op: op) {
@@ -18143,7 +18192,7 @@ fn is_host_text_typed_expr(e: Node, source_indices: Map<String, NewlineIndex>) -
   }
 }
 
-fn emit_typed_string_interp(parts: List<StringPart>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_string_interp(parts: List<StringPart>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let has_interpolations = parts |> any(p => match p { Interpolation { expr: _ } => true  _ => false })
   let fmt_parts = parts |> map(p => typed_interp_format_part(part: p, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, has_interpolations: has_interpolations))
   let fmt_str = fmt_parts |> map(p => p.format_segment) |> join(separator: "")
@@ -18158,7 +18207,7 @@ fn emit_typed_string_interp(parts: List<StringPart>, registry: Map<String, ItemI
   }
 }
 
-fn typed_interp_format_part(part: StringPart, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo, has_interpolations: Bool) -> InterpPart {
+fn typed_interp_format_part(part: StringPart, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo, has_interpolations: Bool) -> InterpPart {
   match part {
     Text { value: v } =>
       let escaped = if has_interpolations { escape_rust_interp_text(s: v) } else { escape_string_literal_body(s: v) }
@@ -18185,14 +18234,14 @@ fn emitted_map_rendering_refusal(site: String) -> String {
   emit_rust_compile_error_expr(message: concat("EMIT REFUSED: ", site, " renders a Map; the emitted realization has no canonical map rendering (declared frontier: emitted compound rendering, trigger: a v2 source renders a compound value)"))
 }
 
-fn emit_typed_block(stmts: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_block(stmts: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let state = emit_rust_block_stmts(
     remaining: stmts, text: [], scope: scope, registry: registry, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
   concat("{\n", make_indent(level: depth + 1),(state.text |> join(separator: "\n")), "\n}")
 }
 
 fn emit_tco_init_block_stmts(remaining: List<Node>, text: List<String>,
-    scope: InferScope, registry: Map<String, ItemInfo>, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo, params: List<Node>) -> BlockEmitState {
+    scope: InferScope, registry: Map<String, ItemInfo>, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo, params: List<Node>) -> BlockEmitState {
   match remaining |> first {
     Absent => BlockEmitState { text: text, scope: scope }
     Present { value: stmt } =>
@@ -18209,7 +18258,7 @@ fn emit_tco_init_block_stmts(remaining: List<Node>, text: List<String>,
   }
 }
 
-fn emit_tco_init_stmt(stmt: Node, params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_tco_init_stmt(stmt: Node, params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match stmt.expr_data {
     ExprLet =>
       let n = let_binding_name_at(texpr: stmt, source_indices: scope.type_env.source_indices)
@@ -18224,7 +18273,7 @@ fn emit_tco_init_stmt(stmt: Node, params: List<Node>, registry: Map<String, Item
   }
 }
 
-fn emit_typed_tco_body(texpr: Node, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_tco_body(texpr: Node, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let inner = emit_typed_tco_expr(texpr: texpr, fn_name: fn_name, params: params, registry: registry, scope: scope, depth: depth + 1, shared_types: shared_types, emit_info: emit_info)
   let si = scope.type_env.source_indices
   let cursor_params = emit_info.tco_cursor_params
@@ -18268,7 +18317,7 @@ fn emit_typed_tco_body(texpr: Node, fn_name: String, params: List<Node>, registr
   }
 }
 
-fn emit_rust_tco_non_self_call(frame: TcoFrame, registry: Map<String, ItemInfo>, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_tco_non_self_call(frame: TcoFrame, registry: Map<String, ItemInfo>, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match frame.expr.expr_data {
     ExprCall { call_semantics: cs, descent_evidence: _ } =>
       let f = expr_call_func_at(texpr: frame.expr, source_indices: frame.scope.type_env.source_indices)
@@ -18278,7 +18327,7 @@ fn emit_rust_tco_non_self_call(frame: TcoFrame, registry: Map<String, ItemInfo>,
   }
 }
 
-fn emit_rust_tco_if(frame: TcoFrame, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_tco_if(frame: TcoFrame, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match frame.expr.expr_data {
     ExprIf =>
       let c = if_condition(texpr: frame.expr)
@@ -18729,7 +18778,7 @@ fn tco_cursor_plan(body: Node, fn_name: String, params: List<Node>, emit_info: E
 // rather than as a value -- so the analysis, the refusal and the chain are shared authorities here
 // and the body emitter is the only thing that varies. Fixing one and not the other would have left
 // the class alive in exactly the self-recursive folds it most often appears in.
-fn emit_native_freemonoid_tco_match(scrut_str: String, cursor_param: String, arms: List<Node>, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_native_freemonoid_tco_match(scrut_str: String, cursor_param: String, arms: List<Node>, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
   let plans = arms |> map(arm => fm_arm_plan(arm: arm, si: si))
   match fm_plans_refusal(plans: plans) {
@@ -18743,14 +18792,14 @@ fn emit_native_freemonoid_tco_match(scrut_str: String, cursor_param: String, arm
 
 // The tail-call rendering of one grouped variant: the #8570 outer pattern, then a nested match on
 // the Rc field whose arms are loop continuations rather than values.
-fn emit_rc_grouped_tco_match_arm(members: List<RcGroupedArmEntry>, plan: RcGroupedArmPlan, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rc_grouped_tco_match_arm(members: List<RcGroupedArmEntry>, plan: RcGroupedArmPlan, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let inner_arms = members |> map(e =>
     concat("    ", e.plan.inner_pat_str, " => { ", emit_typed_tco_expr(texpr: arm_body(n: e.arm), fn_name: fn_name, params: params, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info), " },")
   ) |> join(separator: "\n")
   concat("    ", plan.pat_str, " => { match ", rc_field_binder_name(field_name: plan.ref_field), ".as_ref() {\n", inner_arms, "\n} },")
 }
 
-fn emit_rust_tco_match(frame: TcoFrame, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_tco_match(frame: TcoFrame, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match frame.expr.expr_data {
     ExprMatch =>
       let s = match_scrutinee(texpr: frame.expr)
@@ -18800,7 +18849,7 @@ fn emit_rust_tco_match(frame: TcoFrame, fn_name: String, params: List<Node>, reg
   }
 }
 
-fn emit_rust_tco_let(frame: TcoFrame, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_tco_let(frame: TcoFrame, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match frame.expr.expr_data {
     ExprLet =>
       let n = let_binding_name_at(texpr: frame.expr, source_indices: frame.scope.type_env.source_indices)
@@ -18819,7 +18868,7 @@ fn emit_rust_tco_let(frame: TcoFrame, fn_name: String, params: List<Node>, regis
   }
 }
 
-fn emit_rust_tco_block(frame: TcoFrame, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_tco_block(frame: TcoFrame, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   match frame.expr.expr_data {
     ExprBlock =>
       let ss = frame.expr.children
@@ -18844,7 +18893,7 @@ fn trmc_exit(value: String, emit_info: EmitGraphInfo) -> String {
   if emit_info.trmc_out { concat("v1_rt::rc_list_concat(__trmc_out, ", value, ")") } else { value }
 }
 
-fn emit_rust_tco_default_return(frame: TcoFrame, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_rust_tco_default_return(frame: TcoFrame, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let si = frame.scope.type_env.source_indices
   let cons_step = if emit_info.trmc_out { trmc_cons_tail_call(n: frame.expr, fn_name: fn_name, emit_info: emit_info, si: si) } else { none }
   match cons_step {
@@ -18861,7 +18910,7 @@ fn emit_rust_tco_default_return(frame: TcoFrame, fn_name: String, params: List<N
   }
 }
 
-fn emit_typed_tco_expr(texpr: Node, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_tco_expr(texpr: Node, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   emit_shared_tco_expr(
     frame: TcoFrame { expr: texpr, scope: scope, depth: depth },
     fn_name: fn_name,
@@ -18874,7 +18923,7 @@ fn emit_typed_tco_expr(texpr: Node, fn_name: String, params: List<Node>, registr
     emit_default_return: frame => emit_rust_tco_default_return(frame: frame, fn_name: fn_name, params: params, registry: registry, shared_types: shared_types, emit_info: emit_info))
 }
 
-fn emit_typed_tco_match_arm(arm: Node, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo, scrut_type: String, present_binding: Bool, scrutinee_unwrapped: Bool) -> String {
+fn emit_typed_tco_match_arm(arm: Node, fn_name: String, params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo, scrut_type: String, present_binding: Bool, scrutinee_unwrapped: Bool) -> String {
   let arm_pat = arm_pattern(n: arm)
   let arm_g = arm_guard(n: arm)
   let arm_b = arm_body(n: arm)
@@ -18924,7 +18973,7 @@ type TcoAssign {
   rebases: Bool
 }
 
-fn emit_typed_tco_reassign(args: List<Node>, params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_typed_tco_reassign(args: List<Node>, params: List<Node>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let si = scope.type_env.source_indices
   let arg_values = args |> map(a => arg_value(n: a))
   let pairs = params |> enumerate
@@ -19020,7 +19069,7 @@ fn service_imported_data_values(module_name: String, module_index: ModuleIndex, 
 fn emit_service_def(
   item: Node,
   registry: Map<String, ItemInfo>,
-  shared_types: Set<String>,
+  shared_types: SharedTypes,
   env: TypeEnv,
   emit_info: EmitGraphInfo,
   data_values: List<Node>,
@@ -19060,7 +19109,7 @@ fn emit_service_config_fields(fallback_transport: Node, op_children: List<Node>,
   else { decls |> join(separator: "") }
 }
 
-fn emit_service_impl(name: String, transport: Node, op_children: List<Node>, registry: Map<String, ItemInfo>, shared_types: Set<String>, env: TypeEnv, service_item: Node, emit_info: EmitGraphInfo, data_values: List<Node>, imported_data_values: List<Node>) -> String {
+fn emit_service_impl(name: String, transport: Node, op_children: List<Node>, registry: Map<String, ItemInfo>, shared_types: SharedTypes, env: TypeEnv, service_item: Node, emit_info: EmitGraphInfo, data_values: List<Node>, imported_data_values: List<Node>) -> String {
   let depth = 0
   // THE ENDPOINT IS ANSWERED ONCE PER SERVICE, HERE. What an `endpoint:` means depends only on
   // the SERVICE -- its config block, its operations, its data and imports -- never on which
@@ -19214,7 +19263,7 @@ fn emit_modifier_doc_from_props(properties: List<Node>, source_indices: Map<Stri
   }
 }
 
-fn emit_operation_method(service_name: String, transport: Node, op_node: Node, registry: Map<String, ItemInfo>, depth: Int, shared_types: Set<String>, env: TypeEnv, service_item: Node, emit_info: EmitGraphInfo, endpoint_answer: ServiceEndpointSupply) -> String {
+fn emit_operation_method(service_name: String, transport: Node, op_node: Node, registry: Map<String, ItemInfo>, depth: Int, shared_types: SharedTypes, env: TypeEnv, service_item: Node, emit_info: EmitGraphInfo, endpoint_answer: ServiceEndpointSupply) -> String {
   let op_text = authored_name(env: env, node: op_node)
   let input_params = op_node.params |> map(p =>
     concat(emit_ident(name: param_node_name_at(n: p, source_indices: env.source_indices), target: Rust), rust_items().param_type_sep, emit_rust_param_type(n: param_node_type_expr(n: p), generic_param_names: [], shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: empty_map(), env: env, fn_param_needs_static: false))
@@ -19250,7 +19299,7 @@ fn emit_operation_method(service_name: String, transport: Node, op_node: Node, r
     make_indent(level: depth + 1),body, "\n}")
 }
 
-fn emit_dry_run_branch_from_props(op_name: String, inferred: Node, mock_props: List<Node>, registry: Map<String, ItemInfo>, source_indices: Map<String, NewlineIndex>, op_node: Node, env: TypeEnv, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_dry_run_branch_from_props(op_name: String, inferred: Node, mock_props: List<Node>, registry: Map<String, ItemInfo>, source_indices: Map<String, NewlineIndex>, op_node: Node, env: TypeEnv, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let log_line = concat("eprintln!(\"[dry-run] ", op_name, "\");")
   if mock_props |> count > 0 {
     let first_mock = mock_props |> first
@@ -19332,7 +19381,7 @@ fn emit_dry_run_branch_from_props(op_name: String, inferred: Node, mock_props: L
 // Target selection, and ONLY target selection. The transport was classified and
 // its meaning bound once, target-neutrally, by `bind_operation_transport`; this
 // function no longer asks what the operation IS, only how Rust spells it.
-fn emit_transport_call(bound: BoundOperation, op_name: String, registry: Map<String, ItemInfo>, depth: Int, service_item: Node, op_node: Node, source_indices: Map<String, NewlineIndex>, shared_types: Set<String>, env: TypeEnv, emit_info: EmitGraphInfo, endpoint_answer: ServiceEndpointSupply) -> String {
+fn emit_transport_call(bound: BoundOperation, op_name: String, registry: Map<String, ItemInfo>, depth: Int, service_item: Node, op_node: Node, source_indices: Map<String, NewlineIndex>, shared_types: SharedTypes, env: TypeEnv, emit_info: EmitGraphInfo, endpoint_answer: ServiceEndpointSupply) -> String {
   match bound {
     RestBound { transport: t } => emit_rest_call(op_name: op_name, transport: t, registry: registry, depth: depth, service_item: service_item, op_node: op_node, source_indices: source_indices, shared_types: shared_types, env: env, endpoint_answer: endpoint_answer)
     ShellBound { transport: t, result_fields: rsf } => emit_shell_call(op_name: op_name, transport: t, registry: registry, depth: depth, result_fields: rsf, op_node: op_node, source_indices: source_indices, env: env, shared_types: shared_types, emit_info: emit_info)
@@ -19346,7 +19395,7 @@ fn emit_transport_call(bound: BoundOperation, op_name: String, registry: Map<Str
   }
 }
 
-fn emit_rest_call(op_name: String, transport: Node, registry: Map<String, ItemInfo>, depth: Int, service_item: Node, op_node: Node, source_indices: Map<String, NewlineIndex>, shared_types: Set<String>, env: TypeEnv, endpoint_answer: ServiceEndpointSupply) -> String {
+fn emit_rest_call(op_name: String, transport: Node, registry: Map<String, ItemInfo>, depth: Int, service_item: Node, op_node: Node, source_indices: Map<String, NewlineIndex>, shared_types: SharedTypes, env: TypeEnv, endpoint_answer: ServiceEndpointSupply) -> String {
   let has_config_auth = match service_config_auth(n: service_item, source_indices: source_indices) { Present { value: _ } => true  Absent => false }
   let has_basic_auth = match transport_auth_basic(t: transport, source_indices: source_indices) { Present { value: _ } => true  Absent => false }
   if has_config_auth && has_basic_auth {
@@ -19723,7 +19772,7 @@ fn emit_json_value_extract(var_name: String, from_path: String, dag_type_name: S
   concat("let ", var_name, " = json_body.pointer(\"", pointer, "\")", accessor, ";")
 }
 
-fn emit_from_key_extraction(op_node: Node, source_indices: Map<String, NewlineIndex>, shared_types: Set<String>, env: TypeEnv) -> String {
+fn emit_from_key_extraction(op_node: Node, source_indices: Map<String, NewlineIndex>, shared_types: SharedTypes, env: TypeEnv) -> String {
   let rt = resolved_type(n: op_node)
   let children = rt.children
   let wire_opt = operation_response_200_resolved_type(op_node: op_node, source_indices: source_indices, env: env)
@@ -19853,7 +19902,7 @@ fn emit_rust_rest_answered_mock(mock_body: String, output_type: String) -> Strin
 // its `?` exits becomes that arm rather than escaping as an untyped error. Only a decoded body
 // reaches RestAnswered, so the output's fields are constructed in the one arm that has them. This
 // is the same decision the interpreter's decide_rest_exchange makes, arm for arm.
-fn emit_rust_rest_result_lowering(op_node: Node, transport: Node, output_type: String, source_indices: Map<String, NewlineIndex>, shared_types: Set<String>, env: TypeEnv) -> String {
+fn emit_rust_rest_result_lowering(op_node: Node, transport: Node, output_type: String, source_indices: Map<String, NewlineIndex>, shared_types: SharedTypes, env: TypeEnv) -> String {
   let decode = if has_from_key_fields(op_node: op_node, source_indices: source_indices) {
     emit_from_key_extraction(op_node: op_node, source_indices: source_indices, shared_types: shared_types, env: env)
   } else {
@@ -19934,7 +19983,7 @@ fn emit_exit_arm(prop: Node, result_fields: List<ShellResultField>, source_indic
 // Capture order: bind/validate the authored policy BEFORE spawn; start both drains
 // immediately; write stdin concurrently; join; then project BoundedTail or refuse
 // Complete overflow.
-fn emit_shell_call(op_name: String, transport: Node, registry: Map<String, ItemInfo>, depth: Int, result_fields: List<ShellResultField>, op_node: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_shell_call(op_name: String, transport: Node, registry: Map<String, ItemInfo>, depth: Int, result_fields: List<ShellResultField>, op_node: Node, source_indices: Map<String, NewlineIndex>, env: TypeEnv, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let argv = transport.children
   let optional_params = op_node.params
     |> fold(init: empty_map(), f: (acc, p) => map_insert(acc, param_node_name_at(n: p, source_indices: source_indices),
@@ -20114,11 +20163,11 @@ fn shell_argv_element_is_string_word(arg: Node, scope: InferScope, emit_info: Em
   }
 }
 
-fn emit_shell_argv_word_list_element(arg: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_shell_argv_word_list_element(arg: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   emit_typed_expr(texpr: arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info, fuel: 1024)
 }
 
-fn emit_shell_argv_element(arg: Node, optional_params: Map<String, Bool>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
+fn emit_shell_argv_element(arg: Node, optional_params: Map<String, Bool>, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, source_indices: Map<String, NewlineIndex>, emit_info: EmitGraphInfo) -> String {
   match arg.expr_data {
     ExprLiteral { value: LitStr { value: s } } =>
       concat("\"", escape_string_literal_body(s: s), "\"")
@@ -20546,7 +20595,7 @@ fn closure_renders_async_trait_resource(typed: ResolvedGraph) -> Bool {
   typed.modules |> any(tm => tm.items |> any(item => item.module_item_kind == ModuleItemResource && resource_item_renders_async_trait(item: item)))
 }
 
-fn emit_resource_def(item: Node, shared_types: Set<String>, env: TypeEnv) -> String {
+fn emit_resource_def(item: Node, shared_types: SharedTypes, env: TypeEnv) -> String {
   let item_text = authored_name(env: env, node: item)
   let cap_children = item.children
   if !resource_item_renders_async_trait(item: item) {
@@ -20568,7 +20617,7 @@ fn emit_resource_def(item: Node, shared_types: Set<String>, env: TypeEnv) -> Str
 // `UInt8<UInt, MachineWidth<>>` against a Rust alias declared with no parameters (E0107 on
 // std.resources Entropy read_bytes), where the signature renderer's closed-alias verdict peels it to
 // `UInt8`. The anonymous product keeps its tuple shape; only who renders each field changes.
-fn emit_capability_method(cap_node: Node, shared_types: Set<String>, env: TypeEnv) -> String {
+fn emit_capability_method(cap_node: Node, shared_types: SharedTypes, env: TypeEnv) -> String {
   let input_params = cap_node.params |> map(p =>
     concat(emit_ident(name: param_node_name_at(n: p, source_indices: env.source_indices), target: Rust), rust_items().param_type_sep, emit_rust_param_type(n: param_node_type_expr(n: p), generic_param_names: [], shared_types: shared_types, source_indices: env.source_indices, variant_to_enum: empty_map(), env: env, fn_param_needs_static: false))
   )
@@ -20618,7 +20667,7 @@ fn data_def_annotation_is_named_refinement(annotation: Node, source_indices: Map
 }
 
 // ONE AUTHORITY FOR THIS DECLARATION'S REFERENCE LAYER. This key was
-// set_contains(shared_types, authored_name_at(node: type_node)) -- a second authority beside
+// set_contains(shared_types.leaf_shared, authored_name_at(node: type_node)) -- a second authority beside
 // rust_carrier_is_at_shared_layer, which this same function's closure already consults through
 // value_inferred_type_is_rc_wrapped. The two disagree on three axes and every one of them is
 // reachable from this position: the authored spelling is unreduced, so a dotted annotation missed
@@ -20635,7 +20684,7 @@ fn data_def_annotation_is_named_refinement(annotation: Node, source_indices: Map
 // fleet_tailnet_domain (`NonEmptyStr? = Present { .. }`) was emitted `-> NonEmptyStr` and its
 // consumer refused E0308. The control is gunbc.instruments.native_emission_controls
 // optional_data_row_cases.
-fn emit_data_def(name: String, type_node: Node, value: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+fn emit_data_def(name: String, type_node: Node, value: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo) -> String {
   let ambiguous_annotation_head = v1_type_exprs_ambiguous_declared_head(type_exprs: [type_node], type_decl_items: emit_info.type_decl_items, source_indices: scope.type_env.source_indices)
   if ambiguous_annotation_head != "" {
     return concat(v1_ambiguous_declared_head_refusal(subject: concat("data '", name, "'"), leaf: ambiguous_annotation_head), "\n")
@@ -20698,7 +20747,7 @@ fn emit_data_def(name: String, type_node: Node, value: Node, registry: Map<Strin
   }
 }
 
-fn value_inferred_type_is_rc_wrapped(value: Node, shared_types: Set<String>, scope: InferScope, emit_info: EmitGraphInfo) -> Bool {
+fn value_inferred_type_is_rc_wrapped(value: Node, shared_types: SharedTypes, scope: InferScope, emit_info: EmitGraphInfo) -> Bool {
   match value.inferred {
     Present { value: Resolved { node: rt } } =>
       rust_carrier_is_at_shared_layer(n: rt, source_indices: scope.type_env.source_indices, shared_types: shared_types)
@@ -20729,7 +20778,7 @@ fn data_row_declares_optional(type_node: Node) -> Bool {
   type_node.return_cardinality == CardOptional
 }
 
-fn emit_data_def_body(type_node: Node, value: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo, needs_rc: Bool) -> String {
+fn emit_data_def_body(type_node: Node, value: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: SharedTypes, emit_info: EmitGraphInfo, needs_rc: Bool) -> String {
   let raw_ty_str = render_rust_type(n: type_node, shared_types: shared_types, source_indices: scope.type_env.source_indices, emit_info: emit_info)
   let type_name = authored_name_at(source_indices: scope.type_env.source_indices, node: type_node)
   if type_name == "BoundedLattice" {
@@ -20856,7 +20905,7 @@ fn emit_test_file(module_name: String, projections: List<TestProjection>) -> Tex
 
 fn rust_test_signature_comment(projection: TestProjection) -> String {
   let params_str = projection.params
-    |> map(p => concat(param_node_name_at(n: p, source_indices: projection.source_indices), ": ", emit_rust_param_type(n: param_node_type_expr(n: p), generic_param_names: [], shared_types: empty_set(), source_indices: projection.source_indices, variant_to_enum: empty_map(), env: projection.type_env, fn_param_needs_static: false)))
+    |> map(p => concat(param_node_name_at(n: p, source_indices: projection.source_indices), ": ", emit_rust_param_type(n: param_node_type_expr(n: p), generic_param_names: [], shared_types: empty_shared_types(), source_indices: projection.source_indices, variant_to_enum: empty_map(), env: projection.type_env, fn_param_needs_static: false)))
     |> join(separator: ", ")
   concat(
     "// Signature: ",

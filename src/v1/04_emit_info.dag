@@ -602,6 +602,30 @@ fn type_decl_routed_resolution_label(routed: TypeDeclRoutedResolution) -> String
   }
 }
 
+// THE SHARED/Rc POPULATION, AS ONE CARRIER. build_shared_types computes this ONCE, keyed two ways:
+// `identity_shared` holds the declaration identity keys (type_decl_identity) of every declaration the
+// one marking rule (maybe_mark_shared_type) marks shared -- so a reference that carries a resolved
+// declaration is answered by ITS OWN declaration, and a full-path head and the bare spelling of the
+// same declaration agree; a foreign homonym is answered by the foreign declaration, not std's.
+// `leaf_shared` is the residual spelling-keyed set (shared_by_every_declarer population + container
+// templates): consulted ONLY where a reference reaches the emitter with no readable declaration
+// (a reader gap, not a language ambiguity). reference_is_shared_type in the emitter reads this
+// carrier with the identity from type_reference_declaration_ref; the leaf arm never overrides an
+// identity that IS readable.
+type SharedTypes {
+  leaf_shared: Set<String>
+  identity_shared: Set<String>
+  // Leaves the residual arm serves whose individual declarers DISAGREE with the leaf answer. The
+  // emitter refuses at emission (located) rather than let an identity site and a residual site render
+  // the same declaration with different Rc answers (the E0308 class). shared_by_every_declarer keeps
+  // this empty by construction; this is the guard the manager's (1b) requires, not a silent fallback.
+  inconsistent_leaves: List<String>
+}
+
+fn empty_shared_types() -> SharedTypes {
+  SharedTypes { leaf_shared: empty_set(), identity_shared: empty_set(), inconsistent_leaves: [] }
+}
+
 type EmitGraphInfo {
   type_summaries: TypeSummaryIndex
   type_decl_items: TypeDeclIndex
@@ -614,7 +638,7 @@ type EmitGraphInfo {
   fielded_variants: Set<String>
   positional_payload_variants: Set<String>
 
-  shared_types: Set<String>
+  shared_types: SharedTypes
   ownership_index: Map<String, Set<String>>
   // Per function, the occurrences v1.compiler.ownership build_moved_argument_occurrences proved to be
   // a binding's only use, at a by-value argument: keyed by occurrence, never by spelling.
@@ -683,7 +707,7 @@ fn empty_emit_graph_info() -> EmitGraphInfo {
     recursive_type_set: empty_set(),
     fielded_variants: empty_set(),
     positional_payload_variants: empty_set(),
-    shared_types: empty_set(),
+    shared_types: empty_shared_types(),
     ownership_index: empty_map(),
     moved_argument_index: empty_map(),
     movable: empty_set(),
