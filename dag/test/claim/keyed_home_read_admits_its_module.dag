@@ -107,15 +107,19 @@ test fn keyed_read_admits_a_file_whose_header_names_the_requested_home() -> Bool
   }
 }
 
-// THE HEADERLESS REFUSAL. A body with no module header is refused with its own cause (HeaderLineAbsent),
-// never admitted with an absent name and never silently treated as the asked-for home.
+// THE HEADERLESS REFUSAL. A body with no module header is refused, never admitted and never silently
+// treated as the asked-for home. The front end's own parse refuses it (module_header_of_parsed_root only
+// sees a root that already parsed, so a header the parser rejects surfaces as that parse refusal, not as
+// the HeaderLineAbsent arm of the admission -- a full parse accepts only a file whose header parses).
+// The guarantee the claim holds is the one that matters: the read is UNREAD, located by the requested home
+// and the derived file, and its cause carries that file -- so the reader answers nothing for the home.
 test fn keyed_read_refuses_a_body_with_no_module_header() -> Bool {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } =>
       match read_text(text: fixture_headerless_body(), prepared: prepared, lex: dag_prepared_lex()) {
         HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: _ } => false
         HomeModuleUnread { home: home, file: file, cause: cause } =>
-          home == fixture_home() && file == fixture_file() && cause.contains("no-module-header")
+          home == fixture_home() && file == fixture_file() && cause.contains(fixture_file())
       }
     Rejected { diagnostics: _ } => false
   }
