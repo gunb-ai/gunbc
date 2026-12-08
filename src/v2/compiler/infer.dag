@@ -2875,6 +2875,18 @@ fn infer_nested_any_row_restricts(rows: List<InferCoproductArmRow>, field: Symbo
 // rows are narrowed to those allowing it and the remaining slots are asked of the narrowed set. Every
 // combination reached by an arm, at every level, is a covered combination; a level with no remaining
 // slot is covered by construction.
+// THE SWEEP ITSELF, WITH THE WORK IT HAS SPENT. `fuel` is a WORK budget, not a depth: the sibling
+// fold below hands each alternative the budget the previous siblings LEFT, so a wide field coproduct
+// costs its whole product and a deep one its whole tree. Bounding depth instead (the first draft of
+// this judgment gave every sibling the parent's `fuel - 1`) bounded nothing that mattered: a payload
+// with seventeen alternatives in each of three slots walked 4913 combinations under a 4096 budget,
+// because each branch started from 4095 again. Exhaustion answers NestedUndecided — the existing arm
+// — so an unfinished walk is never read as coverage.
+type InferNestedSweep {
+  outcome: InferNestedCoverage
+  fuel: Int
+}
+
 fn infer_nested_slots_covered(
   rows: List<InferCoproductArmRow>,
   payload: Node,
@@ -2882,42 +2894,67 @@ fn infer_nested_slots_covered(
   fuel: Int,
   resolved: ResolvedTree
 ) -> InferNestedCoverage {
+  infer_nested_slots_sweep(
+    rows: rows,
+    payload: payload,
+    fields: fields,
+    fuel: fuel,
+    resolved: resolved
+  ).outcome
+}
+
+fn infer_nested_slots_sweep(
+  rows: List<InferCoproductArmRow>,
+  payload: Node,
+  fields: FreeMonoid<Edge>,
+  fuel: Int,
+  resolved: ResolvedTree
+) -> InferNestedSweep {
   match fields {
-    Empty => NestedCovered
+    Empty => InferNestedSweep { outcome: NestedCovered, fuel: fuel }
     Cons { head: e, tail: rest } =>
       match e.label {
         Authored { name: slot_field } =>
           if !infer_nested_any_row_restricts(rows: rows, field: slot_field) {
-            infer_nested_slots_covered(rows: rows, payload: payload, fields: rest, fuel: fuel, resolved: resolved)
+            infer_nested_slots_sweep(rows: rows, payload: payload, fields: rest, fuel: fuel, resolved: resolved)
           } else if 0 >= fuel {
-            NestedUndecided
+            InferNestedSweep { outcome: NestedUndecided, fuel: 0 }
           } else {
             match infer_conj_named_type_for_binding(domain: payload, binding: slot_field) {
-              Absent => NestedUndecided
+              Absent => InferNestedSweep { outcome: NestedUndecided, fuel: fuel - 1 }
               Present { value: slot_type } =>
                 match infer_nested_field_slot_domain(field_type: slot_type, resolved: resolved) {
-                  Absent => NestedUndecided
+                  Absent => InferNestedSweep { outcome: NestedUndecided, fuel: fuel - 1 }
                   Present { value: slot_tags } =>
                     match slot_tags {
-                      Empty => NestedUndecided
+                      Empty => InferNestedSweep { outcome: NestedUndecided, fuel: fuel - 1 }
                       Cons { head: _, tail: _ } =>
-                        fold(slot_tags, init: NestedCovered, f: fn(acc, slot_tag) {
-                          match acc {
-                            NestedCovered =>
-                              let narrowed = infer_nested_rows_allowing(rows: rows, field: slot_field, tag: slot_tag)
-                              match narrowed {
-                                Empty => NestedMissing { field: slot_field, tag: slot_tag }
-                                Cons { head: _, tail: _ } =>
-                                  infer_nested_slots_covered(
-                                    rows: narrowed,
-                                    payload: payload,
-                                    fields: rest,
-                                    fuel: fuel - 1,
-                                    resolved: resolved
-                                  )
-                              }
+                        fold(slot_tags, init: InferNestedSweep { outcome: NestedCovered, fuel: fuel - 1 }, f: fn(acc, slot_tag) {
+                          match acc.outcome {
+                            // The first gap, and any exhausted budget, are sticky: no later sibling can
+                            // turn an unfinished walk back into a proof.
                             NestedMissing { field: _, tag: _ } => acc
                             NestedUndecided => acc
+                            NestedCovered =>
+                              if 0 >= acc.fuel {
+                                InferNestedSweep { outcome: NestedUndecided, fuel: 0 }
+                              } else {
+                                match infer_nested_rows_allowing(rows: rows, field: slot_field, tag: slot_tag) {
+                                  Empty =>
+                                    InferNestedSweep {
+                                      outcome: NestedMissing { field: slot_field, tag: slot_tag },
+                                      fuel: acc.fuel - 1,
+                                    }
+                                  Cons { head: _, tail: _ } =>
+                                    infer_nested_slots_sweep(
+                                      rows: infer_nested_rows_allowing(rows: rows, field: slot_field, tag: slot_tag),
+                                      payload: payload,
+                                      fields: rest,
+                                      fuel: acc.fuel - 1,
+                                      resolved: resolved
+                                    )
+                                }
+                              }
                           }
                         })
                     }
@@ -2925,22 +2962,38 @@ fn infer_nested_slots_covered(
             }
           }
         StructuralLabel { label: _ } =>
-          infer_nested_slots_covered(rows: rows, payload: payload, fields: rest, fuel: fuel, resolved: resolved)
+          infer_nested_slots_sweep(rows: rows, payload: payload, fields: rest, fuel: fuel, resolved: resolved)
         Positional =>
-          infer_nested_slots_covered(rows: rows, payload: payload, fields: rest, fuel: fuel, resolved: resolved)
+          infer_nested_slots_sweep(rows: rows, payload: payload, fields: rest, fuel: fuel, resolved: resolved)
       }
   }
 }
 
-// THE TAGS AN ARM SET CREDITS, CHECKED. Arms are the rows of one match; the fold below credits a
-// declared alternative only when the arms naming it cover its payload whole.
-fn infer_coproduct_one_tag_nested_coverage_check(
-  node: Node,
+// THE TAGS AN ARM SET CREDITS, CHECKED. Arms are the rows of one match; the fold in
+// infer_coproduct_nested_coverage_check credits a declared alternative only when the arms naming it
+// cover its payload whole. THE ONE VERDICT is factored out below so the two consumers of that
+// question — the coverage obligation and the catch-all binder's remainder — ask it of the same
+// judgment and cannot drift apart: a remainder that counted a merely-mentioned tag as eliminated
+// would treat `Wrapped { inner: A }` as taking every `Wrapped`, which is the fail-open admission
+// this judgment exists to refuse (gunbc.design_argument::single_authority).
+type InferTagCoverageVerdict
+  = TagCoverageUnclaimed
+  | TagCoverageEstablished
+  | TagCoverageMissing
+  | TagCoverageUndecided
+
+// WHAT DO THESE ARMS ESTABLISH ABOUT ONE DECLARED ALTERNATIVE? Unclaimed: no arm names it, so this
+// judgment says nothing (the inhabitance fold raises the honest non-exhaustive refusal, and the
+// binder's remainder counts it as left over). Established: every value of the alternative reaches a
+// body. Missing: some declared value of the field's coproduct reaches none. Undecided: the walk could
+// not finish inside its bound, or met a shape it did not produce.
+fn infer_coproduct_tag_coverage_verdict(
   coproduct: InferMatchCoproduct,
   rows: List<InferCoproductArmRow>,
   variant_tag: Symbol,
+  fuel: Int,
   resolved: ResolvedTree
-) -> Outcome<Bool> {
+) -> InferTagCoverageVerdict {
   let tag_rows: FreeMonoid<InferCoproductArmRow> = fold(rows, init: Empty, f: fn(acc, row) {
     match row.covers {
       CoversAll => list_snoc_item(xs: acc, item: row)
@@ -2950,7 +3003,7 @@ fn infer_coproduct_one_tag_nested_coverage_check(
   match tag_rows {
     // No arm names this alternative: this check does not credit it, and the inhabitance fold below
     // raises the honest non-exhaustive refusal. Silence here is not coverage.
-    Empty => outcome_accepted(value: true)
+    Empty => TagCoverageUnclaimed
     Cons { head: _, tail: _ } =>
       if tag_rows |> any(fn(row) {
         match row.restriction {
@@ -2959,7 +3012,7 @@ fn infer_coproduct_one_tag_nested_coverage_check(
           ArmRestrictedAt { restrictions: _ } => false
         }
       }) {
-        outcome_rejected(infer_match_coverage_nested_undecidable_diagnostic(node: node))
+        TagCoverageUndecided
       } else if tag_rows |> any(fn(row) {
         match row.restriction {
           ArmUnrestricted => true
@@ -2969,12 +3022,12 @@ fn infer_coproduct_one_tag_nested_coverage_check(
       }) {
         // Some arm binds or wildcards the whole payload, so every value of the alternative reaches a
         // body; the other arms only add refines, never gaps.
-        outcome_accepted(value: true)
+        TagCoverageEstablished
       } else {
         match infer_match_variant_payload(variants: coproduct.variants, tag: variant_tag) {
           // An arm names a tag with no payload yet restricts a slot: the shape this reader cannot
           // have produced, so it is declined, not credited.
-          Absent => outcome_rejected(infer_match_coverage_nested_undecidable_diagnostic(node: node))
+          Absent => TagCoverageUndecided
           Present { value: payload } =>
             match payload.kind {
               TypeNode { connective: Conj } =>
@@ -2982,24 +3035,44 @@ fn infer_coproduct_one_tag_nested_coverage_check(
                   rows: tag_rows,
                   payload: payload,
                   fields: payload.children,
-                  fuel: infer_nested_coverage_fuel(),
+                  fuel: fuel,
                   resolved: resolved
                 ) {
-                  NestedCovered => outcome_accepted(value: true)
-                  NestedMissing { field: _, tag: _ } =>
-                    outcome_rejected(infer_match_coverage_nested_incomplete_diagnostic(node: node))
-                  NestedUndecided =>
-                    outcome_rejected(infer_match_coverage_nested_undecidable_diagnostic(node: node))
+                  NestedCovered => TagCoverageEstablished
+                  NestedMissing { field: _, tag: _ } => TagCoverageMissing
+                  NestedUndecided => TagCoverageUndecided
                 }
               // A payload that is not a named-field set carries no nested slot to restrict; an arm
               // that claims a restriction against it is a shape this reader did not produce.
-              TypeNode { connective: _ } =>
-                outcome_rejected(infer_match_coverage_nested_undecidable_diagnostic(node: node))
-              ComputationNode { behavior: _ } =>
-                outcome_rejected(infer_match_coverage_nested_undecidable_diagnostic(node: node))
+              TypeNode { connective: _ } => TagCoverageUndecided
+              ComputationNode { behavior: _ } => TagCoverageUndecided
             }
         }
       }
+  }
+}
+
+fn infer_coproduct_one_tag_nested_coverage_check(
+  node: Node,
+  coproduct: InferMatchCoproduct,
+  rows: List<InferCoproductArmRow>,
+  variant_tag: Symbol,
+  fuel: Int,
+  resolved: ResolvedTree
+) -> Outcome<Bool> {
+  match infer_coproduct_tag_coverage_verdict(
+    coproduct: coproduct,
+    rows: rows,
+    variant_tag: variant_tag,
+    fuel: fuel,
+    resolved: resolved
+  ) {
+    // Silence is not coverage, and it is not a refusal here either: the inhabitance fold below raises
+    // the honest non-exhaustive cause when an alternative reaches no arm at all.
+    TagCoverageUnclaimed => outcome_accepted(value: true)
+    TagCoverageEstablished => outcome_accepted(value: true)
+    TagCoverageMissing => outcome_rejected(infer_match_coverage_nested_incomplete_diagnostic(node: node))
+    TagCoverageUndecided => outcome_rejected(infer_match_coverage_nested_undecidable_diagnostic(node: node))
   }
 }
 
@@ -3020,25 +3093,58 @@ fn infer_coproduct_nested_coverage_check(
   }) {
     outcome_accepted(value: true)
   } else {
-    fold(coproduct.variants.children, init: outcome_accepted(value: true), f: fn(acc, e) {
-      match acc {
-        Rejected { diagnostics: d } => Rejected { diagnostics: d }
-        Accepted { value: _, diagnostics: _ } =>
-          match e.label {
-            Authored { name: variant_tag } =>
-              infer_coproduct_one_tag_nested_coverage_check(
-                node: node,
-                coproduct: coproduct,
-                rows: rows,
-                variant_tag: variant_tag,
-                resolved: resolved
-              )
-            StructuralLabel { label: _ } => outcome_accepted(value: true)
-            Positional => outcome_accepted(value: true)
-          }
+    // ONE WORK BUDGET FOR THE WHOLE OBLIGATION. Every alternative's enumeration draws from the same
+    // fuel, and each alternative also pays for being asked, so a match with many restricted
+    // alternatives cannot multiply the bound the way a per-call budget would. An alternative whose walk
+    // does not finish is the same NestedUndecided refusal as a shallow one: the walk that ran out
+    // proves nothing, and nothing is admitted on an unfinished walk.
+    let swept = fold(
+      coproduct.variants.children,
+      init: InferNestedObligationSweep { outcome: outcome_accepted(value: true), fuel: infer_nested_coverage_fuel() },
+      f: fn(acc, e) {
+        match acc.outcome {
+          Rejected { diagnostics: d } => InferNestedObligationSweep { outcome: Rejected { diagnostics: d }, fuel: 0 }
+          Accepted { value: _, diagnostics: _ } =>
+            match e.label {
+              Authored { name: variant_tag } =>
+                if 0 >= acc.fuel {
+                  InferNestedObligationSweep {
+                    outcome: outcome_rejected(infer_match_coverage_nested_undecidable_diagnostic(node: node)),
+                    fuel: 0,
+                  }
+                } else {
+                  match infer_coproduct_one_tag_nested_coverage_check(
+                    node: node,
+                    coproduct: coproduct,
+                    rows: rows,
+                    variant_tag: variant_tag,
+                    fuel: acc.fuel - 1,
+                    resolved: resolved
+                  ) {
+                    Rejected { diagnostics: d } =>
+                      InferNestedObligationSweep { outcome: Rejected { diagnostics: d }, fuel: 0 }
+                    // The accepted verdict carries no diagnostics of its own, so the fold's
+                    // accumulator keeps the outcome it already had.
+                    Accepted { value: _, diagnostics: _ } =>
+                      InferNestedObligationSweep { outcome: acc.outcome, fuel: acc.fuel - 1 }
+                  }
+                }
+              StructuralLabel { label: _ } => InferNestedObligationSweep { outcome: acc.outcome, fuel: acc.fuel }
+              Positional => InferNestedObligationSweep { outcome: acc.outcome, fuel: acc.fuel }
+            }
+        }
       }
-    })
+    )
+    swept.outcome
   }
+}
+
+// THE ONE OBLIGATION'S WALK, WITH THE WORK LEFT IN ITS BUDGET. `fuel` is total enumeration work, not
+// nesting depth: each drawn sibling alternative and each alternative the obligation asks about charges
+// the same account, so a wide product runs out the way a deep one does.
+type InferNestedObligationSweep {
+  outcome: Outcome<Bool>
+  fuel: Int
 }
 
 
@@ -4179,7 +4285,7 @@ fn infer_match_coproduct_rows(
       match infer_coproduct_arm_after_catch_all(rows: rows) {
         Present { value: unreachable } => outcome_rejected(infer_match_arm_unreachable_diagnostic(arm: unreachable))
         Absent =>
-      match infer_coproduct_catch_all_binder_widening_over_a_nullary(rows: rows, coproduct: coproduct) {
+      match infer_coproduct_catch_all_binder_widening_over_a_nullary(rows: rows, coproduct: coproduct, resolved: resolved) {
         Present { value: binder_arm } => outcome_rejected(infer_match_catch_all_binder_widens_over_a_nullary_diagnostic(arm: binder_arm))
         Absent =>
       match infer_coproduct_coverage_obligation(node: node, scrutinee_target: scrutinee_target, coproduct: coproduct, rows: rows, resolved: resolved) {
@@ -4240,18 +4346,19 @@ fn infer_match_coproduct_rows(
 // 2026-10-25, after review 86112; keen-heron-809 co-reviews. The residual (a misspelling over a singleton
 // remainder, accepted and behaviour-identical) is recorded on gunbc.recurring_failure_mode
 // a_misspelled_nullary_variant_in_the_last_arm_reads_as_a_catch_all_binder.
-fn infer_coproduct_catch_all_binder_widening_over_a_nullary(rows: List<InferCoproductArmRow>, coproduct: InferMatchCoproduct) -> Optional<Node> {
-  let walked = fold(rows, init: InferBinderRemainderWalk { earlier: Empty, found: Absent }, f: fn(acc, row) {
+fn infer_coproduct_catch_all_binder_widening_over_a_nullary(
+  rows: List<InferCoproductArmRow>,
+  coproduct: InferMatchCoproduct,
+  resolved: ResolvedTree
+) -> Optional<Node> {
+  let walked = fold(rows, init: InferBinderRemainderWalk { preceding: Empty, found: Absent }, f: fn(acc, row) {
     match acc.found {
       Present { value: _ } => acc
       Absent =>
-        if row.catch_all_binder && infer_remainder_widens_over_a_nullary(variants: coproduct.variants, earlier: acc.earlier) {
-          InferBinderRemainderWalk { earlier: acc.earlier, found: Present { value: row.arm } }
+        if row.catch_all_binder && infer_remainder_widens_over_a_nullary(variants: coproduct.variants, preceding: acc.preceding, coproduct: coproduct, resolved: resolved) {
+          InferBinderRemainderWalk { preceding: acc.preceding, found: Present { value: row.arm } }
         } else {
-          match row.covers {
-            CoversVariant { tag: t } => InferBinderRemainderWalk { earlier: list_snoc_item(xs: acc.earlier, item: t), found: Absent }
-            CoversAll => acc
-          }
+          InferBinderRemainderWalk { preceding: list_snoc_item(xs: acc.preceding, item: row), found: Absent }
         }
     }
   })
@@ -4259,18 +4366,41 @@ fn infer_coproduct_catch_all_binder_widening_over_a_nullary(rows: List<InferCopr
 }
 
 type InferBinderRemainderWalk {
-  earlier: List<Symbol>
+  preceding: List<InferCoproductArmRow>
   found: Optional<Node>
 }
 
-fn infer_remainder_widens_over_a_nullary(variants: Node, earlier: List<Symbol>) -> Bool {
+// WHAT THE ARMS ABOVE THE BINDER LEAVE IT. An alternative is out of the remainder only when those
+// arms ESTABLISH its coverage — the same verdict the coverage obligation asks
+// (infer_coproduct_tag_coverage_verdict), never a second reading of the arms. Counting a tag the
+// moment an arm mentions it was the defect this closes: with `type Inner = A | B` and
+// `type Outer = Wrapped { inner: Inner } | Missing`, the arms `Wrapped { inner: A } => ..` and
+// `remaining => ..` leave `Wrapped { inner: B }` for the binder as well as `Missing`, so the binder
+// widens over two alternatives, one of them nullary, and refuses. `Wrapped` is not established (its
+// field's `B` reaches no body), so it stays in the remainder and the tally sees two.
+fn infer_remainder_widens_over_a_nullary(
+  variants: Node,
+  preceding: List<InferCoproductArmRow>,
+  coproduct: InferMatchCoproduct,
+  resolved: ResolvedTree
+) -> Bool {
   let left = fold(variants.children, init: InferRemainderTally { alternatives: 0, nullary: false }, f: fn(acc, e) {
     match e.label {
       Authored { name: tag } =>
-        if contains(xs: earlier, item: tag, eq: fn(x, y) { x == y }) {
-          acc
-        } else {
-          InferRemainderTally { alternatives: acc.alternatives + 1, nullary: acc.nullary || infer_empty_product_shape(node: e.target) }
+        match infer_coproduct_tag_coverage_verdict(
+          coproduct: coproduct,
+          rows: preceding,
+          variant_tag: tag,
+          fuel: infer_nested_coverage_fuel(),
+          resolved: resolved
+        ) {
+          TagCoverageEstablished => acc
+          TagCoverageUnclaimed =>
+            InferRemainderTally { alternatives: acc.alternatives + 1, nullary: acc.nullary || infer_empty_product_shape(node: e.target) }
+          TagCoverageMissing =>
+            InferRemainderTally { alternatives: acc.alternatives + 1, nullary: acc.nullary || infer_empty_product_shape(node: e.target) }
+          TagCoverageUndecided =>
+            InferRemainderTally { alternatives: acc.alternatives + 1, nullary: acc.nullary || infer_empty_product_shape(node: e.target) }
         }
       StructuralLabel { label: _ } => acc
       Positional => acc
