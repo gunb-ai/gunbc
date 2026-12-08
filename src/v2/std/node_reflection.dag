@@ -88,12 +88,10 @@ fn coproduct_nullary_inhabitants<T>(
 //
 // THE PREPARED FRONT END IS CARRIED IN, NOT RE-DERIVED HERE. `home_module_read` takes the prepared
 // grammar and lex rules as arguments; this function used to call `dag_prepared_grammar()` and
-// `dag_prepared_lex()` itself, once per call. On the native (emitted) route those nullary producers
-// are ordinary functions with no cross-claim fill, so a run doing K keyed reads paid `prepare_grammar`
-// K times (gunbc.recurring_failure_mode::shared_precondition_re_derived_once_per_claim_frame). The
-// prepared value is now threaded in from the run entry -- the caller that assembles the reads binds it
-// once and hands the same value to every read (v2.compiler.program_assembly PreparedLanguage /
-// roster_rehome prior art). No memo, no cache, no host override.
+// `dag_prepared_lex()` itself, once per call -- authored duplication of a pure precondition the run
+// entry already holds (gunbc.recurring_failure_mode::shared_precondition_re_derived_once_per_claim_frame).
+// The caller that assembles the reads binds the value once and hands the same value to every read
+// (v2.compiler.program_assembly PreparedLanguage prior art). No memo, no cache, no host override.
 fn resolve_type_node_at(ref: DeclarationRef, prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcome<Node> {
   let type_name = symbol_intern_lexeme(lexeme: ref.decl_name as String)
   resolve_type_node_in(
