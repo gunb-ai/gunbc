@@ -13118,6 +13118,8 @@ macro_rules! v1_bridge_family_arms {
                 // (which answers the same values, but copies its accumulator once per field).
                 arm "v4_bridge.host_text_concat_separated" { "concat_separated" } =>
                     eval_host_text_concat_separated(&$args, $node, $ctx, $env),
+                arm "v4_bridge.host_text_text_concat" { "text_concat" } =>
+                    eval_host_text_text_concat(&$args, $node, $ctx, $env),
             }
             // std.machine_word machine_word_native_operate: a HostRealizedSeam reached by DECLARATION
             // (same admission as std.host_text above). The operator rows are v1_rt's, the same table the
@@ -13231,6 +13233,42 @@ fn eval_host_text_concat_separated(
         &Rc::new(parts.into()),
         separator,
     )))
+}
+
+/// `std.host_text.text_concat(left, right)`: host realization of the projected binary join, in the
+/// same std.host_text family block as chars / text_of_chars / char_at / concat_separated. Its
+/// arguments arrive bound to the declaration's formals through `bind_call_arguments` and are read
+/// by formal name through `formal_binding`, never by position. Both are decoded with the STRICT host-text
+/// reader `expect_str`, and the answer is `v1_rt::concat` -- the same authority the emitted form reaches,
+/// the declaration's `std.primitive_projection` row (HostRealizedSeam) selecting the
+/// `extdeps.languages.rust.emit` `rust_host_bridge_shapes` shape keyed by that `PrimitiveIdentity`
+/// (bridge_name `concat`) -- so the seed and the emitted Rust cannot disagree on a join.
+///
+/// WHY `expect_str` AND NOT THE FAMILY'S `expect_str_free_monoid`: the latter tries
+/// `free_monoid_to_string` first, which reads a structural `Empty`/`Cons` chain of integer scalars as a
+/// host string. A `Cons { head: 65, tail: Cons { head: 66, tail: Empty } }` reaching this arm would then
+/// answer "AB" with nothing in the value carrying `Char` and no declared crossing behind it -- an implicit
+/// text crossing, the class filed on `gunbc.recurring_failure_mode
+/// .a_structural_pattern_walk_over_host_text_is_admitted_with_no_unfold`. A structural sequence crosses at
+/// the declaration `text_of_chars`, whose arm reads it, and reaches this join as a host text; supplied
+/// directly, an operand is refused here with a `TypeError` naming `text_concat`, as is a missing one. Two
+/// empty texts are the empty join, not a refusal, and the declaration's dead fold body is never entered.
+fn eval_host_text_text_concat(
+    args: &[(Option<String>, Value)],
+    node: &Rc<Node>,
+    ctx: &InterpContext,
+    env: &Rc<Env>,
+) -> InterpResult<Value> {
+    let (facts, bindings) = bind_call_arguments(ctx, node, args, env)?;
+    let left = expect_str(
+        formal_binding(&facts, &bindings, args, "left").as_ref(),
+        "text_concat left",
+    )?;
+    let right = expect_str(
+        formal_binding(&facts, &bindings, args, "right").as_ref(),
+        "text_concat right",
+    )?;
+    Ok(str_value(v1_rt::concat::<String>(left, right)))
 }
 
 /// std.host_text.char_at, the host seam the declaration reaches (operator ruling H4, same admission

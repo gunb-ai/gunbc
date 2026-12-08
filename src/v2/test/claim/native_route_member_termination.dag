@@ -18,6 +18,7 @@ import v2.compiler.native_test_vocabulary {
 import v2.std.diagnostic { Locus, Textual, WholeFile }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { String, Bool, List }
+import std.optional { optional_absent }
 
 // EVERY ROW IN THIS MODULE IS AUTHORED IN THE SOURCE, so the whole file is hermetic and says so.
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -50,7 +51,7 @@ fn identity_of(module: String, declaration: String) -> NativeRouteTestIdentity {
 }
 
 fn row_with(module: String, declaration: String, verdict: NativeTestVerdict) -> NativeRouteMemberRow {
-  NativeRouteMemberRow { identity: identity_of(module: module, declaration: declaration), verdict: verdict }
+  NativeRouteMemberRow { identity: identity_of(module: module, declaration: declaration), verdict: verdict, module_frontier: optional_absent() }
 }
 
 // THE SHAPE THE REAL RUN EMITTED, reconstructed at this boundary: a Prepare-stage refusal whose

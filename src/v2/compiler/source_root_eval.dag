@@ -235,6 +235,10 @@ import v2.cli.source_root_bindings {
   source_root_bindings_refusal_text,
 }
 import v2.compiler.native_test_vocabulary {
+  NativeInferAdvisoryCount,
+  NativeInferSiteCount,
+  NativeInferAcceptedFrontier,
+  native_infer_accepted_frontier_empty,
   NativeTestFileAdvisories,
   NativeTestFileRefusal,
   FileRefusalLink,
@@ -531,22 +535,9 @@ type NativeTestPreparedModule {
   frontier: NativeInferAcceptedFrontier
 }
 
-// ACCEPTED-PATH FRONTIERS THE NATIVE VERDICT MUST NOT DROP (gunbc.design_argument::fail_closed). infer's Accepted
-// outcome carries advisories; GroundingNotDerived lives on InferredTree.facts. native_lane
-// and census-infer used to match diagnostics: _ and proceed as if infer had said nothing.
-// grounding_not_derived is counted from facts. advisories are the Accepted diagnostics
-// grouped by reason (inhabitance_undecidable_* and every other mint); infer_grounding_not_derived
-// also appears there as the advisory spelling of the facts count, not a second fact carrier.
-type NativeInferAdvisoryCount {
-  reason: Symbol
-  count: Int
-}
-
-type NativeInferAcceptedFrontier {
-  grounding_not_derived: Int
-  not_derived_sites: List<NativeInferSiteCount>
-  advisories: List<NativeInferAdvisoryCount>
-}
+// NativeInferAdvisoryCount, NativeInferSiteCount and NativeInferAcceptedFrontier are DECLARED in
+// v2.compiler.native_test_vocabulary (so the member row can carry the frontier as data) and imported
+// below; the COMPUTE functions over them live here next to the walks that build them.
 
 fn native_infer_advisory_counts_add(acc: List<NativeInferAdvisoryCount>, reason: Symbol) -> List<NativeInferAdvisoryCount> {
   match acc {
@@ -574,14 +565,7 @@ fn native_infer_advisory_counts(d: Diagnostics) -> List<NativeInferAdvisoryCount
   }
 }
 
-// THE CENSUS OF WHICH SITE LEFT EACH NODE UNDERIVED (v2.compiler.inferred_tree NotDerivedSite). The advisory
-// is one reason, so its count says how many and never why; the site on each GroundingNotDerived fact is the
-// cause. One row per site present, in first-met order, keyed on the NotDerivedSite value itself. The frontier's
-// grounding_not_derived total is the sum of these rows: one walk, not two.
-type NativeInferSiteCount {
-  site: NotDerivedSite
-  count: Int
-}
+// NativeInferSiteCount is declared in v2.compiler.native_test_vocabulary (imported above).
 
 fn native_infer_site_counts_add(acc: List<NativeInferSiteCount>, site: NotDerivedSite) -> List<NativeInferSiteCount> {
   match acc {
@@ -2507,10 +2491,16 @@ fn native_lane_file_refusal_for_path(
   map_lookup(index, path)
 }
 
-fn native_lane_member_row(module: String, declaration: String, verdict: NativeTestVerdict) -> NativeRouteMemberRow {
+fn native_lane_member_row(
+  module: String,
+  declaration: String,
+  verdict: NativeTestVerdict,
+  module_frontier: Optional<NativeInferAcceptedFrontier>
+) -> NativeRouteMemberRow {
   NativeRouteMemberRow {
     identity: NativeRouteTestIdentity { module: module, declaration: declaration },
-    verdict: verdict
+    verdict: verdict,
+    module_frontier: module_frontier
   }
 }
 
@@ -2547,7 +2537,8 @@ fn native_lane_module_refusal_rows(
       list_snoc_item(xs: acc, item: native_lane_member_row(
         module: entry.module,
         declaration: d,
-        verdict: verdict
+        verdict: verdict,
+        module_frontier: optional_absent()
       ))
     }
   )
@@ -3011,7 +3002,8 @@ fn native_lane_identity_row(
   native_lane_member_row(
     module: module,
     declaration: declaration,
-    verdict: observation.verdict
+    verdict: observation.verdict,
+    module_frontier: optional_present(value: prepared.frontier)
   )
 }
 
