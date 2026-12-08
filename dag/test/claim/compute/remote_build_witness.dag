@@ -3,7 +3,7 @@ module test.claim.compute.remote_build_witness
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
 import std.algebra { skip, take_prefix }
-import gunbc.compute.remote_build_wire { remote_build_claims_operand_limit, remote_build_claims_function_bound }
+import gunbc.compute.remote_build_wire { remote_build_claims_operand_limit }
 import std.retry_law { RetryHintNone }
 import product.host_identity { HostIdentity }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_null_sha1_object_id }
@@ -279,10 +279,10 @@ fn w_function_names(n: Int) -> List<String> {
 }
 
 // THE WIRE BOUND, AT ITS EDGE (gunbc.compute.remote_build_wire remote_build_claims_operand_limit), read from its
-// authority, not restated here. GREEN: one module with as many functions as the bound leaves room for decodes.
+// authority, not restated here. GREEN: one module whose words -- its entry and its functions -- reach the bound decodes.
 test fn a_claims_request_at_the_operand_bound_decodes() -> Bool {
-  let names = w_function_names(n: remote_build_claims_function_bound())
-  count(names) == remote_build_claims_function_bound()
+  let names = w_function_names(n: remote_build_claims_operand_limit - 1)
+  count(names) == remote_build_claims_operand_limit - 1
     && match remote_build_decode_request(text: w_claims_text(operands: concat("dag/test/claim/a_witness.dag ", join(names, " ")))) {
       RemoteBuildWorkDecoded { work: _ } => true
       RemoteBuildRequestRefused { cause: _ } => false

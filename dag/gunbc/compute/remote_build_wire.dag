@@ -194,20 +194,14 @@ data remote_build_isolation_shared_os_word: NonEmptyStr = "shared-os"
 data remote_build_compile_word: NonEmptyStr = "compile"
 
 // THE HERMETIC CLAIM RUN'S VERB, and its one bound. A claims request names witness modules, each followed by its
-// test functions (gunbc.compute.remote_build remote_build_decode_claims); the client asks for one module per request
-// (gunbc.compute.remote_build_client remote_test_operations, gunbc.design_ruling
-// restricted_compile_claims_one_module_per_request_operator_approved_2026_12_08). The bound is the WIRE's: the most
+// test functions (gunbc.compute.remote_build remote_build_decode_claims); the client packs whole modules into as few
+// requests as this bound admits (gunbc.compute.remote_build_client remote_test_packs, gunbc.design_ruling
+// restricted_compile_claims_packed_one_process_per_module_operator_approved_2026_12_08). The bound is the WIRE's: the most
 // operand words -- modules and functions together -- the door and the decode admit, kept at the value the operator's
 // first ruling put on the request (gunbc.design_ruling restricted_compile_hermetic_claims_operator_approved_2026_12_07).
 // It is not a claim-run size: a run's size is answered by the run, under the build's own limits.
 data remote_build_claims_word: NonEmptyStr = "claims"
 data remote_build_claims_operand_limit: Int = 288
-
-// THE MOST FUNCTIONS ONE ADMITTED REQUEST CAN CARRY: every operand but the module that opens it. Root's fixed claim
-// line runs this many labels per invocation, so a request the decode admits is never split across two runs.
-fn remote_build_claims_function_bound() -> Int {
-  remote_build_claims_operand_limit - 1
-}
 
 // A CLAIMS OPERAND THAT CONTAINS A '/' OPENS A MODULE; every other operand is a function of the module before it.
 // The label authority admits no '/' in a target name (extdeps.bazel.label parse_target_name), so a function can
