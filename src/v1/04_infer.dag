@@ -22607,11 +22607,11 @@ fn synthesize_realization(row: RealizeRow, scope: RealizeScope) -> RealizeOutcom
     // that only INFERS T get an answer; the arms themselves are read from T's resolved declaration, never
     // from the caller's import scope (see `nullary_inhabitant_arms`).
     TypeArgumentRow { key: key } =>
-      match nullary_synthesize_item(t_name: key.decl_name, scope: scope) {
+      match nullary_synthesize_item(t_ref: key, scope: scope) {
         Absent => Refused { reason: concat("coproduct nullary inhabitants not statically answerable for ", key.decl_name, " in ", scope.module_name) }
         Present { value: synthesized_item } => Synthesized {
           item: synthesized_item,
-          realized_ref: decl_ref(module_path: scope.module_name, decl_name: nullary_synthesized_fn_name(t_name: key.decl_name))
+          realized_ref: decl_ref(module_path: scope.module_name, decl_name: nullary_synthesized_fn_name(module_path: key.module_path, t_name: key.decl_name))
         }
       }
     ArgumentFreeRow { key: _ } => Refused { reason: concat("compiler-realized argument-free row pending author in ", scope.module_name) }
@@ -22665,8 +22665,19 @@ fn nullary_value_field() -> String { "value" }
 fn nullary_diagnostics_field() -> String { "diagnostics" }
 fn nullary_diagnostics_none_arm() -> String { "None" }
 fn nullary_synthesized_fn_prefix() -> String { "coproduct_nullary_inhabitants_" }
-fn nullary_synthesized_fn_name(t_name: String) -> String {
-  concat(nullary_synthesized_fn_prefix(), t_name)
+
+// THE NAME CARRIES T'S WHOLE RESOLVED IDENTITY -- home module AND declaration name -- not the leaf
+// alone. The rows are deduplicated by DeclarationRef, so two distinct T's whose leaf names agree
+// (`extdeps.uri.UriScheme` and an unrelated module's own `UriScheme`) are two rows; a leaf-named
+// function would collide, and the arm reader's later name lookup could bind either. The module path
+// is folded into the name (dots to underscores) so the name itself, the emitter's spelling of it and
+// the demand answer all read from the same resolved identity.
+fn nullary_module_slug(module_path: String) -> String {
+  fold(module_path |> split(delimiter: "."), init: "", f: (acc, seg) => if acc == "" { seg } else { concat(acc, concat("_", seg)) })
+}
+
+fn nullary_synthesized_fn_name(module_path: String, t_name: String) -> String {
+  concat(concat(nullary_synthesized_fn_prefix(), nullary_module_slug(module_path: module_path)), concat("__", t_name))
 }
 
 // Is this name one of THIS row's realizations? The predicate is derived from the same single authority
@@ -22709,7 +22720,7 @@ fn nullary_site_reading(call: Node, env: TypeEnv, module_name: String) -> Nullar
         match declaration_named_by_type_name(name: t_name, env: env) {
           Absent => NullarySiteTypeParameter { subject: t_name }
           Present { value: t_ref } =>
-            match nullary_inhabitant_arms(t_name: t_name, env: env) {
+            match nullary_inhabitant_arms(t_ref: t_ref, env: env) {
               NullaryNotCoproduct => NullarySiteMismatch {
                 subject: t_name,
                 cause: concat(t_name, " is not a visible closed coproduct")
@@ -22733,8 +22744,20 @@ type NullaryArms
   | NullaryNotCoproduct
   | NullaryPayloadArm { arm: String }
 
-fn nullary_inhabitant_arms(t_name: String, env: TypeEnv) -> NullaryArms {
-  match lookup_type_by_name(env: env, name: t_name) {
+// THE ARMS COME FROM T'S RESOLVED DECLARATION. The key carries T's home module; the declaration is
+// looked up under the QUALIFIED name first, so an identically-named type bound in the caller's import
+// scope cannot answer for T. The unqualified lookup is the fallback for a type the environment binds
+// only by leaf (the module's own declarations).
+fn nullary_type_declaration_node(t_ref: DeclarationRef, env: TypeEnv) -> Node? {
+  match lookup_type_by_name(env: env, name: concat(t_ref.module_path, concat(".", t_ref.decl_name))) {
+    Present { value: n } => Present { value: n }
+    Absent => lookup_type_by_name(env: env, name: t_ref.decl_name)
+  }
+}
+
+fn nullary_inhabitant_arms(t_ref: DeclarationRef, env: TypeEnv) -> NullaryArms {
+  let t_name = t_ref.decl_name
+  match nullary_type_declaration_node(t_ref: t_ref, env: env) {
     Absent => NullaryNotCoproduct
     Present { value: t_node } =>
       if t_node.connective != Disj { NullaryNotCoproduct } else {
@@ -22753,17 +22776,65 @@ fn nullary_row_in_scope(env: TypeEnv) -> Bool {
   lookup_binding_by_name(env: env, name: nullary_callee_name()) != none
 }
 
-// Every ExprCall node under `n` whose callee reads as the reflection callee. The read is
-// `expr_call_func_at` -- the same reader the checker and the emitters use for a call's callee -- so the
-// pass asks about a call the way every other consumer asks about it.
-fn nullary_call_sites(n: Node, si: Map<String, NewlineIndex>) -> List<Node> {
-  let here = match n.expr_data {
-    ExprCall { call_semantics: _, descent_evidence: _ } =>
-      if expr_call_func_at(texpr: n, source_indices: si) == nullary_callee_name() { [n] } else { [] }
-    _ => []
+// THE ONE ADMISSION CRITERION FOR THIS ROW: the callee's RESOLVED IDENTITY, read through
+// `call_target_for_direct_call` -- the checker's own direct-call resolver, the same authority every
+// other consumer uses to answer "which declaration does this call name". A LOCAL or unrelated binding
+// spelled `coproduct_nullary_inhabitants` resolves to its own declaration (or to a local binding) and
+// is NOT captured; a qualified call `v2.std.node_reflection.coproduct_nullary_inhabitants(...)` reads
+// through its dotted spine and IS captured; a call whose callee is not statically a call at all (a
+// higher-order invocation) resolves to nothing here and is NOT captured -- it can never reach the
+// residual seam, whose body now refuses (see v2.std.node_reflection). Key enumeration, the located
+// refusals and the redirect all admit through this ONE predicate; none of them compares spellings.
+fn nullary_callee_spelling(n: Node, scope: InferScope) -> String? {
+  let si = scope.type_env.source_indices
+  match n.expr_data {
+    ExprCall { call_semantics: _, descent_evidence: _ } => Present { value: expr_call_func_at(texpr: n, source_indices: si) }
+    ExprMethodCall { method_semantics: _ } =>
+      let method_name = expr_method_name_at(texpr: n, source_indices: si)
+      let recv = method_receiver(texpr: n)
+      match field_access_spine(texpr: recv, source_indices: si) {
+        Absent => none
+        Present { value: spine } =>
+          if spine_root_is_shadowed(scope: scope, root: spine.root) { none } else
+            match service_spine_projection(texpr: recv, scope: scope) {
+              Present { value: _ } => none
+              Absent =>
+                let dotted = concat(spine.dotted, concat(".", method_name))
+                match declared_module_owner(index: scope.type_env.symbol_index, name: dotted) {
+                  Absent => none
+                  Present { value: _ } => Present { value: dotted }
+                }
+            }
+      }
+    _ => none
   }
-  let under = n.children |> flat_map(c => nullary_call_sites(n: c, si: si))
-  let under_body = match n.body { Absent => []  Present { value: b } => nullary_call_sites(n: b, si: si) }
+}
+
+fn nullary_callee_identity(scope: InferScope, n: Node) -> DeclaredCallableIdentity? {
+  match nullary_callee_spelling(n: n, scope: scope) {
+    Absent => none
+    Present { value: spelling } =>
+      match call_target_for_direct_call(scope: scope, func_name: spelling) {
+        DeclaredCallableResolved { sig: _, declared: d } => Present { value: d }
+        DeclaredCallableIdentityResolved { declared: d, borrowed_declaration: _ } => Present { value: d }
+        _ => none
+      }
+  }
+}
+
+fn nullary_call_admits(scope: InferScope, n: Node) -> Bool {
+  match nullary_callee_identity(scope: scope, n: n) {
+    Absent => false
+    Present { value: d } => d.owner_module_path == nullary_callee_module() && d.decl_name == nullary_callee_name()
+  }
+}
+
+// Every call node under `n` that ADMISSION admits -- bare or qualified spellings alike, decided by
+// identity (see `nullary_call_admits`), never by the authored name.
+fn nullary_call_sites(n: Node, scope: InferScope) -> List<Node> {
+  let here = if nullary_call_admits(scope: scope, n: n) { [n] } else { [] }
+  let under = n.children |> flat_map(c => nullary_call_sites(n: c, scope: scope))
+  let under_body = match n.body { Absent => []  Present { value: b } => nullary_call_sites(n: b, scope: scope) }
   concat(concat(here, under), under_body)
 }
 
@@ -22810,8 +22881,9 @@ fn nullary_first_param_type(params: List<Node>, env: TypeEnv) -> String? {
 // independent of how many sites asked).
 fn compiler_nullary_rows(items: List<Node>, module_name: String, env: TypeEnv) -> List<RealizeRow> {
   if module_name == nullary_callee_module() || !nullary_row_in_scope(env: env) { [] } else {
+    let scope = equality_synthesis_scope(env: env, module_name: module_name)
     let refs = items
-      |> flat_map(item => nullary_call_sites(n: item, si: env.source_indices))
+      |> flat_map(item => nullary_call_sites(n: item, scope: scope))
       |> flat_map(s => match nullary_site_reading(call: s, env: env, module_name: module_name) {
           NullarySiteOk { t_name: _, t_ref: t_ref, arms: _ } => [t_ref]
           NullarySiteTypeParameter { subject: _ } => []
@@ -22839,8 +22911,9 @@ fn nullary_distinct_refs(xs: List<DeclarationRef>, seen: List<DeclarationRef>) -
 // four the deleted host handler answered with a run-time `Outcome.Rejected`.
 fn compiler_realized_nullary_refusals(items: List<Node>, module_name: String, env: TypeEnv) -> List<ErrorNode> {
   if module_name == nullary_callee_module() || !nullary_row_in_scope(env: env) { [] } else {
+    let scope = equality_synthesis_scope(env: env, module_name: module_name)
     items |> flat_map(item =>
-      nullary_call_sites(n: item, si: env.source_indices) |> flat_map(s =>
+      nullary_call_sites(n: item, scope: scope) |> flat_map(s =>
         match nullary_site_reading(call: s, env: env, module_name: module_name) {
           NullarySiteTypeParameter { subject: subject } =>
             [make_error_node(diagnostic: TypeParameterInValuePosition { name: subject, span: s.span }, module_name: module_name)]
@@ -22856,10 +22929,11 @@ fn compiler_realized_nullary_refusals(items: List<Node>, module_name: String, en
 // answers. Copying is also why every copied node is re-spanned synthetically: `authored_name_at` reads
 // SOURCE TEXT whenever a span's file is indexed, so a node carried over with the reflection module's span
 // would keep spelling `T` after its name was made concrete.
-fn nullary_synthesize_item(t_name: String, scope: RealizeScope) -> Node? {
+fn nullary_synthesize_item(t_ref: DeclarationRef, scope: RealizeScope) -> Node? {
   let env = scope.env
   let m = scope.module_name
-  match nullary_inhabitant_arms(t_name: t_name, env: env) {
+  let t_name = t_ref.decl_name
+  match nullary_inhabitant_arms(t_ref: t_ref, env: env) {
     NullaryNotCoproduct => none
     NullaryPayloadArm { arm: _ } => none
     NullaryArmsOf { arms: arms } =>
@@ -22867,6 +22941,7 @@ fn nullary_synthesize_item(t_name: String, scope: RealizeScope) -> Node? {
         Absent => none
         Present { value: decl } =>
           let param_name = nullary_generic_param_name(decl: decl, env: env)
+          let _ = t_ref
           let params = decl.params |> filter(p => p.name != param_name) |> map(p => nullary_concretize(n: p, from: param_name, to: t_name, m: m, env: env))
           let return_type = match nullary_declared_return(decl: decl) {
             Absent => equality_synthetic_type(module_name: m, name: nullary_outcome_parent())
@@ -22874,10 +22949,10 @@ fn nullary_synthesize_item(t_name: String, scope: RealizeScope) -> Node? {
           }
           Present { value: equality_synthetic_fn(
             module_name: m,
-            name: nullary_synthesized_fn_name(t_name: t_name),
+            name: nullary_synthesized_fn_name(module_path: t_ref.module_path, t_name: t_name),
             params: params,
             return_type: return_type,
-            body: nullary_inhabitants_body(arms: arms, module_name: m)) }
+            body: nullary_inhabitants_body(arms: arms, module_name: m, t_name: t_name)) }
       }
   }
 }
@@ -22967,7 +23042,26 @@ fn nullary_concretize(n: Node, from: String, to: String, m: String, env: TypeEnv
 // type, exactly as it does for hand-written source. The interpreter and every emitter then consume them
 // through the path any hand-written nullary arm takes; what this pass decides is WHICH arms and in what
 // order, read from T's resolved declaration above.
-fn nullary_inhabitants_body(arms: List<String>, module_name: String) -> Node {
+// A Symbol literal node -- the shape the parser builds for `^Name`. The generated body carries the
+// arm discriminator's TYPE as a literal so the agreement check compares against a constant, while the
+// caller's request enters through the function's own `type_name` parameter, evaluated wherever it
+// comes from.
+fn nullary_synth_symbol_literal(m: String, value: String) -> Node {
+  make_named_expr_node(
+    occurrence_identity: OccurrenceSynthetic, name: "", expr_data: ExprLiteral { value: LitSymbol { value: value } },
+    children: [], inferred: none, span: equality_synthetic_span(module_name: m, name: value),
+    name_span: equality_synthetic_span(module_name: m, name: value))
+}
+
+// THE GENERATED BODY: THE LIST, INSIDE THE AGREEMENT CHECK. The deleted host handler compared the
+// EVALUATED requested type_name against the discriminator's declaration identity, so a computed
+// (nonliteral) request could only ever be answered at run time. The compile-time literal disagreement
+// stays a LOCATED COMPILE REFUSAL (an early diagnostic, `NullarySiteMismatch`), but it is not the only
+// check: the generated function passes its own evaluated `type_name` and the arm discriminator's type
+// as a literal to `v2.std.node_reflection.coproduct_inhabitants_checked`, which refuses when they
+// disagree. The call is built as a module-qualified call through the same helper the equality row
+// uses, so every emitter reads the callee's name.
+fn nullary_inhabitants_body(arms: List<String>, module_name: String, t_name: String) -> Node {
   let sp = equality_synthetic_span(module_name: module_name, name: nullary_accepted_arm())
   let values = make_expr_node(
     occurrence_identity: OccurrenceSynthetic, expr_data: ExprListLit,
@@ -22980,11 +23074,21 @@ fn nullary_inhabitants_body(arms: List<String>, module_name: String) -> Node {
     occurrence_identity: OccurrenceSynthetic, name: nullary_diagnostics_field(),
     value: nullary_bare_variant_node(arm_name: nullary_diagnostics_none_arm(), module_name: module_name), span: sp,
     name_span: equality_synthetic_span(module_name: module_name, name: nullary_diagnostics_field()))
-  make_named_expr_node(
+  let accepted = make_named_expr_node(
     occurrence_identity: OccurrenceSynthetic, name: nullary_accepted_arm(),
     expr_data: ExprRecordLit { parent_enum: Present { value: nullary_outcome_parent() } },
     children: [value_field, diagnostics_field], inferred: none, span: sp,
     name_span: equality_synthetic_span(module_name: module_name, name: nullary_accepted_arm()))
+  equality_synth_qcall(
+    m: module_name,
+    module_path: nullary_callee_module(),
+    fn_name: "coproduct_inhabitants_checked",
+    args: [
+      equality_synth_var(m: module_name, name: nullary_type_name_param()),
+      nullary_synth_symbol_literal(m: module_name, value: t_name),
+      nullary_synth_symbol_literal(m: module_name, value: module_name),
+      accepted
+    ])
 }
 
 // A bare-name reference to a unit variant: the node the parser builds for `Absent`, `Empty`, `None`.
@@ -23009,27 +23113,27 @@ fn nullary_arm_node(arm_name: String, module_name: String) -> Node {
 // refusal above fails the compile, and leaving the call in place means the ordinary path can still report
 // anything else it finds.
 fn nullary_redirect_call(texpr: Node, scope: InferScope) -> Node {
-  match texpr.expr_data {
-    ExprCall { call_semantics: _, descent_evidence: _ } =>
-      if scope.module_name == nullary_callee_module() { texpr } else {
-      if expr_call_func_at(texpr: texpr, source_indices: scope.type_env.source_indices) != nullary_callee_name() { texpr } else {
-      if !nullary_row_in_scope(env: scope.type_env) { texpr } else {
-        match nullary_site_reading(call: texpr, env: scope.type_env, module_name: scope.module_name) {
-          NullarySiteOk { t_name: t_name, t_ref: _, arms: _ } =>
-            let synthesized_name = nullary_synthesized_fn_name(t_name: t_name)
-            make_named_expr_node(
-              occurrence_identity: texpr.occurrence_identity,
-              name: synthesized_name,
-              expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: SourceDeclarationCall { owner_module_path: scope.module_name, decl_name: synthesized_name } } }, descent_evidence: none },
-              children: texpr.children,
-              inferred: none,
-              span: texpr.span,
-              name_span: equality_synthetic_span(module_name: scope.module_name, name: synthesized_name))
-          NullarySiteTypeParameter { subject: _ } => texpr
-          NullarySiteMismatch { subject: _, cause: _ } => texpr
-        }
-      } } }
-    _ => texpr
+  if scope.module_name == nullary_callee_module() { texpr } else
+  if !nullary_row_in_scope(env: scope.type_env) { texpr } else
+  if !nullary_call_admits(scope: scope, n: texpr) { texpr } else
+  match nullary_site_reading(call: texpr, env: scope.type_env, module_name: scope.module_name) {
+    NullarySiteOk { t_name: t_name, t_ref: t_ref, arms: _ } =>
+      let synthesized_name = nullary_synthesized_fn_name(module_path: t_ref.module_path, t_name: t_name)
+      let call_children = match texpr.expr_data {
+        ExprCall { call_semantics: _, descent_evidence: _ } => texpr.children
+        ExprMethodCall { method_semantics: _ } => method_arg_nodes(texpr: texpr)
+        _ => []
+      }
+      make_named_expr_node(
+        occurrence_identity: texpr.occurrence_identity,
+        name: synthesized_name,
+        expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: SourceDeclarationCall { owner_module_path: scope.module_name, decl_name: synthesized_name } } }, descent_evidence: none },
+        children: call_children,
+        inferred: none,
+        span: texpr.span,
+        name_span: equality_synthetic_span(module_name: scope.module_name, name: synthesized_name))
+    NullarySiteTypeParameter { subject: _ } => texpr
+    NullarySiteMismatch { subject: _, cause: _ } => texpr
   }
 }
 

@@ -12,6 +12,7 @@ import v2.std.diagnostic {
   NonEmptyDiagnostics,
   Outcome,
   Rejected,
+  textual_whole_file_diagnostic,
   Textual,
   Unavailable,
   WholeFile,
@@ -24,7 +25,7 @@ import v2.compiler.lexical_scope { declaration_names_value }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_bindings_named, home_module_read }
 import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.tokenize { PreparedLexRules }
-import v2.std.node { Node, Symbol, symbol_intern_lexeme, symbol_lexeme }
+import v2.std.node { Node, Symbol, symbol_eq, symbol_intern_lexeme, symbol_lexeme }
 import v2.std.node_query { coproduct_arm_key_list_from_node, node_is_coproduct }
 
 // THE TYPE-REFLECTION SURFACE, AND WHY ONE OF ITS TWO SEAMS IS GONE.
@@ -88,10 +89,33 @@ fn coproduct_nullary_inhabitants<T>(
   type_name: Symbol,
   discriminant_of: fn(T) -> Symbol
 ) -> Outcome<List<T>> {
-  coproduct_nullary_inhabitants(
-    type_name: type_name,
-    discriminant_of: discriminant_of
-  )
+  outcome_rejected(d: textual_whole_file_diagnostic(
+    reason: ^coproduct_nullary_inhabitants_not_compiler_realized,
+    module_file: ^v2.std.node_reflection,
+    correction: Unavailable { reason: ExternalContractUnknown }))
+}
+
+// THE AGREEMENT CHECK, CARRIED BY EVERY COMPILER-GENERATED REALIZATION.
+//
+// The deleted host handler compared the EVALUATED requested type_name against the discriminator's
+// declaration identity; a nonliteral request (a computed Symbol) could only be caught there. The
+// generated nullary function calls this helper with its own evaluated `type_name` and the arm
+// discriminator's type as a literal, so the check survives wherever the request comes from -- the
+// compile-time literal refusal is an early diagnostic, never the only check.
+fn coproduct_inhabitants_checked<T>(
+  type_name: Symbol,
+  expected: Symbol,
+  module_file: Symbol,
+  inhabitants: List<T>
+) -> Outcome<List<T>> {
+  if symbol_eq(a: type_name, b: expected) {
+    outcome_accepted(value: inhabitants)
+  } else {
+    outcome_rejected(d: textual_whole_file_diagnostic(
+      reason: ^coproduct_nullary_inhabitants_type_name_mismatch,
+      module_file: module_file,
+      correction: Unavailable { reason: ExternalContractUnknown }))
+  }
 }
 
 // THE CITED ROUTE, AND WHY IT IS THE ONLY ONE.
