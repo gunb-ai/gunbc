@@ -27,6 +27,7 @@ import v2.std.node { node_equal_ignoring_provenance, node_same_occurrence,
   MatchArmBodyEdge,
   MatchArmPatternEdge,
   Node,
+  NodeOccurrence,
   Positional,
   Symbol,
   TypeNode,
@@ -626,7 +627,7 @@ test fn mbt_the_frontier_arm_accepts_and_reports_the_underived_scrutinee_holds()
   )
 }
 
-fn mbt_underived_scrutinee_entry() -> Map<Node, List<InferredFacts>> {
+fn mbt_underived_scrutinee_entry() -> Map<NodeOccurrence, List<InferredFacts>> {
   match inferred_facts_not_derived(
     site: LexicalReferenceUntyped,
     node: mbt_scrutinee(),
@@ -800,7 +801,7 @@ fn mbt_facts_typed(node: Node, ty: Node) -> Optional<InferredFacts> {
   }
 }
 
-fn mbt_entry(node: Node, ty: Node) -> Map<Node, List<InferredFacts>> {
+fn mbt_entry(node: Node, ty: Node) -> Map<NodeOccurrence, List<InferredFacts>> {
   match mbt_facts_typed(node: node, ty: ty) {
     Absent => empty_map()
     Present { value: facts } => inferred_facts_index_enter(index: empty_map(), entry: InferredFactsEntry { node: node, facts: facts })
@@ -871,14 +872,14 @@ fn mbt_parse_tree_type() -> Node {
   mbt_ref(segs: [^p, ^ParseTree])
 }
 
-fn mbt_typed_bodies() -> Map<Node, List<InferredFacts>> {
+fn mbt_typed_bodies() -> Map<NodeOccurrence, List<InferredFacts>> {
   concat_inferred_facts_entries(
     a: mbt_entry(node: mbt_body_a(), ty: mbt_parse_tree_type()),
     b: mbt_entry(node: mbt_body_b(), ty: mbt_parse_tree_type())
   )
 }
 
-fn mbt_entries_for(scrutinee_type: Node) -> Map<Node, List<InferredFacts>> {
+fn mbt_entries_for(scrutinee_type: Node) -> Map<NodeOccurrence, List<InferredFacts>> {
   concat_inferred_facts_entries(
     a: mbt_entry(node: mbt_scrutinee(), ty: scrutinee_type),
     b: mbt_typed_bodies()

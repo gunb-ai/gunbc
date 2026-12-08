@@ -4,7 +4,7 @@ import v2.test.claim.body_let_annotation { bla_assemble_with_peers }
 import v2.test.claim.compiler.callback_argument_formal { caf_correction_type, caf_same_type }
 import v2.compiler.infer { infer, infer_entries_for_tree, infer_settled_type_at }
 import v2.std.diagnostic { Accepted, Diagnostic, None, Rejected, Some, diagnostics_fatal, diagnostics_fatal_reason, diagnostics_has_reason }
-import v2.std.node { positional_child_target_nodes, Bind, ComputationNode, Node, Symbol }
+import v2.std.node { positional_child_target_nodes, Bind, ComputationNode, Node, NodeOccurrence, Symbol }
 import std.algebra { fold_list, list_at_optional, map_support_keys }
 import v2.std.integer { Int }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
@@ -98,7 +98,7 @@ fn lbf_is_bind(n: Node) -> Bool {
   }
 }
 
-fn lbf_child_type(bind: Node, index: Int, entries: Map<Node, List<InferredFacts>>) -> Optional<Node> {
+fn lbf_child_type(bind: Node, index: Int, entries: Map<NodeOccurrence, List<InferredFacts>>) -> Optional<Node> {
   match list_at_optional(xs: positional_child_target_nodes(node: bind), index: index) {
     Absent => optional_absent()
     Present { value: c } => infer_settled_type_at(target: c, entries: entries)
@@ -113,11 +113,11 @@ fn lbf_let_types(body: String) -> LbfLetTypes {
         Rejected { diagnostics: _ } => lbf_no_types()
         Accepted { value: entries, diagnostics: _ } =>
           fold_list(xs: map_support_keys(m: entries), empty: lbf_no_types(), cons: fn(acc, key) {
-            if lbf_is_bind(n: key) {
+            if lbf_is_bind(n: key.node) {
               LbfLetTypes {
-                value: lbf_child_type(bind: key, index: 1, entries: entries),
-                body: lbf_child_type(bind: key, index: 2, entries: entries),
-                bind: infer_settled_type_at(target: key, entries: entries)
+                value: lbf_child_type(bind: key.node, index: 1, entries: entries),
+                body: lbf_child_type(bind: key.node, index: 2, entries: entries),
+                bind: infer_settled_type_at(target: key.node, entries: entries)
               }
             } else {
               acc

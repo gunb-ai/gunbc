@@ -8,7 +8,7 @@ import v2.compiler.infer { infer_entries_for_tree, inferred_facts_grounding_deri
 import v2.compiler.inferred_tree { InferredFacts }
 import v2.std.diagnostic { Accepted, Outcome, Rejected }
 import v2.compiler.resolve { ResolvedTree }
-import v2.std.node { Node }
+import v2.std.node { Node, NodeOccurrence, node_occurrence }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import std.algebra { Cons, Empty, fold_list, length, map_lookup, map_support_keys }
 import std.types { List, Map }
@@ -76,7 +76,7 @@ import v2.std.runtime { runtime_value_conj_node }
 // including the per-fixture assembled and resolved trees rostered there. Enrolment is NOT asserted or
 // proposed here, because that roster's own admission criterion is a measured serve-below-recompute on
 // a required-floor receipt, which this file cannot produce; naming the route is the honest half.
-fn sfk_entries(o: Outcome<ResolvedTree>) -> Optional<Map<Node, List<InferredFacts>>> {
+fn sfk_entries(o: Outcome<ResolvedTree>) -> Optional<Map<NodeOccurrence, List<InferredFacts>>> {
   match o {
     Rejected { diagnostics: _ } => optional_absent()
     Accepted { value: resolved, diagnostics: _ } =>
@@ -118,14 +118,14 @@ fn sfk_counts(o: Outcome<ResolvedTree>) -> SfkCounts {
   }
 }
 
-fn sfk_facts_under_key(entries: Map<Node, List<InferredFacts>>) -> List<InferredFacts> {
-  match map_lookup(m: entries, key: sfk_key()) {
+fn sfk_facts_under_key(entries: Map<NodeOccurrence, List<InferredFacts>>) -> List<InferredFacts> {
+  match map_lookup(m: entries, key: node_occurrence(sfk_key())) {
     Present { value: xs } => xs
     Absent => Empty
   }
 }
 
-fn sfk_nonempty(entries: Map<Node, List<InferredFacts>>) -> Bool {
+fn sfk_nonempty(entries: Map<NodeOccurrence, List<InferredFacts>>) -> Bool {
   match map_support_keys(m: entries) {
     Cons { head: _, tail: _ } => true
     Empty => false
