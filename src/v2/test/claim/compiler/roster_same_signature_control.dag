@@ -41,7 +41,7 @@ fn rss_first_body_kids(root: v2.std.node.Node, production: v2.std.node.Symbol) -
   std.algebra.fold_list(
     xs: root.children,
     empty: std.optional.optional_absent(),
-    cons: fn(acc: std.optional.Optional<v2.std.node.Node>, e: v2.std.node.Edge) {
+    cons: fn(acc, e) {
       match acc {
         std.optional.Optional.Present { value: _ } => acc
         std.optional.Optional.Absent => rss_first_body_node(root: e.target, production: production)
@@ -82,7 +82,7 @@ fn rss_has_fold_encoding(root: v2.std.node.Node) -> Bool {
       std.algebra.fold_list(
         xs: root.children,
         empty: false,
-        cons: fn(acc: Bool, e: v2.std.node.Edge) { acc || rss_has_fold_encoding(root: e.target) }
+        cons: fn(acc, e) { acc || rss_has_fold_encoding(root: e.target) }
       )
   }
 }
