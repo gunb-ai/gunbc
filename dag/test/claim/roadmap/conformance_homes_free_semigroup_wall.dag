@@ -1,13 +1,31 @@
 module test.claim.roadmap.conformance_homes_free_semigroup_wall
 
-import std.types { Bool, String }
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_total_count,
-  censuses_differ_by_exactly_the_target_key,
+import std.types { String }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture,
+  row_census, row_census_pair, rows_all, census_relation_differ_by_exactly_key,
 }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// MOVED ONTO THE RUNNER ROUTE (gunbc.plans.interpreter_back_doors, layer 2:
+// diagnostic-census-fixtures-are-compiled-by-the-test-runner). These two used to be `test fn -> Bool`
+// that folded the host census builtin the INTERPRETER answered from Rust -- the shape
+// gunbc.design_ruling::a_function_has_a_body_or_a_native_segment_never_both forbids. Each is now a
+// `test data : CompileFixtureRow` the RUNNER compiles with the IDENTICAL census fold the deleted seed
+// call drove (measure-armed, rendering nothing), so the verdict is equal to the claim's before the move
+// by construction.
+//
+// `a_missing_head_free_semigroup_refuses_construction` asserted TWO facts on one claim: the green
+// (one-element) compile is blocking-clean, AND red (missing-head) exceeds green by exactly one blocking
+// occurrence at (MissingField, "head", blocking) with every other key agreeing. The first is a plain
+// empty-histogram census row; the second is the pair arm (`census_relation_differ_by_exactly_key`),
+// which measures BOTH compiles -- it is NOT two pinned single rows (a pinned green snapshot would turn a
+// relation into a change detector, gunbc.design_argument::fail_closed). The empty-green row is kept as a
+// SEPARATE check because the differ relation does not subsume it: a blocking row green shares with red is
+// an offset-0 key, so green could be nonzero and the relation would still hold. Both checks live in ONE
+// row (rows_all), so this remains one claim with its original identity.
 
 fn prelude() -> String {
   "import std.algebra { Empty, FreeSemigroup }\n"
@@ -27,36 +45,27 @@ fn one_element_source() -> String {
   )
 }
 
-fn observed_blocking_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
-
 // POSITIVE: one-element FreeSemigroup on the imported carrier is Accepted (zero blocking).
-test fn a_one_element_free_semigroup_is_accepted() -> Bool {
-  observed_blocking_count(source: one_element_source()) == 0
-}
+test data a_one_element_free_semigroup_is_accepted: CompileFixtureRow =
+  row_census(
+    fixture: single_module_fixture(source: inline_fixture_module(content: one_element_source())),
+    rows: []
+  )
 
 // RED: missing-head construction on imported std.algebra.FreeSemigroup. Census key is
 // MissingField / "head". This does not establish that a [] / Empty literal at a
 // FreeSemigroup position is DeclaredTypeNotInhabited: that inhabitance seam is still
 // silent (receipt on gunbc.recurring_failure_mode.a_possibly_empty_producer_enters_a_nonempty_consumer;
 // next-rung trigger cardinality-vertical-slice).
-test fn a_missing_head_free_semigroup_refuses_construction() -> Bool {
-  match compile_dag_diagnostic_census(missing_head_source()) {
-    CensusNotRunnable { cause: _ } => false
-    CensusObserved { rows: red } => match compile_dag_diagnostic_census(one_element_source()) {
-      CensusNotRunnable { cause: _ } => false
-      CensusObserved { rows: green } =>
-        census_total_count(rows: census_blocking_rows(rows: green)) == 0
-          && censuses_differ_by_exactly_the_target_key(
-            red: red,
-            green: green,
-            target_class: "MissingField",
-            target_subject: "head",
-          )
-    }
-  }
-}
+test data a_missing_head_free_semigroup_refuses_construction: CompileFixtureRow =
+  rows_all(rows: [
+    row_census_pair(
+      fixture: single_module_fixture(source: inline_fixture_module(content: missing_head_source())),
+      source_b: one_element_source(),
+      relation: census_relation_differ_by_exactly_key(diagnostic_class: "MissingField", subject_name: "head")
+    ),
+    row_census(
+      fixture: single_module_fixture(source: inline_fixture_module(content: one_element_source())),
+      rows: []
+    )
+  ])
