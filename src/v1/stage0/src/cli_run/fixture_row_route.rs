@@ -93,7 +93,7 @@ enum ParsedExpectation {
     /// over `(class, subject, count)`: severity is not authorable (the compiler owns the partition),
     /// and an observed census that cannot be taken is the runner's `CensusNotRunnable`, reported as a
     /// typed refusal -- never a held histogram (the red control of this work item).
-    Census { rows: Vec<(String, String, i64)> },
+    Census { predicate: CensusPredicate },
     /// TWO COMPILES COMPARED, one claim = one row. The `compile_dag_diagnostic_census` corpus that
     /// did not assert one histogram but a RELATION between two compiles (the deleted accessors
     /// `census_histograms_equal`, `census_blocking_histograms_equal`,
@@ -119,10 +119,81 @@ enum ParsedExpectation {
 /// module, source_a) carries EXACTLY one more occurrence than `green` (source_b) at the named key, and
 /// every other key agrees -- a comparator that also passed on two identical censuses would witness
 /// nothing, so the target's `+1` is asserted separately from the all-other-keys walk.
+#[derive(Clone, Debug, PartialEq)]
 enum CensusPairRelation {
     HistogramsEqual,
     BlockingHistogramsEqual,
-    DifferByExactlyKey { class: String, subject: String },
+    DifferByExactlyKey {
+        class: String,
+        subject: String,
+    },
+    /// THE RED-MINUS-BASELINE BLOCKING DELTA, the shape `census_delta_verdict(red, control, holds)`
+    /// spelled. `red` is the row's own module (source_a), `control` the baseline source (source_b);
+    /// the relation holds when `red_total_blocking - control_total_blocking` satisfies `cmp` against
+    /// `k`. A delta can be negative (the red adds fewer blocking rows than the baseline), so the
+    /// closed `cmp` set is `Eq | AtLeast | AtMost` -- the `<= 0` "not-positive" use is genuinely
+    /// `AtMost`, not `Eq { 0 }`. Only comparators the 79 corpus call sites use are admitted.
+    TotalBlockingDelta {
+        cmp: CensusDeltaCmp,
+        k: i64,
+    },
+}
+
+/// THE COMPARATORS the red-minus-baseline delta actually uses in the corpus (`== 0`, `== 1`, `>= 1`,
+/// `> 0`, `<= 0`). `AtMost` is present solely for the `<= 0` not-positive use; a delta may be negative,
+/// so it is not reducible to `Eq`. No comparator the corpus does not use is added.
+#[derive(Clone, Debug, PartialEq)]
+enum CensusDeltaCmp {
+    Eq,
+    AtLeast,
+    AtMost,
+}
+
+/// WHAT THE SINGLE-CENSUS ARM ASSERTS OVER THE OBSERVED HISTOGRAM. Exactly two closed forms: the
+/// whole-histogram multiset pin `#17579`/`#17651` shipped, and one counted form `Count` whose selector
+/// + comparator subsume every projection-and-predicate the `census_verdict` corpus used. A located
+/// `== k` at one `(class, subject)` is `Count { Located, Eq, k }`, not a separate arm; a sum over a
+/// class at any subject is `Count { Classes, .. }`; `total_blocking_census` is `Count { AllBlocking, .. }`.
+#[derive(Clone, Debug, PartialEq)]
+enum CensusPredicate {
+    /// The whole blocking histogram equals exactly these `(class, subject, count)` triples.
+    ExactBlocking { rows: Vec<(String, String, i64)> },
+    /// Sum the counts the selector selects, then compare to `k` with `cmp`. `census_ran` is
+    /// `Count { AllRows, AtLeast, 0 }` and asserts only that the census ran (the fold produced rows).
+    Count {
+        selector: CensusSelector,
+        cmp: CensusCmp,
+        k: i64,
+    },
+}
+
+/// THE SELECTION over observed `(class, subject, blocking, count)` rows that `Count` sums.
+#[derive(Clone, Debug, PartialEq)]
+enum CensusSelector {
+    /// Every blocking row, any class or subject (`total_blocking_census`).
+    AllBlocking,
+    /// Every row, blocking or not (`total_rows_census`).
+    AllRows,
+    /// Rows whose class is in `classes`, restricted to `blocking`; an empty `classes` selects every
+    /// class at the given blocking (`blocking_class_census` generalized).
+    Classes {
+        classes: Vec<String>,
+        blocking: bool,
+    },
+    /// A single `(class, subject)` key at the given blocking.
+    Located {
+        class: String,
+        subject: String,
+        blocking: bool,
+    },
+}
+
+/// THE COMPARATORS the single-census `Count` uses. Observed sums are non-negative, so the corpus's
+/// `<= 0` bodies are `Eq { 0 }`; no `AtMost` is admitted because none is used.
+#[derive(Clone, Debug, PartialEq)]
+enum CensusCmp {
+    Eq,
+    AtLeast,
 }
 
 struct ParsedCheck {
@@ -216,6 +287,20 @@ fn parse_census_pair_relation(
                     subject: str_field(ctx, key_fields, "subject_name")?,
                 })
             }
+            "TotalBlockingDelta" => {
+                let cmp = parse_census_delta_cmp(ctx, relation_fields)?;
+                let k = match ctx.field(relation_fields, "k") {
+                    Some(Value::Int(n)) => *n,
+                    Some(other) => {
+                        return Err(format!(
+                            "field `k` is `{}`, expected Int",
+                            ctx.format_value(other)
+                        ))
+                    }
+                    None => return Err("field `k` is absent".to_string()),
+                };
+                Ok(CensusPairRelation::TotalBlockingDelta { cmp, k })
+            }
             other => Err(format!(
                 "`CensusPairRelation` variant `{other}` is not one the runner realizes"
             )),
@@ -224,6 +309,170 @@ fn parse_census_pair_relation(
             "`relation` is `{}`, expected a CensusPairRelation",
             ctx.format_value(other)
         )),
+    }
+}
+
+fn bool_field(
+    ctx: &InterpContext,
+    fields: &[(crate::v1_interpreter::Symbol, Value)],
+    name: &str,
+) -> Result<bool, String> {
+    match ctx.field(fields, name) {
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(other) => Err(format!(
+            "field `{name}` is `{}`, expected Bool",
+            ctx.format_value(other)
+        )),
+        None => Err(format!("field `{name}` is absent")),
+    }
+}
+
+/// THE SINGLE-CENSUS PREDICATE, a closed two-variant coproduct: the whole-histogram pin
+/// `ExactBlocking { rows }`, or one counted form `Count { selector, cmp, k }`. Every `census_verdict`
+/// projection-and-predicate the corpus used reduces to one of these two; nothing else parses.
+fn parse_census_predicate(
+    ctx: &InterpContext,
+    expectation_fields: &[(crate::v1_interpreter::Symbol, Value)],
+) -> Result<CensusPredicate, String> {
+    let predicate = ctx
+        .field(expectation_fields, "predicate")
+        .ok_or_else(|| "`predicate` is absent".to_string())?;
+    match predicate {
+        Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } => match ctx.resolve(*variant_name).as_str() {
+            "ExactBlocking" => {
+                let rows_value = ctx
+                    .field(fields, "rows")
+                    .ok_or_else(|| "`rows` is absent".to_string())?;
+                let rows_list = match rows_value {
+                    Value::List(items) => items.clone(),
+                    other => {
+                        return Err(format!(
+                            "`rows` is `{}`, expected List<ExpectedCensusRow>",
+                            ctx.format_value(other)
+                        ))
+                    }
+                };
+                let mut rows = Vec::with_capacity(rows_list.len());
+                for row in rows_list.iter() {
+                    let row_fields = record_fields(ctx, row, "ExpectedCensusRow")?;
+                    let count = match ctx.field(row_fields, "count") {
+                        Some(Value::Int(n)) => *n,
+                        Some(other) => {
+                            return Err(format!(
+                                "field `count` is `{}`, expected Int",
+                                ctx.format_value(other)
+                            ))
+                        }
+                        None => return Err("field `count` is absent".to_string()),
+                    };
+                    rows.push((
+                        str_field(ctx, row_fields, "diagnostic_class")?,
+                        str_field(ctx, row_fields, "subject_name")?,
+                        count,
+                    ));
+                }
+                Ok(CensusPredicate::ExactBlocking { rows })
+            }
+            "Count" => {
+                let selector_value = ctx
+                    .field(fields, "selector")
+                    .ok_or_else(|| "`selector` is absent".to_string())?;
+                let selector = parse_census_selector(ctx, selector_value)?;
+                let cmp = parse_census_cmp(ctx, fields)?;
+                let k = match ctx.field(fields, "k") {
+                    Some(Value::Int(n)) => *n,
+                    Some(other) => {
+                        return Err(format!(
+                            "field `k` is `{}`, expected Int",
+                            ctx.format_value(other)
+                        ))
+                    }
+                    None => return Err("field `k` is absent".to_string()),
+                };
+                Ok(CensusPredicate::Count { selector, cmp, k })
+            }
+            other => Err(format!(
+                "`CensusPredicate` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        other => Err(format!(
+            "`predicate` is `{}`, expected a CensusPredicate",
+            ctx.format_value(other)
+        )),
+    }
+}
+
+fn parse_census_selector(ctx: &InterpContext, selector: &Value) -> Result<CensusSelector, String> {
+    match selector {
+        Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } => match ctx.resolve(*variant_name).as_str() {
+            "AllBlocking" => Ok(CensusSelector::AllBlocking),
+            "AllRows" => Ok(CensusSelector::AllRows),
+            "Classes" => Ok(CensusSelector::Classes {
+                classes: str_list_field(ctx, fields, "classes")?,
+                blocking: bool_field(ctx, fields, "blocking")?,
+            }),
+            "Located" => Ok(CensusSelector::Located {
+                class: str_field(ctx, fields, "diagnostic_class")?,
+                subject: str_field(ctx, fields, "subject_name")?,
+                blocking: bool_field(ctx, fields, "blocking")?,
+            }),
+            other => Err(format!(
+                "`CensusSelector` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        other => Err(format!(
+            "`selector` is `{}`, expected a CensusSelector",
+            ctx.format_value(other)
+        )),
+    }
+}
+
+fn parse_census_cmp(
+    ctx: &InterpContext,
+    fields: &[(crate::v1_interpreter::Symbol, Value)],
+) -> Result<CensusCmp, String> {
+    match ctx.field(fields, "cmp") {
+        Some(Value::Variant { variant_name, .. }) => match ctx.resolve(*variant_name).as_str() {
+            "Eq" => Ok(CensusCmp::Eq),
+            "AtLeast" => Ok(CensusCmp::AtLeast),
+            other => Err(format!(
+                "`CensusCmp` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        Some(other) => Err(format!(
+            "`cmp` is `{}`, expected a CensusCmp",
+            ctx.format_value(other)
+        )),
+        None => Err("`cmp` is absent".to_string()),
+    }
+}
+
+fn parse_census_delta_cmp(
+    ctx: &InterpContext,
+    fields: &[(crate::v1_interpreter::Symbol, Value)],
+) -> Result<CensusDeltaCmp, String> {
+    match ctx.field(fields, "cmp") {
+        Some(Value::Variant { variant_name, .. }) => match ctx.resolve(*variant_name).as_str() {
+            "Eq" => Ok(CensusDeltaCmp::Eq),
+            "AtLeast" => Ok(CensusDeltaCmp::AtLeast),
+            "AtMost" => Ok(CensusDeltaCmp::AtMost),
+            other => Err(format!(
+                "`CensusDeltaCmp` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        Some(other) => Err(format!(
+            "`cmp` is `{}`, expected a CensusDeltaCmp",
+            ctx.format_value(other)
+        )),
+        None => Err("`cmp` is absent".to_string()),
     }
 }
 
@@ -341,38 +590,8 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
                     rendered_path: str_field(ctx, expectation_fields, "rendered_path")?,
                 },
                 "CensusExpected" => {
-                    let rows_value = ctx
-                        .field(expectation_fields, "rows")
-                        .ok_or_else(|| "`rows` is absent".to_string())?;
-                    let rows_list = match rows_value {
-                        Value::List(items) => items.clone(),
-                        other => {
-                            return Err(format!(
-                                "`rows` is `{}`, expected List<ExpectedCensusRow>",
-                                ctx.format_value(other)
-                            ))
-                        }
-                    };
-                    let mut rows = Vec::with_capacity(rows_list.len());
-                    for row in rows_list.iter() {
-                        let row_fields = record_fields(ctx, row, "ExpectedCensusRow")?;
-                        let count = match ctx.field(row_fields, "count") {
-                            Some(Value::Int(n)) => *n,
-                            Some(other) => {
-                                return Err(format!(
-                                    "field `count` is `{}`, expected Int",
-                                    ctx.format_value(other)
-                                ))
-                            }
-                            None => return Err("field `count` is absent".to_string()),
-                        };
-                        rows.push((
-                            str_field(ctx, row_fields, "diagnostic_class")?,
-                            str_field(ctx, row_fields, "subject_name")?,
-                            count,
-                        ));
-                    }
-                    ParsedExpectation::Census { rows }
+                    let predicate = parse_census_predicate(ctx, expectation_fields)?;
+                    ParsedExpectation::Census { predicate }
                 }
                 "CensusPairExpected" => {
                     let source_b = str_field(ctx, expectation_fields, "source_b")?;
@@ -580,8 +799,8 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
     // call drove, so the verdict is equal to the claim's before the move by construction -- the host
     // fold, not a re-derivation. A census that cannot be taken is `CensusNotRunnable`: the runner's
     // typed refusal, never a histogram read as clean (the red control of this work item).
-    if let ParsedExpectation::Census { rows } = &check.expectation {
-        return run_census_check(rows, &source);
+    if let ParsedExpectation::Census { predicate } = &check.expectation {
+        return run_census_check(predicate, &source);
     }
     // THE CENSUS-PAIR ARM ALSO TAKES THE CENSUS FOLD, TWICE, IN THE SAME PANIC BOUNDARY. Both
     // `source_a` (the row's module, already resolved above) and `source_b` (carried in the
@@ -730,30 +949,75 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
 /// `blocking`. A census that could not be taken (`NotRunnable`) is the runner's `CensusNotRunnable`,
 /// never a histogram read as clean -- the same rule that makes `FixtureCheckReadout` have two arms and
 /// no third could-not-measure arm.
-fn run_census_check(rows: &[(String, String, i64)], source: &str) -> CheckVerdict {
+fn run_census_check(predicate: &CensusPredicate, source: &str) -> CheckVerdict {
     let observed_all = match super::emit_host::compile_dag_diagnostic_census(source) {
         super::CompileDiagnosticCensus::Observed(rows) => rows,
         super::CompileDiagnosticCensus::NotRunnable(cause) => {
             return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable { cause });
         }
     };
-    let observed: Vec<(String, String, i64)> = observed_all
-        .iter()
-        .filter(|r| r.blocking)
-        .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone(), r.count))
-        .collect();
-    if census_histograms_match(rows, &observed) {
-        CheckVerdict::Held {
-            detail: format!("arm=census blocking_histogram={observed:?}"),
+    match predicate {
+        CensusPredicate::ExactBlocking { rows } => {
+            let observed: Vec<(String, String, i64)> = observed_all
+                .iter()
+                .filter(|r| r.blocking)
+                .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone(), r.count))
+                .collect();
+            if census_histograms_match(rows, &observed) {
+                CheckVerdict::Held {
+                    detail: format!("arm=census exact_blocking blocking_histogram={observed:?}"),
+                }
+            } else {
+                // The census printed on both sides of the line, the way the refusal arm prints the
+                // observed blocking set an author writes a located expectation FROM: a census row is
+                // written off a run and read back off one, never guessed class by class.
+                CheckVerdict::DidNotHold {
+                    detail: format!(
+                        "arm=census exact_blocking expected_blocking_histogram={rows:?} observed_blocking_histogram={observed:?}"
+                    ),
+                }
+            }
         }
-    } else {
-        // The census printed on both sides of the line, the way the refusal arm prints the observed
-        // blocking set an author writes a located expectation FROM: a census row is written off a run
-        // and read back off one, never guessed class by class.
-        CheckVerdict::DidNotHold {
-            detail: format!(
-                "arm=census expected_blocking_histogram={rows:?} observed_blocking_histogram={observed:?}"
-            ),
+        CensusPredicate::Count { selector, cmp, k } => {
+            let sum: i64 = observed_all
+                .iter()
+                .filter(|r| census_row_matches(selector, r))
+                .map(|r| r.count)
+                .sum();
+            let holds = match cmp {
+                CensusCmp::Eq => sum == *k,
+                CensusCmp::AtLeast => sum >= *k,
+            };
+            let detail =
+                format!("arm=census count sum={sum} selector={selector:?} cmp={cmp:?} k={k}");
+            if holds {
+                CheckVerdict::Held { detail }
+            } else {
+                CheckVerdict::DidNotHold { detail }
+            }
+        }
+    }
+}
+
+/// WHETHER one observed census row is inside a `Count` selector's sum. An empty `classes` list selects
+/// every class (so `total_blocking_census` is `Classes { classes: [], blocking: true }`), and the
+/// blocking flag on `Classes`/`Located` decides whether non-blocking rows are counted.
+fn census_row_matches(selector: &CensusSelector, row: &super::CompileDiagnosticCensusRow) -> bool {
+    match selector {
+        CensusSelector::AllBlocking => row.blocking,
+        CensusSelector::AllRows => true,
+        CensusSelector::Classes { classes, blocking } => {
+            row.blocking == *blocking
+                && (classes.is_empty() || classes.iter().any(|c| c == &row.diagnostic_class))
+        }
+        CensusSelector::Located {
+            class,
+            subject,
+            blocking,
+        } => {
+            row.blocking == *blocking
+                && row.diagnostic_class == *class
+                && row.subject_name == *subject
         }
     }
 }
@@ -837,6 +1101,9 @@ fn run_census_pair_check(
         CensusPairRelation::BlockingHistogramsEqual => "blocking_histograms_equal".to_string(),
         CensusPairRelation::DifferByExactlyKey { class, subject } => {
             format!("differ_by_exactly_key(class={class}, subject={subject})")
+        }
+        CensusPairRelation::TotalBlockingDelta { cmp, k } => {
+            format!("total_blocking_delta(cmp={cmp:?}, k={k})")
         }
     };
     if held {
@@ -925,6 +1192,20 @@ fn census_pair_relation_holds(
                     da == db
                 }
             })
+        }
+        CensusPairRelation::TotalBlockingDelta { cmp, k } => {
+            let total_blocking = |rows: &[CensusRowTriple]| -> i64 {
+                rows.iter()
+                    .filter(|(_, _, blk, _)| *blk)
+                    .map(|(_, _, _, count)| *count)
+                    .sum()
+            };
+            let delta = total_blocking(a) - total_blocking(b);
+            match cmp {
+                CensusDeltaCmp::Eq => delta == *k,
+                CensusDeltaCmp::AtLeast => delta >= *k,
+                CensusDeltaCmp::AtMost => delta <= *k,
+            }
         }
     }
 }
