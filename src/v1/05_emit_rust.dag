@@ -251,6 +251,7 @@ import v1.compiler.infer {
   build_params_scope, extend_scope,
   build_emit_graph_info,
   build_value_ref_graph_info,
+  compute_emit_recursive_type_set,
   imported_owner_of_bare_ref,
   declared_return_type_node,
   match_unguarded_absent_arm_index, optional_match_arm_sees_present_value,
@@ -3539,6 +3540,42 @@ fn ambiguous_leaf_value_ref_diagnostics(typed: ResolvedGraph, source_indices: Ma
   typed.modules |> flat_map(tm => ambiguous_leaf_value_ref_diagnostics_in_module(tm: tm, emit_info: emit_info, registry: typed.item_registry, source_indices: source_indices))
 }
 
+// THE (1b) CONSISTENCY GUARD, RUN ON THE PRE-EMISSION LOCATED-DIAGNOSTIC CHANNEL -- the same
+// List<ErrorNode> route ambiguous_leaf_value_ref_diagnostics rides (collected into the resolution
+// boundary's diagnostics in compile.dag), NOT a new error channel on the emitter entry points. For
+// every leaf the emitter can be asked about it reads EACH declarer's own identity answer through the
+// one marking rule (maybe_mark_shared_type, via type_summary_declarer_is_marked); a leaf with both a
+// marked and an unmarked declarer is refused: an identity site resolving to the marked declaration
+// renders Rc while a same-spelling residual site renders it bare -- the E0308 class by a second route.
+// It reads the SAME inputs the carrier (build_shared_types) does -- type_summaries from the emitter's
+// own fold (build_value_ref_graph_info reuses emit_graph_info_build_state) and recursive_type_set via
+// compute_emit_recursive_type_set -- so the guard and the carrier can never disagree on which leaves
+// are inconsistent. Located at a module that authors the offending leaf (the module node span, the
+// same located span the reference-derived diagnostics use), naming the leaf and every disagreeing
+// declaration identity.
+fn shared_type_consistency_diagnostics(typed: ResolvedGraph, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+  let emit_info = build_value_ref_graph_info(modules: typed.modules, registry: typed.item_registry)
+  let index = emit_info.type_summaries
+  let recursive_type_set = compute_emit_recursive_type_set(modules: typed.modules)
+  // The SAME guard the carrier computes (build_shared_types), so the located refusal and the carrier can
+  // never disagree on which residual-served leaves have an unmarked declarer. build_value_ref_graph_info
+  // yields the emitter's own type_summaries fold and compute_emit_recursive_type_set the emitter's own
+  // recursive set -- the identical inputs build_shared_types is handed at the emit entry.
+  let shared = build_shared_types(type_summaries: index, recursive_type_set: recursive_type_set, target: Rust)
+  shared.inconsistent_leaves |> flat_map(leaf =>
+    let keys = type_summary_keys_of_leaf(index: index, leaf: leaf)
+    let message = concat("shared-type consistency guard: type '", leaf, "' is served shared by the residual arm but has a declarer the one marking rule does not mark; disagreeing declaration identities: ", keys |> join(separator: ", "), " -- one Rc render and one bare render of one spelling would be an E0308")
+    typed.modules |> flat_map(tm =>
+      let authors = tm.items |> any(item => authored_name_at(source_indices: source_indices, node: item) == leaf)
+      if authors {
+        [make_error_node(diagnostic: InternalError { message: message, span: tm.module.span }, module_name: authored_name_at(source_indices: source_indices, node: tm.module))]
+      } else {
+        []
+      }
+    ) |> take(1)
+  )
+}
+
 fn ambiguous_leaf_value_ref_diagnostics_in_module(tm: TypedModule, emit_info: EmitGraphInfo, registry: Map<String, ItemInfo>, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
   let module_name = authored_name_at(source_indices: source_indices, node: tm.module)
   let value_ref_nodes = concat(
@@ -3972,11 +4009,20 @@ fn maybe_mark_shared_type(acc: Set<String>, summary: TypeSummary, recursive_type
 // names as leaf-keyed; this rule is what makes its leaf answer independent of fold order.
 fn shared_by_every_declarer(type_summaries: TypeSummaryIndex, name: String, recursive_type_set: Set<String>, target_needs_sharing: Bool) -> Bool {
   type_summary_keys_of_leaf(index: type_summaries, leaf: name) |> all(key =>
-    match type_summary_decided(index: type_summaries, key: key) {
-      Present { value: summary } => set_contains(maybe_mark_shared_type(acc: empty_set(), summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: target_needs_sharing), name)
-      Absent => true
-    }
+    type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: target_needs_sharing)
   )
+}
+
+// THE PER-DECLARER ANSWER the (1b) consistency guard compares: apply the ONE marking rule
+// (maybe_mark_shared_type) to the declaration named by this identity key, and ask whether it marks
+// that declaration shared. This is a read of a single declaration through its identity key -- NOT
+// shared_by_every_declarer, which is a fold of these same answers and so could never disagree with
+// itself. An absent summary counts as not-marked (the identity arm simply will not select it).
+fn type_summary_declarer_is_marked(type_summaries: TypeSummaryIndex, key: String, recursive_type_set: Set<String>, target_needs_sharing: Bool) -> Bool {
+  match type_summary_decided(index: type_summaries, key: key) {
+    Present { value: summary } => set_contains(maybe_mark_shared_type(acc: empty_set(), summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: target_needs_sharing), summary.name)
+    Absent => false
+  }
 }
 
 // THE ROSTER ARM ASKS THE DECLARATION, NOT THE SPELLING. shared_types above is keyed by spelling
@@ -4032,17 +4078,24 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
     set_insert(acc, type_decl_identity(owner_module: "std.types", decl_name: to_pascal(name: key)))
   )
 
-  // (1b) consistency guard: for every leaf the residual arm serves, EVERY declarer's own identity
-  // answer must equal the leaf answer. shared_by_every_declarer makes this hold by construction, but
-  // if it ever diverges an identity site and a residual site would render the same declaration with
-  // different Rc answers -- the E0308 class. Record the disagreeing leaf; the emit entry refuses,
-  // located.
+  // (1b) consistency guard, COMPUTED -- not a tautology. Scope it to the leaves the residual arm
+  // actually serves (leaf_with_containers): their leaf answer is "shared", so EVERY declarer of such a
+  // leaf, read through the identity route, must also answer shared. A leaf that is NOT residual-served
+  // (e.g. a structurally mixed `Word64`, excluded because shared_by_every_declarer is false) is left
+  // alone -- it is bare everywhere and cannot produce a divergent render. This is non-vacuous because
+  // the collection types (List/Map/Set) are forced into leaf_with_containers by collection_keys, so a
+  // FOREIGN constant declarer of one of those spellings is an unmarked declarer under a forced-shared
+  // leaf: the manager's RED. A guard that only inspected shared_by_every_declarer members could never
+  // be non-empty; this reads the per-declarer identity answers directly. Record such leaves so the
+  // located diagnostic (shared_type_consistency_diagnostics) refuses, naming the leaf + declarers.
   let inconsistent_leaves = map_keys(type_summaries.keys_by_leaf) |> fold(init: [], f: (acc, leaf) =>
-    if set_contains(leaf_with_containers, leaf) && !shared_by_every_declarer(type_summaries: type_summaries, name: leaf, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing) {
-      concat(acc, [leaf])
-    } else if !set_contains(leaf_with_containers, leaf) && shared_by_every_declarer(type_summaries: type_summaries, name: leaf, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing) {
-      concat(acc, [leaf])
-    } else { acc }
+    if !set_contains(leaf_with_containers, leaf) {
+      acc
+    } else {
+      let keys = type_summary_keys_of_leaf(index: type_summaries, leaf: leaf)
+      let any_unmarked = keys |> any(key => !type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
+      if count(keys) > 0 && any_unmarked { concat(acc, [leaf]) } else { acc }
+    }
   )
 
   SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, inconsistent_leaves: inconsistent_leaves }
