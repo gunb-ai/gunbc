@@ -297,6 +297,27 @@ fn qualified_arm_over_call_result_without_declaration_reading_refuses() {
 }
 
 #[test]
+fn qualified_homonym_head_over_inferred_generic_call_result_refuses() {
+    // THE OVER-STAMP GUARD (manager #17628 review item 1). Same producer as the accepted
+    // inferred-scrutinee row above (fx_gen_mod.compute -> Outcome<Int>), but the arms name a
+    // DIFFERENT module's same-leaf homonym variants: fx_gen_hom_mod declares Outcome<T> =
+    // Accepted | Rejected, leaf-for-leaf identical to fx_gen_mod.Outcome. The new carry takes
+    // identity from the callee's declared signature (fx_gen_mod only), so the homonym heads
+    // must keep refusing, located at the arm, with the same "variant ... not found in type
+    // ..." diagnostic shape. If this accepts, the carry is stamping by leaf name and the
+    // identity gate has been widened from behind. (fx_gen_same.dag is the SAME-MODULE ACCEPT
+    // control, not this guard.)
+    refused(
+        "fixtures/sk11_regression/fx_gen_hom_use.dag",
+        "RED over-stamp guard: cross-module homonym heads over an instantiated call result",
+        "variant 'fixtures.sk11_regression.fx_gen_hom_mod.Rejected' not found in type",
+        "fx_gen_hom_use.dag",
+        13,
+        5,
+    );
+}
+
+#[test]
 fn qualified_ctor_arm_on_applied_generic_record_is_accepted() {
     // THE QUALIFIED-VS-BARE GENERIC CONTROL (side-chat P2-1). An applied generic record
     // (Box<Int>) carries its declaration with the USE-SITE span, so a span-derived
