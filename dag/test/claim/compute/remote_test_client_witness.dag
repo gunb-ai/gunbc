@@ -11,14 +11,17 @@ import gunbc.compute.remote_build {
   RemoteBuildWork, RemoteClaimModule, RemoteRunClaims, RemoteCompileEntry, RemoteBuildHostAnswer, HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildOperation, RemoteBuildAnswered,
   remote_build_request_words, remote_build_source_ref, remote_build_shared_os_isolation, remote_build_claim_module_operation,
 }
-import gunbc.compute.remote_build_wire { remote_build_restricted_words_refusal, RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, remote_build_claims_operand_limit }
+import gunbc.compute.remote_build_wire { remote_build_restricted_words_refusal, RemoteBuildServeEnding, ServeServed, ServeWorkEndedUnsuccessfully, remote_build_claims_operand_limit,
+  remote_build_claim_standing_of, RemoteBuildClaimStandingOf, RemoteBuildClaimStandingMalformed }
+import gunbc.target_invocation { ClaimEvalStepsAdmitted, ClaimEvalStepsBlocked, ClaimEvalStepsUnjudged, ClaimHeld }
+import extdeps.languages.json.parse { parse_json_document, JsonDocumentParsed, JsonDocumentUnreadable }
 import gunbc.compute.remote_build_client {
   RemoteTestRequest, RemoteTestSend, RemoteTestNotSent, remote_test_request_of, remote_test_claim_modules, RemoteTestTooBigForMemory, RemoteTestNotRun,
   RemoteBuildRan, RemoteBuildRequestResult, ReattachNotOpened, RemoteBuildRun, remote_test_receipt_json,
   RemoteTestReading, RemoteTestClaimsRead, RemoteTestNoReading, remote_test_reading_termination,
   remote_test_exit_status, RemoteBuildNotSent, remote_build_operator_cli_dispatch,
   RemoteTestRounds, RemoteTestRound, RemoteTestModuleReading, remote_test_rounds, remote_test_not_sent_rounds,
-  RemoteTestPacking, RemoteTestPacked, RemoteTestModuleOverOperandBound, remote_test_packs,
+  RemoteTestPacking, RemoteTestPacked, RemoteTestModuleOverOperandBound, remote_test_packs, RemoteTestClaim, remote_test_claim_json,
 }
 import gunbc.target_invocation { invocation_exit_status }
 import product.host_identity { HostIdentity }
@@ -167,12 +170,13 @@ fn w_member_of(m: RemoteClaimModule) -> List<RestrictedClaimRunMember> {
   }
 }
 
-// What one module's process prints: one located line per label, each HELD unless named in `failed` (DID-NOT-HOLD) or
-// `unobserved` (UNOBSERVED).
-fn w_module_lines(m: RestrictedClaimRunMember, failed: List<String>, unobserved: List<String>) -> List<String> {
+// What one module's process prints: one located line per label, each HELD and judged within its eval-step budget unless
+// named in `failed` (DID-NOT-HOLD), `unobserved` (UNOBSERVED) or `over_budget` (HELD, its standing blocking).
+fn w_module_lines(m: RestrictedClaimRunMember, failed: List<String>, unobserved: List<String>, over_budget: List<String>) -> List<String> {
   map(m.labels, l => if any(failed, f => f == l) { concat(l, " DID-NOT-HOLD outcome=Fail eval_steps=3 cpu_ms=1") }
     else if any(unobserved, u => u == l) { concat(l, " UNOBSERVED outcome=HostEffectRefused eval_steps=3 cpu_ms=1") }
-    else { concat(l, " HELD outcome=Pass eval_steps=3 cpu_ms=1") })
+    else if any(over_budget, o => o == l) { concat(l, " HELD outcome=Pass eval_steps=300 cpu_ms=1 eval_step_budget=100 eval_step_standing=blocks") }
+    else { concat(l, " HELD outcome=Pass eval_steps=3 cpu_ms=1 eval_step_budget=100 eval_step_standing=admits") })
 }
 
 fn w_ending(service_result: String, exit_code: String, exit_status: String) -> RestrictedUnitEnding? {
@@ -212,10 +216,14 @@ type WRan {
 // the unit ends oom-kill there; otherwise it ends success or 123 as the claim line's xargs would. The body is then read
 // by the server's own reader and settled into the document the server writes.
 fn w_serve(asked: List<RemoteClaimModule>, kill: String?, failed: List<String>, unobserved: List<String>) -> RemoteBuildHostAnswer? {
+  w_serve_judged(asked: asked, kill: kill, failed: failed, unobserved: unobserved, over_budget: [])
+}
+
+fn w_serve_judged(asked: List<RemoteClaimModule>, kill: String?, failed: List<String>, unobserved: List<String>, over_budget: List<String>) -> RemoteBuildHostAnswer? {
   let members = flat_map(asked, m => w_member_of(m: m))
   let killed_entry = match kill { Present { value: k } => k  Absent => "" }
   let ran = fold(members, init: WRan { members: [], stopped: false }, f: (acc, m) => if acc.stopped { acc } else { WRan { members: append(acc.members, items: [m]), stopped: m.entry == killed_entry } }).members
-  let lines = flat_map(ran, m => concat([restricted_compile_claim_trace_line(labels: m.labels)], if m.entry == killed_entry { [] } else { w_module_lines(m: m, failed: failed, unobserved: unobserved) }))
+  let lines = flat_map(ran, m => concat([restricted_compile_claim_trace_line(labels: m.labels)], if m.entry == killed_entry { [] } else { w_module_lines(m: m, failed: failed, unobserved: unobserved, over_budget: over_budget) }))
   let body = join(concat(["   Compiling v1-compiler v0.1.0"], lines), "\n")
   let all_held = count(failed) == 0 && count(unobserved) == 0
   let ending = if any(members, m => m.entry == killed_entry) {
@@ -256,6 +264,11 @@ fn w_rounds(selections: List<WitnessModuleSelection>, kill: String?, failed: Lis
   remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve(asked: w_op_modules(op: op), kill: kill, failed: failed, unobserved: unobserved)))))
 }
 
+// A host that answers as w_serve does, with the claims named in `over_budget` held and judged over their budget.
+fn w_over_budget_rounds(selections: List<WitnessModuleSelection>, over_budget: List<String>) -> RemoteTestRounds {
+  remote_test_rounds(modules: remote_test_claim_modules(selections: selections), send: ops => w_ran(results: flat_map(ops, op => w_result_of(op: op, answer: w_serve_judged(asked: w_op_modules(op: op), kill: none, failed: [], unobserved: [], over_budget: over_budget)))))
+}
+
 fn w_reading_word(r: RemoteTestReading) -> String {
   match r {
     RemoteTestClaimsRead { claims } => concat("claims:", to_string(value: count(claims)))
@@ -286,6 +299,58 @@ test fn a_claim_that_did_not_hold_reads_as_exit_1_and_unobserved_as_2() -> Bool 
   let unobserved = w_rounds(selections: w_two_modules(), kill: none, failed: [], unobserved: ["//test/claim/b_witness:h"])
   remote_test_exit_status(run: failed) == 1 && w_modules_words(run: failed) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag claims:1"]
     && remote_test_exit_status(run: unobserved) == 2
+}
+
+// RED: a HELD claim the build judged over its eval-step budget is the typed over-budget answer. Its module was not
+// stored and the work ended unsuccessfully, so the run exits 2, as a budget refusal and not as a claim that did not
+// hold; every module is still read with its claims, the claim keeps the verdict it gave beside its standing, and the
+// receipt's entry for it carries the standing, the steps and the budget. CONTROL: the same run with nothing over budget
+// exits 0.
+fn w_read_claim(run: RemoteTestRounds, label: String) -> List<RemoteTestClaim> {
+  flat_map(run.modules, m => match m.reading { RemoteTestClaimsRead { claims } => claims |> filter(c => c.label == label)  _ => [] as List<RemoteTestClaim> })
+}
+
+test fn a_held_claim_over_its_eval_step_budget_reads_as_exit_2_with_its_standing() -> Bool {
+  let over = w_over_budget_rounds(selections: w_two_modules(), over_budget: ["//test/claim/a_witness:g"])
+  remote_test_exit_status(run: over) == 2
+    && w_modules_words(run: over) == ["dag/test/claim/a_witness.dag claims:2", "dag/test/claim/b_witness.dag claims:1"]
+    && count(w_read_claim(run: over, label: "//test/claim/a_witness:g")) == 1
+    && match w_read_claim(run: over, label: "//test/claim/a_witness:g") |> first {
+      Present { value: c } => c.verdict == ClaimHeld
+        && match c.eval_step_standing { Present { value: s } => match s { ClaimEvalStepsBlocked { eval_steps, budget_steps } => eval_steps == 300 && budget_steps == 100  _ => false }  Absent => false }
+        && string_contains(s: serialize_json(v: remote_test_claim_json(c: c)), pattern: "\"verdict\": \"HELD\", \"eval_step_standing\": \"blocks\", \"eval_steps\": 300, \"eval_step_budget\": 100")
+      Absent => false
+    }
+    && remote_test_exit_status(run: w_over_budget_rounds(selections: w_two_modules(), over_budget: [])) == 0
+}
+
+// THE STANDING FIELDS, READ BY THE CLIENT (gunbc.compute.remote_build_wire remote_build_claim_standing_of): no word is
+// no standing; `unjudged` alone is unjudged; a judged word needs both counts; anything else is malformed, so the claim
+// carrying it is not read.
+fn w_standing_read(document: String) -> String {
+  match parse_json_document(s: document) {
+    JsonDocumentUnreadable { gap: _ } => "unparsed"
+    JsonDocumentParsed { value } => match remote_build_claim_standing_of(claim: value) {
+      RemoteBuildClaimStandingMalformed => "malformed"
+      RemoteBuildClaimStandingOf { standing } => match standing {
+        Absent => "none"
+        Present { value: s } => match s {
+          ClaimEvalStepsAdmitted { eval_steps, budget_steps } => join(["admits", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
+          ClaimEvalStepsBlocked { eval_steps, budget_steps } => join(["blocks", to_string(value: eval_steps), to_string(value: budget_steps)], " ")
+          ClaimEvalStepsUnjudged => "unjudged"
+        }
+      }
+    }
+  }
+}
+
+test fn a_claims_standing_is_read_only_in_its_one_shape() -> Bool {
+  w_standing_read(document: "{\"label\":\"x\",\"verdict\":\"HELD\"}") == "none"
+    && w_standing_read(document: "{\"eval_step_standing\":\"unjudged\"}") == "unjudged"
+    && w_standing_read(document: "{\"eval_step_standing\":\"blocks\",\"eval_steps\":300,\"eval_step_budget\":100}") == "blocks 300 100"
+    && w_standing_read(document: "{\"eval_step_standing\":\"blocks\"}") == "malformed"
+    && w_standing_read(document: "{\"eval_step_standing\":\"sideways\",\"eval_steps\":3,\"eval_step_budget\":100}") == "malformed"
+    && w_standing_read(document: "{\"eval_step_standing\":7}") == "malformed"
 }
 
 // RED: a module whose run was killed at the build's memory limit reads as that module being too big for the build's
