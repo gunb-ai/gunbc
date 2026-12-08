@@ -304,15 +304,25 @@ type OutputCaptureReachGroup { from: String, tos: List<String> }
 // sharing that same continuation. The withheld inhabittance row (the frontier note above) asserts all
 // of it against the real home; each named row keeps its own hops as a supplied-input control, so the
 // row that named an edge is the row that goes red when that edge stops being checked.
+// The hop list is the ROUTE AS PRODUCTION SPELLS IT, read off
+// `dag/gunbc/compute/work_provider_local.dag`: `compute_spawn_and_collect` calls
+// `compute_return_outputs` (that file, line 4391), `compute_return_outputs` calls
+// `compute_capture_verdict_continue` (line 2303, and the readings producer from inside the closure it
+// passes), `compute_capture_verdict_continue` calls `compute_output_capture_step` (line 2256). NEITHER
+// route declaration calls the step directly -- the route reaches it transitively THROUGH the shared
+// continuation -- so this list asserts the three direct edges the source holds and never a
+// `compute_spawn_and_collect -> compute_output_capture_step` or `compute_return_outputs ->
+// compute_output_capture_step` edge, which do not exist. The composition of these three direct edges
+// IS the transitive hop; `output_capture_group_reached` additionally refuses any hop whose callee is
+// not a declaration of the population, so a spelled call to an absent declaration earns no edge.
 data output_capture_route_groups: List<OutputCaptureReachGroup> = [
   OutputCaptureReachGroup {
     from: "compute_spawn_and_collect",
-    tos: ["compute_output_capture_step", "compute_return_outputs"]
+    tos: ["compute_return_outputs"]
   },
   OutputCaptureReachGroup {
     from: "compute_return_outputs",
     tos: [
-      "compute_output_capture_step",
       "compute_capture_verdict_continue",
       "compute_capture_readings_of_output"
     ]
@@ -383,6 +393,15 @@ fn output_capture_group_reached(
 ) -> Bool {
   let callers = decl_named_in_module(decls: decls, mod_path: home, fn_name: group.from)
   length(xs: callers) == 1
+    // A hop is only an edge if the declaration it points AT is in the population: a spelled call to an
+    // absent declaration is a name, not a route, and crediting it is exactly how a route claim goes
+    // green over a route that does not exist.
+    && all(
+      xs: group.tos,
+      predicate: fn(to) {
+        count(decl_named_in_module(decls: decls, mod_path: home, fn_name: to)) > 0
+      }
+    )
     && all(
       xs: callers,
       predicate: fn(caller) {
@@ -721,12 +740,35 @@ test fn an_unread_home_and_an_empty_edge_list_are_refused() -> Bool {
 // when the frontier lets it finish, makes the one read in the one claim; each row here runs THE ONE
 // VERDICT over a population shaped like that read's output (gunbc.design_argument::witness_one_interface).
 
+// POSITIVE CONTROL (identity restored: `the_capture_route_reaches_the_capture_step_through_production`).
+// The deleted row asked, transitively, that the walk from the route reaches the capture step at all -- so
+// that every row below excludes a REACHABLE thing from a non-empty walk rather than from a walk that
+// never went anywhere. No direct edge exists from the route to the step; the source reaches it through
+// the two hops the header records (`compute_spawn_and_collect` -> `compute_return_outputs` at line 4391,
+// `compute_return_outputs` -> `compute_capture_verdict_continue` at line 2303,
+// `compute_capture_verdict_continue` -> `compute_output_capture_step` at line 2256), so the positive
+// control asserts that whole composition. It is the row that goes red if the reader stops seeing calls
+// at all, or if the route stops going through the fold.
+test fn the_capture_route_reaches_the_capture_step_through_production() -> Bool {
+  output_capture_route_control([
+    OutputCaptureReachGroup { from: "compute_spawn_and_collect", tos: ["compute_return_outputs"] },
+    OutputCaptureReachGroup { from: "compute_return_outputs", tos: ["compute_capture_verdict_continue"] },
+    OutputCaptureReachGroup { from: "compute_capture_verdict_continue", tos: ["compute_output_capture_step"] }
+  ])
+}
+
 // ONE ANSWER, FROM THE STEP: `compute_return_outputs` -- the one capture name, called by every capture
-// call site including `compute_spawn_and_collect` -- makes the capture step. RED if production forks its
-// own copy of the decision, or answers without asking the step.
+// call site including `compute_spawn_and_collect` -- reaches the capture step. The deleted row asked this
+// TRANSITIVELY (`reached_contains(entry: "compute_return_outputs", fn_name:
+// "compute_output_capture_step")`), and the source has no direct edge there: `compute_return_outputs`
+// calls the shared continuation (that file, line 2303) and the continuation calls the step (line 2256).
+// So the row asserts the COMPOSITION of those two direct edges -- the same hop, spelled the way the hop
+// model can observe it. RED if production forks its own copy of the decision, or answers without asking
+// the step: either change deletes one of these two calls.
 test fn production_reaches_the_same_capture_fold() -> Bool {
   output_capture_route_control([
-    OutputCaptureReachGroup { from: "compute_return_outputs", tos: ["compute_output_capture_step"] }
+    OutputCaptureReachGroup { from: "compute_return_outputs", tos: ["compute_capture_verdict_continue"] },
+    OutputCaptureReachGroup { from: "compute_capture_verdict_continue", tos: ["compute_output_capture_step"] }
   ])
 }
 
