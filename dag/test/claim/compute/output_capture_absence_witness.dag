@@ -48,7 +48,7 @@ module test.claim.compute.output_capture_absence_witness
 //    turn the refusal into a success, so asking for it after a refusal is visible.
 
 import std.types { Bool, Int, String, List }
-import std.algebra { fold_list, string_contains, length, list_map, list_append, list_flat_map }
+import std.algebra { fold_list, string_contains, length, list_map, list_append, list_flat_map, list_head, list_snoc_item }
 import gunbc.compute.work_request { DeclaredOutput, WorkOutput, CheckoutRoot, TargetRoot }
 import gunbc.compute.work_provider_local {
   OutputsReturn, OutputsMismatch, OutputsReturned,
@@ -459,25 +459,43 @@ fn output_capture_call_node(callee: String) -> Node {
   }
 }
 
-// A body that makes SEVERAL calls, as v2.std.fn_index recognises them: one Transform per call site,
-// each a Transform whose first positional child is the callee reference -- so a control's body is a
-// list of call sites, the shape the shared call-head reader walks, not a shape invented here.
+// A body that makes SEVERAL calls, as v2.std.fn_index recognises them. The reader folds the body and
+// asks `application_head_read` of every node, keeping the atom-headed ones (v2.std.fn_index
+// callee_texts_in_decl: "EXTRACTED DURING TRAVERSAL, NOT FILTERED OUT OF A MATERIALIZED SUBTREE"), and
+// a Transform whose head is not an atom REFUSES. So a body with several calls is a call site whose
+// OPERANDS are themselves call sites -- the shape `f(g(x), h(y))` lowers to -- not one Transform with
+// several atoms hanging off it (that is ONE call with several operands: only the head atom is a callee,
+// and the rest are arguments). The first named callee is the head; each later one is a nested call site.
 fn output_capture_calls_node(callees: List<String>) -> Node {
-  Node {
-    kind: ComputationNode { behavior: Transform },
-    children: list_map(
-      xs: callees,
-      f: fn(callee) {
-        Edge {
-          label: Positional,
-          target: output_capture_atom_node(lexeme: callee),
-          declaration: NotADeclaration
-        }
+  match list_head(xs: callees) {
+    Present { value: first } =>
+      Node {
+        kind: ComputationNode { behavior: Transform },
+        children: list_append(
+          left: [
+            Edge {
+              label: Positional,
+              target: output_capture_atom_node(lexeme: first),
+              declaration: NotADeclaration
+            }
+          ],
+          right: list_map(
+            xs: filter(xs: callees, predicate: fn(t) { !(t == first) }),
+            f: fn(callee) {
+              Edge {
+                label: Positional,
+                target: output_capture_call_node(callee: callee),
+                declaration: NotADeclaration
+              }
+            }
+          )
+        ),
+        occurrence_id: OccurrenceSynthetic
       }
-    ),
-    occurrence_id: OccurrenceSynthetic
+    Absent => output_capture_atom_node(lexeme: "no_calls")
   }
 }
+
 
 // ONE supplied declaration whose body is a call to `to`, so a control can hand the verdict a
 // population shaped exactly like the read's output without touching the corpus.
@@ -517,6 +535,51 @@ data output_capture_no_drop: Optional<OutputCaptureDrop> = Absent
 // for every named callee (a route needs its leaves present, exactly as the real home carries them).
 // `drop` is the mutation the RED control asks for: the one call named by the drop is replaced by a call
 // to a SIBLING step, which changes production's route without deleting anything else.
+// THE POPULATION A CONTROL HANDS THE VERDICT, shaped exactly like `output_capture_home_read`'s output:
+// one declaration per named caller whose body is a call to each named callee, plus ONE leaf
+// declaration for every named callee that is not itself a named caller (a route needs its leaves
+// present, exactly as the real home carries them). Names are unique, because `decl_named_in_module`
+// answers by name: a population that carried two declarations of one name would be a population the
+// real home could not be -- and the verdict would withhold on a fixture artefact rather than on
+// production. `drop` is the mutation the RED control asks for: the one call named by the drop is
+// replaced by a call to a SIBLING step, which changes production's route without deleting anything
+// else.
+data output_capture_empty_strings: List<String> = []
+
+fn output_capture_distinct(xs: List<String>) -> List<String> {
+  fold_list(
+    xs: xs,
+    empty: output_capture_empty_strings,
+    cons: fn(acc, x) {
+      match any(xs: acc, predicate: fn(y) { y == x }) {
+        true => acc
+        false => list_snoc_item(xs: acc, item: x)
+      }
+    }
+  )
+}
+
+fn output_capture_callee_names(
+  hops: List<OutputCaptureReachGroup>,
+  drop: Optional<OutputCaptureDrop>
+) -> List<String> {
+  let callers = map(xs: hops, f: fn(g) { g.from })
+  let raw = list_flat_map(
+    xs: hops,
+    f: fn(g) {
+      match drop {
+        Present { value: d } =>
+          match d.from == g.from {
+            true => list_append(left: g.tos, right: ["sibling_step"])
+            false => g.tos
+          }
+        Absent => g.tos
+      }
+    }
+  )
+  output_capture_distinct(filter(xs: raw, predicate: fn(t) { !any(xs: callers, predicate: fn(c) { c == t }) }))
+}
+
 fn output_capture_population(
   hops: List<OutputCaptureReachGroup>,
   drop: Optional<OutputCaptureDrop>
@@ -542,47 +605,10 @@ fn output_capture_population(
     }
   )
   let leaves = map(
-    xs: hops,
-    f: fn(g) { output_capture_leaf_decl(qualified_name: output_capture_qualified(name: g.from), name: g.from) }
+    xs: output_capture_callee_names(hops: hops, drop: drop),
+    f: fn(t) { output_capture_leaf_decl(qualified_name: output_capture_qualified(name: t), name: t) }
   )
-  let callee_leaves = list_flat_map(
-    xs: hops,
-    f: fn(g) {
-      match drop {
-        Present { value: d } =>
-          match d.from == g.from {
-            true =>
-              list_append(
-                left: map(
-                  xs: filter(xs: g.tos, predicate: fn(t) { !(t == d.to) }),
-                  f: fn(t) { output_capture_leaf_decl(qualified_name: output_capture_qualified(name: t), name: t) }
-                ),
-                right: [
-                  output_capture_leaf_decl(
-                    qualified_name: output_capture_qualified(name: d.to),
-                    name: d.to
-                  ),
-                  output_capture_leaf_decl(
-                    qualified_name: output_capture_qualified(name: "sibling_step"),
-                    name: "sibling_step"
-                  )
-                ]
-              )
-            false =>
-              map(
-                xs: g.tos,
-                f: fn(t) { output_capture_leaf_decl(qualified_name: output_capture_qualified(name: t), name: t) }
-              )
-          }
-        Absent =>
-          map(
-            xs: g.tos,
-            f: fn(t) { output_capture_leaf_decl(qualified_name: output_capture_qualified(name: t), name: t) }
-          )
-      }
-    }
-  )
-  list_append(left: callers, right: list_append(left: leaves, right: callee_leaves))
+  list_append(left: callers, right: leaves)
 }
 
 fn output_capture_supplied_read(decls: List<FnArrowDecl>) -> OutputCaptureReach {
