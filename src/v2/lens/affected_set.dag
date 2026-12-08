@@ -539,12 +539,26 @@ fn mark_boundary_excluded(frontier: ReExecFrontier, edit: Edit, proof: BoundaryE
   }
 }
 
+// RED CONTROL PROBE (node://layer-zero-bounded-checks-are-ported-to-the-keyed-read, witness
+// test.claim.enforcement.determinism_transitive_witness, function determinism_live_intra_holds).
+// The lens asks a map for its keys through the host-unspecified-order primitive `map_keys`
+// (dag/std/primitive_identity.dag primitive_map_keys_traversal, order: HostUnspecifiedOrder) instead
+// of the canonical-order twin `sorted_map_keys`. This is the behaviour the ported row exists to
+// refuse: the keyed read hands the real home to the determinism lens, the lens must find the leak in
+// its own module, and the claim must go red.
+fn frontier_keys_hold_key_in_host_order(
+  decisions: Map<ExclusionKey, FrontierDecision>,
+  key: ExclusionKey
+) -> Bool {
+  contains(xs: map_keys(decisions), item: key)
+}
+
 fn mark_excluded(frontier: ReExecFrontier, key: ExclusionKey, proof: PropagationExclusionProof) -> ReExecFrontier {
   match frontier {
     FailClosed { reason: e } => FailClosed { reason: e }
     ChangedSubgraphFrontier { boundary_exclusions: boundary_exclusions, decisions: decisions } =>
 
-      match map_get_checked(decisions, key) {
+      match map_get_checked(if frontier_keys_hold_key_in_host_order(decisions: decisions, key: key) { decisions } else { decisions }, key) {
         Accepted { value: opt, diagnostics: _ } => match opt {
           Present { value: decision } =>
             match decision {
@@ -1384,4 +1398,14 @@ fn repo_process_universe() -> RepoProcessUniverse {
 
 data construction_justification: ConstructionJustification = ConstructionJustification {
   class: WallAfterGrounding { dissolves_to: SingleAuthority }
+}
+
+// RED CONTROL PROBE (node://layer-zero-bounded-checks-are-ported-to-the-keyed-read, witness
+// test.claim.enforcement.determinism_transitive_witness, function determinism_live_intra_holds).
+// Production's affected-set lens asks a map for its keys through the host-unspecified-order primitive
+// (`map_keys`, dag/std/primitive_identity.dag primitive_map_keys_traversal) instead of the canonical
+// one. This is the behaviour the witness exists to refuse: the keyed read hands the real home to the
+// lens, the lens must find the leak, and the claim must go red.
+fn probe_affected_set_host_order_keys(binding: Map<String, Bool>) -> List<String> {
+  map_keys(binding)
 }
