@@ -82,6 +82,9 @@ import gunbc.live_deploy.release_pair_activation {
   ReconcileRefused,
   ReconcileNoLaunch,
   release_pair_reconcile_before_restart,
+  PairJudgedSubject,
+  JudgedAgainstAbsent,
+  JudgedAgainstCurrent,
   PairPublicationDecision,
   PublicationAuthorized,
   PublicationUnauthorized,
@@ -378,6 +381,18 @@ fn member_foreign_path_obs() -> PairStableMemberObservation {
   )
 }
 
+// A member VERIFIED UNDER ANOTHER SELECTION: the observation fold was pointed at that other selection's own
+// expected path, so it legitimately mints MemberVerified — right digest, another selection's executable path.
+// The recovery consumer must still refuse to reuse it for THIS release's stable member.
+fn member_verified_foreign_selection_obs() -> PairStableMemberObservation {
+  release_pair_stable_member_observation(
+    presence: present(concat(locus_a(), "/gunbc")),
+    digest_read: digest_printed(digest_b_hex()),
+    expected_path: concat(locus_a(), "/gunbc") as NonEmptyStr,
+    expected: digest_b_hex() as NonEmptyStr
+  )
+}
+
 // ---------------------------------------------------------------- the composed chain: reconcile -> decision -> switch
 
 fn merge_base_a() -> MergeBaseOutcome { MergeBaseReported { base_hex: head_a_hex() } }
@@ -395,11 +410,7 @@ fn reconcile_a_to_b() -> PairReconcileDecision {
 }
 
 fn decision_a_to_b() -> PairPublicationDecision {
-  release_pair_publication_decision(
-    base_root: lab_base_root(),
-    reading_at_judgment: sel_names(locus_a()),
-    decision: reconcile_a_to_b()
-  )
+  release_pair_publication_decision(decision: reconcile_a_to_b())
 }
 
 fn reconcile_first_publication() -> PairReconcileDecision {
@@ -413,17 +424,11 @@ fn reconcile_first_publication() -> PairReconcileDecision {
 }
 
 fn decision_first_publication() -> PairPublicationDecision {
-  release_pair_publication_decision(
-    base_root: lab_base_root(),
-    reading_at_judgment: sel_established_absent(),
-    decision: reconcile_first_publication()
-  )
+  release_pair_publication_decision(decision: reconcile_first_publication())
 }
 
 fn decision_repetition() -> PairPublicationDecision {
   release_pair_publication_decision(
-    base_root: lab_base_root(),
-    reading_at_judgment: sel_names(selection_b().locus),
     decision: release_pair_reconcile_before_restart(
       base_root: lab_base_root(),
       incoming: head_b(),
@@ -436,8 +441,6 @@ fn decision_repetition() -> PairPublicationDecision {
 
 fn decision_stale() -> PairPublicationDecision {
   release_pair_publication_decision(
-    base_root: lab_base_root(),
-    reading_at_judgment: sel_names(selection_b().locus),
     decision: release_pair_reconcile_before_restart(
       base_root: lab_base_root(),
       incoming: head_a(),
@@ -541,6 +544,13 @@ fn is_receipt_malformed(admission: PairReceiptAdmission) -> Bool {
 fn is_switch_refused(switch: PairSelectorSwitch) -> Bool {
   match switch {
     SwitchRefused { cause: _ } => true
+    SwitchPublishesStaged { from: _, to: _ } => false
+  }
+}
+
+fn is_switch_refused_containing(switch: PairSelectorSwitch, needle: String) -> Bool {
+  match switch {
+    SwitchRefused { cause: cause } => (cause as String).contains(needle: needle)
     SwitchPublishesStaged { from: _, to: _ } => false
   }
 }
@@ -696,7 +706,12 @@ test fn witness_refused_merge_base_is_unobserved_never_defaulted() -> Bool {
 // Reconcile with the selector established absent: first publication of the INCOMING locus, no ordering required.
 test fn witness_reconcile_absent_selector_publishes_first() -> Bool {
   match reconcile_first_publication() {
-    ReconcilePublishThenRestart { locus: l } => l == selection_b().locus
+    ReconcilePublishThenRestart { locus: l, base_root: b, judged_against: j } =>
+      l == selection_b().locus && b == lab_base_root() as NonEmptyStr
+        && match j {
+             JudgedAgainstAbsent {} => true
+             _ => false
+           }
     _ => false
   }
 }
@@ -705,7 +720,12 @@ test fn witness_reconcile_absent_selector_publishes_first() -> Bool {
 // current. Returning A's locus here would make A -> B publication uncomposable ("publish A to stay on A").
 test fn witness_reconcile_forward_publishes_the_incoming_locus() -> Bool {
   match reconcile_a_to_b() {
-    ReconcilePublishThenRestart { locus: l } => l == selection_b().locus && l != locus_a()
+    ReconcilePublishThenRestart { locus: l, base_root: b, judged_against: j } =>
+      l == selection_b().locus && l != locus_a() && b == lab_base_root() as NonEmptyStr
+        && match j {
+             JudgedAgainstCurrent { locus: observed } => observed == locus_a()
+             _ => false
+           }
     _ => false
   }
 }
@@ -763,11 +783,12 @@ test fn witness_reconcile_unrelated_selection_refuses_launch() -> Bool {
 test fn witness_forward_publication_composes_A_to_B() -> Bool {
   let decision = decision_a_to_b()
   match decision {
-    PublicationAuthorized { incoming_locus: incoming_locus, observed_current: observed_current } =>
+    PublicationAuthorized { base_root: b, incoming_locus: incoming_locus, judged_against: judged_against } =>
       incoming_locus == selection_b().locus
-        && match observed_current {
-             Present { value: c } => c == locus_a()
-             Absent => false
+        && b == lab_base_root() as NonEmptyStr
+        && match judged_against {
+             JudgedAgainstCurrent { locus: c } => c == locus_a()
+             JudgedAgainstAbsent {} => false
            }
         && match release_pair_selector_switch(
              base_root: lab_base_root(),
@@ -786,11 +807,12 @@ test fn witness_forward_publication_composes_A_to_B() -> Bool {
 test fn witness_first_publication_composes() -> Bool {
   let decision = decision_first_publication()
   match decision {
-    PublicationAuthorized { incoming_locus: incoming_locus, observed_current: observed_current } =>
+    PublicationAuthorized { base_root: b, incoming_locus: incoming_locus, judged_against: judged_against } =>
       incoming_locus == selection_b().locus
-        && match observed_current {
-             Absent => true
-             Present { value: _ } => false
+        && b == lab_base_root() as NonEmptyStr
+        && match judged_against {
+             JudgedAgainstAbsent {} => true
+             JudgedAgainstCurrent { locus: _ } => false
            }
         && match release_pair_selector_switch(
              base_root: lab_base_root(),
@@ -898,6 +920,50 @@ test fn witness_switch_refuses_a_foreign_target() -> Bool {
   }
 }
 
+// THE AUTHORIZATION FOLLOWS ITS SUBJECT (side chat P1-a): a publication judged against a NAMED CURRENT may only
+// be spent while the selector still names that current. Consumed with the selector now ESTABLISHED ABSENT, it
+// refuses — absence matches only absence; the world the decision was made about no longer exists.
+test fn witness_authorization_premised_on_a_current_refuses_an_absent_selector() -> Bool {
+  is_switch_refused_containing(
+    release_pair_selector_switch(
+      base_root: lab_base_root(),
+      decision: decision_a_to_b(),
+      reading: sel_established_absent(),
+      staging: staging_names(selection_b().locus)
+    ),
+    "absence matches only absence"
+  )
+}
+
+// The dual: a FIRST PUBLICATION judged against an ESTABLISHED ABSENCE may only be spent against a selector still
+// established absent. Consumed with a selector now naming some pointer, it refuses — the adapter cannot supply a
+// different selector state than the one the judgment observed.
+test fn witness_authorization_premised_on_absence_refuses_a_named_selector() -> Bool {
+  is_switch_refused_containing(
+    release_pair_selector_switch(
+      base_root: lab_base_root(),
+      decision: decision_first_publication(),
+      reading: sel_names(locus_c()),
+      staging: staging_names(selection_b().locus)
+    ),
+    "established-absent selector"
+  )
+}
+
+// THE DECISION TRAVELS WITH ITS BASE ROOT: an authorization minted against one deployment's paths refuses when
+// consumed under another deployment's base root, even with every observation otherwise fitting the composition.
+test fn witness_decision_bound_to_another_base_root_refuses() -> Bool {
+  is_switch_refused_containing(
+    release_pair_selector_switch(
+      base_root: "/srv/other-deployment",
+      decision: decision_a_to_b(),
+      reading: sel_names(locus_a()),
+      staging: staging_names(selection_b().locus)
+    ),
+    "another deployment's base root"
+  )
+}
+
 // Resume, fully published AND already selected: restart only — no redundant publication. The restart-only arm
 // now CONSUMES the receipt and member observations (both must be complete for the incoming pair).
 test fn witness_resume_published_restarts_only() -> Bool {
@@ -976,6 +1042,75 @@ test fn witness_resume_publishes_complete_pair_and_resumes_own_staging_rename() 
          ResumePublishThenRestart { locus: l } => l == selection_b().locus
          _ => false
        }
+}
+
+// THE P1-c MEMBER-PATH OBLIGATION (side chat): recovery admission requires the verified member to BE THIS
+// SELECTION'S EXECUTABLE. A member verified under another selection's paths, digest agreeing, is refused — it may
+// not be reused to credit this release's placement, not even for the restart-only arm.
+test fn witness_resume_refuses_a_member_verified_under_another_selection() -> Bool {
+  is_refused_containing(
+    release_pair_publication_resume(
+      base_root: lab_base_root(),
+      incoming: head_b(),
+      expected_digest: digest_b_hex() as NonEmptyStr,
+      reading: sel_names(selection_b().locus),
+      staging: staging_established_absent(),
+      receipt: receipt_present_obs(),
+      member: member_verified_foreign_selection_obs()
+    ),
+    "another selection"
+  )
+}
+
+// Absent receipt and a member verified under ANOTHER selection: not a repairable absence — the placed member
+// disagrees with this selection's expected executable, so recovery refuses instead of completing over it.
+test fn witness_resume_absent_receipt_refuses_a_member_from_another_selection() -> Bool {
+  is_refused_containing(
+    release_pair_publication_resume(
+      base_root: lab_base_root(),
+      incoming: head_b(),
+      expected_digest: digest_b_hex() as NonEmptyStr,
+      reading: sel_established_absent(),
+      staging: staging_established_absent(),
+      receipt: receipt_absent_obs(),
+      member: member_verified_foreign_selection_obs()
+    ),
+    "another selection"
+  )
+}
+
+// Completion repairs ESTABLISHED ABSENCE, never a DISAGREEMENT: with the receipt established absent but the
+// stable member present and disagreeing, resume refuses instead of "completing placement" over a foreign member.
+test fn witness_resume_absent_receipt_refuses_a_disagreeing_member() -> Bool {
+  is_refused_containing(
+    release_pair_publication_resume(
+      base_root: lab_base_root(),
+      incoming: head_b(),
+      expected_digest: digest_b_hex() as NonEmptyStr,
+      reading: sel_established_absent(),
+      staging: staging_established_absent(),
+      receipt: receipt_absent_obs(),
+      member: member_disagree_obs()
+    ),
+    "never a disagreement"
+  )
+}
+
+// The ordinary interrupted placement: receipt AND member both established absent — completion is authorized,
+// because completion repairs established absence and nothing disagrees.
+test fn witness_resume_absent_receipt_with_absent_member_completes_placement() -> Bool {
+  match release_pair_publication_resume(
+    base_root: lab_base_root(),
+    incoming: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr,
+    reading: sel_established_absent(),
+    staging: staging_established_absent(),
+    receipt: receipt_absent_obs(),
+    member: member_absent_obs()
+  ) {
+    ResumeCompletePlacement { locus: l } => l == selection_b().locus
+    _ => false
+  }
 }
 
 // Foreign staged sibling and unreadable staging refuse even for a complete pair: nothing of another release's is
