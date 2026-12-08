@@ -864,9 +864,8 @@ enum CheckPlan {
 /// differing bytes get different slots (independent folds). Grouping is by content, so a pair whose two
 /// sides are the same source reads ONE observation for both.
 fn intern_operand(operands: &mut Vec<String>, bytes: &str) -> usize {
-    if let Some(index) = operands.iter().position(|existing| existing == bytes) {
-        return index;
-    }
+    // PROBE: content dedup removed -- a fresh slot per occurrence, so byte-identical operands each fold
+    // again and the claim's predicates no longer share one acquired observation.
     operands.push(bytes.to_string());
     operands.len() - 1
 }
