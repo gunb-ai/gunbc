@@ -11,43 +11,45 @@ module v2.test.claim.manual.keyed_home_read_admits_its_module
 // exactly that case (ReferenceModuleLineDisagrees, plus absent and malformed headers); the keyed read
 // dropped it. The repair routes the keyed read through the SAME admission --
 // v2.compiler.module_header module_header_admits_cited -- over the declaration read off the file's own
-// full parse, so both routes keep one rule and no second header reader or text scan appears.
+// full parse (module_header_of_parsed_root), so both routes keep one rule and no second header reader
+// or text scan appears.
 //
-// These claims are the node's first slice and red control:
-// - keyed_read_refuses_a_file_whose_header_names_another_module is RED at 3839fd3e9b7 (the reader answered
-//   HomeModuleParsed with the caller's home) and a located refusal at the head: it requires the read to
-//   refuse AND to name the requested home, the derived file and the module the file headed itself as.
-// - keyed_read_admits_a_file_whose_header_names_the_requested_home is the positive control: the admission
-//   is the same parse's, so a file that does name the home still reads -- a refusal-everything route fails here.
-// - unread_home_diagnostic_carries_module_file_and_cause is RED if the final diagnostic of an unread home
-//   omits the cited module, the file or the underlying refusal; v2.std.node_reflection resolve_type_node_in
-//   dropped home and cause at 3839fd3e9b7 and reported cited_type_module_unread at the bare type name.
+// home_module_read is home_module_text_read behind a Filesystem.Read of the home's derived path; the
+// ADMISSIOn lives wholly in home_module_text_read (the Filesystem step only supplies bytes and is the
+// injective name->path of v2.cli.repository_layout, so a governed file at a home's path always heads
+// that home -- a disagreement can only be supplied as `text`). These claims drive home_module_text_read
+// directly with supplied text: that is the unit home_module_read delegates its admission to, and the
+// end-to-end home_module_read over a REAL file (with Filesystem.Read) is inhabited by
+// test.claim.design_ruling_roster_witness and test.claim.wire_schema_derivation_witness, which read real
+// homes through home_module_read on the dag lane. They are pure (no host effect), so they adjudicate on
+// the src/v2 native route.
+//
+// THE RED CONTROL: keyed_read_refuses_a_file_whose_header_names_another_module is RED at 3839fd3e9b7
+// (the reader answered HomeModuleParsed with the caller's home) and a located refusal at the head --
+// reproduced by the node's red-control probe, which drops the admission back out of home_module_text_read.
 
 import std.types { Bool }
 import std.algebra { fold_list, length }
 import v2.std.text { String }
-import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import v2.std.diagnostic { Accepted, Rejected }
-import v2.std.node { symbol_lexeme }
+import v2.std.node { symbol_intern_lexeme, symbol_lexeme }
 import v2.compiler.module_file_read {
   HomeModuleParsed,
   HomeModuleRead,
   HomeModuleUnread,
-  home_module_read,
   home_module_text_read
 }
 import v2.compiler.parse { PreparedGrammar }
 import v2.compiler.tokenize { PreparedLexRules }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
-import v2.std.node_reflection { resolve_type_node_at }
-import std.decl_ref { DeclarationRef, WholeDeclaration }
+import v2.std.node_reflection { resolve_type_node_in }
 
-data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
-// THE FIRST-SLICE FIXTURE: a home that derives a real file in the governed tree, and a file body whose
-// header names a DIFFERENT module than that home. The file's position (file) is the home's derived path
-// (v2.cli.repository_layout derives v2.compiler.module_file_read at src/v2/compiler/module_file_read.dag);
-// the body is headed as another module, the world the reader was not refusing.
+// THE FIRST-SLICE FIXTURE: the home the read is ASKED for, the file that home derives (its position over
+// v2.cli.repository_layout), and a body whose header names a DIFFERENT module than that home. At 3839fd3e9b7
+// this exact input answered HomeModuleParsed stamped with the caller's home; now it refuses.
 fn fixture_home() -> String { "v2.compiler.module_file_read" }
 fn fixture_file() -> String { "src/v2/compiler/module_file_read.dag" }
 fn fixture_declared_other() -> String { "v2.compiler.some_other_module_entirely" }
@@ -60,8 +62,18 @@ fn fixture_matching_body() -> String {
   "module " + fixture_home() + "\n\nfn Token(x: Int) -> Int {\n  x\n}\n"
 }
 
-fn read_body(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleRead {
-  home_module_text_read(home: home, file: file, text: text, prepared: prepared, lex: lex)
+// A WELL-FORMED BODY that names the home AND declares a binding, for the inhabitance claim.
+fn fixture_declaring_body() -> String {
+  "module " + fixture_home() + "\n\ntype Token {\n  x: Int\n}\n"
+}
+
+// A BODY WITH NO module HEADER at all -- the HeaderLineAbsent arm.
+fn fixture_headerless_body() -> String {
+  "fn Token(x: Int) -> Int {\n  x\n}\n"
+}
+
+fn read_text(text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleRead {
+  home_module_text_read(home: fixture_home(), file: fixture_file(), text: text, prepared: prepared, lex: lex)
 }
 
 // THE FIRST SLICE. The disagreement is refused, and the refusal is LOCATED: the read outcome carries the
@@ -69,13 +81,7 @@ fn read_body(home: String, file: String, text: String, prepared: PreparedGrammar
 test fn keyed_read_refuses_a_file_whose_header_names_another_module() -> Bool {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } =>
-      match read_body(
-        home: fixture_home(),
-        file: fixture_file(),
-        text: fixture_disagreeing_body(),
-        prepared: prepared,
-        lex: dag_prepared_lex()
-      ) {
+      match read_text(text: fixture_disagreeing_body(), prepared: prepared, lex: dag_prepared_lex()) {
         HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: _ } => false
         HomeModuleUnread { home: home, file: file, cause: cause } =>
           home == fixture_home()
@@ -92,13 +98,7 @@ test fn keyed_read_refuses_a_file_whose_header_names_another_module() -> Bool {
 test fn keyed_read_admits_a_file_whose_header_names_the_requested_home() -> Bool {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } =>
-      match read_body(
-        home: fixture_home(),
-        file: fixture_file(),
-        text: fixture_matching_body(),
-        prepared: prepared,
-        lex: dag_prepared_lex()
-      ) {
+      match read_text(text: fixture_matching_body(), prepared: prepared, lex: dag_prepared_lex()) {
         HomeModuleParsed { home: home, file: file, root: _, imported: _, bindings: _ } =>
           home == fixture_home() && file == fixture_file()
         HomeModuleUnread { home: _, file: _, cause: _ } => false
@@ -107,47 +107,43 @@ test fn keyed_read_admits_a_file_whose_header_names_the_requested_home() -> Bool
   }
 }
 
-// A home whose file does not derive refuses (no file at all), and the refusal still names the home it was
-// asked for -- never a silent "declares no such name."
-test fn keyed_read_refuses_a_home_that_derives_no_file_naming_it() -> Bool {
+// THE HEADERLESS REFUSAL. A body with no module header is refused with its own cause (HeaderLineAbsent),
+// never admitted with an absent name and never silently treated as the asked-for home.
+test fn keyed_read_refuses_a_body_with_no_module_header() -> Bool {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(home: "v2.std.no_such_module_is_declared", prepared: prepared, lex: dag_prepared_lex()) {
+      match read_text(text: fixture_headerless_body(), prepared: prepared, lex: dag_prepared_lex()) {
         HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: _ } => false
-        HomeModuleUnread { home: home, file: _, cause: _ } => home == "v2.std.no_such_module_is_declared"
+        HomeModuleUnread { home: home, file: file, cause: cause } =>
+          home == fixture_home() && file == fixture_file() && cause.contains("no-module-header")
       }
     Rejected { diagnostics: _ } => false
   }
 }
 
-// THE INHABITANCE CLAIM (gunbc.design_argument::witness_one_interface): the route still reads a real home
-// through the real front end and answers its bindings, so the refusals above are about the world varying,
-// not about the route refusing everything. This is the ONE claim that executes the real file read.
-test fn keyed_read_reads_a_real_home_through_the_route() -> Bool {
+// THE INHABITANCE CLAIM (gunbc.design_argument::witness_one_interface): the ONE claim here that shows the
+// admitted route really parses and binds, so the refusals above are about the world varying, not the route
+// refusing everything. A well-formed body that names the home reads and answers its root bindings.
+test fn keyed_read_admits_a_well_formed_home_and_binds_its_declarations() -> Bool {
   match dag_prepared_grammar() {
     Accepted { value: prepared, diagnostics: _ } =>
-      match home_module_read(home: "v2.std.node", prepared: prepared, lex: dag_prepared_lex()) {
+      match read_text(text: fixture_declaring_body(), prepared: prepared, lex: dag_prepared_lex()) {
         HomeModuleParsed { home: home, file: _, root: _, imported: _, bindings: bs } =>
-          home == "v2.std.node" && length(xs: bs) > 0
+          home == fixture_home() && length(xs: bs) > 0
         HomeModuleUnread { home: _, file: _, cause: _ } => false
       }
     Rejected { diagnostics: _ } => false
   }
 }
 
-// THE CARRIED DIAGNOSTIC (obligation 2). An unread home's final diagnostic must carry the cited module, the
-// file it refused and the underlying refusal. At 3839fd3e9b7 resolve_type_node_in matched HomeModuleUnread
-// with `home: _, cause: _` and reported cited_type_module_unread at the bare type name; these asserts go RED
-// when the diagnostic omits any of the three. We cite a module with no file, whose refusal cause names it.
-fn unread_home_diagnostic_text() -> String {
-  match resolve_type_node_at(
-    ref: DeclarationRef {
-      module_path: "v2.std.no_such_module_is_declared",
-      decl_name: "Connective",
-      field: WholeDeclaration
-    }
-  ) {
-    Accepted { value: _, diagnostics: _ } => "<accepted: the route answered an unread home>"
+// THE CARRIED DIAGNOSTIC (obligation 2). resolve_type_node_in receives a HomeModuleRead; for an unread home
+// its final diagnostic must carry the cited module, the file it refused and the underlying refusal. At
+// 3839fd3e9b7 resolve_type_node_in matched HomeModuleUnread with `home: _, cause: _` and reported
+// cited_type_module_unread at the bare type name; these asserts go RED when the diagnostic omits any of the
+// three. The read is SUPPLIED shaped like home_module_read's own output -- the carrier, not the host read.
+fn unread_home_diagnostic_text(read: HomeModuleRead) -> String {
+  match resolve_type_node_in(type_name: symbol_intern_lexeme(lexeme: "Connective"), read: read) {
+    Accepted { value: _, diagnostics: _ } => "<accepted: an unread home answered a type node>"
     Rejected { diagnostics: d } =>
       fold_list(
         xs: d.tail,
@@ -158,8 +154,11 @@ fn unread_home_diagnostic_text() -> String {
 }
 
 test fn unread_home_diagnostic_carries_module_file_and_cause() -> Bool {
-  let text = unread_home_diagnostic_text()
-  text.contains("cited module v2.std.no_such_module_is_declared")
-    && text.contains("no_such_module_is_declared.dag")
-    && text.contains("unreadable")
+  let carried_home = "v2.compiler.some_unread_home"
+  let carried_file = "src/v2/compiler/some_unread_home.dag"
+  let carried_cause = "unreadable src/v2/compiler/some_unread_home.dag: the home did not read"
+  let text = unread_home_diagnostic_text(read: HomeModuleUnread { home: carried_home, file: carried_file, cause: carried_cause })
+  text.contains("cited module " + carried_home)
+    && text.contains(carried_file)
+    && text.contains(carried_cause)
 }
