@@ -798,22 +798,18 @@ enum RankedChecks {
 }
 
 fn rank_fixture_check_verdicts(verdicts: &[CheckVerdict]) -> RankedChecks {
-    let mut first_refused: Option<FixtureCheckRefusal> = None;
     for verdict in verdicts {
         match verdict {
             CheckVerdict::Held { .. } => {}
             CheckVerdict::DidNotHold { .. } => return RankedChecks::Disagreed,
             CheckVerdict::Refused(cause) => {
-                if first_refused.is_none() {
-                    first_refused = Some(cause.clone());
-                }
+                return RankedChecks::Unobserved {
+                    cause: cause.clone(),
+                };
             }
         }
     }
-    match first_refused {
-        Some(cause) => RankedChecks::Unobserved { cause },
-        None => RankedChecks::Pass,
-    }
+    RankedChecks::Pass
 }
 
 /// WHAT ONE CHECK DECIDED. Three states, because the two ways a check does not hold are different
