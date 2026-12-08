@@ -847,9 +847,14 @@ fn exec_observe_activation(unit: NonEmptyStr, selection: PairInvocationSelection
               _ => Absent
             }
           let after = exec_observe_unit_run(unit: unit)
+          // THE BRACKET PROVES ONE LIVE PROCESS, TWICE OVER: the run identity (manager + boot + InvocationID)
+          // must match across the bracket, AND the MainPID the bracket was taken under must be the same process
+          // at the end — a unit that restarted or whose main process was replaced mid-bracket changes MainPID,
+          // and readings taken across two processes are not one observation however stable the unit label reads.
           let still_same =
             match after.observation {
-              UnitInvocationPresent { unit: _, run: run_after } => unit_run_wire(run: run_after) == identity
+              UnitInvocationPresent { unit: _, run: run_after } =>
+                unit_run_wire(run: run_after) == identity && after.main_pid_text == before.main_pid_text
               _ => false
             }
           if !still_same {

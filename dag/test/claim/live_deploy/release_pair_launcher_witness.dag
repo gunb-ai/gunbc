@@ -114,37 +114,29 @@ test fn witness_refused_record_renders_no_body() -> Bool {
 
 // A field carrying a newline is refused at ADOPTION — it would forge an extra framing line, and the strict
 // reader's four-line wall is what keeps the shape test honest.
+fn w_plan_from_base(root: String) -> ReleasePairLaunchPlan {
+  release_pair_launch_plan(selection: pair_invocation_selection(base_root: root, head: w_head(), digest: w_digest))
+}
+
+// The plan is reached ONLY through the selection authority (a sole_constructor outside its module), so every
+// hostile field here is a hostile BASE ROOT — the same route the candidate takes, and the framing authority
+// must refuse on the derived fields exactly as it would refuse a forged literal.
 test fn witness_record_refuses_newline_in_a_field() -> Bool {
-  match release_pair_launch_plan_record(plan: ReleasePairLaunchPlan {
-    head: w_head(),
-    digest: w_digest,
-    executable: "/srv/bin/gunbc\nmalicious",
-    source_root: "/srv/src",
-  }) {
+  match release_pair_launch_plan_record(plan: w_plan_from_base(root: "/srv/bin/gunbc\nmalicious")) {
     PairLaunchPlanRecordRefused { cause: _ } => true
     PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
   }
 }
 
 test fn witness_record_refuses_relative_paths() -> Bool {
-  match release_pair_launch_plan_record(plan: ReleasePairLaunchPlan {
-    head: w_head(),
-    digest: w_digest,
-    executable: "srv/bin/gunbc",
-    source_root: "/srv/src",
-  }) {
+  match release_pair_launch_plan_record(plan: w_plan_from_base(root: "srv/bin/gunbc")) {
     PairLaunchPlanRecordRefused { cause: _ } => true
     PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
   }
 }
 
 test fn witness_record_refuses_non_hex_revision() -> Bool {
-  match release_pair_launch_plan_record(plan: ReleasePairLaunchPlan {
-    head: "z" as CommitSha,
-    digest: w_digest,
-    executable: "/srv/bin/gunbc",
-    source_root: "/srv/src",
-  }) {
+  match release_pair_launch_plan_record(plan: release_pair_launch_plan(selection: pair_invocation_selection(base_root: w_base_root, head: "z" as CommitSha, digest: w_digest))) {
     PairLaunchPlanRecordRefused { cause: _ } => true
     PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
   }
@@ -209,21 +201,12 @@ test fn witness_parse_refuses_empty_value() -> Bool {
 // carries data as data. It is the EMISSION side that refuses such words (group (b)): the only way such a
 // value reaches a start is as a quoted positional of the FIXED exec, never as a word the shell parses.
 test fn witness_parse_keeps_injection_shaped_value_as_one_field() -> Bool {
-  let forged = "/srv/bin/a b\"c`d$(x)"
-  match release_pair_launch_plan_record(plan: ReleasePairLaunchPlan {
-    head: w_head(),
-    digest: w_digest,
-    executable: forged,
-    source_root: "/srv/src",
-  }) {
+  let forged_root = "/srv/a b\"c`d$(x)"
+  let forged = concat(forged_root, concat("/releases/", concat(w_head_text, "/bin/serve")))
+  match release_pair_launch_plan_record(plan: w_plan_from_base(root: forged_root)) {
     PairLaunchPlanRecordRefused { cause: _ } => false
     PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } =>
-      match release_pair_launch_plan_record_text(record: release_pair_launch_plan_record(plan: ReleasePairLaunchPlan {
-        head: w_head(),
-        digest: w_digest,
-        executable: forged,
-        source_root: "/srv/src",
-      })) {
+      match release_pair_launch_plan_record_text(record: release_pair_launch_plan_record(plan: w_plan_from_base(root: forged_root))) {
         Absent => false
         Present { value: body } => match release_pair_launch_plan_record_parse(text: body) {
           PairLaunchPlanRecordReady { executable: exe, source_root: _, revision: _ } => (exe as String) == forged
@@ -363,7 +346,7 @@ test fn witness_the_word_authorities_spell_the_leg_and_the_image() -> Bool {
   let admit = w_admit_words()
   any(admit, w => w == w_binary)
     && any(admit, w => w == "release_pair_launch_admit_cli")
-    && any(admit, w => w == "dag/gunbc/live_deploy/release_pair_launcher_cli.dag")
+    && any(admit, w => w == "dag/gunbc/live_deploy/release_pair_deliver_cli.dag")
     && release_pair_served_invocation_segments(entry: "E" as NonEmptyStr, binding_function: "F" as NonEmptyStr)
        == ["run", "--source-root", "dag", "--source-root", "src/v2", "--entry", "E", "--function", "F"]
 }

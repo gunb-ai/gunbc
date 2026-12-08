@@ -20,7 +20,7 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.disposition { Disposition, Scaffold, SingleAuthority }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 import extdeps.crypto.hash { sha256sum_line_digest }
-import extdeps.tools.gnu_coreutils { readlink_command }
+import extdeps.tools.gnu_coreutils { readlink_command, mv_exact_destination_command }
 import gunbc.ci.repository_ci_profile { gunbc_repository_slug }
 import std.list { first_where }
 import std.integer { int_to_decimal_string }
@@ -48,6 +48,8 @@ import gunbc.live_deploy.deployment_execution_lease {
   LeaseHoldingRefused,
 }
 import gunbc.live_deploy.release_pair_activation_exec {
+  exec_launcher_admit,
+  exec_ran,
   exec_observe_staging,
   exec_resolve_selector,
   exec_run_activation_continuation,
@@ -115,6 +117,16 @@ import gunbc.live_deploy.spec {
   release_pair_deliver_repo_root_env,
   release_pair_deliver_serve_binary_env,
   release_pair_deliver_invocation_words,
+  release_pair_launch_base_root_env,
+}
+// THE LAUNCHER'S FRAMING WORDS (A2 slice 2): the admission leg below is the launcher's own leg, homed here
+// because it composes the executor's admitted subject with the framed record; the launcher module stays the
+// pure framing/emission authority so the host-effect closure and the pure model never meet through it.
+import gunbc.live_deploy.release_pair_launcher_cli {
+  release_pair_launch_plan_record,
+  release_pair_launch_plan_record_text,
+  release_pair_launch_plan_path,
+  release_pair_launch_plan_staging_path,
 }
 import extdeps.shell
 import extdeps.filesystem.filesystem_io {
@@ -1229,3 +1241,77 @@ data release_pair_restart_shell_scaffold: Disposition = Scaffold {
 }
 
 data release_pair_restart_shell_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: the pair-delivery restart renders operations::systemctl_restart_command to a String and posix_sh_program_command's it; the service restart should be a sealed argv like start/enable. DISSOLVES WHEN operations::systemctl_restart_command returns ArgvCommand under its existing privileged_effect_registry row (its other String consumers migrate to shell_command_text_of_argv at their call sites), leaving no shell-as-medium medium in the pair-delivery restart leg.")
+// ---------------------------------------------------------------- the admission leg (lease-free, every start)
+
+// THE ADMISSION LEG: resolve the selector ONCE, verify the executable, write the framed plan. Every refusal is
+// fail-closed: no plan body is ever written for a subject that was not admitted (the renderer itself yields
+// nothing for a refused record), so the trampoline's exit-status check is load-bearing — a refused leg exits
+// nonzero and NOTHING is execed.
+fn release_pair_launch_admit_cli() -> ProcessExit {
+  match shell.Env.Get(name: release_pair_launch_base_root_env).value {
+    Absent => exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT not set — the release locus root is the unit's own identity (fail-closed)")
+    Present { value: base_root } =>
+      if trim(s: base_root) == "" {
+        exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT is empty (fail-closed)")
+      } else {
+        release_pair_launch_admit_run(base_root: base_root)
+      }
+  }
+}
+
+fn release_pair_launch_admit_run(base_root: String) -> ProcessExit {
+  match exec_launcher_admit(base_root: base_root) {
+    StartupAdmissionRefused { cause: cause } =>
+      exit_failure(reason: concat("pair-launch-admit: no admitted launch subject: ", cause))
+    StartupAdmissionBound { plan: plan, revision: _ } =>
+      match release_pair_launch_plan_record(plan: plan) {
+        PairLaunchPlanRecordRefused { cause: cause } =>
+          exit_failure(reason: concat("pair-launch-admit: the admitted plan cannot be framed: ", cause))
+        PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev } =>
+          write_framed_plan(
+            record: PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev },
+            base_root: base_root,
+          )
+      }
+  }
+}
+
+// STAGING IS SCRATCH, THE PLAN IS RENAMED: the leg clears its OWN staging path, creates it fresh (the create-new
+// is the race guard — a foreign object at the staging path after the clear refuses rather than being adopted),
+// and only a COMPLETED body is renamed onto the plan path. The trampoline therefore never reads a half-written
+// plan, and a crashed leg can strand only the staging file, never a published plan.
+fn write_framed_plan(record: PairLaunchPlanRecord, base_root: String) -> ProcessExit {
+  match release_pair_launch_plan_record_text(record: record) {
+    Absent => exit_failure(reason: "pair-launch-admit: the admitted record rendered to no body (framing-authority refusal, fail-closed)")
+    Present { value: body } => {
+      // The staging file is THIS leg's own scratch; the clear is best-effort because the create-new below is the
+      // real guard: whatever survives the clear either blocks the create-new (refusal) or is not there.
+      let _ = Filesystem.Delete(path: release_pair_launch_plan_staging_path(base_root: base_root))
+      let staged = Filesystem.WriteCreateNew(
+        path: release_pair_launch_plan_staging_path(base_root: base_root),
+        content: body,
+      )
+      match filesystem_create_new(
+        path: release_pair_launch_plan_staging_path(base_root: base_root),
+        success: staged.success,
+        error: staged.error,
+        error_kind: staged.error_kind,
+      ) {
+        FilesystemCreated { path: _ } =>
+          if exec_ran(
+            run_shell_command_capture(
+              command: mv_exact_destination_command(
+                source: release_pair_launch_plan_staging_path(base_root: base_root),
+                destination: release_pair_launch_plan_path(base_root: base_root),
+              ),
+              transport: LocalExec,
+            )
+          ) {
+            ExitSuccess
+          } else {
+            exit_failure(reason: "pair-launch-admit: the framed plan's rename was refused (fail-closed: the start path will not run against an unpublished record)")
+          }
+        _ => exit_failure(reason: "pair-launch-admit: the plan staging could not be created (fail-closed)")
+      }
+    }
+  }

@@ -157,3 +157,390 @@ test fn witness_ancestry_foreign_target_is_not_observed() -> Bool {
     _ => false
   }
 }
+
+// ================================================================ A2 slice 2 round 2 — composed-path controls
+// The manager's decisive controls, on SUPPLIED observations at the SAME production folds the executor
+// composes through: the child's lease-holding admission, the selector switch consuming the authorized
+// decision (subject, root, judged-against state), and the resume table (placement premises, member-path
+// obligation, handoff, restart-only without republish). These are the folds between the executor's
+// observations and its effects; a mutation here lands or fails HERE.
+
+import gunbc.live_deploy.release_pair_activation {
+  PairPublicationDecision,
+  PublicationAuthorized,
+  PublicationUnauthorized,
+  JudgedAgainstAbsent,
+  JudgedAgainstCurrent,
+  release_pair_selector_switch,
+  PairSelectorSwitch,
+  SwitchPublishesStaged,
+  SwitchRefused,
+  PairSelectorObservation,
+  PairStagingLinkObservation,
+  StagingNamesTarget,
+  StagingEstablishedAbsent,
+  release_pair_publication_resume,
+  PairPublicationResume,
+  ResumeCompletePlacement,
+  ResumeRestartOnly,
+  ResumePublishThenRestart,
+  ResumeHandoffToReconcile,
+  ResumeRefused,
+  PairReceiptObservation,
+  ReceiptEstablishedAbsent,
+  ReceiptMatching,
+  PairStableMemberObservation,
+  MemberEstablishedAbsent,
+  MemberDisagrees,
+  MemberVerified,
+}
+import gunbc.live_deploy.deployment_execution_lease {
+  LeaseHoldingAdmitted,
+  LeaseHoldingRefused,
+  deployment_execution_lease_holding,
+}
+import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, release_locus_dir }
+import gunbc.live_deploy.release_pair_delivery { pair_invocation_selection, PairInvocationSelection }
+
+data w_base: String = "/srv/w-base"
+
+fn hex40_b() -> String { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+fn hex40_c() -> String { "cccccccccccccccccccccccccccccccccccccccc" }
+fn hex64_a() -> String { "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0" }
+fn hex64_b() -> String { "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" }
+
+fn w_head_c() -> CommitSha { hex40_c() as CommitSha }
+
+fn w_head_a() -> CommitSha { hex40_a() as CommitSha }
+fn w_head_b() -> CommitSha { hex40_b() as CommitSha }
+
+fn w_locus(head: CommitSha) -> NonEmptyStr {
+  release_locus_dir(root: w_base, revision: RevisionBoundAtEmission { revision: head }) as NonEmptyStr
+}
+
+fn w_expected_selection() -> PairInvocationSelection {
+  pair_invocation_selection(base_root: w_base, head: w_head_b(), digest: hex64_a() as NonEmptyStr)
+}
+
+// ---------------------------------------------------------------- child-side lease admission (P1-2)
+
+test fn witness_exec_lease_holding_refuses_when_flock_probe_is_refused() -> Bool {
+  match deployment_execution_lease_holding(
+    fd_hold: ProcessRefused { exit_code: 73, stderr: "could not lock" },
+    fd_identity: ProcessOutputPresent { text: "64770 1234" },
+    path_identity: ProcessOutputPresent { text: "64770 1234" },
+  ) {
+    LeaseHoldingAdmitted { inode_identity: _ } => false
+    LeaseHoldingRefused { cause: _ } => true
+  }
+}
+
+test fn witness_exec_lease_holding_refuses_empty_identity() -> Bool {
+  match deployment_execution_lease_holding(
+    fd_hold: ProcessOutputPresent { text: "" },
+    fd_identity: ProcessOutputPresent { text: "" },
+    path_identity: ProcessOutputPresent { text: "64770 1234" },
+  ) {
+    LeaseHoldingAdmitted { inode_identity: _ } => false
+    LeaseHoldingRefused { cause: _ } => true
+  }
+}
+
+test fn witness_exec_lease_holding_refuses_inode_mismatch() -> Bool {
+  // Path EQUALITY is not inode evidence: same name, different inode — the fd is not the deployment's lock file.
+  match deployment_execution_lease_holding(
+    fd_hold: ProcessOutputPresent { text: "ok" },
+    fd_identity: ProcessOutputPresent { text: "64770 1234" },
+    path_identity: ProcessOutputPresent { text: "64770 5678" },
+  ) {
+    LeaseHoldingAdmitted { inode_identity: _ } => false
+    LeaseHoldingRefused { cause: cause } => string_contains(s: cause, pattern: "lock inode")
+  }
+}
+
+test fn witness_exec_lease_holding_admits_only_on_dev_inode_agreement() -> Bool {
+  match deployment_execution_lease_holding(
+    fd_hold: ProcessOutputPresent { text: "ok" },
+    fd_identity: ProcessOutputPresent { text: "64770 1234" },
+    path_identity: ProcessOutputPresent { text: "64770 1234" },
+  ) {
+    LeaseHoldingAdmitted { inode_identity: id } => (id as String) == "64770 1234"
+    LeaseHoldingRefused { cause: _ } => false
+  }
+}
+
+test fn witness_exec_lease_holding_refuses_unreadable_path_identity() -> Bool {
+  match deployment_execution_lease_holding(
+    fd_hold: ProcessOutputPresent { text: "ok" },
+    fd_identity: ProcessOutputPresent { text: "64770 1234" },
+    path_identity: ProcessRefused { exit_code: 1, stderr: "stat: no such file" },
+  ) {
+    LeaseHoldingAdmitted { inode_identity: _ } => false
+    LeaseHoldingRefused { cause: _ } => true
+  }
+}
+
+// ---------------------------------------------------------------- switch consumes the authorization (P1-a, manager 1)
+
+fn w_authorized_current() -> PairPublicationDecision {
+  PublicationAuthorized {
+    base_root: w_base as NonEmptyStr,
+    incoming_locus: w_locus(head: w_head_b()),
+    judged_against: JudgedAgainstCurrent { locus: w_locus(head: w_head_a()) },
+  }
+}
+
+fn w_authorized_absent() -> PairPublicationDecision {
+  PublicationAuthorized {
+    base_root: w_base as NonEmptyStr,
+    incoming_locus: w_locus(head: w_head_b()),
+    judged_against: JudgedAgainstAbsent {},
+  }
+}
+
+fn w_switch(decision: PairPublicationDecision, reading: PairSelectorObservation, staging: PairStagingLinkObservation) -> PairSelectorSwitch {
+  release_pair_selector_switch(base_root: w_base, decision: decision, reading: reading, staging: staging)
+}
+
+fn w_switch_refuses(decision: PairPublicationDecision, reading: PairSelectorObservation, staging: PairStagingLinkObservation) -> Bool {
+  match w_switch(decision: decision, reading: reading, staging: staging) {
+    SwitchPublishesStaged { from: _, to: _ } => false
+    SwitchRefused { cause: _ } => true
+  }
+}
+
+// The ordinary successful A -> B publication, through the ACTUAL composed decision: reconciliation admits the
+// ancestor current, its projection carries the subject, and the switch consumes it — this is the green spine.
+test fn witness_exec_ordinary_publication_switches_staged_incoming() -> Bool {
+  match w_switch(
+    decision: w_authorized_current(),
+    reading: SelectorNamesTarget { target: w_locus(head: w_head_a()) },
+    staging: StagingNamesTarget { target: w_locus(head: w_head_b()) },
+  ) {
+    SwitchPublishesStaged { from: f, to: t } =>
+      (f as String) == (w_locus(head: w_head_a()) as String) && (t as String) == (w_locus(head: w_head_b()) as String)
+    SwitchRefused { cause: _ } => false
+  }
+}
+
+test fn witness_exec_first_publication_absence_only_matches_absence() -> Bool {
+  match w_switch(
+    decision: w_authorized_absent(),
+    reading: SelectorEstablishedAbsent { path: "/srv/w-base/current" as NonEmptyStr },
+    staging: StagingNamesTarget { target: w_locus(head: w_head_b()) },
+  ) {
+    SwitchPublishesStaged { from: f, to: _ } => (f as String) == ""
+    SwitchRefused { cause: _ } => false
+  }
+}
+
+// Authorized-against-absent consumed against a selector that MOVED to some current: the decision was about a
+// different world and must refuse rather than displace it.
+test fn witness_exec_authorized_against_absent_refuses_when_selector_now_names_current() -> Bool {
+  w_switch_refuses(
+    decision: w_authorized_absent(),
+    reading: SelectorNamesTarget { target: w_locus(head: w_head_a()) },
+    staging: StagingNamesTarget { target: w_locus(head: w_head_b()) },
+  )
+}
+
+// The authorization keeps its CURRENT SUBJECT: authorized A -> B consumed against a selector naming C refuses.
+test fn witness_exec_authorized_A_B_refuses_when_selector_names_C() -> Bool {
+  w_switch_refuses(
+    decision: w_authorized_current(),
+    reading: SelectorNamesTarget { target: w_locus(head: w_head_a()) },
+    staging: StagingNamesTarget { target: w_locus(head: w_head_b()) },
+  ) == false
+    && w_switch_refuses(
+         decision: w_authorized_current(),
+         reading: SelectorNamesTarget { target: w_locus(head: w_head_c()) },
+         staging: StagingNamesTarget { target: w_locus(head: w_head_b()) },
+       )
+}
+
+// Authorized-against-an-existing-current consumed with the selector now established absent refuses: absence
+// only matches absence, presence only matches the SAME named current.
+test fn witness_exec_authorized_against_current_refuses_when_selector_now_absent() -> Bool {
+  w_switch_refuses(
+    decision: w_authorized_current(),
+    reading: SelectorEstablishedAbsent { path: "/srv/w-base/current" as NonEmptyStr },
+    staging: StagingNamesTarget { target: w_locus(head: w_head_b()) },
+  )
+}
+
+// A decision minted against deployment root R cannot be spent under root R'.
+test fn witness_exec_decision_for_root_R_refuses_under_root_R_prime() -> Bool {
+  match release_pair_selector_switch(
+    base_root: "/srv/other-deployment",
+    decision: w_authorized_current(),
+    reading: SelectorNamesTarget { target: w_locus(head: w_head_a()) },
+    staging: StagingNamesTarget { target: w_locus(head: w_head_b()) },
+  ) {
+    SwitchPublishesStaged { from: _, to: _ } => false
+    SwitchRefused { cause: cause } => string_contains(s: cause, pattern: "base root")
+  }
+}
+
+// The rename is not an act of will: with NOTHING staged the switch refuses BEFORE any effect could overwrite.
+test fn witness_exec_switch_refuses_when_nothing_is_staged() -> Bool {
+  w_switch_refuses(
+    decision: w_authorized_current(),
+    reading: SelectorNamesTarget { target: w_locus(head: w_head_a()) },
+    staging: StagingEstablishedAbsent { path: "/srv/w-base/current.next" as NonEmptyStr },
+  )
+}
+
+// Someone else's staged copy is observed BEFORE mutation and refuses.
+test fn witness_exec_switch_refuses_foreign_staging_before_mutation() -> Bool {
+  w_switch_refuses(
+    decision: w_authorized_current(),
+    reading: SelectorNamesTarget { target: w_locus(head: w_head_a()) },
+    staging: StagingNamesTarget { target: w_locus(head: w_head_c()) },
+  )
+}
+
+// An unauthorized decision (no reconciliation was ever minted) buys no switch.
+test fn witness_exec_unauthorized_decision_buys_no_switch() -> Bool {
+  w_switch_refuses(
+    decision: PublicationUnauthorized { cause: "no reconciliation was minted" as NonEmptyStr },
+    reading: SelectorNamesTarget { target: w_locus(head: w_head_a()) },
+    staging: StagingNamesTarget { target: w_locus(head: w_head_b()) },
+  )
+}
+
+// ---------------------------------------------------------------- resume table (P1-c, manager 2)
+
+fn w_resume(
+  receipt: PairReceiptObservation,
+  member: PairStableMemberObservation,
+  reading: PairSelectorObservation,
+  staging: PairStagingLinkObservation
+) -> PairPublicationResume {
+  release_pair_publication_resume(
+    base_root: w_base,
+    incoming: w_head_b(),
+    expected_digest: hex64_a() as NonEmptyStr,
+    reading: reading,
+    staging: staging,
+    receipt: receipt,
+    member: member,
+  )
+}
+
+// Absent receipt + absent member: the placement is merely unfinished — completion is authorized.
+test fn witness_exec_resume_absent_receipt_absent_member_completes_placement() -> Bool {
+  match w_resume(
+    receipt: ReceiptEstablishedAbsent { path: "/x" as NonEmptyStr },
+    member: MemberEstablishedAbsent { path: "/y" as NonEmptyStr },
+    reading: SelectorEstablishedAbsent { path: "/srv/w-base/current" as NonEmptyStr },
+    staging: StagingEstablishedAbsent { path: "/srv/w-base/current.next" as NonEmptyStr },
+  ) {
+    ResumeCompletePlacement { locus: _ } => true
+    _ => false
+  }
+}
+
+// Completion may repair an ESTABLISHED ABSENCE, never a disagreement: absent receipt + disagreeing member refuses.
+test fn witness_exec_resume_absent_receipt_disagreeing_member_refuses() -> Bool {
+  match w_resume(
+    receipt: ReceiptEstablishedAbsent { path: "/x" as NonEmptyStr },
+    member: MemberDisagrees { path: "/y" as NonEmptyStr },
+    reading: SelectorEstablishedAbsent { path: "/srv/w-base/current" as NonEmptyStr },
+    staging: StagingEstablishedAbsent { path: "/srv/w-base/current.next" as NonEmptyStr },
+  ) {
+    ResumeCompletePlacement { locus: _ } => false
+    _ => true
+  }
+}
+
+// The member-path obligation: a member verified under ANOTHER selection, digest agreeing, is not this release's
+// member — even with the receipt absent it refuses rather than being adopted.
+test fn witness_exec_resume_crosswired_member_refuses() -> Bool {
+  match w_resume(
+    receipt: ReceiptEstablishedAbsent { path: "/x" as NonEmptyStr },
+    member: MemberVerified {
+      path: "/srv/another-deployment/releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/gunbc" as NonEmptyStr,
+      digest: hex64_a() as NonEmptyStr,
+    },
+    reading: SelectorEstablishedAbsent { path: "/srv/w-base/current" as NonEmptyStr },
+    staging: StagingEstablishedAbsent { path: "/srv/w-base/current.next" as NonEmptyStr },
+  ) {
+    ResumeCompletePlacement { locus: _ } => false
+    ResumeRefused { cause: cause } => string_contains(s: cause, pattern: "another selection")
+    _ => false
+  }
+}
+
+// Own staged sibling naming the incoming locus REOPENS THE CRASH BETWEEN LINK AND RENAME: publication resumes
+// (this is the state the old consumer refused).
+test fn witness_exec_resume_own_staged_sibling_resumes_rename() -> Bool {
+  match w_resume(
+    receipt: ReceiptMatching { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
+    member: MemberVerified { path: w_expected_selection().executable as NonEmptyStr, digest: hex64_a() as NonEmptyStr },
+    reading: SelectorEstablishedAbsent { path: "/srv/w-base/current" as NonEmptyStr },
+    staging: StagingNamesTarget { target: w_locus(head: w_head_b()) },
+  ) {
+    ResumePublishThenRestart { locus: _ } => true
+    _ => false
+  }
+}
+
+// A foreign staged sibling at the same moment refuses: the executor never adopts another release's staging.
+test fn witness_exec_resume_foreign_staged_sibling_refuses() -> Bool {
+  match w_resume(
+    receipt: ReceiptMatching { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
+    member: MemberVerified { path: w_expected_selection().executable as NonEmptyStr, digest: hex64_a() as NonEmptyStr },
+    reading: SelectorEstablishedAbsent { path: "/srv/w-base/current" as NonEmptyStr },
+    staging: StagingNamesTarget { target: w_locus(head: w_head_c()) },
+  ) {
+    ResumePublishThenRestart { locus: _ } => false
+    ResumeRefused { cause: _ } => true
+    _ => false
+  }
+}
+
+// The complete pair ALREADY SELECTED reconciles activation: restart, and structurally no republish arm.
+test fn witness_exec_resume_complete_pair_selected_restarts_only() -> Bool {
+  match w_resume(
+    receipt: ReceiptMatching { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
+    member: MemberVerified { path: w_expected_selection().executable as NonEmptyStr, digest: hex64_a() as NonEmptyStr },
+    reading: SelectorNamesTarget { target: w_locus(head: w_head_b()) },
+    staging: StagingEstablishedAbsent { path: "/srv/w-base/current.next" as NonEmptyStr },
+  ) {
+    ResumeRestartOnly { locus: l } => (l as String) == (w_locus(head: w_head_b()) as String)
+    ResumePublishThenRestart { locus: _ } => false
+    _ => false
+  }
+}
+
+// The ordinary interrupted A -> B (A selected, B placed and complete) is DISCLAIMED by the table and handed to
+// the ancestry-authorized reconcile — never laundered, never silently refused.
+test fn witness_exec_resume_completed_pair_with_other_current_hands_off_to_reconcile() -> Bool {
+  match w_resume(
+    receipt: ReceiptMatching { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
+    member: MemberVerified { path: w_expected_selection().executable as NonEmptyStr, digest: hex64_a() as NonEmptyStr },
+    reading: SelectorNamesTarget { target: w_locus(head: w_head_a()) },
+    staging: StagingEstablishedAbsent { path: "/srv/w-base/current.next" as NonEmptyStr },
+  ) {
+    ResumeHandoffToReconcile {} => true
+    _ => false
+  }
+}
+
+// The resume consumes the EXPECTED DIGEST: a verified member carrying another digest under the right path is a
+// disagreement, not a completion.
+test fn witness_exec_resume_member_digest_disagrees_with_expected() -> Bool {
+  match w_resume(
+    receipt: ReceiptMatching { revision: w_head_b(), digest: hex64_a() as NonEmptyStr },
+    member: MemberVerified {
+      path: w_expected_selection().executable as NonEmptyStr,
+      digest: hex64_b() as NonEmptyStr,
+    },
+    reading: SelectorEstablishedAbsent { path: "/srv/w-base/current" as NonEmptyStr },
+    staging: StagingEstablishedAbsent { path: "/srv/w-base/current.next" as NonEmptyStr },
+  ) {
+    ResumePublishThenRestart { locus: _ } => false
+    ResumeCompletePlacement { locus: _ } => false
+    _ => true
+  }
+}

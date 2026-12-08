@@ -26,16 +26,6 @@ import std.algebra { trim, string_contains, Empty }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.disposition { Disposition, Scaffold, SingleAuthority }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
-import std.process { ProcessExit, ExitSuccess, exit_failure }
-import extdeps.shell
-import extdeps.exec.command { LocalExec }
-import extdeps.filesystem.filesystem_io {
-  Filesystem,
-  filesystem_create_new,
-  FilesystemCreated,
-}
-import extdeps.tools.gnu_coreutils { mv_exact_destination_command }
-import gunbc.command_runner { run_shell_command_capture }
 import gunbc.http_ingress {
   HttpIngressListener,
   http_ingress_binding_arguments,
@@ -60,10 +50,6 @@ import gunbc.live_deploy.release_pair_activation {
   pair_launch_plan_field_executable_word,
   pair_launch_plan_field_source_root_word,
   pair_launch_plan_field_revision_word,
-}
-import gunbc.live_deploy.release_pair_activation_exec {
-  exec_launcher_admit,
-  exec_ran,
 }
 
 // THE INTERPRETER FOR THE UNIT LINE. systemd ExecStart= requires an ABSOLUTE path — a PATH-resolved "sh"
@@ -92,81 +78,6 @@ data release_pair_launcher_shell_scaffold: Disposition = Scaffold {
 
 data release_pair_launcher_shell_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: the shell-to-exec trampoline exists ONLY to move three quoted fields from a framed record into a fixed exec; the moment an exec-in-place realization of the start path exists (a sealed-argv start effect that runs the admitted image directly from the model, without a shell intermediary), the script has no remaining job. DISSOLVES WHEN such a realization lands and the emitted PairDelivered ExecStart carries its sealed argv instead of this script — the framing authority (release_pair_launch_plan_record and its parse) stays; the medium goes.")
 
-// ---------------------------------------------------------------- the admission leg (lease-free, every start)
-
-// THE ADMISSION LEG: resolve the selector ONCE, verify the executable, write the framed plan. Every refusal is
-// fail-closed: no plan body is ever written for a subject that was not admitted (the renderer itself yields
-// nothing for a refused record), so the trampoline's exit-status check is load-bearing — a refused leg exits
-// nonzero and NOTHING is execed.
-fn release_pair_launch_admit_cli() -> ProcessExit {
-  match shell.Env.Get(name: release_pair_launch_base_root_env).value {
-    Absent => exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT not set — the release locus root is the unit's own identity (fail-closed)")
-    Present { value: base_root } =>
-      if trim(s: base_root) == "" {
-        exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT is empty (fail-closed)")
-      } else {
-        release_pair_launch_admit_run(base_root: base_root)
-      }
-  }
-}
-
-fn release_pair_launch_admit_run(base_root: String) -> ProcessExit {
-  match exec_launcher_admit(base_root: base_root) {
-    StartupAdmissionRefused { cause: cause } =>
-      exit_failure(reason: concat("pair-launch-admit: no admitted launch subject: ", cause))
-    StartupAdmissionBound { plan: plan, revision: _ } =>
-      match release_pair_launch_plan_record(plan: plan) {
-        PairLaunchPlanRecordRefused { cause: cause } =>
-          exit_failure(reason: concat("pair-launch-admit: the admitted plan cannot be framed: ", cause))
-        PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev } =>
-          write_framed_plan(
-            record: PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev },
-            base_root: base_root,
-          )
-      }
-  }
-}
-
-// STAGING IS SCRATCH, THE PLAN IS RENAMED: the leg clears its OWN staging path, creates it fresh (the create-new
-// is the race guard — a foreign object at the staging path after the clear refuses rather than being adopted),
-// and only a COMPLETED body is renamed onto the plan path. The trampoline therefore never reads a half-written
-// plan, and a crashed leg can strand only the staging file, never a published plan.
-fn write_framed_plan(record: PairLaunchPlanRecord, base_root: String) -> ProcessExit {
-  match release_pair_launch_plan_record_text(record: record) {
-    Absent => exit_failure(reason: "pair-launch-admit: the admitted record rendered to no body (framing-authority refusal, fail-closed)")
-    Present { value: body } => {
-      // The staging file is THIS leg's own scratch; the clear is best-effort because the create-new below is the
-      // real guard: whatever survives the clear either blocks the create-new (refusal) or is not there.
-      let _ = Filesystem.Delete(path: release_pair_launch_plan_staging_path(base_root: base_root))
-      let staged = Filesystem.WriteCreateNew(
-        path: release_pair_launch_plan_staging_path(base_root: base_root),
-        content: body,
-      )
-      match filesystem_create_new(
-        path: release_pair_launch_plan_staging_path(base_root: base_root),
-        success: staged.success,
-        error: staged.error,
-        error_kind: staged.error_kind,
-      ) {
-        FilesystemCreated { path: _ } =>
-          if exec_ran(
-            run_shell_command_capture(
-              command: mv_exact_destination_command(
-                source: release_pair_launch_plan_staging_path(base_root: base_root),
-                destination: release_pair_launch_plan_path(base_root: base_root),
-              ),
-              transport: LocalExec,
-            )
-          ) {
-            ExitSuccess
-          } else {
-            exit_failure(reason: "pair-launch-admit: the framed plan's rename was refused (fail-closed: the start path will not run against an unpublished record)")
-          }
-        _ => exit_failure(reason: "pair-launch-admit: the plan staging could not be created (fail-closed)")
-      }
-    }
-  }
-}
 
 // ---------------------------------------------------------------- the emitted trampoline (fixed shape)
 
