@@ -218,18 +218,33 @@ test fn witness_parse_keeps_injection_shaped_value_as_one_field() -> Bool {
 
 // ---------------------------------------------------------------- (b) the trampoline is a fixed shape
 
-test fn witness_trampoline_carries_the_leg_call_and_the_fixed_shape() -> Bool {
+fn w_trampoline_cmd() -> String {
   match w_trampoline() {
-    LauncherExecStartReady { command: cmd } =>
-      string_contains(s: cmd as String, pattern: "/bin/sh -c '")
-        && string_contains(s: cmd as String, pattern: "\"$0\" run --source-root dag --source-root src/v2")
-        && string_contains(s: cmd as String, pattern: "release_pair_launch_admit_cli || exit 70")
-        && string_contains(s: cmd as String, pattern: pair_launch_plan_frame_header as String)
-        && string_contains(s: cmd as String, pattern: "exec \"$@\"")
-        && string_contains(s: cmd as String, pattern: "release_revision=$rev")
-        && string_contains(s: cmd as String, pattern: "' '/srv/bin/gunbc-standings-serve' '/srv/gunbc-pairtest/serving/pair-launch-plan'")
-    LauncherExecStartRefused { cause: _ } => false
+    LauncherExecStartReady { command: cmd } => cmd as String
+    LauncherExecStartRefused { cause: _ } => "__UNREACHABLE_LAUNCHER_REFUSED__"
   }
+}
+
+test fn witness_trampoline_command_starts_with_the_interpreter_c() -> Bool {
+  string_contains(s: w_trampoline_cmd(), pattern: "/bin/sh -c '")
+}
+
+test fn witness_trampoline_calls_the_leg_through_the_unit_binary() -> Bool {
+  string_contains(s: w_trampoline_cmd(), pattern: "\"$0\" run --source-root dag --source-root src/v2")
+    && string_contains(s: w_trampoline_cmd(), pattern: "release_pair_launch_admit_cli || exit 70")
+}
+
+test fn witness_trampoline_carries_the_frame_header_test() -> Bool {
+  string_contains(s: w_trampoline_cmd(), pattern: pair_launch_plan_frame_header as String)
+}
+
+test fn witness_trampoline_ends_with_the_fixed_exec() -> Bool {
+  string_contains(s: w_trampoline_cmd(), pattern: "exec \"$@\"")
+    && string_contains(s: w_trampoline_cmd(), pattern: "release_revision=$rev")
+}
+
+test fn witness_trampoline_quotes_binary_and_plan_path() -> Bool {
+  string_contains(s: w_trampoline_cmd(), pattern: "' '/srv/bin/gunbc-standings-serve' '/srv/gunbc-pairtest/serving/pair-launch-plan'")
 }
 
 // The script itself carries NO unit-line quoting character: the single quotes in the command are exactly the

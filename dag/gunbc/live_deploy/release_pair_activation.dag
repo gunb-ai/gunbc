@@ -1129,13 +1129,13 @@ fn release_pair_launch_plan_record(plan: ReleasePairLaunchPlan) -> PairLaunchPla
     pair_launch_plan_field_absent("the admitted executable is empty" as NonEmptyStr)
   } else if string_contains(s: plan.executable, pattern: "\n") {
     pair_launch_plan_field_absent("the admitted executable carries a newline — it cannot survive the record framing (fail-closed)" as NonEmptyStr)
-  } else if !string_contains(s: plan.executable, pattern: "/") {
+  } else if !plan.executable.starts_with(prefix: "/") {
     pair_launch_plan_field_absent("the admitted executable is not an absolute path" as NonEmptyStr)
   } else if plan.source_root == "" {
     pair_launch_plan_field_absent("the admitted source root is empty" as NonEmptyStr)
   } else if string_contains(s: plan.source_root, pattern: "\n") {
     pair_launch_plan_field_absent("the admitted source root carries a newline — it cannot survive the record framing (fail-closed)" as NonEmptyStr)
-  } else if !string_contains(s: plan.source_root, pattern: "/") {
+  } else if !plan.source_root.starts_with(prefix: "/") {
     pair_launch_plan_field_absent("the admitted source root is not an absolute path" as NonEmptyStr)
   } else if !lower_hex_40(value: plan.head as String) {
     pair_launch_plan_field_absent("the admitted revision is not 40 lower hex characters" as NonEmptyStr)
