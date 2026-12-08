@@ -924,12 +924,6 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             Rc::new(ProjectionFidelity::ModeledProjection),
         ),
         primitive_projection_row(
-            primitive_length(),
-            "std.algebra".to_string(),
-            "length_primitive_delegate".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
             primitive_string_length(),
             "std.host_text".to_string(),
             "string_length".to_string(),

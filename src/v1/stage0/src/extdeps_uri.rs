@@ -3,7 +3,7 @@
 
 use self::ParsedHrefScheme::*;
 use self::UriScheme::*;
-pub use crate::std_algebra::{collection_join_shape, concat, skip, trim};
+pub use crate::std_algebra::{collection_concat_shape, collection_join_shape, skip, trim};
 pub use crate::std_host_text::string_split_on;
 pub use crate::std_optional::Optional;
 pub use crate::std_types::{List, NonEmptyStr};
