@@ -337,9 +337,15 @@ fn concat_separated(fields: FreeMonoid<String>, separator: String) -> String {
 // THE BODY IS DEAD ON A REALIZING TARGET and stays total because heal builds from main's mirrors, which
 // carry no primitive_text_concat row yet -- a self-call would emit as Rust recursion. It crosses to the
 // scalar sequence on both sides through the declared crossing (chars, text_of_chars) and lays the two
-// halves down in the order it was handed them, which is exactly their concatenation, so the dead body also
-// answers correctly wherever it is reached. TRIGGER: the row baked on main; a follow-up replaces it with
-// the self-call.
+// halves down in the order it was handed them: VALUE-EQUIVALENT to the join, and NOT cost-equivalent -- the fold
+// puts each scalar of the left half at the FRONT of the accumulating right half, one front insertion per
+// scalar, where the bridge's v1_rt::concat is a single host append. Nothing reaches the body on a realizing
+// target, which is why that difference is recorded here rather than repaired.
+// COST: the runtime cost is the bridge's (one append over the two lengths). The DECLARATION-KEYED association is
+// UNMODELED: dag/std/primitive_identity.dag's primitive_d0_cost_facts carries no row for primitive_text_concat, so
+// the declaration-keyed lookup answers DeclarationPrimitiveCostUnmodeled { primitive: primitive_text_concat } for
+// this seam. Deriving that row from the existing authority is the follow-up's work; no formula is authored here.
+// TRIGGER: the row baked on main; a follow-up replaces the body with the self-call.
 fn text_concat(left: HostText, right: HostText) -> HostText {
   text_of_chars(scalars: fold_list_right(
     xs: chars(text: left),
