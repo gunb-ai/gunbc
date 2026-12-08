@@ -315,3 +315,104 @@ test fn vfn_a_nested_product_beyond_the_coverage_bound_refuses_as_undecidable_ho
     && vfn_reports(r: vfn_beyond_bound_reading(), reason: ^infer_match_coverage_nested_undecidable)
     && !vfn_reports(r: vfn_beyond_bound_reading(), reason: ^infer_match_coverage_nested_incomplete)
 }
+
+// ---- THE BOUND IS ONE ACCOUNT FOR THE MATCH, NOT ONE BOUND PER ALTERNATIVE (P2-3).
+// infer_nested_coverage_fuel is opened once for a match and threaded: every declared alternative is
+// asked of the balance its predecessors left and returns the balance it did not draw. Two properties
+// hold together and neither implies the other — what the MATCH enumerates in total is what the bound
+// bounds, and an alternative answered without enumerating pays nothing for being a declared
+// alternative — so two rows pin them, one at each end of the account.
+//
+// THE ARITHMETIC IS THE WALK'S OWN. infer_nested_slots_sweep charges a step at each slot it enters and
+// a step for each declared alternative of that slot it visits, so a tag with four restricted slots of
+// six alternatives each costs 1 + 6*(1 + 6*(1 + 6*(1 + 6*1))) = 1813 steps, and one whose last slot
+// carries seven costs 1 + 6*(1 + 6*(1 + 6*(1 + 7*1))) = 2029. Those are the numbers the rows below are
+// built on, against the production bound of 4096.
+
+fn vfn_join(tags: List<String>) -> String {
+  fold(tags, init: "", f: fn(acc, t) { acc + (if acc == "" { "" } else { " | " }) + t })
+}
+
+data vfn_joint_outer_tags: List<String> = ["T0", "T1", "T2"]
+
+data vfn_joint_slots: List<String> = ["a", "b", "c", "d"]
+
+// THE ARMS PINNING ONE OUTER ALTERNATIVE'S SLOTS TO THE FIELD COPRODUCT'S ALTERNATIVES. An arm that
+// pins only `a` leaves the other slots free, so any combination has a: S0 reaching a body and the
+// alternative is covered; establishing that is what makes the walk visit the whole tree.
+fn vfn_slot_arms_of(tag: String, field: String, domain: List<String>) -> String {
+  fold(domain, init: "", f: fn(acc, slot_tag) {
+    acc + "    " + tag + " { " + field + ": " + slot_tag + " } => true\n"
+  })
+}
+
+fn vfn_pinned_arms(tag: String, last_domain: List<String>) -> String {
+  fold(vfn_joint_slots, init: "", f: fn(acc, field) {
+    acc + vfn_slot_arms_of(
+      tag: tag,
+      field: field,
+      domain: if field == "d" { last_domain } else { vfn_bound_tags }
+    )
+  })
+}
+
+// THREE OUTER ALTERNATIVES OF ONE SHAPE, each four slots of six alternatives: 1813 steps apiece, each
+// one inside the 4096 bound on its own. The three together ask for 5439 — over it. Under the accounting
+// this repair replaced, where every alternative was handed the bound afresh, each walk finished inside a
+// budget of its own and the match was admitted on three enumerations nobody had paid for together.
+fn vfn_joint_src() -> String {
+  "module vfn_fixture\n\ntype Six = " + vfn_join(tags: vfn_bound_tags)
+    + "\n\ntype Joint = T0 { a: Six, b: Six, c: Six, d: Six } | T1 { a: Six, b: Six, c: Six, d: Six } | T2 { a: Six, b: Six, c: Six, d: Six }"
+    + "\n\nfn vfn_joint_walk(j: Joint) -> Bool {\n  match j {\n"
+    + fold(vfn_joint_outer_tags, init: "", f: fn(acc, tag) { acc + vfn_pinned_arms(tag: tag, last_domain: vfn_bound_tags) })
+    + "  }\n}\n"
+}
+
+fn vfn_joint_reading() -> VfnReading { vfn_reading(src: vfn_joint_src()) }
+
+// A MATCH WHOSE ALTERNATIVES EACH FIT THE BOUND, TOGETHER DO NOT, REFUSES AS UNDECIDED — and not by the
+// incomplete cause: nothing was found unhandled, the shared account ran out. The row above this section
+// (one alternative, 258 visited combinations, proved inside the bound) is what keeps this refusal from
+// being a blanket over any nested product.
+test fn vfn_a_match_whose_alternatives_each_fit_the_bound_but_together_exceed_it_refuses_holds() -> Bool {
+  !vfn_joint_reading().accepted
+    && vfn_reports(r: vfn_joint_reading(), reason: ^infer_match_coverage_nested_undecidable)
+    && !vfn_reports(r: vfn_joint_reading(), reason: ^infer_match_coverage_nested_incomplete)
+}
+
+// THE OTHER END OF THE ACCOUNT: A WIDE FLAT COPRODUCT PAYS NOTHING FOR ITS BREADTH. Two alternatives
+// whose arms do require a walk — 2029 steps each, 4058 of the 4096 — sit either side of one hundred and
+// twenty nullary alternatives that each answer from their own arm without enumerating anything. The
+// nullary arms are declared BETWEEN the two walks, not beside them: an accounting that charged every
+// declared alternative a step whether or not it walked would spend one hundred and twenty on the
+// alternatives that did nothing and then starve the walk that came after (4058 + 120 = 4178, over the
+// bound), whichever order the coproduct is walked in. Under the repair the breadth is free, the pair
+// fits with 38 to spare, and the match is accepted.
+data vfn_flat_tags: List<String> = ["F0", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24", "F25", "F26", "F27", "F28", "F29", "F30", "F31", "F32", "F33", "F34", "F35", "F36", "F37", "F38", "F39", "F40", "F41", "F42", "F43", "F44", "F45", "F46", "F47", "F48", "F49", "F50", "F51", "F52", "F53", "F54", "F55", "F56", "F57", "F58", "F59", "F60", "F61", "F62", "F63", "F64", "F65", "F66", "F67", "F68", "F69", "F70", "F71", "F72", "F73", "F74", "F75", "F76", "F77", "F78", "F79", "F80", "F81", "F82", "F83", "F84", "F85", "F86", "F87", "F88", "F89", "F90", "F91", "F92", "F93", "F94", "F95", "F96", "F97", "F98", "F99", "F100", "F101", "F102", "F103", "F104", "F105", "F106", "F107", "F108", "F109", "F110", "F111", "F112", "F113", "F114", "F115", "F116", "F117", "F118", "F119"]
+
+data vfn_seven_field_tags: List<String> = ["V0", "V1", "V2", "V3", "V4", "V5", "V6"]
+
+data vfn_wide_outer_tags: List<String> = ["WideFirst", "WideLast"]
+
+fn vfn_wide_flat_src() -> String {
+  "module vfn_fixture\n\ntype Six = " + vfn_join(tags: vfn_bound_tags)
+    + "\n\ntype Seven = " + vfn_join(tags: vfn_seven_field_tags)
+    + "\n\ntype FlatWide = WideFirst { a: Six, b: Six, c: Six, d: Seven } | "
+    + vfn_join(tags: vfn_flat_tags)
+    + " | WideLast { a: Six, b: Six, c: Six, d: Seven }"
+    + "\n\nfn vfn_flat_wide_walk(w: FlatWide) -> Bool {\n  match w {\n"
+    + fold(vfn_wide_outer_tags, init: "", f: fn(acc, tag) {
+        acc + vfn_pinned_arms(tag: tag, last_domain: vfn_seven_field_tags)
+      })
+    + fold(vfn_flat_tags, init: "", f: fn(acc, t) { acc + "    " + t + " => true\n" })
+    + "  }\n}\n"
+}
+
+fn vfn_wide_flat_reading() -> VfnReading { vfn_reading(src: vfn_wide_flat_src()) }
+
+// THE WIDE FLAT MATCH IS ACCEPTED, with no coverage cause of either kind.
+test fn vfn_a_wide_flat_coproduct_match_is_accepted_holds() -> Bool {
+  vfn_wide_flat_reading().accepted
+    && !vfn_reports(r: vfn_wide_flat_reading(), reason: ^infer_match_coverage_nested_incomplete)
+    && !vfn_reports(r: vfn_wide_flat_reading(), reason: ^infer_match_coverage_nested_undecidable)
+}
