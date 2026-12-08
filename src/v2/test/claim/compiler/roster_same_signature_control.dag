@@ -50,18 +50,6 @@ fn rss_first_body_kids(root: v2.std.node.Node, production: v2.std.node.Symbol) -
   )
 }
 
-fn rss_first_body_node(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
-  match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
-    std.optional.Optional.Present { value: e } =>
-      if e == production {
-        std.optional.optional_present(value: root)
-      } else {
-        rss_first_body_kids(root: root, production: production)
-      }
-    std.optional.Optional.Absent => rss_first_body_kids(root: root, production: production)
-  }
-}
-
 fn rss_parse(source: String) -> std.optional.Optional<v2.std.node.Node> {
   let lm = v2.extdeps.languages.dag.dag_language_model()
   match v2.compiler.tokenize.tokenize(text: source, file: ^rss_file, rules: lm.lex) {
@@ -90,6 +78,27 @@ fn rss_has_fold_encoding(root: v2.std.node.Node) -> Bool {
 // Lower the single-expression fn body through the body walker; answer whether the fold-family
 // encoding committed. Absent = refused or no body found: both tests refuse on Absent, never a
 // vacuous pass.
+// Cross-module generic-variant results are the #17586 class (qualified arms over
+// a generic variant from a cross-module call refuse with "variant not found in
+// type", still measured at the #17628-merged head for this call shape). The
+// lower-call result is therefore re-exported through THIS module's own sum type,
+// matched by local arms -- no language workaround elsewhere, just a local adapter.
+type rss_lowered = Absent | Present { value: Node }
+
+fn rss_lower_answer(captured: Node) -> rss_lowered {
+  match v2.compiler.body_lowering_fold.body_lower_body_subtree_lower(captured: captured) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => Absent
+    v2.std.diagnostic.Accepted { value: inner, diagnostics: _ } => rss_kid_inner(inner: inner)
+  }
+}
+
+fn rss_kid_inner(inner: std.optional.Optional<Node>) -> rss_lowered {
+  match inner {
+    std.optional.Optional.Absent => Absent
+    std.optional.Optional.Present { value: lowered } => Present { value: lowered }
+  }
+}
+
 fn rss_roster_committed(source: String) -> std.optional.Optional<Bool> {
   match rss_parse(source: source) {
     std.optional.Optional.Absent => std.optional.optional_absent()
@@ -100,12 +109,9 @@ fn rss_roster_committed(source: String) -> std.optional.Optional<Bool> {
           match rss_first_body_node(root: body, production: ^dag_surface_expr) {
             std.optional.Optional.Absent => std.optional.optional_absent()
             std.optional.Optional.Present { value: expr } =>
-              match v2.compiler.body_lowering_fold.body_lower_body_subtree_lower(captured: expr) {
-                v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
-                v2.std.diagnostic.Accepted { value: std.optional.Optional.Absent, diagnostics: _ } =>
-                  std.optional.optional_present(value: rss_has_fold_encoding(root: expr))
-                v2.std.diagnostic.Accepted { value: std.optional.Optional.Present { value: lowered }, diagnostics: _ } =>
-                  std.optional.optional_present(value: rss_has_fold_encoding(root: lowered))
+              match rss_lower_answer(captured: expr) {
+                Absent => std.optional.optional_present(value: rss_has_fold_encoding(root: expr))
+                Present { value: lowered } => std.optional.optional_present(value: rss_has_fold_encoding(root: lowered))
               }
           }
       }
