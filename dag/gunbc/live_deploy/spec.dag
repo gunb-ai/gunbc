@@ -1123,6 +1123,35 @@ data release_pair_deliver_base_root_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_BASE_
 data release_pair_deliver_serve_unit_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_SERVE_UNIT"
 data release_pair_deliver_repo_root_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_REPO_ROOT"
 
+// THE LEASE GUARD ROWS (A2 slice 2, side-chat ruling (a)): the delegate sets UNDER_LEASE on the wrapped
+// copy ONLY (the unit file never sets it — an operator-set value would skip the wrap), and SERVE_BINARY
+// carries the unit's own ExecStart binary so the wrapped continuation is the unit ITSELF. Both are unit
+// identity (the same category as the three rows above); neither is keep-last-good material.
+data release_pair_deliver_under_lease_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_UNDER_LEASE"
+data release_pair_deliver_serve_binary_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_SERVE_BINARY"
+
+// THE UNIT'S OWN INVOCATION, ONCE. The emitted pair-delivery ExecStart renders these words joined by
+// spaces (extdeps.emit consumes THIS fold — emission bytes unchanged) and the lease delegate re-runs the
+// same words as the wrapped continuation. One authority for the unit's own command; the two spellings
+// cannot drift, which is the point of the wrap being the unit itself rather than an invented child. It
+// lives HERE (not in the CLI, not in the emitter) because BOTH import this module and neither may
+// import the other: the CLI already depends on the deployed-tree observation that the emission
+// closure consumes — a direct emitter<->CLI edge would close a dependency cycle.
+fn release_pair_deliver_invocation_words(binary: String) -> List<String> {
+  [
+    binary,
+    "run",
+    "--source-root",
+    "dag",
+    "--source-root",
+    "src/v2",
+    "--entry",
+    "dag/gunbc/live_deploy/release_pair_deliver_cli.dag",
+    "--function",
+    "release_pair_deliver_once_cli",
+  ]
+}
+
 // CONVERGE-0 loop member (operator directive 2026-08-09: 'timer in deployment membership').
 // The fleet-converge timer rides the belt-timer precedent EXACTLY — per-deployment names
 // derived from the instance stem (unconditional membership, so the twin mirror holds and

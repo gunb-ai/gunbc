@@ -1,0 +1,660 @@
+module gunbc.live_deploy.release_pair_activation_exec
+
+// THE EXECUTING CONSUMER OF THE ACTIVATION DECISIONS (A2 slice 2).
+//
+// gunbc.live_deploy.release_pair_activation established the DECISIONS of the activation wall — the typed
+// selector/staging/receipt/member observations, the invocation-bound candidate and startup admission, the
+// subject-bound publication decision and its staged switch, the recovery table, and the invocation-correlated
+// activation verdict — each taking its facts as SUPPLIED observations so the executor's only job is to gather
+// those observations HONESTLY. This module is that gathering: the CLI legs that run the host reads at the
+// ACTUAL expected paths and feed the folds, composed under the deployment-execution lease. It adds no new
+// decision: every verdict here is the fold's; nothing in this module re-derives what release_pair_activation
+// already decides.
+//
+// THE GATHERING RULES, from the side chat's handback, made concrete:
+//   (1) ABSENCE IS ESTABLISHED, NEVER ASSUMED — every presence answer comes from the shared filesystem
+//       observation authority (extdeps.filesystem.filesystem_io lookups / member_observe's host arm), never
+//       from a command's exit code; a refused lookup is unreadable, never absent.
+//   (2) IDENTITY IS ESTABLISHED, NEVER ASSIGNED — the activation readings carry the invocation identity the
+//       host reported (systemd InvocationID captured while the unit is live, with the process start time as
+//       the correlated fallback), not a label the executor picked; readings assembled across service starts
+//       refuse the mint upstream.
+//   (3) OBSERVATION AND PUBLICATION SHARE ONE EXCLUSION — the legs below run inside the deployment-execution
+//       lease (leg 1, pending its naming verdict); no effect here may run outside it.
+//
+// WHAT THIS MODULE DOES NOT DO: no wet run, no srv1 access, no new privileged effect. The restart leg consumes
+// the one sudo restart authority; readiness stays the separate standing boundary; the healthz route gains no
+// field. Entry stays the unit's single zero-arg chain in release_pair_deliver_cli, which calls into these legs
+// after placement completes.
+
+import std.types { String, NonEmptyStr, Bool, CommitSha, Int, GitRef }
+import std.optional { Present, Absent }
+import extdeps.exec.command { ArgvCommand, LocalExec }
+import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
+import extdeps.filesystem.filesystem_io { Filesystem, filesystem_read_outcome, FilesystemEntryLookup }
+import extdeps.tools.gnu_coreutils { readlink_command }
+import extdeps.crypto.hash { sha256sum_file_command }
+import extdeps.git
+import extdeps.git.inspect { MergeBaseOutcome, MergeBaseReported, NoCommonAncestor, MergeBaseRefused, merge_base_outcome }
+import gunbc.command_runner { run_shell_command_capture }
+import gunbc.output_policy { OutcomeIsData }
+import gunbc.live_deploy.member_observe { host_entry_lookup_reading }
+import gunbc.live_deploy.release_locus {
+  release_locus_tree_receipt_path,
+  RevisionBoundAtEmission,
+}
+import gunbc.live_deploy.release_pair_delivery {
+  PairInvocationSelection,
+  release_pair_selector_path,
+  release_pair_selector_next_path,
+}
+import gunbc.live_deploy.release_pair_activation {
+  PairSelectorObservation,
+  SelectorNamesTarget,
+  SelectorEstablishedAbsent,
+  SelectorUnreadable,
+  release_pair_selector_observation,
+  release_pair_selector_read_command,
+  PairStagingLinkObservation,
+  StagingNamesTarget,
+  StagingEstablishedAbsent,
+  StagingUnreadable,
+  release_pair_staging_link_observation,
+  PairReceiptObservation,
+  release_pair_receipt_observation,
+  PairStableMemberObservation,
+  release_pair_stable_member_observation,
+  PairLocusAdmission,
+  LocusAdmitted,
+  LocusRefused,
+  release_pair_locus_admission,
+  PairReconcileDecision,
+  ReconcileRestartOnly,
+  ReconcilePublishThenRestart,
+  ReconcileRefused,
+  ReconcileNoLaunch,
+  release_pair_reconcile_before_restart,
+  PairPublicationDecision,
+  release_pair_publication_decision,
+  PairSelectorSwitch,
+  SwitchPublishesStaged,
+  SwitchRefused,
+  release_pair_selector_switch,
+  PairPublicationResume,
+  ResumeRefused,
+  release_pair_publication_resume,
+  PairCandidateSelection,
+  CandidateSelected,
+  CandidateRefused,
+  release_pair_candidate_selection,
+  PairExecutableVerification,
+  release_pair_executable_verification,
+  release_pair_executable_unverified,
+  PairStartupAdmission,
+  release_pair_startup_admission,
+  PairInvocationReading,
+  release_pair_invocation_reading,
+  release_pair_reading_unreadable,
+  PairObservationMint,
+  ObservedMinted,
+  MintRefused,
+  PairProcessObservation,
+  release_pair_process_observation,
+  PairActivationVerdict,
+  release_pair_activation_verdict,
+  release_pair_process_exe_command,
+  release_pair_process_cwd_command,
+  release_pair_process_pid,
+}
+import gunbc.live_deploy.release_pair_delivery { pair_invocation_selection, release_pair_incoming_serve_source }
+import std.content_hash { lower_hex_64 }
+import std.algebra { list_at_optional }
+import std.host_text { string_split_on }
+import std.nat { Nat }
+import std.integer { int_to_decimal_string }
+import extdeps.posix.sh_invocation { posix_sh_program_command }
+import extdeps.tools.gnu_coreutils { cat_command, ln_symbolic_force_command, mv_exact_destination_command }
+import extdeps.linux.proc_pid { proc_pid_leaf_path, ProcPidExe }
+import extdeps.linux.proc_stat { proc_stat_path }
+import gunbc.build_cache.build_cache_endpoint_observe { boot_id_read_command }
+import extdeps.systemd { SystemdUnitProperty, MainPID, InvocationIDProperty }
+import extdeps.systemd.systemctl { systemctl_show_properties_command, systemctl_show_property_value }
+import gunbc.systemd_unit_invocation_liveness {
+  UnitInvocationObservation,
+  UnitInvocationPresent,
+  UnitInvocationUnreadable,
+  SystemManager,
+  unit_invocation_observation,
+  unit_run_wire,
+}
+import gunbc.roadmap.roadmap_launch_deployment_observe { observe_healthz, HealthzServed, HealthzRefused }
+import gunbc.running_release_identity { RunningReleaseIdentified, RunningReleaseUnidentified }
+
+// THE ONE SUCCESS TEST FOR EVERY WRAPPING EFFECT. run_shell_command_capture types the three process outcomes;
+// a wrapping command (stage, publish rename, restart) succeeded exactly when it was NOT refused — an empty
+// stdout of a successful ln/mv/systemctl is ProcessOutputAbsent, never a failure signal.
+fn exec_ran(outcome: ProcessOutcome) -> Bool {
+  match outcome {
+    ProcessRefused { exit_code: _, stderr: _ } => false
+    _ => true
+  }
+}
+
+// THE SHA256SUM LINE'S HEX FIELD, admitted through the same shape the member fold admits: first whitespace
+// word, 64 lowercase hex digits, else NOTHING — the executor never guesses a digest.
+fn exec_sha256_hex_of(text: String) -> Optional<String> {
+  let words = string_split_on(s: text.trim(), delimiter: " ")
+  match list_at_optional(xs: words, index: 0) {
+    Absent => none
+    Present { value: hex } => if lower_hex_64(value: hex) { Present { value: hex } } else { Absent }
+  }
+}
+
+// ---------------------------------------------------------------- leg 2 — resolve: the selector, read ONCE
+
+// THE ONE READ. The selector is the only mutable pointer in the design, so the executor reads it exactly once
+// per invocation and hands every decision the SAME immutable reading: the entry lookup of the selector path
+// itself (presence and its cause come from the shared filesystem authority at the ACTUAL path, never from a
+// readlink exit code) plus the readlink observation of the target. An established absence here authorizes
+// publication downstream; a refused lookup refuses it — the distinction the fold types, gathered honestly.
+fn exec_resolve_selector(base_root: String) -> PairSelectorObservation {
+  let selector = release_pair_selector_path(base_root: base_root)
+  release_pair_selector_observation(
+    presence: host_entry_lookup_reading(path: selector),
+    link_read: run_shell_command_capture(command: release_pair_selector_read_command(base_root: base_root), transport: LocalExec)
+  )
+}
+
+// ---------------------------------------------------------------- leg 3 — observe: staging, receipt, member
+
+// THE STAGING SIBLING, observed the same two-reading way (lookup of current.next + readlink of its target):
+// the switch must never authorize overwriting an unobservable or foreign staged copy.
+fn exec_observe_staging(base_root: String) -> PairStagingLinkObservation {
+  let staging = release_pair_selector_next_path(base_root: base_root)
+  release_pair_staging_link_observation(
+    presence: host_entry_lookup_reading(path: staging),
+    link_read: run_shell_command_capture(command: readlink_command(path: staging), transport: LocalExec)
+  )
+}
+
+// THE RECEIPT, AS THE ORIGINAL OBSERVATION. The RAW read (presence via the shared lookup at the receipt path
+// AT THE LOCUS ROOT; content via the shared file-read authority) reaches the strict admission boundary
+// untouched — never a first-matching-line reconstruction — so duplicate contradicting keys reach the parser
+// that exists to refuse them.
+fn exec_observe_receipt(base_root: String, expected_head: CommitSha, expected_digest: NonEmptyStr) -> PairReceiptObservation {
+  let receipt_path = release_locus_tree_receipt_path(root: base_root, revision: RevisionBoundAtEmission { revision: expected_head })
+  let read = Filesystem.Read(path: receipt_path)
+  release_pair_receipt_observation(
+    presence: host_entry_lookup_reading(path: receipt_path),
+    read: filesystem_read_outcome(content: read.content, success: read.success, error: read.error),
+    expected_head: expected_head,
+    expected_digest: expected_digest
+  )
+}
+
+// THE STABLE MEMBER, observed at the expected member path the ONE selection authority derived (the admitted
+// locus's `gunbc`), with its digest read back through the shared sha256sum authority. Absence, disagreement
+// and unreadability arrive typed — the executor never defaults a digest.
+fn exec_observe_member(selection: PairInvocationSelection, expected_digest: NonEmptyStr) -> PairStableMemberObservation {
+  let expected_path = selection.executable as NonEmptyStr
+  release_pair_stable_member_observation(
+    presence: host_entry_lookup_reading(path: selection.executable),
+    digest_read: run_shell_command_capture(command: sha256sum_file_command(path: selection.executable), transport: LocalExec),
+    expected_path: expected_path,
+    expected: expected_digest
+  )
+}
+
+// ---------------------------------------------------------------- leg 4 — ancestry: the judgment, not the listing
+
+// THE ANCESTRY JUDGMENT AS SUPPLIED TYPED EVIDENCE. The ordering relation is the existing Git merge-base
+// judgment over the current and incoming revisions (the same authority pre_swap_admission and the fleet
+// revision observer consume) — NEVER the bounded ancestry LISTING, whose window and order prove nothing about
+// the DAG. The classification bridge is the shared fold's exit table: exit 0 reports the base, exit 1 is the
+// genuine no-common-ancestor answer, any other exit is a REFUSED judgment — unobserved, and the reconcile
+// refuses publication over it rather than reading silence as an ordering.
+fn exec_merge_base_classification(exit_code: Int, stdout: String, stderr: String) -> MergeBaseOutcome {
+  merge_base_outcome(exit_code: exit_code, stdout: stdout, stderr: stderr)
+}
+
+fn exec_observe_merge_base(repository_path: String, current: CommitSha, incoming: CommitSha) -> MergeBaseOutcome {
+  let probe = git.Inspect.MergeBase(
+    repository_path: repository_path,
+    left: current as String as GitRef,
+    right: incoming as String as GitRef,
+    expect: OutcomeIsData,
+  )
+  exec_merge_base_classification(exit_code: probe.exit_code, stdout: probe.sha as String, stderr: probe.stderr)
+}
+
+// ---------------------------------------------------------------- leg 5 — publish: the composed continuation
+
+// THE ANCESTRY EVIDENCE, SUPPLIED ONLY WHEN THERE IS A CURRENT TO JUDGE AGAINST. The ordering judgment is
+// required only when the selector NAMES a current: first publication (established absence) judges no ordering,
+// and the reconciliation never consults the base on that arm. Where no judgment was attempted the carrier is
+// the shared fold's own REFUSED outcome with a named cause — never a fabricated Reported, never silence read
+// as an ordering. A foreign or unreadable selector likewise supplies "not observed"; the fold then refuses
+// publication through its own foreign-target / unreadable arms, not through a laundered base.
+data pair_ancestry_not_observed_exit: Int = 255
+
+fn exec_ancestry_evidence(
+  base_root: String,
+  repository_path: String,
+  reading: PairSelectorObservation,
+  incoming: CommitSha
+) -> MergeBaseOutcome {
+  match reading {
+    SelectorNamesTarget { target: target } =>
+      match release_pair_locus_admission(base_root: base_root, path: target) {
+        LocusAdmitted { head: current, locus: _ } =>
+          exec_observe_merge_base(repository_path: repository_path, current: current, incoming: incoming)
+        LocusRefused { cause: cause } =>
+          MergeBaseRefused {
+            exit_code: pair_ancestry_not_observed_exit,
+            stderr: concat("ancestry not observed: the selector target is not this deployment's pair locus (", cause),
+          }
+      }
+    SelectorEstablishedAbsent { path: _ } =>
+      MergeBaseRefused {
+        exit_code: pair_ancestry_not_observed_exit,
+        stderr: "ancestry not required: the selector is established absent; first publication judges no ordering",
+      }
+    SelectorUnreadable { cause: cause } =>
+      MergeBaseRefused {
+        exit_code: pair_ancestry_not_observed_exit,
+        stderr: concat("ancestry not attempted: the selector could not be observed: ", cause),
+      }
+  }
+}
+
+// THE OUTCOME OF ONE PUBLICATION CONTINUATION. Three states the caller must be able to distinguish: the
+// selector moved and the service was restarted; the decision was restart-only (the selection repeated); the
+// continuation REFUSED before any mutation or after staging was observed — the fold's own refusals, carried.
+type PairPublishRun
+  = PublishedAndRestarted { locus: NonEmptyStr }
+  | RestartedOnly { locus: NonEmptyStr }
+  | PublishRefused { cause: NonEmptyStr }
+
+// THE CONTINUATION THE LEASE WRAPS (ruling (a)): resolve, judge, decide, stage, switch-consume-the-decision,
+// rename, restart — every fold from release_pair_activation, none re-derived, each effect gated on the prior
+// typed verdict. The restart command is the caller's rendered authority (the one registered sudo restart);
+// this leg only runs it, and only when a fold said restart.
+fn exec_publish_pair(
+  base_root: String,
+  incoming: CommitSha,
+  repository_path: String,
+  restart_script: String
+) -> PairPublishRun {
+  let reading = exec_resolve_selector(base_root: base_root)
+  let base = exec_ancestry_evidence(base_root: base_root, repository_path: repository_path, reading: reading, incoming: incoming)
+  let restart = posix_sh_program_command(script: restart_script)
+  let decision =
+    release_pair_reconcile_before_restart(
+      base_root: base_root, incoming: incoming, reading: reading, base: base, restart_command: restart
+    )
+  match decision {
+    ReconcileRestartOnly { locus: locus, reason: _ } =>
+      if exec_ran(run_shell_command_capture(command: restart, transport: LocalExec)) {
+        RestartedOnly { locus: locus }
+      } else {
+        PublishRefused { cause: "the restart leg was refused after a restart-only decision (kept, not restarted)" as NonEmptyStr }
+      }
+    ReconcilePublishThenRestart { base_root: _, locus: incoming_locus, judged_against: _ } => {
+      let publication = release_pair_publication_decision(decision)
+      let staging_path = release_pair_selector_next_path(base_root: base_root)
+      let staged =
+        run_shell_command_capture(
+          command: ln_symbolic_force_command(target: incoming_locus as String, link_name: staging_path),
+          transport: LocalExec,
+        )
+      if !exec_ran(staged) {
+        PublishRefused { cause: "staging the incoming locus was refused; nothing was renamed" as NonEmptyStr }
+      } else {
+        let switch =
+          release_pair_selector_switch(
+            base_root: base_root, decision: publication, reading: reading, staging: exec_observe_staging(base_root: base_root)
+          )
+        match switch {
+          SwitchPublishesStaged { from: _, to: _ } =>
+            if exec_ran(
+              run_shell_command_capture(
+                command: mv_exact_destination_command(source: staging_path, destination: release_pair_selector_path(base_root: base_root)),
+                transport: LocalExec,
+              )
+            ) {
+              if exec_ran(run_shell_command_capture(command: restart, transport: LocalExec)) {
+                PublishedAndRestarted { locus: incoming_locus }
+              } else {
+                PublishRefused { cause: "the selector was published but the restart leg was refused — operator attention needed" as NonEmptyStr }
+              }
+            } else {
+              PublishRefused { cause: "the staged sibling could not be renamed onto the selector (fail-closed: not published)" as NonEmptyStr }
+            }
+          SwitchRefused { cause: cause } =>
+            PublishRefused { cause: concat("the switch refused the staged publication: ", cause) }
+        }
+      }
+    }
+    ReconcileRefused { cause: cause } => PublishRefused { cause: cause }
+    ReconcileNoLaunch { reason: reason } => PublishRefused { cause: reason }
+  }
+}
+
+// ---------------------------------------------------------------- leg 5b — recovery before the entry gate
+
+// THE INTERRUPTED PUBLICATION, RECOVERED BEFORE ORDINARY DISCOVERY CAN SWALLOW IT (ruling (c2)). Split in
+// two honest stages. THE CANDIDATE is pure over the staged-sibling observation: only a staging sibling that
+// names THIS deployment's own per-revision locus marks an interrupted publication — foreign or unobservable
+// staging is not ours to recover (and the ordinary gate path leaves it untouched; the publication switch
+// refuses foreign staging on its own). THE DECISION then re-hashes the delivered pack member at the incoming
+// revision through the shared sha256sum authority — the independent expectation, never the possibly-tampered
+// receipt — and feeds the recovery table with fresh observations of selector, staging, receipt and member.
+type PairRecoveryCandidate
+  = RecoveryCandidate { head: CommitSha, pack_binary_path: String }
+  | RecoveryNotInterrupted { reason: NonEmptyStr }
+  | RecoveryUnobservable { cause: NonEmptyStr }
+
+fn exec_recovery_candidate(base_root: String, staging: PairStagingLinkObservation) -> PairRecoveryCandidate {
+  match staging {
+    StagingEstablishedAbsent { path: _ } =>
+      RecoveryNotInterrupted { reason: "no staged sibling: there is no interrupted publication" as NonEmptyStr }
+    StagingUnreadable { cause: cause } =>
+      RecoveryUnobservable { cause: concat("the staged sibling could not be observed: ", cause) }
+    StagingNamesTarget { target: target } =>
+      match release_pair_locus_admission(base_root: base_root, path: target) {
+        LocusRefused { cause: cause } =>
+          RecoveryNotInterrupted {
+            reason: concat("the staged sibling does not name this deployment's locus (not ours to recover): ", cause) as NonEmptyStr
+          }
+        LocusAdmitted { head: head, locus: _ } =>
+          RecoveryCandidate { head: head, pack_binary_path: release_pair_incoming_serve_source(base_root: base_root, revision: head as String) }
+      }
+  }
+}
+
+// THE VERIFICATION TRAVELS WITH THE DECISION: the executor that completes a placement needs the SAME
+// verified digest the table admitted (receipt body, member link), so the read-back digest leaves with the
+// verdict — one authority, not a second hash to drift.
+type PairRecoveryDecision sole_constructor {
+  resume: PairPublicationResume
+  head: CommitSha
+  expected_digest: Optional<NonEmptyStr>
+}
+
+fn exec_recovery_decision(
+  base_root: String,
+  head: CommitSha,
+  pack_binary_path: String,
+  staging: PairStagingLinkObservation
+) -> PairRecoveryDecision {
+  match run_shell_command_capture(command: sha256sum_file_command(path: pack_binary_path), transport: LocalExec) {
+    ProcessOutputPresent { text: text } =>
+      match exec_sha256_hex_of(text: text) {
+        Absent =>
+          PairRecoveryDecision {
+            resume: ResumeRefused {
+              cause: "the delivered pack member's digest could not be read back (no 64-hex first field) — recovery refuses rather than default it" as NonEmptyStr
+            },
+            head: head,
+            expected_digest: Absent,
+          }
+        Present { value: digest } =>
+          let expected = digest as NonEmptyStr
+          let selection = pair_invocation_selection(base_root: base_root, head: head, digest: expected)
+          PairRecoveryDecision {
+            resume: release_pair_publication_resume(
+              base_root: base_root,
+              incoming: head,
+              expected_digest: expected,
+              reading: exec_resolve_selector(base_root: base_root),
+              staging: staging,
+              receipt: exec_observe_receipt(base_root: base_root, expected_head: head, expected_digest: expected),
+              member: exec_observe_member(selection: selection, expected_digest: expected),
+            ),
+            head: head,
+            expected_digest: expected,
+          }
+      }
+    _ =>
+      PairRecoveryDecision {
+        resume: ResumeRefused { cause: "the delivered pack member could not be hashed for recovery (fail-closed)" as NonEmptyStr },
+        head: head,
+        expected_digest: Absent,
+      }
+  }
+}
+
+// THE PUBLICATION EFFECTS THE RESUME TABLE CAN AUTHORIZ, executed under the same lease: complete the
+// rename of OUR OWN staged sibling (or stage it when nothing is staged yet), then restart. The table only
+// reaches these arms with the pair VERIFIED complete and the selector in the judged state — this leg adds
+// no decision, only the rename the decision authorized and the restart through the caller's authority.
+fn exec_perform_resume_publish(
+  base_root: String,
+  locus: NonEmptyStr,
+  staging: PairStagingLinkObservation,
+  restart_script: String
+) -> PairPublishRun {
+  let staging_path = release_pair_selector_next_path(base_root: base_root)
+  let needs_staging =
+    match staging {
+      StagingEstablishedAbsent { path: _ } => true
+      StagingNamesTarget { target: _ } => false
+      StagingUnreadable { cause: _ } => false
+    }
+  let staged_ok =
+    if needs_staging {
+      exec_ran(
+        run_shell_command_capture(
+          command: ln_symbolic_force_command(target: locus as String, link_name: staging_path),
+          transport: LocalExec,
+        )
+      )
+    } else {
+      true
+    }
+  if !staged_ok {
+    PublishRefused { cause: "staging the verified locus was refused; nothing was renamed" as NonEmptyStr }
+  } else if !exec_ran(
+    run_shell_command_capture(
+      command: mv_exact_destination_command(source: staging_path, destination: release_pair_selector_path(base_root: base_root)),
+      transport: LocalExec,
+    )
+  ) {
+    PublishRefused { cause: "the staged sibling could not be renamed onto the selector (fail-closed: not published)" as NonEmptyStr }
+  } else if exec_ran(
+    run_shell_command_capture(command: posix_sh_program_command(script: restart_script), transport: LocalExec)
+  ) {
+    PublishedAndRestarted { locus: locus }
+  } else {
+    PublishRefused { cause: "the selector was published but the restart leg was refused — operator attention needed" as NonEmptyStr }
+  }
+}
+
+// ---------------------------------------------------------------- leg 6 — launcher admission, every invocation
+
+// THE LAUNCHER'S ADMISSION (ruling (c1)): resolve, admit, bind on EVERY start — including manager-initiated
+// automatic restarts, where no publisher is around to feed a revision argument. It runs WITHOUT the lease:
+// the launcher observes and admits for its own start, and must never block on a lease the publisher holds
+// while it waits for the restart. The candidate's receipt read is the RAW first-hand observation at the
+// captured locus (never a reconstruction), and the executable's digest is read back through the shared
+// sha256sum authority — a refused hash is ExecUnverified, never a defaulted match.
+fn exec_launcher_admit(base_root: String) -> PairStartupAdmission {
+  let reading = exec_resolve_selector(base_root: base_root)
+  let receipt_read =
+    match reading {
+      SelectorNamesTarget { target: target } =>
+        match release_pair_locus_admission(base_root: base_root, path: target) {
+          LocusAdmitted { head: head, locus: _ } => {
+            let receipt_path =
+              release_locus_tree_receipt_path(root: base_root, revision: RevisionBoundAtEmission { revision: head })
+            let read = Filesystem.Read(path: receipt_path)
+            filesystem_read_outcome(content: read.content, success: read.success, error: read.error)
+          }
+          LocusRefused { cause: _ } => ProcessOutputAbsent
+        }
+      _ => ProcessOutputAbsent
+    }
+  let candidate = release_pair_candidate_selection(base_root: base_root, reading: reading, receipt_read: receipt_read)
+  let verification =
+    match candidate {
+      CandidateSelected { selection: selection } =>
+        match run_shell_command_capture(command: sha256sum_file_command(path: selection.executable), transport: LocalExec) {
+          ProcessOutputPresent { text: text } =>
+            match exec_sha256_hex_of(text: text) {
+              Present { value: observed } => release_pair_executable_verification(expected: selection.digest, observed: observed as NonEmptyStr)
+              Absent => release_pair_executable_unverified(cause: "the executable digest read carried no 64-hex first field" as NonEmptyStr)
+            }
+          ProcessOutputAbsent => release_pair_executable_unverified(cause: "the executable digest read observed nothing" as NonEmptyStr)
+          ProcessRefused { exit_code: code, stderr: stderr } =>
+            release_pair_executable_unverified(
+              cause: concat("the executable digest read was refused (exit ", concat(int_to_decimal_string(value: code), concat("): ", stderr.trim())))
+            )
+        }
+      CandidateRefused { cause: _ } => release_pair_executable_unverified(cause: "no candidate was selected; the executable was never verified" as NonEmptyStr)
+    }
+  release_pair_startup_admission(candidate: candidate, verification: verification)
+}
+
+// ---------------------------------------------------------------- leg 7 — activation: bracketed identity, /proc image
+
+// THE IDENTITY IS THE HOST'S, NEVER A LABEL (ruling (c3)): the run identity is the existing
+// gunbc.systemd_unit_invocation_liveness UnitRunIdentity (manager + boot + InvocationID) admitted from real
+// systemctl / /proc readings. A refused property read is UNREADABLE, never "absent" (an empty InvocationID
+// text means the unit has not run; a refused systemctl says nothing).
+fn exec_capture_text(command: ArgvCommand) -> Optional<String> {
+  match run_shell_command_capture(command: command, transport: LocalExec) {
+    ProcessOutputPresent { text: text } => Present { value: text }
+    _ => none
+  }
+}
+
+fn exec_read_unit_text(command: ArgvCommand) -> Optional<String> {
+  match run_shell_command_capture(command: command, transport: LocalExec) {
+    ProcessOutputPresent { text: text } => Present { value: text }
+    _ => none
+  }
+}
+
+type PairUnitRunReading {
+  observation: UnitInvocationObservation
+  main_pid_text: String
+}
+
+fn exec_observe_unit_run(unit: NonEmptyStr) -> PairUnitRunReading {
+  let show = run_shell_command_capture(command: systemctl_show_properties_command(unit: unit, properties: [MainPID, InvocationIDProperty]), transport: LocalExec)
+  match show {
+    ProcessRefused { exit_code: _, stderr: _ } =>
+      PairUnitRunReading { observation: UnitInvocationUnreadable { cause: "systemctl show of MainPID/InvocationID was refused" as NonEmptyStr }, main_pid_text: "" }
+    ProcessOutputAbsent =>
+      PairUnitRunReading { observation: UnitInvocationUnreadable { cause: "systemctl show of MainPID/InvocationID observed nothing" as NonEmptyStr }, main_pid_text: "" }
+    ProcessOutputPresent { text: show_text } =>
+      match exec_read_unit_text(command: boot_id_read_command()) {
+        Absent => PairUnitRunReading { observation: UnitInvocationUnreadable { cause: "the host boot id could not be read" as NonEmptyStr }, main_pid_text: "" }
+        Present { value: boot_text } => match exec_read_unit_text(command: cat_command(path: proc_stat_path)) {
+        Absent => PairUnitRunReading { observation: UnitInvocationUnreadable { cause: "the host boot start (/proc/stat btime) could not be read" as NonEmptyStr }, main_pid_text: "" }
+        Present { value: stat_text } =>
+          match systemctl_show_property_value(text: show_text, key: "InvocationID") {
+            Absent =>
+              PairUnitRunReading { observation: UnitInvocationUnreadable { cause: "the InvocationID property was not reported" as NonEmptyStr }, main_pid_text: "" }
+            Present { value: invocation_text } =>
+              match systemctl_show_property_value(text: show_text, key: "MainPID") {
+                Absent =>
+                  PairUnitRunReading { observation: UnitInvocationUnreadable { cause: "the MainPID property was not reported" as NonEmptyStr }, main_pid_text: "" }
+                Present { value: pid_text } =>
+                  PairUnitRunReading {
+                    observation: unit_invocation_observation(
+                      manager: SystemManager,
+                      unit: unit,
+                      boot_id_text: boot_text,
+                      proc_stat_text: stat_text,
+                      invocation_text: invocation_text,
+                    ),
+                    main_pid_text: pid_text,
+                  }
+              }
+          }
+        }
+      }
+  }
+}
+
+// THE ACTIVATION READING, BRACKETED. Process observations and the healthz-reported revision are taken ONLY
+// under one and the same live run identity: the identity is read BEFORE and AFTER, and any observation whose
+// invocation differs — or any identity that changed across the bracket — refuses the credit, so readings
+// assembled across two service starts correlate to nothing. The executing image is DIGESTED AT /proc/<pid>/exe
+// (ruling (c4)) — the kernel's own name for what the process executes, not the path readlink hands back,
+// which a rename can stale.
+type PairActivationRun
+  = ActivationVerdictRun { verdict: PairActivationVerdict }
+  | ActivationUnobservable { cause: NonEmptyStr }
+  | ActivationCrossInvocation { cause: NonEmptyStr }
+
+fn exec_observe_activation(unit: NonEmptyStr, selection: PairInvocationSelection, port: Int) -> PairActivationRun {
+  let before = exec_observe_unit_run(unit: unit)
+  match before.observation {
+    UnitInvocationPresent { unit: _, run: run } =>
+      match release_pair_process_pid(pid_text: before.main_pid_text) {
+        Absent =>
+          ActivationUnobservable { cause: "MainPID did not decode to a pid — the live process is unobserved" as NonEmptyStr }
+        Present { value: pid } =>
+          let identity = unit_run_wire(run: run)
+          let exe_text = exec_capture_text(command: release_pair_process_exe_command(pid: pid))
+          let cwd_text = exec_capture_text(command: release_pair_process_cwd_command(pid: pid))
+          let exe_reading =
+            match exe_text {
+              Present { value: t } =>
+                match release_pair_invocation_reading(invocation: identity, value: t) {
+                  Present { value: r } => r
+                  Absent => release_pair_reading_unreadable(cause: "the /proc exe readlink returned no target" as NonEmptyStr)
+                }
+              Absent => release_pair_reading_unreadable(cause: "the /proc exe readlink was refused" as NonEmptyStr)
+            }
+          let cwd_reading =
+            match cwd_text {
+              Present { value: t } =>
+                match release_pair_invocation_reading(invocation: identity, value: t) {
+                  Present { value: r } => r
+                  Absent => release_pair_reading_unreadable(cause: "the /proc cwd readlink returned no target" as NonEmptyStr)
+                }
+              Absent => release_pair_reading_unreadable(cause: "the /proc cwd readlink was refused" as NonEmptyStr)
+            }
+          let digest_outcome = run_shell_command_capture(command: sha256sum_file_command(path: proc_pid_leaf_path(pid: pid, leaf: ProcPidExe)), transport: LocalExec)
+          let digest_reading: Optional<PairInvocationReading> =
+            match digest_outcome {
+              ProcessOutputPresent { text: text } =>
+                match exec_sha256_hex_of(text: text) {
+                  Present { value: hex } => release_pair_invocation_reading(invocation: identity, value: hex)
+                  Absent => Present { value: release_pair_reading_unreadable(cause: "the /proc exe digest carried no 64-hex first field" as NonEmptyStr) }
+                }
+              _ => Present { value: release_pair_reading_unreadable(cause: "the /proc exe digest read failed" as NonEmptyStr) }
+            }
+          let reported: Optional<PairInvocationReading> =
+            match observe_healthz(port: port) {
+              HealthzServed { body: _, identity: RunningReleaseIdentified { observation: observed_identity } } =>
+                release_pair_invocation_reading(invocation: identity, value: observed_identity.revision)
+              _ => Absent
+            }
+          let after = exec_observe_unit_run(unit: unit)
+          let still_same =
+            match after.observation {
+              UnitInvocationPresent { unit: _, run: run_after } => unit_run_wire(run: run_after) == identity
+              _ => false
+            }
+          if !still_same {
+            ActivationCrossInvocation {
+              cause: "the unit's run identity moved across the observation bracket — the readings below were taken around (not within) one live invocation and credit nothing" as NonEmptyStr
+            }
+          } else {
+            match release_pair_process_observation(pid: pid, exe: exe_reading, cwd: cwd_reading, exe_digest: digest_reading, reported_revision: reported) {
+              MintRefused { cause: cause } => ActivationUnobservable { cause: cause }
+              ObservedMinted { observation: observed } =>
+                ActivationVerdictRun { verdict: release_pair_activation_verdict(selection: selection, observed: observed) }
+            }
+          }
+      }
+    _ =>
+      ActivationUnobservable {
+        cause: "the serve unit has no live, identity-bearing invocation (absent or unreadable) — activation is never credited from stale readings" as NonEmptyStr
+      }
+  }
+}

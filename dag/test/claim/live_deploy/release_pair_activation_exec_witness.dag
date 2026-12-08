@@ -1,0 +1,159 @@
+module test.claim.live_deploy.release_pair_activation_exec_witness
+
+// CLAIMS FOR THE ACTIVATION EXECUTOR LEGS (A2 slice 2). These witness the EXECUTOR LAYER: the bridge
+// functions that gunbc.live_deploy.release_pair_activation_exec puts between the host and the decisions,
+// checked on SUPPLIED observations (the effectful gathering legs — lookup at the actual expected path,
+// readlink, Filesystem read, sha256sum, systemctl reads — are composition over those bridges and the
+// shared authorities, and are witnessed at the composed entry with the publication/start/observe legs).
+// The decisive composition controls (lease gating, host identity, switch-consumes-decision, admission
+// gates restart, verdict needs the reported revision) arrive with the composed legs in this PR.
+
+import std.types { String, NonEmptyStr, Bool, CommitSha }
+import extdeps.git.inspect { MergeBaseOutcome, MergeBaseReported, NoCommonAncestor, MergeBaseRefused }
+import gunbc.live_deploy.release_pair_activation_exec {
+  exec_merge_base_classification,
+}
+import extdeps.exec.command { ArgvCommand }
+import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
+import std.measure { second }
+import std.algebra { string_contains }
+import gunbc.live_deploy.release_pair_activation {
+  SelectorEstablishedAbsent,
+  SelectorUnreadable,
+  SelectorNamesTarget,
+}
+import gunbc.live_deploy.release_pair_activation_exec {
+  exec_ran,
+  exec_sha256_hex_of,
+  exec_ancestry_evidence,
+}
+import gunbc.live_deploy.deployment_execution_lease {
+  deployment_execution_lease_path,
+  deployment_execution_under_lease_command,
+  deployment_execution_lease_outcome,
+  LeaseAcquiredRan,
+  LeaseHeldByOther,
+  LeaseCommandFailed,
+  deployment_execution_held_exit,
+}
+
+
+fn hex_a() -> String { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+fn hex_b() -> String { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+
+// The executor's ancestry bridge classifies the git answer into the ONE typed judgment the reconcile
+// consumes: exit 0 carries a reported merge base; exit 1 is the no-common-ancestor answer; any other
+// exit is a REFUSED judgment (unobserved), never silence and never a fabricated base.
+test fn witness_merge_base_exit_zero_reports_the_base() -> Bool {
+  match exec_merge_base_classification(exit_code: 0, stdout: hex_a(), stderr: "") {
+    MergeBaseReported { base_hex: hex } => hex == hex_a()
+    _ => false
+  }
+}
+
+test fn witness_merge_base_exit_one_is_no_common_ancestor() -> Bool {
+  match exec_merge_base_classification(exit_code: 1, stdout: "", stderr: "") {
+    NoCommonAncestor => true
+    _ => false
+  }
+}
+
+test fn witness_merge_base_any_other_exit_is_refused() -> Bool {
+  match exec_merge_base_classification(exit_code: 128, stdout: hex_b(), stderr: "not a git repository") {
+    MergeBaseRefused { exit_code: 128, stderr: _ } => true
+    _ => false
+  }
+}
+
+// ---------------------------------------------------------------- executor pure classifications
+
+fn sha64_a() -> String { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+fn sha64_a_upper() -> String { "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" }
+fn sha64_short() -> String { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+
+// A WRAPPING COMMAND (stage, rename, restart) ran unless it was REFUSED: ln/mv/systemctl print nothing on
+// success, so ProcessOutputAbsent is success-shaped, and only a refusal stops the continuation.
+test fn witness_exec_ran_absent_output_is_not_failure() -> Bool {
+  exec_ran(ProcessOutputPresent { text: "x" }) && exec_ran(ProcessOutputAbsent) && !exec_ran(ProcessRefused { exit_code: 3, stderr: "boom" })
+}
+
+// THE DIGEST IS EXTRACTED HONESTLY: only a 64-lowercase-hex first field is a digest; uppercase, short or
+// empty never is — the executor never guesses a hash prefix.
+test fn witness_sha256_hex_admits_only_lower_64() -> Bool {
+  match exec_sha256_hex_of(text: concat(sha64_a(), "  /pack/gunbc")) {
+    Present { value: hex } => hex == sha64_a()
+    Absent => false
+  } &&
+  match exec_sha256_hex_of(text: concat(sha64_a_upper(), "  /pack/gunbc")) {
+    Absent => true
+    _ => false
+  } &&
+  match exec_sha256_hex_of(text: concat(sha64_short(), "  x")) {
+    Absent => true
+    _ => false
+  }
+}
+
+fn base() -> String { "/srv/deploy" }
+fn foreign() -> String { "/srv/other" }
+
+// THE LEASE PATH IS DERIVED, NEVER ASSIGNED: the same admitted identity and base root derive the same path
+// (every writer addresses ONE inode), and changing ANY identity member or the base root changes it (a
+// different deployment cannot collide into this lease).
+test fn witness_lease_path_is_derived_scoped_and_identity_bound() -> Bool {
+  let p = deployment_execution_lease_path(deployment_name: "srv1-deploy", instance_id: "inst-1", host_identity: "srv1", base_root: base())
+  let same = deployment_execution_lease_path(deployment_name: "srv1-deploy", instance_id: "inst-1", host_identity: "srv1", base_root: base())
+  let other_instance = deployment_execution_lease_path(deployment_name: "srv1-deploy", instance_id: "inst-2", host_identity: "srv1", base_root: base())
+  let other_deployment = deployment_execution_lease_path(deployment_name: "srv2-deploy", instance_id: "inst-1", host_identity: "srv1", base_root: base())
+  let other_root = deployment_execution_lease_path(deployment_name: "srv1-deploy", instance_id: "inst-1", host_identity: "srv1", base_root: foreign())
+  p == same && starts_with(s: p as String, prefix: base()) && starts_with(s: p as String, prefix: foreign()) == false && p != other_instance && p != other_deployment && p != other_root
+}
+
+// THE WRAP IS A BOUNDED-WAIT EXCLUSIVE flock AROUND THE WHOLE CONTINUATION: flock words, the lock path,
+// the named conflict status, and the continuation trailing behind — the continuation only ever runs under
+// the lock.
+test fn witness_lease_command_wraps_the_whole_continuation() -> Bool {
+  let words = deployment_execution_under_lease_command(lock_path: "/srv/deploy/x.lock", wait: second(count: 30), continuation: ["/usr/bin/gunbc", "leg"])
+  string_contains(s: join(words, " "), pattern: "--exclusive") &&
+  string_contains(s: join(words, " "), pattern: "--wait") &&
+  string_contains(s: join(words, " "), pattern: "/srv/deploy/x.lock") &&
+  string_contains(s: join(words, " "), pattern: "30") &&
+  string_contains(s: join(words, " "), pattern: "75") &&
+  string_contains(s: join(words, " "), pattern: "/usr/bin/gunbc")
+}
+
+// HELD IS NOT FAILURE AND FAILURE IS NOT HELD: only the named conflict status is contention (continuation
+// never ran); zero ran under the lease; anything else is the continuation's own failure.
+test fn witness_lease_outcome_distinguishes_held_from_failed() -> Bool {
+  (match deployment_execution_lease_outcome(exit_code: deployment_execution_held_exit, stderr: "") { LeaseHeldByOther => true _ => false }) &&
+  (match deployment_execution_lease_outcome(exit_code: 0, stderr: "") { LeaseAcquiredRan { exit_code: 0 } => true _ => false }) &&
+  (match deployment_execution_lease_outcome(exit_code: 3, stderr: "boom") { LeaseCommandFailed { exit_code: 3, stderr: "boom" } => true _ => false })
+}
+
+fn hex40_a() -> String { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+
+// FIRST PUBLICATION SUPPLIES NO JUDGMENT: with the selector established absent the executor never invents
+// an ancestry relation — the carrier is the refused "not required" evidence the reconcile ignores on that
+// arm, never a fabricated Reported base.
+test fn witness_ancestry_first_publication_carries_no_judgment() -> Bool {
+  match exec_ancestry_evidence(base_root: base(), repository_path: "/srv/repo", reading: SelectorEstablishedAbsent { path: "/srv/deploy/current" }, incoming: hex40_a() as CommitSha) {
+    MergeBaseRefused { exit_code: _, stderr: err } => string_contains(s: err, pattern: "not required")
+    _ => false
+  }
+}
+
+// AN UNOBSERVABLE SELECTOR SUPPLIES "NOT ATTEMPTED" — and a foreign target "not observed" (below): the fold
+// refuses through its own arms over refused evidence; silence is never an ordering.
+test fn witness_ancestry_unreadable_selector_is_not_attempted() -> Bool {
+  match exec_ancestry_evidence(base_root: base(), repository_path: "/srv/repo", reading: SelectorUnreadable { cause: "lookup refused" }, incoming: hex40_a() as CommitSha) {
+    MergeBaseRefused { exit_code: _, stderr: err } => string_contains(s: err, pattern: "not attempted")
+    _ => false
+  }
+}
+
+test fn witness_ancestry_foreign_target_is_not_observed() -> Bool {
+  match exec_ancestry_evidence(base_root: base(), repository_path: "/srv/repo", reading: SelectorNamesTarget { target: "/srv/other/releases/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }, incoming: hex40_a() as CommitSha) {
+    MergeBaseRefused { exit_code: _, stderr: err } => string_contains(s: err, pattern: "not observed")
+    _ => false
+  }
+}

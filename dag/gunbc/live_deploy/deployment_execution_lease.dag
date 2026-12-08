@@ -1,0 +1,102 @@
+module gunbc.live_deploy.deployment_execution_lease
+
+// THE ONE EXCLUSION FOR ONE DEPLOYMENT'S MUTABLE STATE (A2 slice 2, side-chat ruling (a)).
+//
+// The live deployment is mutated from several routes — pair delivery (stage, publish, restart), the apply
+// legs, retraction — and a second writer that addresses the same selector, staging sibling and per-revision
+// locus while a first is mid-continuation produces the interrupted states the recovery table must then
+// untangle. Exclusion belongs to the DEPLOYMENT, not to whichever lane got there first: this module is the
+// single home that names the lease path and spells the fenced command, homed in gunbc.live_deploy (NOT in
+// pair delivery, NOT in an apply leg), so every writer addresses the SAME lock inode on the target host by
+// derivation, not by agreement.
+//
+// THE REALIZATION IS flock(1) (extdeps.tools.util_linux_flock) — the existing shared exclusion authority;
+// there is no new durable-hold protocol and no second counter. The lock is taken for the LIFETIME OF THE
+// WRAPPED COMMAND (man7.org flock(1): the kernel drops it when the process dies), so the wrap encloses the
+// ENTIRE executing continuation — observation, staging, publication, restart — never a short-lived command
+// that exits while later legs run. A caller that wants the exclusion must run its continuation AS the
+// wrapped command; nothing here grants a lease that survives its own return.
+//
+// THE PATH IS DERIVED, NEVER ASSIGNED: the admitted deployment identity (DeploymentId name + realizing
+// instance id + host identity, all from the admitted HostDashboardInstance record) joined with the stable
+// base root. Two writers of the same deployment derive the same path; a writer of a DIFFERENT deployment
+// cannot collide into this lease by reusing a base root, because the identity members differ. The identity
+// must be ADMITTED upstream (roadmap_dashboard_instance's own admission) — this module consumes the record's
+// identity members as given, it does not mint them.
+//
+// SPLIT OBLIGATION (side-chat ruling (b), recorded here so the seam stays honest): the lease excludes
+// writers that address it. Apply/retraction adoption is a separate named PR landing BEFORE any srv1 flip or
+// acceptance of the activation wall; until every writer of this deployment's mutable state goes through
+// under_lease, the exclusion is partial. The durable trigger for that adoption is
+// gunbc.live_deploy.deployed_tree_observation's lease trigger (kept open), and the activation wall must not
+// be credited as exclusive until then.
+
+import std.types { NonEmptyStr, String, Int, List }
+import std.measure { Second }
+import extdeps.tools.util_linux_flock { flock_exclusive_wait_words }
+
+// THE LOCK FILE LIVES UNDER THE DEPLOYMENT'S OWN STABLE BASE ROOT, named for the admitted identity that
+// realizes it. One dotfile per deployment, no directory to keep, no second namespace: the base root is
+// already the deployment-scoped ground the selector and loci stand on, so a writer that knows the base root
+// and the admitted identity addresses the lock by the same derivation it uses for everything else.
+fn deployment_execution_lease_path(
+  deployment_name: NonEmptyStr,
+  instance_id: NonEmptyStr,
+  host_identity: NonEmptyStr,
+  base_root: String
+) -> NonEmptyStr {
+  join(
+    [
+      base_root,
+      "/.gunbc-deployment-execution.",
+      host_identity,
+      ".",
+      deployment_name,
+      ".",
+      instance_id,
+      ".lock",
+    ],
+    "",
+  ) as NonEmptyStr
+}
+
+// THE CONFLICT STATUS IS NAMED, not improvised at a call site: flock reports "someone else holds it" with
+// THIS exit code (--conflict-exit-code), and only this value classifies as held-by-another. Any other
+// non-zero exit is the continuation's own failure, not contention.
+data deployment_execution_held_exit: Int = 75
+
+// THE WRAP, spelled through the shared flock authority. The continuation is the argv of the WHOLE executing
+// leg, run under the exclusive lock with a bounded wait: the bound is the caller's budget as a std.measure
+// Second (never a bare integer), and a wait that expires reports the named conflict status without ever
+// starting the continuation — the writer does not proceed unlocked.
+fn deployment_execution_under_lease_command(
+  lock_path: NonEmptyStr,
+  wait: Second,
+  continuation: List<String>
+) -> List<String> {
+  flock_exclusive_wait_words(
+    lock_path: lock_path,
+    wait: wait,
+    conflict_exit_code: deployment_execution_held_exit,
+    command: continuation,
+  )
+}
+
+// THE OUTCOMES OF ONE FENCED RUN. Three states, never conflated: the continuation ran under the lock; the
+// lease was held by another writer and the continuation NEVER RAN; the continuation ran and failed on its
+// own facts. A held lease is not a failure of the continuation, and a failed continuation is not contention
+// — the caller must be able to tell them apart to decide retry-vs-report.
+type DeploymentExecutionLeaseOutcome
+  = LeaseAcquiredRan { exit_code: Int }
+  | LeaseHeldByOther {}
+  | LeaseCommandFailed { exit_code: Int, stderr: String }
+
+fn deployment_execution_lease_outcome(exit_code: Int, stderr: String) -> DeploymentExecutionLeaseOutcome {
+  if exit_code == deployment_execution_held_exit {
+    LeaseHeldByOther {}
+  } else if exit_code == 0 {
+    LeaseAcquiredRan { exit_code: exit_code }
+  } else {
+    LeaseCommandFailed { exit_code: exit_code, stderr: stderr }
+  }
+}
