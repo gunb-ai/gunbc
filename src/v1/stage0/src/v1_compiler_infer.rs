@@ -42085,6 +42085,30 @@ pub fn nullary_concretize(
             n.name.clone()
         };
         let sp = equality_synthetic_span(m.clone(), nm.clone());
+        let inf = match n.inferred.clone().as_deref().cloned() {
+            Some(InferredNode::Resolved { node: r, .. }) => Some(Rc::new(InferredNode::Resolved {
+                node: nullary_concretize(
+                    r.clone(),
+                    from.clone(),
+                    to.clone(),
+                    m.clone(),
+                    env.clone(),
+                ),
+            })),
+            _ => {
+                if ((n.connective.clone() == Connective::NoConnective)
+                    && ((n.children.clone().len() as i64) == 0))
+                {
+                    match crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), nm.clone())
+                    {
+                        Some(t) => Some(Rc::new(InferredNode::Resolved { node: t.clone() })),
+                        std::option::Option::None => std::option::Option::None,
+                    }
+                } else {
+                    std::option::Option::None
+                }
+            }
+        };
         Rc::new(Node {
             occurrence_identity: Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             name: nm.clone(),
@@ -42118,43 +42142,7 @@ pub fn nullary_concretize(
                 }
                 __result
             }),
-            // THE RESOLUTION TRAVELS, CONCRETIZED. The emitter renders an arrow parameter's RESULT and
-            // an applied generic's rendering path off the STORED node's `inferred`
-            // (render_rust_arrow_type_in_scope falls to void on absence); dropping it emitted
-            // `impl Fn(RustCapability) -> ()` and left `Vec<T>` unbound. Concretizing the Resolved shape
-            // keeps cross-module identity (names resolve in the CALLING env; the type parameter's own
-            // resolution follows the rename); a TypeVariable made in the host scope is still dropped.
-            inferred: match n.inferred.as_ref().map(|i| i.as_ref()) {
-                Some(InferredNode::Resolved { node: r }) => Some(Rc::new(InferredNode::Resolved {
-                    node: nullary_concretize(
-                        r.clone(),
-                        from.clone(),
-                        to.clone(),
-                        m.clone(),
-                        env.clone(),
-                    ),
-                })),
-                // THE STAMP THE HAND-WRITTEN AST CARRIES AND A RAW PARSE COPY DOES NOT: an analyzed
-                // declared type leaf carries inferred Resolved{its declaring node}, which is what the
-                // Rust emitter's applied-argument renderer reads (a leaf with no resolution spells the
-                // applied declaration's generic parameter name -- the stored List<RustCapability>
-                // emitted Vec<T> with T unbound, measured). Take it from THIS module's type
-                // environment: the identity inference would write, the lookup nullary_inhabitant_arms
-                // uses; names resolve in the CALLING env. Unbound leaves (container heads like List)
-                // keep no resolution, exactly as before.
-                _ => {
-                    let stamp_candidate = n.connective == Connective::NoConnective && n.children.len() == 0;
-                    if stamp_candidate {
-                        match crate::v1_compiler_infer_env::lookup_type_by_name(env.clone(), nm.clone())
-                        {
-                            Some(t) => Some(Rc::new(InferredNode::Resolved { node: t })),
-                            std::option::Option::None => std::option::Option::None,
-                        }
-                    } else {
-                        std::option::Option::None
-                    }
-                }
-            },
+            inferred: inf.clone(),
             return_cardinality: n.return_cardinality.clone(),
             uses: Rc::new(vec![]),
             body: std::option::Option::None,
