@@ -4236,6 +4236,39 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
 // multi-declarer family. Only when NO declaration is readable at this site (a reader gap, not a
 // language ambiguity) does the reference fall to the spelling-keyed residual (leaf_shared); it never
 // overrides an identity that IS readable. `family` tags the census (arm + position) at the call site.
+// THE ALIAS TARGET WALK (manager condition-1 ruling): a reference whose resolved declaration owns no
+// representation answers through its TARGET. The target is the alias declaration's resolved right-hand
+// side (v1.compiler.infer_types.resolved_type, the same reader the alias RHS renderer uses). A target
+// that resolves to a summary-owning declaration answers by identity_shared; a chained alias recurses;
+// anything else (kernel spelling, undeclared, binder) answers by the residual leaf_shared on the target's
+// leaf. Bounded at depth 8: alias cycles are refused upstream; the bound makes the walk total by
+// construction rather than by that reading.
+fn alias_target_is_shared_type(target: Node, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv, family: String, depth: Int) -> Bool {
+  let target_leaf = qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: target))
+  if depth >= 8 {
+    set_contains(shared_types.leaf_shared, target_leaf)
+  } else {
+    match v1.compiler.infer_emit_info.resolve_type_decl_routed(index: shared_types.type_decl_items, type_expr: target, source_indices: source_indices).resolution {
+      TypeDeclResolved { identity: identity, decl: inner_decl } =>
+        if set_contains(shared_types.representation_keys, identity) {
+          set_contains(shared_types.identity_shared, identity)
+        } else {
+          alias_target_is_shared_type(
+            target: resolved_type(n: inner_decl),
+            shared_types: shared_types,
+            source_indices: source_indices,
+            env: env,
+            family: family,
+            depth: depth + 1
+          )
+        }
+      TypeDeclLeafAmbiguous { leaf: ambiguous } => set_contains(shared_types.leaf_shared, ambiguous)
+      TypeDeclKernelSpellingUndecided { leaf: undecided } => set_contains(shared_types.leaf_shared, undecided)
+      TypeDeclNotDeclared => set_contains(shared_types.leaf_shared, target_leaf)
+    }
+  }
+}
+
 fn reference_is_shared_type(n: Node, leaf: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv, family: String) -> Bool {
   // ONE decision source: the routed resolver resolve_type_decl_routed (v1.compiler.infer_emit_info),
   // which is also what v1.tests.claim.carrier_realization_census reports (emitter_decl_route), so the
@@ -4248,16 +4281,25 @@ fn reference_is_shared_type(n: Node, leaf: String, shared_types: v1.compiler.inf
   // the routed resolver needs no caller env.
   match v1.compiler.infer_emit_info.resolve_type_decl_routed(index: shared_types.type_decl_items, type_expr: n, source_indices: source_indices).resolution {
     // A resolved declaration that owns no representation -- a transparent alias (type X = T): no summary,
-    // no constructor, no value site under its leaf -- takes the LEAF's answer, which is main's answer at
-    // the same site (main keys every reference by spelling; the alias's sites render the right-hand side
-    // and the Rc decision follows the leaf population). Answering it "bare" because its identity is never
-    // marked would flip main's Rc sites to bare (byte-identity, and an E0308 beside any leaf-keyed value
-    // site of a same-leaf record declarer). A summary-owning declaration answers for ITSELF.
+    // no constructor, no value site -- answers through its TARGET (manager condition-1 ruling): an alias's
+    // representation IS its target's. Executed evidence: the alias-beside-record fixture whose Consumer
+    // CONSTRUCTS the alias-typed fields (count: 41, plain: 1) does NOT cargo-build under the leaf answer
+    // (E0308 x3, expected Rc<i64> found integer, fx_aliashom_run.rs:40/41/42, main binary 1393d2555eb7):
+    // main's own emitted shapes are wrong at those sites, so main is not the parity bar there. The target
+    // answer recurses (alias chains end at a summary-owning declaration or at an undeclared/kernel spelling
+    // read by its leaf), bounded by depth. A summary-owning declaration answers for ITSELF.
     TypeDeclResolved { identity: identity, decl: _ } =>
       if set_contains(shared_types.representation_keys, identity) {
         set_contains(shared_types.identity_shared, identity)
       } else {
-        set_contains(shared_types.leaf_shared, leaf)
+        alias_target_is_shared_type(
+          target: resolved_type(n: decl),
+          shared_types: shared_types,
+          source_indices: source_indices,
+          env: env,
+          family: family,
+          depth: 0
+        )
       }
     TypeDeclLeafAmbiguous { leaf: ambiguous } => set_contains(shared_types.leaf_shared, ambiguous)
     TypeDeclKernelSpellingUndecided { leaf: undecided } => set_contains(shared_types.leaf_shared, undecided)

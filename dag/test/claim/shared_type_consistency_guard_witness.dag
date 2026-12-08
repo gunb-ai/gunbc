@@ -158,13 +158,19 @@ test fn w_container_pair_dotted_emits_the_same_lowering() -> Bool {
 // the transparent aliases `type NonNegativeInt = Nat` and `type PositiveInt = Nat where gt_zero` while
 // src/v2/std/refinement.dag declares RECORDS of the same two leaves. An alias owns no representation (no
 // TypeSummary: no constructor, no value site under its leaf), so it is not a declarer the (1b) guard may
-// count as disagreeing, and its reference sites take the leaf's answer -- main's answer, Rc where a
-// same-leaf record marks the leaf shared. On the pre-fix head (c4daa01e4ef) the (B) arm counted the alias
-// as an unmarked declarer and the self-host refused, located, with exactly these two rows (manager's gate
-// log: declarers v2.std.refinement + std.integer at dag/std/integer.dag:270/271) -- that refusal is this
-// pair's RED twin. On main both cells hold (main renders Rc at the alias sites and refuses nothing); on
-// the pre-fix head both go red; on the fixed head both hold again, which is the byte-identity claim at
-// the alias sites.
+// count as disagreeing, and its reference sites answer through the TARGET (an alias's representation is
+// its target's). On the pre-fix head (c4daa01e4ef) the (B) arm counted the alias as an unmarked declarer
+// and the self-host refused, located, with exactly these two rows (manager's gate log: declarers
+// v2.std.refinement + std.integer at dag/std/integer.dag:270/271) -- that refusal is the accept cell's
+// RED twin. The render cell asserts the TARGET answer (i64 at the alias fields) and so does NOT hold on
+// main, which renders Rc there: executed cargo build of the constructing fixture (fx_aliashom_run, real
+// literals through the alias field and parameter) failed on the main binary with E0308 x3 at
+// fx_aliashom_run.rs:40/41/42 (expected Rc<i64>, found integer) -- main's Rc at alias sites is main being
+// wrong, so it is not the parity bar there (manager condition-1 ruling, msg of the 2322d7b273f round).
+// Byte-identity for self-host is unaffected: the self-host emitted crate (main binary, source_root_eval
+// closure) contains ZERO sites under these leaves outside v2_std_refinement.rs (executed grep), and every
+// such site that does exist (record aliases like ktfmt's KtfmtPositiveInt) targets a summary-owning
+// declaration whose identity answer is the leaf's answer today.
 
 data aliashom_consumer_source: String = "module fx_aliashom_consumer\nimport std.integer \{ PositiveInt, NonNegativeInt \}\nimport v2.std.refinement \{ make_positive_int \}\nimport std.types \{ Int, List \}\nimport v2.std.diagnostic \{ Locus \}\n\ntype Consumer \{\n  count: PositiveInt\n  plain: NonNegativeInt\n\}\n\nfn use_alias(c: Consumer, n: NonNegativeInt) -> List<PositiveInt> \{ [] \}\n"
 
@@ -180,16 +186,16 @@ test fn w_aliashom_alias_beside_record_is_accepted() -> Bool {
     && (blocking_rows_at(census, "SharedTypeSharingDisagreement", "NonNegativeInt") |> count) == 0
 }
 
-// The alias SITES render the leaf answer: Rc-wrapped where the same-leaf record declaration marks the
-// leaf shared -- main's emitted shapes, executed on the main binary (1393d2555eb7): std_integer.rs
-// carries `pub type PositiveInt = i64;` (the alias owns no representation) while the consumer renders
-// these exact wrapped sites. A dotted reference to the same-leaf record is NOT taken: main's own
-// ambiguity census refuses an occurrence of an ambiguous leaf name whose binding does not carry it,
-// so the record declarer is pulled into the unit by its non-leaf import only.
-test fn w_aliashom_alias_sites_render_leaf_answer() -> Bool {
+// The alias SITES answer through the TARGET (manager condition-1 ruling, executed): the alias fields
+// render their target's representation -- i64, bare, so record construction with integer literals BUILDS
+// (the leaf answer emitted Rc<i64> fields and the SAME construction failed cargo build with E0308 x3 at
+// fx_aliashom_run.rs:40/41/42 under the main binary 1393d2555eb7: main is wrong at alias sites, so it is
+// not the parity bar there). The container return keeps its Rc (container population); the Consumer
+// record itself stays Rc-wrapped (its field_type_map names the alias spellings, so it is not constant).
+test fn w_aliashom_alias_sites_render_target_answer() -> Bool {
   gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(aliashom_consumer_source, "src/fx_aliashom_consumer.rs", [
-    "pub count: Rc<PositiveInt>,",
-    "pub plain: Rc<NonNegativeInt>,",
-    "pub fn use_alias(c: Rc<Consumer>, n: Rc<NonNegativeInt>) -> Rc<Vec<i64>>"
+    "pub count: i64,",
+    "pub plain: i64,",
+    "pub fn use_alias(c: Rc<Consumer>, n: i64) -> Rc<Vec<i64>>"
   ], [])
 }
