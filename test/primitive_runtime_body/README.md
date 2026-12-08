@@ -1,6 +1,6 @@
 # Primitive runtime body check
 
-**Goal:** reject registry bridges without emitted Rust bodies. `v1.compiler.primitive_runtime_body.check` reads the live `rt_function_registry` and `rust_runtime_source()` and joins on bridge identity through `std.primitive_identity.primitive_runtime_body_check_in`; it carries no copied population oracle.
+**Goal:** reject registry bridges without emitted Rust bodies. `v1.compiler.primitive_runtime_body.check` reads the live identity-keyed bridge inventory (`extdeps.languages.rust.emit::rust_host_bridge_shapes`) and `rust_runtime_source()` and joins on bridge identity through `std.primitive_identity.primitive_runtime_body_check_in`; it carries no copied population oracle.
 
 **Run:** with a built compiler and an enforceable memory bound:
 

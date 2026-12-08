@@ -8,7 +8,7 @@ use crate::v1_rt;
 use crate::NonEmptyVec;
 use crate::NonEmptyBTreeSet;
 pub use crate::extdeps_languages_rust_capabilities::{phantom_opaque_carrier_derive_traits};
-pub use crate::extdeps_languages_rust_emit::{rust_trait_derive_attr_from_traits, rt_functions, rt_ref_map_functions, rt_wraps_result, rt_bridge_function_names, rust_container_templates, rust_method_wraps_result, rust_method_templates, rust_machine_word_lowering, rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case, HigherOrderMethodSpec, rust_higher_order_methods, rust_value_binding_candidate, fresh_rust_value_binding_name, rust_refusing_int_target_type, rust_refusing_int_operator_helper, rust_refusing_int_negation_helper};
+pub use crate::extdeps_languages_rust_emit::{rust_trait_derive_attr_from_traits, rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration, rust_host_seam_bridge_by_declaration, rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal, rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason, rust_host_seam_call_ambiguity_refusal_reason_for_emission, rust_host_string_op_override_applies, RustHostSeamBridge, RustHostSeamCallShape, rust_host_seam_call_decision, rust_container_templates, rust_method_wraps_result, rust_method_templates, rust_machine_word_lowering, rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case, HigherOrderMethodSpec, rust_higher_order_methods, rust_value_binding_candidate, fresh_rust_value_binding_name, rust_refusing_int_target_type, rust_refusing_int_operator_helper, rust_refusing_int_negation_helper, RustHostSeamBridgeDecision};
 pub use crate::extdeps_languages_rust_representation::{rust_exact_type_checkpoint};
 pub use crate::extdeps_rust_cargo::{CargoFeature};
 pub use crate::extdeps_rust_version::{render_cargo_package_header_prefix};
@@ -70,6 +70,8 @@ pub use crate::v1_compiler_runtime_rust::{rust_runtime_source, rust_runtime_carg
 pub use crate::v1_compiler_trait_bound_witness::{v1_rc_match_scrutinee_clone_bound_param_names, v1_union_bound_param_names, v1_call_forwarding_bound_wrapper_param_names, v1_equality_bound_param_name};
 pub use crate::v1_compiler_trait_derive_emit::{v1_emit_enum_derives, v1_emit_struct_from_capability_table, v1_emit_enum_supplemental_impls, v1_fn_signature_set_element_param_names, v1_set_element_bound_spellings, v1_generic_params_needing_clone_bound, v1_emit_type_params_with_clone_bounds, v1_emit_type_params_with_bounds, v1_clone_bounded_type_params, v1_item_clone_bounded_param_names, v1_item_clone_undecided_head, v1_item_wf_propagated_clone_bounded_param_names, v1_map_key_required_type_names, v1_item_field_type_exprs, v1_with_map_key_requirement, v1_map_key_head_names_in_type_expr, v1_wf_child_type_node, v1_type_expr_wf_needs_clone_param, v1_map_key_nested_names_in_type_expr, v1_map_key_bounded_type_params, v1_item_map_key_bounded_param_names, v1_emit_type_params_with_map_key_bounds, v1_clone_impl_required_type_params, v1_trait_derive_refuse, v1_type_exprs_ambiguous_declared_head, v1_ambiguous_declared_head_refusal, trait_derive_emit_fn_clone_bound_keyed_carrier_module, rust_nominal_identity_carrier_shape_eligible, rust_symbol_wrapped_ord_carrier_shape_eligible};
 pub use crate::v1_std_core::{expr_literal_string_optional, item_generic_param_names, expr_literal_int_optional, call_semantics_target, ParsedModuleItemKind, resolved_node_is_kernel_identity_for_name, match_pattern_is_irrefutable, declaration_provenance_of, type_reference_provenance, Node, InferredNode, is_compiler_error, import_is_all, import_specific_names_at, module_imports, module_items, param_node_type_expr, param_node_default_value, authored_name_at, NewlineIndex, find_child_named, tuple_type_name, render_span_location, qualified_last_segment, expr_var_name_at, expr_call_func_at, field_access_field_at, param_node_name_at, resource_use_name_at, field_binding_name_at, field_node_name_at, field_node_type_expr, generic_param_name_at, ExprData, make_expr_node, FieldSummary, VarBindingKind, CallTargetIdentity, DeclaredCallableIdentity, CallSemantics, ResolvedCallFormal, MethodSemantics, MatchPattern, field_binding_pattern, TextFile, ErrorNode, make_error_node, is_error_diagnostic, resource_use_resource, UnaryOpKind, unaryop_operand, StringPart, transport_base_url, transport_has_auth, transport_auth_token, transport_auth_header_name, transport_headers, transport_env, transport_method, transport_path_template, transport_query, transport_request_body, transport_stdin, transport_stdin_file, transport_response_format, transport_auth_basic, transport_tls_posture, service_config_auth, service_config_auth_input, service_config_auth_source, service_config_endpoint, expr_has_self_call, expr_has_non_tail_self_call, field_access_base, foreach_variable_at, expr_method_name_at, let_binding_name_at, record_lit_type_name_at, arg_name_at, arg_value, arm_body, arm_pattern, arm_guard, field_init_node_name_at, field_init_node_value, record_lit_named_field_value_optional, find_property, make_arg_node, make_named_expr_node, let_value, let_body, lambda_body, field_from_key_property_name, lambda_param_names_at, foreach_collection, foreach_body, method_receiver, method_arg_nodes, match_scrutinee, match_arm_nodes, if_condition, if_then_branch, if_else_branch, index_base, index_expr, slice_base, slice_start, slice_end, cast_target, cast_expr, return_value, binop_left, binop_right, no_span, with_required_cardinality, Connective, Cardinality, is_rest_transport, transport_base_path, empty_intern_table, LeafOwner, DeclarationMarker, FieldAccessStyle, FieldValueShape, CompilerDiagnostic};
+use crate::extdeps_languages_rust_emit::RustHostSeamBridgeDecision::{SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent};
+use crate::extdeps_languages_rust_emit::RustHostSeamCallShape::{CarriesDeclaration, CarriesNoDeclaration};
 use crate::gunbc_cli_dispatch_surface::CliArmRealization::{CliDelegatesToHostFn, CliInvokesBootstrapDagOperation, CliInvokesBoundTargetProducer, CliKnownOperationNoRealization, CliRefusesUnwired, CliRetainedHostKernel};
 use crate::gunbc_cli_dispatch_surface::CliBootstrapExecutionClass::{BootstrapSuccessorOperation};
 use crate::gunbc_cli_dispatch_surface::CliOperandArity::*;
@@ -1040,16 +1042,9 @@ pub fn emit_rust_dag_string_to_host_via_seam(dag_expr: String) -> String {
 }
 
 pub fn rust_host_string_contains_bridge_applies(module_path: String, name: String) -> bool {
-    match crate::std_primitive_projection::primitive_projection_row_for_declaration(
+    crate::extdeps_languages_rust_emit::rust_host_string_op_override_applies(
         crate::std_decl_ref::decl_ref(module_path, name),
-    ) {
-        Some(row) => {
-            (crate::std_primitive_projection::primitive_identity_runtime_name(
-                row.primitive.clone(),
-            ) == "string_contains".to_string())
-        }
-        std::option::Option::None => false,
-    }
+    )
 }
 
 pub fn rust_host_string_op_fn_emit(name: String, module_path: String) -> Option<String> {
@@ -21295,17 +21290,6 @@ pub fn rust_body_is_bare_self_call(
     }
 }
 
-pub fn rust_seam_primitive_name(module_path: String, name: String) -> String {
-    match crate::std_primitive_projection::primitive_projection_row_for_declaration(
-        crate::std_decl_ref::decl_ref(module_path, name.clone()),
-    ) {
-        Some(row) => {
-            crate::std_primitive_projection::primitive_identity_runtime_name(row.primitive.clone())
-        }
-        std::option::Option::None => name.clone(),
-    }
-}
-
 pub fn rust_host_seam_is_realized(
     module_path: String,
     name: String,
@@ -21313,7 +21297,7 @@ pub fn rust_host_seam_is_realized(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     (rust_body_is_bare_self_call(name.clone(), body, source_indices)
-        && rust_runtime_primitive_has_bridge(rust_seam_primitive_name(module_path, name.clone())))
+        && rust_seam_bridge_exists_for_declaration(module_path, name.clone()))
 }
 
 pub fn rust_host_seam_is_unrealized(
@@ -21323,8 +21307,28 @@ pub fn rust_host_seam_is_unrealized(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     (rust_body_is_bare_self_call(name.clone(), body, source_indices)
-        && (rust_runtime_primitive_has_bridge(rust_seam_primitive_name(module_path, name.clone()))
-            == false))
+        && (rust_seam_bridge_exists_for_declaration(module_path, name.clone()) == false))
+}
+
+pub fn rust_seam_bridge_exists_for_declaration(module_path: String, name: String) -> bool {
+    match crate::extdeps_languages_rust_emit::rust_seam_bridge_for_declaration(
+        crate::std_decl_ref::decl_ref(module_path, name),
+    ) {
+        Some(_) => true,
+        std::option::Option::None => false,
+    }
+}
+
+pub fn rust_seam_bridge_symbol(module_path: String, name: String) -> String {
+    match crate::extdeps_languages_rust_emit::rust_seam_bridge_for_declaration(
+        crate::std_decl_ref::decl_ref(module_path, name.clone()),
+    ) {
+        Some(bridge) => bridge.bridge_name.clone(),
+        std::option::Option::None => v1_rt::concat(
+            "__rust_seam_bridge_asked_without_a_row__".to_string(),
+            name.clone(),
+        ),
+    }
 }
 
 pub fn projected_declaration_is_the_primitives_seam(
@@ -21349,12 +21353,62 @@ pub fn projected_declaration_is_the_primitives_seam(
     }
 }
 
+pub fn rust_host_seam_call_target_shape(
+    call_target: Rc<CallTargetIdentity>,
+) -> Rc<RustHostSeamCallShape> {
+    match (*call_target.clone()).clone() {
+        CallTargetIdentity::SourceDeclarationCall {
+            owner_module_path: seam_owner,
+            decl_name: seam_decl,
+            ..
+        } => Rc::new(RustHostSeamCallShape::CarriesDeclaration {
+            declaration: crate::std_decl_ref::decl_ref(seam_owner.clone(), seam_decl.clone()),
+        }),
+        CallTargetIdentity::RuntimePrimitiveCall {
+            projected_from: Some(declared),
+            ..
+        } => Rc::new(RustHostSeamCallShape::CarriesDeclaration {
+            declaration: crate::std_decl_ref::decl_ref(
+                declared.owner_module_path.clone(),
+                declared.decl_name.clone(),
+            ),
+        }),
+        CallTargetIdentity::RuntimePrimitiveCall {
+            projected_from: std::option::Option::None,
+            ..
+        } => Rc::new(RustHostSeamCallShape::CarriesNoDeclaration),
+        CallTargetIdentity::LocallyBoundCall { name: _, .. } => {
+            Rc::new(RustHostSeamCallShape::CarriesNoDeclaration)
+        }
+        CallTargetIdentity::CallableTargetUndetermined => {
+            Rc::new(RustHostSeamCallShape::CarriesNoDeclaration)
+        }
+    }
+}
+
+pub fn rust_host_seam_call_bridge(
+    call_target: Rc<CallTargetIdentity>,
+) -> Option<Rc<RustHostSeamBridge>> {
+    match crate::extdeps_languages_rust_emit::rust_host_seam_call_decision(
+        rust_host_seam_call_target_shape(call_target),
+    )
+    .as_deref()
+    .cloned()
+    {
+        Some(RustHostSeamBridgeDecision::SeamRealized {
+            bridge: realized_bridge,
+            ..
+        }) => Some(realized_bridge.clone()),
+        _ => std::option::Option::None,
+    }
+}
+
 pub fn unrealized_seam_emission_refusal(
     scope_module: String,
     primitive_name: String,
     declared: Rc<DeclaredCallableIdentity>,
 ) -> String {
-    emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat("EMIT REFUSED: ".to_string(), scope_module.clone()), " calls primitive ".to_string()), v1_rt::concat(v1_rt::concat(v1_rt::concat(primitive_name.clone(), " which this target does not realize; its only declaration is the seam ".to_string()), v1_rt::concat(v1_rt::concat(declared.owner_module_path.clone(), ".".to_string()), declared.decl_name.clone())), " whose body re-enters the primitive: give it a row in extdeps.languages.rust.emit rt_function_registry and a body in v1.runtime_rust, or delete this call".to_string())))
+    emit_rust_compile_error_expr(v1_rt::concat(v1_rt::concat(v1_rt::concat("EMIT REFUSED: ".to_string(), scope_module.clone()), " calls primitive ".to_string()), v1_rt::concat(v1_rt::concat(v1_rt::concat(primitive_name.clone(), " which this target does not realize; its only declaration is the seam ".to_string()), v1_rt::concat(v1_rt::concat(declared.owner_module_path.clone(), ".".to_string()), declared.decl_name.clone())), " whose body re-enters the primitive: give it a row in std.primitive_projection projecting the declaration to the primitive, with a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes beside its body in v1.runtime_rust, or delete this call".to_string())))
 }
 
 pub fn emit_fn_def(
@@ -21670,6 +21724,59 @@ pub fn emit_fn_def(
                 si.clone(),
             ))
             && (use_tco.clone() == false));
+        let seam_definition_refusal_reason =
+            crate::extdeps_languages_rust_emit::rust_host_seam_definition_refusal_reason(
+                crate::std_decl_ref::decl_ref(scope.module_name.clone(), name.clone()),
+            );
+        if ((seam_definition_refusal_reason.clone() != "".to_string())
+            && rust_body_is_bare_self_call(name.clone(), body.clone(), si.clone()))
+        {
+            {
+                let kw = rust_items().func_keyword.clone();
+                return v1_rt::concat(
+                    v1_rt::concat(
+                        v1_rt::concat(
+                            v1_rt::concat(
+                                v1_rt::concat(
+                                    v1_rt::concat(
+                                        v1_rt::concat(
+                                            v1_rt::concat(
+                                                v1_rt::concat(
+                                                    v1_rt::concat(
+                                                        v1_rt::concat(
+                                                            v1_rt::concat(
+                                                                rust_visibility_prefix(),
+                                                                kw.clone(),
+                                                            ),
+                                                            " ".to_string(),
+                                                        ),
+                                                        crate::v1_compiler_emit::emit_ident(
+                                                            name.clone(),
+                                                            RenderTarget::Rust,
+                                                        ),
+                                                    ),
+                                                    type_params_str.clone(),
+                                                ),
+                                                "(".to_string(),
+                                            ),
+                                            params_str.clone(),
+                                        ),
+                                        ")".to_string(),
+                                    ),
+                                    ret_str.clone(),
+                                ),
+                                " {\n".to_string(),
+                            ),
+                            crate::v1_compiler_emit_core_support::make_indent(1),
+                        ),
+                        crate::extdeps_languages_rust_emit::rust_host_seam_definition_refusal(
+                            seam_definition_refusal_reason.clone(),
+                        ),
+                    ),
+                    "\n}".to_string(),
+                );
+            }
+        }
         if rust_host_seam_is_unrealized(
             scope.module_name.clone(),
             name.clone(),
@@ -21678,7 +21785,7 @@ pub fn emit_fn_def(
         ) {
             {
                 let kw = rust_items().func_keyword.clone();
-                return v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(rust_visibility_prefix(), kw.clone()), " ".to_string()), crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Rust)), type_params_str.clone()), "(".to_string()), params_str.clone()), ")".to_string()), ret_str.clone()), " {\n".to_string()), crate::v1_compiler_emit_core_support::make_indent(1)), "panic!(\"unrealized host seam '".to_string()), name.clone()), "' in ".to_string()), scope.module_name.clone()), ": this declaration's whole body is a self-call, so it has no behaviour on this target. ".to_string()), "It compiles as a refusal rather than as recursion. Give it a row in ".to_string()), "extdeps.languages.rust.emit rt_function_registry and a body in v1.runtime_rust, or delete its consumers.\")\n}".to_string());
+                return v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(rust_visibility_prefix(), kw.clone()), " ".to_string()), crate::v1_compiler_emit::emit_ident(name.clone(), RenderTarget::Rust)), type_params_str.clone()), "(".to_string()), params_str.clone()), ")".to_string()), ret_str.clone()), " {\n".to_string()), crate::v1_compiler_emit_core_support::make_indent(1)), "panic!(\"unrealized host seam '".to_string()), name.clone()), "' in ".to_string()), scope.module_name.clone()), ": this declaration's whole body is a self-call, so it has no behaviour on this target. ".to_string()), "It compiles as a refusal rather than as recursion. Give it a row in ".to_string()), "std.primitive_projection projecting it, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers.\")\n}".to_string());
             }
         }
         if (realized_seam.clone() && ((value_params.clone().len() as i64) == 0)) {
@@ -21724,10 +21831,7 @@ pub fn emit_fn_def(
                             "v1_rt::".to_string(),
                         ),
                         crate::v1_compiler_emit::emit_ident(
-                            rust_runtime_bridge_name(rust_seam_primitive_name(
-                                scope.module_name.clone(),
-                                name.clone(),
-                            )),
+                            rust_seam_bridge_symbol(scope.module_name.clone(), name.clone()),
                             RenderTarget::Rust,
                         ),
                     ),
@@ -27191,10 +27295,10 @@ pub fn type_needs_rc_seen(
 }
 
 pub fn rust_runtime_bridge_passes_receiver_by_ref(function_name: String) -> bool {
-    v1_rt::map_contains_key(
-        &crate::extdeps_languages_rust_emit::rt_ref_map_functions(),
-        function_name.clone(),
-    )
+    match crate::extdeps_languages_rust_emit::rust_host_bridge_by_runtime_name(function_name) {
+        Some(shape) => shape.passes_by_ref.clone(),
+        std::option::Option::None => false,
+    }
 }
 
 pub fn rust_by_ref_bridge_argument(base: String) -> String {
@@ -27202,11 +27306,10 @@ pub fn rust_by_ref_bridge_argument(base: String) -> String {
 }
 
 pub fn rust_runtime_bridge_name(function_name: String) -> String {
-    match v1_rt::map_get(
-        &crate::extdeps_languages_rust_emit::rt_bridge_function_names(),
+    match crate::extdeps_languages_rust_emit::rust_host_bridge_by_runtime_name(
         function_name.clone(),
     ) {
-        Some(runtime_name) => runtime_name.clone(),
+        Some(shape) => shape.bridge_name.clone(),
         std::option::Option::None => function_name.clone(),
     }
 }
@@ -27556,10 +27659,10 @@ pub fn emit_rust_empty_set_expr(
 }
 
 pub fn rust_runtime_bridge_result_wraps_in_rc(function_name: String) -> bool {
-    v1_rt::map_contains_key(
-        &crate::extdeps_languages_rust_emit::rt_wraps_result(),
-        function_name.clone(),
-    )
+    match crate::extdeps_languages_rust_emit::rust_host_bridge_by_runtime_name(function_name) {
+        Some(shape) => shape.wraps_result.clone(),
+        std::option::Option::None => false,
+    }
 }
 
 pub fn rust_method_template_result_wraps_in_rc(method_name: String) -> bool {
@@ -27574,10 +27677,7 @@ pub fn rust_plain_call_emits_as_runtime_bridge(
     callee_is_function_value: bool,
 ) -> bool {
     ((callee_is_function_value.clone() == false)
-        && v1_rt::map_contains_key(
-            &crate::extdeps_languages_rust_emit::rt_functions(),
-            func.clone(),
-        ))
+        && crate::extdeps_languages_rust_emit::rust_host_bridge_exists_by_runtime_name(func))
 }
 
 pub fn emit_rust_expr_var(
@@ -27789,10 +27889,7 @@ pub fn call_target_projected_declaration(
 }
 
 pub fn rust_runtime_primitive_has_bridge(primitive_name: String) -> bool {
-    v1_rt::map_contains_key(
-        &crate::extdeps_languages_rust_emit::rt_functions(),
-        primitive_name.clone(),
-    )
+    crate::extdeps_languages_rust_emit::rust_host_bridge_exists_by_runtime_name(primitive_name)
 }
 
 pub fn emit_rust_expr_call(
@@ -28981,6 +29078,13 @@ pub fn emit_typed_call_expr(
     emit_info: Rc<EmitGraphInfo>,
 ) -> String {
     {
+        let seam_early_refusal_reason = crate::extdeps_languages_rust_emit::rust_host_seam_call_ambiguity_refusal_reason_for_emission(rust_host_seam_call_target_shape(call_target.clone()));
+        if (seam_early_refusal_reason.clone() != "".to_string()) {
+            return crate::extdeps_languages_rust_emit::rust_host_seam_call_refusal(
+                scope.module_name.clone(),
+                seam_early_refusal_reason.clone(),
+            );
+        }
         let target_is_runtime = call_target_is_runtime_primitive(call_target.clone());
         let call_str = if (target_is_runtime.clone() && (func.clone() == "empty_map".to_string())) {
             match inferred.clone().as_deref().cloned() {
@@ -29023,9 +29127,16 @@ pub fn emit_typed_call_expr(
                 )
             }
         };
-        let wraps_in_rc = match call_target_runtime_primitive_name(call_target.clone()) {
-            Some(primitive_name) => rust_runtime_bridge_result_wraps_in_rc(primitive_name.clone()),
-            std::option::Option::None => false,
+        let wraps_in_rc = match rust_host_seam_call_bridge(call_target.clone()) {
+            Some(realized_bridge) => realized_bridge.wraps_result.clone(),
+            std::option::Option::None => {
+                match call_target_runtime_primitive_name(call_target.clone()) {
+                    Some(primitive_name) => {
+                        rust_runtime_bridge_result_wraps_in_rc(primitive_name.clone())
+                    }
+                    std::option::Option::None => false,
+                }
+            }
         };
         if ((callee_is_function_value.clone() == false) && wraps_in_rc.clone()) {
             rust_shared_wrap_ctor(call_str)
@@ -29727,6 +29838,32 @@ pub fn emit_typed_call(
             );
         }
         let target_is_runtime = call_target_is_runtime_primitive(call_target.clone());
+        let seam_target_selection =
+            match crate::extdeps_languages_rust_emit::rust_host_seam_call_decision(
+                rust_host_seam_call_target_shape(call_target.clone()),
+            ) {
+                Some(seam_decision) => seam_decision.clone(),
+                std::option::Option::None => Rc::new(RustHostSeamBridgeDecision::NotAHostSeam {
+                    declaration: crate::std_decl_ref::decl_ref(
+                        scope.module_name.clone(),
+                        func.clone(),
+                    ),
+                }),
+            };
+        let seam_bridge = match (*seam_target_selection.clone()).clone() {
+            RustHostSeamBridgeDecision::SeamRealized {
+                bridge: realized_bridge,
+                ..
+            } => Some(realized_bridge.clone()),
+            _ => std::option::Option::None,
+        };
+        let seam_refusal_reason = crate::extdeps_languages_rust_emit::rust_host_seam_call_ambiguity_refusal_reason_for_emission(rust_host_seam_call_target_shape(call_target.clone()));
+        if (seam_refusal_reason.clone() != "".to_string()) {
+            return crate::extdeps_languages_rust_emit::rust_host_seam_call_refusal(
+                scope.module_name.clone(),
+                seam_refusal_reason.clone(),
+            );
+        }
         match emit_machine_word_lowered_call(
             call_target.clone(),
             func.clone(),
@@ -30041,12 +30178,21 @@ pub fn emit_typed_call(
             std::option::Option::None => "".to_string(),
         };
         let is_rt = (((callee_is_function_value.clone() == false) && target_is_runtime.clone())
-            && rust_runtime_primitive_has_bridge(runtime_primitive_name.clone()));
-        let is_rt_ref_map = (is_rt.clone()
-            && v1_rt::map_contains_key(
-                &crate::extdeps_languages_rust_emit::rt_ref_map_functions(),
-                runtime_primitive_name.clone(),
-            ));
+            && match (*seam_target_selection.clone()).clone() {
+                RustHostSeamBridgeDecision::SeamRealized { bridge: _, .. } => true,
+                RustHostSeamBridgeDecision::NotAHostSeam { declaration: _, .. } => {
+                    rust_runtime_primitive_has_bridge(runtime_primitive_name.clone())
+                }
+                RustHostSeamBridgeDecision::AmbiguousHostSeam { .. } => true,
+                RustHostSeamBridgeDecision::HostSeamRealizationAbsent { .. } => false,
+            });
+        let bridge_takes_receiver_by_ref = (is_rt.clone()
+            && match seam_bridge.clone() {
+                Some(realized_bridge) => realized_bridge.passes_by_ref.clone(),
+                std::option::Option::None => {
+                    rust_runtime_bridge_passes_receiver_by_ref(runtime_primitive_name.clone())
+                }
+            });
         let arg_strs = Rc::new({
             let mut __result = Vec::new();
             for pair in Rc::new(
@@ -30091,7 +30237,7 @@ pub fn emit_typed_call(
                         crate::v1_std_core::arg_value(a.clone()),
                         scope.clone(),
                     );
-                    if (is_rt_ref_map.clone() && (idx.clone() == 0)) {
+                    if (bridge_takes_receiver_by_ref.clone() && (idx.clone() == 0)) {
                         {
                             let base = emit_typed_expr_base(
                                 crate::v1_std_core::arg_value(a.clone()),
@@ -30199,7 +30345,10 @@ pub fn emit_typed_call(
         };
         let all_args = v1_rt::concat(arg_strs.clone(), extra_args.clone());
         let args_str = all_args.clone().join(&", ".to_string());
-        let runtime_name = rust_runtime_bridge_name(runtime_primitive_name.clone());
+        let runtime_name = match seam_bridge.clone() {
+            Some(realized_bridge) => realized_bridge.bridge_name.clone(),
+            std::option::Option::None => rust_runtime_bridge_name(runtime_primitive_name.clone()),
+        };
         let si = scope.type_env.source_indices.clone();
         let callee_self_capture = if is_rt.clone() {
             false
@@ -30328,7 +30477,7 @@ pub fn emit_typed_call(
                     ),
                     _ => "_".to_string(),
                 };
-                v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("v1_rt::unrealized_host_seam::<".to_string(), seam_type.clone()), ">(\"".to_string()), crate::v1_compiler_emit_core_support::escape_string_literal_body(v1_rt::concat(v1_rt::concat("primitive ".to_string(), call_target_unrealized_primitive_name(call_target.clone())), " has no v1_rt realization and no declaration to emit: give it a row in extdeps.languages.rust.emit rt_function_registry and a body in v1.runtime_rust, or delete its consumers".to_string()))), "\")".to_string())
+                v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("v1_rt::unrealized_host_seam::<".to_string(), seam_type.clone()), ">(\"".to_string()), crate::v1_compiler_emit_core_support::escape_string_literal_body(v1_rt::concat(v1_rt::concat("primitive ".to_string(), call_target_unrealized_primitive_name(call_target.clone())), " has no v1_rt realization and no declaration to emit: give it a row in std.primitive_projection, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers".to_string()))), "\")".to_string())
             }
         } else {
             if ((is_rt.clone() && (func.clone() == "concat".to_string()))

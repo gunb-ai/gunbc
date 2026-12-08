@@ -1667,9 +1667,11 @@ fn nested_payload_catchall_cases() -> List<NativeEmissionCase> {
 
 // RULE: std.host_text.char_at (declared -> Optional<HostText>) is realized on the OPTIONAL host
 // bridge v1_rt::char_at_optional, NOT the ambient String leaf. Its std.primitive_projection row
-// points at primitive_char_at_optional, whose extdeps.languages.rust.emit rt_function_registry row
-// names bridge char_at_optional; the emit keys a host seam on that projection row's primitive runtime
-// name (v1.compiler.emit_rust rust_seam_primitive_name). If the emit regressed to the ambient
+// points at primitive_char_at_optional, whose extdeps.languages.rust.emit rust_host_bridge_shapes row
+// (keyed by that identity) names bridge char_at_optional; the emit keys a host seam on the declaration's
+// own projection row and addresses the bridge by the row's PrimitiveIdentity
+// (v1.compiler.emit_rust rust_seam_bridge_exists_for_declaration, over
+// extdeps.languages.rust.emit::rust_seam_bridge_for_declaration). If the emit regressed to the ambient
 // char_at (-> String leaf), the Absent/Present match on the qualified call below would NOT compile in
 // the emitted crate (gunbc.recurring_failure_mode.host_seam_realization_is_keyed_by_primitive_spelling,
 // the 4x E0308 at v2_extdeps_languages_dag.rs). The ambient char_at(s:, pos:) STAYS on the String arm:
