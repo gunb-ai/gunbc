@@ -8,7 +8,7 @@ import extdeps.posix.identity { PosixOwnerNames }
 import extdeps.tools.gnu_coreutils { install_directory_owned_words_before_operand, mkdir_create_only_command }
 import gunbc.managed_directory { DeclaredDirectoryMode, DirectoryOwnerAllEveryoneTraverse, declared_directory_mode }
 import gunbc.spool_queue {
-  SpoolAttemptExit, RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused,
+  SpoolAttemptExit, RolePending,
   SpoolListing, SpoolListed, SpoolListingUnreadable, spool_open, spool_queue_list, spool_declared_roles, spool_directory_listing, spool_role_path, spool_entry_key_of_name, SpoolKeyMinted, SpoolKeyRefused,
 }
 import gunbc.compute.host_capacity { PartitionedSpoolStore, attempt_exit_spool_done_dir }
@@ -796,9 +796,12 @@ fn attempt_exit_record_observe(instance_root: String, node_id: String, attempt_k
   attempt_exit_record_from_listings(node_id: node_id, attempt_key: attempt_key, role: role, listings: attempt_exit_stage_listings(instance_root: instance_root))
 }
 
+// EVERY STAGE THE READERS LIST, from the one roster they list (spool_declared_roles). A hand list here drifted when
+// the deferred and withheld stages were added, so a prepared spool refused its own first read ("withheld could not
+// be listed").
 fn attempt_exit_spool_prepare(instance_root: String) -> Bool {
   fold(
-    [RolePending, RoleHandedOff, RoleClaimed, RoleDone, RoleRefused],
+    spool_declared_roles(kind: SpoolAttemptExit),
     init: true,
     f: (ok, r) => ok && match spool_role_path(store: spool_open(kind: SpoolAttemptExit, instance_root: instance_root), role: r) {
       Present { value: dir } => shell.Mkdir.Parents(path: dir as FilePath).success
