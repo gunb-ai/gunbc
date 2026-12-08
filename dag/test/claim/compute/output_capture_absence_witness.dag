@@ -57,7 +57,25 @@ import gunbc.compute.work_provider_local {
   compute_output_capture_step, compute_return_outputs_over_readings,
   compute_capture_verdict_continue, capture_verdict_over_no_outputs
 }
-import v2.std.fn_index { FnArrowDecl }
+import v2.std.fn_index { CallReach, FnArrowDecl, call_reachable_decls_from_root }
+import std.occurrence_identity { OccurrenceSynthetic }
+import v2.std.node {
+  Atom,
+  ComputationNode,
+  Edge,
+  Node,
+  Positional,
+  Transform,
+  TypeNode,
+  symbol_intern_lexeme,
+  symbol_lexeme,
+  NotADeclaration
+}
+import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
+import std.optional { Absent, Optional, Present }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 
 // ── supplied readings ──────────────────────────────────────────────────────────────────────────
 //
@@ -256,3 +274,212 @@ test fn no_declared_outputs_is_the_empty_return_never_a_refusal() -> Bool {
 // passes any of this.
 
 data provider_module: String = "gunbc.compute.work_provider_local"
+
+
+// THE ONE HOME the deleted walk closed over. The rows ran `call_reachable_decls_from_root` with
+// `closure_modules: [provider_module]`, so the walk could only ever resolve a callee that is declared
+// in this module; the population it was handed (`fn_arrow_decl_facts_live(pool_roots:
+// ["dag/gunbc/compute"], pool_files: [])`, a directory census) could only ever be *enriched* by files
+// the walk then ignored. Reading the one home is therefore not a narrowing of the observation -- the
+// other declarations could not change any answer.
+
+type OutputCaptureEdge { from: String, to: String }
+
+// THE WHOLE ROUTE the five deleted rows asserted, as one edge list: route -> continuation -> step,
+// with the readings producer under the route and the hermetic fold sharing the continuation. The
+// inhabitance claim below asserts all of it against the real home; each named row keeps its own edge
+// as a supplied-input control, so the row that named an edge is the row that goes red when that edge
+// stops being checked.
+data output_capture_route_edges: List<OutputCaptureEdge> = [
+  OutputCaptureEdge { from: "compute_spawn_and_collect", to: "compute_output_capture_step" },
+  OutputCaptureEdge { from: "compute_return_outputs", to: "compute_output_capture_step" },
+  OutputCaptureEdge { from: "compute_spawn_and_collect", to: "compute_return_outputs" },
+  OutputCaptureEdge { from: "compute_return_outputs", to: "compute_capture_verdict_continue" },
+  OutputCaptureEdge { from: "compute_capture_verdict_continue", to: "compute_output_capture_step" },
+  OutputCaptureEdge { from: "compute_return_outputs", to: "compute_capture_readings_of_output" },
+  OutputCaptureEdge { from: "compute_capture_readings_of_output", to: "compute_exec" },
+  OutputCaptureEdge { from: "compute_return_outputs_over_readings", to: "compute_capture_verdict_continue" },
+  OutputCaptureEdge { from: "compute_return_outputs_over_readings", to: "compute_output_capture_step" }
+]
+
+data output_capture_empty_edges: List<OutputCaptureEdge> = []
+
+type OutputCaptureReach
+  = OutputCaptureReachRead { home: String, file: String, decls: List<FnArrowDecl> }
+  | OutputCaptureReachUnread { cause: String }
+
+data output_capture_empty_decls: List<FnArrowDecl> = []
+
+fn output_capture_unread_cause(home: String, file: Optional<String>, cause: String) -> String {
+  match file {
+    Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
+    Absent => concat("unread home ", home, " has no derived file: ", cause)
+  }
+}
+
+// ONE declaration of the home, in the shape the walk consumes. `output` is the lowered body the walk
+// reads callee edges from, taken off the parse the keyed read admitted.
+fn output_capture_decl(home: String, binding: ModuleRootBinding) -> FnArrowDecl {
+  let name = symbol_lexeme(sym: binding.name)
+  FnArrowDecl {
+    test_marked: false,
+    qualified_name: concat(home, ".", name),
+    name: name,
+    output: binding.declaration,
+    params: []
+  }
+}
+
+// THE ONE ACQUISITION. Value bindings of the one parsed file are the module's declarations
+// (v2.compiler.lexical_scope: a module-level value is named exactly when its declaration is an Arrow).
+// No cache, no memo, no module-scope data row: this is the only call to `home_module_read` in the
+// module, and the only claim that binds it is the inhabitance claim below.
+fn output_capture_home_read() -> OutputCaptureReach {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      match home_module_read(home: provider_module, prepared: prepared, lex: dag_prepared_lex()) {
+        HomeModuleParsed { home: h, file: f, bindings: bs } =>
+          OutputCaptureReachRead {
+            home: h,
+            file: f,
+            decls: map(
+              filter(xs: bs, predicate: fn(b) { declaration_names_value(declaration: b.declaration) }),
+              b => output_capture_decl(home: h, binding: b)
+            )
+          }
+        HomeModuleUnread { home: h, file: f, cause: c } =>
+          OutputCaptureReachUnread { cause: output_capture_unread_cause(home: h, file: f, cause: c) }
+      }
+    Rejected { diagnostics: d } =>
+      OutputCaptureReachUnread { cause: concat("grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)) }
+  }
+}
+
+// ONE edge, by the walk itself -- the surviving .dag authority, not a re-spelling of it. A refusal in
+// the walk makes `reached` incomplete, so an edge whose walk refused is NOT reached: concluding
+// absence from an incomplete walk is exactly what CallReach forbids.
+fn output_capture_edge_reached(home: String, edge: OutputCaptureEdge, decls: List<FnArrowDecl>) -> Bool {
+  let reach = call_reachable_decls_from_root(
+    entry_module: home,
+    fn_name: edge.from,
+    terminal_callee_symbols: [],
+    closure_modules: [home],
+    decls: decls
+  )
+  count(reach.refusals) == 0
+    && any(xs: reach.reached, predicate: fn(d) { d.qualified_name == concat(home, ".", edge.to) })
+}
+
+// THE ONE INTERFACE: an unread home REFUSES, an empty population REFUSES (a walk over nothing reaches
+// nothing, so its absences prove nothing -- the vacuity the keyed read exists to remove), an empty
+// edge list REFUSES, and EVERY edge must be reached by the walk over the SAME population. Every claim
+// in this section -- the inhabitance claim and the supplied-input controls -- is decided here, so a
+// control that flips this verdict flips the live row.
+fn output_capture_reach_verdict(read: OutputCaptureReach, edges: List<OutputCaptureEdge>) -> Bool {
+  match read {
+    OutputCaptureReachUnread { cause: _ } => false
+    OutputCaptureReachRead { home: h, file: _, decls: ds } =>
+      count(ds) > 0
+        && count(edges) > 0
+        && fold_list(
+          xs: edges,
+          empty: true,
+          cons: fn(acc, e) { acc && output_capture_edge_reached(home: h, edge: e, decls: ds) }
+        )
+  }
+}
+
+// A call node as v2.std.fn_index recognises one: a Transform whose first positional child is a callee
+// reference. Copied from the shape enforcement/determinism_transitive_witness.dag documents, because a
+// control's fixture must be the shape the READER admits or the control proves nothing.
+fn output_capture_atom_node(lexeme: String) -> Node {
+  Node {
+    kind: TypeNode { connective: Atom { identity: symbol_intern_lexeme(lexeme: lexeme) } },
+    children: [],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn output_capture_call_node(callee: String) -> Node {
+  Node {
+    kind: ComputationNode { behavior: Transform },
+    children: [
+      Edge { label: Positional, target: output_capture_atom_node(lexeme: callee), declaration: NotADeclaration }
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+// ONE supplied declaration whose body is a call to `to`, so a control can hand the verdict a
+// population shaped exactly like the read's output without touching the corpus.
+fn output_capture_calling_decl(qualified_name: String, name: String, to: String) -> FnArrowDecl {
+  FnArrowDecl {
+    test_marked: false,
+    qualified_name: qualified_name,
+    name: name,
+    output: output_capture_call_node(callee: to),
+    params: []
+  }
+}
+
+// THE INHABITANCE CLAIM -- THE ONE CLAIM THAT READS. Production takes the route the supplied behaviour
+// rows above describe: the route reaches the capture step, and reaches it THROUGH the shared
+// continuation, and the readings producer it asks for is what runs the executions, and the hermetic
+// fold shares that same continuation. Read once, through the keyed read; red if the home does not read,
+// if it answers with no declarations, if any walk refuses, or if any edge of the route is gone.
+test fn the_capture_route_reaches_the_capture_step_through_production() -> Bool {
+  output_capture_reach_verdict(read: output_capture_home_read(), edges: output_capture_route_edges)
+}
+
+// CONTROL, OVER SUPPLIED INPUT, THROUGH THE ONE VERDICT: the walk must be able to reach a leaf at all,
+// so no row above can be green because the walk reached nothing. A one-edge population whose caller
+// does call its callee is ACCEPTED; one whose caller calls something else is REFUSED.
+test fn the_walk_reaches_a_called_callee_and_not_an_uncalled_one() -> Bool {
+  let calling = [output_capture_calling_decl(
+    qualified_name: "gunbc.compute.work_provider_local.route_caller",
+    name: "route_caller",
+    to: "capture_step"
+  )]
+  let other = [output_capture_calling_decl(
+    qualified_name: "gunbc.compute.work_provider_local.route_caller",
+    name: "route_caller",
+    to: "something_else"
+  )]
+  let edge = [OutputCaptureEdge { from: "route_caller", to: "capture_step" }]
+  output_capture_reach_verdict(read: OutputCaptureReachRead {
+    home: provider_module,
+    file: "dag/gunbc/compute/work_provider_local.dag",
+    decls: calling
+  }, edges: edge)
+    && output_capture_reach_verdict(read: OutputCaptureReachRead {
+      home: provider_module,
+      file: "dag/gunbc/compute/work_provider_local.dag",
+      decls: other
+    }, edges: edge) == false
+}
+
+// CONTROL: an EMPTY population must REFUSE. Without this row the inhabitance claim could be green
+// because the home parsed to nothing and every "not reached" conjunct was vacuous.
+test fn an_empty_population_is_refused_not_vacuously_reached() -> Bool {
+  output_capture_reach_verdict(read: OutputCaptureReachRead {
+    home: provider_module,
+    file: "dag/gunbc/compute/work_provider_local.dag",
+    decls: output_capture_empty_decls
+  }, edges: output_capture_route_edges) == false
+}
+
+// CONTROL: an UNREAD home must REFUSE rather than answer "no edge is reached" -- the vacuity gunbc
+// #17623 removed from design_ruling_roster_witness, asserted here on the same verdict the live row
+// runs on. An empty edge list must also REFUSE, so the live row can never be green on no edges.
+test fn an_unread_home_and_an_empty_edge_list_are_refused() -> Bool {
+  output_capture_reach_verdict(read: OutputCaptureReachUnread { cause: "unread" }, edges: output_capture_route_edges) == false
+    && output_capture_reach_verdict(read: OutputCaptureReachRead {
+      home: provider_module,
+      file: "dag/gunbc/compute/work_provider_local.dag",
+      decls: [output_capture_calling_decl(
+        qualified_name: "gunbc.compute.work_provider_local.route_caller",
+        name: "route_caller",
+        to: "capture_step"
+      )]
+    }, edges: output_capture_empty_edges) == false
+}
