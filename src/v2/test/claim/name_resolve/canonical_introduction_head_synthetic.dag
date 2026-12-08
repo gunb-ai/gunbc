@@ -1,0 +1,137 @@
+module v2.test.claim.name_resolve.canonical_introduction_head_synthetic
+
+// THE CANONICAL-INTRODUCTION CARRIAGE CLAIM (names_without_imports, PR-1 carriage lane; node
+// namespace-reference-derived-producer-bounded). A reference the LANGUAGE introduces - the list head,
+// the map head, the canonical introduction reference - carries OccurrenceSynthetic by ARM, never an
+// authored occurrence. The judgement is an EXPLICIT four-arm match on v2.std.node.NodeOccurrenceIdentity:
+// Minted, Projected and Pending answer to the owner question (false here); Synthetic is reached ONLY
+// through its own arm - no wildcard exists in this file - and the authored-member count rides beside the
+// predicate (cis_authored_member_count). OccurrenceRoles.unminted is NOT cited anywhere here: it
+// commingles reader gaps with unminted heads at v2.compiler.reference_conservation:1017 (stern-ant-257).
+//
+// ZERO import lines: every name binds by its full path (the series rule exercised by its own test).
+// Match arms are BARE variant names - the form main's import-free claim files use; annotations and
+// expression-position constructions keep the full path.
+//
+// RED/TWIN (stern-ant-257, msg_0657226f: the claim route judges; the instrument leg only prints):
+// canonical_head_from_a_minted_source_is_authored_holds is the revert-one-mint RED twin of
+// canonical_introduction_reference_head_is_synthetic_holds: it drives the SAME producer position with an
+// explicit OccurrenceId and asserts the head answers as authored. If a carriage mint is ever reverted to
+// an authored id, the Synthetic legs below go red as a MOVED PAIR against this control, not as a silently
+// absorbed edit.
+
+fn cis_minted_id() -> v2.std.node.OccurrenceId {
+  v2.std.node.OccurrenceId { value: 9 }
+}
+
+fn cis_plain() -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [],
+    occurrence_id: v2.std.node.OccurrenceSynthetic
+  )
+}
+
+fn cis_source(kind: v2.std.node.NodeOccurrenceIdentity) -> v2.std.node.Node {
+  v2.std.node.node_with_occurrence_id(
+    kind: v2.std.node.ComputationNode { behavior: v2.std.node.Transform },
+    children: [],
+    occurrence_id: kind
+  )
+}
+
+// The four-arm reader. No wildcard arm: every member of NodeOccurrenceIdentity is named.
+fn cis_is_synthetic(o: v2.std.node.NodeOccurrenceIdentity) -> std.types.Bool {
+  match o {
+    OccurrenceMinted { id: _ } => false
+    OccurrenceProjected { id: _, caused_by: _ } => false
+    OccurrencePending { caused_by: _ } => false
+    OccurrenceSynthetic => true
+  }
+}
+
+// The excluded arms' witness: authored members count 1 on each authored arm, 0 on the Synthetic arm.
+fn cis_authored_member_count(o: v2.std.node.NodeOccurrenceIdentity) -> v2.std.integer.Int {
+  match o {
+    OccurrenceMinted { id: _ } => 1
+    OccurrenceProjected { id: _, caused_by: _ } => 1
+    OccurrencePending { caused_by: _ } => 1
+    OccurrenceSynthetic => 0
+  }
+}
+
+fn cis_head_of(n: v2.std.node.Node) -> v2.std.node.Node {
+  match std.algebra.list_at_optional(xs: v2.std.node.positional_child_target_nodes(node: n), index: 0) {
+    Present { value: head } => head
+    Absent => cis_plain()
+  }
+}
+
+// (1) THE CONSTRUCTOR: v2.std.qualified_name.canonical_introduction_reference writes OccurrenceSynthetic
+// by arm, and the node is a MARKED DECLARATION REFERENCE to the given path (never a bare spine: reading
+// the spine would be the identity-to-spelling fallback).
+test fn canonical_introduction_reference_head_is_synthetic_holds() -> std.types.Bool {
+  let head = v2.std.qualified_name.canonical_introduction_reference(t: v2.std.list_introduction.list_introduction_head_path())
+  cis_is_synthetic(o: head.occurrence_id)
+    && cis_authored_member_count(o: head.occurrence_id) == 0
+    && match v2.std.qualified_name.declaration_reference_path_optional(node: head) {
+         Present { value: p } => p == v2.std.list_introduction.list_introduction_head_path()
+         Absent => false
+       }
+}
+
+// (2) THE PRODUCER, LIST SIDE: lower_list_introduction_at over the Synthetic arm marks the head Synthetic.
+test fn list_head_from_synthetic_arm_is_synthetic_holds() -> std.types.Bool {
+  let lowered = v2.std.list_introduction.lower_list_introduction_at(elements: [], occurrence_id: v2.std.node.OccurrenceSynthetic)
+  cis_is_synthetic(o: cis_head_of(n: lowered).occurrence_id)
+}
+
+// (3) THE PRODUCER, MAP SIDE: lower_map_introduction over a Synthetic source mints its head Synthetic.
+test fn map_head_from_synthetic_source_is_synthetic_holds() -> std.types.Bool {
+  let source = cis_source(kind: v2.std.node.OccurrenceSynthetic)
+  let entry = v2.std.map_introduction.MapIntroductionEntryNodes {
+    key: cis_source(kind: v2.std.node.OccurrenceSynthetic),
+    value: cis_source(kind: v2.std.node.OccurrenceSynthetic),
+    source: source
+  }
+  let lowered = v2.std.map_introduction.lower_map_introduction(entries: [entry], source: source)
+  cis_is_synthetic(o: cis_head_of(n: lowered).occurrence_id)
+}
+
+// (4) THE FOUR-ARM EXCLUSION IS REAL: each authored arm answers to the owner question and counts as
+// authored; Synthetic is never reachable except through its own arm.
+test fn authored_arms_answer_to_the_owner_question_holds() -> std.types.Bool {
+  let minted = cis_source(kind: v2.std.node.OccurrenceMinted { id: cis_minted_id() })
+  let projected = cis_source(kind: v2.std.node.OccurrenceProjected { id: cis_minted_id(), caused_by: cis_plain() })
+  let pending = cis_source(kind: v2.std.node.OccurrencePending { caused_by: cis_plain() })
+  !cis_is_synthetic(o: minted.occurrence_id) && cis_authored_member_count(o: minted.occurrence_id) == 1
+    && !cis_is_synthetic(o: projected.occurrence_id) && cis_authored_member_count(o: projected.occurrence_id) == 1
+    && !cis_is_synthetic(o: pending.occurrence_id) && cis_authored_member_count(o: pending.occurrence_id) == 1
+}
+
+// (5) RED TWIN, the revert-one-mint control: the SAME producer position, driven by an explicit minted id,
+// answers as authored - so a reversion of legs (1)-(3) moves this pair instead of being absorbed.
+test fn canonical_head_from_a_minted_source_is_authored_holds() -> std.types.Bool {
+  let lowered = v2.std.list_introduction.lower_list_introduction_at(
+    elements: [],
+    occurrence_id: v2.std.node.OccurrenceMinted { id: cis_minted_id() }
+  )
+  let head = cis_head_of(n: lowered)
+  !cis_is_synthetic(o: head.occurrence_id) && cis_authored_member_count(o: head.occurrence_id) == 1
+}
+
+// (6) THE HINGE THE FOLD FLIPS MOVE DELIBERATELY: today the map producer's head BORROWS the source's
+// identity (map_introduction.dag:120/:146 pass source.occurrence_id), so a minted source yields a minted
+// head. When the fold flips turn these heads Synthetic by arm, THIS leg is the one that moves - in the
+// same commit as the flip, consciously, with the manager reading it.
+test fn map_head_borrows_a_minted_source_identity_today_holds() -> std.types.Bool {
+  let source = cis_source(kind: v2.std.node.OccurrenceMinted { id: cis_minted_id() })
+  let entry = v2.std.map_introduction.MapIntroductionEntryNodes {
+    key: cis_source(kind: v2.std.node.OccurrenceSynthetic),
+    value: cis_source(kind: v2.std.node.OccurrenceSynthetic),
+    source: source
+  }
+  let lowered = v2.std.map_introduction.lower_map_introduction(entries: [entry], source: source)
+  !cis_is_synthetic(o: cis_head_of(n: lowered).occurrence_id)
+    && cis_authored_member_count(o: cis_head_of(n: lowered).occurrence_id) == 1
+}
