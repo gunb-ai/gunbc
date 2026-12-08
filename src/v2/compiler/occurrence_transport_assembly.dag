@@ -66,6 +66,11 @@ type OccurrenceAssemblyRefusal
   | RoleReadRefused { production: String, why: String }
   | RoleReadBinderMissingInTree { occurrence_value: Int, spelling: String }
   | RoleReadBinderChainDisagrees { occurrence_value: Int, spelling: String }
+  // A declared row covers a role-read binder's occurrence while DISAGREEING on the slot fact:
+  // the covering row's bind_slot differs from what the ONE admitted binder population says the
+  // occurrence occupies. Skipping here would let arrival order decide the exposure, so covering
+  // is conditional on agreement and disagreement is a typed refusal, never a silent drop.
+  | RoleReadSlotDisagrees { occurrence_value: Int, spelling: String }
 
 // role_read records HOW the row was minted: false = the tree's own DeclaresAt edge declared it
 // (the tree's declaration authority); true = the parse role table answered a binder the tree does
@@ -109,15 +114,16 @@ type AssemblyWalk
 type WalkFold
   = WalkFoldState { aw: AssemblyWalk, ordinal: Int }
 
-// THE ROW FACT, decided once. A row whose authored occurrence is one of the enclosing binder
-// head's BINDER ATOMS -- the atoms the admitted name-role table's own reader reads off the head's
-// captured child (binder_head_atoms below) -- is the binder's own row: Present(BindBinderSlot).
-// That recognition is the role table's, not a shape guess: the same reader authority
-// collect_role_read_binders uses, so a grammar head is recognised as a binder head by its row,
-// and a lowered Bind numbers its children with the slot table itself (edge_slot, counted on the
+// THE ROW FACT, decided once from the ONE admitted binder fact. BINDER ATOMS are threaded from
+// the single role-table binder population collected by collect_role_read_binders (parse side,
+// the role table's own reader door): the atoms are exactly those binders the table read through
+// ReadLetBinder, the reader whose lowering produces the slot-numbered Bind node. A row whose
+// authored occurrence is one of them is a binder's own row: Present(BindBinderSlot). There is no
+// second recognizer on the normalized tree: membership in the admitted population decides, and a
+// lowered Bind numbers its children with the slot table itself (edge_slot, counted on the
 // positional ordinal both sides use). Any other row carries the slot its edge occupies, and an
-// edge-numbered BindBinderSlot that is NOT one of the head's atoms is demoted to Absent: the
-// numbering alone never claims the binder slot on a parse-tree head.
+// edge-numbered BindBinderSlot that is NOT in the admitted population is demoted to Absent: the
+// numbering alone never claims the binder slot.
 fn row_bind_slot(
   binder_atoms: List<std.occurrence_identity.OccurrenceId>,
   edge_slot: std.optional.Optional<std.occurrence_identity.BindSlot>,
@@ -132,84 +138,6 @@ fn row_bind_slot(
       // SET-ASIDE-17586       other => other
       other=> other
     }
-  }
-}
-
-// Which binder atoms the node's own production row reads, by the NAME-ROLE TABLE: the head's
-// admitted row must be a DeclarationRole NameRoleRead, and its READER applied to the head's
-// captured child yields the atoms (their authored occurrences; an unminted atom contributes 0,
-// which no minted row occurrence can equal). Absent = the head is not a binder-reading row, so
-// the inherited binder atoms pass through the descent unchanged. No recognition by spelling.
-fn binder_head_atoms(
-  node: v2.std.node.Node,
-  by_emitted: Map<v2.std.node.Symbol, v2.compiler.occurrence_role.NameProductionDisposition>
-) -> std.optional.Optional<List<std.occurrence_identity.OccurrenceId>> {
-  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
-    // SET-ASIDE-17586     Absent => std.optional.optional_absent()
-    Absent=> std.optional.optional_absent()
-    // SET-ASIDE-17586     Present { value: emitted } =>
-    Present{ value: emitted } =>
-      match std.algebra.map_lookup(m: by_emitted, key: emitted) {
-        // SET-ASIDE-17586         Absent => std.optional.optional_absent()
-        Absent=> std.optional.optional_absent()
-        // SET-ASIDE-17586         Present { value: disposition } =>
-        Present{ value: disposition } =>
-          match disposition {
-            // Only the BIND-SHAPE head's reader qualifies: dag_production_let_expr reads its
-            // binder through ReadLetBinder, the reader whose lowering produces the Bind node the
-            // slot table describes. Param, fn-name, field-pattern and generic-param readers are
-            // declaration heads too, but they occupy no Bind slot, so their rows answer Absent
-            // (std.occurrence_identity, refinement of the row fact). This is the role table's own
-            // row deciding, not a spelling.
-            // SET-ASIDE-17586             v2.compiler.occurrence_role.NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: _, reader: v2.compiler.occurrence_role.ReadLetBinder } =>
-            v2.compiler.occurrence_role.NameRoleRead{
-              role: std.occurrence_identity.DeclarationRole,
-              category: _,
-              reader: v2.compiler.occurrence_role.ReadLetBinder
-            } =>
-              match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node) {
-                // SET-ASIDE-17586                 Absent => std.optional.optional_absent()
-                Absent=> std.optional.optional_absent()
-                // SET-ASIDE-17586                 Present { value: captured } =>
-                Present{ value: captured } =>
-                  match v2.compiler.occurrence_role.read_names(reader: v2.compiler.occurrence_role.ReadLetBinder, captured: captured) {
-                    // SET-ASIDE-17586                     v2.compiler.occurrence_role.NamesFound { atoms: atoms } =>
-                    v2.compiler.occurrence_role.NamesFound{ atoms: atoms } =>
-                      std.optional.optional_present(
-                        value: map(
-                          xs: atoms,
-                          f: fn(atom) {
-                            match std.occurrence_identity.authored_occurrence_of(identity: atom.occurrence_id) {
-                              // SET-ASIDE-17586                             Present { value: occ } => occ
-                              Present{ value: occ }=> occ
-                              // SET-ASIDE-17586                             Absent => std.occurrence_identity.OccurrenceId { value: -1 }
-                              Absent=> std.occurrence_identity.OccurrenceId { value: -1 }
-                            }
-                          }
-                        )
-                      )
-                    // SET-ASIDE-17586                     v2.compiler.occurrence_role.NoNameHere => std.optional.optional_absent()
-                    v2.compiler.occurrence_role.NoNameHere=> std.optional.optional_absent()
-                    // SET-ASIDE-17586                     v2.compiler.occurrence_role.NameReadRefused => std.optional.optional_absent()
-                    v2.compiler.occurrence_role.NameReadRefused=> std.optional.optional_absent()
-                  }
-              }
-            // SET-ASIDE-17586             v2.compiler.occurrence_role.NameRoleRead { role: _, category: _, reader: _ } => std.optional.optional_absent()
-            v2.compiler.occurrence_role.NameRoleRead{
-              role: _,
-              category: _,
-              reader: _
-            }=> std.optional.optional_absent()
-            // SET-ASIDE-17586             v2.compiler.occurrence_role.NamesAreReferences => std.optional.optional_absent()
-            v2.compiler.occurrence_role.NamesAreReferences => std.optional.optional_absent()
-            // SET-ASIDE-17586             v2.compiler.occurrence_role.NamesAreImportChannel => std.optional.optional_absent()
-            v2.compiler.occurrence_role.NamesAreImportChannel => std.optional.optional_absent()
-            // SET-ASIDE-17586             v2.compiler.occurrence_role.NamesAreMarkers => std.optional.optional_absent()
-            v2.compiler.occurrence_role.NamesAreMarkers => std.optional.optional_absent()
-            // SET-ASIDE-17586             v2.compiler.occurrence_role.NameRoleNotYetRead => std.optional.optional_absent()
-            v2.compiler.occurrence_role.NameRoleNotYetRead => std.optional.optional_absent()
-          }
-      }
   }
 }
 
@@ -255,6 +183,21 @@ fn assemble_occurrence_transport(
       imported: []
     )
   let unreadable_count = count_unreadable(roots: collection.unreadable_roots)
+  // THE ONE ADMITTED BINDER FACT feeds BOTH producers. The atoms are exactly the collected
+  // binders the role table read through ReadLetBinder - the same entries mint_role_read_rows
+  // stamps its slot from. Recognition happened ONCE, on the parse side, at the table's own
+  // reader door; the declaration walk only asks membership in this population.
+  let admitted_binder_atoms = fold(
+    binders,
+    init: [],
+    f: fn(acc, binder) {
+      if binder.reader == v2.compiler.occurrence_role.ReadLetBinder {
+        concat(acc, [binder.occurrence])
+      } else {
+        acc
+      }
+    }
+  )
   match walk_declarations(
     node: tree.root,
     path: module_qn,
@@ -262,8 +205,7 @@ fn assemble_occurrence_transport(
     spans: spans,
     index: index,
     roles: roles,
-    binder_atoms: [],
-    by_emitted: by_emitted
+    binder_atoms: admitted_binder_atoms
   ) {
     // SET-ASIDE-17586     v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
     WalkRefused{ refusals: r } =>
@@ -384,16 +326,11 @@ fn walk_declarations(
   spans: v2.std.provenance.SpanIndex,
   index: v2.std.symbol_index.SymbolIndex,
   roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
-  binder_atoms: List<std.occurrence_identity.OccurrenceId>,
-  by_emitted: Map<v2.std.node.Symbol, v2.compiler.occurrence_role.NameProductionDisposition>
+  binder_atoms: List<std.occurrence_identity.OccurrenceId>
 ) -> AssemblyWalk {
-  let child_binder_atoms =
-    match binder_head_atoms(node: node, by_emitted: by_emitted) {
-      // SET-ASIDE-17586       Present { value: atoms } => atoms
-      Present{ value: atoms } => atoms
-      // SET-ASIDE-17586       Absent => binder_atoms
-      Absent => binder_atoms
-    }
+  // The descent carries the ONE admitted population unchanged; nothing here re-recognizes a
+  // binder head on the normalized tree.
+  let child_binder_atoms = binder_atoms
   let children =
     match node.kind {
       // SET-ASIDE-17586       v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
@@ -460,8 +397,7 @@ fn walk_declarations(
             index: index,
             roles: roles,
             slot: edge_slot,
-            binder_atoms: child_binder_atoms,
-            by_emitted: by_emitted
+            binder_atoms: child_binder_atoms
           ) {
             // SET-ASIDE-17586             v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
             WalkRefused{ refusals: r } =>
@@ -493,8 +429,7 @@ fn walk_declaration_edge(
   index: v2.std.symbol_index.SymbolIndex,
   roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
   slot: std.optional.Optional<std.occurrence_identity.BindSlot>,
-  binder_atoms: List<std.occurrence_identity.OccurrenceId>,
-  by_emitted: Map<v2.std.node.Symbol, v2.compiler.occurrence_role.NameProductionDisposition>
+  binder_atoms: List<std.occurrence_identity.OccurrenceId>
 ) -> AssemblyWalk {
   match edge.label {
     // SET-ASIDE-17586     v2.std.node.Authored { name: name } =>
@@ -509,8 +444,7 @@ fn walk_declaration_edge(
           spans: spans,
           index: index,
           roles: roles,
-          binder_atoms: binder_atoms,
-          by_emitted: by_emitted
+          binder_atoms: binder_atoms
         )
       } else if v2.compiler.symbol_index_fill.symbol_index_edge_introduces_no_declarations(e: edge) {
         v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] }
@@ -524,8 +458,7 @@ fn walk_declaration_edge(
           index: index,
           roles: roles,
           slot: slot,
-          binder_atoms: binder_atoms,
-          by_emitted: by_emitted
+          binder_atoms: binder_atoms
         )
       }
     // SET-ASIDE-17586     v2.std.node.StructuralLabel { label: _ } =>
@@ -538,8 +471,7 @@ fn walk_declaration_edge(
           spans: spans,
           index: index,
           roles: roles,
-          binder_atoms: binder_atoms,
-          by_emitted: by_emitted
+          binder_atoms: binder_atoms
         )
       } else if v2.compiler.symbol_index_fill.symbol_index_edge_introduces_no_declarations(e: edge) {
         v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] }
@@ -553,8 +485,7 @@ fn walk_declaration_edge(
           index: index,
           roles: roles,
           slot: slot,
-          binder_atoms: binder_atoms,
-          by_emitted: by_emitted
+          binder_atoms: binder_atoms
         )
       }
     // SET-ASIDE-17586     v2.std.node.Positional =>
@@ -566,8 +497,7 @@ fn walk_declaration_edge(
         spans: spans,
         index: index,
         roles: roles,
-        binder_atoms: binder_atoms,
-        by_emitted: by_emitted
+        binder_atoms: binder_atoms
       )
   }
 }
@@ -637,8 +567,7 @@ fn declared_child(
   index: v2.std.symbol_index.SymbolIndex,
   roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
   slot: std.optional.Optional<std.occurrence_identity.BindSlot>,
-  binder_atoms: List<std.occurrence_identity.OccurrenceId>,
-  by_emitted: Map<v2.std.node.Symbol, v2.compiler.occurrence_role.NameProductionDisposition>
+  binder_atoms: List<std.occurrence_identity.OccurrenceId>
 ) -> AssemblyWalk {
   let child_path = v2.std.qualified_name.qualified_name_snoc(qn: path, segment: segment)
   match edge.declaration {
@@ -679,8 +608,7 @@ fn declared_child(
                 spans: spans,
                 index: index,
                 roles: roles,
-                binder_atoms: binder_atoms,
-                by_emitted: by_emitted
+                binder_atoms: binder_atoms
               ) {
                 // SET-ASIDE-17586                 v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
                 WalkRefused{ refusals: r } =>
@@ -724,8 +652,7 @@ fn declared_child(
         spans: spans,
         index: index,
         roles: roles,
-        binder_atoms: binder_atoms,
-        by_emitted: by_emitted
+        binder_atoms: binder_atoms
       )
   }
 }
@@ -1379,6 +1306,11 @@ fn agrees_with(
             left: other.containment,
             right: row.containment
           )
+          // THE SLOT FACT IS A COALESCING FACT: an Absent row and a Present(BindBinderSlot) row
+          // for the same occurrence are NOT agreement - dropping either would let arrival order
+          // decide the exposure. Disagreement keeps both rows and the duplicate-identity
+          // refusal downstream decides.
+          && bind_slots_equal(left: other.bind_slot, right: row.bind_slot)
       } else {
         acc
       }
@@ -1599,7 +1531,22 @@ fn mint_role_read_rows(
         // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows } =>
         WalkRows{ rows: rows } =>
           if declared_covers(rows: concat(declared, rows), value: binder.occurrence.value) {
-            v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows }
+            if covering_slots_agree(
+              rows: concat(declared, rows),
+              value: binder.occurrence.value,
+              want: role_read_binder_slot(binder: binder)
+            ) {
+              // The tree's own declaration word agrees with the admitted binder fact: the edge
+              // wins the collision, the row is skipped WITHOUT hiding a disagreement.
+              v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows }
+            } else {
+              v2.compiler.occurrence_transport_assembly.WalkRefused {
+                refusals: [v2.compiler.occurrence_transport_assembly.RoleReadSlotDisagrees {
+                  occurrence_value: binder.occurrence.value,
+                  spelling: binder.spelling
+                }]
+              }
+            }
           } else {
             match scan_bearers(
               node: root,
@@ -1666,19 +1613,13 @@ fn mint_role_read_rows(
                             // compare -- Absent, and category_from_index false.
                             index_category: std.optional.optional_absent(),
                             category_from_index: false,
-                            // The slot fact from the table's own reader: a binder read by the
-                            // Bind-shape head (ReadLetBinder) occupies the Bind's binder slot --
-                            // the same fact the declaration walk stamps by atom membership, so
-                            // coalescing the two rows can never disagree. Every other reader
-                            // (params, fn names, field patterns, generic params) numbers no Bind
-                            // slot: Absent.
-                            bind_slot: if binder.reader == v2.compiler.occurrence_role.ReadLetBinder {
-                              std.optional.optional_present(
-                                value: std.occurrence_identity.BindBinderSlot
-                              )
-                            } else {
-                              std.optional.optional_absent()
-                            }
+                            // The slot fact from the table's own reader, through the ONE
+                            // function both producers ask (role_read_binder_slot): a binder read
+                            // by the Bind-shape head (ReadLetBinder) occupies the Bind's binder
+                            // slot - the same admitted-population fact the declaration walk
+                            // stamps by membership, so agreement is by construction and a
+                            // disagreement is evidence of a defect, refused, never coalesced.
+                            bind_slot: role_read_binder_slot(binder: binder)
                           }]
                         )
                       }
@@ -1694,6 +1635,66 @@ fn mint_role_read_rows(
                 }
             }
           }
+      }
+    }
+  )
+}
+
+// THE ONE VOCABULARY, read not re-encoded: two optional slot facts are equal when both answer
+// not-in-a-Bind, or both name the same slot arm of std.occurrence_identity.BindSlot. Nothing
+// else is equal.
+fn bind_slots_equal(
+  left: std.optional.Optional<std.occurrence_identity.BindSlot>,
+  right: std.optional.Optional<std.occurrence_identity.BindSlot>
+) -> Bool {
+  match left {
+    // SET-ASIDE-17586     std.optional.Absent =>
+    Absent =>
+      match right {
+        // SET-ASIDE-17586         std.optional.Absent => true
+        Absent => true
+        // SET-ASIDE-17586         std.optional.Present { value: _ } => false
+        Present{ value: _ } => false
+      }
+    // SET-ASIDE-17586     std.optional.Present { value: l } =>
+    Present{ value: l } =>
+      match right {
+        // SET-ASIDE-17586         std.optional.Present { value: r } => l == r
+        Present{ value: r } => l == r
+        // SET-ASIDE-17586         std.optional.Absent => false
+        Absent => false
+      }
+  }
+}
+
+// The slot the ONE admitted binder population says this binder occupies: read by the Bind-shape
+// head (ReadLetBinder) -> the Bind's binder slot; every other table reader numbers no Bind slot.
+// Both producers ask THIS function: mint_role_read_rows stamps from it, declared_covers'
+// conditional skip compares against it.
+fn role_read_binder_slot(binder: RoleBinder) -> std.optional.Optional<std.occurrence_identity.BindSlot> {
+  if binder.reader == v2.compiler.occurrence_role.ReadLetBinder {
+    std.optional.optional_present(value: std.occurrence_identity.BindBinderSlot)
+  } else {
+    std.optional.optional_absent()
+  }
+}
+
+// Do ALL covering declared rows carry the admitted slot fact for this occurrence? Covering is
+// allowed only on agreement: a covering row that answers differently is a disagreement the
+// caller must refuse, never a row a skip can hide.
+fn covering_slots_agree(
+  rows: List<AssemblyRow>,
+  value: Int,
+  want: std.optional.Optional<std.occurrence_identity.BindSlot>
+) -> Bool {
+  fold(
+    rows,
+    init: true,
+    f: fn(acc, row) {
+      if row.is_declaration && !row.role_read && row.occurrence.value == value {
+        acc && bind_slots_equal(left: row.bind_slot, right: want)
+      } else {
+        acc
       }
     }
   )

@@ -271,6 +271,13 @@ fn refusal_role(
           // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.RoleReadBinderChainDisagrees { occurrence_value: _, spelling: spelling } =>
           RoleReadBinderChainDisagrees{ occurrence_value: _, spelling: spelling } =>
             concat("role-read-chains-disagree:", spelling)
+          // A covering declared row whose slot fact differs from the admitted binder fact. Not
+          // produced by any claim fixture (disagreement is impossible by construction since the
+          // slot stamping moved to the ONE admitted population); arm exists for exhaustiveness,
+          // the authority-level pair (mint/scan fake rows) owns this class.
+          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.RoleReadSlotDisagrees { occurrence_value: _, spelling: spelling } =>
+          RoleReadSlotDisagrees{ occurrence_value: _, spelling: spelling } =>
+            concat("role-read-slot-disagrees:", spelling)
         }
       } else {
         acc
@@ -875,12 +882,18 @@ fn occurrence_transport_collapse_control_refuses() -> Bool {
 // declarations are the discriminator, and no relabelling of fields as values stands between the
 // fixture and the ambiguity claim.
 // PER-ROW classifier responsibility, the single place this leg states what agreement means:
-//  - role-answered row (category_from_index false): the SELECTED category must be a REAL answer
-//    and the row's provenance must deny the index as source; the index's own answer (recorded,
-//    total) is NOT constrained to agree -- the classifiers answer by different rules.
+//  - role-answered row (category_from_index false): the ROLE PROVENANCE IS CHECKED, NOT ASSUMED
+//    (review msg_249ffb79 P2 -- the old else-branch was !category_from_index, a tautology under
+//    that same condition): the production role map (ready.roles, the map declaration_category
+//    consulted) must ANSWER this occurrence, and the SELECTED category must equal the role
+//    table's answer. The index's own answer (recorded, total) is still NOT constrained to agree
+//    -- the classifiers answer by different rules.
 //  - index-sourced row (category_from_index true): the index answered (Present) and its answer IS
 //    the selected category; that is the fallback arm's own claim.
-fn category_answers_role(row: v2.compiler.occurrence_transport_assembly.AssemblyRow) -> Bool {
+fn category_answers_role(
+  roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
+  row: v2.compiler.occurrence_transport_assembly.AssemblyRow
+) -> Bool {
   if row.category_from_index {
     match row.index_category {
       // SET-ASIDE-17586       std.optional.Present { value: c } => c == row.category
@@ -888,11 +901,25 @@ fn category_answers_role(row: v2.compiler.occurrence_transport_assembly.Assembly
       // SET-ASIDE-17586       std.optional.Absent => false
       Absent=> false
     }
+  } else if row.is_declaration {
+    // A DECLARATION row whose provenance says the role table answered: the map declaration_category
+    // consulted (ready.roles -- v2.compiler.occurrence_role occurrence_role_index over the parse
+    // artifact's recorded atoms) MUST answer this occurrence, and the selected category must EQUAL
+    // its answer. Absent here means provenance claimed an answer nobody gave: refused.
+    match std.algebra.map_lookup(m: roles, key: row.occurrence) {
+      // SET-ASIDE-17586       std.optional.Present { value: role_row } =>
+      Present{ value: role_row } =>
+        role_row.category == row.category
+      // SET-ASIDE-17586       std.optional.Absent => false
+      Absent=> false
+    }
   } else {
-    // provenance denies the index as the source of a role-answered row; the selected-vs-role
-    // equality for the subject rows is the category pins of this leg (box=Type, field=Field,
-    // helpers=LexicalValue), taken from the SAME kept population these rows come from.
-    !row.category_from_index
+    // A REFERENCE row answers the bearer-chain authority (resolve_bearer_occurrence /
+    // scan_bearers), not the declaration role map: reference atoms carry no recorded atom role
+    // (v2.compiler.occurrence_role record_name runs only for the table's NameRoleRead answers).
+    // Its category travels from the bearer chain; per-site reference facts are witnessed by the
+    // anchor correspondence pair (legs 34/35), not here.
+    true
   }
 }
 
@@ -946,7 +973,7 @@ fn occurrence_transport_production_index_categories() -> Bool {
             // and provenance must say so.
             && all_rows(
               xs: rows_named(rows: ready.rows, want: clause_d_type_spelling()),
-              f: r => category_answers_role(row: r)
+              f: r => category_answers_role(roles: ready.roles, row: r)
             )
             && all_rows(
               xs: rows_named(rows: ready.rows, want: "field"),
@@ -954,15 +981,15 @@ fn occurrence_transport_production_index_categories() -> Bool {
               // classifier's answer for it); whether it agrees with the role table's
               // FieldOccurrence is the classifier's own business -- the field population is
               // exactly where the two rules may differ, and the leg does not force equality.
-              f: r => category_answers_role(row: r)
+              f: r => category_answers_role(roles: ready.roles, row: r)
             )
             && all_rows(
               xs: rows_named(rows: ready.rows, want: clause_d_helper_spelling()),
-              f: r => category_answers_role(row: r)
+              f: r => category_answers_role(roles: ready.roles, row: r)
             )
             && all_rows(
               xs: rows_named(rows: ready.rows, want: clause_d_entry_spelling()),
-              f: r => category_answers_role(row: r)
+              f: r => category_answers_role(roles: ready.roles, row: r)
             )
             // (review msg_3840f7eb finding 4, manager retraction of the earlier non-vacuity
             // ruling) THIS FIXTURE DOES NOT EXERCISE THE INDEX FALLBACK, stated plainly rather
@@ -2835,6 +2862,609 @@ type InitFixtureParts {
   second_decl: std.occurrence_identity.DeclarationOccurrence,
   mention_init: std.occurrence_identity.ReferenceOccurrence,
   mention_body: std.occurrence_identity.ReferenceOccurrence,
+}
+
+// LEG 31 (accepted control, FULL ROUTE; review msg_89a8f82a condition 2): a let binder taken
+// through the ordinary compile route reaches its row BY THE ROLE-READ PATH. Three facts, all read
+// off the production carriers: exactly ONE row exists for the binder's identity; that row's
+// role_read flag is true (the normalized tree declared nothing for this occurrence -- today no
+// .dag let binder arrives via DeclaresAt; the row was minted by mint_role_read_rows from the ONE
+// admitted binder population); and the row carries Present(BindBinderSlot), with which the row
+// passes the single exposure authority under the same grounding production uses. The route
+// refused nothing (RouteReady). This is the live-route proof the authority-level pair (legs
+// 23/24) stands in for: they move one fake input, THIS leg moves nothing.
+fn full_route_binder_row(
+  rows: List<v2.compiler.occurrence_transport_assembly.AssemblyRow>,
+  value: Int
+) -> std.optional.Optional<v2.compiler.occurrence_transport_assembly.AssemblyRow> {
+  let hits = fold(
+    rows,
+    init: [],
+    f: fn(acc, row) {
+      if row.occurrence.value == value {
+        concat(acc, [row])
+      } else {
+        acc
+      }
+    }
+  )
+  if count(hits) == 1 {
+    std.algebra.list_head(hits)
+  } else {
+    std.optional.optional_absent()
+  }
+}
+
+// THE POPULATION BEHIND THE BODY READING (manager msg_89a8f82a condition 2): BOTH x binder
+// declaration rows on the production route arrive via the ROLE-READ path -- not one of them
+// arrives by DeclaresAt (a tree-declared row would carry role_read false). Executed as part of
+// the leg below; the command and population are recorded in the PR body beside the verdict.
+fn all_x_declarations_role_read(rows: List<v2.compiler.occurrence_transport_assembly.AssemblyRow>) -> Bool {
+  let no_x: List<v2.compiler.occurrence_transport_assembly.AssemblyRow> = []
+  let x_decl_rows = fold(
+    rows,
+    init: no_x,
+    f: fn(acc, r) {
+      if r.is_declaration && r.authored_name == clause_d_entry_subject() {
+        concat(acc, [r])
+      } else {
+        acc
+      }
+    }
+  )
+  count(x_decl_rows) == 2 && all_rows(xs: x_decl_rows, f: r => r.role_read)
+}
+
+fn occurrence_transport_full_route_let_binder_role_read() -> Bool {
+  match clause_d_route_over(text: clause_d_init_source()) {
+    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    Rejected{ diagnostics: _ } => false
+    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
+    Accepted{ value: route, diagnostics: _ } =>
+      match route {
+        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        RouteRefused{ why: _ } => false
+        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
+        RouteReady{ ready: ready } =>
+          match init_fixture_parts(ready: ready) {
+            // SET-ASIDE-17586             std.optional.Absent => false
+            Absent=> false
+            // SET-ASIDE-17586             std.optional.Present { value: parts } =>
+            Present{ value: parts } =>
+              match full_route_binder_row(
+                rows: ready.rows,
+                value: parts.second_decl.occurrence.value
+              ) {
+                // SET-ASIDE-17586                 std.optional.Absent => false
+                Absent=> false
+                // SET-ASIDE-17586                 std.optional.Present { value: row } =>
+                Present{ value: row } =>
+                  row.is_declaration
+                    && row.role_read
+                    && match row.bind_slot {
+                      // SET-ASIDE-17586                       std.optional.Absent => false
+                      Absent=> false
+                      // SET-ASIDE-17586                       std.optional.Present { value: slot } =>
+                      Present{ value: slot } =>
+                        slot == std.occurrence_identity.BindBinderSlot
+                          && std.occurrence_binding_candidates.declaration_exposure_from_containment(
+                            module_path: clause_d_module_dotted() as std.types.NonEmptyStr,
+                            containment: row.containment,
+                            grounding: std.occurrence_binding_candidates.ModuleLocalMemberExposure,
+                            bind_slot: row.bind_slot
+                          )
+                    }
+                    && all_x_declarations_role_read(rows: ready.rows)
+              }
+          }
+      }
+  }
+}
+
+// Slot-fact control rows: control_row_full's shape with the two mint-path discriminators
+// (role_read, is_declaration) and the slot fact as given. Everything else matches the accepted
+// coalescing twins exactly, so each pair below moves one input.
+fn slot_control_row(
+  occ_value: Int,
+  role_read: Bool,
+  is_decl: Bool,
+  slot: std.optional.Optional<std.occurrence_identity.BindSlot>
+) -> v2.compiler.occurrence_transport_assembly.AssemblyRow {
+  let occ = std.occurrence_identity.OccurrenceId { value: occ_value }
+  v2.compiler.occurrence_transport_assembly.AssemblyRow {
+    occurrence: occ,
+    containment: std.occurrence_identity.OccurrenceContainmentPath {
+      ancestors: [],
+      terminal: occ
+    },
+    category: std.occurrence_identity.LexicalValueOccurrence,
+    diagnostic_span: std.types.SourceSpan {
+      file: "f.dag" as std.types.FilePath,
+      start: 0,
+      end: 4
+    },
+    authored_name: "x",
+    is_declaration: is_decl,
+    role_read: role_read,
+    index_category: std.optional.optional_absent(),
+    category_from_index: false,
+    bind_slot: slot
+  }
+}
+
+// LEG 32 (accepted twin of LEG 33): AGREEING SLOT FACTS COALESCE IN BOTH EMISSION ORDERS. A tree
+// declared row and a role-read minted row for the same occurrence, both answering
+// Present(BindBinderSlot) -- the state the assembly reaches by construction now that BOTH
+// producers ask role_read_binder_slot / the admitted population -- coalesce to one kept row and
+// one dropped row, and arrival order changes nothing.
+fn occurrence_transport_agreeing_slot_twin() -> Bool {
+  let slot = std.optional.optional_present(value: std.occurrence_identity.BindBinderSlot)
+  let declared = slot_control_row(occ_value: 9101, role_read: false, is_decl: true, slot: slot)
+  let minted = slot_control_row(occ_value: 9101, role_read: true, is_decl: true, slot: slot)
+  let forward = v2.compiler.occurrence_transport_assembly.coalesce_rows(rows: [declared, minted])
+  let reverse = v2.compiler.occurrence_transport_assembly.coalesce_rows(rows: [minted, declared])
+  count(forward.kept) == 1
+    && count(forward.dropped) == 1
+    && count(reverse.kept) == 1
+    && count(reverse.dropped) == 1
+}
+
+// LEG 33 (RED control, accepted twin LEG 32; manager msg_89a8f82a): DISAGREEING SLOT FACTS ARE
+// NEVER HID BY A SKIP OR A COALESCE, IN BOTH EMISSION ORDERS. A declared row answering Absent
+// (a v1-parsed-shape row, or any pre-stamp row) against a minted row answering
+// Present(BindBinderSlot) for the SAME occurrence: agrees_with now compares the slot fact, so
+// neither row may be dropped -- both are kept and the existing duplicate-identity refusal
+// downstream decides. Before this change the pair coalesced and arrival order decided the
+// exposure. This is the coalescing half; mint_role_read_rows' covering skip refuses the same
+// disagreement with RoleReadSlotDisagrees (authority pair: the skip runs covering_slots_agree
+// over the covering rows -- reachable at authority level only, the full route cannot mint a
+// disagreeing pair any more, which is the named gap in the PR body).
+fn occurrence_transport_disagreeing_slot_control() -> Bool {
+  let present = std.optional.optional_present(value: std.occurrence_identity.BindBinderSlot)
+  let absent = std.optional.optional_absent()
+  let declared = slot_control_row(occ_value: 9102, role_read: false, is_decl: true, slot: absent)
+  let minted = slot_control_row(occ_value: 9102, role_read: true, is_decl: true, slot: present)
+  let forward = v2.compiler.occurrence_transport_assembly.coalesce_rows(rows: [declared, minted])
+  let reverse = v2.compiler.occurrence_transport_assembly.coalesce_rows(rows: [minted, declared])
+  count(forward.kept) == 2
+    && count(forward.dropped) == 0
+    && count(reverse.kept) == 2
+    && count(reverse.dropped) == 0
+}
+
+// LEG 34 (accepted twin of LEG 35; review msg_249ffb79 P2): ANCHOR CORRESPONDENCE, PER SITE.
+// The old anchored_row asked four WHOLE-POPULATION questions (id occurs SOMEWHERE in the parse
+// population, terminal == own id, picks is SOMEWHERE in the chain, span equals SOME id's own
+// extent) -- a consistently misassigned id carried all four. This leg derives the HELPER SITES
+// INDEPENDENTLY on the parser side and demands a per-site BIJECTION with the projected rows:
+//  - the two helper BINDERS come from the grammar's own binder walk (v2.compiler
+//    occurrence_transport_assembly collect_role_read_binders over the route's PARSE root with the
+//    admitted name-production table -- the one admitted binder population), each with its extent
+//    read from the parse SpanIndex for THAT id (v2.std.provenance.span_index_extent) and its
+//    ORDERED containment from the bearer-chain authority (scan_bearers over the route's tree,
+//    binders = the same admitted population);
+//  - the helper MENTION comes from the reference-site collector's own site record
+//    (v2.compiler.reference_site_collector collect_scoped_module_reference_sites -- the same door
+//    the route's site walk consumes, taken here as an INPUT, not as a projection), with its
+//    extent from the SpanIndex for THAT site's id and its ORDERED chain from the bearer authority
+//    (resolve_bearer_occurrence) replayed over the site's own position.
+// Then: equal populations (fail-closed at the accepted shape 2 + 1), and for each expected site
+// EXACTLY ONE projected row with that id whose span equals THAT site's recorded extent and whose
+// ORDERED ancestor chain (chain_text, order-preserving) equals THAT site's chain; no projected row
+// without an expected site. No literal offsets: every expected number is read back off the
+// parser side. The mutant (LEG 35) relabels the two binder sites' identities consistently -- the
+// id moves WITH its extent and its category -- while the population (counts, and the parse
+// population, which the post-route mutation never touches) is kept; the chains stay put, as a
+// misassignment must, and the correspondence breaks.
+type ExpectedHelperSite {
+  id: Int,
+  span_start: Int,
+  span_end: Int,
+  ancestors: List<std.occurrence_identity.OccurrenceId>,
+}
+
+// Extent of one parser-recorded id, fail-closed.
+fn site_extent(
+  ready: ClauseDReady,
+  id: std.occurrence_identity.OccurrenceId
+) -> std.optional.Optional<std.types.SourceSpan> {
+  match v2.std.provenance.span_index_extent(index: ready.spans, id: id) {
+    // SET-ASIDE-17586     std.optional.Present { value: recorded } =>
+    Present{ value: recorded } =>
+      match recorded {
+        // SET-ASIDE-17586         v2.std.provenance.SourceExtentKnown { locus: locus } =>
+        SourceExtentKnown{ locus: locus } =>
+          match locus {
+            // SET-ASIDE-17586             v2.std.diagnostic.Textual { file: _, extent: extent } =>
+            Textual{ file: _, extent: extent } =>
+              match extent {
+                // SET-ASIDE-17586                 v2.std.diagnostic.ByteRange { start: start, end: end } =>
+                ByteRange{ start: start, end: end } =>
+                  std.optional.optional_present(
+                    value: std.types.SourceSpan {
+                      file: clause_d_file_name() as std.types.FilePath,
+                      start: start,
+                      end: end
+                    }
+                  )
+                _ => std.optional.optional_absent()
+              }
+            _ => std.optional.optional_absent()
+          }
+        // SET-ASIDE-17586         v2.std.provenance.SourceExtentUnrepresentable => std.optional.optional_absent()
+        SourceExtentUnrepresentable=> std.optional.optional_absent()
+      }
+    // SET-ASIDE-17586     std.optional.Absent => std.optional.optional_absent()
+    Absent=> std.optional.optional_absent()
+  }
+}
+
+// The binder side of the parser-side expectation: every binder the GRAMMAR read with the helper
+// spelling, with its recorded extent and its bearer chain. Any failure -- refused scan, missing
+// extent, missing bearer -- fails the WHOLE derivation closed: a lost population never passes as
+// correspondence.
+fn helper_binder_sites(
+  ready: ClauseDReady,
+  binders: List<v2.compiler.occurrence_transport_assembly.RoleBinder>
+) -> std.optional.Optional<List<ExpectedHelperSite>> {
+  let no_expected: std.optional.Optional<List<ExpectedHelperSite>> = std.optional.optional_present(
+    value: []
+  )
+  fold(
+    binders,
+    init: no_expected,
+    f: fn(acc, binder) {
+      if binder.spelling != clause_d_helper_spelling() {
+        acc
+      } else {
+        match acc {
+          // SET-ASIDE-17586           std.optional.Absent => std.optional.optional_absent()
+          Absent=> std.optional.optional_absent()
+          // SET-ASIDE-17586           std.optional.Present { value: rows } =>
+          Present{ value: rows } =>
+            match site_extent(ready: ready, id: binder.occurrence) {
+              // SET-ASIDE-17586               std.optional.Absent => std.optional.optional_absent()
+              Absent=> std.optional.optional_absent()
+              // SET-ASIDE-17586               std.optional.Present { value: span } =>
+              Present{ value: span } =>
+                match v2.compiler.occurrence_transport_assembly.scan_bearers(
+                  node: ready.tree.root,
+                  bearer_value: binder.occurrence.value,
+                  binders: binders,
+                  ancestors: []
+                ) {
+                  // SET-ASIDE-17586                   v2.compiler.occurrence_transport_assembly.BearerFound { chains: chains } =>
+                  BearerFound{ chains: chains } =>
+                    match std.algebra.list_head(chains) {
+                      // SET-ASIDE-17586                       std.optional.Present { value: path } =>
+                      Present{ value: path } =>
+                        std.optional.optional_present(
+                          value: concat(
+                            rows,
+                            [ExpectedHelperSite {
+                              id: binder.occurrence.value,
+                              span_start: span.start,
+                              span_end: span.end,
+                              ancestors: path.ancestors,
+                            }]
+                          )
+                        )
+                      // SET-ASIDE-17586                       std.optional.Absent => std.optional.optional_absent()
+                      Absent=> std.optional.optional_absent()
+                    }
+                  // SET-ASIDE-17586                   v2.compiler.occurrence_transport_assembly.BearerNone => std.optional.optional_absent()
+                  BearerNone=> std.optional.optional_absent()
+                  // SET-ASIDE-17586                   v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } => std.optional.optional_absent()
+                  BearerRefused{ why: _ } => std.optional.optional_absent()
+                }
+            }
+        }
+      }
+    }
+  )
+}
+
+// The mention side of the parser-side expectation: the collector's own site for the helper
+// spelling, identity from the site record, extent from the SpanIndex for THAT id, ORDERED chain
+// from the bearer authority replayed over the site's own position.
+fn helper_mention_site(
+  ready: ClauseDReady,
+  binders: List<v2.compiler.occurrence_transport_assembly.RoleBinder>
+) -> std.optional.Optional<ExpectedHelperSite> {
+  let scoped = v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(
+    root: ready.tree.root,
+    imported: []
+  )
+  if !v2.compiler.reference_site_collector.scoped_reference_site_collection_is_total(
+    collection: scoped
+  ) {
+    std.optional.optional_absent()
+  } else {
+    let no_sites: List<v2.compiler.reference_site_collector.ScopedReferenceSite> = []
+    let sites = fold(
+      scoped.sites,
+      init: no_sites,
+      f: fn(acc, s) {
+        if v2.std.qualified_name.qualified_name_to_dotted_string(qn: s.site.spelling)
+          == clause_d_helper_spelling() {
+          concat(acc, [s])
+        } else {
+          acc
+        }
+      }
+    )
+    if count(sites) != 1 {
+      std.optional.optional_absent()
+    } else {
+      match std.algebra.list_head(sites) {
+        // SET-ASIDE-17586         std.optional.Absent => std.optional.optional_absent()
+        Absent=> std.optional.optional_absent()
+        // SET-ASIDE-17586         std.optional.Present { value: s } =>
+        Present{ value: s } =>
+          match s.occurrence {
+            // SET-ASIDE-17586             std.occurrence_identity.OccurrenceMinted { id: id } =>
+            OccurrenceMinted{ id: id } =>
+              match site_extent(ready: ready, id: id) {
+                // SET-ASIDE-17586                 std.optional.Absent => std.optional.optional_absent()
+                Absent=> std.optional.optional_absent()
+                // SET-ASIDE-17586                 std.optional.Present { value: span } =>
+                Present{ value: span } =>
+                  match v2.compiler.occurrence_transport_assembly.resolve_bearer_occurrence(
+                    bearer: s.occurrence,
+                    root: ready.tree.root,
+                    spans: ready.spans,
+                    roles: ready.roles,
+                    position: s.position,
+                    binders: binders,
+                    spelling: clause_d_helper_spelling()
+                  ) {
+                    // SET-ASIDE-17586                     v2.compiler.occurrence_transport_assembly.BearerRow { row: row } =>
+                    BearerRow{ row: row } =>
+                      std.optional.optional_present(
+                        value: ExpectedHelperSite {
+                          id: id.value,
+                          span_start: span.start,
+                          span_end: span.end,
+                          ancestors: row.containment.ancestors,
+                        }
+                      )
+                    _ => std.optional.optional_absent()
+                  }
+              }
+            _ => std.optional.optional_absent()
+          }
+      }
+    }
+  }
+}
+
+// Per-class bijection: equal counts, every expected site answered by EXACTLY ONE projected row
+// with that id -- same span, same ORDERED chain -- and no projected row without a site.
+fn sites_match<T>(
+  expected: List<ExpectedHelperSite>,
+  projected: List<T>,
+  id_of: fn(T) -> std.occurrence_identity.OccurrenceId,
+  span_of: fn(T) -> std.types.SourceSpan,
+  chain_of: fn(T) -> std.occurrence_identity.OccurrenceContainmentPath
+) -> Bool {
+  count(expected) == count(projected)
+    && all_rows(
+      xs: expected,
+      f: e => {
+        let no_hits: List<T> = []
+        let hits = fold(
+          projected,
+          init: no_hits,
+          f: fn(acc, r) {
+            if id_of(r).value == e.id {
+              concat(acc, [r])
+            } else {
+              acc
+            }
+          }
+        )
+        count(hits) == 1
+          && match std.algebra.list_head(hits) {
+            // SET-ASIDE-17586             std.optional.Present { value: r } =>
+            Present{ value: r } =>
+              span_of(r).start == e.span_start
+                && span_of(r).end == e.span_end
+                && chain_text(ids: chain_of(r).ancestors) == chain_text(ids: e.ancestors)
+            // SET-ASIDE-17586             std.optional.Absent => false
+            Absent=> false
+          }
+      }
+    )
+    && all_rows(
+      xs: projected,
+      f: r => any(expected, e => e.id == id_of(r).value)
+    )
+}
+
+// The admitted name-production table, once: the same admission the assembly's drivers run.
+fn admitted_production_table() -> std.optional.Optional<Map<v2.std.node.Symbol, v2.compiler.occurrence_role.NameProductionDisposition>> {
+  match v2.compiler.occurrence_role.name_production_table_admission(
+    root: v2.extdeps.languages.dag.dag_grammar_root(),
+    rows: v2.compiler.occurrence_role.dag_name_production_rows()
+  ) {
+    // SET-ASIDE-17586     v2.compiler.occurrence_role.NameProductionTableAdmitted { by_emitted: by_emitted } =>
+    NameProductionTableAdmitted{ by_emitted: by_emitted } =>
+      std.optional.optional_present(value: by_emitted)
+    // SET-ASIDE-17586     v2.compiler.occurrence_role.NameProductionTableRefused { unlisted: _, unknown: _, unkeyed: _ } =>
+    NameProductionTableRefused{ unlisted: _, unknown: _, unkeyed: _ } =>
+      std.optional.optional_absent()
+  }
+}
+
+// THE ONE ADMITTED BINDER POPULATION, collected once for the anchor legs (the same door the
+// assembly's drivers use, over the route's PARSE root and the admitted table).
+fn anchor_binders(
+  ready: ClauseDReady
+) -> std.optional.Optional<List<v2.compiler.occurrence_transport_assembly.RoleBinder>> {
+  match admitted_production_table() {
+    // SET-ASIDE-17586     std.optional.Absent => std.optional.optional_absent()
+    Absent=> std.optional.optional_absent()
+    // SET-ASIDE-17586     std.optional.Present { value: by_emitted } =>
+    Present{ value: by_emitted } =>
+      match v2.compiler.occurrence_transport_assembly.collect_role_read_binders(
+        parse_root: ready.parse_root,
+        by_emitted: by_emitted
+      ) {
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.BindersRefused { refusal: _ } => std.optional.optional_absent()
+        BindersRefused{ refusal: _ } => std.optional.optional_absent()
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.BindersCollected { binders: binders } =>
+        BindersCollected{ binders: binders } =>
+          std.optional.optional_present(value: binders)
+      }
+  }
+}
+
+fn occurrence_transport_anchor_correspondence_twin() -> Bool {
+  match clause_d_route() {
+    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    Rejected{ diagnostics: _ } => false
+    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
+    Accepted{ value: route, diagnostics: _ } =>
+      match route {
+        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        RouteRefused{ why: _ } => false
+        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
+        RouteReady{ ready: ready } =>
+          match anchor_binders(ready: ready) {
+            // SET-ASIDE-17586             std.optional.Absent => false
+            Absent=> false
+            // SET-ASIDE-17586             std.optional.Present { value: binders } =>
+            Present{ value: binders } =>
+              match helper_binder_sites(ready: ready, binders: binders) {
+                // SET-ASIDE-17586                 std.optional.Absent => false
+                Absent=> false
+                // SET-ASIDE-17586                 std.optional.Present { value: binder_sites } =>
+                Present{ value: binder_sites } =>
+                  match helper_mention_site(ready: ready, binders: binders) {
+                    // SET-ASIDE-17586                     std.optional.Absent => false
+                    Absent=> false
+                    // SET-ASIDE-17586                     std.optional.Present { value: mention_site } =>
+                    Present{ value: mention_site } =>
+                      count(binder_sites) == 2
+                        && sites_match(
+                          expected: binder_sites,
+                          projected: scan_decl_rows(
+                            transport: ready.transport,
+                            want: clause_d_helper_spelling()
+                          ),
+                          id_of: fn(r) { r.occurrence },
+                          span_of: fn(r) { r.diagnostic_span },
+                          chain_of: fn(r) { r.containment }
+                        )
+                        && sites_match(
+                          expected: [mention_site],
+                          projected: scan_ref_rows(
+                            transport: ready.transport,
+                            want: clause_d_helper_spelling()
+                          ),
+                          id_of: fn(r) { r.occurrence },
+                          span_of: fn(r) { r.diagnostic_span },
+                          chain_of: fn(r) { r.containment }
+                        )
+                  }
+              }
+          }
+      }
+  }
+}
+
+// LEG 35 (RED control, accepted twin LEG 34): A CONSISTENTLY MISASSIGNED ID -- WITH ITS EXTENT --
+// IS CAUGHT, WHILE THE POPULATION IS KEPT. The two projected helper DECLARATION rows exchange
+// their identities AND their recorded extents AND their slot facts (both rows keep everything the
+// parser issued for one of them; only the CONTAINMENTS stay put, as a misassignment must: the row
+// now answering id_B carries site_A's chain). Counts unchanged, the parse population untouched
+// (post-route mutation of the projected rows only -- no re-parse, no re-assembly), yet the
+// per-site bijection must REFUSE. The four whole-population anchors of the old anchored_row all
+// passed this mutant; that is the defect class this pair retires.
+fn occurrence_transport_anchor_misassignment_control() -> Bool {
+  match clause_d_route() {
+    // SET-ASIDE-17586     v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    Rejected{ diagnostics: _ } => false
+    // SET-ASIDE-17586     v2.std.diagnostic.Accepted { value: route, diagnostics: _ } =>
+    Accepted{ value: route, diagnostics: _ } =>
+      match route {
+        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteRefused { why: _ } => false
+        RouteRefused{ why: _ } => false
+        // SET-ASIDE-17586         test.claim.occurrence_transport_clause_d_acceptance.RouteReady { ready: ready } =>
+        RouteReady{ ready: ready } =>
+          match anchor_binders(ready: ready) {
+            // SET-ASIDE-17586             std.optional.Absent => false
+            Absent=> false
+            // SET-ASIDE-17586             std.optional.Present { value: binders } =>
+            Present{ value: binders } =>
+              match helper_binder_sites(ready: ready, binders: binders) {
+                // SET-ASIDE-17586                 std.optional.Absent => false
+                Absent=> false
+                // SET-ASIDE-17586                 std.optional.Present { value: binder_sites } =>
+                Present{ value: binder_sites } => {
+                  let projected = scan_decl_rows(
+                    transport: ready.transport,
+                    want: clause_d_helper_spelling()
+                  )
+                  if count(projected) != 2 {
+                    false
+                  } else {
+                    let no_rest_decl: List<std.occurrence_identity.DeclarationOccurrence> = []
+                    match std.algebra.list_head(projected) {
+                      // SET-ASIDE-17586                       std.optional.Absent => false
+                      Absent=> false
+                      // SET-ASIDE-17586                       std.optional.Present { value: r1 } =>
+                      Present{ value: r1 } =>
+                        match std.algebra.list_head(
+                          fold(
+                            projected,
+                            init: no_rest_decl,
+                            f: fn(acc, r) {
+                              if r.occurrence.value == r1.occurrence.value {
+                                acc
+                              } else {
+                                concat(acc, [r])
+                              }
+                            }
+                          )
+                        ) {
+                          // SET-ASIDE-17586                           std.optional.Absent => false
+                          Absent=> false
+                          // SET-ASIDE-17586                           std.optional.Present { value: r2 } =>
+                          Present{ value: r2 } => {
+                            let m1 = std.occurrence_identity.DeclarationOccurrence {
+                              occurrence: r2.occurrence,
+                              containment: r1.containment,
+                              category: r2.category,
+                              diagnostic_span: r2.diagnostic_span,
+                              bind_slot: r2.bind_slot
+                            }
+                            let m2 = std.occurrence_identity.DeclarationOccurrence {
+                              occurrence: r1.occurrence,
+                              containment: r2.containment,
+                              category: r1.category,
+                              diagnostic_span: r1.diagnostic_span,
+                              bind_slot: r1.bind_slot
+                            }
+                            let mutated = [m1, m2]
+                            // population kept, correspondence broken
+                            count(mutated) == count(projected)
+                              && !sites_match(
+                                expected: binder_sites,
+                                projected: mutated,
+                                id_of: fn(r) { r.occurrence },
+                                span_of: fn(r) { r.diagnostic_span },
+                                chain_of: fn(r) { r.containment }
+                              )
+                          }
+                        }
+                    }
+                  }
+                }
+              }
+          }
+      }
+  }
 }
 
 fn occurrence_transport_validates_through_existing_authorities() -> Bool {
