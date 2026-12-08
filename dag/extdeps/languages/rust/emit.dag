@@ -377,19 +377,7 @@ data rt_function_registry: List<RuntimeFunction> = [
   { name: "ends_with",          bridge_name: "ends_with",        passes_by_ref: false, wraps_result: false },
   { name: "trim",               bridge_name: "trim",             passes_by_ref: false, wraps_result: false },
   { name: "count",              bridge_name: "count",            passes_by_ref: false, wraps_result: false },
-  // THE SIZE PRIMITIVE, UNDER ITS OWN NAME. std.algebra length_primitive_delegate is the
-  // HostRealizedSeam that projects it (dag/std/primitive_projection); its realization is the SAME
-  // O(1) host count the `count` spelling shares -- one size realization, one bridge, two names at
-  // the source level with one declaration between them. With no row here the emission guard refuses
-  // every caller located (v1_rt::unrealized_host_seam), it does not emit the self-call body.
   { name: "length",             bridge_name: "count",            passes_by_ref: false, wraps_result: false },
-  // THE SAME REALIZATION AT THE SEAM DECLARATION'S OWN NAME. The seam guard
-  // (rust_host_seam_is_unrealized, src/v1/05_emit_rust.dag) asks the roster under the
-  // declaration name when the binary's compiled-in projection table does not yet carry the
-  // HostRealizedSeam row for std.algebra length_primitive_delegate -- one generation of
-  // bootstrap lag, the same window size_byte_length once occupied (its deletion left the
-  // "length" row). Same O(1) count bridge as the two names above; no second realization.
-  { name: "length_primitive_delegate", bridge_name: "count",     passes_by_ref: false, wraps_result: false },
   { name: "clamp",              bridge_name: "clamp",            passes_by_ref: false, wraps_result: false },
   { name: "atom_identity_hash", bridge_name: "atom_identity_hash", passes_by_ref: false, wraps_result: false },
   { name: "hash_combine",       bridge_name: "hash_combine",     passes_by_ref: false, wraps_result: false },
