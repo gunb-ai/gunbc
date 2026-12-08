@@ -2,7 +2,8 @@ module v2.test.claim.emit.rust_primitive_seed_differential
 
 import std.algebra { fold_list, string_contains }
 import std.optional { Optional, Present, Absent }
-import extdeps.languages.rust.emit { rt_function_registry, rust_simple_method_specs }
+import extdeps.languages.rust.emit { rust_host_bridge_shapes, rust_simple_method_specs }
+import std.primitive_projection { primitive_identity_runtime_name }
 import v2.extdeps.languages.rust { rust_primitive_realization_rows }
 import v2.std.compilers.target_model {
   PrimitiveFreeCall,
@@ -48,13 +49,15 @@ fn rust_primitive_result_wraps(row: TargetPrimitiveRealization) -> Bool {
   }
 }
 
-// For every rt_function_registry entry the v2 Rust rows realize, the row agrees on callee, passing mode and result wrap.
+// For every bridge the identity-keyed inventory carries that the v2 Rust rows realize, the row
+// agrees on callee, passing mode and result wrap. The bridge is found by the row's OWN IDENTITY
+// (the identity's runtime name), never by a hand list keyed by spelling.
 fn rust_primitive_agrees_with_registry(name: String) -> Bool {
   fold_list(
-    xs: rt_function_registry,
+    xs: rust_host_bridge_shapes,
     empty: false,
     cons: fn(acc, entry) {
-      if entry.name == name {
+      if primitive_identity_runtime_name(identity: entry.primitive) == name {
         match rust_primitive_seed_row_named(name: name) {
           Present { value: row } =>
             match row.form {
@@ -102,7 +105,8 @@ test fn rust_join_row_agrees_with_method_spec() -> Bool {
   rust_primitive_agrees_with_method_spec(name: "join")
 }
 
-// Control: the witness discriminates. A name the registry holds but no row realizes does not agree.
+// Control: the witness discriminates. A bridge the inventory carries but no v2 row realizes does
+// not agree.
 test fn rust_registry_entry_without_row_does_not_agree() -> Bool {
   !rust_primitive_agrees_with_registry(name: "map_keys")
 }

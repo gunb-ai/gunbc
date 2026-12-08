@@ -238,6 +238,27 @@ fn rt_string_ops() -> String {
     "}\n\n",
     "pub fn contains(s: String, sub: String) -> bool { string_contains(&s, sub) }\n\n",
     "pub fn starts_with(s: String, prefix: String) -> bool { s.starts_with(&*prefix) }\n\n",
+    "/// std.host_text `concat_separated`: the separator join over host text, realized by the ONE\n",
+    "/// separator join this runtime already carries (the `VecJoin` impl above). One pass over the\n",
+    "/// fields, output reserved once from the field lengths -- never an accumulator copied per step.\n",
+    "/// Answers: no fields give the empty text, one field gives that field with NO separator, and\n",
+    "/// n fields give them in order with the separator between neighbours. Those are the answers of\n",
+    "/// the declared fold this seam realizes, and the test below pins them.\n",
+    "pub fn concat_separated(fields: &Rc<Vec<String>>, separator: String) -> String {\n",
+    "    fields.join(&separator)\n",
+    "}\n\n",
+    "#[test]\n",
+    "fn concat_separated_answers_the_declared_fold_on_every_shape() {\n",
+    "    fn joined(fields: &[&str], sep: &str) -> String {\n",
+    "        let owned: Vec<String> = fields.iter().map(|s| s.to_string()).collect();\n",
+    "        concat_separated(&Rc::new(owned), sep.to_string())\n",
+    "    }\n",
+    "    assert_eq!(joined(&[], \",\"), \"\", \"no fields give the empty text\");\n",
+    "    assert_eq!(joined(&[\"a\"], \",\"), \"a\", \"one field carries no separator\");\n",
+    "    assert_eq!(joined(&[\"a\", \"b\", \"c\"], \", \"), \"a, b, c\", \"order is kept\");\n",
+    "    assert_eq!(joined(&[\"a\", \"b\"], \"\"), \"ab\", \"no separator between them\");\n",
+    "    assert_eq!(joined(&[\"\", \"\"], \"|\"), \"|\", \"empty fields join too\");\n",
+    "}\n\n",
     "pub fn ends_with(s: String, suffix: String) -> bool { s.ends_with(&*suffix) }\n\n",
     "pub fn trim(s: String) -> String { s.trim().to_string() }\n\n",
     "pub fn count<T: Clone>(items: Rc<Vec<T>>) -> i64 { items.len() as i64 }\n\n",
@@ -1061,7 +1082,7 @@ fn rt_rc_container_ops() -> String {
 //
 // WHY NOT REFUSE THE WHOLE FUNCTION INSTEAD, which type-checks trivially because `!` coerces in
 // return position. That was built and withdrawn: deciding "does this body reach an unrealized seam"
-// needs a realizability predicate the emitter does not have -- `rt_functions()` is not the set of
+// needs a realizability predicate the emitter does not have -- the bridge inventory is not the set of
 // realizable primitives, since collection folds, pipelines and the operators are rendered by
 // dedicated arms with no bridge row -- so a body walk refused `v1.compiler.tokenize
 // source_code_point` and `v1.compiler.infer typecheck_module`, and the rebuilt seed panicked on its

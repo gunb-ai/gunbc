@@ -68,12 +68,11 @@ pub use crate::v1_std_core::{
     make_text_part_node, make_transport_node, map_children, no_span, node_name_span,
     param_node_default_value, param_node_name_at, param_node_type_expr,
     preserve_outer_optional_cardinality, qualified_last_segment,
-    resolved_node_is_kernel_identity_for_name, resolved_reference_is_kernel_name,
-    resource_use_name_at, resource_use_resource, string_type, transport_request_body,
-    type_param_kind_property_name, undeclared_transport_node, unit_type, with_optional_cardinality,
-    with_required_cardinality, Cardinality, CompilerDiagnostic, Connective, DeclarationMarker,
-    ErrorNode, ExprData, ExprErrorKind, InferredNode, MatchPattern, NewlineIndex, Node,
-    ParsedModuleItemKind, StringPart,
+    resolved_node_is_kernel_identity_for_name, resource_use_name_at, resource_use_resource,
+    string_type, transport_request_body, type_param_kind_property_name, undeclared_transport_node,
+    unit_type, with_optional_cardinality, with_required_cardinality, Cardinality,
+    CompilerDiagnostic, Connective, DeclarationMarker, ErrorNode, ExprData, ExprErrorKind,
+    InferredNode, MatchPattern, NewlineIndex, Node, ParsedModuleItemKind, StringPart,
 };
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;

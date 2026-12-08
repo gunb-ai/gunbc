@@ -3,10 +3,10 @@ module gunbc.compute.remote_build_wire
 import std.types { String, Bool, Int, List, NonEmptyStr, EpochSecs, checked_int_to_epoch_secs }
 import std.measure { Second, second, second_count }
 import std.integer { int_to_decimal_string }
-import std.nat { nat_to_decimal_string }
+import std.nat { Nat, nat_to_decimal_string }
 import std.checked_arithmetic { checked_int_to_nat }
 import std.retry_law { RetryHint, retry_no_hint, retry_hint_from_delta, retry_hint_unresolved }
-import std.algebra { trim, skip, list_append }
+import std.algebra { trim, skip, list_append, string_contains }
 import std.optional { Present, Absent }
 import std.process { ExitSuccess, ExitFailure }
 import gunbc.cli_wire { CliWireResponse, CliWirePrintable }
@@ -203,6 +203,13 @@ data remote_build_claims_word: NonEmptyStr = "claims"
 data remote_build_claims_module_limit: Int = 32
 data remote_build_claims_function_limit: Int = 256
 
+// A CLAIMS OPERAND THAT CONTAINS A '/' OPENS A MODULE; every other operand is a function of the module before it.
+// The label authority admits no '/' in a target name (extdeps.bazel.label parse_target_name), so a function can
+// never be read as a module, and a module path always has one.
+fn remote_build_word_opens_claim_module(word: String) -> Bool {
+  string_contains(s: word, pattern: "/")
+}
+
 // AN ENTRY IS A .dag FILE UNDER THE CORPUS ROOT, named relative to the repository, with no '..'
 // segment: the serving side resolves it inside a worktree of the fetched commit and must not be able
 // to name anything outside it.
@@ -216,8 +223,11 @@ fn remote_build_entry_admitted(entry: String) -> Bool {
 //
 // A host on gunbc.compute.remote_build_hosts remote_build_restricted_compile_hosts serves exactly
 //   remote-build-bytes-v1 <n> remote-build-v2 <commit> <source id> bundle shared-os compile <entry>
-// and nothing else: no legacy text envelope, no held snapshot, no GitHub fetch, no dedicated kernel, no
-// claims and no gate. The front door asks this BEFORE it asks the capacity ledger, so a request the
+//   remote-build-bytes-v1 <n> remote-build-v2 <commit> <source id> bundle shared-os claims <entry> <fn>... [<entry> <fn>...]...
+// and nothing else: no legacy text envelope, no held snapshot, no GitHub fetch, no dedicated kernel and no
+// gate. The claims form is the hermetic claim run the operator approved (gunbc.design_ruling
+// restricted_compile_hermetic_claims_operator_approved_2026_12_07); it carries no mode word, so nothing on the
+// wire can ask for a wet, record or fixture-store run. The front door asks this BEFORE it asks the capacity ledger, so a request the
 // route will never serve costs no seat and boots no child; the restricted serving entry asks it again
 // and then checks that the full decode (gunbc.compute.remote_build remote_build_decode_request) agrees
 // with it. Each refusal is the request's own fault, so its ending is ServeRequestRefused.
@@ -227,9 +237,11 @@ fn remote_build_entry_admitted(entry: String) -> Bool {
 // model is in the closure. A shape that passes here and fails there is still refused, as a request.
 type RemoteBuildRestrictedShape
   = RestrictedCompileShape { commit_word: String, source_word: String, entry: String, byte_count: Int }
+  | RestrictedClaimsShape { commit_word: String, source_word: String, operands: List<String>, byte_count: Int }
   | RestrictedShapeRefused { reason: String }
 
 data remote_build_restricted_request_word_count: Int = 7
+data remote_build_restricted_operation_word_index: Int = 5
 
 fn remote_build_restricted_word(words: List<String>, i: Int) -> String {
   match first(skip(xs: words, n: i)) {
@@ -245,20 +257,33 @@ fn remote_build_restricted_request_shape(command: String) -> RemoteBuildRestrict
       let words = split(s: request, delimiter: " ")
       match remote_build_restricted_words_refusal(words: words) {
         Present { value: reason } => RestrictedShapeRefused { reason: reason }
-        Absent => RestrictedCompileShape { commit_word: remote_build_restricted_word(words: words, i: 1), source_word: remote_build_restricted_word(words: words, i: 2), entry: remote_build_restricted_word(words: words, i: 6), byte_count: byte_count }
+        Absent =>
+          if remote_build_restricted_word(words: words, i: remote_build_restricted_operation_word_index) == (remote_build_claims_word as String) {
+            RestrictedClaimsShape { commit_word: remote_build_restricted_word(words: words, i: 1), source_word: remote_build_restricted_word(words: words, i: 2), operands: words |> skip(n: remote_build_restricted_operation_word_index + 1), byte_count: byte_count }
+          } else {
+            RestrictedCompileShape { commit_word: remote_build_restricted_word(words: words, i: 1), source_word: remote_build_restricted_word(words: words, i: 2), entry: remote_build_restricted_word(words: words, i: 6), byte_count: byte_count }
+          }
       }
     }
   }
 }
 
 // THE REQUEST WORDS A RESTRICTED COMPILE HOST SERVES, without the envelope: the reason the words are refused, or
-// nothing when they are the one-entry compile request. It is the door's own reading
+// nothing when they are the one-entry compile request or a claims request. The claims check here is the door's
+// cheap one -- the operation word, the word bound, a module opening the operands and every module a corpus entry;
+// the full decode (gunbc.compute.remote_build remote_build_decode_claims) still types every module and function,
+// and the serving entry refuses when the two disagree. It is the door's own reading
 // (remote_build_restricted_request_shape above) and the client's reading before it contacts a restricted host
 // (gunbc.compute.remote_build remote_build_host_route_placement) -- one predicate, so the client can never offer a
 // restricted host words its door would refuse, nor withhold words its door would serve.
 fn remote_build_restricted_words_refusal(words: List<String>) -> String? {
-  if count(words) != remote_build_restricted_request_word_count {
-    Present { value: join(["this host accepts only a one-entry compile request of ", to_string(value: remote_build_restricted_request_word_count), " words, not ", to_string(value: count(words))], "") }
+  let operation = remote_build_restricted_word(words: words, i: remote_build_restricted_operation_word_index)
+  let claims = operation == (remote_build_claims_word as String)
+  let operands = words |> skip(n: remote_build_restricted_operation_word_index + 1)
+  if !claims && count(words) != remote_build_restricted_request_word_count {
+    Present { value: join(["this host accepts only a one-entry compile request of ", to_string(value: remote_build_restricted_request_word_count), " words, or a claims request, not ", to_string(value: count(words)), " words"], "") }
+  } else if claims && (count(operands) < 2 || count(operands) > remote_build_claims_module_limit + remote_build_claims_function_limit) {
+    Present { value: join(["a claims request names between 2 and ", to_string(value: remote_build_claims_module_limit + remote_build_claims_function_limit), " modules and functions, not ", to_string(value: count(operands))], "") }
   } else if remote_build_restricted_word(words: words, i: 0) != (remote_build_protocol_word as String) {
     Present { value: "the request does not name the remote-build contract" }
   } else if remote_build_restricted_word(words: words, i: 1) == "" || remote_build_restricted_word(words: words, i: 2) == "" {
@@ -267,12 +292,17 @@ fn remote_build_restricted_words_refusal(words: List<String>) -> String? {
     Present { value: concat("this host accepts only the bundle delivery, not ", remote_build_restricted_word(words: words, i: 3)) }
   } else if remote_build_restricted_word(words: words, i: 4) != (remote_build_isolation_shared_os_word as String) {
     Present { value: concat("this host accepts only the shared-os isolation, not ", remote_build_restricted_word(words: words, i: 4)) }
-  } else if remote_build_restricted_word(words: words, i: 5) != (remote_build_compile_word as String) {
-    Present { value: concat("this host accepts only the compile operation, not ", remote_build_restricted_word(words: words, i: 5)) }
-  } else if !remote_build_entry_admitted(entry: remote_build_restricted_word(words: words, i: 6)) {
+  } else if !claims && operation != (remote_build_compile_word as String) {
+    Present { value: concat("this host accepts only the compile or claims operation, not ", operation) }
+  } else if !claims && !remote_build_entry_admitted(entry: remote_build_restricted_word(words: words, i: 6)) {
     Present { value: concat("the entry is not a .dag file under dag/: ", remote_build_restricted_word(words: words, i: 6)) }
+  } else if claims && !remote_build_word_opens_claim_module(word: remote_build_restricted_word(words: words, i: remote_build_restricted_operation_word_index + 1)) {
+    Present { value: concat("a claims request opens with a module, not ", remote_build_restricted_word(words: words, i: remote_build_restricted_operation_word_index + 1)) }
   } else {
-    none
+    match operands |> filter(w => claims && remote_build_word_opens_claim_module(word: w) && !remote_build_entry_admitted(entry: w)) |> first {
+      Present { value: w } => Present { value: concat("a claims module is not a .dag file under dag/: ", w) }
+      Absent => none
+    }
   }
 }
 
@@ -308,13 +338,24 @@ data remote_build_restricted_serve_entry_file: NonEmptyStr = "dag/gunbc/compute/
 data remote_build_restricted_serve_cli_function: NonEmptyStr = "restricted_compile_serve_cli"
 
 // THE HOST-SIDE WALL-BOUND ARGUMENTS. The leg ceiling rides in the FORCED COMMAND (the front door's own
-// argv), not in SSH_ORIGINAL_COMMAND, so it is host-declared from the same authority the client arms its
-// leg with (gunbc.fleet.fleet_known_hosts_anchor fleet_leg_wall_deadline, HostBuildLeg) and an old client
-// cannot bypass it; changing the ceiling needs a reconverge to reach authorized_keys. The door reads the
+// argv), not in SSH_ORIGINAL_COMMAND, so it is host-declared from the same rule the client arms its
+// window with (gunbc.compute.restricted_compile_time_rule restricted_compile_request_seconds) and an old client
+// cannot bypass it; changing the ceiling reaches authorized_keys at the next setup. The door reads the
 // ceiling from its argv and stamps the accept instant from its own host clock, then hands both to the
 // request entry, which runs the granted unit under the remaining budget. They are named here once so the
 // renderer, the door and the request entry spell the same argument and no one re-types it.
 data remote_build_leg_ceiling_argument: NonEmptyStr = "leg_ceiling"
+// THE PER-COMMAND TIME rides beside the ceiling the same way: setup derives it (gunbc.compute.restricted_compile_time_rule)
+// and renders it into the forced command, the door hands it to the request entry, and the request entry renders
+// and checks its units with it -- so the request path reads a supplied value and never loads the rule.
+data remote_build_command_seconds_argument: NonEmptyStr = "command_seconds"
+
+// THE TWO TIMES SETUP RENDERS INTO THE FORCED COMMAND: the request's pre-seat ceiling and the per-command time,
+// both the time rule's (gunbc.design_ruling restricted_compile_time_limits_are_a_rule_2026_12_07).
+type RemoteBuildRenderedTimes {
+  leg_ceiling: Second
+  command_seconds: Nat
+}
 data remote_build_accept_instant_argument: NonEmptyStr = "accept_instant"
 
 fn remote_build_run_words(
@@ -338,7 +379,7 @@ fn remote_build_run_words(
 // the serving binary and the checkout as arguments -- the same two facts the authorized_keys line itself
 // spells today, which the door needs because it is the one that runs the request entry -- while the
 // entry and function the child runs stay fixed data here.
-fn remote_build_serve_front_door_run_words(serve_binary: NonEmptyStr, repo_root: NonEmptyStr, host: String, leg_ceiling: NonEmptyStr) -> List<NonEmptyStr> {
+fn remote_build_serve_front_door_run_words(serve_binary: NonEmptyStr, repo_root: NonEmptyStr, host: String, leg_ceiling: NonEmptyStr, command_seconds: NonEmptyStr) -> List<NonEmptyStr> {
   list_append(
     remote_build_run_words(
       serve_binary: serve_binary,
@@ -351,6 +392,7 @@ fn remote_build_serve_front_door_run_words(serve_binary: NonEmptyStr, repo_root:
       "--arg", concat("serve_binary=", serve_binary as String) as NonEmptyStr,
       "--arg", concat("repo_root=", repo_root as String) as NonEmptyStr,
       "--arg", concat(remote_build_leg_ceiling_argument as String, "=", leg_ceiling as String) as NonEmptyStr,
+      "--arg", concat(remote_build_command_seconds_argument as String, "=", command_seconds as String) as NonEmptyStr,
     ],
   )
 }
@@ -384,7 +426,7 @@ fn remote_build_ending_of_answer(stdout: String) -> RemoteBuildServeEnding? {
 }
 
 // THE HOST-SIDE START-BY BOUND, carried from the front door. The ceiling is the request's pre-seat budget
-// (gunbc.compute.remote_build remote_build_pre_seat_budget), carried as the std.measure Second it is minted in
+// (the time rule's client request ceiling, rendered by setup as RemoteBuildRenderedTimes leg_ceiling), carried as the std.measure Second it is minted in
 // and projected to a count only in the forced command's word; the accept instant is the door's own host-clock
 // reading at the moment it accepted, carried as std.types EpochSecs -- a host-clock instant is never a bare Int
 // (gunbc.spark.awaited_incarnation, review 76436). Both are host-local (no cross-host skew).
@@ -453,7 +495,7 @@ type RemoteBuildHandOff {
 // inherited SSH_ORIGINAL_COMMAND). The request entry subtracts the elapsed wait from the ceiling at each
 // unit launch and runs the granted unit under what remains.
 // THE ENTRY A REQUEST IS HANDED TO is the restricted compile entry, fixed data above, never from the request.
-fn remote_build_serve_hand_off(serve_binary: NonEmptyStr, repo_root: NonEmptyStr, host: String, leg_ceiling: NonEmptyStr, accept_instant: NonEmptyStr) -> RemoteBuildHandOff {
+fn remote_build_serve_hand_off(serve_binary: NonEmptyStr, repo_root: NonEmptyStr, host: String, leg_ceiling: NonEmptyStr, command_seconds: NonEmptyStr, accept_instant: NonEmptyStr) -> RemoteBuildHandOff {
   let words = remote_build_run_words(
     serve_binary: serve_binary,
     repo_root: repo_root,
@@ -463,6 +505,7 @@ fn remote_build_serve_hand_off(serve_binary: NonEmptyStr, repo_root: NonEmptyStr
   )
   let bound_arguments: List<String> = [
     "--arg", concat(remote_build_leg_ceiling_argument as String, "=", leg_ceiling as String) as String,
+    "--arg", concat(remote_build_command_seconds_argument as String, "=", command_seconds as String) as String,
     "--arg", concat(remote_build_accept_instant_argument as String, "=", accept_instant as String) as String,
   ]
   match first(words) {
