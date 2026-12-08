@@ -56,7 +56,7 @@ import std.optional {
   optional_present
 }
 import v2.std.qualified_name { QualifiedName, declaration_reference_node, declaration_reference_path_optional, qualified_name_to_dotted_string, lexical_reference_label_optional, parameter_reference_path_optional, qualified_name_init, qualified_name_last_segment, declaration_denotation_of_type, declaration_denotation_is_optional }
-import v2.std.node_query { find_core_child, is_wildcard_pattern, node_is_coproduct, BinderParts, binder_node, binder_node_parts, construct_field_edges, construct_tag_optional, construct_tag_path_optional, declared_field_from_edge, declared_field_named, find_labeled_child, find_named_child, arrow_constant_member_codomain, field_projection_optional, named_child_lookup, pattern_wildcard_name, FieldProjection }
+import v2.std.node_query { find_core_child, is_wildcard_pattern, node_is_coproduct, BinderParts, binder_node, binder_node_parts, construct_field_edges, construct_tag_optional, construct_tag_path_optional, declared_field_from_edge, declared_field_named, find_labeled_child, find_named_child, arrow_constant_member_codomain, field_projection_optional, named_child_lookup, pattern_wildcard_name, FieldProjection, positional_payload_field_name }
 import v2.std.compilers.sugar { sugar_sequence_pair_optional }
 import v2.std.symbol_index { symbol_index_declares_service_payload_at, OperationRealizable, OperationUnrealizable, symbol_index_operation_realization_at, DeclaredPayloadKind, MentionDeclaringContested, MentionDeclaringUnavailable, MentionDeclaringUnique, RecordTypePayload, SymbolIndex, VariantArmPayload, symbol_index_declared_payload_at, symbol_index_declared_type_params_at, symbol_index_declares_primitive_contract_at, symbol_index_declaring_path_of, symbol_index_is_module_root_at, symbol_index_lookup }
 import v2.compiler.fold_lowering { FoldMemberFormal, RosterSignatureLookup, NotARosterPrimitiveCallRow, RosterPrimitiveCallSignature, RosterPrimitiveCallSignatureUnreadable, collection_roster_primitive_call_signature_at, FoldMemberRole, FoldStepTakesCollectionMember, FoldStepTakesNoMember, fold_collection_member_type, fold_loop_step, fold_realized_member_role, fold_step_body_node, fold_step_carrier_formal, fold_step_declared_return, fold_step_formal_at, fold_step_member_formal }
@@ -1635,6 +1635,72 @@ fn infer_variant_arm_reference_value_optional(
               )
             Present { value: RecordTypePayload } => optional_absent()
             Absent => optional_absent()
+          }
+      }
+  }
+}
+
+// THE USE OF A VARIANT ARM IN APPLICATION POSITION, ASKED OF THE DECLARATION — THE ONE-ARGUMENT
+// ARM OF THE SAME FACT AS THE NULLARY USE ABOVE. `Boxed(41)` and `Boxed` are one fact spelled two
+// ways: an arm names a constructor whose declared field identities are `field_decl_block`'s fields,
+// and a positional argument fills the field the declaration spells "0"
+// (v2.std.node_query positional_payload_field_name) — the same edge v2.compiler.body_lowering_fold
+// body_lower_pattern_field_edges mints for the pattern `Boxed(v) =>`, and the same field
+// v1.compiler.parse parse_positional_variant_type_fields files for the declaration `Boxed(Int)`.
+// Nothing in the authored surface distinguishes that construction from a call: both are a
+// ComputationNode(Transform) with a marked reference in operator position, so the question is not
+// answerable by shape and is not answered by shape here — it is answered by the arm's declared
+// payload, through the one payload reader (infer_declared_payload_at) that the reference-position
+// rows above already ask. A list introduction is exempt before the question: its head is the marked
+// reference to the free monoid's declaration and it applies nothing (v2.std.list_introduction).
+//
+// THE CONSEQUENCE THE JUDGE READS FROM THIS: an application this answers is not a call, so no admit
+// clause rides it and no callable evidence is demanded of the arm (infer_caller_admission_application_diags).
+// That is the same reasoning that exempts a list introduction and a type instantiation there, and it
+// is asked through this reader rather than by re-deriving the shape: one reader, one answer.
+type InferVariantArmApplication {
+  reference: Node
+  fields: List<Edge>
+}
+
+fn infer_variant_arm_application_optional(
+  node: Node,
+  bindings: SymbolIndex
+) -> Optional<InferVariantArmApplication> {
+  match node.kind {
+    TypeNode { connective: _ } => optional_absent()
+    ComputationNode { behavior: _ } =>
+      match list_introduction_elements_optional(node: node) {
+        Present { value: _ } => optional_absent()
+        Absent =>
+          if count(node.children) != 2 {
+            optional_absent()
+          } else {
+            match positional_child_target_nodes(node: node) {
+              Cons { head: callee, tail: Cons { head: argument, tail: Empty } } =>
+                match declaration_reference_path_optional(node: callee) {
+                  Absent => optional_absent()
+                  Present { value: path } =>
+                    match infer_declared_payload_at(bindings: bindings, path: path) {
+                      Present { value: VariantArmPayload } =>
+                        optional_present(
+                          value: InferVariantArmApplication {
+                            reference: callee,
+                            fields: [
+                              Edge {
+                                label: Authored { name: positional_payload_field_name() },
+                                target: argument,
+                                declaration: NotADeclaration
+                              }
+                            ]
+                          }
+                        )
+                      Present { value: RecordTypePayload } => optional_absent()
+                      Absent => optional_absent()
+                    }
+                }
+              _ => optional_absent()
+            }
           }
       }
   }
@@ -3407,7 +3473,23 @@ type InferCoproductArmCoverage
   = CoversVariant { tag: Symbol }
   | CoversAll
 
-fn infer_coproduct_arm_fields_check(pat: Node, payload: Node, fields: List<Edge>) -> Outcome<Bool> {
+// ONE ARM'S FIELD SET, CHECKED AGAINST THE DECLARATION, AT EVERY POSITION. A field slot holds a
+// binder (the row's specimen: the `node` of `Present { value: node }`, which resolve leaves as a
+// lexical reference to its own occurrence), the wildcard, or a NESTED CONSTRUCTOR PATTERN over the
+// type that field DECLARES — `TypeNode { connective: Disj }`, `Atom { identity: sym }`. The nested
+// pattern is not a second form: it is the same arm pattern one position down, so it is read by the
+// one arm-pattern reader (infer_coproduct_arm_pattern) and checked against the coproduct the
+// field's declared type names (infer_match_coproduct_of_type), which is the same reader the scrutinee
+// of a match is checked with. What this refuses is a pattern the declaration does not answer: a
+// field the variant does not declare, a tag the field's coproduct does not declare, an edge with no
+// field name at all. Fail-closed both ways — a nested pattern whose field type names no coproduct
+// stays refused here, it is never accepted unread.
+fn infer_coproduct_arm_fields_check(
+  pat: Node,
+  payload: Node,
+  fields: List<Edge>,
+  resolved: ResolvedTree
+) -> Outcome<Bool> {
   fold(fields, init: Accepted { value: true, diagnostics: None }, f: fn(acc, e) {
     match acc {
       Rejected { diagnostics: r } => Rejected { diagnostics: r }
@@ -3418,14 +3500,19 @@ fn infer_coproduct_arm_fields_check(pat: Node, payload: Node, fields: List<Edge>
           Authored { name: field } =>
             match infer_conj_named_type_for_binding(domain: payload, binding: field) {
               Absent => outcome_rejected(infer_match_pattern_field_not_declared_diagnostic(pattern: pat))
-              Present { value: _ } =>
+              Present { value: field_type } =>
                 match infer_field_pattern_binds(target: e.target) {
                   Present { value: _ } => acc
                   Absent =>
                     if infer_field_pattern_is_wildcard(target: e.target) {
                       acc
                     } else {
-                      outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: e.target))
+                      infer_nested_field_pattern_check(
+                        pat: pat,
+                        target: e.target,
+                        field_type: field_type,
+                        resolved: resolved
+                      )
                     }
                 }
             }
@@ -3434,7 +3521,41 @@ fn infer_coproduct_arm_fields_check(pat: Node, payload: Node, fields: List<Edge>
   })
 }
 
-fn infer_coproduct_arm_row(arm: Node, coproduct: InferMatchCoproduct) -> Outcome<InferCoproductArmRow> {
+// THE NESTED PATTERN IN A FIELD SLOT, CHECKED AGAINST THE COPRODUCT THE FIELD DECLARES. A nullary
+// field pattern (`connective: Disj`) arrives as the resolved reference to the arm — the bare atom was
+// classified a constructor by v2.compiler.resolve resolve_pattern_atom_names_constructor and rewritten
+// to its declaration — so the tag is the reference's last segment and there are no field edges; a
+// constructed field pattern (`connective: Atom { identity: sym }`) arrives with its tag beside its
+// field edges, which are checked by the same fold one level down. A tag the field's coproduct does
+// not declare refuses as the arm-level check refuses it (infer_match_pattern_variant_not_declared);
+// a field type that names no coproduct cannot carry a constructor pattern and stays refused.
+fn infer_nested_field_pattern_check(
+  pat: Node,
+  target: Node,
+  field_type: Node,
+  resolved: ResolvedTree
+) -> Outcome<Bool> {
+  match infer_coproduct_arm_pattern(pat: target) {
+    ArmPatternWildcard => outcome_accepted(value: true)
+    ArmPatternBinder { name: _ } =>
+      outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: target))
+    ArmPatternUnread => outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: target))
+    ArmPatternVariant { tag: tag, fields: fields } =>
+      match infer_match_coproduct_of_type(scrutinee_type: field_type, resolved: resolved) {
+        CoproductRead { coproduct: coproduct } =>
+          match infer_match_variant_payload(variants: coproduct.variants, tag: tag) {
+            Absent => outcome_rejected(infer_match_pattern_variant_not_declared_diagnostic(arm: pat))
+            Present { value: payload } =>
+              infer_coproduct_arm_fields_check(pat: target, payload: payload, fields: fields, resolved: resolved)
+          }
+        UninhabitedScrutinee => outcome_rejected(infer_match_scrutinee_not_coproduct_diagnostic(node: target))
+        CoproductArityMismatch => outcome_rejected(infer_match_type_argument_arity_mismatch_diagnostic(node: target))
+        CoproductNotDeclared => outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: target))
+      }
+  }
+}
+
+fn infer_coproduct_arm_row(arm: Node, coproduct: InferMatchCoproduct, resolved: ResolvedTree) -> Outcome<InferCoproductArmRow> {
   match find_core_child(root: arm, marker: MatchArmPatternEdge) {
     Rejected { diagnostics: _ } => outcome_rejected(infer_match_shape_invalid_diagnostic(node: arm))
     Accepted { value: pat, diagnostics: _ } =>
@@ -3452,7 +3573,7 @@ fn infer_coproduct_arm_row(arm: Node, coproduct: InferMatchCoproduct) -> Outcome
                 Absent => outcome_rejected(infer_match_pattern_variant_not_declared_diagnostic(arm: arm))
                 Present { value: payload } =>
                   bind_outcome(
-                    o: infer_coproduct_arm_fields_check(pat: pat, payload: payload, fields: fields),
+                    o: infer_coproduct_arm_fields_check(pat: pat, payload: payload, fields: fields, resolved: resolved),
                     f: fn(_checked) {
                       outcome_accepted(value: InferCoproductArmRow { covers: CoversVariant { tag: tag }, body: body, arm: arm, catch_all_binder: false })
                     }
@@ -3647,7 +3768,7 @@ fn infer_match_coproduct_rows(
     match acc {
       Rejected { diagnostics: r } => Rejected { diagnostics: r }
       Accepted { value: rows, diagnostics: d } =>
-        match infer_coproduct_arm_row(arm: arm, coproduct: coproduct) {
+        match infer_coproduct_arm_row(arm: arm, coproduct: coproduct, resolved: resolved) {
           Rejected { diagnostics: r } => Rejected { diagnostics: r }
           Accepted { value: row, diagnostics: _ } => Accepted { value: list_snoc_item(xs: rows, item: row), diagnostics: d }
         }
@@ -4941,13 +5062,24 @@ fn infer_resolved_lookup(resolved: ResolvedTree, path: QualifiedName) -> Optiona
   infer_indexes_lookup(bindings: resolved.symbol_index, bodies: resolved.resolved_declarations, path: path)
 }
 
-fn infer_resolved_payload(resolved: ResolvedTree, path: QualifiedName) -> Optional<DeclaredPayloadKind> {
-  match symbol_index_declaring_path_of(index: resolved.symbol_index, target: path) {
+// THE DECLARED PAYLOAD KIND OF A PATH, ASKED OF THE INDEX THAT HOLDS IT. `infer_resolved_payload`
+// below is this same question at a ResolvedTree; there is one answer and one place that computes it,
+// so a consumer that holds only the index (the caller-admission judge, the application-position
+// reader) asks the identical question rather than re-deriving a payload from shape.
+fn infer_declared_payload_at(
+  bindings: SymbolIndex,
+  path: QualifiedName
+) -> Optional<DeclaredPayloadKind> {
+  match symbol_index_declaring_path_of(index: bindings, target: path) {
     MentionDeclaringUnique { declaring: declaring } =>
-      symbol_index_declared_payload_at(index: resolved.symbol_index, qualified_path: declaring)
+      symbol_index_declared_payload_at(index: bindings, qualified_path: declaring)
     MentionDeclaringUnavailable => optional_absent()
     MentionDeclaringContested { claimants: _ } => optional_absent()
   }
+}
+
+fn infer_resolved_payload(resolved: ResolvedTree, path: QualifiedName) -> Optional<DeclaredPayloadKind> {
+  infer_declared_payload_at(bindings: resolved.symbol_index, path: path)
 }
 
 // A STORED COPRODUCT IS ITSELF THE DECLARATION. Its variant tags are authored edges, and v2.std.node_query
@@ -9038,8 +9170,27 @@ fn infer_variant_arm_construct(
 // no parallel carrier map.
 fn infer_record_construct_read(node: Node, resolved: ResolvedTree) -> InferConstructRead {
   match construct_tag_optional(n: node) {
-    Absent => ConstructNotARecord
     Present { value: reference } =>
+      infer_construct_read_of_reference(reference: reference, resolved: resolved)
+    Absent =>
+      // THE POSITIONAL DOOR OF THE SAME READER. `Boxed(41)` carries no construct tag: the surface
+      // spells a construction and a call alike, and only the arm's declared payload tells them
+      // apart (infer_variant_arm_application_optional). Asked once, here, and the answer is the
+      // same carrier the brace spelling arrives with — the arm's path, its declared fields as the
+      // formals and the variant it inhabits — so every consumer below reads one construction
+      // either way it was written.
+      match infer_variant_arm_application_optional(node: node, bindings: resolved.symbol_index) {
+        Absent => ConstructNotARecord
+        Present { value: arm_use } =>
+          infer_construct_read_of_reference(reference: arm_use.reference, resolved: resolved)
+      }
+  }
+}
+
+fn infer_construct_read_of_reference(
+  reference: Node,
+  resolved: ResolvedTree
+) -> InferConstructRead {
       match declaration_reference_path_optional(node: reference) {
         Absent => ConstructNotARecord
         Present { value: path } =>
@@ -9083,7 +9234,6 @@ fn infer_record_construct_read(node: Node, resolved: ResolvedTree) -> InferConst
               }
           }
       }
-  }
 }
 
 // EVERY FIELD-SET REFUSAL NAMES THE RECORD AND THE FIELD. Located at the value for a field the
@@ -9208,11 +9358,32 @@ type InferRecordFieldBinding
   | RecordFieldsRefused { diagnostic: Diagnostic }
   | RecordPayloadUnread
 
-fn infer_record_field_binding(node: Node, record: Node, formals: InferRecordFormals) -> InferRecordFieldBinding {
+// THE VALUES A CONSTRUCTION SUPPLIES, EITHER SPELLING, FROM THE ONE READER OF THE FORM. The brace
+// spelling carries its values as the field edges beside the tag; the positional spelling carries the
+// value the arm's declared field "0" fills (infer_variant_arm_application_optional), the same edge
+// the pattern side mints in v2.compiler.body_lowering_fold body_lower_pattern_field_edges. A node
+// neither form supplies nothing: it is not a construction, and its consumer is not this plan.
+fn infer_construct_supplied_field_edges(node: Node, bindings: SymbolIndex) -> List<Edge> {
+  match construct_tag_optional(n: node) {
+    Present { value: _ } => construct_field_edges(n: node)
+    Absent =>
+      match infer_variant_arm_application_optional(node: node, bindings: bindings) {
+        Present { value: arm_use } => arm_use.fields
+        Absent => Empty
+      }
+  }
+}
+
+fn infer_record_field_binding(
+  node: Node,
+  record: Node,
+  formals: InferRecordFormals,
+  bindings: SymbolIndex
+) -> InferRecordFieldBinding {
   match infer_formals_from_domain(domain: infer_record_formals_payload(formals: formals)) {
     Absent => RecordPayloadUnread
     Present { value: formal_list } =>
-      let actuals = construct_field_edges(n: node)
+      let actuals = infer_construct_supplied_field_edges(node: node, bindings: bindings)
       match infer_record_first_positional_actual(actuals: actuals) {
         Present { value: unnamed } =>
           RecordFieldsRefused {
@@ -9494,7 +9665,7 @@ fn infer_construct_facts_on_entries(
         Violates { diagnostic: d } =>
           Rejected { diagnostics: diagnostics_singleton(d: d) }
         Holds { value: descent_proof } =>
-          match infer_record_field_binding(node: node, record: record, formals: formals) {
+          match infer_record_field_binding(node: node, record: record, formals: formals, bindings: bindings) {
             RecordFieldsRefused { diagnostic: d } => outcome_rejected(d)
             RecordPayloadUnread =>
               infer_constructed_from_facts(
@@ -10368,7 +10539,7 @@ fn infer_construct_field_is_callback(construct: Node, edge: Edge) -> Bool {
 fn infer_construct_callback_frame(construct: Node, frame: InferFrame, acc: InferGatherFoldAcc, callback: Node, resolved: ResolvedTree) -> InferFrame {
   match infer_record_construct_read(node: construct, resolved: resolved) {
     ConstructIsRecord { construct: record } =>
-      match infer_record_field_binding(node: construct, record: record.record, formals: record.formals) {
+      match infer_record_field_binding(node: construct, record: record.record, formals: record.formals, bindings: resolved.symbol_index) {
         RecordFieldsBound { pairs: pairs } =>
           match infer_callback_expectation_over(pairs: pairs, type_params: record.type_params, callback: callback, entries: acc.entries, declarations: resolved.resolved_declarations, bindings: resolved.symbol_index) {
             Absent => frame
@@ -12088,7 +12259,18 @@ fn infer_caller_admission_application_diags(
     ComputationNode { behavior: _ } =>
       match list_introduction_elements_optional(node: application) {
         Present { value: _ } => None
-        Absent => infer_caller_admission_callee_diags(application: application, caller: caller, module_symbol: module_symbol, entries: entries, declarations: declarations)
+        Absent =>
+          // A POSITIONAL VARIANT-ARM CONSTRUCTION IS NOT A CALL EITHER (above). It names the arm as
+          // its operator exactly as a call names its callee, and nothing callable is applied: the
+          // arm's declared payload is what makes it a construction, which is the one question
+          // infer_variant_arm_application_optional answers and the construction reader itself asks
+          // before it binds the declared field "0". Demanding callable evidence of an arm here is
+          // how a construction was refused (caller_admission_callee_unreadable) while the same value
+          // written `A { v: x }` passed.
+          match infer_variant_arm_application_optional(node: application, bindings: declarations) {
+            Present { value: _ } => None
+            Absent => infer_caller_admission_callee_diags(application: application, caller: caller, module_symbol: module_symbol, entries: entries, declarations: declarations)
+          }
       }
   }
 }

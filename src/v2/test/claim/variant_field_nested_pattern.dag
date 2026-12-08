@@ -1,0 +1,128 @@
+module v2.test.claim.variant_field_nested_pattern
+
+// SUBJECT: gunbc.rung_drop variant_fields_unlowered_on_the_native_route, the field-slot half of
+// its subject ("variant fields, named and positional, into declared field identities and pattern
+// binders from them"). A variant field's pattern slot holds a value of the type that field DECLARES,
+// so the pattern there is an arm pattern one position down: `TypeNode { connective: Disj }` matches
+// the nullary arm `Disj` of the coproduct `connective` declares, and `Atom { identity: sym }` matches
+// the `Atom` arm and binds its field. v2.compiler.infer infer_coproduct_arm_fields_check now reads it
+// with the one arm-pattern reader against the coproduct the field's declared type names; before that
+// it admitted only a binder or a wildcard there, so every claim whose arm matched a variant field
+// down one level — including this drop's own specimen, the `Present { value: node }` arms of
+// v2.std.symbol_index symbol_index_candidates_at — refused at prepare with infer_match_pattern_unread
+// and the module's identities never reached execution.
+//
+// THE PAIR. The positive row is the shape the drop's specimen uses; the negative row changes ONE
+// fact — the tag the field's coproduct does not declare — so the positive is not satisfied by a
+// reader that stopped checking. Both read AUTHORED SOURCE through the real front end
+// (v2.compiler.program_assembly assemble_program_from_ingest, then v2.compiler.infer infer on the
+// resolved tree), the same route the executed witnesses in v2.test.claim.variant_field_native_binding
+// and v2.test.claim.variant_field_native_specimen take; the refusal is asserted BY REASON, so neither
+// row is satisfied by a fixture that broke for an unrelated cause.
+//
+// WHY THE POSITIVE IS ASSERTED AS ACCEPTANCE AND NOT AS A GROUNDED FACT. A one-module program
+// assembled from authored text grounds nothing at infer (gunbc.recurring_failure_mode
+// authored_text_fixtures_ground_nothing_at_infer, a filed ceiling with its own owner lane): its every
+// fact reading is underived, so a grounded-fact assertion here would measure that ceiling and not
+// this capability. What this row discriminates is refusal versus acceptance — the wall the drop was
+// standing over — and the executed witnesses carry the grounding: their arms bind, project and
+// compare, and the native route executes them.
+
+import v2.compiler.infer { infer }
+import v2.compiler.resolve { ResolvedTree }
+import v2.compiler.name_resolve { Admission, ResolutionSubject }
+import v2.compiler.program_assembly { assemble_program_from_ingest }
+import v2.compiler.source_authority { DagSourceReadWitness }
+import v2.extdeps.languages.dag { dag_language_model }
+import extdeps.communication.medium { Lossless, Medium }
+import std.algebra { Cons, Empty, contains, list_map }
+import v2.std.cross_tree.import_model { V2Tree }
+import v2.std.artifact { Artifact, SourceFile }
+import v2.std.diagnostic { Accepted, Diagnostics, NonEmptyDiagnostics, None, Outcome, Rejected, Some }
+import v2.std.node { Node, Symbol }
+import v2.std.text { String }
+import std.types { List }
+
+// THE ONE SHAPE THE FIXTURES DECLARE: a coproduct `Conn` with a nullary arm, another nullary arm and
+// a fielded arm, carried by a `Holder` whose single arm names the field `connective`. The variant
+// names are the kernel's (`TypeNode`, `Disj`, `Conj`, `Atom`) because that is the specimen's shape —
+// an arm pattern over a field whose type is itself a coproduct — restated locally so the fixture
+// assembles as one module and needs no import.
+// THE POSITIVE: every arm of `Conn` matched in its own field slot, once nullary and once constructed
+// with a binder — the specimen's two shapes in one program.
+data vfn_positive_src: String = "module vfn_fixture\n\ntype Conn = Disj | Conj | Atom { identity: Int }\n\ntype Holder = TypeNode { connective: Conn }\n\nfn vfn_carries_nested_field_patterns(h: Holder) -> Bool {\n  match h {\n    TypeNode { connective: Disj } => true\n    TypeNode { connective: Conj } => false\n    TypeNode { connective: Atom { identity: i } } => i == 1\n  }\n}\n"
+
+// THE NEGATIVE: the SAME program with one tag the field's coproduct does not declare. One fact
+// changes, so the positive above is the discriminating control for this refusal.
+data vfn_negative_src: String = "module vfn_fixture\n\ntype Conn = Disj | Conj | Atom { identity: Int }\n\ntype Holder = TypeNode { connective: Conn }\n\nfn vfn_carries_nested_field_patterns(h: Holder) -> Bool {\n  match h {\n    TypeNode { connective: Disj } => true\n    TypeNode { connective: TypeNode } => false\n    TypeNode { connective: Conj } => false\n    TypeNode { connective: Atom { identity: i } } => i == 1\n  }\n}\n"
+
+fn vfn_assemble(src: String) -> Outcome<ResolvedTree> {
+  assemble_program_from_ingest(
+    ingest: Cons {
+      head: DagSourceReadWitness {
+        source: Medium { carried: src, fidelity: Lossless },
+        artifact: Artifact { kind: SourceFile, id: ^vfn_fixture, file_path: "src/v2/test/claim/vfn_fixture.dag" },
+        compilation_unit: ^vfn_fixture,
+        source_root: V2Tree
+      },
+      tail: Empty
+    },
+    admission: Admission { subject: ResolutionSubject { name: Cons { head: ^vfn_fixture, tail: Empty } }, imports: Empty },
+    lm: dag_language_model()
+  )
+}
+
+fn vfn_reasons(r: NonEmptyDiagnostics) -> List<Symbol> {
+  Cons { head: r.head.reason, tail: list_map(xs: r.tail, f: fn(d) { d.reason }) }
+}
+
+// WHAT ONE FIXTURE ESTABLISHES, decided once: `accepted` is the infer verdict and `reasons` the whole
+// chain in order — a refusal's reasons, or an accepted inference's advisories. One producer per
+// program, so no row re-executes the front end (v2.workflow.floor_pure_producer_share).
+type VfnReading {
+  accepted: Bool
+  reasons: List<Symbol>
+}
+
+fn vfn_reading(src: String) -> VfnReading {
+  match vfn_assemble(src: src) {
+    Rejected { diagnostics: r } => VfnReading { accepted: false, reasons: vfn_reasons(r: r) }
+    Accepted { value: resolved, diagnostics: _ } =>
+      match infer(tree: resolved) {
+        Rejected { diagnostics: r } => VfnReading { accepted: false, reasons: vfn_reasons(r: r) }
+        Accepted { value: _, diagnostics: d } =>
+          VfnReading {
+            accepted: true,
+            reasons: match d {
+              None => []
+              Some { diagnostics: r } => vfn_reasons(r: r)
+            }
+          }
+      }
+  }
+}
+
+fn vfn_positive_reading() -> VfnReading { vfn_reading(src: vfn_positive_src) }
+
+fn vfn_negative_reading() -> VfnReading { vfn_reading(src: vfn_negative_src) }
+
+fn vfn_reports(r: VfnReading, reason: Symbol) -> Bool {
+  contains(xs: r.reasons, item: reason, eq: fn(a, b) { a == b })
+}
+
+// THE POSITIVE CONTROL, THE SHAPE THE DROP'S SPECIMEN USES: nullary and constructed patterns in the
+// field slot of a constructor arm are ACCEPTED — and, discriminating against the reader's old
+// behaviour, the chain carries no infer_match_pattern_unread anywhere: that reason is what the field
+// slot's every non-binder used to draw, so a reader that still refused the shape reports it here.
+test fn vfn_nested_field_patterns_of_a_declared_variant_are_accepted_holds() -> Bool {
+  vfn_positive_reading().accepted && !vfn_reports(r: vfn_positive_reading(), reason: ^infer_match_pattern_unread)
+}
+
+// THE DISCRIMINATING RED FOR THAT CONTROL: the same program with a tag the field's coproduct does not
+// declare refuses, and refuses BY THE TAG — the nested pattern is checked against the declaration,
+// not waved through. Deleting the nested check to make the shape readable would red this row and
+// leave the positive green only by not checking, which is why both are enrolled.
+test fn vfn_a_nested_field_pattern_the_field_coproduct_does_not_declare_refuses_holds() -> Bool {
+  !vfn_negative_reading().accepted
+    && vfn_reports(r: vfn_negative_reading(), reason: ^infer_match_pattern_variant_not_declared)
+}
