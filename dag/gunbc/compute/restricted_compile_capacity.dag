@@ -23,12 +23,13 @@ import gunbc.live_deploy.serving_child_observations { user_work_request_footprin
 // ── THE LIMITS ──────────────────────────────────────────────────────────────────────────────────────
 //
 // ONE BUILD'S LIMITS. Their maximums and the rule that the final values may only be lower live with the
-// units (gunbc.compute.restricted_compile_units restricted_compile_limit_maximums).
+// units (gunbc.compute.restricted_compile_units restricted_compile_limit_maximums). The per-command time is not
+// one of them: it is the time rule's, derived at setup (gunbc.compute.restricted_compile_time_rule) and supplied
+// to the units and the serving child beside these, so it follows a clock change at the next setup.
 type RestrictedCompileLimits {
   memory: RestrictedCompileMemoryLimit
   cpu: HardwareThreadCount
   tasks: Int
-  command_seconds: Int
   stop_seconds: Int
   output_bytes: Int
   free_disk_floor: ByteSize
@@ -98,7 +99,10 @@ data restricted_compile_reserved_threads: Int = 8
 // unchanged. The per-command time is measured one build at a time; builds at once each keep their own CPU
 // quota within the host's CPU budget (the count below), so it is not shared down the way the 2-job time of
 // 2026-12-05 was. A burst of the derived count at once on the host is the check that it holds.
-data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: restricted_compile_memory_limit_for_peak(peak: restricted_compile_measured_memory_peak), cpu: hardware_thread_count(count: 8), tasks: 126, command_seconds: 434, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
+// THE PER-COMMAND TIME LEFT THIS ROW ON 2026-12-07 (gunbc.design_ruling
+// restricted_compile_time_limits_are_a_rule_2026_12_07): the 434 s above is replaced by the time rule's build unit
+// time (gunbc.compute.restricted_compile_time_rule restricted_compile_build_seconds), derived at setup.
+data restricted_compile_approved_limits: RestrictedCompileLimits? = Present { value: RestrictedCompileLimits { memory: restricted_compile_memory_limit_for_peak(peak: restricted_compile_measured_memory_peak), cpu: hardware_thread_count(count: 8), tasks: 126, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) } }
 
 // ── HOW MANY BUILDS AT ONCE ─────────────────────────────────────────────────────────────────────────
 //

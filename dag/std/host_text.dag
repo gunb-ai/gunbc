@@ -269,6 +269,39 @@ fn chars_to_string(chars: List<Int>, start: Int, end: Int) -> String {
   pure_dag_seam_unreachable_string()
 }
 
+// THE SEPARATOR JOIN OVER HOST TEXT (the join the ambient `join` spelling means; see
+// gunbc.primitive_egress.dispositions_text, whose `join` census row names THIS declaration as its
+// authority). The realization is the runtime's one separator join (`v1_rt::concat_separated`, delegating
+// to the `VecJoin` impl in v1.runtime_rust). The seed bridge gets there by cloning each field into the
+// accumulator, so read the shape as one visit per input byte and one write per output byte, not as a
+// promise of a single host allocation.
+// Host realization authority is three tables that must agree, and none of them is the fold below:
+//   - std.primitive_projection primitive_concat_separated: the HostRealizedSeam row that makes the
+//     declaration a host seam;
+//   - extdeps.languages.rust.emit rust_host_bridge_shapes: the bridge shape row keyed by the
+//     primitive identity (bridge_name concat_separated, passes_by_ref on the field vector only),
+//     realized by crate::v1_rt::concat_separated in v1.compiler.runtime_rust;
+//   - gunbc.v1.v1_interpreter_primitive_surface: the seed interpreter arm
+//     v4_bridge.host_text_concat_separated in the std.host_text family, whose Rust handler lives in the
+//     stage0 interpreter and answers an evaluated call from the bridge instead of this body.
+// Its cost row is std.primitives concat_separated_contract. A projected seam WITHOUT the interpreter arm
+// refuses at try_resolved_declaration_realization before the body is ever read, so the claim route cannot
+// evaluate the declaration at all; test.claim.host_text_concat_separated_interpreted_control pins both
+// sides of that boundary.
+//
+// WHY THE BODY BELOW IS DEAD ON A REALIZING TARGET, AND WHY IT STAYS. The row makes the host join the
+// realization, so a realizing target never reaches this body: an emitted call lowers to the bridge, and a
+// route that reaches the body instead meets the emitter's designed host-seam refusal, measured at this
+// head. A self-call here would emit as direct Rust recursion (`fn starts_with` is that shape, and a
+// seed-only call to it refuses at try_resolved_declaration_realization because the interpreter has no
+// arm for it). So the body stays a fold: it is TOTAL and it answers the same values the join does (no
+// fields give the empty text, one field gives that field with no separator -- pinned by the runtime's own
+// test and by the control claim). It is NOT an admissible realization: `concat(concat(acc, separator),
+// field)` copies the whole accumulator on every step, O(n * total_length) where the join is O(total_length)
+// -- measured 799686 eval_steps through this fold against 4 through the bridge on the same program (the
+// same non-admissibility text_of_chars records for a .dag fold over from_code_point and concat). TRIGGER:
+// the row is baked into the stage0 mirrors at this head, so the follow-up that replaces this body with the
+// self-call is unblocked, as at chars, text_of_chars and starts_with.
 fn concat_separated(fields: FreeMonoid<String>, separator: String) -> String {
   match fields {
     Empty => ""

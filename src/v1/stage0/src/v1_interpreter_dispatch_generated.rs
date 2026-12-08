@@ -418,6 +418,7 @@ pub enum EvalCallBridgeStdHostTextArm {
     V4BridgeHostTextChars,
     V4BridgeHostTextTextOfChars,
     V4BridgeHostTextCharAt,
+    V4BridgeHostTextConcatSeparated,
 }
 
 #[rustfmt::skip]
@@ -426,6 +427,7 @@ pub fn lookup_eval_call_bridge_std_host_text(spelling: &str) -> Option<EvalCallB
         "chars" => Some(EvalCallBridgeStdHostTextArm::V4BridgeHostTextChars),
         "text_of_chars" => Some(EvalCallBridgeStdHostTextArm::V4BridgeHostTextTextOfChars),
         "char_at" => Some(EvalCallBridgeStdHostTextArm::V4BridgeHostTextCharAt),
+        "concat_separated" => Some(EvalCallBridgeStdHostTextArm::V4BridgeHostTextConcatSeparated),
         _ => None,
     }
 }
@@ -435,6 +437,7 @@ macro_rules! eval_call_bridge__std_host_text_arm {
     ("v4_bridge.host_text_chars") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdHostTextArm::V4BridgeHostTextChars };
     ("v4_bridge.host_text_text_of_chars") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdHostTextArm::V4BridgeHostTextTextOfChars };
     ("v4_bridge.host_text_char_at") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdHostTextArm::V4BridgeHostTextCharAt };
+    ("v4_bridge.host_text_concat_separated") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdHostTextArm::V4BridgeHostTextConcatSeparated };
 }
 #[rustfmt::skip]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -453,6 +456,24 @@ pub fn lookup_eval_call_bridge_std_machine_word(spelling: &str) -> Option<EvalCa
 #[rustfmt::skip]
 macro_rules! eval_call_bridge__std_machine_word_arm {
     ("v4_bridge.machine_word_native_operate") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdMachineWordArm::V4BridgeMachineWordNativeOperate };
+}
+#[rustfmt::skip]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum EvalCallBridgeStdNodeReflectionArm {
+    V4BridgeCoproductNullaryInhabitants,
+}
+
+#[rustfmt::skip]
+pub fn lookup_eval_call_bridge_std_node_reflection(spelling: &str) -> Option<EvalCallBridgeStdNodeReflectionArm> {
+    match spelling {
+        "coproduct_nullary_inhabitants" => Some(EvalCallBridgeStdNodeReflectionArm::V4BridgeCoproductNullaryInhabitants),
+        _ => None,
+    }
+}
+
+#[rustfmt::skip]
+macro_rules! eval_call_bridge__v2_std_node_reflection_arm {
+    ("v4_bridge.coproduct_nullary_inhabitants") => { $crate::v1_interpreter_dispatch_generated::EvalCallBridgeStdNodeReflectionArm::V4BridgeCoproductNullaryInhabitants };
 }
 #[rustfmt::skip]
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

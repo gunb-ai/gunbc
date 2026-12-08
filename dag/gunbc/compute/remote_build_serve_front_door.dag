@@ -18,7 +18,7 @@ import gunbc.compute.remote_build_wire {
   remote_build_staged_hand_off_arguments, remote_build_ssh_command_variable, remote_build_capacity_body,
   remote_build_capacity_retry_floor, remote_build_raw_payload_capability, remote_build_request_envelope,
   RemoteBuildRawEnvelope, RemoteBuildEnvelopeRefused, remote_build_wall_of_arguments, remote_build_start_by,
-  remote_build_restricted_request_shape, RestrictedCompileShape,
+  remote_build_restricted_request_shape, RestrictedCompileShape, RestrictedClaimsShape,
   RestrictedShapeRefused,
 }
 import extdeps.clock { clock_unix_millis_read, epoch_secs_of_millis, ClockUnixMillisObserved, ClockUnixMillisRefused }
@@ -121,6 +121,7 @@ fn remote_build_serve_front_door_turn(
   serve_binary: String,
   repo_root: String,
   leg_ceiling: String,
+  command_seconds: String,
   accept_instant: String,
   raw_command: String?,
   principal: RemoteBuildServePrincipal,
@@ -130,13 +131,13 @@ fn remote_build_serve_front_door_turn(
   // paid for by that arm (gunbc.design_argument::minimize_redundancy).
   ask_admission: fn(String) -> RemoteBuildDoorAdmission,
 ) -> RemoteBuildFrontDoorTurn {
-  if serve_binary == "" || repo_root == "" || host == "" || leg_ceiling == "" {
+  if serve_binary == "" || repo_root == "" || host == "" || leg_ceiling == "" || command_seconds == "" {
     // The words came from the roster through remote_build_serve_front_door_run_words and arrived
     // emptied. This host cannot serve what it was not told to run; the walk moves on rather than the
     // door guessing a path or running a request it cannot bound (gunbc.design_argument::fail_closed).
     FrontDoorAnswer {
       ending: ServeHostCannotServe,
-      detail: "remote-build: the front door was rendered without a binary, a checkout, a host or a leg ceiling",
+      detail: "remote-build: the front door was rendered without a binary, a checkout, a host, a leg ceiling or a per-command time",
     }
   } else if !starts_with(s: serve_binary, prefix: "/") || !starts_with(s: repo_root, prefix: "/") {
     FrontDoorAnswer {
@@ -167,13 +168,13 @@ fn remote_build_serve_front_door_turn(
       Present { value: raw } =>
         if remote_build_leg_is_probe(raw: raw) {
           remote_build_restricted_probe_answer(host: host, principal: principal)
-        } else if (match remote_build_restricted_request_shape(command: raw) { RestrictedShapeRefused { reason: _ } => true  RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => false }) {
+        } else if (match remote_build_restricted_request_shape(command: raw) { RestrictedShapeRefused { reason: _ } => true  RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => false  RestrictedClaimsShape { commit_word: _, source_word: _, operands: _, byte_count: _ } => false }) {
           // THE RESTRICTED SHAPE IS CHECKED BEFORE CAPACITY. A restricted compile host serves one request
           // shape (gunbc.compute.remote_build_wire remote_build_restricted_request_shape); anything else is
           // refused here, as the request's own fault, before the ledger is asked or a child is booted.
           FrontDoorAnswer {
             ending: ServeRequestRefused,
-            detail: concat("remote-build: this host serves only the restricted compile request: ", match remote_build_restricted_request_shape(command: raw) { RestrictedShapeRefused { reason } => reason  RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => "" }),
+            detail: concat("remote-build: this host serves only the restricted compile request: ", match remote_build_restricted_request_shape(command: raw) { RestrictedShapeRefused { reason } => reason  RestrictedCompileShape { commit_word: _, source_word: _, entry: _, byte_count: _ } => ""  RestrictedClaimsShape { commit_word: _, source_word: _, operands: _, byte_count: _ } => "" }),
           }
         } else {
           // THE PRE-HAND-OFF ADMISSION, asked before anything is booted and consulted before
@@ -196,6 +197,7 @@ fn remote_build_serve_front_door_turn(
                 repo_root: repo_root as NonEmptyStr,
                 host: host,
                 leg_ceiling: leg_ceiling as NonEmptyStr,
+                command_seconds: command_seconds as NonEmptyStr,
                 accept_instant: accept_instant as NonEmptyStr,
               ),
             }
@@ -379,7 +381,10 @@ fn remote_build_front_door_settle_stage(answer: CliWireResponse, root: String, r
 // both today -- and the door must not guess them. THE HAND-OFF TARGET IS NOT AN ARGUMENT: which entry
 // and which function the child runs are fixed data in the wire module, so no caller can aim the
 // serving route at an arbitrary module.
-fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_root: String, leg_ceiling: String) -> CliWireResponse {
+// THE PER-COMMAND TIME DEFAULTS TO EMPTY so a forced command installed before it existed is answered, not refused
+// by the runner for a missing argument: the door's own check then declines with ServeHostCannotServe, a headed
+// answer the client moves on from, until the host's next setup renders the word.
+fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_root: String, leg_ceiling: String, command_seconds: String = "") -> CliWireResponse {
   // THE ACCEPT INSTANT IS THE DOOR'S OWN HOST CLOCK, read once at the moment it accepts. It is host-local
   // (no cross-host skew), and it rides to the request entry so the entry can subtract the wait from the
   // ceiling at each unit launch. If the door cannot read its clock it cannot bound the request, so it
@@ -396,6 +401,7 @@ fn remote_build_serve_front_door_cli(host: String, serve_binary: String, repo_ro
         serve_binary: serve_binary,
         repo_root: repo_root,
         leg_ceiling: leg_ceiling,
+        command_seconds: command_seconds,
         accept_instant: accepted_at,
         raw_command: command,
         principal: remote_build_serve_probe_principal(host: host as HostIdentity),

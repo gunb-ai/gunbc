@@ -2,9 +2,8 @@ module test.claim.v1_source_audit_witness
 
 import extdeps.filesystem.filesystem_io
 import extdeps.languages.rust.emit {
-  rt_functions,
-  rt_wraps_result,
-  rt_bridge_function_names,
+  rust_host_bridge_by_runtime_name,
+  rust_host_bridge_exists_by_runtime_name,
   rust_method_templates,
   rust_method_wraps_result,
 }
@@ -378,24 +377,45 @@ test fn no_expr_data_arm_present_in_core() -> Bool {
   src_has(core_path, "NoExprData =>")
 }
 
-test fn rt_functions_derived_from_registry() -> Bool {
-  map_has_key(rt_functions(), "filesystem_read")
-    && map_has_key(rt_functions(), "concat")
-    && map_has_key(rt_functions(), "index_by")
+// The inventory carries the bridges the seed's emitted code calls by name: a host IO bridge, the
+// string lowering and a renaming collection bridge. Membership is the row's identity carrying the
+// name (the slug inverse), not a hand list consulted at the call site.
+test fn bridges_carried_by_the_identity_keyed_inventory() -> Bool {
+  rust_host_bridge_exists_by_runtime_name(runtime_name: "filesystem_read")
+    && rust_host_bridge_exists_by_runtime_name(runtime_name: "concat")
+    && rust_host_bridge_exists_by_runtime_name(runtime_name: "index_by")
 }
 
-test fn rt_bridge_function_names_derived_from_registry() -> Bool {
-  let overridden = match map_get(rt_bridge_function_names(), "index_by") {
-    Present { value: b } => b == "rc_index_by"
+// The rename rows are the INVENTORY'S OWN WORD for the bridge symbol: `index_by` is implemented by
+// `v1_rt::rc_index_by`, while `concat` keeps its identity's spelling. There is no second derived
+// override map to keep in step -- the row is the authority, and
+// test.claim.rt_bridge_inventory_witness pins that every row's derived key finds its own row.
+test fn bridge_rename_rows_are_the_inventorys_own_word() -> Bool {
+  let overridden = match rust_host_bridge_by_runtime_name(runtime_name: "index_by") {
+    Present { value: row } => row.bridge_name == "rc_index_by"
     Absent => false
   }
-  overridden && !str_map_has_key(rt_bridge_function_names(), "concat")
+  let identity_spelled = match rust_host_bridge_by_runtime_name(runtime_name: "concat") {
+    Present { value: row } => row.bridge_name == "concat"
+    Absent => false
+  }
+  overridden && identity_spelled
 }
 
-test fn rt_wraps_result_derived_from_registry() -> Bool {
-  map_has_key(rt_wraps_result(), "append")
-    && map_has_key(rt_wraps_result(), "map_keys")
-    && !map_has_key(rt_wraps_result(), "concat")
+// The wrapping flag rides on the row that names the bridge, so the wrap decision and the bridge
+// cannot be edited apart: `append` and `map_keys` answer a bare Vec the emitter must Rc-wrap;
+// `concat` does not.
+test fn wrap_flags_ride_on_the_bridge_rows() -> Bool {
+  match rust_host_bridge_by_runtime_name(runtime_name: "append") {
+    Present { value: a } => match rust_host_bridge_by_runtime_name(runtime_name: "map_keys") {
+      Present { value: k } => match rust_host_bridge_by_runtime_name(runtime_name: "concat") {
+        Present { value: c } => a.wraps_result && k.wraps_result && !c.wraps_result
+        Absent => false
+      }
+      Absent => false
+    }
+    Absent => false
+  }
 }
 
 test fn method_wraps_result_derived_from_specs() -> Bool {

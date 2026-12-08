@@ -97,6 +97,25 @@ import gunbc.fleet.fleet_host_identity {
   operator_host_srv15,
 }
 
+// FROZEN X (gunbc.design_argument::replacement_migration, the frozen-X carve-out), 2026-12-07. The intent this
+// module implements was superseded by gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07: its
+// governing constraint (no shape breaches the second tier) and its allocation rule (equal acoustic power per fan
+// group, below) are the two things that ruling supersedes. The replacement is cut 1 of
+// gunbc.plans.host_thermal_operating_point: one std.decision selection of each host's operating envelope. Until
+// that cut lands this module stays exactly as it is, because the ALTRAD8UD boards run its duties
+// (gunbc.bmc.altrad8ud_fan_program host_fan_group_duties) and the fan observation reads its verdicts
+// (gunbc.machine_intake.fan_observe residence_duty_verdict); deleting it first would leave five live boards
+// with no declared program, which is the gap-intolerant boundary the carve-out exists for.
+//
+// WHAT FROZEN MEANS HERE: no new rows on its growth surfaces (fleet_fan_shapes, fleet_fan_policy_exclusions,
+// cpu_clock_floors), no new rule, and no new consumer of its exports. A defect that would make a running board
+// wrong is still fixed. Every consumer moves to the cut 1 selection in the change that lands it, and this
+// module's authority ends in that same change: what the selection still needs to price a candidate (a group's
+// level at a duty, the heat a cooler carries at a fan speed, the clock law) may be kept as a primitive the
+// selection calls, and the budget split and duty search are deleted. The consumers to carry are the two above and
+// host_selected_clock_cap's pending reader in gunb-ai/gunbc#17572. The tier figures stay where they are
+// (gunbc.fleet.fleet_acoustic_intent), as parameters the replacement reads.
+//
 // THE FLEET'S FAN POLICY BY MACHINE SHAPE: what duty each fan group may run at so the machine stays in the site's
 // second tier (quiet across the room), and what clock the processor must be held to so its cooler carries the heat
 // at that duty (operator 2026-12-06: "bound heat with clock or power caps, not with ramp to 100 % when hot").
@@ -128,6 +147,11 @@ import gunbc.fleet.fleet_host_identity {
 // clock cap is derived even when the chassis fans are unread -- and it is simple to state and to tune. It is not
 // optimal: a quiet chassis group leaves budget the processor fan could spend. Moving budget between groups is a
 // policy choice for the operator, and this is the first stated rule, not a settled one.
+//
+// SUPERSEDED 2026-12-07 (gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07, its Joint choice item): a
+// cooling action is judged by its own benefit and disruption, not by a share fixed by how many groups a machine
+// has. The rule stays only as the frozen derivation the live boards run until cut 1 of
+// gunbc.plans.host_thermal_operating_point replaces it.
 data fan_groups_per_shape: Int = 2
 
 fn group_share_reduction_tenths() -> Int {
@@ -918,13 +942,18 @@ fn host_selected_clock_cap(host: HostIdentity) -> Hertz? {
 // record exists to prevent. It would also close an import cycle: the heat-rejection fold reads those rows for a
 // host's current ceiling (gunbc.fleet.fleet_cpu_heat_rejection host_clock_ceiling), and this policy reads that
 // fold. So the rows stay what they are -- srv1/srv2 under the operator's 2.0 GHz ruling (their NH-D9 is unrated,
-// so this policy selects nothing for them), and srv3/srv4 at 2.0 GHz until someone applies the policy's figure
-// and a read lands it -- and the selected cap is desired state with no writer.
+// so this policy selects nothing for them) -- and the selected cap is desired state with no writer. On 2026-12-07
+// the operator's go-ahead had the policy's figures applied BY HAND (srv3/srv4 1.5 GHz, butch 1.6 GHz;
+// gunbc.design_ruling::operator_applied_fan_tier_clock_caps_2026_12_07), and the boot-state rows record that
+// application and its read the way they record the 2026-11-24 one: applied and read, not derived from here. A hand
+// application is not the writer this frontier waits for, so it stays open.
 //
 // TRIGGER, stated as the CAPABILITY: the CPU-scaling convergence leg that gunbc.plans.fleet_hardware_fact_consumption
 // names as unstarted -- a write of a host's ceiling with a readback that lands in a cpu_freq_cap_boot_state row --
-// reading host_selected_clock_cap as its desired figure.
-data cpu_clock_cap_desired_state_frontier: DissolutionCondition = unbound_dissolution(description: "dissolves when a CPU-scaling convergence leg writes a host's clock ceiling and reads it back into a gunbc.fleet.cpu_freq_cap_boot_state row, taking gunbc.fleet.fleet_fan_tier_policy host_selected_clock_cap as the desired figure; deriving the boot-state rows themselves from the policy would fork an observation record into a desired one and is not the route")
+// reading the selected cap as its desired figure. Under the 2026-12-07 freeze (top of this module) that figure is
+// the cut 1 selection's, and the writer is cut 2 of gunbc.plans.host_thermal_operating_point; a writer that read
+// this module's host_selected_clock_cap would be a new consumer of a frozen authority.
+data cpu_clock_cap_desired_state_frontier: DissolutionCondition = unbound_dissolution(description: "dissolves when a CPU-scaling convergence leg writes a host's clock ceiling and reads it back into a gunbc.fleet.cpu_freq_cap_boot_state row, taking the host's selected clock cap as the desired figure -- since the 2026-12-07 freeze, the cap the cut 1 selection of gunbc.plans.host_thermal_operating_point chooses, not this frozen module's host_selected_clock_cap; deriving the boot-state rows themselves from the policy would fork an observation record into a desired one and is not the route")
 
 // THE H11 HOSTS HAVE NO DESIRED-STATE HOME TO WRITE THEIR DUTIES INTO. dan's, ken's and john's rows above are the
 // input the Supermicro H11 actuation needs -- per-zone duties, and the passive cards that make the chassis zone's
@@ -932,8 +961,9 @@ data cpu_clock_cap_desired_state_frontier: DissolutionCondition = unbound_dissol
 // the route, and its first slice asks for exactly this decision.
 //
 // TRIGGER, stated as the CAPABILITY: a modeled desired-state route for a Supermicro H11 board's fan zones (IPMI
-// raw zone duty, with readback) that reads host_fan_group_duties for its host.
-data h11_zone_duty_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "dissolves when a modeled desired-state route for a Supermicro H11 board's fan zones -- write and readback -- reads gunbc.fleet.fleet_fan_tier_policy host_fan_group_duties for dan, ken or john; until then those hosts' duties are policy data that nothing writes")
+// raw zone duty, with readback) that reads its host's desired zone duties -- since the 2026-12-07 freeze, the
+// cut 1 selection's (gunbc.plans.host_thermal_operating_point), not this module's host_fan_group_duties.
+data h11_zone_duty_consumer_frontier: DissolutionCondition = unbound_dissolution(description: "dissolves when a modeled desired-state route for a Supermicro H11 board's fan zones -- write and readback -- reads the desired zone duties for dan, ken or john -- since the 2026-12-07 freeze, the duties the cut 1 selection of gunbc.plans.host_thermal_operating_point chooses, not this frozen module's host_fan_group_duties; until then those hosts' duties are policy data that nothing writes")
 
 // ---- the observed reading against the policy ---------------------------------------------------------------------
 
