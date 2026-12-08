@@ -1,6 +1,7 @@
 module extdeps.tailscale.acl
 
-import std.types { String, NonEmptyStr, List, Bool }
+import std.types { String, NonEmptyStr, List, Bool, Port }
+import std.integer { int_to_decimal_string }
 import std.disposition { Disposition, Scaffold, SingleAuthority }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.external_authority { ExternalAuthority }
@@ -46,12 +47,11 @@ data ssh_tcp_port: NonEmptyStr = "tcp:22"
 // the dashboard plane to its API port. tag:ci stays quarantined to the dashboard port.
 data dusk_serving_ip: NonEmptyStr = "100.127.39.77"
 data dusk_serving_api_tcp_port: NonEmptyStr = "tcp:8080"
-// THE SERVING PLANE'S PORT RANGE. The live tailnet grants the dashboard plane reach to nodes carrying
-// tag:serving on these ports (added in the admin console 2026-11-18; the operator ruled the fleet's
-// both_participation hosts ken and dan carry tag:serving alongside tag:ci on the same date). This is the
-// REAL declaration the fleet's auth key cites -- gunbc.tailscale_fleet_auth_key points here for "where
-// the ACL's view of that tag lives". Before this row it was a dangling citation (the symbol did not exist).
-data tailscale_serving_port_grants: List<NonEmptyStr> = ["tcp:18081-18083"]
+// A TCP PORT SELECTOR in the policy language's own spelling, `tcp:<port>` (tailscale.com/kb/1337/acl-syntax,
+// grants `ip`). The spelling is the upstream's; WHICH ports a grant names is a policy fact its caller supplies.
+fn tcp_port_spec(port: Port) -> NonEmptyStr {
+  concat("tcp:", int_to_decimal_string(value: port as Int)) as NonEmptyStr
+}
 
 type TailscaleAclSelector
   = AclTag { label: NonEmptyStr }
@@ -190,29 +190,16 @@ fn tag_dashboard_to_dusk_serving_api_grant() -> TailscaleGrant {
   }
 }
 
-// THE DASHBOARD -> SERVING PLANE. The live tailnet's grant src [tag:dashboard] -> dst [tag:serving], ip
-// [tcp:18081-18083], added in the admin console 2026-11-18 (the operator's hand change). dst is the TAG,
-// not a pinned IP, so it reaches whichever host carries tag:serving -- the both_participation hosts the
-// operator ruled on 2026-11-18 ("C both tags is fine") carry it alongside tag:ci. The port ranges come
-// from the single declaration tailscale_serving_port_grants, not a literal, so the ports have one home.
-fn tag_dashboard_to_serving_grant() -> TailscaleGrant {
+// THE DASHBOARD -> SERVING PLANE, as a shape: src [tag:dashboard] -> dst [tag:serving] on the ports the
+// caller names. dst is the TAG, not a pinned IP, so it reaches whichever host carries tag:serving. The
+// ports are NOT an upstream fact and are not declared here: they are the ports the router's upstreams
+// listen on, derived in the gunbc layer (gunbc.tailscale_operator_acl::operator_tailscale_acl_grants).
+fn tag_dashboard_to_serving_grant(ports: List<Port>) -> TailscaleGrant {
   TailscaleGrant {
     src: [sel_tag_dashboard()],
     dst: [sel_tag_serving()],
-    ip: map(tailscale_serving_port_grants, p => sel_proto_port(spec: p)),
+    ip: map(ports, p => sel_proto_port(spec: tcp_port_spec(port: p))),
   }
-}
-
-// #gunbc.design_ruling::tailnet_serving_acl_admin_console_additions_2026_11_18
-fn operator_tailscale_acl_grants() -> List<TailscaleGrant> {
-  [
-    member_baseline_grant(),
-    tag_ci_quarantine_grant(),
-    tag_dashboard_self_grant(),
-    tag_dashboard_to_ci_ssh_grant(),
-    tag_dashboard_to_dusk_serving_api_grant(),
-    tag_dashboard_to_serving_grant(),
-  ]
 }
 
 // RESIDUE: this ssh section's rules have no consumer route; classified, with its typed dissolution
@@ -262,13 +249,6 @@ fn operator_tailscale_acl_tag_owners() -> List<TailscaleTagOwnerRow> {
     // 2026-11-18). It governs who may apply the tag to a node; it is NOT a reach grant.
     TailscaleTagOwnerRow { tag: tag_serving, owners: ["autogroup:admin" as NonEmptyStr] },
   ]
-}
-
-data operator_tailscale_acl_policy: TailscaleAclPolicy = {
-  grants: operator_tailscale_acl_grants(),
-  ssh: operator_tailscale_acl_ssh(),
-  node_attrs: operator_tailscale_acl_node_attrs(),
-  tag_owners: operator_tailscale_acl_tag_owners(),
 }
 
 fn selector_list_contains(items: List<TailscaleAclSelector>, needle: TailscaleAclSelector) -> Bool {

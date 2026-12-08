@@ -10,28 +10,44 @@ module test.claim.tailscale_acl_reported_reconcile_witness
 // REPORTED FACT (operator report, 2026-11-18, not a live read): the operator added, in the admin console,
 //   - tagOwners: tag:serving -> [autogroup:admin]
 //   - grant: src [tag:dashboard] -> dst [tag:serving], ip [tcp:18081-18083]
-// The model now carries both. The dashboard->serving port list is declared once as
-// extdeps.tailscale.acl::tailscale_serving_port_grants, which also fixes the dangling
-// tailscale_serving_port_grants citation in gunbc.tailscale_fleet_auth_key.
+// The model carries both. Since 2026-12-07 the MODEL LEADS THE REPORT by exactly one declared change: the
+// dashboard->serving grant's ports are derived from the router roster
+// (gunbc.serving.router_dev_policy::router_dev_upstream_ports) instead of the reported literal range, so they
+// now reach srv3 (18080) and srv4 (18443) as well as h11. The fixture is NOT rewritten to the model: it is a
+// transcription of what the operator reported, and rewriting it would make it a copy of the model (a change
+// detector). Instead the witness below shows the model equals the report EXCEPT for that one grant's ports.
+// The lead closes when the tailnet is converged and read back (the fleet-converge mode tailnet_policy_apply's
+// readback, not this fixture).
 
 import std.logic { Bool }
 import std.algebra { length }
 import std.types { NonEmptyStr, String }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.tailscale.acl {
-  operator_tailscale_acl_policy,
+  TailscaleAclPolicy,
+  TailscaleGrant,
   sel_tag_dashboard,
   sel_tag_serving,
   sel_wildcard,
   sel_proto_port,
-  tailscale_serving_port_grants,
+  tcp_port_spec,
   tag_serving,
 }
-import gunbc.tailscale_acl_phase2_credential { acl_diff_from_authority, PoliciesMatch, PoliciesDiffer }
+import extdeps.languages.json.emit { serialize_json }
+import gunbc.tailscale_operator_acl { operator_tailscale_acl_policy }
+import gunbc.tailscale_acl_emit { tailscale_acl_policy_json }
+import gunbc.serving.router_dev_policy { router_dev_host_roster, router_dev_upstream_ports }
+import gunbc.tailscale_operator_acl { expected_tailscale_acl_json }
+import gunbc.tailscale_tailnet_converge {
+  TailnetPolicyPlan, TailnetPolicyInSync, TailnetPolicyDiffers, TailnetPolicyEmittedUnreadable, TailnetPolicyLiveUnreadable,
+  TailnetPolicyMemberDiff, TailnetPolicyMemberAdded, TailnetPolicyMemberRemoved, TailnetPolicyMemberChanged,
+  tailnet_policy_plan,
+}
 
 // The policy the operator REPORTED on 2026-11-18 is recorded byte-for-byte in this reference fixture,
-// transcribed by hand from that report. The diff-print route reports PoliciesMatch against this fixture; it
-// is NOT read from the live tailnet. The model matching this fixture shows the model matches the report.
+// transcribed by hand from that report. The policy plan (gunbc.tailscale_tailnet_converge tailnet_policy_plan,
+// the same decision the fleet-converge mode tailnet_policy_plan prints against the live tailnet) is run against
+// it here; it is NOT read from the live tailnet. The model matching this fixture shows the model matches the report.
 // ONE LATER EDIT, NOT A REPORT: on 2026-12-06 the tag:ci-dispatch -> tag:ci tcp:22 grant and the tag:ci-dispatch
 // tag-owner row were removed from the model and from this fixture together, by ruling (gunbc.design_ruling
 // remote_build_srv1_srv2_leave_the_old_route_and_its_tailnet_grant_is_deleted_2026_12_06); the operator removes
@@ -51,37 +67,94 @@ test fn a_operator_acl_serving_tag_is_admin_owned() -> Bool {
   (length(admin_rows) == 1) && (length(member_rows) == 0)
 }
 
-// THE DASHBOARD -> SERVING GRANT IS IN THE MODEL, exactly once, on the declared ports, with no wildcard
-// source reaching tag:serving. The ports come from the single tailscale_serving_port_grants declaration.
-// Internal red control: a second tag:serving row, a wildcard source, or wrong ports fails it.
+// THE DASHBOARD -> SERVING GRANT IS IN THE MODEL, exactly once, on the router roster's ports, with no wildcard
+// source reaching tag:serving. Internal red control: a second tag:serving row, a wildcard source, or ports
+// other than the roster's fails it.
 test fn a_operator_acl_has_dashboard_to_serving_port_grant() -> Bool {
+  let roster_ports = router_dev_upstream_ports(roster: router_dev_host_roster())
   let serving_rows = filter(operator_tailscale_acl_policy.grants, g => g.dst == [sel_tag_serving()])
   let dashboard_on_declared_ports = filter(serving_rows, g =>
     (g.src == [sel_tag_dashboard()])
-      && (g.ip == map(tailscale_serving_port_grants, p => sel_proto_port(spec: p))))
+      && (g.ip == map(roster_ports, p => sel_proto_port(spec: tcp_port_spec(port: p)))))
   let wildcard_src = filter(serving_rows, g => g.src == [sel_wildcard()])
   (length(serving_rows) == 1)
     && (length(dashboard_on_declared_ports) == 1)
     && (length(wildcard_src) == 0)
 }
 
-// THE EMITTED POLICY EQUALS THE OPERATOR-REPORTED REFERENCE FIXTURE, shown through the read-only
-// diff-print route (gunbc.tailscale_acl_phase2_credential::acl_diff_from_authority). The fixture is a hand
-// transcription of the operator's 2026-11-18 report, NOT a live ACL read, so this proves model-equals-report.
-// The upsert wet shape is DiffPrintOnly, so this never writes -- it is a read-only proof. Internal red control
-// (the "blind" check): the same route against a snapshot that is NOT the emitted policy (the empty string)
-// must come back PoliciesDiffer, so PoliciesMatch cannot be green by construction.
-test fn a_acl_diff_print_route_matches_reported_fixture_and_is_not_blind() -> Bool {
+// THE REPORTED SERVING GRANT: the port RANGE the operator added by hand on 2026-11-18, spelled as reported.
+data reported_serving_port_range: NonEmptyStr = "tcp:18081-18083"
+
+// The model with ONE change undone: its dashboard -> tag:serving grant put back on the reported range. Every
+// other grant, ssh rule, node attribute and tag owner is the model's own, unchanged.
+fn model_with_the_reported_serving_grant() -> TailscaleAclPolicy {
+  TailscaleAclPolicy {
+    grants: map(operator_tailscale_acl_policy.grants, g =>
+      if (g.dst == [sel_tag_serving()]) {
+        TailscaleGrant { src: g.src, dst: g.dst, ip: [sel_proto_port(spec: reported_serving_port_range)] }
+      } else {
+        g
+      }),
+    ssh: operator_tailscale_acl_policy.ssh,
+    node_attrs: operator_tailscale_acl_policy.node_attrs,
+    tag_owners: operator_tailscale_acl_policy.tag_owners,
+  }
+}
+
+fn plan_is_in_sync(plan: TailnetPolicyPlan) -> Bool {
+  match plan {
+    TailnetPolicyInSync { digest: _ } => true
+    TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: _ } => false
+    TailnetPolicyEmittedUnreadable { cause: _ } => false
+    TailnetPolicyLiveUnreadable { cause: _ } => false
+  }
+}
+
+fn change_is_a_changed_member(c: TailnetPolicyMemberDiff, key: String) -> Bool {
+  match c {
+    TailnetPolicyMemberChanged { key: k, adds: a, removes: r } => (k == key) && (length(a) > 0) && (length(r) > 0)
+    TailnetPolicyMemberAdded { key: _, emitted: _ } => false
+    TailnetPolicyMemberRemoved { key: _, live: _ } => false
+  }
+}
+
+// The plan differs from the report in exactly one top-level member, and that member is `grants`.
+fn plan_differs_in_grants_only(plan: TailnetPolicyPlan) -> Bool {
+  match plan {
+    TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: cs } =>
+      (length(cs) == 1) && (length(filter(cs, c => change_is_a_changed_member(c: c, key: "grants"))) == 1)
+    TailnetPolicyInSync { digest: _ } => false
+    TailnetPolicyEmittedUnreadable { cause: _ } => false
+    TailnetPolicyLiveUnreadable { cause: _ } => false
+  }
+}
+
+fn plan_live_unreadable(plan: TailnetPolicyPlan) -> Bool {
+  match plan {
+    TailnetPolicyLiveUnreadable { cause: _ } => true
+    TailnetPolicyInSync { digest: _ } => false
+    TailnetPolicyDiffers { emitted_digest: _, live_digest: _, changes: _ } => false
+    TailnetPolicyEmittedUnreadable { cause: _ } => false
+  }
+}
+
+// THE MODEL LEADS THE OPERATOR-REPORTED FIXTURE BY EXACTLY THE SERVING GRANT'S PORTS. Four facts, each a
+// discriminator: (1) the policy plan of the emitted policy against the report DIFFERS, in the `grants` member
+// and no other (the lead is real, so a model edited back to the literal reds here, and so does any drift in
+// another member); (2) the model with only that grant's ports put back plans IN SYNC with the fixture and
+// renders byte-for-byte to it (nothing else drifted -- any other change reds here); and (3) the derived ports
+// reach the two engines the reported range missed, srv3 on 18080 and srv4 on 18443. The fixture is a hand
+// transcription of the 2026-11-18 report, NOT a live read. Internal red control (the "blind" check): the plan
+// against the empty string is LiveUnreadable, never in sync.
+test fn a_acl_model_leads_the_reported_fixture_by_the_serving_ports_only() -> Bool {
   let read = Filesystem.Read(path: tailscale_acl_reported_reference_path)
-  let fixture_match = acl_diff_from_authority(live_json: read.content)
-  let blind_control = acl_diff_from_authority(live_json: "")
+  let undone = concat(serialize_json(v: tailscale_acl_policy_json(policy: model_with_the_reported_serving_grant())), "\n")
+  let roster_ports = router_dev_upstream_ports(roster: router_dev_host_roster())
   read.success
-    && (match fixture_match {
-         PoliciesMatch => true
-         PoliciesDiffer { emitted: _, live: _ } => false
-       })
-    && (match blind_control {
-         PoliciesMatch => false
-         PoliciesDiffer { emitted: _, live: _ } => true
-       })
+    && plan_differs_in_grants_only(plan: tailnet_policy_plan(emitted: expected_tailscale_acl_json(), live: read.content))
+    && plan_is_in_sync(plan: tailnet_policy_plan(emitted: undone, live: read.content))
+    && (undone == read.content)
+    && (length(filter(roster_ports, p => (p as Int) == 18080)) == 1)
+    && (length(filter(roster_ports, p => (p as Int) == 18443)) == 1)
+    && plan_live_unreadable(plan: tailnet_policy_plan(emitted: expected_tailscale_acl_json(), live: ""))
 }

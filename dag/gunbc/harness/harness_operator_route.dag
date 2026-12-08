@@ -16,12 +16,11 @@ import extdeps.http.header_dump { http_ascii_fold }
 import extdeps.tools.openssl { openssl_fingerprint_from_stdout }
 import gunbc.serving.router_dev_policy { router_dev_srv1_site }
 import gunbc.fleet.fleet_tailnet { fleet_tailnet_name }
-import gunbc.hostname_allocation { fleet_machine_srv1 }
+import gunbc.hostname_allocation { fleet_machine_srv1, fleet_machine_srv4 }
 import gunbc.harness.harness_reasoning_wire { HarnessServingUnit, Qwen38FlashNextOnFabricRouter, Qwen38FlashNextIq3sOnSrv4Strata, harness_serving_unit_wire, harness_unit_model_id, PoolBudgetPolicy }
 import extdeps.strata.strata_server { strata_models_path, strata_chat_completions_path }
 import extdeps.cited_field { RowField, FromCitedFigure }
 import extdeps.external_authority { TranscribedUncited }
-import gunbc.fleet.fleet_intent_network { srv4_host_lan_endpoint }
 import gunbc.serving.turn_admission { ServingCoTenancyClass, InteractiveQualitySensitive, BatchQualityTolerant, serving_co_tenancy_class_wire }
 import gunbc.harness.harness_operator_credential { OperatorCredentialFile, operator_route_credential_file, operator_route_certificate_file, operator_strata_credential_file, operator_strata_certificate_file }
 import std.list { list_member }
@@ -171,12 +170,17 @@ data strata_srv4_https_port: Port = 18443
 // THE SRV4 STRATA ORIGIN, BUILT AND NEVER REPEATED (DESIGN 3: one place per fact; the nicknaming mode).
 // The engine's own HTTPS port on srv4, reached WITHOUT the pool front (the engine serves its own TLS,
 // self-signed, so the fingerprint below is the only thing standing between a wrong answer and a stranger).
-// The host's LAN address is READ from its one home (gunbc.fleet.fleet_intent_network srv4_host_lan_endpoint),
-// the port from strata_srv4_https_port immediately above: the fleet row itself records that this
-// address is only as stable as its DHCP lease, so a second spelling would have drifted silently when the
-// lease moved. It remains the LAN address rather than the tailnet name because the self-signed cert's SAN
-// lists the LAN address; the tailnet name is the host's IDENTITY (gunbc.fleet.fleet_host_identity
-// operator_host_srv4), carried in the host-authority module, not a second spelling of this origin.
+// The host is named by its TAILNET NAME, composed at the one tailnet site (gunbc.fleet.fleet_tailnet
+// fleet_tailnet_name, the same composition operator_router_origin uses for srv1), and the port from
+// strata_srv4_https_port immediately above. It was the LAN address (gunbc.fleet.fleet_intent_network
+// srv4_host_lan_endpoint, 192.168.1.196) because the self-signed certificate's SAN lists that address; the
+// 2026-12-03 LAN renumber took .196 away from srv4, so the route then addressed a location that was no longer
+// the machine (gunbc.recurring_failure_mode::a_fleet_route_keyed_by_an_unanchored_address_outlives_its_address).
+// THE CERTIFICATE HAS NOT FOLLOWED YET: read 2026-12-07 off the listener, its SAN is DNS:srv4, DNS:srv4-daily,
+// IP:192.168.1.196 -- no tailnet name -- so until srv4's listener is re-signed with srv4.tailecbe08.ts.net (as
+// srv1's router listener was on 2026-12-04) and operator_srv4_strata_certificate below is re-pinned, curl refuses
+// the handshake (exit 60, OperatorCertificateNotVerifiedForHost). That is a loud, typed refusal at the right
+// boundary, where the LAN origin it replaces failed by reaching whatever now holds .196.
 // WHICH ENGINE THIS ROUTE ADDRESSES, stated because the layout now answers it (2026-11-09). srv4's layout
 // (gunbc.serving.serving_layout srv4_layout) grants ONE replica that splits its layers across BOTH RTX 2000 Ada
 // cards: one process, one listener, one endpoint. So the operator route fronts one engine and needs no second
@@ -188,7 +192,7 @@ data strata_srv4_https_port: Port = 18443
 // route must then say WHICH replica it fronts — a change this comment will have become false for, which is the
 // point of writing it down.
 data operator_srv4_strata_origin: NonEmptyStr = join(
-  ["https://" as String, srv4_host_lan_endpoint.address as String, ":" as String, to_string(strata_srv4_https_port) as String],
+  ["https://" as String, join(map(fleet_tailnet_name(machine: fleet_machine_srv4), label => (label as String)), "."), ":" as String, to_string(strata_srv4_https_port) as String],
   "",
 ) as NonEmptyStr
 

@@ -129,7 +129,7 @@ fn node_is_finite_power_set_algebra_spelling(n: Node, source_indices: Map<String
 }
 
 fn node_is_collection(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  (n.children |> count) > 0 && n.connective == NoConnective && (is_declared_container_alias_spelling(name: authored_name_at(source_indices: source_indices, node: n)) || node_is_finite_power_set_algebra_spelling(n: n, source_indices: source_indices))
+  (n.children |> count) > 0 && n.connective == NoConnective && container_head_is_lowerable(n: n, source_indices: source_indices) && (is_declared_container_alias_spelling(name: authored_name_at(source_indices: source_indices, node: n)) || node_is_finite_power_set_algebra_spelling(n: n, source_indices: source_indices))
 }
 
 // The arity conjunct is tested FIRST because it is free and the collection
@@ -140,7 +140,7 @@ fn node_is_collection(n: Node, source_indices: Map<String, NewlineIndex>) -> Boo
 // anyway (gunbc.design_argument::how_to_work bare-minimum cost — a conjunction that puts its expensive
 // term first is a cost-shape defect regardless of the realized n).
 fn node_is_keyed_collection(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
-  (n.children |> count) == 2 && (node_is_collection(n: n, source_indices: source_indices) || node_is_keyed_algebra_spelling(n: n, source_indices: source_indices))
+  (n.children |> count) == 2 && container_head_is_lowerable(n: n, source_indices: source_indices) && (node_is_collection(n: n, source_indices: source_indices) || node_is_keyed_algebra_spelling(n: n, source_indices: source_indices))
 }
 
 // THE KEYED ALGEBRA'S OWN SPELLING IS THE SAME CARRIER AS ITS ALIASES. std.algebra now writes
@@ -291,6 +291,144 @@ fn reground_alias_carrier_identity(n: Node, source_indices: Map<String, NewlineI
     }
   } else {
     n
+  }
+}
+
+// THE CONTAINER HEAD IS THE DECLARATION IT NAMES, NOT THE SPELLING WRITTEN. The emitter's container
+// rosters (node_is_collection and the keyed/set joins built on it, plus emit_container /
+// coerce_container_template) are keyed by the bare leaf spelling. For a head written as a full path
+// that leaf key is a liability: std.types.List, Map, Set at a field, parameter or return must lower to
+// the host carrier the DECLARATION names (Vec / HashMap / BTreeSet) exactly as the bare spelling does,
+// while a List / Map / Set declared in an UNRELATED module and referenced by its full path must be
+// refused the lowering and keep its own representation. The two share a leaf; only the resolved
+// declaration separates them (gunbc.recurring_failure_mode
+// ::emitter_element_container_lowering_is_keyed_by_leaf_spelling).
+//
+// AUTHORITY: std.kernel_spelling carries std.types::{List,Map,Set} as rows whose declaring identity is
+// (std.types, name) with ForeignDeclarationRefuses, so kernel_spelling_holds_home on the declaring
+// (module_path, decl_name) is the ONE home test -- the same predicate the kernel-name readers use; this
+// adds no second resolved-declaration reader. The declaring identity is read from the AUTHORED full
+// path the reference names (the path minus the leaf), NOT from n.declaration's pointer: resolve can
+// mis-stamp a foreign homonym onto a same-named std declaration (measured), so the authored path is the
+// identity request and the home membership test answers it. This does not repair that upstream declaration
+// mis-stamp; it simply does not trust it. There is NO fallback to the leaf spelling for a
+// dotted head -- an author who wrote a full path asked for identity, and a dotted head that names no
+// container home is not a container. BARE heads keep today's leaf path (that population is PR5/6's);
+// moving the bare-keyed alias/template rosters to identity keys is the node's deferred follow-up, out
+// of scope here.
+fn dotted_head_holds_std_types_container_home(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  let authored = authored_name_at(source_indices: source_indices, node: n)
+  if !contains(authored, ".") {
+    false
+  } else {
+    let leaf = qualified_last_segment(name: authored)
+    if !(leaf == "List" || leaf == "Map" || leaf == "Set") {
+      false
+    } else {
+      // The module is the one the AUTHOR named (path minus leaf), supplied to the home membership test.
+      // It is NOT read from n.declaration's pointer: resolve can stamp a homonym's declaration to a
+      // same-named std declaration (measured: a foreign `foo.mod.List` carried std.types as its
+      // declaration module), and trusting that pointer handed the foreign head the container lowering
+      // (Vec) instead of its own record. The authored path is the identity request; the home membership
+      // test answers it. Together the leaf test (the std.types trio) and the home test admit exactly
+      // std.types::{List,Map,Set}: a foreign foo.List fails the home test, and the broader
+      // container_type_arity family -- Witness (v2.std.witness) and the algebra carriers (FreeMonoid,
+      // FinitePowerSet, ...), all keyed on the BARE name -- is NOT admitted here. This node names the
+      // three; the family is its same-class follow-up, cited Witness in the PR body. No qualified-
+      // spelling arity row is added.
+      std.kernel_spelling.kernel_spelling_holds_home(module_path: v1.compiler.infer_env.qualified_all_but_last(name: authored), decl_name: leaf)
+    }
+  }
+}
+
+// IS A DOTTED std.types TRIO HEAD FULLY SATURATED BY ITS ARGUMENTS? This predicate answers ONE narrow
+// question, read by the closure-unbound-generic walk (v1.compiler.infer 05_emit_rust
+// type_node_has_closure_unbound_generic_atom) so it can suppress a saturated container head's OWN
+// formals. It checks (a) the AUTHORED full path names a std.types {List,Map,Set} home
+// (dotted_head_holds_std_types_container_home) and (b) the children COUNT equals that home declaration's
+// arity (container_expected_arity on the resolved std.types leaf -- never off the authored text). It is
+// NOT a general proof that the node is a type application: it does not inspect the connective, does not
+// exclude a declaration or a structural node, and does not confirm the children really are type
+// arguments. The walk that reads n.params -- the head declaration's OWN formal parameters -- would
+// otherwise report a saturated trio head's formals as free atoms (measured on the fold accumulator:
+// `|acc: std.types.Set<String>|` rendered `|acc: _|` where the byte-identical bare `Set<String>` rendered
+// Rc<BTreeSet<String>>). When this returns true the caller suppresses only n.params and STILL RECURSES
+// INTO THE ACTUAL ARGUMENTS; the caller's early return also SKIPS this node's own `inferred` check, so a
+// saturated trio head's inference is not re-examined here. A foreign foo.List (home test fails, keeps its
+// own nominal formals genuinely free until its site binds them) and every non-trio or under/over-applied
+// dotted head are left for the downstream owners unchanged. No arity row is keyed on the qualified spelling.
+fn dotted_container_formals_are_argument_bound(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  if !dotted_head_holds_std_types_container_home(n: n, source_indices: source_indices) {
+    false
+  } else {
+    let leaf = qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n))
+    match container_expected_arity(name: leaf) {
+      Present { value: home_arity } => (n.children |> count) == home_arity
+      Absent => false
+    }
+  }
+}
+
+// Is this head authorised to be read by the container rosters at all? A BARE head keeps today's leaf
+// path. A DOTTED head whose leaf is NOT the std.types trio is admitted EXACTLY as it was before this
+// node: its lowering is decided downstream by the algebra/alias tables (std.algebra.FinitePowerSet,
+// std.algebra.FinitelySupportedFunction and the other carriers keep their host shape), so it must not
+// be refused here. Only a dotted head whose leaf IS List/Map/Set is gated on the std.types container
+// home above -- that is what keeps a full-path List in an unrelated module out of the lowering: it is
+// classified by its resolved home, never by the leaf spelling it merely sounds like.
+fn container_head_is_lowerable(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
+  let authored = authored_name_at(source_indices: source_indices, node: n)
+  if !contains(authored, ".") {
+    true
+  } else {
+    let leaf = qualified_last_segment(name: authored)
+    if !(leaf == "List" || leaf == "Map" || leaf == "Set") {
+      true
+    } else {
+      std.kernel_spelling.kernel_spelling_holds_home(module_path: v1.compiler.infer_env.qualified_all_but_last(name: authored), decl_name: leaf)
+    }
+  }
+}
+
+// REGROUND ONLY AFTER THE HOME CHECK HAS PASSED. A dotted head written as the full path of a
+// std.types container home is rewritten to carry that home declaration's BARE name (the <kernel:NAME>
+// ident_span the emitter's bare-keyed alias/template rosters read), so the field, parameter and return
+// positions reach the Vec/HashMap/BTreeSet template instead of leaking the Dag module path verbatim into
+// the Rust type position (the recorded return-shape: `-> std.types.List<String>` emitted verbatim at
+// 1af11a56059). The stamp is minted ONLY after dotted_head_holds_std_types_container_home has
+// established the home -- a stamp on a non-home declaration would be a fabricated identity that
+// downstream mint-identity readers would believe -- and ONLY for std.types::{List,Map,Set}. The foreign
+// homonym never reaches this function and so never receives the stamp and keeps its own representation.
+// After the home check the arity is read through the HOME declaration (container_expected_arity on the
+// resolved std.types leaf -- the pre-existing std.types authority, read ONLY here once the home has been
+// established), never off the authored text; a head whose child count disagrees with the home arity is
+// left un-stamped (the normalize wall has already refused it). The bare-keyed template lookup performed
+// AFTER the reground therefore reads the HOME declaration's name, not the authored text; moving those
+// templates to identity keys is out of scope (the node defers it). This is the same reground mechanism
+// reground_alias_carrier_identity above uses for declared carriers; it differs only in deciding the name
+// from the resolved std.types container home.
+fn reground_dotted_container_head(n: Node, source_indices: Map<String, NewlineIndex>) -> Node {
+  if n.connective != NoConnective { n }
+  else if !dotted_head_holds_std_types_container_home(n: n, source_indices: source_indices) { n }
+  else {
+    let canonical = qualified_last_segment(name: authored_name_at(source_indices: source_indices, node: n))
+    match container_expected_arity(name: canonical) {
+      Present { value: home_arity } =>
+        if (n.children |> count) != home_arity {
+          n
+        } else {
+          Node {
+            ident: Absent,
+            occurrence_identity: OccurrenceSynthetic, name: canonical, span: n.span, ident_span: Present { value: kernel_span(name: canonical) },
+            children: n.children, connective: n.connective, params: n.params, inferred: n.inferred,
+            return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
+            properties: n.properties, type_annotation: n.type_annotation,
+            is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call,
+            match_pattern: n.match_pattern, module_item_kind: n.module_item_kind, declaration_marker: n.declaration_marker, declaration: n.declaration, expr_data: n.expr_data
+          }
+        }
+      Absent => n
+    }
   }
 }
 

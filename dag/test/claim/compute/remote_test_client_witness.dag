@@ -19,7 +19,8 @@ import gunbc.compute.remote_build_client {
 }
 import gunbc.target_invocation { invocation_exit_status }
 import gunbc.compute.restricted_compile_serve {
-  RestrictedClaimRunMember, RestrictedClaimRunNoResult, RestrictedClaimRunDecided, RestrictedClaimModuleResult,
+  RestrictedClaimRunMember, RestrictedClaimRunNoResult, RestrictedClaimRunDecided, RestrictedClaimRunEndedWithoutAnswer, RestrictedClaimModuleResult,
+  RestrictedUnitEndingRead, RestrictedUnitEndingUnread, restricted_unit_ending_of_markers,
   restricted_claim_run_outcomes, restricted_claim_module_labels, restricted_compile_claims_document, restricted_compile_claims_ending, restricted_compile_failed_answer_text,
 }
 import std.algebra { string_contains, skip }
@@ -118,8 +119,12 @@ data w_bh_unobserved: String = "//test/claim/b_witness:h UNOBSERVED outcome=Host
 // The answer the serving side gives a unit that ended this way with these lines; Absent when the server has no result.
 fn w_answer(lines: List<String>, service_result: String, exit_status: String) -> RemoteBuildHostAnswer? {
   let body = join(concat(["   Compiling v1-compiler v0.1.0"], lines), "\n")
-  match restricted_claim_run_outcomes(members: w_members(), body: body, service_result: service_result, exit_code: "exited", exit_status: exit_status) {
-    RestrictedClaimRunNoResult { reason: _ } => none
+  match restricted_unit_ending_of_markers(service_result: service_result, exit_code: "exited", exit_status: exit_status) {
+    RestrictedUnitEndingUnread { reason: _ } => none
+    RestrictedUnitEndingRead { ending } =>
+  match restricted_claim_run_outcomes(members: w_members(), body: body, ending: ending) {
+    RestrictedClaimRunEndedWithoutAnswer { ending: _ } => none
+    RestrictedClaimRunNoResult { exit_status: _, reason: _ } => none
     RestrictedClaimRunDecided { modules } => {
       let results = map(modules, d => RestrictedClaimModuleResult {
         entry: d.member.entry, result: ProvideFresh { outcome: d.outcome, document: "{\"probe\": true}", host_record: HostRecordWritten }, verdicts: d.verdicts, consumption: "",
@@ -133,6 +138,7 @@ fn w_answer(lines: List<String>, service_result: String, exit_status: String) ->
         }
       }
     }
+  }
   }
 }
 

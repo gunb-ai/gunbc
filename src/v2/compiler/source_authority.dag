@@ -2,7 +2,7 @@ module v2.compiler.source_authority
 
 import std.types { Bool, Int, List, NonEmptyStr, Map }
 import v2.std.language_model { LanguageModel }
-import v2.compiler.module_header { ModuleHeaderAbsent, ModuleHeaderDeclared, ModuleHeaderRead, ModuleHeaderReader, ModuleHeaderRefused, module_header_read }
+import v2.compiler.module_header { HeaderAdmitsCitedModule, HeaderDisagreesWithCitedModule, HeaderLineAbsent, HeaderLineMalformed, ModuleHeaderAbsent, ModuleHeaderDeclared, ModuleHeaderRead, ModuleHeaderReader, ModuleHeaderRefused, module_header_admits_cited, module_header_read }
 import v2.compiler.normalize { normalize }
 import v2.compiler.normalized_tree { NormalizedTree }
 import v2.compiler.parse { parse_artifact_span_index, ParseArtifact, PreparedGrammar, parse, parse_module, parse_module_prepared, prepare_grammar }
@@ -1863,15 +1863,13 @@ fn reference_member(reference: String, module: String) -> String {
 }
 
 fn reference_present(reader: ModuleHeaderReader, reference: String, module: String, file: ModuleFileRef, content: String) -> ReferenceLookup {
-  match module_header_read(reader: reader, file: module_file_key(file: file), content: content) {
-    ModuleHeaderAbsent => ReferenceModuleLineMissing { module: module, file: file }
-    ModuleHeaderRefused { cause: cause } => ReferenceModuleHeaderRefused { module: module, file: file, cause: cause }
-    ModuleHeaderDeclared { module: declared } =>
-      if declared == module {
-        ReferenceResolved { module: module, member: reference_member(reference: reference, module: module), file: file, content: content }
-      } else {
-        ReferenceModuleLineDisagrees { module: module, declared: declared, file: file }
-      }
+  match module_header_admits_cited(read: module_header_read(reader: reader, file: module_file_key(file: file), content: content), cited: module) {
+    HeaderLineAbsent => ReferenceModuleLineMissing { module: module, file: file }
+    HeaderLineMalformed { cause: cause } => ReferenceModuleHeaderRefused { module: module, file: file, cause: cause }
+    HeaderDisagreesWithCitedModule { cited: _, declared: declared } =>
+      ReferenceModuleLineDisagrees { module: module, declared: declared, file: file }
+    HeaderAdmitsCitedModule { declared: _ } =>
+      ReferenceResolved { module: module, member: reference_member(reference: reference, module: module), file: file, content: content }
   }
 }
 

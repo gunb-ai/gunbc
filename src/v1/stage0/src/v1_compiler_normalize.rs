@@ -55,22 +55,41 @@ pub fn check_bare_containers(
                 ContainerSpellingVerdict::ContainerSpellingDeclared {
                     arity: expected, ..
                 } => {
-                    if (((((n.children.clone().len() as i64) == 0)
-                        && ((n.params.clone().len() as i64) == 0))
-                        && (n.connective.clone() == Connective::NoConnective))
-                        && !has_structure.clone())
-                    {
-                        Rc::new(vec![crate::v1_std_core::make_error_node(
-                            Rc::new(CompilerDiagnostic::ArityMismatch {
-                                name: nname.clone(),
-                                expected: expected.clone(),
-                                got: 0,
-                                span: n.span.clone(),
-                            }),
-                            module_name.clone(),
-                        )])
+                    if v1_rt::contains(nname.clone(), ".".to_string()) {
+                        {
+                            let got = (n.children.clone().len() as i64);
+                            if (got.clone() != expected.clone()) {
+                                Rc::new(vec![crate::v1_std_core::make_error_node(
+                                    Rc::new(CompilerDiagnostic::ArityMismatch {
+                                        name: nname.clone(),
+                                        expected: expected.clone(),
+                                        got: got.clone(),
+                                        span: n.span.clone(),
+                                    }),
+                                    module_name.clone(),
+                                )])
+                            } else {
+                                Rc::new(vec![])
+                            }
+                        }
                     } else {
-                        Rc::new(vec![])
+                        if (((((n.children.clone().len() as i64) == 0)
+                            && ((n.params.clone().len() as i64) == 0))
+                            && (n.connective.clone() == Connective::NoConnective))
+                            && !has_structure.clone())
+                        {
+                            Rc::new(vec![crate::v1_std_core::make_error_node(
+                                Rc::new(CompilerDiagnostic::ArityMismatch {
+                                    name: nname.clone(),
+                                    expected: expected.clone(),
+                                    got: 0,
+                                    span: n.span.clone(),
+                                }),
+                                module_name.clone(),
+                            )])
+                        } else {
+                            Rc::new(vec![])
+                        }
                     }
                 }
                 ContainerSpellingVerdict::ContainerSpellingUnknown {
