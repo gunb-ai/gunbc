@@ -224,7 +224,11 @@ fn content_hash_combine_preimage(left: Fnv1a64Structural, right: Fnv1a64Structur
 }
 
 fn content_hash_combine_structural(left: Fnv1a64Structural, right: Fnv1a64Structural) -> Fnv1a64Structural {
-  content_hash_atom(value: content_hash_combine_preimage(left: left, right: right))
+  structural_content_hash(
+    digest: atom_identity_hash(
+      value: concat(concat(left.digest as String, "\u{0}"), right.digest as String) as NonEmptyStr
+    )
+  )
 }
 
 fn content_hash_tagged_structural(tag: NonEmptyStr, payload: Fnv1a64Structural) -> Fnv1a64Structural {
