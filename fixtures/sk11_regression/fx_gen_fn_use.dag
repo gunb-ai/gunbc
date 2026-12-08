@@ -1,0 +1,26 @@
+module fixtures.sk11_regression.fx_gen_fn_use
+
+// P1-a NEGATIVE: a FUNCTION VALUE (Arrow shape) whose codomain is Outcome<Int> must never be
+// treated as its result: matching the callable itself against qualified Outcome arms REFUSES.
+// No accepted twin lives in this file -- every applied-callable twin hits an earlier wall
+// (documented below); accepted twins: fx_gen_use and fx_gen_fn_boundary, asserted same suite.
+
+fn red_match_fn(h: fixtures.sk11_regression.fx_gen_mod.Holder) -> Int {
+  match fixtures.sk11_regression.fx_gen_mod.get_fn(h) {
+    fixtures.sk11_regression.fx_gen_mod.Rejected { reason: _ } => 0
+    fixtures.sk11_regression.fx_gen_mod.Accepted { value: v } => v
+  }
+}
+
+// EARLIER WALLS on the applied-callable twins (both executed at f5ed3e86a39d, pre-fix head,
+// OUTSIDE this carry, so they are documented here rather than asserted):
+//   (a) applying the call expression directly -- get_fn(h)(k) -- is refused before the carry:
+//       the checker requires a callee with an established callee identity
+//       ("function '<expr>' not found in scope" plus an effect-summary refusal).
+//   (b) binding the callable through a let and calling f(k) reaches the boundary, but the
+//       return type is minted per call from the variable's arrow codomain without a carried
+//       declaration, so the arms see an un-stamped nominal application and refuse -- the same
+//       minted-return family as the field class was before the subject boundary. Widening the
+//       carry to that mint is a SEPARATE change (no widened fallback here).
+// The accepted twin for the RED below is fx_gen_use (cross-module generic call result matched
+// with qualified arms), asserted accepted in the same suite.
