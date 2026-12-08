@@ -320,6 +320,20 @@ fn lcr_located_roots() -> Outcome<List<LocatedModuleRoot>> {
 
 // The fill the lens producer no longer performs, applied here as the door's own input contract: the
 // same roots, the same record/resource declarations the located roots carry.
+fn located_record_declarations(item: LocatedModuleRoot) -> FreeMonoid<Symbol> {
+  match item.tree {
+    Present { value } => normalized_tree_record_declarations(t: value)
+    Absent => no_record_declarations()
+  }
+}
+
+fn located_resource_declarations(item: LocatedModuleRoot) -> FreeMonoid<Symbol> {
+  match item.tree {
+    Present { value } => normalized_tree_resource_declarations(t: value)
+    Absent => no_resource_declarations()
+  }
+}
+
 fn lcr_single_root_fill_index(items: List<LocatedModuleRoot>) -> SymbolIndex {
   fold_list(
     xs: items,
@@ -328,8 +342,10 @@ fn lcr_single_root_fill_index(items: List<LocatedModuleRoot>) -> SymbolIndex {
       v2.compiler.symbol_index_fill.symbol_index_fill_module_root(
         index: acc,
         root: item.root,
-        record_declarations: item.record_declarations,
-        resource_declarations: item.resource_declarations
+        // A2: recomputed from the located tree, door-direct (the carrier no longer rides the lists;
+        // their only production reader was the fill Candidate A removed).
+        record_declarations: located_record_declarations(item: item),
+        resource_declarations: located_resource_declarations(item: item)
       )
     }
   )
