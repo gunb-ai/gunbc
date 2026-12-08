@@ -2,7 +2,8 @@ module test.claim.compute.remote_build_witness
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.optional { Present, Absent }
-import std.algebra { skip }
+import std.algebra { skip, take_prefix }
+import gunbc.compute.remote_build_wire { remote_build_claims_operand_limit }
 import std.retry_law { RetryHintNone }
 import product.host_identity { HostIdentity }
 import extdeps.git.object_store { GitObjectId, git_object_id_from_untagged_hex, git_null_sha1_object_id }
@@ -269,23 +270,31 @@ test fn a_claims_function_that_is_a_target_pattern_refuses() -> Bool {
   }
 }
 
-data w_sixteen: List<String> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p"]
+data w_seventeen: List<String> = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"]
 
-fn w_function_names() -> List<String> {
+// Distinct function names, as many as asked for (at most 17 * 17).
+fn w_function_names(n: Int) -> List<String> {
   let none_yet: List<String> = []
-  fold(w_sixteen, init: none_yet, f: fn(acc, x) { concat(acc, map(w_sixteen, y => concat(concat("f", x), y))) })
+  take_prefix(fold(w_seventeen, init: none_yet, f: fn(acc, x) { concat(acc, map(w_seventeen, y => concat(concat("f", x), y))) }), n)
 }
 
-// THE FUNCTION BOUND, AT ITS EDGE. GREEN: 256 functions of one module decode; RED: one more refuses by count,
-// before any module or label is judged.
-test fn a_claims_request_of_256_functions_decodes_and_257_refuses() -> Bool {
-  let names = join(w_function_names(), " ")
-  let at_bound = match remote_build_decode_request(text: w_claims_text(operands: concat("dag/test/claim/a_witness.dag ", names))) {
-    RemoteBuildWorkDecoded { work: _ } => true
-    RemoteBuildRequestRefused { cause: _ } => false
-  }
-  at_bound && match w_refusal_of(text: w_claims_text(operands: concat(concat("dag/test/claim/a_witness.dag ", names), " fz"))) {
-    Present { value: RequestClaimsOverLimit { modules, functions } } => modules == 1 && functions == 257
-    _ => false
-  }
+// THE WIRE BOUND, AT ITS EDGE (gunbc.compute.remote_build_wire remote_build_claims_operand_limit), read from its
+// authority, not restated here. GREEN: one module whose words -- its entry and its functions -- reach the bound decodes.
+test fn a_claims_request_at_the_operand_bound_decodes() -> Bool {
+  let names = w_function_names(n: remote_build_claims_operand_limit - 1)
+  count(names) == remote_build_claims_operand_limit - 1
+    && match remote_build_decode_request(text: w_claims_text(operands: concat("dag/test/claim/a_witness.dag ", join(names, " ")))) {
+      RemoteBuildWorkDecoded { work: _ } => true
+      RemoteBuildRequestRefused { cause: _ } => false
+    }
+}
+
+// RED: one operand more than the bound refuses by its count, before any module or label is judged.
+test fn a_claims_request_one_operand_over_the_bound_refuses() -> Bool {
+  let names = w_function_names(n: remote_build_claims_operand_limit)
+  count(names) == remote_build_claims_operand_limit
+    && match w_refusal_of(text: w_claims_text(operands: concat("dag/test/claim/a_witness.dag ", join(names, " ")))) {
+      Present { value: RequestClaimsOverLimit { operands } } => operands == remote_build_claims_operand_limit + 1
+      _ => false
+    }
 }
