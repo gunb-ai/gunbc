@@ -29,6 +29,12 @@ import extdeps.memory.types {
 // The plan's estimate is 8 to 12 W per 64 GB stick under load; rows sit at or above the top of that
 // range so a bound never undercounts heat. The extended figure is the normal figure plus the
 // doubled-refresh increment for 85 to 95 C. A module no row covers has NO bound.
+//
+// PARTIAL-LOAD EVIDENCE, NOT A LOAD FIGURE (operator 2026-12-07). The board regulators' DIMM rails, read from the
+// BMC on the five Altra hosts (gunbc.fleet.fleet_cpu_heat_rejection's BmcRegulatorRails readings, taken by
+// gunbc.bmc.altrad8ud_rail_power), come to about 2 to 5 W per stick under that morning's partial load -- under every
+// row below that covers those sticks, as a partial-load reading must be. They do not discharge the read obligation
+// and they replace no row: a row bounds a stick under load, and these sticks were not under load.
 data dimm_class_bound_standing: CitedFigureStanding = TranscribedUncited {
   read_obligation: "per-part IDD table from the vendor module datasheet, or a bench-measured stick under load: the class ceiling is an engineering bound, not a read figure" as NonEmptyStr,
 }

@@ -1,0 +1,177 @@
+module gunbc.compute.restricted_compile_time_rule
+
+import std.types { String, Bool, Int, List, NonEmptyStr }
+import std.optional { Present, Absent }
+import std.measure { Hertz, hertz_count, ClockTickCount, clock_tick_count, clock_tick_count_value, second }
+import std.nat { Nat, nat_ceil_div }
+import std.checked_arithmetic { checked_int_to_nat }
+import product.host_identity { HostIdentity }
+import gunbc.compute.remote_build_hosts { remote_build_restricted_compile_intended_hosts }
+import gunbc.fleet.fleet_fan_tier_policy { host_selected_clock_cap, cooling_subject_for }
+import gunbc.fleet.fleet_cpu_heat_rejection { ProcessorKnown, ProcessorUnread }
+import gunbc.compute.restricted_compile_units { restricted_compile_command_seconds_maximum }
+import gunbc.compute.remote_build_wire { RemoteBuildRenderedTimes }
+
+// THE RESTRICTED COMPILE ROUTE'S TIME LIMITS: ONE RULE OVER REPO FACTS (gunbc.design_ruling
+// restricted_compile_time_limits_are_a_rule_2026_12_07). Both limits are the work one cold build does, in clock
+// cycles, divided by the clock of the slowest intended host, times one margin:
+//   build unit time (per command)  = margin x build_work / clock
+//   client request ceiling         = margin x (setup_work + build_work) / clock
+// The slowest host is taken because root installs one unit text on every intended host, as the CPU ceiling does
+// (gunbc.compute.restricted_compile_units restricted_compile_cpu_ceiling). A host without a clock refuses rather
+// than guess, and a result above the lease-derived per-command maximum
+// (gunbc.compute.restricted_compile_units restricted_compile_command_seconds_maximum) refuses.
+//
+// THIS IS SETUP-SIDE ON THE HOST. The limits are setup-time facts: setup derives them here and renders them into the
+// unit text (TimeoutStartSec) and the forced command (gunbc.compute.remote_build_wire RemoteBuildRenderedTimes), so
+// they follow a clock change at the next setup. The front door and the serving child receive them as arguments and
+// never import this module, so they do not load the clock policy on every request. The client is the one other
+// consumer: it derives the same request ceiling for its re-attach window
+// (gunbc.compute.remote_build_client remote_build_pre_seat_budget), which agrees with the host only at the same
+// revision of these facts.
+
+// THE ONE MARGIN. It covers builds running at once (eight at once on butch took 1.4x one alone) and run-to-run
+// variance; nothing else is added for contention.
+data restricted_compile_time_margin: Nat = 2
+
+// ONE RECORDED READ OF A BUILD'S WORK, IN CLOCK CYCLES (seconds x clock). The read names the instrument and the
+// run that produced it. It changes only when the build itself changes -- the toolchain or the approved bundle --
+// never to tune a limit.
+type RestrictedCompileWorkRead {
+  cycles: ClockTickCount
+  read: NonEmptyStr
+}
+
+data restricted_compile_build_work: RestrictedCompileWorkRead = RestrictedCompileWorkRead {
+  cycles: clock_tick_count(count: 699000000000),
+  read: "the build unit's span (acquire of its cgroup to its end, sampled from the cgroup) of three cold builds one at a time on srv4 at its 2.0 GHz cap, 2026-12-07 (run srv4-cutover/headroom b1-b3: 346, 349 and 353 s, mean 349.3 s), times 2.0 GHz. Bundle v1-8e666aeb6e9b, cargo 8 jobs. The largest of three hosts' reads: butch at 3.0 GHz (butch-concurrency/run3, 212.3 s, 637 Gcycles) and butch under its 1.6 GHz cap (butch-concurrency/run8-cap, 344 s, 550 Gcycles); spread 1.27x. The count falls as the clock falls, so dividing it by a lower clock errs long, the safe side for a timeout. Re-read only when the toolchain or the approved bundle changes.",
+}
+
+data restricted_compile_setup_work: RestrictedCompileWorkRead = RestrictedCompileWorkRead {
+  cycles: clock_tick_count(count: 902000000000),
+  read: "a request's wall before and after its build unit (the client's whole wall less the unit's span) of the same three srv4 builds at 2.0 GHz, 2026-12-07 (run srv4-cutover/headroom b1-b3: 457.8, 446.1 and 449.4 s, mean 451.1 s), times 2.0 GHz. It is what a client really waits through outside the build: the probe, the transfer over the network and the front door, on a host carrying runner load. The largest read: butch, driven on the host itself with no network transfer, read 459 to 477 Gcycles (butch-concurrency/run3 at 3.0 GHz, run8-cap at 1.6 GHz), against srv4's 902. The count falls as the clock falls, so dividing it by a lower clock errs long, the safe side. Re-read only when the toolchain, the approved bundle or the request route changes.",
+}
+
+// THE CLOCK A HOST IS HELD TO: the fan tier policy's selected cap when it has one, else the processor's nominal
+// clock from its catalog row. Neither -- no cap and no known processor -- is no clock.
+fn restricted_compile_host_clock(host: HostIdentity) -> Hertz? {
+  match host_selected_clock_cap(host: host) {
+    Present { value: cap } => Present { value: cap }
+    Absent =>
+      match cooling_subject_for(host: host) {
+        Absent => Absent
+        Present { value: s } =>
+          match s.processor {
+            ProcessorKnown { cpu } => Present { value: cpu.nominal_sustained_per_thread_hz }
+            ProcessorUnread { read_obligation: _ } => Absent
+          }
+      }
+  }
+}
+
+// THE SLOWEST CLOCK AMONG HOSTS, or the first host with no clock, or no host at all.
+type RestrictedCompileClock
+  = RestrictedCompileSlowestClock { host: HostIdentity, clock: Hertz }
+  | RestrictedCompileHostUnclocked { host: HostIdentity }
+  | RestrictedCompileNoHost
+
+fn restricted_compile_slowest_clock(hosts: List<HostIdentity>) -> RestrictedCompileClock {
+  fold(hosts, init: RestrictedCompileNoHost, f: (acc, h) => restricted_compile_slower(acc: acc, host: h, clock: restricted_compile_host_clock(host: h)))
+}
+
+fn restricted_compile_slower(acc: RestrictedCompileClock, host: HostIdentity, clock: Hertz?) -> RestrictedCompileClock {
+  match acc {
+    RestrictedCompileHostUnclocked { host: _ } => acc
+    _ =>
+      match clock {
+        Absent => RestrictedCompileHostUnclocked { host: host }
+        Present { value: c } =>
+          match acc {
+            RestrictedCompileSlowestClock { host: _, clock: held } =>
+              if hertz_count(h: c) < hertz_count(h: held) { RestrictedCompileSlowestClock { host: host, clock: c } } else { acc }
+            _ => RestrictedCompileSlowestClock { host: host, clock: c }
+          }
+      }
+  }
+}
+
+type RestrictedCompileSeconds
+  = RestrictedCompileSecondsDerived { seconds: Int, clock: RestrictedCompileClock }
+  | RestrictedCompileSecondsUnclocked { clock: RestrictedCompileClock }
+  | RestrictedCompileSecondsAboveLeaseMaximum { seconds: Int, maximum: Int }
+
+// margin x cycles / clock, rounded up, refused above the maximum.
+fn restricted_compile_seconds_at(cycles: ClockTickCount, clock: RestrictedCompileClock, maximum: Int) -> RestrictedCompileSeconds {
+  match clock {
+    RestrictedCompileSlowestClock { host: _, clock: c } =>
+      match nat_ceil_div(a: restricted_compile_time_margin * clock_tick_count_value(t: cycles), b: hertz_count(h: c)) {
+        Absent => RestrictedCompileSecondsUnclocked { clock: clock }
+        Present { value: s } =>
+          if (s as Int) > maximum { RestrictedCompileSecondsAboveLeaseMaximum { seconds: s as Int, maximum: maximum } }
+          else { RestrictedCompileSecondsDerived { seconds: s as Int, clock: clock } }
+      }
+    _ => RestrictedCompileSecondsUnclocked { clock: clock }
+  }
+}
+
+fn restricted_compile_build_seconds() -> RestrictedCompileSeconds {
+  restricted_compile_seconds_at(
+    cycles: restricted_compile_build_work.cycles,
+    clock: restricted_compile_slowest_clock(hosts: remote_build_restricted_compile_intended_hosts()),
+    maximum: restricted_compile_command_seconds_maximum(),
+  )
+}
+
+fn restricted_compile_request_seconds() -> RestrictedCompileSeconds {
+  restricted_compile_seconds_at(
+    cycles: clock_tick_count(count: clock_tick_count_value(t: restricted_compile_setup_work.cycles) + clock_tick_count_value(t: restricted_compile_build_work.cycles)),
+    clock: restricted_compile_slowest_clock(hosts: remote_build_restricted_compile_intended_hosts()),
+    maximum: restricted_compile_command_seconds_maximum(),
+  )
+}
+
+// WHAT SETUP RENDERS: both times, or why it refuses. Setup refuses rather than render a unit or a forced command
+// without a time the rule derived.
+type RestrictedCompileTimes
+  = RestrictedCompileTimesDerived { times: RemoteBuildRenderedTimes }
+  | RestrictedCompileTimesRefused { reason: String }
+
+fn restricted_compile_times() -> RestrictedCompileTimes {
+  restricted_compile_times_of(build: restricted_compile_build_seconds(), request: restricted_compile_request_seconds())
+}
+
+fn restricted_compile_times_of(build: RestrictedCompileSeconds, request: RestrictedCompileSeconds) -> RestrictedCompileTimes {
+  match restricted_compile_seconds_refusal(name: "the build unit time", derived: build) {
+    Present { value: r } => RestrictedCompileTimesRefused { reason: r }
+    Absent => match restricted_compile_seconds_refusal(name: "the client request ceiling", derived: request) {
+      Present { value: r } => RestrictedCompileTimesRefused { reason: r }
+      Absent => match restricted_compile_seconds_nat(s: build) {
+        Absent => RestrictedCompileTimesRefused { reason: "the build unit time is not a whole number of seconds" }
+        Present { value: b } => match restricted_compile_seconds_nat(s: request) {
+          Absent => RestrictedCompileTimesRefused { reason: "the client request ceiling is not a whole number of seconds" }
+          Present { value: r } => RestrictedCompileTimesDerived { times: RemoteBuildRenderedTimes { leg_ceiling: second(count: r), command_seconds: b } }
+        }
+      }
+    }
+  }
+}
+
+fn restricted_compile_seconds_nat(s: RestrictedCompileSeconds) -> Nat? {
+  match s {
+    RestrictedCompileSecondsDerived { seconds, clock: _ } => checked_int_to_nat(n: seconds)
+    _ => Absent
+  }
+}
+
+fn restricted_compile_seconds_refusal(name: String, derived: RestrictedCompileSeconds) -> String? {
+  match derived {
+    RestrictedCompileSecondsDerived { seconds: _, clock: _ } => Absent
+    RestrictedCompileSecondsUnclocked { clock } =>
+      match clock {
+        RestrictedCompileHostUnclocked { host } => Present { value: join([name, ": intended host ", host as String, " has no clock (no selected cap and no known processor)"], "") }
+        _ => Present { value: concat(name, ": no intended host to take a clock from") }
+      }
+    RestrictedCompileSecondsAboveLeaseMaximum { seconds, maximum } =>
+      Present { value: join([name, " derives ", to_string(value: seconds), " s, above the lease-derived per-command maximum of ", to_string(value: maximum), " s"], "") }
+  }
+}

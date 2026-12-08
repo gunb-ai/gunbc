@@ -6,7 +6,8 @@ import std.primitive_identity {
   primitive_runtime_body_check_in,
   primitive_identity_eq, primitive_map_keys, primitive_map_values,
 }
-import extdeps.languages.rust.emit { RuntimeFunction }
+import extdeps.languages.rust.emit { RustHostBridgeShape }
+import std.primitive_projection { primitive_identity_slug }
 import std.types { Bool, String }
 import gunbc.primitive_runtime_body {
   primitive_runtime_body_census_in,
@@ -19,8 +20,8 @@ import gunbc.required_ci_phase_roster {
   lane_phase_names, WitnessesLane, BuildLane,
 }
 
-fn bridge(name: String, body: String) -> RuntimeFunction {
-  RuntimeFunction { name: name, bridge_name: body, passes_by_ref: false, wraps_result: false }
+fn bridge(name: String, body: String) -> RustHostBridgeShape {
+  RustHostBridgeShape { primitive: primitive_identity_slug(name: name), bridge_name: body, passes_by_ref: false, wraps_result: false }
 }
 
 test fn registered_bridge_without_body_refuses() -> Bool {

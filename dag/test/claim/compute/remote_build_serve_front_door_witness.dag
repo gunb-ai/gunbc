@@ -92,6 +92,7 @@ data w_bin: String = "/opt/gunbc/bin/gunbc"
 data w_repo: String = "/opt/gunbc/gunbc"
 // A fixture wall bound for the door's hand-off: the ceiling and the accept instant the door would carry.
 data w_leg_ceiling: String = "900"
+data w_command_seconds: String = "932"
 data w_accept_instant: String = "1700000000"
 data w_group_file: String = "briansrls:x:1000:\ngunbc-compile:x:1007:\nkvm:x:993:\ngunbc-compute:x:1006:briansrls,gunbc-compile\ndocker:x:998:\n"
 // The same host, with the ledger group no longer listing the host's ledger service user. Everything the
@@ -143,7 +144,7 @@ fn w_turn(raw: String?, principal: RemoteBuildServePrincipal) -> RemoteBuildFron
     host: w_serving_host(),
     serve_binary: w_bin,
     repo_root: w_repo,
-    leg_ceiling: w_leg_ceiling,
+    leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds,
     accept_instant: w_accept_instant,
     raw_command: raw,
     principal: principal,
@@ -157,7 +158,7 @@ fn w_request_turn(admission: RemoteBuildDoorAdmission) -> RemoteBuildFrontDoorTu
     host: w_serving_host(),
     serve_binary: w_bin,
     repo_root: w_repo,
-    leg_ceiling: w_leg_ceiling,
+    leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds,
     accept_instant: w_accept_instant,
     raw_command: Present { value: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag") },
     principal: w_principal_admitted(),
@@ -270,6 +271,9 @@ test fn a_work_request_hands_off_to_the_serving_entry_with_the_forced_commands_w
         // THE WALL BOUND RIDES TO THE CHILD: the door hands the host-declared ceiling and its own accept
         // instant to the request entry, which runs the granted unit under the remaining budget.
         && any(hand_off.arguments, a => a == concat("leg_ceiling=", w_leg_ceiling))
+        // THE PER-COMMAND TIME RIDES THE SAME WAY: setup rendered it into the door's words, and the child renders
+        // its units with it rather than loading the time rule.
+        && any(hand_off.arguments, a => a == concat("command_seconds=", w_command_seconds))
         && any(hand_off.arguments, a => a == concat("accept_instant=", w_accept_instant))
         // THE CHILD IS FIXED DATA, NOT SOMETHING THE DOOR WAS TOLD: the door's own words name the front
         // door; the hand-off names the request entry and nothing else.
@@ -300,20 +304,22 @@ test fn the_hand_off_and_the_request_legs_words_are_one_rendering() -> Bool {
     repo_root: w_repo as NonEmptyStr,
     host: w_serving_host(),
     leg_ceiling: w_leg_ceiling as NonEmptyStr,
+    command_seconds: w_command_seconds as NonEmptyStr,
     accept_instant: w_accept_instant as NonEmptyStr,
   )
   let serve_words = map(remote_build_run_words(serve_binary: w_bin as NonEmptyStr, repo_root: w_repo as NonEmptyStr, entry_file: remote_build_restricted_serve_entry_file, function: remote_build_restricted_serve_cli_function, host: w_serving_host()), w => w as String)
-  let door_words = map(remote_build_serve_front_door_run_words(serve_binary: w_bin as NonEmptyStr, repo_root: w_repo as NonEmptyStr, host: w_serving_host(), leg_ceiling: w_leg_ceiling as NonEmptyStr), w => w as String)
+  let door_words = map(remote_build_serve_front_door_run_words(serve_binary: w_bin as NonEmptyStr, repo_root: w_repo as NonEmptyStr, host: w_serving_host(), leg_ceiling: w_leg_ceiling as NonEmptyStr, command_seconds: w_command_seconds as NonEmptyStr), w => w as String)
   hand_off.program as String == w_bin
     // The hand-off runs the request entry with the request leg's OWN words, then appends the host-declared
     // ceiling and the door's accept instant -- two words the client never sends, so an old client cannot
     // bypass the bound and the wait is measured from the host's own clock.
-    && join(hand_off.arguments, "\n") == join(concat(skip(xs: serve_words, n: 1), ["--arg", concat("leg_ceiling=", w_leg_ceiling), "--arg", concat("accept_instant=", w_accept_instant)]), "\n")
+    && join(hand_off.arguments, "\n") == join(concat(skip(xs: serve_words, n: 1), ["--arg", concat("leg_ceiling=", w_leg_ceiling), "--arg", concat("command_seconds=", w_command_seconds), "--arg", concat("accept_instant=", w_accept_instant)]), "\n")
     && any(door_words, w => w == "remote_build_serve_front_door_cli")
     && !any(door_words, w => w == "restricted_compile_serve_cli")
     && any(door_words, w => w == concat("serve_binary=", w_bin))
     && any(door_words, w => w == concat("repo_root=", w_repo))
     && any(door_words, w => w == concat("leg_ceiling=", w_leg_ceiling))
+    && any(door_words, w => w == concat("command_seconds=", w_command_seconds))
 }
 
 // ── WHAT THE DOOR REFUSES, AND HOW ────────────────────────────────────────────────────────────────
@@ -351,7 +357,7 @@ test fn a_host_off_the_serving_row_is_refused_at_the_door() -> Bool {
     host: "not-a-serving-host",
     serve_binary: w_bin,
     repo_root: w_repo,
-    leg_ceiling: w_leg_ceiling,
+    leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds,
     accept_instant: w_accept_instant,
     raw_command: Present { value: remote_build_probe_text as String },
     principal: w_principal_admitted(),
@@ -373,11 +379,16 @@ test fn a_door_rendered_without_a_binary_or_a_checkout_runs_nothing() -> Bool {
     FrontDoorHandOffToChild { hand_off: _ } => true
     _ => false
   }
-    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "", repo_root: w_repo, leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted()) {
+    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "", repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted()) {
          FrontDoorAnswer { ending: ServeHostCannotServe, detail: _ } => true
          _ => false
        }
-    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "gunbc", repo_root: w_repo, leg_ceiling: w_leg_ceiling, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted()) {
+    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: "gunbc", repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds, accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted()) {
+         FrontDoorAnswer { ending: ServeHostCannotServe, detail: _ } => true
+         _ => false
+       }
+    // RED: a door rendered without the per-command time hands nothing off.
+    && match remote_build_serve_front_door_turn(host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: "", accept_instant: w_accept_instant, raw_command: Present { value: remote_build_protocol_word as String }, principal: w_principal_admitted(), ask_admission: _ => w_admission_admitted()) {
          FrontDoorAnswer { ending: ServeHostCannotServe, detail: _ } => true
          _ => false
        }
@@ -460,7 +471,7 @@ test fn an_unresolvable_capacity_subject_refuses_the_hand_off() -> Bool {
 // red. (gunbc.design_argument::demand_before_materialization -- the probe pays for the probe.)
 test fn a_probe_never_asks_the_ledger() -> Bool {
   match remote_build_serve_front_door_turn(
-    host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling,
+    host: w_serving_host(), serve_binary: w_bin, repo_root: w_repo, leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds,
     accept_instant: w_accept_instant,
     raw_command: Present { value: remote_build_probe_text as String },
     principal: w_principal_admitted(),
@@ -770,7 +781,7 @@ fn w_restricted_turn(raw: String) -> RemoteBuildFrontDoorTurn {
     host: w_serving_host(),
     serve_binary: w_bin,
     repo_root: w_repo,
-    leg_ceiling: w_leg_ceiling,
+    leg_ceiling: w_leg_ceiling, command_seconds: w_command_seconds,
     accept_instant: w_accept_instant,
     raw_command: Present { value: raw },
     principal: w_principal_admitted(),
@@ -790,14 +801,17 @@ fn w_restricted_ends(raw: String, ending: RemoteBuildServeEnding) -> Bool {
 }
 
 test fn the_restricted_door_checks_the_shape_before_capacity() -> Bool {
-  // POSITIVE: the one admitted shape reaches the ledger, which answers full.
+  // POSITIVE: the two admitted shapes -- a compile, and a hermetic claim run -- reach the ledger, which answers full.
   w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag"), ending: ServeHostFull)
-    // RED: every other shape is refused before the ledger is asked -- held, github, a dedicated kernel,
-    // a claim run, a path outside dag/, the legacy envelope.
+    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os claims dag/x.dag f"), ending: ServeHostFull)
+    // RED: every other shape is refused before the ledger is asked -- held, github, a dedicated kernel, a claim run
+    // that opens with a function or names a module outside dag/, the gate, a path outside dag/, the legacy envelope.
     && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 held shared-os compile dag/x.dag"), ending: ServeRequestRefused)
     && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 github shared-os compile dag/x.dag"), ending: ServeRequestRefused)
     && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle dedicated-kernel compile dag/x.dag"), ending: ServeRequestRefused)
-    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os claims dag/x.dag f"), ending: ServeRequestRefused)
+    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os claims f dag/x.dag"), ending: ServeRequestRefused)
+    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os claims src/x.dag f"), ending: ServeRequestRefused)
+    && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os gate //test/claim:all"), ending: ServeRequestRefused)
     && w_restricted_ends(raw: w_restricted_raw(request: "remote-build-v2 abc src1 bundle shared-os compile src/x.dag"), ending: ServeRequestRefused)
     && w_restricted_ends(raw: "remote-build-v2 abc src1 bundle shared-os compile dag/x.dag", ending: ServeRequestRefused)
 }
