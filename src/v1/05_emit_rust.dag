@@ -3574,6 +3574,37 @@ fn ambiguous_leaf_value_ref_diagnostics(typed: ResolvedGraph, source_indices: Ma
 // are inconsistent. Located at a module that authors the offending leaf (the module node span, the
 // same located span the reference-derived diagnostics use), naming the leaf and every disagreeing
 // declaration identity.
+// TEMPORARY-DEBUG helper: all nodes in a subtree (children recursively).
+fn debug_subtree_nodes(n: Node) -> List<Node> {
+  concat([n], n.children |> flat_map(child => debug_subtree_nodes(n: child)))
+}
+
+// TEMPORARY-DEBUG (mint pair, manager msg_40645d6d item 1): prints, in the located diagnostic NAME,
+// the three mint spellings of std.algebra.PartialFunction as the running compiler sees them: the
+// summary-minted keys (type_summaries.keys_by_leaf via type_summary_keys_of_leaf), the
+// type_decl_items-minted identities (type_decl_identities_of_leaf), and the routed resolution label of
+// the actual return-type node of facts_partial_function_of_index (resolve_type_decl_routed,
+// type_decl_routed_resolution_label -- route + identity). NEVER COMMITTED: removed after the strings
+// are recorded.
+fn mint_pair_debug(typed: ResolvedGraph, built: v1.compiler.infer_emit_info.EmitInfoBuildState, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
+  let summary_mints = type_summary_keys_of_leaf(index: built.type_summaries, leaf: "PartialFunction") |> join(separator: "|")
+  let index_mints = type_decl_identities_of_leaf(index: built.type_decl_items, leaf: "PartialFunction") |> join(separator: "|")
+  let fn_items = typed.modules |> flat_map(tm => tm.items) |> filter(item => authored_name_at(source_indices: source_indices, node: item) == "facts_partial_function_of_index")
+  let candidate_nodes = fn_items |> flat_map(item => debug_subtree_nodes(n: item)) |> filter(n => match n.declaration { Present { value: d } => (d.decl_name as String) == "PartialFunction" Absent => false })
+  let routed_label = match candidate_nodes |> first {
+    Present { value: n } => v1.compiler.infer_emit_info.type_decl_routed_resolution_label(routed: v1.compiler.infer_emit_info.resolve_type_decl_routed(index: built.type_decl_items, type_expr: n, source_indices: source_indices))
+    Absent => "no-target-node"
+  }
+  let joined = concat("MINTPAIR summary=[", summary_mints, "] index=[", index_mints, "] routed=[", routed_label, "]")
+  match shared_type_first_declaring_site(typed: typed, leaf: "PartialFunction", source_indices: source_indices) {
+    Present { value: site } => [make_error_node(
+      diagnostic: SharedTypeSharingDisagreement { name: joined, declarers: [], span: site.span },
+      module_name: site.module_name
+    )]
+    Absent => []
+  }
+}
+
 fn shared_type_consistency_diagnostics(typed: ResolvedGraph, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
   // The SAME guard the carrier computes (build_shared_types), so the located refusal and the carrier can
   // never disagree on which residual-served leaves have an unmarked declarer. Read through the emitter's
@@ -3586,15 +3617,18 @@ fn shared_type_consistency_diagnostics(typed: ResolvedGraph, source_indices: Map
   let index = built.type_summaries
   let recursive_type_set = v1.compiler.infer.compute_emit_recursive_type_set(modules: typed.modules)
   let shared = build_shared_types(type_summaries: index, recursive_type_set: recursive_type_set, target: Rust, type_decl_items: built.type_decl_items)
-  shared.inconsistent_leaves |> flat_map(leaf =>
-    let declarers = ambiguous_leaf_owner_candidates(leaf: leaf, registry: typed.item_registry)
-    match shared_type_first_declaring_site(typed: typed, leaf: leaf, source_indices: source_indices) {
-      Present { value: site } => [make_error_node(
-        diagnostic: SharedTypeSharingDisagreement { name: leaf, declarers: declarers, span: site.span },
-        module_name: site.module_name
-      )]
-      Absent => []
-    }
+  concat(
+    shared.inconsistent_leaves |> flat_map(leaf =>
+      let declarers = ambiguous_leaf_owner_candidates(leaf: leaf, registry: typed.item_registry)
+      match shared_type_first_declaring_site(typed: typed, leaf: leaf, source_indices: source_indices) {
+        Present { value: site } => [make_error_node(
+          diagnostic: SharedTypeSharingDisagreement { name: leaf, declarers: declarers, span: site.span },
+          module_name: site.module_name
+        )]
+        Absent => []
+      }
+    ),
+    mint_pair_debug(typed: typed, built: built, source_indices: source_indices)
   )
 }
 
