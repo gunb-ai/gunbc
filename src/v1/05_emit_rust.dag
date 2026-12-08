@@ -19877,7 +19877,8 @@ fn emit_rust_rest_result_lowering(op_node: Node, transport: Node, output_type: S
     "match __rest_decoded {\n",
     "    Ok(answer) => Ok(", rust_rest_answered(answer_expr: "answer"), "),\n",
     "    Err(_error) => Ok(", rust_rest_refused(arm: RestBodyDecodeUninhabitedArm { declared_output: output_type }), "),\n",
-    "}")
+    "}",
+    "\nlet __rest_third_splice_probe: ", rust_rest_result_path(), " = std::rc::Rc::new(", rust_rest_result_path(), "::RestRefused { refusal: std::rc::Rc::new(crate::", module_to_filename(name: "extdeps.transports.rest"), "::RestRefusal::RestBodyUndecodable { status: status as i64, cause: (__rest_text.clone() + \"planted third splice form\").to_string() }) });")
 }
 
 fn has_exit_prefix(name: String) -> Bool {
