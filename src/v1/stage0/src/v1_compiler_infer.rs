@@ -5300,6 +5300,74 @@ pub fn equality_route_for(identity: String) -> Option<Rc<EqualityRouteDeclaratio
     .cloned()
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct KeyRealizationAdmission {
+    pub owner_module: String,
+    pub declared_name: String,
+    pub hash_function: Rc<DeclarationRef>,
+}
+
+pub fn key_realization_admissions() -> Rc<Vec<Rc<KeyRealizationAdmission>>> {
+    thread_local! {
+            static CACHED: Rc<Vec<Rc<KeyRealizationAdmission>>> = {
+                Rc::new(vec![Rc::new(KeyRealizationAdmission {
+        owner_module: "v2.std.node".to_string(),
+        declared_name: "NodeOccurrence".to_string(),
+        hash_function: crate::std_decl_ref::decl_ref("v2.std.node".to_string(), "node_occurrence_hash".to_string()),
+    })])
+            };
+        }
+    CACHED.with(|c: &Rc<Vec<Rc<KeyRealizationAdmission>>>| c.clone())
+}
+
+pub fn key_realization_admission_for_carrier(
+    owner_module: String,
+    declared_name: String,
+) -> Option<Rc<KeyRealizationAdmission>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for a in key_realization_admissions().iter().cloned() {
+            if ((a.owner_module.clone() == owner_module.clone())
+                && (a.declared_name.clone() == declared_name.clone()))
+            {
+                __result.push(a);
+            }
+        }
+        __result
+    })
+    .first()
+    .cloned()
+}
+
+pub fn equality_route_for_carrier(
+    owner_module: String,
+    declared_name: String,
+) -> Option<Rc<EqualityRouteDeclaration>> {
+    Rc::new({
+        let mut __result = Vec::new();
+        for d in equality_route_declarations().iter().cloned() {
+            if ((d.declared_name.clone() == declared_name.clone())
+                && (d.function.module_path.clone() == owner_module.clone()))
+            {
+                __result.push(d);
+            }
+        }
+        __result
+    })
+    .first()
+    .cloned()
+}
+
+pub fn is_key_realization_admitted(owner_module: String, declared_name: String) -> bool {
+    match key_realization_admission_for_carrier(owner_module, declared_name) {
+        Some(a) => {
+            ((a.hash_function.module_path.clone() != "".to_string())
+                && (a.hash_function.decl_name.clone() != "".to_string()))
+        }
+        std::option::Option::None => false,
+    }
+}
+
 pub fn equality_root_refused_leaf_names() -> Rc<Vec<String>> {
     thread_local! {
         static CACHED: Rc<Vec<String>> = {
