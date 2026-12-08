@@ -222,8 +222,11 @@ type NativeInferAcceptedFrontier {
   advisories: List<NativeInferAdvisoryCount>
 }
 
-// THE FRONTIER A STAGE THAT RAN NO INFER OWNS. Rows minted before inference (a prepare/resolve/entry
-// refusal, or a non-arrow entry) carry the empty frontier so the field is total and never a missing read.
+// THE FRONTIER AN INFER THAT RAN AND FOUND NOTHING CARRIES. This is the value inside a PRESENT module_frontier
+// when inference actually executed on the module and derived no not-derived site and raised no advisory. It is
+// NOT the value for a row whose stage never ran infer -- that row carries Optional Absent (see NativeRouteMemberRow
+// .module_frontier), because an empty frontier means "infer ran, found none" and a stage that ran no infer must
+// not be misread as a clean infer (gunbc.design_ruling::dag_absence_is_one_meaning: absence is not emptiness).
 fn native_infer_accepted_frontier_empty() -> NativeInferAcceptedFrontier {
   NativeInferAcceptedFrontier { grounding_not_derived: 0, not_derived_sites: [], advisories: [] }
 }
@@ -237,7 +240,13 @@ type NativeRouteMemberRow {
   // refusal -- whose verdict carries only eval's own diagnostics -- is not fused with infer's separate
   // observation (gunbc.design_argument::fail_closed: the frontier must not be dropped, and must not be
   // smuggled into the verdict's "why did this identity refuse" chain).
-  module_frontier: NativeInferAcceptedFrontier
+  // OPTIONAL BY DESIGN (absence is not emptiness, gunbc.design_ruling::dag_absence_is_one_meaning):
+  //   Present { value } -- infer ran on the module, so the frontier is known (an empty frontier inside a
+  //                       Present means "infer ran and found none," a real clean result, not a missing read).
+  //   Absent            -- the stage that produced this row never ran infer (a prepare/resolve/entry refusal,
+  //                       a non-arrow entry, or a hand-built row with no computed frontier). A reader of the
+  //                       rows/census must NOT count an Absent row as a clean infer.
+  module_frontier: Optional<NativeInferAcceptedFrontier>
 }
 
 fn native_route_member_row_text(row: NativeRouteMemberRow) -> String {

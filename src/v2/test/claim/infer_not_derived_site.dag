@@ -212,30 +212,60 @@ fn mrf_row_with(frontier: NativeInferAcceptedFrontier) -> NativeRouteMemberRow {
     module: "v2.test.claim.infer_not_derived_site",
     declaration: "mrf_subject",
     verdict: NativeTestReturnedOther,
-    module_frontier: frontier
+    module_frontier: optional_present(value: frontier)
   )
 }
 
-// A module frontier carrying the arm-body advisory must survive onto the per-identity row with a NONZERO
-// count (grouped by reason), and its MatchFrontier site census must survive too.
+// A row as a PRE-INFER refusal minted it: the frontier is ABSENT, not an empty Present. The verdict is not
+// the subject of this control -- the field is -- so it reuses the carrier builder with Absent attached.
+fn mrf_absent_row() -> NativeRouteMemberRow {
+  native_lane_member_row(
+    module: "v2.test.claim.infer_not_derived_site",
+    declaration: "mrf_absent_subject",
+    verdict: NativeTestReturnedOther,
+    module_frontier: optional_absent()
+  )
+}
+
+// A module frontier carrying the arm-body advisory must survive onto the per-identity row (PRESENT) with a
+// NONZERO count (grouped by reason), and its MatchFrontier site census must survive too.
 test fn mrf_row_serializes_the_arm_body_advisory_with_nonzero_count() -> Bool {
   let f = native_infer_accepted_frontier_from_sites(
     sites: [NativeInferSiteCount { site: MatchFrontier, count: 1 }],
     diagnostics: Some { diagnostics: NonEmptyDiagnostics { head: mrf_arm_body_diag(), tail: [mrf_arm_body_diag()] } }
   )
   let row = mrf_row_with(f)
-  native_infer_advisory_count_for(frontier: row.module_frontier, reason: ^infer_match_arm_body_type_underived) == 2
-    && contains(
-         xs: row.module_frontier.not_derived_sites,
-         item: NativeInferSiteCount { site: MatchFrontier, count: 1 },
-         eq: fn(a, b) { a.site == b.site && a.count == b.count }
-       )
+  match row.module_frontier {
+    Present { value: mf } =>
+      native_infer_advisory_count_for(frontier: mf, reason: ^infer_match_arm_body_type_underived) == 2
+        && contains(
+             xs: mf.not_derived_sites,
+             item: NativeInferSiteCount { site: MatchFrontier, count: 1 },
+             eq: fn(a, b) { a.site == b.site && a.count == b.count }
+           )
+    Absent => false
+  }
 }
 
-// Discriminating control: an empty frontier row must NOT report the advisory, so the case above cannot
-// pass vacuously (present-vs-absent on the same discriminator read).
+// Present-but-empty: an INFER THAT RAN and found nothing must NOT report the advisory, so the case above
+// cannot pass vacuously. This is distinct from Absent below -- emptiness is a real "ran, found none" read.
 test fn mrf_empty_frontier_row_reports_no_arm_body_advisory() -> Bool {
   let row = mrf_row_with(native_infer_accepted_frontier_empty())
-  native_infer_advisory_count_for(frontier: row.module_frontier, reason: ^infer_match_arm_body_type_underived) == 0
-    && length(xs: row.module_frontier.not_derived_sites) == 0
+  match row.module_frontier {
+    Present { value: mf } =>
+      native_infer_advisory_count_for(frontier: mf, reason: ^infer_match_arm_body_type_underived) == 0
+        && length(xs: mf.not_derived_sites) == 0
+    Absent => false
+  }
+}
+
+// ABSENCE IS NOT EMPTINESS (gunbc.design_ruling::dag_absence_is_one_meaning): a pre-infer refusal row must
+// report its module_frontier as ABSENT, never as an empty Present. If a repair defaulted a stage that ran no
+// infer to an empty frontier (the fabricated-clean-infer defect), this row goes red -- it would see Present.
+test fn mrf_pre_infer_row_reports_absent_not_empty() -> Bool {
+  let row = mrf_absent_row()
+  match row.module_frontier {
+    Absent => true
+    Present { value: _ } => false
+  }
 }
