@@ -739,7 +739,7 @@ pub fn gunbc_cli_subcommands() -> Rc<Vec<Rc<CliSubcommandRow>>> {
 }), Rc::new(CliSubcommandRow {
     verb: "remote".to_string(),
     variant: "Remote".to_string(),
-    doc: Rc::new(vec!["Compile one .dag entry, or run hermetic claims, on a remote-build serving host instead of this one:".to_string(), "`gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.".to_string(), "The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it, a".to_string(), "full roster refuses rather than queues, and the receipt names every host tried and its answer. A test".to_string(), "sends one request per selected module, one after another, and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered.".to_string()]),
+    doc: Rc::new(vec!["Compile one .dag entry, or run hermetic claims, on a remote-build serving host instead of this one:".to_string(), "`gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.".to_string(), "The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it, a".to_string(), "full roster refuses rather than queues, and the receipt names every host tried and its answer. A test".to_string(), "packs the selected modules into as few requests as one admits, sends them one after another, and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered.".to_string()]),
     operands: Rc::new(vec![Rc::new(CliOperandRow {
     field: "operation".to_string(),
     placeholder: "OPERATION".to_string(),
