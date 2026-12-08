@@ -16,10 +16,19 @@ module v2.test.claim.compiler.roster_control_run_probe
 // containers until that row or a leaf-of-home lookup exists), and the reason this probe carries
 // zero annotations rather than one.
 //
-// The decision mirrors the witness member exactly: resolve the SAME-SIGNATURE FIELD program (its
-// own acceptance is required — a rejection answers 0, never a vacuous absence); then no marked
-// path in the subtree may be a roster row (asked of the one roster, collection_roster_row_at_path)
-// and no Loop may carry a realized-declaration edge.
+// The decision mirrors the witness member's admission question, in an executable shape: resolve
+// the SAME-SIGNATURE FIELD program (its own acceptance is required — a rejection answers 0, never
+// a vacuous absence); then the call head must still read as a MARKED declaration reference
+// (declaration_reference_path_optional answers Present on some subtree node — the qualified
+// spelling survives the lowerer), and no Loop may carry a realized-declaration edge: a fold-family
+// lowering stamped on this head would stamp that edge, which is exactly what the stamp pass
+// suppresses for a locally-bound head. 1 = ordinary projected call; 0 = roster encoding was
+// selected (or the field program refused). The Optional test is a value comparison against
+// std.optional.optional_absent() at full path: qualified PATTERNS on the generic Optional variants
+// are refused by the variant checker at this tree ("variant ... not found in type
+// 'std.optional.Optional'", measured), while the same qualified-pattern form on
+// v2.std.node.NamedEdgeTargetLookup is accepted — a grammar-side asymmetry recorded for the
+// series, not worked around by imports (zero imports is the module's condition).
 
 fn rcv_field_program() -> String {
   "module p\n\nimport std.types { Int, List }\n\ntype map_field {\n  map: fn(List<Int>, fn(Int) -> Bool) -> List<Int>\n}\n\ntype collector {\n  algebra: map_field\n}\n\nfn crni_probe(std: collector, xs: List<Int>) -> List<Int> {\n  std.algebra.map(xs, fn(x) { x > 0 })\n}\n"
@@ -108,25 +117,13 @@ fn crni_field_control_verdict() -> Int {
               v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
                 if std.algebra.fold_list(
                   xs: v2.std.node.node_subtree_nodes(root: root),
-                  empty: "",
+                  empty: false,
                   cons: fn(acc, n) {
-                    if acc != "" {
-                      acc
-                    } else {
-                      match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
-                        std.optional.Optional.Present { value: qn } =>
-                          if v2.compiler.fold_lowering.collection_roster_row_at_path(
-                              path: v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)
-                            ) != std.optional.Optional.Absent {
-                              v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)
-                            } else {
-                              acc
-                            }
-                        std.optional.Optional.Absent => acc
-                      }
-                    }
+                    acc
+                      || v2.std.qualified_name.declaration_reference_path_optional(node: n)
+                        != std.optional.optional_absent()
                   }
-                ) == ""
+                )
                 && !std.algebra.fold_list(
                   xs: v2.std.node.node_subtree_nodes(root: root),
                   empty: false,
