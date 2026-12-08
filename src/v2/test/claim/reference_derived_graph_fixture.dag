@@ -4,8 +4,6 @@ import std.types { List }
 import extdeps.communication.medium { Lossless, Medium }
 import extdeps.filesystem.filesystem_io
 import std.algebra { Cons, Empty, FreeMonoid, fold_list }
-import v2.compiler.normalized_tree { no_resource_declarations }
-import v2.compiler.normalize { record_declaration_capture }
 import v2.compiler.parse { parse_module }
 import v2.compiler.source_authority { DagSourceReadWitness, SourceRootIngest }
 import v2.compiler.program_assembly { dag_prepared_lex }
@@ -26,7 +24,7 @@ import v2.std.diagnostic {
   outcome_accepted
 }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.node { Symbol, node_subtree_nodes }
+import v2.std.node { Symbol }
 import std.optional { Optional }
 import std.optional { Absent, Present }
 import v2.std.text { String }
@@ -135,9 +133,7 @@ fn parse_one(w: DagSourceReadWitness) -> Outcome<LocatedModuleRoot> {
             value: LocatedModuleRoot {
               path: w.artifact.file_path,
               root: artifact.tree,
-              tree: Absent,
-              record_declarations: record_declaration_capture(nodes: node_subtree_nodes(root: artifact.tree)),
-              resource_declarations: no_resource_declarations()
+              tree: Absent
             }
           )
         }
