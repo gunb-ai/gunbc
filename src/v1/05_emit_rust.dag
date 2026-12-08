@@ -3563,16 +3563,42 @@ fn shared_type_consistency_diagnostics(typed: ResolvedGraph, source_indices: Map
   // recursive set -- the identical inputs build_shared_types is handed at the emit entry.
   let shared = build_shared_types(type_summaries: index, recursive_type_set: recursive_type_set, target: Rust)
   shared.inconsistent_leaves |> flat_map(leaf =>
-    let keys = type_summary_keys_of_leaf(index: index, leaf: leaf)
-    let message = concat("shared-type consistency guard: type '", leaf, "' is served shared by the residual arm but has a declarer the one marking rule does not mark; disagreeing declaration identities: ", keys |> join(separator: ", "), " -- one Rc render and one bare render of one spelling would be an E0308")
-    typed.modules |> flat_map(tm =>
-      let authors = tm.items |> any(item => authored_name_at(source_indices: source_indices, node: item) == leaf)
-      if authors {
-        [make_error_node(diagnostic: InternalError { message: message, span: tm.module.span }, module_name: authored_name_at(source_indices: source_indices, node: tm.module))]
-      } else {
-        []
-      }
-    ) |> take(1)
+    let candidates = ambiguous_leaf_owner_candidates(leaf: leaf, registry: typed.item_registry)
+    match shared_type_first_declaring_site(typed: typed, leaf: leaf, source_indices: source_indices) {
+      Present { value: site } => [make_error_node(
+        diagnostic: AmbiguousReference { name: leaf, candidates: candidates, span: site.span },
+        module_name: site.module_name
+      )]
+      Absent => []
+    }
+  )
+}
+
+type SharedTypeDeclSite {
+  span: SourceSpan
+  module_name: String
+}
+
+// LOCATE the guard's refusal at a real declaration of the offending leaf (the precedent mints its
+// AmbiguousReference at a node span; a type summary carries no span, so the located site is a module's
+// declaration item that authors this leaf -- its span and the authoring module's name). A leaf only
+// reaches the guard when it has declarers, so a real hit is always Present; Absent is unreachable and is
+// refused no diagnostic rather than synthesised at a fake span.
+fn shared_type_first_declaring_site(typed: ResolvedGraph, leaf: String, source_indices: Map<String, NewlineIndex>) -> SharedTypeDeclSite? {
+  typed.modules |> fold(init: Absent, f: (acc, tm) =>
+    match acc {
+      Present { value: _ } => acc
+      Absent => tm.items |> fold(init: Absent, f: (inner, item) =>
+        match inner {
+          Present { value: _ } => inner
+          Absent => if authored_name_at(source_indices: source_indices, node: item) == leaf {
+            Present { value: SharedTypeDeclSite { span: item.span, module_name: authored_name_at(source_indices: source_indices, node: tm.module) } }
+          } else {
+            Absent
+          }
+        }
+      )
+    }
   )
 }
 
