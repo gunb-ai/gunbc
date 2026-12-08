@@ -36,15 +36,15 @@ type ModelCorePrimitiveFactAxis
   | ModelCoreFactAxisOverflowDisposition {}
 
 fn model_core_primitive_fact_axis_is_surface(axis: Symbol) -> Bool {
-  axis == discriminant(v: ModelCoreFactAxisSurfaceSpelling {})
+  axis == std.reflection.discriminant(v: ModelCoreFactAxisSurfaceSpelling {})
 }
 
 fn model_core_primitive_fact_axis_is_core(axis: Symbol) -> Bool {
-  (axis == discriminant(v: ModelCoreFactAxisEncoding {}))
-    || (axis == discriminant(v: ModelCoreFactAxisWidth {}))
-    || (axis == discriminant(v: ModelCoreFactAxisSignedness {}))
-    || (axis == discriminant(v: ModelCoreFactAxisRange {}))
-    || (axis == discriminant(v: ModelCoreFactAxisOverflowDisposition {}))
+  (axis == std.reflection.discriminant(v: ModelCoreFactAxisEncoding {}))
+    || (axis == std.reflection.discriminant(v: ModelCoreFactAxisWidth {}))
+    || (axis == std.reflection.discriminant(v: ModelCoreFactAxisSignedness {}))
+    || (axis == std.reflection.discriminant(v: ModelCoreFactAxisRange {}))
+    || (axis == std.reflection.discriminant(v: ModelCoreFactAxisOverflowDisposition {}))
 }
 
 type PrimitiveFactBundle {
@@ -137,9 +137,9 @@ fn model_core_atom(id: Symbol) -> Node {
 }
 
 fn model_core_bool_fact_lookup(facts: BoolPrimitiveFacts, axis: Symbol) -> Witness<Node> {
-  if axis == discriminant(v: ModelCoreFactAxisWidth {}) {
+  if axis == std.reflection.discriminant(v: ModelCoreFactAxisWidth {}) {
     Holds { value: bool_width_fact_node(width: facts.width) }
-  } else if axis == discriminant(v: ModelCoreFactAxisEncoding {}) {
+  } else if axis == std.reflection.discriminant(v: ModelCoreFactAxisEncoding {}) {
     Holds { value: bool_encoding_fact_node(encoding: facts.encoding) }
   } else {
     Violates {
@@ -152,10 +152,10 @@ fn model_core_bool_spec_facts(facts: BoolPrimitiveFacts) -> Map<Symbol, Node> {
   map_insert(
     map_insert(
       empty_map(),
-      discriminant(v: ModelCoreFactAxisWidth {}),
+      std.reflection.discriminant(v: ModelCoreFactAxisWidth {}),
       bool_width_fact_node(width: facts.width)
     ),
-    discriminant(v: ModelCoreFactAxisEncoding {}),
+    std.reflection.discriminant(v: ModelCoreFactAxisEncoding {}),
     bool_encoding_fact_node(encoding: facts.encoding)
   )
 }
@@ -200,7 +200,7 @@ fn model_core_law_node(key: ModelCoreBoolLawKey) -> Node {
       },
       Edge {
         label: Authored { name: ^model_core_law_field_kind },
-        target: model_core_atom(id: discriminant(v: key)),
+        target: model_core_atom(id: std.reflection.discriminant(v: key)),
         declaration: NotADeclaration
       },
     ],
