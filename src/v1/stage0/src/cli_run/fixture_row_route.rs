@@ -979,18 +979,21 @@ fn run_census_check(predicate: &CensusPredicate, source: &str) -> CheckVerdict {
             }
         }
         CensusPredicate::Count { selector, cmp, k } => {
-            let sum: i64 = observed_all
+            let triples: Vec<CensusRowTriple> = observed_all
                 .iter()
-                .filter(|r| census_row_matches(selector, r))
-                .map(|r| r.count)
-                .sum();
-            let holds = match cmp {
-                CensusCmp::Eq => sum == *k,
-                CensusCmp::AtLeast => sum >= *k,
-            };
+                .map(|r| {
+                    (
+                        r.diagnostic_class.clone(),
+                        r.subject_name.clone(),
+                        r.blocking,
+                        r.count,
+                    )
+                })
+                .collect();
+            let sum = census_count_sum(selector, &triples);
             let detail =
                 format!("arm=census count sum={sum} selector={selector:?} cmp={cmp:?} k={k}");
-            if holds {
+            if census_count_holds(sum, cmp, *k) {
                 CheckVerdict::Held { detail }
             } else {
                 CheckVerdict::DidNotHold { detail }
@@ -999,26 +1002,39 @@ fn run_census_check(predicate: &CensusPredicate, source: &str) -> CheckVerdict {
     }
 }
 
-/// WHETHER one observed census row is inside a `Count` selector's sum. An empty `classes` list selects
-/// every class (so `total_blocking_census` is `Classes { classes: [], blocking: true }`), and the
-/// blocking flag on `Classes`/`Located` decides whether non-blocking rows are counted.
-fn census_row_matches(selector: &CensusSelector, row: &super::CompileDiagnosticCensusRow) -> bool {
-    match selector {
-        CensusSelector::AllBlocking => row.blocking,
-        CensusSelector::AllRows => true,
-        CensusSelector::Classes { classes, blocking } => {
-            row.blocking == *blocking
-                && (classes.is_empty() || classes.iter().any(|c| c == &row.diagnostic_class))
-        }
-        CensusSelector::Located {
-            class,
-            subject,
-            blocking,
-        } => {
-            row.blocking == *blocking
-                && row.diagnostic_class == *class
-                && row.subject_name == *subject
-        }
+/// THE SUM a `Count` selector takes over observed census rows, pure over already-extracted triples so
+/// the selector is unit-testable without the compiler. An empty `classes` list selects every class (so
+/// `total_blocking_census` is `Classes { classes: [], blocking: true }`), and the blocking flag on
+/// `Classes`/`Located` decides whether non-blocking rows are counted.
+fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 {
+    rows.iter()
+        .filter(|(class, subject, blocking, _)| match selector {
+            CensusSelector::AllBlocking => *blocking,
+            CensusSelector::AllRows => true,
+            CensusSelector::Classes {
+                classes,
+                blocking: want_blocking,
+            } => {
+                blocking == want_blocking
+                    && (classes.is_empty() || classes.iter().any(|c| c == class))
+            }
+            CensusSelector::Located {
+                class: want_class,
+                subject: want_subject,
+                blocking: want_blocking,
+            } => blocking == want_blocking && class == want_class && subject == want_subject,
+        })
+        .map(|(_, _, _, count)| *count)
+        .sum()
+}
+
+/// THE COMPARATOR, pure so the "comparator weakened to equality" and "a class dropped from the sum"
+/// probes have a named guard: `AtLeast` must accept a sum strictly greater than `k`, and a selector that
+/// drops a class changes the sum a `Classes` predicate is decided on.
+fn census_count_holds(sum: i64, cmp: &CensusCmp, k: i64) -> bool {
+    match cmp {
+        CensusCmp::Eq => sum == k,
+        CensusCmp::AtLeast => sum >= k,
     }
 }
 
@@ -1716,6 +1732,127 @@ mod tests {
             ],
             &vec![row("TypeMismatch", "text_len", true, 1)],
             &diff_newwall
+        ));
+    }
+
+    #[test]
+    fn a_census_count_predicate_holds_only_on_the_measured_sum_and_comparator() {
+        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), s.to_string(), blk, n)
+        };
+        let rows = vec![
+            row("TypeMismatch", "a", true, 2),
+            row("UnresolvedType", "b", true, 3),
+            row("Deprecation", "c", false, 7),
+        ];
+        // AllBlocking sums only the blocking rows (2 + 3), never the advisory 7.
+        assert_eq!(census_count_sum(&CensusSelector::AllBlocking, &rows), 5);
+        // AllRows sums everything (2 + 3 + 7).
+        assert_eq!(census_count_sum(&CensusSelector::AllRows, &rows), 12);
+        // Classes { classes: [] } with blocking == AllBlocking; a single class narrows it.
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::Classes {
+                    classes: vec![],
+                    blocking: true
+                },
+                &rows
+            ),
+            5
+        );
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::Classes {
+                    classes: vec!["TypeMismatch".to_string()],
+                    blocking: true
+                },
+                &rows
+            ),
+            2
+        );
+        // THE "a class dropped from Classes" RED: a selector that silently stopped counting a class would
+        // report the same sum as the full blocking set and let a Count predicate hold on a smaller
+        // population than the claim asserts. The two sums must differ.
+        assert_ne!(
+            census_count_sum(&CensusSelector::AllBlocking, &rows),
+            census_count_sum(
+                &CensusSelector::Classes {
+                    classes: vec!["TypeMismatch".to_string()],
+                    blocking: true
+                },
+                &rows
+            )
+        );
+        // Located pins one (class, subject) blocking key.
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::Located {
+                    class: "UnresolvedType".to_string(),
+                    subject: "b".to_string(),
+                    blocking: true
+                },
+                &rows
+            ),
+            3
+        );
+        // THE COMPARATOR RED: `AtLeast` must accept a strictly-greater sum. If the comparator were
+        // weakened to equality, the first assertion below would fail.
+        assert!(census_count_holds(3, &CensusCmp::AtLeast, 1));
+        assert!(census_count_holds(1, &CensusCmp::AtLeast, 1));
+        assert!(!census_count_holds(0, &CensusCmp::AtLeast, 1));
+        assert!(census_count_holds(1, &CensusCmp::Eq, 1));
+        assert!(!census_count_holds(2, &CensusCmp::Eq, 1));
+    }
+
+    #[test]
+    fn a_total_blocking_delta_holds_only_on_the_measured_comparator() {
+        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), s.to_string(), blk, n)
+        };
+        let baseline = vec![row("TypeMismatch", "a", true, 2)];
+        // red adds one blocking row over baseline: delta +1, so `AtLeast { 1 }` holds.
+        let red = vec![
+            row("TypeMismatch", "a", true, 2),
+            row("NewWall", "b", true, 1),
+        ];
+        assert!(census_pair_relation_holds(
+            &red,
+            &baseline,
+            &CensusPairRelation::TotalBlockingDelta {
+                cmp: CensusDeltaCmp::AtLeast,
+                k: 1
+            }
+        ));
+        // red EQUAL to baseline: delta 0, so `AtLeast { 1 }` does NOT hold. If `AtLeast` were read as
+        // equality against 0 the comparator would be wrong elsewhere; the strict-greater case above and
+        // this boundary together pin it.
+        assert!(!census_pair_relation_holds(
+            &baseline,
+            &baseline.clone(),
+            &CensusPairRelation::TotalBlockingDelta {
+                cmp: CensusDeltaCmp::AtLeast,
+                k: 1
+            }
+        ));
+        // THE not-positive (`AtMost { 0 }`) COMPARATOR. A delta may be NEGATIVE (red has fewer blocking
+        // rows than the baseline), so AtMost is not equality: the negative case must hold, and a positive
+        // delta must not. If AtMost were read as `Eq { 0 }`, the negative assertion below would fail.
+        let red_fewer = vec![row("TypeMismatch", "a", true, 1)];
+        assert!(census_pair_relation_holds(
+            &red_fewer,
+            &baseline,
+            &CensusPairRelation::TotalBlockingDelta {
+                cmp: CensusDeltaCmp::AtMost,
+                k: 0
+            }
+        ));
+        assert!(!census_pair_relation_holds(
+            &red,
+            &baseline,
+            &CensusPairRelation::TotalBlockingDelta {
+                cmp: CensusDeltaCmp::AtMost,
+                k: 0
+            }
         ));
     }
 }
