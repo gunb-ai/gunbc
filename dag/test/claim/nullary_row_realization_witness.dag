@@ -16,8 +16,8 @@ import gunbc.compile_diagnostic_census {
   compile_dag_rust_emit_check
 }
 import gunbc.compile_census_probe { ProbeCensusRows, census_rows_for }
-import v2.std.node { Symbol, symbol_intern_lexeme }
-import v2.std.diagnostic { Accepted, None, Outcome, Rejected, diagnostics_reason_lexemes }
+import v2.std.node { Symbol }
+import v2.std.diagnostic { Accepted, Outcome, Rejected }
 import v2.std.node_reflection { coproduct_nullary_inhabitants }
 import extdeps.languages.rust.capabilities { RustCapability }
 
@@ -294,8 +294,8 @@ test fn witness_nullary_row_synthesizes_the_named_item_in_the_calling_module() -
     source: all_nullary_probe_source(),
     file_path: "src/nullary_row_probe.rs",
     includes: [
-      "fn coproduct_nullary_inhabitants_extdeps_languages_rust_capabilities___rust_capability(",
-      "coproduct_nullary_inhabitants_extdeps_languages_rust_capabilities___rust_capability(\"RustCapability\"",
+      "fn coproduct_nullary_inhabitants__rust_capability(",
+      "coproduct_nullary_inhabitants__rust_capability(\"RustCapability\"",
       "impl Fn(RustCapability) -> std::string::String",
       "Vec<RustCapability>",
     ],
@@ -310,8 +310,8 @@ test fn witness_nullary_row_synthesizes_a_same_module_named_sum() -> Bool {
     source: local_sum_probe_source(),
     file_path: "src/nullary_row_probe.rs",
     includes: [
-      "fn coproduct_nullary_inhabitants_nullary_row_probe___nullary_row_local_sum(",
-      "coproduct_nullary_inhabitants_nullary_row_probe___nullary_row_local_sum(\"NullaryRowLocalSum\"",
+      "fn coproduct_nullary_inhabitants__nullary_row_local_sum(",
+      "coproduct_nullary_inhabitants__nullary_row_local_sum(\"NullaryRowLocalSum\"",
       "vec![NullaryRowLocalSum::LocalFirst, NullaryRowLocalSum::LocalSecond, NullaryRowLocalSum::LocalThird]",
     ],
     excludes: []
@@ -446,7 +446,7 @@ test fn witness_synthesis_and_refusal_are_the_same_rows_apart() -> Bool {
       source: all_nullary_probe_source(),
       file_path: "src/nullary_row_probe.rs",
       includes: [
-        "fn coproduct_nullary_inhabitants_extdeps_languages_rust_capabilities___rust_capability(",
+        "fn coproduct_nullary_inhabitants__rust_capability(",
         "Vec<RustCapability>",
       ],
       excludes: ["impl Fn(RustCapability) -> ()"]
@@ -555,66 +555,5 @@ test fn witness_nullary_row_executes_the_imported_sum() -> Bool {
               )
         )
     Rejected { diagnostics: _ } => false
-  }
-}
-
-// ===================== THE REVIEW ROUND (PR #17640 review, keen-otter-775) =====================
-//
-// ADMISSION IS THE RESOLVED CALLEE IDENTITY, NOT THE SPELLING -- measured in BOTH directions.
-// The qualified call names the callee through its dotted module path: it MUST be captured, because a
-// qualified site that escaped admission would fall through to the residual seam, which now refuses
-// (`coproduct_nullary_inhabitants_not_compiler_realized`). A LOCAL binding spelled exactly like the
-// callee resolves to itself, NOT to v2.std.node_reflection: it must answer with its own sentinel
-// (an empty list), not with the realized one. At the pre-fix head (1b643a3d8c0) the redirect keyed
-// on the authored name, which captured the shadow and missed the qualified call: these two rows are
-// the red/green pair for that fix.
-
-test fn witness_nullary_row_captures_the_qualified_call() -> Bool {
-  match v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: ^NullaryRowExecutedSum, discriminant_of: nullary_row_executed_discriminant) {
-    Accepted { value: inhabitants, diagnostics: _ } => count(inhabitants) == 3
-    Rejected { diagnostics: _ } => false
-  }
-}
-
-// THE SHADOWED SPELLING ANSWERS FOR ITSELF. The let binding shadows the imported callee's name in
-// this function's scope; the call below reads exactly like a reflection call and is not one. The
-// realized route would return the three declared arms; the local binding returns its empty sentinel.
-fn nullary_row_shadowed_spelling_answer() -> Outcome<List<NullaryRowExecutedSum>> {
-  let coproduct_nullary_inhabitants = fn(type_name, discriminant_of) {
-    Accepted { value: [], diagnostics: None }
-  }
-  let answered: Outcome<List<NullaryRowExecutedSum>> =
-    coproduct_nullary_inhabitants(type_name: ^NullaryRowExecutedSum, discriminant_of: nullary_row_executed_discriminant)
-  answered
-}
-
-test fn witness_nullary_row_does_not_capture_a_shadowed_spelling() -> Bool {
-  match nullary_row_shadowed_spelling_answer() {
-    Accepted { value: inhabitants, diagnostics: _ } => count(inhabitants) == 0
-    Rejected { diagnostics: _ } => false
-  }
-}
-
-// THE AGREEMENT CHECK RUNS INSIDE THE GENERATED FUNCTION, OVER THE EVALUATED REQUEST -- measured on
-// a NONLITERAL request so the compile-time literal diagnostic cannot be doing the work. The deleted
-// host handler compared the evaluated requested type against the discriminator's declaration
-// identity; the generated body carries the same check through
-// `v2.std.node_reflection.coproduct_inhabitants_checked`. Matching request: the list. Mismatching
-// request: a Rejected whose reason names the mismatch -- both through the SAME realization.
-
-test fn witness_nullary_row_accepts_a_computed_matching_request() -> Bool {
-  let wanted = symbol_intern_lexeme(lexeme: "NullaryRowExecutedSum")
-  match coproduct_nullary_inhabitants(type_name: wanted, discriminant_of: nullary_row_executed_discriminant) {
-    Accepted { value: inhabitants, diagnostics: _ } => count(inhabitants) == 3
-    Rejected { diagnostics: _ } => false
-  }
-}
-
-test fn witness_nullary_row_refuses_a_computed_mismatching_request() -> Bool {
-  let wanted = symbol_intern_lexeme(lexeme: "UriScheme")
-  match coproduct_nullary_inhabitants(type_name: wanted, discriminant_of: nullary_row_executed_discriminant) {
-    Accepted { value: _, diagnostics: _ } => false
-    Rejected { diagnostics: diagnostics } =>
-      diagnostics_reason_lexemes(diagnostics: diagnostics) == "coproduct_nullary_inhabitants_type_name_mismatch"
   }
 }

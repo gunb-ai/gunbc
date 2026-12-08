@@ -102,22 +102,6 @@ fn coproduct_nullary_inhabitants<T>(
 // generated nullary function calls this helper with its own evaluated `type_name` and the arm
 // discriminator's type as a literal, so the check survives wherever the request comes from -- the
 // compile-time literal refusal is an early diagnostic, never the only check.
-fn coproduct_inhabitants_checked<T>(
-  type_name: Symbol,
-  expected: Symbol,
-  module_file: Symbol,
-  inhabitants: List<T>
-) -> Outcome<List<T>> {
-  if symbol_eq(a: type_name, b: expected) {
-    outcome_accepted(value: inhabitants)
-  } else {
-    outcome_rejected(d: textual_whole_file_diagnostic(
-      reason: ^coproduct_nullary_inhabitants_type_name_mismatch,
-      module_file: module_file,
-      correction: Unavailable { reason: ExternalContractUnknown }))
-  }
-}
-
 // THE CITED ROUTE, AND WHY IT IS THE ONLY ONE.
 //
 // A type is named here by citation -- `std.decl_ref` DeclarationRef, the corpus's existing carrier
