@@ -722,9 +722,9 @@ fn tfak_faithful_route() -> TfakWetEntryRoute {
     home: tfak_converge_home,
     file: tfak_converge_home_file,
     entries: [
-      "tailscale_join_converge",
+      "tailscale_join_population",
       tfak_wet_entry,
-      "tailscale_join_converge_dry_run_plan"
+      "tailscale_join_plan"
     ]
   }
 }
@@ -771,7 +771,7 @@ test fn w_wet_entry_route_rejects_a_home_that_does_not_declare_the_dispatched_en
   let without_entry = TfakWetEntryRead {
     home: tfak_converge_home,
     file: tfak_converge_home_file,
-    entries: ["tailscale_join_converge", "tailscale_join_converge_dry_run_plan"]
+    entries: ["tailscale_join_population", "tailscale_join_plan"]
   }
   let empty = TfakWetEntryRead {
     home: tfak_converge_home,
@@ -799,9 +799,13 @@ test fn w_wet_entry_route_rejects_a_home_that_does_not_declare_the_dispatched_en
 // names another function of the same home is the mis-dispatch the row existed to catch; an unread home
 // is never survived as "nothing said otherwise".
 test fn w_wet_entry_route_refuses_a_mis_dispatched_target_an_unread_home_and_a_missing_script() -> Bool {
+  // A REAL other declaration of the same home -- the module's population helper -- not an invented
+  // name: a marked reference has to resolve on the live roots (the v2-native marked-reference census
+  // refuses one that does not), and a mis-dispatch that names a function nobody declares is not the
+  // mis-dispatch production can actually make.
   let elsewhere = gunbc_run_step_target(
-    module: "gunbc.tailscale_join_converge",
-    function: "tailscale_join_converge"
+    module: tfak_converge_home,
+    function: "tailscale_join_population"
   )
   let unread = TfakWetEntryUnread { cause: "unread home gunbc.tailscale_join_converge: no such file" }
   tfak_wet_entry_route(
