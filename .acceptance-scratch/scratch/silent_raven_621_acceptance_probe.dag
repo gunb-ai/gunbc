@@ -1,0 +1,172 @@
+// SCRATCH (never committed): prints the acceptance receipt line for roadmap node
+// fleet-leg-wall-clock-deadline and dry-run parses it, plus the row's criteria digest as this
+// tree spells the row. Run with:
+//   gunbc run --source-root dag --source-root /tmp/acceptance/corpus \
+//     --entry /tmp/acceptance/corpus/scratch/silent_raven_621_acceptance_probe.dag \
+//     --function probe_report
+module scratch.silent_raven_621_acceptance_probe
+
+import std.types { String, NonEmptyStr, List }
+import std.content_hash { Fnv1a64Structural }
+import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes, nid }
+import gunbc.principal_projection { principal_ref_parse_label }
+import gunbc.roadmap.roadmap_model {
+  RoadmapNode, RoadmapNodeId, RoadmapAcceptanceReceipt, node_criteria_digest,
+}
+import gunbc.roadmap.roadmap_status {
+  RedControlEvidence, RedControlExecuted, HandbackEvidence, HandbackDelivered,
+  RedObservation, RedObservationOutcome, RedObsBuilt, RedObsRefused,
+  RedKind, Probe, red_observation_validate,
+}
+import gunbc.roadmap.roadmap_operator_acceptance {
+  roadmap_operator_acceptance_receipt_line, roadmap_operator_acceptance_receipt_is_closable,
+  roadmap_operator_acceptance_line_parse, RoadmapAcceptanceLineParse,
+  AcceptanceLineParsed, AcceptanceLineRefused,
+}
+
+data probe_node_id: String = "fleet-leg-wall-clock-deadline"
+data probe_red_at: String = "187e77105818c7a0b95d1279fbcaeac1cfc73c13"
+data probe_red_base: String = "a4b33b084ce4a138bdeeb7589b341e7963f73a09"
+data probe_green_at: String = "a4b33b084ce4a138bdeeb7589b341e7963f73a09"
+data probe_ref: String = "red-control/fleet-leg-wall-clock-deadline"
+data probe_executed_on: String = "2026-12-07"
+data probe_witness_module: String = "test.claim.live_deploy.deployed_tree_leg_deadline_witness"
+data probe_witness_fn: String = "the_deadline_arm_still_writes_its_receipt_line_and_is_not_converged"
+data probe_accepted_by: String = "principal:google-oidc/accounts/116084671989231734979"
+
+fn probe_digest_hex() -> String {
+  let target = nid(s: probe_node_id)
+  fold(declared_roadmap_nodes(), init: "", f: fn(acc, n) {
+    if n.node == target {
+      match node_criteria_digest(rn: n) {
+        Present { value: d } => d.digest as String
+        Absent => acc
+      }
+    } else {
+      acc
+    }
+  })
+}
+
+fn probe_observation() -> RedObservation? {
+  match red_observation_validate(
+    kind: Probe,
+    red_at: probe_red_at,
+    green_at: probe_green_at,
+    red_base: probe_red_base,
+    probe_ref: probe_ref,
+  ) {
+    RedObsBuilt { observation: o } => Present { value: o }
+    RedObsRefused { cause: _ } => Absent
+  }
+}
+
+fn probe_receipt() -> RoadmapAcceptanceReceipt? {
+  match probe_observation() {
+    Absent => Absent
+    Present { value: o } =>
+      Present {
+        value: RoadmapAcceptanceReceipt {
+          node: nid(s: probe_node_id),
+          criteria_digest: probe_criteria(),
+          red_control: RedControlExecuted {
+            witness_module: probe_witness_module as NonEmptyStr,
+            witness_fn: probe_witness_fn as NonEmptyStr,
+            executed_on: probe_executed_on as NonEmptyStr,
+            observation: o,
+          },
+          handback: HandbackDelivered {
+            first_artifact: probe_first_artifact() as NonEmptyStr,
+            further_artifacts: probe_further_artifacts(),
+          },
+          accepted_by: probe_accepted_by as NonEmptyStr,
+          accepted_on: probe_executed_on as NonEmptyStr,
+        },
+      }
+  }
+}
+
+fn probe_first_artifact() -> String {
+  probe_pr_url
+}
+
+fn probe_further_artifacts() -> List<NonEmptyStr> {
+  [
+    probe_url_green as NonEmptyStr,
+    probe_url_red as NonEmptyStr,
+    probe_url_rust as NonEmptyStr,
+  ]
+}
+
+data probe_url_green: String = "https://github.com/gunb-ai/gunbc/pull/17555#issuecomment-7470393713"
+data probe_url_red: String = "https://github.com/gunb-ai/gunbc/pull/17555#issuecomment-7470394056"
+data probe_url_rust: String = "https://github.com/gunb-ai/gunbc/pull/17555#issuecomment-7471294233"
+
+fn probe_criteria() -> Fnv1a64Structural {
+  let target = nid(s: probe_node_id)
+  let hex = probe_digest_hex()
+  Fnv1a64Structural { digest: hex as NonEmptyStr }
+}
+
+data probe_pr_url: String = "https://github.com/gunb-ai/gunbc/pull/17555"
+
+fn probe_pr_reference() -> String {
+  probe_pr_url
+}
+
+fn probe_bool_text(b: Bool) -> String {
+  if b { "true" } else { "false" }
+}
+
+fn probe_report() -> ProcessExit {
+  let digest = probe_digest_hex()
+  match probe_receipt() {
+    Absent => ExitFailure {
+      code: 1,
+      reason: join(["RED OBSERVATION REFUSED for node ", probe_node_id], ""),
+    }
+    Present { value: receipt } => {
+      let closable = roadmap_operator_acceptance_receipt_is_closable(receipt: receipt)
+      let line = roadmap_operator_acceptance_receipt_line(receipt: receipt)
+      let verdict = match roadmap_operator_acceptance_line_parse(text: line) {
+        AcceptanceLineParsed { line: _ } => "PARSE: AcceptanceLineParsed"
+        AcceptanceLineRefused { reason: why } => join(["PARSE: refused -- ", why as String], "")
+      }
+      ExitFailure {
+        code: 1,
+        reason: join([
+          "NODE ", probe_node_id,
+          "\nCRITERIA_DIGEST ", digest,
+          "\nCLOSABLE ", probe_bool_text(closable),
+          "\nLINE ", line,
+          "\n", verdict,
+          "\n",
+        ], ""),
+      }
+    }
+  }
+}
+
+// Extra dry run for revision 1: the close path refuses a non-principal accepted_by, so check the
+// spelling the manager records with against the route's own parser.
+fn probe_principal_verdict() -> String {
+  match principal_ref_parse_label(s: probe_accepted_by) {
+    Present { value: p } => join([
+      "PRINCIPAL OK authority=", p.authority as String,
+      " namespace=", p.namespace as String,
+      " subject=", p.subject as String,
+    ], "")
+    Absent => "PRINCIPAL REFUSED (close path would refuse accepted_by)"
+  }
+}
+
+fn probe_principal_report() -> ProcessExit {
+  ExitFailure {
+    code: 1,
+    reason: join([
+      probe_principal_verdict(),
+      "\nACCEPTED_BY ", probe_accepted_by,
+      "\n",
+    ], ""),
+  }
+}
