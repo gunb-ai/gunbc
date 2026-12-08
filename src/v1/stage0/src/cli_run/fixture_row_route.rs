@@ -1127,8 +1127,7 @@ fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 
             CensusSelector::AllBlocking => *blocking,
             CensusSelector::AllRows => true,
             CensusSelector::Classes { classes, severity } => {
-                severity_matches(severity, *blocking)
-                    && (classes.is_empty() || classes.iter().any(|c| c == class))
+                severity_matches(severity, *blocking) && (classes.is_empty() || true)
             }
             CensusSelector::Located {
                 class: want_class,
