@@ -55,7 +55,7 @@ import std.optional {
   optional_absent,
   optional_present
 }
-import v2.std.qualified_name { QualifiedName, declaration_reference_node, declaration_reference_path_optional, qualified_name_to_dotted_string, lexical_reference_label_optional, parameter_reference_path_optional, qualified_name_init, qualified_name_last_segment, declaration_denotation_of_type, declaration_denotation_is_optional }
+import v2.std.qualified_name { QualifiedName, declaration_reference_path_optional, qualified_name_to_dotted_string, lexical_reference_label_optional, parameter_reference_path_optional, qualified_name_init, qualified_name_last_segment, declaration_denotation_of_type, declaration_denotation_is_optional }
 import v2.std.node_query { find_core_child, is_wildcard_pattern, node_is_coproduct, BinderParts, binder_node, binder_node_parts, construct_field_edges, construct_tag_optional, construct_tag_path_optional, declared_field_from_edge, declared_field_named, find_labeled_child, find_named_child, arrow_constant_member_codomain, field_projection_optional, named_child_lookup, pattern_wildcard_name, FieldProjection }
 import v2.std.compilers.sugar { sugar_sequence_pair_optional }
 import v2.std.symbol_index { symbol_index_declares_service_payload_at, OperationRealizable, OperationUnrealizable, symbol_index_operation_realization_at, DeclaredPayloadKind, MentionDeclaringContested, MentionDeclaringUnavailable, MentionDeclaringUnique, RecordTypePayload, SymbolIndex, VariantArmPayload, symbol_index_declared_payload_at, symbol_index_declared_type_params_at, symbol_index_declares_primitive_contract_at, symbol_index_declaring_path_of, symbol_index_is_module_root_at, symbol_index_lookup }
@@ -1567,7 +1567,7 @@ fn infer_open_type_param_atom(name: Symbol) -> Node {
 }
 
 fn infer_coproduct_type_applied_open(bindings: SymbolIndex, coproduct: QualifiedName, use_id: OccurrenceId) -> Node {
-  let head = declaration_reference_node(qn: coproduct, occurrence_id: OccurrenceSynthetic)
+  let head = v2.std.qualified_name.canonical_introduction_reference(t: coproduct)
   let params = symbol_index_declared_type_params_at(index: bindings, qualified_path: coproduct)
   match params {
     Empty => head
@@ -7149,7 +7149,7 @@ fn infer_freemonoid_type_of(element_type: Node) -> Node {
   Node {
     kind: TypeNode { connective: Instantiation },
     children: [
-      Edge { label: Positional, target: declaration_reference_node(qn: list_introduction_head_path(), occurrence_id: OccurrenceSynthetic), declaration: NotADeclaration },
+      Edge { label: Positional, target: v2.std.qualified_name.canonical_introduction_reference(t: list_introduction_head_path()), declaration: NotADeclaration },
       Edge { label: Positional, target: canonicalize_node_strip_provenance(n: element_type), declaration: NotADeclaration }
     ],
     occurrence_id: OccurrenceSynthetic
@@ -9260,7 +9260,7 @@ fn infer_record_construct_pattern(type_path: QualifiedName, type_params: List<Sy
     kind: TypeNode { connective: Instantiation },
     children: fold(
       type_params,
-      init: [Edge { label: Positional, target: declaration_reference_node(qn: type_path, occurrence_id: OccurrenceSynthetic), declaration: NotADeclaration }],
+      init: [Edge { label: Positional, target: v2.std.qualified_name.canonical_introduction_reference(t: type_path), declaration: NotADeclaration }],
       f: fn(edges, binder) {
         list_snoc_item(
           xs: edges,
@@ -9281,7 +9281,7 @@ fn infer_record_construct_type(
   if !decided {
     optional_absent()
   } else {
-    let reference = declaration_reference_node(qn: type_path, occurrence_id: OccurrenceSynthetic)
+    let reference = v2.std.qualified_name.canonical_introduction_reference(t: type_path)
     if length(xs: type_params) == 0 {
       optional_present(value: reference)
     } else {

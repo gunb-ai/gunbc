@@ -516,6 +516,14 @@ fn declaration_reference_node(qn: QualifiedName, occurrence_id: NodeOccurrenceId
   resolved_reference_node_of_kind(kind: DeclarationReferenceKind, qn: qn, occurrence_id: occurrence_id)
 }
 
+// A canonical-introduction declaration reference: a reference the LANGUAGE introduces (a list or map
+// head, an optional or absent head, an elided copy head, a structure witness), never authored by the
+// subject. One home for the rule the rest of the compiler already encodes: a reference the compiler
+// introduces is OccurrenceSynthetic, so it can never be mistaken for an authored occurrence.
+fn canonical_introduction_reference(t: QualifiedName) -> Node {
+  declaration_reference_node(qn: t, occurrence_id: OccurrenceSynthetic)
+}
+
 // THE ONE PRODUCER OF A PARAMETER REFERENCE (consumed by v2.compiler.resolve
 // resolve_frame_bound_reference, which verifies the path against the symbol index first).
 fn parameter_reference_node(qn: QualifiedName, occurrence_id: NodeOccurrenceIdentity) -> Node {
