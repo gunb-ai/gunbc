@@ -15,7 +15,6 @@ import gunbc.harness.harness_operator_route {
   router_concurrency_budget_policy, strata_srv4_https_port, strata_srv4_certificate_not_after,
 }
 import gunbc.harness.harness_operator_credential { operator_route_credential_file, operator_route_certificate_file }
-import gunbc.fleet.fleet_intent_network { srv4_host_lan_endpoint }
 import extdeps.cited_field { row_field_grounded, row_field_obligation }
 import gunbc.serving.router_dev_policy { router_dev_srv1_site }
 import gunbc.harness.harness_backend {
@@ -545,12 +544,13 @@ test fn the_ungrounded_server_parses_side_keeps_the_split_armed() -> Bool {
 
 // THE ORIGIN IS BUILT, NOT COPIED: the strata route's origin is srv4's tailnet name, composed by the one
 // tailnet site, and the engine's port row -- so no LAN lease can move it. Red: an origin carrying the LAN
-// address the 2026-12-03 renumber took away (srv4_host_lan_endpoint) fails the second conjunct.
+// address (the 192.168.1.196 the 2026-12-03 renumber took away, or any operator-LAN address) fails the second
+// conjunct.
 test fn the_strata_origin_is_built_from_the_fleet_row() -> Bool {
   match operator_endpoint_origin(route: harness_strata_operator_route) {
     Present { value: o } =>
       string_contains(s: o as String, pattern: "https://srv4.tailecbe08.ts.net:")
-        && !string_contains(s: o as String, pattern: srv4_host_lan_endpoint.address as String)
+        && !string_contains(s: o as String, pattern: "192.168.")
         && string_contains(s: o as String, pattern: to_string(strata_srv4_https_port) as String)
         && string_contains(s: o as String, pattern: "https://")
     Absent => false
