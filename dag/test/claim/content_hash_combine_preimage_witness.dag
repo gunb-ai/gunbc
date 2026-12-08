@@ -7,10 +7,10 @@ import std.content_hash {
   content_hash_combine_preimage,
   content_hash_combine_structural
 }
-import std.algebra { list_append }
+import std.algebra { fold_list, list_append, list_snoc_item }
 import std.optional { Absent, Optional, Present }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
-import v2.std.node { symbol_lexeme, node_subtree_nodes }
+import v2.std.node { Node, NodeFold, fold_node, symbol_lexeme }
 import v2.std.compilers.body_lowering {
   ApplicationHeadFound,
   ApplicationHeadRefused,
@@ -22,7 +22,6 @@ import v2.std.compilers.body_lowering {
   view_atom_identity_optional
 }
 import v2.std.qualified_name { qualified_name_spine_segment_nodes }
-import std.outcome { Accepted as OutcomeAccepted, Rejected as OutcomeRejected }
 import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
@@ -140,12 +139,17 @@ type ChcpUnnamedHead
   = ChcpResolvedArrowHead
   | ChcpHeadNamesNothing
 
-type ChcpCallScan {
-  callees: List<String>
-  unnamed: List<ChcpUnnamedHead>
-}
+// ONE LIST THROUGH THE FOLD, SPLIT ONCE AT THE END -- the shape v2.std.fn_index documents for its own
+// callee walk: one appended item per call site rather than two lists appended per node.
+type ChcpCallSite
+  = ChcpSiteNamed { callee: String }
+  | ChcpSiteUnnamed { head: ChcpUnnamedHead }
 
-data chcp_empty_scan: ChcpCallScan = ChcpCallScan { callees: [], unnamed: [] }
+data chcp_no_sites: List<ChcpCallSite> = []
+
+data chcp_no_callees: List<String> = []
+
+data chcp_no_unnamed_heads: List<ChcpUnnamedHead> = []
 
 type ChcpDeclRoute {
   qualified_name: String
@@ -180,20 +184,22 @@ fn chcp_unread_cause(home: String, file: Optional<String>, cause: String) -> Str
 // (v2.compiler.body_lowering_fold, the PostfixProjection arm) and the head reader answers
 // `body_view_transform_head_not_callee` for it. A qualified call to the ambient combine is therefore
 // read as a CALL, not folded into "unreadable".
-fn chcp_call_scan_at(node: Node) -> ChcpCallScan {
+fn chcp_sites_at(node: Node) -> List<ChcpCallSite> {
   match application_head_read(site: node) {
-    NotApplicationHead => chcp_empty_scan
+    NotApplicationHead => chcp_no_sites
     ApplicationHeadFound { head: _, head_identity: identity, operands: _ } =>
       match identity {
         AtomHead { identity: sym } =>
-          ChcpCallScan { callees: [symbol_lexeme(sym: sym)], unnamed: [] }
+          list_snoc_item(xs: chcp_no_sites, item: ChcpSiteNamed { callee: symbol_lexeme(sym: sym) })
         ArrowHead =>
-          ChcpCallScan { callees: [], unnamed: [ChcpResolvedArrowHead] }
+          list_snoc_item(xs: chcp_no_sites, item: ChcpSiteUnnamed { head: ChcpResolvedArrowHead })
       }
     ApplicationHeadRefused { diagnostics: _ } =>
       match chcp_qualified_callee(node: node) {
-        Present { value: callee } => ChcpCallScan { callees: [callee], unnamed: [] }
-        Absent => ChcpCallScan { callees: [], unnamed: [ChcpHeadNamesNothing] }
+        Present { value: callee } =>
+          list_snoc_item(xs: chcp_no_sites, item: ChcpSiteNamed { callee: callee })
+        Absent =>
+          list_snoc_item(xs: chcp_no_sites, item: ChcpSiteUnnamed { head: ChcpHeadNamesNothing })
       }
   }
 }
@@ -203,11 +209,10 @@ fn chcp_call_scan_at(node: Node) -> ChcpCallScan {
 // recognize the operator as a dotted call -- which is a POSITIVE answer about the shape, not a shrug.
 fn chcp_qualified_callee(node: Node) -> Optional<String> {
   match application_positional_targets(site: node) {
-    OutcomeRejected { diagnostics: _ } => Absent
-    OutcomeAccepted { value: targets, diagnostics: _ } =>
+    Rejected { diagnostics: _ } => Absent
+    Accepted { value: targets, diagnostics: _ } =>
       match targets {
-        [] => Absent
-        [first] => chcp_spine_leaf(root: first)
+        Empty => Absent
         Cons { head: first, tail: _ } => chcp_spine_leaf(root: first)
       }
   }
@@ -218,41 +223,55 @@ fn chcp_spine_leaf(root: Node) -> Optional<String> {
     Absent => Absent
     Present { value: segments } =>
       match segments {
-        [] => Absent
-        [only] => view_atom_identity_optional(n: only)
-        Cons { head: _, tail: rest } => chcp_last_segment(nodes: rest)
+        Empty => Absent
+        Cons { head: only, tail: rest } => chcp_segment_leaf(node: only, rest: rest)
       }
   }
 }
 
-fn chcp_last_segment(nodes: List<Node>) -> Optional<String> {
-  match nodes {
-    [] => Absent
-    [only] => view_atom_identity_optional(n: only)
-    Cons { head: _, tail: rest } => chcp_last_segment(nodes: rest)
+fn chcp_segment_leaf(node: Node, rest: List<Node>) -> Optional<String> {
+  match rest {
+    Empty => view_atom_identity_optional(n: node)
+    Cons { head: next, tail: further } => chcp_segment_leaf(node: next, rest: further)
   }
 }
 
-// ONE DECLARATION: its whole parsed subtree, each node classified by the shared readers above. The
-// subtree is the parse the keyed read ADMITTED -- the one file the home's name derives -- so nothing
-// here re-parses or walks a corpus.
+// ONE DECLARATION: its parsed subtree, each node classified by the shared readers above. Extracted
+// DURING the traversal, not filtered out of a materialized subtree list -- v2.std.node fold_node hands
+// the step a child's already-folded result, which is the shape v2.std.fn_index measures as the cheaper
+// one. The subtree is the parse the keyed read ADMITTED, the one file the home's name derives, so
+// nothing here re-parses or walks a corpus.
 fn chcp_decl_route(home: String, binding: ModuleRootBinding) -> ChcpDeclRoute {
   let name = symbol_lexeme(sym: binding.name)
-  let scan = fold_list(
-    xs: node_subtree_nodes(root: binding.declaration),
-    empty: chcp_empty_scan,
-    cons: fn(acc, n) {
-      let here = chcp_call_scan_at(node: n)
-      ChcpCallScan {
-        callees: list_append(left: acc.callees, right: here.callees),
-        unnamed: list_append(left: acc.unnamed, right: here.unnamed)
-      }
+  let sites = fold_node(
+    n: binding.declaration,
+    algebra: NodeFold {
+      init: fn(self) { chcp_sites_at(node: self) },
+      step: fn(acc, _edge, sub) { list_append(left: acc, right: sub) }
     }
   )
   ChcpDeclRoute {
     qualified_name: concat(home, ".", name),
-    callees: scan.callees,
-    unnamed: scan.unnamed
+    callees: fold_list(
+      xs: sites,
+      empty: chcp_no_callees,
+      cons: fn(acc, site) {
+        match site {
+          ChcpSiteNamed { callee: c } => list_snoc_item(xs: acc, item: c)
+          ChcpSiteUnnamed { head: _ } => acc
+        }
+      }
+    ),
+    unnamed: fold_list(
+      xs: sites,
+      empty: chcp_no_unnamed_heads,
+      cons: fn(acc, site) {
+        match site {
+          ChcpSiteNamed { callee: _ } => acc
+          ChcpSiteUnnamed { head: h } => list_snoc_item(xs: acc, item: h)
+        }
+      }
+    )
   }
 }
 
@@ -337,11 +356,9 @@ fn chcp_every_named_call_read(declarations: List<ChcpDeclRoute>) -> Bool {
     }
   )
 }
-  )
-}
 
-// THE ONE INTERFACE. A refused read REFUSES; a successful read must be NONEMPTY, have nothing
-// unreadable, carry the kernel route, and be free of the ambient combine. The live claim and every
+// THE ONE INTERFACE. A refused read REFUSES; a successful read must be NONEMPTY, carry no head that
+// names a callee without spelling one, carry the kernel route, and be free of the ambient combine. The live claim and every
 // control below discriminate at this function and no other.
 fn chcp_route_verdict(read: ChcpRoute) -> Bool {
   match read {
