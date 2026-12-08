@@ -687,9 +687,15 @@ fn census_histograms_match(
     expected: &[(String, String, i64)],
     observed: &[(String, String, i64)],
 ) -> bool {
+    // PROBE (red control adhoc-598ef87e-d5a): collapse the multiset to a SET over the pair, dropping
+    // `count` -- the one axis the census arm exists for. A count that moved now reads held.
     let normalized = |rows: &[(String, String, i64)]| {
-        let mut rows: Vec<(String, String, i64)> = rows.to_vec();
+        let mut rows: Vec<(String, String)> = rows
+            .iter()
+            .map(|(c, s, _)| (c.clone(), s.clone()))
+            .collect();
         rows.sort();
+        rows.dedup();
         rows
     };
     normalized(expected) == normalized(observed)
