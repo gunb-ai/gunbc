@@ -35,11 +35,12 @@ use v1_compiler::v1_std_core::{
 
 use crate::helpers::workspace_root;
 
-const ROOTS: [&str; 4] = [
+const ROOTS: [&str; 5] = [
     "dag",
     "src/v2",
     "fixtures/kernel_spelling_variant",
     "fixtures/kernel_spelling_generic",
+    "fixtures/sk11_regression",
 ];
 
 fn compile(entry: &str) -> v1_compiler::cli_run::CompileRun {
@@ -207,6 +208,91 @@ fn qualified_reference_to_foreign_optional_spelling_is_refused_by_census_both_si
         "fx_client_optional_spelled_foreign.dag",
         1,
         1,
+    );
+}
+
+#[test]
+fn qualified_variant_arms_over_inferred_cross_module_generic_coproduct_are_accepted() {
+    // #17586 REGRESSION, reported by still-crab-611 with executed repros (manager msg_d20362a9).
+    // A module-qualified variant arm on a scrutinee whose type is INFERRED from a cross-module
+    // call returning a generic coproduct refused with "variant not found": the identity gate
+    // landed in front of a producer that did not carry identity -- the instantiated call return
+    // type. fx_gen_use is the permanent RED (refused on the regressed compiler, must accept on
+    // any fixed one); fx_gen_let is the annotated-let twin that already passed. Observed
+    // acceptance, not silence: the emitted output must contain the probe.
+    accepted(
+        "fixtures/sk11_regression/fx_gen_use.dag",
+        "inferred generic coproduct scrutinee",
+        "fn probe",
+    );
+    accepted(
+        "fixtures/sk11_regression/fx_gen_let.dag",
+        "annotated-let generic coproduct scrutinee",
+        "fn probe_let",
+    );
+    // sc611 repro_c shape: the ENUM-qualified head spelling (Module.Outcome.Rejected) over the
+    // same inferred scrutinee -- accepted on the seed binary 55c6ac8ed764, refused on b2-only
+    // 93bafabe5e77 (2 hard diagnostics); the same carried-identity fix covers it.
+    accepted(
+        "fixtures/sk11_regression/fx_gen_use_enumq.dag",
+        "enum-qualified head over inferred generic coproduct",
+        "fn probe",
+    );
+}
+
+#[test]
+fn qualified_arms_over_any_cross_module_generic_coproduct_result_are_accepted() {
+    // THE CLASS (manager msg_5edc421f, still-cat-267 measured at dcaa4bbe): qualified variant
+    // and constructor arms over ANY cross-module generic coproduct CALL RESULT -- production
+    // doors included (std.occurrence_identity.authored_occurrence_of -> Optional<OccurrenceId>,
+    // OccurrenceBindingResult<OccurrenceId>). Each fixture below is a leg of that class,
+    // refused on the regressed compiler and accepted by the carried-identity fix; acceptance
+    // is observed as emitted text, not silence.
+    accepted(
+        "fixtures/sk11_regression/fx_gen_use3.dag",
+        "qualified declared return, full-path spelling",
+        "fn probe3",
+    );
+    accepted(
+        "fixtures/sk11_regression/fx_gen_use4.dag",
+        "non-generic cross-module coproduct (control class)",
+        "fn probe4",
+    );
+    accepted(
+        "fixtures/sk11_regression/fx_gen_same.dag",
+        "same-module full-path call and arms",
+        "fn probe_same",
+    );
+    accepted(
+        "fixtures/sk11_regression/fx_filter_use.dag",
+        "bare kernel helper with zero imports (consequence control)",
+        "fn only_pos",
+    );
+    // sc611 legs 1-2: three nested qualified matches over instantiated coproduct doors plus
+    // qualified std.optional.Present/Absent arms over a cross-module Optional door (the manager
+    // msg_d68f2100 RED class: qualified OPTIONAL arms over a cross-module Optional call result).
+    accepted(
+        "fixtures/sk11_regression/fx_gen_doors_use.dag",
+        "nested qualified arms over generic and optional doors",
+        "fn probe",
+    );
+}
+
+#[test]
+fn qualified_arm_over_call_result_without_declaration_reading_refuses() {
+    // THE KEPT REFUSAL (manager check): a cross-module call whose result the identity reading
+    // declaration_ref_of_type_node DECLINES -- here pass<Int> returns the instantiated type
+    // argument position, read as the kernel Int, which names no corpus declaration. The carry
+    // leaves such a node untouched (it never stamps a kernel or binder), and the qualified arm
+    // still refuses, located at the arm (executed: "variant
+    // 'fixtures.sk11_regression.fx_gen_tv_mod.Leaf' not found in type 'Int'" at fx_gen_tv_use.dag:8:5).
+    refused(
+        "fixtures/sk11_regression/fx_gen_tv_use.dag",
+        "RED reading declines: qualified arm over a call result naming no declaration",
+        "variant 'fixtures.sk11_regression.fx_gen_tv_mod.Leaf' not found in type 'Int'",
+        "fx_gen_tv_use.dag",
+        8,
+        5,
     );
 }
 

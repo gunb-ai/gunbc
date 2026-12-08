@@ -18849,10 +18849,13 @@ Rc::new(InferResult {
                             } else {
                                 {
                                     let resolved_type = match sig.clone() {
-                                        Some(s) => substitute_generics(
-                                            s.inferred.clone(),
-                                            call_subst.clone(),
-                                            scope.type_env.source_indices.clone(),
+                                        Some(s) => carry_instantiated_coproduct_declaration(
+                                            substitute_generics(
+                                                s.inferred.clone(),
+                                                call_subst.clone(),
+                                                scope.type_env.source_indices.clone(),
+                                            ),
+                                            scope.type_env.clone(),
                                         ),
                                         std::option::Option::None => error_type(),
                                     };
@@ -18917,7 +18920,7 @@ Rc::new(InferResult {
                                             scope.clone(),
                                         );
                                     Rc::new(InferResult {
-    typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
+    typed: carry_instantiated_coproduct_declaration(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::ResolvedDirectCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
     application_plan: call_application_plan.clone(),
@@ -18925,7 +18928,7 @@ Rc::new(InferResult {
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
     node: resolved_type.clone(),
-})), span.clone(), crate::v1_std_core::node_name_span(texpr.clone())),
+})), span.clone(), crate::v1_std_core::node_name_span(texpr.clone())), scope.type_env.clone()),
     emissions: infer_emissions_concat_all(Rc::new(vec![infer_emissions_of_diagnostics(formal_authority_diags.clone()), arg_emissions.clone(), infer_emissions_of_diagnostics(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(arg_shape_diags.clone(), arg_compat_diags.clone()), structured_arg_diags.clone()), inhabitance_arg_diags.clone()), generic_type_argument_inhabitance_diags.clone()), sibling_effect_order_arg_diags.clone()))])),
 })
                                 }
@@ -19473,14 +19476,14 @@ if ((method_blocking_diags.clone().len() as i64) > 0) {
 },
 };
 Rc::new(InferResult {
-    typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
+    typed: carry_instantiated_coproduct_declaration(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
     node: resolved_type.clone(),
-})), span.clone(), crate::v1_std_core::node_name_span(texpr.clone())),
+})), span.clone(), crate::v1_std_core::node_name_span(texpr.clone())), scope.type_env.clone()),
     emissions: infer_emissions_concat(arg_emissions.clone(), infer_emissions_of_diagnostics(call_diags)),
 })
 },
@@ -33319,6 +33322,67 @@ pub fn unify_record_lit_generics(
                 acc.clone(),
             )
         }
+    }
+}
+
+pub fn carry_instantiated_coproduct_declaration(n: Rc<Node>, env: Rc<TypeEnv>) -> Rc<Node> {
+    match n.declaration.clone() {
+        Some(_) => n.clone(),
+        std::option::Option::None => match n.inferred.clone().as_deref().cloned() {
+            Some(InferredNode::CompilerError { .. }) => n.clone(),
+            Some(InferredNode::TypeVariable { id: _, .. }) => n.clone(),
+            Some(InferredNode::Divergent) => n.clone(),
+            _ => match carry_candidate(n.clone(), env) {
+                Some(d) => Rc::new(Node {
+                    ident: n.ident.clone(),
+                    occurrence_identity: n.occurrence_identity.clone(),
+                    name: n.name.clone(),
+                    span: n.span.clone(),
+                    ident_span: n.ident_span.clone(),
+                    children: n.children.clone(),
+                    connective: n.connective.clone(),
+                    params: n.params.clone(),
+                    inferred: n.inferred.clone(),
+                    return_cardinality: n.return_cardinality.clone(),
+                    uses: n.uses.clone(),
+                    body: n.body.clone(),
+                    transport: n.transport.clone(),
+                    properties: n.properties.clone(),
+                    type_annotation: n.type_annotation.clone(),
+                    is_self_recursive: n.is_self_recursive.clone(),
+                    has_non_tail_self_call: n.has_non_tail_self_call.clone(),
+                    match_pattern: n.match_pattern.clone(),
+                    module_item_kind: n.module_item_kind.clone(),
+                    declaration_marker: n.declaration_marker.clone(),
+                    declaration: Some(d.clone()),
+                    expr_data: n.expr_data.clone(),
+                }),
+                std::option::Option::None => n.clone(),
+            },
+        },
+    }
+}
+
+pub fn carry_candidate(n: Rc<Node>, env: Rc<TypeEnv>) -> Option<Rc<DeclarationRef>> {
+    match crate::v1_compiler_infer_env::declaration_ref_of_type_node(
+        n.clone(),
+        env.source_indices.clone(),
+        env.clone(),
+    ) {
+        Some(d) => Some(d.clone()),
+        std::option::Option::None => match n.inferred.clone().as_deref().cloned() {
+            Some(InferredNode::Resolved { node: rt, .. }) => {
+                crate::v1_compiler_infer_env::declaration_ref_of_type_node(
+                    rt.clone(),
+                    env.source_indices.clone(),
+                    env.clone(),
+                )
+            }
+            Some(InferredNode::CompilerError { .. }) => std::option::Option::None,
+            Some(InferredNode::TypeVariable { id: _, .. }) => std::option::Option::None,
+            Some(InferredNode::Divergent) => std::option::Option::None,
+            std::option::Option::None => std::option::Option::None,
+        },
     }
 }
 

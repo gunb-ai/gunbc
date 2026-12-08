@@ -1,0 +1,27 @@
+module fixtures.sk11_regression.fx_gen_same
+
+// Same-module generic coproduct, call head and arms written as full paths of the OWN module.
+// Same producer class as fx_gen_use; guards that the fix covers both modules-sides.
+
+type Outcome<T>
+  = Accepted { value: T }
+  | Rejected { reason: String }
+
+fn compute(k: Int) -> Outcome<Int> {
+  if k > 0 {
+    Accepted { value: k }
+  } else {
+    Rejected { reason: "neg" }
+  }
+}
+
+fn probe_same(k: Int) -> Int {
+  match fixtures.sk11_regression.fx_gen_same.compute(k) {
+    fixtures.sk11_regression.fx_gen_same.Rejected { reason: _ } => 0
+    fixtures.sk11_regression.fx_gen_same.Accepted { value: v } => v
+  }
+}
+
+fn run() -> Int {
+  probe_same(1)
+}

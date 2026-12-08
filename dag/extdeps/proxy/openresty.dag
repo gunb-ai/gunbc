@@ -21,6 +21,13 @@ data openresty_proxy_pass_authority: ExternalAuthority = ExternalAuthority {
   }
 }
 
+data openresty_resolver_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "nginx.org/en/docs/http/ngx_http_core_module.html#resolver"
+  }
+}
+
 type OpenResty
   = | OpenRestyProject
 
@@ -35,7 +42,7 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
     }
   },
   first_citation: extdeps.proxy.openresty.extdeps_external_authority_anchor,
-  further_citations: [extdeps.proxy.openresty.openresty_proxy_pass_authority]
+  further_citations: [extdeps.proxy.openresty.openresty_proxy_pass_authority, extdeps.proxy.openresty.openresty_resolver_authority]
 }
 
 type OpenRestyVersion = NonEmptyStr where brand("OpenRestyVersion")
@@ -129,6 +136,11 @@ type NginxDirective
   | ProxyPassSchemeAndHostVariables { scheme: NginxVariable, host: NginxVariable }
   | ClientMaxBodySize { size: ByteSize }
   | ClientBodyBufferSize { size: ByteSize }
+  // `resolver address;` (ngx_http_core_module): the DNS server nginx asks at REQUEST time for a host name it
+  // did not resolve at startup -- which is every name a `proxy_pass` built from variables carries ("the server
+  // name is searched among the described server groups, and, if not found, is determined using a resolver",
+  // ngx_http_proxy_module, proxy_pass). Without one such a request fails "no resolver defined".
+  | Resolver { address: NginxToken }
 
 // The admitted token class, as code points (the std primitive char_at + code_point, per-character, like
 // extdeps.auth.jwt's scheme check): alphanumeric plus the five punctuation code points - (45) . (46) / (47)
@@ -242,6 +254,7 @@ fn render_nginx_directive(d: NginxDirective, indent: String) -> String {
     ProxyMethodPost => nginx_line(text: "proxy_method POST", indent: indent)
     ClientMaxBodySize { size: z } => nginx_line(text: "client_max_body_size " + to_string(byte_size_count(b: z)), indent: indent)
     ClientBodyBufferSize { size: z } => nginx_line(text: "client_body_buffer_size " + to_string(byte_size_count(b: z)), indent: indent)
+    Resolver { address: a } => nginx_line(text: "resolver " + (a as String), indent: indent)
     LuaPhaseBlock { phase: ph, lines: ls } =>
       indent + lua_phase_name(ph: ph) + " \{\n" + indent + "  " + join_with(ls, "\n" + indent + "  ") + "\n" + indent + "}\n"
     EnvPassthrough { name: n } => nginx_line(text: "env " + (n as String), indent: indent)

@@ -607,10 +607,36 @@ test fn witness_program_scoping_preserves_the_runner_fleet_matrix() -> Bool {
   // claim's own comment says the assertion must "stay true no matter how many non-runner hosts join the
   // roster" -- a copied count cannot do that. The full-program runners are named by identity, in both
   // directions; the substance (each carries its whole program in the matrix) is untouched.
-  let full_program_runner_hosts = [operator_host_srv1, operator_host_srv2, operator_host_srv3, operator_host_srv4]
+  //
+  // srv3 and srv4 LEFT this population on 2026-12-07, and correctly: each hosts a Strata engine the srv1 router
+  // fronts (gunbc.serving.router_dev_policy router_dev_srv3_namings / router_dev_srv4_namings), so their enrollment
+  // now carries InferenceServingParticipation beside CI and sessions. Their program is asserted below as the full
+  // owned-BMC program PLUS exactly the one step that participation adds -- InferenceServingProvision, the only
+  // assimilation phase gunbc.host.host_assimilation_program assimilation_phase_participations owes to serving and
+  // to no CI or session role. Every other serving-owed phase (identity, reach, fabric enrol, completion) is already
+  // owed by their CI role, so the serving role adds no other cell.
+  let full_program_runner_hosts = [operator_host_srv1, operator_host_srv2]
+  let serving_runner_hosts = [operator_host_srv3, operator_host_srv4]
+  let serving_runners = filter(fleet_enrollments, e => program_owes_the_full_program_plus_serving_provision(intent: e))
+  let serving_intact = filter(
+    serving_runners,
+    e => filter(matrix, c => c.cell.host == e.host).length() == owned_bmc_full_program_length() + 1,
+  )
   all(full_program_runner_hosts, h => any(runners, e => (e.host as String) == (h as String)))
     && all(runners, e => any(full_program_runner_hosts, h => (h as String) == (e.host as String)))
     && intact.length() == runners.length()
+    && all(serving_runner_hosts, h => any(serving_runners, e => (e.host as String) == (h as String)))
+    && all(serving_runner_hosts, h => !any(runners, e => (e.host as String) == (h as String)))
+    && serving_intact.length() == serving_runners.length()
+}
+
+// THE FULL OWNED-BMC PROGRAM PLUS THE ONE SERVING STEP, by step identity in both directions: what a host that runs
+// CI, hosts sessions AND serves inference owes. The expected set is derived from the spine (the full program and
+// the spine's own InferenceServingProvision step), never copied from a matrix reading.
+fn program_owes_the_full_program_plus_serving_provision(intent: HostEnrollmentIntent) -> Bool {
+  let owed = assimilation_program_for(intent: intent).steps
+  let expected = concat(owned_bmc_full_program_steps(), filter(host_standup_spine, s => step_is_inference_serving_provision(s: s)))
+  all(owed, s => any(expected, f => f.label == s.label)) && all(expected, f => any(owed, s => s.label == f.label))
 }
 
 test fn witness_fleet_matrix_has_no_duplicated_cells() -> Bool {

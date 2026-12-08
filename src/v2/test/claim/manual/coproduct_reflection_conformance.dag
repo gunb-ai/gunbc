@@ -8,6 +8,9 @@ import extdeps.languages.rust.capabilities {
 import extdeps.uri { UriScheme, uri_scheme_inhabitants }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.tokenize { PreparedLexRules }
 import v2.std.node_reflection {
   coproduct_arm_keys_at,
   coproduct_nullary_inhabitants
@@ -34,8 +37,8 @@ data reflect_uri_scheme_ref: DeclarationRef = DeclarationRef {
   field: WholeDeclaration
 }
 
-fn conformance_arm_keys_or_empty(o: Outcome<List<Symbol>>) -> List<Symbol> {
-  match o {
+fn conformance_arm_keys_or_empty(ref: DeclarationRef, prepared: PreparedGrammar, lex: PreparedLexRules) -> List<Symbol> {
+  match coproduct_arm_keys_at(ref: ref, prepared: prepared, lex: lex) {
     Accepted { value: keys, diagnostics: _ } => keys
     Rejected { diagnostics: _ } => std.algebra.Empty
   }
@@ -87,16 +90,22 @@ fn imported_derive_trait_discriminants(
 }
 
 test fn witness_nullary_reflection_accepts_imported_named_coproduct_through_generic_wrapper() -> Bool {
-  match nullary_reflection_through_generic_wrapper(
-    type_name: reflect_imported_derive_trait_type,
-    discriminant_of: imported_derive_trait_discriminant
-  ) {
-    Accepted { value: inhabitants, diagnostics: _ } =>
-      bag_eq(
-        xs: imported_derive_trait_discriminants(inhabitants: inhabitants),
-        ys: conformance_arm_keys_or_empty(o: coproduct_arm_keys_at(ref: reflect_imported_derive_trait_ref)),
-        eq: symbol_eq
-      )
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      match nullary_reflection_through_generic_wrapper(
+        type_name: reflect_imported_derive_trait_type,
+        discriminant_of: imported_derive_trait_discriminant
+      ) {
+        Accepted { value: inhabitants, diagnostics: _ } =>
+          bag_eq(
+            xs: imported_derive_trait_discriminants(inhabitants: inhabitants),
+            ys: conformance_arm_keys_or_empty(ref: reflect_imported_derive_trait_ref, prepared: prepared, lex: lex),
+            eq: symbol_eq
+          )
+        Rejected { diagnostics: _ } => false
+      }
+    }
     Rejected { diagnostics: _ } => false
   }
 }
@@ -126,11 +135,17 @@ test fn witness_nullary_reflection_rejects_requested_a_with_context_b() -> Bool 
 }
 
 test fn witness_connective_behavior_arm_sets_are_distinct() -> Bool {
-  !bag_eq(
-    xs: conformance_arm_keys_or_empty(o: coproduct_arm_keys_at(ref: reflect_connective_ref)),
-    ys: conformance_arm_keys_or_empty(o: coproduct_arm_keys_at(ref: reflect_behavior_ref)),
-    eq: symbol_eq
-  )
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      !bag_eq(
+        xs: conformance_arm_keys_or_empty(ref: reflect_connective_ref, prepared: prepared, lex: lex),
+        ys: conformance_arm_keys_or_empty(ref: reflect_behavior_ref, prepared: prepared, lex: lex),
+        eq: symbol_eq
+      )
+    }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 fn nullary_inhabitant_discriminants(inhabitants: List<Behavior>) -> List<Symbol> {
@@ -155,20 +170,26 @@ fn all_inhabitant_discriminants_are_reflected_arms(
 }
 
 test fn witness_behavior_nullary_inhabitant_set_matches_arm_keys() -> Bool {
-  match coproduct_nullary_inhabitants(
-    type_name: reflect_behavior_type,
-    discriminant_of: behavior_discriminant
-  ) {
-    Accepted { value: inhabitants, diagnostics: _ } =>
-      let keys = conformance_arm_keys_or_empty(o: coproduct_arm_keys_at(ref: reflect_behavior_ref))
-      bag_eq(
-        xs: nullary_inhabitant_discriminants(inhabitants: inhabitants),
-        ys: keys,
-        eq: symbol_eq
-      ) && all_inhabitant_discriminants_are_reflected_arms(
-        inhabitants: inhabitants,
-        arm_keys: keys
-      )
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      match coproduct_nullary_inhabitants(
+        type_name: reflect_behavior_type,
+        discriminant_of: behavior_discriminant
+      ) {
+        Accepted { value: inhabitants, diagnostics: _ } =>
+          let keys = conformance_arm_keys_or_empty(ref: reflect_behavior_ref, prepared: prepared, lex: lex)
+          bag_eq(
+            xs: nullary_inhabitant_discriminants(inhabitants: inhabitants),
+            ys: keys,
+            eq: symbol_eq
+          ) && all_inhabitant_discriminants_are_reflected_arms(
+            inhabitants: inhabitants,
+            arm_keys: keys
+          )
+        Rejected { diagnostics: _ } => false
+      }
+    }
     Rejected { diagnostics: _ } => false
   }
 }
@@ -213,22 +234,30 @@ fn uri_scheme_roster_discriminants(inhabitants: List<UriScheme>) -> List<Symbol>
 }
 
 test fn witness_uri_scheme_declared_roster_matches_reflected_arm_keys() -> Bool {
-  bag_eq(
-    xs: uri_scheme_roster_discriminants(inhabitants: uri_scheme_inhabitants()),
-    ys: conformance_arm_keys_or_empty(
-      o: coproduct_arm_keys_at(ref: reflect_uri_scheme_ref)
-    ),
-    eq: symbol_eq
-  )
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      bag_eq(
+        xs: uri_scheme_roster_discriminants(inhabitants: uri_scheme_inhabitants()),
+        ys: conformance_arm_keys_or_empty(ref: reflect_uri_scheme_ref, prepared: prepared, lex: lex),
+        eq: symbol_eq
+      )
+    }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 // THE NON-VACUITY CONTROL FOR THE ROW ABOVE. bag_eq over two empty lists is true, so a
 // reflection call that silently returned nothing -- the empty-observation narrow -- would
 // green the wall while checking nothing at all.
 test fn witness_uri_scheme_reflected_arm_keys_are_non_empty() -> Bool {
-  length(
-    xs: conformance_arm_keys_or_empty(
-      o: coproduct_arm_keys_at(ref: reflect_uri_scheme_ref)
-    )
-  ) > 0
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      length(
+        xs: conformance_arm_keys_or_empty(ref: reflect_uri_scheme_ref, prepared: prepared, lex: lex)
+      ) > 0
+    }
+    Rejected { diagnostics: _ } => false
+  }
 }
