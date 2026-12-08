@@ -87,15 +87,14 @@ fn escape_json_string(s: String) -> String {
   json_escape_via_passes(s: s)
 }
 
-// JSON ESCAPING AS NATIVE SPLIT/JOIN PASSES, NOT A PER-CHAR INTERPRETED FOLD. The per-char fold
+// JSON escaping uses native text replacements. The per-char fold
 // (measured 2026-09-21 on the srv2-deploy instance) rendered at roughly a million characters a
 // second, and a whole-corpus envelope -- ~7,050 authored sources, ~140MB of JSON -- never finished
 // serializing: the belt's capture could stage and mint but never PERSIST. The same RFC 8259 §7
-// rules run here as ~32 native passes over the bytes, which finish in seconds. ORDER IS LOAD-
-// BEINGING: the backslash leads so escapes introduced by later passes are never re-escaped, the
-// quote follows, then the five named controls, then the remaining control range as \u00XX -- every
-// code point below 0x20 is covered by construction, and none of the replacement texts contains a
-// code point a later pass splits on, so each original character escapes exactly once. Output bytes
+// rules run here as native passes over the text. The backslash leads so escapes introduced by later
+// passes are never re-escaped. The quote follows, then the five named controls, then the remaining
+// control range as \u00XX. Every code point below 0x20 is covered, and none of the replacement texts contains a
+// code point a later pass replaces, so each original character escapes exactly once. Output bytes
 // are identical to the per-char fold's; only the building cost changes (gunbc.design_argument::how_to_work).
 // Each row is ONE fact, the control character spelled as a text literal. Its code point is DERIVED from
 // that spelling through the declared Unicode scalar unfold (std.coercion unicode_scalar_unfold), so the
@@ -149,7 +148,8 @@ fn json_control_escape_rows() -> List<String> {
 }
 
 fn json_escape_replace(s: String, delimiter: String, replacement: String) -> String {
-  std.host_text.concat_separated(fields: std.host_text.string_split_on(s: s, delimiter: delimiter), separator: replacement)
+  if delimiter == "" { std.error_primitives.pure_dag_seam_unreachable_string() }
+  else { std.host_text.replace(s: s, from: delimiter, to: replacement) }
 }
 
 fn json_escape_named_replacement(code_point: Int) -> String {
