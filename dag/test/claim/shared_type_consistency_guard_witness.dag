@@ -153,3 +153,43 @@ test fn w_container_pair_bare_emits_container_lowering() -> Bool {
 test fn w_container_pair_dotted_emits_the_same_lowering() -> Bool {
   gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(container_pair_dotted_source, "src/fx_container_pair_dotted.rs", container_pair_include_list(), [])
 }
+
+// THE ALIAS-HOMONYM PAIR (manager ask-3, gate d7e2d39eca7). The corpus truth: dag/std/integer.dag declares
+// the transparent aliases `type NonNegativeInt = Nat` and `type PositiveInt = Nat where gt_zero` while
+// src/v2/std/refinement.dag declares RECORDS of the same two leaves. An alias owns no representation (no
+// TypeSummary: no constructor, no value site under its leaf), so it is not a declarer the (1b) guard may
+// count as disagreeing, and its reference sites take the leaf's answer -- main's answer, Rc where a
+// same-leaf record marks the leaf shared. On the pre-fix head (c4daa01e4ef) the (B) arm counted the alias
+// as an unmarked declarer and the self-host refused, located, with exactly these two rows (manager's gate
+// log: declarers v2.std.refinement + std.integer at dag/std/integer.dag:270/271) -- that refusal is this
+// pair's RED twin. On main both cells hold (main renders Rc at the alias sites and refuses nothing); on
+// the pre-fix head both go red; on the fixed head both hold again, which is the byte-identity claim at
+// the alias sites.
+
+data aliashom_consumer_source: String = "module fx_aliashom_consumer\nimport std.integer \{ PositiveInt, NonNegativeInt \}\nimport v2.std.refinement \{ make_positive_int \}\nimport std.types \{ Int, List \}\nimport v2.std.diagnostic \{ Locus \}\n\ntype Consumer \{\n  count: PositiveInt\n  plain: NonNegativeInt\n\}\n\nfn use_alias(c: Consumer, n: NonNegativeInt) -> List<PositiveInt> \{ [] \}\n"
+
+// The alias homonym beside the record homonym is ACCEPTED: no SharedTypeSharingDisagreement row for
+// either leaf (the guard fires on neither) -- the located refusals at dag/std/integer.dag:270/271 the
+// pre-fix head produced are exactly what this refuses to do. The program is corpus-shaped: the alias
+// names are bound by an import from their declaring module (a leaf-bound name, ktfmt's shape), and the
+// RECORD declarer enters the unit through a non-leaf import, so the leaf has both declarers present
+// without any ambiguous spelling.
+test fn w_aliashom_alias_beside_record_is_accepted() -> Bool {
+  let census = gunbc.compile_diagnostic_census.compile_dag_diagnostic_census(aliashom_consumer_source)
+  (blocking_rows_at(census, "SharedTypeSharingDisagreement", "PositiveInt") |> count) == 0
+    && (blocking_rows_at(census, "SharedTypeSharingDisagreement", "NonNegativeInt") |> count) == 0
+}
+
+// The alias SITES render the leaf answer: Rc-wrapped where the same-leaf record declaration marks the
+// leaf shared -- main's emitted shapes, executed on the main binary (1393d2555eb7): std_integer.rs
+// carries `pub type PositiveInt = i64;` (the alias owns no representation) while the consumer renders
+// these exact wrapped sites. A dotted reference to the same-leaf record is NOT taken: main's own
+// ambiguity census refuses an occurrence of an ambiguous leaf name whose binding does not carry it,
+// so the record declarer is pulled into the unit by its non-leaf import only.
+test fn w_aliashom_alias_sites_render_leaf_answer() -> Bool {
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(aliashom_consumer_source, "src/fx_aliashom_consumer.rs", [
+    "pub count: Rc<PositiveInt>,",
+    "pub plain: Rc<NonNegativeInt>,",
+    "pub fn use_alias(c: Rc<Consumer>, n: Rc<NonNegativeInt>) -> Rc<Vec<i64>>"
+  ], [])
+}

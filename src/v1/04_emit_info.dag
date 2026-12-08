@@ -627,10 +627,20 @@ type SharedTypes {
   // NOT-shared through the routed resolver, so it lands here and is refused -- the manager's (1b) guard,
   // not a silent fallback.
   inconsistent_leaves: List<String>
+  // The identity keys that OWN A REPRESENTATION: a declaration with a TypeSummary, hence fields and
+  // value sites under its leaf (build_type_summary mints one for records and coproducts only). A
+  // transparent alias (type X = T) has no summary -- no constructor, no value site, its references
+  // render through the alias right-hand side -- so its leaf-keyed identity is never marked and never
+  // should be. reference_is_shared_type consults this: a resolved declaration that owns no
+  // representation takes the leaf's answer (main's answer for the same site), NOT a bare identity miss;
+  // the (1b) guard's divergent-arm filters to owners, so the std.integer `type PositiveInt = Nat where
+  // gt_zero` alias beside v2.std.refinement's record PositiveInt is not a disagreement (gate d7e2d39eca7:
+  // that pair is corpus truth, the alias was being refused as an unmarked declarer).
+  representation_keys: Set<String>
 }
 
 fn empty_shared_types() -> SharedTypes {
-  SharedTypes { leaf_shared: empty_set(), identity_shared: empty_set(), type_decl_items: empty_type_decl_index(), inconsistent_leaves: [] }
+  SharedTypes { leaf_shared: empty_set(), identity_shared: empty_set(), type_decl_items: empty_type_decl_index(), inconsistent_leaves: [], representation_keys: empty_set() }
 }
 
 type EmitGraphInfo {

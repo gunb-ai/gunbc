@@ -4103,17 +4103,26 @@ fn shared_type_declaration_is_marked_shared(module_path: String, name: String, e
 // conditions). A reference that still resolves to a declaration for that leaf would take the identity
 // route, MISS, and render bare against the leaf-keyed value position's Rc::new -- the E0282/E0308 class of
 // the qualified std.algebra.PartialFunction return, gate 1c952465 -- so it refuses located instead;
-// (2) the index holds a declarer that identity_shared does not admit while the residual arm serves its
-// leaf as shared. Under the one-mint construction (the marking pass inserts summary.key, the routed
+// (2) the index holds a declarer that OWNS A REPRESENTATION (has a TypeSummary: fields and value sites
+// under its leaf) that identity_shared does not admit while the residual arm serves its leaf as shared.
+// Under the one-mint construction (the marking pass inserts summary.key, the routed
 // resolver answers with the INDEX mint, and both are type_decl_identity of the same fold module_name and
 // declaration name) every marked declarer's identity is in identity_shared, so a miss is exactly a mint
 // or membership drift between the two passes -- the same E0282/E0308 class -- and it refuses located.
-fn shared_leaf_route_divergent(type_summaries: TypeSummaryIndex, leaf: String, keys: List<String>, identity_shared: Set<String>, type_decl_items: TypeDeclIndex, recursive_type_set: Set<String>, target_needs_sharing: Bool) -> Bool {
+// THE OWNERSHIP FILTER IS THE MODEL, NOT A GATE PALLIATIVE (manager ask-2, gate d7e2d39eca7). The alias
+// std.integer `type PositiveInt = Nat where gt_zero` beside v2.std.refinement's record PositiveInt fired
+// this arm BEFORE the filter: an alias has no summary (build_type_summary refuses NoConnective items), so
+// no constructor and no value site ever renders under its leaf, and no reference to it can produce the
+// divergent render this arm exists to refuse -- its sites render the right-hand side's text, answered
+// (by reference_is_shared_type) with the leaf's answer, which is exactly the answer the shared leaf
+// already gives. Counting it as an unmarked declarer refused a pair that BUILDS on main; the filter
+// leaves the mint-drift class (a record/coproduct identity missing from identity_shared) firing.
+fn shared_leaf_route_divergent(type_summaries: TypeSummaryIndex, leaf: String, keys: List<String>, identity_shared: Set<String>, type_decl_items: TypeDeclIndex, recursive_type_set: Set<String>, target_needs_sharing: Bool, representation_keys: Set<String>) -> Bool {
   let identities = type_decl_identities_of_leaf(index: type_decl_items, leaf: leaf)
   if identities |> count == 0 {
     keys |> any(key => type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: target_needs_sharing))
   } else {
-    identities |> any(identity => !set_contains(identity_shared, identity))
+    identities |> any(identity => set_contains(representation_keys, identity) && !set_contains(identity_shared, identity))
   }
 }
 
@@ -4171,6 +4180,12 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
       set_insert(acc, summary.key)
     } else { acc }
   )
+  // THE REPRESENTATION-OWNING IDENTITIES (SharedTypes.representation_keys): every summary-bearing
+  // declaration, marked or not. Variant payload summaries key themselves `<identity>::<Variant>` and
+  // simply add members no type identity check asks for.
+  let representation_keys = type_summary_values(index: type_summaries) |> fold(init: empty_set(), f: (acc, summary) =>
+    set_insert(acc, summary.key)
+  )
 
   // (1b) consistency guard, COMPUTED -- not a tautology. A leaf is INCONSISTENT only when it has at
   // least TWO declarers whose identity answers DISAGREE: at least one declarer that the ONE marking
@@ -4203,11 +4218,11 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
     let keys = type_summary_keys_of_leaf(index: type_summaries, leaf: leaf)
     let any_marked = keys |> any(key => type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
     let any_unmarked = keys |> any(key => !type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
-    let route_divergent = set_contains(leaf_with_containers, leaf) && shared_leaf_route_divergent(type_summaries: type_summaries, leaf: leaf, keys: keys, identity_shared: identity_with_containers, type_decl_items: type_decl_items, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing)
+    let route_divergent = set_contains(leaf_with_containers, leaf) && shared_leaf_route_divergent(type_summaries: type_summaries, leaf: leaf, keys: keys, identity_shared: identity_with_containers, type_decl_items: type_decl_items, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing, representation_keys: representation_keys)
     if (any_marked && any_unmarked) || route_divergent { concat(acc, [leaf]) } else { acc }
   )
 
-  v1.compiler.infer_emit_info.SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, type_decl_items: type_decl_items, inconsistent_leaves: inconsistent_leaves }
+  v1.compiler.infer_emit_info.SharedTypes { leaf_shared: leaf_with_containers, identity_shared: identity_with_containers, type_decl_items: type_decl_items, inconsistent_leaves: inconsistent_leaves, representation_keys: representation_keys }
 }
 
 // THE SHARED/Rc DECISION, MADE ONCE, ON THE DECLARATION THE REFERENCE NAMES.
@@ -4224,13 +4239,26 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
 fn reference_is_shared_type(n: Node, leaf: String, shared_types: v1.compiler.infer_emit_info.SharedTypes, source_indices: Map<String, NewlineIndex>, env: TypeEnv, family: String) -> Bool {
   // ONE decision source: the routed resolver resolve_type_decl_routed (v1.compiler.infer_emit_info),
   // which is also what v1.tests.claim.carrier_realization_census reports (emitter_decl_route), so the
-  // census counts are exact for this decision by construction. TypeDeclResolved -> identity_shared (the
-  // reference's OWN declaration answers; a full-path head and the bare spelling of the same declaration
-  // agree; a foreign homonym is answered by its own declaration). LeafAmbiguous / KernelSpellingUndecided
-  // / NotDeclared -> the residual leaf_shared (a reader gap, not a language ambiguity). env and family are
-  // retained for call-shape stability and census attribution; the routed resolver needs no caller env.
+  // census counts are exact for this decision by construction. TypeDeclResolved -> the declaration's OWN
+  // answer when it owns a representation (identity_shared; a full-path head and the bare spelling of the
+  // same declaration agree; a foreign homonym is answered by its own declaration), and the leaf's answer
+  // when it is a transparent alias (no summary: no value site to disagree with -- see the arm comment).
+  // LeafAmbiguous / KernelSpellingUndecided / NotDeclared -> the residual leaf_shared (a reader gap, not
+  // a language ambiguity). env and family are retained for call-shape stability and census attribution;
+  // the routed resolver needs no caller env.
   match v1.compiler.infer_emit_info.resolve_type_decl_routed(index: shared_types.type_decl_items, type_expr: n, source_indices: source_indices).resolution {
-    TypeDeclResolved { identity: identity, decl: _ } => set_contains(shared_types.identity_shared, identity)
+    // A resolved declaration that owns no representation -- a transparent alias (type X = T): no summary,
+    // no constructor, no value site under its leaf -- takes the LEAF's answer, which is main's answer at
+    // the same site (main keys every reference by spelling; the alias's sites render the right-hand side
+    // and the Rc decision follows the leaf population). Answering it "bare" because its identity is never
+    // marked would flip main's Rc sites to bare (byte-identity, and an E0308 beside any leaf-keyed value
+    // site of a same-leaf record declarer). A summary-owning declaration answers for ITSELF.
+    TypeDeclResolved { identity: identity, decl: _ } =>
+      if set_contains(shared_types.representation_keys, identity) {
+        set_contains(shared_types.identity_shared, identity)
+      } else {
+        set_contains(shared_types.leaf_shared, leaf)
+      }
     TypeDeclLeafAmbiguous { leaf: ambiguous } => set_contains(shared_types.leaf_shared, ambiguous)
     TypeDeclKernelSpellingUndecided { leaf: undecided } => set_contains(shared_types.leaf_shared, undecided)
     TypeDeclNotDeclared => set_contains(shared_types.leaf_shared, leaf)
