@@ -48,7 +48,7 @@ module test.claim.compute.output_capture_absence_witness
 //    turn the refusal into a success, so asking for it after a refusal is visible.
 
 import std.types { Bool, Int, String, List }
-import std.algebra { string_contains, length, list_map }
+import std.algebra { fold_list, string_contains, length, list_map }
 import gunbc.compute.work_request { DeclaredOutput, WorkOutput, CheckoutRoot, TargetRoot }
 import gunbc.compute.work_provider_local {
   OutputsReturn, OutputsMismatch, OutputsReturned,
@@ -283,26 +283,43 @@ data provider_module: String = "gunbc.compute.work_provider_local"
 // the walk then ignored. Reading the one home is therefore not a narrowing of the observation -- the
 // other declarations could not change any answer.
 
-type OutputCaptureEdge { from: String, to: String }
+type OutputCaptureReachGroup { from: String, tos: List<String> }
 
-// THE WHOLE ROUTE the five deleted rows asserted, as one edge list: route -> continuation -> step,
-// with the readings producer under the route and the hermetic fold sharing the continuation. The
-// inhabitance claim below asserts all of it against the real home; each named row keeps its own edge
-// as a supplied-input control, so the row that named an edge is the row that goes red when that edge
-// stops being checked.
-data output_capture_route_edges: List<OutputCaptureEdge> = [
-  OutputCaptureEdge { from: "compute_spawn_and_collect", to: "compute_output_capture_step" },
-  OutputCaptureEdge { from: "compute_return_outputs", to: "compute_output_capture_step" },
-  OutputCaptureEdge { from: "compute_spawn_and_collect", to: "compute_return_outputs" },
-  OutputCaptureEdge { from: "compute_return_outputs", to: "compute_capture_verdict_continue" },
-  OutputCaptureEdge { from: "compute_capture_verdict_continue", to: "compute_output_capture_step" },
-  OutputCaptureEdge { from: "compute_return_outputs", to: "compute_capture_readings_of_output" },
-  OutputCaptureEdge { from: "compute_capture_readings_of_output", to: "compute_exec" },
-  OutputCaptureEdge { from: "compute_return_outputs_over_readings", to: "compute_capture_verdict_continue" },
-  OutputCaptureEdge { from: "compute_return_outputs_over_readings", to: "compute_output_capture_step" }
+// THE WHOLE ROUTE the five deleted rows asserted, grouped by the declaration a walk is SEEDED FROM --
+// one walk per seeded declaration, not one per edge: reachability from `compute_spawn_and_collect`
+// answers every edge that starts there, so five walks carry the whole route instead of nine. The route
+// is: route -> continuation -> step, the readings producer under the route, and the hermetic fold
+// sharing that same continuation. The inhabitance claim below asserts all of it against the real home;
+// each named row keeps its own group as a supplied-input control, so the row that named an edge is the
+// row that goes red when that edge stops being checked.
+data output_capture_route_groups: List<OutputCaptureReachGroup> = [
+  OutputCaptureReachGroup {
+    from: "compute_spawn_and_collect",
+    tos: ["compute_output_capture_step", "compute_return_outputs"]
+  },
+  OutputCaptureReachGroup {
+    from: "compute_return_outputs",
+    tos: [
+      "compute_output_capture_step",
+      "compute_capture_verdict_continue",
+      "compute_capture_readings_of_output"
+    ]
+  },
+  OutputCaptureReachGroup {
+    from: "compute_capture_verdict_continue",
+    tos: ["compute_output_capture_step"]
+  },
+  OutputCaptureReachGroup {
+    from: "compute_capture_readings_of_output",
+    tos: ["compute_exec"]
+  },
+  OutputCaptureReachGroup {
+    from: "compute_return_outputs_over_readings",
+    tos: ["compute_capture_verdict_continue", "compute_output_capture_step"]
+  }
 ]
 
-data output_capture_empty_edges: List<OutputCaptureEdge> = []
+data output_capture_empty_groups: List<OutputCaptureReachGroup> = []
 
 type OutputCaptureReach
   = OutputCaptureReachRead { home: String, file: String, decls: List<FnArrowDecl> }
@@ -355,19 +372,29 @@ fn output_capture_home_read() -> OutputCaptureReach {
   }
 }
 
-// ONE edge, by the walk itself -- the surviving .dag authority, not a re-spelling of it. A refusal in
-// the walk makes `reached` incomplete, so an edge whose walk refused is NOT reached: concluding
-// absence from an incomplete walk is exactly what CallReach forbids.
-fn output_capture_edge_reached(home: String, edge: OutputCaptureEdge, decls: List<FnArrowDecl>) -> Bool {
+// ONE SEEDED WALK, by the walk itself -- the surviving .dag authority, not a re-spelling of it. A
+// refusal in the walk makes `reached` incomplete, so a group whose walk refused is NOT answered:
+// concluding absence from an incomplete walk is exactly what CallReach forbids.
+fn output_capture_group_reached(
+  home: String,
+  group: OutputCaptureReachGroup,
+  decls: List<FnArrowDecl>
+) -> Bool {
   let reach = call_reachable_decls_from_root(
     entry_module: home,
-    fn_name: edge.from,
+    fn_name: group.from,
     terminal_callee_symbols: [],
     closure_modules: [home],
     decls: decls
   )
   count(reach.refusals) == 0
-    && any(xs: reach.reached, predicate: fn(d) { d.qualified_name == concat(home, ".", edge.to) })
+    && fold_list(
+      xs: group.tos,
+      empty: true,
+      cons: fn(acc, to) {
+        acc && any(xs: reach.reached, predicate: fn(d) { d.qualified_name == concat(home, ".", to) })
+      }
+    )
 }
 
 // THE ONE INTERFACE: an unread home REFUSES, an empty population REFUSES (a walk over nothing reaches
@@ -375,16 +402,16 @@ fn output_capture_edge_reached(home: String, edge: OutputCaptureEdge, decls: Lis
 // edge list REFUSES, and EVERY edge must be reached by the walk over the SAME population. Every claim
 // in this section -- the inhabitance claim and the supplied-input controls -- is decided here, so a
 // control that flips this verdict flips the live row.
-fn output_capture_reach_verdict(read: OutputCaptureReach, edges: List<OutputCaptureEdge>) -> Bool {
+fn output_capture_reach_verdict(read: OutputCaptureReach, groups: List<OutputCaptureReachGroup>) -> Bool {
   match read {
     OutputCaptureReachUnread { cause: _ } => false
     OutputCaptureReachRead { home: h, file: _, decls: ds } =>
       count(ds) > 0
-        && count(edges) > 0
+        && count(groups) > 0
         && fold_list(
-          xs: edges,
+          xs: groups,
           empty: true,
-          cons: fn(acc, e) { acc && output_capture_edge_reached(home: h, edge: e, decls: ds) }
+          cons: fn(acc, g) { acc && output_capture_group_reached(home: h, group: g, decls: ds) }
         )
   }
 }
@@ -428,7 +455,7 @@ fn output_capture_calling_decl(qualified_name: String, name: String, to: String)
 // fold shares that same continuation. Read once, through the keyed read; red if the home does not read,
 // if it answers with no declarations, if any walk refuses, or if any edge of the route is gone.
 test fn the_capture_route_reaches_the_capture_step_through_production() -> Bool {
-  output_capture_reach_verdict(read: output_capture_home_read(), edges: output_capture_route_edges)
+  output_capture_reach_verdict(read: output_capture_home_read(), groups: output_capture_route_groups)
 }
 
 // CONTROL, OVER SUPPLIED INPUT, THROUGH THE ONE VERDICT: the walk must be able to reach a leaf at all,
@@ -445,17 +472,17 @@ test fn the_walk_reaches_a_called_callee_and_not_an_uncalled_one() -> Bool {
     name: "route_caller",
     to: "something_else"
   )]
-  let edge = [OutputCaptureEdge { from: "route_caller", to: "capture_step" }]
+  let edge = [OutputCaptureReachGroup { from: "route_caller", tos: ["capture_step"] }]
   output_capture_reach_verdict(read: OutputCaptureReachRead {
     home: provider_module,
     file: "dag/gunbc/compute/work_provider_local.dag",
     decls: calling
-  }, edges: edge)
+  }, groups: edge)
     && output_capture_reach_verdict(read: OutputCaptureReachRead {
       home: provider_module,
       file: "dag/gunbc/compute/work_provider_local.dag",
       decls: other
-    }, edges: edge) == false
+    }, groups: edge) == false
 }
 
 // CONTROL: an EMPTY population must REFUSE. Without this row the inhabitance claim could be green
@@ -465,14 +492,14 @@ test fn an_empty_population_is_refused_not_vacuously_reached() -> Bool {
     home: provider_module,
     file: "dag/gunbc/compute/work_provider_local.dag",
     decls: output_capture_empty_decls
-  }, edges: output_capture_route_edges) == false
+  }, groups: output_capture_route_groups) == false
 }
 
 // CONTROL: an UNREAD home must REFUSE rather than answer "no edge is reached" -- the vacuity gunbc
 // #17623 removed from design_ruling_roster_witness, asserted here on the same verdict the live row
 // runs on. An empty edge list must also REFUSE, so the live row can never be green on no edges.
 test fn an_unread_home_and_an_empty_edge_list_are_refused() -> Bool {
-  output_capture_reach_verdict(read: OutputCaptureReachUnread { cause: "unread" }, edges: output_capture_route_edges) == false
+  output_capture_reach_verdict(read: OutputCaptureReachUnread { cause: "unread" }, groups: output_capture_route_groups) == false
     && output_capture_reach_verdict(read: OutputCaptureReachRead {
       home: provider_module,
       file: "dag/gunbc/compute/work_provider_local.dag",
@@ -481,5 +508,5 @@ test fn an_unread_home_and_an_empty_edge_list_are_refused() -> Bool {
         name: "route_caller",
         to: "capture_step"
       )]
-    }, edges: output_capture_empty_edges) == false
+    }, groups: output_capture_empty_groups) == false
 }
