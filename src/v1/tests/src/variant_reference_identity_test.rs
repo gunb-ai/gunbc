@@ -296,69 +296,54 @@ fn qualified_arm_over_call_result_without_declaration_reading_refuses() {
     );
 }
 
-// P1-a (manager review): a callable is never treated as its result. An Arrow's inferred is its
-// CODOMAIN, so the carry is restricted to the nominal-application subject shape; matching a
-// function value that returns Outcome<Int> against qualified Outcome arms refuses, located at
-// both arms with the subject named 'fn'. The accepted twin of this refusal is fx_gen_use (the
-// applied call result, asserted above); the in-file applied twins hit earlier walls outside this
-// carry (expression-callee identity; per-call minted returns) -- documented in the fixture.
+// P1-a (side-chat review): a callable is never treated as its result. An Arrow's inferred is
+// its CODOMAIN (child_type_node / make_callable_type, 04_types), so the carry is restricted to
+// the nominal-application subject shape (NoConnective with arguments -- the existing
+// pattern_subject_from_node authority); Arrow and other shapes are never stamped. Matching a
+// function value that returns Outcome<Int> (cross-module Holder.go handed back by get_fn)
+// against qualified Outcome arms REFUSES, both arms located, subject named 'fn'. The accepted
+// pair lives in fx_gen_fn_boundary.dag (same arms, declared nominal-application subject).
+// The applied-callable twins hit earlier walls OUTSIDE this carry and are documented in
+// fx_gen_fn_use.dag rather than asserted: (a) get_fn(h)(k) is refused before the carry (callee
+// expression without an established callee identity); (b) a let-bound callable's return is
+// minted per call without a carried declaration -- widening the carry to that mint is a
+// separate change.
 #[test]
 fn qualified_arms_over_a_function_value_refuse_not_its_codomain() {
-    let out = compile_entry_emission("fixtures/sk11_regression/fx_gen_fn_use.dag");
-    let errors: Vec<String> = out
-        .iter()
-        .filter_map(|d| match d {
-            Diagnostic::Error { message, .. } => Some(message.clone()),
-            _ => None,
-        })
-        .collect();
-    let refuses = |needle: &str| {
-        errors
-            .iter()
-            .any(|e| e.starts_with(&format!("variant '{needle}' not found in type 'fn'")))
-    };
-    assert!(
-        refuses("fixtures.sk11_regression.fx_gen_mod.Rejected"),
-        "matching the callable itself must refuse; errors: {errors:?}"
+    refused(
+        "fixtures/sk11_regression/fx_gen_fn_use.dag",
+        "RED P1-a: callable subject against qualified codomain arms",
+        "variant 'fixtures.sk11_regression.fx_gen_mod.Rejected' not found in type 'fn'",
+        "fx_gen_fn_use.dag",
+        10,
+        5,
     );
-    assert!(
-        refuses("fixtures.sk11_regression.fx_gen_mod.Accepted"),
-        "matching the callable itself must refuse; errors: {errors:?}"
+    refused(
+        "fixtures/sk11_regression/fx_gen_fn_use.dag",
+        "RED P1-a: callable subject against qualified codomain arms (second arm)",
+        "variant 'fixtures.sk11_regression.fx_gen_mod.Accepted' not found in type 'fn'",
+        "fx_gen_fn_use.dag",
+        11,
+        5,
     );
-    // The refusal set is EXACTLY the two callable arms: the direct boundary control in the same
-    // file (a declared qualified Outcome<Int> parameter matched with its own qualified arms)
-    // accepts, so the callable refuses while the same arms over the same-named coproduct accept.
-    assert_eq!(
-        errors.len(),
-        2,
-        "only the callable arms may refuse; the boundary control must accept; errors: {errors:?}"
+    accepted(
+        "fixtures/sk11_regression/fx_gen_fn_boundary.dag",
+        "P1-a boundary control: declared qualified Outcome<Int> subject, same arms accept",
+        "boundary_outcome",
     );
 }
 
-// P1-b (manager review): accepted controls over the homonym provider's OWN declarations prove
-// symbol_index_lookup finds fx_gen_hom_mod.Rejected/Accepted/Present/Absent. Without these rows
-// the homonym negatives could be a lookup miss, which emits the same VariantNotFound text as an
-// identity disagreement (04_patterns: both paths call variant_not_found_result).
+// P1-b (side-chat review): accepted controls over the homonym provider's OWN declarations
+// prove symbol_index_lookup FINDS fx_gen_hom_mod.Rejected/Accepted/Present/Absent. The gate
+// does not distinguish an identity refusal from a lookup miss diagnostically (both paths call
+// variant_not_found_result in 04_patterns), so these accepted rows carry that proof; without
+// them the homonym negatives below could be an empty-census artifact.
 #[test]
 fn homonym_provider_own_constructors_resolve_and_accept() {
-    let out = compile_entry_emission("fixtures/sk11_regression/fx_gen_hom_own.dag");
-    let errors: Vec<String> = out
-        .iter()
-        .filter_map(|d| match d {
-            Diagnostic::Error { message, .. } => Some(message.clone()),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        errors.is_empty(),
-        "own-module arms over own subjects must accept: {errors:?}"
-    );
-    assert_eq!(
-        out.iter()
-            .filter(|d| matches!(d, Diagnostic::Text { content, .. } if !content.is_empty()))
-            .count(),
-        2,
-        "hom-own emission must compile; errors: {errors:?}"
+    accepted(
+        "fixtures/sk11_regression/fx_gen_hom_own.dag",
+        "P1-b own controls: homonym provider's constructors over subjects of their own module",
+        "own_outcome",
     );
 }
 
