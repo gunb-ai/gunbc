@@ -12,8 +12,8 @@ import gunbc.fleet.fleet_ssh_access {
 }
 import gunbc.fleet.fleet_posix_accounts { FleetAccountHostAdministrator }
 import gunbc.fleet.fleet_host_identity { operator_host_srv1, operator_host_srv2 }
-import gunbc.fleet.fleet_intent_network { operator_lan_segment, srv1_tailscale_endpoint, srv2_tailscale_endpoint }
-import product.network_topology { NetworkSegment, NetworkEndpoint }
+import gunbc.fleet.fleet_intent_network { srv1_tailscale_endpoint, srv2_tailscale_endpoint }
+import product.network_topology { NetworkEndpoint }
 import product.host_identity { HostIdentity }
 import gunbc.ownership { Ownership, Owned }
 import gunbc.membership_reconcile {
@@ -170,9 +170,9 @@ data srv4_observed_authorized_keys: List<SshPublicKey> = [
 // own key, absent from the roster) can never be silently torn down. srv1's line is the fleet-owned
 // node-orch@srv2 (node_orch_ssh_key): the wall does not protect an OWNED key on an account it is not granted
 // to, so srv1's line persists only while no converge is pointed at the operator account -- exactly the
-// condition the typed retirement names on each entry. from= is recorded as references to the fleet's
-// EXISTING address authorities (product.network_topology NetworkSegment/NetworkEndpoint rows in
-// gunbc.fleet.fleet_intent_network), not as a hand-typed comma string and not as an extdeps
+// condition the typed retirement names on each entry. from='s tailnet sources are recorded as references to the
+// fleet's EXISTING address authorities (product.network_topology NetworkEndpoint rows in
+// gunbc.fleet.fleet_intent_network) and its LAN source as the host's observed segment, not as a hand-typed comma string and not as an extdeps
 // AuthorizedKeyOption arm (a capability no executing route reads is speculative,
 // gunbc.design_argument::consumption); it becomes a typed option when an operator-account converge (the
 // first retirement trigger) actually consumes it. The admitting consumer and on-host backup path are
@@ -185,7 +185,14 @@ type NodeOrchOperatorOutOfBandEntry {
   host: HostIdentity,
   key: SshPublicKey,
   current_options: List<AuthorizedKeyOption>,
-  from_source_lan: NetworkSegment,
+  // NO LAN SOURCE IS AUTHORED HERE (removed 2026-12-07). The field was from_source_lan: NetworkSegment, bound to
+  // gunbc.fleet.fleet_intent_network operator_lan_segment (192.168.1.0/24), and nothing read it; after the
+  // 2026-12-03 renumber it named a segment no fleet host is on (srv2's line, read 2026-12-07, still carries
+  // from="192.168.1.0/24,100.69.18.126", so its LAN arm admits no current peer and only the tailnet arm works). A
+  // from= LAN source is a fact of the segment the host is on NOW, which the host reports about itself: the
+  // converge that retires these entries (trigger (a) below) derives it from that host's observed LAN binding
+  // (the default-route device's single IPv4 interface address, masked by its prefix -- the reading
+  // gunbc.fleet.site_pxe_edge_converge site_pxe_edge_lan_binding_of folds), not from a remembered segment row.
   from_source_tailnets: List<NetworkEndpoint>,
   retirement: DissolutionCondition,
 }
@@ -210,13 +217,12 @@ fn node_orch_operator_out_of_band_retirement() -> DissolutionCondition {
 // forward -- permitopen/permitlisten do not apply); backs the dashboard's srv1 docker context. It was
 // broken ~19:13-19:20Z until no-port-forwarding was removed from this line.
 // ON-HOST BACKUP: srv1:~/.ssh/authorized_keys.bak-20261120 (verified live by gentle-crab-832 2026-11-20).
-// from= sources reference the fleet's own authorities: the operator LAN segment and srv2's tailnet
-// endpoint (the peer that authenticates to srv1 with this key).
+// The from= tailnet source references the fleet's own authority: srv2's tailnet endpoint (the peer that
+// authenticates to srv1 with this key); the LAN source is the host's observed segment (see the type above).
 data srv1_operator_node_orch_out_of_band_entry: NodeOrchOperatorOutOfBandEntry = NodeOrchOperatorOutOfBandEntry {
   host: operator_host_srv1,
   key: node_orch_ssh_key,
   current_options: [NoAgentForwardingOption, NoX11ForwardingOption],
-  from_source_lan: operator_lan_segment,
   from_source_tailnets: [srv2_tailscale_endpoint],
   retirement: node_orch_operator_out_of_band_retirement(),
 }
@@ -226,13 +232,12 @@ data srv1_operator_node_orch_out_of_band_entry: NodeOrchOperatorOutOfBandEntry =
 // ADMITTING CONSUMER: sessions on srv1 reaching srv2 as srv2-lan -> srv2.tailecbe08.ts.net (ssh and
 // `docker -H ssh://srv2-lan`); no port forwarding is performed, so no-port-forwarding is kept.
 // ON-HOST BACKUP: srv2:~/.ssh/authorized_keys.bak-20261120 (verified live by gentle-crab-832 2026-11-20).
-// from= sources reference the fleet's own authorities: the operator LAN segment and srv1's tailnet
-// endpoint (the peer that authenticates to srv2 with this key).
+// The from= tailnet source references the fleet's own authority: srv1's tailnet endpoint (the peer that
+// authenticates to srv2 with this key); the LAN source is the host's observed segment (see the type above).
 data srv2_operator_node_orch_out_of_band_entry: NodeOrchOperatorOutOfBandEntry = NodeOrchOperatorOutOfBandEntry {
   host: operator_host_srv2,
   key: srv2_operator_observed_node_orch_srv1_key,
   current_options: [NoPortForwardingOption, NoAgentForwardingOption, NoX11ForwardingOption],
-  from_source_lan: operator_lan_segment,
   from_source_tailnets: [srv1_tailscale_endpoint],
   retirement: node_orch_operator_out_of_band_retirement(),
 }

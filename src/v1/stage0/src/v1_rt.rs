@@ -476,6 +476,30 @@ fn concat_separated_answers_the_declared_fold_on_every_shape() {
     assert_eq!(joined(&["", ""], "|"), "|", "empty fields join too");
 }
 
+#[test]
+fn concat_answers_the_declared_operation_on_every_shape() {
+    assert_eq!(
+        concat::<String>(String::new(), String::from("b")),
+        String::from("b"),
+        "empty left leaves the right"
+    );
+    assert_eq!(
+        concat::<String>(String::from("a"), String::new()),
+        String::from("a"),
+        "empty right leaves the left"
+    );
+    assert_eq!(
+        concat::<String>(String::from("a"), String::from("b")),
+        String::from("ab"),
+        "order is kept"
+    );
+    assert_eq!(
+        concat::<String>(String::from("ab"), String::from("\u{e9}")),
+        String::from("ab\u{e9}"),
+        "non-ASCII text survives"
+    );
+}
+
 pub fn ends_with(s: String, suffix: String) -> bool {
     s.ends_with(&*suffix)
 }

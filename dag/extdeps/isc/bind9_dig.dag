@@ -1,0 +1,58 @@
+module extdeps.isc.bind9_dig
+
+import std.types { String, NonEmptyStr, List, Int }
+import std.algebra { trim }
+import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import extdeps.uri { Uri, Https }
+import extdeps.exec.program { ProgramIdentity, uncataloged_program }
+import extdeps.network.ipv4 { Ipv4Address, Ipv4Parsed, Ipv4ParseFailed, parse_ipv4_address, render_ipv4_address }
+
+// dig, ISC BIND 9's DNS lookup utility, read against the BIND 9.18 manual (Ubuntu 24.04 ships 9.18 in
+// bind9-dnsutils). dig asks ONE named server one question and prints its reply; unlike getent
+// (extdeps.posix.getent) it does not consult the host's NSS or /etc/hosts, so its answer is the server's and
+// not the asking host's. That is the whole reason a caller reaches for it: to learn what a segment's resolver
+// tells a machine that has nothing but that resolver -- an installer booting from the network.
+data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "bind9.readthedocs.io/en/v9.18.39/manpages.html#dig-dns-lookup-utility"
+  }
+}
+
+data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
+  subject: ExternalSubjectRef {
+    declaration: DeclarationRef {
+      module_path: "extdeps.isc.bind9_dig",
+      decl_name: "dig_short_a_query_args",
+      field: WholeDeclaration
+    }
+  },
+  first_citation: extdeps_external_authority_anchor,
+  further_citations: []
+}
+
+fn dig_program() -> ProgramIdentity = uncataloged_program(invocation: "dig")
+
+// `dig +short @SERVER NAME A`: "@server is the name or IP address of the name server to query"; "+short ...
+// provides a terse answer", one record's data per line; the query type is A. dig does not apply a search list
+// unless +search is given, so NAME is asked exactly as spelled.
+fn dig_short_a_query_args(server: Ipv4Address, name: NonEmptyStr) -> List<String> {
+  ["+short", "@" + (render_ipv4_address(addr: server) as String), name as String, "A"]
+}
+
+// RETURN CODES (manual, "Return Codes"): "0: DNS response received, including NXDOMAIN status" and "9: No reply
+// from server". So exit 0 is an ANSWER -- possibly empty, for a name the server does not know -- and 9 is the
+// absence of one; the two must not be read as the same failure.
+data dig_response_received_exit: Int = 0
+data dig_no_reply_exit: Int = 9
+
+// The IPv4 addresses a +short A reply names. Each line is one record's data; a CNAME in the chain prints its
+// target name on its own line, which does not parse as an address and is not one, so only the lines that ARE
+// addresses are returned. An empty list is the server answering with no address.
+fn dig_short_reply_ipv4_addresses(stdout: String) -> List<Ipv4Address> {
+  flat_map(split(s: stdout, delimiter: "\n"), l => match parse_ipv4_address(text: trim(s: l)) {
+    Ipv4Parsed { address: a } => [a]
+    Ipv4ParseFailed { error: _ } => []
+  })
+}

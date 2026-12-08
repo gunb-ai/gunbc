@@ -161,6 +161,7 @@ use self::FmLoweringRefusal::*;
 use self::FmArmAnalysis::*;
 use self::FieldStorage::*;
 use self::DyingLitShape::*;
+use self::RestRefusalArm::*;
 use self::NativeIngressRefReading::*;
 use self::NativeIngressSiteReading::*;
 use self::NativeIngressArgumentKind::*;
@@ -228,7 +229,10 @@ pub fn render_rust_type(
                 }
             }
             _ => render_rust_type_without_applied_binding(
-                n.clone(),
+                crate::v1_compiler_infer_types::reground_dotted_container_head(
+                    n.clone(),
+                    source_indices.clone(),
+                ),
                 shared_types.clone(),
                 source_indices.clone(),
                 emit_info.clone(),
@@ -1418,6 +1422,18 @@ pub fn rust_declaration_checkpoint_grounding_at(
 pub fn rust_seed_host_container_base(name: String) -> Option<String> {
     if crate::std_types::container_spelling_is_algebra(name, "FreeMonoid".to_string()) {
         Some("Vec".to_string())
+    } else {
+        std::option::Option::None
+    }
+}
+
+pub fn rust_seed_host_container_base_of_head(
+    n: Rc<Node>,
+    name: String,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Option<String> {
+    if crate::v1_compiler_infer_types::container_head_is_lowerable(n, source_indices) {
+        rust_seed_host_container_base(name)
     } else {
         std::option::Option::None
     }
@@ -2672,7 +2688,11 @@ pub fn render_rust_applied_type(
         }
         let base_name = rust_fn_sig_leaf_name(source_indices.clone(), n.clone());
         if ((n.children.clone().len() as i64) == 0) {
-            match rust_seed_host_container_base(base_name.clone()) {
+            match rust_seed_host_container_base_of_head(
+                n.clone(),
+                base_name.clone(),
+                source_indices.clone(),
+            ) {
                 Some(host) => host.clone(),
                 std::option::Option::None => rust_qualified_type_reference_spelling(
                     n.clone(),
@@ -2698,7 +2718,11 @@ pub fn render_rust_applied_type(
                 std::option::Option::None => {
                     match closed_alias_peel_verdict(env.clone(), n.clone()) {
                         ClosedAliasPeelVerdict::ClosedAliasPeelZeroParam => {
-                            let bare = match rust_seed_host_container_base(base_name.clone()) {
+                            let bare = match rust_seed_host_container_base_of_head(
+                                n.clone(),
+                                base_name.clone(),
+                                source_indices.clone(),
+                            ) {
                                 Some(host) => host.clone(),
                                 std::option::Option::None => {
                                     rust_qualified_type_reference_spelling(
@@ -2761,7 +2785,11 @@ pub fn render_rust_applied_nonpeeling_type(
     env: Rc<TypeEnv>,
 ) -> String {
     {
-        let base = match rust_seed_host_container_base(base_name.clone()) {
+        let base = match rust_seed_host_container_base_of_head(
+            n.clone(),
+            base_name.clone(),
+            source_indices.clone(),
+        ) {
             Some(host) => host.clone(),
             std::option::Option::None => rust_qualified_type_reference_spelling(
                 n.clone(),
@@ -3820,7 +3848,11 @@ break render_rust_shared_type_if_needed(leaf.clone(), rendered, shared_types.clo
                             source_indices.clone(),
                             module_index.clone(),
                         );
-                        let base = match rust_seed_host_container_base(leaf.clone()) {
+                        let base = match rust_seed_host_container_base_of_head(
+                            n.clone(),
+                            leaf.clone(),
+                            source_indices.clone(),
+                        ) {
                             Some(host) => host.clone(),
                             std::option::Option::None => {
                                 if (def_mod.clone() != local_mod.clone()) {
@@ -4249,6 +4281,26 @@ pub fn type_node_has_closure_unbound_generic_atom(
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
 ) -> bool {
     stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || {
+        if crate::v1_compiler_infer_types::dotted_container_formals_are_argument_bound(
+            n.clone(),
+            source_indices.clone(),
+        ) {
+            return {
+                let mut __found = false;
+                for c in n.children.clone().iter().cloned() {
+                    if type_node_has_closure_unbound_generic_atom(
+                        crate::v1_compiler_infer_types::child_type_node(c.clone()),
+                        generic_param_names.clone(),
+                        env.clone(),
+                        source_indices.clone(),
+                    ) {
+                        __found = true;
+                        break;
+                    }
+                }
+                __found
+            };
+        }
         if type_node_is_declaration_structure(n.clone()) {
             {
                 let spelled_by_itself = type_node_is_declaration_item(n.clone());
@@ -44024,25 +44076,55 @@ pub fn rust_rest_result_path() -> String {
     )
 }
 
-pub fn rust_rest_refused(refusal_arm: String) -> String {
-    v1_rt::concat(
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum RestRefusalArm {
+    RestTransportRefusedArm,
+    RestBodyReadRefusedArm,
+    RestStatusRefusedArm,
+    RestBodyDecodeUninhabitedArm { declared_output: String },
+}
+impl RestRefusalArm {
+    pub fn declared_output(&self) -> String {
+        match self {
+            RestRefusalArm::RestTransportRefusedArm => panic!("no declared_output on unit variant"),
+            RestRefusalArm::RestBodyReadRefusedArm => panic!("no declared_output on unit variant"),
+            RestRefusalArm::RestStatusRefusedArm => panic!("no declared_output on unit variant"),
+            RestRefusalArm::RestBodyDecodeUninhabitedArm {
+                declared_output: __val,
+                ..
+            } => __val.clone(),
+        }
+    }
+}
+
+pub fn rust_rest_refused(arm: Rc<RestRefusalArm>) -> String {
+    {
+        let refusal_arm = match (*arm.clone()).clone() {
+    RestRefusalArm::RestTransportRefusedArm => "RestTransportRefused { cause: error.to_string() }".to_string(),
+    RestRefusalArm::RestBodyReadRefusedArm => v1_rt::concat(v1_rt::concat("RestBodyUndecodable { status: status as i64, cause: \"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(crate::v1_compiler_rest_cause_text::rest_body_read_refused_cause_text())), "\".to_string() }".to_string()),
+    RestRefusalArm::RestStatusRefusedArm => "RestStatusRefused { status: status as i64, body: __rest_text }".to_string(),
+    RestRefusalArm::RestBodyDecodeUninhabitedArm { declared_output: declared_output, .. } => v1_rt::concat(v1_rt::concat("RestBodyUndecodable { status: status as i64, cause: \"".to_string(), crate::v1_compiler_emit_core_support::escape_string_literal_body(crate::v1_compiler_rest_cause_text::rest_declared_cause_text(crate::v1_compiler_rest_cause_text::rest_body_uninhabited_declared_phrase(), crate::v1_compiler_rest_cause_text::rest_body_uninhabited_located_withheld(), declared_output.clone()))), "\".to_string() }".to_string()),
+};
         v1_rt::concat(
             v1_rt::concat(
                 v1_rt::concat(
                     v1_rt::concat(
-                        v1_rt::concat("std::rc::Rc::new(".to_string(), rust_rest_result_path()),
-                        "::RestRefused { refusal: std::rc::Rc::new(crate::".to_string(),
+                        v1_rt::concat(
+                            v1_rt::concat("std::rc::Rc::new(".to_string(), rust_rest_result_path()),
+                            "::RestRefused { refusal: std::rc::Rc::new(crate::".to_string(),
+                        ),
+                        crate::gunbc_rust_emitted_edge::module_to_filename(
+                            "extdeps.transports.rest".to_string(),
+                        ),
                     ),
-                    crate::gunbc_rust_emitted_edge::module_to_filename(
-                        "extdeps.transports.rest".to_string(),
-                    ),
+                    "::RestRefusal::".to_string(),
                 ),
-                "::RestRefusal::".to_string(),
+                refusal_arm.clone(),
             ),
-            refusal_arm.clone(),
-        ),
-        ") })".to_string(),
-    )
+            ") })".to_string(),
+        )
+    }
 }
 
 pub fn rust_rest_answered(answer_expr: String) -> String {
@@ -44100,7 +44182,9 @@ pub fn emit_rust_rest_result_lowering(
         } else {
             emit_plain_response_body(op_node.clone(), transport, source_indices.clone())
         };
-        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("let response = match request.send().await {\n".to_string(), "    Ok(response) => response,\n".to_string()), "    Err(error) => return Ok(".to_string()), rust_rest_refused("RestTransportRefused { cause: error.to_string() }".to_string())), "),\n".to_string()), "};\n".to_string()), "let status = response.status().as_u16();\n".to_string()), "let __rest_text = match response.text().await {\n".to_string()), "    Ok(text) => text,\n".to_string()), "    Err(_error) => return Ok(".to_string()), rust_rest_refused(v1_rt::concat(v1_rt::concat("RestBodyUndecodable { status: status as i64, cause: \"".to_string(), crate::v1_compiler_rest_cause_text::rest_body_read_refused_cause_text()), "\".to_string() }".to_string()))), "),\n".to_string()), "};\n".to_string()), "if !(200..300).contains(&status) {\n".to_string()), "    return Ok(".to_string()), rust_rest_refused("RestStatusRefused { status: status as i64, body: __rest_text }".to_string())), ");\n".to_string()), "}\n".to_string()), "let __rest_decoded = (|| -> std::result::Result<".to_string()), output_type.clone()), ", std::boxed::Box<dyn std::error::Error>> {\n".to_string()), decode.clone()), "\n".to_string()), "})();\n".to_string()), "match __rest_decoded {\n".to_string()), "    Ok(answer) => Ok(".to_string()), rust_rest_answered("answer".to_string())), "),\n".to_string()), "    Err(_error) => Ok(".to_string()), rust_rest_refused(v1_rt::concat(v1_rt::concat("RestBodyUndecodable { status: status as i64, cause: \"".to_string(), crate::v1_compiler_rest_cause_text::rest_declared_cause_text(crate::v1_compiler_rest_cause_text::rest_body_uninhabited_declared_phrase(), crate::v1_compiler_rest_cause_text::rest_body_uninhabited_located_withheld(), output_type.clone())), "\".to_string() }".to_string()))), "),\n".to_string()), "}".to_string())
+        v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat("let response = match request.send().await {\n".to_string(), "    Ok(response) => response,\n".to_string()), "    Err(error) => return Ok(".to_string()), rust_rest_refused(Rc::new(RestRefusalArm::RestTransportRefusedArm))), "),\n".to_string()), "};\n".to_string()), "let status = response.status().as_u16();\n".to_string()), "let __rest_text = match response.text().await {\n".to_string()), "    Ok(text) => text,\n".to_string()), "    Err(_error) => return Ok(".to_string()), rust_rest_refused(Rc::new(RestRefusalArm::RestBodyReadRefusedArm))), "),\n".to_string()), "};\n".to_string()), "if !(200..300).contains(&status) {\n".to_string()), "    return Ok(".to_string()), rust_rest_refused(Rc::new(RestRefusalArm::RestStatusRefusedArm))), ");\n".to_string()), "}\n".to_string()), "let __rest_decoded = (|| -> std::result::Result<".to_string()), output_type.clone()), ", std::boxed::Box<dyn std::error::Error>> {\n".to_string()), decode.clone()), "\n".to_string()), "})();\n".to_string()), "match __rest_decoded {\n".to_string()), "    Ok(answer) => Ok(".to_string()), rust_rest_answered("answer".to_string())), "),\n".to_string()), "    Err(_error) => Ok(".to_string()), rust_rest_refused(Rc::new(RestRefusalArm::RestBodyDecodeUninhabitedArm {
+    declared_output: output_type.clone(),
+}))), "),\n".to_string()), "}".to_string())
     }
 }
 

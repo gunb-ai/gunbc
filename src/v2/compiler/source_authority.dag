@@ -2,7 +2,7 @@ module v2.compiler.source_authority
 
 import std.types { Bool, Int, List, NonEmptyStr, Map }
 import v2.std.language_model { LanguageModel }
-import v2.compiler.module_header { ModuleHeaderAbsent, ModuleHeaderDeclared, ModuleHeaderRead, ModuleHeaderReader, ModuleHeaderRefused, module_header_read }
+import v2.compiler.module_header { HeaderAdmitsCitedModule, HeaderDisagreesWithCitedModule, HeaderLineAbsent, HeaderLineMalformed, ModuleHeaderAbsent, ModuleHeaderDeclared, ModuleHeaderRead, ModuleHeaderReader, ModuleHeaderRefused, module_header_admits_cited, module_header_read }
 import v2.compiler.normalize { normalize }
 import v2.compiler.normalized_tree { NormalizedTree }
 import v2.compiler.parse { parse_artifact_span_index, ParseArtifact, PreparedGrammar, parse, parse_module, parse_module_prepared, prepare_grammar }
@@ -1479,7 +1479,12 @@ fn segment_count(segments: List<String>) -> Int {
 // anything else is refused with its cause, before any path is derived. The namespace a layout elides is a directory that does
 // not exist, so a name made of only that namespace has no file.
 fn module_file(layout: SourceStorageLayout, name: String) -> ModuleFileDerivation {
-  let segments = split(s: name, delimiter: ".")
+  // The carrier is host text, so the home is the host-text split: everything downstream of this line --
+  // `module_file_relative_path`, `repository_path_of_module_file` -- composes these segments with the host joins.
+  // The structural `v2.std.text.string_split` compiles here and then answers differently; that measurement, and
+  // why a bare `split` has no bindable home, is recorded on the recurring-failure-mode row
+  // `a_structural_pattern_walk_over_host_text_is_admitted_with_no_unfold`. Full path, and no import.
+  let segments = std.host_text.string_split_on(s: name, delimiter: ".")
   if name == "" || module_name_has_non_identifier_segment(segments: segments) {
     ModuleNameUnderivable { name: name, cause: "a module name is a nonempty dotted sequence of identifier segments (letters, digits and underscore, not starting with a digit)" }
   } else {
@@ -1863,15 +1868,13 @@ fn reference_member(reference: String, module: String) -> String {
 }
 
 fn reference_present(reader: ModuleHeaderReader, reference: String, module: String, file: ModuleFileRef, content: String) -> ReferenceLookup {
-  match module_header_read(reader: reader, file: module_file_key(file: file), content: content) {
-    ModuleHeaderAbsent => ReferenceModuleLineMissing { module: module, file: file }
-    ModuleHeaderRefused { cause: cause } => ReferenceModuleHeaderRefused { module: module, file: file, cause: cause }
-    ModuleHeaderDeclared { module: declared } =>
-      if declared == module {
-        ReferenceResolved { module: module, member: reference_member(reference: reference, module: module), file: file, content: content }
-      } else {
-        ReferenceModuleLineDisagrees { module: module, declared: declared, file: file }
-      }
+  match module_header_admits_cited(read: module_header_read(reader: reader, file: module_file_key(file: file), content: content), cited: module) {
+    HeaderLineAbsent => ReferenceModuleLineMissing { module: module, file: file }
+    HeaderLineMalformed { cause: cause } => ReferenceModuleHeaderRefused { module: module, file: file, cause: cause }
+    HeaderDisagreesWithCitedModule { cited: _, declared: declared } =>
+      ReferenceModuleLineDisagrees { module: module, declared: declared, file: file }
+    HeaderAdmitsCitedModule { declared: _ } =>
+      ReferenceResolved { module: module, member: reference_member(reference: reference, module: module), file: file, content: content }
   }
 }
 

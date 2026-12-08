@@ -1,6 +1,8 @@
 module extdeps.systemd.resolved
 
-import std.types { NonEmptyStr }
+import std.types { String, NonEmptyStr, List }
+import std.algebra { trim }
+import extdeps.network.ipv4 { Ipv4Address, Ipv4Parsed, Ipv4ParseFailed, parse_ipv4_address }
 import extdeps.external_authority { ExternalAuthority, ExternalModelScope, ExternalSubjectRef }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import extdeps.uri { Uri, Https }
@@ -17,6 +19,13 @@ data extdeps_external_authority_anchor: ExternalAuthority = ExternalAuthority {
   }
 }
 
+data resolvectl_authority: ExternalAuthority = ExternalAuthority {
+  uri: Uri {
+    scheme: Https
+    locator: "www.freedesktop.org/software/systemd/man/255/resolvectl.html"
+  }
+}
+
 data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
   subject: ExternalSubjectRef {
     declaration: DeclarationRef {
@@ -26,9 +35,25 @@ data extdeps_model_scope: ExternalModelScope = ExternalModelScope {
     }
   },
   first_citation: extdeps_external_authority_anchor,
-  further_citations: []
+  further_citations: [resolvectl_authority]
 }
 
 // THE ROUTING STUB: the loopback address a process on the host (or in a container sharing the host's network
 // namespace) asks to get the host's full per-link resolution, MagicDNS included.
 data resolved_stub_listener_address: NonEmptyStr = "127.0.0.53" as NonEmptyStr
+
+// `resolvectl dns LINK`: resolvectl(1), "dns [LINK [SERVER...]]" -- "Get global and per-link DNS server
+// configuration"; given one link it prints that link's servers on one line after the link's label (read on srv2,
+// systemd 255: "Link 2 (enP3p5s0): 192.168.0.1"). On a link configured by DHCP these are the servers the lease
+// named. The line's layout beyond "the servers follow the label" is not claimed, so the reply is read for the
+// tokens that ARE IPv4 addresses; an IPv6 server is not an IPv4 one and is not returned.
+fn resolvectl_link_dns_argv(device: NonEmptyStr) -> List<String> {
+  ["resolvectl", "dns", device as String]
+}
+
+fn resolvectl_link_dns_ipv4_servers(stdout: String) -> List<Ipv4Address> {
+  flat_map(split(s: trim(s: stdout), delimiter: " "), t => match parse_ipv4_address(text: trim(s: t)) {
+    Ipv4Parsed { address: a } => [a]
+    Ipv4ParseFailed { error: _ } => []
+  })
+}

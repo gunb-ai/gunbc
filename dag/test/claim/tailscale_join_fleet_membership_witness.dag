@@ -36,8 +36,7 @@ module test.claim.tailscale_join_fleet_membership_witness
 
 
 import std.logic { Bool }
-import std.algebra { length, string_contains }
-import std.roster_frontier { frontier_rows_well_formed }
+import std.algebra { string_contains }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { FilePath, String }
 // Selective import: a whole-module `import extdeps.filesystem.filesystem_io` leaves the bare `Filesystem`
@@ -77,7 +76,7 @@ import extdeps.exec.command { argv_words }
 import gunbc.hostname_allocation { canonical_hostname_for_fleet_slot }
 import std.list { list_member, first_where }
 
-import gunbc.tailscale_fleet_auth_key { tailscale_fleet_node_tag, tailscale_desired_tags_for_participation, tailscale_fleet_auth_key_later_consumer_frontier_rows }
+import gunbc.tailscale_fleet_auth_key { tailscale_fleet_node_tag, tailscale_desired_tags_for_participation }
 import gunbc.typed_argv_exec { TypedArgvExecConverged, TypedArgvExecRefused }
 import extdeps.ssh.session { SshSessionExecResult }
 import extdeps.package_managers.apt {
@@ -631,15 +630,6 @@ test fn w_the_join_and_key_refusal_arms_are_unchanged() -> Bool {
     JoinPlanNotFleetMember { host: _, tailnet_name: _, required_tag: _, observed_tags: _ } => false
     JoinPlanRefused { host: _, cause: _ } => false
   }
-}
-
-// The honest-consumption classification (design_argument::consumption) for the role-derived desired-tag
-// functions: a well-formed frontier naming the later device-tags route as their consumer -- classified, not
-// dangling. This consumes gunbc.tailscale_fleet_auth_key::tailscale_fleet_auth_key_later_consumer_frontier_rows
-// so the classification is itself reached, exactly as gunbc.arm_ci_seller_census's frontier is consumed.
-test fn w_a_the_desired_tag_derivation_is_classified_as_a_named_later_consumer_not_dangling() -> Bool {
-  let rows = tailscale_fleet_auth_key_later_consumer_frontier_rows
-  frontier_rows_well_formed(rows: rows) && (length(rows) == 2)
 }
 
 // ---------------------------------------------------------------------------
