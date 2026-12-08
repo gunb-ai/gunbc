@@ -298,6 +298,44 @@ pub(crate) fn run_fixture_row_claim(
     function: &str,
     value: &Value,
 ) -> ClaimOutcome {
+    // THE UNWIND BOUNDARY COVERS THE FIXTURE COMPILE (mgr/operator review of #17579, defect 3).
+    //
+    // Before this route existed the whole compile sat inside the deleted builtin, which the
+    // EVALUATOR called -- so it ran inside `cli_run/claim_execution.rs::run_claim_evaluation`, the
+    // one seam that turns a host unwind into `ClaimOutcome::Panicked` and stops the fold. Moving the
+    // compile out of the program and into the runner moved it out of that catch as well: the row arm
+    // of `run_claim` runs AFTER the catch has returned, so a panic in the compiler under test
+    // unwound straight through `run_claim` into the fold. That is the failure the `Panicked` arm was
+    // written for and measured by injection (2026-08-26): exit 101, no verdict for the identity, and
+    // no terminal ledger, expected-red roster join or disposition TSV, all of which are written
+    // after the fold. A row route that can only report what the compiler decided must not be able to
+    // lose the compiler's own failure.
+    //
+    // THE CATCH IS HERE BECAUSE THE COMPILE IS HERE -- and it is NOT a second classifier. The
+    // payload goes to [`super::classify_claim_panic`], the runner's own, and the outcome is the
+    // runner's own `ClaimOutcome::Panicked`, so `Panicked` keeps one producer and the fold keeps
+    // stopping on it. What the boundary note in `claim_execution.rs` forbids is a panic classified
+    // ANYWHERE ELSE, meaning a site inventing its own could-not-run verdict; extending the existing
+    // catch over work the runner took on is the other side of that rule. (The census sibling catches
+    // its own nested compile and answers `CompileDiagnosticCensus::NotRunnable` -- it is not
+    // producing a claim verdict, so it has no reason to touch this classifier.)
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_row_checks(ctx, function, value)
+    })) {
+        Ok(outcome) => outcome,
+        Err(payload) => {
+            let (payload, payload_kind) = super::classify_claim_panic(payload);
+            ClaimOutcome::Panicked {
+                payload,
+                payload_kind,
+            }
+        }
+    }
+}
+
+/// THE ROW'S CHECKS, RUN. Split out only so the catch above sits around the whole of it: the row is
+/// read, every check is compiled with the compiler under test, and the first failure answers.
+fn run_row_checks(ctx: &InterpContext, function: &str, value: &Value) -> ClaimOutcome {
     let checks = match parse_row(ctx, value) {
         Ok(checks) => checks,
         Err(cause) => {
@@ -421,6 +459,15 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
         ParsedExpectation::Refusal { rendered_path, .. }
         | ParsedExpectation::UnnamedRefusal { rendered_path } => Some(rendered_path.as_str()),
     };
+    // THE TEST-ONLY PANIC SEAM. The boundary above is worth nothing if nothing can make this
+    // compile unwind, and there is no honest way to manufacture a compiler panic from a fixture -- a
+    // committed fixture that happens to panic today pins an unfixed defect and goes green when
+    // someone fixes it. So the panic is produced here, at the seam, under `#[cfg(test)]` only: it is
+    // not in any built binary, no claim can arm it, and the control below is the only caller.
+    #[cfg(test)]
+    if fixture_compile_panic_probe_armed() {
+        panic!("fixture compile panic probe");
+    }
     let readout = match compile_fixture_check_readout(&source, FIXTURE_SOURCE_PATH, read_path) {
         Ok(readout) => readout,
         Err(refusal) => {
@@ -554,6 +601,150 @@ fn emitted_text_matches(content: &str, includes: &[String], excludes: &[String])
         && excludes
             .iter()
             .all(|needle| !content.contains(needle.as_str()))
+}
+
+/// THE SEAM THE UNWIND-BOUNDARY CONTROL ARMS. Test-only: `#[cfg(test)]` means it is not in a built
+/// binary, there is no `.dag` spelling of it, and no claim can turn it on.
+#[cfg(test)]
+thread_local! {
+    static FIXTURE_COMPILE_PANIC_PROBE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn fixture_compile_panic_probe_armed() -> bool {
+    FIXTURE_COMPILE_PANIC_PROBE.with(|probe| probe.get())
+}
+
+#[cfg(test)]
+fn set_fixture_compile_panic_probe(armed: bool) {
+    FIXTURE_COMPILE_PANIC_PROBE.with(|probe| probe.set(armed));
+}
+
+#[cfg(test)]
+mod unwind_boundary_tests {
+    use super::{
+        is_compile_fixture_row, run_fixture_row_claim, run_row_checks,
+        set_fixture_compile_panic_probe,
+    };
+    use crate::v1_compiler_compile::SourceFile;
+    use crate::v1_interpreter::{list_value, ExecutionMode, InterpContext, Value};
+    use crate::v1_rt::RcStr;
+    use std::rc::Rc;
+
+    /// A context over the smallest program that normalizes, so the route has the interner it needs
+    /// to read a row. The row itself is handed in as data; the boundary is about the compile the
+    /// route runs, not about how the row was authored.
+    fn probe_ctx() -> InterpContext {
+        let result =
+            crate::v1_compiler_compile::compile_to_resolved(Rc::new(im::vector![Rc::new(
+                SourceFile {
+                    path: "fixture/row_boundary.dag".to_string(),
+                    content: "module fixture.row_boundary\n\nfn probe() -> Int { 1 }\n".to_string(),
+                }
+            )]));
+        let graph = result.graph.as_ref().expect("fixture graph");
+        InterpContext::new(
+            graph,
+            result.source_indices.clone(),
+            ExecutionMode::Hermetic,
+        )
+    }
+
+    /// ONE UNNAMED-REFUSAL CHECK, built as the evaluator would build it: one module entering the
+    /// compile at `test.dag`, expected to be refused, rendering `src/probe.rs`.
+    fn probe_row(ctx: &InterpContext) -> Value {
+        let str = |s: &str| Value::Str(RcStr::from(s));
+        let fields = |pairs: Vec<(&str, Value)>| {
+            Rc::new(
+                pairs
+                    .into_iter()
+                    .map(|(name, value)| (ctx.sym(name), value))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let body = Value::Variant {
+            type_name: ctx.sym("RunnerFixtureBody"),
+            variant_name: ctx.sym("InlineFixtureContent"),
+            fields: fields(vec![(
+                "content",
+                str("module probe.boundary\n\nfn f() -> Int { 1 }\n"),
+            )]),
+        };
+        let module = Value::Record {
+            type_name: ctx.sym("RunnerFixtureModule"),
+            fields: fields(vec![("path", str("test.dag")), ("body", body)]),
+        };
+        let fixture = Value::Record {
+            type_name: ctx.sym("RunnerFixtureManifest"),
+            fields: fields(vec![
+                ("modules", list_value(vec![module])),
+                ("entry", str("test.dag")),
+            ]),
+        };
+        let expectation = Value::Variant {
+            type_name: ctx.sym("CompileExpectation"),
+            variant_name: ctx.sym("UnnamedRefusalExpected"),
+            fields: fields(vec![("rendered_path", str("src/probe.rs"))]),
+        };
+        let check = Value::Record {
+            type_name: ctx.sym("CompileFixtureCheck"),
+            fields: fields(vec![("fixture", fixture), ("expectation", expectation)]),
+        };
+        Value::Record {
+            type_name: ctx.sym("CompileFixtureRow"),
+            fields: fields(vec![("checks", list_value(vec![check]))]),
+        }
+    }
+
+    /// THE CONTROL. The route runs the compile; when the compile unwinds, the claim reaches the
+    /// runner as the runner's OWN classified panic -- not as an unwind out of the claim route, and
+    /// not as a verdict about the fixture. Delete the `catch_unwind` in `run_fixture_row_claim` and
+    /// this test does not fail an assertion, it unwinds the test: which is the regression, measured.
+    #[test]
+    fn a_panicking_fixture_compile_reaches_the_runner_as_a_classified_panic() {
+        let ctx = probe_ctx();
+        let row = probe_row(&ctx);
+        assert!(
+            is_compile_fixture_row(&ctx, &row),
+            "the probe row must be the shape the route claims to own, or this controls nothing"
+        );
+        set_fixture_compile_panic_probe(true);
+        let outcome = run_fixture_row_claim(&ctx, "w_probe_boundary", &row);
+        let classified = match &outcome {
+            super::ClaimOutcome::Panicked {
+                payload,
+                payload_kind,
+            } => Ok((payload.clone(), payload_kind.token())),
+            other => Err(format!("{other:?}")),
+        };
+        set_fixture_compile_panic_probe(false);
+        let (payload, token) =
+            classified.expect("the panicking compile must reach a Panicked outcome");
+        assert_eq!(token, "string_payload", "a &str payload is the string arm");
+        assert!(
+            payload.contains("fixture compile panic probe"),
+            "the payload text survives the classification: {payload}"
+        );
+    }
+
+    /// THE MIRROR, SO THE CONTROL ABOVE IS NOT CATCHING ITS OWN TEST HARNESS. The same call WITHOUT
+    /// the boundary's catch unwinds for real: the panic is in the route's compile seam, not in the
+    /// test's construction of the row.
+    #[test]
+    fn the_same_unwind_reaches_the_runner_only_because_the_boundary_catches_it() {
+        let ctx = probe_ctx();
+        let row = probe_row(&ctx);
+        set_fixture_compile_panic_probe(true);
+        let escaped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_row_checks(&ctx, "w_probe_boundary", &row)
+        }));
+        set_fixture_compile_panic_probe(false);
+        assert!(
+            escaped.is_err(),
+            "without the boundary the row execution unwinds; if this reads Ok the panic seam never \
+             fired and the control above proves nothing"
+        );
+    }
 }
 
 #[cfg(test)]

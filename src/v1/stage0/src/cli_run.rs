@@ -13378,6 +13378,12 @@ pub fn run_claim(ctx: &v1_interpreter::InterpContext, function: &str) -> ClaimOu
         // compile happened INSIDE one opaque host call the budget poll could not enter, which is
         // one of the reasons the row form is cheaper to reason about as well as more honest about
         // its subject (cli_run/fixture_row_route.rs, cli_run/emit_host.rs's header).
+        //
+        // THE UNWIND BOUNDARY STILL COVERS IT. This arm runs after `run_claim_evaluation`'s catch
+        // has returned, so the boundary cannot reach the fixture compile from here; the route's
+        // entry point catches around the whole row execution and hands the payload to
+        // `classify_claim_panic`, returning the same `ClaimOutcome::Panicked` this function returns
+        // above. One classifier, one outcome, one stopped fold (fixture_row_route.rs).
         Ok(other) if fixture_row_route::is_compile_fixture_row(ctx, &other) => {
             fixture_row_route::run_fixture_row_claim(ctx, function, &other)
         }
