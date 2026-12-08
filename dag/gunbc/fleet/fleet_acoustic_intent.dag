@@ -37,13 +37,21 @@ import gunbc.fleet.fleet_physical_inventory { operator_site }
 // THE TIER SCALE (operator 2026-12-06): dead quiet at or below 25 dB(A), quiet across the room at or below 32,
 // audible at or below 45, extremely audible above. The figures are the operator's, accepted as "fine for now"
 // with the ask that they be easy to tune later, so they live in this one row and nothing else spells them.
+//
+// THEY ARE PARAMETERS, NOT THE INTENT, since 2026-12-07. gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07
+// supersedes the reading that no machine shape may breach the second tier as the governing constraint: disruption is
+// judged as experienced -- level, kind of sound, duration and recurrence, per room with each machine's share visible
+// -- and the dB edges below are one tunable input to that judgement. Retuning a figure here does not reopen the
+// intent, and the intent is not restated here. Nothing derived from these rows changed with the supersession: the
+// frozen gunbc.fleet.fleet_fan_tier_policy still reads the second edge until cut 1 of
+// gunbc.plans.host_thermal_operating_point replaces it.
 data operator_site_tier_scale: AcousticTierScale = AcousticTierScale {
   site: operator_site,
   dead_quiet_at_most: tenths_dba(250),
   across_room_quiet_at_most: tenths_dba(320),
   audible_at_most: tenths_dba(450),
   position: SiteListeningPosition,
-  basis: OperatorStatedTolerance { statement: "operator 2026-12-06: four tiers -- dead quiet 25, quiet across the room 32, audible 45, extremely audible above -- and no machine shape may breach the second; 'the tiers are fine for now, I would focus on making them easy to tune later'" },
+  basis: OperatorStatedTolerance { statement: "operator 2026-12-06: four tiers -- dead quiet 25, quiet across the room 32, audible 45, extremely audible above -- and no machine shape may breach the second; 'the tiers are fine for now, I would focus on making them easy to tune later'. The never-breach reading is superseded as the governing constraint by gunbc.design_ruling::fleet_operating_envelope_intent_2026_12_07 (2026-12-07); the figures stand as tunable parameters" },
 }
 
 // THE ONE LISTENING OFFSET THE SITE CARRIES TODAY: none. Fans are priced at their 1 m free-air figure and the

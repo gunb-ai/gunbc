@@ -57,6 +57,7 @@ data demand_graph_minimization_intention: String = "gunbc.plans.demand_graph_min
 data native_build_pays_once_per_fact_intention: String = "gunbc.plans.native_build_pays_once_per_fact"
 data interpreter_back_doors_intention: String = "gunbc.plans.interpreter_back_doors"
 data pipeline_runs_in_seconds_intention: String = "gunbc.plans.pipeline_runs_in_seconds"
+data host_thermal_operating_point_intention: String = "gunbc.plans.host_thermal_operating_point"
 
 data roadmap_intention_bindings: List<IntentionBinding> = [
   // #gunbc.plans.pipeline_runs_in_seconds::pipeline_runs_in_seconds_plan. Layers are prerequisite depth.
@@ -403,6 +404,20 @@ data roadmap_intention_bindings: List<IntentionBinding> = [
   serves(node: "owed-replan-refuses-dispatch", module_path: findings_reach_a_replan_intention, plan: "findings_reach_a_replan_plan", layer: 1),
   serves(node: "escalations-route-to-the-replan", module_path: findings_reach_a_replan_intention, plan: "findings_reach_a_replan_plan", layer: 2),
   serves(node: "dispatch-brief-asks-for-the-finding", module_path: findings_reach_a_replan_intention, plan: "findings_reach_a_replan_plan", layer: 2),
+  // gunbc.plans.host_thermal_operating_point (2026-12-07). Layer is edge depth. Layer 0: cut 1, the ALTRAD8UD route
+  // proof the zone split waits on, and the existing fan, DIMM-limit and flapping items the plan's sections 4, 7 and 8
+  // already own, each its own line's end. Layer 1: cut 2's two items. Layer 2: cut 3. The fleet-fan-actuation
+  // project node is the grouping and is not bound.
+  serves(node: "fleet-operating-envelope-selection", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 0),
+  serves(node: "altrad8ud-fan-program-converged", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 0),
+  serves(node: "fleet-fan-check-over-every-family", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 0),
+  serves(node: "supermicro-h11-fan-actuation", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 0),
+  serves(node: "megarac-fan-actuation", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 0),
+  serves(node: "dimm-temperature-limits-need-a-citation", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 0),
+  serves(node: "srv3-srv4-fan-threshold-flapping-floods-the-event-log", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 0),
+  serves(node: "altrad8ud-fan-zones-and-failure-arms", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 1),
+  serves(node: "cpu-clock-cap-converged-with-readback", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 1),
+  serves(node: "thermal-allowance-accounted", module_path: host_thermal_operating_point_intention, plan: "host_thermal_operating_point_plan", layer: 2),
 ]
 
 // EACH INTENTION'S TERMINALS: the nodes whose acceptance is the intention's done-when, from which every bound
@@ -497,6 +512,9 @@ data intention_terminals: List<IntentionTerminals> = [
   // findings_reach_a_replan ends at the continuation route and the brief (both downstream of the model), and at the two
   // independent items, the design text and the reviewer verdict.
   IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.findings_reach_a_replan", decl_name: "findings_reach_a_replan_plan"), terminals: [nid(s: "escalations-route-to-the-replan"), nid(s: "dispatch-brief-asks-for-the-finding"), nid(s: "how-to-work-names-contributor-ownership"), nid(s: "criterion-reviewer-approves-its-criterion")] },
+  // host_thermal_operating_point ends its cut line at the allowance accounting, which waits on the selection, the zone
+  // split and the cap writer; the five existing fan, DIMM-limit and flapping items it binds are independent lines, each its own end.
+  IntentionTerminals { intention: decl_ref(module_path: "gunbc.plans.host_thermal_operating_point", decl_name: "host_thermal_operating_point_plan"), terminals: [nid(s: "thermal-allowance-accounted"), nid(s: "fleet-fan-check-over-every-family"), nid(s: "supermicro-h11-fan-actuation"), nid(s: "megarac-fan-actuation"), nid(s: "dimm-temperature-limits-need-a-citation"), nid(s: "srv3-srv4-fan-threshold-flapping-floods-the-event-log")] },
 ]
 
 fn terminals_of(intention: DeclarationRef) -> List<RoadmapNodeId> {
