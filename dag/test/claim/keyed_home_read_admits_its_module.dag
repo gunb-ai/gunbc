@@ -54,22 +54,22 @@ fn fixture_home() -> String { "v2.compiler.module_file_read" }
 fn fixture_file() -> String { "src/v2/compiler/module_file_read.dag" }
 fn fixture_declared_other() -> String { "v2.compiler.some_other_module_entirely" }
 fn fixture_disagreeing_body() -> String {
-  "module v2.compiler.some_other_module_entirely;\n\nfn Token(x: Int) -> Int {\n  x\n}\n"
+  "module v2.compiler.some_other_module_entirely\n\nfn add(x: Int, y: Int) -> Int { x + y }\n"
 }
 
 // THE POSITIVE FIXTURE: the same home, a body that DOES name it. Same parse, same admission, admits.
 fn fixture_matching_body() -> String {
-  "module v2.compiler.module_file_read;\n\nfn Token(x: Int) -> Int {\n  x\n}\n"
+  "module v2.compiler.module_file_read\n\nfn add(x: Int, y: Int) -> Int { x + y }\n"
 }
 
 // A WELL-FORMED BODY that names the home AND declares a binding, for the inhabitance claim.
 fn fixture_declaring_body() -> String {
-  "module v2.compiler.module_file_read;\n\ntype Token {\n  x: Int\n}\n"
+  "module v2.compiler.module_file_read\n\nfn add(x: Int, y: Int) -> Int { x + y }\n"
 }
 
 // A BODY WITH NO module HEADER at all -- the HeaderLineAbsent arm.
 fn fixture_headerless_body() -> String {
-  "fn Token(x: Int) -> Int {\n  x\n}\n"
+  "fn add(x: Int, y: Int) -> Int { x + y }\n"
 }
 
 fn read_text(text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleRead {
