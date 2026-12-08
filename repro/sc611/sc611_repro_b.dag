@@ -1,0 +1,25 @@
+module gunbc.instruments.sc611_repro_b
+
+// sc611_repro_b -- same as repro_a, but with ONE import line and unqualified arms.
+import v2.std.diagnostic { Accepted, Rejected }
+
+fn sc611_arm_probe() -> Int {
+  match v2.lens.module_graph.source_refs_from_declared(declared: [], pool_roots: ["dag"]) {
+    Accepted { value: vs, diagnostics: _ } => std.algebra.length(xs: vs)
+    Rejected { diagnostics: _ } => 0
+  }
+}
+
+fn sc611_filter_probe() -> Int {
+  let kept = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["dag"]),
+    predicate: fn(fact) {
+      !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: [])
+    }
+  )
+  std.algebra.length(xs: kept)
+}
+
+fn main() -> Int {
+  sc611_arm_probe() + sc611_filter_probe()
+}

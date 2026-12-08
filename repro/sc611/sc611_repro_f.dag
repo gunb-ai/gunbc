@@ -1,0 +1,19 @@
+module gunbc.instruments.sc611_repro_f
+
+// sc611_repro_f -- the OTHER discriminator: the bare collection-vocabulary call filter(xs:, predicate:) alone,
+// with NO match arms in the file. If this refuses, the vocabulary call is a real second regression. If it
+// passes, the "function 'filter' not found in scope" rows I saw in my instrument were CONSEQUENCE of the
+// match-arm failure in the same file (resolve aborting), not an independent bug.
+fn sc611_filter_probe() -> Int {
+  let kept = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["dag"]),
+    predicate: fn(fact) {
+      !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: [])
+    }
+  )
+  std.algebra.length(xs: kept)
+}
+
+fn main() -> Int {
+  sc611_filter_probe()
+}

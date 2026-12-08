@@ -1,0 +1,26 @@
+module gunbc.instruments.sc611_repro_d
+
+// sc611_repro_d -- zero imports, module-qualified arms, but the scrutinee is first bound by an ANNOTATED let
+// that declares the Outcome type. This is the shape the checker's own advice gives.
+fn sc611_arm_probe() -> Int {
+  let outcome: v2.std.diagnostic.Outcome<List<v2.compiler.source_authority.SourceRef>> =
+    v2.lens.module_graph.source_refs_from_declared(declared: [], pool_roots: ["dag"])
+  match outcome {
+    v2.std.diagnostic.Accepted { value: vs, diagnostics: _ } => std.algebra.length(xs: vs)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0
+  }
+}
+
+fn sc611_filter_probe() -> Int {
+  let kept = filter(
+    xs: v2.lens.module_graph.module_declaration_facts_live(pool_roots: ["dag"]),
+    predicate: fn(fact) {
+      !v2.lens.module_graph.reference_derived_path_excluded(path: fact.path, exclude_substrings: [])
+    }
+  )
+  std.algebra.length(xs: kept)
+}
+
+fn main() -> Int {
+  sc611_arm_probe() + sc611_filter_probe()
+}

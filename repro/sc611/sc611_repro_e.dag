@@ -1,0 +1,15 @@
+module gunbc.instruments.sc611_repro_e
+
+// sc611_repro_e -- repro_a WITHOUT the filter call. This is the discriminator between the two hypotheses:
+//   refuses  => the qualified-arm failure stands on its own, there are TWO bugs
+//   passes   => the qualified-arm failure is CONSEQUENCE of the unresolved filter (one bug)
+fn sc611_arm_probe() -> Int {
+  match v2.lens.module_graph.source_refs_from_declared(declared: [], pool_roots: ["dag"]) {
+    v2.std.diagnostic.Accepted { value: vs, diagnostics: _ } => std.algebra.length(xs: vs)
+    v2.std.diagnostic.Rejected { diagnostics: _ } => 0
+  }
+}
+
+fn main() -> Int {
+  sc611_arm_probe()
+}
