@@ -10,8 +10,19 @@ import std.content_hash {
 import std.algebra { list_append }
 import std.optional { Absent, Optional, Present }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
-import v2.std.node { symbol_lexeme }
-import v2.std.fn_index { FnArrowDecl, callee_texts_in_decl }
+import v2.std.node { symbol_lexeme, node_subtree_nodes }
+import v2.std.compilers.body_lowering {
+  ApplicationHeadFound,
+  ApplicationHeadRefused,
+  ArrowHead,
+  AtomHead,
+  NotApplicationHead,
+  application_head_read,
+  application_positional_targets,
+  view_atom_identity_optional
+}
+import v2.std.qualified_name { qualified_name_spine_segment_nodes }
+import std.outcome { Accepted as OutcomeAccepted, Rejected as OutcomeRejected }
 import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
@@ -117,10 +128,29 @@ data chcp_home_file: String = "dag/std/content_hash.dag"
 // ONE DECLARATION'S CALL SKELETON, THE SHAPE THE READ ANSWERS IN. `callees` is the callee lexemes the
 // walk read, `unreadable` the reasons of the calls it could NOT read -- kept, because "no declaration
 // calls X" is only established when nothing was skipped (v2.std.fn_index CalleeScan's contract).
+// WHAT THE SHARED READERS COULD NOT NAME, IN TWO CLASSES THAT ARE NOT ALIKE.
+// `ChcpResolvedArrowHead` is an application whose head is a RESOLVED callee (v2.std.compilers
+// body_lowering: the head is "an atom (a name, before or after resolution) or an Arrow (a resolved
+// callee)") -- it names a callee, it simply does not spell it, so this class can hide a call to the
+// ambient combine and the absence conclusion is WITHHELD whenever it is present.
+// `ChcpHeadNamesNothing` is a Transform the shared head reader refused and the shared qualified-name
+// reader says is NOT a qualified-name spine: neither a name, nor a resolved callee, nor a dotted call.
+// Nothing in that class can carry a callee name, so it does not endanger an absence conclusion.
+type ChcpUnnamedHead
+  = ChcpResolvedArrowHead
+  | ChcpHeadNamesNothing
+
+type ChcpCallScan {
+  callees: List<String>
+  unnamed: List<ChcpUnnamedHead>
+}
+
+data chcp_empty_scan: ChcpCallScan = ChcpCallScan { callees: [], unnamed: [] }
+
 type ChcpDeclRoute {
   qualified_name: String
   callees: List<String>
-  unreadable: List<String>
+  unnamed: List<ChcpUnnamedHead>
 }
 
 // THE READ OUTCOME, TYPED: the home either answered with its declarations' call skeletons, or it
@@ -140,25 +170,89 @@ fn chcp_unread_cause(home: String, file: Optional<String>, cause: String) -> Str
   }
 }
 
-// ONE DECLARATION, read through the SURVIVING .dag callee walk over the node the keyed read produced.
-// v2.std.fn_index states what `output` is: the lowered body skeleton, whose named calls `callee_text_read`
-// reads through v2.std.compilers.body_lowering application_head_read. Nothing here re-parses or walks a
-// corpus: the node came from the one admitted parse of the one file the home's name derives.
+// ONE CALL SITE, CLASSIFIED ONLY BY THE SHARED READERS -- this module owns no call classifier.
+// `application_head_read` (v2.std.compilers.body_lowering, the one head reader every callee lens uses)
+// answers three things, and the third is the one #17517's deletion silently swallowed: a node that is
+// not an application at all, a well-formed application, or a Transform that is not well formed as an
+// application. On the refused arm the site is NOT written off: `qualified_name_spine_segment_nodes`
+// (v2.std.qualified_name, the shared spine reader) is asked whether the operator is a dotted call,
+// because a qualified call `m.f(args)` lowers to a Transform whose operator is a qualified-name spine
+// (v2.compiler.body_lowering_fold, the PostfixProjection arm) and the head reader answers
+// `body_view_transform_head_not_callee` for it. A qualified call to the ambient combine is therefore
+// read as a CALL, not folded into "unreadable".
+fn chcp_call_scan_at(node: Node) -> ChcpCallScan {
+  match application_head_read(site: node) {
+    NotApplicationHead => chcp_empty_scan
+    ApplicationHeadFound { head: _, head_identity: identity, operands: _ } =>
+      match identity {
+        AtomHead { identity: sym } =>
+          ChcpCallScan { callees: [symbol_lexeme(sym: sym)], unnamed: [] }
+        ArrowHead =>
+          ChcpCallScan { callees: [], unnamed: [ChcpResolvedArrowHead] }
+      }
+    ApplicationHeadRefused { diagnostics: _ } =>
+      match chcp_qualified_callee(node: node) {
+        Present { value: callee } => ChcpCallScan { callees: [callee], unnamed: [] }
+        Absent => ChcpCallScan { callees: [], unnamed: [ChcpHeadNamesNothing] }
+      }
+  }
+}
+
+// THE OPERATOR OF A REFUSED Transform, read as a qualified name by the shared spine reader: the last
+// segment of the spine, when the operator is a spine at all. Absent means the shared reader does not
+// recognize the operator as a dotted call -- which is a POSITIVE answer about the shape, not a shrug.
+fn chcp_qualified_callee(node: Node) -> Optional<String> {
+  match application_positional_targets(site: node) {
+    OutcomeRejected { diagnostics: _ } => Absent
+    OutcomeAccepted { value: targets, diagnostics: _ } =>
+      match targets {
+        [] => Absent
+        [first] => chcp_spine_leaf(root: first)
+        Cons { head: first, tail: _ } => chcp_spine_leaf(root: first)
+      }
+  }
+}
+
+fn chcp_spine_leaf(root: Node) -> Optional<String> {
+  match qualified_name_spine_segment_nodes(root: root) {
+    Absent => Absent
+    Present { value: segments } =>
+      match segments {
+        [] => Absent
+        [only] => view_atom_identity_optional(n: only)
+        Cons { head: _, tail: rest } => chcp_last_segment(nodes: rest)
+      }
+  }
+}
+
+fn chcp_last_segment(nodes: List<Node>) -> Optional<String> {
+  match nodes {
+    [] => Absent
+    [only] => view_atom_identity_optional(n: only)
+    Cons { head: _, tail: rest } => chcp_last_segment(nodes: rest)
+  }
+}
+
+// ONE DECLARATION: its whole parsed subtree, each node classified by the shared readers above. The
+// subtree is the parse the keyed read ADMITTED -- the one file the home's name derives -- so nothing
+// here re-parses or walks a corpus.
 fn chcp_decl_route(home: String, binding: ModuleRootBinding) -> ChcpDeclRoute {
   let name = symbol_lexeme(sym: binding.name)
-  let scan = callee_texts_in_decl(
-    decl: FnArrowDecl {
-      qualified_name: concat(home, ".", name),
-      name: name,
-      output: binding.declaration,
-      params: [],
-      test_marked: false
+  let scan = fold_list(
+    xs: node_subtree_nodes(root: binding.declaration),
+    empty: chcp_empty_scan,
+    cons: fn(acc, n) {
+      let here = chcp_call_scan_at(node: n)
+      ChcpCallScan {
+        callees: list_append(left: acc.callees, right: here.callees),
+        unnamed: list_append(left: acc.unnamed, right: here.unnamed)
+      }
     }
   )
   ChcpDeclRoute {
     qualified_name: concat(home, ".", name),
-    callees: scan.texts,
-    unreadable: map(scan.refusals, d => symbol_lexeme(sym: d.reason))
+    callees: scan.callees,
+    unnamed: scan.unnamed
   }
 }
 
@@ -212,38 +306,37 @@ fn chcp_kernel_route_is_carried(declarations: List<ChcpDeclRoute>) -> Bool {
   )
 }
 
-// THE CLOSED SET OF CALLS THAT CANNOT NAME A CALLEE. The absence conclusion is only sound when every
-// call the walk skipped was one that has no callee name to skip. v2.std.compilers.body_lowering
-// application_head_read refuses at exactly the points where the head is NOT a callee identity, and
-// v2.std.fn_index callee_text_read adds one more of its own; each reason below is such a point:
-//   body_view_transform_head_absent      a Transform with no positional child -- there is no head
-//   body_view_operand_residue            the head slot is a residue operand, not a name
-//   body_view_transform_head_not_callee  the head is not a callee identity (the class this module's
-//                                        host-seam self-calls and `as`-cast applications land in;
-//                                        observed as the ONLY class std.content_hash produces)
-//   fn_index_callee_head_unnamed         callee_text_read's own refusal: the head is an Arrow, a
-//                                        higher-order value, so it names no callee either
-// In every one of the four, `application_head_optional` did NOT answer `AtomHead`, which is the only
-// shape a spelled callee can take. So none of them can hide a `hash_combine` call, and the absence
-// conclusion survives them. Any OTHER refusal reason is a skipped call that might have had a name, so
-// it reddens the premise -- that is what keeps this a premise and not an excuse.
-data chcp_nameless_head_refusals: List<String> = [
-  "body_view_transform_head_absent",
-  "body_view_operand_residue",
-  "body_view_transform_head_not_callee",
-  "fn_index_callee_head_unnamed"
-]
-
-// THE PREMISE BOTH CONJUNCTS REST ON: no call the walk could not name was skipped. Refusals from the
-// closed set above are allowed; anything else refuses the verdict.
+// THE PREMISE BOTH CONJUNCTS REST ON: no call that could have named the ambient combine was skipped.
+// This is NOT an allowlist of refusal reasons. The first version of this row carried one, on the claim
+// that four head-reader refusals "cannot hide a named call". That was false on two counts, both found
+// in review: a qualified call `m.f(args)` lowers to a Transform whose operator is a qualified-name
+// spine (v2.compiler.body_lowering_fold, the PostfixProjection arm), which the head reader refuses as
+// `body_view_transform_head_not_callee` -- "not a readable atom" is not "nameless"; and an Arrow head is
+// the RESOLVED form of a callee, so it names one too. Both classes are now read as much as the shared
+// readers allow: the spine arm yields its leaf name into `callees`, and a resolved Arrow head is
+// retained as `ChcpResolvedArrowHead`, which WITHHOLDS the absence conclusion rather than excusing it.
+// `ChcpHeadNamesNothing` -- refused by the head reader AND not a spine by the spine reader -- is the only
+// class the conclusion survives, and it survives it because two shared readers positively answered.
+//
+// THE PREREQUISITE THIS LEAVES OPEN, and the reason the ambient-absence row is not claimed to be fully
+// restored: no shared reader answers "these are the only spellings a call can take", so the closure
+// rests on the atom, Arrow and spine arms being exhaustive over today's lowering. A future call spelling
+// whose head is neither would land in `ChcpHeadNamesNothing` and could hide the ambient call. Capability
+// wanted: one shared reader that classifies an application head exhaustively, so the premise needs no
+// case analysis at its site of use.
 fn chcp_every_named_call_read(declarations: List<ChcpDeclRoute>) -> Bool {
   !any(
     xs: declarations,
     predicate: fn(d) {
-      any(xs: d.unreadable, predicate: fn(r) {
-        !any(xs: chcp_nameless_head_refusals, predicate: fn(k) { k == r })
+      any(xs: d.unnamed, predicate: fn(u) {
+        match u {
+          ChcpResolvedArrowHead => true
+          ChcpHeadNamesNothing => false
+        }
       })
     }
+  )
+}
   )
 }
 
@@ -280,17 +373,17 @@ fn chcp_faithful_population() -> List<ChcpDeclRoute> {
     ChcpDeclRoute {
       qualified_name: chcp_combine_decl,
       callees: [chcp_kernel_atom, chcp_kernel_preimage],
-      unreadable: []
+      unnamed: []
     },
     ChcpDeclRoute {
       qualified_name: "std.content_hash.content_hash_tagged_structural",
       callees: [chcp_kernel_atom, chcp_combine_decl],
-      unreadable: []
+      unnamed: []
     },
     ChcpDeclRoute {
       qualified_name: "std.content_hash.content_hash_atom",
       callees: ["structural_content_hash", "atom_identity_hash"],
-      unreadable: []
+      unnamed: []
     }
   ]
 }
@@ -299,22 +392,37 @@ fn chcp_read_of(declarations: List<ChcpDeclRoute>) -> ChcpRoute {
   ChcpRouteRead { home: chcp_home, file: chcp_home_file, declarations: declarations }
 }
 
-// THE AMBIENT CONTROL, the row #17517 deleted as `chcp_no_content_hash_declaration_calls_the_ambient_combine`,
-// now the discriminating control for that conjunct. The verdict ACCEPTS the faithful population and
-// REJECTS the same population with `hash_combine` restored in the combine's skeleton -- the exact
-// restoration the deleted row guarded. If the ambient conjunct stopped judging, the second conjunct
-// here flips this claim red.
+// THE AMBIENT CONTROL, the row #17517 deleted as `chcp_no_content_hash_declaration_calls_the_ambient_combine`.
+// The verdict ACCEPTS the faithful population and REJECTS it twice over. First with `hash_combine`
+// restored in a SIBLING declaration while the combine keeps its kernel route -- the row's subject is
+// EVERY declaration of the home, so a scan narrowed to the combine would escape the first planting; the
+// sibling is what reddens that. Second with `hash_combine` restored in the combine's own skeleton, which
+// is the literal restoration the deleted row guarded. Both are the shape the executed probe on
+// red-control/layer-zero-bounded-checks-are-ported-to-the-keyed-read plants in the real module. If the
+// ambient conjunct stopped judging, one of these two conjuncts flips this claim red.
 test fn chcp_no_content_hash_declaration_calls_the_ambient_combine() -> Bool {
-  let planted = list_append(
+  let planted_in_sibling = list_append(
+    left: [ChcpDeclRoute {
+      qualified_name: "std.content_hash.content_hash_tagged_structural",
+      callees: [chcp_kernel_atom, chcp_combine_decl, chcp_ambient_combine],
+      unnamed: []
+    }],
+    right: filter(
+      xs: chcp_faithful_population(),
+      predicate: fn(d) { d.qualified_name != "std.content_hash.content_hash_tagged_structural" }
+    )
+  )
+  let planted_in_combine = list_append(
     left: [ChcpDeclRoute {
       qualified_name: chcp_combine_decl,
       callees: [chcp_kernel_atom, chcp_kernel_preimage, chcp_ambient_combine],
-      unreadable: []
+      unnamed: []
     }],
     right: filter(xs: chcp_faithful_population(), predicate: fn(d) { d.qualified_name != chcp_combine_decl })
   )
   chcp_route_verdict(read: chcp_read_of(declarations: chcp_faithful_population()))
-    && chcp_route_verdict(read: chcp_read_of(declarations: planted)) == false
+    && chcp_route_verdict(read: chcp_read_of(declarations: planted_in_sibling)) == false
+    && chcp_route_verdict(read: chcp_read_of(declarations: planted_in_combine)) == false
 }
 
 // THE KERNEL CONTROL for the inhabitance claim. `atom_identity_hash` is the ambient identity-hash
@@ -328,7 +436,7 @@ test fn chcp_route_control_rejects_a_combine_that_bypasses_the_kernel() -> Bool 
     left: [ChcpDeclRoute {
       qualified_name: chcp_combine_decl,
       callees: ["atom_identity_hash", "structural_content_hash"],
-      unreadable: []
+      unnamed: []
     }],
     right: filter(xs: chcp_faithful_population(), predicate: fn(d) { d.qualified_name != chcp_combine_decl })
   )
@@ -337,18 +445,19 @@ test fn chcp_route_control_rejects_a_combine_that_bypasses_the_kernel() -> Bool 
 }
 
 // VACUITY IS REFUSED, not passed. An injected failed read, an empty successful population, and a
-// population carrying a call the walk refused for a reason OUTSIDE the closed set above must each
-// REJECT -- the last one is a skipped call that could have carried a callee name, so the absence
-// conclusion is no longer established. The paired conjunct shows the premise is not an excuse: a
-// refusal from the closed set (a head with no name) leaves the verdict TRUE. The first two are the
-// vacuity gunbc #17623 removed from design_ruling_roster_witness -- an unread home or an empty module
-// answering "no declaration calls the ambient combine".
+// population carrying a RESOLVED (Arrow-headed) application the readers could not name must each REJECT
+// -- that class names a callee without spelling it, so the absence conclusion is no longer established.
+// The paired conjunct shows the premise is not an excuse: a head the head reader refused AND the spine
+// reader does not recognize as a dotted call leaves the verdict TRUE, because two shared readers
+// positively answered that it names nothing. The first two are the vacuity gunbc #17623 removed from
+// design_ruling_roster_witness -- an unread home or an empty module answering "no declaration calls the
+// ambient combine".
 test fn chcp_route_refuses_a_failed_read_an_empty_population_and_an_unnamed_call() -> Bool {
   let skipped_named_call = list_append(
     left: [ChcpDeclRoute {
       qualified_name: "std.content_hash.some_declaration",
       callees: [],
-      unreadable: ["injected_callee_head_refused_without_a_reason"]
+      unnamed: [ChcpResolvedArrowHead]
     }],
     right: chcp_faithful_population()
   )
@@ -356,7 +465,7 @@ test fn chcp_route_refuses_a_failed_read_an_empty_population_and_an_unnamed_call
     left: [ChcpDeclRoute {
       qualified_name: "std.content_hash.some_declaration",
       callees: [],
-      unreadable: ["body_view_transform_head_not_callee"]
+      unnamed: [ChcpHeadNamesNothing]
     }],
     right: chcp_faithful_population()
   )
