@@ -402,6 +402,19 @@ type RustHostSeamBridge {
 
 data rust_host_bridge_shapes: List<RustHostBridgeShape> = [
   { primitive: primitive_identity_slug(name: "concat"), bridge_name: "concat", passes_by_ref: false, wraps_result: false },
+  // THE SIZE BRIDGE, RESTORED AT ITS IDENTITY. The builtin mint arm (v1.compiler.infer) keys a
+  // bare-size call's target by the AUTHORED runtime name "count", and v1_rt::count is its
+  // realization -- the bridge #17486 rowied under the spelling table. #17528's migration to this
+  // identity-keyed inventory dropped the row (with clamp, empty_set, scan_to_eol, scan_while,
+  // skip_horizontal_ws, str_eq -- the other six restorations belong to their owners, recorded
+  // gunbc.rung_drop-adjacent finding 2026-12-08), so a RUNNABLE emitted closure containing a bare
+  // `count(` compiled the located refusal instead of the bridge: measured, the emitted native
+  // probes and the roster witness panicked at v1_rt::unrealized_host_seam on
+  // fold_lowering fold_call_head_declaration_path's `count(qn) >= 2` (binary 4f6b78de2ce9b187).
+  // The size operation's own declaration std.algebra.length needs no row here: its ModeledProjection
+  // row projects to the declaration, whose emitted body is the `.len()` method template -- one
+  // size realization, reached under both names, from this one table.
+  { primitive: primitive_identity_slug(name: "count"), bridge_name: "count", passes_by_ref: false, wraps_result: false },
   { primitive: primitive_identity_slug(name: "char_at"), bridge_name: "char_at", passes_by_ref: true, wraps_result: false },
   { primitive: primitive_identity_slug(name: "char_at_optional"), bridge_name: "char_at_optional", passes_by_ref: true, wraps_result: false },
   { primitive: primitive_identity_slug(name: "string_length"), bridge_name: "string_length", passes_by_ref: true, wraps_result: false },
