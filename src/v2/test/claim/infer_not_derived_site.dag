@@ -9,7 +9,7 @@ import v2.compiler.source_root_eval {
   native_test_resolve_module,
   NativeTestPreparedModule
 }
-import v2.compiler.inferred_tree { DeclarationWrapperEvidenceEdgesAbsent, DerivedGrounding, GroundingNotDerived, NotDerivedSite }
+import v2.compiler.inferred_tree { DeclarationWrapperEvidenceEdgesAbsent, DerivedGrounding, GroundingNoValue, GroundingNotDerived, NotDerivedSite }
 import v2.compiler.source_authority { DagSourceReadWitness }
 import v2.std.artifact { Artifact, SourceFile }
 import v2.std.cross_tree.import_model { DagTree }
@@ -20,6 +20,18 @@ import std.algebra { fold_list, contains, length, Cons }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import std.types { Bool, Int, List, String }
 import extdeps.communication.medium { Lossless, Medium }
+
+// Control imports for the per-identity module_frontier field (literal-elaboration blind-spot PR).
+import v2.compiler.native_test_vocabulary {
+  NativeRouteMemberRow, NativeTestReturnedOther, NativeInferAcceptedFrontier,
+  native_infer_accepted_frontier_empty
+}
+import v2.compiler.source_root_eval {
+  native_infer_accepted_frontier_from_sites, native_infer_advisory_count_for, native_lane_member_row
+}
+import v2.compiler.inferred_tree { MatchFrontier }
+import v2.std.diagnostic { Diagnostic, NonEmptyDiagnostics, Some, Unavailable, CorrectionNotModeled, declaration_locus }
+import std.algebra { freemonoid_empty }
 
 // WHICH SITE LEFT EACH NODE ON THE GROUNDING FRONTIER. The advisory is one reason; the site on the
 // GroundingNotDerived fact is the cause identity (v2.compiler.inferred_tree NotDerivedSite). Each
@@ -63,6 +75,9 @@ fn nds_sites(prepared: Optional<NativeTestPreparedModule>) -> List<NotDerivedSit
             Present { value: facts } =>
               match facts.grounding {
                 GroundingNotDerived { node: _, site: s } => Cons { head: s, tail: acc }
+                // A DECIDED no-value node is not a not-derived frontier site (DESIGN 5); it is skipped,
+                // exactly as the census compute fn native_infer_not_derived_site_counts does.
+                GroundingNoValue { node: _ } => acc
                 DerivedGrounding { grounding: _ } => acc
               }
           }
@@ -171,4 +186,56 @@ test fn nds_a_mutated_row_count_is_refused() -> Bool {
         site: DeclarationWrapperEvidenceEdgesAbsent
       ) == false
   }
+}
+
+// ---- per-identity module_frontier control (literal-elaboration blind-spot PR) ----
+// The eval-stage per-identity row now carries its DECLARING MODULE's infer accepted-path frontier as
+// structured DATA (NativeRouteMemberRow.module_frontier), so an eval refusal -- whose verdict carries only
+// eval's own diagnostics -- is corroborated by infer's separate site census + advisory-by-reason WITHOUT
+// being fused into the verdict chain. No module-infer fixture yields the arm-body advisory TODAY: the source
+// route that once did was fixed (see gunbc.recurring_failure_mode::underived_scrutinee_arm_has_no_source_route_inhabitance
+// and the seven's derived row above), so these controls exercise the CARRIER/ROW contract deterministically
+// through the real frontier BUILDER (native_infer_accepted_frontier_from_sites -> native_infer_advisory_counts),
+// which is the grouping the row then serializes. The real per-module POPULATION (MatchFrontier site + a
+// nonzero arm-body advisory) is read by jolly-eagle-502's next paired N7 reading on the merge commit.
+
+fn mrf_arm_body_diag() -> Diagnostic {
+  Diagnostic {
+    reason: ^infer_match_arm_body_type_underived,
+    at: declaration_locus(declaration: freemonoid_empty()),
+    correction: Unavailable { reason: CorrectionNotModeled }
+  }
+}
+
+fn mrf_row_with(frontier: NativeInferAcceptedFrontier) -> NativeRouteMemberRow {
+  native_lane_member_row(
+    module: "v2.test.claim.infer_not_derived_site",
+    declaration: "mrf_subject",
+    verdict: NativeTestReturnedOther,
+    module_frontier: frontier
+  )
+}
+
+// A module frontier carrying the arm-body advisory must survive onto the per-identity row with a NONZERO
+// count (grouped by reason), and its MatchFrontier site census must survive too.
+test fn mrf_row_serializes_the_arm_body_advisory_with_nonzero_count() -> Bool {
+  let f = native_infer_accepted_frontier_from_sites(
+    sites: [NativeInferSiteCount { site: MatchFrontier, count: 1 }],
+    diagnostics: Some { diagnostics: NonEmptyDiagnostics { head: mrf_arm_body_diag(), tail: [mrf_arm_body_diag()] } }
+  )
+  let row = mrf_row_with(f)
+  native_infer_advisory_count_for(frontier: row.module_frontier, reason: ^infer_match_arm_body_type_underived) == 2
+    && contains(
+         xs: row.module_frontier.not_derived_sites,
+         item: NativeInferSiteCount { site: MatchFrontier, count: 1 },
+         eq: fn(a, b) { a.site == b.site && a.count == b.count }
+       )
+}
+
+// Discriminating control: an empty frontier row must NOT report the advisory, so the case above cannot
+// pass vacuously (present-vs-absent on the same discriminator read).
+test fn mrf_empty_frontier_row_reports_no_arm_body_advisory() -> Bool {
+  let row = mrf_row_with(native_infer_accepted_frontier_empty())
+  native_infer_advisory_count_for(frontier: row.module_frontier, reason: ^infer_match_arm_body_type_underived) == 0
+    && length(xs: row.module_frontier.not_derived_sites) == 0
 }

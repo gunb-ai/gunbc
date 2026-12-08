@@ -68,6 +68,7 @@ import v2.compiler.native_test_vocabulary {
   FileRefusalLink,
   FileRefusalAtWholeFile,
   NativeRouteTestIdentity, NativeRouteMemberRow,
+  native_infer_accepted_frontier_empty,
   native_route_identity_qualified, native_route_identities_unique, native_route_identity_member
 }
 import std.optional { Absent, Optional, Present, optional_absent }
@@ -94,14 +95,16 @@ fn test_identity(module: String, declaration: String) -> NativeRouteTestIdentity
 fn passed_row(module: String, declaration: String) -> NativeRouteMemberRow {
   NativeRouteMemberRow {
     identity: test_identity(module: module, declaration: declaration),
-    verdict: NativeTestPassed
+    verdict: NativeTestPassed,
+    module_frontier: native_infer_accepted_frontier_empty()
   }
 }
 
 fn false_row(module: String, declaration: String) -> NativeRouteMemberRow {
   NativeRouteMemberRow {
     identity: test_identity(module: module, declaration: declaration),
-    verdict: NativeTestReturnedFalse
+    verdict: NativeTestReturnedFalse,
+    module_frontier: native_infer_accepted_frontier_empty()
   }
 }
 
@@ -126,7 +129,8 @@ fn refused_row(
 ) -> NativeRouteMemberRow {
   NativeRouteMemberRow {
     identity: test_identity(module: module, declaration: declaration),
-    verdict: refused_verdict(stage: stage, reason: reason)
+    verdict: refused_verdict(stage: stage, reason: reason),
+    module_frontier: native_infer_accepted_frontier_empty()
   }
 }
 
