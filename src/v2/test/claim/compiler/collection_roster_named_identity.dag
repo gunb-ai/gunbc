@@ -450,10 +450,12 @@ fn crni_root_program() -> String {
 // THE SAME-SIGNATURE FIELD CONTROL (the P1 the side chat found). `std` is a PARAMETER of a record type
 // that carries `algebra.map` -- a field whose signature is the roster map row's own (a List, a predicate,
 // a List back). A lowering that commits on the AUTHORED SPINE would read that head as the dotted path
-// "std.algebra.map", mint the roster Loop, and steal the author's binder. The stamp pass
-// (v2.compiler.body_lowering_fold body_lower_stamp_lexically_suppressed) reads the head's binding BEFORE
-// the roster is consulted, so the call lowers ordinary and the roster records NOTHING: the claim is that
-// no roster identity appears on this program, whatever the field call itself resolves to.
+// "std.algebra.map", mint the roster Loop, and steal the author's binder. What stops it (measured): a
+// dotted head carries no atom identity so the bare census arm is skipped, and the qualified arm admits
+// only where the read path EQUALS a roster row's declaring path (collection_roster_row_at_path) — the
+// field call's projected path is the binder's, so the call lowers ordinary and the roster records
+// NOTHING: the claim is that no roster identity appears on this program, whatever the field call itself
+// resolves to.
 fn crni_same_signature_field_program() -> String {
   "module p\n\nimport std.types { Int, List }\n\ntype map_field {\n  map: fn(List<Int>, fn(Int) -> Bool) -> List<Int>\n}\n\ntype collector {\n  algebra: map_field\n}\n\nfn crni_probe(std: collector, xs: List<Int>) -> List<Int> {\n  std.algebra.map(xs, fn(x) { x > 0 })\n}\n"
 }

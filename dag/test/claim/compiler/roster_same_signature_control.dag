@@ -5,9 +5,12 @@ module test.claim.compiler.roster_same_signature_control
 // signature as the roster's map realization must continue `std.algebra.map(...)` as an ORDINARY
 // projected call — the fold-family lowering must not commit, i.e. the lowered body carries no
 // fold encoding (Bind over a Loop, read through fold_lowering's one reader fold_recurrence_loop).
-// The stamp pass (v2.compiler.body_lowering_fold body_lower_stamp_lexically_suppressed, read by
-// fold_call_realization_optional) is the admission point that makes this hold; disabling it
-// reproduces the roster selection and turns this control red — the discriminating RED.
+// WHAT GUARDS THIS (measured): a dotted head carries no atom identity, so the bare census arm of
+// fold_call_realization_optional is skipped, and the qualified arm admits a call only where the read
+// declaration path equals a roster ROW's declaring path (collection_roster_row_at_path) — this field
+// call's path is the binder's, so no roster row matches and no encoding commits. The lexical-stamp
+// pass that once sat in front of this arm was measured inert (removal changed nothing) and deleted;
+// this claim is the regression control that must stay HELD.
 // The positive control proves the detector is not vacuous: the same pipeline DOES lower the
 // encoding for a bare roster head, so a passing negative cannot be explained by "nothing ever
 // lowers".
