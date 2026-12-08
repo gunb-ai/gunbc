@@ -251,7 +251,6 @@ import v1.compiler.infer {
   build_params_scope, extend_scope,
   build_emit_graph_info,
   build_value_ref_graph_info,
-  compute_emit_recursive_type_set,
   imported_owner_of_bare_ref,
   declared_return_type_node,
   match_unguarded_absent_arm_index, optional_match_arm_sees_present_value,
@@ -263,10 +262,10 @@ import v1.compiler.infer {
   caller_resource_requirements, established_resource_binding
 }
 import v1.compiler.infer_emit_info {
-  EmitGraphInfo, SharedTypes, empty_shared_types, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf,
-  lookup_emit_type_summary, empty_emit_graph_info, empty_type_decl_index,
+  EmitGraphInfo, SharedTypes, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf,
+  lookup_emit_type_summary, empty_emit_graph_info,
   DataVariantSpellingRefused, TypeDeclIndex, type_decl_identity, type_decl_identities_of_leaf,
-  TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared, resolve_type_decl_reference, resolve_type_decl_routed,
+  TypeDeclResolved, TypeDeclLeafAmbiguous, TypeDeclKernelSpellingUndecided, TypeDeclNotDeclared, resolve_type_decl_reference,
   emit_info_with_fn_type_context, emit_info_with_fn_return, emit_info_with_expected_type,
   is_enum_in_summaries, find_variant_parent, is_known_variant,
   variant_belongs_to_enum, variant_summary_key,
@@ -3556,12 +3555,12 @@ fn ambiguous_leaf_value_ref_diagnostics(typed: ResolvedGraph, source_indices: Ma
 fn shared_type_consistency_diagnostics(typed: ResolvedGraph, source_indices: Map<String, NewlineIndex>) -> List<ErrorNode> {
   let emit_info = build_value_ref_graph_info(modules: typed.modules, registry: typed.item_registry)
   let index = emit_info.type_summaries
-  let recursive_type_set = compute_emit_recursive_type_set(modules: typed.modules)
+  let recursive_type_set = v1.compiler.infer.compute_emit_recursive_type_set(modules: typed.modules)
   // The SAME guard the carrier computes (build_shared_types), so the located refusal and the carrier can
   // never disagree on which residual-served leaves have an unmarked declarer. build_value_ref_graph_info
   // yields the emitter's own type_summaries fold and compute_emit_recursive_type_set the emitter's own
   // recursive set -- the identical inputs build_shared_types is handed at the emit entry.
-  let shared = build_shared_types(type_summaries: index, recursive_type_set: recursive_type_set, target: Rust, type_decl_items: empty_type_decl_index())
+  let shared = build_shared_types(type_summaries: index, recursive_type_set: recursive_type_set, target: Rust, type_decl_items: v1.compiler.infer_emit_info.empty_type_decl_index())
   shared.inconsistent_leaves |> flat_map(leaf =>
     let candidates = ambiguous_leaf_owner_candidates(leaf: leaf, registry: typed.item_registry)
     match shared_type_first_declaring_site(typed: typed, leaf: leaf, source_indices: source_indices) {
@@ -4104,23 +4103,38 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
     set_insert(acc, type_decl_identity(owner_module: "std.types", decl_name: to_pascal(name: key)))
   )
 
-  // (1b) consistency guard, COMPUTED -- not a tautology. Scope it to the leaves the residual arm
-  // actually serves (leaf_with_containers): their leaf answer is "shared", so EVERY declarer of such a
-  // leaf, read through the identity route, must also answer shared. A leaf that is NOT residual-served
-  // (e.g. a structurally mixed `Word64`, excluded because shared_by_every_declarer is false) is left
-  // alone -- it is bare everywhere and cannot produce a divergent render. This is non-vacuous because
-  // the collection types (List/Map/Set) are forced into leaf_with_containers by collection_keys, so a
-  // FOREIGN constant declarer of one of those spellings is an unmarked declarer under a forced-shared
-  // leaf: the manager's RED. A guard that only inspected shared_by_every_declarer members could never
-  // be non-empty; this reads the per-declarer identity answers directly. Record such leaves so the
-  // located diagnostic (shared_type_consistency_diagnostics) refuses, naming the leaf + declarers.
+  // (1b) consistency guard, COMPUTED -- not a tautology. A leaf is INCONSISTENT only when it has at
+  // least TWO declarers whose identity answers DISAGREE: at least one declarer that the ONE marking
+  // rule (maybe_mark_shared_type) marks shared AND at least one it does not. This is the manager's
+  // RED ("two declarers of one leaf get different identity answers, one shared, one not"), and it is
+  // the condition that makes a divergent render reachable: a reference that reaches the residual is
+  // served the leaf answer "shared", while the same declaration read through the identity arm answers
+  // "unshared" -- the E0308 class, by two routes.
+  //
+  // WHY IT MUST REQUIRE BOTH A MARKED AND AN UNMARKED DECLARER (the FreeMonoid false positive this
+  // replaced). The earlier test was `count(keys) > 0 && any_unmarked`, which fires on a LEAF WITH ONE
+  // UNMARKED DECLARER. That is wrong here for two reasons. First, the guard's scope is
+  // leaf_with_containers = leaf_shared UNION the collection spellings added unconditionally (their
+  // Pascal name is inserted without consulting whether the declaration is marked). FreeMonoid -- the
+  // algebra backing List lowers to, which container_spelling_is_algebra treats as a container -- sat in
+  // that scope with exactly one declarer that the per-declarer marking rule (maybe_mark_shared_type)
+  // does not mark, so `any_unmarked` refused it with "1 candidates": one declarer, no disagreement at
+  // all. That is the refusal the manager observed breaking self-host at std/algebra.dag:154. Second, a
+  // single-declarer leaf has no two routes to disagree: the residual and the identity arm both ask the
+  // SAME one declaration, so they cannot produce a divergent render. Requiring BOTH a marked and an
+  // unmarked declarer keeps every single-declarer leaf (all of self-host's, including FreeMonoid) safe,
+  // while still refusing the collection-spelling homonym (a foreign `Set` beside std.types' `Set`, one
+  // unmarked one marked), which is the only non-vacuous shape. Leaves NOT residual-served (a
+  // structurally mixed Word64, excluded because shared_by_every_declarer is false and it is not a
+  // collection key) stay out of scope: they are bare everywhere and render on one route.
   let inconsistent_leaves = map_keys(type_summaries.keys_by_leaf) |> fold(init: [], f: (acc, leaf) =>
     if !set_contains(leaf_with_containers, leaf) {
       acc
     } else {
       let keys = type_summary_keys_of_leaf(index: type_summaries, leaf: leaf)
+      let any_marked = keys |> any(key => type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
       let any_unmarked = keys |> any(key => !type_summary_declarer_is_marked(type_summaries: type_summaries, key: key, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing))
-      if count(keys) > 0 && any_unmarked { concat(acc, [leaf]) } else { acc }
+      if any_marked && any_unmarked { concat(acc, [leaf]) } else { acc }
     }
   )
 
@@ -4146,7 +4160,7 @@ fn reference_is_shared_type(n: Node, leaf: String, shared_types: SharedTypes, so
   // agree; a foreign homonym is answered by its own declaration). LeafAmbiguous / KernelSpellingUndecided
   // / NotDeclared -> the residual leaf_shared (a reader gap, not a language ambiguity). env and family are
   // retained for call-shape stability and census attribution; the routed resolver needs no caller env.
-  match resolve_type_decl_routed(index: shared_types.type_decl_items, type_expr: n, source_indices: source_indices).resolution {
+  match v1.compiler.infer_emit_info.resolve_type_decl_routed(index: shared_types.type_decl_items, type_expr: n, source_indices: source_indices).resolution {
     TypeDeclResolved { identity: identity, decl: _ } => set_contains(shared_types.identity_shared, identity)
     TypeDeclLeafAmbiguous { leaf: ambiguous } => set_contains(shared_types.leaf_shared, ambiguous)
     TypeDeclKernelSpellingUndecided { leaf: undecided } => set_contains(shared_types.leaf_shared, undecided)
@@ -20993,7 +21007,7 @@ fn emit_test_file(module_name: String, projections: List<TestProjection>) -> Tex
 
 fn rust_test_signature_comment(projection: TestProjection) -> String {
   let params_str = projection.params
-    |> map(p => concat(param_node_name_at(n: p, source_indices: projection.source_indices), ": ", emit_rust_param_type(n: param_node_type_expr(n: p), generic_param_names: [], shared_types: empty_shared_types(), source_indices: projection.source_indices, variant_to_enum: empty_map(), env: projection.type_env, fn_param_needs_static: false)))
+    |> map(p => concat(param_node_name_at(n: p, source_indices: projection.source_indices), ": ", emit_rust_param_type(n: param_node_type_expr(n: p), generic_param_names: [], shared_types: v1.compiler.infer_emit_info.empty_shared_types(), source_indices: projection.source_indices, variant_to_enum: empty_map(), env: projection.type_env, fn_param_needs_static: false)))
     |> join(separator: ", ")
   concat(
     "// Signature: ",

@@ -70,7 +70,7 @@ import gunbc.rust_emitted_edge { EmittedEdge }
 import gunbc.stage0.stage0_crate_partition_generated { generated_partition_crate_rows, GeneratedPartitionCrateRow }
 import v1.compiler.emit { unmodeled_file_transport_diagnostics, unmodeled_shell_transport_diagnostics, unmodeled_rest_transport_diagnostics, cast_realization_diagnostics }
 
-import v1.compiler.emit_rust { emit_rust_selected, ambiguous_leaf_value_ref_diagnostics, shared_type_consistency_diagnostics }
+import v1.compiler.emit_rust { emit_rust_selected, ambiguous_leaf_value_ref_diagnostics }
 
 import v1.compiler.emit_python { emit_python }
 
@@ -1725,7 +1725,7 @@ fn compile_frontend_with_options(frontend: FrontendResult, options: CompilePipel
       // ambiguous-leaf guard above (not a new error channel on the emitter entry points). A leaf the
       // residual arm serves shared but whose declarers do not all answer shared would render one Rc and
       // one bare for one spelling -- the E0308 class. See shared_type_consistency_diagnostics.
-      let shared_consistency_diags = shared_type_consistency_diagnostics(typed: typed, source_indices: source_indices)
+      let shared_consistency_diags = v1.compiler.emit_rust.shared_type_consistency_diagnostics(typed: typed, source_indices: source_indices)
       let _ = trace_mark("compile.analyses.done")
       ResolvedPipelineResult {
         graph: typed,
