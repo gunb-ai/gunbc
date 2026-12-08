@@ -1,0 +1,92 @@
+module test.claim.shared_type_consistency_guard_witness
+
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import std.optional { Present, Absent }
+import std.types { Bool, Int, List, String }
+import gunbc.compile_diagnostic_census {
+  CompileDiagnosticCensus,
+  CensusObserved,
+  CensusNotRunnable,
+  CompileDiagnosticCensusRow,
+  census_blocking_rows,
+  census_blocking_rows_of_class_at_subject,
+  compile_dag_diagnostic_census,
+  compile_dag_rust_emit_check,
+}
+
+// Rc-identity follow-up (roadmap node emitted-container-heads-take-full-paths).
+//
+// THE GUARD RED AND ITS TWIN. The (1b) consistency guard, computed in
+// build_shared_types, compares the leaf answer with every declarer's identity
+// answer for each collection-spelled leaf. A FOREIGN, non-generic, all-scalar
+// record literally named Set is a plain record (is_dag_value_type_name(String)
+// is false), so its identity answer is NOT-shared while the collection-spelled
+// leaf is forced shared by the residual -- the two answers disagree, so the
+// guard refuses located (class AmbiguousReference, subject Set). The twin uses
+// a generic Set<T>, whose identity answer IS shared, agreeing with the forced
+// leaf, so the guard stays silent. Executed over the self-built binary.
+
+data guard_red_source: String = "module guard_red_constant_set\ntype Set \{ card: Int \}\nfn tag(s:Set)->Int\{s.card\}\n"
+data guard_twin_source: String = "module guard_twin_generic_set\ntype Set<T> \{ card: T \}\nfn tag(s:Set<Int>)->Int\{0\}\n"
+
+fn blocking_rows(census: CompileDiagnosticCensus) -> List<CompileDiagnosticCensusRow> {
+  match census {
+    CensusObserved { rows: rows } => census_blocking_rows(rows: rows)
+    CensusNotRunnable { cause: _ } => []
+  }
+}
+
+fn blocking_rows_at(census: CompileDiagnosticCensus, wanted_class: String, wanted_subject: String) -> List<CompileDiagnosticCensusRow> {
+  match census {
+    CensusObserved { rows: rows } => census_blocking_rows_of_class_at_subject(rows: rows, wanted_class: wanted_class, wanted_subject: wanted_subject)
+    CensusNotRunnable { cause: _ } => []
+  }
+}
+
+// RED: the inconsistent leaf is refused, located, as a program diagnostic.
+test fn w_shared_type_consistency_guard_refuses_inconsistent_leaf() -> Bool {
+  let rows = blocking_rows_at(compile_dag_diagnostic_census(guard_red_source), "AmbiguousReference", "Set")
+  (rows |> count) >= 1
+}
+
+// TWIN: the consistent (generic) Set<T> is not refused.
+test fn w_shared_type_consistency_guard_allows_consistent_leaf() -> Bool {
+  let rows = blocking_rows(compile_dag_diagnostic_census(guard_twin_source))
+  (rows |> count) == 0
+}
+
+// THE FOREIGN-HOMONYM VALUE CONSTRUCTION/DESTRUCTION PAIR (manager condition 2a).
+// Two same-shaped programs differing only in which DeclarationRef the fns are
+// typed over: the std.decl_ref one (marked shared, Rc in the wrap witness) vs a
+// foreign homonym of the SAME leaf DeclarationRef with its OWN declaration (an
+// unwrapped plain record). Both CONSTRUCT (record literal + variant
+// construction) and DESTRUCTURE (match pattern + field read) values, beside the
+// std-typed equivalent. The value sites must take the Rc decision from the
+// referenced declaration, not the leaf: the std arm renders the Rc-wrapped
+// shared representation, the foreign arm renders its own (with .decl_name), and
+// each builds and runs under cargo.
+
+data homonym_std_source: String = "module probe.homonym.std_value_ops\nimport std.decl_ref \{ DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter, decl_ref, decl_field_ref \}\nimport std.types \{ Bool, Int, List, String \}\n\nfn build() -> DeclarationRef \{ decl_ref(module_path: \"m\", decl_name: \"d\") \}\nfn build_variant() -> DeclarationRef \{ decl_field_ref(module_path: \"m\", decl_name: \"d\", field_name: \"f\") \}\nfn read_name(r: DeclarationRef) -> String \{ r.decl_name \}\nfn match_field(r: DeclarationRef) -> Bool \{\n  match r.field \{\n    WholeDeclaration => true\n    NamedField \{ field_name: _ \} => false\n    TypeParameter \{ name: _ \} => false\n  \}\n\}\nfn collect(xs: List<DeclarationRef>) -> List<DeclarationRef> \{ xs \}\n"
+data homonym_foreign_source: String = "module fx.homonym.foreign_value_ops\nimport std.types \{ Bool, Int, List, String \}\n\ntype ForeignField = Whole | Named \{ name: String \}\ntype DeclarationRef \{\n  module_path: String\n  decl_name: String\n  field: ForeignField\n\}\n\nfn build() -> DeclarationRef \{ DeclarationRef \{ module_path: \"m\", decl_name: \"d\", field: Whole \} \}\nfn build_variant() -> DeclarationRef \{ DeclarationRef \{ module_path: \"m\", decl_name: \"d\", field: Named \{ name: \"f\" \} \} \}\nfn read_name(r: DeclarationRef) -> String \{ r.decl_name \}\nfn match_field(r: DeclarationRef) -> Bool \{\n  match r.field \{\n    Whole => true\n    Named \{ name: _ \} => false\n  \}\n\}\nfn collect(xs: List<DeclarationRef>) -> List<DeclarationRef> \{ xs \}\n"
+
+test fn w_homonym_std_value_ops_emit_shared() -> Bool {
+  compile_dag_rust_emit_check(homonym_std_source, "fx_homonym_std_out", ["Rc<DeclarationRef>"], [])
+}
+test fn w_homonym_foreign_value_ops_emit_own_representation() -> Bool {
+  compile_dag_rust_emit_check(homonym_foreign_source, "fx_homonym_foreign_out", ["pub struct DeclarationRef"], ["Rc<DeclarationRef>"])
+}
+
+// THE BARE-VS-DOTTED RETURN PAIR (the 1856 analog at unit scope). A fn whose
+// return is a marked shared std type (SourceSpan) spelled bare vs by full path
+// must emit the same Rc-wrapped SourceSpan at the return position: the shared
+// decision keys on the resolved declaration, not the authored leaf.
+
+data rcpair_bare_source: String = "module fx_rcpair_bare\nimport std.decl_ref \{ DeclarationRef, decl_ref \}\nimport std.types \{ Int \}\nfn head(s:DeclarationRef)->DeclarationRef\{ decl_ref(module_path:\"m\", decl_name:\"d\") \}\n"
+data rcpair_dotted_source: String = "module fx_rcpair_dotted\nimport std.decl_ref \{ DeclarationRef, decl_ref \}\nimport std.types \{ Int \}\nfn head(s:DeclarationRef)->std.decl_ref.DeclarationRef\{ decl_ref(module_path:\"m\", decl_name:\"d\") \}\n"
+
+test fn w_rcpair_bare_emits_shared_return() -> Bool {
+  compile_dag_rust_emit_check(rcpair_bare_source, "fx_rcpair_bare_out", ["Rc<DeclarationRef>"], [])
+}
+test fn w_rcpair_dotted_emits_shared_return_identically() -> Bool {
+  compile_dag_rust_emit_check(rcpair_dotted_source, "fx_rcpair_dotted_out", ["Rc<DeclarationRef>"], [])
+}
