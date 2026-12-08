@@ -8975,6 +8975,14 @@ pub enum FixtureCheckRefusal {
     /// `cli_run/emit_host.rs`'s `FixtureRenderRefusal` (an unresolvable closure, no fixture module
     /// in it). Its text is the harness's own, quoted rather than re-derived.
     CompileRefused { cause: String },
+    /// THE CENSUS COULD NOT BE TAKEN. `cli_run::compile_dag_diagnostic_census` answers
+    /// `CompileDiagnosticCensus::NotRunnable` when the nested compile could not run (its own harness
+    /// refusal, or a panic caught at the fold's boundary). A census row read as a clean histogram in
+    /// that state would be could-not-measure wearing the subject's verdict -- the fail-closed absorbing
+    /// fallback this whole route exists to refuse -- so the arm is the runner's, named apart from
+    /// `CompileRefused` (which is the measure-off render path's refusal) because it is a DIFFERENT
+    /// compile's failure and its text is the census fold's own.
+    CensusNotRunnable { cause: String },
 }
 
 impl FixtureCheckRefusal {
@@ -8990,6 +8998,7 @@ impl FixtureCheckRefusal {
             FixtureCheckRefusal::FixtureFileUnreadable { .. } => "fixture_file_unreadable",
             FixtureCheckRefusal::ReadPathNotEmitted { .. } => "read_path_not_emitted",
             FixtureCheckRefusal::CompileRefused { .. } => "compile_refused",
+            FixtureCheckRefusal::CensusNotRunnable { .. } => "census_not_runnable",
         }
     }
 }
@@ -9030,6 +9039,11 @@ impl std::fmt::Display for FixtureCheckRefusal {
             FixtureCheckRefusal::CompileRefused { cause } => {
                 write!(f, "the fixture compile refused: {cause}")
             }
+            FixtureCheckRefusal::CensusNotRunnable { cause } => write!(
+                f,
+                "the census could not be taken; the compile did not answer, so no histogram was \
+                 observed and none may be read as clean: {cause}"
+            ),
         }
     }
 }
