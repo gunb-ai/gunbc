@@ -3,7 +3,7 @@ module std.occurrence_binding_candidates
 import std.dissolution { DissolutionCondition, unbound_dissolution }
 
 import std.types { String, Int, Bool, List, NonEmptyStr, CommitSha, FilePath }
-import std.algebra { FreeMonoid, Empty, Cons, list_push }
+import std.algebra { FreeMonoid, Empty, Cons }
 import std.occurrence_binding {
   OccurrenceBound,
   OccurrenceUnbound,
@@ -23,7 +23,6 @@ import std.occurrence_identity {
   ReferenceOccurrence,
   OccurrenceCategory,
   TypeOccurrence,
-  LexicalValueOccurrence,
   occurrence_category_clause_e_dependency_inducing_verdict,
   OccurrenceCategoryClauseEDependencyInducing,
   OccurrenceCategoryClauseEDependencyNotInducing,
@@ -244,7 +243,7 @@ fn declaration_exposure_module_local_member(
             // HERE, in the authority, not by any consumer.
             LexicalExposure {
               exposing_scope: OccurrenceContainmentPath {
-                ancestors: list_push(xs: containment.ancestors, item: containment.terminal),
+                ancestors: std.algebra.list_push(xs: containment.ancestors, item: containment.terminal),
                 terminal: containment.terminal
               }
             }
@@ -292,7 +291,7 @@ fn declaration_exposure_from_containment(
       declaration_exposure_module_local_member(
         module_path: module_path,
         containment: containment,
-        binder_body_scope: category == LexicalValueOccurrence
+        binder_body_scope: category == std.occurrence_identity.LexicalValueOccurrence
       )
     CrossFileProviderExportedExposure =>
       match declaration_exposure_module_local_member(
