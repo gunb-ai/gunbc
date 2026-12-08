@@ -247,29 +247,36 @@ fn chcp_spine_callee(node: Node) -> ChcpSpineAnswer {
     Accepted { value: targets, diagnostics: _ } =>
       match targets {
         Empty => ChcpSpineNotASpine { targets_read: true }
-        Cons { head: first, tail: _ } => match chcp_spine_leaf(root: first) {
-          Present { value: callee } => ChcpSpineNamed { callee: callee }
-          Absent => ChcpSpineNotASpine { targets_read: true }
-        }
+        Cons { head: first, tail: _ } => chcp_spine_leaf(root: first)
       }
   }
 }
 
-// Absent here means the shared reader positively answered "not a qualified-name spine" OR the spine's
-// leaf is not an atom; the caller splits those, because one is an answer and one is not.
-fn chcp_spine_leaf(root: Node) -> Optional<String> {
+// THE SPINE ANSWER, in the three answers the spine reader itself can give -- NOT an Optional, which
+// would collapse "the reader positively says this is not a dotted call" and "the reader recognized a
+// dotted call whose leaf it could not read" into one absence. Those two are on opposite sides of the
+// fail-closed line: the first is an answer, the second is not, so the second constructs
+// `ChcpSpineLeafUnnamed` and withholds the conclusion.
+fn chcp_spine_leaf(root: Node) -> ChcpSpineAnswer {
   match qualified_name_spine_segment_nodes(root: root) {
-    Absent => Absent
-    Present { value: segments } => chcp_segment_leaf(node: segments)
+    Absent => ChcpSpineNotASpine { targets_read: true }
+    Present { value: segments } => chcp_segment_leaf(segments: segments)
   }
 }
 
-fn chcp_segment_leaf(node: List<Node>) -> Optional<String> {
-  match node {
-    Empty => Absent
+// The reader answered a spine; its leaf names the callee when the LAST segment is a childless Atom
+// (v2.std.compilers.body_lowering view_atom_identity_optional: an Atom with children is not a readable
+// identity). A spine with no segment at all, or whose last segment is not a readable Atom, is a spine
+// we could not read -- withheld, not excused.
+fn chcp_segment_leaf(segments: List<Node>) -> ChcpSpineAnswer {
+  match segments {
+    Empty => ChcpSpineLeafUnnamed
     Cons { head: only, tail: rest } => match rest {
-      Empty => view_atom_identity_optional(n: only)
-      Cons { head: next, tail: _ } => chcp_segment_leaf(node: rest)
+      Empty => match view_atom_identity_optional(n: only) {
+        Present { value: sym } => ChcpSpineNamed { callee: symbol_lexeme(sym: sym) }
+        Absent => ChcpSpineLeafUnnamed
+      }
+      Cons { head: next, tail: further } => chcp_segment_leaf(segments: Cons { head: next, tail: further })
     }
   }
 }
@@ -509,6 +516,9 @@ test fn chcp_route_control_rejects_a_combine_that_bypasses_the_kernel() -> Bool 
 // VACUITY IS REFUSED, not passed. An injected failed read, an empty successful population, and a
 // population carrying a RESOLVED (Arrow-headed) application the readers could not name must each REJECT
 // -- that class names a callee without spelling it, so the absence conclusion is no longer established.
+// A fourth injection carries `ChcpHeadUnclassified`, the class for an observation the shared readers did
+// NOT complete (a refused positional-targets read, a spine whose leaf is unreadable): it must REJECT too,
+// which is the executed form of the fail-closed rule the previous version of this module got wrong.
 // The paired conjunct shows the premise is not an excuse: a head the head reader refused AND the spine
 // reader does not recognize as a dotted call leaves the verdict TRUE, because two shared readers
 // positively answered that it names nothing. The first two are the vacuity gunbc #17623 removed from
@@ -531,8 +541,17 @@ test fn chcp_route_refuses_a_failed_read_an_empty_population_and_an_unnamed_call
     }],
     right: chcp_faithful_population()
   )
+  let skipped_unclassified_head = list_append(
+    left: [ChcpDeclRoute {
+      qualified_name: "std.content_hash.some_declaration",
+      callees: [],
+      unnamed: [ChcpHeadUnclassified { cause: "targets_read_refused" }]
+    }],
+    right: chcp_faithful_population()
+  )
   chcp_route_verdict(read: ChcpRouteUnread { cause: "injected: the home did not read" }) == false
     && chcp_route_verdict(read: chcp_read_of(declarations: [])) == false
     && chcp_route_verdict(read: chcp_read_of(declarations: skipped_named_call)) == false
+    && chcp_route_verdict(read: chcp_read_of(declarations: skipped_unclassified_head)) == false
     && chcp_route_verdict(read: chcp_read_of(declarations: skipped_nameless_head))
 }
