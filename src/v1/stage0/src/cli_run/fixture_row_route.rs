@@ -329,21 +329,6 @@ fn parse_census_pair_relation(
     }
 }
 
-fn bool_field(
-    ctx: &InterpContext,
-    fields: &[(crate::v1_interpreter::Symbol, Value)],
-    name: &str,
-) -> Result<bool, String> {
-    match ctx.field(fields, name) {
-        Some(Value::Bool(b)) => Ok(*b),
-        Some(other) => Err(format!(
-            "field `{name}` is `{}`, expected Bool",
-            ctx.format_value(other)
-        )),
-        None => Err(format!("field `{name}` is absent")),
-    }
-}
-
 /// THE SINGLE-CENSUS PREDICATE, a closed two-variant coproduct: the whole-histogram pin
 /// `ExactBlocking { rows }`, or one counted form `Count { selector, cmp, k }`. Every `census_verdict`
 /// projection-and-predicate the corpus used reduces to one of these two; nothing else parses.
@@ -737,13 +722,23 @@ fn run_row_checks(ctx: &InterpContext, function: &str, value: &Value) -> ClaimOu
     // turned a DID-NOT-HOLD claim into UNOBSERVED. Collect every check (stop only once a disagreement is
     // seen -- nothing outranks it) and let a PURE rank decide, so the ranking is unit-testable without
     // the compiler. FIX 6 (no duplicate compiles): a claim may state several predicates over the SAME
-    // source; the source string is the census compile's whole identity, so it is memoized per claim in
-    // `census_cache` and folded once per distinct source.
-    let mut census_cache: std::collections::HashMap<String, super::CompileDiagnosticCensus> =
-        std::collections::HashMap::new();
+    // source; each DISTINCT operand source is folded EXACTLY ONCE into `observations` below, and every
+    // predicate reads its operand by SLOT -- reuse is a structural fact (the same slot), not a keyed
+    // memo that re-derives a fold from a key. See `CheckPlan` for the doctrine: a census is a function
+    // of the source AND the live corpus files it imports, so gunbc.census_memo_seed_growth deleted the
+    // lifetime memo precisely because its key omitted the corpus content digest its guard no longer held.
+    let mut operands: Vec<String> = Vec::new();
+    let plans: Vec<CheckPlan> = checks
+        .iter()
+        .map(|check| plan_check(check, &mut operands))
+        .collect();
+    let observations: Vec<super::CompileDiagnosticCensus> = operands
+        .iter()
+        .map(|operand| super::emit_host::compile_dag_diagnostic_census(operand))
+        .collect();
     let mut verdicts: Vec<CheckVerdict> = Vec::with_capacity(checks.len());
-    for check in checks.iter() {
-        let verdict = run_check(check, &mut census_cache);
+    for (index, check) in checks.iter().enumerate() {
+        let verdict = run_check(check, &plans[index], &observations);
         let disagreement = matches!(verdict, CheckVerdict::DidNotHold { .. });
         verdicts.push(verdict);
         if disagreement {
@@ -838,30 +833,67 @@ enum CheckVerdict {
 /// ONE CHECK: read the fixture's bytes, compile, compare. `Ok(false)` is a claim that reached its
 /// subject and did not hold; `Err` is the runner's own refusal, which is never a verdict about the
 /// subject.
-fn run_check(
-    check: &ParsedCheck,
-    census_cache: &mut std::collections::HashMap<String, super::CompileDiagnosticCensus>,
-) -> CheckVerdict {
-    // LAYER 1 IS SINGLE-MODULE. A multi-module manifest is layer 2's subject
-    // (diagnostic-census-fixtures-are-compiled-by-the-test-runner); the row family already carries
-    // the list, so the shape is authored-ready, and here the runner says plainly what it cannot do
-    // rather than compiling a prefix of it.
+/// What the route will DO for one check, decided ONCE per claim so the census fold runs exactly once
+/// per DISTINCT operand source. A census check names its operand by a SLOT into the claim-local
+/// `observations`; reuse across predicates that read the same source is then a structural fact (the
+/// same slot), not a lookup that would re-derive a fold from a key. This is the FIX 6 (no duplicate
+/// compiles) shape and the doctrine of gunbc.census_memo_seed_growth: a census is a function of the
+/// source AND the live corpus files it imports, so a memo keyed on source text ALONE across a lifetime
+/// is unsound without the corpus content digest the deleted memo's guard no longer held. A per-claim
+/// acquire-once (one fold per distinct operand, held as an immutable observation the claim reads)
+/// replaces it: two predicates with byte-identical operands share ONE acquired observation, two
+/// operands that differ in bytes get independent observations even under the same module name, and a
+/// `NotRunnable` observation is never read as an empty census by any predicate that shares it.
+#[derive(Debug)]
+enum CheckPlan {
+    /// The harness refused the check (malformed manifest, wrong entry path, or an unreadable fixture
+    /// file) before any compile ran.
+    Refused { refusal: FixtureCheckRefusal },
+    /// Census arm: the blocking histogram is `observations[slot]`, acquired once for this operand.
+    Census { slot: usize },
+    /// Census-pair arm: both histograms are `observations[slot_a]` and `observations[slot_b]`; if the
+    /// two operands are byte-identical they are the SAME slot -- one acquired observation, deliberately
+    /// shared (an operand is its bytes, not its textual position).
+    CensusPair { slot_a: usize, slot_b: usize },
+    /// Text/refusal arm: the readout compiles these fixture bytes itself (the layer-1 readout is not
+    /// the census fold and is not memoized).
+    Readout { source: String },
+}
+
+/// Intern a census operand by its exact bytes: byte-identical operands get the same slot (one fold),
+/// differing bytes get different slots (independent folds). Grouping is by content, so a pair whose two
+/// sides are the same source reads ONE observation for both.
+fn intern_operand(operands: &mut Vec<String>, bytes: &str) -> usize {
+    if let Some(index) = operands.iter().position(|existing| existing == bytes) {
+        return index;
+    }
+    operands.push(bytes.to_string());
+    operands.len() - 1
+}
+
+/// Decide one check's plan: validate it (single module, the fixture entry path), read its fixture bytes,
+/// and register its census operand(s) so each distinct operand is folded exactly once by the caller. A
+/// harness refusal is recorded in the plan (never a compile); a readout carries its own source.
+fn plan_check(check: &ParsedCheck, operands: &mut Vec<String>) -> CheckPlan {
+    // LAYER 1 IS SINGLE-MODULE. A multi-module manifest is layer 2's later subject; the row family
+    // already carries the list, and here the runner says plainly what it cannot do rather than
+    // compiling a prefix of it.
     if check.modules.len() != 1 {
-        return CheckVerdict::Refused(FixtureCheckRefusal::ManifestNotSingleModule {
-            module_count: check.modules.len(),
-        });
+        return CheckPlan::Refused {
+            refusal: FixtureCheckRefusal::ManifestNotSingleModule {
+                module_count: check.modules.len(),
+            },
+        };
     }
     let module = &check.modules[0];
     if module.path != FIXTURE_SOURCE_PATH || check.entry != FIXTURE_SOURCE_PATH {
-        // The fixture module is identified to the render selection by the path its bytes entered
-        // at (`emit_host::fixture_render_selection`), and the layer-1 surface has exactly one such
-        // path. A row naming another one would compile a module the selection then cannot find,
-        // which is the harness refusing -- so the route refuses it by name instead.
-        return CheckVerdict::Refused(FixtureCheckRefusal::EntryPathNotTheFixturePath {
-            entry: check.entry.clone(),
-            module_path: module.path.clone(),
-            fixture_path: FIXTURE_SOURCE_PATH.to_string(),
-        });
+        return CheckPlan::Refused {
+            refusal: FixtureCheckRefusal::EntryPathNotTheFixturePath {
+                entry: check.entry.clone(),
+                module_path: module.path.clone(),
+                fixture_path: FIXTURE_SOURCE_PATH.to_string(),
+            },
+        };
     }
     let source = match &module.body {
         ParsedBody::Inline(content) => content.clone(),
@@ -870,70 +902,87 @@ fn run_check(
             match std::fs::read_to_string(&path) {
                 Ok(content) => content,
                 Err(cause) => {
-                    return CheckVerdict::Refused(FixtureCheckRefusal::FixtureFileUnreadable {
-                        read_from: read_from.clone(),
-                        cause: cause.to_string(),
-                    })
+                    return CheckPlan::Refused {
+                        refusal: FixtureCheckRefusal::FixtureFileUnreadable {
+                            read_from: read_from.clone(),
+                            cause: cause.to_string(),
+                        },
+                    }
                 }
             }
         }
     };
-    // EVERY expectation names the path the fixture is compiled to render, because the deleted
-    // builtin passed its `file_path` into the compile itself: `compile_fixture_rendering_only_what_
-    // is_read` renders only what is read, so the path is part of WHICH COMPILE ran, not only of
-    // what gets read back out of it. Dropping it on the refused arms changed verdicts (see the
-    // `CompileExpectation` note in gunbc.instruments.multi_module_compile_fixture).
-    //
-    // THE CENSUS ARM TAKES A DIFFERENT COMPILE, AND IT MUST. The census fold
-    // (`emit_host::compile_dag_diagnostic_census`) arms `with_type_ref_hit_ne_bind_measure` and
-    // renders nothing; the readout above runs the measure OFF and renders what is read. For masked,
-    // pool-present, non-authority type refs the bracket changes WHICH diagnostics fire (the fold's
-    // header says so), so a census row run through the readout would answer about a different compile
-    // than the claim did before the move. The row therefore drives the SAME fold the deleted seed
-    // call drove, so the verdict is equal to the claim's before the move by construction -- the host
-    // fold, not a re-derivation. A census that cannot be taken is `CensusNotRunnable`: the runner's
-    // typed refusal, never a histogram read as clean (the red control of this work item).
-    if let ParsedExpectation::Census { predicate } = &check.expectation {
-        return run_census_check(predicate, &source, census_cache);
+    match &check.expectation {
+        ParsedExpectation::Census { .. } => CheckPlan::Census {
+            slot: intern_operand(operands, &source),
+        },
+        ParsedExpectation::CensusPair { source_b, .. } => CheckPlan::CensusPair {
+            slot_a: intern_operand(operands, &source),
+            slot_b: intern_operand(operands, source_b),
+        },
+        _ => CheckPlan::Readout { source },
     }
-    // THE CENSUS-PAIR ARM ALSO TAKES THE CENSUS FOLD, TWICE, IN THE SAME PANIC BOUNDARY. Both
-    // `source_a` (the row's module, already resolved above) and `source_b` (carried in the
-    // expectation) go through `emit_host::compile_dag_diagnostic_census`, so the comparison is between
-    // two compiles the reader could take itself -- a relation needs both operands measured, not one
-    // measured and one asserted. A side that cannot be taken is `CensusPairNotRunnable { side }`, which
-    // the fold's own `NotRunnable` carries -- never a verdict that one side answered clean. This whole
-    // function runs inside `run_fixture_row_claim`'s `catch_unwind` (handoff note #1), so both compiles
-    // are under the one panic boundary, as the pair arm's contract requires.
-    if let ParsedExpectation::CensusPair { source_b, relation } = &check.expectation {
-        return run_census_pair_check(&source, source_b, relation, census_cache);
-    }
-    let read_path = match &check.expectation {
-        ParsedExpectation::Text { emitted_file, .. } => Some(emitted_file.as_str()),
-        ParsedExpectation::Refusal { rendered_path, .. }
-        | ParsedExpectation::UnnamedRefusal { rendered_path } => Some(rendered_path.as_str()),
-        // UNREACHABLE: the census arm returned above via `run_census_check`, which takes the census
-        // fold and reads no emitted file. Named only to keep this match total, so a future arm of
-        // `ParsedExpectation` is a compile error here rather than a silently dropped path.
-        ParsedExpectation::Census { .. } | ParsedExpectation::CensusPair { .. } => None,
-    };
-    // THE TEST-ONLY PANIC SEAM. The boundary above is worth nothing if nothing can make this
-    // compile unwind, and there is no honest way to manufacture a compiler panic from a fixture -- a
-    // committed fixture that happens to panic today pins an unfixed defect and goes green when
-    // someone fixes it. So the panic is produced here, at the seam, under `#[cfg(test)]` only: it is
-    // not in any built binary, no claim can arm it, and the control below is the only caller.
-    #[cfg(test)]
-    if fixture_compile_panic_probe_armed() {
-        panic!("fixture compile panic probe");
-    }
-    let readout = match compile_fixture_check_readout(&source, FIXTURE_SOURCE_PATH, read_path) {
-        Ok(readout) => readout,
-        Err(refusal) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CompileRefused {
-                cause: refusal.to_string(),
-            })
-        }
-    };
-    match (&check.expectation, readout) {
+}
+
+fn run_check(
+    check: &ParsedCheck,
+    plan: &CheckPlan,
+    observations: &[super::CompileDiagnosticCensus],
+) -> CheckVerdict {
+    // THE PLAN WAS DECIDED ONCE PER CLAIM (see `plan_check`): each distinct census operand was folded
+    // EXACTLY ONCE into `observations` by `run_row_checks`, and this check names its operand by SLOT.
+    // THE CENSUS ARMS TAKE THE CENSUS FOLD, NOT THE READOUT BELOW. Both drive the SAME fold the deleted
+    // seed call drove -- `emit_host::compile_dag_diagnostic_census` (measure-armed, rendering nothing) --
+    // never the measure-OFF readout, because for masked/pool-present/non-authority type refs the armed
+    // bracket changes WHICH diagnostics fire; so the verdict equals the claim's before the move by
+    // construction. A census that cannot be taken is the runner's typed `CensusNotRunnable` /
+    // `CensusPairNotRunnable`, NEVER a histogram read as clean (the red control of this work item). Both
+    // folds ran inside `run_fixture_row_claim`'s single `catch_unwind` (handoff note #1).
+    match plan {
+        CheckPlan::Refused { refusal } => CheckVerdict::Refused(refusal.clone()),
+        CheckPlan::Census { slot } => match &check.expectation {
+            ParsedExpectation::Census { predicate } => {
+                run_census_check(predicate, &observations[*slot])
+            }
+            _ => unreachable!("a census plan pairs with a census expectation"),
+        },
+        CheckPlan::CensusPair { slot_a, slot_b } => match &check.expectation {
+            ParsedExpectation::CensusPair { relation, .. } => {
+                run_census_pair_check(&observations[*slot_a], &observations[*slot_b], relation)
+            }
+            _ => unreachable!("a census-pair plan pairs with a census-pair expectation"),
+        },
+        CheckPlan::Readout { source } => {
+            let read_path = match &check.expectation {
+                ParsedExpectation::Text { emitted_file, .. } => Some(emitted_file.as_str()),
+                ParsedExpectation::Refusal { rendered_path, .. }
+                | ParsedExpectation::UnnamedRefusal { rendered_path } => {
+                    Some(rendered_path.as_str())
+                }
+                // UNREACHABLE: the census arm returned above via `run_census_check`, which takes the census
+                // fold and reads no emitted file. Named only to keep this match total, so a future arm of
+                // `ParsedExpectation` is a compile error here rather than a silently dropped path.
+                ParsedExpectation::Census { .. } | ParsedExpectation::CensusPair { .. } => None,
+            };
+            // THE TEST-ONLY PANIC SEAM. The boundary above is worth nothing if nothing can make this
+            // compile unwind, and there is no honest way to manufacture a compiler panic from a fixture -- a
+            // committed fixture that happens to panic today pins an unfixed defect and goes green when
+            // someone fixes it. So the panic is produced here, at the seam, under `#[cfg(test)]` only: it is
+            // not in any built binary, no claim can arm it, and the control below is the only caller.
+            #[cfg(test)]
+            if fixture_compile_panic_probe_armed() {
+                panic!("fixture compile panic probe");
+            }
+            let readout =
+                match compile_fixture_check_readout(&source, FIXTURE_SOURCE_PATH, read_path) {
+                    Ok(readout) => readout,
+                    Err(refusal) => {
+                        return CheckVerdict::Refused(FixtureCheckRefusal::CompileRefused {
+                            cause: refusal.to_string(),
+                        })
+                    }
+                };
+            match (&check.expectation, readout) {
         (
             ParsedExpectation::Text {
                 emitted_file,
@@ -1032,6 +1081,8 @@ fn run_check(
             unreachable!("a census check takes the census fold, never the fixture readout")
         }
     }
+        }
+    }
 }
 
 /// THE CENSUS ARM'S DECISION. Take the census with the IDENTICAL fold the deleted seed call drove
@@ -1043,32 +1094,20 @@ fn run_check(
 /// `blocking`. A census that could not be taken (`NotRunnable`) is the runner's `CensusNotRunnable`,
 /// never a histogram read as clean -- the same rule that makes `FixtureCheckReadout` have two arms and
 /// no third could-not-measure arm.
-/// The census fold, MEMOIZED within one claim by source string. A claim may state several predicates
-/// over the same source (the old builtin compiled the source once and read several projections off it);
-/// the source string is the census compile's whole identity, so it is folded once per distinct source
-/// in the claim and reused. This is FIX 6 (no duplicate compiles): the conformance wall, which compiled
-/// its green source once before the move, must not compile it twice on the route.
-fn fold_census_cached(
-    cache: &mut std::collections::HashMap<String, super::CompileDiagnosticCensus>,
-    source: &str,
-) -> super::CompileDiagnosticCensus {
-    if let Some(census) = cache.get(source) {
-        return census.clone();
-    }
-    let census = super::emit_host::compile_dag_diagnostic_census(source);
-    cache.insert(source.to_string(), census.clone());
-    census
-}
-
 fn run_census_check(
     predicate: &CensusPredicate,
-    source: &str,
-    census_cache: &mut std::collections::HashMap<String, super::CompileDiagnosticCensus>,
+    observed: &super::CompileDiagnosticCensus,
 ) -> CheckVerdict {
-    let observed_all = match fold_census_cached(census_cache, source) {
-        super::CompileDiagnosticCensus::Observed(rows) => rows,
+    // THE HISTOGRAM IS THE ACQUIRED OBSERVATION, not a fresh fold. `observed` was folded once per
+    // distinct operand by `run_row_checks`; a census that could not be taken (`NotRunnable`) is the
+    // runner's typed refusal, never an empty histogram -- a predicate sharing a NotRunnable operand is
+    // refused, it never reads it as "zero blocking".
+    let observed_all = match observed {
+        super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
         super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable { cause });
+            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
+                cause: cause.clone(),
+            });
         }
     };
     match predicate {
@@ -1193,26 +1232,29 @@ fn census_histograms_match(
 /// (`census_histograms_equal`, `census_blocking_histograms_equal`,
 /// `censuses_differ_by_exactly_the_target_key`) key-for-key rather than re-deriving a notion of equal.
 fn run_census_pair_check(
-    source_a: &str,
-    source_b: &str,
+    observed_a: &super::CompileDiagnosticCensus,
+    observed_b: &super::CompileDiagnosticCensus,
     relation: &CensusPairRelation,
-    census_cache: &mut std::collections::HashMap<String, super::CompileDiagnosticCensus>,
 ) -> CheckVerdict {
-    let rows_a = match fold_census_cached(census_cache, source_a) {
-        super::CompileDiagnosticCensus::Observed(rows) => rows,
+    // BOTH HISTOGRAMS ARE ACQUIRED OBSERVATIONS, folded once per distinct operand by `run_row_checks`;
+    // if the two operands were byte-identical they are the same observation (the same slot). A side that
+    // could not be taken is the runner's typed `CensusPairNotRunnable { side }`, never a verdict that one
+    // side answered clean.
+    let rows_a = match observed_a {
+        super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
         super::CompileDiagnosticCensus::NotRunnable(cause) => {
             return CheckVerdict::Refused(FixtureCheckRefusal::CensusPairNotRunnable {
                 side: "a".to_string(),
-                cause,
+                cause: cause.clone(),
             });
         }
     };
-    let rows_b = match fold_census_cached(census_cache, source_b) {
-        super::CompileDiagnosticCensus::Observed(rows) => rows,
+    let rows_b = match observed_b {
+        super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
         super::CompileDiagnosticCensus::NotRunnable(cause) => {
             return CheckVerdict::Refused(FixtureCheckRefusal::CensusPairNotRunnable {
                 side: "b".to_string(),
-                cause,
+                cause: cause.clone(),
             });
         }
     };
@@ -2043,6 +2085,28 @@ mod tests {
             &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 1)
         ));
 
+        // OPPOSITE SIGN -- the sharp isolation: the SELECTED population RISES (+1 at SoleConstructorViolation)
+        // while TOTAL blocking FALLS (-1, because the two unrelated walls in the control are gone in red).
+        // The SAME comparator (`AtLeast { 1 }`) is TRUE under the SCV selector and FALSE under AllBlocking,
+        // so the selector is the only thing that can distinguish them -- a fixed-population delta cannot
+        // produce two opposite signs from one pair.
+        let opp_control = vec![
+            row("SoleConstructorViolation", "f", true, 1),
+            row("OtherWall", "g", true, 1),
+            row("OtherWall", "h", true, 1),
+        ];
+        let opp_red = vec![row("SoleConstructorViolation", "f", true, 2)];
+        assert!(census_pair_relation_holds(
+            &opp_red,
+            &opp_control,
+            &delta(scv.clone(), CensusDeltaCmp::AtLeast, 1)
+        ));
+        assert!(!census_pair_relation_holds(
+            &opp_red,
+            &opp_control,
+            &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 1)
+        ));
+
         // THE EITHER-SEVERITY CASE: an ADVISORY-only difference is invisible to a Blocking selector and
         // visible to an Either one. Blocking selector -> delta 0 -> AtLeast { 1 } false; Either -> delta 3.
         let adv_control = vec![row("TypeMismatch", "a", true, 1)];
@@ -2110,6 +2174,105 @@ mod tests {
         assert!(matches!(
             rank_fixture_check_verdicts(&[held.clone(), held]),
             RankedChecks::Pass
+        ));
+    }
+
+    /// THE ACQUIRE-ONCE STRUCTURE (fixes the census cache). The previous route memoized the census fold
+    /// on the fixture TEXT across the claim; but a census is a function of the source AND the live
+    /// corpus files it imports (gunbc.census_memo_seed_growth), so a lifetime text key could not fix
+    /// WHICH files a compile read. The route now acquires one observation per DISTINCT operand, once per
+    /// claim, and predicates read their operand by slot. This guard pins the structure that guarantees
+    /// it (dedup by content in `plan_check`/`intern_operand`), without compiling.
+    #[test]
+    fn a_census_operand_is_acquired_once_per_distinct_source() {
+        let census_check = |src: &str| ParsedCheck {
+            modules: vec![ParsedModule {
+                path: FIXTURE_SOURCE_PATH.to_string(),
+                body: ParsedBody::Inline(src.to_string()),
+            }],
+            entry: FIXTURE_SOURCE_PATH.to_string(),
+            expectation: ParsedExpectation::Census {
+                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+            },
+        };
+        // CONTROL (1): two predicates over BYTE-IDENTICAL operands plan to the SAME slot, so the caller
+        // folds that operand exactly once and both read the same acquired observation.
+        let mut operands: Vec<String> = Vec::new();
+        let first = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
+        let second = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
+        assert_eq!(
+            operands.len(),
+            1,
+            "byte-identical operands must yield one operand, hence one fold"
+        );
+        match (first, second) {
+            (CheckPlan::Census { slot: a }, CheckPlan::Census { slot: b }) => assert_eq!(a, b),
+            other => panic!("expected two census plans, got {other:?}"),
+        }
+        // CONTROL (2): two operands that DIFFER IN BYTES under the SAME module path get independent
+        // slots (independent folds) -- grouping is by content, not by the module name.
+        let mut operands: Vec<String> = Vec::new();
+        let a = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
+        let b = plan_check(&census_check("module std.x; let a = 2;"), &mut operands);
+        assert_eq!(
+            operands.len(),
+            2,
+            "differing bytes under one module name are independent observations"
+        );
+        match (a, b) {
+            (CheckPlan::Census { slot: sa }, CheckPlan::Census { slot: sb }) => assert_ne!(sa, sb),
+            other => panic!("expected two census plans, got {other:?}"),
+        }
+        // A readout check carries its own source and registers NO census operand (it drives the readout,
+        // not the fold), so it is never mistaken for a duplicate census compile.
+        let mut operands: Vec<String> = Vec::new();
+        let readout = ParsedCheck {
+            modules: vec![ParsedModule {
+                path: FIXTURE_SOURCE_PATH.to_string(),
+                body: ParsedBody::Inline("module std.x;".to_string()),
+            }],
+            entry: FIXTURE_SOURCE_PATH.to_string(),
+            expectation: ParsedExpectation::UnnamedRefusal {
+                rendered_path: "src/x.rs".to_string(),
+            },
+        };
+        assert!(matches!(
+            plan_check(&readout, &mut operands),
+            CheckPlan::Readout { .. }
+        ));
+        assert!(operands.is_empty(), "a readout registers no census operand");
+    }
+
+    /// A CENSUS THAT COULD NOT BE TAKEN IS NEVER READ AS AN EMPTY CENSUS, not even by a predicate that
+    /// SHARES a `NotRunnable` operand. This is the control the manager named: the acquire-once makes the
+    /// same `NotRunnable` observation visible to every predicate over that operand, and each must refuse
+    /// rather than answer "zero blocking" / "sum == 0" for a compile that never produced a histogram.
+    #[test]
+    fn a_not_runnable_observation_is_never_read_as_an_empty_census() {
+        let not_runnable = super::CompileDiagnosticCensus::NotRunnable(
+            "compile_dag_diagnostic_census: the compile panicked".to_string(),
+        );
+        let pin = CensusPredicate::ExactBlocking { rows: Vec::new() };
+        let sum = CensusPredicate::Count {
+            selector: CensusSelector::AllBlocking,
+            cmp: CensusCmp::AtLeast,
+            k: 0,
+        };
+        // Two different predicates over the SAME shared observation both refuse.
+        for predicate in [&pin, &sum] {
+            match run_census_check(predicate, &not_runnable) {
+                CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable { .. }) => {}
+                other => {
+                    panic!("a NotRunnable census must be the runner's typed refusal, got {other:?}")
+                }
+            }
+        }
+        // A census that RAN with no blocking rows is NOT the same as one that could not run: the empty
+        // histogram is an observation and `Count { AllBlocking, AtLeast, 0 }` over it holds.
+        let empty = super::CompileDiagnosticCensus::Observed(Vec::new());
+        assert!(matches!(
+            run_census_check(&sum, &empty),
+            CheckVerdict::Held { .. }
         ));
     }
 }
