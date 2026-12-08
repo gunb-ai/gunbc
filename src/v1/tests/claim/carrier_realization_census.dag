@@ -589,3 +589,143 @@ test fn the_native_ingress_main_binds_the_unix_listener_and_reads_the_peer_from_
     && string_contains(s: text, pattern: "let user = peer_user(&stream).map_err(|cause| format!(\"unattested peer dropped: {}\", cause))?;")
     && !string_contains(s: text, pattern: "native-serve binds TCP only")
 }
+
+// ===========================================================================
+// SHARED-TYPE / Rc CENSUS CONSUMER -- PINS THE EMITTER'S DECISION ROUTE PER
+// TYPE REFERENCE (roadmap node emitted-container-heads-take-full-paths; the
+// Rc/declaration-identity follow-up in series gunbc.plans.names_without_imports).
+//
+// WHY THE ROUTE, NOT LIVENESS. The Rc/shared decision now reads the RESOLVED
+// DECLARATION of a type reference through resolve_type_decl_routed (this module's
+// own emitter_decl_route column, column 13), and the emitter consults the carrier
+// built once in v1.compiler.emit_rust build_shared_types. "It reaches the typed
+// graph" asserts nothing about WHICH arm the reference took; the manager
+// (stern-ant-257) ruled that route pins, not a liveness check, are the acceptance
+// shape. Each row pins the exact emitter_decl_route for a reference the fixture
+// controls. The census authority is used IN THIS MODULE, not re-derived elsewhere.
+//
+// THE ROUTE IS READ FROM THE CODE, NOT GUESSED. resolve_type_decl_routed
+// (v1.compiler.infer_emit_info, fn at line 408) selects the arm: a reference whose
+// Node.declaration is stamped answers RouteCarriedDeclaration, and
+// type_decl_routed_resolution_label (same module, line 586) renders it as
+// "carried_declaration:Resolved:<owner>.<Decl>", the identity being
+// callable_identity(owner_module, decl_name) -- a DOT-joined key, the form the
+// already-executed hom.wide/hom.narrow rows in v1.compiler.compiler_tests_rust
+// (~line 2244) assert against. A type parameter answers RouteCarriedBinder with
+// TypeDeclNotDeclared, rendered "carried_binder:NotDeclared"; per the manager's
+// ruling (b) a NotDeclared resolution takes the RESIDUAL (leaf_shared) decision, so
+// that row is the residual-arm specimen. It is chosen over a genuinely-ambiguous
+// bare reference because a bare reference to a leaf two unrelated modules declare
+// (no import, no local declaration) is an AmbiguousReference the PIPELINE refuses at
+// resolve (the FreeMonoid class), so it cannot compile through typed_census_from_sources
+// -- an honest limit: the pure by-name residual route ("leaf_spelling:LeafAmbiguous:<leaf>")
+// is exercised corpus-wide by the self-host census counts, not by a fixture here.
+// ===========================================================================
+
+// Column 13 (the last) of the census TSV. A row is kept when its enclosing declaration
+// and position_kind match; its emitter_decl_route is collected. Matched on
+// (enclosing, position_kind) only -- NOT on authored_name -- because authored_name_at
+// renders a dotted reference by its full authored text, an exact-string dependency we
+// do not need: the decisive fact is the route, and the route carries the identity. The
+// header row is dropped implicitly (its columns hold the literal labels, which never
+// equal a real enclosing name or "declaration_field").
+// A list index is OPTIONAL here (xs[i] is list_get_optional): the whole receipt is split into rows
+// and each row into columns, and a malformed line must not panic. This reads the required String a
+// comparison needs, defaulting a missing column to "" so it simply fails to match.
+fn rc_nth(xs: List<String>, i: Int) -> String {
+  match xs[i] {
+    Present { value: v } => v
+    Absent => ""
+  }
+}
+
+fn rc_route_rows(receipt: String, enclosing: String) -> List<String> {
+  let lines = split(s: receipt, delimiter: "\n")
+  lines |> fold(init: [], f: (acc, l) =>
+    let cols = split(s: l, delimiter: "\t")
+    if cols.length() >= 14 && rc_nth(cols, 1) == enclosing && rc_nth(cols, 2) == "declaration_field" {
+      concat(acc, [rc_nth(cols, 13)])
+    } else {
+      acc
+    })
+}
+
+fn rc_list_has(xs: List<String>, needle: String) -> Bool {
+  xs |> fold(init: false, f: (acc, x) => acc || x == needle)
+}
+
+// A census that could not be produced starts with the REFUSED sentinel (this module's
+// typed_census_from_sources refuses in its return value rather than yielding an empty
+// table). Every row runs this guard first so a compile failure reads as a FALSE test,
+// never a vacuous pass. Only the first line is scanned, so no fixture-internal text can
+// false-trigger it.
+fn rc_is_refused(receipt: String) -> Bool {
+  let lines = split(s: receipt, delimiter: "\n")
+  lines.length() > 0 && string_contains(s: rc_nth(lines, 0), pattern: "REFUSED")
+}
+
+// ONE SHARED PROGRAM, three modules, so every row is over the same typed graph.
+//   rcx.std_holder -- dotted std.types.List / std.types.Map at fields (the node's full-path heads).
+//   rcx.fx         -- a FOREIGN declaration whose leaf collides with the kernel leaf "List"; a holder
+//                     that uses BOTH std.types.List and rcx.fx.List side by side, so identity must
+//                     follow the authored PATH, not the shared leaf.
+//   rcx.param      -- a generic holder whose field is a bare type parameter (the residual arm).
+fn rc_fixture_sources() -> List<SourceFile> {
+  [
+    SourceFile { path: "fixtures/shared_type_rc/std_holder.dag", content: "module rcx.std_holder\n\ntype StdHolder {\n  xs: std.types.List<String>,\n  m: std.types.Map<String, std.types.List<String>>\n}\n" },
+    SourceFile { path: "fixtures/shared_type_rc/fx.dag", content: "module rcx.fx\n\ntype List<T> {\n  head: T\n}\n\ntype ForeignHolder {\n  std_list: std.types.List<String>,\n  own_list: rcx.fx.List<String>\n}\n" },
+    SourceFile { path: "fixtures/shared_type_rc/param.dag", content: "module rcx.param\n\ntype ParamHolder<T> {\n  held: T\n}\n\nfn keep<T>(h: ParamHolder<T>) -> ParamHolder<T> {\n  h\n}\n" },
+  ]
+}
+
+// (1) A FULL-PATH std reference at a field lowers to the std.types declaration it NAMES. Field type
+//     references are stamped by v1.compiler.infer_items resolve_item_types (cause 1b), so a dotted
+//     std.types.List arrives with Node.declaration and resolve_type_decl_routed takes
+//     RouteCarriedDeclaration; the identity is std.types' List. Authoring it as a FULL PATH (not the
+//     bare leaf) is the whole point of the node.
+test fn std_full_path_list_field_takes_std_declaration_route() -> Bool {
+  let receipt = typed_census_from_sources(sources: rc_fixture_sources())
+  !rc_is_refused(receipt: receipt)
+    && rc_list_has(xs: rc_route_rows(receipt: receipt, enclosing: "StdHolder"), needle: "carried_declaration:Resolved:std.types.List")
+}
+
+// The nested Map field: the OUTER head std.types.Map lowers to std.types' Map declaration by identity.
+// (The inner std.types.List is a second StdHolder row, asserted above; separate rows so one nesting
+// failure does not mask the other.)
+test fn std_full_path_map_field_takes_std_declaration_route() -> Bool {
+  let receipt = typed_census_from_sources(sources: rc_fixture_sources())
+  !rc_is_refused(receipt: receipt)
+    && rc_list_has(xs: rc_route_rows(receipt: receipt, enclosing: "StdHolder"), needle: "carried_declaration:Resolved:std.types.Map")
+}
+
+// (2) FOREIGN HOMONYM CONTROL. rcx.fx declares its own type List, so the leaf "List" is shared with
+//     std.types. In one holder, std_list (dotted std.types.List) and own_list (dotted rcx.fx.List) sit
+//     side by side. Each must lower to ITS OWN declaration. A leaf-spelling key cannot do this (it
+//     would give both std's answer, or refuse the foreign one as "unrecognized container spelling"), so
+//     it discriminates identity keying from any leaf-spelling route.
+test fn foreign_homonym_dotted_list_takes_its_own_declaration_route() -> Bool {
+  let receipt = typed_census_from_sources(sources: rc_fixture_sources())
+  !rc_is_refused(receipt: receipt)
+    && rc_list_has(xs: rc_route_rows(receipt: receipt, enclosing: "ForeignHolder"), needle: "carried_declaration:Resolved:rcx.fx.List")
+}
+
+// THE DISCRIMINATION, as a refusal of std's answer for the foreign reference: within the foreign holder
+// BOTH the std reference and the foreign one appear, and the foreign one's identity names its OWN module
+// (rcx.fx), never std.types. Asserting both in one holder proves the two same-leaf heads are told apart.
+test fn foreign_homonym_dotted_list_does_not_borrow_the_std_identity() -> Bool {
+  let receipt = typed_census_from_sources(sources: rc_fixture_sources())
+  let foreign_rows = rc_route_rows(receipt: receipt, enclosing: "ForeignHolder")
+  !rc_is_refused(receipt: receipt)
+    && rc_list_has(xs: foreign_rows, needle: "carried_declaration:Resolved:std.types.List")
+    && rc_list_has(xs: foreign_rows, needle: "carried_declaration:Resolved:rcx.fx.List")
+}
+
+// (3) THE RESIDUAL ARM. A field whose type is a bare type parameter resolves to TypeDeclNotDeclared,
+//     which the decision (reference_is_shared_type over resolve_type_decl_routed) routes to the residual,
+//     not to identity_shared. Its route renders "carried_binder:NotDeclared". This proves a
+//     non-declaration reference does NOT silently acquire a std identity.
+test fn type_parameter_field_takes_the_residual_arm_route() -> Bool {
+  let receipt = typed_census_from_sources(sources: rc_fixture_sources())
+  !rc_is_refused(receipt: receipt)
+    && rc_list_has(xs: rc_route_rows(receipt: receipt, enclosing: "ParamHolder"), needle: "carried_binder:NotDeclared")
+}

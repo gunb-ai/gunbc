@@ -372,6 +372,7 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         }
         CompilerDiagnostic::UnlistedImportUse { .. } => "UnlistedImportUse",
         CompilerDiagnostic::AmbiguousReference { .. } => "AmbiguousReference",
+        CompilerDiagnostic::SharedTypeSharingDisagreement { .. } => "SharedTypeSharingDisagreement",
         CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { .. } => {
             "AmbiguousAnonymousRecordLiteral"
         }
@@ -515,6 +516,7 @@ pub fn compile_clean_diagnostic_histogram_key(d: &Rc<ErrorNode>) -> (String, Str
         CompilerDiagnostic::ReferenceDerivedImportProviderUnknown { name, .. } => name.clone(),
         CompilerDiagnostic::ReferenceDerivedImportExportUnproven { name, .. } => name.clone(),
         CompilerDiagnostic::AmbiguousReference { name, .. } => name.clone(),
+        CompilerDiagnostic::SharedTypeSharingDisagreement { name, .. } => name.clone(),
         CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { candidates, .. } => {
             candidates.iter().cloned().collect::<Vec<_>>().join("|")
         }
@@ -628,6 +630,7 @@ pub fn compile_clean_diagnostic_rendered_pair(d: &Rc<ErrorNode>) -> Option<(Stri
         CompilerDiagnostic::AlgebraApplicationEvidenceUnavailable { .. } => None,
         CompilerDiagnostic::AmbiguousAnonymousRecordLiteral { .. } => None,
         CompilerDiagnostic::AmbiguousReference { .. } => None,
+        CompilerDiagnostic::SharedTypeSharingDisagreement { .. } => None,
         CompilerDiagnostic::ArityMismatch { .. } => None,
         CompilerDiagnostic::BareNoneNotAdmittedByFieldType { .. } => None,
         CompilerDiagnostic::CallArgumentDuplicate { .. } => None,
