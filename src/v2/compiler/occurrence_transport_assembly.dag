@@ -89,11 +89,129 @@ type AssemblyRow {
   // its site, never indexed).
   index_category: std.optional.Optional<std.occurrence_identity.OccurrenceCategory>
   category_from_index: Bool
+  // THE BINDER-SLOT ROW FACT, carried through to DeclarationOccurrence.bind_slot. Stamped by
+  // walk_declarations ONLY: the fold numbers each child's positional ordinal and asks the ONE slot
+  // table (std.occurrence_identity bind_positional_slot_in_arity at the container's positional
+  // arity, bind_slot_sees_binder for the visibility question) -- the same table the reference-side
+  // descent asks through child_sees_container_binders, so one vocabulary serves both sides. Rows
+  // minted elsewhere (bearer rows, role-read rows) carry Absent: they have no numbered position in
+  // a container, and only the exposure authority's binder-body-scope arm reads this field.
+  bind_slot: std.optional.Optional<std.occurrence_identity.BindSlot>
 }
 
 type AssemblyWalk
   = WalkRows { rows: List<AssemblyRow> }
   | WalkRefused { refusals: List<OccurrenceAssemblyRefusal> }
+
+// The declaration walk's fold accumulator: the running rows plus the POSITIONAL ORDINAL, counted
+// exactly as the bearer scan counts it (non-positional edges never advance it), so the slot table
+// is asked at the same ordinal on both sides of the transport.
+type WalkFold
+  = WalkFoldState { aw: AssemblyWalk, ordinal: Int }
+
+// THE ROW FACT, decided once. A row whose authored occurrence is one of the enclosing binder
+// head's BINDER ATOMS -- the atoms the admitted name-role table's own reader reads off the head's
+// captured child (binder_head_atoms below) -- is the binder's own row: Present(BindBinderSlot).
+// That recognition is the role table's, not a shape guess: the same reader authority
+// collect_role_read_binders uses, so a grammar head is recognised as a binder head by its row,
+// and a lowered Bind numbers its children with the slot table itself (edge_slot, counted on the
+// positional ordinal both sides use). Any other row carries the slot its edge occupies, and an
+// edge-numbered BindBinderSlot that is NOT one of the head's atoms is demoted to Absent: the
+// numbering alone never claims the binder slot on a parse-tree head.
+fn row_bind_slot(
+  binder_atoms: List<std.occurrence_identity.OccurrenceId>,
+  edge_slot: std.optional.Optional<std.occurrence_identity.BindSlot>,
+  row_occurrence: std.occurrence_identity.OccurrenceId
+) -> std.optional.Optional<std.occurrence_identity.BindSlot> {
+  if std.list.list_member(xs: binder_atoms, x: row_occurrence, eq: fn(a, b) { a.value == b.value }) {
+    std.optional.optional_present(value: std.occurrence_identity.BindBinderSlot)
+  } else {
+    match edge_slot {
+      // SET-ASIDE-17586       Present { value: std.occurrence_identity.BindBinderSlot } =>
+      Present{ value: std.occurrence_identity.BindBinderSlot } => std.optional.optional_absent()
+      // SET-ASIDE-17586       other => other
+      other=> other
+    }
+  }
+}
+
+// Which binder atoms the node's own production row reads, by the NAME-ROLE TABLE: the head's
+// admitted row must be a DeclarationRole NameRoleRead, and its READER applied to the head's
+// captured child yields the atoms (their authored occurrences; an unminted atom contributes 0,
+// which no minted row occurrence can equal). Absent = the head is not a binder-reading row, so
+// the inherited binder atoms pass through the descent unchanged. No recognition by spelling.
+fn binder_head_atoms(
+  node: v2.std.node.Node,
+  by_emitted: Map<v2.std.node.Symbol, v2.compiler.occurrence_role.NameProductionDisposition>
+) -> std.optional.Optional<List<std.occurrence_identity.OccurrenceId>> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
+    // SET-ASIDE-17586     Absent => std.optional.optional_absent()
+    Absent=> std.optional.optional_absent()
+    // SET-ASIDE-17586     Present { value: emitted } =>
+    Present{ value: emitted } =>
+      match std.algebra.map_lookup(m: by_emitted, key: emitted) {
+        // SET-ASIDE-17586         Absent => std.optional.optional_absent()
+        Absent=> std.optional.optional_absent()
+        // SET-ASIDE-17586         Present { value: disposition } =>
+        Present{ value: disposition } =>
+          match disposition {
+            // Only the BIND-SHAPE head's reader qualifies: dag_production_let_expr reads its
+            // binder through ReadLetBinder, the reader whose lowering produces the Bind node the
+            // slot table describes. Param, fn-name, field-pattern and generic-param readers are
+            // declaration heads too, but they occupy no Bind slot, so their rows answer Absent
+            // (std.occurrence_identity, refinement of the row fact). This is the role table's own
+            // row deciding, not a spelling.
+            // SET-ASIDE-17586             v2.compiler.occurrence_role.NameRoleRead { role: std.occurrence_identity.DeclarationRole, category: _, reader: v2.compiler.occurrence_role.ReadLetBinder } =>
+            v2.compiler.occurrence_role.NameRoleRead{
+              role: std.occurrence_identity.DeclarationRole,
+              category: _,
+              reader: v2.compiler.occurrence_role.ReadLetBinder
+            } =>
+              match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node) {
+                // SET-ASIDE-17586                 Absent => std.optional.optional_absent()
+                Absent=> std.optional.optional_absent()
+                // SET-ASIDE-17586                 Present { value: captured } =>
+                Present{ value: captured } =>
+                  match v2.compiler.occurrence_role.read_names(reader: v2.compiler.occurrence_role.ReadLetBinder, captured: captured) {
+                    // SET-ASIDE-17586                     v2.compiler.occurrence_role.NamesFound { atoms: atoms } =>
+                    v2.compiler.occurrence_role.NamesFound{ atoms: atoms } =>
+                      std.optional.optional_present(
+                        value: map(
+                          xs: atoms,
+                          f: fn(atom) {
+                            match std.occurrence_identity.authored_occurrence_of(identity: atom.occurrence_id) {
+                              // SET-ASIDE-17586                             Present { value: occ } => occ
+                              Present{ value: occ }=> occ
+                              // SET-ASIDE-17586                             Absent => std.occurrence_identity.OccurrenceId { value: -1 }
+                              Absent=> std.occurrence_identity.OccurrenceId { value: -1 }
+                            }
+                          }
+                        )
+                      )
+                    // SET-ASIDE-17586                     v2.compiler.occurrence_role.NoNameHere => std.optional.optional_absent()
+                    v2.compiler.occurrence_role.NoNameHere=> std.optional.optional_absent()
+                    // SET-ASIDE-17586                     v2.compiler.occurrence_role.NameReadRefused => std.optional.optional_absent()
+                    v2.compiler.occurrence_role.NameReadRefused=> std.optional.optional_absent()
+                  }
+              }
+            // SET-ASIDE-17586             v2.compiler.occurrence_role.NameRoleRead { role: _, category: _, reader: _ } => std.optional.optional_absent()
+            v2.compiler.occurrence_role.NameRoleRead{
+              role: _,
+              category: _,
+              reader: _
+            }=> std.optional.optional_absent()
+            // SET-ASIDE-17586             v2.compiler.occurrence_role.NamesAreReferences => std.optional.optional_absent()
+            v2.compiler.occurrence_role.NamesAreReferences => std.optional.optional_absent()
+            // SET-ASIDE-17586             v2.compiler.occurrence_role.NamesAreImportChannel => std.optional.optional_absent()
+            v2.compiler.occurrence_role.NamesAreImportChannel => std.optional.optional_absent()
+            // SET-ASIDE-17586             v2.compiler.occurrence_role.NamesAreMarkers => std.optional.optional_absent()
+            v2.compiler.occurrence_role.NamesAreMarkers => std.optional.optional_absent()
+            // SET-ASIDE-17586             v2.compiler.occurrence_role.NameRoleNotYetRead => std.optional.optional_absent()
+            v2.compiler.occurrence_role.NameRoleNotYetRead => std.optional.optional_absent()
+          }
+      }
+  }
+}
 
 // --- the assembly -------------------------------------------------------------------------------
 
@@ -114,7 +232,8 @@ fn assemble_occurrence_transport(
     root: v2.extdeps.languages.dag.dag_grammar_root(),
     rows: v2.compiler.occurrence_role.dag_name_production_rows()
   ) {
-    v2.compiler.occurrence_role.NameProductionTableRefused { unlisted: u, unknown: k, unkeyed: x } =>
+    // SET-ASIDE-17586     v2.compiler.occurrence_role.NameProductionTableRefused { unlisted: u, unknown: k, unkeyed: x } =>
+    NameProductionTableRefused{ unlisted: u, unknown: k, unkeyed: x } =>
       v2.compiler.occurrence_transport_assembly.Refused {
         refusals: [v2.compiler.occurrence_transport_assembly.RoleTableRefused {
           unlisted: count(u),
@@ -122,11 +241,14 @@ fn assemble_occurrence_transport(
           unkeyed: count(x)
         }]
       }
-    v2.compiler.occurrence_role.NameProductionTableAdmitted { by_emitted: by_emitted } =>
+    // SET-ASIDE-17586     v2.compiler.occurrence_role.NameProductionTableAdmitted { by_emitted: by_emitted } =>
+    NameProductionTableAdmitted{ by_emitted: by_emitted } =>
       match collect_role_read_binders(parse_root: parse_root, by_emitted: by_emitted) {
-        v2.compiler.occurrence_transport_assembly.BindersRefused { refusal: refusal } =>
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.BindersRefused { refusal: refusal } =>
+        BindersRefused{ refusal: refusal } =>
           v2.compiler.occurrence_transport_assembly.Refused { refusals: [refusal] }
-        v2.compiler.occurrence_transport_assembly.BindersCollected { binders: binders } =>
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.BindersCollected { binders: binders } =>
+        BindersCollected{ binders: binders } =>
       let collection =
     v2.compiler.reference_site_collector.collect_scoped_module_reference_sites(
       root: tree.root,
@@ -139,20 +261,26 @@ fn assemble_occurrence_transport(
     ancestors: [],
     spans: spans,
     index: index,
-    roles: roles
+    roles: roles,
+    binder_atoms: [],
+    by_emitted: by_emitted
   ) {
-    v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+    // SET-ASIDE-17586     v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+    WalkRefused{ refusals: r } =>
       v2.compiler.occurrence_transport_assembly.Refused { refusals: r }
-    v2.compiler.occurrence_transport_assembly.WalkRows { rows: drows } =>
+    // SET-ASIDE-17586     v2.compiler.occurrence_transport_assembly.WalkRows { rows: drows } =>
+    WalkRows{ rows: drows } =>
       match mint_role_read_rows(
         declared: drows,
         binders: binders,
         root: tree.root,
         spans: spans
       ) {
-        v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+        WalkRefused{ refusals: r } =>
           v2.compiler.occurrence_transport_assembly.Refused { refusals: r }
-        v2.compiler.occurrence_transport_assembly.WalkRows { rows: brows } =>
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.WalkRows { rows: brows } =>
+        WalkRows{ rows: brows } =>
       if unreadable_count == 0 {
         match walk_sites(
           sites: collection.sites,
@@ -161,9 +289,11 @@ fn assemble_occurrence_transport(
           roles: roles,
           binders: binders
         ) {
-          v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+          WalkRefused{ refusals: r } =>
             v2.compiler.occurrence_transport_assembly.Refused { refusals: r }
-          v2.compiler.occurrence_transport_assembly.WalkRows { rows: rrows } =>
+          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.WalkRows { rows: rrows } =>
+          WalkRows{ rows: rrows } =>
             let all = concat(concat(drows, brows), rrows)
             let coalesced = coalesce_rows(rows: all)
             let kept = coalesced.kept
@@ -190,7 +320,8 @@ fn assemble_occurrence_transport(
                     occurrence: row.occurrence,
                     containment: row.containment,
                     category: row.category,
-                    diagnostic_span: row.diagnostic_span
+                    diagnostic_span: row.diagnostic_span,
+                    bind_slot: row.bind_slot
                   }
                 }
               ),
@@ -210,7 +341,8 @@ fn assemble_occurrence_transport(
             // boundary (occurrence_transport_validate -- index build, role index build, per-role
             // cross checks). A refusal here is a transport fact, surfaced typed, never a re-decision.
             match std.occurrence_identity.occurrence_transport_validate(transport: built) {
-              std.occurrence_identity.OccurrenceTransportValidated { transport: validated } =>
+              // SET-ASIDE-17586               std.occurrence_identity.OccurrenceTransportValidated { transport: validated } =>
+              OccurrenceTransportValidated{ transport: validated } =>
                 v2.compiler.occurrence_transport_assembly.Assembled {
                   transport: built,
                   validated: validated,
@@ -219,7 +351,8 @@ fn assemble_occurrence_transport(
                   coalesced_away: coalesced.dropped,
                   kept_rows: kept
                 }
-              std.occurrence_identity.OccurrenceTransportRefused { refusal: refusal } =>
+              // SET-ASIDE-17586               std.occurrence_identity.OccurrenceTransportRefused { refusal: refusal } =>
+              OccurrenceTransportRefused{ refusal: refusal } =>
                 v2.compiler.occurrence_transport_assembly.Refused {
                   refusals: [v2.compiler.occurrence_transport_assembly.TransportRefusal { refusal: refusal }]
                 }
@@ -250,41 +383,106 @@ fn walk_declarations(
   ancestors: List<std.occurrence_identity.OccurrenceId>,
   spans: v2.std.provenance.SpanIndex,
   index: v2.std.symbol_index.SymbolIndex,
-  roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>
+  roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
+  binder_atoms: List<std.occurrence_identity.OccurrenceId>,
+  by_emitted: Map<v2.std.node.Symbol, v2.compiler.occurrence_role.NameProductionDisposition>
 ) -> AssemblyWalk {
+  let child_binder_atoms =
+    match binder_head_atoms(node: node, by_emitted: by_emitted) {
+      // SET-ASIDE-17586       Present { value: atoms } => atoms
+      Present{ value: atoms } => atoms
+      // SET-ASIDE-17586       Absent => binder_atoms
+      Absent => binder_atoms
+    }
   let children =
     match node.kind {
-      v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      // SET-ASIDE-17586       v2.std.node.TypeNode { connective: v2.std.node.Conj } =>
+      TypeNode{ connective: v2.std.node.Conj } =>
         match v2.extdeps.languages.dag.namespace_graft_spine_body_optional(node: node) {
-          std.optional.Present { value: body } => body.children
-          std.optional.Absent => node.children
+          // SET-ASIDE-17586           std.optional.Present { value: body } => body.children
+          Present{ value: body } => body.children
+          // SET-ASIDE-17586           std.optional.Absent => node.children
+          Absent=> node.children
         }
       _ => node.children
     }
-  fold(
+  // The slot context for EVERY row this fold stamps: only a Bind container has numbered slots,
+  // and the arity counted is POSITIONAL only -- the same count the reference side uses, so both
+  // sides ask the table the same question at the same ordinal.
+  let is_bind =
+    match node.kind {
+      // SET-ASIDE-17586       v2.std.node.ComputationNode { behavior: v2.std.node.Bind } => true
+      ComputationNode{ behavior: v2.std.node.Bind } => true
+      _ => false
+    }
+  let arity =
+    if is_bind {
+      v2.std.node.positional_child_count(children: children)
+    } else {
+      0
+    }
+  match fold(
     children,
-    init: v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] },
+    init: v2.compiler.occurrence_transport_assembly.WalkFoldState {
+      aw: v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] },
+      ordinal: 0
+    },
     f: fn(acc, edge) {
-      match acc {
-        v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
-          v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r }
-        v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows } =>
+      match acc.aw {
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+        WalkRefused{ refusals: r } =>
+          v2.compiler.occurrence_transport_assembly.WalkFoldState {
+            aw: v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r },
+            ordinal: acc.ordinal
+          }
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows } =>
+        WalkRows{ rows: rows } => {
+          let is_positional =
+            match edge.label {
+              // SET-ASIDE-17586               v2.std.node.Positional => true
+              Positional=> true
+              _ => false
+            }
+          let edge_slot =
+            if is_bind && is_positional {
+              std.occurrence_identity.bind_positional_slot_in_arity(
+                ordinal: acc.ordinal,
+                arity: arity
+              )
+            } else {
+              std.optional.optional_absent()
+            }
           match walk_declaration_edge(
             edge: edge,
             path: path,
             ancestors: ancestors,
             spans: spans,
             index: index,
-            roles: roles
+            roles: roles,
+            slot: edge_slot,
+            binder_atoms: child_binder_atoms,
+            by_emitted: by_emitted
           ) {
-            v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
-              v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r }
-            v2.compiler.occurrence_transport_assembly.WalkRows { rows: sub } =>
-              v2.compiler.occurrence_transport_assembly.WalkRows { rows: concat(rows, sub) }
+            // SET-ASIDE-17586             v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+            WalkRefused{ refusals: r } =>
+              v2.compiler.occurrence_transport_assembly.WalkFoldState {
+                aw: v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r },
+                ordinal: acc.ordinal
+              }
+            // SET-ASIDE-17586             v2.compiler.occurrence_transport_assembly.WalkRows { rows: sub } =>
+            WalkRows{ rows: sub } =>
+              v2.compiler.occurrence_transport_assembly.WalkFoldState {
+                aw: v2.compiler.occurrence_transport_assembly.WalkRows { rows: concat(rows, sub) },
+                ordinal: if is_positional { acc.ordinal + 1 } else { acc.ordinal }
+              }
           }
+        }
       }
     }
-  )
+  ) {
+    // SET-ASIDE-17586     v2.compiler.occurrence_transport_assembly.WalkFoldState { aw: aw, ordinal: _ } => aw
+    WalkFoldState{ aw: aw, ordinal: _ } => aw
+  }
 }
 
 fn walk_declaration_edge(
@@ -293,19 +491,26 @@ fn walk_declaration_edge(
   ancestors: List<std.occurrence_identity.OccurrenceId>,
   spans: v2.std.provenance.SpanIndex,
   index: v2.std.symbol_index.SymbolIndex,
-  roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>
+  roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
+  slot: std.optional.Optional<std.occurrence_identity.BindSlot>,
+  binder_atoms: List<std.occurrence_identity.OccurrenceId>,
+  by_emitted: Map<v2.std.node.Symbol, v2.compiler.occurrence_role.NameProductionDisposition>
 ) -> AssemblyWalk {
   match edge.label {
-    v2.std.node.Authored { name: name } =>
+    // SET-ASIDE-17586     v2.std.node.Authored { name: name } =>
+    Authored{ name: name } =>
       if v2.compiler.parse.parse_tree_projection_edge(name: name) {
         // A projection wrapper: the index walks through it and does NOT name the child after it.
+        // The wrapper is not a container: the slot context passes through untouched.
         walk_declarations(
           node: edge.target,
           path: path,
           ancestors: ancestors,
           spans: spans,
           index: index,
-          roles: roles
+          roles: roles,
+          binder_atoms: binder_atoms,
+          by_emitted: by_emitted
         )
       } else if v2.compiler.symbol_index_fill.symbol_index_edge_introduces_no_declarations(e: edge) {
         v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] }
@@ -317,10 +522,14 @@ fn walk_declaration_edge(
           ancestors: ancestors,
           spans: spans,
           index: index,
-          roles: roles
+          roles: roles,
+          slot: slot,
+          binder_atoms: binder_atoms,
+          by_emitted: by_emitted
         )
       }
-    v2.std.node.StructuralLabel { label: _ } =>
+    // SET-ASIDE-17586     v2.std.node.StructuralLabel { label: _ } =>
+    StructuralLabel{ label: _ } =>
       if v2.extdeps.languages.dag.dag_surface_module_header_metadata_edge(e: edge) {
         walk_declarations(
           node: edge.target,
@@ -328,7 +537,9 @@ fn walk_declaration_edge(
           ancestors: ancestors,
           spans: spans,
           index: index,
-          roles: roles
+          roles: roles,
+          binder_atoms: binder_atoms,
+          by_emitted: by_emitted
         )
       } else if v2.compiler.symbol_index_fill.symbol_index_edge_introduces_no_declarations(e: edge) {
         v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] }
@@ -340,17 +551,23 @@ fn walk_declaration_edge(
           ancestors: ancestors,
           spans: spans,
           index: index,
-          roles: roles
+          roles: roles,
+          slot: slot,
+          binder_atoms: binder_atoms,
+          by_emitted: by_emitted
         )
       }
-    v2.std.node.Positional =>
+    // SET-ASIDE-17586     v2.std.node.Positional =>
+    Positional=>
       walk_declarations(
         node: edge.target,
         path: path,
         ancestors: ancestors,
         spans: spans,
         index: index,
-        roles: roles
+        roles: roles,
+        binder_atoms: binder_atoms,
+        by_emitted: by_emitted
       )
   }
 }
@@ -392,14 +609,16 @@ fn declaration_category(
       }
     )
   match std.algebra.map_lookup(m: roles, key: occ) {
-    std.optional.Present { value: r } =>
+    // SET-ASIDE-17586     std.optional.Present { value: r } =>
+    Present{ value: r } =>
       v2.compiler.occurrence_transport_assembly.DeclarationCategoryFacts {
         selected: r.category,
         role_answer: std.optional.Present { value: r.category },
         index_answer: index_answer,
         from_index: false
       }
-    std.optional.Absent =>
+    // SET-ASIDE-17586     std.optional.Absent =>
+    Absent=>
       v2.compiler.occurrence_transport_assembly.DeclarationCategoryFacts {
         selected: index_answer,
         role_answer: std.optional.Absent,
@@ -416,27 +635,35 @@ fn declared_child(
   ancestors: List<std.occurrence_identity.OccurrenceId>,
   spans: v2.std.provenance.SpanIndex,
   index: v2.std.symbol_index.SymbolIndex,
-  roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>
+  roles: Map<std.occurrence_identity.OccurrenceId, v2.compiler.occurrence_role.AtomOccurrenceRole>,
+  slot: std.optional.Optional<std.occurrence_identity.BindSlot>,
+  binder_atoms: List<std.occurrence_identity.OccurrenceId>,
+  by_emitted: Map<v2.std.node.Symbol, v2.compiler.occurrence_role.NameProductionDisposition>
 ) -> AssemblyWalk {
   let child_path = v2.std.qualified_name.qualified_name_snoc(qn: path, segment: segment)
   match edge.declaration {
-    v2.std.node.DeclaresAt { occurrence: ident } =>
+    // SET-ASIDE-17586     v2.std.node.DeclaresAt { occurrence: ident } =>
+    DeclaresAt{ occurrence: ident } =>
       match std.occurrence_identity.authored_occurrence_of(identity: ident) {
-        std.optional.Absent => v2.compiler.occurrence_transport_assembly.WalkRefused {
+        // SET-ASIDE-17586         std.optional.Absent => v2.compiler.occurrence_transport_assembly.WalkRefused {
+        Absent=> v2.compiler.occurrence_transport_assembly.WalkRefused {
           refusals: [v2.compiler.occurrence_transport_assembly.MissingAuthoredOccurrence {
             role: "declaration",
             path: v2.std.qualified_name.qualified_name_to_dotted_string(qn: child_path)
           }]
         }
-        std.optional.Present { value: occ } =>
+        // SET-ASIDE-17586         std.optional.Present { value: occ } =>
+        Present{ value: occ } =>
           match span_of(spans: spans, id: occ, role: "declaration") {
-            std.optional.Absent => v2.compiler.occurrence_transport_assembly.WalkRefused {
+            // SET-ASIDE-17586             std.optional.Absent => v2.compiler.occurrence_transport_assembly.WalkRefused {
+            Absent=> v2.compiler.occurrence_transport_assembly.WalkRefused {
               refusals: [v2.compiler.occurrence_transport_assembly.MissingSourceExtent {
                 occurrence_value: occ.value,
                 role: "declaration"
               }]
             }
-            std.optional.Present { value: span } => {
+            // SET-ASIDE-17586             std.optional.Present { value: span } => {
+            Present{ value: span } => {
               // The index descends the DECLARED MEMBERS node (its own declared_child), not raw children.
               let cat = declaration_category(
                 roles: roles,
@@ -451,11 +678,15 @@ fn declared_child(
                 ancestors: concat(ancestors, [occ]),
                 spans: spans,
                 index: index,
-                roles: roles
+                roles: roles,
+                binder_atoms: binder_atoms,
+                by_emitted: by_emitted
               ) {
-                v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+                // SET-ASIDE-17586                 v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+                WalkRefused{ refusals: r } =>
                   v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r }
-                v2.compiler.occurrence_transport_assembly.WalkRows { rows: sub } =>
+                // SET-ASIDE-17586                 v2.compiler.occurrence_transport_assembly.WalkRows { rows: sub } =>
+                WalkRows{ rows: sub } =>
                   v2.compiler.occurrence_transport_assembly.WalkRows {
                     rows: concat(
                       sub,
@@ -471,7 +702,12 @@ fn declared_child(
                         is_declaration: true,
                         role_read: false,
                         index_category: std.optional.Present { value: cat.index_answer },
-                        category_from_index: cat.from_index
+                        category_from_index: cat.from_index,
+                        bind_slot: row_bind_slot(
+                          binder_atoms: binder_atoms,
+                          edge_slot: slot,
+                          row_occurrence: occ
+                        )
                       }]
                     )
                   }
@@ -479,14 +715,17 @@ fn declared_child(
             }
           }
       }
-    v2.std.node.NotADeclaration =>
+    // SET-ASIDE-17586     v2.std.node.NotADeclaration =>
+    NotADeclaration=>
       walk_declarations(
         node: declared_members_of(node: edge.target),
         path: child_path,
         ancestors: ancestors,
         spans: spans,
         index: index,
-        roles: roles
+        roles: roles,
+        binder_atoms: binder_atoms,
+        by_emitted: by_emitted
       )
   }
 }
@@ -504,24 +743,32 @@ fn declared_child(
 // through the target's own children instead of stopping where the index stops.
 fn declared_members_of(node: v2.std.node.Node) -> v2.std.node.Node {
   match v2.std.type_binder.type_decl_identity_atom_optional(n: node) {
-    std.optional.Present { value: id } =>
+    // SET-ASIDE-17586     std.optional.Present { value: id } =>
+    Present{ value: id } =>
       match v2.extdeps.languages.dag_surface_item_standing.dag_surface_item_row(id: id) {
-        std.optional.Present { value: row } =>
+        // SET-ASIDE-17586         std.optional.Present { value: row } =>
+        Present{ value: row } =>
           match row.standing {
-            v2.extdeps.languages.dag_surface_item_standing.DagSurfaceTypeDeclaration =>
+            // SET-ASIDE-17586             v2.extdeps.languages.dag_surface_item_standing.DagSurfaceTypeDeclaration =>
+            DagSurfaceTypeDeclaration=>
               match v2.compiler.symbol_index_fill.symbol_index_declared(target: node).members {
-                std.optional.Present { value: member } => member
-                std.optional.Absent => v2.std.node.Node {
+                // SET-ASIDE-17586                 std.optional.Present { value: member } => member
+                Present{ value: member } => member
+                // SET-ASIDE-17586                 std.optional.Absent => v2.std.node.Node {
+                Absent=> v2.std.node.Node {
                   kind: node.kind,
                   children: [],
                   occurrence_id: node.occurrence_id
                 }
               }
-            v2.extdeps.languages.dag_surface_item_standing.DagSurfaceNonTypeDeclaration { index_members: _ } => node
+            // SET-ASIDE-17586             v2.extdeps.languages.dag_surface_item_standing.DagSurfaceNonTypeDeclaration { index_members: _ } => node
+            DagSurfaceNonTypeDeclaration{ index_members: _ } => node
           }
-        std.optional.Absent => node
+        // SET-ASIDE-17586         std.optional.Absent => node
+        Absent=> node
       }
-    std.optional.Absent => node
+    // SET-ASIDE-17586     std.optional.Absent => node
+    Absent=> node
   }
 }
 
@@ -549,24 +796,34 @@ fn position_category(
   position: std.occurrence_identity.ReferencePosition
 ) -> std.optional.Optional<std.occurrence_identity.OccurrenceCategory> {
   match position {
-    std.occurrence_identity.ValuePosition =>
+    // SET-ASIDE-17586     std.occurrence_identity.ValuePosition =>
+    ValuePosition=>
       std.optional.Present { value: std.occurrence_identity.LexicalValueOccurrence }
-    std.occurrence_identity.TypeAnnotationPosition =>
+    // SET-ASIDE-17586     std.occurrence_identity.TypeAnnotationPosition =>
+    TypeAnnotationPosition=>
       std.optional.Present { value: std.occurrence_identity.TypeOccurrence }
-    std.occurrence_identity.ReturnPosition =>
+    // SET-ASIDE-17586     std.occurrence_identity.ReturnPosition =>
+    ReturnPosition=>
       std.optional.Present { value: std.occurrence_identity.TypeOccurrence }
-    std.occurrence_identity.LabelPosition => std.optional.Absent
-    std.occurrence_identity.PatternTagPosition => std.optional.Absent
+    // SET-ASIDE-17586     std.occurrence_identity.LabelPosition => std.optional.Absent
+    LabelPosition=> std.optional.Absent
+    // SET-ASIDE-17586     std.occurrence_identity.PatternTagPosition => std.optional.Absent
+    PatternTagPosition=> std.optional.Absent
   }
 }
 
 fn position_text(position: std.occurrence_identity.ReferencePosition) -> String {
   match position {
-    std.occurrence_identity.ValuePosition => "value"
-    std.occurrence_identity.TypeAnnotationPosition => "type-annotation"
-    std.occurrence_identity.ReturnPosition => "return"
-    std.occurrence_identity.LabelPosition => "label"
-    std.occurrence_identity.PatternTagPosition => "pattern-tag"
+    // SET-ASIDE-17586     std.occurrence_identity.ValuePosition => "value"
+    ValuePosition=> "value"
+    // SET-ASIDE-17586     std.occurrence_identity.TypeAnnotationPosition => "type-annotation"
+    TypeAnnotationPosition=> "type-annotation"
+    // SET-ASIDE-17586     std.occurrence_identity.ReturnPosition => "return"
+    ReturnPosition=> "return"
+    // SET-ASIDE-17586     std.occurrence_identity.LabelPosition => "label"
+    LabelPosition=> "label"
+    // SET-ASIDE-17586     std.occurrence_identity.PatternTagPosition => "pattern-tag"
+    PatternTagPosition=> "pattern-tag"
   }
 }
 
@@ -582,9 +839,11 @@ fn walk_sites(
     init: v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] },
     f: fn(acc, site) {
       match acc {
-        v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+        WalkRefused{ refusals: r } =>
           v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r }
-        v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows } =>
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows } =>
+        WalkRows{ rows: rows } =>
           match resolve_bearer_occurrence(
             bearer: site.occurrence,
             root: root,
@@ -594,51 +853,59 @@ fn walk_sites(
             binders: binders,
             spelling: v2.std.qualified_name.qualified_name_to_dotted_string(qn: site.site.spelling)
           ) {
-            v2.compiler.occurrence_transport_assembly.BearerRow { row: row } =>
+            // SET-ASIDE-17586             v2.compiler.occurrence_transport_assembly.BearerRow { row: row } =>
+            BearerRow{ row: row } =>
               v2.compiler.occurrence_transport_assembly.WalkRows { rows: concat(rows, [row]) }
-            v2.compiler.occurrence_transport_assembly.BearerMissingAuthored { occurrence_value: occurrence_value, path: path } =>
+            // SET-ASIDE-17586             v2.compiler.occurrence_transport_assembly.BearerMissingAuthored { occurrence_value: occurrence_value, path: path } =>
+            BearerMissingAuthored{ occurrence_value: occurrence_value, path: path } =>
               v2.compiler.occurrence_transport_assembly.WalkRefused {
                 refusals: [v2.compiler.occurrence_transport_assembly.MissingAuthoredOccurrence {
                   role: "reference-ancestor",
                   path: path
                 }]
               }
-            v2.compiler.occurrence_transport_assembly.BearerMissingExtent { occurrence_value: occurrence_value, role: role } =>
+            // SET-ASIDE-17586             v2.compiler.occurrence_transport_assembly.BearerMissingExtent { occurrence_value: occurrence_value, role: role } =>
+            BearerMissingExtent{ occurrence_value: occurrence_value, role: role } =>
               v2.compiler.occurrence_transport_assembly.WalkRefused {
                 refusals: [v2.compiler.occurrence_transport_assembly.MissingSourceExtent {
                   occurrence_value: occurrence_value,
                   role: role
                 }]
               }
-            v2.compiler.occurrence_transport_assembly.BearerWrongRole { occurrence_value: occurrence_value, spelling: spelling } =>
+            // SET-ASIDE-17586             v2.compiler.occurrence_transport_assembly.BearerWrongRole { occurrence_value: occurrence_value, spelling: spelling } =>
+            BearerWrongRole{ occurrence_value: occurrence_value, spelling: spelling } =>
               v2.compiler.occurrence_transport_assembly.WalkRefused {
                 refusals: [v2.compiler.occurrence_transport_assembly.ReferenceNotInReferenceRole {
                   occurrence_value: occurrence_value,
                   spelling: spelling
                 }]
               }
-            v2.compiler.occurrence_transport_assembly.BearerCategoryDisagree { occurrence_value: occurrence_value, spelling: spelling } =>
+            // SET-ASIDE-17586             v2.compiler.occurrence_transport_assembly.BearerCategoryDisagree { occurrence_value: occurrence_value, spelling: spelling } =>
+            BearerCategoryDisagree{ occurrence_value: occurrence_value, spelling: spelling } =>
               v2.compiler.occurrence_transport_assembly.WalkRefused {
                 refusals: [v2.compiler.occurrence_transport_assembly.ReferenceCategoryDisagree {
                   occurrence_value: occurrence_value,
                   spelling: spelling
                 }]
               }
-            v2.compiler.occurrence_transport_assembly.BearerUnsupportedPosition { spelling: spelling, position_text: position_text } =>
+            // SET-ASIDE-17586             v2.compiler.occurrence_transport_assembly.BearerUnsupportedPosition { spelling: spelling, position_text: position_text } =>
+            BearerUnsupportedPosition{ spelling: spelling, position_text: position_text } =>
               v2.compiler.occurrence_transport_assembly.WalkRefused {
                 refusals: [v2.compiler.occurrence_transport_assembly.UnsupportedReferencePosition {
                   spelling: spelling,
                   position_text: position_text
                 }]
               }
-            v2.compiler.occurrence_transport_assembly.BearerInconsistentChains { occurrence_value: occurrence_value, spelling: spelling } =>
+            // SET-ASIDE-17586             v2.compiler.occurrence_transport_assembly.BearerInconsistentChains { occurrence_value: occurrence_value, spelling: spelling } =>
+            BearerInconsistentChains{ occurrence_value: occurrence_value, spelling: spelling } =>
               v2.compiler.occurrence_transport_assembly.WalkRefused {
                 refusals: [v2.compiler.occurrence_transport_assembly.InconsistentBearerChains {
                   occurrence_value: occurrence_value,
                   spelling: spelling
                 }]
               }
-            v2.compiler.occurrence_transport_assembly.BearerUnknownPosition { spelling: spelling } =>
+            // SET-ASIDE-17586             v2.compiler.occurrence_transport_assembly.BearerUnknownPosition { spelling: spelling } =>
+            BearerUnknownPosition{ spelling: spelling } =>
               v2.compiler.occurrence_transport_assembly.WalkRefused {
                 refusals: [v2.compiler.occurrence_transport_assembly.UnknownReferencePosition {
                   spelling: spelling
@@ -665,38 +932,48 @@ fn resolve_bearer_occurrence(
   spelling: String
 ) -> BearerOutcome {
   match std.occurrence_identity.authored_occurrence_of(identity: bearer) {
-    std.optional.Absent =>
+    // SET-ASIDE-17586     std.optional.Absent =>
+    Absent=>
       v2.compiler.occurrence_transport_assembly.BearerMissingAuthored {
         occurrence_value: 0,
         path: spelling
       }
-    std.optional.Present { value: occ } =>
+    // SET-ASIDE-17586     std.optional.Present { value: occ } =>
+    Present{ value: occ } =>
       match scan_bearers(node: root, bearer_value: occ.value, binders: binders, ancestors: []) {
-        v2.compiler.occurrence_transport_assembly.BearerNone =>
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.BearerNone =>
+        BearerNone=>
           v2.compiler.occurrence_transport_assembly.BearerUnknownPosition { spelling: spelling }
-        v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } =>
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } =>
+        BearerRefused{ why: _ } =>
           v2.compiler.occurrence_transport_assembly.BearerMissingAuthored {
             occurrence_value: occ.value,
             path: spelling
           }
-        v2.compiler.occurrence_transport_assembly.BearerFound { chains: chains } =>
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.BearerFound { chains: chains } =>
+        BearerFound{ chains: chains } =>
           if chains_agree(chains: chains) {
             match position_category(position: position) {
-              std.optional.Absent =>
+              // SET-ASIDE-17586               std.optional.Absent =>
+              Absent=>
                 v2.compiler.occurrence_transport_assembly.BearerUnsupportedPosition {
                   spelling: spelling,
                   position_text: position_text(position: position)
                 }
-              std.optional.Present { value: category } =>
+              // SET-ASIDE-17586               std.optional.Present { value: category } =>
+              Present{ value: category } =>
                 match std.algebra.map_lookup(m: roles, key: occ) {
-                  std.optional.Absent =>
+                  // SET-ASIDE-17586                   std.optional.Absent =>
+                  Absent=>
                     match span_of(spans: spans, id: occ, role: "reference") {
-                      std.optional.Absent =>
+                      // SET-ASIDE-17586                       std.optional.Absent =>
+                      Absent=>
                         v2.compiler.occurrence_transport_assembly.BearerMissingExtent {
                           occurrence_value: occ.value,
                           role: "reference"
                         }
-                      std.optional.Present { value: span } =>
+                      // SET-ASIDE-17586                       std.optional.Present { value: span } =>
+                      Present{ value: span } =>
                         project_bearer_row(
                           occ: occ,
                           chains: chains,
@@ -705,17 +982,21 @@ fn resolve_bearer_occurrence(
                           spelling: spelling
                         )
                     }
-                  std.optional.Present { value: role_fact } =>
+                  // SET-ASIDE-17586                   std.optional.Present { value: role_fact } =>
+                  Present{ value: role_fact } =>
                     match role_fact.role {
-                      std.occurrence_identity.ReferenceRole =>
+                      // SET-ASIDE-17586                       std.occurrence_identity.ReferenceRole =>
+                      ReferenceRole=>
                         if role_fact.category == category {
                           match span_of(spans: spans, id: occ, role: "reference") {
-                            std.optional.Absent =>
+                            // SET-ASIDE-17586                             std.optional.Absent =>
+                            Absent=>
                               v2.compiler.occurrence_transport_assembly.BearerMissingExtent {
                                 occurrence_value: occ.value,
                                 role: "reference"
                               }
-                            std.optional.Present { value: span } =>
+                            // SET-ASIDE-17586                             std.optional.Present { value: span } =>
+                            Present{ value: span } =>
                               project_bearer_row(
                                 occ: occ,
                                 chains: chains,
@@ -730,7 +1011,8 @@ fn resolve_bearer_occurrence(
                             spelling: spelling
                           }
                         }
-                      std.occurrence_identity.DeclarationRole =>
+                      // SET-ASIDE-17586                       std.occurrence_identity.DeclarationRole =>
+                      DeclarationRole=>
                         v2.compiler.occurrence_transport_assembly.BearerWrongRole {
                           occurrence_value: occ.value,
                           spelling: spelling
@@ -768,7 +1050,10 @@ fn bearer_row(
     role_read: false,
     // A reference row is positioned by its site, never indexed: no index answer applies.
     index_category: std.optional.optional_absent(),
-    category_from_index: false
+    category_from_index: false,
+    // A bearer row is a reference row: it is never projected as a declaration, so no slot question
+    // is asked of it. Absent is not a claim about its position, it is the absence of a row stamp.
+    bind_slot: std.optional.optional_absent()
   }
 }
 
@@ -827,8 +1112,10 @@ fn scan_bearers(
   // never collapsed to 0, which is a legal allocator id.
   let is_bearer =
     match std.occurrence_identity.authored_occurrence_of(identity: node.occurrence_id) {
-      std.optional.Present { value: own } => own.value == bearer_value
-      std.optional.Absent => false
+      // SET-ASIDE-17586       std.optional.Present { value: own } => own.value == bearer_value
+      Present{ value: own } => own.value == bearer_value
+      // SET-ASIDE-17586       std.optional.Absent => false
+      Absent=> false
     }
   if is_bearer {
     v2.compiler.occurrence_transport_assembly.BearerFound {
@@ -846,11 +1133,13 @@ fn scan_bearers(
       },
       f: fn(acc, edge) {
         match acc.scan {
-          v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } => acc
+          // SET-ASIDE-17586           v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } => acc
+          BearerRefused{ why: _ } => acc
           _ => {
             let is_positional =
               match edge.label {
-                v2.std.node.Positional => true
+                // SET-ASIDE-17586                 v2.std.node.Positional => true
+                Positional=> true
                 _ => false
               }
             let inner =
@@ -865,9 +1154,11 @@ fn scan_bearers(
               }
             let next =
               match edge.declaration {
-                v2.std.node.DeclaresAt { occurrence: ident } =>
+                // SET-ASIDE-17586                 v2.std.node.DeclaresAt { occurrence: ident } =>
+                DeclaresAt{ occurrence: ident } =>
                   match std.occurrence_identity.authored_occurrence_of(identity: ident) {
-                    std.optional.Present { value: occ } =>
+                    // SET-ASIDE-17586                     std.optional.Present { value: occ } =>
+                    Present{ value: occ } =>
                       join_scan(
                         acc: acc.scan,
                         next: scan_bearers(
@@ -877,19 +1168,22 @@ fn scan_bearers(
                           ancestors: concat(inner, [occ])
                         )
                       )
-                    std.optional.Absent =>
+                    // SET-ASIDE-17586                     std.optional.Absent =>
+                    Absent=>
                       match scan_bearers(
                         node: edge.target,
                         bearer_value: bearer_value,
                         binders: binders,
                         ancestors: inner
                       ) {
-                        v2.compiler.occurrence_transport_assembly.BearerFound { chains: _ } =>
+                        // SET-ASIDE-17586                         v2.compiler.occurrence_transport_assembly.BearerFound { chains: _ } =>
+                        BearerFound{ chains: _ } =>
                           v2.compiler.occurrence_transport_assembly.BearerRefused { why: "reference-ancestor" }
                         other => join_scan(acc: acc.scan, next: other)
                       }
                   }
-                v2.std.node.NotADeclaration =>
+                // SET-ASIDE-17586                 v2.std.node.NotADeclaration =>
+                NotADeclaration=>
                   join_scan(
                     acc: acc.scan,
                     next: scan_bearers(
@@ -920,15 +1214,18 @@ fn scan_bearers(
 // edge) never. Non-bind containers keep the plain sibling-injection shape.
 fn child_sees_container_binders(node: v2.std.node.Node, positional: Bool, ordinal: Int) -> Bool {
   match node.kind {
-    v2.std.node.ComputationNode { behavior: v2.std.node.Bind } =>
+    // SET-ASIDE-17586     v2.std.node.ComputationNode { behavior: v2.std.node.Bind } =>
+    ComputationNode{ behavior: v2.std.node.Bind } =>
       if positional {
-        match v2.std.node.bind_positional_slot_in_arity(
+        match std.occurrence_identity.bind_positional_slot_in_arity(
           ordinal: ordinal,
           arity: v2.std.node.positional_child_count(children: node.children)
         ) {
-          std.optional.Present { value: slot } =>
-            v2.compiler.lexical_scope.bind_slot_sees_binder(slot: slot)
-          std.optional.Absent => false
+          // SET-ASIDE-17586           std.optional.Present { value: slot } =>
+          Present{ value: slot } =>
+            std.occurrence_identity.bind_slot_sees_binder(slot: slot)
+          // SET-ASIDE-17586           std.optional.Absent => false
+          Absent=> false
         }
       } else {
         false
@@ -942,13 +1239,19 @@ fn join_scan(
   next: BearerScan
 ) -> BearerScan {
   match acc {
-    v2.compiler.occurrence_transport_assembly.BearerNone => next
-    v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } => acc
-    v2.compiler.occurrence_transport_assembly.BearerFound { chains: a } =>
+    // SET-ASIDE-17586     v2.compiler.occurrence_transport_assembly.BearerNone => next
+    BearerNone=> next
+    // SET-ASIDE-17586     v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } => acc
+    BearerRefused{ why: _ } => acc
+    // SET-ASIDE-17586     v2.compiler.occurrence_transport_assembly.BearerFound { chains: a } =>
+    BearerFound{ chains: a } =>
       match next {
-        v2.compiler.occurrence_transport_assembly.BearerNone => acc
-        v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } => next
-        v2.compiler.occurrence_transport_assembly.BearerFound { chains: b } =>
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.BearerNone => acc
+        BearerNone=> acc
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.BearerRefused { why: _ } => next
+        BearerRefused{ why: _ } => next
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.BearerFound { chains: b } =>
+        BearerFound{ chains: b } =>
           v2.compiler.occurrence_transport_assembly.BearerFound { chains: concat(a, b) }
       }
   }
@@ -959,8 +1262,10 @@ fn join_scan(
 // a different order DISAGREE (evidence, never a coin-flip). An empty chain list fails closed.
 fn chains_agree(chains: List<std.occurrence_identity.OccurrenceContainmentPath>) -> Bool {
   match std.algebra.list_head(xs: chains) {
-    std.optional.Absent => false
-    std.optional.Present { value: first } =>
+    // SET-ASIDE-17586     std.optional.Absent => false
+    Absent=> false
+    // SET-ASIDE-17586     std.optional.Present { value: first } =>
+    Present{ value: first } =>
       fold(
         chains,
         init: true,
@@ -985,7 +1290,8 @@ fn project_bearer_row(
   spelling: String
 ) -> BearerOutcome {
   match std.algebra.list_head(xs: chains) {
-    std.optional.Present { value: path } =>
+    // SET-ASIDE-17586     std.optional.Present { value: path } =>
+    Present{ value: path } =>
       v2.compiler.occurrence_transport_assembly.BearerRow {
         row: bearer_row(
           occ: occ,
@@ -995,7 +1301,8 @@ fn project_bearer_row(
           spelling: spelling
         )
       }
-    std.optional.Absent =>
+    // SET-ASIDE-17586     std.optional.Absent =>
+    Absent=>
       v2.compiler.occurrence_transport_assembly.BearerInconsistentChains {
         occurrence_value: occ.value,
         spelling: spelling
@@ -1104,13 +1411,17 @@ fn span_of(
   role: String
 ) -> std.optional.Optional<std.types.SourceSpan> {
   match v2.std.provenance.span_index_extent(index: spans, id: id) {
-    std.optional.Present { value: recorded } =>
+    // SET-ASIDE-17586     std.optional.Present { value: recorded } =>
+    Present{ value: recorded } =>
       match recorded {
-        v2.std.provenance.SourceExtentKnown { locus: locus } =>
+        // SET-ASIDE-17586         v2.std.provenance.SourceExtentKnown { locus: locus } =>
+        SourceExtentKnown{ locus: locus } =>
           match locus {
-            v2.std.diagnostic.Textual { file: file, extent: extent } =>
+            // SET-ASIDE-17586             v2.std.diagnostic.Textual { file: file, extent: extent } =>
+            Textual{ file: file, extent: extent } =>
               match extent {
-                v2.std.diagnostic.ByteRange { start: start, end: end } =>
+                // SET-ASIDE-17586                 v2.std.diagnostic.ByteRange { start: start, end: end } =>
+                ByteRange{ start: start, end: end } =>
                   std.optional.Present {
                     value: std.types.SourceSpan {
                       file: v2.std.node.symbol_lexeme(sym: file) as std.types.FilePath,
@@ -1124,7 +1435,8 @@ fn span_of(
           }
         _ => std.optional.Absent
       }
-    std.optional.Absent => std.optional.Absent
+    // SET-ASIDE-17586     std.optional.Absent => std.optional.Absent
+    Absent=> std.optional.Absent
   }
 }
 
@@ -1134,6 +1446,10 @@ type RoleBinder {
   occurrence: std.occurrence_identity.OccurrenceId
   spelling: String
   category: std.occurrence_identity.OccurrenceCategory
+  // The table's own reader for the head that read this binder. It is CARRIED, not re-decided:
+  // the row fact below asks it whether the binder belongs to the Bind-shape head (ReadLetBinder),
+  // the only reader whose lowering produces the slot-numbered Bind node.
+  reader: v2.compiler.occurrence_role.NameReader
 }
 
 type RoleBinderScan
@@ -1156,14 +1472,20 @@ fn collect_role_read_binders(
     init: v2.compiler.occurrence_transport_assembly.BindersCollected { binders: [] },
     f: fn(acc, node) {
       match acc {
-        v2.compiler.occurrence_transport_assembly.BindersRefused { refusal: _ } => acc
-        v2.compiler.occurrence_transport_assembly.BindersCollected { binders: binders } =>
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.BindersRefused { refusal: _ } => acc
+        BindersRefused{ refusal: _ } => acc
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.BindersCollected { binders: binders } =>
+        BindersCollected{ binders: binders } =>
           match v2.std.grammar.parse_production_emitted_identity_optional(node: node) {
-            std.optional.Absent => acc
-            std.optional.Present { value: emitted } =>
+            // SET-ASIDE-17586             std.optional.Absent => acc
+            Absent=> acc
+            // SET-ASIDE-17586             std.optional.Present { value: emitted } =>
+            Present{ value: emitted } =>
               match std.algebra.map_lookup(m: by_emitted, key: emitted) {
-                std.optional.Absent => acc
-                std.optional.Present { value: disposition } =>
+                // SET-ASIDE-17586                 std.optional.Absent => acc
+                Absent=> acc
+                // SET-ASIDE-17586                 std.optional.Present { value: disposition } =>
+                Present{ value: disposition } =>
                   match disposition {
                     v2.compiler.occurrence_role.NameRoleRead {
                       role: std.occurrence_identity.DeclarationRole,
@@ -1171,37 +1493,46 @@ fn collect_role_read_binders(
                       reader: reader
                     } =>
                       match v2.extdeps.languages.dag.parse_production_captured_child_optional(node: node) {
-                        std.optional.Absent => v2.compiler.occurrence_transport_assembly.BindersRefused {
+                        // SET-ASIDE-17586                         std.optional.Absent => v2.compiler.occurrence_transport_assembly.BindersRefused {
+                        Absent=> v2.compiler.occurrence_transport_assembly.BindersRefused {
                           refusal: v2.compiler.occurrence_transport_assembly.RoleReadRefused {
                             production: v2.std.node.symbol_lexeme(sym: emitted),
                             why: "no-captured-child"
                           }
                         }
-                        std.optional.Present { value: captured } =>
+                        // SET-ASIDE-17586                         std.optional.Present { value: captured } =>
+                        Present{ value: captured } =>
                           match v2.compiler.occurrence_role.read_names(reader: reader, captured: captured) {
-                            v2.compiler.occurrence_role.NamesFound { atoms: atoms } =>
+                            // SET-ASIDE-17586                             v2.compiler.occurrence_role.NamesFound { atoms: atoms } =>
+                            NamesFound{ atoms: atoms } =>
                               std.algebra.fold_list(
                                 xs: atoms,
                                 empty: acc,
                                 cons: fn(inner, atom) {
                                   match inner {
-                                    v2.compiler.occurrence_transport_assembly.BindersRefused { refusal: _ } => inner
-                                    v2.compiler.occurrence_transport_assembly.BindersCollected { binders: bs } =>
+                                    // SET-ASIDE-17586                                     v2.compiler.occurrence_transport_assembly.BindersRefused { refusal: _ } => inner
+                                    BindersRefused{ refusal: _ } => inner
+                                    // SET-ASIDE-17586                                     v2.compiler.occurrence_transport_assembly.BindersCollected { binders: bs } =>
+                                    BindersCollected{ binders: bs } =>
                                       match std.occurrence_identity.authored_occurrence_of(identity: atom.occurrence_id) {
-                                        std.optional.Absent => v2.compiler.occurrence_transport_assembly.BindersRefused {
+                                        // SET-ASIDE-17586                                         std.optional.Absent => v2.compiler.occurrence_transport_assembly.BindersRefused {
+                                        Absent=> v2.compiler.occurrence_transport_assembly.BindersRefused {
                                           refusal: v2.compiler.occurrence_transport_assembly.RoleReadRefused {
                                             production: v2.std.node.symbol_lexeme(sym: emitted),
                                             why: "unminted-atom"
                                           }
                                         }
-                                        std.optional.Present { value: occ } =>
+                                        // SET-ASIDE-17586                                         std.optional.Present { value: occ } =>
+                                        Present{ value: occ } =>
                                           match v2.std.grammar.node_atom_identity_optional(node: atom) {
-                                            std.optional.Present { value: ident } =>
+                                            // SET-ASIDE-17586                                             std.optional.Present { value: ident } =>
+                                            Present{ value: ident } =>
                                               v2.compiler.occurrence_transport_assembly.BindersCollected {
                                                 binders: concat(bs, [RoleBinder {
                                                   occurrence: occ,
                                                   spelling: v2.std.node.symbol_lexeme(sym: ident),
-                                                  category: category
+                                                  category: category,
+                                                  reader: reader
                                                 }])
                                               }
                                             _ => v2.compiler.occurrence_transport_assembly.BindersRefused {
@@ -1215,8 +1546,10 @@ fn collect_role_read_binders(
                                   }
                                 }
                               )
-                            v2.compiler.occurrence_role.NoNameHere => acc
-                            v2.compiler.occurrence_role.NameReadRefused =>
+                            // SET-ASIDE-17586                             v2.compiler.occurrence_role.NoNameHere => acc
+                            NoNameHere=> acc
+                            // SET-ASIDE-17586                             v2.compiler.occurrence_role.NameReadRefused =>
+                            NameReadRefused=>
                               v2.compiler.occurrence_transport_assembly.BindersRefused {
                                 refusal: v2.compiler.occurrence_transport_assembly.RoleReadRefused {
                                   production: v2.std.node.symbol_lexeme(sym: emitted),
@@ -1225,11 +1558,16 @@ fn collect_role_read_binders(
                               }
                           }
                       }
-                    v2.compiler.occurrence_role.NameRoleRead { role: _, category: _, reader: _ } => acc
-                    v2.compiler.occurrence_role.NamesAreReferences => acc
-                    v2.compiler.occurrence_role.NamesAreImportChannel => acc
-                    v2.compiler.occurrence_role.NamesAreMarkers => acc
-                    v2.compiler.occurrence_role.NameRoleNotYetRead => acc
+                    // SET-ASIDE-17586                     v2.compiler.occurrence_role.NameRoleRead { role: _, category: _, reader: _ } => acc
+                    NameRoleRead{ role: _, category: _, reader: _ } => acc
+                    // SET-ASIDE-17586                     v2.compiler.occurrence_role.NamesAreReferences => acc
+                    NamesAreReferences=> acc
+                    // SET-ASIDE-17586                     v2.compiler.occurrence_role.NamesAreImportChannel => acc
+                    NamesAreImportChannel=> acc
+                    // SET-ASIDE-17586                     v2.compiler.occurrence_role.NamesAreMarkers => acc
+                    NamesAreMarkers=> acc
+                    // SET-ASIDE-17586                     v2.compiler.occurrence_role.NameRoleNotYetRead => acc
+                    NameRoleNotYetRead=> acc
                   }
               }
           }
@@ -1255,9 +1593,11 @@ fn mint_role_read_rows(
     init: v2.compiler.occurrence_transport_assembly.WalkRows { rows: [] },
     f: fn(acc, binder) {
       match acc {
-        v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r } =>
+        WalkRefused{ refusals: r } =>
           v2.compiler.occurrence_transport_assembly.WalkRefused { refusals: r }
-        v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows } =>
+        // SET-ASIDE-17586         v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows } =>
+        WalkRows{ rows: rows } =>
           if declared_covers(rows: concat(declared, rows), value: binder.occurrence.value) {
             v2.compiler.occurrence_transport_assembly.WalkRows { rows: rows }
           } else {
@@ -1267,42 +1607,49 @@ fn mint_role_read_rows(
               binders: binders,
               ancestors: []
             ) {
-              v2.compiler.occurrence_transport_assembly.BearerNone =>
+              // SET-ASIDE-17586               v2.compiler.occurrence_transport_assembly.BearerNone =>
+              BearerNone=>
                 v2.compiler.occurrence_transport_assembly.WalkRefused {
                   refusals: [v2.compiler.occurrence_transport_assembly.RoleReadBinderMissingInTree {
                     occurrence_value: binder.occurrence.value,
                     spelling: binder.spelling
                   }]
                 }
-              v2.compiler.occurrence_transport_assembly.BearerRefused { why: why } =>
+              // SET-ASIDE-17586               v2.compiler.occurrence_transport_assembly.BearerRefused { why: why } =>
+              BearerRefused{ why: why } =>
                 v2.compiler.occurrence_transport_assembly.WalkRefused {
                   refusals: [v2.compiler.occurrence_transport_assembly.RoleReadRefused {
                     production: binder.spelling,
                     why: why
                   }]
                 }
-              v2.compiler.occurrence_transport_assembly.BearerFound { chains: chains } =>
+              // SET-ASIDE-17586               v2.compiler.occurrence_transport_assembly.BearerFound { chains: chains } =>
+              BearerFound{ chains: chains } =>
                 if chains_agree(chains: chains) {
                   // THE ONE CHAIN: agreement was decided by the ordered path authority over the
                   // WHOLE set; the row carries that chain. The head extraction is fail-closed --
                   // an empty set could not have passed chains_agree, and this arm mints nothing.
                   match std.algebra.list_head(xs: chains) {
-                    std.optional.Absent =>
+                    // SET-ASIDE-17586                     std.optional.Absent =>
+                    Absent=>
                       v2.compiler.occurrence_transport_assembly.WalkRefused {
                         refusals: [v2.compiler.occurrence_transport_assembly.RoleReadBinderChainDisagrees {
                           occurrence_value: binder.occurrence.value,
                           spelling: binder.spelling
                         }]
                       }
-                    std.optional.Present { value: chain } =>
+                    // SET-ASIDE-17586                     std.optional.Present { value: chain } =>
+                    Present{ value: chain } =>
                   match span_of(spans: spans, id: binder.occurrence, role: "declaration") {
-                    std.optional.Absent => v2.compiler.occurrence_transport_assembly.WalkRefused {
+                    // SET-ASIDE-17586                     std.optional.Absent => v2.compiler.occurrence_transport_assembly.WalkRefused {
+                    Absent=> v2.compiler.occurrence_transport_assembly.WalkRefused {
                       refusals: [v2.compiler.occurrence_transport_assembly.MissingSourceExtent {
                         occurrence_value: binder.occurrence.value,
                         role: "declaration"
                       }]
                     }
-                    std.optional.Present { value: span } =>
+                    // SET-ASIDE-17586                     std.optional.Present { value: span } =>
+                    Present{ value: span } =>
                       v2.compiler.occurrence_transport_assembly.WalkRows {
                         rows: concat(
                           rows,
@@ -1318,7 +1665,20 @@ fn mint_role_read_rows(
                             // classifier is not consulted for it, so there is no index answer to
                             // compare -- Absent, and category_from_index false.
                             index_category: std.optional.optional_absent(),
-                            category_from_index: false
+                            category_from_index: false,
+                            // The slot fact from the table's own reader: a binder read by the
+                            // Bind-shape head (ReadLetBinder) occupies the Bind's binder slot --
+                            // the same fact the declaration walk stamps by atom membership, so
+                            // coalescing the two rows can never disagree. Every other reader
+                            // (params, fn names, field patterns, generic params) numbers no Bind
+                            // slot: Absent.
+                            bind_slot: if binder.reader == v2.compiler.occurrence_role.ReadLetBinder {
+                              std.optional.optional_present(
+                                value: std.occurrence_identity.BindBinderSlot
+                              )
+                            } else {
+                              std.optional.optional_absent()
+                            }
                           }]
                         )
                       }
@@ -1382,8 +1742,10 @@ fn child_holds_atom(node: v2.std.node.Node, value: Int) -> Bool {
     init: false,
     f: fn(acc, edge) {
       match std.occurrence_identity.authored_occurrence_of(identity: edge.target.occurrence_id) {
-        std.optional.Present { value: own } => acc || own.value == value
-        std.optional.Absent => acc
+        // SET-ASIDE-17586         std.optional.Present { value: own } => acc || own.value == value
+        Present{ value: own } => acc || own.value == value
+        // SET-ASIDE-17586         std.optional.Absent => acc
+        Absent=> acc
       }
     }
   )
@@ -1394,12 +1756,14 @@ fn strip_self(
   terminal_value: Int
 ) -> List<std.occurrence_identity.OccurrenceId> {
   match std.algebra.list_last(xs: ancestors) {
-    std.optional.Present { value: last } =>
+    // SET-ASIDE-17586     std.optional.Present { value: last } =>
+    Present{ value: last } =>
       if last.value == terminal_value {
         std.algebra.list_init(xs: ancestors)
       } else {
         ancestors
       }
-    std.optional.Absent => ancestors
+    // SET-ASIDE-17586     std.optional.Absent => ancestors
+    Absent=> ancestors
   }
 }
