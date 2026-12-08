@@ -36,6 +36,8 @@ import gunbc.fleet.fleet_enrollment {
   CiRunnerParticipation, InferenceServingParticipation, InteractiveSessionParticipation,
 }
 import gunbc.tailscale_join_converge { tailscale_join_population }
+import gunbc.auth.approval_run_identity { attempt_identity_of }
+import std.scoped_authorization { AttemptIdentity }
 import gunbc.tailscale_tailnet_admin_credential {
   tailnet_admin_client_standing, TailnetAdminClientIdentified, TailnetAdminClientIdAbsent,
   tailscale_tailnet_admin_oauth_client_id, tailscale_tailnet_admin_oauth_client_secret_id,
@@ -56,6 +58,7 @@ import gunbc.tailscale_tailnet_converge {
   tailnet_host_tags_plan_refused, tailnet_tag_changes, tailnet_tag_write_admitted, TailnetTagChange,
   tailnet_device_tags_readback, TailnetTagsReadBackMatches, TailnetTagsReadBackMismatch,
   TailnetDeviceTagsWriteApproval, tailnet_device_tags_write_untags_a_user,
+  tailnet_policy_write_request, tailnet_device_tags_write_request,
 }
 import gunbc.auth.authorization_pattern_selection {
   select_authorization_pattern, PatternSelected, OperatorApprovedCapability, FederatedScopedGrant,
@@ -504,6 +507,86 @@ test fn the_real_population_plans_every_enrolled_host() -> Bool {
     && (length(filter(subjects, s => length(s.dashboard_instances) > 0)) > 0)
     && (length(plans) == length(hosts))
     && all(plans, p => tailnet_host_tags_plan_refused(p: p))
+}
+
+// ── The approval slot is per run attempt ────────────────────────────────────────────────────
+
+fn witness_attempt(run_id: String, run_attempt: String) -> AttemptIdentity? {
+  attempt_identity_of(run_id: run_id, run_attempt: run_attempt)
+}
+
+fn witness_policy_approval() -> TailnetPolicyWriteApproval {
+  TailnetPolicyWriteApproval { emitted_digest: "e-digest" as NonEmptyStr, live_digest: "l-digest" as NonEmptyStr, execution_revision: "rev-1" as NonEmptyStr }
+}
+
+fn witness_tags_approval() -> TailnetDeviceTagsWriteApproval {
+  TailnetDeviceTagsWriteApproval {
+    changes: [TailnetTagChange { name: "srv4.tailecbe08.ts.net" as NonEmptyStr, node_id: "n4" as NonEmptyStr, current: ["tag:ci"], desired: ["tag:ci", "tag:serving"] }],
+    execution_revision: "rev-1" as NonEmptyStr,
+  }
+}
+
+// A RERUN OF A FAILED JOB FILES INTO A NEW SLOT AND ASKS THE SAME QUESTION. Attempts 1 and 2 of run 4242 get different
+// escalation ids (the approval store's slot key) and different request attempts, for both apply modes, while the
+// subject the operator approves -- the approved policy digests or the approved tag changes, and the revision -- and
+// its intent hash stay equal. RED CONTROLS: the same attempt twice yields the SAME slot (a refile of one attempt
+// re-notifies rather than opening a second request), another run at the same attempt number is a different slot,
+// and a run id that is not decimal (the old smoke fixture's "smoke-17592") or an absent attempt mints no identity at
+// all, so no slot is filed under a malformed one.
+test fn a_rerun_attempt_files_a_new_slot_for_the_same_subject() -> Bool {
+  mints_no_attempt(o: witness_attempt(run_id: "smoke-17592", run_attempt: "1"))
+    && mints_no_attempt(o: witness_attempt(run_id: "4242", run_attempt: ""))
+    && a_rerun_attempt_slots(run_id: "4242")
+}
+
+fn mints_no_attempt(o: AttemptIdentity?) -> Bool {
+  match o {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+fn witness_change_keys(a: TailnetDeviceTagsWriteApproval) -> List<String> {
+  map(a.changes, c => join([c.node_id as String, join(c.current, ","), join(c.desired, ",")], "|"))
+}
+
+fn a_rerun_attempt_slots(run_id: String) -> Bool {
+  match witness_attempt(run_id: run_id, run_attempt: "1") {
+    Absent => false
+    Present { value: a1 } =>
+      match witness_attempt(run_id: run_id, run_attempt: "2") {
+        Absent => false
+        Present { value: a2 } =>
+          match witness_attempt(run_id: "4243", run_attempt: "1") {
+            Absent => false
+            Present { value: other_run } => {
+              let p1 = tailnet_policy_write_request(approval: witness_policy_approval(), attempt: a1)
+              let p2 = tailnet_policy_write_request(approval: witness_policy_approval(), attempt: a2)
+              let p1_again = tailnet_policy_write_request(approval: witness_policy_approval(), attempt: a1)
+              let p_other = tailnet_policy_write_request(approval: witness_policy_approval(), attempt: other_run)
+              let t1 = tailnet_device_tags_write_request(approval: witness_tags_approval(), attempt: a1)
+              let t2 = tailnet_device_tags_write_request(approval: witness_tags_approval(), attempt: a2)
+              ((p1.escalation_id as String) == "tailnet-policy-run-4242-attempt-1")
+                && ((p2.escalation_id as String) == "tailnet-policy-run-4242-attempt-2")
+                && ((p1.attempt as String) != (p2.attempt as String))
+                && ((p1.subject.emitted_digest as String) == (p2.subject.emitted_digest as String))
+                && ((p1.subject.live_digest as String) == (p2.subject.live_digest as String))
+                && ((p1.subject.execution_revision as String) == (p2.subject.execution_revision as String))
+                && (p1.intent_hash == p2.intent_hash)
+                && ((t1.escalation_id as String) == "tailnet-device-tags-run-4242-attempt-1")
+                && ((t1.escalation_id as String) != (t2.escalation_id as String))
+                && ((t1.attempt as String) != (t2.attempt as String))
+                && (witness_change_keys(a: t1.subject) == witness_change_keys(a: t2.subject))
+                && (length(witness_change_keys(a: t1.subject)) == 1)
+                && ((t1.subject.execution_revision as String) == (t2.subject.execution_revision as String))
+                && (t1.intent_hash == t2.intent_hash)
+                && ((t1.escalation_id as String) != (p1.escalation_id as String))
+                && ((p1_again.escalation_id as String) == (p1.escalation_id as String))
+                && ((p_other.escalation_id as String) != (p1.escalation_id as String))
+            }
+          }
+      }
+  }
 }
 
 // ── The credential ──────────────────────────────────────────────────────────────────────────

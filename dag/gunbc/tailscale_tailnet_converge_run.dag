@@ -10,7 +10,8 @@ import std.scoped_authorization {
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.http.client
 import extdeps.transports.rest { RestAnswered, RestRefused, rest_refusal_text }
-import extdeps.github.actions_environment { github_run_id_variable_name, github_sha_variable_name, github_runner_temp_variable_name }
+import extdeps.github.actions_environment { github_sha_variable_name, github_runner_temp_variable_name }
+import gunbc.auth.approval_run_identity { run_attempt }
 import extdeps.http.header_dump { HttpHeaderDump, HeaderDumpRead, HeaderDumpUnread, http_header_dump_status, http_header_dump_field }
 import extdeps.tailscale.acl_api {
   tailscale_api_default_tailnet, tailscale_policy_file_url, tailscale_policy_file_get_headers, tailscale_policy_file_post_headers,
@@ -345,17 +346,23 @@ fn tailnet_policy_post(token: Secret, policy: String, if_match: NonEmptyStr) -> 
 
 // ── The run's identity, for the request ─────────────────────────────────────────────────────
 
+// The run-and-attempt identity is gunbc.auth.approval_run_identity's, the one reader and admission of
+// GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT; this run reads only the revision beside it.
 type TailnetRunIdentity
-  = TailnetRunIdentified { run_id: NonEmptyStr, revision: NonEmptyStr }
+  = TailnetRunIdentified { attempt: AttemptIdentity, revision: NonEmptyStr }
   | TailnetRunUnidentified { cause: String }
 
 fn tailnet_run_identity() -> TailnetRunIdentity {
-  let run_id = actions_variable_trimmed(name: github_run_id_variable_name as NonEmptyStr)
   let sha = actions_variable_trimmed(name: github_sha_variable_name as NonEmptyStr)
-  if (run_id == "") || (sha == "") {
-    TailnetRunUnidentified { cause: "GITHUB_RUN_ID or GITHUB_SHA is unset; the escalation id and the approved revision bind them" }
-  } else {
-    TailnetRunIdentified { run_id: run_id as NonEmptyStr, revision: sha as NonEmptyStr }
+  match run_attempt() {
+    Absent =>
+      TailnetRunUnidentified { cause: "GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must both be decimal (gunbc.auth.approval_run_identity); the approval slot binds the run attempt" }
+    Present { value: attempt } =>
+      if sha == "" {
+        TailnetRunUnidentified { cause: "GITHUB_SHA is unset; the approved revision binds it" }
+      } else {
+        TailnetRunIdentified { attempt: attempt, revision: sha as NonEmptyStr }
+      }
   }
 }
 
@@ -464,21 +471,21 @@ fn tailnet_policy_apply_wet() -> ProcessExit uses net: std.resources.Network {
     TailnetApplyHostAdmitted =>
       match tailnet_run_identity() {
         TailnetRunUnidentified { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-policy-apply=refused ", c)], succeeded: false)
-        TailnetRunIdentified { run_id: run_id, revision: revision } =>
+        TailnetRunIdentified { attempt: attempt, revision: revision } =>
           match tailnet_admin_api_token() {
             TailnetAdminApiTokenRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-policy-apply=refused ", c)], succeeded: false)
             TailnetAdminApiTokenReady { token: token } =>
               match tailnet_policy_read(token: token) {
                 TailnetPolicyReadRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-policy-apply=refused ", c)], succeeded: false)
                 TailnetPolicyReadAnswered { policy: live, etag: _ } =>
-                  tailnet_policy_apply_over(token: token, run_id: run_id, revision: revision, emitted: expected_tailscale_acl_json(), live: live)
+                  tailnet_policy_apply_over(token: token, attempt: attempt, revision: revision, emitted: expected_tailscale_acl_json(), live: live)
               }
           }
       }
   }
 }
 
-fn tailnet_policy_apply_over(token: Secret, run_id: NonEmptyStr, revision: NonEmptyStr, emitted: String, live: String) -> ProcessExit
+fn tailnet_policy_apply_over(token: Secret, attempt: AttemptIdentity, revision: NonEmptyStr, emitted: String, live: String) -> ProcessExit
   uses net: std.resources.Network
 {
   let path = tailnet_policy_apply_receipt_path
@@ -490,11 +497,9 @@ fn tailnet_policy_apply_over(token: Secret, run_id: NonEmptyStr, revision: NonEm
     TailnetPolicyEmittedUnreadable { cause: _ } => tailnet_receipt(path: path, lines: plan_lines, succeeded: false)
     TailnetPolicyLiveUnreadable { cause: _ } => tailnet_receipt(path: path, lines: plan_lines, succeeded: false)
     TailnetPolicyDiffers { emitted_digest: e, live_digest: l, changes: _ } => {
-      let escalation = join(["tailnet-policy-", run_id as String], "") as NonEmptyStr
       let request = tailnet_policy_write_request(
         approval: TailnetPolicyWriteApproval { emitted_digest: e, live_digest: l, execution_revision: revision },
-        escalation_id: escalation,
-        attempt: escalation as AttemptIdentity,
+        attempt: attempt,
       )
       match tailnet_file_and_wait(request: request, body_file_name: tailnet_policy_submit_body_file_name) {
         TailnetNotApproved { cause: c } =>
@@ -622,7 +627,7 @@ fn tailnet_device_tags_apply_wet() -> ProcessExit uses net: std.resources.Networ
     TailnetApplyHostAdmitted =>
       match tailnet_run_identity() {
         TailnetRunUnidentified { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-tags-apply=refused ", c)], succeeded: false)
-        TailnetRunIdentified { run_id: run_id, revision: revision } =>
+        TailnetRunIdentified { attempt: attempt, revision: revision } =>
           match tailnet_admin_api_token() {
             TailnetAdminApiTokenRefused { cause: c } => tailnet_receipt(path: path, lines: [concat("tailnet-tags-apply=refused ", c)], succeeded: false)
             TailnetAdminApiTokenReady { token: token } =>
@@ -631,7 +636,7 @@ fn tailnet_device_tags_apply_wet() -> ProcessExit uses net: std.resources.Networ
                 TailnetDevicesReadAnswered { devices: devices } =>
                   tailnet_device_tags_apply_over(
                     token: token,
-                    run_id: run_id,
+                    attempt: attempt,
                     revision: revision,
                     plans: tailnet_device_tags_plan(subjects: tailnet_tag_subjects_now(), devices: devices),
                   )
@@ -641,7 +646,7 @@ fn tailnet_device_tags_apply_wet() -> ProcessExit uses net: std.resources.Networ
   }
 }
 
-fn tailnet_device_tags_apply_over(token: Secret, run_id: NonEmptyStr, revision: NonEmptyStr, plans: List<TailnetHostTagsPlan>) -> ProcessExit
+fn tailnet_device_tags_apply_over(token: Secret, attempt: AttemptIdentity, revision: NonEmptyStr, plans: List<TailnetHostTagsPlan>) -> ProcessExit
   uses net: std.resources.Network
 {
   let path = tailnet_device_tags_apply_receipt_path
@@ -650,11 +655,9 @@ fn tailnet_device_tags_apply_over(token: Secret, run_id: NonEmptyStr, revision: 
   match tailnet_tag_changes(plans: plans) {
     Empty => tailnet_receipt(path: path, lines: concat(plan_lines, ["tailnet-tags-apply=noop (nothing filed, nothing written)"]), succeeded: plan_clean)
     Cons { head: _, tail: _ } => {
-      let escalation = join(["tailnet-device-tags-", run_id as String], "") as NonEmptyStr
       let request = tailnet_device_tags_write_request(
         approval: TailnetDeviceTagsWriteApproval { changes: tailnet_tag_changes(plans: plans), execution_revision: revision },
-        escalation_id: escalation,
-        attempt: escalation as AttemptIdentity,
+        attempt: attempt,
       )
       match tailnet_file_and_wait(request: request, body_file_name: tailnet_device_tags_submit_body_file_name) {
         TailnetNotApproved { cause: c } =>
