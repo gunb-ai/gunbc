@@ -50,6 +50,12 @@ data v1_builtin_armed_bare_head_finding_revision: CommitSha = "bbb4a142301480342
 // the bare-seam control to the ruling and left the frontend half exactly as this row records it.
 data v1_builtin_armed_bare_head_pinning_revision: CommitSha = "5584548f87c29e9450f9eb1bf6393ad97399a889"
 
+// The revision the V2 counterpart of this class was measured and pinned at: the commit that landed PR #17613 on
+// main (e481e99ca79), which carries the plan gunbc.plans.host_seams_realize_by_identity's identity-keyed dynamic
+// seam-decision arm. Its owner ruled there that that arm does NOT decide this class, and a control was added for
+// what the v2 route actually does with a minted call-site identity.
+data v1_builtin_armed_bare_head_v2_counterpart_revision: CommitSha = "e481e99ca7971b16f2c21ed6943841d747862e0c"
+
 data v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope: IntegrationConcern = IntegrationConcern {
   identity: "v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope",
   kind: SuspectedFork {
@@ -63,6 +69,8 @@ data v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope: 
       decl_ref(module_path: "v1.compiler.infer_method", decl_name: "builtin_function_registry"),
       decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "census_declaration_identity"),
       decl_ref(module_path: "test.claim.imported_seam_builtin_record_witness", decl_name: "the_bare_seam_head_is_resolved_by_the_builtin_arm_not_refused_by_the_frontend"),
+      decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_callee_host_seam_decision"),
+      decl_ref(module_path: "test.claim.host_seam_eval_realization", decl_name: "case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization"),
     ],
   },
   question: "Does a bare call head denote the builtin its spelling matches, or the unique declaration in scope that carries the name -- and what happens when those two answers disagree? The spelling set answers builtin for `count`, `chars`, `sha256_hex_of_text` and every other key of builtin_function_registry, whether or not any declaration of that name is in scope; the census answers none for exactly those heads with no declaration, and the arm records `declared: none` and moves on. The two answers cannot be reconciled by adding a field to the record: the fork is that the frontend's acceptance is decided by an authority the model of names does not admit (a spelling set with no declaration behind it), so a program the census says denotes nothing compiles clean and is refused only where the interpreter happens to look. Is the builtin arm to become a reader of the census (admit a builtin head only where the census names the declaration it is projected from, refusing otherwise), or is the builtin spelling set itself to be deleted as an authority, with every builtin homed at a declaration the census already answers? Both routes end the disagreement; neither is chosen here.",
@@ -90,6 +98,17 @@ data v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope: 
           ],
         },
         account: "PINNED, NOT FIXED (#17468). The control written into test.claim.imported_seam_builtin_record_witness to separate the two shapes -- the same head with and without its declaration imported -- measured that the version WITHOUT the import is not a compile refusal either: `blocking_total` over `module probe_unimported_seam_builtin_head fn f() -> Int { count(chars(text: \"ab\")) }` is 0, so PR 0's frontend refusal (\"function 'chars' not found in scope\") never fires for a builtin-armed head. #17468 restated the carrier control (`imported_seam_builtin_record_tests`) to what the closed `projected_from` deficit actually rules: a bare head whose primitive the host realizes must ANSWER, from the `RuntimePrimitiveCall` the checker recorded, tier `served_recorded_primitive`, with no declaration and no spelling behind it -- so the runtime half is an answer or a located refusal, never a hang, and never a spelling. That leaves the frontend half exactly as the first sighting records it, and this row is where it stays: the two shapes are separated only below the frontend, and the earliest place either is decided is the interpreter. The row's home is the census and one-provider identity (roadmap rows `declaration-identity-switchover`, `v1-one-type-checker`); the fix is not this PR's, and no source or claim file changes here.",
+      },
+      ConcernSighting {
+        revision: v1_builtin_armed_bare_head_v2_counterpart_revision,
+        evidence: FreeSemigroup {
+          head: CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_callee_host_seam_decision") },
+          tail: [
+            CitesDeclaration { declaration: decl_ref(module_path: "test.claim.host_seam_eval_realization", decl_name: "case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization") },
+            CitesDeclaration { declaration: decl_ref(module_path: "v1.compiler.infer_lookup", decl_name: "census_declaration_identity") },
+          ],
+        },
+        account: "THE V2 COUNTERPART, MEASURED, AND A RULING ON WHO DECIDES IT (stern-ant-257's names_without_imports series, relayed 2026-12-08; recorded by the owner of gunbc.plans.host_seams_realize_by_identity). The datum: a call to a primitive that is PRICED and in the builtin registry's surface names but has NO declaration anywhere is given an identity MINTED at the call site -- the caller's module path plus the spelling -- and the refusal is the interpreter's. Shape: module v2.test.claim.compiler.restored_bridge_run_probe, zero imports, scan_to_eol(s: \"ab\", start: 1), refused as TypeError \"no host realization for v2.test.claim.compiler.restored_bridge_run_probe.scan_to_eol (scan_to_eol)\" (binary 46ed25de62ea2086...), BYTE-IDENTICAL with and without extdeps.languages.rust.emit rust_host_bridge_shapes rows -- which is what an identity-keyed realization inventory predicts, since a minted identity is not the identity any row carries. The v2 route was then asked the same question, and the answer is the same shape rather than a third authority: the identity authority is consulted over the minted path and answers NotAHostRealizedSeam, nothing stands behind the name, and the call refuses with the existing binding-lookup miss located at the callee reference -- never an answer folded from the leaf's spelling, and not the shape-only self-relation refusal either. Pinned by dag/test/claim/host_seam_eval_realization.dag:case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization, which also conjoins the rostered-identity positive so a blanket-refusal arm cannot buy it. THE RULING: the dynamic arm does not decide this class and never routes a minted name through a spelling-keyed table (doing so would be a new by-spelling binder, which both this row's semantic home and the names series forbid); the located diagnostic naming the missing declaration belongs AT THE MINT, and building it is the names series' work, not a done-when of the host-seam plan. That is why this is a sighting on THIS row and not a new row: minting a second row for one class would install exactly the second authority this row exists to remove.",
       },
     ],
   },

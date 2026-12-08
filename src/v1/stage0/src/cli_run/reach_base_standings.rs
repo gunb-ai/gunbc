@@ -115,6 +115,10 @@ pub fn base_standing_of(outcome: &ClaimOutcome) -> Result<BaseStanding, String> 
         ClaimOutcome::CompletedOverBudget { .. } => Err("CompletedOverBudget".to_string()),
         ClaimOutcome::HostToolUnresolved { .. } => Err("HostToolUnresolved".to_string()),
         ClaimOutcome::HostEffectRefused { .. } => Err("HostEffectRefused".to_string()),
+        // NOT A VERDICT, and not a failure to read as one: the runner never compiled the fixture,
+        // so the base measured nothing about this identity. `Err` is what an identity with no
+        // standing gets, and `reach_claim_verdict` decides what that means -- never `failed`.
+        ClaimOutcome::FixtureCheckRefused { .. } => Err("FixtureCheckRefused".to_string()),
         ClaimOutcome::Panicked { .. } => Err("Panicked".to_string()),
         ClaimOutcome::NotAttempted { .. } => Err("NotAttempted".to_string()),
     }

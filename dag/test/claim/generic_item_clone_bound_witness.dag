@@ -1,13 +1,19 @@
 module test.claim.generic_item_clone_bound_witness
 import std.optional { Absent, Optional, Present }
 
-
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // Executing floor witness for v1.compiler.trait_derive_emit item-level Clone bounds.
-// compile_dag_rust_emit_check is the per-PR enrolled consumer here; it compiles inline fixtures and
+// The rows are the per-PR enrolled consumer here; the test runner compiles inline fixtures and
 // asserts emitted Rust spellings. Per-PR rustc evidence is the build job cargo-checking the whole
 // stage0 crate (generated std modules compile only when bounds are correct). TWO INDEPENDENT
 // TRIGGERS, and the negative controls below are what keep them from collapsing into one widening
@@ -27,131 +33,77 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // no bound propagates, which is the case where trigger 2 must stay silent while trigger 1 alone
 // carries ContainmentPath. That row locks in existing behavior rather than asserting new behavior.
 
-fn w_containment_path_emits_clone_bound() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.fixture\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n",
-    "src/generic_item_witness_fixture.rs",
-    ["struct ContainmentPath<N: Clone>"],
-    []
-  )
+fn w_containment_path_emits_clone_bound() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.fixture\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n"))
 }
 
-fn w_unused_param_no_spurious_clone_bound() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.holder\n\ntype Holder<N> {\n  tag: Int\n}\n",
-    "src/generic_item_witness_holder.rs",
-    ["struct Holder<N>"],
-    ["struct Holder<N: Clone>"]
-  )
+fn w_unused_param_no_spurious_clone_bound() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.holder\n\ntype Holder<N> {\n  tag: Int\n}\n"))
 }
 
-fn w_bound_propagates_through_declared_generic_type() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.propagate\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype BindingOccurrence<N> {\n  containment: ContainmentPath<N>\n}\n\ntype BindingCandidate<N> {\n  occurrence: BindingOccurrence<N>\n}\n\ntype CandidateRows<N> {\n  rows: FreeMonoid<BindingOccurrence<N>>\n}\n",
-    "src/generic_item_witness_propagate.rs",
-    [
+fn w_bound_propagates_through_declared_generic_type() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.propagate\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype BindingOccurrence<N> {\n  containment: ContainmentPath<N>\n}\n\ntype BindingCandidate<N> {\n  occurrence: BindingOccurrence<N>\n}\n\ntype CandidateRows<N> {\n  rows: FreeMonoid<BindingOccurrence<N>>\n}\n"))
+}
+
+fn w_bound_propagates_into_coproduct_item() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.coproduct\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype OccurrenceBinding<N>\n  = BoundTo { path: ContainmentPath<N> }\n  | Unbound { reason: String }\n"))
+}
+
+fn w_coproduct_bare_payload_param_stays_bare() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.coproduct_bare\n\ntype PlainChoice<N>\n  = Payload { value: N }\n  | Nothing { reason: String }\n"))
+}
+
+fn w_unbounded_declared_generic_type_propagates_nothing() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.no_propagate\n\ntype Holder<N> {\n  tag: Int\n}\n\ntype UsesHolder<N> {\n  held: Holder<N>\n}\n"))
+}
+
+fn w_recursive_declared_type_saturates() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.recursive\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype Spine<N> {\n  parent: Spine<N>?\n  path: ContainmentPath<N>\n}\n"))
+}
+
+fn w_both_triggers_render_one_bound() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.both_triggers\nimport std.algebra { FreeMonoid }\n\ntype Boxed<T> {\n  inner: T\n}\n\ntype BothTriggers<T> {\n  boxed: Boxed<T>\n  bare: T\n  listed: FreeMonoid<T>\n}\n"))
+}
+
+fn w_unbounded_declared_container_propagates_nothing() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.free_monoid_only\nimport std.algebra { FreeMonoid }\n\ntype FreeMonoidOnly<T> {\n  ancestors: FreeMonoid<T>\n}\n"))
+}
+
+test data containment_path_clone_bound_positive: CompileFixtureRow =
+  row_with_emitted_text(w_containment_path_emits_clone_bound(), "src/generic_item_witness_fixture.rs", ["struct ContainmentPath<N: Clone>"], [])
+
+test data unused_generic_param_negative_control: CompileFixtureRow =
+  row_with_emitted_text(w_unused_param_no_spurious_clone_bound(), "src/generic_item_witness_holder.rs", ["struct Holder<N>"], ["struct Holder<N: Clone>"])
+
+test data declared_generic_type_propagation_positive: CompileFixtureRow =
+  row_with_emitted_text(w_bound_propagates_through_declared_generic_type(), "src/generic_item_witness_propagate.rs", [
       "struct ContainmentPath<N: Clone>",
       "struct BindingOccurrence<N: Clone>",
       "struct BindingCandidate<N: Clone>",
       "struct CandidateRows<N: Clone>"
-    ],
-    [
+    ], [
       "struct BindingOccurrence<N>",
       "struct BindingCandidate<N>",
       "struct CandidateRows<N>"
-    ]
-  )
-}
+    ])
 
-fn w_bound_propagates_into_coproduct_item() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.coproduct\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype OccurrenceBinding<N>\n  = BoundTo { path: ContainmentPath<N> }\n  | Unbound { reason: String }\n",
-    "src/generic_item_witness_coproduct.rs",
-    ["enum OccurrenceBinding<N: Clone>"],
-    ["enum OccurrenceBinding<N>"]
-  )
-}
+test data coproduct_well_formedness_propagation_positive: CompileFixtureRow =
+  row_with_emitted_text(w_bound_propagates_into_coproduct_item(), "src/generic_item_witness_coproduct.rs", ["enum OccurrenceBinding<N: Clone>"], ["enum OccurrenceBinding<N>"])
 
-fn w_coproduct_bare_payload_param_stays_bare() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.coproduct_bare\n\ntype PlainChoice<N>\n  = Payload { value: N }\n  | Nothing { reason: String }\n",
-    "src/generic_item_witness_coproduct_bare.rs",
-    ["enum PlainChoice<N>"],
-    ["enum PlainChoice<N: Clone>"]
-  )
-}
+test data coproduct_bare_payload_negative_control: CompileFixtureRow =
+  row_with_emitted_text(w_coproduct_bare_payload_param_stays_bare(), "src/generic_item_witness_coproduct_bare.rs", ["enum PlainChoice<N>"], ["enum PlainChoice<N: Clone>"])
 
-fn w_unbounded_declared_generic_type_propagates_nothing() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.no_propagate\n\ntype Holder<N> {\n  tag: Int\n}\n\ntype UsesHolder<N> {\n  held: Holder<N>\n}\n",
-    "src/generic_item_witness_no_propagate.rs",
-    ["struct UsesHolder<N>"],
-    ["struct UsesHolder<N: Clone>"]
-  )
-}
+test data unbounded_declared_generic_negative_control: CompileFixtureRow =
+  row_with_emitted_text(w_unbounded_declared_generic_type_propagates_nothing(), "src/generic_item_witness_no_propagate.rs", ["struct UsesHolder<N>"], ["struct UsesHolder<N: Clone>"])
 
-fn w_recursive_declared_type_saturates() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.recursive\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype Spine<N> {\n  parent: Spine<N>?\n  path: ContainmentPath<N>\n}\n",
-    "src/generic_item_witness_recursive.rs",
-    ["struct Spine<N: Clone>"],
-    ["struct Spine<N>"]
-  )
-}
+test data recursive_declared_type_saturation_positive: CompileFixtureRow =
+  row_with_emitted_text(w_recursive_declared_type_saturates(), "src/generic_item_witness_recursive.rs", ["struct Spine<N: Clone>"], ["struct Spine<N>"])
 
-fn w_both_triggers_render_one_bound() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.both_triggers\nimport std.algebra { FreeMonoid }\n\ntype Boxed<T> {\n  inner: T\n}\n\ntype BothTriggers<T> {\n  boxed: Boxed<T>\n  bare: T\n  listed: FreeMonoid<T>\n}\n",
-    "src/generic_item_witness_both_triggers.rs",
-    ["struct BothTriggers<T: Clone>"],
-    ["struct BothTriggers<T: Clone, T: Clone>", "struct BothTriggers<T: Clone + Clone>", "struct BothTriggers<T>"]
-  )
-}
+test data both_triggers_render_single_bound: CompileFixtureRow =
+  row_with_emitted_text(w_both_triggers_render_one_bound(), "src/generic_item_witness_both_triggers.rs", ["struct BothTriggers<T: Clone>"], ["struct BothTriggers<T: Clone, T: Clone>", "struct BothTriggers<T: Clone + Clone>", "struct BothTriggers<T>"])
 
-fn w_unbounded_declared_container_propagates_nothing() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.free_monoid_only\nimport std.algebra { FreeMonoid }\n\ntype FreeMonoidOnly<T> {\n  ancestors: FreeMonoid<T>\n}\n",
-    "src/generic_item_witness_free_monoid_only.rs",
-    ["struct FreeMonoidOnly<T>"],
-    ["struct FreeMonoidOnly<T: Clone>"]
-  )
-}
-
-test fn containment_path_clone_bound_positive() -> Bool {
-  w_containment_path_emits_clone_bound()
-}
-
-test fn unused_generic_param_negative_control() -> Bool {
-  w_unused_param_no_spurious_clone_bound()
-}
-
-test fn declared_generic_type_propagation_positive() -> Bool {
-  w_bound_propagates_through_declared_generic_type()
-}
-
-test fn coproduct_well_formedness_propagation_positive() -> Bool {
-  w_bound_propagates_into_coproduct_item()
-}
-
-test fn coproduct_bare_payload_negative_control() -> Bool {
-  w_coproduct_bare_payload_param_stays_bare()
-}
-
-test fn unbounded_declared_generic_negative_control() -> Bool {
-  w_unbounded_declared_generic_type_propagates_nothing()
-}
-
-test fn recursive_declared_type_saturation_positive() -> Bool {
-  w_recursive_declared_type_saturates()
-}
-
-test fn both_triggers_render_single_bound() -> Bool {
-  w_both_triggers_render_one_bound()
-}
-
-test fn unbounded_declared_container_negative_control() -> Bool {
-  w_unbounded_declared_container_propagates_nothing()
-}
+test data unbounded_declared_container_negative_control: CompileFixtureRow =
+  row_with_emitted_text(w_unbounded_declared_container_propagates_nothing(), "src/generic_item_witness_free_monoid_only.rs", ["struct FreeMonoidOnly<T>"], ["struct FreeMonoidOnly<T: Clone>"])
 
 // THIRD site, same fixpoint: naming a Clone-bounded declared type in a FN value-param or return
 // type is exactly as ill-formed as naming it in a field (v1_fn_param_wf_needs_clone, extending the
@@ -170,127 +122,73 @@ test fn unbounded_declared_container_negative_control() -> Bool {
 // impl header carries the bound exactly once, with doubled-spelling refusals mirroring
 // both_triggers_render_single_bound above.
 
-fn w_fn_wf_bound_propagates_to_bare_generic() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fn_clone_bound_witness.wf_propagate\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype BindingOccurrence<N> {\n  containment: ContainmentPath<N>\n}\n\ntype OccurrenceBindingResult<N> {\n  containment: ContainmentPath<N>\n}\n\nfn occurrence_binding_from_candidate<N>(occurrence: BindingOccurrence<N>) -> OccurrenceBindingResult<N> {\n  OccurrenceBindingResult { containment: occurrence.containment }\n}\n",
-    "src/fn_clone_bound_witness_wf_propagate.rs",
-    ["fn occurrence_binding_from_candidate<N: Clone>"],
-    ["fn occurrence_binding_from_candidate<N>"]
-  )
+fn w_fn_wf_bound_propagates_to_bare_generic() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.wf_propagate\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype BindingOccurrence<N> {\n  containment: ContainmentPath<N>\n}\n\ntype OccurrenceBindingResult<N> {\n  containment: ContainmentPath<N>\n}\n\nfn occurrence_binding_from_candidate<N>(occurrence: BindingOccurrence<N>) -> OccurrenceBindingResult<N> {\n  OccurrenceBindingResult { containment: occurrence.containment }\n}\n"))
 }
 
-fn w_fn_no_wf_trigger_stays_bare() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fn_clone_bound_witness.wf_negative\n\ntype Holder<N> {\n  tag: Int\n}\n\nfn describe_holder<N>(holder: Holder<N>) -> String {\n  \"holder\"\n}\n",
-    "src/fn_clone_bound_witness_wf_negative.rs",
-    ["fn describe_holder<N>"],
-    ["fn describe_holder<N: Clone>"]
-  )
+fn w_fn_no_wf_trigger_stays_bare() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.wf_negative\n\ntype Holder<N> {\n  tag: Int\n}\n\nfn describe_holder<N>(holder: Holder<N>) -> String {\n  \"holder\"\n}\n"))
 }
 
-fn w_impl_accessor_inherits_item_bound_once() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fn_clone_bound_witness.impl_inherit\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype BindingOccurrence<N> {\n  containment: ContainmentPath<N>\n}\n\ntype FoldState<N>\n  = FoldZero\n  | FoldOne { first: BindingOccurrence<N> }\n  | FoldMany { first: BindingOccurrence<N>, second: BindingOccurrence<N> }\n",
-    "src/fn_clone_bound_witness_impl_inherit.rs",
-    ["impl<N: Clone> FoldState<N>"],
-    ["impl<N: Clone> FoldState<N: Clone>", "impl<N: Clone, N: Clone> FoldState<N>", "impl<N: Clone + Clone> FoldState<N>", "impl<N> FoldState<N>"]
-  )
+fn w_impl_accessor_inherits_item_bound_once() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.impl_inherit\nimport std.algebra { FreeMonoid }\n\ntype ContainmentPath<N> {\n  ancestors: FreeMonoid<N>\n  terminal: N\n}\n\ntype BindingOccurrence<N> {\n  containment: ContainmentPath<N>\n}\n\ntype FoldState<N>\n  = FoldZero\n  | FoldOne { first: BindingOccurrence<N> }\n  | FoldMany { first: BindingOccurrence<N>, second: BindingOccurrence<N> }\n"))
 }
 
-test fn fn_wf_bound_propagation_positive() -> Bool {
-  w_fn_wf_bound_propagates_to_bare_generic()
+test data fn_wf_bound_propagation_positive: CompileFixtureRow =
+  row_with_emitted_text(w_fn_wf_bound_propagates_to_bare_generic(), "src/fn_clone_bound_witness_wf_propagate.rs", ["fn occurrence_binding_from_candidate<N: Clone>"], ["fn occurrence_binding_from_candidate<N>"])
+
+test data fn_wf_no_trigger_negative_control: CompileFixtureRow =
+  row_with_emitted_text(w_fn_no_wf_trigger_stays_bare(), "src/fn_clone_bound_witness_wf_negative.rs", ["fn describe_holder<N>"], ["fn describe_holder<N: Clone>"])
+
+test data impl_accessor_inherits_item_bound_once: CompileFixtureRow =
+  row_with_emitted_text(w_impl_accessor_inherits_item_bound_once(), "src/fn_clone_bound_witness_impl_inherit.rs", ["impl<N: Clone> FoldState<N>"], ["impl<N: Clone> FoldState<N: Clone>", "impl<N: Clone, N: Clone> FoldState<N>", "impl<N: Clone + Clone> FoldState<N>", "impl<N> FoldState<N>"])
+
+fn w_fn_phantom_type_param_stays_bare() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.phantom_rate\n\ntype PerMinute\n\ntype MoneyRate<P> {\n  amount: Int\n  currency: String\n}\n\nfn money_rate_micros<P>(q: MoneyRate<P>) -> Int {\n  q.amount\n}\n"))
 }
 
-test fn fn_wf_no_trigger_negative_control() -> Bool {
-  w_fn_no_wf_trigger_stays_bare()
+fn w_fn_measure_phantom_qty_scale_stay_bare() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.phantom_measure\n\ntype Measure<Q, S, M> {\n  count: M\n}\n\nfn measure_count<Q, S, M>(m: Measure<Q, S, M>) -> M {\n  m.count\n}\n"))
 }
 
-test fn impl_accessor_inherits_item_bound_once() -> Bool {
-  w_impl_accessor_inherits_item_bound_once()
-}
+test data fn_phantom_type_param_negative_control: CompileFixtureRow =
+  row_with_emitted_text(w_fn_phantom_type_param_stays_bare(), "src/fn_clone_bound_witness_phantom_rate.rs", ["fn money_rate_micros<P>"], ["fn money_rate_micros<P: Clone>"])
 
-fn w_fn_phantom_type_param_stays_bare() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fn_clone_bound_witness.phantom_rate\n\ntype PerMinute\n\ntype MoneyRate<P> {\n  amount: Int\n  currency: String\n}\n\nfn money_rate_micros<P>(q: MoneyRate<P>) -> Int {\n  q.amount\n}\n",
-    "src/fn_clone_bound_witness_phantom_rate.rs",
-    ["fn money_rate_micros<P>"],
-    ["fn money_rate_micros<P: Clone>"]
-  )
-}
-
-fn w_fn_measure_phantom_qty_scale_stay_bare() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fn_clone_bound_witness.phantom_measure\n\ntype Measure<Q, S, M> {\n  count: M\n}\n\nfn measure_count<Q, S, M>(m: Measure<Q, S, M>) -> M {\n  m.count\n}\n",
-    "src/fn_clone_bound_witness_phantom_measure.rs",
-    ["fn measure_count<Q, S, M: Clone>"],
-    [
+test data fn_measure_phantom_qty_scale_negative_control: CompileFixtureRow =
+  row_with_emitted_text(w_fn_measure_phantom_qty_scale_stay_bare(), "src/fn_clone_bound_witness_phantom_measure.rs", ["fn measure_count<Q, S, M: Clone>"], [
       "fn measure_count<Q: Clone, S, M>",
       "fn measure_count<Q, S: Clone, M>",
       "fn measure_count<Q: Clone, S: Clone, M>",
       "fn measure_count<Q: Clone, S: Clone, M: Clone>"
-    ]
-  )
+    ])
+
+fn w_fn_phantom_alpha_renamed_stays_bare() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.alpha_phantom\n\ntype Holder<T> {\n  tag: Int\n}\n\nfn inspect<N>(h: Holder<N>) -> String {\n  \"holder\"\n}\n"))
 }
 
-test fn fn_phantom_type_param_negative_control() -> Bool {
-  w_fn_phantom_type_param_stays_bare()
+fn w_fn_value_box_alpha_renamed_gets_clone() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.alpha_value_box\n\ntype ValueBox<T> {\n  value: T\n}\n\nfn inspect<N>(h: ValueBox<N>) -> String {\n  \"box\"\n}\n"))
 }
 
-test fn fn_measure_phantom_qty_scale_negative_control() -> Bool {
-  w_fn_measure_phantom_qty_scale_stay_bare()
+test data fn_phantom_alpha_renamed_negative_control: CompileFixtureRow =
+  row_with_emitted_text(w_fn_phantom_alpha_renamed_stays_bare(), "src/fn_clone_bound_witness_alpha_phantom.rs", ["fn inspect<N>"], ["fn inspect<N: Clone>"])
+
+test data fn_value_box_alpha_renamed_positive_control: CompileFixtureRow =
+  row_with_emitted_text(w_fn_value_box_alpha_renamed_gets_clone(), "src/fn_clone_bound_witness_alpha_value_box.rs", ["fn inspect<N: Clone>"], ["fn inspect<N>"])
+
+fn w_fn_nested_phantom_wrapper_stays_bare() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.nested_phantom\n\ntype PhantomLeaf<U> {\n  tag: Int\n}\n\ntype PhantomWrapper<T> {\n  inner: PhantomLeaf<T>\n}\n\nfn inspect<N>(w: PhantomWrapper<N>) -> String {\n  \"wrapper\"\n}\n"))
 }
 
-fn w_fn_phantom_alpha_renamed_stays_bare() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fn_clone_bound_witness.alpha_phantom\n\ntype Holder<T> {\n  tag: Int\n}\n\nfn inspect<N>(h: Holder<N>) -> String {\n  \"holder\"\n}\n",
-    "src/fn_clone_bound_witness_alpha_phantom.rs",
-    ["fn inspect<N>"],
-    ["fn inspect<N: Clone>"]
-  )
+fn w_fn_nested_value_wrapper_gets_clone() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module fn_clone_bound_witness.nested_value\n\ntype ValueBox<T> {\n  value: T\n}\n\ntype ValueWrapper<T> {\n  inner: ValueBox<T>\n}\n\nfn inspect<N>(w: ValueWrapper<N>) -> String {\n  \"wrapper\"\n}\n"))
 }
 
-fn w_fn_value_box_alpha_renamed_gets_clone() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fn_clone_bound_witness.alpha_value_box\n\ntype ValueBox<T> {\n  value: T\n}\n\nfn inspect<N>(h: ValueBox<N>) -> String {\n  \"box\"\n}\n",
-    "src/fn_clone_bound_witness_alpha_value_box.rs",
-    ["fn inspect<N: Clone>"],
-    ["fn inspect<N>"]
-  )
-}
+test data fn_nested_phantom_wrapper_negative_control: CompileFixtureRow =
+  row_with_emitted_text(w_fn_nested_phantom_wrapper_stays_bare(), "src/fn_clone_bound_witness_nested_phantom.rs", ["fn inspect<N>"], ["fn inspect<N: Clone>"])
 
-test fn fn_phantom_alpha_renamed_negative_control() -> Bool {
-  w_fn_phantom_alpha_renamed_stays_bare()
-}
-
-test fn fn_value_box_alpha_renamed_positive_control() -> Bool {
-  w_fn_value_box_alpha_renamed_gets_clone()
-}
-
-fn w_fn_nested_phantom_wrapper_stays_bare() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fn_clone_bound_witness.nested_phantom\n\ntype PhantomLeaf<U> {\n  tag: Int\n}\n\ntype PhantomWrapper<T> {\n  inner: PhantomLeaf<T>\n}\n\nfn inspect<N>(w: PhantomWrapper<N>) -> String {\n  \"wrapper\"\n}\n",
-    "src/fn_clone_bound_witness_nested_phantom.rs",
-    ["fn inspect<N>"],
-    ["fn inspect<N: Clone>"]
-  )
-}
-
-fn w_fn_nested_value_wrapper_gets_clone() -> Bool {
-  compile_dag_rust_emit_check(
-    "module fn_clone_bound_witness.nested_value\n\ntype ValueBox<T> {\n  value: T\n}\n\ntype ValueWrapper<T> {\n  inner: ValueBox<T>\n}\n\nfn inspect<N>(w: ValueWrapper<N>) -> String {\n  \"wrapper\"\n}\n",
-    "src/fn_clone_bound_witness_nested_value.rs",
-    ["fn inspect<N: Clone>"],
-    ["fn inspect<N>"]
-  )
-}
-
-test fn fn_nested_phantom_wrapper_negative_control() -> Bool {
-  w_fn_nested_phantom_wrapper_stays_bare()
-}
-
-test fn fn_nested_value_wrapper_positive_control() -> Bool {
-  w_fn_nested_value_wrapper_gets_clone()
-}
+test data fn_nested_value_wrapper_positive_control: CompileFixtureRow =
+  row_with_emitted_text(w_fn_nested_value_wrapper_gets_clone(), "src/fn_clone_bound_witness_nested_value.rs", ["fn inspect<N: Clone>"], ["fn inspect<N>"])
 
 // Row 1a target shapes (FreeMonoidUniqueState<T>, Optional<T> in src/v2/std/algebra.dag),
 // exercising v1_emit_struct_from_capability_table / v1_emit_enum_supplemental_impls end to end
@@ -360,55 +258,43 @@ test fn fn_nested_value_wrapper_positive_control() -> Bool {
 // deliberately: converting this row alone, while the other rows in this file and the rest of the
 // corpus keep the String form, would author a third representation rather than remove one.
 
-fn w_freemonoid_supplemental_struct_hand_written_impls() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.freemonoid_supplemental_struct\nimport std.algebra { FreeMonoid }\n\ntype FreeMonoidSupplementalStruct<T> {\n  seen: FreeMonoid<T>\n  unique: Bool\n}\n",
-    "src/generic_item_witness_freemonoid_supplemental_struct.rs",
-    [
+fn w_freemonoid_supplemental_struct_hand_written_impls() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.freemonoid_supplemental_struct\nimport std.algebra { FreeMonoid }\n\ntype FreeMonoidSupplementalStruct<T> {\n  seen: FreeMonoid<T>\n  unique: Bool\n}\n"))
+}
+
+fn w_freemonoid_supplemental_enum_hand_written_impls() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.freemonoid_supplemental_enum\nimport std.algebra { FreeMonoid }\n\ntype ListTailResultLike<T>\n  = Present { value: FreeMonoid<T> }\n  | Absent\n"))
+}
+
+test data freemonoid_supplemental_struct_hand_written_impls: CompileFixtureRow =
+  row_with_emitted_text(w_freemonoid_supplemental_struct_hand_written_impls(), "src/generic_item_witness_freemonoid_supplemental_struct.rs", [
       "struct FreeMonoidSupplementalStruct<T>",
       "#[derive(Clone, serde::Serialize, serde::Deserialize)]\n#[serde(bound(serialize = \"T: Clone + serde::Serialize\", deserialize = \"T: Clone + serde::Deserialize<'de>\"))]",
       "impl<T: Clone + std::fmt::Debug> std::fmt::Debug for FreeMonoidSupplementalStruct<T>",
       "impl<T: Clone + PartialEq> PartialEq for FreeMonoidSupplementalStruct<T>",
       "f.debug_struct(\"FreeMonoidSupplementalStruct\").field(\"seen\", &self.seen).field(\"unique\", &self.unique).finish()",
       "self.seen == other.seen && self.unique == other.unique"
-    ],
-    [
+    ], [
       "struct FreeMonoidSupplementalStruct<T: Clone>",
       "#[derive(Debug",
       "derive(Clone, Copy, PartialEq",
       "#[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]",
       "impl<T: Clone + Debug> std::fmt::Debug for FreeMonoidSupplementalStruct<T>"
-    ]
-  )
-}
+    ])
 
-fn w_freemonoid_supplemental_enum_hand_written_impls() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.freemonoid_supplemental_enum\nimport std.algebra { FreeMonoid }\n\ntype ListTailResultLike<T>\n  = Present { value: FreeMonoid<T> }\n  | Absent\n",
-    "src/generic_item_witness_freemonoid_supplemental_enum.rs",
-    [
+test data freemonoid_supplemental_enum_hand_written_impls: CompileFixtureRow =
+  row_with_emitted_text(w_freemonoid_supplemental_enum_hand_written_impls(), "src/generic_item_witness_freemonoid_supplemental_enum.rs", [
       "enum ListTailResultLike<T>",
       "#[derive(Clone, serde::Serialize, serde::Deserialize)]\n#[serde(bound(serialize = \"T: Clone + serde::Serialize\", deserialize = \"T: Clone + serde::Deserialize<'de>\"))]",
       "impl<T: Clone + std::fmt::Debug> std::fmt::Debug for ListTailResultLike<T>",
       "impl<T: Clone + PartialEq> PartialEq for ListTailResultLike<T>",
       "Self::Present { value } => f.debug_struct(\"Present\").field(\"value\", value).finish(),",
       "(Self::Present { value: a_value }, Self::Present { value: b_value }) => a_value == b_value,"
-    ],
-    [
+    ], [
       "enum ListTailResultLike<T: Clone>",
       "#[derive(Debug",
       "impl<T: Clone + Debug> std::fmt::Debug for ListTailResultLike<T>"
-    ]
-  )
-}
-
-test fn freemonoid_supplemental_struct_hand_written_impls() -> Bool {
-  w_freemonoid_supplemental_struct_hand_written_impls()
-}
-
-test fn freemonoid_supplemental_enum_hand_written_impls() -> Bool {
-  w_freemonoid_supplemental_enum_hand_written_impls()
-}
+    ])
 
 // A HAND-WRITTEN IMPL HEADER CARRIES ITS ITEM HEADER'S BOUNDS. The Set route removes Debug and
 // PartialEq from the derive list and writes them by hand, with the trait's own requirement on each
@@ -426,47 +312,35 @@ test fn freemonoid_supplemental_enum_hand_written_impls() -> Bool {
 // the same reason: the struct header does not bound it. The native half -- that the emission is a
 // program rustc accepts and that `==` answers correctly over it -- is
 // gunbc.instruments.native_emission_controls.
-fn w_set_struct_hand_written_impls_carry_header_bounds() -> Bool {
-  compile_dag_rust_emit_check(
-    "module probe_hdr_set\n\nimport std.types { Set }\n\ntype HdrAud<P>\n  = HdrEveryone\n  | HdrListed { members: Set<P> }\n\ntype HdrCtx<C, P> {\n  audience: HdrAud<P>\n  context: C\n}\n",
-    "src/probe_hdr_set.rs",
-    [
+fn w_set_struct_hand_written_impls_carry_header_bounds() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module probe_hdr_set\n\nimport std.types { Set }\n\ntype HdrAud<P>\n  = HdrEveryone\n  | HdrListed { members: Set<P> }\n\ntype HdrCtx<C, P> {\n  audience: HdrAud<P>\n  context: C\n}\n"))
+}
+
+fn w_set_coproduct_hand_written_impls_stay_at_the_bare_header() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module probe_hdr_set_bare\n\nimport std.types { Set }\n\ntype HdrAud<P>\n  = HdrEveryone\n  | HdrListed { members: Set<P> }\n\ntype HdrCtx<C, P> {\n  audience: HdrAud<P>\n  context: C\n}\n"))
+}
+
+test data set_struct_hand_written_impls_carry_header_bounds: CompileFixtureRow =
+  row_with_emitted_text(w_set_struct_hand_written_impls_carry_header_bounds(), "src/probe_hdr_set.rs", [
       "pub struct HdrCtx<C: Clone, P>",
       "impl<C: Clone + std::fmt::Debug, P: Ord + std::fmt::Debug> std::fmt::Debug for HdrCtx<C, P>",
       "impl<C: Clone + PartialEq, P: Ord + PartialEq> PartialEq for HdrCtx<C, P>"
-    ],
-    [
+    ], [
       "impl<C: std::fmt::Debug, P: Ord + std::fmt::Debug> std::fmt::Debug for HdrCtx<C, P>",
       "impl<C: PartialEq, P: Ord + PartialEq> PartialEq for HdrCtx<C, P>",
       "compile_error"
-    ]
-  )
-}
+    ])
 
-fn w_set_coproduct_hand_written_impls_stay_at_the_bare_header() -> Bool {
-  compile_dag_rust_emit_check(
-    "module probe_hdr_set_bare\n\nimport std.types { Set }\n\ntype HdrAud<P>\n  = HdrEveryone\n  | HdrListed { members: Set<P> }\n\ntype HdrCtx<C, P> {\n  audience: HdrAud<P>\n  context: C\n}\n",
-    "src/probe_hdr_set_bare.rs",
-    [
+test data set_coproduct_hand_written_impls_stay_at_the_bare_header: CompileFixtureRow =
+  row_with_emitted_text(w_set_coproduct_hand_written_impls_stay_at_the_bare_header(), "src/probe_hdr_set_bare.rs", [
       "pub enum HdrAud<P>",
       "impl<P: Ord + std::fmt::Debug> std::fmt::Debug for HdrAud<P>",
       "impl<P: Ord + PartialEq> PartialEq for HdrAud<P>"
-    ],
-    [
+    ], [
       "impl<P: Clone + Ord + std::fmt::Debug> std::fmt::Debug for HdrAud<P>",
       "P: Clone + Ord + std::fmt::Debug> std::fmt::Debug for HdrCtx<C, P>",
       "compile_error"
-    ]
-  )
-}
-
-test fn set_struct_hand_written_impls_carry_header_bounds() -> Bool {
-  w_set_struct_hand_written_impls_carry_header_bounds()
-}
-
-test fn set_coproduct_hand_written_impls_stay_at_the_bare_header() -> Bool {
-  w_set_coproduct_hand_written_impls_stay_at_the_bare_header()
-}
+    ])
 
 // A GENERIC FN STORED AS A FUNCTION VALUE FORWARDS ITS BOUND TO THE FN THAT STORES IT. Storing
 // `hdr_scope_of` into an arrow field instantiates it at the storing fn's own generic, so the
@@ -483,44 +357,32 @@ test fn set_coproduct_hand_written_impls_stay_at_the_bare_header() -> Bool {
 // positive arm. The native half is gunbc.instruments.native_emission_controls (fn_value_* cases).
 data hdr_fn_value_fixture: String = "module probe_hdr_fn_value\n\nimport std.types { String }\n\ntype HdrKeying<Subject, Key> {\n  scope_of: fn(Subject) -> String\n  key_of: fn(Subject) -> Key\n}\n\nfn hdr_scope_of<T>(_subject: T) -> String {\n  \"global\"\n}\n\nfn hdr_keying<S, K>(key_of: fn(S) -> K) -> HdrKeying<S, K> {\n  HdrKeying { scope_of: hdr_scope_of, key_of: key_of }\n}\n\nfn hdr_keying_via<A, B>(key_of: fn(A) -> B) -> HdrKeying<A, B> {\n  hdr_keying(key_of: key_of)\n}\n\nfn hdr_keying_plain<S, K>(scope_of: fn(S) -> String, key_of: fn(S) -> K) -> HdrKeying<S, K> {\n  HdrKeying { scope_of: scope_of, key_of: key_of }\n}\n"
 
-fn w_fn_value_stored_generic_fn_forwards_its_clone_bound() -> Bool {
-  compile_dag_rust_emit_check(
-    hdr_fn_value_fixture,
-    "src/probe_hdr_fn_value.rs",
-    [
+fn w_fn_value_stored_generic_fn_forwards_its_clone_bound() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(hdr_fn_value_fixture))
+}
+
+fn w_fn_value_forwarding_bounds_only_the_instantiated_generic() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(hdr_fn_value_fixture))
+}
+
+test data fn_value_stored_generic_fn_forwards_its_clone_bound: CompileFixtureRow =
+  row_with_emitted_text(w_fn_value_stored_generic_fn_forwards_its_clone_bound(), "src/probe_hdr_fn_value.rs", [
       "pub fn hdr_scope_of<T: Clone>(",
       "pub fn hdr_keying<S: Clone + 'static, K: 'static>(",
       "pub fn hdr_keying_via<A: Clone + 'static, B: 'static>("
-    ],
-    [
+    ], [
       "pub fn hdr_keying<S: 'static, K: 'static>(",
       "compile_error"
-    ]
-  )
-}
+    ])
 
-fn w_fn_value_forwarding_bounds_only_the_instantiated_generic() -> Bool {
-  compile_dag_rust_emit_check(
-    hdr_fn_value_fixture,
-    "src/probe_hdr_fn_value.rs",
-    [
+test data fn_value_forwarding_bounds_only_the_instantiated_generic: CompileFixtureRow =
+  row_with_emitted_text(w_fn_value_forwarding_bounds_only_the_instantiated_generic(), "src/probe_hdr_fn_value.rs", [
       "pub fn hdr_keying_plain<S: 'static, K: 'static>("
-    ],
-    [
+    ], [
       "K: Clone",
       "B: Clone",
       "pub fn hdr_keying_plain<S: Clone"
-    ]
-  )
-}
-
-test fn fn_value_stored_generic_fn_forwards_its_clone_bound() -> Bool {
-  w_fn_value_stored_generic_fn_forwards_its_clone_bound()
-}
-
-test fn fn_value_forwarding_bounds_only_the_instantiated_generic() -> Bool {
-  w_fn_value_forwarding_bounds_only_the_instantiated_generic()
-}
+    ])
 
 // DECLARED ELEMENT, NOT A HEAP HANDLE: this witness authors `routes: List<HeapRoute<H>>` and asserts the
 // emitted row is declared bare. HeapRoute<H> declares no bound of its own, so H owes nothing and the row
@@ -536,41 +398,29 @@ test fn fn_value_forwarding_bounds_only_the_instantiated_generic() -> Bool {
 // is refused by v1.compiler.trait_derive_emit's undecidable-head rule -- that refusal, not any control, is
 // the answer to that input. The measurement is recorded in the rule comment above
 // heap_reference_carrier_cases in gunbc.instruments.native_emission_controls.
-fn w_declared_element_carrier_owes_no_clone_bound() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.heap_carrier\n\ntype HeapRoute<H>\n  = StaticRoute { path_label: String }\n  | DynamicRoute { handler: H }\n\ntype HeapRow<H> {\n  routes: List<HeapRoute<H>>\n}\n",
-    "src/generic_item_witness_heap_carrier.rs",
-    ["struct HeapRow<H> {", "Rc<Vec<Rc<HeapRoute<H>>>>"],
-    [
+fn w_declared_element_carrier_owes_no_clone_bound() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.heap_carrier\n\ntype HeapRoute<H>\n  = StaticRoute { path_label: String }\n  | DynamicRoute { handler: H }\n\ntype HeapRow<H> {\n  routes: List<HeapRoute<H>>\n}\n"))
+}
+
+test data declared_element_carrier_owes_no_clone_bound: CompileFixtureRow =
+  row_with_emitted_text(w_declared_element_carrier_owes_no_clone_bound(), "src/generic_item_witness_heap_carrier.rs", ["struct HeapRow<H> {", "Rc<Vec<Rc<HeapRoute<H>>>>"], [
       "H: Clone + serde::Serialize",
       "H: Clone + serde::Deserialize",
       "impl<H: Clone + std::fmt::Debug> std::fmt::Debug for HeapRow<H>",
       "impl<H: Clone + PartialEq> PartialEq for HeapRow<H>"
-    ]
-  )
-}
-
-test fn declared_element_carrier_owes_no_clone_bound() -> Bool {
-  w_declared_element_carrier_owes_no_clone_bound()
-}
+    ])
 
 // THE OWED SIDE, which the repair must NOT relax. OwedLeaf<P> has a bare P field, so its own declaration
 // carries P: Clone, and naming OwedLeaf<H> -- inside a List or anywhere else -- requires H: Clone for
 // the field to be well-formed at all. The demand comes from the element type's own requirement, not from
 // naming the parameter. Green on both sides of the repair; it goes red if the repair relaxes too far,
 // because the emitted field Rc<Vec<Rc<OwedLeaf<H>>>> is then ill-formed.
-fn w_owed_element_bound_survives_the_repair() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.owed_element\n\ntype OwedLeaf<P> {\n  value: P\n}\n\ntype OwedRow<H> {\n  leaves: List<OwedLeaf<H>>\n}\n",
-    "src/generic_item_witness_owed_element.rs",
-    ["struct OwedLeaf<P: Clone>", "struct OwedRow<H: Clone>"],
-    ["struct OwedRow<H> {"]
-  )
+fn w_owed_element_bound_survives_the_repair() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.owed_element\n\ntype OwedLeaf<P> {\n  value: P\n}\n\ntype OwedRow<H> {\n  leaves: List<OwedLeaf<H>>\n}\n"))
 }
 
-test fn owed_element_bound_survives_the_repair() -> Bool {
-  w_owed_element_bound_survives_the_repair()
-}
+test data owed_element_bound_survives_the_repair: CompileFixtureRow =
+  row_with_emitted_text(w_owed_element_bound_survives_the_repair(), "src/generic_item_witness_owed_element.rs", ["struct OwedLeaf<P: Clone>", "struct OwedRow<H: Clone>"], ["struct OwedRow<H> {"])
 
 // THE FN-LEVEL BOUND IS A DIFFERENT CLAIM, and this row pins it AS IT IS rather than asserting it is
 // right. The emitted lowering of a match on a value is `match (*c.clone()).clone() { .. }`: it clones the
@@ -580,15 +430,9 @@ test fn owed_element_bound_survives_the_repair() -> Bool {
 // walk, and relaxing those arms to the requirement rule moves the refusal into the body -- it needs a
 // body-aware analysis, not this predicate. Pinning the current spelling here makes changing it a
 // deliberate act with a red to hit. Green on both sides of the repair.
-fn w_fn_level_value_clone_bound_still_renders() -> Bool {
-  compile_dag_rust_emit_check(
-    "module generic_item_witness.fn_level\n\ntype FnCarrier<H>\n  = Filled { tag: Int }\n  | Empty\n\nfn carrier_is_filled<H>(c: FnCarrier<H>) -> Bool {\n  match c {\n    Filled { tag: _ } => true\n    Empty => false\n  }\n}\n",
-    "src/generic_item_witness_fn_level.rs",
-    ["fn carrier_is_filled<H: Clone>"],
-    []
-  )
+fn w_fn_level_value_clone_bound_still_renders() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module generic_item_witness.fn_level\n\ntype FnCarrier<H>\n  = Filled { tag: Int }\n  | Empty\n\nfn carrier_is_filled<H>(c: FnCarrier<H>) -> Bool {\n  match c {\n    Filled { tag: _ } => true\n    Empty => false\n  }\n}\n"))
 }
 
-test fn fn_level_value_clone_bound_still_renders() -> Bool {
-  w_fn_level_value_clone_bound_still_renders()
-}
+test data fn_level_value_clone_bound_still_renders: CompileFixtureRow =
+  row_with_emitted_text(w_fn_level_value_clone_bound_still_renders(), "src/generic_item_witness_fn_level.rs", ["fn carrier_is_filled<H: Clone>"], [])
