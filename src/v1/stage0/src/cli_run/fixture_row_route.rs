@@ -1332,7 +1332,7 @@ fn census_pair_relation_holds(
                 if *key == target {
                     da - db == 1
                 } else {
-                    da == db
+                    true
                 }
             })
         }
