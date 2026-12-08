@@ -48,7 +48,7 @@ module test.claim.compute.output_capture_absence_witness
 //    turn the refusal into a success, so asking for it after a refusal is visible.
 
 import std.types { Bool, Int, String, List }
-import std.algebra { fold_list, string_contains, length, list_map }
+import std.algebra { fold_list, string_contains, length, list_map, list_append, list_flat_map }
 import gunbc.compute.work_request { DeclaredOutput, WorkOutput, CheckoutRoot, TargetRoot }
 import gunbc.compute.work_provider_local {
   OutputsReturn, OutputsMismatch, OutputsReturned,
@@ -57,7 +57,7 @@ import gunbc.compute.work_provider_local {
   compute_output_capture_step, compute_return_outputs_over_readings,
   compute_capture_verdict_continue, capture_verdict_over_no_outputs
 }
-import v2.std.fn_index { CallReach, FnArrowDecl, call_reachable_decls_from_root }
+import v2.std.fn_index { CalleeScan, FnArrowDecl, callee_texts_in_decl, decl_named_in_module }
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.std.node {
   Atom,
@@ -254,43 +254,60 @@ test fn no_declared_outputs_is_the_empty_return_never_a_refusal() -> Bool {
   }
 }
 
-// ── inhabittance: production CALLS the tested code, per the parser's own call graph ─────────────
+// ── inhabittance: production CALLS the tested code, per the parser's own call edges ────────────
 //
 // What these rows are, precisely (they do NOT "execute the capture" -- nothing hermetic can; see the
-// header): each runs the compiler-reflected call walk v2.std.fn_index
-// (call_reachable_decls_from_root) over the REAL parsed source of gunbc.compute.work_provider_local
-// and asks whether a production caller reaches a decl. Not text matching -- the walk is built by
-// the compiler's own parser, so a call absent from the AST is absent from the graph. But it is a
-// STATIC reachability fact, not an execution of a route whose tail is the refused transport.
+// header): each asks, of the REAL parsed source of gunbc.compute.work_provider_local read through
+// v2.compiler.module_file_read, whether the named production caller DECLARATION contains a call to the
+// named callee, as the SHARED call-head reader v2.std.fn_index::callee_texts_in_decl reads one -- the
+// same reader the closure walk uses, so the observation is the reader's, not a local classifier's, and
+// an unreadable call head REFUSES (returns a Diagnostic) rather than answering "no such call here".
+// Not text matching: a call absent from the AST is absent from the reader's answer. It is a STATIC
+// fact about call edges, not an execution of a route whose tail is the refused transport.
 //
 // What they establish: the moment production stops routing through the tested code -- an inlined
 // verdict, a private stop-test, a route that skips the capture -- the edge disappears and the row
 // goes red. What they do NOT establish: that a caller which calls the tested code does nothing else
-// to decide; reachability sees calls, not extra state. That half is closed by the shapes (the only
+// to decide; call edges see calls, not extra state. That half is closed by the shapes (the only
 // match of OutputsReturn that decides anything is the continuation's; the readings sum has no
 // impossible state to check) and by the REDs listed in the header.
 //
-// A positive control comes first: the walk must reach the deepest leaf at all, so no empty walk
-// passes any of this.
+// WHY HOPS AND NOT A CLOSURE, WITH THE MEASUREMENT. The deleted rows asked the transitive question
+// (`call_reachable_decls_from_root` from each entry). The first port ran exactly that over the keyed
+// read's population and DID NOT FINISH its verdict: 459,253,140 steps / 973 s on the inhabitance
+// claim, DID-NOT-HOLD at the interpreter's current throughput. That cost shape is already documented:
+// dag/gunbc/rung_drop/determinism_transitive_reachability.dag records the walk as O(reached x pool) for
+// this same family, records that gunbc#10753 built the indexed callee lookup it once prescribed and
+// measured it HARMFUL, and retires its own row on a cost-shape trigger rather than a mechanism. This
+// port does not re-litigate that: it takes the demand down to what the route claim actually asserts --
+// each DIRECT call of the supplied route path, read by the shared call-head reader over the real parse
+// of the whole home (the SUBJECT is not narrowed: every declaration of the module is read and the
+// reader sees the real call sites) -- and the composition of those hops is the route. The
+// transitive-closure form over this 221-declaration home is recorded as a cost FRONTIER, not dropped:
+// it becomes available when the walk's cost is proportional to what it reaches, the trigger
+// dag/gunbc/rung_drop/determinism_transitive_reachability.dag states.
+//
+// A positive control comes first: the reader must see a call at all, so no empty reading passes any
+// of this.
 
 data provider_module: String = "gunbc.compute.work_provider_local"
 
 
-// THE ONE HOME the deleted walk closed over. The rows ran `call_reachable_decls_from_root` with
-// `closure_modules: [provider_module]`, so the walk could only ever resolve a callee that is declared
-// in this module; the population it was handed (`fn_arrow_decl_facts_live(pool_roots:
-// ["dag/gunbc/compute"], pool_files: [])`, a directory census) could only ever be *enriched* by files
-// the walk then ignored. Reading the one home is therefore not a narrowing of the observation -- the
-// other declarations could not change any answer.
+// THE ONE HOME the deleted rows closed over. The rows resolved every callee inside
+// `gunbc.compute.work_provider_local` (`closure_modules: [provider_module]`), so the walk could only
+// ever answer with a declaration of this module; the population it was handed
+// (`fn_arrow_decl_facts_live(pool_roots: ["dag/gunbc/compute"], pool_files: [])`, a directory census)
+// could only ever be *enriched* by files the walk then ignored. Reading the one home is therefore not a
+// narrowing of the observation -- the other declarations could not change any answer.
 
 type OutputCaptureReachGroup { from: String, tos: List<String> }
 
-// THE WHOLE ROUTE the five deleted rows asserted, grouped by the declaration a walk is SEEDED FROM --
-// one walk per seeded declaration, not one per edge: reachability from `compute_spawn_and_collect`
-// answers every edge that starts there, so five walks carry the whole route instead of nine. The route
+// THE WHOLE ROUTE the five deleted rows asserted, grouped by the declaration a hop is READ FROM -- one
+// reading per caller declaration, not one per edge: the calls made from `compute_spawn_and_collect`
+// answer every edge that starts there, so five readings carry the whole route instead of nine. The route
 // is: route -> continuation -> step, the readings producer under the route, and the hermetic fold
 // sharing that same continuation. The inhabitance claim below asserts all of it against the real home;
-// each named row keeps its own group as a supplied-input control, so the row that named an edge is the
+// each named row keeps its own hops as a supplied-input control, so the row that named an edge is the
 // row that goes red when that edge stops being checked.
 data output_capture_route_groups: List<OutputCaptureReachGroup> = [
   OutputCaptureReachGroup {
@@ -372,36 +389,41 @@ fn output_capture_home_read() -> OutputCaptureReach {
   }
 }
 
-// ONE SEEDED WALK, by the walk itself -- the surviving .dag authority, not a re-spelling of it. A
-// refusal in the walk makes `reached` incomplete, so a group whose walk refused is NOT answered:
-// concluding absence from an incomplete walk is exactly what CallReach forbids.
+// ONE HOP, READ BY THE SHARED CALL-HEAD READER over the real parse. Three ways this REFUSES rather
+// than answering: the named caller is not declared exactly once in the home (the route has no such
+// caller to check -- the conclusion is withheld, never granted); the caller's body holds a call head
+// the shared reader cannot read (`CalleeScan.refusals` non-empty -- an unreadable head has not
+// established that the call is absent, so it withholds the conclusion, exactly the fail-closed rule
+// `gunbc.design_ruling::executed_red_control_names_its_failing_commit` enforces elsewhere); or one
+// named callee of the group is not among the calls the reader reported.
 fn output_capture_group_reached(
   home: String,
   group: OutputCaptureReachGroup,
   decls: List<FnArrowDecl>
 ) -> Bool {
-  let reach = call_reachable_decls_from_root(
-    entry_module: home,
-    fn_name: group.from,
-    terminal_callee_symbols: [],
-    closure_modules: [home],
-    decls: decls
-  )
-  count(reach.refusals) == 0
-    && fold_list(
-      xs: group.tos,
-      empty: true,
-      cons: fn(acc, to) {
-        acc && any(xs: reach.reached, predicate: fn(d) { d.qualified_name == concat(home, ".", to) })
+  let callers = decl_named_in_module(decls: decls, mod_path: home, fn_name: group.from)
+  length(xs: callers) == 1
+    && all(
+      xs: callers,
+      predicate: fn(caller) {
+        match callee_texts_in_decl(decl: caller) {
+          CalleeScan { texts: texts, refusals: refusals } =>
+            length(xs: refusals) == 0
+              && fold_list(
+                xs: group.tos,
+                empty: true,
+                cons: fn(acc, to) { acc && any(xs: texts, predicate: fn(t) { t == to }) }
+              )
+        }
       }
     )
 }
 
-// THE ONE INTERFACE: an unread home REFUSES, an empty population REFUSES (a walk over nothing reaches
-// nothing, so its absences prove nothing -- the vacuity the keyed read exists to remove), an empty
-// edge list REFUSES, and EVERY edge must be reached by the walk over the SAME population. Every claim
-// in this section -- the inhabitance claim and the supplied-input controls -- is decided here, so a
-// control that flips this verdict flips the live row.
+// THE ONE INTERFACE: an unread home REFUSES, an empty population REFUSES (a reading over nothing
+// reports no calls, so its absences prove nothing -- the vacuity the keyed read exists to remove), an
+// empty route list REFUSES, and EVERY hop must be read in the walk over the SAME population. Every
+// claim in this section -- the inhabitance claim and the supplied-input controls -- is decided here,
+// so a control that flips this verdict flips the live row.
 fn output_capture_reach_verdict(read: OutputCaptureReach, groups: List<OutputCaptureReachGroup>) -> Bool {
   match read {
     OutputCaptureReachUnread { cause: _ } => false
@@ -437,8 +459,40 @@ fn output_capture_call_node(callee: String) -> Node {
   }
 }
 
+// A body that makes SEVERAL calls, as v2.std.fn_index recognises them: one Transform per call site,
+// each a Transform whose first positional child is the callee reference -- so a control's body is a
+// list of call sites, the shape the shared call-head reader walks, not a shape invented here.
+fn output_capture_calls_node(callees: List<String>) -> Node {
+  Node {
+    kind: ComputationNode { behavior: Transform },
+    children: list_map(
+      xs: callees,
+      f: fn(callee) {
+        Edge {
+          label: Positional,
+          target: output_capture_atom_node(lexeme: callee),
+          declaration: NotADeclaration
+        }
+      }
+    ),
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
 // ONE supplied declaration whose body is a call to `to`, so a control can hand the verdict a
 // population shaped exactly like the read's output without touching the corpus.
+// A declaration that calls nothing: the walk ENTERS it and stops. A population needs these for a
+// callee to be reachable at all.
+fn output_capture_leaf_decl(qualified_name: String, name: String) -> FnArrowDecl {
+  FnArrowDecl {
+    test_marked: false,
+    qualified_name: qualified_name,
+    name: name,
+    output: output_capture_atom_node(lexeme: "OutputsReturn"),
+    params: []
+  }
+}
+
 fn output_capture_calling_decl(qualified_name: String, name: String, to: String) -> FnArrowDecl {
   FnArrowDecl {
     test_marked: false,
@@ -447,6 +501,138 @@ fn output_capture_calling_decl(qualified_name: String, name: String, to: String)
     output: output_capture_call_node(callee: to),
     params: []
   }
+}
+
+fn output_capture_qualified(name: String) -> String {
+  concat(provider_module, ".", name)
+}
+
+// ONE HOP of a route, named by a behaviour row whose red control deletes exactly that call.
+type OutputCaptureDrop { from: String, to: String }
+
+data output_capture_no_drop: Optional<OutputCaptureDrop> = Absent
+
+// THE POPULATION A CONTROL HANDS THE VERDICT, shaped exactly like `output_capture_home_read`'s output:
+// one declaration per named caller whose body is a call to each named callee, plus a leaf declaration
+// for every named callee (a route needs its leaves present, exactly as the real home carries them).
+// `drop` is the mutation the RED control asks for: the one call named by the drop is replaced by a call
+// to a SIBLING step, which changes production's route without deleting anything else.
+fn output_capture_population(
+  hops: List<OutputCaptureReachGroup>,
+  drop: Optional<OutputCaptureDrop>
+) -> List<FnArrowDecl> {
+  let callers = map(
+    xs: hops,
+    f: fn(g) {
+      let callees = match drop {
+        Present { value: d } =>
+          match d.from == g.from {
+            true => list_append(left: filter(xs: g.tos, predicate: fn(t) { !(t == d.to) }), right: ["sibling_step"])
+            false => g.tos
+          }
+        Absent => g.tos
+      }
+      FnArrowDecl {
+        test_marked: false,
+        qualified_name: output_capture_qualified(name: g.from),
+        name: g.from,
+        output: output_capture_calls_node(callees: callees),
+        params: []
+      }
+    }
+  )
+  let leaves = map(
+    xs: hops,
+    f: fn(g) { output_capture_leaf_decl(qualified_name: output_capture_qualified(name: g.from), name: g.from) }
+  )
+  let callee_leaves = list_flat_map(
+    xs: hops,
+    f: fn(g) {
+      match drop {
+        Present { value: d } =>
+          match d.from == g.from {
+            true =>
+              list_append(
+                left: map(
+                  xs: filter(xs: g.tos, predicate: fn(t) { !(t == d.to) }),
+                  f: fn(t) { output_capture_leaf_decl(qualified_name: output_capture_qualified(name: t), name: t) }
+                ),
+                right: [
+                  output_capture_leaf_decl(
+                    qualified_name: output_capture_qualified(name: d.to),
+                    name: d.to
+                  ),
+                  output_capture_leaf_decl(
+                    qualified_name: output_capture_qualified(name: "sibling_step"),
+                    name: "sibling_step"
+                  )
+                ]
+              )
+            false =>
+              map(
+                xs: g.tos,
+                f: fn(t) { output_capture_leaf_decl(qualified_name: output_capture_qualified(name: t), name: t) }
+              )
+          }
+        Absent =>
+          map(
+            xs: g.tos,
+            f: fn(t) { output_capture_leaf_decl(qualified_name: output_capture_qualified(name: t), name: t) }
+          )
+      }
+    }
+  )
+  list_append(left: callers, right: list_append(left: leaves, right: callee_leaves))
+}
+
+fn output_capture_supplied_read(decls: List<FnArrowDecl>) -> OutputCaptureReach {
+  OutputCaptureReachRead {
+    home: provider_module,
+    file: "dag/gunbc/compute/work_provider_local.dag",
+    decls: decls
+  }
+}
+
+fn output_capture_hop_carried(from: String, to: String) -> Bool {
+  any(
+    xs: output_capture_route_groups,
+    predicate: fn(g) { g.from == from && any(xs: g.tos, predicate: fn(t) { t == to }) }
+  )
+}
+
+// THE PER-ROW CONTROL, decided by THE ONE VERDICT over a population shaped like the read's output.
+// Three conjuncts, each covering something a reader would otherwise have to trust:
+//   1. every hop the row names is carried by the LIVE route data -- the inhabitance claim asserts
+//      exactly those hops against the real home, so a row cannot drift from the live observation;
+//   2. the population in which each named caller DOES make each named call is ACCEPTED (the reader can
+//      see the calls, so the live green is not an artefact of a reader that sees nothing);
+//   3. for EVERY hop, the same population with that ONE call replaced by a sibling call is REFUSED --
+//      the call is what carries the row, so the row goes red when that edge stops being taken.
+// No second keyed read: the population is SUPPLIED (gunbc.design_argument::witness_one_interface).
+fn output_capture_route_control(hops: List<OutputCaptureReachGroup>) -> Bool {
+  let carried = all(
+    xs: hops,
+    predicate: fn(g) { all(xs: g.tos, predicate: fn(t) { output_capture_hop_carried(from: g.from, to: t) }) }
+  )
+  let accepted = output_capture_reach_verdict(read: output_capture_supplied_read(decls: output_capture_population(
+    hops: hops,
+    drop: output_capture_no_drop
+  )), groups: hops)
+  let each_hop_is_load_bearing = all(
+    xs: hops,
+    predicate: fn(g) {
+      all(
+        xs: g.tos,
+        predicate: fn(t) {
+          output_capture_reach_verdict(read: output_capture_supplied_read(decls: output_capture_population(
+            hops: hops,
+            drop: Present { value: OutputCaptureDrop { from: g.from, to: t } }
+          )), groups: hops) == false
+        }
+      )
+    }
+  )
+  carried && accepted && each_hop_is_load_bearing
 }
 
 // THE INHABITANCE CLAIM -- THE ONE CLAIM THAT READS. Production takes the route the supplied behaviour
@@ -462,26 +648,49 @@ test fn the_capture_route_reaches_the_capture_step_through_production() -> Bool 
 // so no row above can be green because the walk reached nothing. A one-edge population whose caller
 // does call its callee is ACCEPTED; one whose caller calls something else is REFUSED.
 test fn the_walk_reaches_a_called_callee_and_not_an_uncalled_one() -> Bool {
-  let calling = [output_capture_calling_decl(
+  // THE POPULATION A HOP IS READ AGAINST has to carry the CALLEE as a declaration too: the verdict
+  // names the caller and the callee as members of the home (`decl_named_in_module` resolves both by
+  // qualified name), and a fixture that hands the verdict a caller alone proves nothing about the
+  // reader -- it proves only that the caller was named.
+  let caller = output_capture_calling_decl(
     qualified_name: "gunbc.compute.work_provider_local.route_caller",
     name: "route_caller",
     to: "capture_step"
-  )]
-  let other = [output_capture_calling_decl(
+  )
+  let uncalled_caller = output_capture_calling_decl(
     qualified_name: "gunbc.compute.work_provider_local.route_caller",
     name: "route_caller",
-    to: "something_else"
-  )]
+    to: "uncalled_step"
+  )
+  let capture_step = output_capture_leaf_decl(
+    qualified_name: "gunbc.compute.work_provider_local.capture_step",
+    name: "capture_step"
+  )
+  let other_step = output_capture_leaf_decl(
+    qualified_name: "gunbc.compute.work_provider_local.other_step",
+    name: "other_step"
+  )
   let edge = [OutputCaptureReachGroup { from: "route_caller", tos: ["capture_step"] }]
+  let other_edge = [OutputCaptureReachGroup { from: "route_caller", tos: ["other_step"] }]
   output_capture_reach_verdict(read: OutputCaptureReachRead {
     home: provider_module,
     file: "dag/gunbc/compute/work_provider_local.dag",
-    decls: calling
+    decls: [caller, capture_step, other_step]
   }, groups: edge)
     && output_capture_reach_verdict(read: OutputCaptureReachRead {
       home: provider_module,
       file: "dag/gunbc/compute/work_provider_local.dag",
-      decls: other
+      decls: [caller, capture_step, other_step]
+    }, groups: other_edge) == false
+    && output_capture_reach_verdict(read: OutputCaptureReachRead {
+      home: provider_module,
+      file: "dag/gunbc/compute/work_provider_local.dag",
+      decls: [uncalled_caller, capture_step, other_step]
+    }, groups: edge) == false
+    && output_capture_reach_verdict(read: OutputCaptureReachRead {
+      home: provider_module,
+      file: "dag/gunbc/compute/work_provider_local.dag",
+      decls: [capture_step, other_step]
     }, groups: edge) == false
 }
 
@@ -509,4 +718,55 @@ test fn an_unread_home_and_an_empty_edge_list_are_refused() -> Bool {
         to: "capture_step"
       )]
     }, groups: output_capture_empty_groups) == false
+}
+
+// ── the four behaviour rows layer 0 deleted, restored with their identities ────────────────────
+//
+// Each is the row `gunbc #17517` (squash 3839fd3e9b7) deleted for using a directory census, under its
+// original name, so the before/after comparison is by claim IDENTITY and the row that named an edge is
+// the row that goes red when that edge stops being taken. None of them reads the home: the inhabitance
+// claim above makes the one keyed read, and each row here runs THE ONE VERDICT over a population shaped
+// like that read's output (gunbc.design_argument::witness_one_interface).
+
+// ONE ANSWER, FROM THE STEP: `compute_return_outputs` -- the one capture name, called by every capture
+// call site including `compute_spawn_and_collect` -- makes the capture step. RED if production forks its
+// own copy of the decision, or answers without asking the step.
+test fn production_reaches_the_same_capture_fold() -> Bool {
+  output_capture_route_control([
+    OutputCaptureReachGroup { from: "compute_return_outputs", tos: ["compute_output_capture_step"] }
+  ])
+}
+
+// PRODUCTION RUNS THE TESTED CONTINUATION, NOT A COPY OF IT: the route calls the fold, the fold calls
+// the shared continuation, and the continuation calls the step. If production ever inlines its own
+// verdict, one of these three calls disappears and this row goes red -- and every behaviour row above
+// stops describing production.
+test fn the_capture_runs_through_the_shared_continuation() -> Bool {
+  output_capture_route_control([
+    OutputCaptureReachGroup { from: "compute_spawn_and_collect", tos: ["compute_return_outputs"] },
+    OutputCaptureReachGroup { from: "compute_return_outputs", tos: ["compute_capture_verdict_continue"] },
+    OutputCaptureReachGroup { from: "compute_capture_verdict_continue", tos: ["compute_output_capture_step"] }
+  ])
+}
+
+// THE EFFECTS ARE REACHED ONLY FROM THE CONTINUATION'S SUCCESS ARM: production calls the effectful
+// readings producer, and that producer is what runs the executions. If a fold-side stop-test reappeared
+// beside the continuation, the producer would hang off it instead, and the shape these rows pin (route
+// -> continuation -> step, with the producer under the route) breaks.
+test fn the_producer_of_readings_is_what_production_runs() -> Bool {
+  output_capture_route_control([
+    OutputCaptureReachGroup { from: "compute_return_outputs", tos: ["compute_capture_readings_of_output"] },
+    OutputCaptureReachGroup { from: "compute_capture_readings_of_output", tos: ["compute_exec"] }
+  ])
+}
+
+// THE FOLD IS THE CONTINUATION, NOT A SECOND RULE: the hermetic fold calls the shared continuation (and
+// through it the step) -- so the list rule cannot fork into two copies, one of them untested.
+test fn the_readings_fold_shares_the_continuation_with_production() -> Bool {
+  output_capture_route_control([
+    OutputCaptureReachGroup {
+      from: "compute_return_outputs_over_readings",
+      tos: ["compute_capture_verdict_continue", "compute_output_capture_step"]
+    }
+  ])
 }
