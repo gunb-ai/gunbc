@@ -4476,8 +4476,21 @@ fn infer_remainder_widens_over_a_nullary(
           fuel: acc.fuel,
           resolved: resolved
         ) {
-          InferTagCoverageReading { verdict: TagCoverageEstablished, fuel: spent } =>
-            InferRemainderTally { alternatives: acc.alternatives, nullary: acc.nullary, fuel: spent }
+          InferTagCoverageReading { verdict: _, fuel: spent } =>
+            if preceding |> any(fn(row) {
+              match row.covers {
+                CoversAll => true
+                CoversVariant { tag: t } => t == tag
+              }
+            }) {
+              InferRemainderTally { alternatives: acc.alternatives, nullary: acc.nullary, fuel: spent }
+            } else {
+              InferRemainderTally {
+                alternatives: acc.alternatives + 1,
+                nullary: acc.nullary || infer_empty_product_shape(node: e.target),
+                fuel: spent
+              }
+            }
           InferTagCoverageReading { verdict: TagCoverageUnclaimed, fuel: spent } =>
             InferRemainderTally {
               alternatives: acc.alternatives + 1,
