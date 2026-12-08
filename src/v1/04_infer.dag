@@ -11833,7 +11833,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           }
         } else {
         let resolved_type = match sig {
-          Present { value: s } => carry_instantiated_coproduct_declaration(n: substitute_generics(n: s.inferred, subst: call_subst, source_indices: scope.type_env.source_indices), env: scope.type_env)
+          Present { value: s } => substitute_generics(n: s.inferred, subst: call_subst, source_indices: scope.type_env.source_indices)
           Absent => error_type
         }
         let value_params_for_check = call_sig_split.value_params
@@ -11898,13 +11898,13 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           scope: scope
         )
         InferResult {
-          typed: carry_instantiated_coproduct_declaration(n: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
+          typed: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
             name: func_name, expr_data: ExprCall { call_semantics: Present { value: ResolvedDirectCallSemantics { target: resolved_plain_call_target_for_outcome(outcome: call_target), application_plan: call_application_plan } }, descent_evidence: none },
             children: typed_arg_nodes,
             inferred: Present { value: Resolved { node: resolved_type } },
             span: span,
             name_span: node_name_span(n: texpr)
-          ), env: scope.type_env),
+          ),
           emissions: infer_emissions_concat_all(chunks: [infer_emissions_of_diagnostics(diagnostics: formal_authority_diags), arg_emissions, infer_emissions_of_diagnostics(diagnostics: concat(arg_shape_diags, arg_compat_diags, structured_arg_diags, inhabitance_arg_diags, generic_type_argument_inhabitance_diags, sibling_effect_order_arg_diags))
           ])
         }
@@ -12256,13 +12256,13 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
                 }
               }
               InferResult {
-                typed: carry_instantiated_coproduct_declaration(n: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
+                typed: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
                   name: func_name, expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: resolved_plain_call_target_for_outcome(outcome: call_target) } }, descent_evidence: none },
                   children: typed_arg_nodes,
                   inferred: Present { value: Resolved { node: resolved_type } },
                   span: span,
                   name_span: node_name_span(n: texpr)
-                ), env: scope.type_env),
+                ),
                 emissions: infer_emissions_concat(left: arg_emissions, right: infer_emissions_of_diagnostics(diagnostics: call_diags))
               }
           }
@@ -12392,7 +12392,20 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       let scrut_typed = scrut_result.typed
       let scrut_emissions = scrut_result.emissions
       let scrut_rt = resolved_type(n: scrut_typed)
-      let scrut_subject = pattern_subject_from_inferred(n: scrut_typed.inferred)
+      // THE SUBJECT-BOUNDARY CARRY (still-cat-267 field/bound-chain classes, #17628 round 2):
+      // every scrutinee producer -- call substitution, FIELD materialization of an instantiated
+      // record member, bound-chain pass-through -- converges here: pattern_subject_from_inferred
+      // unwraps Resolved{node} and hands the INNER instantiated type node to the qualified-arm
+      // identity gate. The carry therefore stamps that inner node -- the one the gate actually
+      // reads -- using the same existing resolver-left authorities (declaration_ref_of_type_node:
+      // by-span first, then the qualified-name operand reading); refusal stands when they all
+      // decline, no lookup by fresh spelling, no widened fallback. Carried nodes pass through
+      // untouched; CompilerError/TypeVariable/Divergent nodes stay bare so the kept refusals hold.
+      let scrut_subject_inner = match scrut_typed.inferred {
+        Present { value: Resolved { node: inner } } => Present { value: Resolved { node: carry_instantiated_coproduct_declaration(n: inner, env: scope.type_env) } }
+        _ => scrut_typed.inferred
+      }
+      let scrut_subject = pattern_subject_from_inferred(n: scrut_subject_inner)
       let scrut_provenance = classify_binding_provenance(val: scrut, scope: scope)
       let absent_arm_index = match_unguarded_absent_arm_index(arm_nodes: arm_nodes)
       let arm_infer_results = arm_nodes |> enumerate |> map(arm_pair =>

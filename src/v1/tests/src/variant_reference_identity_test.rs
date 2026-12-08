@@ -318,6 +318,37 @@ fn qualified_homonym_head_over_inferred_generic_call_result_refuses() {
 }
 
 #[test]
+fn qualified_arms_over_optional_field_of_cross_module_record_are_accepted() {
+    // THE FIELD CLASS (still-cat-267, #17628 round 2, executed RED on origin/main-with-#17586:
+    // "variant 'std.optional.Absent' not found in type 'std.optional.Optional'" at both arms --
+    // the field materialization of an instantiated coproduct member never passes a direct-call
+    // arm, so the inner node reached the gate bare). The subject-boundary carry stamps the inner
+    // instantiated node that pattern_subject_from_inferred hands the gate, from the same
+    // resolver-left authorities; the qualified std.optional arms now bind by identity.
+    accepted(
+        "fixtures/sk11_regression/fx_gen_field_use.dag",
+        "field class: qualified arms over an Optional field of a cross-module returned record",
+        "fn use_field",
+    );
+}
+
+#[test]
+fn qualified_homonym_heads_over_optional_field_refuse() {
+    // OVER-STAMP GUARD, field-class twin (manager condition 2): same instantiated coproduct
+    // FIELD scrutinee, arms name fx_gen_hom_mod's same-leaf homonym (Opt = Present | Absent
+    // declared in that module). The subject carry reads std.optional.Optional's identity; the
+    // homonym heads must keep refusing, located at the arm.
+    refused(
+        "fixtures/sk11_regression/fx_gen_field_hom_use.dag",
+        "RED over-stamp guard (field class): homonym heads over a carried field subject",
+        "variant 'fixtures.sk11_regression.fx_gen_hom_mod.Absent' not found in type 'std.optional.Optional'",
+        "fx_gen_field_hom_use.dag",
+        11,
+        5,
+    );
+}
+
+#[test]
 fn qualified_ctor_arm_on_applied_generic_record_is_accepted() {
     // THE QUALIFIED-VS-BARE GENERIC CONTROL (side-chat P2-1). An applied generic record
     // (Box<Int>) carries its declaration with the USE-SITE span, so a span-derived
