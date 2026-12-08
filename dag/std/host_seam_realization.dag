@@ -69,6 +69,17 @@ fn host_seam_realization_rows() -> List<HostSeamRealization> {
     |> map(row => HostSeamRealization { primitive: row.primitive, declaration: row.declaration })
 }
 
+// THE POPULATION A DECIDING CONSUMER MAY BE GIVEN. `host_seam_select_declaration` takes the projection rows it
+// judges, because a consumer that must refuse a malformed roster has to be able to name WHICH population it
+// judged -- the emitter's selectors pass theirs explicitly (its supplied-roster controls exercise the same
+// functions production does), and so must the evaluator's dynamic arm. This is the production answer, exposed
+// here rather than imported from `std.primitive_projection` at each deciding site: the module that owns the
+// selection owns the population it selects over, so a consumer never has to hold the roster module to ask a
+// question about it, and the deciding queries on both sides read the same list.
+fn host_seam_projection_population() -> List<PrimitiveProjection> {
+  primitive_projection_roster()
+}
+
 fn primitive_projection_is_host_realized_seam(row: PrimitiveProjection) -> Bool {
   match row.fidelity {
     HostRealizedSeam => true

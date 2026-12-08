@@ -402,6 +402,11 @@ type RustHostSeamBridge {
 
 data rust_host_bridge_shapes: List<RustHostBridgeShape> = [
   { primitive: primitive_identity_slug(name: "concat"), bridge_name: "concat", passes_by_ref: false, wraps_result: false },
+  // std.host_text.text_concat: the declaration is not named concat (std.host_text spells bare concat
+  // on the kernel carrier in concat_separated's fold and would fork its own carrier), but its realization
+  // IS this bridge. Keyed by the identity std.primitive_projection projects for that declaration, so the
+  // row rides the identity route rust_host_seam_bridge_by_primitive asks; no new bridge symbol is minted.
+  { primitive: primitive_identity_slug(name: "text_concat"), bridge_name: "concat", passes_by_ref: false, wraps_result: false },
   { primitive: primitive_identity_slug(name: "char_at"), bridge_name: "char_at", passes_by_ref: true, wraps_result: false },
   { primitive: primitive_identity_slug(name: "char_at_optional"), bridge_name: "char_at_optional", passes_by_ref: true, wraps_result: false },
   { primitive: primitive_identity_slug(name: "string_length"), bridge_name: "string_length", passes_by_ref: true, wraps_result: false },

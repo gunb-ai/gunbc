@@ -6,6 +6,12 @@ import gunbc.compile_diagnostic_census {
   CompileDiagnosticCensus, CompileDiagnosticCensusRow, CensusObserved, CensusNotRunnable,
 }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 // THE TWO TEXT REPRESENTATIONS MEET ONLY THROUGH THE UNFOLD, OR THE CROSSING REFUSES
@@ -82,58 +88,28 @@ test fn r_kernel_value_at_text_data_initializer_refuses() -> Bool {
 // declaration and never by the spelling `chars`), which the emitted Rust shows. The must_not_contain
 // rows are the bare pass-through that rustc refused as E0308, and the spelling-built method route this
 // replaced: restoring that route reds every u_ row.
-test fn u_kernel_value_at_qualified_text_parameter_unfolds() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.text_unfold_qualified_probe\nimport v2.std.text { string_is_empty }\nfn take(t: v2.std.text.String) -> Int { 0 }\nfn host_into(s: String) -> Int { take(t: s) }\n",
-    "src/test_claim_text_unfold_qualified_probe.rs",
-    ["std_coercion::unicode_scalar_unfold("],
-    ["take(s)", "take(s.clone())", ".chars().map(|c| c as i64)"]
-  )
-}
+test data u_kernel_value_at_qualified_text_parameter_unfolds: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_unfold_qualified_probe\nimport v2.std.text { string_is_empty }\nfn take(t: v2.std.text.String) -> Int { 0 }\nfn host_into(s: String) -> Int { take(t: s) }\n")), "src/test_claim_text_unfold_qualified_probe.rs", ["std_coercion::unicode_scalar_unfold("], ["take(s)", "take(s.clone())", ".chars().map(|c| c as i64)"])
 
 // A SAME-SPELLED `chars` CANNOT CAPTURE THE GENERATED CROSSING: the probe declares its own `chars`, and the
 // unfold still reaches the declared route by identity.
-test fn u_kernel_value_unfolds_by_identity_beside_a_local_chars() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.text_unfold_decoy_probe\nimport v2.std.text { string_is_empty }\nfn chars(text: String) -> Int { 0 }\nfn take(t: v2.std.text.String) -> Int { 0 }\nfn host_into(s: String) -> Int { take(t: s) }\n",
-    "src/test_claim_text_unfold_decoy_probe.rs",
-    ["std_coercion::unicode_scalar_unfold("],
-    ["take(s)", "take(s.clone())", ".chars().map(|c| c as i64)", "take(chars("]
-  )
-}
+test data u_kernel_value_unfolds_by_identity_beside_a_local_chars: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_unfold_decoy_probe\nimport v2.std.text { string_is_empty }\nfn chars(text: String) -> Int { 0 }\nfn take(t: v2.std.text.String) -> Int { 0 }\nfn host_into(s: String) -> Int { take(t: s) }\n")), "src/test_claim_text_unfold_decoy_probe.rs", ["std_coercion::unicode_scalar_unfold("], ["take(s)", "take(s.clone())", ".chars().map(|c| c as i64)", "take(chars("])
 
 // ALIASING at a call argument: the formal names the guarded declaration through a local alias.
-test fn u_kernel_value_at_alias_of_text_parameter_unfolds() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.text_unfold_alias_probe\nimport v2.std.text { string_is_empty }\ntype LocalText = v2.std.text.String\nfn take(t: LocalText) -> Int { 0 }\nfn host_into(s: String) -> Int { take(t: s) }\n",
-    "src/test_claim_text_unfold_alias_probe.rs",
-    ["std_coercion::unicode_scalar_unfold("],
-    ["take(s)", "take(s.clone())", ".chars().map(|c| c as i64)"]
-  )
-}
+test data u_kernel_value_at_alias_of_text_parameter_unfolds: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_unfold_alias_probe\nimport v2.std.text { string_is_empty }\ntype LocalText = v2.std.text.String\nfn take(t: LocalText) -> Int { 0 }\nfn host_into(s: String) -> Int { take(t: s) }\n")), "src/test_claim_text_unfold_alias_probe.rs", ["std_coercion::unicode_scalar_unfold("], ["take(s)", "take(s.clone())", ".chars().map(|c| c as i64)"])
 
 // CALLER RE-RESOLUTION: v2.std.text string_is_empty spells its parameter with the bare String, which
 // is structural in its declaring module. A foreign caller's kernel value is unfolded against the
 // DECLARATION-BOUND formal, not passed through as the caller's reading of the spelling.
-test fn u_kernel_value_at_foreign_bare_structural_parameter_unfolds() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.text_unfold_caller_probe\nimport v2.std.text { string_is_empty }\nfn host_empty(s: String) -> Bool { string_is_empty(s: s) }\n",
-    "src/test_claim_text_unfold_caller_probe.rs",
-    ["std_coercion::unicode_scalar_unfold("],
-    ["string_is_empty(s)", "string_is_empty(s.clone())", ".chars().map(|c| c as i64)"]
-  )
-}
+test data u_kernel_value_at_foreign_bare_structural_parameter_unfolds: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_unfold_caller_probe\nimport v2.std.text { string_is_empty }\nfn host_empty(s: String) -> Bool { string_is_empty(s: s) }\n")), "src/test_claim_text_unfold_caller_probe.rs", ["std_coercion::unicode_scalar_unfold("], ["string_is_empty(s)", "string_is_empty(s.clone())", ".chars().map(|c| c as i64)"])
 
 // And a LITERAL at that same foreign bare formal takes the literal homomorphism (scalars 104, 105),
 // which it did not while the formal was re-resolved in the caller as host text.
-test fn u_kernel_literal_at_foreign_bare_structural_parameter_unfolds() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.text_unfold_caller_literal_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> Bool { string_is_empty(s: \"hi\") }\n",
-    "src/test_claim_text_unfold_caller_literal_probe.rs",
-    ["vec![104, 105]"],
-    ["\"hi\".to_string()"]
-  )
-}
+test data u_kernel_literal_at_foreign_bare_structural_parameter_unfolds: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_unfold_caller_literal_probe\nimport v2.std.text { string_is_empty }\nfn probe() -> Bool { string_is_empty(s: \"hi\") }\n")), "src/test_claim_text_unfold_caller_literal_probe.rs", ["vec![104, 105]"], ["\"hi\".to_string()"])
 
 // CONTROLS -- the same shapes with no crossing.
 
@@ -166,26 +142,14 @@ test fn c_markup_attribute_value_if_join_is_admitted() -> Bool {
 // the emitted self-host compiler, v2_compiler_tokenize.rs). A QUALIFIED `v2.std.text.String` field is
 // the code-point carrier, not host text: taking the last segment of the qualified spelling made the
 // renderer emit `String` for it.
-test fn e_qualified_text_field_renders_the_code_point_carrier() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.text_qualified_field_probe\nimport v2.std.text { string_is_empty }\ntype Carrier { t: v2.std.text.String }\nfn probe(c: Carrier) -> Int { 0 }\n",
-    "src/test_claim_text_qualified_field_probe.rs",
-    ["pub t: Rc<Vec<"],
-    ["pub t: String"]
-  )
-}
+test data e_qualified_text_field_renders_the_code_point_carrier: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_qualified_field_probe\nimport v2.std.text { string_is_empty }\ntype Carrier { t: v2.std.text.String }\nfn probe(c: Carrier) -> Int { 0 }\n")), "src/test_claim_text_qualified_field_probe.rs", ["pub t: Rc<Vec<"], ["pub t: String"])
 
 // A BARE String parameter in a module that imports v2.std.text { String } is the KERNEL String
 // (kernel precedence), so a literal handed to it stays host text. The by-name peel in that module
 // finds the imported structural alias; letting that view win unfolded the literal into a host field.
-test fn e_bare_string_parameter_beside_a_text_import_takes_a_host_literal() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.text_bare_param_probe\nimport v2.std.text { String }\nfn takes(text: String) -> Int { 0 }\nfn probe() -> Int { takes(text: \".\") }\n",
-    "src/test_claim_text_bare_param_probe.rs",
-    ["\".\".to_string()"],
-    ["vec![46]"]
-  )
-}
+test data e_bare_string_parameter_beside_a_text_import_takes_a_host_literal: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_bare_param_probe\nimport v2.std.text { String }\nfn takes(text: String) -> Int { 0 }\nfn probe() -> Int { takes(text: \".\") }\n")), "src/test_claim_text_bare_param_probe.rs", ["\".\".to_string()"], ["vec![46]"])
 
 // SPELLING COLLISIONS -- the classifier decides by DECLARATION, so a user type that merely shares a
 // spelling is not text (review 72252). Each fixture declares its own `type Char { c: Int }`; a
@@ -199,18 +163,11 @@ test fn x_host_literal_at_a_list_of_a_user_char_refuses() -> Bool {
   refuses(source: "module probe_collision_b\ntype Char { c: Int }\nfn take(xs: List<Char>) -> Int { 0 }\nfn f() -> Int { take(xs: \"hi\") }\n")
 }
 
-
 // REFINEMENT PEELING (v1.compiler.infer_env is_where_refinement_node): a refinement has its base's
 // representation, so std.types NonEmptyStr (`String where non_empty`) at a code-point formal
 // unfolds exactly as a String does.
-test fn u_refined_host_value_at_qualified_text_parameter_unfolds() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.text_unfold_refined_probe\nimport std.types { NonEmptyStr }\nimport v2.std.text { string_is_empty }\nfn take(t: v2.std.text.String) -> Int { 0 }\nfn host_into(s: NonEmptyStr) -> Int { take(t: s) }\n",
-    "src/test_claim_text_unfold_refined_probe.rs",
-    ["std_coercion::unicode_scalar_unfold("],
-    ["take(s)", "take(s.clone())", ".chars().map(|c| c as i64)"]
-  )
-}
+test data u_refined_host_value_at_qualified_text_parameter_unfolds: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.text_unfold_refined_probe\nimport std.types { NonEmptyStr }\nimport v2.std.text { string_is_empty }\nfn take(t: v2.std.text.String) -> Int { 0 }\nfn host_into(s: NonEmptyStr) -> Int { take(t: s) }\n")), "src/test_claim_text_unfold_refined_probe.rs", ["std_coercion::unicode_scalar_unfold("], ["take(s)", "take(s.clone())", ".chars().map(|c| c as i64)"])
 
 // THE REFUSAL NAMES THE RIGHT ROUTE (review 75433). A refused text crossing carries
 // TextCrossingHasNoImplicitRoute with the route function that would make it lawful, chosen by the

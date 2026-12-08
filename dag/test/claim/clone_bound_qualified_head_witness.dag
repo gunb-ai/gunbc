@@ -3,6 +3,13 @@ module test.claim.clone_bound_qualified_head_witness
 import std.types { String, Bool }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // A QUALIFIED GENERIC HEAD LOST ITS CLONE BOUNDS, AND THE EMITTER SAID SO.
@@ -26,31 +33,16 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // that compare against a GENERIC PARAMETER NAME are still untouched: a type parameter is never
 // qualified.
 
-fn bare_head_emits_clone_bounds() -> Bool {
-  compile_dag_rust_emit_check(
-    "module probe_clone_bare\n\nimport std.keyed_row { KeyedRow }\n\ntype BareHolder<K, V> {\n  row: KeyedRow<K, V>\n}\n",
-    "src/probe_clone_bare.rs",
-    ["pub struct BareHolder<K: Clone, V: Clone>"],
-    []
-  )
+fn bare_head_emits_clone_bounds() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module probe_clone_bare\n\nimport std.keyed_row { KeyedRow }\n\ntype BareHolder<K, V> {\n  row: KeyedRow<K, V>\n}\n"))
 }
 
-fn qualified_head_emits_the_same_clone_bounds() -> Bool {
-  compile_dag_rust_emit_check(
-    "module probe_clone_qual\n\nimport std.keyed_row { KeyedRow }\n\ntype QualHolder<K, V> {\n  row: std.keyed_row.KeyedRow<K, V>\n}\n",
-    "src/probe_clone_qual.rs",
-    ["pub struct QualHolder<K: Clone, V: Clone>"],
-    []
-  )
+fn qualified_head_emits_the_same_clone_bounds() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module probe_clone_qual\n\nimport std.keyed_row { KeyedRow }\n\ntype QualHolder<K, V> {\n  row: std.keyed_row.KeyedRow<K, V>\n}\n"))
 }
 
-fn qualified_head_no_longer_refuses() -> Bool {
-  compile_dag_rust_emit_check(
-    "module probe_clone_refusal\n\nimport std.keyed_row { KeyedRow }\n\ntype RefusalHolder<K, V> {\n  row: std.keyed_row.KeyedRow<K, V>\n}\n",
-    "src/probe_clone_refusal.rs",
-    [],
-    ["compile_error"]
-  )
+fn qualified_head_no_longer_refuses() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module probe_clone_refusal\n\nimport std.keyed_row { KeyedRow }\n\ntype RefusalHolder<K, V> {\n  row: std.keyed_row.KeyedRow<K, V>\n}\n"))
 }
 
 // THE CONVERSE CONTROL. The law has two halves: same declaration under two spellings must behave
@@ -58,13 +50,8 @@ fn qualified_head_no_longer_refuses() -> Bool {
 // head to its leaf is exactly the edit that could make an unresolvable qualified head match some
 // unrelated bare declaration elsewhere in the corpus, so this arm holds a head that resolves
 // nowhere and requires that the emitter still REFUSES rather than inventing a binding for it.
-fn an_unresolvable_qualified_head_still_refuses() -> Bool {
-  compile_dag_rust_emit_check(
-    "module probe_clone_unresolvable\n\ntype UnknownHolder<K, V> {\n  row: no.such.module.NoSuchGenericType<K, V>\n}\n",
-    "src/probe_clone_unresolvable.rs",
-    ["compile_error"],
-    []
-  )
+fn an_unresolvable_qualified_head_still_refuses() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module probe_clone_unresolvable\n\ntype UnknownHolder<K, V> {\n  row: no.such.module.NoSuchGenericType<K, V>\n}\n"))
 }
 
 // THE RESIDUAL, MEASURED RATHER THAN ASSERTED. On the spelling arm, an UNRESOLVABLE qualifier
@@ -74,44 +61,28 @@ fn an_unresolvable_qualified_head_still_refuses() -> Bool {
 // TWO modules declare does not bind on that arm at all; it refuses (TypeDeclLeafAmbiguous), so the
 // residual is confined to a sole declarer. Verifying the qualifier belongs to resolve, whose stamp
 // (Node.declaration) is the arm that makes this one unreachable.
-fn a_bare_head_binds_the_local_declaration() -> Bool {
-  compile_dag_rust_emit_check(
-    "module probe_collide_bare\n\ntype LocalRow<K, V> {\n  k: K\n  v: V\n}\n\ntype HolderA<K, V> {\n  row: LocalRow<K, V>\n}\n",
-    "src/probe_collide_bare.rs",
-    ["pub struct HolderA<K: Clone, V: Clone>"],
-    ["compile_error"]
-  )
+fn a_bare_head_binds_the_local_declaration() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module probe_collide_bare\n\ntype LocalRow<K, V> {\n  k: K\n  v: V\n}\n\ntype HolderA<K, V> {\n  row: LocalRow<K, V>\n}\n"))
 }
 
-fn a_nonsense_qualifier_binds_the_same_local_declaration() -> Bool {
-  compile_dag_rust_emit_check(
-    "module probe_collide_qual\n\ntype LocalRow<K, V> {\n  k: K\n  v: V\n}\n\ntype HolderB<K, V> {\n  row: no.such.module.LocalRow<K, V>\n}\n",
-    "src/probe_collide_qual.rs",
-    ["pub struct HolderB<K: Clone, V: Clone>"],
-    ["compile_error"]
-  )
+fn a_nonsense_qualifier_binds_the_same_local_declaration() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module probe_collide_qual\n\ntype LocalRow<K, V> {\n  k: K\n  v: V\n}\n\ntype HolderB<K, V> {\n  row: no.such.module.LocalRow<K, V>\n}\n"))
 }
 
-test fn a_bare_generic_head_carries_its_clone_bounds() -> Bool {
-  bare_head_emits_clone_bounds()
-}
+test data a_bare_generic_head_carries_its_clone_bounds: CompileFixtureRow =
+  row_with_emitted_text(bare_head_emits_clone_bounds(), "src/probe_clone_bare.rs", ["pub struct BareHolder<K: Clone, V: Clone>"], [])
 
-test fn a_qualified_generic_head_carries_the_same_clone_bounds() -> Bool {
-  qualified_head_emits_the_same_clone_bounds()
-}
+test data a_qualified_generic_head_carries_the_same_clone_bounds: CompileFixtureRow =
+  row_with_emitted_text(qualified_head_emits_the_same_clone_bounds(), "src/probe_clone_qual.rs", ["pub struct QualHolder<K: Clone, V: Clone>"], [])
 
-test fn a_qualified_generic_head_does_not_emit_a_refusal() -> Bool {
-  qualified_head_no_longer_refuses()
-}
+test data a_qualified_generic_head_does_not_emit_a_refusal: CompileFixtureRow =
+  row_with_emitted_text(qualified_head_no_longer_refuses(), "src/probe_clone_refusal.rs", [], ["compile_error"])
 
-test fn a_head_that_resolves_nowhere_still_refuses() -> Bool {
-  an_unresolvable_qualified_head_still_refuses()
-}
+test data a_head_that_resolves_nowhere_still_refuses: CompileFixtureRow =
+  row_with_emitted_text(an_unresolvable_qualified_head_still_refuses(), "src/probe_clone_unresolvable.rs", ["compile_error"], [])
 
-test fn a_bare_head_binds_a_colliding_local_declaration() -> Bool {
-  a_bare_head_binds_the_local_declaration()
-}
+test data a_bare_head_binds_a_colliding_local_declaration: CompileFixtureRow =
+  row_with_emitted_text(a_bare_head_binds_the_local_declaration(), "src/probe_collide_bare.rs", ["pub struct HolderA<K: Clone, V: Clone>"], ["compile_error"])
 
-test fn a_nonsense_qualifier_binds_the_same_colliding_declaration() -> Bool {
-  a_nonsense_qualifier_binds_the_same_local_declaration()
-}
+test data a_nonsense_qualifier_binds_the_same_colliding_declaration: CompileFixtureRow =
+  row_with_emitted_text(a_nonsense_qualifier_binds_the_same_local_declaration(), "src/probe_collide_qual.rs", ["pub struct HolderB<K: Clone, V: Clone>"], ["compile_error"])

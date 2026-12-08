@@ -3,6 +3,12 @@ module test.claim.opaque_host_call_reach_control_witness
 import std.types { String, Bool }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // THE POSITIVE CONTROL FOR THE PREEMPTION-REACHABILITY COLUMN, AND IT IS THE ONLY REASON THIS
@@ -20,17 +26,32 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // WHY THE UNIFORMITY IS EXPLAINED BUT NOT DISCHARGED BY THAT EXPLANATION. The one claim the gunbc.design_argument::guarantee_ladder
 // rung drop measured entering an opaque arm --
 // `test.claim.long.root_d_checkpoint_scalar_declared_arity_witness_holds`, recorded at 60317ms
-// inside `compile_dag_rust_emit_check` -- is `declined_outside_gate_closure`, `not_executed` in
+// inside the untyped fixture compile it drove -- is `declined_outside_gate_closure`, `not_executed` in
 // the required floor's own disposition artifact. So the opaque population is absent from this
 // LANE, which explains the uniform column and demonstrates nothing about the recorder.
 // gunbc.design_argument::guarantee_ladder: a state unrepresentable in the accepted corpus may still be representable as source handed
 // to the compiler by a fixture, and where the RED is authorable, declining the evidence is
 // specification-without-execution.
 //
-// WHAT THIS WITNESS DOES. `compile_dag_rust_emit_check` is a `free_call.*` arm on that grounded
-// surface. Calling it puts this claim's cost inside a synchronous native builtin that never
-// re-enters `eval_expr`, so no stride point can fall inside it -- which is the definition of the
-// `OpaqueHostCallUnbounded` arm. The claim is authored at `test.claim.*` deliberately: that
+// WHAT THIS WITNESS DID, AND WHAT THIS CHANGE TOOK FROM IT. The arm this control reached was the
+// untyped fixture compile: a `free_call.*` arm on that grounded surface, whose call put the claim's
+// cost inside a synchronous native builtin that never re-enters `eval_expr`, so no stride point can
+// fall inside it -- the definition of the `OpaqueHostCallUnbounded` arm. That arm is deleted by the
+// emit-check migration and its fixtures are now rows the test runner compiles
+// (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row), outside the claim's own
+// eval, so reaching them reaches no opaque arm. The declaration name is kept unchanged so the claim
+// keeps its identity across the migration; what it now reaches is stated here rather than in the name.
+//
+// THE HALF NO LONGER EVIDENCED HERE, named rather than quietly dropped: the reaching half. Nothing in
+// this file now puts a routed claim's cost inside a listed opaque arm, so the recorder's ability to
+// emit `opaque_host_call_unbounded` is back to unobserved. Both arms left in the population are
+// fixture compiles owned by the layer-2 item
+// (diagnostic-census-fixtures-are-compiled-by-the-test-runner); the control re-authored there should
+// carry this identity's proposition -- a routed `test.claim.*` identity whose cost falls inside a
+// listed opaque arm, joined to its row in `required_floor_claim_cost.tsv` -- instead of minting a
+// second shape.
+//
+// The claim is authored at `test.claim.*` deliberately: that
 // prefix is ROUTED by the required floor (796 of 3601 routed claims in the gunbc#10319 run),
 // whereas `test.claim.long.*` is declined -- so a control authored there would emit no row at all,
 // which is a different failure that looks identical.
@@ -60,11 +81,5 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // function signature and must not emit the algebra head its Nat alias resolves to. A control
 // whose body asserted nothing would be a cost with no verdict, and the first cleanup would delete
 // it as an artifact with no consumer.
-test fn w_opaque_arm_is_reached_and_its_probe_emits() -> Bool {
-  compile_dag_rust_emit_check(
-    "module probe_opaque_reach_control\n\nimport std.nat { Nat }\n\nfn probe_identity(n: Nat) -> Nat {\n  n\n}\n",
-    "src/probe_opaque_reach_control.rs",
-    ["-> Nat"],
-    ["CommutativeSemiring"]
-  )
-}
+test data w_opaque_arm_is_reached_and_its_probe_emits: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module probe_opaque_reach_control\n\nimport std.nat { Nat }\n\nfn probe_identity(n: Nat) -> Nat {\n  n\n}\n")), "src/probe_opaque_reach_control.rs", ["-> Nat"], ["CommutativeSemiring"])

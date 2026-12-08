@@ -1,5 +1,12 @@
 module test.claim.emitter_optional_present_branded_scalar_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // Emitter regression control for Present { value: text as NonEmptyStr } inside a NonEmptyStr?
 // return: the erased payload type is String, so optional detection must use the variant surface
 // name (Present) and fn_returns_optional, not the erased tn; otherwise the emitter falls through to
@@ -8,15 +15,9 @@ module test.claim.emitter_optional_present_branded_scalar_witness
 // coverage (#6985); this witness is the declared durable control. dissolve-on: never — permanent
 // regression alarm for the emitter arm.
 
-fn w_present_branded_scalar_cast_emits_some() -> Bool {
-  compile_dag_rust_emit_check(
-    "module emitopt_present_branded\n\nimport std.types { NonEmptyStr, String }\n\nfn maybe_nonempty(text: String) -> NonEmptyStr? {\n  Present { value: text as NonEmptyStr }\n}\n",
-    "src/emitopt_present_branded.rs",
-    [".clone()"],
-    ["String { value: text"]
-  )
+fn w_present_branded_scalar_cast_emits_some() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module emitopt_present_branded\n\nimport std.types { NonEmptyStr, String }\n\nfn maybe_nonempty(text: String) -> NonEmptyStr? {\n  Present { value: text as NonEmptyStr }\n}\n"))
 }
 
-test fn present_branded_scalar_cast_emits_some_not_optional_string() -> Bool {
-  w_present_branded_scalar_cast_emits_some()
-}
+test data present_branded_scalar_cast_emits_some_not_optional_string: CompileFixtureRow =
+  row_with_emitted_text(w_present_branded_scalar_cast_emits_some(), "src/emitopt_present_branded.rs", [".clone()"], ["String { value: text"])

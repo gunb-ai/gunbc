@@ -2,6 +2,12 @@ module test.claim.interpreter_constructed_present_match_witness
 
 import std.types { Bool, Int, String }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // A MATCH OVER AN OPTIONAL SEES THE PRESENT VALUE WHERE THE CHECKER SAYS IT DOES, WHICHEVER WAY
 // THE OPTIONAL WAS BUILT. Which arms see it is ONE predicate, v1.compiler.infer
 // optional_match_arm_sees_present_value -- a bare binding after an unguarded `null` arm, and a
@@ -56,20 +62,8 @@ test fn literal_and_binding_arms_see_a_constructed_present_int() -> Bool {
 // optional_match_arm_sees_present_value moves both halves together. The Int literal arm is the case
 // the predicate newly owns -- before it, a non-String literal arm over an optional was emitted bare
 // (`7 =>` against an Option<i64>) while the interpreter compared it to the payload.
-test fn emitted_literal_and_binding_arms_over_an_optional_int_see_the_present_value() -> Bool {
-  compile_dag_rust_emit_check(
-    "module pbint\n\nfn classify_int(o: Int?) -> Int {\n  match o {\n    null => 0\n    7 => 70\n    v => v + 1\n  }\n}\n",
-    "src/pbint.rs",
-    ["Some(7) =>", "Some(v) =>"],
-    ["    7 =>", "    v =>"]
-  )
-}
+test data emitted_literal_and_binding_arms_over_an_optional_int_see_the_present_value: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module pbint\n\nfn classify_int(o: Int?) -> Int {\n  match o {\n    null => 0\n    7 => 70\n    v => v + 1\n  }\n}\n")), "src/pbint.rs", ["Some(7) =>", "Some(v) =>"], ["    7 =>", "    v =>"])
 
-test fn emitted_literal_and_binding_arms_over_an_optional_string_see_the_present_value() -> Bool {
-  compile_dag_rust_emit_check(
-    "module pbstrlit\n\nfn classify(o: String?) -> String {\n  match o {\n    null => \"n\"\n    \"x\" => \"ex\"\n    v => v\n  }\n}\n",
-    "src/pbstrlit.rs",
-    ["Some(ref __s) if __s == \"x\"", "Some(v) =>"],
-    ["    ref __s if", "    v =>"]
-  )
-}
+test data emitted_literal_and_binding_arms_over_an_optional_string_see_the_present_value: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module pbstrlit\n\nfn classify(o: String?) -> String {\n  match o {\n    null => \"n\"\n    \"x\" => \"ex\"\n    v => v\n  }\n}\n")), "src/pbstrlit.rs", ["Some(ref __s) if __s == \"x\"", "Some(v) =>"], ["    ref __s if", "    v =>"])
