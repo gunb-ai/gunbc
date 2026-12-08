@@ -3780,16 +3780,24 @@ fn equality_route_for(identity: String) -> EqualityRouteDeclaration? {
 // for a declaration and WHETHER it is admitted at the root; this roster declares only whether that
 // declared relation has a valid KEY realization - a collection carrier may consume it as a map key -
 // and the hash that realizes it. It does NOT name the equality function: the comparison always comes
-// from equality_route_for(identity), so a route change flows through and this roster cannot drift into
-// a second equality authority (gunbc.design_argument::single_authority). map_key_required CONSUMES the
-// join of the two facts and must never manufacture either: a missing, ambiguous or route-incompatible
-// admission REFUSES the key demand at the affected derive decision rather than silently granting an
-// implicit all-fields equality. Keyed by the SAME exact declaration identity as the route table, so a
-// carrier merely sharing a leaf spelling is not admitted (gunbc.recurring_failure_mode). Bare Node and
-// Edge are DELIBERATELY absent: their route rows keep admitted_at_root false and a key demand on either
-// must make the source state the relation it intends; no unrestricted host Eq/Hash is granted here.
+// from the route (equality_route_for_carrier), so a route change flows through and this roster cannot
+// drift into a second equality authority (gunbc.design_argument::single_authority). map_key_required
+// CONSUMES the join of the two facts and must never manufacture either: a missing, ambiguous or
+// route-incompatible admission REFUSES the key demand at the affected derive decision rather than
+// silently granting an implicit all-fields equality.
+//
+// ONE IDENTITY SPELLING. The row carries the MODULE-based declaration identity (owner_module +
+// declared_name), which is exactly what the derive decision has (env.module_path + name); it does NOT
+// also pin the file spelling that equality_route_declarations matches on. The two are reconciled at the
+// join by consuming the ROUTE through its own fields (equality_route_for_carrier selects the row whose
+// declared_name and function.module_path agree), so no second spelling of one fact is stored and the
+// name-to-path mapping still runs one way (gunbc.source_layout: paths follow names). A carrier merely
+// sharing a leaf spelling is not admitted, because BOTH the carrier module and the route row must agree.
+// Bare Node and Edge are DELIBERATELY absent: their route rows keep admitted_at_root false and a key
+// demand on either must make the source state the relation it intends; no unrestricted host Eq/Hash is
+// granted here.
 type KeyRealizationAdmission {
-  decl_file: String
+  owner_module: String
   declared_name: String
   // The hash realization compatible with the carrier's DECLARED equality (from the route): equal under
   // that relation implies equal hash; it is permitted to be coarser, and exact equality settles every
@@ -3799,13 +3807,25 @@ type KeyRealizationAdmission {
 
 data key_realization_admissions: List<KeyRealizationAdmission> = [
   // NodeOccurrence's Eq delegates to the route's node_occurrence_eq (-> node_same_occurrence); the hash
-  // folds (occurrence_id, kind, label) in the declared order and excludes Edge.declaration, so it is no
-  // finer than occurrence equality and equal occurrences hash equal.
-  KeyRealizationAdmission { decl_file: "src/v2/std/node.dag", declared_name: "NodeOccurrence", hash_function: decl_ref(module_path: "v2.std.node", decl_name: "node_occurrence_hash") }
+  // is realized through the single content_hash authority, which is coarser than occurrence equality
+  // (occurrence equality implies structural equality), so equal occurrences hash equal.
+  KeyRealizationAdmission { owner_module: "v2.std.node", declared_name: "NodeOccurrence", hash_function: decl_ref(module_path: "v2.std.node", decl_name: "node_occurrence_hash") }
 ]
 
-fn key_realization_admission_for(identity: String) -> KeyRealizationAdmission? {
-  key_realization_admissions |> filter(a => type_declaration_identity_key(decl_file: a.decl_file, declared_name: a.declared_name) == identity) |> first
+// The consume-site lookup: the derive decision has only (module_path, name), so match the carrier on its
+// module-qualified declaration identity field-wise. Exact, not leaf-spelling: a same-named declaration in
+// another module does not match.
+fn key_realization_admission_for_carrier(owner_module: String, declared_name: String) -> KeyRealizationAdmission? {
+  key_realization_admissions |> filter(a => a.owner_module == owner_module && a.declared_name == declared_name) |> first
+}
+
+// The JOIN to the existing equality authority, consumed to obtain the comparison WITHOUT re-declaring it.
+// Selects the route row for the same declaration by matching its declared_name and the module its
+// comparison function lives in (the route's own fields), so the emitted delegating Eq always calls the
+// route's current function and a route change flows through. Ambiguity (two rows) or absence returns
+// Absent, and the key demand is then refused, never silently derived.
+fn equality_route_for_carrier(owner_module: String, declared_name: String) -> EqualityRouteDeclaration? {
+  equality_route_declarations |> filter(d => d.declared_name == declared_name && d.function.module_path == owner_module) |> first
 }
 
 // WHY THE DECLARED NAME IS READ AS WELL AS THE IDENTITY (measured on the bare-Node fixture, 2026-10-24):
