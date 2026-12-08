@@ -795,14 +795,77 @@ test fn the_producer_of_readings_is_what_production_runs() -> Bool {
   ])
 }
 
-// THE FOLD IS THE CONTINUATION, NOT A SECOND RULE: the hermetic fold calls the shared continuation
-// (and through it the step, asserted under the continuation's own group) -- so the list rule cannot
-// fork into two copies, one of them untested.
+// THE FOLD IS THE CONTINUATION, NOT A SECOND RULE: the hermetic fold calls the shared continuation,
+// and through the continuation it reaches the capture step -- BOTH hops are asserted, as the deleted row
+// asserted them. If the fold grew its own stop-test beside the continuation, or its own copy of the
+// step's rule, the second hop is the one that breaks: the route the list rule takes would no longer be
+// the route production takes.
 test fn the_readings_fold_shares_the_continuation_with_production() -> Bool {
   output_capture_route_control([
     OutputCaptureReachGroup {
       from: "compute_return_outputs_over_readings",
       tos: ["compute_capture_verdict_continue"]
+    },
+    OutputCaptureReachGroup {
+      from: "compute_capture_verdict_continue",
+      tos: ["compute_output_capture_step"]
     }
   ])
+}
+
+// CONTROL: A SPELLED CALL TO AN ABSENT DECLARATION IS NOT AN EDGE. The population keeps the caller's
+// call to `capture_step` EXACTLY as authored and deletes only the callee's DECLARATION; the verdict must
+// REFUSE. The sibling hop in the same population is asserted still carried, so the refusal is known to
+// come from the missing callee and not from the population collapsing -- which is what makes this a
+// control of the callee-existence conjunct in `output_capture_group_reached` rather than of the caller
+// read. Delete that conjunct and this row goes green over a route whose target does not exist.
+test fn a_spelled_call_to_an_absent_callee_is_not_credited_as_an_edge() -> Bool {
+  let caller = output_capture_calling_decl(
+    qualified_name: "gunbc.compute.work_provider_local.route_caller",
+    name: "route_caller",
+    to: "capture_step"
+  )
+  let caller_also_calls_sibling = FnArrowDecl {
+    test_marked: false,
+    qualified_name: "gunbc.compute.work_provider_local.route_caller",
+    name: "route_caller",
+    output: output_capture_calls_node(callees: ["capture_step", "sibling_step"]),
+    params: []
+  }
+  let capture_step = output_capture_leaf_decl(
+    qualified_name: "gunbc.compute.work_provider_local.capture_step",
+    name: "capture_step"
+  )
+  let sibling_step = output_capture_leaf_decl(
+    qualified_name: "gunbc.compute.work_provider_local.sibling_step",
+    name: "sibling_step"
+  )
+  let both_edges = [
+    OutputCaptureReachGroup { from: "route_caller", tos: ["capture_step", "sibling_step"] }
+  ]
+  let sibling_edge_only = [OutputCaptureReachGroup { from: "route_caller", tos: ["sibling_step"] }]
+  // the same caller, both callees declared: carried.
+  output_capture_reach_verdict(read: OutputCaptureReachRead {
+    home: provider_module,
+    file: "dag/gunbc/compute/work_provider_local.dag",
+    decls: [caller_also_calls_sibling, capture_step, sibling_step]
+  }, groups: both_edges)
+    // the caller's call to `capture_step` is still spelled; its declaration is gone: refused.
+    && output_capture_reach_verdict(read: OutputCaptureReachRead {
+      home: provider_module,
+      file: "dag/gunbc/compute/work_provider_local.dag",
+      decls: [caller_also_calls_sibling, sibling_step]
+    }, groups: both_edges) == false
+    // and in that SAME population the hop that does have a callee is still carried: the refusal above is
+    // the missing declaration, not a broken caller or an empty read.
+    && output_capture_reach_verdict(read: OutputCaptureReachRead {
+      home: provider_module,
+      file: "dag/gunbc/compute/work_provider_local.dag",
+      decls: [caller_also_calls_sibling, sibling_step]
+    }, groups: sibling_edge_only)
+    && output_capture_reach_verdict(read: OutputCaptureReachRead {
+      home: provider_module,
+      file: "dag/gunbc/compute/work_provider_local.dag",
+      decls: [caller, capture_step]
+    }, groups: [OutputCaptureReachGroup { from: "route_caller", tos: ["capture_step"] }])
 }
