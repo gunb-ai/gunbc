@@ -1,0 +1,56 @@
+module gunbc.roadmap.roadmap_planning_direction
+
+import std.types { String, Int, List, Map }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, MemberOf, AdmittedRoot, Closes }
+import gunbc.roadmap.roadmap_lineage { LineageRooted, lineage_lookup, lineage_walk_in, lineage_refusal_detail }
+import gunbc.roadmap.roadmap_intention_binding { IntentionBinding, bindings_of_node }
+
+// The trail is the declared project hierarchy, ordered from the goal down.
+// A closing check belongs with the work it verifies, including a check on a top-level project.
+type PlanningPlacement {
+  trail: List<String>
+  project: String
+  closes: String
+  contribution: String
+  gap: String
+  plans: List<IntentionBinding>
+}
+
+fn planning_contribution(node: RoadmapNode?) -> String {
+  match node {
+    Absent => ""
+    Present {value:n} => match n.parent {
+      Absent => ""
+      Present {value:p} => match p {
+        MemberOf {project:_, contribution} => contribution as String
+        AdmittedRoot => ""
+        Closes {target:_} => ""
+      }
+    }
+  }
+}
+
+fn planning_placement(id: String, nodes: Map<String, RoadmapNode>, fuel: Int, bindings: Map<String, List<IntentionBinding>>) -> PlanningPlacement {
+  let node = lineage_lookup(index:nodes, id:id)
+  let closes = match node {
+    Absent => ""
+    Present {value:n} => match n.parent {
+      Absent => ""
+      Present {value:p} => match p { Closes {target} => target MemberOf {project:_,contribution:_} => "" AdmittedRoot => "" }
+    }
+  }
+  let subject = if closes == "" { id } else { closes }
+  let walk = lineage_walk_in(node_id:subject, index:nodes, fuel:fuel)
+  let ancestors = match walk { LineageRooted {ids} => ids _ => [] }
+  let trail = reverse(ancestors)
+  let project = match first(trail.skip(n:1)) { Present {value:p} => p Absent => "" }
+  // A plan layer belongs only to its named node. Keep that node on the binding
+  // even when it supplies context for a child or for a closing check.
+  let candidates = if closes == "" && count(ancestors)>0 { ancestors } else { concat([id],ancestors) }
+  let plans = fold(candidates, init:[] as List<IntentionBinding>, f:(found, candidate) =>
+    if count(found)>0 { found } else { bindings_of_node(index:bindings,node:candidate as RoadmapNodeId) })
+  PlanningPlacement {
+    trail:trail, project:project, closes:closes, contribution:planning_contribution(node:lineage_lookup(index:nodes,id:subject)),
+    gap:lineage_refusal_detail(w:walk), plans:plans,
+  }
+}

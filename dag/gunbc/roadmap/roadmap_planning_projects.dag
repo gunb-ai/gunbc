@@ -1,0 +1,146 @@
+module gunbc.roadmap.roadmap_planning_projects
+
+import std.types { String, Bool, Int, List, Map }
+import std.markup { Fragment, attr }
+import gunbc.site.markup { el, el_attrs, el_class, txt }
+import gunbc.roadmap.roadmap_planning_graph { PlanningGraph, PlanningIssue }
+import gunbc.roadmap.roadmap_intention_binding { intention_key }
+import gunbc.roadmap.roadmap_issue_location { issue_work_path }
+
+fn planning_id_label(id: String) -> String { replace(id,"-"," ") }
+
+fn planning_windows(issue: PlanningIssue) -> List<String> {
+  match issue.work { Present {value:w} => w.windows Absent => [] }
+}
+
+fn planning_issue_link(issue: PlanningIssue, label: String) -> Fragment {
+  el_attrs("a",[attr(name:"class",value:"planning-jump"),attr(name:"data-issue",value:issue.id),
+    attr(name:"href",value:if issue.issue_page { issue_work_path(node_id:issue.id) } else { "#planning-inspector" })],[txt(label)])
+}
+
+fn planning_work_mark(windows: List<String>) -> Fragment {
+  el_attrs("svg",[attr(name:"class",value:"planning-project-worker"),attr(name:"viewBox",value:"0 0 27 27"),
+    attr(name:"aria-hidden",value:"true"),attr(name:"data-windows",value:join(windows," ")),
+    attr(name:"data-on",value:if any(windows,w=>w=="shift") { "yes" } else { "no" })],[
+    el_attrs("use",[attr(name:"href",value:"#planning-worker"),attr(name:"width",value:"27"),attr(name:"height",value:"27")],[])])
+}
+
+fn planning_worker_list(issues: List<PlanningIssue>) -> Fragment {
+  el_class("ul","planning-worker-list",map(filter(issues,n=>count(planning_windows(issue:n))>0),n=>{
+    let windows = planning_windows(issue:n)
+    el_attrs("li",[attr(name:"data-worker-issue",value:n.id),attr(name:"data-windows",value:join(windows," ")),
+      attr(name:"data-on",value:if any(windows,w=>w=="shift") { "yes" } else { "no" })],[
+      planning_work_mark(windows:windows),planning_issue_link(issue:n,label:n.title)])
+  }))
+}
+
+fn planning_scope_picker(members: List<PlanningIssue>, label: String) -> Fragment {
+  el_class("label","planning-scope-label",[txt(label),
+    el_class("select","planning-scope",concat([el_attrs("option",[attr(name:"value",value:"")],[txt("Choose an issue")])],
+      map(members,n=>el_attrs("option",[attr(name:"value",value:n.id)],[txt(n.title)]))))])
+}
+
+type PlanningProject {
+  id: String
+  members: List<PlanningIssue>
+  accepted: Int
+  in_progress: Int
+  windows: List<String>
+}
+
+fn planning_project(id: String, members: List<PlanningIssue>) -> PlanningProject {
+  let windows = fold(members,init:[] as List<String>,f:(seen,n)=>fold(planning_windows(issue:n),init:seen,f:(acc,w)=>
+    if any(acc,s=>s==w) { acc } else { concat(acc,[w]) }))
+  PlanningProject { id:id, members:members, accepted:count(filter(members,n=>n.standing=="accepted")),
+    in_progress:count(filter(members,n=>n.standing=="in_progress")), windows:windows }
+}
+
+fn planning_plan_key(n: PlanningIssue) -> String {
+  join(map(n.placement.plans,b=>intention_key(b:b))," / ")
+}
+
+type PlanningPlanCount { label: String, count: Int }
+
+fn planning_project_browser(project: PlanningProject, name: String) -> Fragment {
+  let empty: Map<String,PlanningPlanCount> = empty_map()
+  let plans = fold(project.members,init:empty,f:(acc,n)=>{
+    let key = planning_plan_key(n:n)
+    let entry = match map_get(acc,key) {
+      Present {value:v} => PlanningPlanCount { label:v.label, count:v.count+1 }
+      Absent => PlanningPlanCount {
+        label:if count(n.placement.plans)==0 { "No recorded plan" } else { join(map(n.placement.plans,b=>replace(b.intention.decl_name as String,"_"," "))," / ") },
+        count:1,
+      }
+    }
+    map_insert(acc,key,entry)
+  })
+  let keys = sort_by(map_keys(plans),key=>key)
+  let plan_choices = flat_map(keys,key=>match map_get(plans,key) {
+    Present {value:v} => [el_attrs("option",[attr(name:"value",value:concat("plan/",key)),attr(name:"title",value:key)],[txt(join([v.label," · ",to_string(v.count)],""))])]
+    Absent => []
+  })
+  el_class("div","planning-project-browser",[
+    el_class("label","planning-scope-label",[txt("Named plan"),
+      el_class("select","planning-plan-filter",concat([el_attrs("option",[attr(name:"value",value:"")],[txt("All issues in this project")])],plan_choices))]),
+    el_class("label","planning-scope-label",[txt(concat("Issues in ",name)),
+      el_class("select","planning-scope",concat([el_attrs("option",[attr(name:"value",value:"")],[txt("Choose an issue")])],
+        map(project.members,n=>el_attrs("option",[attr(name:"value",value:n.id),attr(name:"data-plan",value:concat("plan/",planning_plan_key(n:n)))],[txt(n.title)]))))])
+  ])
+}
+
+fn planning_project_card(project: PlanningProject, graph: PlanningGraph) -> Fragment {
+  let item = map_get(graph.by_id,project.id)
+  let name = planning_id_label(id:project.id)
+  let detail = match item {
+    Present {value:n} => [el("p",[txt(n.placement.contribution)]),planning_issue_link(issue:n,label:"Inspect project")]
+    Absent => []
+  }
+  el_attrs("details",[attr(name:"class",value:"planning-project"),attr(name:"data-project",value:project.id)],[
+    el("summary",[
+      el_class("span","planning-project-name",[txt(name)]),
+      planning_work_mark(windows:project.windows),
+      el_class("span","planning-project-count",[txt(concat(to_string(count(project.members))," issues"))]),
+      el_class("span","planning-project-standing",[
+        el_attrs("span",[attr(name:"class",value:"planning-done"),attr(name:"data-lit",value:if project.accepted>0 {"yes"} else {"no"})],[txt(concat(to_string(project.accepted)," accepted"))]),
+        el_attrs("span",[attr(name:"class",value:"planning-progress"),attr(name:"data-lit",value:if project.in_progress>0 {"yes"} else {"no"})],[txt(concat(to_string(project.in_progress)," in progress"))])]),
+    ]),
+    el_class("div","planning-project-body",concat(detail,[planning_project_browser(project:project,name:name)])),
+  ])
+}
+
+fn planning_project_overview(graph: PlanningGraph) -> Fragment {
+  let empty: Map<String,List<PlanningIssue>> = empty_map()
+  let groups = fold(graph.issues,init:empty,f:(acc,n)=>{
+    let project = n.placement.project
+    if project=="" { acc } else {
+      map_insert(acc,project,match map_get(acc,project) { Present {value:members} => concat(members,[n]) Absent => [n] })
+    }
+  })
+  let projects = flat_map(sort_by(map_keys(groups),id=>id),id=>match map_get(groups,id) {
+    Present {value:members} => [planning_project(id:id,members:members)] Absent => []
+  })
+  // Current workers first, then recent work, then size. Each band is larger than the entire roster.
+  let band = count(graph.issues) + 1
+  let ordered = sort_by(projects,p=>{
+    let activity = if any(p.windows,w=>w=="live") { 2 } else if any(p.windows,w=>w=="shift") { 1 } else { 0 }
+    0 - activity*band - count(p.members)
+  })
+  let remaining = ordered.skip(n:4)
+  let gap = filter(graph.issues,n=>n.placement.gap!="")
+  let root_work = filter(graph.issues,n=>n.placement.project=="" && n.placement.gap=="" && !any(graph.goals,g=>g.id==n.id))
+  el_class("section","planning-projects",concat([
+    el("h3",[txt(concat("Projects under the goal · ",to_string(count(projects))))]),
+    el_class("div","planning-project-grid",map(ordered.take(n:4),p=>planning_project_card(project:p,graph:graph))),
+  ],concat(if count(remaining)>0 {[
+    el_attrs("details",[attr(name:"class",value:"planning-more"),attr(name:"id",value:"planning-more-projects")],[
+      el("summary",[txt(concat("More projects · ",to_string(count(remaining))))]),
+      el_class("div","planning-project-grid",map(remaining,p=>planning_project_card(project:p,graph:graph)))])
+  ]} else {[]},concat(if count(gap)>0 {[
+    el_attrs("details",[attr(name:"class",value:"planning-more"),attr(name:"id",value:"planning-unfiled")],[
+      el("summary",[txt(concat("Project unrecorded · ",to_string(count(gap))))]),
+      planning_scope_picker(members:gap,label:"Issues without a verified project path")])
+  ]} else {[]}, if count(root_work)>0 {[
+    el_class("details","planning-more",[el("summary",[txt(concat("Work directly on the goal · ",to_string(count(root_work))))]),
+      planning_scope_picker(members:root_work,label:"Work directly on the goal")])
+  ]} else {[]}))))
+}

@@ -1,7 +1,7 @@
 module gunbc.roadmap.roadmap_planning_client
 import std.types { String, List }
 import extdeps.languages.typescript.program { TsExpr, TsStmt, TsProgram, serialize_typescript_program, ts_const, ts_let, ts_index, ts_cond, ts_for_of, ts_block, ts_return, ts_binop, ts_lit_num, ts_object, ts_field, ts_new }
-import gunbc.roadmap.roadmap_allocation_client { js_id, js_lit, js_get, js_send, js_set, js_do, js_fn, js_invoke, js_when, js_branch, js_eq, js_not, js_or, js_plus, js_element, js_create, js_text }
+import gunbc.roadmap.roadmap_allocation_client { js_id, js_lit, js_get, js_send, js_set, js_do, js_fn, js_invoke, js_when, js_branch, js_eq, js_not, js_or, js_and, js_plus, js_element, js_create, js_text }
 
 fn planning_local_member(name: String, property: String) -> TsExpr { js_get(js_id(name),property) }
 fn planning_data(name: String, key: String) -> TsExpr { js_get(planning_local_member(name,"dataset"),key) }
@@ -13,12 +13,19 @@ fn planning_line(text: TsExpr) -> TsStmt { planning_call("line",[text]) }
 fn planning_inspector_statements() -> List<TsStmt> {
   [
     ts_const("line",js_fn(["text"],[ts_const("p",js_create("p")),js_text(js_id("p"),js_id("text")),planning_append_detail("p")])),
+    ts_const("field",js_fn(["label","value"],[
+      js_when(js_not(js_id("value")),[ts_return(none)]),
+      ts_const("p",js_create("p")),ts_const("labelNode",js_create("strong")),js_text(js_id("labelNode"),js_id("label")),
+      js_do(js_send(js_id("p"),"append",[js_id("labelNode"),js_lit(" · "),js_id("value")])),planning_append_detail("p"),
+    ])),
+    ts_const("issueIds",ts_new(js_id("Set"),[js_send(js_id("Array"),"from",[planning_local_member("picker","options"),js_fn(["o"],[ts_return(Present {value:planning_local_member("o","value")})])])])),
     ts_const("related",js_fn(["label","ids"],[
       js_when(js_not(js_id("ids")),[ts_return(none)]),
       ts_const("p",js_create("p")),js_text(js_id("p"),js_plus(js_id("label"),js_lit(" · "))),
       ts_for_of("id",js_send(js_id("ids"),"split",[js_lit(" ")]),ts_block([
         ts_const("button",js_create("button")),js_set(planning_local_member("button","type"),js_lit("button")),
         js_text(js_id("button"),js_send(js_id("id"),"replaceAll",[js_lit("-"),js_lit(" ")])),
+        js_set(planning_local_member("button","disabled"),js_or(js_eq(js_id("id"),planning_local_member("picker","value")),js_not(js_send(js_id("issueIds"),"has",[js_id("id")])))),
         planning_event(js_id("button"),"click",js_fn([],[planning_call("choose",[js_id("id")])])),
         js_do(js_send(js_id("p"),"append",[js_id("button"),js_lit(" ")])),
       ])),planning_append_detail("p"),
@@ -27,7 +34,15 @@ fn planning_inspector_statements() -> List<TsStmt> {
       js_do(js_send(js_id("details"),"replaceChildren",[])),
       ts_const("option",ts_index(planning_local_member("picker","selectedOptions"),ts_lit_num("0"))),
       js_when(js_not(planning_local_member("picker","value")),[ts_return(none)]),
-      planning_line(js_plus(js_plus(planning_data("option","owner"),js_lit(" · ")),planning_data("option","standing"))),
+      planning_call("related",[js_lit("Project path"),planning_data("option","trail")]),
+      planning_call("field",[js_lit("Project unrecorded"),planning_data("option","gap")]),
+      planning_call("related",[js_lit("Closing check for"),planning_data("option","closes")]),
+      planning_call("field",[ts_cond(planning_data("option","closes"),js_lit("Target’s contribution"),js_lit("Contribution to parent")),planning_data("option","contribution")]),
+      ts_const("source",planning_data("option","planSource")),
+      ts_const("planLabel",ts_cond(js_or(js_not(js_id("source")),js_eq(js_id("source"),planning_local_member("picker","value"))),js_lit("Named plan"),
+        js_plus(js_lit("Named plan recorded on "),js_send(js_id("source"),"replaceAll",[js_lit("-"),js_lit(" ")])))),
+      planning_call("field",[js_id("planLabel"),js_or(planning_data("option","plans"),js_lit("No plan binding recorded on this issue or its project path."))]),
+      planning_line(js_plus(js_plus(planning_data("option","standing"),ts_cond(planning_data("option","owner"),js_lit(" · "),js_lit(""))),planning_data("option","owner"))),
       planning_line(planning_data("option","work")),
       planning_call("related",[js_lit("Prerequisites"),planning_data("option","before")]),
       planning_call("related",[js_lit("Dependent issues"),planning_data("option","after")]),
@@ -38,11 +53,30 @@ fn planning_inspector_statements() -> List<TsStmt> {
     ])),
     ts_const("choose",js_fn(["id"],[
       js_set(planning_local_member("picker","value"),js_id("id")),planning_call("inspect",[]),
-      js_do(js_send(js_id("details"),"scrollIntoView",[ts_object([ts_field("block",js_lit("center"))])])),
+      js_do(js_send(js_id("picker"),"focus",[ts_object([ts_field("preventScroll",js_id("true"))])])),
+      js_do(js_send(js_id("picker"),"scrollIntoView",[ts_object([ts_field("block",js_lit("center"))])])),
     ])),
     planning_event(js_id("picker"),"change",js_id("inspect")),
+    ts_for_of("browser",js_send(js_id("document"),"querySelectorAll",[js_lit(".planning-project-browser")]),ts_block([
+      ts_const("filter",js_send(js_id("browser"),"querySelector",[js_lit(".planning-plan-filter")])),
+      ts_const("choices",js_send(js_id("browser"),"querySelector",[js_lit(".planning-scope")])),
+      ts_const("rows",js_send(js_id("Array"),"from",[planning_local_member("choices","options")])),
+      planning_event(js_id("filter"),"change",js_fn([],[
+        js_do(js_send(js_id("choices"),"replaceChildren",[])),
+        ts_for_of("row",js_id("rows"),ts_block([
+          js_when(js_or(js_not(planning_local_member("row","value")),js_or(js_not(planning_local_member("filter","value")),js_eq(planning_data("row","plan"),planning_local_member("filter","value")))),[
+            js_do(js_send(js_id("choices"),"append",[js_id("row")])),
+          ]),
+        ])),js_set(planning_local_member("choices","value"),js_lit("")),
+      ])),
+    ])),
+    ts_for_of("scope",js_send(js_id("document"),"querySelectorAll",[js_lit(".planning-scope")]),ts_block([
+      planning_event(js_id("scope"),"change",js_fn([],[
+        js_when(planning_local_member("scope","value"),[planning_call("choose",[planning_local_member("scope","value")]),js_set(planning_local_member("scope","value"),js_lit(""))]),
+      ])),
+    ])),
     planning_event(js_id("document"),"click",js_fn(["event"],[
-      ts_const("node",js_send(planning_local_member("event","target"),"closest",[js_lit("a.planning-node")])),
+      ts_const("node",js_send(planning_local_member("event","target"),"closest",[js_lit("a.planning-node, a.planning-jump")])),
       js_when(js_or(js_not(js_id("node")),js_or(planning_local_member("event","metaKey"),js_or(planning_local_member("event","ctrlKey"),planning_local_member("event","shiftKey")))),[ts_return(none)]),
       js_do(js_send(js_id("event"),"preventDefault",[])),planning_call("choose",[planning_data("node","issue")]),
     ])),
@@ -51,16 +85,23 @@ fn planning_inspector_statements() -> List<TsStmt> {
 
 fn planning_replay_statements() -> List<TsStmt> {
   [
-    ts_const("workers",js_send(js_id("document"),"querySelectorAll",[js_lit(".planning-worker[data-windows]")])),
+    ts_const("workers",js_send(js_id("document"),"querySelectorAll",[js_lit(".planning-page [data-windows]")])),
     ts_let("timer",js_id("null")),
     ts_const("paint",js_fn([],[
       ts_let("count",ts_lit_num("0")),
       ts_for_of("worker",js_id("workers"),ts_block([
         ts_const("visible",js_send(js_send(planning_data("worker","windows"),"split",[js_lit(" ")]),"includes",[planning_local_member("period","value")])),
         js_set(planning_data("worker","on"),ts_cond(js_id("visible"),js_lit("yes"),js_lit("no"))),
-        js_when(js_id("visible"),[js_set(js_id("count"),js_plus(js_id("count"),ts_lit_num("1")))]),
+        js_when(js_and(js_id("visible"),planning_data("worker","workerIssue")),[js_set(js_id("count"),js_plus(js_id("count"),ts_lit_num("1")))]),
       ])),
-      js_text(js_element("planning-count"),js_plus(js_id("count"),ts_cond(js_eq(planning_local_member("period","value"),js_lit("live")),js_lit(" issues with an observed running worker"),js_lit(" issues with recorded worker rounds")))),
+      ts_const("status",js_element("planning-count")),
+      js_when(js_not(planning_data("status","unavailable")),[
+        ts_const("live",js_eq(planning_local_member("period","value"),js_lit("live"))),
+        js_text(js_id("status"),ts_cond(js_eq(js_id("count"),ts_lit_num("0")),
+          ts_cond(js_id("live"),js_lit("No running worker at this observation."),js_lit("No worker rounds recorded in this period.")),
+          js_plus(js_plus(js_id("count"),ts_cond(js_eq(js_id("count"),ts_lit_num("1")),js_lit(" issue"),js_lit(" issues"))),
+            ts_cond(js_id("live"),js_lit(" with an observed running worker"),js_lit(" with recorded worker rounds"))))),
+      ]),
     ])),
     ts_const("stop",js_fn([],[
       planning_call("clearInterval",[js_id("timer")]),js_set(js_id("timer"),js_id("null")),js_text(js_id("play"),js_lit("Replay hours")),

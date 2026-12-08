@@ -1,6 +1,11 @@
 module test.claim.roadmap.roadmap_planning_witness
-import std.types { Bool, String }
-import gunbc.roadmap.roadmap_model { RoadmapEdge, RoadmapNodeId }
+import std.types { Bool, String, List }
+import gunbc.roadmap.roadmap_model { RoadmapEdge, RoadmapNodeId, NodeParent, RoadmapNode, Closes }
+import gunbc.roadmap.roadmap_authority { roadmap_node, in_project, admitted_root }
+import gunbc.roadmap.roadmap_status { AuthoredLine }
+import gunbc.roadmap.roadmap_lineage { lineage_index }
+import gunbc.roadmap.roadmap_intention_binding { serves, bindings_by_node }
+import gunbc.roadmap.roadmap_planning_direction { planning_placement }
 import gunbc.roadmap.roadmap_standings_document { RoadmapStandingsDocumentRow }
 import gunbc.roadmap.roadmap_planning_graph { PlanningGraph, planning_graph, planning_work_windows }
 import gunbc.worker_lifecycle { WorkerProcessExited, WorkerProcessRunning }
@@ -16,7 +21,7 @@ fn graph_row(id: String, standing: String, page: Bool) -> RoadmapStandingsDocume
 
 fn planning_fixture() -> PlanningGraph {
   let edge = RoadmapEdge { parent:"accepted" as RoadmapNodeId, child:"working" as RoadmapNodeId }
-  planning_graph(standings:[graph_row("accepted","accepted",false), graph_row("working","in_progress",true), graph_row("independent","open",true)], nodes:[], attempts:[], observed_s:36000,
+  planning_graph(standings:[graph_row("accepted","accepted",false), graph_row("working","in_progress",true), graph_row("independent","open",true)], nodes:[], bindings:[], attempts:[], observed_s:36000,
     edges:[edge,edge,RoadmapEdge {parent:"missing" as RoadmapNodeId,child:"working" as RoadmapNodeId}])
 }
 
@@ -42,4 +47,48 @@ test fn an_exited_worker_appears_in_its_recorded_hour_and_a_running_worker_at_th
   let exited = planning_work_windows(process:WorkerProcessExited {exit_code:0,last_command:"worker"},ledger:RoundsObserved {rounds:[round]},observed_s:36000)
   let running = planning_work_windows(process:WorkerProcessRunning {command:"worker"},ledger:RoundsUnobserved {reason:"unavailable"},observed_s:36000)
   exited == ["shift","1"] && running == ["live"]
+}
+
+fn planning_decl(id: String, parent: NodeParent?) -> RoadmapNode {
+  roadmap_node(identity:concat("identity-",id),id:id,owner:"team",carriers:[],line:AuthoredLine {content:id},parent:parent)
+}
+
+fn planning_project_declarations() -> List<RoadmapNode> {
+  [planning_decl("goal",admitted_root()),planning_decl("compiler",in_project("goal","Runs our factory.")),
+   planning_decl("names",in_project("compiler","Makes names dependable.")),planning_decl("fabric",in_project("goal","Runs the fleet.")),
+   planning_decl("no-dependencies",in_project("names","Carries the identity across a call.")),
+   planning_decl("verify-compiler",Present {value:Closes {target:"compiler"}})]
+}
+
+test fn an_independent_issue_has_a_rooted_reason_and_the_nearest_named_plan_keeps_its_author() -> Bool {
+  let nodes = planning_project_declarations()
+  let bindings = bindings_by_node(rows:[serves("names","gunbc.plans.names","names_plan",2),serves("compiler","gunbc.plans.compiler","compiler_plan",0)])
+  let index = lineage_index(nodes:nodes)
+  let item = planning_placement("no-dependencies",index,count(nodes)+1,bindings)
+  let check = planning_placement("verify-compiler",index,count(nodes)+1,bindings)
+  item.trail==["goal","compiler","names","no-dependencies"] && item.project=="compiler" && item.contribution=="Carries the identity across a call." &&
+    match first(item.plans) {Present {value:b} => (b.node as String)=="names" && b.layer==2 Absent => false} &&
+    check.project=="compiler" && check.trail==["goal","compiler"] && check.closes=="compiler" && check.contribution=="Runs our factory." &&
+    match first(check.plans) {Present {value:b} => (b.node as String)=="compiler" && b.layer==0 Absent => false}
+}
+
+test fn an_unrooted_or_historical_issue_remains_unfiled_with_a_reason() -> Bool {
+  let nodes = [planning_decl("orphan",none),planning_decl("dangling",in_project("absent","Unverified.")),
+    planning_decl("a",in_project("b","Loop a.")),planning_decl("b",in_project("a","Loop b."))]
+  let index = lineage_index(nodes:nodes)
+  all(["orphan","dangling","a","historical"],id=>{
+    let placement = planning_placement(id,index,count(nodes)+1,bindings_by_node(rows:[]))
+    placement.project=="" && count(placement.trail)==0 && placement.gap!="" && count(placement.plans)==0
+  })
+}
+
+test fn a_dependency_across_projects_preserves_both_project_memberships() -> Bool {
+  let nodes = planning_project_declarations()
+  let rows = map(nodes,n=>graph_row(n.node as String,"open",true))
+  let g = planning_graph(standings:rows,nodes:nodes,edges:[RoadmapEdge {parent:"fabric" as RoadmapNodeId,child:"names" as RoadmapNodeId}],
+    attempts:[],observed_s:36000,bindings:[serves("names","gunbc.plans.names","names_plan",2)])
+  let html = match try_serialize_html_source(node:planning_page(graph:g,observed_at:"observed",observed_s:36000,refused:none,styles:site_styles(rules:[]))) { EmitOk {html} => html EmitRejected {reason} => reason }
+  count(g.goals)==1 && string_contains(html,"data-project=\"compiler\"") && string_contains(html,"data-project=\"fabric\"") &&
+    string_contains(html,"data-trail=\"goal compiler names no-dependencies\"") && string_contains(html,"data-plan-source=\"names\"") &&
+    string_contains(html,"data-from=\"fabric\" data-to=\"names\"") && string_contains(html,"<details class=\"planning-full-map\" id=\"planning-full-map\">")
 }

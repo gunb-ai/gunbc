@@ -422,7 +422,7 @@ fn served_planning_surface(doc: RoadmapDocument, declared: List<RoadmapNode>, st
       let seconds = rfc3339_instant_unix_seconds(i:i)
       let attempts = match observed {WorkflowAttemptsObserved {attempts} => attempts WorkflowAttemptsRefused {reason:_} => []}
       let refused = match observed {WorkflowAttemptsObserved {attempts:_} => none WorkflowAttemptsRefused {reason} => Present {value:reason}}
-      let graph = planning_graph(standings:standings, nodes:concat(doc_all_nodes(doc:doc),declared), edges:concat(doc_all_edges(doc:doc),declared_roadmap_edges()), attempts:attempts, observed_s:seconds)
+      let graph = planning_graph(standings:standings, nodes:concat(doc_all_nodes(doc:doc),declared), edges:concat(doc_all_edges(doc:doc),declared_roadmap_edges()), attempts:attempts, observed_s:seconds, bindings:roadmap_intention_bindings)
       match try_serialize_html_source(node:planning_page(graph:graph,observed_at:observed_at,observed_s:seconds,refused:refused,styles:roadmap_styles())) {
         EmitOk {html} => ServedObservationSurface {kind:PlanningPage,status:200,body:html}
         EmitRejected {reason} => ServedObservationSurface {kind:PlanningPage,status:500,body:page_render_refusal_body(reason:reason)}
