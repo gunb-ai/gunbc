@@ -260,7 +260,7 @@ import v1.compiler.infer {
   is_where_refinement_type,
   call_args_by_name,
   caller_resource_requirements, established_resource_binding,
-  key_realization_admission_for_carrier, equality_route_for_carrier
+  key_realization_judgment, KeyRealizationJudgment, KeyRealizationAdmitted, KeyRealizationNotAdmitted, KeyRealizationAmbiguous, KeyRealizationInconsistent
 }
 import v1.compiler.infer_emit_info {
   EmitGraphInfo, TypeSummary, StructRepr, EnumRepr, TypeSummaryIndex, TypeSummaryLookup, TypeSummaryFound, TypeSummaryLeafAmbiguous, TypeSummaryNotDeclared, TypeSummaryQuestion, QuestionDecided, QuestionNameAmbiguous, QuestionNotDeclared, type_summary_lookup, type_summary_values, type_summary_of_reference, type_summary_answer, type_summary_decided, summary_is_enum_with_variant, type_summary_keys_of_leaf,
@@ -9113,29 +9113,30 @@ fn emit_sealed_struct_accessors(name: String, type_params: String, generic_param
 }
 
 // The delegating PartialEq/Eq/Hash for a map-key carrier whose key realization is admitted. Renders
-// NOTHING unless this type is (a) a map key, (b) non-generic, (c) admitted (is_key_realization_admitted),
-// and (d) routed (equality_route_for_carrier); the Eq delegates to the route's comparison and the Hash to
-// the admitted hash's String projection. Returns "" otherwise, which the caller reads as "ordinary derive
-// stands". The Eq NEVER compares fields, so it never re-implements the recursion as a second authority.
+// NOTHING unless this type is (a) a map key, (b) non-generic, and (c) the ONE key-realization judgment
+// says Admitted -- then the Eq delegates to the route's current comparison and the Hash to the admitted
+// realization's String projection. NotAdmitted (no admission row, or generic, or not a key) renders "",
+// which the caller reads as "ordinary derive eligibility stands". Ambiguous or Inconsistent renders a
+// located `compile_error!`: an explicit-but-broken admission REFUSES, it never falls back to the derived
+// field PartialEq (the caller also suppresses the ordinary derives because this string is non-empty).
+// The Eq NEVER compares fields, so it never re-implements the recursion as a second authority.
 fn key_realization_delegating_impls(name: String, map_key_required: Bool, generic_param_names: List<String>, owner_module: String) -> String {
   if !map_key_required || (generic_param_names |> count) != 0 { "" }
   else {
-    match key_realization_admission_for_carrier(owner_module: owner_module, declared_name: name) {
-      Present { value: a } =>
-        match equality_route_for_carrier(owner_module: owner_module, declared_name: name) {
-          Present { value: r } =>
-            if a.hash_function.module_path != "" && a.hash_function.decl_name != "" && r.function.module_path != "" && r.function.decl_name != "" {
-              let eq_target = concat("crate::", module_to_filename(name: r.function.module_path), "::", r.function.decl_name)
-              let hash_target = concat("crate::", module_to_filename(name: a.hash_function.module_path), "::", a.hash_function.decl_name)
-              concat(
-                "\nimpl PartialEq for ", name, " { fn eq(&self, other: &Self) -> bool { ", eq_target, "(Rc::new(self.clone()), Rc::new(other.clone())) } }",
-                "\nimpl Eq for ", name, " { }",
-                "\nimpl std::hash::Hash for ", name, " { fn hash<__H: std::hash::Hasher>(&self, state: &mut __H) { std::hash::Hash::hash(&(", hash_target, "(Rc::new(self.clone())).digest), state) } }"
-              )
-            } else { "" }
-          Absent => ""
-        }
-      Absent => ""
+    match key_realization_judgment(owner_module: owner_module, declared_name: name) {
+      KeyRealizationAdmitted { comparison: r, hash: a } =>
+        let eq_target = concat("crate::", module_to_filename(name: r.module_path), "::", r.decl_name)
+        let hash_target = concat("crate::", module_to_filename(name: a.module_path), "::", a.decl_name)
+        concat(
+          "\nimpl PartialEq for ", name, " { fn eq(&self, other: &Self) -> bool { ", eq_target, "(Rc::new(self.clone()), Rc::new(other.clone())) } }",
+          "\nimpl Eq for ", name, " { }",
+          "\nimpl std::hash::Hash for ", name, " { fn hash<__H: std::hash::Hasher>(&self, state: &mut __H) { std::hash::Hash::hash(&(", hash_target, "(Rc::new(self.clone())).digest), state) } }"
+        )
+      KeyRealizationNotAdmitted => ""
+      KeyRealizationAmbiguous { carrier: carrier } =>
+        concat("\n", emit_rust_compile_error_expr(message: concat("key-realization admission for map-key carrier ", carrier, " is ambiguous (more than one admission or route row names it); the key demand refuses rather than silently choosing one")), ";")
+      KeyRealizationInconsistent { carrier: carrier, reason: reason } =>
+        concat("\n", emit_rust_compile_error_expr(message: concat("key-realization admission for map-key carrier ", carrier, " is inconsistent: ", reason)), ";")
     }
   }
 }
@@ -9143,13 +9144,12 @@ fn key_realization_delegating_impls(name: String, map_key_required: Bool, generi
 fn emit_struct_from_children(name: String, type_params: String, generic_param_names: List<String>, header_clone_param_names: List<String>, children: List<Node>, recursive_types: Set<String>, shared_types: Set<String>, sealed: Bool, deserialize_forbidden: Bool, env: TypeEnv, emit_info: EmitGraphInfo) -> String {
   let has_fn_fields = type_has_fn_fields(name: name, emit_info: emit_info)
   let map_key_required = set_contains(emit_info.map_key_required_type_names, type_decl_identity(owner_module: env.module_path, decl_name: name))
-  // KEY REALIZATION JOIN: when this type is a map key AND has a well-formed key-realization admission AND
-  // an existing equality route, its Eq/Hash are NOT derived from the field list -- they DELEGATE to the
-  // route's comparison and the admitted hash. The two facts stay separate: the admission authorizes the
-  // key realization (is_key_realization_admitted), the route supplies equality (equality_route_for_carrier).
-  // A key demand on a routed carrier WITHOUT a well-formed admission is NOT answered by deriving fields
-  // here; that refusal is the consumer-migration step's obligation (deferred while bare Node/Edge keys
-  // remain unmigrated). Absent admission/route, or when the carrier is generic, the ordinary derive stands.
+  // KEY REALIZATION JOIN: the Eq/Hash of a map-key carrier come from the ONE key_realization_judgment
+  // (04_infer), consumed here -- not from the field list. Admitted delegates to the route's comparison and
+  // the admitted hash; Ambiguous/Inconsistent render a located compile_error! (so key_realization_delegated
+  // is set below and the ordinary derives are suppressed -- a broken admission never falls back to derived
+  // field equality); NotAdmitted renders "" and the ordinary derive eligibility stands. The consumer-
+  // migration gate that refuses a bare Node/Edge KEY outright is a separate obligation, not made here.
   let key_realization_impls = key_realization_delegating_impls(
     name: name,
     map_key_required: map_key_required,
