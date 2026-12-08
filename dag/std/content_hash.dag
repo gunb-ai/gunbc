@@ -227,9 +227,18 @@ fn content_hash_combine_structural(left: Fnv1a64Structural, right: Fnv1a64Struct
   content_hash_atom(value: content_hash_combine_preimage(left: left, right: right))
 }
 
+// RED CONTROL PROBE 2 (node://layer-zero-bounded-checks-are-ported-to-the-keyed-read): the ambient
+// `hash_combine` primitive RESTORED, in a SIBLING declaration, with content_hash_combine_structural's
+// family-kernel route untouched. The deleted row `chcp_no_content_hash_declaration_calls_the_ambient_combine`
+// quantified over EVERY declaration of this module, so a check that judged only the combine would sit
+// green through this planting.
+fn hash_combine(left: NonEmptyStr, right: NonEmptyStr) -> NonEmptyStr {
+  left
+}
+
 fn content_hash_tagged_structural(tag: NonEmptyStr, payload: Fnv1a64Structural) -> Fnv1a64Structural {
   content_hash_combine_structural(
-    left: content_hash_atom(value: tag),
+    left: content_hash_atom(value: hash_combine(left: tag, right: tag)),
     right: payload
   )
 }
