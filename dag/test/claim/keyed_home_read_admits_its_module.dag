@@ -33,7 +33,6 @@ module test.claim.keyed_home_read_admits_its_module
 // not bind as free builtins; the dag interpreter binds the full prelude and adjudicates them.
 
 import std.types { Bool, String, List }
-import v2.std.text { string_join }
 import std.algebra { fold_list, length }
 import v2.std.diagnostic { Accepted, Rejected }
 import v2.std.node { symbol_intern_lexeme, symbol_lexeme }
@@ -55,17 +54,17 @@ fn fixture_home() -> String { "v2.compiler.module_file_read" }
 fn fixture_file() -> String { "src/v2/compiler/module_file_read.dag" }
 fn fixture_declared_other() -> String { "v2.compiler.some_other_module_entirely" }
 fn fixture_disagreeing_body() -> String {
-  string_join(["module ", fixture_declared_other(), "\n\nfn Token(x: Int) -> Int {\n  x\n}\n"], "")
+  "module v2.compiler.some_other_module_entirely;\n\nfn Token(x: Int) -> Int {\n  x\n}\n"
 }
 
 // THE POSITIVE FIXTURE: the same home, a body that DOES name it. Same parse, same admission, admits.
 fn fixture_matching_body() -> String {
-  string_join(["module ", fixture_home(), "\n\nfn Token(x: Int) -> Int {\n  x\n}\n"], "")
+  "module v2.compiler.module_file_read;\n\nfn Token(x: Int) -> Int {\n  x\n}\n"
 }
 
 // A WELL-FORMED BODY that names the home AND declares a binding, for the inhabitance claim.
 fn fixture_declaring_body() -> String {
-  string_join(["module ", fixture_home(), "\n\ntype Token {\n  x: Int\n}\n"], "")
+  "module v2.compiler.module_file_read;\n\ntype Token {\n  x: Int\n}\n"
 }
 
 // A BODY WITH NO module HEADER at all -- the HeaderLineAbsent arm.
@@ -151,7 +150,7 @@ fn refused_diagnostic_text(read: HomeModuleRead) -> String {
       fold_list(
         xs: d.tail,
         empty: symbol_lexeme(sym: d.head.reason),
-        cons: fn(acc, diag) { if acc == "" { symbol_lexeme(sym: diag.reason) } else { string_join([acc, ", ", symbol_lexeme(sym: diag.reason)], "") } }
+        cons: fn(acc, diag) { if acc == "" { symbol_lexeme(sym: diag.reason) } else { concat(acc, ", ", symbol_lexeme(sym: diag.reason)) } }
       )
   }
 }
@@ -163,7 +162,7 @@ test fn unread_home_diagnostic_carries_module_file_and_cause() -> Bool {
   let carried_file = "src/v2/compiler/some_unread_home.dag"
   let carried_cause = "unreadable src/v2/compiler/some_unread_home.dag: the home did not read"
   let text = refused_diagnostic_text(read: HomeModuleUnread { home: carried_home, file: carried_file, cause: carried_cause })
-  text.contains(string_join(["cited module ", carried_home], ""))
+  text.contains("cited module v2.compiler.some_unread_home")
     && text.contains(carried_file)
     && text.contains(carried_cause)
 }

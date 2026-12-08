@@ -35,7 +35,6 @@ module test.claim.design_ruling_roster_witness
 // claim re-parses the home beside the one inhabitance claim.
 
 import std.types { String, List, Bool }
-import v2.std.text { string_join }
 import std.optional { Absent, Optional, Present }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
 import v2.std.node { Node, symbol_lexeme }
@@ -67,9 +66,9 @@ fn roster_read() -> RosterRead {
         HomeModuleParsed { bindings: bs } =>
           RosterReadNames { declared: map(filter(xs: bs, predicate: fn(b) { is_constant_member(arrow: b.declaration) }), b => symbol_lexeme(sym: b.name)) }
         HomeModuleUnread { home: h, file: f, cause: c } =>
-          RosterReadFailed { cause: string_join(["unread home ", h, " file ", f, ": ", c], "") }
+          RosterReadFailed { cause: concat("unread home ", h, " file ", f, ": ", c) }
       }
-    Rejected { diagnostics: d } => RosterReadFailed { cause: string_join(["grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)], "") }
+    Rejected { diagnostics: d } => RosterReadFailed { cause: concat("grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)) }
   }
 }
 
