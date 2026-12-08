@@ -4,9 +4,17 @@ import std.types { String, Bool, Int, List, NonEmptyStr }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import gunbc.compile_diagnostic_census { CompileDiagnosticCensusRow }
 import gunbc.instruments.multi_module_compile_fixture {
-  FixtureSource, MultiModuleCompileFixture, MultiModuleCompileFixtureOutcome,
-  FixtureInstrumentRefused, FixtureCompileRefused, FixtureCompileCompleted,
-  compile_fixture
+  FixtureSource,
+  MultiModuleCompileFixture,
+  MultiModuleCompileFixtureOutcome,
+  FixtureInstrumentRefused,
+  FixtureCompileRefused,
+  FixtureCompileCompleted,
+  compile_fixture,
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -108,11 +116,5 @@ test fn a_declaration_spelled_without_a_type_parameter_is_refused() -> Bool {
 // kernel optional in the same branch that stamps the identity, and the emitter refuses that name
 // when no identity came with it -- so if inference stops stamping the identity, this source emits
 // a refusal instead of Some/None and both assertions fail.
-test fn a_sugared_optional_match_lowers_to_the_host_option_by_identity() -> Bool {
-  compile_dag_rust_emit_check(
-    "module probe_kernel_optional_arm\n\nimport std.types \{ Int \}\n\nfn probe_arm(o: Int?) -> Int \{\n  match o \{\n    Present \{ value: v \} => v\n    Absent => 0\n  \}\n\}\n",
-    "src/probe_kernel_optional_arm.rs",
-    ["Some(v)", "None"],
-    ["compile_error", "no declaration identity came with that reading"]
-  )
-}
+test data a_sugared_optional_match_lowers_to_the_host_option_by_identity: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module probe_kernel_optional_arm\n\nimport std.types \{ Int \}\n\nfn probe_arm(o: Int?) -> Int \{\n  match o \{\n    Present \{ value: v \} => v\n    Absent => 0\n  \}\n\}\n")), "src/probe_kernel_optional_arm.rs", ["Some(v)", "None"], ["compile_error", "no declaration identity came with that reading"])

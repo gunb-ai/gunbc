@@ -29,6 +29,15 @@ import std.occurrence_identity {
 }
 import v2.std.node { Atom, Node, TypeNode }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  rows_all,
+  single_module_fixture
+}
 test fn occurrence_identity_initial_allocator_starts_at_zero_holds() -> Bool {
   occurrence_id_allocator_initial().next_id == 0
 }
@@ -58,28 +67,19 @@ test fn occurrence_identity_advance_is_monotonic_holds() -> Bool {
   advanced.next_id == 7 && unchanged.next_id == 7
 }
 
-fn occurrence_identity_typed_ordinal_advance_compiles() -> Bool {
-  compile_dag_rust_emit_check(
-    "module occurrenceordinaltyped\n\nimport std.occurrence_identity { OccurrenceIdAllocator, authored_token_ordinal_space_from_allocator, occurrence_id_allocator_advance_to, occurrence_id_allocator_initial }\n\nfn advance() -> Bool {\n  occurrence_id_allocator_advance_to(\n    alloc: occurrence_id_allocator_initial(),\n    min_next: authored_token_ordinal_space_from_allocator(\n      alloc: OccurrenceIdAllocator { next_id: 7 }\n    )\n  ).next_id == 7\n}\n",
-    "src/occurrenceordinaltyped.rs",
-    [],
-    []
-  )
+fn occurrence_identity_typed_ordinal_advance_compiles() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module occurrenceordinaltyped\n\nimport std.occurrence_identity { OccurrenceIdAllocator, authored_token_ordinal_space_from_allocator, occurrence_id_allocator_advance_to, occurrence_id_allocator_initial }\n\nfn advance() -> Bool {\n  occurrence_id_allocator_advance_to(\n    alloc: occurrence_id_allocator_initial(),\n    min_next: authored_token_ordinal_space_from_allocator(\n      alloc: OccurrenceIdAllocator { next_id: 7 }\n    )\n  ).next_id == 7\n}\n"))
 }
 
-fn occurrence_identity_raw_scalar_advance_compiles() -> Bool {
-  compile_dag_rust_emit_check(
-    "module occurrenceordinalraw\n\nimport std.occurrence_identity { occurrence_id_allocator_advance_to, occurrence_id_allocator_initial }\n\nfn advance() -> Bool {\n  occurrence_id_allocator_advance_to(\n    alloc: occurrence_id_allocator_initial(),\n    min_next: 7\n  ).next_id == 7\n}\n",
-    "src/occurrenceordinalraw.rs",
-    [],
-    []
-  )
+fn occurrence_identity_raw_scalar_advance_compiles() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module occurrenceordinalraw\n\nimport std.occurrence_identity { occurrence_id_allocator_advance_to, occurrence_id_allocator_initial }\n\nfn advance() -> Bool {\n  occurrence_id_allocator_advance_to(\n    alloc: occurrence_id_allocator_initial(),\n    min_next: 7\n  ).next_id == 7\n}\n"))
 }
 
-test fn occurrence_identity_typed_ordinal_boundary_refuses_raw_scalar_holds() -> Bool {
-  occurrence_identity_typed_ordinal_advance_compiles()
-    && !occurrence_identity_raw_scalar_advance_compiles()
-}
+test data occurrence_identity_typed_ordinal_boundary_refuses_raw_scalar_holds: CompileFixtureRow =
+  rows_all([
+    row_with_emitted_text(occurrence_identity_typed_ordinal_advance_compiles(), "src/occurrenceordinaltyped.rs", [], []),
+    row_refused(occurrence_identity_raw_scalar_advance_compiles(), "src/occurrenceordinalraw.rs")
+  ])
 
 test fn occurrence_identity_minted_and_synthetic_are_distinct_holds() -> Bool {
   let minted = std.occurrence_identity.node_occurrence_identity_minted(

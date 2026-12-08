@@ -14,8 +14,8 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 // provoked, not merely that something refused: the Stage-0 receipt vocabulary
 // gunbc.guarantee_measurement carries RefusedTyped {diagnostic_class, count} and AcceptedCounted
 // {diagnostic_class, count}, and neither is inhabitable from a Bool. Before this surface the only
-// .dag-callable v1 compile was compile_dag_rust_emit_check, which counts diagnostics passing
-// compile_clean_diagnostic_is_hard and returns false when nonzero - so class identity, severity,
+// .dag-callable v1 compile answered with a bare Bool: it counted diagnostics passing
+// compile_clean_diagnostic_is_hard and refused when that count was nonzero - so class identity, severity,
 // and every advisory were discarded inside the host. Three costs, each measured on the tests this
 // corpus migrates: a probe refusing for ANY hard reason (including a typo in the probe source)
 // reads as the wall firing; demoting a landed wall from blocking to advisory turns its RED silently
@@ -37,11 +37,12 @@ import std.decl_ref { DeclarationRef, WholeDeclaration }
 // THE ONE PATH THIS SURFACE MEASURES, stated so a receipt cannot claim coverage it does not have
 // (gunbc.design_argument::guarantee_ladder: a class's rung is the MINIMUM across its in-scope paths; citing the strongest path
 // while another stays silent is inflation). The census compiles a synthetic single-module source
-// through the v1 pipeline to the Rust render target - the same pipeline family
-// compile_dag_rust_emit_check uses - WITH type_ref_hit_ne_bind_measure_active armed for that nested
+// through the v1 pipeline to the Rust render target - the same pipeline family the fixture-row route
+// (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row) compiles through - WITH
+// type_ref_hit_ne_bind_measure_active armed for that nested
 // compile only (N1a; host bracket v1_rt::with_type_ref_hit_ne_bind_measure). That is a real path
 // split on masked type-reference sites: census can emit blocking UnresolvedType for pool-present
-// non-authority refs while compile_dag_rust_emit_check (measure off) stays on the production
+// non-authority refs while the row route's compile (measure off) stays on the production
 // fail-open / UnlistedImportUse advisory path. Census-derived receipts must not be read as
 // production compile-clean behavior for those positions (review 47457). In GuaranteePath axes that
 // is subject_grain SyntheticProgram and acceptance_boundary CompileAccept. The pipeline is v1,
@@ -289,10 +290,6 @@ fn censuses_differ_by_exactly_the_target_key(
   ((census_histogram_count(h: hr, key: target) - census_histogram_count(h: hg, key: target)) == 1)
     && census_histogram_keys_all_offset(left: hr, right: hg, offset: k => if k == target { 1 } else { 0 })
     && census_histogram_keys_all_offset(left: hg, right: hr, offset: k => if k == target { -1 } else { 0 })
-}
-
-fn compile_dag_rust_emit_check(source: String, file_path: String, includes: List<String>, excludes: List<String>) -> Bool {
-  compile_dag_rust_emit_check(source: source, file_path: file_path, includes: includes, excludes: excludes)
 }
 
 fn shell_transport_operation_rows() -> List<ShellTransportOperationRow> {

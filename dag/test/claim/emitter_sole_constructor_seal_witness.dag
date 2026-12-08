@@ -1,5 +1,12 @@
 module test.claim.emitter_sole_constructor_seal_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // Permanent regression control for the sole_constructor emission seal. THE DEFECT, now repaired:
 // `sole_constructor` is parsed onto a type declaration and consumed by inference to refuse a
 // cross-module record literal, but the RUST EMITTER read the fact zero times, so the model's seal
@@ -29,67 +36,32 @@ fn seal_fixture_source() -> String {
   "module solector_seal\n\ntype Sealed sole_constructor { admitted: Int }\n\ntype Plain { open: Int }\n\nfn mint(v: Int) -> Sealed {\n  Sealed { admitted: v }\n}\n\nfn read_it(s: Sealed) -> Int {\n  s.admitted\n}\n"
 }
 
-fn w_sealed_record_field_is_private() -> Bool {
-  compile_dag_rust_emit_check(
-    seal_fixture_source(),
-    "src/solector_seal.rs",
-    ["    admitted: i64,"],
-    ["    pub admitted: i64,"]
-  )
+fn w_sealed_record_field_is_private() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(seal_fixture_source()))
 }
 
-fn w_sealed_record_drops_deserialize() -> Bool {
-  compile_dag_rust_emit_check(
-    seal_fixture_source(),
-    "src/solector_seal.rs",
-    ["#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]\npub struct Sealed {"],
-    []
-  )
+fn w_sealed_record_drops_deserialize() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(seal_fixture_source()))
 }
 
-fn w_sealed_record_emits_public_accessor() -> Bool {
-  compile_dag_rust_emit_check(
-    seal_fixture_source(),
-    "src/solector_seal.rs",
-    ["impl Sealed {", "pub fn admitted(&self) -> i64 {"],
-    []
-  )
+fn w_sealed_record_emits_public_accessor() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(seal_fixture_source()))
 }
 
-fn w_sealed_field_read_routes_through_accessor() -> Bool {
-  compile_dag_rust_emit_check(
-    seal_fixture_source(),
-    "src/solector_seal.rs",
-    ["s.admitted()"],
-    []
-  )
+fn w_sealed_field_read_routes_through_accessor() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(seal_fixture_source()))
 }
 
-fn w_declaring_module_mint_still_constructs_directly() -> Bool {
-  compile_dag_rust_emit_check(
-    seal_fixture_source(),
-    "src/solector_seal.rs",
-    ["Sealed {"],
-    []
-  )
+fn w_declaring_module_mint_still_constructs_directly() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(seal_fixture_source()))
 }
 
-fn w_plain_record_keeps_public_field() -> Bool {
-  compile_dag_rust_emit_check(
-    seal_fixture_source(),
-    "src/solector_seal.rs",
-    ["    pub open: i64,"],
-    []
-  )
+fn w_plain_record_keeps_public_field() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(seal_fixture_source()))
 }
 
-fn w_plain_record_keeps_deserialize() -> Bool {
-  compile_dag_rust_emit_check(
-    seal_fixture_source(),
-    "src/solector_seal.rs",
-    ["#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]\npub struct Plain {"],
-    []
-  )
+fn w_plain_record_keeps_deserialize() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(seal_fixture_source()))
 }
 
 // THE SEAL REACHES THROUGH NESTED COPRODUCTS. A seal held two coproducts deep (Outer's variant
@@ -104,22 +76,12 @@ fn nested_seal_fixture_source() -> String {
   "module solector_nested_seal\n\ntype Sealed sole_constructor { admitted: Int }\n\ntype Inner\n  = Wrap { s: Sealed }\n  | Bare\n\ntype Outer\n  = Hold { i: Inner }\n  | Vacant\n\ntype PlainInner\n  = PlainWrap { n: Int }\n  | PlainBare\n\ntype PlainOuter\n  = PlainHold { i: PlainInner }\n  | PlainVacant\n\nfn mint(v: Int) -> Sealed {\n  Sealed { admitted: v }\n}\n"
 }
 
-fn w_nested_coproduct_over_a_seal_drops_deserialize() -> Bool {
-  compile_dag_rust_emit_check(
-    nested_seal_fixture_source(),
-    "src/solector_nested_seal.rs",
-    ["pub enum Outer {", "pub enum Inner {"],
-    ["serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum Outer {", "serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum Inner {"]
-  )
+fn w_nested_coproduct_over_a_seal_drops_deserialize() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(nested_seal_fixture_source()))
 }
 
-fn w_nested_plain_coproduct_keeps_deserialize() -> Bool {
-  compile_dag_rust_emit_check(
-    nested_seal_fixture_source(),
-    "src/solector_nested_seal.rs",
-    ["serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum PlainOuter {", "serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum PlainInner {"],
-    []
-  )
+fn w_nested_plain_coproduct_keeps_deserialize() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(nested_seal_fixture_source()))
 }
 
 // AN ALIAS IS SEEN THROUGH. A record whose field is typed by an alias of a sealed carrier
@@ -131,13 +93,8 @@ fn alias_seal_fixture_source() -> String {
   "module solector_alias_seal\n\ntype Sealed sole_constructor { admitted: Int }\n\ntype Hold = Sealed\n\ntype Carrier { h: Hold }\n\ntype PlainHold = Int\n\ntype PlainCarrier { h: PlainHold }\n\nfn mint(v: Int) -> Sealed {\n  Sealed { admitted: v }\n}\n"
 }
 
-fn w_alias_of_a_seal_drops_deserialize() -> Bool {
-  compile_dag_rust_emit_check(
-    alias_seal_fixture_source(),
-    "src/solector_alias_seal.rs",
-    ["pub struct Carrier {", "pub struct PlainCarrier {", "serde::Deserialize)]\npub struct PlainCarrier {"],
-    ["serde::Deserialize)]\npub struct Carrier {"]
-  )
+fn w_alias_of_a_seal_drops_deserialize() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(alias_seal_fixture_source()))
 }
 
 // A DATA ROW OF A SEALED-REACHING TYPE IS NOT PARSED FROM JSON. Parsing it through serde is the mint
@@ -152,68 +109,46 @@ fn plain_data_row_fixture_source() -> String {
   "module solector_plain_row\n\ntype PlainCarrier { n: Int }\n\ndata carriers: List<PlainCarrier> = []\n"
 }
 
-fn w_sealed_data_row_is_not_parsed_from_json() -> Bool {
-  compile_dag_rust_emit_check(
-    sealed_data_row_fixture_source(),
-    "src/solector_sealed_row.rs",
-    ["pub fn carriers()"],
-    ["serde_json::from_str("]
-  )
+fn w_sealed_data_row_is_not_parsed_from_json() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(sealed_data_row_fixture_source()))
 }
 
-fn w_plain_data_row_is_parsed_from_json() -> Bool {
-  compile_dag_rust_emit_check(
-    plain_data_row_fixture_source(),
-    "src/solector_plain_row.rs",
-    ["pub fn carriers()", "serde_json::from_str("],
-    []
-  )
+fn w_plain_data_row_is_parsed_from_json() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(plain_data_row_fixture_source()))
 }
 
-test fn sealed_record_field_is_private() -> Bool {
-  w_sealed_record_field_is_private()
-}
+test data sealed_record_field_is_private: CompileFixtureRow =
+  row_with_emitted_text(w_sealed_record_field_is_private(), "src/solector_seal.rs", ["    admitted: i64,"], ["    pub admitted: i64,"])
 
-test fn sealed_record_drops_deserialize() -> Bool {
-  w_sealed_record_drops_deserialize()
-}
+test data sealed_record_drops_deserialize: CompileFixtureRow =
+  row_with_emitted_text(w_sealed_record_drops_deserialize(), "src/solector_seal.rs", ["#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]\npub struct Sealed {"], [])
 
-test fn sealed_record_emits_public_accessor() -> Bool {
-  w_sealed_record_emits_public_accessor()
-}
+test data sealed_record_emits_public_accessor: CompileFixtureRow =
+  row_with_emitted_text(w_sealed_record_emits_public_accessor(), "src/solector_seal.rs", ["impl Sealed {", "pub fn admitted(&self) -> i64 {"], [])
 
-test fn sealed_field_read_routes_through_accessor() -> Bool {
-  w_sealed_field_read_routes_through_accessor()
-}
+test data sealed_field_read_routes_through_accessor: CompileFixtureRow =
+  row_with_emitted_text(w_sealed_field_read_routes_through_accessor(), "src/solector_seal.rs", ["s.admitted()"], [])
 
-test fn declaring_module_mint_still_constructs_directly() -> Bool {
-  w_declaring_module_mint_still_constructs_directly()
-}
+test data declaring_module_mint_still_constructs_directly: CompileFixtureRow =
+  row_with_emitted_text(w_declaring_module_mint_still_constructs_directly(), "src/solector_seal.rs", ["Sealed {"], [])
 
-test fn plain_record_keeps_public_field() -> Bool {
-  w_plain_record_keeps_public_field()
-}
+test data plain_record_keeps_public_field: CompileFixtureRow =
+  row_with_emitted_text(w_plain_record_keeps_public_field(), "src/solector_seal.rs", ["    pub open: i64,"], [])
 
-test fn plain_record_keeps_deserialize() -> Bool {
-  w_plain_record_keeps_deserialize()
-}
+test data plain_record_keeps_deserialize: CompileFixtureRow =
+  row_with_emitted_text(w_plain_record_keeps_deserialize(), "src/solector_seal.rs", ["#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]\npub struct Plain {"], [])
 
-test fn nested_coproduct_over_a_seal_drops_deserialize() -> Bool {
-  w_nested_coproduct_over_a_seal_drops_deserialize()
-}
+test data nested_coproduct_over_a_seal_drops_deserialize: CompileFixtureRow =
+  row_with_emitted_text(w_nested_coproduct_over_a_seal_drops_deserialize(), "src/solector_nested_seal.rs", ["pub enum Outer {", "pub enum Inner {"], ["serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum Outer {", "serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum Inner {"])
 
-test fn nested_plain_coproduct_keeps_deserialize() -> Bool {
-  w_nested_plain_coproduct_keeps_deserialize()
-}
+test data nested_plain_coproduct_keeps_deserialize: CompileFixtureRow =
+  row_with_emitted_text(w_nested_plain_coproduct_keeps_deserialize(), "src/solector_nested_seal.rs", ["serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum PlainOuter {", "serde::Deserialize)]\n#[serde(tag = \"_variant\")]\npub enum PlainInner {"], [])
 
-test fn alias_of_a_seal_drops_deserialize() -> Bool {
-  w_alias_of_a_seal_drops_deserialize()
-}
+test data alias_of_a_seal_drops_deserialize: CompileFixtureRow =
+  row_with_emitted_text(w_alias_of_a_seal_drops_deserialize(), "src/solector_alias_seal.rs", ["pub struct Carrier {", "pub struct PlainCarrier {", "serde::Deserialize)]\npub struct PlainCarrier {"], ["serde::Deserialize)]\npub struct Carrier {"])
 
-test fn sealed_data_row_is_not_parsed_from_json() -> Bool {
-  w_sealed_data_row_is_not_parsed_from_json()
-}
+test data sealed_data_row_is_not_parsed_from_json: CompileFixtureRow =
+  row_with_emitted_text(w_sealed_data_row_is_not_parsed_from_json(), "src/solector_sealed_row.rs", ["pub fn carriers()"], ["serde_json::from_str("])
 
-test fn plain_data_row_is_parsed_from_json() -> Bool {
-  w_plain_data_row_is_parsed_from_json()
-}
+test data plain_data_row_is_parsed_from_json: CompileFixtureRow =
+  row_with_emitted_text(w_plain_data_row_is_parsed_from_json(), "src/solector_plain_row.rs", ["pub fn carriers()", "serde_json::from_str("], [])

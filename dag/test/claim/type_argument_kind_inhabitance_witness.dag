@@ -11,6 +11,12 @@ import gunbc.compile_diagnostic_census {
 }
 import std.types { String, Bool, Int }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // THE WALL THAT MAKES A KINDED TYPE PARAMETER MEAN SOMETHING, AND ITS POSITIVE CONTROL.
 // Class rows: gunbc.recurring_failure_mode.single_arm_sum_parses_as_an_alias_and_becomes_unreadable
 // and .type_variable_means_both_declared_generic_and_inference_variable.
@@ -126,7 +132,7 @@ fn kind_declared_inhabitant_source() -> String {
 // stays green when its fixture is rejected for some OTHER blocking reason. It measures the absence
 // of one diagnostic, not admission. That is this PR's own subject one layer out.
 //
-// THE REPAIR IS compile_dag_rust_emit_check, the same instrument
+// THE REPAIR IS the row route, the same instrument
 // test.claim.optional_at_required_position_witness uses on its own positives. Emission cannot
 // succeed over ANY blocking diagnostic, so a fixture rejected for an unrelated reason now fails
 // instead of passing as a control -- and it is the stronger reading besides, since it establishes
@@ -157,10 +163,8 @@ fn kind_declared_inhabitant_source() -> String {
 // THE POSITIVE CONTROL, AND THE DEFECT gunbc#11819 LEFT OPEN. Until this passes, every red above
 // is meaningless: a wall that refuses its own declared inhabitant refuses everything, and refusing
 // everything is not discrimination. This claim is what makes the other three citable.
-test fn the_kinds_own_declared_inhabitant_must_be_admitted() -> Bool {
-  kind_mismatch_blocking_count(source: kind_declared_inhabitant_source()) == 0
-    && compile_dag_rust_emit_check(kind_declared_inhabitant_source(), "src/kindprobe_pos_inhabitant.rs", [], [])
-}
+test data the_kinds_own_declared_inhabitant_must_be_admitted: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(kind_declared_inhabitant_source())), "src/kindprobe_pos_inhabitant.rs", [], [])
 
 fn kind_second_arm_source() -> String {
   "module kindprobe.pos_other_arm\n\nimport std.types { Int, String }\n\ntype WidthResolution\n  = StaticWidthIndex\n  | PointerWidth\n\ntype Phantom\ntype Width<bits: WidthResolution> = Phantom\n\ntype Use = Width<StaticWidthIndex>\n\n"
@@ -169,10 +173,8 @@ fn kind_second_arm_source() -> String {
 // THE SECOND ARM, because admitting exactly ONE name is indistinguishable from a hardcoded
 // special case for that name. Both declared arms being admitted is what shows the check reads the
 // kind's children rather than matching a spelling.
-test fn the_kinds_other_arm_is_admitted_too_so_the_wall_is_not_pinned_to_one_name() -> Bool {
-  kind_mismatch_blocking_count(source: kind_second_arm_source()) == 0
-    && compile_dag_rust_emit_check(kind_second_arm_source(), "src/kindprobe_pos_other_arm.rs", [], [])
-}
+test data the_kinds_other_arm_is_admitted_too_so_the_wall_is_not_pinned_to_one_name: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(kind_second_arm_source())), "src/kindprobe_pos_other_arm.rs", [], [])
 
 fn generic_fn_positive_source() -> String {
   "module kindprobe.pos_generic_fn\n\nimport std.types { Int, String }\n\ntype WidthResolution\n  = StaticWidthIndex\n  | PointerWidth\n\ntype Phantom\ntype Width<bits: WidthResolution> = Phantom\n\nfn passes_through<T>(x: T) -> T {\n  x\n}\n\n"
@@ -180,7 +182,5 @@ fn generic_fn_positive_source() -> String {
 
 // The value-position wall's own control: a generic function that uses T only as a TYPE is
 // ordinary and must not be caught.
-test fn a_generic_function_not_misusing_its_parameter_still_compiles() -> Bool {
-  type_param_value_position_blocking_count(source: generic_fn_positive_source()) == 0
-    && compile_dag_rust_emit_check(generic_fn_positive_source(), "src/kindprobe_pos_generic_fn.rs", [], [])
-}
+test data a_generic_function_not_misusing_its_parameter_still_compiles: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(generic_fn_positive_source())), "src/kindprobe_pos_generic_fn.rs", [], [])

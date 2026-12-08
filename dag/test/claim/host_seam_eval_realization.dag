@@ -39,6 +39,10 @@ module test.claim.host_seam_eval_realization
 //    first actual's octets. Reading `args[0]` here would have been a second binding authority beside the one
 //    (ruling neat-boar-16), and both cases are RED under that shape.
 //  * the identity, not the leaf: `case_a_same_leaf_declaration_elsewhere_is_not_realized_under_the_bytes_octets_identity`.
+//  * the identity, not the MINTED name either: `case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization`
+//    takes a callee that is the call site's own module path plus the realized primitive's spelling, and shows the
+//    authority declines it, the dynamic call refuses located at the callee with the binding-lookup miss, and the same
+//    shape on the real identity still realizes.
 //  * the ambiguity discipline on BOTH populations that can be malformed -- the supplied projection roster, in both
 //    fidelity orders, and this target's own realization inventory -- each with the valid single-row control beside it.
 //
@@ -187,6 +191,16 @@ fn string_length_callee() -> Node {
 // the guard rather than realizing anything.
 fn unrostered_callee() -> Node {
   callee_node(dotted: "test.fixture.host_seam.no_row_here")
+}
+
+// THE MINTED CALL-SITE IDENTITY: what the checker gives a call head that is priced and in the builtin registry's
+// surface names but has NO declaration anywhere -- the CALLER'S module path plus the spelling, rather than a
+// declaring path (stern-ant-257's `scan_to_eol` datum, recorded on
+// #gunbc.integration_concern.v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope::v1_builtin_armed_bare_head_binds_by_spelling_with_no_declaration_in_scope). Its leaf is
+// deliberately the name of the ONE primitive this target realizes, so a route that keyed a realization on the
+// spelling would answer here; the identity route does not.
+fn minted_bytes_octets_callee() -> Node {
+  callee_node(dotted: "test.fixture.host_seam.bytes_octets")
 }
 
 fn seam_facts(node: Node) -> InferredFacts {
@@ -689,6 +703,35 @@ fn dynamic_call_site(
   )
 }
 
+// THE CALLEE WITH NOTHING BEHIND IT. A minted identity names no declaration, so the tree supplies no denotation for
+// it and `v2.compiler.eval::eval_callee_dispatch_node` falls back to the callee reference itself: no arrow can be
+// found, which is the v2 shape of "priced, spelled, declared nowhere". The arrow-supplied fixtures above stand for a
+// real declaration, so the two shapes stay distinguishable in this file.
+fn minted_seam_tree(callee: Node, call: Node) -> InferredTree {
+  InferredTree {
+    root: call,
+    facts: PartialFunction {
+      lookup: fn(n) { seam_facts_with(node: n, denotation: none) }
+    }
+  }
+}
+
+fn dynamic_call_unbound_callee(callee: Node, args: List<RuntimeValue>) -> Outcome<RuntimeValue> {
+  let interpretation = v2_evaluator_interpretation()
+  let call = seam_call_node_with_actuals(callee: callee, args: args)
+  eval_transform_node(
+    node: call,
+    args: args,
+    facts: seam_facts_with(node: seam_result_type(), denotation: none),
+    tree: minted_seam_tree(callee: callee, call: call),
+    interpretation: interpretation,
+    interpreter: interpretation_behavior_dispatch(interpretation: interpretation, behavior: Transform),
+    environment: empty_evaluation_environment(),
+    runtime: eval_runtime(),
+    effect_io: EffectIoEvalAbsent
+  )
+}
+
 // THE LOCUS IS ASSERTED, NOT ASSERTED-AWAY: where a case claims a LOCATED refusal it compares the diagnostic's
 // `at` against the locus of the node the refusal is claimed to be anchored at.
 fn diagnostic_locus_is_node(diagnostic: Diagnostic, at_node: Node) -> Bool {
@@ -904,6 +947,34 @@ fn case_a_same_leaf_declaration_elsewhere_is_not_realized_under_the_bytes_octets
   }
 }
 
+// A MINTED CALL-SITE IDENTITY BUYS NOTHING, NOT EVEN THE LEAF'S REALIZATION. Three facts, all executed. (i) Asked
+// about the minted path -- the fixture's own module path plus the spelling `bytes_octets` -- the identity authority
+// answers `NotAHostRealizedSeam`: there is no declaration to key, so there is no row and no selection. (ii) The
+// dynamic call then REFUSES rather than folding octets, and the refusal is LOCATED at the callee reference with the
+// existing binding-lookup-miss reason -- the v2 counterpart of the interpreter's `no host realization for
+// <owner>.<head> (<primitive>)` for such a head -- and it is explicitly NOT the shape-only self-relation refusal, so
+// the guard is not what answers and the arm has not become a blanket refusal of unrostered names. (iii) It is not a
+// blanket refusal either: the same call shape on the declaration the roster actually carries realizes, conjoined
+// here, which is what makes the IDENTITY and never the leaf spelling the difference between an answer and a refusal.
+// This is the control the plan's owner ruled on for `stern-ant-257`'s class: the dynamic arm does not decide it, and
+// no spelling-keyed table answers it.
+fn case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization() -> Bool {
+  let callee = minted_bytes_octets_callee()
+  let decision_is_not_a_seam = match eval_callee_host_seam_decision(callee_reference: callee) {
+    NotAHostRealizedSeam { declaration: _ } => true
+    SeamSelected { realization: _ } => false
+    AmbiguousProjectionRows { declaration: _, row_count: _, host_row_count: _ } => false
+  }
+  decision_is_not_a_seam
+    && match dynamic_call_unbound_callee(callee: callee, args: [bytes_carrier_value(octets: [104])]) {
+         Rejected { diagnostics: ds } =>
+           ds.head.reason == ^eval_rejected_runtime_binding_lookup_miss
+             && diagnostic_locus_is_callee(diagnostic: ds.head, callee: callee)
+         Accepted { value: _, diagnostics: _ } => false
+       }
+    && case_a_dynamic_seam_call_executes_its_realization_through_the_evaluator_call_path()
+}
+
 // ─────────────── the admission, and the ambiguity of the supplied population ───────────────
 
 // A CARRIER OF ANOTHER PRIMITIVE REFUSES. The value is exactly what the defect produced: an Int runtime value,
@@ -1041,6 +1112,7 @@ fn host_seam_eval_realization_all_cases() -> Bool {
     && case_an_unrostered_ordinary_body_still_walks_through_the_same_arm()
     && case_a_self_call_of_an_unrostered_declaration_keeps_the_typed_refusal()
     && case_a_same_leaf_declaration_elsewhere_is_not_realized_under_the_bytes_octets_identity()
+    && case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization()
     && case_a_contested_projection_population_refuses_in_either_order()
     && case_a_single_host_row_selects_the_realization_and_a_single_modeled_row_does_not()
 }
@@ -1100,6 +1172,10 @@ test fn a_self_call_of_an_unrostered_declaration_keeps_the_typed_refusal() -> Bo
 }
 test fn a_same_leaf_declaration_elsewhere_is_not_realized_under_the_bytes_octets_identity() -> Bool {
   case_a_same_leaf_declaration_elsewhere_is_not_realized_under_the_bytes_octets_identity()
+}
+
+test fn a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization() -> Bool {
+  case_a_minted_call_site_identity_refuses_rather_than_borrowing_the_leafs_realization()
 }
 test fn a_contested_projection_population_refuses_in_either_order() -> Bool {
   case_a_contested_projection_population_refuses_in_either_order()

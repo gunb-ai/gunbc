@@ -2,6 +2,13 @@ module test.claim.lambda_capture_clone_required_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // Executing floor witness, discriminating causation (not population), for v1.compiler.ownership
@@ -27,41 +34,29 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // stated so it is not overclaimed by this control's passing: Arm C measured exactly one shape (a
 // returned Fn closure over a non-Copy capture, invoked twice); a FnOnce closure invoked exactly
 // once, and the ExprForEach arm at src/v1/ownership.dag:276, remain UNMEASURED and are not asserted
-// safe or unsafe by this witness. Two-arm fixture through compile_dag_rust_emit_check (the per-PR
+// safe or unsafe by this witness. Two-arm fixture as two rows (the per-PR
 // enrolled real-emitter consumer, per generic_item_clone_bound_witness.dag's pattern): ARM A
 // returns a param directly (no lambda) and must emit it BARE (moves_by_value true, no .clone()) --
 // the control that the clone is not simply blanket-emitted; ARM B returns the identical single-use
 // param from inside a returned closure and must emit .clone() -- the behavior Arm C proved
 // necessary. Each arm also asserts a positive structural string (the function/struct header) so a
 // .clone()-absent zero in Arm A is paired with a confirmed nonzero emission, per gunbc.design_argument::fail_closed, gunbc.design_argument::guarantee_ladder:
-// compile_dag_rust_emit_check returns false for both a real refusal and a not-found file, so a
+// one Bool answer read the same for a real refusal and a not-found file, so a
 // clean negative alone would be indistinguishable from the harness silently producing nothing.
 // Subject is emit_var_ref's clone_value at the emitter (v1.compiler.emit_rust), NOT deref_clone and
 // NOT the inner Rc clone at deref_clone call sites (deep-swift-570's territory, disjoint mechanism
 // and disjoint lowering site).
 
-fn w_direct_single_use_param_moves_bare() -> Bool {
-  compile_dag_rust_emit_check(
-    "module lambda_capture_witness.direct\n\ntype Widget {\n  tag: String\n}\n\nfn identity_direct(w: Widget) -> Widget {\n  w\n}\n",
-    "src/lambda_capture_witness_direct.rs",
-    ["fn identity_direct", "struct Widget"],
-    ["w.clone()"]
-  )
+fn w_direct_single_use_param_moves_bare() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module lambda_capture_witness.direct\n\ntype Widget {\n  tag: String\n}\n\nfn identity_direct(w: Widget) -> Widget {\n  w\n}\n"))
 }
 
-fn w_lambda_captured_single_use_param_requires_clone() -> Bool {
-  compile_dag_rust_emit_check(
-    "module lambda_capture_witness.lambda_capture\n\ntype Widget {\n  tag: String\n}\n\nfn identity_lambda(w: Widget) -> fn(Int) -> Widget {\n  fn(u) { w }\n}\n",
-    "src/lambda_capture_witness_lambda_capture.rs",
-    ["fn identity_lambda", "struct Widget", "w.clone()"],
-    []
-  )
+fn w_lambda_captured_single_use_param_requires_clone() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module lambda_capture_witness.lambda_capture\n\ntype Widget {\n  tag: String\n}\n\nfn identity_lambda(w: Widget) -> fn(Int) -> Widget {\n  fn(u) { w }\n}\n"))
 }
 
-test fn direct_single_use_param_no_clone_positive() -> Bool {
-  w_direct_single_use_param_moves_bare()
-}
+test data direct_single_use_param_no_clone_positive: CompileFixtureRow =
+  row_with_emitted_text(w_direct_single_use_param_moves_bare(), "src/lambda_capture_witness_direct.rs", ["fn identity_direct", "struct Widget"], ["w.clone()"])
 
-test fn lambda_captured_single_use_param_clone_required_regression() -> Bool {
-  w_lambda_captured_single_use_param_requires_clone()
-}
+test data lambda_captured_single_use_param_clone_required_regression: CompileFixtureRow =
+  row_with_emitted_text(w_lambda_captured_single_use_param_requires_clone(), "src/lambda_capture_witness_lambda_capture.rs", ["fn identity_lambda", "struct Widget", "w.clone()"], [])

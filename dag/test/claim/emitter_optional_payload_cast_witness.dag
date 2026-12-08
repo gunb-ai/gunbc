@@ -1,5 +1,12 @@
 module test.claim.emitter_optional_payload_cast_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // Permanent regression control for optional-payload cast lowering (gunbc#7480). THE DEFECT, now
 // repaired: a cast reaching an optional-variant payload -- Present { value: <expr> as T } -- gave
 // the record literal a concrete resolved type, which made the concrete-type peel in
@@ -27,93 +34,51 @@ module test.claim.emitter_optional_payload_cast_witness
 // nested-refinement lowering, a separate open deficit tracked by
 // emitter_nested_refinement_cast_witness.dag.
 
-fn w_optional_payload_cast_lowers_to_some() -> Bool {
-  compile_dag_rust_emit_check(
-    "module optc_cast\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> Carrier? {\n  if ok(v: text) {\n    Present { value: text as Carrier }\n  } else {\n    none\n  }\n}\n",
-    "src/optc_cast.rs",
-    ["Some("],
-    ["Optional::"]
-  )
+fn w_optional_payload_cast_lowers_to_some() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module optc_cast\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> Carrier? {\n  if ok(v: text) {\n    Present { value: text as Carrier }\n  } else {\n    none\n  }\n}\n"))
 }
 
-fn w_plain_return_with_cast_lowers_to_some() -> Bool {
-  compile_dag_rust_emit_check(
-    "module optc_castplain\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> String? {\n  if ok(v: text) {\n    Present { value: text as Carrier }\n  } else {\n    none\n  }\n}\n",
-    "src/optc_castplain.rs",
-    ["Some("],
-    ["Optional::"]
-  )
+fn w_plain_return_with_cast_lowers_to_some() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module optc_castplain\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> String? {\n  if ok(v: text) {\n    Present { value: text as Carrier }\n  } else {\n    none\n  }\n}\n"))
 }
 
-fn w_hoisted_cast_lowers_to_some() -> Bool {
-  compile_dag_rust_emit_check(
-    "module optc_hoist\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> Carrier? {\n  if ok(v: text) {\n    let c = text as Carrier\n    Present { value: c }\n  } else {\n    none\n  }\n}\n",
-    "src/optc_hoist.rs",
-    ["Some("],
-    ["Optional::"]
-  )
+fn w_hoisted_cast_lowers_to_some() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module optc_hoist\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> Carrier? {\n  if ok(v: text) {\n    let c = text as Carrier\n    Present { value: c }\n  } else {\n    none\n  }\n}\n"))
 }
 
-fn w_refined_return_no_cast_lowers_to_some() -> Bool {
-  compile_dag_rust_emit_check(
-    "module optc_refret\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> Carrier? {\n  if ok(v: text) {\n    Present { value: text }\n  } else {\n    none\n  }\n}\n",
-    "src/optc_refret.rs",
-    ["Some("],
-    ["Optional::"]
-  )
+fn w_refined_return_no_cast_lowers_to_some() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module optc_refret\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\nfn f(text: String) -> Carrier? {\n  if ok(v: text) {\n    Present { value: text }\n  } else {\n    none\n  }\n}\n"))
 }
 
-fn w_user_enum_cast_payload_still_peels() -> Bool {
-  compile_dag_rust_emit_check(
-    "module optc_ue\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\ntype Wrap\n  = Holds { value: Carrier }\n  | Empty\n\nfn g(text: String) -> Wrap {\n  Holds { value: text as Carrier }\n}\n",
-    "src/optc_ue.rs",
-    ["Wrap::Holds"],
-    []
-  )
+fn w_user_enum_cast_payload_still_peels() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module optc_ue\n\nimport std.types { Bool, String }\n\nfn ok(v: String) -> Bool {\n  !(v == \"\")\n}\n\ntype Carrier = String where ok\n\ntype Wrap\n  = Holds { value: Carrier }\n  | Empty\n\nfn g(text: String) -> Wrap {\n  Holds { value: text as Carrier }\n}\n"))
 }
 
-fn w_user_defined_present_still_peels() -> Bool {
-  compile_dag_rust_emit_check(
-    "module optc_upresent\n\nimport std.types { String }\n\ntype MyOpt\n  = Present { value: String }\n  | Missing\n\nfn h(text: String) -> MyOpt {\n  Present { value: text }\n}\n",
-    "src/optc_upresent.rs",
-    ["MyOpt::Present"],
-    []
-  )
+fn w_user_defined_present_still_peels() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module optc_upresent\n\nimport std.types { String }\n\ntype MyOpt\n  = Present { value: String }\n  | Missing\n\nfn h(text: String) -> MyOpt {\n  Present { value: text }\n}\n"))
 }
 
-fn w_user_present_inside_optional_fn_still_peels() -> Bool {
-  compile_dag_rust_emit_check(
-    "module optc_upinopt\n\nimport std.types { Bool, String }\n\ntype MyOpt\n  = Present { value: String }\n  | Missing\n\nfn consume(value: MyOpt) -> Bool {\n  true\n}\n\nfn f(text: String) -> String? {\n  let used = consume(value: Present { value: text })\n  none\n}\n",
-    "src/optc_upinopt.rs",
-    ["MyOpt::Present"],
-    ["Some("]
-  )
+fn w_user_present_inside_optional_fn_still_peels() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module optc_upinopt\n\nimport std.types { Bool, String }\n\ntype MyOpt\n  = Present { value: String }\n  | Missing\n\nfn consume(value: MyOpt) -> Bool {\n  true\n}\n\nfn f(text: String) -> String? {\n  let used = consume(value: Present { value: text })\n  none\n}\n"))
 }
 
-test fn user_defined_present_inside_optional_returning_fn_is_unaffected() -> Bool {
-  w_user_present_inside_optional_fn_still_peels()
-}
+test data user_defined_present_inside_optional_returning_fn_is_unaffected: CompileFixtureRow =
+  row_with_emitted_text(w_user_present_inside_optional_fn_still_peels(), "src/optc_upinopt.rs", ["MyOpt::Present"], ["Some("])
 
-test fn optional_payload_cast_lowers_to_some() -> Bool {
-  w_optional_payload_cast_lowers_to_some()
-}
+test data optional_payload_cast_lowers_to_some: CompileFixtureRow =
+  row_with_emitted_text(w_optional_payload_cast_lowers_to_some(), "src/optc_cast.rs", ["Some("], ["Optional::"])
 
-test fn plain_return_with_cast_lowers_to_some() -> Bool {
-  w_plain_return_with_cast_lowers_to_some()
-}
+test data plain_return_with_cast_lowers_to_some: CompileFixtureRow =
+  row_with_emitted_text(w_plain_return_with_cast_lowers_to_some(), "src/optc_castplain.rs", ["Some("], ["Optional::"])
 
-test fn hoisted_cast_lowers_to_some() -> Bool {
-  w_hoisted_cast_lowers_to_some()
-}
+test data hoisted_cast_lowers_to_some: CompileFixtureRow =
+  row_with_emitted_text(w_hoisted_cast_lowers_to_some(), "src/optc_hoist.rs", ["Some("], ["Optional::"])
 
-test fn refined_return_without_cast_lowers_to_some() -> Bool {
-  w_refined_return_no_cast_lowers_to_some()
-}
+test data refined_return_without_cast_lowers_to_some: CompileFixtureRow =
+  row_with_emitted_text(w_refined_return_no_cast_lowers_to_some(), "src/optc_refret.rs", ["Some("], ["Optional::"])
 
-test fn user_enum_cast_payload_keeps_variant_name() -> Bool {
-  w_user_enum_cast_payload_still_peels()
-}
+test data user_enum_cast_payload_keeps_variant_name: CompileFixtureRow =
+  row_with_emitted_text(w_user_enum_cast_payload_still_peels(), "src/optc_ue.rs", ["Wrap::Holds"], [])
 
-test fn user_defined_present_variant_is_unaffected() -> Bool {
-  w_user_defined_present_still_peels()
-}
+test data user_defined_present_variant_is_unaffected: CompileFixtureRow =
+  row_with_emitted_text(w_user_defined_present_still_peels(), "src/optc_upresent.rs", ["MyOpt::Present"], [])
