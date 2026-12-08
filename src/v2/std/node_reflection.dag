@@ -89,10 +89,45 @@ fn coproduct_nullary_inhabitants<T>(
   type_name: Symbol,
   discriminant_of: fn(T) -> Symbol
 ) -> Outcome<List<T>> {
-  outcome_rejected(d: textual_whole_file_diagnostic(
+  let not_realized: Outcome<List<T>> = outcome_rejected(d: textual_whole_file_diagnostic(
     reason: ^coproduct_nullary_inhabitants_not_compiler_realized,
     module_file: ^v2_std_node_reflection,
     correction: Unavailable { reason: ExternalContractUnknown }))
+  // The DEMAND ANCHOR for the agreement-check helper below. Nothing AUTHORED calls that helper --
+  // every live caller is a compiler-generated realization whose reference appears only after the
+  // demand engine's name set is harvested -- so this seam, the declaration every such call starts
+  // from, cites it once. An un-realized call answers Rejected either way: naming the missing
+  // realization, or naming the request mismatch.
+  bind_outcome(
+    o: coproduct_inhabitants_checked(
+      type_name: type_name,
+      expected: ^coproduct_nullary_inhabitants_not_compiler_realized,
+      module_file: ^v2_std_node_reflection,
+      inhabitants: nil()),
+    f: (_checked) => not_realized)
+}
+
+// THE AGREEMENT CHECK, CARRIED BY EVERY COMPILER-GENERATED REALIZATION. The deleted host handler
+// compared the EVALUATED requested type_name against the discriminator's declaration identity, so a
+// computed (nonliteral) request could only ever be answered at run time. The compile-time literal
+// disagreement stays a LOCATED COMPILE REFUSAL (`NullarySiteMismatch`), but it is not the only
+// check: each generated realization passes its own evaluated `type_name`, T's declaration name as
+// a literal, the calling module, and the built list through this function, which answers `Accepted`
+// when the request agrees with T's identity and `Rejected` naming the mismatch when it does not.
+fn coproduct_inhabitants_checked<T>(
+  type_name: Symbol,
+  expected: Symbol,
+  module_file: Symbol,
+  inhabitants: List<T>
+) -> Outcome<List<T>> {
+  if symbol_eq(a: type_name, b: expected) {
+    outcome_accepted(value: inhabitants)
+  } else {
+    outcome_rejected(d: textual_whole_file_diagnostic(
+      reason: ^coproduct_nullary_inhabitants_type_name_mismatch,
+      module_file: module_file,
+      correction: Unavailable { reason: ExternalContractUnknown }))
+  }
 }
 
 // THE AGREEMENT CHECK, CARRIED BY EVERY COMPILER-GENERATED REALIZATION.

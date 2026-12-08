@@ -23065,87 +23065,23 @@ fn nullary_synth_symbol_literal(m: String, value: String) -> Node {
 // answers `Accepted` when they agree and `Rejected` naming the mismatch when they do not. The call is
 // built as a module-qualified call through the same helper the equality row uses, so every emitter
 // reads the callee's name.
-fn nullary_inhabitants_body(
-    arms: List<Symbol>,
-    module_name: Symbol,
-    t_name: Symbol
-) -> Expr {
-    let arm_values: Expr = nullary_inhabitant_values(arms);
-    let values: Expr = nullary_synth_let(^values, nullary_type_annotation(^List, vec_of(nullary_type_annotation(t_name, vec_of()))), arm_values);
-    let type_name: Expr = equality_synth_var(^type_name);
-    let expected_name: Expr = nullary_synth_symbol_literal(t_name);
-    let match_eq: Expr = equality_synth_qcall(
-        module_name,
-        ^node,
-        ^symbol_eq,
-        vec_of(type_name, expected_name)
-    );
-    let matches_type_name: Expr = nullary_synth_let(^matches_type_name, nullary_type_annotation(^Bool, vec_of()), match_eq);
-    let accepted_inhabitants: Expr = equality_synth_qcall(
-        module_name,
-        ^diagnostic,
-        ^outcome_accepted,
-        vec_of(equality_synth_var(^values))
-    );
-    let correction_unavailable: Expr = ExprVariant {
-        type_name: ^Outcome,
-        constructor: ^Unavailable,
-        fields: vec_of(ExprField {
-            name: ^ExternalContractUnknown,
-            value: ExprLiteral {
-                value: LitSymbol {
-                    value: ^not_applicable
-                }
-            }
-        })
-    };
-    let mismatch_diagnostic: Expr = equality_synth_qcall(
-        module_name,
-        ^diagnostic,
-        ^textual_whole_file_diagnostic,
-        vec_of(
-            ExprField {
-                name: ^reason,
-                value: ExprLiteral {
-                    value: LitSymbol {
-                        value: ^coproduct_nullary_inhabitants_type_name_mismatch
-                    }
-                }
-            },
-            ExprField {
-                name: ^module_file,
-                value: nullary_synth_symbol_literal(module_name)
-            },
-            ExprField {
-                name: ^correction,
-                value: correction_unavailable
-            }
-        )
-    );
-    let rejected_inhabitants: Expr = equality_synth_qcall(
-        module_name,
-        ^diagnostic,
-        ^outcome_rejected,
-        vec_of(ExprList {
-            elements: vec_of(mismatch_diagnostic),
-            tail: none
-        })
-    );
-    let check: Expr = ExprIf {
-        cond: equality_synth_var(^matches_type_name),
-        then_branch: Box {
-            inner: accepted_inhabitants
-        },
-        else_branch: Box {
-            inner: rejected_inhabitants
-        }
-    };
-    ExprBlock {
-        statements: vec_of(values, matches_type_name, accepted_inhabitants, mismatch_diagnostic, rejected_inhabitants),
-        result: check
-    }
-}
-// A bare-name reference to a unit variant: the node the parser builds for `Absent`, `Empty`, `None`.
+fn nullary_inhabitants_body(arms: List<String>, module_name: String, t_name: String) -> Node {
+  let sp = equality_synthetic_span(module_name: module_name, name: "coproduct_inhabitants_checked")
+  let values = make_expr_node(
+    occurrence_identity: OccurrenceSynthetic, expr_data: ExprListLit,
+    children: arms |> map(a => nullary_arm_node(arm_name: a, module_name: module_name)),
+    inferred: none, span: sp)
+  equality_synth_qcall(
+    m: module_name,
+    module_path: nullary_callee_module(),
+    fn_name: "coproduct_inhabitants_checked",
+    args: [
+      equality_synth_var(m: module_name, name: nullary_type_name_param()),
+      nullary_synth_symbol_literal(m: module_name, value: t_name),
+      nullary_synth_symbol_literal(m: module_name, value: module_name),
+      values
+    ])
+}// A bare-name reference to a unit variant: the node the parser builds for `Absent`, `Empty`, `None`.
 fn nullary_bare_variant_node(arm_name: String, module_name: String) -> Node {
   let sp = equality_synthetic_span(module_name: module_name, name: arm_name)
   make_named_expr_node(
