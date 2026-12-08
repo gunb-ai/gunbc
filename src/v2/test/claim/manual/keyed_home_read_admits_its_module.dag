@@ -24,10 +24,11 @@ module v2.test.claim.manual.keyed_home_read_admits_its_module
 //   dropped home and cause at 3839fd3e9b7 and reported cited_type_module_unread at the bare type name.
 
 import std.types { Bool }
-import std.algebra { length }
+import std.algebra { fold_list, length }
 import v2.std.text { String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node { symbol_lexeme }
 import v2.compiler.module_file_read {
   HomeModuleParsed,
   HomeModuleRead,
@@ -147,7 +148,12 @@ fn unread_home_diagnostic_text() -> String {
     }
   ) {
     Accepted { value: _, diagnostics: _ } => "<accepted: the route answered an unread home>"
-    Rejected { diagnostics: d } => diagnostics_reason_lexemes(diagnostics: d)
+    Rejected { diagnostics: d } =>
+      fold_list(
+        xs: d.tail,
+        empty: symbol_lexeme(sym: d.head.reason),
+        cons: fn(acc, diag) { if acc == "" { symbol_lexeme(sym: diag.reason) } else { acc + ", " + symbol_lexeme(sym: diag.reason) } }
+      )
   }
 }
 

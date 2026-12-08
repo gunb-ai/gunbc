@@ -8,7 +8,7 @@ import v2.compiler.lexical_scope { ModuleRootBinding, module_root_bindings }
 import v2.compiler.normalize { normalize_with, NormalizeWithIsolatedAllocator }
 import v2.compiler.parse { parse_artifact_span_index, PreparedGrammar, parse_module_prepared }
 import v2.compiler.tokenize { PreparedLexRules, tokenize_prepared }
-import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
+import v2.std.diagnostic { Accepted, NonEmptyDiagnostics, Rejected }
 import v2.std.namespace_alias { AliasBindingRow }
 import v2.std.node { Node, symbol_intern_lexeme, symbol_lexeme }
 import v2.cli.repository_layout { repository_path_of_module_file, repository_storage_layout }
@@ -45,6 +45,22 @@ fn home_module_read(home: String, prepared: PreparedGrammar, lex: PreparedLexRul
   }
 }
 
+// THE CAUSE STRING A REFUSAL CARRIES. The refusal's reason lexemes, joined -- spelled with the one
+// fold over the NonEmptyDiagnostics carrier that the keyed read already uses, NOT the diagnostics_reason_lexemes
+// helper, whose body calls `join` and `map` as free calls. Those two names resolve only as FreeMonoid
+// METHOD calls on the src/v2 native route (v1_interpreter_dispatch_generated: method_call.join,
+// method_call.map), never as free_call arms, so pulling that helper into this reader's closure refuses the
+// whole module at prepare. The text is identical: each Diagnostic's interned reason read with
+// symbol_lexeme and joined with ", ", head first then tail in order (v2.std.diagnostic
+// diagnostics_reason_lexemes is that same contract spelled with the free-call forms).
+fn refusal_reasons_text(d: NonEmptyDiagnostics) -> String {
+  fold_list(
+    xs: d.tail,
+    empty: symbol_lexeme(sym: d.head.reason),
+    cons: fn(acc, diag) { if acc == "" { symbol_lexeme(sym: diag.reason) } else { acc + ", " + symbol_lexeme(sym: diag.reason) } }
+  )
+}
+
 // THE ADMITTED READ OF ONE HOME'S OWN TEXT. The file is admitted only by its own module header naming the
 // requested home, checked by v2.compiler.module_header module_header_admits_cited -- the SAME admission
 // v2.compiler.source_authority reference_present applies to a reference lookup -- over the declaration read off
@@ -53,10 +69,10 @@ fn home_module_read(home: String, prepared: PreparedGrammar, lex: PreparedLexRul
 // own reason in `cause` rather than a stage name alone.
 fn home_module_text_read(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleRead {
   match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: file), prepared: lex) {
-    Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: "tokenize " + file + ": " + diagnostics_reason_lexemes(diagnostics: d) }
+    Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: "tokenize " + file + ": " + refusal_reasons_text(d) }
     Accepted { value: stream, diagnostics: _ } =>
       match parse_module_prepared(tokens: stream, prepared: prepared) {
-        Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: "parse " + file + ": " + diagnostics_reason_lexemes(diagnostics: d) }
+        Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: "parse " + file + ": " + refusal_reasons_text(d) }
         Accepted { value: artifact, diagnostics: _ } =>
           match module_header_admits_cited(read: module_header_of_parsed_root(root: artifact.tree), cited: home) {
             HeaderDisagreesWithCitedModule { cited: cited, declared: declared } =>
@@ -65,7 +81,7 @@ fn home_module_text_read(home: String, file: String, text: String, prepared: Pre
             HeaderLineMalformed { cause: cause } => HomeModuleUnread { home: home, file: file, cause: "malformed-module-header " + file + ": " + cause }
             HeaderAdmitsCitedModule { declared: _ } =>
               match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
-                Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: "normalize " + file + ": " + diagnostics_reason_lexemes(diagnostics: d) }
+                Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: "normalize " + file + ": " + refusal_reasons_text(d) }
                 Accepted { value: scoped, diagnostics: _ } =>
                   HomeModuleParsed { home: home, file: file, root: scoped.tree.root, imported: scoped.tree.import_bindings, bindings: module_root_bindings(root: scoped.tree.root) }
               }
