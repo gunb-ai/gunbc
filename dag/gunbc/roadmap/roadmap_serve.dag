@@ -3,6 +3,9 @@ module gunbc.roadmap.roadmap_serve
 import gunbc.roadmap.roadmap_runtime_plan { roadmap_plan_projection_for_instance }
 import gunbc.roadmap.roadmap_issue_query { issue_query_rows_of, issue_query_response_body }
 import gunbc.roadmap.roadmap_served_observation { IssueQueryRows, served_observation_body_digest }
+import gunbc.roadmap.roadmap_served_observation { PlanningPage }
+import gunbc.roadmap.roadmap_planning_location { planning_page_path, planning_client_path }
+import gunbc.roadmap.roadmap_planning_client { planning_client_source }
 import gunbc.roadmap.roadmap_view_preferences { issue_view_preferences_of, issue_view_preferences_json }
 import gunbc.roadmap.roadmap_view_preference_store { issue_view_store_key, issue_view_store_root, issue_view_store_read, issue_view_store_save, IssueViewAbsent, IssueViewFound, IssueViewUnread, IssueViewSaveOk, IssueViewSaveConflict, IssueViewSaveRefused }
 import gunbc.auth.request_authentication { ServeActionSaveOwnView }
@@ -336,6 +339,8 @@ data roadmap_serve_interpreted_scaffold: Disposition = Scaffold {
 
 type RoadmapServeHandler
   = RoadmapDailyPageHandler
+  | PlanningPageHandler
+  | PlanningClientHandler
   | AllocationPageHandler
   | SiteFaviconHandler
   | SiteClientHandler
@@ -423,6 +428,8 @@ type ServedDailyBodyAuthority
 fn roadmap_serve_own_route_specs() -> List<ServedRouteSpec<RoadmapServeHandler>> {
   [
     ServedRouteSpec { method: GET, raw: roadmap_site_daily_url_path as String, handler: RoadmapDailyPageHandler },
+    ServedRouteSpec { method: GET, raw: planning_page_path, handler: PlanningPageHandler },
+    ServedRouteSpec { method: GET, raw: planning_client_path, handler: PlanningClientHandler },
     ServedRouteSpec { method: POST, raw: allocation_page_path, handler: AllocationCreateHandler },
     ServedRouteSpec { method: GET, raw: allocation_list_path, handler: AllocationListHandler },
     ServedRouteSpec { method: GET, raw: allocation_item_route(), handler: AllocationGetHandler },
@@ -1842,6 +1849,11 @@ fn roadmap_serve_invoke_over(
     AuthLoginHandler => auth_login_response(instance: instance, request: request)
     AuthGoogleCallbackHandler => auth_google_callback_response(instance: instance, path: request.path, cookie_header: cookie_header)
     AuthLogoutHandler => auth_logout_response(instance: instance, request: request)
+    PlanningClientHandler => serve_text_response(status:200,content_type:text_javascript_utf8,body:planning_client_source())
+    PlanningPageHandler => match daily_body {
+      DailyBodyRenderedUnderThisPlan => served_observation_surface_response_for_instance(instance:instance,kind:PlanningPage)
+      DailyBodyAuthorityUnknown => serve_text_response(status:503,content_type:text_plain_utf8,body:"Planning observation is unavailable for this plan.")
+    }
     RoadmapDailyPageHandler =>
       match daily_body {
         DailyBodyRenderedUnderThisPlan => serve_daily_page_response_for_instance(instance: instance)

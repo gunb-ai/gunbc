@@ -1,0 +1,165 @@
+module gunbc.roadmap.roadmap_planning_page
+
+import std.types { String, Int, Bool, List, Map }
+import std.markup { Fragment, attr }
+import gunbc.site.markup { el, el_attrs, el_class, txt }
+import gunbc.site.document { site_document, site_extend_styles, SiteStyles }
+import gunbc.site.element.build_meter { build_meter_worker_node, BuildMeterWorking, BuildMeterDeadpan }
+import extdeps.units.iso8601_calendar { iso8601_utc_text }
+import gunbc.roadmap.roadmap_issue_location { issue_work_path }
+import gunbc.roadmap.roadmap_planning_location { planning_client_path }
+import gunbc.roadmap.roadmap_planning_style { planning_rules }
+import gunbc.roadmap.roadmap_planning_graph { PlanningIssue, PlanningGraph, planning_hour_offsets }
+import gunbc.roadmap.roadmap_program_view { program_parent_ids_index, program_depth_lookup_map, program_int_max }
+
+type PlanningPoint { issue: PlanningIssue, x: Int, y: Int }
+
+fn planning_nearby(n: PlanningIssue) -> Bool {
+  match n.work { Present { value: w } => count(w.windows) > 0 Absent => false }
+}
+
+fn planning_members(graph: PlanningGraph, ids: List<String>) -> List<PlanningIssue> {
+  flat_map(ids, id => match map_get(graph.by_id, id) { Present { value: n } => [n] Absent => [] })
+}
+
+fn planning_glyphs() -> Fragment {
+  el_attrs("svg", [attr(name: "class", value: "planning-defs"), attr(name: "width", value: "0"), attr(name: "height", value: "0"), attr(name: "aria-hidden", value: "true")], [
+    el("defs", [
+      el_attrs("symbol", [attr(name: "id", value: "planning-worker"), attr(name: "viewBox", value: "-3 -3 27 27")], [
+        el_class("g", "el-build-meter", [build_meter_worker_node(pose: BuildMeterWorking, expression: BuildMeterDeadpan, stale: false, x: 0)])
+      ]),
+    ])
+  ])
+}
+
+fn planning_mark(p: PlanningPoint, radius: Int) -> Fragment {
+  let n = p.issue
+  let windows = match n.work { Present { value: w } => w.windows Absent => [] }
+  let history = match n.work { Present { value: _ } => "observed" Absent => "none" }
+  let mark = if n.standing == "in_progress" {
+    el_attrs("rect", [attr(name: "class", value: "planning-core"), attr(name: "x", value: to_string(0-radius)), attr(name: "y", value: to_string(0-radius)), attr(name: "width", value: to_string(2*radius)), attr(name: "height", value: to_string(2*radius)), attr(name: "transform", value: "rotate(45)")], [])
+  } else { el_attrs("circle", [attr(name: "class", value: "planning-core"), attr(name: "r", value: to_string(radius))], []) }
+  el_attrs("a", [
+    attr(name: "href", value: if n.issue_page { issue_work_path(node_id: n.id) } else { "#planning-inspector" }),
+    attr(name: "data-issue", value: n.id), attr(name: "data-standing", value: n.standing), attr(name: "data-attempt", value: history),
+    attr(name: "class", value: "planning-node"), attr(name: "aria-label", value: join([n.title,n.standing]," · ")),
+    attr(name: "transform", value: join(["translate(",to_string(p.x)," ",to_string(p.y),")"],"")),
+  ], concat([el("title", [txt(join([n.title, n.standing], " · "))]),
+    el_attrs("circle", [attr(name: "class", value: "planning-hit"), attr(name: "r", value: to_string(radius+4))], []), mark],
+    if count(windows)==0 { [] } else { [
+      el_attrs("g", [attr(name: "class", value: "planning-worker el-build-meter"), attr(name: "data-windows", value: join(windows," ")), attr(name: "data-on", value: if any(windows, w => w=="shift") { "yes" } else { "no" })], [
+        el_attrs("circle", [attr(name: "class", value: "planning-worker-halo"), attr(name: "r", value: "14")], []),
+        el_attrs("use", [attr(name: "href", value: "#planning-worker"), attr(name: "x", value: "-14"), attr(name: "y", value: "-16"), attr(name: "width", value: "29"), attr(name: "height", value: "29")], []),
+      ])
+    ] }))
+}
+
+fn planning_edge(a: PlanningPoint, b: PlanningPoint) -> Fragment {
+  let mid = (a.x+b.x)/2
+  el_attrs("path", [
+    attr(name: "class", value: "planning-edge"), attr(name: "data-from", value: a.issue.id), attr(name: "data-to", value: b.issue.id),
+    attr(name: "d", value: join(["M",to_string(a.x),to_string(a.y),"C",to_string(mid),to_string(a.y),to_string(mid),to_string(b.y),to_string(b.x),to_string(b.y)], " ")),
+  ], [])
+}
+
+fn planning_diagram(points: List<PlanningPoint>, graph: PlanningGraph, width: Int, height: Int, radius: Int, name: String) -> Fragment {
+  let indexed = fold(points, init: empty_map(), f: (acc,p) => map_insert(acc,p.issue.id,p))
+  let edges = flat_map(points, p => flat_map(program_parent_ids_index(index: graph.links.parents,node: p.issue.id), id =>
+    match map_get(indexed,id) { Present { value: parent } => [planning_edge(a: parent,b: p)] Absent => [] }))
+  el_attrs("svg", [attr(name: "class",value: "planning-diagram"), attr(name: "viewBox",value: join(["0 0",to_string(width),to_string(height)]," ")),attr(name:"aria-label",value:name),
+    attr(name:"role",value:"group")], concat(edges,map(points,p => planning_mark(p:p,radius:radius))))
+}
+
+fn planning_branch(graph: PlanningGraph, members: List<PlanningIssue>, recent: Bool) -> Fragment {
+  let max_depth = fold(members,init:0,f:(acc,n) => program_int_max(a:acc,b:program_depth_lookup_map(depths: graph.depths,id:n.id)))
+  let empty_columns: Map<String, List<PlanningIssue>> = empty_map()
+  let columns = fold(members,init:empty_columns,f:(acc,n) => {
+    let key = to_string(program_depth_lookup_map(depths:graph.depths,id:n.id))
+    map_insert(acc,key,match map_get(acc,key) { Present {value:rows} => concat(rows,[n]) Absent => [n] })
+  })
+  let points = flat_map(map_keys(columns), key => {
+    let rows: List<PlanningIssue> = match map_get(columns,key) { Present {value:ns} => ns Absent => [] }
+    map(enumerate(rows), r => {
+      let depth = program_depth_lookup_map(depths: graph.depths,id:r.second.id)
+      PlanningPoint {issue:r.second,x: if max_depth==0 {144} else {24+(240*depth)/max_depth},
+        y: if count(rows)==1 {46} else {15+(65*r.first)/(count(rows)-1)} }
+    })
+  })
+  let subjects = if recent { filter(members,n => planning_nearby(n:n)) } else { members }
+  let name = match first(subjects) {Present {value:n} => n.id Absent => "Issue"}
+  let owners = fold(subjects, init: [], f: (acc,n) => if n.owner=="" || any(acc,s => s==n.owner) { acc } else { concat(acc,[n.owner]) })
+  let owner = match first(owners) {Present {value:o} => concat("@",o) Absent => "Roadmap"}
+  el_class("figure", "planning-branch", [
+    planning_diagram(points:points,graph:graph,width:288,height:96,radius:if count(members)<12 {4} else {2},name:name),
+    el("figcaption", [
+      el_class("strong","planning-branch-name",[txt(if recent { replace(replace(name,"-closing-contract",""),"-"," ") } else { owner })]),
+      el_class("span","planning-subtle",[txt(join([to_string(count(members))," issues",if recent { concat(" · ",owner) } else { "" }],""))]),
+    ]),
+  ])
+}
+
+fn planning_atlas(graph: PlanningGraph, groups: List<List<PlanningIssue>>, pairs: Bool) -> Fragment {
+  let columns = if pairs {16} else {32}
+  let step = 640/columns
+  let height = ((count(groups)+columns-1)/columns)*15+8
+  let points = flat_map(enumerate(groups), e =>
+    map(e.second, n => PlanningPoint { issue:n,
+      x:(e.first%columns)*step+5+if pairs && count(program_parent_ids_index(index:graph.links.parents,node:n.id))>0 {step-12} else {0},
+      y:(e.first/columns)*15+8 }))
+  planning_diagram(points:points,graph:graph,width:640,height:height,radius:3,name:if pairs {"Two-issue dependency branches"} else {"Issues without recorded dependencies"})
+}
+
+fn planning_option(n: PlanningIssue, graph: PlanningGraph) -> Fragment {
+  let parents = program_parent_ids_index(index:graph.links.parents,node:n.id)
+  let adjacent = program_parent_ids_index(index:graph.links.adjacent,node:n.id)
+  let children = filter(adjacent,id => !any(parents,p => p==id))
+  el_attrs("option", [
+    attr(name:"value",value:n.id),attr(name:"data-standing",value:n.standing),attr(name:"data-owner",value:n.owner),
+    attr(name:"data-work",value:match n.work {Present {value:w} => w.evidence Absent => "No attempt in this observation."}),
+    attr(name:"data-before",value:join(parents," ")),attr(name:"data-after",value:join(children," ")),
+    attr(name:"data-href",value:if n.issue_page {issue_work_path(node_id:n.id)} else {""}),
+  ],[txt(n.title)])
+}
+
+fn planning_hour_option(offset: Int, observed_s: Int) -> Fragment {
+  let start = iso8601_utc_text(unix:(observed_s/3600-offset)*3600)
+  el_attrs("option",[attr(name:"value",value:to_string(offset))],[txt(concat(substring(s:start,start:0,end:13),":00 UTC"))])
+}
+
+fn planning_page(graph: PlanningGraph, observed_at: String, observed_s: Int, refused: String?, styles: SiteStyles) -> Fragment {
+  let groups = map(graph.groups, ids => planning_members(graph:graph,ids:ids))
+  let recent = filter(groups, ns => any(ns,n=>planning_nearby(n:n)))
+  let other = filter(groups, ns => !any(ns,n=>planning_nearby(n:n)))
+  let branches = filter(other,ns=>count(ns)>2)
+  let pairs = filter(other,ns=>count(ns)==2)
+  let singles = filter(other,ns=>count(ns)==1)
+  let counts = join([to_string(count(graph.issues))," issues · ",to_string(graph.links.count)," dependencies · ",to_string(count(filter(graph.issues,n=>n.standing=="accepted")))," accepted"],"")
+  site_document(title:"Planning DAG · gunbc",heading:"planning DAG",styles:site_extend_styles(base:styles,rules:planning_rules()),content:[
+    el_attrs("main",[attr(name:"class",value:"planning-page"),attr(name:"data-observed-at",value:observed_at)],[
+      planning_glyphs(),
+      el_class("div","planning-heading",[el("div",[el("h2",[txt("Planning DAG")]),el_class("p","planning-subtle",[txt(counts)])]),el_class("p","planning-subtle",[txt(concat("Observed ",observed_at))])]),
+      el_class("div","planning-controls",[
+        el_attrs("label",[attr(name:"for",value:"planning-period")],[txt("Worker activity")]),
+        el_attrs("select",[attr(name:"id",value:"planning-period")],concat([
+          el_attrs("option",[attr(name:"value",value:"shift")],[txt("Last eight UTC hours")]),
+          el_attrs("option",[attr(name:"value",value:"live")],[txt("At the observation")])],map(planning_hour_offsets,h=>planning_hour_option(offset:h,observed_s:observed_s)))),
+        el_attrs("button",[attr(name:"type",value:"button"),attr(name:"id",value:"planning-play")],[txt("Replay hours")]),
+        el_attrs("span",[attr(name:"id",value:"planning-count"),attr(name:"role",value:"status")],[]),
+      ]),
+      el_class("p","planning-legend",[el_class("span","planning-legend-work",[txt("Worker")]),el_class("span","planning-legend-done",[txt("Accepted")]),el_class("span","planning-legend-progress",[txt("In progress")]),el_class("span","planning-legend-attempt",[txt("Prior attempt")])]),
+      el("h3",[txt("Worker branches")]),
+      match refused { Present {value:reason} => el("p",[txt(concat("Worker observation unavailable · ",reason))]) Absent => if count(recent)==0 {el("p",[txt("No running worker or recorded round in these hours.")])} else {el_class("div","planning-grid",map(recent,ns=>planning_branch(graph:graph,members:ns,recent:true)))} },
+      el_attrs("section",[attr(name:"id",value:"planning-inspector"),attr(name:"class",value:"planning-inspector")],[
+        el_attrs("label",[attr(name:"for",value:"planning-select")],[txt("Inspect an issue")]),
+        el_attrs("select",[attr(name:"id",value:"planning-select")],concat([el_attrs("option",[attr(name:"value",value:"")],[txt("Select a node or choose an issue")])],map(graph.issues,n=>planning_option(n:n,graph:graph)))),
+        el_attrs("div",[attr(name:"id",value:"planning-details"),attr(name:"aria-live",value:"polite")],[]),
+      ]),
+      el("h3",[txt("Dependency map")]),el_class("p","planning-subtle",[txt("Each link runs from its prerequisite on the left to the issue that depends on it.")]),
+      el_class("div","planning-grid",map(branches,ns=>planning_branch(graph:graph,members:ns,recent:false))),
+      el_class("div","planning-atlases", [
+        el("section",[el("h4",[txt(concat(to_string(count(pairs))," two-issue branches"))]),planning_atlas(graph:graph,groups:pairs,pairs:true)]),
+        el("section",[el("h4",[txt(concat(to_string(count(singles))," independent issues"))]),planning_atlas(graph:graph,groups:singles,pairs:false)]),
+      ]),
+    ]),el_attrs("script",[attr(name:"src",value:planning_client_path),attr(name:"defer",value:"")],[]),
+  ])
+}

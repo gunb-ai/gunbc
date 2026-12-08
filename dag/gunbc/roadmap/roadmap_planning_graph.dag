@@ -1,0 +1,107 @@
+module gunbc.roadmap.roadmap_planning_graph
+
+import std.types { String, Int, Bool, List, Map, Set }
+import std.graph { DfsFinishAcc, SccComponentAcc, dfs_finish_order, dfs_collect_component }
+import extdeps.units.iso8601_calendar { iso8601_utc_text }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapEdge, roadmap_nodes_by_id }
+import gunbc.roadmap.roadmap_standings_document { RoadmapStandingsDocumentRow }
+import gunbc.roadmap.roadmap_presentation { row_headline }
+import gunbc.roadmap.roadmap_workflow_progress { WorkflowAttemptProgress }
+import gunbc.roadmap.roadmap_workflow_stage { workflow_segment_kind_label, workflow_segment_state_key }
+import gunbc.roadmap.roadmap_submission { candidate_handoff_state_key }
+import gunbc.worker_lifecycle { WorkerProcessEvidence, worker_process_observed_command, worker_process_evidence_label }
+import gunbc.harness.harness_throughput { HarnessRoundLedger, RoundsObserved, RoundsUnobserved }
+import gunbc.roadmap.roadmap_program_view { program_parent_ids_index, program_depth_lookup_map, program_int_max }
+
+// Each window is an actual UTC clock hour ending at this observation. A pending
+// provider request can outlive its process. Only process evidence paints the live worker.
+data planning_hour_offsets: List<Int> = [7, 6, 5, 4, 3, 2, 1, 0]
+
+type PlanningWork {
+  windows: List<String>
+  evidence: String
+}
+
+fn planning_work_windows(process: WorkerProcessEvidence, ledger: HarnessRoundLedger, observed_s: Int) -> List<String> {
+  let live = match worker_process_observed_command(process: process) { Present { value: _ } => ["live"] Absent => [] }
+  let round_windows = match ledger {
+    RoundsUnobserved { reason: _ } => []
+    RoundsObserved { rounds } => filter(planning_hour_offsets, offset =>
+      any(rounds, r => r.epoch_ms > 0 && r.epoch_ms <= observed_s * 1000 + 999 && r.epoch_ms / 3600000 == observed_s / 3600 - offset))
+  }
+  concat(live, concat(if count(round_windows) > 0 { ["shift"] } else { [] }, map(round_windows, h => to_string(h))))
+}
+
+fn planning_work(p: WorkflowAttemptProgress, observed_s: Int) -> PlanningWork {
+  let rounds_text = match p.rounds {
+    RoundsUnobserved { reason: _ } => "Rounds unobserved"
+    RoundsObserved { rounds } => {
+      let last_ms = fold(rounds, init: 0, f: (acc, r) => program_int_max(a: acc, b: r.epoch_ms))
+      join([to_string(count(rounds)), " recorded rounds", if last_ms > 0 { concat(" · last ", iso8601_utc_text(unix: last_ms / 1000)) } else { "" }], "")
+    }
+  }
+  let stages = map(p.segments, s => join([workflow_segment_kind_label(kind: s.kind), " ", workflow_segment_state_key(state: s.state)], ""))
+  PlanningWork {
+    windows: planning_work_windows(process: p.process, ledger: p.rounds, observed_s: observed_s),
+    evidence: join([concat("Attempt ", p.attempt_key), rounds_text, worker_process_evidence_label(evidence: p.process), candidate_handoff_state_key(state: p.handoff), join(stages, " · ")], " · "),
+  }
+}
+
+type PlanningIssue { id: String, title: String, owner: String, standing: String, issue_page: Bool, work: PlanningWork? }
+type PlanningLinks { seen: Set<String>, parents: Map<String, List<String>>, adjacent: Map<String, List<String>>, count: Int }
+type PlanningComponents { visited: Set<String>, groups: List<List<String>> }
+type PlanningGraph { issues: List<PlanningIssue>, by_id: Map<String, PlanningIssue>, links: PlanningLinks, depths: Map<String, Int>, groups: List<List<String>> }
+
+fn planning_append(index: Map<String, List<String>>, key: String, value: String) -> Map<String, List<String>> {
+  map_insert(index, key, concat(program_parent_ids_index(index: index, node: key), [value]))
+}
+
+fn planning_links(ids: Set<String>, edges: List<RoadmapEdge>) -> PlanningLinks {
+  fold(edges, init: PlanningLinks { seen: empty_set(), parents: empty_map(), adjacent: empty_map(), count: 0 }, f: (acc, e) => {
+    let a = e.parent as String
+    let b = e.child as String
+    let key = join([a, b], "/")
+    if !set_contains(ids, a) || !set_contains(ids, b) || set_contains(acc.seen, key) { acc }
+    else { PlanningLinks {
+      seen: set_insert(acc.seen, key), count: acc.count + 1,
+      parents: planning_append(index: acc.parents, key: b, value: a),
+      adjacent: planning_append(index: planning_append(index: acc.adjacent, key: a, value: b), key: b, value: a),
+    } }
+  })
+}
+
+fn planning_components(ids: List<String>, adjacent: Map<String, List<String>>) -> List<List<String>> {
+  let all = fold(ids, init: PlanningComponents { visited: empty_set(), groups: [] }, f: (acc, id) =>
+    if set_contains(acc.visited, id) { acc } else {
+      let found = dfs_collect_component(node: id, adjacency: adjacent, acc: SccComponentAcc { visited: acc.visited, members: [] })
+      PlanningComponents { visited: found.visited, groups: concat(acc.groups, [found.members]) }
+    })
+  all.groups
+}
+
+fn planning_graph(standings: List<RoadmapStandingsDocumentRow>, nodes: List<RoadmapNode>, edges: List<RoadmapEdge>, attempts: List<WorkflowAttemptProgress>, observed_s: Int) -> PlanningGraph {
+  let declarations = roadmap_nodes_by_id(nodes: nodes)
+  let empty_work: Map<String, PlanningWork> = empty_map()
+  let work = fold(attempts, init: empty_work, f: (acc, p) => match map_get(acc, p.node_id) {
+    Present { value: _ } => acc
+    Absent => map_insert(acc, p.node_id, planning_work(p: p, observed_s: observed_s))
+  })
+  let issues = map(standings, row => {
+    let declaration = match map_get(declarations, row.node) { Present { value: ns } => first(ns) Absent => none }
+    PlanningIssue {
+      id: row.node, title: match declaration { Present { value: n } => row_headline(line: n.line) Absent => row.node },
+      owner: match declaration { Present { value: n } => n.owner Absent => "" }, standing: row.standing_key, issue_page: row.issue_page,
+      work: map_get(work, row.node),
+    }
+  })
+  let ids = map(issues, n => n.id)
+  let links = planning_links(ids: fold(ids, init: empty_set(), f: (acc, id) => set_insert(acc, id)), edges: edges)
+  // Walking prerequisites finishes them before the node that depends on them.
+  let order = fold(ids, init: DfsFinishAcc { visited: empty_set(), order: [] }, f: (acc, id) => dfs_finish_order(node: id, adjacency: links.parents, acc: acc))
+  let depths = fold(order.order, init: empty_map(), f: (acc, id) => {
+    let depth = fold(program_parent_ids_index(index: links.parents, node: id), init: 0, f: (m, p) =>
+      program_int_max(a: m, b: 1 + program_depth_lookup_map(depths: acc, id: p)))
+    map_insert(acc, id, depth)
+  })
+  PlanningGraph { issues: issues, by_id: fold(issues, init: empty_map(), f: (acc, n) => map_insert(acc, n.id, n)), links: links, depths: depths, groups: planning_components(ids: ids, adjacent: links.adjacent) }
+}

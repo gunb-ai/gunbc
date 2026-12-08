@@ -10,7 +10,15 @@ import gunbc.roadmap.roadmap_work_item_projection {
   roadmap_projection_document_for_read, roadmap_work_item_projection_refusal_json,
 }
 import gunbc.roadmap.roadmap_intention_binding { roadmap_intention_bindings }
-import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_json, roadmap_standings_document_refusal_json, ServedReleaseIdentity }
+import gunbc.roadmap.roadmap_standings_document { roadmap_standings_document_rows, roadmap_standings_rows_json, RoadmapStandingsDocumentRow, roadmap_standings_document_refusal_json, ServedReleaseIdentity }
+import gunbc.roadmap.roadmap_planning_location { planning_page_path }
+import gunbc.roadmap.roadmap_planning_page { planning_page }
+import gunbc.roadmap.roadmap_planning_graph { planning_graph }
+import gunbc.roadmap.roadmap_style { roadmap_styles }
+import gunbc.roadmap.roadmap_document { RoadmapDocument }
+import gunbc.roadmap.roadmap_model { RoadmapNode }
+import gunbc.roadmap.roadmap_spawner { doc_all_nodes, doc_all_edges }
+import gunbc.roadmap.roadmap_authority { declared_roadmap_edges }
 import gunbc.roadmap.roadmap_event_carrier {
   roadmap_standings_at_head_read, StandingsAtHead, StandingsAtHeadUnobserved,
   roadmap_event_carrier_layout_for_instance, roadmap_standings_read, roadmap_events_read_all,
@@ -110,6 +118,7 @@ import gunbc.roadmap.roadmap_belt_actuate {
 
 type ServedObservationKind
   = DailyPage
+  | PlanningPage
   | AttemptsJson
   | WorkflowJson
   | SessionsJson
@@ -170,6 +179,7 @@ fn served_observation_body_path_for_instance(instance: HostDashboardInstance, ki
 fn served_observation_kind_key(kind: ServedObservationKind) -> String {
   match kind {
     DailyPage => "daily_page"
+    PlanningPage => "planning_page"
     AttemptsJson => "attempts_json"
     WorkflowJson => "workflow_json"
     IssueQueryRows => "issue_query_rows"
@@ -182,6 +192,7 @@ fn served_observation_kind_key(kind: ServedObservationKind) -> String {
 fn served_observation_kind_url_path(kind: ServedObservationKind) -> String {
   match kind {
     DailyPage => "/"
+    PlanningPage => planning_page_path
     AttemptsJson => "/attempts.json"
     WorkflowJson => "/workflow.json"
     IssueQueryRows => "/issues/query"
@@ -194,6 +205,7 @@ fn served_observation_kind_url_path(kind: ServedObservationKind) -> String {
 fn served_observation_kind_media_type(kind: ServedObservationKind, status: Int) -> MediaType {
   match kind {
     DailyPage => if status == 200 { text_html_utf8 } else { text_plain_utf8 }
+    PlanningPage => if status == 200 { text_html_utf8 } else { text_plain_utf8 }
     AttemptsJson => application_json_utf8
     WorkflowJson => application_json_utf8
     IssueQueryRows => text_plain_utf8
@@ -209,6 +221,7 @@ type ServedObservationKindDecode
 
 fn served_observation_kind_of_key(key: String) -> ServedObservationKindDecode {
   if key == "daily_page" { ServedObservationKindDecoded { kind: DailyPage } }
+  else if key == "planning_page" { ServedObservationKindDecoded { kind: PlanningPage } }
   else if key == "attempts_json" { ServedObservationKindDecoded { kind: AttemptsJson } }
   else if key == "workflow_json" { ServedObservationKindDecoded { kind: WorkflowJson } }
   else if key == "issue_query_rows" { ServedObservationKindDecoded { kind: IssueQueryRows } }
@@ -364,28 +377,73 @@ fn served_observation_workflow_surface_for_instance(instance: HostDashboardInsta
 // issue route's predicate over this plan, and over a refused plan that predicate answers false for
 // every node -- a confident "the workspace renders no page" that is a reading of nothing. So the
 // document is the located 503 at step "plan", and the log is not read for rows nobody may serve.
-fn served_observation_standings_surface_for_instance(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSurface {
+type ServedPlanStandings
+  = PlanStandingsObserved { doc: RoadmapDocument, declared: List<RoadmapNode>, rows: List<RoadmapStandingsDocumentRow>, head: NonEmptyStr }
+  | PlanStandingsRefused { step: String, reason: String }
+
+fn served_plan_standings(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection) -> ServedPlanStandings {
   match plan {
-    RoadmapAuthorityProjectionRefused { detail } => ServedObservationSurface {
-      kind: StandingsJson, status: 503,
-      body: serialize_json(v: roadmap_standings_document_refusal_json(observed_at: observed_at, step: "plan", reason: detail)),
-    }
-    RoadmapAuthorityProjected { doc: _, accepted: _, withheld: _, receipt_mismatched: _ } => served_observation_standings_surface_over_plan(instance: instance, plan: plan, observed_at: observed_at, identity: identity)
+    RoadmapAuthorityProjectionRefused { detail } => PlanStandingsRefused { step: "plan", reason: detail }
+    RoadmapAuthorityProjected { doc, accepted: _, withheld: _, receipt_mismatched: _ } =>
+      match roadmap_standings_at_head_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance)).result {
+        StandingsAtHeadUnobserved { step, reason } => PlanStandingsRefused { step: step, reason: reason }
+        StandingsAtHead { head, rows } => {
+          let declared = declared_roadmap_nodes()
+          PlanStandingsObserved {
+            doc: doc, declared: declared, head: head,
+            rows: roadmap_standings_document_rows(declared: declared, rows: rows, plan: plan),
+          }
+        }
+      }
   }
 }
 
-fn served_observation_standings_surface_over_plan(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSurface {
-  let read = roadmap_standings_at_head_read(layout: roadmap_event_carrier_layout_for_instance(instance: instance))
-  match read.result {
-    StandingsAtHead { head, rows } => ServedObservationSurface {
+fn served_standings_surface(read: ServedPlanStandings, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSurface {
+  match read {
+    PlanStandingsObserved { doc: _, declared: _, head, rows } => ServedObservationSurface {
       kind: StandingsJson, status: 200,
-      body: serialize_json(v: roadmap_standings_document_json(log_head: head, observed_at: observed_at, declared: declared_roadmap_nodes(), rows: rows, plan: plan, identity: identity)),
+      body: serialize_json(v: roadmap_standings_rows_json(log_head: head, observed_at: observed_at, rows: rows, identity: identity)),
     }
-    StandingsAtHeadUnobserved { step, reason } => ServedObservationSurface {
+    PlanStandingsRefused { step, reason } => ServedObservationSurface {
       kind: StandingsJson, status: 503,
       body: serialize_json(v: roadmap_standings_document_refusal_json(observed_at: observed_at, step: step, reason: reason)),
     }
   }
+}
+
+fn served_observation_standings_surface_for_instance(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed_at: String, identity: ServedReleaseIdentity) -> ServedObservationSurface {
+  served_standings_surface(read: served_plan_standings(instance: instance, plan: plan), observed_at: observed_at, identity: identity)
+}
+
+fn served_planning_surface(doc: RoadmapDocument, declared: List<RoadmapNode>, standings: List<RoadmapStandingsDocumentRow>, observed: BeltWorkflowAttempts, observed_at: String) -> ServedObservationSurface {
+  match rfc3339_parse_instant(text:observed_at) {
+    Rfc3339InstantRefused { cause: _ } => ServedObservationSurface {kind:PlanningPage,status:503,body:"Planning observation has no UTC instant."}
+    Rfc3339InstantParsed { instant:i, spelling:_ } => {
+      let seconds = rfc3339_instant_unix_seconds(i:i)
+      let attempts = match observed {WorkflowAttemptsObserved {attempts} => attempts WorkflowAttemptsRefused {reason:_} => []}
+      let refused = match observed {WorkflowAttemptsObserved {attempts:_} => none WorkflowAttemptsRefused {reason} => Present {value:reason}}
+      let graph = planning_graph(standings:standings, nodes:concat(doc_all_nodes(doc:doc),declared), edges:concat(doc_all_edges(doc:doc),declared_roadmap_edges()), attempts:attempts, observed_s:seconds)
+      match try_serialize_html_source(node:planning_page(graph:graph,observed_at:observed_at,observed_s:seconds,refused:refused,styles:roadmap_styles())) {
+        EmitOk {html} => ServedObservationSurface {kind:PlanningPage,status:200,body:html}
+        EmitRejected {reason} => ServedObservationSurface {kind:PlanningPage,status:500,body:page_render_refusal_body(reason:reason)}
+      }
+    }
+  }
+}
+
+// Both surfaces describe the same standings read and the same projected issue roster.
+fn served_plan_surfaces(instance: HostDashboardInstance, plan: RoadmapAuthorityProjection, observed: BeltWorkflowAttempts, observed_at: String, identity: ServedReleaseIdentity) -> List<ServedObservationSurface> {
+  let read = served_plan_standings(instance: instance, plan: plan)
+  [
+    served_standings_surface(read: read, observed_at: observed_at, identity: identity),
+    match read {
+      PlanStandingsRefused { step, reason } => ServedObservationSurface {
+        kind: PlanningPage, status: 503, body: join(["Planning observation unavailable", step, reason], " · "),
+      }
+      PlanStandingsObserved { doc, declared, rows, head: _ } =>
+        served_planning_surface(doc: doc, declared: declared, standings: rows, observed: observed, observed_at: observed_at)
+    },
+  ]
 }
 
 // THE PROJECTED WORK-ITEM TIMELINE, produced by the tick beside /standings.json. One row per intention-bound
@@ -462,15 +520,14 @@ fn served_observation_snapshot_observe_over(instance: HostDashboardInstance, pla
   let launch = belt_launch_host_standing_for_page_over(instance: instance, plan: plan)
   ServedObservationSnapshot {
     observed_at: observed_at,
-    surfaces: [
+    surfaces: concat([
       served_observation_daily_surface_over(instance: instance, plan: plan, observed: observed, launch: launch),
       served_observation_issue_query_surface(instance: instance, plan: plan, observed: observed, launch: launch),
       served_observation_attempts_surface_for_instance(instance: instance),
       served_observation_workflow_surface_for_instance(instance: instance, observed: observed, launch: launch),
       served_observation_sessions_surface_for_instance(instance: instance),
-      served_observation_standings_surface_for_instance(instance: instance, plan: plan, observed_at: observed_at, identity: identity),
       served_observation_projection_surface_for_instance(instance: instance, observed_at: observed_at),
-    ],
+    ], served_plan_surfaces(instance:instance,plan:plan,observed:observed,observed_at:observed_at,identity:identity)),
   }
 }
 
@@ -1101,6 +1158,7 @@ fn served_observation_surface_response_for_instance(instance: HostDashboardInsta
           match kind {
             StandingsJson => served_observation_age_staleness(observed_at: index.observed_at)
             ProjectionJson => served_observation_age_staleness(observed_at: index.observed_at)
+            PlanningPage => served_observation_age_staleness(observed_at: index.observed_at)
             _ => freshness
           }
         _ => freshness

@@ -152,6 +152,10 @@ fn roadmap_standings_document_rows(declared: List<RoadmapNode>, rows: List<NodeS
 // but 200 as "not known now" -- never as the current standing -- and reads observed_at to say how
 // old a 200 is.
 fn roadmap_standings_document_json(log_head: NonEmptyStr, observed_at: String, declared: List<RoadmapNode>, rows: List<NodeStandingRow>, plan: RoadmapAuthorityProjection, identity: ServedReleaseIdentity) -> JsonValue {
+  roadmap_standings_rows_json(log_head:log_head, observed_at:observed_at, rows:roadmap_standings_document_rows(declared:declared,rows:rows,plan:plan), identity:identity)
+}
+
+fn roadmap_standings_rows_json(log_head: NonEmptyStr, observed_at: String, rows: List<RoadmapStandingsDocumentRow>, identity: ServedReleaseIdentity) -> JsonValue {
   // THE PAIR THAT SERVES THIS DOCUMENT, NAMED ON THE BYTES. This body is pre-rendered at the belt tick and
   // served as stored bytes (gunbc.recurring_failure_mode.a_prerendered_body_carries_no_identity_of_its_source),
   // so the identity of the release that produced them must be written here or no reader can recover it. Both
@@ -165,7 +169,7 @@ fn roadmap_standings_document_json(log_head: NonEmptyStr, observed_at: String, d
     json_kv(key: "source_head", value: json_string(s: git_object_id_wire_hex(oid: identity.revision) as String)),
     json_kv(key: "release_identity", value: json_string(s: identity.surface.digest as String)),
     json_kv(key: "standings", value: json_array(elements: map(
-      roadmap_standings_document_rows(declared: declared, rows: rows, plan: plan),
+      rows,
       r => json_object(members: concat([
         json_kv(key: "node", value: json_string(s: r.node)),
         json_kv(key: "standing_key", value: json_string(s: r.standing_key)),

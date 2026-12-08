@@ -1,0 +1,45 @@
+module test.claim.roadmap.roadmap_planning_witness
+import std.types { Bool, String }
+import gunbc.roadmap.roadmap_model { RoadmapEdge, RoadmapNodeId }
+import gunbc.roadmap.roadmap_standings_document { RoadmapStandingsDocumentRow }
+import gunbc.roadmap.roadmap_planning_graph { PlanningGraph, planning_graph, planning_work_windows }
+import gunbc.worker_lifecycle { WorkerProcessExited, WorkerProcessRunning }
+import gunbc.harness.harness_throughput { RoundsObserved, RoundsUnobserved, RoundObservation }
+import gunbc.roadmap.roadmap_program_view { program_depth_lookup_map }
+import gunbc.roadmap.roadmap_planning_page { planning_page }
+import gunbc.site.document { site_styles }
+import extdeps.languages.html { try_serialize_html_source, EmitOk, EmitRejected }
+
+fn graph_row(id: String, standing: String, page: Bool) -> RoadmapStandingsDocumentRow {
+  RoadmapStandingsDocumentRow { node:id, standing_key:standing, declared:true, issue_page:page, acceptance_refusal:none }
+}
+
+fn planning_fixture() -> PlanningGraph {
+  let edge = RoadmapEdge { parent:"accepted" as RoadmapNodeId, child:"working" as RoadmapNodeId }
+  planning_graph(standings:[graph_row("accepted","accepted",false), graph_row("working","in_progress",true), graph_row("independent","open",true)], nodes:[], attempts:[], observed_s:36000,
+    edges:[edge,edge,RoadmapEdge {parent:"missing" as RoadmapNodeId,child:"working" as RoadmapNodeId}])
+}
+
+test fn accepted_prerequisite_survives_the_plan_filter_once() -> Bool {
+  let g = planning_fixture()
+  g.links.count==1 && count(g.groups)==2 && program_depth_lookup_map(depths:g.depths,id:"accepted")==0 && program_depth_lookup_map(depths:g.depths,id:"working")==1
+}
+
+fn planning_fixture_html() -> String {
+  match try_serialize_html_source(node:planning_page(graph:planning_fixture(),observed_at:"1970-01-01T10:00:00Z",observed_s:36000,refused:none,styles:site_styles(rules:[]))) {
+    EmitOk {html} => html
+    EmitRejected {reason} => reason
+  }
+}
+
+test fn graph_preserves_direction_and_issue_route_availability() -> Bool {
+  let html = planning_fixture_html()
+  string_contains(html,"data-from=\"accepted\" data-to=\"working\"") && string_contains(html,"/issue/working#work") && !string_contains(html,"/issue/accepted#work")
+}
+
+test fn an_exited_worker_appears_in_its_recorded_hour_and_a_running_worker_at_the_observation() -> Bool {
+  let round = RoundObservation {step:1, input_tokens:0, output_tokens:1, epoch_ms:32400000, files_changed:none, tool_calls:none}
+  let exited = planning_work_windows(process:WorkerProcessExited {exit_code:0,last_command:"worker"},ledger:RoundsObserved {rounds:[round]},observed_s:36000)
+  let running = planning_work_windows(process:WorkerProcessRunning {command:"worker"},ledger:RoundsUnobserved {reason:"unavailable"},observed_s:36000)
+  exited == ["shift","1"] && running == ["live"]
+}

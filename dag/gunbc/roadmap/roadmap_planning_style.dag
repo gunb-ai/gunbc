@@ -1,0 +1,46 @@
+module gunbc.roadmap.roadmap_planning_style
+import std.types { String, List }
+import gunbc.design.material { BuildRule, StaticRule, CssDecl, decl }
+import extdeps.languages.css.selectors { RawSelector }
+import extdeps.languages.css.properties { RawProperty, Color, Background, Display, Gap, Width, MaxWidth, Margin, Padding, FontSize, FontWeight, LineHeight, Border, BorderRadius, GridTemplateColumns, FlexWrap, AlignItems }
+
+fn planning_rule(selector: String, properties: List<CssDecl>) -> BuildRule {
+  StaticRule { selector: RawSelector { text: selector }, decls: properties }
+}
+fn planning_svg_property(name: String, value: String) -> CssDecl { decl(prop: RawProperty {name:name}, value:value) }
+
+fn planning_rules() -> List<BuildRule> { [
+  planning_rule(".planning-page", [decl(MaxWidth,"1380px"),decl(Margin,"0 auto"),decl(Padding,"clamp(16px,3vw,44px)"),decl(Color,"var(--issue-text)")]),
+  planning_rule(".planning-heading, .planning-controls, .planning-legend", [decl(Display,"flex"),decl(FlexWrap,"wrap"),decl(AlignItems,"center"),decl(Gap,"12px 24px")]),
+  planning_rule(".planning-heading", [planning_svg_property("justify-content","space-between")]),
+  planning_rule(".planning-page h2", [decl(FontSize,"clamp(28px,4vw,44px)"),decl(LineHeight,"1.1"),decl(Margin,"0")]),
+  planning_rule(".planning-page h3", [decl(FontSize,"22px"),decl(Margin,"28px 0 8px")]),
+  planning_rule(".planning-page h4", [decl(FontSize,"15px"),decl(Margin,"18px 0 8px")]),
+  planning_rule(".planning-subtle, .planning-legend, #planning-count", [decl(Color,"var(--issue-text-dim)"),decl(FontSize,"13px")]),
+  planning_rule(".planning-controls", [decl(Margin,"18px 0 10px")]),
+  planning_rule(".planning-page select, .planning-page button", [decl(MaxWidth,"100%"),decl(Padding,"7px 10px"),decl(Background,"var(--issue-surface)"),decl(Color,"var(--issue-text)"),decl(Border,"1px solid var(--issue-border)"),decl(BorderRadius,"6px"),planning_svg_property("font","inherit")]),
+  planning_rule(".planning-legend span::before", [planning_svg_property("content","''"),decl(Display,"inline-block"),decl(Width,"9px"),planning_svg_property("height","9px"),decl(BorderRadius,"50%"),decl(Margin,"0 6px 0 0"),decl(Background,"var(--issue-text-dim)")]),
+  planning_rule(".planning-legend .planning-legend-work::before", [decl(Background,"var(--meter-worker)"),planning_svg_property("box-shadow","0 0 7px 2px var(--issue-warn, #d79827)")]),
+  planning_rule(".planning-legend .planning-legend-done::before", [decl(Background,"var(--meter-success, #21865b)")]),
+  planning_rule(".planning-legend .planning-legend-progress::before", [decl(Background,"var(--issue-action)"),decl(BorderRadius,"0"),planning_svg_property("transform","rotate(45deg)")]),
+  planning_rule(".planning-legend .planning-legend-attempt::before", [decl(Background,"transparent"),decl(Border,"1px solid var(--issue-text-dim)")]),
+  planning_rule(".planning-grid, .planning-atlases", [decl(Display,"grid"),decl(GridTemplateColumns,"repeat(auto-fit,minmax(min(100%,235px),1fr))"),decl(Gap,"14px 24px")]),
+  planning_rule(".planning-branch", [decl(Margin,"0"),decl(Padding,"4px 0 8px"),planning_svg_property("min-width","0")]),
+  planning_rule(".planning-branch figcaption", [decl(Display,"grid"),decl(Gap,"3px")]),
+  planning_rule(".planning-branch-name", [decl(FontSize,"14px"),decl(FontWeight,"600"),planning_svg_property("overflow-wrap","anywhere")]),
+  planning_rule(".planning-diagram", [decl(Display,"block"),decl(Width,"100%"),planning_svg_property("height","auto"),planning_svg_property("overflow","visible")]),
+  planning_rule(".planning-defs", [planning_svg_property("position","absolute"),planning_svg_property("pointer-events","none")]),
+  planning_rule(".planning-edge", [planning_svg_property("stroke","var(--issue-border)"),planning_svg_property("stroke-width","1.4"),planning_svg_property("fill","none")]),
+  planning_rule(".planning-hit", [planning_svg_property("fill","transparent")]),
+  planning_rule(".planning-core", [planning_svg_property("fill","var(--issue-text-dim)")]),
+  planning_rule(".planning-node[data-attempt=observed] .planning-core", [planning_svg_property("fill","var(--issue-surface)"),planning_svg_property("stroke","var(--issue-text-dim)"),planning_svg_property("stroke-width","1.5")]),
+  planning_rule(".planning-node[data-standing=accepted] .planning-core", [planning_svg_property("fill","var(--meter-success, #21865b)"),planning_svg_property("filter","drop-shadow(0 0 3px var(--meter-success, #21865b))")]),
+  planning_rule(".planning-node[data-standing=in_progress] .planning-core", [planning_svg_property("fill","var(--issue-action)"),planning_svg_property("filter","drop-shadow(0 0 3px var(--issue-action))")]),
+  planning_rule(".planning-node[data-standing=retired] .planning-core", [planning_svg_property("opacity",".45")]),
+  planning_rule(".planning-node:hover .planning-core, .planning-node:focus .planning-core", [planning_svg_property("stroke","var(--issue-action)"),planning_svg_property("stroke-width","2.5")]),
+  planning_rule(".planning-worker-halo", [planning_svg_property("fill","var(--issue-warn, #d79827)"),planning_svg_property("opacity",".4"),planning_svg_property("filter","blur(3px)")]),
+  planning_rule(".planning-worker[data-on=no]", [decl(Display,"none")]),
+  planning_rule(".planning-inspector", [decl(Display,"grid"),decl(Gap,"8px"),decl(Margin,"24px 0"),decl(Padding,"16px 0"),planning_svg_property("border-block","1px solid var(--issue-border)")]),
+  planning_rule(".planning-inspector select", [decl(Width,"100%")]),
+  planning_rule("#planning-details p", [decl(Margin,"5px 0"),planning_svg_property("overflow-wrap","anywhere")]),
+] }
