@@ -3,7 +3,7 @@
 
 use self::OccurrenceCategoryBindingVerdict::*;
 use self::OccurrenceReferenceBindingOutcome::*;
-pub use crate::std_algebra::{collection_concat_shape, map_lookup, FreeMonoid};
+pub use crate::std_algebra::{concat, map_lookup, FreeMonoid};
 use crate::std_occurrence_binding::OccurrenceBindingResult::*;
 pub use crate::std_occurrence_binding::{
     occurrence_binding_from_candidates, BindingCandidate, BindingOccurrence, ContainmentPath,

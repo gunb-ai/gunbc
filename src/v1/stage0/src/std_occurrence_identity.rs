@@ -9,9 +9,7 @@ use self::OccurrenceRole::*;
 use self::OccurrenceTransportRefusal::*;
 use self::OccurrenceTransportValidation::*;
 use self::ReferencePosition::*;
-pub use crate::std_algebra::{
-    collection_concat_shape, is_prefix_of, list_reverse, map_lookup, FreeMonoid,
-};
+pub use crate::std_algebra::{concat, is_prefix_of, list_reverse, map_lookup, FreeMonoid};
 pub use crate::std_content_hash::Fnv1a64Structural;
 use crate::std_dissolution::DissolutionCondition::*;
 pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};

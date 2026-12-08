@@ -485,76 +485,78 @@ pub struct AlgebraFieldTemplate {
     pub callback_element_position: Option<i64>,
 }
 
-pub fn collection_filter_shape() -> Rc<AlgebraFieldTemplate> {
-    Rc::new(AlgebraFieldTemplate {
+pub fn filter() -> Rc<AlgebraFieldTemplate> {
+    thread_local! {
+            static CACHED: Rc<AlgebraFieldTemplate> = {
+                Rc::new(AlgebraFieldTemplate {
         name: "filter".to_string(),
-        param_types: Rc::new(vec![
-            Rc::new(AlgebraTypeTemplate::ReceiverSelf),
-            Rc::new(AlgebraTypeTemplate::CallableOf {
-                params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
-                return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-                    name: "Bool".to_string(),
-                }),
-            }),
-        ]),
+        param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf), Rc::new(AlgebraTypeTemplate::CallableOf {
+        params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
+        return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+        name: "Bool".to_string(),
+    }),
+    })]),
         return_type: Rc::new(AlgebraTypeTemplate::ReceiverSelf),
         size_effect: Some(CollectionSizeEffect::IdentityEffect),
         cost_shape: Some(CostShape::ShapeIterateBody),
         callback_element_position: Some(0),
     })
+            };
+        }
+    CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
 }
 
-pub fn collection_fold_shape() -> Rc<AlgebraFieldTemplate> {
-    Rc::new(AlgebraFieldTemplate {
+pub fn fold() -> Rc<AlgebraFieldTemplate> {
+    thread_local! {
+            static CACHED: Rc<AlgebraFieldTemplate> = {
+                Rc::new(AlgebraFieldTemplate {
         name: "fold".to_string(),
-        param_types: Rc::new(vec![
-            Rc::new(AlgebraTypeTemplate::ReceiverSelf),
-            Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-                id: "FoldAccumulator".to_string(),
-            }),
-            Rc::new(AlgebraTypeTemplate::CallableOf {
-                params: Rc::new(vec![
-                    Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-                        id: "FoldAccumulator".to_string(),
-                    }),
-                    Rc::new(AlgebraTypeTemplate::ReceiverElement),
-                ]),
-                return_type: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-                    id: "FoldAccumulator".to_string(),
-                }),
-            }),
-        ]),
+        param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf), Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+        id: "FoldAccumulator".to_string(),
+    }), Rc::new(AlgebraTypeTemplate::CallableOf {
+        params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+        id: "FoldAccumulator".to_string(),
+    }), Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
         return_type: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-            id: "FoldAccumulator".to_string(),
-        }),
+        id: "FoldAccumulator".to_string(),
+    }),
+    })]),
+        return_type: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+        id: "FoldAccumulator".to_string(),
+    }),
         size_effect: std::option::Option::None,
         cost_shape: Some(CostShape::ShapeIterateBody),
         callback_element_position: Some(1),
     })
+            };
+        }
+    CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
 }
 
-pub fn collection_map_shape() -> Rc<AlgebraFieldTemplate> {
-    Rc::new(AlgebraFieldTemplate {
+pub fn map() -> Rc<AlgebraFieldTemplate> {
+    thread_local! {
+            static CACHED: Rc<AlgebraFieldTemplate> = {
+                Rc::new(AlgebraFieldTemplate {
         name: "map".to_string(),
-        param_types: Rc::new(vec![
-            Rc::new(AlgebraTypeTemplate::ReceiverSelf),
-            Rc::new(AlgebraTypeTemplate::CallableOf {
-                params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
-                return_type: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-                    id: "MappedElement".to_string(),
-                }),
-            }),
-        ]),
+        param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf), Rc::new(AlgebraTypeTemplate::CallableOf {
+        params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
+        return_type: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+        id: "MappedElement".to_string(),
+    }),
+    })]),
         return_type: Rc::new(AlgebraTypeTemplate::ContainerOf {
-            source: Rc::new(ContainerSource::SameAsReceiver),
-            element: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
-                id: "MappedElement".to_string(),
-            }),
-        }),
+        source: Rc::new(ContainerSource::SameAsReceiver),
+        element: Rc::new(AlgebraTypeTemplate::AlgebraTypeVariable {
+        id: "MappedElement".to_string(),
+    }),
+    }),
         size_effect: std::option::Option::None,
         cost_shape: Some(CostShape::ShapeIterateBody),
         callback_element_position: Some(0),
     })
+            };
+        }
+    CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
 }
 
 pub fn collection_flat_map_shape() -> Rc<AlgebraFieldTemplate> {
@@ -584,73 +586,84 @@ pub fn collection_flat_map_shape() -> Rc<AlgebraFieldTemplate> {
     })
 }
 
-pub fn collection_any_shape() -> Rc<AlgebraFieldTemplate> {
-    Rc::new(AlgebraFieldTemplate {
+pub fn any() -> Rc<AlgebraFieldTemplate> {
+    thread_local! {
+            static CACHED: Rc<AlgebraFieldTemplate> = {
+                Rc::new(AlgebraFieldTemplate {
         name: "any".to_string(),
-        param_types: Rc::new(vec![
-            Rc::new(AlgebraTypeTemplate::ReceiverSelf),
-            Rc::new(AlgebraTypeTemplate::CallableOf {
-                params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
-                return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-                    name: "Bool".to_string(),
-                }),
-            }),
-        ]),
+        param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf), Rc::new(AlgebraTypeTemplate::CallableOf {
+        params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
         return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-            name: "Bool".to_string(),
-        }),
+        name: "Bool".to_string(),
+    }),
+    })]),
+        return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+        name: "Bool".to_string(),
+    }),
         size_effect: std::option::Option::None,
         cost_shape: Some(CostShape::ShapeIterateBody),
         callback_element_position: Some(0),
     })
+            };
+        }
+    CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
 }
 
-pub fn collection_all_shape() -> Rc<AlgebraFieldTemplate> {
-    Rc::new(AlgebraFieldTemplate {
+pub fn all() -> Rc<AlgebraFieldTemplate> {
+    thread_local! {
+            static CACHED: Rc<AlgebraFieldTemplate> = {
+                Rc::new(AlgebraFieldTemplate {
         name: "all".to_string(),
-        param_types: Rc::new(vec![
-            Rc::new(AlgebraTypeTemplate::ReceiverSelf),
-            Rc::new(AlgebraTypeTemplate::CallableOf {
-                params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
-                return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-                    name: "Bool".to_string(),
-                }),
-            }),
-        ]),
+        param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf), Rc::new(AlgebraTypeTemplate::CallableOf {
+        params: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverElement)]),
         return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-            name: "Bool".to_string(),
-        }),
+        name: "Bool".to_string(),
+    }),
+    })]),
+        return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
+        name: "Bool".to_string(),
+    }),
         size_effect: std::option::Option::None,
         cost_shape: Some(CostShape::ShapeIterateBody),
         callback_element_position: Some(0),
     })
+            };
+        }
+    CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
 }
 
-pub fn collection_concat_shape() -> Rc<AlgebraFieldTemplate> {
-    Rc::new(AlgebraFieldTemplate {
+pub fn concat() -> Rc<AlgebraFieldTemplate> {
+    thread_local! {
+            static CACHED: Rc<AlgebraFieldTemplate> = {
+                Rc::new(AlgebraFieldTemplate {
         name: "concat".to_string(),
-        param_types: Rc::new(vec![
-            Rc::new(AlgebraTypeTemplate::ReceiverSelf),
-            Rc::new(AlgebraTypeTemplate::ReceiverSelf),
-        ]),
+        param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf), Rc::new(AlgebraTypeTemplate::ReceiverSelf)]),
         return_type: Rc::new(AlgebraTypeTemplate::ReceiverSelf),
         size_effect: std::option::Option::None,
         cost_shape: Some(CostShape::ShapeLinearScan),
         callback_element_position: std::option::Option::None,
     })
+            };
+        }
+    CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
 }
 
-pub fn collection_count_shape() -> Rc<AlgebraFieldTemplate> {
-    Rc::new(AlgebraFieldTemplate {
+pub fn length_roster_signature() -> Rc<AlgebraFieldTemplate> {
+    thread_local! {
+            static CACHED: Rc<AlgebraFieldTemplate> = {
+                Rc::new(AlgebraFieldTemplate {
         name: "count".to_string(),
         param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf)]),
         return_type: Rc::new(AlgebraTypeTemplate::NamedTemplate {
-            name: "Int".to_string(),
-        }),
+        name: "Int".to_string(),
+    }),
         size_effect: std::option::Option::None,
         cost_shape: Some(CostShape::ShapeLinearScan),
         callback_element_position: std::option::Option::None,
     })
+            };
+        }
+    CACHED.with(|c: &Rc<AlgebraFieldTemplate>| c.clone())
 }
 
 pub fn collection_first_shape() -> Rc<AlgebraFieldTemplate> {
@@ -1626,12 +1639,12 @@ pub fn finite_power_set_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
             cost_shape: std::option::Option::None,
             callback_element_position: std::option::Option::None,
         }),
-        collection_filter_shape(),
-        collection_map_shape(),
+        filter(),
+        map(),
         collection_flat_map_shape(),
-        collection_fold_shape(),
-        collection_any_shape(),
-        collection_all_shape(),
+        fold(),
+        any(),
+        all(),
         Rc::new(AlgebraFieldTemplate {
             name: "count".to_string(),
             param_types: Rc::new(vec![Rc::new(AlgebraTypeTemplate::ReceiverSelf)]),
@@ -1687,17 +1700,7 @@ pub fn algebra_count_length_name_fork_note() -> String {
 
 pub fn free_monoid_scalar_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
     Rc::new(vec![
-        Rc::new(AlgebraFieldTemplate {
-            name: "concat".to_string(),
-            param_types: Rc::new(vec![
-                Rc::new(AlgebraTypeTemplate::ReceiverSelf),
-                Rc::new(AlgebraTypeTemplate::ReceiverSelf),
-            ]),
-            return_type: Rc::new(AlgebraTypeTemplate::ReceiverSelf),
-            size_effect: std::option::Option::None,
-            cost_shape: std::option::Option::None,
-            callback_element_position: std::option::Option::None,
-        }),
+        concat(),
         Rc::new(AlgebraFieldTemplate {
             name: "empty".to_string(),
             param_types: Rc::new(vec![]),
@@ -1905,13 +1908,13 @@ pub fn free_monoid_scalar_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
 
 pub fn free_monoid_collection_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
     Rc::new(vec![
-        collection_map_shape(),
-        collection_filter_shape(),
+        map(),
+        filter(),
         collection_flat_map_shape(),
-        collection_fold_shape(),
-        collection_any_shape(),
-        collection_all_shape(),
-        collection_count_shape(),
+        fold(),
+        any(),
+        all(),
+        length_roster_signature(),
         collection_first_shape(),
         Rc::new(AlgebraFieldTemplate {
             name: "last".to_string(),
@@ -2014,7 +2017,7 @@ pub fn free_monoid_collection_templates() -> Rc<Vec<Rc<AlgebraFieldTemplate>>> {
             callback_element_position: std::option::Option::None,
         }),
         collection_join_shape(),
-        collection_concat_shape(),
+        concat(),
         Rc::new(AlgebraFieldTemplate {
             name: "list_push".to_string(),
             param_types: Rc::new(vec![
