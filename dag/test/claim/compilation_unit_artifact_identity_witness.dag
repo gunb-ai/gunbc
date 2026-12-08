@@ -38,11 +38,10 @@ fn w_declared_fields_only_compiles_clean() -> RunnerFixtureManifest {
   single_module_fixture(inline_fixture_module("module cuartifact_ok\n\nimport std.types { NonEmptyStr, String }\n\ntype UnitId = NonEmptyStr where brand(\"UnitId\")\n\ntype Unit {\n  id: UnitId\n}\n\nfn consistent() -> Unit {\n  Unit { id: \"unit-a\" as UnitId }\n}\n"))
 }
 
-// THE REFUSED POLE, AND IT IS A REFUSAL: the claim on main read `!compile_dag_rust_emit_check(...)`,
-// so what it asserted was that this literal DOES NOT COMPILE. The row says the same thing, located:
-// the blocking set is the one `FieldNotFound` the compile raises on the extra field, read off a run
-// (`arm=unnamed_refusal observed=[("FieldNotFound", "artifact") in cuartifact_extra]`), not invented.
-// Its partner below is the accepted pole, unchanged.
+// THE REFUSED POLE, AND IT IS A REFUSAL: this literal DOES NOT COMPILE, and the row says it
+// located: the blocking set is the one `FieldNotFound` the compile raises on the extra field, read
+// off a run (`arm=unnamed_refusal observed=[("FieldNotFound", "artifact") in cuartifact_extra]`),
+// not invented. Its partner below is the accepted pole.
 test data mismatched_artifact_identity_is_unwritable: CompileFixtureRow =
   row_refused_named(
     w_extra_derived_field_is_unwritable(),
