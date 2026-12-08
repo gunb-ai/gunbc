@@ -227,9 +227,20 @@ fn content_hash_combine_structural(left: Fnv1a64Structural, right: Fnv1a64Struct
   content_hash_atom(value: content_hash_combine_preimage(left: left, right: right))
 }
 
+// RED CONTROL PROBE 3 (node://layer-zero-bounded-checks-are-ported-to-the-keyed-read): the ambient
+// `hash_combine` primitive RESTORED and CALLED THROUGH ITS QUALIFIED NAME -- the dotted spelling that
+// lowers to a Transform whose operator is a qualified-name spine (v2.compiler.body_lowering_fold, the
+// PostfixProjection arm), which `application_head_read` refuses as `body_view_transform_head_not_callee`.
+// Probes 1 and 2 use the bare spelling, so this is the only one that exercises the spine arm of the
+// shared call-site classification: if the spine were written off as "unreadable", this planting would sit
+// green. content_hash_combine_structural's family-kernel route is untouched.
+fn hash_combine(left: NonEmptyStr, right: NonEmptyStr) -> NonEmptyStr {
+  left
+}
+
 fn content_hash_tagged_structural(tag: NonEmptyStr, payload: Fnv1a64Structural) -> Fnv1a64Structural {
   content_hash_combine_structural(
-    left: content_hash_atom(value: tag),
+    left: content_hash_atom(value: std.content_hash.hash_combine(left: tag, right: tag)),
     right: payload
   )
 }
