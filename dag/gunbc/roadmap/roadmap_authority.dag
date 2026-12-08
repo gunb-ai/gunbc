@@ -7192,7 +7192,7 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       id: "altrad8ud-fan-zones-and-failure-arms",
       owner: "fleet",
       carriers: carrier(path: "dag/gunbc/bmc/altrad8ud_fan_program.dag"),
-      line: TicketLine { ticket: fields(
+      line: TicketLine { ticket: updated(t: fields(
         headline: "ALTRAD8UD CPU and case fans run in separate zones, the CPU fan on SoC temperature only, with distinct tach, sensor-loss and actuator arms",
         boundary: "Cut 2 of gunbc.plans.host_thermal_operating_point (consequences C8 to C10), the ALTRAD8UD half. gunbc.bmc.altrad8ud_fan_program emits one swampd zone holding both fan groups, so its DIMM backstop drives the CPU fan, which the 2026-12-07 intent ruling's provenance rules out (the CPU fan is not tied to memory temperature), and its zone failsafe was lowered to the lower group duty because a slow fan's zero tach reading put the zone in failsafe, so a lost temperature sensor leaves every fan at its fixed duty. This splits the program into a CPU zone fed by TEMP_SOC only and a chassis zone fed by the DIMMs, and separates three failures: a bad tach is reported and does not drive failsafe, a lost required temperature reading drives its zone to full and is an incident, and a failed actuator is a controller-loss standing.",
         displaced_cost: "Today a lost DIMM or SoC sensor on any of five boards leaves the fans at a quiet fixed duty with nothing reacting, which is the incident class of 2026-11-05; and every DIMM excursion spins up the CPU fan, the loudest fan on srv3 and srv4, for no memory benefit.",
@@ -7200,7 +7200,7 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
         red_control: "In the emitted program the CPU zone names no DIMM sensor; a withheld temperature input drives its zone to full while a zeroed tach does not; restoring the single-zone shape turns the check red.",
         out_of_scope: "The duties themselves (cut 1), other BMC families, and the open question on automatic control (plan section C.1), which needs an operator ruling first.",
         handback: "The two-zone program applied and checked on the five boards, one post-reboot check receipt, and the three failure arms each exercised once with operator approval."
-      ) },
+      ), on: "2026-12-07", note: "Plan section C.1 is ruled: gunbc.design_ruling::fan_control_loss_leaves_a_known_safe_state_2026_12_07 sends the fans to a declared known-safe state with a defined controller-loss response, not firmware automatic, and supersedes that clause of gunbc.design_ruling::operator_delegates_fan_control_to_the_fleet_policy. The out-of-scope sentence's wait on an operator ruling is discharged; what the known-safe state is per board family is this item's to derive.") },
       parent: in_project(project: "fleet-fan-actuation", contribution: "The ALTRAD8UD program's structure: separate zones and failure arms, on the route altrad8ud-fan-program-converged proves."),
     ),
     roadmap_node(
