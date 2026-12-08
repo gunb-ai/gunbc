@@ -49,6 +49,10 @@ pub fn host_seam_realization_rows() -> Rc<Vec<Rc<HostSeamRealization>>> {
     })
 }
 
+pub fn host_seam_projection_population() -> Rc<Vec<Rc<PrimitiveProjection>>> {
+    crate::std_primitive_projection::primitive_projection_roster()
+}
+
 pub fn primitive_projection_is_host_realized_seam(row: Rc<PrimitiveProjection>) -> bool {
     match (*row.fidelity.clone()).clone() {
         ProjectionFidelity::HostRealizedSeam => true,
