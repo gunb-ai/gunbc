@@ -13593,9 +13593,11 @@ fn try_resolved_declaration_realization(
                         msg: format!(
                             "no host realization for {owner}.{func_name} ({primitive_name}): \
                                  the projected declaration is a host seam whose body re-enters \
-                                 the primitive; give it a row in \
-                                 extdeps.languages.rust.emit rt_function_registry and a bridge \
-                                 here, or delete its consumers"
+                                 the primitive; give it a HostRealizedSeam row in \
+                                 std.primitive_projection projecting the declaration, a shape row \
+                                 for that same PrimitiveIdentity in \
+                                 extdeps.languages.rust.emit rust_host_bridge_shapes, and a bridge \
+                                 body in src/v1/runtime_rust, or delete its consumers"
                         ),
                     })),
                 }
@@ -13735,8 +13737,9 @@ mod recorded_primitive_disposition_tests {
             ("std.algebra", "list_push"),
             ("std.host_text", "text_of_chars"),
             ("std.host_text", "chars"),
-            // The one this repo CANNOT realize: `sha256_hex_of_text` has no row in
-            // `rt_function_registry`, so its seam declaration is the only thing the record could
+            // The one this repo CANNOT realize: `sha256_hex_of_text` has a `HostRealizedSeam`
+            // projection row but no shape row in
+            // `extdeps.languages.rust.emit::rust_host_bridge_shapes`, so its seam declaration is the only thing the record could
             // name -- and calling it would be the self-call that hangs. Both realizations ask this
             // same row instead of trusting a name; the emitter's refusal is pinned by
             // `dag/test/claim/sha256_hex_of_text_declared_home_witness.dag`.
