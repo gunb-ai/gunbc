@@ -2542,13 +2542,6 @@ const PRE_EXISTING_CITATION_DEBT: &[(&str, &str, &str, &str, &str)] = &[
         "",
     ),
     (
-        "gunbc.tailscale_acl_phase2_credential",
-        "tailscale_acl_phase2_live_write_disposition",
-        "gunbc.tailscale_acl_phase2_credential",
-        "tailscale_acl_upsert_wet",
-        "",
-    ),
-    (
         "product.build_selection",
         "bandwidth_axis",
         "product.build_selection",

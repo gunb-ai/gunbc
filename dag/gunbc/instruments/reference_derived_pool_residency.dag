@@ -1330,6 +1330,22 @@ fn closure_map_backed_caller() -> std.process.ProcessExit {
 
 fn keyed_probe() -> std.process.ProcessExit {
   let _root_line = mark(field: "probe_pool_roots", value: "dag")
+  // THE KEYED POPULATION, SPELLED. This leg's keyed lookups are its OWN population, spelled here so a
+  // reader never has to infer it from the door rows, and so it cannot be mistaken for the census below:
+  // four keyed lookups, then a separate fixture-directory census. (still-cat-267 ruling 2026-12-07: the
+  // difference is leg-visible, not carried between sessions.)
+  let _keyed_population = std.algebra.fold_list(
+    xs: probe_names,
+    empty: true,
+    cons: fn(acc, name) {
+      let _name_line = mark(field: "keyed_population_name", value: name)
+      true
+    }
+  )
+  let _keyed_size = mark(
+    field: "keyed_population_size",
+    value: to_string(value: std.algebra.length(xs: probe_names))
+  )
   let _door_lines = std.algebra.fold_list(
     xs: probe_names,
     empty: true,
@@ -1353,6 +1369,20 @@ fn keyed_probe() -> std.process.ProcessExit {
     cons: fn(acc, fact) {
       mark(field: "census_row", value: concat(fact.path, concat(" -> ", fact.module)))
     }
+  )
+  // THE CENSUS POPULATION, SPELLED, WITH ITS COUNT. census_fixture_rows is a count over the fixture
+  // DIRECTORY, not a fold population: it is spelled here beside the count so the thirteen rows it reports
+  // are never read as the certified twelve-name fold population.
+  let _census_population = std.algebra.fold_list(
+    xs: census,
+    empty: true,
+    cons: fn(acc, fact) {
+      mark(field: "census_population_name", value: concat(fact.path, concat(" -> ", fact.module)))
+    }
+  )
+  let _census_size = mark(
+    field: "census_population_size",
+    value: to_string(value: std.algebra.length(xs: census))
   )
   let _peak = mark_peak(stage: "keyed_probe")
   std.process.ExitSuccess

@@ -1,5 +1,7 @@
 module test.claim.fleet.site_pxe_edge_converge_witness
 
+import extdeps.isc.bind9_dig { dig_short_reply_ipv4_addresses }
+import extdeps.systemd.resolved { resolvectl_link_dns_ipv4_servers }
 import gunbc.fleet.site_pxe_edge_live_receipt { site_pxe_edge_live_receipt_summary }
 import gunbc.provisioning.public_nocloud_seed { admit_public_nocloud_seed, PublicSeedAdmitted, PublicSeedRefused, public_nocloud_seed_user_data, public_nocloud_seed_client_mac, PublicSeedFinding, SeedCredentialField, SeedUserData }
 import extdeps.languages.yaml.types { YamlValue, YamlString, YamlMapping, YamlKeyPresent, YamlKeyAbsent, yaml_mapping, yaml_sequence, yaml_string, yaml_int, yaml_bool, kv, yaml_lookup }
@@ -145,8 +147,13 @@ import gunbc.fleet.site_pxe_edge_converge {
   site_pxe_edge_gate_causes,
   site_pxe_edge_gate_cause_text,
   SitePxeEdgeGateCause,
-  TftpServerAddressUnparseable,
-  SegmentNetworkUnparseable,
+  LanBindingNotOne,
+  LanBindingUnreadable,
+  SitePxeEdgeLanBinding,
+  LanBindingObserved,
+  LanBindingRefused,
+  LanBindingUnobservable,
+  site_pxe_edge_lan_binding_of,
   KnownClientMacUnparseable,
   NoChainServable,
   ServedPathCollision,
@@ -155,8 +162,6 @@ import gunbc.fleet.site_pxe_edge_converge {
   AdministratorPrivilegeUnobservable,
   AdministratorPrivilegeRefused,
   site_pxe_edge_run_succeeded,
-  site_pxe_edge_segment_network,
-  site_pxe_edge_tftp_server_address,
   site_pxe_edge_digest_observation,
   site_pxe_edge_embedded_revision,
   SitePxeEdgeEmbeddedRevision,
@@ -257,7 +262,16 @@ import gunbc.fleet.site_pxe_edge_converge {
   InstallSeedRefused,
   InstallRequestClientUnparseable,
   site_pxe_edge_seed_origin_resolution,
-  site_pxe_edge_seed_origin_probe,
+  SitePxeEdgeSeedOriginReading,
+  SeedOriginAnswered,
+  SeedOriginUnread,
+  SitePxeEdgeSeedOriginStanding,
+  SeedOriginResolvesToEdge,
+  SeedOriginResolvesElsewhere,
+  SeedOriginUnobserved,
+  site_pxe_edge_seed_origin_standing,
+  LanBindingRouteUninterpretable,
+  DefaultRouteUninterpretable,
   srv14_install_client,
   srv15_install_client,
   PlacementNotNeeded,
@@ -290,6 +304,15 @@ data digest_b: ContentHash = Sha256Hash(Sha256Digest { hex: "bbbbbbbbbbbbbbbbbbb
 data edge_server: Ipv4Address = ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 196)
 
 data segment: Ipv4Address = ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 0)
+
+// THE LAN BINDING THE PURE GATE AND INPUT TESTS ARE EXERCISED AGAINST, supplied as the reader's own output over
+// two readings of the shape `ip -o -4 route show default` and `ip -o -4 addr show` print (the device name is a
+// fixture's; the address is the 192.168.0.0/24 segment the fleet LAN moved to on 2026-12-03). It is built by the
+// production reader rather than written as a LanBindingObserved literal, so a reader regression reds every test
+// that leans on it.
+data observed_lan_route_stdout: String = "default via 192.168.0.1 dev eno1 proto dhcp src 192.168.0.27 metric 100 \n"
+data observed_lan_addr_stdout: String = "1: lo    inet 127.0.0.1/8 scope host lo\\       valid_lft forever preferred_lft forever\n2: eno1    inet 192.168.0.27/24 metric 100 brd 192.168.0.255 scope global dynamic eno1\\       valid_lft 85211sec preferred_lft 85211sec\n5: tailscale0    inet 100.121.208.89/32 scope global tailscale0\\       valid_lft forever preferred_lft forever\n"
+data observed_lan: SitePxeEdgeLanBinding = site_pxe_edge_lan_binding_of(route_stdout: observed_lan_route_stdout, addr_stdout: observed_lan_addr_stdout)
 
 // SUPPLIED VALUE, not an observation: the raw stdout the grep prints for the pinned image, handed to the production
 // parser. No claim here reads the committed blob; the parser is what these tests discriminate.
@@ -371,8 +394,7 @@ fn servable_ipxe(pin: SitePxeEdgeChainloaderPin, digest: SitePxeEdgeChainloaderO
 
 fn gate(servable: List<SitePxeEdgePinnedChain>, dnsmasq_binary: SitePxeEdgeProbe, privilege: SitePxeEdgeProbe) -> List<SitePxeEdgeGateCause> {
   site_pxe_edge_gate_causes(
-    tftp_server: site_pxe_edge_tftp_server_address,
-    segment: site_pxe_edge_segment_network,
+    lan: observed_lan,
     known: [first_onboarding_known_client_mac],
     servable: servable,
     collisions: [],
@@ -435,7 +457,7 @@ test fn secure_boot_acceptance_is_derived_and_each_standing_has_its_own_cause() 
 test fn mismatched_digest_closes_the_gate() -> Bool {
   ipxe_causes(pin: pinned(digest: digest_a), digest: ChainloaderDigestObserved { digest: digest_b }) == [MemberDigestMismatch { served_path: "snponly.efi", observed: digest_b, pinned: digest_a }]
     && length(servable_ipxe(pin: pinned(digest: digest_a), digest: ChainloaderDigestObserved { digest: digest_b })) == 0
-    && (match site_pxe_edge_desired_inputs(servable: servable_ipxe(pin: pinned(digest: digest_a), digest: ChainloaderDigestObserved { digest: digest_b }), known: [first_onboarding_known_client_mac], bindings: [], tftp_server: site_pxe_edge_tftp_server_address, segment: site_pxe_edge_segment_network) {
+    && (match site_pxe_edge_desired_inputs(servable: servable_ipxe(pin: pinned(digest: digest_a), digest: ChainloaderDigestObserved { digest: digest_b }), known: [first_onboarding_known_client_mac], bindings: [], lan: observed_lan) {
       Absent => true
       Present { value: _ } => false
     })
@@ -518,8 +540,7 @@ test fn only_srv4_is_the_edge_host() -> Bool {
 
 test fn an_unparseable_roster_closes_the_gate() -> Bool {
   site_pxe_edge_gate_causes(
-    tftp_server: site_pxe_edge_tftp_server_address,
-    segment: site_pxe_edge_segment_network,
+    lan: observed_lan,
     known: [MacParseFailed { error: MacWrongOctetCount { observed_count: 5 } }],
     servable: arm_chain(pin: pinned(digest: digest_a)),
     collisions: [],
@@ -550,6 +571,7 @@ fn observe_run_with_unit(chains: List<SitePxeEdgeChainStanding>, causes: List<Si
     chains: chains,
     gate_causes: causes,
     installs: [],
+    seed_origin: SeedOriginResolvesToEdge { server: ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 1), address: ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 27) },
     placement: PlacementNotNeeded,
     files: [],
     stale_install_files: StaleInstallFilesNone,
@@ -568,6 +590,7 @@ fn apply_run(post: SitePxeEdgePostActivation) -> SitePxeEdgeRun {
     chains: [],
     gate_causes: [],
     installs: [],
+    seed_origin: SeedOriginResolvesToEdge { server: ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 1), address: ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 27) },
     placement: PlacementNotNeeded,
     files: [],
     stale_install_files: StaleInstallFilesNone,
@@ -592,55 +615,161 @@ test fn observe_succeeds_on_findings_and_refuses_what_it_could_not_see() -> Bool
     && site_pxe_edge_run_succeeded(run: observe_run(chains: [], causes: [AdministratorPrivilegeRefused { reason: "non-interactive sudo exit=1" }]))
 }
 
-// THE RENDERED SEGMENT IS THE FLEET MODEL'S: site_pxe_edge_segment_network parses from
-// gunbc.fleet.fleet_intent_network operator_lan_segment, and the config built from it renders that network in its
-// dhcp-range line.
-test fn the_rendered_dhcp_range_is_the_parsed_fleet_segment() -> Bool {
-  match site_pxe_edge_segment_network {
-    Ipv4ParseFailed { error: _ } => false
-    Ipv4Parsed { address: network } =>
-      match roster_of_chains(chains: arm_chain(pin: pinned(digest: digest_a))) {
-        Absent => false
-        Present { value: r } =>
-          match site_pxe_edge_desired_files(roster: r, network: network, chains: []).first() {
-            Absent => false
-            Present { value: cfg } => network == segment && contains(cfg.content, "dhcp-range=192.168.1.0,proxy")
-          }
-      }
+// THE RENDERED SEGMENT AND SERVER ADDRESS ARE THE OBSERVED BINDING'S. The reader takes the default route's device
+// (eno1, not the loopback or the tailnet interface also listed), that device's single address, and the network
+// under its prefix; the desired inputs built from it render that network in the dhcp-range line and that address
+// as the pxe-service server. Red: an input built from an address the host does not hold could not render these.
+test fn the_rendered_dhcp_range_and_server_are_the_observed_binding() -> Bool {
+  (match observed_lan {
+    LanBindingObserved { device: d, interface_address: a } =>
+      (d as String) == "eno1" && a.address == ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 27) && (a.prefix as Int) == 24
+    LanBindingRefused { cause: _ } => false
+    LanBindingRouteUninterpretable { record: _ } => false
+    LanBindingUnobservable { reason: _ } => false
+  })
+    && (match site_pxe_edge_desired_inputs(servable: arm_chain(pin: pinned(digest: digest_a)), known: [first_onboarding_known_client_mac], bindings: [], lan: observed_lan) {
+      Absent => false
+      Present { value: i } =>
+        match site_pxe_edge_desired_files(roster: i.roster, network: i.network, chains: []).first() {
+          Absent => false
+          Present { value: cfg } =>
+            i.network == ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 0)
+              && contains(cfg.content, "dhcp-range=192.168.0.0,proxy")
+              && !contains(cfg.content, "192.168.1.")
+        }
+    })
+}
+
+fn lan_refused(b: SitePxeEdgeLanBinding) -> Bool {
+  match b {
+    LanBindingRefused { cause: _ } => true
+    LanBindingRouteUninterpretable { record: _ } => false
+    LanBindingObserved { device: _, interface_address: _ } => false
+    LanBindingUnobservable { reason: _ } => false
   }
 }
 
-// A FAILED TFTP-SERVER PARSE SUPPLIED AT THE GATE CLOSES IT WITH EXACTLY THAT TYPED CAUSE.
-test fn an_unparseable_tftp_server_address_closes_the_gate() -> Bool {
-  site_pxe_edge_gate_causes(
-    tftp_server: Ipv4ParseFailed { error: Ipv4WrongOctetCount { observed_count: 3 } },
-    segment: site_pxe_edge_segment_network,
-    known: [first_onboarding_known_client_mac],
-    servable: arm_chain(pin: pinned(digest: digest_a)),
-    collisions: [],
-    dnsmasq_binary: SitePxeEdgeProbeHeld,
-    privilege: SitePxeEdgeProbeHeld,
-  ) == [TftpServerAddressUnparseable { error: Ipv4WrongOctetCount { observed_count: 3 } }]
+fn lan_route_uninterpretable(b: SitePxeEdgeLanBinding) -> Bool {
+  match b {
+    LanBindingRouteUninterpretable { record: _ } => true
+    LanBindingRefused { cause: _ } => false
+    LanBindingObserved { device: _, interface_address: _ } => false
+    LanBindingUnobservable { reason: _ } => false
+  }
 }
 
-// A FAILED SEGMENT PARSE SUPPLIED AT THE GATE CLOSES IT WITH EXACTLY THAT TYPED CAUSE.
-test fn an_unparseable_segment_network_closes_the_gate() -> Bool {
+// A DEFAULT ROUTE THE SELECTOR CANNOT INTERPRET REFUSES THE BINDING; IT IS NEVER DROPPED. Red controls, each a
+// form the kernel may prefer that the reader used to skip silently: a gateway-less device route at a LOWER metric
+// beside a recognized one (the reader used to select eno1 while the kernel sends via eno2), and a multipath
+// default whose nexthops name two devices (the reader used to collapse it to its first device), in both the
+// tab-joined `ip -o` spelling and a space-joined one. Each refuses with the typed cause, which the gate carries as
+// DefaultRouteUninterpretable. Positive control: the observed binding and the lower-metric-preferred pair (both
+// fully interpretable) still bind.
+test fn an_uninterpretable_default_route_refuses_rather_than_being_dropped() -> Bool {
+  let unsupported_preferred = site_pxe_edge_lan_binding_of(route_stdout: "default dev eno2 metric 50\ndefault via 192.168.0.1 dev eno1 metric 100\n", addr_stdout: observed_lan_addr_stdout)
+  let multipath_tabbed = site_pxe_edge_lan_binding_of(route_stdout: "default proto static metric 100 \\\tnexthop via 192.168.0.1 dev eno1 weight 1 \\\tnexthop via 10.0.0.1 dev eno2 weight 1\n", addr_stdout: observed_lan_addr_stdout)
+  let multipath_spaced = site_pxe_edge_lan_binding_of(route_stdout: "default proto static metric 100 nexthop via 192.168.0.1 dev eno1 weight 1 nexthop via 10.0.0.1 dev eno2 weight 1\n", addr_stdout: observed_lan_addr_stdout)
+  let preferred = site_pxe_edge_lan_binding_of(route_stdout: "default via 10.0.0.1 dev eno2 metric 200\ndefault via 192.168.0.1 dev eno1 metric 100\n", addr_stdout: observed_lan_addr_stdout)
+  lan_route_uninterpretable(b: unsupported_preferred)
+    && lan_route_uninterpretable(b: multipath_tabbed)
+    && lan_route_uninterpretable(b: multipath_spaced)
+    && (match site_pxe_edge_gate_causes(
+      lan: unsupported_preferred,
+      known: [first_onboarding_known_client_mac],
+      servable: arm_chain(pin: pinned(digest: digest_a)),
+      collisions: [],
+      dnsmasq_binary: SitePxeEdgeProbeHeld,
+      privilege: SitePxeEdgeProbeHeld,
+    ).first() {
+      Present { value: c } => match c { DefaultRouteUninterpretable { record: r } => contains(r, "dev eno2")  _ => false }
+      Absent => false
+    })
+    && (match site_pxe_edge_desired_inputs(servable: arm_chain(pin: pinned(digest: digest_a)), known: [first_onboarding_known_client_mac], bindings: [], lan: multipath_tabbed) {
+      Absent => true
+      Present { value: _ } => false
+    })
+    && (match observed_lan { LanBindingObserved { device: d, interface_address: _ } => (d as String) == "eno1"  _ => false })
+    && (match preferred { LanBindingObserved { device: d, interface_address: _ } => (d as String) == "eno1"  _ => false })
+}
+
+// THE SEGMENT'S ANSWER RIDES THE RUN RESULT WITH NO INSTALL REQUEST AND IS JUDGED BY THE VERDICT AND PRINTED BY
+// THE RECEIPT. An observe run over the install list the CI entry passes (site_pxe_edge_ci_install_requests, empty)
+// carries the standing derived by the production fold (site_pxe_edge_seed_origin_standing over the observed binding
+// and a supplied reading), and goes through the production verdict (site_pxe_edge_overall_succeeded) and receipt
+// (site_pxe_edge_run_text). Red controls: an unread lookup is NOT a success (terminal=REFUSED, UNOBSERVED line);
+// an answer naming another address is reported as a FINDING (observe still succeeds -- it saw everything -- and the
+// receipt says so). Positive control: the segment naming the edge succeeds and prints resolves-to-edge.
+fn zero_install_observe_run(standing: SitePxeEdgeSeedOriginStanding) -> SitePxeEdgeRun {
+  let base = observe_run(chains: [], causes: [])
+  SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: standing, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: SitePxeEdgeProbeHeld, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
+}
+
+fn zero_install_receipt(standing: SitePxeEdgeSeedOriginStanding) -> String {
+  let run = zero_install_observe_run(standing: standing)
+  site_pxe_edge_run_text(run: run, overall_succeeded: site_pxe_edge_overall_succeeded(run: run, requests: none))
+}
+
+test fn the_seed_origin_reading_is_reported_and_judged_with_no_install_request() -> Bool {
+  let stale = ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 196)
+  let unread = site_pxe_edge_seed_origin_standing(lan: observed_lan, reading: SeedOriginUnread { reason: "dig @192.168.0.1 srv4 exit=9" })
+  let elsewhere = site_pxe_edge_seed_origin_standing(lan: observed_lan, reading: segment_reply(addresses: [stale]))
+  let edge = site_pxe_edge_seed_origin_standing(lan: observed_lan, reading: segment_reply(addresses: [edge_lan_address]))
+  length(site_pxe_edge_ci_install_requests()) == 0
+    && !site_pxe_edge_overall_succeeded(run: zero_install_observe_run(standing: unread), requests: none)
+    && contains(zero_install_receipt(standing: unread), "\nseed-origin=UNOBSERVED name=srv4 reason=dig @192.168.0.1 srv4 exit=9")
+    && contains(zero_install_receipt(standing: unread), "\nterminal=REFUSED\n")
+    && site_pxe_edge_overall_succeeded(run: zero_install_observe_run(standing: elsewhere), requests: none)
+    && contains(zero_install_receipt(standing: elsewhere), "\nseed-origin=FINDING resolves-elsewhere name=srv4 server=192.168.0.1 answered=[192.168.1.196] edge=192.168.0.27")
+    && site_pxe_edge_overall_succeeded(run: zero_install_observe_run(standing: edge), requests: none)
+    && contains(zero_install_receipt(standing: edge), "\nseed-origin=resolves-to-edge name=srv4 server=192.168.0.1 address=192.168.0.27\n")
+    && contains(zero_install_receipt(standing: edge), "\nterminal=succeeded\n")
+}
+
+// THE READER REFUSES WHAT IT CANNOT NAME ONE ADDRESS FROM, each with its own cause, and the gate carries it: no
+// default route; two default routes at one metric on different devices; a device holding two addresses. A lower
+// metric on another device is NOT ambiguous -- the kernel prefers it, and so does the reader.
+test fn a_binding_that_is_not_exactly_one_address_refuses_and_closes_the_gate() -> Bool {
+  let no_route = site_pxe_edge_lan_binding_of(route_stdout: "", addr_stdout: observed_lan_addr_stdout)
+  let tie = site_pxe_edge_lan_binding_of(route_stdout: "default via 192.168.0.1 dev eno1 metric 100\ndefault via 10.0.0.1 dev eno2 metric 100\n", addr_stdout: observed_lan_addr_stdout)
+  let preferred = site_pxe_edge_lan_binding_of(route_stdout: "default via 10.0.0.1 dev eno2 metric 200\ndefault via 192.168.0.1 dev eno1 metric 100\n", addr_stdout: observed_lan_addr_stdout)
+  let two = site_pxe_edge_lan_binding_of(route_stdout: observed_lan_route_stdout, addr_stdout: "2: eno1    inet 192.168.0.27/24 scope global eno1\n2: eno1    inet 192.168.1.196/24 scope global secondary eno1\n")
+  lan_refused(b: no_route) && lan_refused(b: tie) && lan_refused(b: two)
+    && (match preferred { LanBindingObserved { device: d, interface_address: _ } => (d as String) == "eno1"  _ => false })
+    && (match site_pxe_edge_gate_causes(
+      lan: two,
+      known: [first_onboarding_known_client_mac],
+      servable: arm_chain(pin: pinned(digest: digest_a)),
+      collisions: [],
+      dnsmasq_binary: SitePxeEdgeProbeHeld,
+      privilege: SitePxeEdgeProbeHeld,
+    ).first() {
+      Present { value: c } => match c { LanBindingNotOne { cause: _ } => true  _ => false }
+      Absent => false
+    })
+    && (match site_pxe_edge_desired_inputs(servable: arm_chain(pin: pinned(digest: digest_a)), known: [first_onboarding_known_client_mac], bindings: [], lan: two) {
+      Absent => true
+      Present { value: _ } => false
+    })
+}
+
+// A BINDING THE RUN COULD NOT READ CLOSES THE GATE AS UNOBSERVED, so an observe dispatch reports it as a failure to
+// look rather than a finding.
+test fn an_unreadable_binding_closes_the_gate_as_unobserved() -> Bool {
   site_pxe_edge_gate_causes(
-    tftp_server: site_pxe_edge_tftp_server_address,
-    segment: Ipv4ParseFailed { error: Ipv4WrongOctetCount { observed_count: 1 } },
+    lan: LanBindingUnobservable { reason: "ssh leg refused" },
     known: [first_onboarding_known_client_mac],
     servable: arm_chain(pin: pinned(digest: digest_a)),
     collisions: [],
     dnsmasq_binary: SitePxeEdgeProbeHeld,
     privilege: SitePxeEdgeProbeHeld,
-  ) == [SegmentNetworkUnparseable { error: Ipv4WrongOctetCount { observed_count: 1 } }]
+  ) == [LanBindingUnreadable { reason: "ssh leg refused" }]
+    && !site_pxe_edge_run_succeeded(run: observe_run(chains: [], causes: [LanBindingUnreadable { reason: "ssh leg refused" }]))
 }
 
 // A COLLISION REPORTED AGAINST THE ROSTER CLOSES THE GATE, with the path named.
 test fn a_served_path_collision_closes_the_gate() -> Bool {
   site_pxe_edge_gate_causes(
-    tftp_server: site_pxe_edge_tftp_server_address,
-    segment: site_pxe_edge_segment_network,
+    lan: observed_lan,
     known: [first_onboarding_known_client_mac],
     servable: arm_chain(pin: pinned(digest: digest_a)),
     collisions: ["grub/grub.cfg"],
@@ -695,9 +824,9 @@ test fn an_executed_privilege_refusal_is_a_finding_observe_still_succeeds() -> B
 // Present, and no servable chain or a failed roster parse leaves both closed.
 test fn an_open_gate_implies_the_desired_config_inputs_exist() -> Bool {
   let servable = servable_ipxe(pin: pinned(digest: digest_a), digest: ChainloaderDigestObserved { digest: digest_a })
-  let open_inputs = site_pxe_edge_desired_inputs(servable: servable, known: [first_onboarding_known_client_mac], bindings: [], tftp_server: site_pxe_edge_tftp_server_address, segment: site_pxe_edge_segment_network)
-  let none_inputs = site_pxe_edge_desired_inputs(servable: [], known: [first_onboarding_known_client_mac], bindings: [], tftp_server: site_pxe_edge_tftp_server_address, segment: site_pxe_edge_segment_network)
-  let unparsed_inputs = site_pxe_edge_desired_inputs(servable: servable, known: [MacParseFailed { error: MacWrongOctetCount { observed_count: 5 } }], bindings: [], tftp_server: site_pxe_edge_tftp_server_address, segment: site_pxe_edge_segment_network)
+  let open_inputs = site_pxe_edge_desired_inputs(servable: servable, known: [first_onboarding_known_client_mac], bindings: [], lan: observed_lan)
+  let none_inputs = site_pxe_edge_desired_inputs(servable: [], known: [first_onboarding_known_client_mac], bindings: [], lan: observed_lan)
+  let unparsed_inputs = site_pxe_edge_desired_inputs(servable: servable, known: [MacParseFailed { error: MacWrongOctetCount { observed_count: 5 } }], bindings: [], lan: observed_lan)
   length(gate(servable: servable, dnsmasq_binary: SitePxeEdgeProbeHeld, privilege: SitePxeEdgeProbeHeld)) == 0
     && (match open_inputs { Present { value: _ } => true  Absent => false })
     && (match none_inputs { Present { value: _ } => false  Absent => true })
@@ -897,7 +1026,7 @@ test fn an_amd64_member_with_other_bytes_withholds_only_its_chain() -> Bool {
           Absent => false
         })
         && length(served) == 1
-        && (match site_pxe_edge_desired_inputs(servable: served, known: [first_onboarding_known_client_mac], bindings: [], tftp_server: site_pxe_edge_tftp_server_address, segment: site_pxe_edge_segment_network) {
+        && (match site_pxe_edge_desired_inputs(servable: served, known: [first_onboarding_known_client_mac], bindings: [], lan: observed_lan) {
           Absent => false
           Present { value: i } =>
             match site_pxe_edge_desired_files(roster: i.roster, network: i.network, chains: i.chains).first() {
@@ -1174,24 +1303,72 @@ fn production_request_binds_once(client: MacParseResult, bindings: List<SitePxeE
   }
 }
 
-// THE SEGMENT ANSWERS FOR THE SEED ORIGIN WITH THE EDGE'S OWN ADDRESS, so the production probe is a success.
-test fn the_segment_resolves_the_seed_origin_to_the_edge() -> Bool {
-  match site_pxe_edge_seed_origin_resolution {
+// THE SEGMENT'S ANSWER IS READ, NOT RECORDED, AND JUDGED AGAINST THE ADDRESS THE EDGE HOLDS NOW. A reply naming the
+// observed address passes; the same reply judged against a binding at the pre-renumber address (192.168.1.196, the
+// answer the deleted recorded row carried) fails -- so neither side of the comparison is an authored row.
+fn segment_reply(addresses: List<Ipv4Address>) -> SitePxeEdgeSeedOriginReading {
+  SeedOriginAnswered { server: ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 1), addresses: addresses }
+}
+
+data edge_lan_address: Ipv4Address = ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 27)
+
+fn probe_succeeded(p: BootNetworkProbe) -> Bool {
+  match p {
     BootNetworkProbeSucceeded { observation: _, observed_at: _ } => true
     BootNetworkProbeFailed { observation: _, observed_at: _ } => false
     BootNetworkProbeUnobserved => false
   }
 }
 
-// RED: a resolver answering with any other address fails the probe rather than passing a name that reaches
-// another host.
-test fn a_resolver_answer_other_than_the_edge_fails_the_probe() -> Bool {
-  let o = decl_ref(module_path: "test.claim.fleet.site_pxe_edge_converge_witness", decl_name: "a_resolver_answer_other_than_the_edge_fails_the_probe")
-  match site_pxe_edge_seed_origin_probe(answer: parse_ipv4_address(text: "192.168.1.197"), origin: parse_ipv4_address(text: "192.168.1.196"), observation: o, observed_at: 1793190171000) {
-    BootNetworkProbeFailed { observation: _, observed_at: _ } => true
+fn probe_failed(p: BootNetworkProbe) -> Bool {
+  match p {
     BootNetworkProbeSucceeded { observation: _, observed_at: _ } => false
+    BootNetworkProbeFailed { observation: _, observed_at: _ } => true
     BootNetworkProbeUnobserved => false
   }
+}
+
+fn probe_unobserved(p: BootNetworkProbe) -> Bool {
+  match p {
+    BootNetworkProbeSucceeded { observation: _, observed_at: _ } => false
+    BootNetworkProbeFailed { observation: _, observed_at: _ } => false
+    BootNetworkProbeUnobserved => true
+  }
+}
+
+test fn the_seed_origin_probe_follows_the_observed_binding() -> Bool {
+  let at_recorded = site_pxe_edge_lan_binding_of(route_stdout: "default via 192.168.1.1 dev eno1 metric 100\n", addr_stdout: "2: eno1    inet 192.168.1.196/24 scope global eno1\n")
+  let reply = segment_reply(addresses: [edge_lan_address])
+  probe_succeeded(p: site_pxe_edge_seed_origin_resolution(lan: observed_lan, reading: reply, decided_at: 1796601600000))
+    && probe_failed(p: site_pxe_edge_seed_origin_resolution(lan: at_recorded, reading: reply, decided_at: 1796601600000))
+}
+
+// RED: an answer that names another address, names the edge beside another, or names nothing fails the probe rather
+// than passing a name that may reach another host.
+test fn a_resolver_answer_other_than_the_edge_fails_the_probe() -> Bool {
+  let stale = ipv4_address(octet1: 192, octet2: 168, octet3: 1, octet4: 196)
+  let other = ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 99)
+  probe_failed(p: site_pxe_edge_seed_origin_resolution(lan: observed_lan, reading: segment_reply(addresses: [stale]), decided_at: 1796601600000))
+    && probe_failed(p: site_pxe_edge_seed_origin_resolution(lan: observed_lan, reading: segment_reply(addresses: [edge_lan_address, other]), decided_at: 1796601600000))
+    && probe_failed(p: site_pxe_edge_seed_origin_resolution(lan: observed_lan, reading: segment_reply(addresses: []), decided_at: 1796601600000))
+}
+
+// AN UNREAD ANSWER IS UNOBSERVED, NOT A PASS: a lookup that did not complete, or a binding that was not observed,
+// leaves the probe Unobserved, which the install refusals read as SeedOriginNameUnresolved -- the install waits on a
+// read.
+test fn an_unread_segment_answer_leaves_the_probe_unobserved() -> Bool {
+  probe_unobserved(p: site_pxe_edge_seed_origin_resolution(lan: observed_lan, reading: SeedOriginUnread { reason: "dig exit=9" }, decided_at: 1796601600000))
+    && probe_unobserved(p: site_pxe_edge_seed_origin_resolution(lan: LanBindingUnobservable { reason: "ip route show default exit=1" }, reading: segment_reply(addresses: [edge_lan_address]), decided_at: 1796601600000))
+}
+
+// THE TWO READINGS PARSE WHAT THE TOOLS PRINT (resolvectl dns LINK and dig +short ... A, both read on srv2 2026-12-07):
+// the link's server is the one IPv4 token after the label, and a CNAME line in a dig reply is not an address.
+test fn the_link_resolver_and_the_dig_reply_parse_their_tool_output() -> Bool {
+  let servers = resolvectl_link_dns_ipv4_servers(stdout: "Link 2 (enP3p5s0): 192.168.0.1\n")
+  let addresses = dig_short_reply_ipv4_addresses(stdout: "srv4.ht.home.\n192.168.0.27\n")
+  length(servers) == 1 && servers == [ipv4_address(octet1: 192, octet2: 168, octet3: 0, octet4: 1)]
+    && addresses == [edge_lan_address]
+    && length(resolvectl_link_dns_ipv4_servers(stdout: "Link 2 (enP3p5s0):\n")) == 0
 }
 
 // ── Install requests: admission is the only route to a binding ──────────────────────────────────
@@ -1577,8 +1754,8 @@ test fn the_listener_poll_retries_only_absent_and_stops_at_its_budget() -> Bool 
 // AN APPLY WHOSE HTTP LISTENER IS A WILDCARD IS NOT CONVERGED.
 test fn an_apply_with_a_wildcard_http_listener_is_refused() -> Bool {
   let base = apply_run(post: PostActivationDigestHeld)
-  let wildcard = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: HttpLegActivation { activation: SitePxeEdgeProbeHeld, listen: HttpListenWildcard { local: "0.0.0.0:8080" } }, live_evidence: base.live_evidence }
-  let bound = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: HttpLegActivation { activation: SitePxeEdgeProbeHeld, listen: HttpListenBoundTo { address: "192.168.1.196:8080" } }, live_evidence: base.live_evidence }
+  let wildcard = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: HttpLegActivation { activation: SitePxeEdgeProbeHeld, listen: HttpListenWildcard { local: "0.0.0.0:8080" } }, live_evidence: base.live_evidence }
+  let bound = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: HttpLegActivation { activation: SitePxeEdgeProbeHeld, listen: HttpListenBoundTo { address: "192.168.1.196:8080" } }, live_evidence: base.live_evidence }
   !site_pxe_edge_run_succeeded(run: wildcard) && site_pxe_edge_run_succeeded(run: bound)
 }
 
@@ -1586,7 +1763,7 @@ test fn an_apply_with_a_wildcard_http_listener_is_refused() -> Bool {
 // reason, and an apply whose probe was unobservable is not converged either.
 test fn an_unobservable_listener_probe_is_its_own_arm_and_not_converged() -> Bool {
   let base = apply_run(post: PostActivationDigestHeld)
-  let blind = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: HttpLegActivation { activation: SitePxeEdgeProbeHeld, listen: HttpListenUnobservable { reason: "ss -ltnH exit=127 ss: not found" } }, live_evidence: base.live_evidence }
+  let blind = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: HttpLegActivation { activation: SitePxeEdgeProbeHeld, listen: HttpListenUnobservable { reason: "ss -ltnH exit=127 ss: not found" } }, live_evidence: base.live_evidence }
   !site_pxe_edge_run_succeeded(run: blind) && HttpListenUnobservable { reason: "x" } != HttpListenAbsent
 }
 
@@ -1594,8 +1771,8 @@ test fn an_unobservable_listener_probe_is_its_own_arm_and_not_converged() -> Boo
 // line holding, because the one failing term was never rendered. Each listener arm prints its own finding.
 test fn the_receipt_renders_the_http_leg_that_decided_the_verdict() -> Bool {
   let base = apply_run(post: PostActivationDigestHeld)
-  let other = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: HttpLegActivation { activation: SitePxeEdgeProbeHeld, listen: HttpListenOtherAddress { local: "127.0.0.1:8080" } }, live_evidence: base.live_evidence }
-  let bound = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: HttpLegActivation { activation: SitePxeEdgeProbeHeld, listen: HttpListenBoundTo { address: "192.168.1.196:8080" } }, live_evidence: base.live_evidence }
+  let other = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: HttpLegActivation { activation: SitePxeEdgeProbeHeld, listen: HttpListenOtherAddress { local: "127.0.0.1:8080" } }, live_evidence: base.live_evidence }
+  let bound = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: base.placement, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: HttpLegActivation { activation: SitePxeEdgeProbeHeld, listen: HttpListenBoundTo { address: "192.168.1.196:8080" } }, live_evidence: base.live_evidence }
   contains(site_pxe_edge_run_text(run: other, overall_succeeded: site_pxe_edge_run_succeeded(run: other)), "\nhttp=activation held listen OTHER-ADDRESS 127.0.0.1:8080\nterminal=REFUSED\n")
     && contains(site_pxe_edge_run_text(run: bound, overall_succeeded: site_pxe_edge_run_succeeded(run: bound)), "\nhttp=activation held listen bound 192.168.1.196:8080\nterminal=succeeded\n")
     && contains(site_pxe_edge_run_text(run: base, overall_succeeded: site_pxe_edge_run_succeeded(run: base)), "\nhttp=not-needed\n")
@@ -1629,8 +1806,8 @@ test fn the_net_seed_token_is_built_once_and_quoted_by_grub() -> Bool {
 // AN APPLY WHOSE PLACEMENT REFUSED IS NOT CONVERGED, whatever else held.
 test fn an_apply_whose_placement_refused_is_not_converged() -> Bool {
   let base = apply_run(post: PostActivationDigestHeld)
-  let refused = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: PlacementRefused { step: "verify vmlinuz", reason: "the placed bytes differ from the pin; removed" }, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
-  let placed = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: PlacementVerified { placed: ["vmlinuz"] }, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
+  let refused = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: PlacementRefused { step: "verify vmlinuz", reason: "the placed bytes differ from the pin; removed" }, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
+  let placed = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: PlacementVerified { placed: ["vmlinuz"] }, files: base.files, stale_install_files: base.stale_install_files, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
   !site_pxe_edge_run_succeeded(run: refused) && site_pxe_edge_run_succeeded(run: placed)
 }
 
@@ -1779,7 +1956,7 @@ test fn an_arm64_binding_renders_the_arm64_members() -> Bool {
 // rather than by count. Dropping srv14's or srv15's row (or mistyping it) turns this red.
 test fn the_production_known_clients_are_tagged_known_in_the_rendered_config() -> Bool {
   let servable = servable_ipxe(pin: pinned(digest: digest_a), digest: ChainloaderDigestObserved { digest: digest_a })
-  match site_pxe_edge_desired_inputs(servable: servable, known: site_pxe_edge_known_client_observations, bindings: [], tftp_server: site_pxe_edge_tftp_server_address, segment: site_pxe_edge_segment_network) {
+  match site_pxe_edge_desired_inputs(servable: servable, known: site_pxe_edge_known_client_observations, bindings: [], lan: observed_lan) {
     Absent => false
     Present { value: i } =>
       match site_pxe_edge_desired_files(roster: i.roster, network: i.network, chains: i.chains).first() {
@@ -1823,12 +2000,12 @@ test fn a_withdrawn_install_and_the_legacy_per_mac_files_are_stale() -> Bool {
 test fn a_surviving_stale_install_file_refuses_the_apply() -> Bool {
   let base = apply_run(post: PostActivationDigestHeld)
   let stale = ["/srv/gunbc-site-pxe-edge/tftp/grub/install/9c:6b:00:e7:ca:9c.cfg"]
-  let removed = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: StaleInstallFilesFound { paths: stale, outcome: StaleRemoved }, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
-  let left = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: StaleInstallFilesFound { paths: stale, outcome: StaleLeftObserveOnly }, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
-  let refused = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: StaleInstallFilesFound { paths: stale, outcome: StaleRemovalRefused { path: "/srv/gunbc-site-pxe-edge/tftp/grub/install/9c:6b:00:e7:ca:9c.cfg", reason: "rm exit=1" } }, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
-  let blind = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: StaleInstallFilesUnobservable { reason: "find exit=1" }, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
+  let removed = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: base.placement, files: base.files, stale_install_files: StaleInstallFilesFound { paths: stale, outcome: StaleRemoved }, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
+  let left = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: base.placement, files: base.files, stale_install_files: StaleInstallFilesFound { paths: stale, outcome: StaleLeftObserveOnly }, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
+  let refused = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: base.placement, files: base.files, stale_install_files: StaleInstallFilesFound { paths: stale, outcome: StaleRemovalRefused { path: "/srv/gunbc-site-pxe-edge/tftp/grub/install/9c:6b:00:e7:ca:9c.cfg", reason: "rm exit=1" } }, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
+  let blind = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: base.placement, files: base.files, stale_install_files: StaleInstallFilesUnobservable { reason: "find exit=1" }, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
   let observe = observe_run(chains: [], causes: [])
-  let observe_blind = SitePxeEdgeRun { mode: observe.mode, package: observe.package, chains: observe.chains, gate_causes: observe.gate_causes, installs: observe.installs, placement: observe.placement, files: observe.files, stale_install_files: StaleInstallFilesUnobservable { reason: "find exit=1" }, activation: observe.activation, unit_active: observe.unit_active, post_activation: observe.post_activation, http: observe.http, live_evidence: observe.live_evidence }
+  let observe_blind = SitePxeEdgeRun { mode: observe.mode, package: observe.package, chains: observe.chains, gate_causes: observe.gate_causes, installs: observe.installs, seed_origin: observe.seed_origin, placement: observe.placement, files: observe.files, stale_install_files: StaleInstallFilesUnobservable { reason: "find exit=1" }, activation: observe.activation, unit_active: observe.unit_active, post_activation: observe.post_activation, http: observe.http, live_evidence: observe.live_evidence }
   site_pxe_edge_run_succeeded(run: base)
     && site_pxe_edge_run_succeeded(run: removed)
     && !site_pxe_edge_run_succeeded(run: left)
@@ -1909,8 +2086,8 @@ test fn a_directory_emptied_by_the_withdrawal_is_pruned_and_the_family_roots_sta
 test fn a_refused_directory_removal_refuses_the_apply() -> Bool {
   let base = apply_run(post: PostActivationDigestHeld)
   let stale = ["/srv/gunbc-site-pxe-edge/http/seed/9c:6b:00:e7:ca:9c/user-data", "/srv/gunbc-site-pxe-edge/http/seed/9c:6b:00:e7:ca:9c/meta-data", "/srv/gunbc-site-pxe-edge/staging/withdrawn-h11new/ac:1f:6b:e6:75:eb.cfg"]
-  let removed = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: StaleInstallFilesFound { paths: stale + ["/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"], outcome: StaleRemoved }, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
-  let dir_refused = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, placement: base.placement, files: base.files, stale_install_files: StaleInstallFilesFound { paths: stale + ["/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"], outcome: StaleRemovalRefused { path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c", reason: "rmdir exit=1: Directory not empty" } }, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
+  let removed = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: base.placement, files: base.files, stale_install_files: StaleInstallFilesFound { paths: stale + ["/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"], outcome: StaleRemoved }, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
+  let dir_refused = SitePxeEdgeRun { mode: base.mode, package: base.package, chains: base.chains, gate_causes: base.gate_causes, installs: base.installs, seed_origin: base.seed_origin, placement: base.placement, files: base.files, stale_install_files: StaleInstallFilesFound { paths: stale + ["/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c"], outcome: StaleRemovalRefused { path: "/srv/gunbc-site-pxe-edge/http/seed/9c-6b-00-e7-ca-9c", reason: "rmdir exit=1: Directory not empty" } }, activation: base.activation, unit_active: base.unit_active, post_activation: base.post_activation, http: base.http, live_evidence: base.live_evidence }
   site_pxe_edge_run_succeeded(run: removed)
     && !site_pxe_edge_run_succeeded(run: dir_refused)
 }
