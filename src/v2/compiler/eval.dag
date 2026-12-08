@@ -1,7 +1,7 @@
 module v2.compiler.eval
 
 import gunbc.non_fold_residue { nfr_dissolve_owning_fold, nfr_reason_typed_census_ca5ed1724b }
-import std.types { List, Map }
+import std.types { Int, List, Map }
 import std.occurrence_identity { OccurrenceSynthetic }
 import v2.compiler.infer { DerivedGrounding, GroundingNotDerived, InferredFacts, InferredTree, infer_facts_lookup_miss_diagnostic, inferred_facts_canonical_admitted, inferred_facts_cover_node, inferred_facts_descent, inferred_facts_grounding_derived, inferred_facts_resolved_type }
 import v2.std.list_introduction { list_introduction_elements_optional }
@@ -10,21 +10,25 @@ import v2.std.coercion { coercion_cast_exact_witness }
 import v2.std.type_binder { edge_is_cast_target }
 import v2.std.arrow_signature { ApplicationBindingRefused, ApplicationBound, ArrowParameterOrderAbsent, ArrowParameterOrderDeclared, ArrowParameterOrderMalformed, application_actual_edges, application_binding_plan, arrow_declared_parameter_order }
 import v2.std.cardinality { RankingComponent, TerminationProof }
-import v2.std.qualified_name { qualified_name_snoc, qualified_name_to_dotted_string, declaration_reference_path_optional, lexical_reference_label_optional, parameter_reference_path_optional }
+import v2.std.qualified_name { qualified_name_from_dotted_string, qualified_name_init, qualified_name_last_segment, qualified_name_snoc, qualified_name_to_dotted_string, declaration_reference_path_optional, lexical_reference_label_optional, parameter_reference_path_optional }
 import v2.std.grammar { node_atom_identity_optional }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import v2.std.verdict { Verdict, verdict_fail, verdict_fold, verdict_run_failed }
-import v2.std.runtime { EnvironmentBindingKey, Continue, EvaluationEnvironment, EvaluationFrame, BindInterpreter, BranchInterpreter, InterpretationAlgebra, InterpretationStructureWitness, LoopInterpreter, MatchInterpreter, Raise, TransformInterpreter, ValueInterpreter, Return, RuntimeAggregate, RuntimeAggregateValue, RuntimeFieldFound, RuntimeFieldValue, RuntimeFieldMissing, runtime_aggregate_field_selection, RuntimeClosure, RuntimeClosureValue, RuntimePrimitive, RuntimeReference, RuntimeUnit, RuntimeValueNodeProjected, RuntimeValueNodeUnrepresentable, RuntimeBehaviorInterpreter, ValueRuntimeInterpreter, TransformRuntimeInterpreter, BranchRuntimeInterpreter, LoopRuntimeInterpreter, BindRuntimeInterpreter, MatchRuntimeInterpreter, Suspend, ControlTransfer, RuntimeValue, EffectHandler, EffectHandlerBinding, EffectReceipt, EffectReceiptLog, OperationCall, OperationCallKind, ReadResource, WriteResource, effect_handler_for_kind, environment_binding_key_for_symbol, interpretation_behavior_dispatch, runtime_value_node_projection, runtime_value_resolved_type, interpretation_algebra_slot_identities_equal, runtime_value_equality }
-import v2.std.node { node_equal_ignoring_provenance, BranchConditionSlot, branch_slot_target, BindBinderSlot, BindBodySlot, BindValueSlot, MatchScrutineeSlot, bind_slot_target, match_slot_target, positional_child_target_nodes, symbol_intern_lexeme, StructuralLabel, positional_edges, ArrowBodyForm, Behavior, Bind, Branch, ComputationNode, Edge, Hash, Loop, Authored, Node, NodeFold, Positional, Symbol, Transform, TypeNode, Value, Arrow, Atom, Conj, Disj, Instantiation, Match, DirectAtomBody, FunctionValueBody, ComputationBody, RecordConstructBody, DeclarationReferenceBody, ParameterReferenceBody, LexicalReferenceBody, UnsupportedArrowBody, arrow_body_admits_eval_entry, bag_hash_digest, classify_arrow_body_form, combine_hash, content_hash, ByteOffsetCacheEligible, ByteOffsetCacheIneligible, ByteOffsetCacheKey, byte_offset_cache_key, fold_node, is_positional, locally_well_formed, node_for_structural_equality, well_formed, NotADeclaration }
+import v2.std.runtime { EnvironmentBindingKey, Continue, EvaluationEnvironment, EvaluationFrame, BindInterpreter, BranchInterpreter, InterpretationAlgebra, InterpretationStructureWitness, LoopInterpreter, MatchInterpreter, Raise, TransformInterpreter, ValueInterpreter, Return, RuntimeAggregate, RuntimeAggregateValue, RuntimeFieldFound, RuntimeFieldValue, RuntimeFieldMissing, runtime_aggregate_field_selection, RuntimeClosure, RuntimeClosureValue, RuntimePrimitive, RuntimePrimitiveValue, RuntimeReference, RuntimeUnit, RuntimeValueNodeProjected, RuntimeValueNodeUnrepresentable, RuntimeBehaviorInterpreter, ValueRuntimeInterpreter, TransformRuntimeInterpreter, BranchRuntimeInterpreter, LoopRuntimeInterpreter, BindRuntimeInterpreter, MatchRuntimeInterpreter, Suspend, ControlTransfer, RuntimeValue, EffectHandler, EffectHandlerBinding, EffectReceipt, EffectReceiptLog, OperationCall, OperationCallKind, ReadResource, WriteResource, effect_handler_for_kind, environment_binding_key_for_symbol, interpretation_behavior_dispatch, runtime_value_node_projection, runtime_value_resolved_type, interpretation_algebra_slot_identities_equal, runtime_value_equality }
+import v2.std.node { node_equal_ignoring_provenance, BranchConditionSlot, branch_slot_target, BindBinderSlot, BindBodySlot, BindValueSlot, MatchScrutineeSlot, bind_slot_target, match_slot_target, positional_child_target_nodes, symbol_intern_lexeme, symbol_lexeme, StructuralLabel, positional_edges, ArrowBodyForm, Behavior, Bind, Branch, ComputationNode, Edge, Hash, Loop, Authored, Node, NodeFold, Positional, Symbol, Transform, TypeNode, Value, Arrow, Atom, Conj, Disj, Instantiation, Match, DirectAtomBody, FunctionValueBody, ComputationBody, RecordConstructBody, DeclarationReferenceBody, ParameterReferenceBody, LexicalReferenceBody, UnsupportedArrowBody, arrow_body_admits_eval_entry, bag_hash_digest, classify_arrow_body_form, combine_hash, content_hash, ByteOffsetCacheEligible, ByteOffsetCacheIneligible, ByteOffsetCacheKey, byte_offset_cache_key, fold_node, is_positional, locally_well_formed, node_for_structural_equality, well_formed, NotADeclaration }
 import v2.std.node_query { arrow_constant_member_codomain, FieldProjection, field_projection_edge_base_optional, field_projection_optional, find_arrow_body_child }
-import v2.std.diagnostic { AmbiguousIntent, ByteRange, Correction, DeclarationLocus, Diagnostic, Extent, Locus, NodeLocus, NoCorrectionReason, NonEmptyDiagnostics, InvariantPortLocus, SourcePortLocus, Textual, WholeFile, node_locus, Outcome, Unavailable, Accepted, None, Rejected, ShortCircuit, Suggested, StageDiagnosticPolicy, UserInputBoundary, ExternalContractUnknown, DeclarerRefused, absorb_outcome_diagnostics, append_outcome_value, bind_outcome, diagnostics_eq, diagnostics_singleton, non_empty_diagnostics_eq, outcome_eq, outcome_node_eq, outcome_rejected, sequence_outcome }
+import v2.std.diagnostic { outcome_accepted, AmbiguousIntent, ByteRange, Correction, DeclarationLocus, Diagnostic, Extent, Locus, NodeLocus, NoCorrectionReason, NonEmptyDiagnostics, InvariantPortLocus, SourcePortLocus, Textual, WholeFile, node_locus, Outcome, Unavailable, Accepted, None, Rejected, ShortCircuit, Suggested, StageDiagnosticPolicy, UserInputBoundary, ExternalContractUnknown, DeclarerRefused, absorb_outcome_diagnostics, append_outcome_value, bind_outcome, diagnostics_eq, diagnostics_singleton, non_empty_diagnostics_eq, outcome_eq, outcome_node_eq, outcome_rejected, sequence_outcome }
 import v2.std.verification { CompilesClaim, DiagnosticClaim, EqualsClaim, RoundTripClaim, StructuralEqualsClaim, TestClaim, TestClaimCompilesClaimVariant, TestClaimDiagnosticClaimVariant, TestClaimEqualsClaimVariant, TestClaimStructuralEqualsClaimVariant, TestClaimRoundTripClaimVariant, test_claim_coproduct_variant, test_claim_evaluation_nodes, test_claim_input }
 import v2.std.witness { Holds, StructuralPropertyWitness, Violates, Witness, witness_from_optional, list_nth }
 import v2.extdeps.languages.dag { dag_round_trip_authorities_ready }
 import v2.extdeps.runtimes.v2_effect_io_pure { EffectIoFixtureStore, EffectIoResourceBackend, effect_io_pure_append_receipt, effect_io_pure_apply_write, effect_io_pure_handler_binding, effect_io_pure_invoke_handler, effect_io_pure_locator_from_args, effect_io_pure_read_request, effect_io_pure_write_request }
-import v2.extdeps.runtimes.v2_evaluator { V4EvaluatorRuntime, v2_eval_is_literal_shaped_node, v2_evaluator_interpretation_structure_witness, v2_evaluator_interpretation, v2_evaluator_runtime }
+import v2.extdeps.runtimes.v2_evaluator { V4EvaluatorRuntime, v2_eval_int_runtime_value, v2_eval_is_literal_shaped_node, v2_evaluator_interpretation_structure_witness, v2_evaluator_interpretation, v2_evaluator_runtime }
 import std.roster_frontier { FrontierRow, PathSubject }
 import std.dissolution { DissolutionCondition, unbound_dissolution }
+import std.decl_ref { DeclarationRef, decl_ref }
+import std.host_seam_realization { HostSeamRealization, host_seam_primitive_eq, host_seam_realization_for_declaration }
+import std.primitive_projection { PrimitiveIdentity }
+import v2.std.integer { integer_u8_from_byte }
 
 
 type InterpretationCacheAuthority {
@@ -1817,7 +1821,7 @@ fn eval_callee_body_refusal_reason(form: ArrowBodyForm) -> Symbol {
 // path. A genuine recursive .dag function is NOT caught: its top body node is a branch/match/fold, not a
 // bare call to itself. Detection deliberately does NOT import std.primitive_projection and keeps no list of
 // which spellings the host realizes. The authority that displaced the spelling-keyed list is BUILT on the
-// emitted route: #std.host_seam_realization::host_seam_realization_rows, generated from std.primitive_projection's
+// emitted route: std.host_seam_realization::host_seam_realization_rows, generated from std.primitive_projection's
 // `HostRealizedSeam` rows, joined to #extdeps.languages.rust.emit::rust_host_bridge_shapes by
 // #extdeps.languages.rust.emit::rust_host_seam_bridge_decision. WHAT REMAINS UNBUILT HERE is eval's DYNAMIC arm --
 // realizing a `HostRealizedSeam` callee that eval reaches by walking INTO its body, through that same
@@ -1853,6 +1857,263 @@ fn eval_host_realized_seam_refusal(callee_reference: Node) -> Outcome<RuntimeVal
       node: callee_reference
     )
   )
+}
+
+// ═══ EVAL'S DYNAMIC HOST-SEAM REALIZATION ═══
+// gunbc.plans.host_seams_realize_by_identity::host_seams_realize_by_identity_plan, done-when (c): v2 eval's
+// DYNAMIC walk realizes a HostRealizedSeam callee through the SAME identity-keyed authority the emitter
+// consults, not through a second answer and not through a spelling.
+//
+// THE DECISION IS ONE AUTHORITY, AND IT IS NOT THIS MODULE'S. Whether a callee is a host-realized seam is
+// answered by std.host_seam_realization::host_seam_realization_for_declaration -- the table GENERATED from
+// `std.primitive_projection`'s roster, the same query the Rust bridges answer on
+// (#extdeps.languages.rust.emit::rust_host_seam_bridge_decision). What this module adds is the half that is
+// target-side by nature: HOW the evaluator produces the value a already-decided seam owes. Under
+// gunbc.design_argument::interface_realization_policy that is a REALIZATION, not a competing authority -- the
+// Rust target authors its bridge bodies the same way, as rows of
+// #extdeps.languages.rust.emit::rust_host_bridge_shapes.
+//
+// KEYED ONLY BY PrimitiveIdentity (the plan's condition (a)). The row is found by
+// std.host_seam_realization::host_seam_primitive_eq applied to the identity the DECISION handed over; nothing
+// on the path reads a spelling -- not the callee's written name, not the leaf of a call site. And the KEY ITSELF
+// IS NOT TYPED HERE EITHER: it is read out of the authority's own row for the one declaration this target
+// implements (std.host_seam_realization::host_seam_realization_for_declaration), so the key and the queried
+// identity are two readings of the same roster row. Renaming the primitive in `std.primitive_projection` removes
+// the row, the key and the offer together -- nothing can be offered under an identity the roster no longer
+// carries, and this module never mints an identity of its own.
+//
+// A STATED DIVERGENCE WITH ITS TRIGGER (condition (c)), the same one rust_host_bridge_shapes carries: the
+// inventory is authored per target until gunbc.rust_item_scan captures the runtime's own declarations. It is
+// therefore INCOMPLETE by construction, which is exactly why completeness is a REFUSAL below and never a
+// silence (condition (b)).
+type V2EvalHostSeamImplementation {
+  primitive: PrimitiveIdentity,
+  realize: fn(Node, List<RuntimeValue>, EvaluationEnvironment, InferredFacts) -> Outcome<RuntimeValue>
+}
+
+fn v2_eval_host_seam_implementations() -> List<V2EvalHostSeamImplementation> {
+  match host_seam_realization_for_declaration(
+    declaration: decl_ref(module_path: "std.bytes", decl_name: "bytes_octets")
+  ) {
+    Present { value: row } => [V2EvalHostSeamImplementation { primitive: row.primitive, realize: v2_eval_realize_bytes_octets }]
+    // No row, no offer: the authority says this declaration is not a host-realized seam, so there is nothing for
+    // the evaluator to realize and every caller falls through to the ordinary arm. `test fn
+    // the_inventory_answers_bytes_octets_by_identity` is the guard that the roster still rosters it.
+    Absent => []
+  }
+}
+
+// THE ONE REALIZATION AUTHORED HERE, AND WHY ONLY THIS ONE. Of the seam set the N7 members walk into
+// (`bytes_octets`, `string_length`, `char_at`, `substring`, `utf8_encode_bytes`), `bytes_octets` is the only one
+// the evaluator can COMPUTE rather than BORROW: a Byte is `bits: List<Bool>`
+// (#v2.std.integer::integer_u8_to_byte mints it, #v2.std.integer::integer_u8_from_byte reads it), so an octet is
+// a fold over those bits with the arithmetic this evaluator already realizes (`int_add`, via the primitive arm
+// in v2.extdeps.runtimes.v2_evaluator). `string_length`, `char_at` and `substring` all bottom out in
+// text/bytes seams, so realizing them here would mean calling ANOTHER host seam statically -- a different
+// decision with its own receipt, not a widening slipped in beside the first. `utf8_encode_bytes` returns a
+// kernel Bytes, and kernel Bytes has no v2 value-type node
+// (#gunbc.recurring_failure_mode.kernel_type_bytes_has_no_v2_value_type_node::kernel_type_bytes_has_no_v2_value_type_node),
+// so there is no honest type for it to answer with. Each is its own decision, with the borrowing stated.
+//
+// THE ARGUMENT IS READ, NOT RE-TYPED. The carrier's `bytes` are the whole content of a kernel Bytes value; no
+// canonical v2 value-type node exists for Bytes (same row as above), so this realization does not pretend to
+// pin a type it cannot name -- a non-primitive argument refuses, and anything that reached this arm did so
+// because the DECISION said this callee is `std.bytes::bytes_octets`. The result's aggregate type is the
+// declared type infer already gave the call node, never a node minted here.
+fn v2_eval_realize_bytes_octets(
+  node: Node,
+  args: List<RuntimeValue>,
+  _environment: EvaluationEnvironment,
+  facts: InferredFacts
+) -> Outcome<RuntimeValue> {
+  match list_at_optional(xs: args, index: 0) {
+    Absent =>
+      outcome_rejected(
+        d: eval_diagnostic(reason: ^eval_rejected_host_seam_argument_unrepresentable, node: node)
+      )
+    Present { value: arg } =>
+      match arg {
+        RuntimePrimitive { value: carrier } =>
+          match inferred_facts_resolved_type(facts: facts) {
+            Violates { diagnostic: _ } =>
+              outcome_rejected(d: eval_diagnostic(reason: ^eval_rejected_grounding_not_derived, node: node))
+            Holds { value: declared } =>
+              outcome_accepted(
+                value: RuntimeAggregate {
+                  value: RuntimeAggregateValue {
+                    aggregate_type: declared,
+                    fields: fold(
+                      carrier.bytes,
+                      init: [],
+                      f: fn(acc, octet) {
+                        list_snoc_item(
+                          xs: acc,
+                          item: RuntimeFieldValue {
+                            field: ^list_element,
+                            value: v2_eval_int_runtime_value(value: integer_u8_from_byte(b: octet))
+                          }
+                        )
+                      }
+                    )
+                  }
+                }
+              )
+          }
+        _ =>
+          outcome_rejected(
+            d: eval_diagnostic(reason: ^eval_rejected_host_seam_argument_unrepresentable, node: node)
+          )
+      }
+  }
+}
+
+// THE LOOKUP, keyed by the identity the decision handed over, under THE SAME AMBIGUITY DISCIPLINE the emitter's
+// selection was held to (std.host_seam_realization::host_seam_select_declaration counts the whole matching
+// population before it answers, and refuses above one -- "none selects a winner from an ambiguous population").
+// THE ONE QUESTION is asked of a SUPPLIED population, so a control can hand the decision a malformed inventory
+// without planting anything in the authored one: HOW MANY entries carry this identity? 0 is "this target has not
+// authored that realization"; 1 is the realization; anything above 1 is a malformed inventory that REFUSES with a
+// typed, located reason. A fold that kept its accumulator on the first hit would answer with a silently chosen
+// winner the moment a second row shared an identity -- harmless with today's one-entry inventory, which is exactly
+// why the shape is what is checked, not the count. std.host_seam_realization::host_seam_matching_row_count is not
+// reused here because it counts the ROSTER for a DeclarationRef; the population being validated here is this
+// target's own inventory, keyed by PrimitiveIdentity. The shape is the same on purpose, and it is the only place
+// this module counts.
+type V2EvalHostSeamSelection
+  = SeamRealizationSelected { implementation: V2EvalHostSeamImplementation }
+  | NoHostSeamRealization { primitive: PrimitiveIdentity }
+  | AmbiguousHostSeamImplementations { primitive: PrimitiveIdentity, row_count: Int }
+
+fn v2_eval_host_seam_implementation_count(
+  rows: List<V2EvalHostSeamImplementation>,
+  primitive: PrimitiveIdentity
+) -> Int {
+  rows
+    |> fold(init: 0, f: fn(acc, row) {
+      if host_seam_primitive_eq(left: row.primitive, right: primitive) {
+        acc + 1
+      } else {
+        acc
+      }
+    })
+}
+
+// Reads THE match, never A match: the caller has counted the population and refused above one, so at most one
+// entry can answer here. Same reason std.host_seam_realization reads its first row only behind its own count.
+fn v2_eval_host_seam_first_implementation(
+  rows: List<V2EvalHostSeamImplementation>,
+  primitive: PrimitiveIdentity
+) -> Optional<V2EvalHostSeamImplementation> {
+  rows
+    |> fold(init: none, f: fn(acc, row) {
+      match acc {
+        Present { value: _ } => acc
+        Absent =>
+          if host_seam_primitive_eq(left: row.primitive, right: primitive) {
+            Present { value: row }
+          } else {
+            acc
+          }
+      }
+    })
+}
+
+fn v2_eval_host_seam_selection(
+  rows: List<V2EvalHostSeamImplementation>,
+  primitive: PrimitiveIdentity
+) -> V2EvalHostSeamSelection {
+  let row_count = v2_eval_host_seam_implementation_count(rows: rows, primitive: primitive)
+  if row_count > 1 {
+    AmbiguousHostSeamImplementations { primitive: primitive, row_count: row_count }
+  } else {
+    match v2_eval_host_seam_first_implementation(rows: rows, primitive: primitive) {
+      Absent => NoHostSeamRealization { primitive: primitive }
+      Present { value: only } => SeamRealizationSelected { implementation: only }
+    }
+  }
+}
+
+// `NoHostSeamRealization` is NOT "not a seam" -- the decision already answered that -- it is "this target has not
+// authored that realization", and it REFUSES, located, NAMING THE IDENTITY (condition (b)). The naming is
+// structural, not prose: the diagnostic carries the seam declaration's qualified path as segments in
+// DeclarerRefused, which is exactly the carrier `v2.std.diagnostic` provides for "the fix lives in another
+// declaration", so a census joins on the identity instead of reading refusal text. `Ambiguous...` refuses too:
+// an inventory that offers two realizations for one identity is malformed, and choosing between them silently
+// would put the choice back where this plan found it -- inside a lookup nobody validates.
+fn v2_eval_host_seam_realize(
+  row: HostSeamRealization,
+  rows: List<V2EvalHostSeamImplementation>,
+  callee_reference: Node,
+  node: Node,
+  args: List<RuntimeValue>,
+  environment: EvaluationEnvironment,
+  facts: InferredFacts
+) -> Outcome<RuntimeValue> {
+  match v2_eval_host_seam_selection(rows: rows, primitive: row.primitive) {
+    SeamRealizationSelected { implementation: implementation } =>
+      implementation.realize(node, args, environment, facts)
+    NoHostSeamRealization { primitive: _ } =>
+      outcome_rejected(
+        d: Diagnostic {
+          reason: ^eval_rejected_host_seam_without_eval_implementation,
+          at: node_locus(node: callee_reference),
+          correction: Unavailable {
+            reason: DeclarerRefused {
+              declarer: qualified_name_from_dotted_string(
+                dotted: concat(concat(row.declaration.module_path as String, "."), row.declaration.decl_name as String)
+              )
+            }
+          }
+        }
+      )
+    AmbiguousHostSeamImplementations { primitive: _, row_count: _ } =>
+      outcome_rejected(
+        d: Diagnostic {
+          reason: ^eval_rejected_host_seam_implementation_ambiguous,
+          at: node_locus(node: callee_reference),
+          correction: Unavailable {
+            reason: DeclarerRefused {
+              declarer: qualified_name_from_dotted_string(
+                dotted: concat(concat(row.declaration.module_path as String, "."), row.declaration.decl_name as String)
+              )
+            }
+          }
+        }
+      )
+  }
+}
+
+// The read-only answer, delegating to the selection above with the AUTHORED inventory: the deciding route is
+// `v2_eval_host_seam_realize` above, which tells "not authored" and "ambiguous" apart and mints a different
+// located reason for each. Both answer `Absent` here because neither has a realization to hand over.
+fn v2_eval_host_seam_implementation_optional(
+  primitive: PrimitiveIdentity
+) -> Optional<V2EvalHostSeamImplementation> {
+  match v2_eval_host_seam_selection(rows: v2_eval_host_seam_implementations(), primitive: primitive) {
+    SeamRealizationSelected { implementation: implementation } => Present { value: implementation }
+    _ => Absent
+  }
+}
+
+// THE CALLEE'S ROW, asked of the ONE AUTHORITY from the declaring path eval already renders for the callee --
+// never from what the call site spelled. `field` is WholeDeclaration: a seam's realization is the whole callee,
+// and the other field arms name members. A callee with no path, or no row, is answered `none` and per the arm
+// below either meets the guard's surviving force or keeps its existing refusal.
+fn eval_callee_host_seam_row(callee_reference: Node) -> HostSeamRealization? {
+  match declaration_reference_path_optional(node: callee_reference) {
+    Absent => none
+    Present { value: path } =>
+      match qualified_name_last_segment(qn: path) {
+        Absent => none
+        Present { value: leaf } =>
+          host_seam_realization_for_declaration(
+            declaration: decl_ref(
+              module_path: qualified_name_to_dotted_string(qn: qualified_name_init(qn: path)),
+              decl_name: symbol_lexeme(sym: leaf)
+            )
+          )
+      }
+  }
 }
 
 fn eval_transform_node(
@@ -1891,10 +2152,16 @@ fn eval_transform_node(
                   match find_arrow_body_child(root: callee_target) {
                     Accepted { value: body, diagnostics: _ } =>
                       let body_form = classify_arrow_body_form(target: body)
-                      if eval_callee_body_is_host_seam_self_call(callee_reference: callee_edge.target, body: body) {
-                        eval_host_realized_seam_refusal(callee_reference: callee_edge.target)
-                      } else if eval_arrow_admits_callee_dispatch(arrow: callee_target)
-                        && arrow_body_admits_eval_entry(form: body_form) {
+                      // THE GUARD, IN ITS NARROWED FORCE (ruling of 2026-12-06): the shape-only self-relation
+                      // detection keeps force ONLY where the identity authority has no row. Where a row exists the
+                      // identity decides, so a rostered seam is realized rather than refused -- which is the point
+                      // of the plan. Its deletion trigger is "every HostRealizedSeam declaration is rostered";
+                      // deleting it earlier would let an unrostered self-call walk into divergence, a silent widen.
+                      let callee_is_self_relation =
+                        eval_callee_body_is_host_seam_self_call(callee_reference: callee_edge.target, body: body)
+                      if eval_arrow_admits_callee_dispatch(arrow: callee_target)
+                        && arrow_body_admits_eval_entry(form: body_form)
+                        && !callee_is_self_relation {
                         bind_outcome(
                           o: eval_bind_arrow_params(
                             arrow: callee_target,
@@ -1979,12 +2246,33 @@ fn eval_transform_node(
                           }
                         )
                       } else {
-                        outcome_rejected(
-                          d: eval_diagnostic(
-                            reason: eval_callee_body_refusal_reason(form: body_form),
-                            node: callee_target
-                          )
-                        )
+                        // NOT WALKABLE -- a self-relation, or a body form eval may not enter: the IDENTITY decides
+                        // realize-or-refuse (ruling of 2026-12-06, condition (2)). Present from the one authority
+                        // realizes through this target's inventory; Absent keeps the guard's surviving force where
+                        // the body is a self-relation, and the existing refusal everywhere else.
+                        match eval_callee_host_seam_row(callee_reference: callee_edge.target) {
+                          Present { value: seam_row } =>
+                            v2_eval_host_seam_realize(
+                              row: seam_row,
+                              rows: v2_eval_host_seam_implementations(),
+                              callee_reference: callee_edge.target,
+                              node: node,
+                              args: args,
+                              environment: environment,
+                              facts: facts
+                            )
+                          Absent =>
+                            if callee_is_self_relation {
+                              eval_host_realized_seam_refusal(callee_reference: callee_edge.target)
+                            } else {
+                              outcome_rejected(
+                                d: eval_diagnostic(
+                                  reason: eval_callee_body_refusal_reason(form: body_form),
+                                  node: callee_target
+                                )
+                              )
+                            }
+                        }
                       }
                     Rejected { diagnostics: _ } =>
                       if eval_node_is_arrow(node: callee_target) {
