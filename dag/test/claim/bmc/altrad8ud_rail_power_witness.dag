@@ -11,14 +11,40 @@ module test.claim.bmc.altrad8ud_rail_power_witness
 //   - a populated DIMM slot whose sensor published nothing dropped from the observation, so the hottest DIMM is read
 //     as the hottest of the OTHERS -- the silent wrong answer the 85 C constraint exists to prevent;
 //   - a DIMM temperature filed under the wrong slot.
+// And on the sampling mode's abort predicate (gunbc.plans.host_thermal_operating_point section 7a), with every reading
+// supplied:
+//   - an edge read as strictly above instead of at-or-above, so a DIMM AT 80 C, a SoC AT 95 C or a regulator AT 85 C
+//     passes as within edges;
+//   - one abort hiding another, when a DIMM and the SoC cross together;
+//   - a refused regulator, a refused rail or an unreadable clock read as a cool sample instead of an abort that names
+//     what was not read;
+//   - an unknown host, or a zero count, admitted as a sampling run.
 
-import std.types { Bool, Int, List }
+import std.types { Bool, Int, List, NonEmptyStr }
+import std.optional { Absent, Present }
 import std.measure { celsius_count, watt_count }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.bmc.openbmc_fan_control { OpenBmcSensorValueAbsent, OpenBmcSensorValueObserved, OpenBmcSensorValueRefused }
 import gunbc.fleet.fleet_host_identity { operator_host_srv3 }
 import gunbc.bmc.altrad8ud_rail_power {
+  AbortDimmAtOrAbove,
+  AbortReadingRefused,
+  AbortRegulatorAtOrAbove,
+  AbortSocAtOrAbove,
   DimmTemperatureResult,
+  HostRailPowerObservation,
+  RegulatorTemperatureResult,
+  SampleAbortFired,
+  SampleWithinEdges,
+  SamplingAdmitted,
+  SamplingRefused,
+  ThermalAbort,
+  admit_sampling,
+  observer_clock_source,
+  regulator_temperature_sensors,
+  temperature_path,
+  thermal_sample_from,
+  worst_case_run_abort_edges,
   RailPowerObserved,
   RailPowerRefused,
   dimm_temperature_family_path,
@@ -148,4 +174,110 @@ test fn an_unread_dimm_or_soc_temperature_refuses_by_name_and_never_drops_the_sl
     RailPowerRefused { host: _, sensor_path: p, reason: _ } => p == dimm_temperature_family_path
     _ => false
   }
+}
+
+// ---- the sampling mode's abort predicate, every reading supplied ----
+
+fn rails_at(dimm_a1: Int, soc: Int) -> HostRailPowerObservation {
+  rail_power_from(
+    host: operator_host_srv3,
+    observed_at: "2026-12-08T05:00:00Z",
+    core: OpenBmcSensorValueObserved { value: 17 },
+    soc: OpenBmcSensorValueObserved { value: 8 },
+    dimm_vr1: OpenBmcSensorValueObserved { value: 12 },
+    dimm_vr2: OpenBmcSensorValueObserved { value: 13 },
+    soc_temperature: OpenBmcSensorValueObserved { value: soc },
+    dimm_temperatures: two_dimms(a1: dimm_a1, b1: 60),
+  )
+}
+
+// The four regulators on the real roster, TEMP_SOC_VRD at the supplied value and the rest well below.
+fn regulators_with_soc_vrd(soc_vrd: Int) -> List<RegulatorTemperatureResult> {
+  regulator_temperature_sensors |> map(s => RegulatorTemperatureResult {
+    sensor: s,
+    result: OpenBmcSensorValueObserved { value: if (s as String) == "TEMP_SOC_VRD" { soc_vrd } else { 50 } },
+  })
+}
+
+data stamp: NonEmptyStr? = Present { value: "2026-12-08T05:00:15Z" }
+
+fn aborts_of(dimm_a1: Int, soc: Int, soc_vrd: Int) -> List<ThermalAbort> {
+  match thermal_sample_from(index: 1, stamped_at: stamp, rails: rails_at(dimm_a1: dimm_a1, soc: soc), regulators: regulators_with_soc_vrd(soc_vrd: soc_vrd), edges: worst_case_run_abort_edges).verdict {
+    SampleWithinEdges => []
+    SampleAbortFired { aborts: a } => a
+  }
+}
+
+fn only_abort(aborts: List<ThermalAbort>) -> ThermalAbort? {
+  if count(aborts) == 1 { aborts.first() } else { Absent }
+}
+
+// One degree below every edge is within edges; AT each edge is an abort of that edge's own kind, naming the sensor.
+test fn each_edge_fires_at_its_value_and_not_one_degree_below() -> Bool {
+  count(aborts_of(dimm_a1: 79, soc: 94, soc_vrd: 84)) == 0
+    && match only_abort(aborts: aborts_of(dimm_a1: 80, soc: 94, soc_vrd: 84)) {
+      Present { value: AbortDimmAtOrAbove { slot: s, temperature: t } } => s == "A1" && celsius_count(c: t) == 80
+      _ => false
+    }
+    && match only_abort(aborts: aborts_of(dimm_a1: 79, soc: 95, soc_vrd: 84)) {
+      Present { value: AbortSocAtOrAbove { temperature: t } } => celsius_count(c: t) == 95
+      _ => false
+    }
+    && match only_abort(aborts: aborts_of(dimm_a1: 79, soc: 94, soc_vrd: 85)) {
+      Present { value: AbortRegulatorAtOrAbove { sensor: s, temperature: t } } => s == "TEMP_SOC_VRD" && celsius_count(c: t) == 85
+      _ => false
+    }
+}
+
+// Three edges crossed in one sample are three aborts, not the first of them.
+test fn edges_crossed_together_are_each_reported() -> Bool {
+  let a = aborts_of(dimm_a1: 81, soc: 96, soc_vrd: 86)
+  count(a) == 3
+    && (a |> any(x => match x { AbortDimmAtOrAbove { slot: s, temperature: _ } => s == "A1"  _ => false }))
+    && (a |> any(x => match x { AbortSocAtOrAbove { temperature: _ } => true  _ => false }))
+    && (a |> any(x => match x { AbortRegulatorAtOrAbove { sensor: s, temperature: _ } => s == "TEMP_SOC_VRD"  _ => false }))
+}
+
+fn refused_paths(aborts: List<ThermalAbort>) -> List<String> {
+  aborts |> flat_map(x => match x {
+    AbortReadingRefused { sensor_path: p, reason: _ } => [p as String]
+    _ => []
+  })
+}
+
+fn only_refused_path(rails: HostRailPowerObservation, regulators: List<RegulatorTemperatureResult>, at: NonEmptyStr?, path: String) -> Bool {
+  match thermal_sample_from(index: 1, stamped_at: at, rails: rails, regulators: regulators, edges: worst_case_run_abort_edges).verdict {
+    SampleWithinEdges => false
+    SampleAbortFired { aborts: a } => count(a) == 1 && refused_paths(aborts: a).any(p => p == path)
+  }
+}
+
+// A cool sample with one regulator unpublished, its rails refused, or no clock is an abort naming what was not read.
+test fn an_unread_regulator_rail_or_clock_aborts_the_sample_by_name() -> Bool {
+  let missing_regulator = regulator_temperature_sensors |> map(s => RegulatorTemperatureResult {
+    sensor: s,
+    result: if (s as String) == "TEMP_DIMM_VRD" { OpenBmcSensorValueAbsent } else { OpenBmcSensorValueObserved { value: 50 } },
+  })
+  let refused_rails = rail_power_from(
+    host: operator_host_srv3,
+    observed_at: "2026-12-08T05:00:00Z",
+    core: OpenBmcSensorValueObserved { value: 17 },
+    soc: OpenBmcSensorValueObserved { value: 8 },
+    dimm_vr1: OpenBmcSensorValueObserved { value: 12 },
+    dimm_vr2: OpenBmcSensorValueObserved { value: 13 },
+    soc_temperature: OpenBmcSensorValueObserved { value: 51 },
+    dimm_temperatures: [DimmTemperatureResult { slot: "A1", result: OpenBmcSensorValueAbsent }],
+  )
+  let cool = regulators_with_soc_vrd(soc_vrd: 50)
+  only_refused_path(rails: rails_at(dimm_a1: 60, soc: 60), regulators: missing_regulator, at: stamp, path: temperature_path(sensor_name: "TEMP_DIMM_VRD") as String)
+    && only_refused_path(rails: refused_rails, regulators: cool, at: stamp, path: dimm_temperature_path(slot: "A1") as String)
+    && only_refused_path(rails: rails_at(dimm_a1: 60, soc: 60), regulators: cool, at: Absent, path: observer_clock_source as String)
+}
+
+// Sampling is admitted for a named ALTRAD8UD host with a positive count and pause, and refused otherwise.
+test fn sampling_admits_only_a_named_host_and_a_positive_bound() -> Bool {
+  match admit_sampling(host: "srv3", samples: 3, pause_seconds: 15) { SamplingAdmitted { host: h, samples: _, pause: _ } => (h.host.identity as String) == "srv3"  SamplingRefused { cause: _ } => false }
+    && match admit_sampling(host: "srv9", samples: 3, pause_seconds: 15) { SamplingRefused { cause: _ } => true  SamplingAdmitted { host: _, samples: _, pause: _ } => false }
+    && match admit_sampling(host: "srv3", samples: 0, pause_seconds: 15) { SamplingRefused { cause: _ } => true  SamplingAdmitted { host: _, samples: _, pause: _ } => false }
+    && match admit_sampling(host: "srv3", samples: 3, pause_seconds: 0) { SamplingRefused { cause: _ } => true  SamplingAdmitted { host: _, samples: _, pause: _ } => false }
 }
