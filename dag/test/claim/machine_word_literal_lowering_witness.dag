@@ -4,6 +4,13 @@ import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Int, String, Bool }
 import std.machine_word { OperatorAnd, OperatorOr, OperatorXor, OperatorNot, OperatorShiftRight, OperatorShiftLeft, OperatorRotateRight, OperatorAddWrapping, Width8, Width16, Width32, Width64, machine_word_operator_label, word_width_bits }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  rows_all,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // PERMANENT REGRESSION CONTROL for emit-time lowering of std.machine_word machine_word_apply
@@ -18,38 +25,29 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // at the constructor and the bit count is word_width_bits at the width, so a lowering that restated either
 // (or a declaration whose arm changed) disagrees with the probe's emitted text. The join below covers
 // EVERY operator and EVERY width constructor.
-fn lowers_to_the_declared_row(op_spelling: String, width_spelling: String, label: String, bits: Int) -> Bool {
-  compile_dag_rust_emit_check(
-    concat("module test.claim.mw_literal_probe\nimport std.types { Int }\nimport std.machine_word { machine_word_apply, ", op_spelling, ", ", width_spelling, " }\nfn probe(a: Int, b: Int) -> Int { machine_word_apply(op: ", op_spelling, ", width: ", width_spelling, ", a: a, b: b) }\n"),
-    "src/test_claim_mw_literal_probe.rs",
-    [concat("v1_rt::machine_word_operate_at::<\{v1_rt::machine_word_row_index(\"", label, "\")\}, ", to_string(value: bits), ">(")],
-    ["machine_word_apply(", "machine_word_native_operate"]
-  )
+fn lowers_to_the_declared_row(op_spelling: String, width_spelling: String, label: String, bits: Int) -> CompileFixtureRow {
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(concat("module test.claim.mw_literal_probe\nimport std.types { Int }\nimport std.machine_word { machine_word_apply, ", op_spelling, ", ", width_spelling, " }\nfn probe(a: Int, b: Int) -> Int { machine_word_apply(op: ", op_spelling, ", width: ", width_spelling, ", a: a, b: b) }\n"))), "src/test_claim_mw_literal_probe.rs", [concat("v1_rt::machine_word_operate_at::<\{v1_rt::machine_word_row_index(\"", label, "\")\}, ", to_string(value: bits), ">(")], ["machine_word_apply(", "machine_word_native_operate"])
 }
 
-test fn w_every_operator_lowers_to_its_declared_label_at_width32() -> Bool {
-  lowers_to_the_declared_row(op_spelling: "OperatorAnd", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorAnd), bits: word_width_bits(w: Width32))
-    && lowers_to_the_declared_row(op_spelling: "OperatorOr", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorOr), bits: word_width_bits(w: Width32))
-    && lowers_to_the_declared_row(op_spelling: "OperatorXor", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorXor), bits: word_width_bits(w: Width32))
-    && lowers_to_the_declared_row(op_spelling: "OperatorNot", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorNot), bits: word_width_bits(w: Width32))
-    && lowers_to_the_declared_row(op_spelling: "OperatorShiftRight", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorShiftRight), bits: word_width_bits(w: Width32))
-    && lowers_to_the_declared_row(op_spelling: "OperatorShiftLeft", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorShiftLeft), bits: word_width_bits(w: Width32))
-    && lowers_to_the_declared_row(op_spelling: "OperatorRotateRight", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorRotateRight), bits: word_width_bits(w: Width32))
-    && lowers_to_the_declared_row(op_spelling: "OperatorAddWrapping", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorAddWrapping), bits: word_width_bits(w: Width32))
-}
+test data w_every_operator_lowers_to_its_declared_label_at_width32: CompileFixtureRow =
+  rows_all([
+    lowers_to_the_declared_row(op_spelling: "OperatorAnd", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorAnd), bits: word_width_bits(w: Width32)),
+    lowers_to_the_declared_row(op_spelling: "OperatorOr", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorOr), bits: word_width_bits(w: Width32)),
+    lowers_to_the_declared_row(op_spelling: "OperatorXor", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorXor), bits: word_width_bits(w: Width32)),
+    lowers_to_the_declared_row(op_spelling: "OperatorNot", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorNot), bits: word_width_bits(w: Width32)),
+    lowers_to_the_declared_row(op_spelling: "OperatorShiftRight", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorShiftRight), bits: word_width_bits(w: Width32)),
+    lowers_to_the_declared_row(op_spelling: "OperatorShiftLeft", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorShiftLeft), bits: word_width_bits(w: Width32)),
+    lowers_to_the_declared_row(op_spelling: "OperatorRotateRight", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorRotateRight), bits: word_width_bits(w: Width32)),
+    lowers_to_the_declared_row(op_spelling: "OperatorAddWrapping", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorAddWrapping), bits: word_width_bits(w: Width32))
+  ])
 
-test fn w_every_width_lowers_to_its_declared_bit_count() -> Bool {
-  lowers_to_the_declared_row(op_spelling: "OperatorXor", width_spelling: "Width8", label: machine_word_operator_label(op: OperatorXor), bits: word_width_bits(w: Width8))
-    && lowers_to_the_declared_row(op_spelling: "OperatorXor", width_spelling: "Width16", label: machine_word_operator_label(op: OperatorXor), bits: word_width_bits(w: Width16))
-    && lowers_to_the_declared_row(op_spelling: "OperatorXor", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorXor), bits: word_width_bits(w: Width32))
-    && lowers_to_the_declared_row(op_spelling: "OperatorXor", width_spelling: "Width64", label: machine_word_operator_label(op: OperatorXor), bits: word_width_bits(w: Width64))
-}
+test data w_every_width_lowers_to_its_declared_bit_count: CompileFixtureRow =
+  rows_all([
+    lowers_to_the_declared_row(op_spelling: "OperatorXor", width_spelling: "Width8", label: machine_word_operator_label(op: OperatorXor), bits: word_width_bits(w: Width8)),
+    lowers_to_the_declared_row(op_spelling: "OperatorXor", width_spelling: "Width16", label: machine_word_operator_label(op: OperatorXor), bits: word_width_bits(w: Width16)),
+    lowers_to_the_declared_row(op_spelling: "OperatorXor", width_spelling: "Width32", label: machine_word_operator_label(op: OperatorXor), bits: word_width_bits(w: Width32)),
+    lowers_to_the_declared_row(op_spelling: "OperatorXor", width_spelling: "Width64", label: machine_word_operator_label(op: OperatorXor), bits: word_width_bits(w: Width64))
+  ])
 
-test fn w_non_literal_operator_keeps_the_declared_call() -> Bool {
-  compile_dag_rust_emit_check(
-    "module test.claim.mw_dynamic_op_probe\nimport std.types { Int }\nimport std.machine_word { machine_word_apply, MachineWordOperator, Width32 }\nfn probe(op: MachineWordOperator, a: Int, b: Int) -> Int { machine_word_apply(op: op, width: Width32, a: a, b: b) }\n",
-    "src/test_claim_mw_dynamic_op_probe.rs",
-    ["machine_word_apply("],
-    ["machine_word_operate_at"]
-  )
-}
+test data w_non_literal_operator_keeps_the_declared_call: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module test.claim.mw_dynamic_op_probe\nimport std.types { Int }\nimport std.machine_word { machine_word_apply, MachineWordOperator, Width32 }\nfn probe(op: MachineWordOperator, a: Int, b: Int) -> Int { machine_word_apply(op: op, width: Width32, a: a, b: b) }\n")), "src/test_claim_mw_dynamic_op_probe.rs", ["machine_word_apply("], ["machine_word_operate_at"])

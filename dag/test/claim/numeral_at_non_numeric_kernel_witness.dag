@@ -17,6 +17,12 @@ import std.algebra {
   FreeMonoidCollectionProfile,
 }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // A NUMERAL INHABITS A DECLARED KERNEL TYPE ONLY WHEN THAT TYPE ADMITS A NUMERAL (gunbc.design_argument::guarantee_ladder floor:
 // values inhabit declared types; gunbc.design_argument::closed_grounded_substrate: a Bool literal is not an Int literal, no implicit route).
 // Class row: gunbc.recurring_failure_mode.numeral_admitted_at_every_kernel_declared_type.
@@ -217,12 +223,5 @@ fn nkt_admitted_source() -> String {
   "module nkt.admitted\n\nimport std.types { Int, Float, Bool }\n\ntype Count { n: Int }\n\ntype Ratio { r: Float }\n\nfn take_i(i: Int) -> Int {\n  i\n}\n\nfn take_f(f: Float) -> Float {\n  f\n}\n\nfn field_int() -> Count {\n  Count { n: 1 }\n}\n\nfn arg_int() -> Int {\n  take_i(i: 1)\n}\n\nfn ret_int() -> Int {\n  1\n}\n\nfn field_float() -> Ratio {\n  Ratio { r: 1.5 }\n}\n\nfn arg_float() -> Float {\n  take_f(f: 1.5)\n}\n\nfn ret_float() -> Float {\n  1.5\n}\n\nfn ret_bool() -> Bool {\n  true\n}\n\nfn guard_bool(n: Int) -> Int {\n  match n {\n    x if x > 10 => 1\n    _ => 2\n  }\n}\n\nfn if_bool(n: Int) -> Int {\n  if n > 1 { n } else { 0 }\n}\n"
 }
 
-test fn every_admitted_numeral_and_bool_condition_still_compiles() -> Bool {
-  not_inhabited_blocking_count(source: nkt_admitted_source()) == 0
-    && compile_dag_rust_emit_check(
-      nkt_admitted_source(),
-      "src/nkt_admitted.rs",
-      [],
-      []
-    )
-}
+test data every_admitted_numeral_and_bool_condition_still_compiles: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(nkt_admitted_source())), "src/nkt_admitted.rs", [], [])

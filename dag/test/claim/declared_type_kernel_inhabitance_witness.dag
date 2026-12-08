@@ -8,6 +8,13 @@ import gunbc.compile_diagnostic_census {
   census_total_count,
 }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // A PLAIN KERNEL VALUE INHABITS NOTHING, AND SEVEN OF FOURTEEN DECLARED-TYPE POSITIONS ADMITTED IT.
 //
 // gunbc.design_argument::guarantee_ladder puts `values inhabit declared types` in the ordinary compiler floor, beside
@@ -140,48 +147,24 @@ fn kernel_inhabitance_positive_control_source() -> String {
 
 // THE DECLARED RETURN. `5` is not a `KOuter` and there is no representation in between: the produced
 // side is a ground kernel scalar, so a name difference here is a difference.
-test fn kernel_where_coproduct_declared_return_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    kernel_inhabitance_fn_return_fixture_source(),
-    "src/kin_ret.rs",
-    [],
-    []
-  )
-}
+test data kernel_where_coproduct_declared_return_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(kernel_inhabitance_fn_return_fixture_source())), "src/kin_ret.rs")
 
 // THE MODULE-SCOPE `data` ANNOTATION -- the seam the gap analysis filed as seam (3), unwalled.
-test fn kernel_where_coproduct_declared_data_annotation_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    kernel_inhabitance_data_annotation_fixture_source(),
-    "src/kin_data.rs",
-    [],
-    []
-  )
-}
+test data kernel_where_coproduct_declared_data_annotation_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(kernel_inhabitance_data_annotation_fixture_source())), "src/kin_data.rs")
 
 // THE ANNOTATED `let`. This position had NO conformance judgment at all before this change -- not a
 // judgment that missed a shape, an absent one.
-test fn kernel_where_coproduct_declared_annotated_let_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    kernel_inhabitance_annotated_let_fixture_source(),
-    "src/kin_let.rs",
-    [],
-    []
-  )
-}
+test data kernel_where_coproduct_declared_annotated_let_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(kernel_inhabitance_annotated_let_fixture_source())), "src/kin_let.rs")
 
 // THE CONTAINER ELEMENT -- the seam the gap analysis ranked FIRST of the unwalled two, because a
 // wrong element does not merely admit a bad value, it disables the comparison that would have caught
 // it. The declared type is reached as a type ARGUMENT rather than as a declaration of its own, which
 // is why nobody had named the position before the grammar census.
-test fn kernel_where_coproduct_declared_list_element_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    kernel_inhabitance_list_element_fixture_source(),
-    "src/kin_list.rs",
-    [],
-    []
-  )
-}
+test data kernel_where_coproduct_declared_list_element_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(kernel_inhabitance_list_element_fixture_source())), "src/kin_list.rs")
 
 // THE POSITION THAT WAS ALREADY CLOSED, enrolled as the discriminator that this change REUSES the
 // existing relation rather than minting a second one beside it. If this reds, the record-literal
@@ -191,24 +174,12 @@ test fn kernel_where_coproduct_declared_list_element_must_refuse() -> Bool {
 // one probe most likely to be cited as this seam's coverage. `KOuter` here is written as a direct
 // name. Its aliased twin is `kernel_at_aliased_named_field_must_refuse` below, and until that probe
 // existed the aliased spelling of this exact position admitted.
-test fn kernel_in_named_field_still_refuses() -> Bool {
-  !compile_dag_rust_emit_check(
-    kernel_inhabitance_named_field_fixture_source(),
-    "src/kin_field.rs",
-    [],
-    []
-  )
-}
+test data kernel_in_named_field_still_refuses: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(kernel_inhabitance_named_field_fixture_source())), "src/kin_field.rs")
 
 // THE POSITIVE CONTROL, carrying the conforming spelling at all four closed positions at once.
-test fn correct_value_at_every_closed_position_still_compiles() -> Bool {
-  compile_dag_rust_emit_check(
-    kernel_inhabitance_positive_control_source(),
-    "src/kin_control.rs",
-    [],
-    []
-  )
-}
+test data correct_value_at_every_closed_position_still_compiles: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(kernel_inhabitance_positive_control_source())), "src/kin_control.rs", [], [])
 
 fn alias_inhabitance_fn_return_fixture_source() -> String {
   "module ka.ret\n\nimport std.types \{ Int \}\n\ntype KInner \{ value: Int \}\n\ntype KOuter\n  = KWrapped \{ inner: KInner \}\n\ntype KAlias = KOuter\n\nfn ka_ret() -> KAlias \{\n  5\n\}\n"
@@ -244,100 +215,52 @@ fn alias_over_kernel_positive_control_source() -> String {
 
 // THE DECLARED RETURN, through one alias. `5` is not a `KOuter`, and spelling `KOuter` as `KAlias`
 // does not change what the value is.
-test fn kernel_at_aliased_declared_return_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    alias_inhabitance_fn_return_fixture_source(),
-    "src/ka_ret.rs",
-    [],
-    []
-  )
-}
+test data kernel_at_aliased_declared_return_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(alias_inhabitance_fn_return_fixture_source())), "src/ka_ret.rs")
 
 // THE MODULE-SCOPE `data` ANNOTATION, through one alias.
-test fn kernel_at_aliased_data_annotation_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    alias_inhabitance_data_annotation_fixture_source(),
-    "src/ka_data.rs",
-    [],
-    []
-  )
-}
+test data kernel_at_aliased_data_annotation_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(alias_inhabitance_data_annotation_fixture_source())), "src/ka_data.rs")
 
 // THE RECORD-LITERAL FIELD, through one alias. This is the seam that was ALREADY closed for the
 // un-aliased spelling -- `KHold \{ subject: 5 \}` at a bare `KOuter` refuses today -- so its aliased
 // twin is the sharpest available statement of the defect: two spellings of one declared type, one
 // refused and one admitted, at the identical position.
-test fn kernel_at_aliased_named_field_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    alias_inhabitance_named_field_fixture_source(),
-    "src/ka_field.rs",
-    [],
-    []
-  )
-}
+test data kernel_at_aliased_named_field_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(alias_inhabitance_named_field_fixture_source())), "src/ka_field.rs")
 
 // THE DIRECT-CALL ARGUMENT, through one alias -- the second position that passes the authored formal
 // straight through without peeling, and so the second one the defect reached.
-test fn kernel_at_aliased_direct_call_argument_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    alias_inhabitance_direct_call_argument_fixture_source(),
-    "src/ka_call.rs",
-    [],
-    []
-  )
-}
+test data kernel_at_aliased_direct_call_argument_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(alias_inhabitance_direct_call_argument_fixture_source())), "src/ka_call.rs")
 
 // DEPTH IS NOT SPECIAL-CASED, and this is the probe that says so. The repair re-enters the same
 // relation rather than peeling a fixed number of levels, so a three-link alias chain is decided by
 // the same code as a one-link one. A repair that peeled once would pass the four probes above and
 // red here.
-test fn kernel_at_chained_alias_declared_return_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    alias_inhabitance_chained_alias_fixture_source(),
-    "src/ka_chain.rs",
-    [],
-    []
-  )
-}
+test data kernel_at_chained_alias_declared_return_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(alias_inhabitance_chained_alias_fixture_source())), "src/ka_chain.rs")
 
 // THE POSITIVE CONTROL. Without it a relation that refused every aliased declaration would satisfy
 // all five reds above, and the reds would measure the mechanism rather than the distinction.
-test fn conforming_value_through_an_alias_still_compiles() -> Bool {
-  compile_dag_rust_emit_check(
-    alias_inhabitance_positive_control_source(),
-    "src/ka_control.rs",
-    [],
-    []
-  )
-}
+test data conforming_value_through_an_alias_still_compiles: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(alias_inhabitance_positive_control_source())), "src/ka_control.rs", [], [])
 
 // THE EXEMPTION CONTROL, and it is the one that would catch the likeliest way to get this wrong. The
 // repair follows the alias and then re-applies the relation's own exemptions at the followed name;
 // a repair that followed the alias and then judged on the DECLARATION SHAPE alone would newly refuse
 // an alias over a kernel type, where the value is perfectly good. Every position the reds above
 // cover is carried here with a conforming value at `type KIntAlias = Int`.
-test fn kernel_value_at_an_alias_over_that_kernel_still_compiles() -> Bool {
-  compile_dag_rust_emit_check(
-    alias_over_kernel_positive_control_source(),
-    "src/ka_kernel.rs",
-    [],
-    []
-  )
-}
+test data kernel_value_at_an_alias_over_that_kernel_still_compiles: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(alias_over_kernel_positive_control_source())), "src/ka_kernel.rs", [], [])
 
 // THE APPLIED ALIAS -- `type KAliasG = KGen2<Int>`, an alias whose right-hand side is a type
 // APPLICATION rather than a bare name. It is enrolled separately from the bare-name probes above
 // because its binding has a different shape: it arrives carrying a CHILD (the argument) where a
 // bare-name alias arrives with none, so a repair that keyed on childlessness would pass every probe
 // above and red here. Measured: admits before the repair, refuses after.
-test fn kernel_at_applied_alias_named_field_must_refuse() -> Bool {
-  !compile_dag_rust_emit_check(
-    applied_alias_inhabitance_named_field_fixture_source(),
-    "src/ka_applied.rs",
-    [],
-    []
-  )
-}
+test data kernel_at_applied_alias_named_field_must_refuse: CompileFixtureRow =
+  row_refused(single_module_fixture(inline_fixture_module(applied_alias_inhabitance_named_field_fixture_source())), "src/ka_applied.rs")
 
 // ================================================================================================
 // MEASURED SPECIMEN FIVE OF gunbc.recurring_failure_mode.declared_type_wall_keyed_on_the_value_being_a_kernel
