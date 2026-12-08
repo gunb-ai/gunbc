@@ -91,3 +91,22 @@ redirected call target).
 - Regen after .dag edit: `./target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/heal_check.dag --function heal_repair` (report at `target/heal-check/run.*/report.txt`, expect "FixedPoint mirrors=179")
 - Claims: `GITHUB_SHA=$(git rev-parse HEAD) ./target/release/gunbc test //test/claim/<x>:all`
 - Clippy: `CARGO_TARGET_DIR=target CTRL_BUILD_WRAP_CARGO=0 /opt/cargo/bin/cargo clippy --all-targets -- -D warnings`
+
+# PR 2 — THE NULLARY ROW (continuation, merry-bat-646, latest)
+
+Branch `nullary-inhabitants-row-pr2` (upstream origin, set-upstream fixed). PR 1 merged as 3a25714b64b; branch rebased onto main.
+
+## Build/claims that WORK here (the old commands above get StaleBinary)
+- Build: `touch src/v1/stage0/build.rs && RUSTC_WRAPPER= CARGO_TARGET_DIR=$HOME/.worktrees/gunbc/merry-bat-646-target cargo build --release --bin gunbc` then `B=$(ls -t $HOME/.worktrees/gunbc/merry-bat-646-target/release/deps/gunbc-* | grep -v '\.d$' | head -1) && cp "$B" target/release/gunbc`. NEVER kill with `pkill -f "gunbc test"` (matches own cmdline, kills the container); only `pkill -9 -x gunbc`.
+- Heal: `env GITHUB_SHA=$(git rev-parse HEAD) ./target/release/gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/heal_check.dag --function heal_repair` (~40 min, report `target/heal-check/run.*/report.txt` must say FixedPoint mirrors=179).
+- Claims: `env GITHUB_SHA=$(git rev-parse HEAD) ./target/release/gunbc test //test/claim/<mod>:all` (~20-30 min each; run one at a time).
+
+## STATE (measured)
+- Checker row: src/v1/04_infer.dag `compiler_realized_synthesized_items` row 2 + nullary_* helpers (~22600+). `nullary_concretize` now CARRIES the Resolved inference and STAMPS leaf resolutions from the calling env (commits 424489a929b region) — the emitter renders arrow-param results and applied-generic args off `inferred` ONLY (fabricates otherwise; see notes/handback_emitter_fallbacks.md — untracked, PR body carries it).
+- Emission VERIFIED (dump target/probedump/out3/src/v1/stage0/src/nullary_row_probe.rs:27): `pub fn coproduct_nullary_inhabitants__rust_capability(type_name: std::string::String, discriminant_of: impl Fn(RustCapability) -> std::string::String + Clone) -> Rc<Outcome<Rc<Vec<RustCapability>>>>`, 16 cross-module arms in body, redirected call emitted.
+- Nullary witness `//test/claim/nullary_row_realization_witness:all`: last full run 9 held/3 did-not-hold (the 3 emit-check conjuncts, since fixed+strengthened — RE-RUN pending). 12 claims listed in the module.
+- Join witness 11 held at earlier head (was 9+2 unobserved on main); surface witness 19/1 (pre-existing `free_call_carries_no_shadowed_spelling` fail identical on main; my row FIXED `v4_bridge_rows_are_authored_in_roster_rather_than_transcribed`) — BOTH need re-run at final head (checker changed since).
+- Clippy: 9 pre-existing lints identical to main (parsed_dag_file.rs:157 eprintln, v1_interpreter.rs:23293 as_bytes etc.); zero on my lines.
+- Red control: notes/probe_prep.sh (untracked) removes the payload-arm filter (`filter(v => (v.children |> count) > 0)` -> `filter(v => false)`) in dag+mirror; branch red-control/nullary-inhabitants-is-compiler-generated (stub at 80a3de809 must be force-replaced with one commit off GREEN head). Witnesses: witness_nullary_row_refuses_a_payload_bearing_sum, witness_connective_nullary_inhabitants_fail_closed.
+- Queue: heal (running) -> if heal rewrites mirror, commit heal's bytes -> rebuild binary -> nullary 12-claim suite -> surface/join re-runs -> red probe (build its binary from probe tree) -> PR (notes/pr_body_full.md skeleton; include handback sites w/ line numbers; do NOT commit notes/).
+- Manager rulings live: generic-T call = located compile refusal (claim witness_nullary_row_refuses_a_type_parameter_type_argument; PR body states dropped capability + trigger); cross-module arms from RESOLVED identity (verified RustCapability 16 values by discriminant readback + UriScheme record refusal); TypeArgumentRow keyed on T's DeclarationRef.
