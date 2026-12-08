@@ -18849,13 +18849,10 @@ Rc::new(InferResult {
                             } else {
                                 {
                                     let resolved_type = match sig.clone() {
-                                        Some(s) => carry_instantiated_coproduct_declaration(
-                                            substitute_generics(
-                                                s.inferred.clone(),
-                                                call_subst.clone(),
-                                                scope.type_env.source_indices.clone(),
-                                            ),
-                                            scope.type_env.clone(),
+                                        Some(s) => substitute_generics(
+                                            s.inferred.clone(),
+                                            call_subst.clone(),
+                                            scope.type_env.source_indices.clone(),
                                         ),
                                         std::option::Option::None => error_type(),
                                     };
@@ -18920,7 +18917,7 @@ Rc::new(InferResult {
                                             scope.clone(),
                                         );
                                     Rc::new(InferResult {
-    typed: carry_instantiated_coproduct_declaration(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
+    typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::ResolvedDirectCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
     application_plan: call_application_plan.clone(),
@@ -18928,7 +18925,7 @@ Rc::new(InferResult {
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
     node: resolved_type.clone(),
-})), span.clone(), crate::v1_std_core::node_name_span(texpr.clone())), scope.type_env.clone()),
+})), span.clone(), crate::v1_std_core::node_name_span(texpr.clone())),
     emissions: infer_emissions_concat_all(Rc::new(vec![infer_emissions_of_diagnostics(formal_authority_diags.clone()), arg_emissions.clone(), infer_emissions_of_diagnostics(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(v1_rt::concat(arg_shape_diags.clone(), arg_compat_diags.clone()), structured_arg_diags.clone()), inhabitance_arg_diags.clone()), generic_type_argument_inhabitance_diags.clone()), sibling_effect_order_arg_diags.clone()))])),
 })
                                 }
@@ -19476,14 +19473,14 @@ if ((method_blocking_diags.clone().len() as i64) > 0) {
 },
 };
 Rc::new(InferResult {
-    typed: carry_instantiated_coproduct_declaration(crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
+    typed: crate::v1_std_core::make_named_expr_node(texpr.occurrence_identity.clone(), func_name.clone(), Rc::new(ExprData::ExprCall {
     call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
     target: crate::v1_compiler_infer_lookup::resolved_plain_call_target_for_outcome(call_target.clone()),
 })),
     descent_evidence: std::option::Option::None,
 }), typed_arg_nodes.clone(), Some(Rc::new(InferredNode::Resolved {
     node: resolved_type.clone(),
-})), span.clone(), crate::v1_std_core::node_name_span(texpr.clone())), scope.type_env.clone()),
+})), span.clone(), crate::v1_std_core::node_name_span(texpr.clone())),
     emissions: infer_emissions_concat(arg_emissions.clone(), infer_emissions_of_diagnostics(call_diags)),
 })
 },
@@ -19753,8 +19750,19 @@ crate::v1_compiler_infer_types::resolve_type_variables_from_template(t.clone(), 
             let scrut_typed = scrut_result.typed.clone();
             let scrut_emissions = scrut_result.emissions.clone();
             let scrut_rt = crate::v1_compiler_infer_types::resolved_type(scrut_typed.clone());
+            let scrut_subject_inner = match scrut_typed.inferred.clone().as_deref().cloned() {
+                Some(InferredNode::Resolved { node: inner, .. }) => {
+                    Some(Rc::new(InferredNode::Resolved {
+                        node: carry_instantiated_coproduct_declaration(
+                            inner.clone(),
+                            scope.type_env.clone(),
+                        ),
+                    }))
+                }
+                _ => scrut_typed.inferred.clone(),
+            };
             let scrut_subject = crate::v1_compiler_infer_patterns::pattern_subject_from_inferred(
-                scrut_typed.inferred.clone(),
+                scrut_subject_inner,
             );
             let scrut_provenance = classify_binding_provenance(scrut.clone(), scope.clone());
             let absent_arm_index = match_unguarded_absent_arm_index(arm_nodes.clone());
