@@ -1147,6 +1147,17 @@ pub fn map_has<K: std::cmp::Eq + std::hash::Hash, V>(m: &HashMap<K, V>, key: K) 
     m.contains_key(&key)
 }
 
+// Host realization for the `std.reflection.discriminant` seam: the identity-keyed row in
+// `rust_host_bridge_shapes` routes the emitted call here; reads the constructor name, matching
+// the interpreter's `free_call.discriminant` arm (variant name for a Variant, type name for a Record).
+pub fn discriminant<T: core::fmt::Debug>(v: &T) -> String {
+    let rendered = format!("{v:?}");
+    rendered
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_')
+        .collect()
+}
+
 pub fn rc_empty_set<T: Ord>() -> Rc<BTreeSet<T>> {
     Rc::new(BTreeSet::new())
 }
