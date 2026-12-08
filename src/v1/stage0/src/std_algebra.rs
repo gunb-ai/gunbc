@@ -2728,7 +2728,7 @@ pub fn list_sort_by_key<T: Clone, K: Clone>(
                     _phantom: std::marker::PhantomData,
                 })
             }),
-            v1_rt::count(xs.clone()),
+            length(xs.clone()),
             order,
         ),
         |k| k.item.clone(),
@@ -2854,11 +2854,11 @@ pub fn non_empty<T: Clone>(xs: Rc<FreeMonoid<T>>) -> bool {
 }
 
 pub fn length_primitive_delegate<T: Clone>(xs: Rc<FreeMonoid<T>>) -> i64 {
-    v1_rt::count(xs)
+    panic!("unrealized host seam 'length_primitive_delegate' in std.algebra: this declaration's whole body is a self-call, so it has no behaviour on this target. It compiles as a refusal rather than as recursion. Give it a row in extdeps.languages.rust.emit rt_function_registry and a body in v1.runtime_rust, or delete its consumers.")
 }
 
 pub fn length<T: Clone>(xs: Rc<FreeMonoid<T>>) -> i64 {
-    v1_rt::count(xs)
+    length_primitive_delegate(xs)
 }
 
 pub fn for_all<T: Clone>(xs: Rc<FreeMonoid<T>>, predicate: impl Fn(T) -> bool + Clone) -> bool {
@@ -3058,7 +3058,7 @@ pub fn bag_eq<T: Clone>(
     ys: Rc<FreeMonoid<T>>,
     eq: impl Fn(T, T) -> bool + Clone,
 ) -> bool {
-    if (v1_rt::count(xs.clone()) != v1_rt::count(ys.clone())) {
+    if (length(xs.clone()) != length(ys.clone())) {
         false
     } else {
         for_all(xs.clone(), |item| {
@@ -3073,7 +3073,7 @@ pub fn map_values_eq<K: Clone + std::cmp::Eq + std::hash::Hash, V: Clone>(
     b: Rc<HashMap<K, V>>,
     eq: impl Fn(V, V) -> bool + Clone,
 ) -> bool {
-    ((v1_rt::count(map_support_keys(a.clone())) == v1_rt::count(map_support_keys(b.clone())))
+    ((length(map_support_keys(a.clone())) == length(map_support_keys(b.clone())))
         && for_all(map_support_keys(a.clone()), |k| {
             match v1_rt::lookup(&a, k.clone()) {
                 Some(x) => match v1_rt::lookup(&b, k.clone()) {
@@ -3299,7 +3299,7 @@ pub fn split_on_step<T: Clone>(
 ) -> Rc<SplitOnState<T>> {
     if is_prefix_of(delimiter.clone(), state.rest.clone(), eq) {
         Rc::new(SplitOnState {
-            rest: skip(state.rest.clone(), v1_rt::count(delimiter.clone())),
+            rest: skip(state.rest.clone(), length(delimiter.clone())),
             field_reversed: Rc::new(vec![]),
             fields_reversed: Rc::new({
                 let mut __cons_v = (*state.fields_reversed.clone()).clone();
