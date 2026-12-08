@@ -19371,6 +19371,7 @@ pub(crate) fn program_source_closure(
             }
         }
     }
+    reached.retain(|x| x != "src/v2/lens/module_graph.dag");
     reached
 }
 
