@@ -1,7 +1,8 @@
 module test.claim.running_program_source_closure_witness
 
+import std.algebra { FreeMonoid, contains, fold_list }
 import std.types { String, Bool, List }
-import v2.lens.module_graph { running_program_source_closure }
+import v2.lens.module_graph { import_closure_live, running_program_source_closure }
 
 // THE COMPILER-SUPPLIED CLOSURE, CHECKED AS A COMPILED-IN FACT (gunbc.plans.interpreter_back_doors /
 // running_program_closure_is_compiler_generated -- the closure's red control). v2.lens.module_graph
@@ -38,4 +39,36 @@ test fn the_compiled_in_closure_carries_every_imported_module() -> Bool {
 test fn the_compiled_in_closure_excludes_an_unimported_module() -> Bool {
   let closure = running_program_source_closure()
   !closure_has(closure: closure, path: unimported_member)
+}
+
+data self_entry: String = "dag/test/claim/running_program_source_closure_witness.dag"
+  // The entry the claim route loads for THIS module; the loader's walk starts here.
+
+fn closure_eq(a: String, b: String) -> Bool {
+  a == b
+}
+
+fn every_compiled_in_is_live(closure: List<String>, live: FreeMonoid<String>) -> Bool {
+  fold_list(
+    xs: closure,
+    empty: true,
+    cons: fn(acc, p) { acc && contains(xs: live, item: p, eq: closure_eq) }
+  )
+}
+
+fn every_live_is_compiled_in(live: FreeMonoid<String>, closure: List<String>) -> Bool {
+  fold_list(
+    xs: live,
+    empty: true,
+    cons: fn(acc, p) { acc && contains(xs: closure, item: p, eq: closure_eq) }
+  )
+}
+
+// THE DIFFERENTIAL ORACLE (ruling keen-otter-775 msg_67dece25, item (1)): the compiled-in list is
+// computed only in Rust (the loader's per-importer walk in the host); the .dag keyed fold over the
+// same entry is its oracle. Equal as sets -- two directions, no third reader.
+test fn the_compiled_in_closure_equals_the_live_keyed_fold() -> Bool {
+  let live = import_closure_live(entry_path: self_entry, pool_roots: [])
+  every_compiled_in_is_live(closure: running_program_source_closure(), live: live)
+    && every_live_is_compiled_in(live: live, closure: running_program_source_closure())
 }
