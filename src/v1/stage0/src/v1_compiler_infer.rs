@@ -41490,7 +41490,7 @@ pub struct RealizeScope {
 pub fn compiler_realization_rows() -> Rc<Vec<Rc<RealizeRow>>> {
     Rc::new(vec![Rc::new(RealizeRow::ArgumentFreeRow {
         key: crate::std_decl_ref::decl_ref(
-            "src/v2/lens/module_graph".to_string(),
+            "v2.lens.module_graph".to_string(),
             "running_program_source_closure".to_string(),
         ),
     })])
