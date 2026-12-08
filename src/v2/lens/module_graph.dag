@@ -1888,9 +1888,13 @@ fn keyed_import_absorb(state: KeyedImportClosureState, name: String, exclude_sub
     || keyed_import_excluded(name: name, exclude_substrings: exclude_substrings) {
     state
   } else {
-    match module_source_read(
+    match dag_prepared_grammar() {
+      // The front-end preparation itself refused: the fold cannot ask the keyed door, so the
+      // name is recorded as answered-for with no edge and no path, never as a silent pass.
+      Rejected { diagnostics: _ } => keyed_import_mark_visited(state: state, name: name)
+      Accepted { value: prepared } => match module_source_read(
       module_name: name,
-      prepared: dag_prepared_grammar(),
+      prepared: prepared,
       lex: dag_prepared_lex()
     ) {
       ModuleFileRead { path: p, declared_module: _, imports: ims } =>
@@ -1909,6 +1913,7 @@ fn keyed_import_absorb(state: KeyedImportClosureState, name: String, exclude_sub
       ModuleFileNoDeclaration { path: _, cause: _ } => keyed_import_mark_visited(state: state, name: name)
       ModuleFileUnread { path: _, cause: _ } => keyed_import_mark_visited(state: state, name: name)
       ModuleFileDisagrees { path: _, requested: _, declared: _ } => keyed_import_mark_visited(state: state, name: name)
+      }
     }
   }
 }
