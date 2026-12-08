@@ -603,8 +603,8 @@ fn emitted_text_matches(content: &str, includes: &[String], excludes: &[String])
             .all(|needle| !content.contains(needle.as_str()))
 }
 
-/// THE SEAM THE UNWIND-BOUNDARY CONTROL ARMS. Test-only: `#[cfg(test)]` means it is not in a built
-/// binary, there is no `.dag` spelling of it, and no claim can turn it on.
+// THE SEAM THE UNWIND-BOUNDARY CONTROL ARMS. Test-only: `#[cfg(test)]` means it is not in a built
+// binary, there is no `.dag` spelling of it, and no claim can turn it on.
 #[cfg(test)]
 thread_local! {
     static FIXTURE_COMPILE_PANIC_PROBE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
