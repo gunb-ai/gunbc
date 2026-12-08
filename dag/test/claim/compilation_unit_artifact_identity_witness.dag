@@ -1,0 +1,53 @@
+module test.claim.compilation_unit_artifact_identity_witness
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  expected_blocking_diagnostic,
+  inline_fixture_module,
+  row_refused_named,
+  row_with_emitted_text,
+  single_module_fixture
+}
+
+// WHAT THIS MODULE WITNESSES. These are the compile-refusal PAIR that carries
+// gunbc.design_argument::guarantee_ladder's structural-impossibility climb for the removed
+// CompilationUnit artifact field: a record literal carrying a field its declaration does not have
+// must NOT compile clean, while the same literal without it must. Each pole is one fixture-row row --
+// a fixture source plus what its compile must do -- so BOTH POLES EXECUTE on the route that owns a
+// row: `gunbc test` compiles each fixture with the compiler under test and compares, in the
+// fixture-row route (src/v1/stage0/src/cli_run/fixture_row_route.rs). A row declared where that
+// route does not run is a declaration with no consumer, which is what places these under test.claim.
+
+// Review 2026-08-01 finding 2. CompilationUnit previously carried an artifact field of type
+// CompilationUnitArtifactId, always populated by rebranding id. It claimed independent information
+// while carrying none, so a literal naming id unit-a and artifact unit-b was writable and made one
+// unit claim two target identities: unit-a.h and unit-a.c against unit-b.o. The repair REMOVES the
+// field, so that specimen is unwritable rather than refused — the climb is to structural
+// impossibility, and per gunbc.design_argument::guarantee_ladder the discriminating evidence stays enrolled even though
+// the production machinery is deleted. A runtime falsifier can no longer be constructed because
+// there is nothing left to mismatch, so the retained evidence is a compile-refusal pair: a record
+// literal carrying a field its declaration does not have must NOT compile clean, while the same
+// literal without it must. Both poles execute.
+
+fn w_extra_derived_field_is_unwritable() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module cuartifact_extra\n\nimport std.types { NonEmptyStr, String }\n\ntype UnitId = NonEmptyStr where brand(\"UnitId\")\n\ntype Unit {\n  id: UnitId\n}\n\nfn mismatched() -> Unit {\n  Unit { id: \"unit-a\" as UnitId, artifact: \"unit-b\" as UnitId }\n}\n"))
+}
+
+fn w_declared_fields_only_compiles_clean() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module cuartifact_ok\n\nimport std.types { NonEmptyStr, String }\n\ntype UnitId = NonEmptyStr where brand(\"UnitId\")\n\ntype Unit {\n  id: UnitId\n}\n\nfn consistent() -> Unit {\n  Unit { id: \"unit-a\" as UnitId }\n}\n"))
+}
+
+// THE REFUSED POLE, AND IT IS A REFUSAL: this literal DOES NOT COMPILE, and the row says it
+// located: the blocking set is the one `FieldNotFound` the compile raises on the extra field, read
+// off a run (`arm=unnamed_refusal observed=[("FieldNotFound", "artifact") in cuartifact_extra]`),
+// not invented. Its partner below is the accepted pole.
+test data mismatched_artifact_identity_is_unwritable: CompileFixtureRow =
+  row_refused_named(
+    w_extra_derived_field_is_unwritable(),
+    "src/cuartifact_extra.rs",
+    [expected_blocking_diagnostic(class: "FieldNotFound", subject: "artifact")]
+  )
+
+test data declared_fields_only_is_the_accepted_control: CompileFixtureRow =
+  row_with_emitted_text(w_declared_fields_only_compiles_clean(), "src/cuartifact_ok.rs", ["fn consistent"], [])

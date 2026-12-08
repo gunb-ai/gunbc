@@ -1,5 +1,11 @@
 module test.claim.map_literal_key_escape_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // EXECUTING evidence that an emitted map-literal key is escaped before it is quoted. A key is its
 // DECODED value, so `"\"": 34` (extdeps.languages.yaml.ingest yaml_double_quoted_escapes) rendered
 // `""".to_string()` and rustc's lexer stayed inside a string for the rest of the emitted file. The
@@ -12,11 +18,5 @@ module test.claim.map_literal_key_escape_witness
 
 data mlk_source: String = "module esc.keys\n\ndata probe: Map<String, Int> = \{ \"\\\"\": 34, \"\\\\\": 92, \"q\": 1 }\n"
 
-test fn a_quote_or_backslash_map_key_is_escaped_and_a_plain_key_is_unchanged() -> Bool {
-  compile_dag_rust_emit_check(
-    mlk_source,
-    "src/esc_keys.rs",
-    ["__m.insert(\"\\\"\".to_string(), 34);", "__m.insert(\"\\\\\".to_string(), 92);", "__m.insert(\"q\".to_string(), 1);"],
-    ["__m.insert(\"\"\".to_string()"]
-  )
-}
+test data a_quote_or_backslash_map_key_is_escaped_and_a_plain_key_is_unchanged: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(mlk_source)), "src/esc_keys.rs", ["__m.insert(\"\\\"\".to_string(), 34);", "__m.insert(\"\\\\\".to_string(), 92);", "__m.insert(\"q\".to_string(), 1);"], ["__m.insert(\"\"\".to_string()"])

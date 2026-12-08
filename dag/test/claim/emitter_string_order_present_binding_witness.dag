@@ -1,5 +1,12 @@
 module test.claim.emitter_string_order_present_binding_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // Enrolled controls for the Rust emitter repairs of gunbc#12261 (native App Attest, gunbc#12251).
 // Each compiles a synthetic source through the Rust emitter and asserts the emitted shape. They
 // are the EMISSION half of the evidence; the EXECUTION half -- the emitted crate built and run to
@@ -19,49 +26,24 @@ module test.claim.emitter_string_order_present_binding_witness
 // ordinary, the tail-call lowering's, and the String-literal re-emission, where a literal arm over
 // an optional scrutinee matches only a present value too.
 
-fn w_string_ordering_realizes_on_the_host_string() -> Bool {
-  compile_dag_rust_emit_check(
-    "module sord\n\ntype Stamp = String\n\nfn before(a: Stamp, b: Stamp) -> Bool {\n  a < b\n}\n",
-    "src/sord.rs",
-    ["(a.clone() < b.clone())"],
-    ["compile_error!"]
-  )
+fn w_string_ordering_realizes_on_the_host_string() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module sord\n\ntype Stamp = String\n\nfn before(a: Stamp, b: Stamp) -> Bool {\n  a < b\n}\n"))
 }
 
-fn w_optional_string_ordering_refuses_at_emission() -> Bool {
-  compile_dag_rust_emit_check(
-    "module soptord\n\nfn maybe(s: String) -> String? {\n  if s == \"\" { none } else { Present { value: s } }\n}\n\nfn opt_before(a: String, b: String) -> Bool {\n  maybe(s: a) < b\n}\n",
-    "src/soptord.rs",
-    ["compile_error!(\"operator realization: `<` over an optional String has no interpreter ordering"],
-    ["maybe(a.clone()) <"]
-  )
+fn w_optional_string_ordering_refuses_at_emission() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module soptord\n\nfn maybe(s: String) -> String? {\n  if s == \"\" { none } else { Present { value: s } }\n}\n\nfn opt_before(a: String, b: String) -> Bool {\n  maybe(s: a) < b\n}\n"))
 }
 
-fn w_present_binding_in_an_ordinary_match() -> Bool {
-  compile_dag_rust_emit_check(
-    "module pbord\n\nfn first_or_zero(xs: List<Int>) -> Int {\n  match xs |> first {\n    null => 0\n    o => o\n  }\n}\n",
-    "src/pbord.rs",
-    ["Some(o) =>"],
-    ["    o =>"]
-  )
+fn w_present_binding_in_an_ordinary_match() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module pbord\n\nfn first_or_zero(xs: List<Int>) -> Int {\n  match xs |> first {\n    null => 0\n    o => o\n  }\n}\n"))
 }
 
-fn w_present_binding_in_a_tail_call_match() -> Bool {
-  compile_dag_rust_emit_check(
-    "module pbtco\n\nfn total_from(xs: List<Int>, i: Int, acc: Int) -> Int {\n  match xs |> get(i) {\n    null => acc\n    x => total_from(xs: xs, i: i + 1, acc: acc + x)\n  }\n}\n",
-    "src/pbtco.rs",
-    ["Some(x) =>"],
-    ["    x =>"]
-  )
+fn w_present_binding_in_a_tail_call_match() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module pbtco\n\nfn total_from(xs: List<Int>, i: Int, acc: Int) -> Int {\n  match xs |> get(i) {\n    null => acc\n    x => total_from(xs: xs, i: i + 1, acc: acc + x)\n  }\n}\n"))
 }
 
-fn w_present_binding_in_the_string_literal_reemission() -> Bool {
-  compile_dag_rust_emit_check(
-    "module pbstr\n\nfn maybe(s: String) -> String? {\n  if s == \"\" { none } else { Present { value: s } }\n}\n\nfn label(s: String) -> String {\n  match maybe(s: s) {\n    null => \"none\"\n    \"x\" => \"ex\"\n    v => v\n  }\n}\n",
-    "src/pbstr.rs",
-    ["Some(ref __s) if __s == \"x\"", "Some(v) =>"],
-    ["    ref __s if", "    v =>"]
-  )
+fn w_present_binding_in_the_string_literal_reemission() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module pbstr\n\nfn maybe(s: String) -> String? {\n  if s == \"\" { none } else { Present { value: s } }\n}\n\nfn label(s: String) -> String {\n  match maybe(s: s) {\n    null => \"none\"\n    \"x\" => \"ex\"\n    v => v\n  }\n}\n"))
 }
 
 // HOST STRING ORDER IS CODE-POINT ORDER, asserted rather than assumed, because callers rely on it
@@ -80,39 +62,28 @@ fn w_host_string_order_is_code_point_order_in_the_interpreter() -> Bool {
     && "\u{e9}" < "\u{fffd}"
 }
 
-fn w_non_ascii_string_ordering_realizes_on_the_host_string() -> Bool {
-  compile_dag_rust_emit_check(
-    "module sordna\n\nfn before(a: String) -> Bool {\n  a < \"\\u{10000}\"\n}\n",
-    "src/sordna.rs",
-    ["a.clone() <"],
-    ["compile_error!", ".chars()"]
-  )
+fn w_non_ascii_string_ordering_realizes_on_the_host_string() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module sordna\n\nfn before(a: String) -> Bool {\n  a < \"\\u{10000}\"\n}\n"))
 }
 
-test fn string_ordering_realizes_on_the_host_string() -> Bool {
-  w_string_ordering_realizes_on_the_host_string()
-}
+test data string_ordering_realizes_on_the_host_string: CompileFixtureRow =
+  row_with_emitted_text(w_string_ordering_realizes_on_the_host_string(), "src/sord.rs", ["(a.clone() < b.clone())"], ["compile_error!"])
 
 test fn host_string_order_is_code_point_order_in_the_interpreter() -> Bool {
   w_host_string_order_is_code_point_order_in_the_interpreter()
 }
 
-test fn non_ascii_string_ordering_realizes_on_the_host_string() -> Bool {
-  w_non_ascii_string_ordering_realizes_on_the_host_string()
-}
+test data non_ascii_string_ordering_realizes_on_the_host_string: CompileFixtureRow =
+  row_with_emitted_text(w_non_ascii_string_ordering_realizes_on_the_host_string(), "src/sordna.rs", ["a.clone() <"], ["compile_error!", ".chars()"])
 
-test fn optional_string_ordering_refuses_at_emission() -> Bool {
-  w_optional_string_ordering_refuses_at_emission()
-}
+test data optional_string_ordering_refuses_at_emission: CompileFixtureRow =
+  row_with_emitted_text(w_optional_string_ordering_refuses_at_emission(), "src/soptord.rs", ["compile_error!(\"operator realization: `<` over an optional String has no interpreter ordering"], ["maybe(a.clone()) <"])
 
-test fn present_binding_in_an_ordinary_match() -> Bool {
-  w_present_binding_in_an_ordinary_match()
-}
+test data present_binding_in_an_ordinary_match: CompileFixtureRow =
+  row_with_emitted_text(w_present_binding_in_an_ordinary_match(), "src/pbord.rs", ["Some(o) =>"], ["    o =>"])
 
-test fn present_binding_in_a_tail_call_match() -> Bool {
-  w_present_binding_in_a_tail_call_match()
-}
+test data present_binding_in_a_tail_call_match: CompileFixtureRow =
+  row_with_emitted_text(w_present_binding_in_a_tail_call_match(), "src/pbtco.rs", ["Some(x) =>"], ["    x =>"])
 
-test fn present_binding_in_the_string_literal_reemission() -> Bool {
-  w_present_binding_in_the_string_literal_reemission()
-}
+test data present_binding_in_the_string_literal_reemission: CompileFixtureRow =
+  row_with_emitted_text(w_present_binding_in_the_string_literal_reemission(), "src/pbstr.rs", ["Some(ref __s) if __s == \"x\"", "Some(v) =>"], ["    ref __s if", "    v =>"])
