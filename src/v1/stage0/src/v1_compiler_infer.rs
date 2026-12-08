@@ -42305,7 +42305,10 @@ pub fn nullary_inhabitants_body(
     t_name: String,
 ) -> Rc<Node> {
     {
-        let sp = equality_synthetic_span(module_name.clone(), nullary_accepted_arm());
+        let sp = equality_synthetic_span(
+            module_name.clone(),
+            "coproduct_inhabitants_checked".to_string(),
+        );
         let values = crate::v1_std_core::make_expr_node(
             Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
             Rc::new(ExprData::ExprListLit),
@@ -42317,32 +42320,7 @@ pub fn nullary_inhabitants_body(
                 __result
             }),
             std::option::Option::None,
-            sp.clone(),
-        );
-        let value_field = crate::v1_std_core::make_field_init_node(
-            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            nullary_value_field(),
-            values,
-            sp.clone(),
-            equality_synthetic_span(module_name.clone(), nullary_value_field()),
-        );
-        let diagnostics_field = crate::v1_std_core::make_field_init_node(
-            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            nullary_diagnostics_field(),
-            nullary_bare_variant_node(nullary_diagnostics_none_arm(), module_name.clone()),
-            sp.clone(),
-            equality_synthetic_span(module_name.clone(), nullary_diagnostics_field()),
-        );
-        let accepted = crate::v1_std_core::make_named_expr_node(
-            Rc::new(NodeOccurrenceIdentity::OccurrenceSynthetic),
-            nullary_accepted_arm(),
-            Rc::new(ExprData::ExprRecordLit {
-                parent_enum: Some(nullary_outcome_parent()),
-            }),
-            Rc::new(vec![value_field.clone(), diagnostics_field.clone()]),
-            std::option::Option::None,
-            sp.clone(),
-            equality_synthetic_span(module_name.clone(), nullary_accepted_arm()),
+            sp,
         );
         equality_synth_qcall(
             module_name.clone(),
@@ -42352,7 +42330,7 @@ pub fn nullary_inhabitants_body(
                 equality_synth_var(module_name.clone(), nullary_type_name_param()),
                 nullary_synth_symbol_literal(module_name.clone(), t_name),
                 nullary_synth_symbol_literal(module_name.clone(), module_name.clone()),
-                accepted.clone(),
+                values.clone(),
             ]),
         )
     }
