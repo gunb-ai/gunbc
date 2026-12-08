@@ -2,7 +2,8 @@ module v2.test.lens_wiring_liveness.wiring_liveness
 
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import std.decl_ref { decl_ref }
 import v2.std.node_reflection { resolve_type_node_at }
 import v2.std.node { Symbol, Authored, NotADeclaration }
@@ -69,7 +70,13 @@ test fn wiring_liveness_dead_input_is_unwired() -> Bool {
 // a confident false answer built on a question that was never settled. The refusal is surfaced as
 // an Outcome and the caller decides, rather than being flattened at the read.
 fn wl_reflected_dependency_kind() -> Outcome<Node> {
-  resolve_type_node_at(ref: decl_ref(module_path: "v2.std.dependency", decl_name: "DependencyKind"))
+  bind_outcome(
+    o: dag_prepared_grammar(),
+    f: fn(prepared) {
+      let lex = dag_prepared_lex()
+      resolve_type_node_at(ref: decl_ref(module_path: "v2.std.dependency", decl_name: "DependencyKind"), prepared: prepared, lex: lex)
+    }
+  )
 }
 
 fn wl_edge_target(e: Edge) -> Node {

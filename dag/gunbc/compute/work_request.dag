@@ -511,6 +511,10 @@ type WorkInfrastructureRefusal
   | ToolchainMismatchRefused { field: String, declared: String, observed: String }
   | UnitMemoryGrantExceeded { class: String, granted: Kibibyte, peak_upper: Kibibyte?, grant_was_ceiling: Bool }
   | UnitEndingUnclassifiable { exit_code: Int, cause: String }
+  // THE UNIT'S MANAGER SAID HOW IT ENDED, AND IT IS NOT AN ENDING THE ROUTE READS A RESULT FROM (a timeout, a signal, a
+  // wrapper's own failure). Both facts are the manager's -- its result word (systemd.exec(5) $SERVICE_RESULT) and the main
+  // process's end as an exit WITH its status or a signal -- so a killed process is never reported as an exit it did not have.
+  | UnitEndedWithoutResult { result: String, process_end: String }
   | UnitLaunchRefused { cause: SystemdRunOptionWordsRefusedCause }
   // THE SEAT WAS NOT STARTED BECAUSE ITS OWN END COULD NOT BE MADE OBSERVABLE. The stop-hook arm of the
   // unit's properties could not be rendered, and a seat started without one is a seat whose end no reading
@@ -615,6 +619,8 @@ fn work_refusal_detail(r: WorkInfrastructureRefusal) -> String {
     ToolchainMismatchRefused { field, declared, observed } => join(["the observed toolchain does not meet the declared requirement (", field, "): declared ", declared, ", observed ", observed], "")
     UnitEndingUnclassifiable { exit_code, cause } =>
       join(["the unit exited ", to_string(value: exit_code), " and its ending could not be classified, so it is neither reported as failed nor as grant-exceeded: ", cause], "")
+    UnitEndedWithoutResult { result, process_end } =>
+      join(["the unit ended with result ", result, " and its main process ", process_end, ", which is not an ending this route reads a result from"], "")
     UnitLaunchRefused { cause } =>
       join(["the unit was never launched: the systemd-run builder refused the invocation, so there is no exit to report: ", systemd_run_option_words_refused_cause_detail(cause: cause)], "")
     SeatStopObservationUnrenderable { detail } =>

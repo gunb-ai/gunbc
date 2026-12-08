@@ -233,8 +233,8 @@ fn oci_digest_parser_does_not_reuse_authored_identity() {
 #[test]
 fn tailscale_credential_parser_does_not_reuse_authored_identity() {
     let parsed = parse_source(
-        include_str!("../../../../dag/gunbc/tailscale_acl_phase2_credential.dag"),
-        "dag/gunbc/tailscale_acl_phase2_credential.dag",
+        include_str!("../../../../dag/gunbc/tailscale_tailnet_admin_credential.dag"),
+        "dag/gunbc/tailscale_tailnet_admin_credential.dag",
         occurrence_id_allocator_initial(),
     );
     assert!(parsed.result.error.is_none(), "{:?}", parsed.result.error);

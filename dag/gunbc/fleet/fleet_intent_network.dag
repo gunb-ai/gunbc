@@ -120,13 +120,12 @@ data srv4_bmc_endpoint: NetworkEndpoint = NetworkEndpoint {
   locality: Lan,
 }
 
-data srv4_host_lan_endpoint: NetworkEndpoint = NetworkEndpoint {
-  label: "srv4-host-lan",
-  subject: EndpointHost { host: operator_host_srv4 },
-  address: "192.168.1.196",
-  role: HostOperatingSystem,
-  locality: Lan,
-}
+// srv4 HAS NO AUTHORED LAN ADDRESS (deleted 2026-12-07). Its row read 192.168.1.196, which the 2026-12-03 renumber
+// made false while every consumer kept reading it. srv4's LAN address is now READ where it is used: the site PXE
+// edge it hosts observes its own binding off the default route's device (gunbc.fleet.site_pxe_edge_converge
+// site_pxe_edge_lan_binding_of), and the operator route to its engine names it by its tailnet name
+// (gunbc.harness.harness_operator_route operator_srv4_strata_origin). host_lan_address answers Absent for srv4,
+// which its consumers already read as "unjudged", never as an address.
 
 // srv14/butch's LAN endpoints. This row is a DHCP LEASE OBSERVATION, not intent: the operator withdrew
 // butch's router rows (butch-a id 19566, butch-b) and the lease moved. On 2026-12-05 the host held
@@ -324,7 +323,6 @@ data fleet_intent_network: NetworkTopology = NetworkTopology {
     srv1_host_lan_endpoint,
     srv2_host_lan_endpoint,
     srv3_host_lan_endpoint,
-    srv4_host_lan_endpoint,
     srv14_host_lan_endpoint,
     ken_host_lan_endpoint,
     srv1_bmc_endpoint,

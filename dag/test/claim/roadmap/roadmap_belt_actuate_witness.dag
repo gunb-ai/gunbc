@@ -252,7 +252,8 @@ import gunbc.roadmap.roadmap_belt_tick_cli {
 }
 import std.decl_ref { decl_ref }
 import v2.std.node_reflection { coproduct_arm_keys_at }
-import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.diagnostic { Accepted, Rejected, bind_outcome }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import gunbc.roadmap.roadmap_launch_admission {
   LaunchRefusal,
   LaunchInstanceActuationRefused, LaunchTransitionInhibited, LaunchRevisionUnobserved, LaunchRevisionNotLanded,
@@ -925,10 +926,14 @@ fn band_key_for_label(label: String) -> String {
 // reflection reds this witness instead of reading as an empty arm set.
 
 fn every_launch_refusal_arm_has_an_exemplar() -> Bool {
-  match coproduct_arm_keys_at(ref: decl_ref(module_path: "gunbc.roadmap.roadmap_launch_admission", decl_name: "LaunchRefusal")) {
-    Accepted { value: arms, diagnostics: _ } =>
-      count(arms) > 0
-        && all(arms, k => any(launch_refusal_exemplars(), r => discriminant(v: r) == k))
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      match coproduct_arm_keys_at(ref: decl_ref(module_path: "gunbc.roadmap.roadmap_launch_admission", decl_name: "LaunchRefusal"), prepared: prepared, lex: dag_prepared_lex()) {
+        Accepted { value: arms, diagnostics: _ } =>
+          count(arms) > 0
+            && all(arms, k => any(launch_refusal_exemplars(), r => discriminant(v: r) == k))
+        Rejected { diagnostics: _ } => false
+      }
     Rejected { diagnostics: _ } => false
   }
 }
