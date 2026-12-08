@@ -167,43 +167,50 @@ fn module_source_read(module_name: String, prepared: PreparedGrammar, lex: Prepa
       path: "",
       cause: concat("no layout file derives from the module name ", module_name)
     }
-    ModuleFileDerived { file: f } => read_one_source_file(
-      path: repository_path_of_module_file(file: f),
-      prepared: prepared,
-      lex: lex,
-      admission: Present {
-        value: HeaderAdmission {
-          file: f,
-          requested: module_name,
-          reader: module_header_reader(lex: lex, grammar: prepared)
+    ModuleFileDerived { file: f } =>
+      // FILE READ + module_source_read_text -- ONE implementation. The name-keyed route reads its
+      // own file through the same presence-and-read machinery as the path route and then hands the
+      // bytes to the very same admitted reading the witness exercises; the admission call exists
+      // once, in module_source_read_text, so the seam's red is the production red.
+      read_one_source_file(
+        path: repository_path_of_module_file(file: f),
+        prepared: prepared,
+        lex: lex,
+        on_text: fn(text) {
+          module_source_read_text(
+            module_name: module_name,
+            file: f,
+            text: text,
+            prepared: prepared,
+            lex: lex
+          )
         }
-      }
-    )
+      )
   }
-}
-
-// The header admission handed to the one read: the file reference, the requested name and the
-// prepared header reader. Absent for the path-keyed route, which asks no name and therefore admits
-// whatever header the file carries (its declared name is reported honestly, not compared).
-type HeaderAdmission {
-  file: ModuleFileRef
-  requested: String
-  reader: ModuleHeaderReader
 }
 
 // THE ONE-FILE ROUTE. `path` names one file; nothing under its directory is read, and no sibling
 // file is opened. Presence is established by listing the parent directory for this name alone
 // (extdeps.filesystem.filesystem_io listed_entry_presence), so "absent" means a listing that
-// enumerated the directory and did not contain the file -- never a failed read.
+// enumerated the directory and did not contain the file -- never a failed read. The path route asks
+// no name, so it admits whatever header the file carries: its declared name is reported honestly,
+// not compared.
 fn file_source_read(path: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> ModuleFileReading {
-  read_one_source_file(path: path, prepared: prepared, lex: lex, admission: Absent)
+  read_one_source_file(
+    path: path,
+    prepared: prepared,
+    lex: lex,
+    on_text: fn(text) {
+      parse_module_file_text(path: path, text: text, prepared: prepared, lex: lex)
+    }
+  )
 }
 
 fn read_one_source_file(
   path: String,
   prepared: PreparedGrammar,
   lex: PreparedLexRules,
-  admission: Optional<HeaderAdmission>
+  on_text: fn(String) -> ModuleFileReading
 ) -> ModuleFileReading {
   let presence = listed_entry_presence(directory: parent_directory_of(path: path), name: final_path_segment_of(path: path))
   match presence {
@@ -212,7 +219,7 @@ fn read_one_source_file(
       if !read.success {
         ModuleFileUnread { path: path, cause: concat("unreadable ", path) }
       } else {
-        admit_or_parse(path: path, text: read.content, prepared: prepared, lex: lex, admission: admission)
+        on_text(read.content)
       }
     }
     FilesystemEntryAbsent(established) => ModuleFileAbsent {
@@ -232,14 +239,15 @@ fn read_one_source_file(
   }
 }
 
-// THE ADMISSION AND THE PARSE, REACHABLE WITH SUPPLIED TEXT. The name-keyed route calls this after
-// reading the one file; a witness calls it directly with planted text, the same shape
-// home_module_text_read gives the roster home reader. The layout law makes a mis-headed file
+// THE ADMITTED READING FOR THE NAME-KEYED ROUTE, REACHABLE WITH SUPPLIED TEXT. The name-keyed route
+// calls this with the bytes it just read; a witness calls it directly with planted text, the same
+// shape home_module_text_read gives the roster home reader. The layout law makes a mis-headed file
 // unplantable under a bound root (v2.compiler.source_authority layout_check refuses
 // NotAtRulePosition over the physical walk, and the witnesses workflow runs check-layout over the
 // live roots), so this seam is the only hermetic way to exercise the disagreement arm: the check
-// itself runs identically on read bytes and on supplied text, and deleting the call below reds the
-// witness exactly as a planted file would red a walk.
+// itself -- v2.compiler.source_authority reference_present, the admission the reference resolver
+// uses -- runs identically on read bytes and on supplied text, and it is CALLED ONCE, here.
+// Deleting this call reds the witness exactly as a planted file would red a walk.
 fn module_source_read_text(
   module_name: String,
   file: ModuleFileRef,
@@ -247,74 +255,46 @@ fn module_source_read_text(
   prepared: PreparedGrammar,
   lex: PreparedLexRules
 ) -> ModuleFileReading {
-  admit_or_parse(
-    path: repository_path_of_module_file(file: file),
-    text: text,
-    prepared: prepared,
-    lex: lex,
-    admission: Present {
-      value: HeaderAdmission {
-        file: file,
-        requested: module_name,
-        reader: module_header_reader(lex: lex, grammar: prepared)
-      }
+  let path = repository_path_of_module_file(file: file)
+  match reference_present(
+    reader: module_header_reader(lex: lex, grammar: prepared),
+    reference: module_name,
+    module: module_name,
+    file: file,
+    content: text
+  ) {
+    ReferenceResolved { module: _, member: _, file: _, content: _ } =>
+      parse_module_file_text(path: path, text: text, prepared: prepared, lex: lex)
+    ReferenceModuleLineMissing { module: _, file: _ } => ModuleFileNoDeclaration {
+      path: path,
+      cause: concat("the file carries no module line where ", path, " was asked for")
     }
-  )
-}
-
-fn admit_or_parse(
-  path: String,
-  text: String,
-  prepared: PreparedGrammar,
-  lex: PreparedLexRules,
-  admission: Optional<HeaderAdmission>
-) -> ModuleFileReading {
-  match admission {
-    Absent => parse_module_file_text(path: path, text: text, prepared: prepared, lex: lex)
-    Present { value: a } =>
-      match reference_present(
-        reader: a.reader,
-        reference: a.requested,
-        module: a.requested,
-        file: a.file,
-        content: text
-      ) {
-        ReferenceResolved { module: _, member: _, file: _, content: _ } =>
-          parse_module_file_text(path: path, text: text, prepared: prepared, lex: lex)
-        ReferenceModuleLineMissing { module: _, file: _ } => ModuleFileNoDeclaration {
-          path: path,
-          cause: concat("the file carries no module line where ", path, " was asked for")
-        }
-        ReferenceModuleHeaderRefused { module: _, file: _, cause: c } => ModuleFileUnread {
-          path: path,
-          cause: concat("the module line of ", path, " is malformed: ", c)
-        }
-        ReferenceModuleLineDisagrees { module: _, declared: declared, file: _ } => ModuleFileDisagrees {
-          path: path,
-          requested: a.requested,
-          declared: declared
-        }
-        // Unreachable at this boundary (the module, file and content are already in hand; these
-        // arms belong to the candidate-probe route), kept honest by the type: a located unread.
-        ReferenceUnknownModule { reference: _ } => ModuleFileUnread {
-          path: path,
-          cause: concat("the requested name named no module: ", a.requested)
-        }
-        ReferenceRefused { module: _, file: _, cause: c } => ModuleFileUnread {
-          path: path,
-          cause: c
-        }
-        ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => ModuleFileUnread {
-          path: path,
-          cause: concat("the read crossed a tree the admission does not admit: ", path)
-        }
-      }
+    ReferenceModuleHeaderRefused { module: _, file: _, cause: c } => ModuleFileUnread {
+      path: path,
+      cause: concat("the module line of ", path, " is malformed: ", c)
+    }
+    ReferenceModuleLineDisagrees { module: _, declared: declared, file: _ } => ModuleFileDisagrees {
+      path: path,
+      requested: module_name,
+      declared: declared
+    }
+    // Unreachable at this boundary (the module, file and content are already in hand; these arms
+    // belong to the candidate-probe route), kept honest by the type: a located unread.
+    ReferenceUnknownModule { reference: _ } => ModuleFileUnread {
+      path: path,
+      cause: concat("the requested name named no module: ", module_name)
+    }
+    ReferenceRefused { module: _, file: _, cause: c } => ModuleFileUnread {
+      path: path,
+      cause: c
+    }
+    ReferenceCrossTreeDenied { module: _, file: _, reason: _ } => ModuleFileUnread {
+      path: path,
+      cause: concat("the read crossed a tree the admission does not admit: ", path)
+    }
   }
 }
 
-// Read the bytes as the compiler reads a module file: tokenize, parse, normalize. A file that
-// parses but binds no root declaration is the retired state, with its cause; the declared name is
-// taken from the module line of the same text (see the section note).
 fn parse_module_file_text(path: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> ModuleFileReading {
   match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: path), prepared: lex) {
     Rejected { diagnostics: ds } => ModuleFileUnread { path: path, cause: diagnostics_cause_text(stage: "tokenize", path: path, ds: ds) }
