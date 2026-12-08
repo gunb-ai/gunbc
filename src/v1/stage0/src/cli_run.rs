@@ -13383,7 +13383,9 @@ pub fn run_claim(ctx: &v1_interpreter::InterpContext, function: &str) -> ClaimOu
         // has returned, so the boundary cannot reach the fixture compile from here; the route's
         // entry point catches around the whole row execution and hands the payload to
         // `classify_claim_panic`, returning the same `ClaimOutcome::Panicked` this function returns
-        // above. One classifier, one outcome, one stopped fold (fixture_row_route.rs).
+        // above. One classifier, one outcome kind; the boundary stops the panicking row's remaining
+        // checks and gives the identity its receipt -- `run_claims` itself continues with the
+        // remaining claims (fixture_row_route.rs).
         Ok(other) if fixture_row_route::is_compile_fixture_row(ctx, &other) => {
             fixture_row_route::run_fixture_row_claim(ctx, function, &other)
         }

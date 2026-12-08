@@ -302,23 +302,26 @@ pub(crate) fn run_fixture_row_claim(
     //
     // Before this route existed the whole compile sat inside the deleted builtin, which the
     // EVALUATOR called -- so it ran inside `cli_run/claim_execution.rs::run_claim_evaluation`, the
-    // one seam that turns a host unwind into `ClaimOutcome::Panicked` and stops the fold. Moving the
-    // compile out of the program and into the runner moved it out of that catch as well: the row arm
-    // of `run_claim` runs AFTER the catch has returned, so a panic in the compiler under test
-    // unwound straight through `run_claim` into the fold. That is the failure the `Panicked` arm was
-    // written for and measured by injection (2026-08-26): exit 101, no verdict for the identity, and
-    // no terminal ledger, expected-red roster join or disposition TSV, all of which are written
-    // after the fold. A row route that can only report what the compiler decided must not be able to
-    // lose the compiler's own failure.
+    // seam that turns a host unwind into `ClaimOutcome::Panicked`. Moving the compile out of the
+    // program and into the runner moved it out of that catch as well: the row arm of `run_claim`
+    // runs AFTER that catch has returned, and there is no catch above `run_claims`, so a panic in
+    // the compiler under test unwound out of the whole run -- exit 101, no verdict line for the
+    // identity, and nothing downstream of it (terminal ledger, expected-red roster join,
+    // disposition TSV) written at all. A row route that reports what the compiler decided must not
+    // be able to lose the compiler's own failure, or the run's own record of it.
     //
-    // THE CATCH IS HERE BECAUSE THE COMPILE IS HERE -- and it is NOT a second classifier. The
-    // payload goes to [`super::classify_claim_panic`], the runner's own, and the outcome is the
-    // runner's own `ClaimOutcome::Panicked`, so `Panicked` keeps one producer and the fold keeps
-    // stopping on it. What the boundary note in `claim_execution.rs` forbids is a panic classified
-    // ANYWHERE ELSE, meaning a site inventing its own could-not-run verdict; extending the existing
-    // catch over work the runner took on is the other side of that rule. (The census sibling catches
-    // its own nested compile and answers `CompileDiagnosticCensus::NotRunnable` -- it is not
-    // producing a claim verdict, so it has no reason to touch this classifier.)
+    // WHAT THIS BOUNDARY SECURES, exactly. (a) CLASSIFICATION: the payload goes to
+    // [`super::classify_claim_panic`], the runner's own classifier, so `Panicked` keeps ONE producer
+    // -- what the boundary note in `claim_execution.rs` forbids is a site inventing its own
+    // could-not-run verdict, and extending the existing classification over work the runner took on
+    // is the other side of that rule. (b) A RECEIPT: the identity gets the runner's own
+    // `ClaimOutcome::Panicked` and its measured verdict line, instead of the run ending without one.
+    // (c) THE PANICKING ROW STOPS: the catch wraps the whole of `run_row_checks`, so no later check
+    // of that row is reported as if its compile had happened. It does NOT stop the outer fold --
+    // `run_claims` takes the verdict for this identity and continues with the remaining claims, the
+    // same as for any other non-verdict outcome. (The census sibling catches its own nested compile
+    // and answers `CompileDiagnosticCensus::NotRunnable` -- it is not producing a claim verdict, so
+    // it has no reason to touch this classifier.)
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         run_row_checks(ctx, function, value)
     })) {
