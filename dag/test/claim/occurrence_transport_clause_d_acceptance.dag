@@ -616,12 +616,36 @@ fn exp_row(
       occurrence: decl.occurrence,
       exposure: std.occurrence_binding_candidates.declaration_exposure_from_containment(
         module_path: clause_d_module_dotted() as std.types.NonEmptyStr,
-        containment: decl.containment,
+        containment: exposure_containment(decl: decl),
         grounding: std.occurrence_binding_candidates.ModuleLocalMemberExposure
       )
     }],
     acc
   )
+}
+
+// (review msg_3840f7eb, finding 1) THE EXPOSURE OF A LEXICAL BINDER describes the scope the
+// binder is ACTUALLY VISIBLE IN: its own BODY scope -- the scope whose path carries the binder's
+// occurrence as terminal. The declaration's own CONTAINMENT stays accurate (it is untouched,
+// transport and every other consumer still see the tree's containment); only the EXPOSURE moves
+// to body scope. The candidate authority's LexicalExposure exposes exactly when exposing_scope is
+// a prefix of the mention's containment (dag/std/occurrence_binding_candidates.dag:86,594), so
+// with this input the authority ITSELF excludes a mention in the same binder's initializer: the
+// initializer's path never carries its own binder, the body's does. Non-binders keep the
+// containment-derived exposure unchanged; LexicalValueOccurrence is exactly the role table's
+// binder class (dag_production_let_expr / param_list / fn_literal / arrow_lambda NameRoleReads,
+// src/v2/compiler/occurrence_role.dag:323-326).
+fn exposure_containment(
+  decl: std.occurrence_identity.DeclarationOccurrence
+) -> std.occurrence_identity.OccurrenceContainmentPath {
+  if decl.category == std.occurrence_identity.LexicalValueOccurrence {
+    std.occurrence_identity.OccurrenceContainmentPath {
+      ancestors: std.algebra.list_push(xs: decl.containment.ancestors, item: decl.occurrence),
+      terminal: decl.occurrence
+    }
+  } else {
+    decl.containment
+  }
 }
 
 fn order_row(
@@ -837,19 +861,22 @@ fn occurrence_transport_production_index_categories() -> Bool {
                   std.optional.Absent => !r.category_from_index
                 }
             )
-            // NON-VACUITY (manager ruling): the per-row agreement above passes trivially if the
-            // index fallback is never reached, so the leg proves the fallback fires: at least one
-            // kept row is classified FROM the production index. THE NAMED GROUP: the `field` row
-            // -- a field's category is the production index's own classification domain
-            // (symbol_index_fill answers the declared members of a type), while the parse role
-            // table names the top-level items (Box1, boxy, picks, the let-bound helpers). If the
-            // batch run turns this leg red it is telling me the index-answered group differs, and
-            // the correction is made from that observation, not from preference.
-            && any(ready.rows, r => r.category_from_index)
-            && all_rows(
-              xs: rows_named(rows: ready.rows, want: "field"),
-              f: r => r.category_from_index
-            )
+            // (review msg_3840f7eb finding 4, manager retraction of the earlier non-vacuity
+            // ruling) THIS FIXTURE DOES NOT EXERCISE THE INDEX FALLBACK, stated plainly rather
+            // than asserted away: the parse role table answers EVERY declaration here -- the item
+            // rows and the field row (dag_production_field_decl_block NameRoleRead gives
+            // FieldOccurrence, src/v2/compiler/occurrence_role.dag:321) -- and the index
+            // classifier's outcome domain CONTAINS NO FieldOccurrence
+            // (v2.std.symbol_index.symbol_index_candidate_category, src/v2/std/symbol_index.dag:879-891:
+            // Constructor/Type/NamespaceSegment/LexicalValue/Callable), so "field classified FROM
+            // the index" can never hold and is not claimed. What the leg DOES check is the
+            // relationship each classifier is responsible for: the SELECTED category is the role
+            // table's answer wherever the role table answers, the index's actual answer is
+            // RECORDED per row (index_category) beside its provenance (category_from_index), and
+            // wherever the index answers it must AGREE with the selection -- a disagreement fails
+            // even when the role table wins. A fallback population -- declarations the role table
+            // does not answer -- lands with the legs that reach such trees, and there the
+            // from_index arm above becomes the live check.
         }
       }
   }
@@ -1090,9 +1117,17 @@ fn mutation_detected(
                 test.claim.occurrence_transport_clause_d_acceptance.MutationFailed { why: _ } => false
                 test.claim.occurrence_transport_clause_d_acceptance.MutationReady { transport: t2 } =>
                   // population kept: no row may vanish on either arm
-                  count(all_rows(t: t1)) == count(all_rows(t: t2))
+                  // POPULATION KEPT, compared through the transports themselves (review
+                  // msg_3840f7eb finding 2 -- all_rows is the Bool list predicate, never a row
+                  // extractor): same declaration count, same reference count, and the helper
+                  // population the mutation must preserve present on BOTH arms.
+                  count(t1.declarations) == count(t2.declarations)
+                    && count(t1.references) == count(t2.references)
+                    && count(scan_ref_rows(transport: t1, want: clause_d_helper_spelling())) ==
+                       count(scan_ref_rows(transport: t2, want: clause_d_helper_spelling()))
+                    && count(scan_ref_rows(transport: t1, want: clause_d_helper_spelling())) > 0
                     // (a) the positive arm, anchored per site against the parser facts
-                    && helpers_anchored(t: t1, parse_ids: ready.parse_ids)
+                    && helpers_anchored(t: t1, ready: ready)
                     // the specific violation: the per-site correspondence (containment, AUTHORED
                     // id) moved. The two helpers share a spelling, so a set of ids alone is
                     // swap-invariant; what a consistent swap CANNOT preserve is WHICH containment
@@ -1152,18 +1187,108 @@ fn mutation_route_over(
 // row carries the span the table recorded (100..106); every row's containment terminal IS its
 // authored identity. A consistent swap breaks the name-to-id correspondence checked next; a
 // row minted against a foreign id breaks the terminal check here.
+// (review msg_3840f7eb finding 3) THE PARSER-SITE ANCHORS, from BEFORE normalization, taken from
+// the parser's own records -- never a re-typed literal. For THIS fixture (clause_d_source) the
+// parser records: helper DECLARATIONS at 135..141 and 152..158, helper REFERENCE at 165..171 --
+// quoted for the reader, but the assertion below compares each projected row to its OWN id's
+// extent in the parse SpanIndex (v2.std.provenance.SpanIndex.extents), so swapping the literals
+// could not hide a moved row, and a moved row cannot pass. Shape is exact: two declarations, one
+// reference, distinct authored ids, every id one the parse recorded. Containment is per site:
+// terminal IS the row's own authored identity, the picks declaration is an ancestor of every
+// helper row, and the reference descends under the binder it names. The swapped arm is NEVER
+// anchored against these -- it is only population-checked and signature-compared.
 fn helpers_anchored(
   t: std.occurrence_identity.OccurrenceTransport,
-  parse_ids: List<std.occurrence_identity.OccurrenceId>
+  ready: ClauseDReady
 ) -> Bool {
-  let both = scan_ref_rows(transport: t, want: clause_d_helper_spelling())
-  count(both) > 0
-    && all_rows(xs: both, f: r =>
-      has_id(ids: parse_ids, wanted: r.occurrence)
-        && r.diagnostic_span.start == 100
-        && r.diagnostic_span.end == 106
-        && r.containment.terminal.value == r.occurrence.value
-    )
+  let decls = scan_decl_rows(transport: t, want: clause_d_helper_spelling())
+  let refs = scan_ref_rows(transport: t, want: clause_d_helper_spelling())
+  count(decls) == 2
+    && count(refs) == 1
+    && all_rows(xs: decls, f: r => anchored_row(
+         occurrence: r.occurrence,
+         category: r.category,
+         span: r.diagnostic_span,
+         containment: r.containment,
+         ready: ready
+       ))
+    && all_rows(xs: refs, f: r => anchored_row(
+         occurrence: r.occurrence,
+         category: r.category,
+         span: r.diagnostic_span,
+         containment: r.containment,
+         ready: ready
+       ))
+    && distinct_ids(
+         a: ids_list(rows: decls),
+         b: ref_ids_list(rows: refs)
+       )
+}
+
+fn ids_list(
+  rows: List<std.occurrence_identity.DeclarationOccurrence>
+) -> List<std.occurrence_identity.OccurrenceId> {
+  fold(
+    rows,
+    init: [],
+    f: fn(acc, r) { std.algebra.list_push(xs: acc, item: r.occurrence) }
+  )
+}
+
+fn ref_ids_list(
+  rows: List<std.occurrence_identity.ReferenceOccurrence>
+) -> List<std.occurrence_identity.OccurrenceId> {
+  fold(
+    rows,
+    init: [],
+    f: fn(acc, r) { std.algebra.list_push(xs: acc, item: r.occurrence) }
+  )
+}
+
+fn distinct_ids(
+  a: List<std.occurrence_identity.OccurrenceId>,
+  b: List<std.occurrence_identity.OccurrenceId>
+) -> Bool {
+  all_rows(xs: a, f: x => !any(b, y => y.value == x.value))
+}
+
+// Each projected row answers ITS OWN parser facts: id recorded by the parse, extent recorded by
+// the parse for THAT id, containment terminal == authored, picks declaration in the chain, and
+// (value mentions) descending under the binder named.
+fn anchored_row(
+  occurrence: std.occurrence_identity.OccurrenceId,
+  category: std.occurrence_identity.OccurrenceCategory,
+  span: std.types.SourceSpan,
+  containment: std.occurrence_identity.OccurrenceContainmentPath,
+  ready: ClauseDReady
+) -> Bool {
+  has_id(ids: ready.parse_ids, wanted: occurrence)
+    && containment.terminal.value == occurrence.value
+    && chain_carries(ancestors: containment.ancestors, wanted: ready.picks_declaration.occurrence)
+    && extent_matches(spans: ready.spans, id: occurrence, span: span)
+}
+
+fn extent_matches(
+  spans: v2.std.provenance.SpanIndex,
+  id: std.occurrence_identity.OccurrenceId,
+  span: std.types.SourceSpan
+) -> Bool {
+  match std.algebra.map_get(m: spans.extents, key: id) {
+    std.optional.Present { value: recorded } =>
+      match recorded {
+        v2.std.provenance.SourceExtentKnown { locus: locus } =>
+          match locus {
+            v2.std.diagnostic.Textual { file: _, extent: extent } =>
+              match extent {
+                v2.std.diagnostic.ByteRange { start: start, end: end } =>
+                  span.start == start && span.end == end
+                _ => false
+              }
+            _ => false
+          }
+        std.optional.Absent => false
+      }
+    }
 }
 
 fn helper_sigs_moved(
@@ -2111,12 +2236,13 @@ fn coalesce_pair_reaches_duplicate(
 
 // --- the zero-id class (P2 #3): absent authored identity is NOT value 0 --------------------------
 
-// LEG 20 (RED; its twin is LEG 21 with the SAME shape and a positive id): the bearer was minted
-// with id 0, and 0 is a legal allocator id. The synthetic ROOT of the same shape carries no
+// LEG 20 (RED control; its accepted twin is LEG 21 with the SAME shape and a positive id):
+// the assertion is the REFUSAL -- the door must NOT project a row for a bearer with no authored identity.
+// minted with id 0 -- 0 is a legal allocator id. The synthetic ROOT of the same shape carries no
 // authored identity at all -- under the first cut it answered 0 and matched the bearer AT THE ROOT,
 // projecting a root-level chain. The bearer's only home is the holder: the projected containment
 // must carry the holder's id as ancestor.
-fn occurrence_transport_bearer_zero_id_projects() -> Bool {
+fn occurrence_transport_bearer_zero_id_refuses() -> Bool {
   let bearer = synth_atom("s", std.optional.Absent)
   let root = synth_conj([synth_plain("p", holder(label: "a", holder_id: 4240, bearer: bearer))])
   match v2.compiler.occurrence_transport_assembly.resolve_bearer_occurrence(
@@ -2176,11 +2302,15 @@ fn occurrence_transport_bearer_positive_id_twin() -> Bool {
 // is visible in the BODY and nowhere else. So the initializer's x must descend WITHOUT the new
 // binder (chain carries only the FIRST x), while the trailing x carries both -- and the BINDING
 // ANSWER, produced by the single candidate authority over the exposure the transport itself builds
-// (declaration_exposure_from_containment, this file derives none), must agree: the initializer
-// binds to the first x, the body binds to the second. Both containment AND the binding answer are
-// checked: the exposure construction and the chain answer come from one containment fact, and this
-// leg refuses to let either quietly disagree. The fixture's literal initializers could not show
-// any of this -- the initializer has to MENTION the binder's spelling.
+// (declaration_exposure_from_containment, this file derives none), must agree: the initializer's
+// candidates ADMIT the first x and do NOT carry the second; the body's candidates ADMIT the
+// second. ADMITS is exactly what this leg checks -- binding_visible reads a unique Bind OR an
+// Ambiguous set carrying the declaration -- and it does NOT claim a unique binding of either
+// mention: the binding DECISION belongs to the bearer/binding legs, and over-claiming it here
+// would make a red leg a lie about its own assertion. Both containment AND the candidate answer
+// are checked: the exposure construction and the chain answer come from one containment fact, and
+// this leg refuses to let either quietly disagree. The fixture's literal initializers could not
+// show any of this -- the initializer has to MENTION the binder's spelling.
 fn occurrence_transport_initializer_does_not_see_own_binder() -> Bool {
   match clause_d_route_over(text: clause_d_init_source()) {
     v2.std.diagnostic.Rejected { diagnostics: _ } => false
