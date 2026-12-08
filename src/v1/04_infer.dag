@@ -3435,11 +3435,40 @@ fn match_arm_join_diagnostics(unified_arm_type: Node, arm: ArmInferResult, scope
 }
 
 fn infer_expr(texpr: Node, scope: InferScope, expected: Node?) -> InferResult {
-  with_expected_where_refinement_diags(
+  let base = with_expected_where_refinement_diags(
     result: infer_expr_body(texpr: nullary_redirect_call(texpr: texpr, scope: scope), scope: scope, expected: expected),
     expected: expected,
     scope: scope
   )
+  match nullary_call_refusal_error(scope: scope, call: texpr) {
+    none => base
+    Present { value: e } => InferResult {
+      typed: base.typed,
+      emissions: infer_emissions_concat(left: base.emissions, right: infer_emissions_of_diagnostics(diagnostics: [e]))
+    }
+  }
+}
+
+// THE LEXICAL REFUSAL. The nullary row admits a call ONLY on its resolved callee identity -- the same
+// criterion nullary_call_admits gives key enumeration and nullary_redirect_call gives the redirect. A
+// call that resolves to the host declaration but has no row (a type-parameter T, a payload arm, a type
+// that is not a closed coproduct) is refused AT THIS CALL, from the call's lexical scope, so a local or
+// unrelated binding spelled `coproduct_nullary_inhabitants` resolves to that binding instead, is not
+// admitted, and reaches the ordinary call path: never captured, never refused, never reaching the
+// residual self-call in v2.std.node_reflection. An admitted call whose shape the row cannot answer
+// refuses; it is not redirected, and the residual handler refuses at run time as well.
+fn nullary_call_refusal_error(scope: InferScope, call: Node) -> ErrorNode? {
+  if scope.module_name == nullary_callee_module() || !nullary_row_in_scope(env: scope.type_env) { none } else {
+    if !nullary_call_admits(scope: scope, n: call) { none } else {
+      match nullary_site_reading(call: call, env: scope.type_env, module_name: scope.module_name) {
+        NullarySiteTypeParameter { subject: subject } =>
+          Present { value: make_error_node(diagnostic: TypeParameterInValuePosition { name: subject, span: call.span }, module_name: scope.module_name) }
+        NullarySiteMismatch { subject: subject, cause: cause } =>
+          Present { value: make_error_node(diagnostic: TypeMismatch { expected: subject, got: concat(nullary_callee_name(), ": ", cause), span: call.span }, module_name: scope.module_name) }
+        NullarySiteOk { t_name: _, t_ref: _, arms: _ } => none
+      }
+    }
+  }
 }
 
 // A LIST LITERAL WITH NO EXPECTED TYPE CLAIMS ITS HEAD ELEMENT'S TYPE FOR EVERY MEMBER. The
@@ -22645,8 +22674,9 @@ fn synthesize_realization(row: RealizeRow, scope: RealizeScope) -> RealizeOutcom
 // THE REFUSALS ARE COMPILE REFUSALS, LOCATED AT THE CALL. A statically-known bad T -- not a closed
 // coproduct, an arm that carries a payload, a `type_name` literal that disagrees with the typed
 // discriminator, or a T that is a TYPE PARAMETER rather than a resolved declaration -- is refused at the
-// call site's span by `compiler_realized_nullary_refusals`, which the module's typechecker appends to its
-// diagnostics. The old handler answered those four with a run-time `Outcome.Rejected`; deferring a
+// call site's span by `nullary_call_refusal_error` at `infer_expr`, admitted on the same resolved-callee
+// identity as the redirect, so a local binding spelled `coproduct_nullary_inhabitants` is neither
+// redirected nor refused. The old handler answered those four with a run-time `Outcome.Rejected`; deferring a
 // statically-decidable mismatch to run time is the same defect as the reflection itself, and a fixture
 // that must not compile cannot be written in the corpus (it would refuse the whole floor), so those four
 // are measured on gunbc.instruments.multi_module_compile_fixture instead.
@@ -22912,21 +22942,6 @@ fn nullary_distinct_refs(xs: List<DeclarationRef>, seen: List<DeclarationRef>) -
 // THE LOCATED COMPILE REFUSALS. One call per module from `typecheck_module_demanded`, appended to that
 // module's diagnostics. A statically-known bad T is refused at the CALL's span; the four causes are the
 // four the deleted host handler answered with a run-time `Outcome.Rejected`.
-fn compiler_realized_nullary_refusals(items: List<Node>, module_name: String, env: TypeEnv) -> List<ErrorNode> {
-  if module_name == nullary_callee_module() || !nullary_row_in_scope(env: env) { [] } else {
-    let scope = equality_synthesis_scope(env: env, module_name: module_name)
-    items |> flat_map(item =>
-      nullary_call_sites(n: item, scope: scope) |> flat_map(s =>
-        match nullary_site_reading(call: s, env: env, module_name: module_name) {
-          NullarySiteTypeParameter { subject: subject } =>
-            [make_error_node(diagnostic: TypeParameterInValuePosition { name: subject, span: s.span }, module_name: module_name)]
-          NullarySiteMismatch { subject: subject, cause: cause } =>
-            [make_error_node(diagnostic: TypeMismatch { expected: subject, got: concat(nullary_callee_name(), ": ", cause), span: s.span }, module_name: module_name)]
-          NullarySiteOk { t_name: _, t_ref: _, arms: _ } => []
-        }))
-  }
-}
-
 // THE SYNTHESIZED ITEM. Its signature is COPIED from the callee's own declaration and made concrete --
 // the shape the callers already type-check against today, so the row cannot drift from the declaration it
 // answers. Copying is also why every copied node is re-spanned synthetically: `authored_name_at` reads
@@ -23421,7 +23436,6 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
   let realized_env = type_env_over_symbol_index(env: env, symbol_index: realized_index)
   // The nullary row's LOCATED REFUSALS, raised here at the call's span. They share the driver's reader and
   // the same cost gate, so they cost a module that does not import the reflection callee one map lookup.
-  let nullary_refusal_diags = compiler_realized_nullary_refusals(items: realized_items, module_name: resolved_module_name, env: env)
   let contributions = map(concat(realized_items, synthesized_items), item =>
     analyze_item(item: item, env: realized_env, module_name: resolved_module_name)
   )
@@ -23541,7 +23555,7 @@ fn typecheck_module_demanded(resolved: ResolvedModule, parent_index: Map<String,
     diagnostics: frontier_occurrence_budget_checked(
       module_name: resolved_module_name,
       module_span: resolved.module.span,
-      diagnostics: concat(env_diags, ctx.diagnostics, infer_emissions.diagnostics, grounded.diagnostics, audit_diags, nullary_refusal_diags, kernel_mint_shape_diagnostics(env: env, module_name: resolved_module_name, module_span: resolved.module.span), seed_diags)),
+      diagnostics: concat(env_diags, ctx.diagnostics, infer_emissions.diagnostics, grounded.diagnostics, audit_diags, kernel_mint_shape_diagnostics(env: env, module_name: resolved_module_name, module_span: resolved.module.span), seed_diags)),
     provider_demands: infer_emissions.provider_demands,
     binding_forks: env_result.binding_forks
   }

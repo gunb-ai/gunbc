@@ -12,12 +12,17 @@ import gunbc.compile_diagnostic_census {
   census_histogram,
   census_histogram_count,
   census_histogram_keys_all_offset,
-  censuses_differ_by_exactly_the_target_key,
-  compile_dag_rust_emit_check
+  censuses_differ_by_exactly_the_target_key
 }
 import gunbc.compile_census_probe { ProbeCensusRows, census_rows_for }
-import v2.std.node { Symbol }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
+import v2.std.node { Symbol, symbol_intern_lexeme }
+import v2.std.diagnostic { Accepted, diagnostics_reason_lexemes, outcome_accepted, Outcome, Rejected }
 import v2.std.node_reflection { coproduct_nullary_inhabitants }
 import extdeps.languages.rust.capabilities { RustCapability }
 
@@ -31,7 +36,7 @@ import extdeps.languages.rust.capabilities { RustCapability }
 // So the row has two halves and each needs its own instrument: the SYNTHESIS half is visible only in the
 // EMITTED Rust (the item exists there or nowhere), and the REFUSAL half is visible only as a diagnostic
 // ROW -- which is why the probes here are compiled as SUBJECTS through gunbc.compile_census_probe and
-// gunbc.compile_dag_rust_emit_check rather than written as calls in this claim module. A claim module is
+// gunbc.instruments.multi_module_compile_fixture (test data rows) rather than written as calls. A claim module is
 // compiled by the very checker whose refusal is under test: a module that CALLS a refused route cannot be
 // prepared at all, which is how the rows this module replaces behaved (measured at 3a25714b64b with main's
 // own binary: every row of v2.test.claim.manual.coproduct_reflection_conformance was `refused at prepare`,
@@ -289,34 +294,34 @@ fn refuses_at_exactly(
 // realized; there is no run-time observer left to ask. RustCapability's arms are declared in
 // extdeps.languages.rust.capabilities and the call site lives in nullary_row.probe, so a green here is
 // the emitter spelling an arm it could only have taken from the resolved declaration.
-test fn witness_nullary_row_synthesizes_the_named_item_in_the_calling_module() -> Bool {
-  compile_dag_rust_emit_check(
-    source: all_nullary_probe_source(),
-    file_path: "src/nullary_row_probe.rs",
-    includes: [
-      "fn coproduct_nullary_inhabitants__rust_capability(",
-      "coproduct_nullary_inhabitants__rust_capability(\"RustCapability\"",
+test data witness_nullary_row_synthesizes_the_named_item_in_the_calling_module: CompileFixtureRow =
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(all_nullary_probe_source())),
+    "src/nullary_row_probe.rs",
+    [
+      "fn coproduct_nullary_inhabitants_extdeps_languages_rust_capabilities___rust_capability(",
+      "coproduct_nullary_inhabitants_extdeps_languages_rust_capabilities___rust_capability(\"RustCapability\"",
       "impl Fn(RustCapability) -> std::string::String",
       "Vec<RustCapability>",
+      "RustCapability::RustDebug",
+      "RustCapability::RustNeg"
     ],
-    excludes: ["impl Fn(RustCapability) -> ()"]
+    ["impl Fn(RustCapability) -> ()"]
   )
-}
 
 // THE SAME-MODULE CASE, EMITTED. Deduplication is per (module, T), keyed on T's DeclarationRef: the probe
 // declares its sum locally and must get its own item named after its own declaration.
-test fn witness_nullary_row_synthesizes_a_same_module_named_sum() -> Bool {
-  compile_dag_rust_emit_check(
-    source: local_sum_probe_source(),
-    file_path: "src/nullary_row_probe.rs",
-    includes: [
-      "fn coproduct_nullary_inhabitants__nullary_row_local_sum(",
-      "coproduct_nullary_inhabitants__nullary_row_local_sum(\"NullaryRowLocalSum\"",
+test data witness_nullary_row_synthesizes_a_same_module_named_sum: CompileFixtureRow =
+  row_with_emitted_text(
+    single_module_fixture(inline_fixture_module(local_sum_probe_source())),
+    "src/nullary_row_probe.rs",
+    [
+      "fn coproduct_nullary_inhabitants_nullary_row_probe___nullary_row_local_sum(",
+      "coproduct_nullary_inhabitants_nullary_row_probe___nullary_row_local_sum(\"NullaryRowLocalSum\"",
       "vec![NullaryRowLocalSum::LocalFirst, NullaryRowLocalSum::LocalSecond, NullaryRowLocalSum::LocalThird]",
     ],
-    excludes: []
+    []
   )
-}
 
 // THE GREEN CONTROL REFUSED NOTHING. Not "census_total_count == 0" -- that reads the closure, not the
 // probe (the census module names that reading a decoration). Each refusal key the probes carry must be
@@ -442,15 +447,6 @@ test fn witness_synthesis_and_refusal_are_the_same_rows_apart() -> Bool {
           blocking: true
         ) == 0
   }
-    && compile_dag_rust_emit_check(
-      source: all_nullary_probe_source(),
-      file_path: "src/nullary_row_probe.rs",
-      includes: [
-        "fn coproduct_nullary_inhabitants__rust_capability(",
-        "Vec<RustCapability>",
-      ],
-      excludes: ["impl Fn(RustCapability) -> ()"]
-    )
     && refuses_at_exactly(
       red_source: payload_arm_probe_source(),
       target_class: mismatch_class,
@@ -555,5 +551,52 @@ test fn witness_nullary_row_executes_the_imported_sum() -> Bool {
               )
         )
     Rejected { diagnostics: _ } => false
+  }
+}
+
+
+// ── ADMISSION IDENTITY AND THE GENERATED type_name AGREEMENT CHECK (review round) ─────────────
+// The row admits a call by RESOLVED CALLEE IDENTITY, not by spelling: the dotted, module-qualified
+// call is the same call, and a local binding that merely wears the seam's name is not captured. The
+// generated function answers by the CALLER'S EVALUATED type_name: a computed Symbol that agrees with
+// T's declaration name passes; one that does not returns Rejected naming the mismatch -- the deleted
+// handler's agreement check, observable now for nonliteral requests through the SAME realization.
+
+test fn witness_nullary_row_captures_the_qualified_call() -> Bool {
+  match v2.std.node_reflection.coproduct_nullary_inhabitants(type_name: ^NullaryRowExecutedSum, discriminant_of: nullary_row_executed_discriminant) {
+    Accepted { value: inhabitants, diagnostics: _ } =>
+      count(inhabitants) == 3
+        && fold(
+          [^ExecutedFirst, ^ExecutedSecond, ^ExecutedThird],
+          init: true,
+          f: (acc, arm) =>
+            acc && discriminant_listed(sym: arm, inhabitants: map(xs: inhabitants, f: fn(v) { discriminant(v: v) }))
+        )
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn witness_nullary_row_does_not_capture_a_shadowed_spelling() -> Bool {
+  let coproduct_nullary_inhabitants = fn(type_name, discriminant_of) { outcome_accepted(value: []) }
+  let answered: Outcome<List<NullaryRowExecutedSum>> = coproduct_nullary_inhabitants(^NullaryRowExecutedSum, nullary_row_executed_discriminant)
+  match answered {
+    Accepted { value: inhabitants, diagnostics: _ } => count(inhabitants) == 0
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn witness_nullary_row_accepts_a_computed_matching_request() -> Bool {
+  let requested: Symbol = symbol_intern_lexeme("NullaryRowExecutedSum")
+  match coproduct_nullary_inhabitants(type_name: requested, discriminant_of: nullary_row_executed_discriminant) {
+    Accepted { value: inhabitants, diagnostics: _ } => count(inhabitants) == 3
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn witness_nullary_row_refuses_a_computed_mismatching_request() -> Bool {
+  let requested: Symbol = symbol_intern_lexeme("UriScheme")
+  match coproduct_nullary_inhabitants(type_name: requested, discriminant_of: nullary_row_executed_discriminant) {
+    Accepted { value: inhabitants, diagnostics: _ } => false
+    Rejected { diagnostics: d } => diagnostics_reason_lexemes(diagnostics: d) == "coproduct_nullary_inhabitants_type_name_mismatch"
   }
 }
