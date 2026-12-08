@@ -120,7 +120,7 @@ import extdeps.google.sheets { sheets_token_env }
 
 import gunbc.runner.runner_microvm_slot_unit { microvm_slot_unit_timeout_stop, microvm_slot_start_receipt_path, microvm_slot_reserve_receipt_path, microvm_slot_reserve_wait_bound }
 import gunbc.auth.access_token_source { workload_identity_token_env }
-import std.measure { Second, second, minute_count, second_count }
+import std.measure { Minute, Second, second, minute_count, second_count }
 import std.integer { nat_to_int }
 import gunbc.runner.runner_host_cap_bracket { runner_host_cap_drain_policy, host_cap_bracket_budget, runner_host_cap_step_budget_env_name, runner_host_closure_resolve_budget }
 
@@ -240,6 +240,15 @@ import gunbc.fleet.fleet_converge_producer_run { fleet_converge_producer_receipt
 import gunbc.machine_intake.mtcollins1_boot_receipts { mtcollins1_boot_mode_wire, mtcollins1_boot_receipts_artifact_name }
 import gunbc.host.host_boot_attempt_admission { boot_attempt_receipt_env_name, boot_attempt_nonce_env_name }
 import gunbc.runner.runner_group_restriction_ensure_run { microvm_runner_group_ensure_artifact_glob, microvm_runner_group_step_timeout_minutes }
+import gunbc.tailscale_tailnet_converge_run {
+  tailnet_policy_plan_receipt_path, tailnet_policy_apply_receipt_path,
+  tailnet_device_tags_plan_receipt_path, tailnet_device_tags_apply_receipt_path,
+  tailnet_plan_step_timeout_minutes, tailnet_apply_step_timeout_minutes,
+}
+import gunbc.tailscale_tailnet_ci_step {
+  gunbc_ci_tailnet_policy_plan_invoke, gunbc_ci_tailnet_policy_apply_invoke,
+  gunbc_ci_tailnet_device_tags_plan_invoke, gunbc_ci_tailnet_device_tags_apply_invoke,
+}
 import gunbc.runner.runner_qualification_floor_job { qualification_attempt_dispatch_input, qualification_floor_job, qualification_floor_job_id, qualification_attempt_subject_env_name, qualification_attempt_artifact_glob }
 import gunbc.witness.compiler_gate_workflow { compiler_gate_emit_build_timeout }
 import gunbc.fleet.srv1_root_mutation_approval_run { srv1_root_mutation_approval_artifact_glob, srv1_root_mutation_approval_step_timeout_minutes, srv1_root_mutation_select_name_env, srv1_root_mutation_select_value_env, srv1_root_mutation_mode_env }
@@ -484,6 +493,10 @@ type FleetConvergeWorkflowMode
   | MtCollins1CensusQemuHostObserve
   | MtCollins1CensusQemuToolchainConverge
   | MicrovmRunnerGroupEnsure
+  | TailnetPolicyPlan
+  | TailnetPolicyApply
+  | TailnetDeviceTagsPlan
+  | TailnetDeviceTagsApply
   | ServiceRunnerLostBootSweep
   | ServiceRunnerLostBootSweepDryRun
   | JitDeadRegistrationSweep
@@ -650,6 +663,10 @@ fn fleet_converge_mode_facts(mode: FleetConvergeWorkflowMode) -> FleetConvergeMo
     MtCollins1CensusQemuHostObserve => FleetConvergeModeFacts { wire: "mtcollins1_census_qemu_host_observe", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     MtCollins1CensusQemuToolchainConverge => FleetConvergeModeFacts { wire: "mtcollins1_census_qemu_toolchain_converge", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     MicrovmRunnerGroupEnsure => FleetConvergeModeFacts { wire: "microvm_runner_group_ensure", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    TailnetPolicyPlan => FleetConvergeModeFacts { wire: "tailnet_policy_plan", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    TailnetPolicyApply => FleetConvergeModeFacts { wire: "tailnet_policy_apply", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    TailnetDeviceTagsPlan => FleetConvergeModeFacts { wire: "tailnet_device_tags_plan", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
+    TailnetDeviceTagsApply => FleetConvergeModeFacts { wire: "tailnet_device_tags_apply", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     ServiceRunnerLostBootSweep => FleetConvergeModeFacts { wire: "service_runner_lost_boot_sweep", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     ServiceRunnerLostBootSweepDryRun => FleetConvergeModeFacts { wire: "service_runner_lost_boot_sweep_dry_run", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyConsumed, mutation_domain: OwnRunConfined, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
     JitDeadRegistrationSweep => FleetConvergeModeFacts { wire: "jit_dead_registration_sweep", scope: none, release_product: SixteenBinaryPack, ssh_key_demand: FleetSshKeyNotConsumed, mutation_domain: ExecutorDomain, subject_rule: SubjectRuleNotApplicable, job_id: fleet_converge_shared_job_id, is_spark_target: false },
@@ -706,7 +723,7 @@ fn fleet_converge_spark_target_description() -> String {
 // value per arm and so refuses any sum with a payload-bearing arm, which Srv1RootMutation is -- so there
 // is nothing here could derive from, and that refusal is itself a row of the witness, observed rather than
 // asserted. The day the language grows the enumeration, this becomes a map.
-data fleet_converge_workflow_modes: List<FleetConvergeWorkflowMode> = [FullHostPlan, LaunchEnvironmentPlan, AllocationStorePlan, WorkspaceCommissioningPlan, WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild, FleetApply, OrgActionsObserve, AppControlPlaneObserve, MicrovmHostConverge, MicrovmNetworkObserve, MicrovmNetworkApply, GuestImageObserve, GuestImageConverge, MicrovmBootProbe, SparkGrants, SparkBootstrap, SparkServingApply, SparkNativeServingApply, SparkRuntimeImageProbe, SparkWirelessLinkConverge, SparkGrantsObserve, Srv1RootMutation(DashboardDeploy), Srv1RootMutation(ApprovalBrokerDarkInstall), Srv1RootMutation(ApprovalNtfyRetire), Srv1RootMutation(MicrovmControllerInstall), MicrovmSlotReserve, MicrovmSlotStart, RlmLaunchDeploymentReceipt, HostnameConverge, HostResetReturn, RunnerHostFileObserve, HostMemoryObserve, HostTruthReadObserve, RunnerHostFileConverge, HostPrimaryNetworkObserve, HostPrimaryNetworkConverge, BoardFunctionConverge, RunnerHostWithdraw, RunnerHostRestore, SitePxeEdgeObserve, SitePxeEdgeConverge, RunnerPasswordSessionToolConverge, RunnerBrowserToolchainConverge, RunnerUserSessionConverge, RunnerGpuContainerToolchainConverge, ManagedHostNetworkInstall, R2MintPreflight, R2ObjectWriteMint, OrgRunnerRosterObserve, ApprovalKeyringConverge, MtCollins1Boot, MtCollins1PxeMacDiscovery, MtCollins1BmcColdReset, MtCollins1FanObserve, MtCollins1KvmObserverObserve, MtCollins1CensusImagePublish, MtCollins1RunnerImagePublish, MtCollins1CensusMemberReadback, MtCollins1CensusQemuHostObserve, MtCollins1CensusQemuToolchainConverge, HostCredentialCustodyConverge, TailscaleJoinConverge, AppKeyVersionVerify, R2BucketEnsure, R2BucketAdminMint, R2WorkspaceObjectReadMint, R2WorkspaceObjectWriteMint, R2CacheObjectReadMint, R2CacheObjectWriteMint, R2ConditionalPutRaceProbe, WorkspaceSourcePack, WorkspaceCheckpointMeasure, WorkspaceCheckpointRestore, WorkspaceTranscriptRateObserve, FabricWriterIdentityObserve, MicrovmRunnerGroupEnsure, ServiceRunnerLostBootSweep, ServiceRunnerLostBootSweepDryRun, JitDeadRegistrationSweep, JitDeadRegistrationSweepDryRun, ServiceSlotStart, GcpIamConverge, NamecheapObserve, ReviewSheetConverge, PrinterWorkflow, ArrivalConverge, HetznerCloudServerRead, ExportHostReaderConverge, BootMediumReaderProbe, FleetKeypairMint, FleetHostKeyScan, FlexPass, FlexTemplateEnsure, BranchRunGrant, QualificationFloor, QualificationAttempt]
+data fleet_converge_workflow_modes: List<FleetConvergeWorkflowMode> = [FullHostPlan, LaunchEnvironmentPlan, AllocationStorePlan, WorkspaceCommissioningPlan, WorkspaceAllocationPlan, WorkspaceImageBuild, RevisionJobImageBuild, FleetApply, OrgActionsObserve, AppControlPlaneObserve, MicrovmHostConverge, MicrovmNetworkObserve, MicrovmNetworkApply, GuestImageObserve, GuestImageConverge, MicrovmBootProbe, SparkGrants, SparkBootstrap, SparkServingApply, SparkNativeServingApply, SparkRuntimeImageProbe, SparkWirelessLinkConverge, SparkGrantsObserve, Srv1RootMutation(DashboardDeploy), Srv1RootMutation(ApprovalBrokerDarkInstall), Srv1RootMutation(ApprovalNtfyRetire), Srv1RootMutation(MicrovmControllerInstall), MicrovmSlotReserve, MicrovmSlotStart, RlmLaunchDeploymentReceipt, HostnameConverge, HostResetReturn, RunnerHostFileObserve, HostMemoryObserve, HostTruthReadObserve, RunnerHostFileConverge, HostPrimaryNetworkObserve, HostPrimaryNetworkConverge, BoardFunctionConverge, RunnerHostWithdraw, RunnerHostRestore, SitePxeEdgeObserve, SitePxeEdgeConverge, RunnerPasswordSessionToolConverge, RunnerBrowserToolchainConverge, RunnerUserSessionConverge, RunnerGpuContainerToolchainConverge, ManagedHostNetworkInstall, R2MintPreflight, R2ObjectWriteMint, OrgRunnerRosterObserve, ApprovalKeyringConverge, MtCollins1Boot, MtCollins1PxeMacDiscovery, MtCollins1BmcColdReset, MtCollins1FanObserve, MtCollins1KvmObserverObserve, MtCollins1CensusImagePublish, MtCollins1RunnerImagePublish, MtCollins1CensusMemberReadback, MtCollins1CensusQemuHostObserve, MtCollins1CensusQemuToolchainConverge, HostCredentialCustodyConverge, TailscaleJoinConverge, AppKeyVersionVerify, R2BucketEnsure, R2BucketAdminMint, R2WorkspaceObjectReadMint, R2WorkspaceObjectWriteMint, R2CacheObjectReadMint, R2CacheObjectWriteMint, R2ConditionalPutRaceProbe, WorkspaceSourcePack, WorkspaceCheckpointMeasure, WorkspaceCheckpointRestore, WorkspaceTranscriptRateObserve, FabricWriterIdentityObserve, MicrovmRunnerGroupEnsure, TailnetPolicyPlan, TailnetPolicyApply, TailnetDeviceTagsPlan, TailnetDeviceTagsApply, ServiceRunnerLostBootSweep, ServiceRunnerLostBootSweepDryRun, JitDeadRegistrationSweep, JitDeadRegistrationSweepDryRun, ServiceSlotStart, GcpIamConverge, NamecheapObserve, ReviewSheetConverge, PrinterWorkflow, ArrivalConverge, HetznerCloudServerRead, ExportHostReaderConverge, BootMediumReaderProbe, FleetKeypairMint, FleetHostKeyScan, FlexPass, FlexTemplateEnsure, BranchRunGrant, QualificationFloor, QualificationAttempt]
 // WHICH RELEASE PRODUCT A MODE'S JOB RUNS, NAMED PER MODE WITH NO WILDCARD (as the scope and fleet-key
 // matches above name theirs). A mode whose steps run only gunbc and claim_executor declares the
 // compiler pair (gunbc.fleet.fleet_release_bins_key compiler_pair_release_product): its build job then
@@ -4649,6 +4666,11 @@ data fleet_converge_service_slot_start_step_if: String = fleet_converge_mode_ste
 
 data fleet_converge_microvm_runner_group_ensure_step_if: String = fleet_converge_mode_step_if(mode: MicrovmRunnerGroupEnsure)
 
+data fleet_converge_tailnet_policy_plan_step_if: String = fleet_converge_mode_step_if(mode: TailnetPolicyPlan)
+data fleet_converge_tailnet_policy_apply_step_if: String = fleet_converge_mode_step_if(mode: TailnetPolicyApply)
+data fleet_converge_tailnet_device_tags_plan_step_if: String = fleet_converge_mode_step_if(mode: TailnetDeviceTagsPlan)
+data fleet_converge_tailnet_device_tags_apply_step_if: String = fleet_converge_mode_step_if(mode: TailnetDeviceTagsApply)
+
 data fleet_converge_jit_dead_sweep_step_if: String = fleet_converge_mode_step_if(mode: JitDeadRegistrationSweep)
 
 data fleet_converge_jit_dead_sweep_dry_run_step_if: String = fleet_converge_mode_step_if(mode: JitDeadRegistrationSweepDryRun)
@@ -4996,6 +5018,98 @@ fn fleet_converge_microvm_runner_group_ensure_receipt_upload_step() -> Step {
     continue_on_error: none,
     timeout_minutes: Present { value: gunbc_ci_artifact_transfer_step_timeout_minutes }
   }
+}
+
+// THE TAILNET CONVERGE (gunbc.tailscale_tailnet_converge_run): a plan and an apply for the tailnet policy, a
+// plan and an apply for the fleet's device tags. Each reads the tailnet with a token minted from the tailnet
+// administration OAuth client, whose secret the run's federated identity reads (WIF_ACCESS_TOKEN). A plan
+// changes nothing; an apply files ONE approval for exactly its plan's change, writes only under it, and reads
+// back. The applies file through srv1's loopback approval origin, so they need the expected host.
+fn fleet_converge_tailnet_step(
+  invoke: Outcome<String>,
+  name: String,
+  id: String,
+  step_if: String,
+  timeout: Minute,
+) -> Outcome<Step> {
+  bind_outcome(
+    o: invoke,
+    f: fn(zesty_run) {
+      outcome_accepted(value: RunStep {
+    name: Present { value: name },
+    id: Present { value: id },
+    run: zesty_run,
+    shell: none,
+    env: Present { value: [
+      kv(key: "WIF_ACCESS_TOKEN", value: yaml_string(s: "${{ steps.wif_auth.outputs.access_token }}")),
+      kv(key: fleet_converge_expected_host_env_name, value: yaml_string(s: "${{ github.event.inputs.host }}")),
+    ] },
+    working_directory: none,
+    if_condition: Present { value: step_if },
+    continue_on_error: none,
+    timeout_minutes: Present { value: minute_count(timeout) }
+  })
+    }
+  )
+}
+
+fn fleet_converge_tailnet_receipt_upload_step(name: String, id: String, artifact: String, path: String, step_if: String) -> Step {
+  UsesStep {
+    name: Present { value: name },
+    id: Present { value: id },
+    uses: upload_artifact_action,
+    with: Present { value: workflow_artifact_upload_with(
+      name: artifact,
+      path: path,
+      retention_days: Present { value: 30 },
+      compression_level: none,
+      absence: AbsenceRefused,
+    ) },
+    env: none,
+    if_condition: Present { value: join(["always() && ", step_if], "") },
+    continue_on_error: none,
+    timeout_minutes: Present { value: gunbc_ci_artifact_transfer_step_timeout_minutes }
+  }
+}
+
+fn fleet_converge_tailnet_policy_plan_step() -> Outcome<Step> {
+  fleet_converge_tailnet_step(
+    invoke: gunbc_ci_tailnet_policy_plan_invoke(),
+    name: "Tailnet policy plan: read the live policy, print its difference from the emitted policy (changes nothing)",
+    id: "tailnet_policy_plan",
+    step_if: fleet_converge_tailnet_policy_plan_step_if,
+    timeout: tailnet_plan_step_timeout_minutes(),
+  )
+}
+
+fn fleet_converge_tailnet_policy_apply_step() -> Outcome<Step> {
+  fleet_converge_tailnet_step(
+    invoke: gunbc_ci_tailnet_policy_apply_invoke(),
+    name: "Tailnet policy apply: plan, file one approval if it differs, write the emitted policy, read back",
+    id: "tailnet_policy_apply",
+    step_if: fleet_converge_tailnet_policy_apply_step_if,
+    timeout: tailnet_apply_step_timeout_minutes(),
+  )
+}
+
+fn fleet_converge_tailnet_device_tags_plan_step() -> Outcome<Step> {
+  fleet_converge_tailnet_step(
+    invoke: gunbc_ci_tailnet_device_tags_plan_invoke(),
+    name: "Tailnet device tags plan: each enrolled host's device, current against role-derived tags (changes nothing)",
+    id: "tailnet_device_tags_plan",
+    step_if: fleet_converge_tailnet_device_tags_plan_step_if,
+    timeout: tailnet_plan_step_timeout_minutes(),
+  )
+}
+
+fn fleet_converge_tailnet_device_tags_apply_step() -> Outcome<Step> {
+  fleet_converge_tailnet_step(
+    invoke: gunbc_ci_tailnet_device_tags_apply_invoke(),
+    name: "Tailnet device tags apply: plan, file one approval for the changes, set each device's tags, read back",
+    id: "tailnet_device_tags_apply",
+    step_if: fleet_converge_tailnet_device_tags_apply_step_if,
+    timeout: tailnet_apply_step_timeout_minutes(),
+  )
 }
 
 fn fleet_converge_approval_keyring_converge_step() -> Outcome<Step> {
@@ -7002,6 +7116,14 @@ fn fleet_converge_job_work_steps() -> List<Outcome<Step>> {
     fleet_converge_approval_keyring_converge_step(),
     fleet_converge_microvm_runner_group_ensure_step(),
     outcome_accepted(value: fleet_converge_microvm_runner_group_ensure_receipt_upload_step()),
+    fleet_converge_tailnet_policy_plan_step(),
+    outcome_accepted(value: fleet_converge_tailnet_receipt_upload_step(name: "Upload the tailnet policy plan receipt", id: "tailnet_policy_plan_receipt_upload", artifact: "tailnet-policy-plan-receipt", path: tailnet_policy_plan_receipt_path, step_if: fleet_converge_tailnet_policy_plan_step_if)),
+    fleet_converge_tailnet_policy_apply_step(),
+    outcome_accepted(value: fleet_converge_tailnet_receipt_upload_step(name: "Upload the tailnet policy apply receipt", id: "tailnet_policy_apply_receipt_upload", artifact: "tailnet-policy-apply-receipt", path: tailnet_policy_apply_receipt_path, step_if: fleet_converge_tailnet_policy_apply_step_if)),
+    fleet_converge_tailnet_device_tags_plan_step(),
+    outcome_accepted(value: fleet_converge_tailnet_receipt_upload_step(name: "Upload the tailnet device tags plan receipt", id: "tailnet_device_tags_plan_receipt_upload", artifact: "tailnet-device-tags-plan-receipt", path: tailnet_device_tags_plan_receipt_path, step_if: fleet_converge_tailnet_device_tags_plan_step_if)),
+    fleet_converge_tailnet_device_tags_apply_step(),
+    outcome_accepted(value: fleet_converge_tailnet_receipt_upload_step(name: "Upload the tailnet device tags apply receipt", id: "tailnet_device_tags_apply_receipt_upload", artifact: "tailnet-device-tags-apply-receipt", path: tailnet_device_tags_apply_receipt_path, step_if: fleet_converge_tailnet_device_tags_apply_step_if)),
     fleet_converge_service_runner_lost_boot_sweep_step(),
     fleet_converge_qualification_attempt_step(),
     outcome_accepted(value: fleet_converge_qualification_attempt_receipt_upload_step()),

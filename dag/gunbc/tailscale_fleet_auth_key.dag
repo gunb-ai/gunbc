@@ -27,7 +27,7 @@ module gunbc.tailscale_fleet_auth_key
 
 import extdeps.cloud.gcp.secret_ref { SecretRef }
 import extdeps.external_authority { CitedFigureStanding, TranscribedUncited }
-import extdeps.tailscale.acl { tag_ci, tag_serving }
+import extdeps.tailscale.acl { tag_ci, tag_serving, tag_dashboard }
 import extdeps.tailscale.join {
   AuthKeyExpiryUnverifiable,
   AuthKeyExpiredOn,
@@ -64,9 +64,6 @@ import gunbc.secret_provision { fleet_secret_ref, secret_ref_pin_version }
 import std.measure { Second, second, second_count, seconds_per_day }
 import std.optional { Optional }
 import std.types { Bool, Int, List, NonEmptyStr, String }
-import std.decl_ref { decl_ref }
-import std.roster_frontier { FrontierRow, frontier_row_decl }
-import std.dissolution { unbound_dissolution }
 
 // ──────────────────────────────────────────────────────────────────────────────────────────────────────
 // THE SECRET, PINNED TO A VERSION.
@@ -102,8 +99,9 @@ data tailscale_fleet_auth_key_secret_ref: SecretRef = secret_ref_pin_version(
 // gunbc.design_ruling::tailscale_fleet_key_untagged_join_causality_2026_11_18; the two competing explanations
 // are the typed closed set below; the open read is the TranscribedUncited standing on the key-metadata figure.
 // Per gunbc.design_argument::source_annotations the substance lives in those typed rows, not in this gloss
-// (which the project may delete). The fix is the Tailscale API device-tags route (the operator performs the
-// live act), not a re-auth or rotation.
+// (which the project may delete). The fix is the device-tags converge
+// (gunbc.tailscale_tailnet_converge_run tailnet_device_tags_apply_wet, under one operator approval), not a
+// re-auth or rotation.
 
 // The two competing explanations for an untagged join, as a CLOSED SET (a closed sum) so a reader cannot add
 // a third by prose and a witness can check the set exactly. Both are consistent with a key the model tags ci.
@@ -239,23 +237,26 @@ fn tailscale_desired_tags_for_participation(participation: List<FleetParticipati
   concat([tailscale_fleet_node_tag], tailscale_serving_tag_for_participation(participation: participation))
 }
 
-// HONEST CONSUMPTION CLASS (design_argument::consumption; the only red is dangling). These two derivations
-// are read today only by their witnesses; their live actuation is the operator-performed retag, so they are
-// classified as CONSUMED BY A NAMED LATER CHANGE, not left dangling. The list is consumed by
-// test.claim.tailscale_join_fleet_membership_witness (so the classification itself is not dangling), exactly
-// as gunbc.arm_ci_seller_census carries its own later-consumer frontier.
-data tailscale_fleet_auth_key_later_consumer_frontier_rows: List<FrontierRow> = [
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.tailscale_fleet_auth_key", decl_name: "tailscale_desired_tags_for_participation"),
-    reason: "tailscale_desired_tags_for_participation (with tailscale_serving_tag_for_participation) derives a host's desired self-tags -- tag:ci plus tag:serving for a both_participation host -- from its role. Read today only by their witnesses; the live actuation is the operator-performed retag, so NOT dangling but consumed by a named later change. Named consumer: the modeled Tailscale API device-tags retag route (POST /api/v2/device/<id>/tags, whose setTags REPLACES), which this change deliberately leaves PLAN-ONLY; it will import tailscale_desired_tags_for_participation to derive the set to send. Trigger: that route lands as a .dag route with its admission and reads this function. NOT satisfied by the witnesses, nor by restating the tags in a plan.",
-    dissolution: unbound_dissolution(description: "dissolve-on: the modeled device-tags retag route imports tailscale_desired_tags_for_participation by execution; that change rebinds this subject to a bound dissolution on the importing declaration."),
-  ),
-  frontier_row_decl(
-    ref: decl_ref(module_path: "gunbc.tailscale_fleet_auth_key", decl_name: "tailscale_serving_tag_for_participation"),
-    reason: "tailscale_serving_tag_for_participation is the serving-tag half of the derivation, read today only by its witness. Same named later consumer as tailscale_desired_tags_for_participation: the modeled device-tags retag route imports it to derive the serving tag.",
-    dissolution: unbound_dissolution(description: "dissolve-on: the modeled device-tags retag route imports tailscale_serving_tag_for_participation by execution."),
-  ),
-]
+// THE DASHBOARD ROLE'S TAG. tag:dashboard is the identity the tailnet policy gives the control plane: the dashboard
+// reaches the CI hosts over SSH and the serving hosts on the router's upstream ports, and the CI hosts reach it on
+// its own port (extdeps.tailscale.acl, the tag:dashboard grants). A host holds that role exactly when a dashboard
+// instance runs on it, and WHERE dashboard instances run is the instance roster's fact
+// (gunbc.roadmap.roadmap_dashboard_instance public_builtin_dashboard_instances), not an enrolment column -- so the
+// caller passes the ids of the instances on the host, and the role's tag is their projection. No instance, no tag.
+fn tailscale_dashboard_tag_for_instances(dashboard_instances: List<NonEmptyStr>) -> List<NonEmptyStr> {
+  filter([tag_dashboard], t => count(dashboard_instances) > 0)
+}
+
+// THE COMPLETE DESIRED TAG SET of a host: the union of every role it holds -- its enrolled participation and its
+// dashboard instances. This, and not the participation projection alone, is what a whole-list tag write may
+// replace a device's tags with: a write that wrote a partial set would strip the tags of the roles it left out
+// (the device-tags write REPLACES the list, extdeps.tailscale.device_api SetDeviceTags).
+fn tailscale_desired_tags_for_roles(participation: List<FleetParticipation>, dashboard_instances: List<NonEmptyStr>) -> List<NonEmptyStr> {
+  concat(
+    tailscale_desired_tags_for_participation(participation: participation),
+    tailscale_dashboard_tag_for_instances(dashboard_instances: dashboard_instances),
+  )
+}
 
 // THE ADMITTANCE THE CONVERGE RUNS BEFORE IT TOUCHES A HOST. Fail closed: the upstream gate
 // extdeps.tailscale.join::tailscale_auth_key_policy_admit refuses a key whose expiry is outside upstream's
