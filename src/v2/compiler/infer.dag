@@ -367,6 +367,32 @@ fn infer_match_coverage_undecidable_diagnostic(node: Node) -> Diagnostic {
   }
 }
 
+// A NESTED FIELD PATTERN WHOSE COVERAGE THIS JUDGMENT CANNOT DERIVE. The pattern is readable and the
+// tag it spells is declared; what is missing is the rest of the field's coproduct. Located at the
+// match, because the obligation is the match's: the arms are judged together, and one arm cannot
+// answer for another. Distinct from infer_match_coverage_undecidable, which is the inhabitance
+// relation declining to decide a WHOLE-tag obligation: here the shape, not the relation, is the
+// reason -- the arms restrict a field slot and do not exhaust what that field declares.
+fn infer_match_coverage_nested_incomplete_diagnostic(node: Node) -> Diagnostic {
+  Diagnostic {
+    reason: ^infer_match_coverage_nested_incomplete,
+    at: node_locus(node: node),
+    correction: Unavailable { reason: ExternalContractUnknown }
+  }
+}
+
+// THE SAME OBLIGATION, IN A SHAPE THIS JUDGMENT DOES NOT ATTEMPT: restrictions at more than one
+// field slot of one arm, or a restriction below the first nested position, or a field whose type
+// names no declared coproduct. Refusing is the honest answer -- a general pattern matrix is not what
+// this row's subject is, and an advisory pass here would be the fail-open admission again.
+fn infer_match_coverage_nested_undecidable_diagnostic(node: Node) -> Diagnostic {
+  Diagnostic {
+    reason: ^infer_match_coverage_nested_undecidable,
+    at: node_locus(node: node),
+    correction: Unavailable { reason: ExternalContractUnknown }
+  }
+}
+
 fn infer_transform_shape_invalid_diagnostic(node: Node) -> Diagnostic {
   Diagnostic {
     reason: ^infer_transform_shape_invalid,
@@ -2721,6 +2747,300 @@ fn infer_match_bool_arm_rows_accept(
       }
   }
 }
+// THE TAGS ONE ARM SET CREDITS ARE NOT ALWAYS THE TAGS IT ELIMINATES. An arm that binds or wildcards
+// every field slot of its payload eliminates its alternative WHOLE, and `CoversVariant` credits it
+// honestly. An arm that puts a CONSTRUCTOR PATTERN in a field slot does not: `TypeNode { connective:
+// Disj }` eliminates only the `TypeNode` values whose `connective` is `Disj`, so crediting the whole
+// alternative is a claim about the ARM SET, true only when the arms naming that tag between them spell
+// every alternative the restricted field's own coproduct declares — in every combination those
+// restrictions can take. Two arms can each look complete at their own slot and still leave a
+// combination unhandled (`{ a: A, x: X }` and `{ a: B, y: Y }` cover neither `{ a: A, y: Y }` nor
+// `{ a: B, x: X }`), so this judgment does not fold per slot: it enumerates the product of the slots
+// SOME arm restricts and asks, of each combination, whether some arm allows it. The domains are the
+// declared alternatives of the field's coproduct, so the work is bounded; where it is not decidable in
+// that bound — a product past the bound, a restricted field whose type names no declared coproduct, an
+// arm restricting below the nested position — the match REFUSES (`infer_match_coverage_nested_
+// undecidable`) rather than admitting: no arm is credited by a coverage the compiler did not derive,
+// and an advisory pass here is exactly the fail-open admission this check exists to close (the shape
+// used to refuse as unread, so admitting it unread would be a regression, not a restoration). A match
+// with a catch-all arm never reaches the enumeration: the catch-all takes every value the arms above it
+// do not (infer_coproduct_nested_coverage_check), and its own reachability is judged where it is
+// authored (infer_coproduct_arm_after_catch_all).
+type InferNestedCoverage
+  = NestedCovered
+  | NestedMissing { field: Symbol, tag: Symbol }
+  | NestedUndecided
+
+// ONE SLOT OF AN ARM'S PAYLOAD THAT THE ARM PINS TO A TAG. A record, not a tuple, because the
+// enumeration below matches on its two halves and the meaning of each position is what the refusal
+// names.
+type InferArmSlotRestriction {
+  field: Symbol
+  tag: Symbol
+}
+
+// THE BOUND ON THE ENUMERATION, in recursive steps. The domains are declared alternatives, so a real
+// program's product stays far below it; a payload whose product exceeds it is declined as undecided
+// rather than run out, and nothing is admitted on an unfinished walk.
+fn infer_nested_coverage_fuel() -> Int { 4096 }
+
+// THE DECLARED ALTERNATIVES A NESTED FIELD SLOT MAY HOLD. Absent means there is no domain to enumerate
+// — the field's type names no coproduct this judgment can read — and the caller declines rather than
+// assuming a domain.
+fn infer_nested_field_slot_domain(
+  field_type: Node,
+  resolved: ResolvedTree
+) -> Optional<FreeMonoid<Symbol>> {
+  match infer_match_coproduct_of_type(scrutinee_type: field_type, resolved: resolved) {
+    CoproductRead { coproduct: coproduct } =>
+      optional_present(value: fold(coproduct.variants.children, init: Empty, f: fn(acc, e) {
+        match e.label {
+          Authored { name: tag } => list_snoc_item(xs: acc, item: tag)
+          StructuralLabel { label: _ } => acc
+          Positional => acc
+        }
+      }))
+    UninhabitedScrutinee => optional_absent()
+    CoproductArityMismatch => optional_absent()
+    CoproductNotDeclared => optional_absent()
+  }
+}
+
+// THE TAG THIS SET OF SLOTS PINS THIS FIELD TO, if it pins it at all. Absent = the arm puts no tag
+// pattern on the slot, so it covers every tag that slot's coproduct declares.
+fn infer_nested_restriction_pin(
+  restrictions: List<InferArmSlotRestriction>,
+  field: Symbol
+) -> Optional<Symbol> {
+  fold(restrictions, init: optional_absent(), f: fn(acc, entry) {
+    match acc {
+      Present { value: _ } => acc
+      Absent =>
+        if entry.field == field { optional_present(value: entry.tag) } else { optional_absent() }
+    }
+  })
+}
+
+// DOES THIS ARM ALLOW THE SLOT TO HOLD THIS TAG? An arm that says nothing about the slot allows every
+// tag of it; an arm that pins it allows exactly the tag it pins.
+fn infer_nested_restriction_allows(
+  restriction: InferArmFieldRestriction,
+  field: Symbol,
+  tag: Symbol
+) -> Bool {
+  match restriction {
+    ArmUnrestricted => true
+    ArmRestrictionUndecided => false
+    ArmRestrictedAt { restrictions: restrictions } =>
+      match infer_nested_restriction_pin(restrictions: restrictions, field: field) {
+        Absent => true
+        Present { value: pinned } => pinned == tag
+      }
+  }
+}
+
+// THE ARMS THAT ALLOW THIS SLOT TO HOLD THIS TAG — the narrowing step of the enumeration. An empty
+// result is exactly a combination no arm reaches, which is the refusal the caller reports.
+fn infer_nested_rows_allowing(
+  rows: List<InferCoproductArmRow>,
+  field: Symbol,
+  tag: Symbol
+) -> List<InferCoproductArmRow> {
+  fold(rows, init: Empty, f: fn(acc, row) {
+    if infer_nested_restriction_allows(restriction: row.restriction, field: field, tag: tag) {
+      list_snoc_item(xs: acc, item: row)
+    } else {
+      acc
+    }
+  })
+}
+
+// DOES ANY ARM PIN THIS SLOT? Slots no arm mentions are don't-care: every tag of them is covered, so
+// the enumeration skips them and never asks their coproduct to be readable.
+fn infer_nested_any_row_restricts(rows: List<InferCoproductArmRow>, field: Symbol) -> Bool {
+  rows |> any(fn(row) {
+    match row.restriction {
+      ArmUnrestricted => false
+      ArmRestrictionUndecided => true
+      ArmRestrictedAt { restrictions: restrictions } =>
+        match infer_nested_restriction_pin(restrictions: restrictions, field: field) {
+          Present { value: _ } => true
+          Absent => false
+        }
+    }
+  })
+}
+
+// THE ENUMERATION. At each slot some arm pins, every declared alternative of that slot is visited: the
+// rows are narrowed to those allowing it and the remaining slots are asked of the narrowed set. Every
+// combination reached by an arm, at every level, is a covered combination; a level with no remaining
+// slot is covered by construction.
+fn infer_nested_slots_covered(
+  rows: List<InferCoproductArmRow>,
+  payload: Node,
+  fields: FreeMonoid<Edge>,
+  fuel: Int,
+  resolved: ResolvedTree
+) -> InferNestedCoverage {
+  match fields {
+    Empty => NestedCovered
+    Cons { head: e, tail: rest } =>
+      match e.label {
+        Authored { name: slot_field } =>
+          if !infer_nested_any_row_restricts(rows: rows, field: slot_field) {
+            infer_nested_slots_covered(rows: rows, payload: payload, fields: rest, fuel: fuel, resolved: resolved)
+          } else if 0 >= fuel {
+            NestedUndecided
+          } else {
+            match infer_conj_named_type_for_binding(domain: payload, binding: slot_field) {
+              Absent => NestedUndecided
+              Present { value: slot_type } =>
+                match infer_nested_field_slot_domain(field_type: slot_type, resolved: resolved) {
+                  Absent => NestedUndecided
+                  Present { value: slot_tags } =>
+                    match slot_tags {
+                      Empty => NestedUndecided
+                      Cons { head: _, tail: _ } =>
+                        fold(slot_tags, init: NestedCovered, f: fn(acc, slot_tag) {
+                          match acc {
+                            NestedCovered =>
+                              let narrowed = infer_nested_rows_allowing(rows: rows, field: slot_field, tag: slot_tag)
+                              match narrowed {
+                                Empty => NestedMissing { field: slot_field, tag: slot_tag }
+                                Cons { head: _, tail: _ } =>
+                                  infer_nested_slots_covered(
+                                    rows: narrowed,
+                                    payload: payload,
+                                    fields: rest,
+                                    fuel: fuel - 1,
+                                    resolved: resolved
+                                  )
+                              }
+                            NestedMissing { field: _, tag: _ } => acc
+                            NestedUndecided => acc
+                          }
+                        })
+                    }
+                }
+            }
+          }
+        StructuralLabel { label: _ } =>
+          infer_nested_slots_covered(rows: rows, payload: payload, fields: rest, fuel: fuel, resolved: resolved)
+        Positional =>
+          infer_nested_slots_covered(rows: rows, payload: payload, fields: rest, fuel: fuel, resolved: resolved)
+      }
+  }
+}
+
+// THE TAGS AN ARM SET CREDITS, CHECKED. Arms are the rows of one match; the fold below credits a
+// declared alternative only when the arms naming it cover its payload whole.
+fn infer_coproduct_one_tag_nested_coverage_check(
+  node: Node,
+  coproduct: InferMatchCoproduct,
+  rows: List<InferCoproductArmRow>,
+  variant_tag: Symbol,
+  resolved: ResolvedTree
+) -> Outcome<Bool> {
+  let tag_rows: FreeMonoid<InferCoproductArmRow> = fold(rows, init: Empty, f: fn(acc, row) {
+    match row.covers {
+      CoversAll => list_snoc_item(xs: acc, item: row)
+      CoversVariant { tag: t } => if t == variant_tag { list_snoc_item(xs: acc, item: row) } else { acc }
+    }
+  })
+  match tag_rows {
+    // No arm names this alternative: this check does not credit it, and the inhabitance fold below
+    // raises the honest non-exhaustive refusal. Silence here is not coverage.
+    Empty => outcome_accepted(value: true)
+    Cons { head: _, tail: _ } =>
+      if tag_rows |> any(fn(row) {
+        match row.restriction {
+          ArmRestrictionUndecided => true
+          ArmUnrestricted => false
+          ArmRestrictedAt { restrictions: _ } => false
+        }
+      }) {
+        outcome_rejected(infer_match_coverage_nested_undecidable_diagnostic(node: node))
+      } else if tag_rows |> any(fn(row) {
+        match row.restriction {
+          ArmUnrestricted => true
+          ArmRestrictedAt { restrictions: _ } => false
+          ArmRestrictionUndecided => false
+        }
+      }) {
+        // Some arm binds or wildcards the whole payload, so every value of the alternative reaches a
+        // body; the other arms only add refines, never gaps.
+        outcome_accepted(value: true)
+      } else {
+        match infer_match_variant_payload(variants: coproduct.variants, tag: variant_tag) {
+          // An arm names a tag with no payload yet restricts a slot: the shape this reader cannot
+          // have produced, so it is declined, not credited.
+          Absent => outcome_rejected(infer_match_coverage_nested_undecidable_diagnostic(node: node))
+          Present { value: payload } =>
+            match payload.kind {
+              TypeNode { connective: Conj } =>
+                match infer_nested_slots_covered(
+                  rows: tag_rows,
+                  payload: payload,
+                  fields: payload.children,
+                  fuel: infer_nested_coverage_fuel(),
+                  resolved: resolved
+                ) {
+                  NestedCovered => outcome_accepted(value: true)
+                  NestedMissing { field: _, tag: _ } =>
+                    outcome_rejected(infer_match_coverage_nested_incomplete_diagnostic(node: node))
+                  NestedUndecided =>
+                    outcome_rejected(infer_match_coverage_nested_undecidable_diagnostic(node: node))
+                }
+              // A payload that is not a named-field set carries no nested slot to restrict; an arm
+              // that claims a restriction against it is a shape this reader did not produce.
+              TypeNode { connective: _ } =>
+                outcome_rejected(infer_match_coverage_nested_undecidable_diagnostic(node: node))
+              ComputationNode { behavior: _ } =>
+                outcome_rejected(infer_match_coverage_nested_undecidable_diagnostic(node: node))
+            }
+        }
+      }
+  }
+}
+
+// THE OBLIGATION'S FIRST QUESTION, BEFORE ANY TAG IS CREDITED. A catch-all arm answers for every value
+// the arms above it leave, so no field-slot restriction can leave an alternative unhandled and the
+// enumeration is not needed. Otherwise each declared alternative is asked of its own arms.
+fn infer_coproduct_nested_coverage_check(
+  node: Node,
+  coproduct: InferMatchCoproduct,
+  rows: List<InferCoproductArmRow>,
+  resolved: ResolvedTree
+) -> Outcome<Bool> {
+  if rows |> any(fn(row) {
+    match row.covers {
+      CoversAll => true
+      CoversVariant { tag: _ } => false
+    }
+  }) {
+    outcome_accepted(value: true)
+  } else {
+    fold(coproduct.variants.children, init: outcome_accepted(value: true), f: fn(acc, e) {
+      match acc {
+        Rejected { diagnostics: d } => Rejected { diagnostics: d }
+        Accepted { value: _, diagnostics: _ } =>
+          match e.label {
+            Authored { name: variant_tag } =>
+              infer_coproduct_one_tag_nested_coverage_check(
+                node: node,
+                coproduct: coproduct,
+                rows: rows,
+                variant_tag: variant_tag,
+                resolved: resolved
+              )
+            StructuralLabel { label: _ } => outcome_accepted(value: true)
+            Positional => outcome_accepted(value: true)
+          }
+      }
+    })
+  }
+}
+
 
 // THE ARMS' COVERED CARRIER, JUDGED BY THE ONE RELATION. The covered carrier is the scrutinee
 // coproduct's own alternative edges, rebuilt with only the alternatives the arms name, in
@@ -2735,12 +3055,17 @@ fn infer_match_bool_arm_rows_accept(
 // question: both are projections of the same declaration (the declared Disj and a subset of its
 // edges), so the exact-structural-equality fold compares atom-for-atom within one declaration and
 // its verdict cannot depend on how the parameters are instantiated at the scrutinee.
+
 fn infer_coproduct_coverage_obligation(
   node: Node,
   scrutinee_target: Node,
   coproduct: InferMatchCoproduct,
   rows: List<InferCoproductArmRow>,
+  resolved: ResolvedTree
 ) -> Outcome<Node> {
+  match infer_coproduct_nested_coverage_check(node: node, coproduct: coproduct, rows: rows, resolved: resolved) {
+    Rejected { diagnostics: r } => Rejected { diagnostics: r }
+    Accepted { value: _, diagnostics: _ } =>
   let covered_children = fold(coproduct.variants.children, init: Empty, f: fn(acc, e) {
     match e.label {
       Authored { name: variant_tag } =>
@@ -2775,6 +3100,7 @@ fn infer_coproduct_coverage_obligation(
       outcome_rejected(infer_match_coverage_undecidable_diagnostic(node: node))
     v2.std.inhabitance.InhabitanceRefused { find_witness_reason: _ } =>
       outcome_rejected(infer_match_non_exhaustive_diagnostic(node: node))
+  }
   }
 }
 
@@ -3464,6 +3790,7 @@ fn infer_match_arm_body_type_underived_diagnostic(body: Node) -> Diagnostic {
 // refuses. The arm's coverage is its variant's tag, or every variant for a wildcard.
 type InferCoproductArmRow {
   covers: InferCoproductArmCoverage
+  restriction: InferArmFieldRestriction
   body: Node
   arm: Node
   catch_all_binder: Bool
@@ -3472,6 +3799,53 @@ type InferCoproductArmRow {
 type InferCoproductArmCoverage
   = CoversVariant { tag: Symbol }
   | CoversAll
+
+// WHAT ONE ARM'S FIELD SET LEAVES OPEN ABOUT ITS OWN COVERAGE. An arm whose every field slot binds or
+// is the wildcard eliminates its tag WHOLE: every value of that alternative reaches that body, so
+// crediting the tag is honest. An arm that puts a CONSTRUCTOR PATTERN in a field slot does not:
+// `TypeNode { connective: Disj }` eliminates only the `TypeNode` values whose `connective` is `Disj`,
+// and the alternatives the field's own coproduct still declares (`Conj`, `Atom { ... }`) go to no body
+// at all. Reading such an arm as covering its whole tag is how a nested pattern could be admitted
+// unread AND credited with a coverage it never established -- a fail-open admission (the refusal this
+// row's subject used to be, which is why readability alone was not the repair). The restriction is
+// therefore carried on the row, not folded away into `covers`: `ArmUnrestricted` credits the tag;
+// `ArmRestrictedAt` carries every slot the arm pins and the tag it pins it to, and credits the tag only
+// where the arms naming it exhaust those slots' declared coproducts TOGETHER (the enumeration in
+// infer_nested_slots_covered — pinning each slot on its own is not enough, because coverage is a claim
+// about combinations). Anything this judgment does not decide -- a restriction below the nested
+// position, a pinned field whose type names no declared coproduct, a product past the bound -- is
+// `ArmRestrictionUndecided` and refuses. No arm is ever credited by a verdict the compiler cannot
+// derive.
+type InferArmFieldRestriction
+  = ArmUnrestricted
+  | ArmRestrictedAt { restrictions: List<InferArmSlotRestriction> }
+  | ArmRestrictionUndecided
+
+// THE FOLD THAT MERGES ONE ARM'S SLOT VERDICTS. A slot that binds or wildcards restricts nothing; the
+// pins of both halves join; anything undecided makes the arm undecided, because an arm whose innermost
+// shape this judgment cannot read cannot be credited with the coverage of its tag.
+fn infer_arm_field_restriction_combine(
+  left: InferArmFieldRestriction,
+  right: InferArmFieldRestriction
+) -> InferArmFieldRestriction {
+  match left {
+    ArmRestrictionUndecided => ArmRestrictionUndecided
+    ArmUnrestricted => right
+    ArmRestrictedAt { restrictions: ls } =>
+      match right {
+        ArmRestrictionUndecided => ArmRestrictionUndecided
+        ArmUnrestricted => left
+        ArmRestrictedAt { restrictions: rs } =>
+          ArmRestrictedAt { restrictions: append_all(xs: ls, ys: rs) }
+      }
+  }
+}
+
+// THE JOIN OF TWO PIN LISTS. `fold` over the first with the second as the seed, so no new list idiom
+// enters the file: the order of pins is irrelevant, each is read by name.
+fn append_all(xs: List<InferArmSlotRestriction>, ys: List<InferArmSlotRestriction>) -> List<InferArmSlotRestriction> {
+  fold(xs, init: ys, f: fn(acc, x) { Cons { head: x, tail: acc } })
+}
 
 // ONE ARM'S FIELD SET, CHECKED AGAINST THE DECLARATION, AT EVERY POSITION. A field slot holds a
 // binder (the row's specimen: the `node` of `Present { value: node }`, which resolve leaves as a
@@ -3489,11 +3863,11 @@ fn infer_coproduct_arm_fields_check(
   payload: Node,
   fields: List<Edge>,
   resolved: ResolvedTree
-) -> Outcome<Bool> {
-  fold(fields, init: Accepted { value: true, diagnostics: None }, f: fn(acc, e) {
+) -> Outcome<InferArmFieldRestriction> {
+  fold(fields, init: Accepted { value: ArmUnrestricted, diagnostics: None }, f: fn(acc, e) {
     match acc {
       Rejected { diagnostics: r } => Rejected { diagnostics: r }
-      Accepted { value: _, diagnostics: _ } =>
+      Accepted { value: restriction, diagnostics: _ } =>
         match e.label {
           Positional => outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: pat))
           StructuralLabel { label: _ } => outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: pat))
@@ -3507,12 +3881,17 @@ fn infer_coproduct_arm_fields_check(
                     if infer_field_pattern_is_wildcard(target: e.target) {
                       acc
                     } else {
-                      infer_nested_field_pattern_check(
+                      match infer_nested_field_pattern_check(
                         pat: pat,
                         target: e.target,
+                        field: field,
                         field_type: field_type,
                         resolved: resolved
-                      )
+                      ) {
+                        Rejected { diagnostics: d } => Rejected { diagnostics: d }
+                        Accepted { value: slot, diagnostics: d } =>
+                          Accepted { value: infer_arm_field_restriction_combine(left: restriction, right: slot), diagnostics: d }
+                      }
                     }
                 }
             }
@@ -3532,11 +3911,12 @@ fn infer_coproduct_arm_fields_check(
 fn infer_nested_field_pattern_check(
   pat: Node,
   target: Node,
+  field: Symbol,
   field_type: Node,
   resolved: ResolvedTree
-) -> Outcome<Bool> {
+) -> Outcome<InferArmFieldRestriction> {
   match infer_coproduct_arm_pattern(pat: target) {
-    ArmPatternWildcard => outcome_accepted(value: true)
+    ArmPatternWildcard => outcome_accepted(value: ArmUnrestricted)
     ArmPatternBinder { name: _ } =>
       outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: target))
     ArmPatternUnread => outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: target))
@@ -3546,7 +3926,27 @@ fn infer_nested_field_pattern_check(
           match infer_match_variant_payload(variants: coproduct.variants, tag: tag) {
             Absent => outcome_rejected(infer_match_pattern_variant_not_declared_diagnostic(arm: pat))
             Present { value: payload } =>
-              infer_coproduct_arm_fields_check(pat: target, payload: payload, fields: fields, resolved: resolved)
+              // THE SLOT RESTRICTS ITS OUTER TAG AT THIS FIELD. What the nested pattern itself does
+              // below this position decides whether the outer arm's coverage is decidable at all: a
+              // nested arm that binds or wildcards every one of ITS slots eliminates that nested
+              // alternative whole, so the outer restriction is exactly the pin `{ field, tag }` and the
+              // enumeration can compare the arms against the field's declared coproduct. Anything
+              // restricting again below here is left undecided, never credited.
+              match infer_coproduct_arm_fields_check(pat: target, payload: payload, fields: fields, resolved: resolved) {
+                Rejected { diagnostics: d } => Rejected { diagnostics: d }
+                Accepted { value: inner, diagnostics: d } =>
+                  match inner {
+                    ArmUnrestricted =>
+                      Accepted {
+                        value: ArmRestrictedAt {
+                          restrictions: Cons { head: InferArmSlotRestriction { field: field, tag: tag }, tail: Empty }
+                        },
+                        diagnostics: d
+                      }
+                    ArmRestrictedAt { restrictions: _ } => Accepted { value: ArmRestrictionUndecided, diagnostics: d }
+                    ArmRestrictionUndecided => Accepted { value: ArmRestrictionUndecided, diagnostics: d }
+                  }
+              }
           }
         UninhabitedScrutinee => outcome_rejected(infer_match_scrutinee_not_coproduct_diagnostic(node: target))
         CoproductArityMismatch => outcome_rejected(infer_match_type_argument_arity_mismatch_diagnostic(node: target))
@@ -3565,17 +3965,17 @@ fn infer_coproduct_arm_row(arm: Node, coproduct: InferMatchCoproduct, resolved: 
           match infer_coproduct_arm_pattern(pat: pat) {
             ArmPatternUnread => outcome_rejected(infer_match_pattern_unread_diagnostic(pattern: pat))
             ArmPatternWildcard =>
-              outcome_accepted(value: InferCoproductArmRow { covers: CoversAll, body: body, arm: arm, catch_all_binder: false })
+              outcome_accepted(value: InferCoproductArmRow { covers: CoversAll, restriction: ArmUnrestricted, body: body, arm: arm, catch_all_binder: false })
             ArmPatternBinder { name: _ } =>
-              outcome_accepted(value: InferCoproductArmRow { covers: CoversAll, body: body, arm: arm, catch_all_binder: true })
+              outcome_accepted(value: InferCoproductArmRow { covers: CoversAll, restriction: ArmUnrestricted, body: body, arm: arm, catch_all_binder: true })
             ArmPatternVariant { tag: tag, fields: fields } =>
               match infer_match_variant_payload(variants: coproduct.variants, tag: tag) {
                 Absent => outcome_rejected(infer_match_pattern_variant_not_declared_diagnostic(arm: arm))
                 Present { value: payload } =>
                   bind_outcome(
                     o: infer_coproduct_arm_fields_check(pat: pat, payload: payload, fields: fields, resolved: resolved),
-                    f: fn(_checked) {
-                      outcome_accepted(value: InferCoproductArmRow { covers: CoversVariant { tag: tag }, body: body, arm: arm, catch_all_binder: false })
+                    f: fn(checked) {
+                      outcome_accepted(value: InferCoproductArmRow { covers: CoversVariant { tag: tag }, restriction: checked, body: body, arm: arm, catch_all_binder: false })
                     }
                   )
               }
@@ -3782,7 +4182,7 @@ fn infer_match_coproduct_rows(
       match infer_coproduct_catch_all_binder_widening_over_a_nullary(rows: rows, coproduct: coproduct) {
         Present { value: binder_arm } => outcome_rejected(infer_match_catch_all_binder_widens_over_a_nullary_diagnostic(arm: binder_arm))
         Absent =>
-      match infer_coproduct_coverage_obligation(node: node, scrutinee_target: scrutinee_target, coproduct: coproduct, rows: rows) {
+      match infer_coproduct_coverage_obligation(node: node, scrutinee_target: scrutinee_target, coproduct: coproduct, rows: rows, resolved: resolved) {
         Rejected { diagnostics: r } => Rejected { diagnostics: r }
         Accepted { value: _, diagnostics: _ } =>
           {
@@ -12251,7 +12651,8 @@ fn infer_caller_admission_application_diags(
   caller: Optional<InferAdmissionCallerKey>,
   module_symbol: Optional<Symbol>,
   entries: Map<Node, List<InferredFacts>>,
-  declarations: SymbolIndex
+  declarations: SymbolIndex,
+  arm_bindings: SymbolIndex
 ) -> Diagnostics {
   match application.kind {
     TypeNode { connective: Instantiation } => None
@@ -12266,8 +12667,15 @@ fn infer_caller_admission_application_diags(
           // infer_variant_arm_application_optional answers and the construction reader itself asks
           // before it binds the declared field "0". Demanding callable evidence of an arm here is
           // how a construction was refused (caller_admission_callee_unreadable) while the same value
-          // written `A { v: x }` passed.
-          match infer_variant_arm_application_optional(node: application, bindings: declarations) {
+          // written `A { v: x }` passed. THE QUESTION IS ASKED OF THE SAME EVIDENCE THE CONSTRUCTION
+          // READER ASKS IT OF (arm_bindings, the binding index tree.symbol_index — not the subject-
+          // scoped resolved_declarations the callable judgment below reads): two consumers asking
+          // "is this name a variant arm?" of two different indexes can answer differently, and then
+          // this exemption would be a WIDENING of the callable judgment rather than the same reader
+          // agreeing with itself. A genuine restricted function applied to one positional argument
+          // asks for an Arrow here and is unaffected: the exemption opens only on a declaration the
+          // binding index classifies VariantArmPayload.
+          match infer_variant_arm_application_optional(node: application, bindings: arm_bindings) {
             Present { value: _ } => None
             Absent => infer_caller_admission_callee_diags(application: application, caller: caller, module_symbol: module_symbol, entries: entries, declarations: declarations)
           }
@@ -12669,7 +13077,8 @@ fn infer_caller_admission_diags(tree: ResolvedTree, entries: Map<Node, List<Infe
                 caller: ctx.caller,
                 module_symbol: ctx.module_symbol,
                 entries: entries,
-                declarations: tree.resolved_declarations
+                declarations: tree.resolved_declarations,
+                arm_bindings: tree.symbol_index
               ),
               inner: infer_service_operation_reference_diags(node: self, bindings: tree.symbol_index, declarations: tree.resolved_declarations)
             )

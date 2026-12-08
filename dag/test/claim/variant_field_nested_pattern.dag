@@ -1,4 +1,4 @@
-module v2.test.claim.variant_field_nested_pattern
+module test.claim.variant_field_nested_pattern
 
 // SUBJECT: gunbc.rung_drop variant_fields_unlowered_on_the_native_route, the field-slot half of
 // its subject ("variant fields, named and positional, into declared field identities and pattern
@@ -12,7 +12,8 @@ module v2.test.claim.variant_field_nested_pattern
 // v2.std.symbol_index symbol_index_candidates_at — refused at prepare with infer_match_pattern_unread
 // and the module's identities never reached execution.
 //
-// THE PAIR. The positive row is the shape the drop's specimen uses; the negative row changes ONE
+// THE PAIR AND ITS COVERAGE HALVES. The positive row is the shape the drop's specimen uses; the
+// negative row changes ONE
 // fact — the tag the field's coproduct does not declare — so the positive is not satisfied by a
 // reader that stopped checking. Both read AUTHORED SOURCE through the real front end
 // (v2.compiler.program_assembly assemble_program_from_ingest, then v2.compiler.infer infer on the
@@ -125,4 +126,54 @@ test fn vfn_nested_field_patterns_of_a_declared_variant_are_accepted_holds() -> 
 test fn vfn_a_nested_field_pattern_the_field_coproduct_does_not_declare_refuses_holds() -> Bool {
   !vfn_negative_reading().accepted
     && vfn_reports(r: vfn_negative_reading(), reason: ^infer_match_pattern_variant_not_declared)
+}
+
+// ---- NESTED COVERAGE: READING A PATTERN IS NOT COVERING IT (the P1 the review of this repair
+// raised). An arm that puts a constructor pattern in a field slot eliminates only the values whose
+// field holds THAT alternative, so the alternative of the OUTER coproduct is credited only when the
+// arms naming it spell every alternative the field's own coproduct declares. The three rows below
+// hold that line at the one shape the drop's specimen uses: `connective` declares `Disj`, `Conj` and
+// `Atom`, so a match whose arms name all three is accepted, the same match narrowed to the catch-all
+// is accepted (the catch-all takes what the arms above leave), and the same match narrowed to ONE
+// alternative REFUSES — by the nested-coverage cause, not by an unrelated break, and not silently,
+// which is precisely what made readability alone a fail-open change.
+
+// THE SAME SHAPE, ONE ALTERNATIVE SHORT: only `Disj` is matched, so a `TypeNode` carrying `Conj` or
+// `Atom` reaches no body.
+data vfn_incomplete_src: String = "module vfn_fixture\n\ntype Conn = Disj | Conj | Atom { identity: Int }\n\ntype Holder = TypeNode { connective: Conn }\n\nfn vfn_carries_nested_field_patterns(h: Holder) -> Bool {\n  match h {\n    TypeNode { connective: Disj } => true\n  }\n}\n"
+
+// THE SAME SHAPE, THE REST TAKEN BY A CATCH-ALL: the arms above need not exhaust the field's
+// coproduct because the catch-all arm reaches every value they leave.
+data vfn_catch_all_src: String = "module vfn_fixture\n\ntype Conn = Disj | Conj | Atom { identity: Int }\n\ntype Holder = TypeNode { connective: Conn }\n\nfn vfn_carries_nested_field_patterns(h: Holder) -> Bool {\n  match h {\n    TypeNode { connective: Disj } => true\n    _ => false\n  }\n}\n"
+
+fn vfn_incomplete_reading() -> VfnReading { vfn_reading(src: vfn_incomplete_src) }
+
+fn vfn_catch_all_reading() -> VfnReading { vfn_reading(src: vfn_catch_all_src) }
+
+// A NESTED MATCH THAT LEAVES A DECLARED ALTERNATIVE UNHANDLED REFUSES, by the coverage cause: the
+// discriminating control for the readability repair above. Deleting the coverage judgment — or
+// crediting a restricted arm with its whole tag, the reading that made this shape a silent admission
+// — reds this row while the rows above stay green, because nothing else in the compiler refuses it.
+test fn vfn_a_nested_field_pattern_that_leaves_a_declared_alternative_unhandled_refuses_holds() -> Bool {
+  !vfn_incomplete_reading().accepted
+    && vfn_reports(r: vfn_incomplete_reading(), reason: ^infer_match_coverage_nested_incomplete)
+}
+
+// THE SAME PROGRAM WITH THE CATCH-ALL IS ACCEPTED: the refusal above is about the missing coverage,
+// not about the nested pattern being unread — and the catch-all is a real control for that, because
+// the compiler's own catch-all reachability judgment (infer_coproduct_arm_after_catch_all) still
+// stands behind it.
+test fn vfn_nested_field_patterns_under_a_catch_all_arm_are_accepted_holds() -> Bool {
+  vfn_catch_all_reading().accepted
+    && !vfn_reports(r: vfn_catch_all_reading(), reason: ^infer_match_coverage_nested_incomplete)
+    && !vfn_reports(r: vfn_catch_all_reading(), reason: ^infer_match_coverage_nested_undecidable)
+}
+
+// THE FULL NESTED MATCH COVERS ITS FIELD'S COPRODUCT AND IS ACCEPTED, with no coverage cause of
+// either kind: the positive that keeps the enumeration honest — a judgment that refused every nested
+// pattern would red this row and the one above together.
+test fn vfn_nested_field_patterns_that_cover_the_field_coproduct_are_accepted_holds() -> Bool {
+  vfn_positive_reading().accepted
+    && !vfn_reports(r: vfn_positive_reading(), reason: ^infer_match_coverage_nested_incomplete)
+    && !vfn_reports(r: vfn_positive_reading(), reason: ^infer_match_coverage_nested_undecidable)
 }
