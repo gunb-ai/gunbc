@@ -1,217 +1,433 @@
 module test.claim.live_deploy.deploy_pair_delivery_activates_delivered_pair_witness
 
-// THE WITNESS FOR ROADMAP NODE deploy-pair-delivery-activates-delivered-pair.
+// CLAIM WITNESS for deploy-pair-delivery-activates-delivered-pair (A2), the second half of pair delivery: a
+// DELIVERED pair becomes the LIVE service. The pure model lives in gunbc.live_deploy.release_pair_activation and
+// the one selection authority in gunbc.live_deploy.release_pair_delivery; this witness executes claims against
+// those folds only. Every observation the decisions consume (selector reading, staging reading, receipt reading,
+// member reading, executable verification, process observation) is MINTED THROUGH THE PRODUCTION FOLDS over raw
+// observations (FilesystemEntryLookup, ProcessOutcome, ReleaseTreeReceiptRead, MergeBaseOutcome) — the witness never
+// hand-mints a decision's input type, because a hand-minted input is a second authority over what the decision saw.
 //
-// WHAT THIS MODULE DISCHARGES, AND WHAT IT DOES NOT — READ THIS BEFORE READING ANY GREEN BELOW. The node's
-// red_control asks for four behavioral groups and states that "a hermetic arms table is never the whole of a
-// group". This module IS the hermetic half: every claim below is a fold decision over SUPPLIED reads, and it is
-// the half that can be settled deterministically on any host. The wet half of Group 1 and Group 2 — a start
-// EXECUTED under systemd (systemctl_user_start_argv, extdeps/systemd/systemctl.dag:460) with /proc/<MainPID>/exe
-// and /proc/<MainPID>/cwd read off the process that actually came up, including the manager's own automatic
-// restart, plus the srv1 readback — is OWED and is NOT claimed here; the row states that only that execution, and
-// the operator's authorized flip of srv1_lab_desired_deployment, discharges them. What follows therefore does not
-// establish that a delivered pair IS served on the lab. It establishes that no report of activation can be made
-// unless the reads below say it, and which decisions the route makes at each cut in publication.
-//
-// THE CLAIMS, BY GROUP:
-//   Group 1 (real activation, digest-bound)     — claims 1-5.
-//   Group 2 (a coherent start, invocation-bound) — claims 6-9.
-//   Group 3 (interrupted publication, recovery)  — claims 10-14.
-//   Group 4 (refusal and ownership)              — claims 15-21.
-//   Homing and the one derivation                — claims 22-26.
-//
-// WHY THE READS ARE SUPPLIED AND THE PATHS ARE NOT REAL. These folds decide; they do not touch a filesystem or a
-// process. The observation types carry what a kernel or a file said (extdeps.linux.proc_pid), so the arms a
-// publication or a start can land in are all expressible without a host — which is also what lets the stale
-// publisher, the deleted release and the mid-start publication be exercised at all.
+// Group 1 — the selector and its staging sibling are OBSERVED, typed: an observed target, an established absence
+//   (only from a lookup that positively reports no entry), and a refused observation are three different facts, and
+//   a refusal authorizes nothing that absence would (side chat P1).
+// Group 2 — publication precedence consumes the Git ANCESTRY judgment as supplied typed evidence: repetition,
+//   proven descendant, proven ancestor, diverged, no common ancestor, and refused are six distinct outcomes, and
+//   unobserved ordering never defaults either way (side chat P1).
+// Group 3 — the selector switch and the resume decision: staged publication only, staging observed before it is
+//   overwritten, and recovery that distinguishes each interruption state on its own observations.
+// Group 4 — the invocation: candidate selection (selector read ONCE, receipt admitted, locus agreement) is
+//   separate from startup admission (executable verified against the admitted digest), and the activation verdict
+//   correlates exe, cwd, digest AND the reported revision to ONE invocation identity.
+// Group 5 — homing: the placement legs and the invocation derive member paths through the SAME authority, the
+//   launch plan is one projection of the selection, the read commands name the delivery-owned paths, and receipt
+//   admission is stronger than presence.
 
-import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List }
+import std.types { String, NonEmptyStr, Bool, CommitSha }
 import std.optional { Present, Absent }
-import std.algebra { length, list_at_optional, string_contains, for_all }
-import extdeps.exec.command { ArgvCommand }
-import extdeps.linux.proc_pid {
-  ProcPidDirectory, ProcPidExe, ProcPidCwd, ProcPidStat, ProcPidCgroup,
-  proc_pid_leaf_roster, proc_pid_leaf_name, proc_pid_dir_path, proc_pid_leaf_path,
-  proc_pid_link_reading, LinkTargetObserved, LinkTargetDeleted, LinkReadRefused,
+import gunbc.live_deploy.release_locus {
+  DeliveredReleasePair,
+  ReleaseTreeReceiptRead,
+  TreeReceiptObserved,
+  TreeReceiptMalformed,
+  TreeReceiptUnreadable,
 }
-import gunbc.build_cache.build_cache_endpoint_observe {
-  owner_cgroup_command, owner_proc_stat_command, owner_principal_command, owner_executable_command,
-}
-import gunbc.live_deploy.release_locus { DeliveredReleasePair }
 import gunbc.live_deploy.release_pair_delivery {
+  PairInvocationSelection,
   ReleasePairMemberBinding,
-  release_pair_member_binding, pair_invocation_selection, release_pair_selection_of_binding,
-  release_pair_selector_path, release_pair_selector_next_path,
+  pair_invocation_selection,
+  release_pair_member_binding,
+  release_pair_selector_path,
+  release_pair_selector_next_path,
 }
+import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
+import extdeps.exec.command { ArgvCommand }
+import extdeps.systemd.systemctl { systemctl_restart_argv }
+import extdeps.tools.gnu_coreutils { readlink_command, readlink_program }
+import extdeps.filesystem.filesystem_io {
+  FilesystemEntryLookup,
+  FilesystemEntryPresentByLookup,
+  FilesystemEntryAbsentByLookup,
+  FilesystemEntryUnobservable,
+}
+import extdeps.git.inspect { MergeBaseOutcome, MergeBaseReported, NoCommonAncestor, MergeBaseRefused }
 import gunbc.live_deploy.release_pair_activation {
-  PairSelectorReading, SelectorNamesTarget, SelectorAbsent, SelectorDeleted, SelectorUnreadable,
-  release_pair_selector_reading, release_pair_selector_read_command,
-  SelectorSwitchNoop, SelectorSwitchPublish, SelectorSwitchRefused,
+  PairSelectorObservation,
+  SelectorNamesTarget,
+  SelectorEstablishedAbsent,
+  SelectorUnreadable,
+  release_pair_selector_observation,
+  release_pair_selector_read_command,
+  PairStagingLinkObservation,
+  StagingNamesTarget,
+  StagingEstablishedAbsent,
+  StagingUnreadable,
+  release_pair_staging_link_observation,
+  PairLocusPathBinding,
+  PairLocusBound,
+  PairLocusRefused,
+  release_pair_locus_path_binding,
+  PairSelectorSwitch,
+  SwitchPublishesStaged,
+  SwitchRefused,
   release_pair_selector_switch,
-  LocusPathNamesRelease, LocusPathForeign, release_pair_locus_path_binding,
-  PrecedenceIncomingNewer, PrecedenceSameSelection, PrecedenceCurrentNewer,
-  PrecedenceUnrelated, release_pair_selection_precedence,
-  ReconcileNothingToPublish, ReconcilePublishThenRestart, ReconcileRefused,
+  release_pair_resume_publish,
+  PairSelectionPrecedence,
+  PrecedenceRepetition,
+  PrecedenceForwardPublication,
+  PrecedenceIncomingStale,
+  PrecedenceUnrelated,
+  PrecedenceUnobserved,
+  release_pair_selection_precedence,
+  PairReconcileDecision,
+  ReconcileRestartOnly,
+  ReconcilePublishThenRestart,
+  ReconcileRefused,
+  ReconcileNoLaunch,
   release_pair_reconcile_before_restart,
-  ResumeRestartOnly, ResumePublishThenRestart, ResumePlaceFromScratch,
-  ResumeRefused, release_pair_publication_resume,
-  ReceiptAdmitted, ReceiptMalformed, release_pair_receipt_admission,
-  PairStartupAdmission, StartupBound, StartupRefused, release_pair_startup_admission,
-  LaunchRevisionBoundAtEmission, LaunchRevisionBoundAtInvocation,
-  release_pair_launch_revision_at_invocation, release_pair_launch_revision_text,
-  PairProcessObservation, pair_process_observation,
-  ActivationCredit, ActivationRefused, ActivationUnknown,
-  release_pair_activation_verdict, release_pair_process_pid,
-  release_pair_process_exe_command, release_pair_process_cwd_command,
+  PairReceiptObservation,
+  ReceiptEstablishedAbsent,
+  ReceiptUnreadable,
+  ReceiptDisagrees,
+  ReceiptMatching,
+  release_pair_receipt_observation,
+  PairStableMemberObservation,
+  MemberEstablishedAbsent,
+  MemberDisagrees,
+  MemberUnobservable,
+  MemberVerified,
+  release_pair_stable_member_observation,
+  PairPublicationResume,
+  ResumeRestartOnly,
+  ResumeMaterializeMember,
+  ResumePublishThenRestart,
+  ResumeRefused,
+  release_pair_publication_resume,
+  PairReceiptAdmission,
+  ReceiptAdmitted,
+  ReceiptMalformed,
+  release_pair_receipt_admission,
+  PairCandidateSelection,
+  CandidateSelected,
+  CandidateRefused,
+  release_pair_candidate_selection,
+  PairExecutableVerification,
+  ExecVerified,
+  ExecMismatch,
+  ExecUnverified,
+  ReleasePairLaunchPlan,
+  release_pair_launch_plan,
+  PairStartupAdmission,
+  StartupAdmissionBound,
+  StartupAdmissionRefused,
+  release_pair_startup_admission,
+  PairProcessObservation,
+  release_pair_activation_verdict,
+  release_pair_process_exe_command,
+  release_pair_process_observation,
+  release_pair_command_first_argument,
+  release_pair_executable_verification,
+  release_pair_executable_unverified,
+  release_pair_process_cwd_command,
+  release_pair_process_pid,
 }
 
-// ── THE SPECIMENS ──────────────────────────────────────────────────────────────────────────────────────
-// TWO RELEASES THAT CANNOT BE CONFUSED, and one base root. The heads and digests are lower-hex at the lengths the
-// types demand (40 and 64), so the same literals that make a claim hold also make the shape checks bite: a claim
-// that passes with a malformed head is not this witness.
-data lab_base_root: String = "/srv/gunbc-lab"
-data head_a_hex: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-data head_b_hex: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-data digest_a_hex: String = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-data digest_b_hex: String = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+// ---------------------------------------------------------------- the cast of characters
 
-fn head_a() -> CommitSha { head_a_hex as CommitSha }
-fn head_b() -> CommitSha { head_b_hex as CommitSha }
+fn lab_base_root() -> String { "/srv/gunbc-lab" }
 
-fn pair_a() -> DeliveredReleasePair {
-  DeliveredReleasePair {
-    head: head_a(),
-    binaries_sha256: digest_a_hex as NonEmptyStr,
-    binary_source: "/srv/gunbc-lab/incoming-release-bins/aaaa/promoted/gunbc" as NonEmptyStr,
-  }
-}
+fn head_a_hex() -> String { "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
+fn head_b_hex() -> String { "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }
+fn head_c_hex() -> String { "cccccccccccccccccccccccccccccccccccccccc" }
+
+fn head_a() -> CommitSha { head_a_hex() as CommitSha }
+fn head_b() -> CommitSha { head_b_hex() as CommitSha }
+fn head_c() -> CommitSha { head_c_hex() as CommitSha }
+
+fn digest_a_hex() -> String { "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1" }
+fn digest_b_hex() -> String { "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2" }
+fn digest_c_hex() -> String { "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3" }
 
 fn pair_b() -> DeliveredReleasePair {
   DeliveredReleasePair {
     head: head_b(),
-    binaries_sha256: digest_b_hex as NonEmptyStr,
-    binary_source: "/srv/gunbc-lab/incoming-release-bins/bbbb/promoted/gunbc" as NonEmptyStr,
+    binaries_sha256: digest_b_hex() as NonEmptyStr,
+    binary_source: "/tmp/fetch/b/gunbc" as NonEmptyStr,
   }
 }
 
-fn binding_a() -> ReleasePairMemberBinding { release_pair_member_binding(base_root: lab_base_root, pair: pair_a()) }
-fn binding_b() -> ReleasePairMemberBinding { release_pair_member_binding(base_root: lab_base_root, pair: pair_b()) }
+fn selector_path() -> String { release_pair_selector_path(base_root: lab_base_root()) }
+fn staging_path() -> String { release_pair_selector_next_path(base_root: lab_base_root()) }
 
-fn names_target(locus: String) -> PairSelectorReading {
-  SelectorNamesTarget { target: locus as NonEmptyStr }
+fn selection_b() -> PairInvocationSelection {
+  pair_invocation_selection(
+    base_root: lab_base_root(),
+    head: head_b(),
+    digest: digest_b_hex() as NonEmptyStr
+  )
 }
 
-// A RECEIPT IN THE SHAPE THE DELIVERY WRITES IT (release_locus_tree_receipt_body over the two keys), supplied as
-// text because the fold's claim is what a start must do with what a read returned.
-fn receipt_body(revision: String, digest: String) -> String {
-  concat("candidate_revision=", concat(revision, concat("\ninstalled_digest=", concat(digest, "\n"))))
+fn binding_b() -> PairLocusPathBinding {
+  release_pair_locus_path_binding(path: selection_b().locus as NonEmptyStr)
 }
 
-// A PROCESS READ THAT MATCHES A BINDING, in the four parts the verdict needs; the digest is passed separately
-// because it is a separate read and its absence must be expressible.
-fn observing(binding: ReleasePairMemberBinding, digest: Optional<String>) -> PairProcessObservation {
-  pair_process_observation(
-    pid: 4321,
-    exe: LinkTargetObserved { target: binding.placed_executable as NonEmptyStr },
-    cwd: LinkTargetObserved { target: binding.placed_source_root as NonEmptyStr },
+// ---------------------------------------------------------------- raw observation minting (shared authorities)
+
+fn present(path: String) -> FilesystemEntryLookup { FilesystemEntryPresentByLookup { path: path } }
+fn absent(path: String) -> FilesystemEntryLookup {
+  FilesystemEntryAbsentByLookup { path: path, cause: "the listing positively reported no entry" as NonEmptyStr }
+}
+fn unobservable(path: String) -> FilesystemEntryLookup {
+  FilesystemEntryUnobservable { path: path, cause: "the host declined the entry lookup" as NonEmptyStr }
+}
+
+fn link_printed(target: String) -> ProcessOutcome { ProcessOutputPresent { text: target } }
+fn link_refused() -> ProcessOutcome { ProcessRefused { exit_code: 1, stderr: "readlink: not a symbolic link" as NonEmptyStr } }
+fn link_missing() -> ProcessOutcome { ProcessOutputAbsent }
+
+fn digest_printed(hex: String) -> ProcessOutcome { ProcessOutputPresent { text: concat(hex, "  gunbc\n") } }
+fn digest_refused() -> ProcessOutcome { ProcessRefused { exit_code: 1, stderr: "sha256sum: refused" as NonEmptyStr } }
+fn digest_missing() -> ProcessOutcome { ProcessOutputAbsent }
+
+// ---------------------------------------------------------------- the selector, observed
+
+fn sel_names(target: String) -> PairSelectorObservation {
+  release_pair_selector_observation(presence: present(selector_path()), link_read: link_printed(target))
+}
+fn sel_established_absent() -> PairSelectorObservation {
+  release_pair_selector_observation(presence: absent(selector_path()), link_read: link_missing())
+}
+fn sel_hard_link() -> PairSelectorObservation {
+  // A REGULAR FILE where the link belongs: the lookup says present, readlink refuses. This is the specimen the
+  // review demanded — a refusal, never an absence (it must not authorize publication).
+  release_pair_selector_observation(presence: present(selector_path()), link_read: link_refused())
+}
+fn sel_unobservable_entry() -> PairSelectorObservation {
+  release_pair_selector_observation(presence: unobservable(selector_path()), link_read: link_missing())
+}
+fn sel_empty_output() -> PairSelectorObservation {
+  release_pair_selector_observation(presence: present(selector_path()), link_read: link_printed(""))
+}
+
+fn staging_names(target: String) -> PairStagingLinkObservation {
+  release_pair_staging_link_observation(presence: present(staging_path()), link_read: link_printed(target))
+}
+fn staging_established_absent() -> PairStagingLinkObservation {
+  release_pair_staging_link_observation(presence: absent(staging_path()), link_read: link_missing())
+}
+fn staging_unobservable() -> PairStagingLinkObservation {
+  release_pair_staging_link_observation(presence: unobservable(staging_path()), link_read: link_missing())
+}
+
+// ---------------------------------------------------------------- the receipt and the member, observed
+
+fn receipt_matching() -> ReleaseTreeReceiptRead {
+  TreeReceiptObserved { revision: head_b_hex() as NonEmptyStr, installed_digest: digest_b_hex() as NonEmptyStr }
+}
+fn receipt_foreign() -> ReleaseTreeReceiptRead {
+  TreeReceiptObserved { revision: head_a_hex() as NonEmptyStr, installed_digest: digest_a_hex() as NonEmptyStr }
+}
+fn receipt_malformed() -> ReleaseTreeReceiptRead {
+  TreeReceiptMalformed { detail: "the receipt carries no candidate_revision line" as NonEmptyStr }
+}
+fn receipt_unreadable() -> ReleaseTreeReceiptRead {
+  TreeReceiptUnreadable { detail: "the host declined the read" as NonEmptyStr }
+}
+
+fn receipt_present_obs() -> PairReceiptObservation {
+  release_pair_receipt_observation(
+    presence: present(concat(selection_b().locus, "/.gunbc-tree-receipt")),
+    read: receipt_matching(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
+  )
+}
+fn receipt_absent_obs() -> PairReceiptObservation {
+  release_pair_receipt_observation(
+    presence: absent(concat(selection_b().locus, "/.gunbc-tree-receipt")),
+    read: receipt_unreadable(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
+  )
+}
+fn receipt_unreadable_obs() -> PairReceiptObservation {
+  release_pair_receipt_observation(
+    presence: present(concat(selection_b().locus, "/.gunbc-tree-receipt")),
+    read: receipt_unreadable(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
+  )
+}
+fn receipt_disagree_obs() -> PairReceiptObservation {
+  release_pair_receipt_observation(
+    presence: present(concat(selection_b().locus, "/.gunbc-tree-receipt")),
+    read: receipt_foreign(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
+  )
+}
+fn receipt_malformed_obs() -> PairReceiptObservation {
+  release_pair_receipt_observation(
+    presence: present(concat(selection_b().locus, "/.gunbc-tree-receipt")),
+    read: receipt_malformed(),
+    expected_head: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr
+  )
+}
+
+fn member_verified_obs() -> PairStableMemberObservation {
+  release_pair_stable_member_observation(
+    presence: present(selection_b().executable),
+    digest_read: digest_printed(digest_b_hex()),
+    expected: digest_b_hex() as NonEmptyStr
+  )
+}
+fn member_absent_obs() -> PairStableMemberObservation {
+  release_pair_stable_member_observation(
+    presence: absent(selection_b().executable),
+    digest_read: digest_missing(),
+    expected: digest_b_hex() as NonEmptyStr
+  )
+}
+fn member_disagree_obs() -> PairStableMemberObservation {
+  release_pair_stable_member_observation(
+    presence: present(selection_b().executable),
+    digest_read: digest_printed(digest_c_hex()),
+    expected: digest_b_hex() as NonEmptyStr
+  )
+}
+fn member_unobservable_obs() -> PairStableMemberObservation {
+  release_pair_stable_member_observation(
+    presence: present(selection_b().executable),
+    digest_read: digest_refused(),
+    expected: digest_b_hex() as NonEmptyStr
+  )
+}
+
+// ---------------------------------------------------------------- candidate, admission, invocation
+
+fn candidate_b() -> PairCandidateSelection {
+  release_pair_candidate_selection(
+    base_root: lab_base_root(),
+    reading: sel_names(selection_b().locus),
+    receipt_read: receipt_matching()
+  )
+}
+fn verified_b() -> PairExecutableVerification {
+  release_pair_executable_verification(expected: digest_b_hex() as NonEmptyStr, observed: digest_b_hex() as NonEmptyStr)
+}
+fn admitted_b() -> PairStartupAdmission {
+  release_pair_startup_admission(candidate: candidate_b(), verification: verified_b())
+}
+
+fn observing(
+  invocation: String,
+  pid: Nat,
+  exe: String,
+  cwd: String,
+  digest: Optional<NonEmptyStr>,
+  reported: Optional<String>
+) -> PairProcessObservation {
+  release_pair_process_observation(
+    invocation: invocation,
+    pid: pid,
+    exe: exe,
+    cwd: cwd,
     exe_digest: digest,
+    reported_revision: reported
   )
 }
 
-fn command_arguments(cmd: ArgvCommand) -> List<String> { cmd.arguments }
-// ── GROUP 1: REAL ACTIVATION, DIGEST-BOUND ────────────────────────────────────────────────────────────
-// THE CREDIT IS EARNED BY THE EXECUTABLE'S DIGEST, NOT BY ITS PATH. The same reads, with the digest the receipt
-// claims, credit the release; the same reads with a digest that differs refuse; and the same reads with NO digest
-// at all report unknown rather than credit — which is the half that keeps "the path looked right" from being
-// reported as an activated release (the red_control's "path equality is not executable-content identity").
-test fn witness_activation_credits_only_a_verified_member_digest() -> Bool {
-  let selection = release_pair_selection_of_binding(binding: binding_b())
-  let credited = release_pair_activation_verdict(
-    selection: selection,
-    observation: observing(binding: binding_b(), digest: Present { value: digest_b_hex }),
-  )
-  let tampered = release_pair_activation_verdict(
-    selection: selection,
-    observation: observing(binding: binding_b(), digest: Present { value: digest_a_hex }),
-  )
-  let undigested = release_pair_activation_verdict(
-    selection: selection,
-    observation: observing(binding: binding_b(), digest: Absent),
-  )
-  match credited {
-    ActivationCredit { head: h, locus: l } =>
-      (h as String) == head_b_hex
-        && l == binding_b().locus
-        && match tampered { ActivationRefused { cause: _ } => true  _ => false }
-        && match undigested { ActivationUnknown { cause: _ } => true  _ => false }
+fn restart_command() -> ArgvCommand {
+  systemctl_restart_argv(unit: "gunbc.service")
+}
+fn is_receipt_malformed(admission: PairReceiptAdmission) -> Bool {
+  match admission {
+    ReceiptMalformed { cause: _ } => true
+    ReceiptAdmitted { revision: _, digest: _ } => false
+  }
+}
+
+fn is_admission_refused(admission: PairStartupAdmission) -> Bool {
+  match admission {
+    StartupAdmissionRefused { cause: _ } => true
+    StartupAdmissionBound { plan: _, revision: _ } => false
+  }
+}
+
+fn is_candidate_refused(candidate: PairCandidateSelection) -> Bool {
+  match candidate {
+    CandidateRefused { cause: _ } => true
+    CandidateSelected { selection: _ } => false
+  }
+}
+
+fn is_refused_containing(decision: PairPublicationResume, needle: String) -> Bool {
+  match decision {
+    ResumeRefused { cause: cause } => (cause as String).contains(needle: needle)
     _ => false
   }
 }
 
-// THE GROUP-1 DISCRIMINATING RED, RUN AS A POSITIVE CONTROL. The selector names B, the receipt at B is valid, and
-// the process still runs A. That pair of records is exactly what the tree receipt CANNOT distinguish — it holds
-// placed digests, not what is mapped — so the verdict must be the only authority that can answer it, and it
-// refuses. Flipping this arm to a credit is what the node's red control forbids.
-test fn witness_running_a_is_refused_while_the_selector_names_b() -> Bool {
-  let selection = release_pair_selection_of_binding(binding: binding_b())
-  let running_a = pair_process_observation(
-    pid: 4321,
-    exe: LinkTargetObserved { target: binding_a().placed_executable as NonEmptyStr },
-    cwd: LinkTargetObserved { target: binding_a().placed_source_root as NonEmptyStr },
-    exe_digest: Present { value: digest_a_hex },
-  )
-  match release_pair_activation_verdict(selection: selection, observation: running_a) {
-    ActivationRefused { cause: _ } => true
+
+// ================================================================ group 1 — the selector and its staging sibling
+
+// An observed target is observed as a target, with the target retained verbatim.
+test fn witness_selector_target_is_observed_as_a_named_locus() -> Bool {
+  match sel_names(selection_b().locus) {
+    SelectorNamesTarget { target: target } => target == selection_b().locus
+    SelectorEstablishedAbsent { path: _ } => false
+    SelectorUnreadable { cause: _ } => false
+  }
+}
+
+// Established absence comes from a lookup that positively reports no entry — and is typed apart from a refusal.
+test fn witness_established_absence_is_observed_as_absence() -> Bool {
+  match sel_established_absent() {
+    SelectorEstablishedAbsent { path: path } => path == selector_path()
+    SelectorNamesTarget { target: _ } => false
+    SelectorUnreadable { cause: _ } => false
+  }
+}
+
+// THE P1 SPECIMEN. A selector that is a regular file (lookup present, readlink refused) is UNREADABLE, never
+// "absent": the verdict must not credit the absence case for the specimen its name promises.
+test fn witness_hard_link_selector_target_is_unreadable_never_absent() -> Bool {
+  match sel_hard_link() {
+    SelectorUnreadable { cause: _ } => true
+    SelectorNamesTarget { target: _ } => false
+    SelectorEstablishedAbsent { path: _ } => false
+  }
+}
+
+// An entry the host will not let us look at is a refusal, not an absence.
+test fn witness_unobservable_entry_is_refusal_not_absence() -> Bool {
+  match sel_unobservable_entry() {
+    SelectorUnreadable { cause: cause } => (cause as String).contains(needle: "could not be observed")
+    SelectorNamesTarget { target: _ } => false
+    SelectorEstablishedAbsent { path: _ } => false
+  }
+}
+
+// An empty link output names no locus: unreadable, not a targetless success.
+test fn witness_empty_link_output_is_unreadable() -> Bool {
+  match sel_empty_output() {
+    SelectorUnreadable { cause: _ } => true
     _ => false
   }
 }
 
-// AN EXECUTABLE IN THE RIGHT PLACE ON THE WRONG TREE REFUSES. The exe resolves to B's materialized member while
-// the process's working directory is A's source tree — "A's source with B's executable", which a selector-based
-// launch can actually produce if the two paths are resolved separately.
-test fn witness_mixed_exe_and_source_is_refused() -> Bool {
-  let selection = release_pair_selection_of_binding(binding: binding_b())
-  let mixed = pair_process_observation(
-    pid: 4321,
-    exe: LinkTargetObserved { target: binding_b().placed_executable as NonEmptyStr },
-    cwd: LinkTargetObserved { target: binding_a().placed_source_root as NonEmptyStr },
-    exe_digest: Present { value: digest_b_hex },
-  )
-  match release_pair_activation_verdict(selection: selection, observation: mixed) {
-    ActivationRefused { cause: why } => string_contains(s: why as String, pattern: "not the delivered source root")
-    _ => false
-  }
-}
-
-// A DELETED EXECUTABLE REFUSES, IT IS NOT "UNKNOWN". proc(5) marks a mapping whose file is gone with the " (deleted)"
-// suffix, so the kernel itself distinguishes "unreadable" from "the file it started from is gone". The second is a
-// refusal: a release whose artifact is not on disk is not the admitted member, and no later tick can make it so.
-test fn witness_deleted_exe_or_cwd_refuses_rather_than_wait() -> Bool {
-  let selection = release_pair_selection_of_binding(binding: binding_b())
-  let deleted_exe = pair_process_observation(
-    pid: 4321,
-    exe: LinkTargetDeleted { target: binding_b().placed_executable as NonEmptyStr },
-    cwd: LinkTargetObserved { target: binding_b().placed_source_root as NonEmptyStr },
-    exe_digest: Present { value: digest_b_hex },
-  )
-  let deleted_cwd = pair_process_observation(
-    pid: 4321,
-    exe: LinkTargetObserved { target: binding_b().placed_executable as NonEmptyStr },
-    cwd: LinkTargetDeleted { target: binding_b().placed_source_root as NonEmptyStr },
-    exe_digest: Present { value: digest_b_hex },
-  )
-  let unreadable = pair_process_observation(
-    pid: 4321,
-    exe: LinkReadRefused { detail: "EACCES" },
-    cwd: LinkTargetObserved { target: binding_b().placed_source_root as NonEmptyStr },
-    exe_digest: Present { value: digest_b_hex },
-  )
-  match release_pair_activation_verdict(selection: selection, observation: deleted_exe) {
-    ActivationRefused { cause: _ } =>
-      match release_pair_activation_verdict(selection: selection, observation: deleted_cwd) {
-        ActivationRefused { cause: _ } =>
-          match release_pair_activation_verdict(selection: selection, observation: unreadable) {
-            ActivationUnknown { cause: _ } => true
+// The staging sibling keeps the same three-way honesty, and the three outcomes are pairwise distinct.
+test fn witness_staging_absence_foreignness_and_refusal_are_distinguished() -> Bool {
+  let a = staging_established_absent()
+  let n = staging_names(selection_b().locus)
+  let u = staging_unobservable()
+  match a {
+    StagingEstablishedAbsent { path: p } =>
+      match n {
+        StagingNamesTarget { target: t } =>
+          match u {
+            StagingUnreadable { cause: _ } => p == staging_path() && t == selection_b().locus
             _ => false
           }
         _ => false
@@ -220,640 +436,563 @@ test fn witness_deleted_exe_or_cwd_refuses_rather_than_wait() -> Bool {
   }
 }
 
-// THE RUNNING INVOCATION IS NOT RE-DECIDED BY THE SELECTOR. An invocation of A that is still serving must keep
-// reporting A after `current` moves to B, until a NEW invocation actually starts. The mechanism this claim pins is
-// that the verdict's inputs are the SELECTION IT STARTED FROM and THE PROCESS — the selector is nowhere in the
-// signature, so a moved selector cannot rewrite the report about a process that is still running.
-test fn witness_a_running_invocation_is_not_reattributed_by_a_later_publication() -> Bool {
-  let selection_a = release_pair_selection_of_binding(binding: binding_a())
-  let credited = release_pair_activation_verdict(
-    selection: selection_a,
-    observation: observing(binding: binding_a(), digest: Present { value: digest_a_hex }),
-  )
-  // The selector now names B; the observation is the same process, unread by the selector.
-  let moved = release_pair_selector_reading(
-    text: binding_b().locus,
-    read_succeeded: true,
-  )
-  match credited {
-    ActivationCredit { head: h, locus: _ } =>
-      (h as String) == head_a_hex
-        && match moved { SelectorNamesTarget { target: t } => (t as String) == binding_b().locus  _ => false }
-    _ => false
+// A REFUSED selector observation authorizes no publication: the switch on the hard-link specimen (with the staging
+// slot itself honestly absent) refuses rather than publishing "over an unknown".
+test fn witness_refused_selector_authorizes_no_publication() -> Bool {
+  match release_pair_selector_switch(base_root: lab_base_root(), binding: binding_b(), reading: sel_hard_link(), staging: staging_established_absent()) {
+    SwitchRefused { cause: _ } => true
+    SwitchPublishesStaged { from: _, to: _ } => false
   }
 }
 
-// ── GROUP 2: A COHERENT START, INVOCATION-BOUND ───────────────────────────────────────────────────────
-// ONE RESOLUTION, THREE PROJECTIONS. The start resolves the selector ONCE and takes the executable, the source
-// roots and the revision from the CAPTURED locus. This claim checks the projection relation the red_control demands
-// — all three hang off the same captured locus, and none is read from the fixed binary or the apply-time tree —
-// and it checks that the revision the ingress will be handed is the receipt's own.
-test fn witness_startup_binds_exe_roots_and_revision_from_one_resolution() -> Bool {
-  match release_pair_startup_admission(
-    base_root: lab_base_root,
-    selector: names_target(binding_b().locus),
-    receipt_read: Present { value: receipt_body(revision: head_b_hex, digest: digest_b_hex) },
-  ) {
-    StartupBound { selection: s, selector_target: t } =>
-      s.locus == binding_b().locus
-        && s.executable == binding_b().placed_executable
-        && s.source_root == binding_b().placed_source_root
-        && s.member == binding_b().placed_member
-        && (s.digest as String) == digest_b_hex
-        && (t as String) == binding_b().locus
-        && match release_pair_launch_revision_at_invocation(
-             admission: release_pair_startup_admission(
-               base_root: lab_base_root,
-               selector: names_target(binding_b().locus),
-               receipt_read: Present { value: receipt_body(revision: head_b_hex, digest: digest_b_hex) },
-             ),
-           ) {
-             LaunchRevisionBoundAtInvocation { revision: r, digest: d, locus: l } =>
-               (r as String) == head_b_hex && (d as String) == digest_b_hex && l == binding_b().locus
-             _ => false
-           }
-    StartupRefused { cause: _ } => false
-  }
-}
-
-// A PUBLICATION DURING A START CANNOT SPLIT THE INVOCATION. The only input the admission has about what to run is
-// the ONE selector answer it was handed, so the way a start goes mixed — exe from one resolution, roots from
-// another — is not representable. The decisive form: the selector moved to B mid-start while the receipt that was
-// read is A's. The locus and the receipt disagree about which release this is, and the start refuses.
-test fn witness_mid_start_publication_refuses_rather_than_splitting_the_invocation() -> Bool {
-  let split = release_pair_startup_admission(
-    base_root: lab_base_root,
-    selector: names_target(binding_b().locus),
-    receipt_read: Present { value: receipt_body(revision: head_a_hex, digest: digest_a_hex) },
-  )
-  match split {
-    StartupRefused { cause: why } => string_contains(s: why as String, pattern: "disagree")
-    StartupBound { selection: _, selector_target: _ } => false
-  }
-}
-
-// AN ABSENT, UNREADABLE OR DELETED SELECTOR REFUSES, AND THE PAIR-DELIVERED ROUTE NEVER FALLS BACK. Three arms,
-// one contract: no launch is admitted, and the revision fold for each reports refusal rather than a frozen
-// emission-time value. This is the arm an implementation could quietly widen by reading the unit's --arg, so the
-// claim asserts the absence of that arm in the fold that hands the revision to the ingress.
-test fn witness_pair_delivered_start_has_no_frozen_revision_fallback() -> Bool {
-  let arms: List<PairStartupAdmission> = [
-    release_pair_startup_admission(base_root: lab_base_root, selector: SelectorAbsent, receipt_read: Absent),
-    release_pair_startup_admission(
-      base_root: lab_base_root,
-      selector: SelectorUnreadable { cause: "not a symlink" as NonEmptyStr },
-      receipt_read: Present { value: receipt_body(revision: head_b_hex, digest: digest_b_hex) },
-    ),
-    release_pair_startup_admission(
-      base_root: lab_base_root,
-      selector: SelectorDeleted { target: binding_b().locus as NonEmptyStr },
-      receipt_read: Present { value: receipt_body(revision: head_b_hex, digest: digest_b_hex) },
-    ),
-    release_pair_startup_admission(
-      base_root: lab_base_root,
-      selector: names_target(binding_b().locus),
-      receipt_read: Absent,
-    ),
-  ]
-  for_all(xs: arms, predicate: a =>
-    match a {
-      StartupRefused { cause: _ } =>
-        match release_pair_launch_revision_text(revision: release_pair_launch_revision_at_invocation(admission: a)) {
-          Absent => true
-          Present { value: _ } => false
-        }
-      StartupBound { selection: _, selector_target: _ } => false
-    }
-  )
-    && match release_pair_launch_revision_text(revision: LaunchRevisionBoundAtEmission { revision: head_a() }) {
-         Present { value: v } => v == head_a_hex
+// The read command names the delivery-owned selector path — one path authority, not a re-derived string.
+test fn witness_selector_read_command_names_the_owned_selector_path() -> Bool {
+  let cmd = release_pair_selector_read_command(base_root: lab_base_root())
+  cmd.program == readlink_program()
+    && match release_pair_command_first_argument(cmd: cmd) {
+         Present { value: arg } => arg == selector_path()
          Absent => false
        }
 }
 
-// A RESTART THAT RETURNED CREDITS NOTHING. Every arm of the verdict type requires a process read; there is no
-// input in the signature that means "the restart succeeded", and an unreadable exe is UNKNOWN, not credit. The
-// wet Group-2 obligation (an executed start, and the manager's own automatic restart observed off the process that
-// came up) is owed; this claim is what makes a journal line about a restart insufficient by construction.
-test fn witness_a_restart_that_returned_credits_no_activation() -> Bool {
-  let selection = release_pair_selection_of_binding(binding: binding_b())
-  let no_read = pair_process_observation(
-    pid: 4321,
-    exe: LinkReadRefused { detail: "no such pid" },
-    cwd: LinkReadRefused { detail: "no such pid" },
-    exe_digest: Absent,
-  )
-  match release_pair_activation_verdict(selection: selection, observation: no_read) {
-    ActivationCredit { head: _, locus: _ } => false
-    ActivationUnknown { cause: _ } => true
-    ActivationRefused { cause: _ } => false
-  }
-    && (release_pair_process_exe_command(pid: 4321).program.invocation as String) == "readlink"
-    && (release_pair_process_cwd_command(pid: 4321).program.invocation as String) == "readlink"
-    && command_reads(cmd: release_pair_process_exe_command(pid: 4321), path: proc_pid_leaf_path(pid: 4321, leaf: ProcPidExe))
-    && command_reads(cmd: release_pair_process_cwd_command(pid: 4321), path: proc_pid_leaf_path(pid: 4321, leaf: ProcPidCwd))
-    && match release_pair_process_pid(pid_text: "not-a-pid") { Absent => true  Present { value: _ } => false }
-    && match release_pair_process_pid(pid_text: "-1") { Absent => true  Present { value: _ } => false }
-}
+// ================================================================ group 2 — precedence over Git ancestry
 
-// ── GROUP 3: INTERRUPTED PUBLICATION AND RECOVERY ─────────────────────────────────────────────────────
-// THE SWITCH IS SIBLING-LINK-THEN-RENAME, OR IT IS NOTHING. Already naming the target is a no-op that carries the
-// target through so the caller can still restart; anything else is exactly the two commands, in order, with the
-// flags that make the rename atomic over the exact destination.
-test fn witness_switch_publishes_sibling_then_atomic_rename() -> Bool {
-  let noop = release_pair_selector_switch(binding: binding_b(), reading: names_target(binding_b().locus))
-  let publish = release_pair_selector_switch(binding: binding_b(), reading: names_target(binding_a().locus))
-  match noop {
-    SelectorSwitchNoop { target: t } =>
-      (t as String) == binding_b().locus
-        && match publish {
-             SelectorSwitchPublish { commands: c } =>
-               length(xs: c) == 2
-                 && command_is(cmd: at(xs: c, index: 0), program: "ln", target: binding_b().locus, link: release_pair_selector_next_path(base_root: lab_base_root))
-                 && command_is(cmd: at(xs: c, index: 1), program: "mv", target: release_pair_selector_next_path(base_root: lab_base_root), link: release_pair_selector_path(base_root: lab_base_root))
-             _ => false
-           }
+test fn witness_precedence_same_revision_is_repetition() -> Bool {
+  match release_pair_selection_precedence(
+    incoming: head_b(),
+    current: head_b(),
+    base: MergeBaseReported { base_hex: head_a_hex() }
+  ) {
+    PrecedenceRepetition => true
     _ => false
   }
-    && (release_pair_selector_read_command(base_root: lab_base_root).program.invocation as String) == "readlink"
 }
 
-// A PUBLICATION COMMAND, READ BACK AS WHAT IT MUST BE: the program the census admits for that operation, the
-// target it names, and the path it writes. Three of the four argv words, checked by name rather than by a rendered
-// string, so a flag change cannot pass this claim by coincidence.
-fn command_is(cmd: Optional<ArgvCommand>, program: String, target: String, link: String) -> Bool {
-  match cmd {
-    Present { value: c } =>
-      length(xs: command_arguments(cmd: c)) == 3
-        && (c.program.invocation as String) == program
-        && match list_at_optional(xs: command_arguments(cmd: c), index: 1) {
-             Present { value: t } => (t as String) == target
-             Absent => false
-           }
-        && match list_at_optional(xs: command_arguments(cmd: c), index: 2) {
-             Present { value: l } => (l as String) == link
-             Absent => false
+// The current revision IS the merge base: the incoming pair descends from it. Forward publication.
+test fn witness_proven_descendant_publishes_forward() -> Bool {
+  match release_pair_selection_precedence(
+    incoming: head_c(),
+    current: head_b(),
+    base: MergeBaseReported { base_hex: head_b_hex() }
+  ) {
+    PrecedenceForwardPublication => true
+    _ => false
+  }
+}
+
+// The incoming revision is the merge base: the delivered pair is an ancestor of what is selected. Stale.
+test fn witness_proven_ancestor_is_stale() -> Bool {
+  match release_pair_selection_precedence(
+    incoming: head_a(),
+    current: head_b(),
+    base: MergeBaseReported { base_hex: head_a_hex() }
+  ) {
+    PrecedenceIncomingStale { current: c } => c == head_b_hex()
+    _ => false
+  }
+}
+
+// TWO SIBLINGS UNDER A COMMON MERGE are neither ancestors: a shared merge base that is neither side is divergence.
+// (This is the specimen listing order would have gotten wrong: both appear in one ancestry window, yet neither
+// descends from the other, and it is the ANCESTRY JUDGMENT — not a listing position — that says so.)
+test fn witness_siblings_under_a_merge_are_unrelated() -> Bool {
+  match release_pair_selection_precedence(
+    incoming: head_c(),
+    current: head_b(),
+    base: MergeBaseReported { base_hex: head_a_hex() }
+  ) {
+    PrecedenceUnrelated { reason: _ } => true
+    _ => false
+  }
+}
+
+test fn witness_no_common_ancestor_is_unrelated() -> Bool {
+  match release_pair_selection_precedence(
+    incoming: head_c(),
+    current: head_b(),
+    base: NoCommonAncestor
+  ) {
+    PrecedenceUnrelated { reason: _ } => true
+    _ => false
+  }
+}
+
+// A refused merge-base is UNOBSERVED ordering — never defaulted to forward or to stale.
+test fn witness_refused_merge_base_is_unobserved_never_defaulted() -> Bool {
+  match release_pair_selection_precedence(
+    incoming: head_c(),
+    current: head_b(),
+    base: MergeBaseRefused { exit_code: 128, stderr: "not a git repository" as NonEmptyStr }
+  ) {
+    PrecedenceUnobserved { reason: _ } => true
+    _ => false
+  }
+}
+
+// Reconcile with the selector established absent: first publication, no ordering required (nothing displaced).
+test fn witness_reconcile_absent_selector_publishes_first() -> Bool {
+  match release_pair_reconcile_before_restart(
+    base_root: lab_base_root(),
+    incoming: head_b(),
+    reading: sel_established_absent(),
+    base: MergeBaseReported { base_hex: head_a_hex() },
+    restart_command: restart_command()
+  ) {
+    ReconcilePublishThenRestart { locus: l } => l == selection_b().locus
+    _ => false
+  }
+}
+
+// Reconcile with a REFUSED selector observation refuses outright: an unobservable selector authorizes neither
+// publication nor restart.
+test fn witness_reconcile_refused_selector_refuses() -> Bool {
+  match release_pair_reconcile_before_restart(
+    base_root: lab_base_root(),
+    incoming: head_b(),
+    reading: sel_hard_link(),
+    base: MergeBaseReported { base_hex: head_b_hex() },
+    restart_command: restart_command()
+  ) {
+    ReconcileRefused { cause: _ } => true
+    _ => false
+  }
+}
+
+// Reconcile when the selector names the delivered pair itself: restart only — no new filesystem effect.
+test fn witness_reconcile_selected_pair_restarts_only() -> Bool {
+  match release_pair_reconcile_before_restart(
+    base_root: lab_base_root(),
+    incoming: head_b(),
+    reading: sel_names(selection_b().locus),
+    base: MergeBaseReported { base_hex: head_b_hex() },
+    restart_command: restart_command()
+  ) {
+    ReconcileRestartOnly { locus: l, reason: _ } => l == selection_b().locus
+    _ => false
+  }
+}
+
+// Reconcile over a selector naming an UNRELATED locus: no launch is authorized (retraction or re-delivery is the
+// operator's authority, not this fold's).
+test fn witness_reconcile_unrelated_selection_refuses_launch() -> Bool {
+  match release_pair_reconcile_before_restart(
+    base_root: lab_base_root(),
+    incoming: head_b(),
+    reading: sel_names(concat("/srv/gunbc-lab/releases/", head_c_hex())),
+    base: MergeBaseReported { base_hex: head_a_hex() },
+    restart_command: restart_command()
+  ) {
+    ReconcileNoLaunch { reason: _ } => true
+    _ => false
+  }
+}
+
+// ================================================================ group 3 — the switch and the resume
+
+// Established absence publishes the staged copy; the rename is from <locus>.next to <locus>.
+test fn witness_switch_publishes_over_established_absence() -> Bool {
+  match release_pair_selector_switch(base_root: lab_base_root(), binding: binding_b(), reading: sel_established_absent(), staging: staging_established_absent()) {
+    SwitchPublishesStaged { from: f, to: t } =>
+      t == selector_path() && f == staging_path()
+    SwitchRefused { cause: _ } => false
+  }
+}
+
+// A selector already naming this release may be re-published (same-revision re-delivery), but nothing else.
+// A switch replaces ONLY its own selection: when the live selector already names this release there is nothing
+// to replace, and the fold refuses rather than crediting a publication that did not happen.
+test fn witness_switch_refuses_to_republish_an_already_published_selector() -> Bool {
+  match release_pair_selector_switch(base_root: lab_base_root(), binding: binding_b(), reading: sel_names(selection_b().locus), staging: staging_established_absent()) {
+    SwitchRefused { cause: cause } => (cause as String).contains(needle: "already names")
+    SwitchPublishesStaged { from: _, to: _ } => false
+  }
+}
+
+test fn witness_switch_refuses_a_foreign_target() -> Bool {
+  match release_pair_selector_switch(base_root: lab_base_root(), binding: binding_b(), reading: sel_names(concat("/srv/gunbc-lab/releases/", head_c_hex())), staging: staging_established_absent()) {
+    SwitchRefused { cause: _ } => true
+    SwitchPublishesStaged { from: _, to: _ } => false
+  }
+}
+
+// THE STAGING SIBLING IS OBSERVED BEFORE IT IS OVERWRITTEN: a foreign current.next refuses even when the live
+// selector would otherwise permit the switch.
+test fn witness_switch_refuses_a_foreign_staging_sibling() -> Bool {
+  match release_pair_selector_switch(base_root: lab_base_root(), binding: binding_b(), reading: sel_established_absent(), staging: staging_names(concat("/srv/gunbc-lab/releases/", head_c_hex()))) {
+    SwitchRefused { cause: _ } => true
+    SwitchPublishesStaged { from: _, to: _ } => false
+  }
+}
+
+test fn witness_switch_refuses_an_unobservable_staging_sibling() -> Bool {
+  match release_pair_selector_switch(base_root: lab_base_root(), binding: binding_b(), reading: sel_established_absent(), staging: staging_unobservable()) {
+    SwitchRefused { cause: _ } => true
+    SwitchPublishesStaged { from: _, to: _ } => false
+  }
+}
+
+// Resume, fully published: receipt matching AND member verified — restart only.
+test fn witness_resume_published_restarts_only() -> Bool {
+  match release_pair_publication_resume(
+    base_root: lab_base_root(),
+    incoming: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr,
+    reading: sel_names(selection_b().locus),
+    staging: staging_established_absent(),
+    receipt: receipt_present_obs(),
+    member: member_verified_obs()
+  ) {
+    ResumeRestartOnly { locus: l } => l == selection_b().locus
+    _ => false
+  }
+}
+
+// Resume interrupted after the receipt but before the stable member: materialize the member, then restart.
+test fn witness_resume_missing_member_materializes() -> Bool {
+  match release_pair_publication_resume(
+    base_root: lab_base_root(),
+    incoming: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr,
+    reading: sel_names(selection_b().locus),
+    staging: staging_established_absent(),
+    receipt: receipt_present_obs(),
+    member: member_absent_obs()
+  ) {
+    ResumeMaterializeMember { locus: l } => l == selection_b().locus
+    _ => false
+  }
+}
+
+// The interruption states are distinguished: receipt ABSENT, receipt UNREADABLE, receipt DISAGREEING and receipt
+// MALFORMED each refuse on their own evidence — one Boolean could not tell these four apart, and the recovery
+// actions differ.
+test fn witness_resume_receipt_states_are_distinguished() -> Bool {
+  let absent_case = release_pair_publication_resume(
+    base_root: lab_base_root(),
+    incoming: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr,
+    reading: sel_names(selection_b().locus),
+    staging: staging_established_absent(),
+    receipt: receipt_absent_obs(),
+    member: member_verified_obs()
+  )
+  let unreadable_case = release_pair_publication_resume(
+    base_root: lab_base_root(),
+    incoming: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr,
+    reading: sel_names(selection_b().locus),
+    staging: staging_established_absent(),
+    receipt: receipt_unreadable_obs(),
+    member: member_verified_obs()
+  )
+  let disagree_case = release_pair_publication_resume(
+    base_root: lab_base_root(),
+    incoming: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr,
+    reading: sel_names(selection_b().locus),
+    staging: staging_established_absent(),
+    receipt: receipt_disagree_obs(),
+    member: member_verified_obs()
+  )
+  let malformed_case = release_pair_publication_resume(
+    base_root: lab_base_root(),
+    incoming: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr,
+    reading: sel_names(selection_b().locus),
+    staging: staging_established_absent(),
+    receipt: receipt_malformed_obs(),
+    member: member_verified_obs()
+  )
+  is_refused_containing(absent_case, "absent")
+    && is_refused_containing(unreadable_case, "readable")
+    && is_refused_containing(disagree_case, "disagrees")
+    && is_refused_containing(malformed_case, "malformed")
+}
+
+// A member that exists but disagrees, or cannot be verified, blocks the restart: nothing unverified is skipped
+// because it "would probably have been written last".
+test fn witness_resume_unverified_member_blocks_restart() -> Bool {
+  is_refused_containing(
+    release_pair_publication_resume(
+      base_root: lab_base_root(),
+      incoming: head_b(),
+      expected_digest: digest_b_hex() as NonEmptyStr,
+      reading: sel_names(selection_b().locus),
+      staging: staging_established_absent(),
+      receipt: receipt_present_obs(),
+      member: member_disagree_obs()
+    ),
+    "does not match"
+  )
+    && is_refused_containing(
+      release_pair_publication_resume(
+        base_root: lab_base_root(),
+        incoming: head_b(),
+        expected_digest: digest_b_hex() as NonEmptyStr,
+        reading: sel_names(selection_b().locus),
+        staging: staging_established_absent(),
+        receipt: receipt_present_obs(),
+        member: member_unobservable_obs()
+      ),
+      "could not be verified"
+    )
+}
+
+// A resume must not switch the selector when it names a DIFFERENT locus: that is the reconcile decision, gated by
+// the ancestry judgment — the resume itself refuses.
+test fn witness_resume_over_another_selection_refuses() -> Bool {
+  match release_pair_publication_resume(
+    base_root: lab_base_root(),
+    incoming: head_b(),
+    expected_digest: digest_b_hex() as NonEmptyStr,
+    reading: sel_names(concat("/srv/gunbc-lab/releases/", head_c_hex())),
+    staging: staging_established_absent(),
+    receipt: receipt_present_obs(),
+    member: member_verified_obs()
+  ) {
+    ResumeRefused { cause: _ } => true
+    _ => false
+  }
+}
+
+// The shared publication arm: the switch and the resume agree that a refused selector never publishes.
+test fn witness_resume_publish_arm_refuses_on_unreadable_selector() -> Bool {
+  match release_pair_resume_publish(base_root: lab_base_root(), binding: binding_b(), reading: sel_hard_link()) {
+    SwitchRefused { cause: _ } => true
+    SwitchPublishesStaged { from: _, to: _ } => false
+  }
+}
+
+// ================================================================ group 4 — candidate, admission, invocation
+
+// No selector, no candidate: both the established absence and the refusal refuse candidate selection.
+test fn witness_candidate_requires_an_observed_selector() -> Bool {
+  is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_established_absent(), receipt_read: receipt_matching()))
+    && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_hard_link(), receipt_read: receipt_matching()))
+}
+
+// THE DECISIVE SPECIMEN: A's executable with B's receipt and sources. The receipt the candidate reads lives AT THE
+// CAPTURED LOCUS; a receipt whose revision contradicts the locus directory it sits in admits nothing.
+test fn witness_a_locus_with_bs_receipt_refuses() -> Bool {
+  let a_locus = concat("/srv/gunbc-lab/releases/", head_a_hex())
+  match release_pair_candidate_selection(
+    base_root: lab_base_root(),
+    reading: sel_names(a_locus),
+    receipt_read: receipt_foreign_b_in_a()
+  ) {
+    CandidateRefused { cause: _ } => true
+    CandidateSelected { selection: _ } => false
+  }
+}
+fn receipt_foreign_b_in_a() -> ReleaseTreeReceiptRead {
+  // B's valid receipt, planted inside A's locus: the fold must catch the contradiction against the locus name.
+  TreeReceiptObserved { revision: head_b_hex() as NonEmptyStr, installed_digest: digest_b_hex() as NonEmptyStr }
+}
+
+// A malformed or unreadable receipt at the captured locus admits no candidate (and, below, no launch revision —
+// never a frozen fallback).
+test fn witness_malformed_or_unreadable_receipt_admits_no_candidate() -> Bool {
+  is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_malformed()))
+    && is_candidate_refused(release_pair_candidate_selection(base_root: lab_base_root(), reading: sel_names(selection_b().locus), receipt_read: receipt_unreadable()))
+}
+
+// Startup admission binds exe, roots and revision from ONE selection — and only against a verified executable.
+test fn witness_startup_binds_exe_roots_and_revision_from_one_selection() -> Bool {
+  match admitted_b() {
+    StartupAdmissionBound { plan: plan, revision: revision } =>
+      plan.executable == selection_b().executable
+        && plan.source_root == selection_b().source_root
+        && plan.digest == selection_b().digest
+        && revision == head_b()
+    StartupAdmissionRefused { cause: _ } => false
+  }
+}
+
+// An UNVERIFIED executable never earns a bound start: the bound state is minted only by verification.
+test fn witness_unverified_executable_never_bounds_a_start() -> Bool {
+  match release_pair_startup_admission(
+    candidate: candidate_b(),
+    verification: release_pair_executable_unverified(cause: "sha256sum was refused" as NonEmptyStr)
+  ) {
+    StartupAdmissionRefused { cause: _ } => true
+    StartupAdmissionBound { plan: _, revision: _ } => false
+  }
+}
+
+// A digest MISMATCH (whether against the expected or against the admitted receipt) refuses: the executable that
+// starts is the executable the receipt admitted, established before launch.
+test fn witness_executable_must_be_the_admitted_member() -> Bool {
+  is_admission_refused(release_pair_startup_admission(
+      candidate: candidate_b(),
+      verification: release_pair_executable_verification(expected: digest_b_hex() as NonEmptyStr, observed: digest_c_hex() as NonEmptyStr)
+    ))
+    && is_admission_refused(release_pair_startup_admission(
+      candidate: candidate_b(),
+      verification: release_pair_executable_verification(expected: digest_c_hex() as NonEmptyStr, observed: digest_c_hex() as NonEmptyStr)
+    ))
+}
+
+// A fully B invocation — exe, cwd, digest and reported revision all B — is credited with B's revision.
+test fn witness_coherent_b_invocation_is_credited() -> Bool {
+  match release_pair_activation_verdict(
+    selection: selection_b(),
+    observed: observing("4321", 4321, selection_b().executable, selection_b().source_root,
+                        Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_b_hex() })
+  ) {
+    ActivatedWithRevision { revision: r } => r == head_b()
+    _ => false
+  }
+}
+
+// A's executable under B's everything else: refused — a mixed invocation is not activation.
+test fn witness_running_a_is_refused_while_the_selection_is_b() -> Bool {
+  let a_exe = concat("/srv/gunbc-lab/releases/", head_a_hex(), "/gunbc")
+  match release_pair_activation_verdict(
+    selection: selection_b(),
+    observed: observing("4321", 4321, a_exe, selection_b().source_root,
+                        Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_b_hex() })
+  ) {
+    Refused { cause: _ } => true
+    _ => false
+  }
+}
+
+// THE CORRELATION SPECIMEN: exe, cwd and digest ALL agree with B, but the invocation REPORTS A. The revision the
+// process actually answers is part of the one invocation; agreement on paths alone credits nothing.
+test fn witness_paths_agree_but_reports_a_credits_nothing() -> Bool {
+  match release_pair_activation_verdict(
+    selection: selection_b(),
+    observed: observing("4321", 4321, selection_b().executable, selection_b().source_root,
+                        Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_a_hex() })
+  ) {
+    Refused { cause: _ } => true
+    ActivatedWithRevision { revision: _ } => false
+    _ => false
+  }
+}
+
+// No reported revision observed at all: undetermined — never credited by default.
+test fn witness_unreported_revision_is_undetermined_not_credited() -> Bool {
+  match release_pair_activation_verdict(
+    selection: selection_b(),
+    observed: observing("4321", 4321, selection_b().executable, selection_b().source_root,
+                        Present { value: digest_b_hex() as NonEmptyStr }, Absent)
+  ) {
+    ActivationUndetermined { reason: _ } => true
+    ActivatedWithRevision { revision: _ } => false
+    _ => false
+  }
+}
+
+// Observations without an invocation identity are not observations of ONE process: refused.
+test fn witness_observations_need_one_invocation_identity() -> Bool {
+  match release_pair_activation_verdict(
+    selection: selection_b(),
+    observed: observing("", 4321, selection_b().executable, selection_b().source_root,
+                        Present { value: digest_b_hex() as NonEmptyStr }, Present { value: head_b_hex() })
+  ) {
+    Refused { cause: _ } => true
+    _ => false
+  }
+}
+
+// The digest read back disagrees with the admitted digest: refused (identity of the executing image is checked).
+test fn witness_disagreeing_executing_image_is_refused() -> Bool {
+  match release_pair_activation_verdict(
+    selection: selection_b(),
+    observed: observing("4321", 4321, selection_b().executable, selection_b().source_root,
+                        Present { value: digest_c_hex() as NonEmptyStr }, Present { value: head_b_hex() })
+  ) {
+    Refused { cause: _ } => true
+    _ => false
+  }
+}
+
+// ================================================================ group 5 — homing: one authority per fact
+
+// CONSOLIDATION: the placement legs' member paths and the invocation's member paths are the SAME derivation —
+// release_pair_member_binding consumes pair_invocation_selection, it does not derive beside it.
+test fn witness_placement_and_invocation_share_one_member_authority() -> Bool {
+  let binding = release_pair_member_binding(base_root: lab_base_root(), pair: pair_b())
+  binding.placed_member == selection_b().member
+    && binding.placed_executable == selection_b().executable
+    && binding.placed_source_root == selection_b().source_root
+    && binding.locus == selection_b().locus
+}
+
+// The launch plan is ONE PROJECTION of the admitted selection — not a second path derivation to keep in agreement.
+test fn witness_launch_plan_is_one_projection_of_the_selection() -> Bool {
+  let plan = release_pair_launch_plan(selection: selection_b())
+  plan.executable == selection_b().executable
+    && plan.source_root == selection_b().source_root
+    && plan.digest == selection_b().digest
+    && plan.head == selection_b().head
+}
+
+// The process read commands are /proc observations of the given pid, through the shared process-link reading home.
+test fn witness_process_read_commands_are_proc_observations() -> Bool {
+  let exe_cmd = release_pair_process_exe_command(pid: 4321)
+  let cwd_cmd = release_pair_process_cwd_command(pid: 4321)
+  exe_cmd.program == readlink_program()
+    && cwd_cmd.program == readlink_program()
+    && match release_pair_command_first_argument(cmd: exe_cmd) {
+         Present { value: e } => e == "/proc/4321/exe"
+         Absent => false
+       }
+    && match release_pair_command_first_argument(cmd: cwd_cmd) {
+         Present { value: c } => c == "/proc/4321/cwd"
+         Absent => false
+       }
+}
+
+
+// The pid grammar admits kernel digits only.
+test fn witness_process_pid_admits_only_kernel_digits() -> Bool {
+  match release_pair_process_pid(pid_text: "4321") {
+    Present { value: p } =>
+      p == 4321
+        && match release_pair_process_pid(pid_text: "43a1") {
+             Absent => true
+             Present { value: _ } => false
            }
     Absent => false
   }
 }
 
-fn at(xs: List<ArgvCommand>, index: Int) -> Optional<ArgvCommand> {
-  list_at_optional(xs: xs, index: index)
-}
-
-// AN OBSERVER'S COMMAND READS EXACTLY ONE PATH, and that path is the kernel-documented leaf this repository's /proc
-// home mints — so an activation readback cannot be aimed at a file someone spelled beside the process.
-fn command_reads(cmd: ArgvCommand, path: String) -> Bool {
-  length(xs: command_arguments(cmd: cmd)) == 1
-    && match list_at_optional(xs: command_arguments(cmd: cmd), index: 0) {
-         Present { value: p } => (p as String) == path
-         Absent => false
-       }
-}
-
-// THE ALREADY-PLACED ARM RECONCILES BEFORE IT RESTARTS. Today the actuator's AlreadyPlaced arm restarts whatever
-// the selector happens to name, so a tick that placed B and died before publishing restarts onto A and exits
-// green. Supplied with a selector naming A and an ancestry that puts B first, the fold must publish first — the
-// two switch commands followed by the restart — and never take the restart-only arm.
-test fn witness_already_placed_arm_reconciles_before_restarting() -> Bool {
-  let decision = release_pair_reconcile_before_restart(
-    binding: binding_b(),
-    reading: names_target(binding_a().locus),
-    ancestry: [head_b_hex, head_a_hex],
-    restart_command: "systemctl restart gunbc-lab-serve.service",
+// Receipt admission is stronger than presence: exactly one well-formed key/value line each, or refusal.
+test fn witness_receipt_admission_is_stronger_than_presence() -> Bool {
+  let good = release_pair_receipt_admission(
+    body: concat("candidate_revision=", concat(head_b_hex(), "\ninstalled_digest=", digest_b_hex()))
   )
-  match decision {
-    ReconcilePublishThenRestart { commands: c, restart_command: r } =>
-      length(xs: c) == 2 && r == "systemctl restart gunbc-lab-serve.service"
-    ReconcileNothingToPublish { target: _, restart_command: _ } => false
-    ReconcileRefused { reason: _ } => false
-  }
-}
-
-// AN ALREADY COMPLETED SELECTION IS REPEATED, NOT REINSTALLED AND NOT REFUSED. The same fold, with the selector
-// already naming the admitted locus, must hand back the restart and the target it matched — the idempotent tick the
-// recovery contract demands, which is also what makes a retry after a failed restart safe.
-test fn witness_completed_selection_is_repeated_successfully() -> Bool {
-  let decision = release_pair_reconcile_before_restart(
-    binding: binding_b(),
-    reading: names_target(binding_b().locus),
-    ancestry: [head_b_hex, head_a_hex],
-    restart_command: "systemctl restart gunbc-lab-serve.service",
+  let duplicate = release_pair_receipt_admission(
+    body: concat("candidate_revision=", concat(head_b_hex(),
+      concat("\ncandidate_revision=", concat(head_a_hex(), concat("\ninstalled_digest=", digest_b_hex())))))
   )
-  match decision {
-    ReconcileNothingToPublish { target: t, restart_command: r } =>
-      (t as String) == binding_b().locus && r == "systemctl restart gunbc-lab-serve.service"
-    ReconcilePublishThenRestart { commands: _, restart_command: _ } => false
-    ReconcileRefused { reason: _ } => false
-  }
-    && match release_pair_selection_precedence(incoming: head_b(), current: head_b(), ancestry: [head_b_hex]) {
-         PrecedenceSameSelection => true
-         _ => false
-       }
-}
-
-// EVERY CUT IN PUBLICATION IS REACHED, AND THE NEXT RUN RECONCILES IT. The route can be interrupted at four
-// places, and the fold reads only the two completion authorities (the selector target, the tree receipt), so each
-// state is a distinct arm with a distinct next action:
-//   (a) before placement .................. selector absent .................. place, then publish, then restart;
-//   (b) after placement, no receipt ....... selector absent, receipt absent ... place, then publish, then restart;
-//   (c) after the receipt, before the switch selector absent, receipt ours .... place, then publish, then restart;
-//   (d) after publication, before restart . selector names B, receipt ours ..... restart only.
-// (a)-(c) cannot be told apart by the selector alone, which is why the receipt is the second authority, and (d) is
-// the arm today's entry gate swallows.
-test fn witness_each_publication_cut_state_names_its_next_action() -> Bool {
-  let before = release_pair_publication_resume(
-    binding: binding_b(),
-    selector: SelectorAbsent,
-    receipt_matches: false,
-  )
-  let after_receipt = release_pair_publication_resume(
-    binding: binding_b(),
-    selector: names_target(binding_b().locus),
-    receipt_matches: true,
-  )
-  let published = release_pair_publication_resume(
-    binding: binding_b(),
-    selector: names_target(binding_b().locus),
-    receipt_matches: true,
-  )
-  let stale_target = release_pair_publication_resume(
-    binding: binding_b(),
-    selector: names_target(binding_a().locus),
-    receipt_matches: false,
-  )
-  match before {
-    ResumePlaceFromScratch =>
-      match after_receipt {
-        ResumeRestartOnly { target: t } =>
-          (t as String) == binding_b().locus
-            && match published { ResumeRestartOnly { target: _ } => true  _ => false }
-            && match stale_target {
-                 ResumePublishThenRestart { selector_target: st } =>
-                   match st { Present { value: v } => (v as String) == binding_a().locus  Absent => false }
-                 _ => false
-               }
-        _ => false
-      }
-    _ => false
-  }
-}
-
-// THE SWITCH ITSELF CAN BE CUT BETWEEN THE LINK AND THE RENAME, SO THE NEXT RUN MUST READ THE LIVE SELECTOR AGAIN
-// AND MUST NOT BE LED BY THE SIBLING. The fold takes only the reading of the live path, and an unreadable live
-// path — which is what a half-finished rename leaves — is a refusal, not a publish-anyway.
-test fn witness_unreadable_live_selector_refuses_rather_than_publishing_blind() -> Bool {
-  let decision = release_pair_reconcile_before_restart(
-    binding: binding_b(),
-    reading: SelectorUnreadable { cause: "EACCES" as NonEmptyStr },
-    ancestry: [head_b_hex, head_a_hex],
-    restart_command: "systemctl restart gunbc-lab-serve.service",
-  )
-  let deleted = release_pair_reconcile_before_restart(
-    binding: binding_b(),
-    reading: SelectorDeleted { target: binding_a().locus as NonEmptyStr },
-    ancestry: [head_b_hex, head_a_hex],
-    restart_command: "systemctl restart gunbc-lab-serve.service",
-  )
-  match decision {
-    ReconcileRefused { reason: why } =>
-      string_contains(s: why as String, pattern: "unknown")
-        && match deleted {
-             ReconcileRefused { reason: why2 } => string_contains(s: why2 as String, pattern: "deleted")
-             _ => false
-           }
-    _ => false
-  }
-}
-
-// ── GROUP 4: REFUSAL AND OWNERSHIP ────────────────────────────────────────────────────────────────────
-// A STALE PUBLISHER CANNOT MOVE THE SELECTOR BACK. The order comes from the ancestry listing the delivery already
-// observes, position is the whole of the authority, and the refusal is stated in the fold rather than left to a
-// clock or a string compare.
-test fn witness_stale_publisher_is_refused_by_the_ordering_authority() -> Bool {
-  let later = release_pair_selection_precedence(incoming: head_a(), current: head_b(), ancestry: [head_b_hex, head_a_hex])
-  let earlier = release_pair_selection_precedence(incoming: head_b(), current: head_a(), ancestry: [head_b_hex, head_a_hex])
-  let unlisted = release_pair_selection_precedence(incoming: head_b(), current: head_a(), ancestry: [])
-  match later {
-    PrecedenceCurrentNewer { current: c } =>
-      (c as String) == head_b_hex
-        && match earlier { PrecedenceIncomingNewer => true  _ => false }
-        && match unlisted { PrecedenceUnrelated { reason: _ } => true  _ => false }
-    _ => false
-  }
-    && match release_pair_reconcile_before_restart(
-           binding: binding_a(),
-           reading: names_target(binding_b().locus),
-           ancestry: [head_b_hex, head_a_hex],
-           restart_command: "systemctl restart gunbc-lab-serve.service",
-         ) {
-           ReconcileRefused { reason: why } => string_contains(s: why as String, pattern: "stale publisher")
-           _ => false
-         }
-}
-
-// A PATH THIS DELIVERY DID NOT PLACE IS REFUSED IN EVERY ROUTE THAT READS THE SELECTOR. Four routes read a target
-// (the parse, the reconcile, the resume, the start); one authority decides what a target means, so a foreign path
-// — /usr/bin, another base root's locus, or a locus name that is not a revision — refuses in all four.
-test fn witness_foreign_target_refuses_in_every_route_that_reads_the_selector() -> Bool {
-  let foreign_paths: List<String> = [
-    "/usr/bin/gunbc",
-    "/srv/other-lab/releases/cccc",
-    join([lab_base_root, "/releases/"], ""),
-    join([lab_base_root, "/releases/zzzz"], ""),
-    join([lab_base_root, "/releases/", head_a_hex, "/extra"], ""),
-    join([lab_base_root, "/serving"], ""),
-  ]
-  for_all(
-    xs: foreign_paths,
-    predicate: p =>
-      match release_pair_locus_path_binding(path: p as NonEmptyStr, releases_prefix: join([lab_base_root, "/releases"], "")) {
-        LocusPathForeign { path: named, reason: _ } => (named as String) == p
-        LocusPathNamesRelease { head: _ } => false
-      }
-  )
-    && for_all(
-         xs: foreign_paths,
-         predicate: p =>
-           match release_pair_startup_admission(
-             base_root: lab_base_root,
-             selector: names_target(p),
-             receipt_read: Present { value: receipt_body(revision: head_b_hex, digest: digest_b_hex) },
-           ) {
-             StartupRefused { cause: _ } => true
-             StartupBound { selection: _, selector_target: _ } => false
-           }
-       )
-    && for_all(
-         xs: foreign_paths,
-         predicate: p =>
-           match release_pair_reconcile_before_restart(
-             binding: binding_b(),
-             reading: names_target(p),
-             ancestry: [head_b_hex, head_a_hex],
-             restart_command: "systemctl restart gunbc-lab-serve.service",
-           ) {
-             ReconcileRefused { reason: _ } => true
-             _ => false
-           }
-       )
-    && for_all(
-         xs: foreign_paths,
-         predicate: p =>
-           match release_pair_publication_resume(
-             binding: binding_b(),
-             selector: names_target(p),
-             receipt_matches: true,
-           ) {
-             ResumeRefused { reason: _ } => true
-             _ => false
-           }
-       )
-    && match release_pair_locus_path_binding(
-         path: binding_b().locus as NonEmptyStr,
-         releases_prefix: join([lab_base_root, "/releases"], ""),
-       ) {
-         LocusPathNamesRelease { head: h } => (h as String) == head_b_hex
-         _ => false
-       }
-}
-
-// A RECEIPT IS ADMITTED ONLY WHEN IT SAYS ONE THING. The shared reader takes the first matching line, which is the
-// right direction for its own claim; startup admission claims WHICH release a locus is, so a receipt that carries
-// two revisions, two digests, a value of the wrong shape, or a missing key is a refusal — never a silent pick.
-test fn witness_receipt_with_conflicting_or_malformed_fields_refuses() -> Bool {
-  let good = release_pair_receipt_admission(body: receipt_body(revision: head_b_hex, digest: digest_b_hex))
-  let two_revisions = release_pair_receipt_admission(
-    body: concat(receipt_body(revision: head_b_hex, digest: digest_b_hex), receipt_body(revision: head_a_hex, digest: digest_b_hex)),
-  )
-  let two_digests = release_pair_receipt_admission(
-    body: concat(receipt_body(revision: head_b_hex, digest: digest_b_hex), receipt_body(revision: head_b_hex, digest: digest_a_hex)),
-  )
-  let short_revision = release_pair_receipt_admission(body: receipt_body(revision: "abc", digest: digest_b_hex))
-  let short_digest = release_pair_receipt_admission(body: receipt_body(revision: head_b_hex, digest: "abc"))
-  let wrong_shape = release_pair_receipt_admission(
-    body: receipt_body(revision: "gggggggggggggggggggggggggggggggggggggggg", digest: digest_b_hex),
-  )
-  let empty = release_pair_receipt_admission(body: "")
-  let blank_value = release_pair_receipt_admission(body: "candidate_revision=\ninstalled_digest=\n")
+  let malformed = release_pair_receipt_admission(body: "candidate_revision=zzzz\ninstalled_digest=yyyy\n")
   match good {
     ReceiptAdmitted { revision: r, digest: d } =>
-      (r as String) == head_b_hex
-        && (d as String) == digest_b_hex
-        && for_all(
-             xs: [two_revisions, two_digests, short_revision, short_digest, wrong_shape, empty, blank_value],
-             predicate: a => match a { ReceiptMalformed { cause: _ } => true  ReceiptAdmitted { revision: _, digest: _ } => false },
-           )
-    _ => false
+      r == head_b()
+        && d == digest_b_hex() as NonEmptyStr
+        && is_receipt_malformed(duplicate)
+        && is_receipt_malformed(malformed)
+    ReceiptMalformed { cause: _ } => false
   }
 }
 
-// THE ADMITTED CONTENT AND THE PLACED CONTENT MUST AGREE, IN BOTH DIRECTIONS. Content that does not match its
-// receipt, and a receipt whose content does not match it, are the same refusal seen from two sides — and both are
-// refusals of the START, not of the report about it.
-test fn witness_receipt_and_content_must_agree_in_both_directions() -> Bool {
-  let honest = release_pair_startup_admission(
-    base_root: lab_base_root,
-    selector: names_target(binding_b().locus),
-    receipt_read: Present { value: receipt_body(revision: head_b_hex, digest: digest_b_hex) },
-  )
-  let lie_about_revision = release_pair_startup_admission(
-    base_root: lab_base_root,
-    selector: names_target(binding_b().locus),
-    receipt_read: Present { value: receipt_body(revision: head_a_hex, digest: digest_b_hex) },
-  )
-  let selection = pair_invocation_selection(base_root: lab_base_root, head: head_b(), digest: digest_a_hex)
-  let running_content = pair_process_observation(
-    pid: 4321,
-    exe: LinkTargetObserved { target: binding_b().placed_executable as NonEmptyStr },
-    cwd: LinkTargetObserved { target: binding_b().placed_source_root as NonEmptyStr },
-    exe_digest: Present { value: digest_b_hex },
-  )
-  match honest {
-    StartupBound { selection: s, selector_target: _ } =>
-      (s.digest as String) == digest_b_hex
-        && match lie_about_revision { StartupRefused { cause: _ } => true  StartupBound { selection: _, selector_target: _ } => false }
-        // The receipt says A, the file is B: the process runs content the receipt does not credit.
-        && match release_pair_activation_verdict(selection: selection, observation: running_content) {
-             ActivationRefused { cause: _ } => true
-             _ => false
-           }
-    StartupRefused { cause: _ } => false
-  }
-}
-
-// ONE EMITTING AUTHORITY, AND NO SECOND WRITER ON THE SELECTOR PATH. The selector's path has ONE home, and every
-// fold that touches it asks the same delivery for it: the live path for the rename's destination, the sibling for
-// the link. A publisher minted over another base root cannot reach this one's selector.
-test fn witness_one_home_for_the_selector_path() -> Bool {
-  let publish = release_pair_selector_switch(binding: binding_b(), reading: names_target(binding_a().locus))
-  match publish {
-    SelectorSwitchPublish { commands: c } =>
-      length(xs: c) == 2
-        && command_is(
-             cmd: at(xs: c, index: 0),
-             program: "ln",
-             target: binding_b().locus,
-             link: release_pair_selector_next_path(base_root: lab_base_root),
-           )
-        && command_is(
-             cmd: at(xs: c, index: 1),
-             program: "mv",
-             target: release_pair_selector_next_path(base_root: lab_base_root),
-             link: release_pair_selector_path(base_root: lab_base_root),
-           )
-    _ => false
-  }
-    && release_pair_selector_path(base_root: lab_base_root) == concat(lab_base_root, "/serving/current")
-    && release_pair_selector_path(base_root: "/srv/other") != release_pair_selector_path(base_root: lab_base_root)
-}
-
-// THE HARDLINK-VS-READLINK MISMATCH IS A LIVE DEFECT, NOT A HYPOTHESIS. The delivery's occupied-link benign path
-// reads the path back with readlink; a hard link has no target to print, so the read fails and the benign arm must
-// NOT fire. The reading fold gets its "absent" arm only from a caller that observed the path is missing: a
-// readlink that FAILED (which is what a hard link produces) is reported by the caller as a failed read, and the
-// reading fold's own decode of that output — a line that is not a target — is a refusal, never an absence.
-test fn witness_a_hard_link_target_is_not_reported_as_an_absent_selector() -> Bool {
-  let hard_link_output = release_pair_selector_reading(text: "", read_succeeded: false)
-  let not_a_symlink_output = release_pair_selector_reading(text: "", read_succeeded: true)
-  let real_target = release_pair_selector_reading(text: binding_b().locus, read_succeeded: true)
-  match hard_link_output {
-    // A failed read is reported as absent ONLY by a caller that proved the path is not there; this caller did not
-    // read a target, and the fold keeps the two apart by taking the caller's observation rather than guessing.
-    SelectorAbsent =>
-      match not_a_symlink_output {
-        // readlink printed nothing and exited zero: the path is not a symlink we can name. That is unreadable, not
-        // absent — an absent selector is an invitation to publish, and publishing over a file we did not place is
-        // the failure the row names.
-        SelectorUnreadable { cause: _ } => true
+// The whole pair, end to end in the pure model: candidate selected from ONE captured selector reading, admitted on
+// a verified executable, then credited from a correlated observation of the same invocation — every fact a
+// projection of the same admitted release.
+test fn witness_one_admitted_invocation_end_to_end() -> Bool {
+  match admitted_b() {
+    StartupAdmissionBound { plan: plan, revision: revision } =>
+      match release_pair_activation_verdict(
+        selection: selection_b(),
+        observed: observing("4321", 4321, plan.executable, plan.source_root,
+                            Present { value: plan.digest }, Present { value: revision })
+      ) {
+        ActivatedWithRevision { revision: credited } => credited == revision
         _ => false
       }
-    _ => false
+    StartupAdmissionRefused { cause: _ } => false
   }
-    && match real_target { SelectorNamesTarget { target: t } => (t as String) == binding_b().locus  _ => false }
-}
-
-// THE FOUR OBSERVATIONS ARE FOUR, AND READINESS IS NOT ONE OF THEM. What was staged, what is selected, what
-// started and what is ready are separate facts; this node reads back only the third, and a fold that reached for
-// readiness would be a fold that credits a start from a port answering. The claim pins the signatures' authority
-// set: the verdict is a function of the selection and the process reads, and nothing else.
-test fn witness_activation_reads_neither_readiness_nor_the_unit_text() -> Bool {
-  let selection = release_pair_selection_of_binding(binding: binding_b())
-  let credit = release_pair_activation_verdict(
-    selection: selection,
-    observation: observing(binding: binding_b(), digest: Present { value: digest_b_hex }),
-  )
-  // No readiness input exists to supply, so the credit below is not attributable to a listening port: the SAME
-  // reads, with the digest supplied by the caller that also saw a healthz answer, are the reads that credit it.
-  match credit {
-    ActivationCredit { head: h, locus: l } =>
-      (h as String) == head_b_hex
-        && l == binding_b().locus
-        // The locus, member, executable and source root the credit rests on are all under ONE locus directory:
-        // a credit whose parts come from different releases is not expressible.
-        && string_contains(s: selection.member, pattern: selection.locus)
-        && string_contains(s: selection.executable, pattern: selection.locus)
-        && string_contains(s: selection.source_root, pattern: selection.locus)
-    _ => false
-  }
-}
-
-// ── HOMING AND THE ONE DERIVATION ─────────────────────────────────────────────────────────────────────
-// THE /proc LEAF GRAMMAR HAS ONE HOME, IT IS TYPED, AND THE ROSTER IS THE SUM. The node's first slice requires the
-// per-process leaf builder homed with its extdeps/linux siblings; the consequence that matters is that a leaf this
-// program cannot have meant is not spellable, and that the set of leaves it reads is enumerable and cited.
-test fn witness_proc_pid_leaf_grammar_is_typed_and_rostered() -> Bool {
-  for_all(
-    xs: proc_pid_leaf_roster,
-    predicate: leaf =>
-      match leaf {
-        ProcPidDirectory => proc_pid_leaf_name(leaf: leaf) == ""
-        ProcPidExe => proc_pid_leaf_name(leaf: leaf) == "exe"
-        ProcPidCwd => proc_pid_leaf_name(leaf: leaf) == "cwd"
-        ProcPidStat => proc_pid_leaf_name(leaf: leaf) == "stat"
-        ProcPidCgroup => proc_pid_leaf_name(leaf: leaf) == "cgroup"
-      }
-  )
-    && proc_pid_dir_path(pid: 4321) == "/proc/4321/"
-    && proc_pid_leaf_path(pid: 4321, leaf: ProcPidExe) == "/proc/4321/exe"
-    && proc_pid_leaf_path(pid: 4321, leaf: ProcPidCwd) == "/proc/4321/cwd"
-    && length(xs: proc_pid_leaf_roster) == 5
-}
-
-// THE KERNEL'S OWN MARKER IS A VERDICT, NOT A STRING TO STRIP. proc(5) marks a link whose target has been removed
-// with the " (deleted)" suffix. The leaf home decodes it into its own arm, so a consumer cannot treat a mapping to
-// a removed file as a present target — and cannot silently drop the marker.
-test fn witness_proc_pid_link_reading_decodes_the_deleted_marker() -> Bool {
-  match proc_pid_link_reading(text: concat(binding_b().locus, " (deleted)")) {
-    LinkTargetDeleted { target: t } => (t as String) == binding_b().locus
-    _ => false
-  }
-    && match proc_pid_link_reading(text: binding_b().locus) {
-         LinkTargetObserved { target: t } => (t as String) == binding_b().locus
-         _ => false
-       }
-    && match proc_pid_link_reading(text: "") {
-         LinkReadRefused { detail: _ } => true
-         _ => false
-       }
-}
-
-// PLACEMENT AND LAUNCH READ ONE DERIVATION. Before this node, the member the install placed was named by the
-// admitted digest while the member the service launched was named by the CI release-bin name — two derivations of
-// one fact, so the bytes that landed and the bytes that ran could differ invisibly. The binding's placed member
-// and the selection's expectations must come out of the SAME mint, for both releases.
-test fn witness_placement_and_launch_read_one_derivation() -> Bool {
-  for_all(xs: [pair_a(), pair_b()], predicate: p => binding_and_selection_agree(pair: p))
-}
-
-// ONE BINDING, BOTH READINGS. The member the install leg creates and the member the start is checked against are
-// fields of one mint, so the claim is an equality over the binding's own fields — and the stable executable member
-// is spelled, which is what the materialization leg must fill with verified bytes before publication.
-fn binding_and_selection_agree(pair: DeliveredReleasePair) -> Bool {
-  let binding = release_pair_member_binding(base_root: lab_base_root, pair: pair)
-  let selection = release_pair_selection_of_binding(binding: binding)
-  binding.locus == selection.locus
-    && binding.placed_member == selection.member
-    && binding.placed_executable == selection.executable
-    && binding.placed_source_root == selection.source_root
-    && binding.digest == selection.digest
-    && (binding.head as String) == (selection.head as String)
-    && binding.selector == release_pair_selector_path(base_root: lab_base_root)
-    && string_contains(s: selection.executable, pattern: "/gunbc")
-    && string_contains(s: selection.member, pattern: (pair.binaries_sha256 as String))
-}
-
-// THE MIGRATION IS REAL, AND IT IS BYTE-IDENTICAL. The endpoint observer used to spell "/proc/", the decimal pid
-// and a FREE leaf string in a private helper, which is how a typo'd leaf becomes a silent "unreadable process"
-// verdict. It now asks the /proc home for the path, so the owner reads this repository executes are exactly the
-// paths the home mints — cgroup, stat, exe, and the process directory with its trailing separator, which is the
-// spelling that consumer used before the move and still uses after it.
-test fn witness_the_endpoint_owner_reads_through_the_proc_home() -> Bool {
-  command_reads(cmd: owner_cgroup_command(pid: 4321), path: proc_pid_leaf_path(pid: 4321, leaf: ProcPidCgroup))
-    && command_reads(cmd: owner_proc_stat_command(pid: 4321), path: proc_pid_leaf_path(pid: 4321, leaf: ProcPidStat))
-    && command_reads(cmd: owner_executable_command(pid: 4321), path: proc_pid_leaf_path(pid: 4321, leaf: ProcPidExe))
-    && command_names_path(cmd: owner_principal_command(pid: 4321), path: "/proc/4321/")
-    && proc_pid_dir_path(pid: 4321) == "/proc/4321/"
-}
-
-// AN ARGUMENT NAMES THIS PATH EXACTLY, once. The directory listing carries flags beside its operand, so the check
-// is over the operand rather than over the whole argv — and "exactly once" is what keeps a flag value from
-// standing in for the path that was read.
-fn command_names_path(cmd: ArgvCommand, path: String) -> Bool {
-  length(xs: command_arguments(cmd: cmd).filter(a => (a as String) == path)) == 1
-}
-
-// THE SELECTION IS MINTABLE FROM THE TWO FACTS ALONE — it takes no third input that could smuggle in another
-// release's path, which is what makes the startup admission's and the delivery's expectations comparable rather
-// than merely similar.
-test fn witness_selection_is_fully_derived_from_head_and_digest() -> Bool {
-  let direct = pair_invocation_selection(base_root: lab_base_root, head: head_b(), digest: digest_b_hex)
-  let minted = release_pair_selection_of_binding(binding: binding_b())
-  direct.locus == minted.locus
-    && direct.member == minted.member
-    && direct.executable == minted.executable
-    && direct.source_root == minted.source_root
-    && direct.digest == minted.digest
-    && (direct.head as String) == (minted.head as String)
 }

@@ -294,37 +294,11 @@ fn release_pair_selector_source_root(base_root: String) -> String {
 // the placement legs create, and every path the selection resolves to. A caller cannot pair the selector's
 // executable with another revision's locus, because every field comes out of this one mint
 // (the guarantee release_locus_record already states for its own shape).
-type ReleasePairMemberBinding sole_constructor {
-  base_root: String
-  head: CommitSha
-  releases_dir: String
-  digest: NonEmptyStr
-  locus: String
-  placed_member: String
-  placed_executable: String
-  placed_source_root: String
-  selector: String
-  served_executable: String
-  served_source_root: String
-}
-
-fn release_pair_member_binding(base_root: String, pair: DeliveredReleasePair) -> ReleasePairMemberBinding {
-  let revision = delivered_pair_revision(pair: pair)
-  ReleasePairMemberBinding {
-    base_root: base_root,
-    head: pair.head,
-    releases_dir: release_locus_releases_dir(root: base_root),
-    digest: pair.binaries_sha256,
-    locus: release_locus_dir(root: base_root, revision: revision),
-    placed_member: release_locus_member_path(root: base_root, revision: revision, name: pair.binaries_sha256 as String),
-    placed_executable: release_locus_binary_path(root: base_root, revision: revision),
-    placed_source_root: release_pair_source_dir(base_root: base_root, revision: pair.head),
-    selector: release_pair_selector_path(base_root: base_root),
-    served_executable: release_pair_selector_executable_path(base_root: base_root),
-    served_source_root: release_pair_selector_source_root(base_root: base_root),
-  }
-}
-
+//
+// AND IT DERIVES ITS MEMBER PATHS THROUGH THE INVOCATION SELECTION, NOT BESIDE IT. The three placed paths below
+// (member, executable, source root) are the SAME facts a start checks the running process against; deriving them
+// twice — once for placement, once for launch — and trusting a witness to notice drift was the single-authority
+// fork this closes. pair_invocation_selection is the one derivation; this consumes it.
 // THE ONE RESOLVED SELECTION — WHAT A START MUST RUN, NOT WHAT A TICK PLACED. The member binding above answers
 // "where do these bytes go"; this answers "what must a service invocation be running to count as the admitted
 // release", which is what gunbc.live_deploy.release_pair_activation checks a process against. It is minted from the
@@ -351,6 +325,38 @@ fn pair_invocation_selection(base_root: String, head: CommitSha, digest: NonEmpt
     member: release_locus_member_path(root: base_root, revision: rev, name: digest as String),
     executable: release_locus_binary_path(root: base_root, revision: rev),
     source_root: release_pair_source_dir(base_root: base_root, revision: head),
+  }
+}
+
+
+type ReleasePairMemberBinding sole_constructor {
+  base_root: String
+  head: CommitSha
+  releases_dir: String
+  digest: NonEmptyStr
+  locus: String
+  placed_member: String
+  placed_executable: String
+  placed_source_root: String
+  selector: String
+  served_executable: String
+  served_source_root: String
+}
+
+fn release_pair_member_binding(base_root: String, pair: DeliveredReleasePair) -> ReleasePairMemberBinding {
+  let selection = pair_invocation_selection(base_root: base_root, head: pair.head, digest: pair.binaries_sha256)
+  ReleasePairMemberBinding {
+    base_root: base_root,
+    head: pair.head,
+    releases_dir: release_locus_releases_dir(root: base_root),
+    digest: pair.binaries_sha256,
+    locus: selection.locus,
+    placed_member: selection.member,
+    placed_executable: selection.executable,
+    placed_source_root: selection.source_root,
+    selector: release_pair_selector_path(base_root: base_root),
+    served_executable: release_pair_selector_executable_path(base_root: base_root),
+    served_source_root: release_pair_selector_source_root(base_root: base_root),
   }
 }
 
