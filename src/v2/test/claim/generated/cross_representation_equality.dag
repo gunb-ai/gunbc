@@ -3,6 +3,8 @@ module v2.test.claim.generated.cross_representation_equality
 import v2.std.node { symbol_intern_lexeme }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import v2.std.node_reflection { coproduct_arm_keys_at }
+import v2.std.diagnostic { bind_outcome }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.std.verification {
   ClaimAnchorKey,
   GeneratedAnchorKey,
@@ -70,11 +72,15 @@ fn roster_covers_straddle(modeled: Symbol, native: Symbol) -> Bool {
 // cannot drift onto two different names.
 fn roster_covers_genuine_straddle(modeled_ref: DeclarationRef, native: Symbol) -> Bool {
   let modeled = symbol_intern_lexeme(lexeme: modeled_ref.decl_name as String)
-  (match coproduct_arm_keys_at(ref: modeled_ref) {
-     Rejected { diagnostics: _ } => false
-     Accepted { value: arms, diagnostics: _ } => length(xs: arms) > 0
-   })
-    && roster_covers_straddle(modeled: modeled, native: native)
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      (match coproduct_arm_keys_at(ref: modeled_ref, prepared: prepared, lex: dag_prepared_lex()) {
+         Rejected { diagnostics: _ } => false
+         Accepted { value: arms, diagnostics: _ } => length(xs: arms) > 0
+       })
+        && roster_covers_straddle(modeled: modeled, native: native)
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 fn witness_cross_representation_roster_covers_bool() -> Bool {

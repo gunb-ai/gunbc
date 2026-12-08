@@ -821,10 +821,11 @@ fn rehome_sweep(root: String, paths_csv: String, row: RehomeRow) -> String {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => "REFUSE * " + rehome_refusal_text(r: RehomeGrammarUnprepared) + "\n"
     Accepted { value: prepared, diagnostics: _ } => {
-      let pair = rehome_pair_verdict(row: row, prepared: prepared, lex: dag_prepared_lex())
+      let lex = dag_prepared_lex()
+      let pair = rehome_pair_verdict(row: row, prepared: prepared, lex: lex)
       let closures = [roster_home_closure_read(home: row.to_home, bindings: roster_repository_bindings(root: root))]
       fold_list(xs: split(s: paths_csv, delimiter: ","), empty: "", cons: fn(acc, path) {
-        acc + rehome_sweep_path(path: path, prepared: prepared, lex: dag_prepared_lex(), row: row, pair: pair, closures: closures)
+        acc + rehome_sweep_path(path: path, prepared: prepared, lex: lex, row: row, pair: pair, closures: closures)
       })
     }
   }
@@ -858,10 +859,11 @@ fn rehome_apply_locked(held: RosterHeldLock, paths_csv: String, row: RehomeRow) 
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => "REFUSE * " + rehome_refusal_text(r: RehomeGrammarUnprepared) + "\n"
     Accepted { value: prepared, diagnostics: _ } => {
-      let pair = rehome_pair_verdict(row: row, prepared: prepared, lex: dag_prepared_lex())
+      let lex = dag_prepared_lex()
+      let pair = rehome_pair_verdict(row: row, prepared: prepared, lex: lex)
       let closures = [roster_home_closure_read(home: row.to_home, bindings: roster_repository_bindings(root: held.root))]
       fold_list(xs: split(s: paths_csv, delimiter: ","), empty: "", cons: fn(acc, path) {
-        acc + rehome_apply_path(held: held, path: path, prepared: prepared, lex: dag_prepared_lex(), row: row, pair: pair, closures: closures)
+        acc + rehome_apply_path(held: held, path: path, prepared: prepared, lex: lex, row: row, pair: pair, closures: closures)
       })
     }
   }
