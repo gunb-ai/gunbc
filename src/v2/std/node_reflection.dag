@@ -159,16 +159,29 @@ fn scoped_type_reflection_diagnostic(type_name: Symbol, invariant: Symbol) -> Di
 // locates Textual at the file. Before this, resolve_type_node_in matched HomeModuleUnread with `home: _, cause: _`
 // and reported only the bare type name, so a caller could not tell WHICH module was unread, WHICH file failed, or
 // WHY (gunbc.design_argument::fail_closed -- the refusal keeps why it refused).
-fn cited_module_unread_diagnostics(type_name: Symbol, home: String, file: String, cause: String) -> NonEmptyDiagnostics {
-  NonEmptyDiagnostics {
-    head: scoped_type_reflection_diagnostic(type_name: type_name, invariant: ^cited_type_module_unread),
-    tail: [
+fn cited_module_unread_diagnostics(type_name: Symbol, home: String, file: Optional<String>, cause: String) -> NonEmptyDiagnostics {
+  // The carried tail locates WHY/WHERE it refused. When a file derived, it is a Textual WholeFile locus AT that
+  // file and the reason names module, file and cause. When no file derived (`Absent`), the read has no file to
+  // name: the tail uses a NON-file locus -- the cited-type invariant port -- so no dotted module name is ever
+  // posed at a Textual file locus (v2.std.diagnostic's locus contract calls that a defect), and the reason says
+  // so and carries the derivation cause.
+  let carried = match file {
+    Present { value: f } =>
       Diagnostic {
-        reason: symbol_intern_lexeme(lexeme: concat("cited module ", home, " file ", file, ": ", cause)),
-        at: Textual { file: symbol_intern_lexeme(lexeme: file), extent: WholeFile },
+        reason: symbol_intern_lexeme(lexeme: concat("cited module ", home, " file ", f, ": ", cause)),
+        at: Textual { file: symbol_intern_lexeme(lexeme: f), extent: WholeFile },
         correction: Unavailable { reason: ExternalContractUnknown }
       }
-    ]
+    Absent =>
+      Diagnostic {
+        reason: symbol_intern_lexeme(lexeme: concat("cited module ", home, " has no derived file: ", cause)),
+        at: invariant_port_locus(port: type_name, invariant: ^cited_type_module_unread),
+        correction: Unavailable { reason: ExternalContractUnknown }
+      }
+  }
+  NonEmptyDiagnostics {
+    head: scoped_type_reflection_diagnostic(type_name: type_name, invariant: ^cited_type_module_unread),
+    tail: [ carried ]
   }
 }
 

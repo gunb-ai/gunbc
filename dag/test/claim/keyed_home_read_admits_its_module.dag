@@ -33,8 +33,9 @@ module test.claim.keyed_home_read_admits_its_module
 // not bind as free builtins; the dag interpreter binds the full prelude and adjudicates them.
 
 import std.types { Bool, String, List }
-import std.algebra { fold_list, length }
-import v2.std.diagnostic { Accepted, Rejected }
+import std.optional { Absent, Optional, Present }
+import std.algebra { fold_list, length, list_head, list_reverse }
+import v2.std.diagnostic { Accepted, Diagnostic, Rejected, Textual, WholeFile }
 import v2.std.node { symbol_intern_lexeme, symbol_lexeme }
 import v2.compiler.module_file_read {
   HomeModuleParsed,
@@ -85,7 +86,7 @@ test fn keyed_read_refuses_a_file_whose_header_names_another_module() -> Bool {
         HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: _ } => false
         HomeModuleUnread { home: home, file: file, cause: cause } =>
           home == fixture_home()
-            && file == fixture_file()
+            && file == Present { value: fixture_file() }
             && cause.contains(fixture_home())
             && cause.contains(fixture_declared_other())
       }
@@ -119,7 +120,7 @@ test fn keyed_read_refuses_a_body_with_no_module_header() -> Bool {
       match read_text(text: fixture_headerless_body(), prepared: prepared, lex: dag_prepared_lex()) {
         HomeModuleParsed { home: _, file: _, root: _, imported: _, bindings: _ } => false
         HomeModuleUnread { home: home, file: file, cause: cause } =>
-          home == fixture_home() && file == fixture_file() && cause.contains(fixture_file())
+          home == fixture_home() && file == Present { value: fixture_file() } && cause.contains(fixture_file())
       }
     Rejected { diagnostics: _ } => false
   }
@@ -161,14 +162,60 @@ fn refused_diagnostic_text(read: HomeModuleRead) -> String {
 
 // The final diagnostic of an unread home must name the cited module, the refused file, and the cause. RED at
 // 3839fd3e9b7, where the diagnostic carried only the bare type name so all three `contains` are false.
+
+fn refused_tail(diagnostics: List<Diagnostic>) -> Optional<Diagnostic> {
+  list_head(xs: list_reverse(xs: diagnostics))
+}
+
+fn refused_tail_is_textual(diagnostics: List<Diagnostic>) -> Bool {
+  match refused_tail(diagnostics) {
+    Absent => false
+    Present { value: t } => match t.at {
+      Textual { file: _, extent: _ } => true
+      _ => false
+    }
+  }
+}
+
+fn refused_tail_textual_file_name(diagnostics: List<Diagnostic>) -> String {
+  match refused_tail(diagnostics) {
+    Absent => ""
+    Present { value: t } => match t.at {
+      Textual { file: f, extent: _ } => f
+      _ => ""
+    }
+  }
+}
+
 test fn unread_home_diagnostic_carries_module_file_and_cause() -> Bool {
   let carried_home = "v2.compiler.some_unread_home"
   let carried_file = "src/v2/compiler/some_unread_home.dag"
   let carried_cause = "unreadable src/v2/compiler/some_unread_home.dag: the home did not read"
-  let text = refused_diagnostic_text(read: HomeModuleUnread { home: carried_home, file: carried_file, cause: carried_cause })
-  text.contains("cited module v2.compiler.some_unread_home")
-    && text.contains(carried_file)
-    && text.contains(carried_cause)
+  let read: HomeModuleRead = HomeModuleUnread { home: carried_home, file: Present { value: carried_file }, cause: carried_cause }
+  match resolve_type_node_in(type_name: symbol_intern_lexeme(lexeme: "Connective"), read: read) {
+    Accepted { value: _, diagnostics: _ } => false
+    Rejected { diagnostics: d } => {
+      let text = refused_diagnostic_text(read: read)
+      text.contains("cited module v2.compiler.some_unread_home")
+        && text.contains(carried_file)
+        && text.contains(carried_cause)
+        && refused_tail_is_textual(diagnostics: d.tail)
+        && refused_tail_textual_file_name(diagnostics: d.tail) == carried_file
+    }
+  }
+}
+
+test fn unread_home_without_derived_file_uses_non_file_locus() -> Bool {
+  let read: HomeModuleRead = HomeModuleUnread { home: "v2.compiler.some_unread_home", file: Absent, cause: "name-underivable" }
+  match resolve_type_node_in(type_name: symbol_intern_lexeme(lexeme: "Connective"), read: read) {
+    Accepted { value: _, diagnostics: _ } => false
+    Rejected { diagnostics: d } => {
+      let text = refused_diagnostic_text(read: read)
+      text.contains("cited module v2.compiler.some_unread_home")
+        && text.contains("name-underivable")
+        && !refused_tail_is_textual(diagnostics: d.tail)
+    }
+  }
 }
 
 // The head invariant a consumer folds to is UNCHANGED by the added tail -- the refusal keeps the joinable
@@ -176,7 +223,7 @@ test fn unread_home_diagnostic_carries_module_file_and_cause() -> Bool {
 test fn unread_home_diagnostic_keeps_the_foldable_head_invariant() -> Bool {
   let head_reason = match resolve_type_node_in(
     type_name: symbol_intern_lexeme(lexeme: "Connective"),
-    read: HomeModuleUnread { home: "v2.compiler.some_unread_home", file: "src/v2/compiler/some_unread_home.dag", cause: "the home did not read" }
+    read: HomeModuleUnread { home: "v2.compiler.some_unread_home", file: Present { value: "src/v2/compiler/some_unread_home.dag" }, cause: "the home did not read" }
   ) {
     Accepted { value: _, diagnostics: _ } => ""
     Rejected { diagnostics: d } => symbol_lexeme(sym: d.head.reason)

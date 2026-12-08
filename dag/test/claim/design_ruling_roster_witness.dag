@@ -43,6 +43,15 @@ import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_m
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import gunbc.design_ruling { DesignRuling, design_rulings }
 
+// Render the keyed read's refusal for a message, WITHOUT posing a module name as a file: the read's `file` is
+// Optional -- `Absent` when the name derived no file at all (v2.compiler.module_file ModuleNameUnderivable).
+fn home_unread_cause(home: String, file: Optional<String>, cause: String) -> String {
+  match file {
+    Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
+    Absent => concat("unread home ", home, " has no derived file: ", cause)
+  }
+}
+
 // The read outcome, TYPED: the read either answered with its declared row names, or it REFUSED with the
 // cause it refused for. An unsuccessful read is never folded into an empty list.
 type RosterRead
@@ -66,7 +75,7 @@ fn roster_read() -> RosterRead {
         HomeModuleParsed { bindings: bs } =>
           RosterReadNames { declared: map(filter(xs: bs, predicate: fn(b) { is_constant_member(arrow: b.declaration) }), b => symbol_lexeme(sym: b.name)) }
         HomeModuleUnread { home: h, file: f, cause: c } =>
-          RosterReadFailed { cause: concat("unread home ", h, " file ", f, ": ", c) }
+          RosterReadFailed { cause: home_unread_cause(home: h, file: f, cause: c) }
       }
     Rejected { diagnostics: d } => RosterReadFailed { cause: concat("grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)) }
   }
@@ -97,13 +106,17 @@ test fn design_ruling_every_declared_ruling_is_rostered() -> Bool {
   roster_verdict(read: roster_read(), rostered: rostered_ruling_names(rulings: design_rulings()))
 }
 
-// THE NEGATIVE OVER SUPPLIED INPUT: the declared population, shaped like the read's output (a List<String>
-// of row names), compared against a roster missing one name is caught -- no home re-parsed. Supplied from
-// the live roster so the comparison is exercised on the real population without a second read.
+// THE NEGATIVE, OVER SUPPLIED INPUT, THROUGH THE ONE VERDICT (roster_verdict) the inhabitance claim trusts --
+// not a re-spelled `unrostered` check. The declared population is supplied (shaped like the read's output, a
+// List<String> of row names); the claim requires roster_verdict to ACCEPT the complete roster and REJECT a
+// roster shortened by one row. If roster_verdict stopped checking unrostered, the "reject the shortened roster"
+// conjunct would flip this red -- so the control is coupled to the verdict it tests, and no home is re-parsed.
 test fn design_ruling_roster_control_detects_a_missing_row() -> Bool {
-  let supplied_declared = rostered_ruling_names(rulings: design_rulings())
-  let short = filter(xs: supplied_declared, predicate: fn(n) { n != "executed_red_control_names_its_failing_commit" })
-  count(supplied_declared) > 100 && length(xs: unrostered(declared: supplied_declared, rostered: short)) == 1
+  let full = rostered_ruling_names(rulings: design_rulings())
+  let short = filter(xs: full, predicate: fn(n) { n != "executed_red_control_names_its_failing_commit" })
+  count(full) > 100
+    && roster_verdict(read: RosterReadNames { declared: full }, rostered: full)
+    && roster_verdict(read: RosterReadNames { declared: full }, rostered: short) == false
 }
 
 // RED ON AN INJECTED FAILED READ: the same verdict over a read that refused must be FALSE, never vacuously
@@ -119,11 +132,6 @@ test fn design_ruling_roster_refuses_an_empty_population() -> Bool {
   roster_verdict(read: RosterReadNames { declared: [] }, rostered: rostered_ruling_names(rulings: design_rulings())) == false
 }
 
-// The names the roster dropped, for a reader: run this function (gunbc run --function
-// unrostered_ruling_names) to see WHICH ruling is missing; the claim above only answers whether any is.
-fn unrostered_ruling_names() -> List<String> {
-  match roster_read() {
-    RosterReadNames { declared: declared } => unrostered(declared: declared, rostered: rostered_ruling_names(rulings: design_rulings()))
-    RosterReadFailed { cause: _ } => []
-  }
-}
+// (No `unrostered_ruling_names` reader: it mapped an unsuccessful read to an empty list -- collapsing the very
+// failure this repair refuses to hide -- and nothing consumed it. `roster_verdict` is the one interface, and it
+// keeps the failure typed; a reader that names WHICH row is missing would have to carry the failure too.)

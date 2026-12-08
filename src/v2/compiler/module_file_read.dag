@@ -33,14 +33,26 @@ import v2.compiler.module_header { HeaderAdmitsCitedModule, HeaderDisagreesWithC
 // can report WHY it refused and WHERE, not only THAT it did (v2.std.node_reflection resolve_type_node_in).
 type HomeModuleRead
   = HomeModuleParsed { home: String, file: String, root: Node, imported: List<AliasBindingRow>, bindings: List<ModuleRootBinding> }
-  | HomeModuleUnread { home: String, file: String, cause: String }
+  // `file` is the file the read refused, EXPLICITLY OPTIONAL: `Absent` means the home's name derived no file
+  // at all (a `ModuleNameUnderivable`), so the read has no file to name and a consumer must not stand a dotted
+  // module name in for a file (v2.std.diagnostic's locus contract treats a module name at a Textual file locus
+  // as a defect). `Present { value: path }` is a file that was derived -- even when it then failed to read,
+  // tokenize, parse or normalize -- and may be located Textually at that path. `cause` carries WHY it refused:
+  // the module-file derivation cause, the filesystem error, or the tokenize/parse/normalize reason.
+  | HomeModuleUnread { home: String, file: Optional<String>, cause: String }
 
 fn home_module_read(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleRead {
-  match roster_home_file(home: home) {
-    Absent => HomeModuleUnread { home: home, file: home, cause: concat("no-home-file ", home) }
-    Present { value: file } => {
-      let read = Filesystem.Read(path: file)
-      if !read.success { HomeModuleUnread { home: home, file: file, cause: concat("unreadable ", file, ": ", read.error) } } else { home_module_text_read(home: home, file: file, text: read.content, prepared: prepared, lex: lex) }
+  // THE DERIVATION OUTCOME AND ITS CAUSE ARE PRESERVED, not collapsed to an optional path. module_file is the
+  // one layout authority (v2.compiler.source_authority, over v2.cli.repository_layout); its ModuleNameUnderivable
+  // carries the reason a name derives no file, and that reason -- not a synthesized "no-home-file" -- is what the
+  // refusal carries, with `file: Absent` so no module name is ever posed as a file locus.
+  match module_file(layout: repository_storage_layout(), name: home) {
+    ModuleNameUnderivable { name: name, cause: cause } =>
+      HomeModuleUnread { home: home, file: Absent, cause: concat("no-derived-file for ", name, ": ", cause) }
+    ModuleFileDerived { file: f } => {
+      let path = repository_path_of_module_file(file: f)
+      let read = Filesystem.Read(path: path)
+      if !read.success { HomeModuleUnread { home: home, file: Present { value: path }, cause: concat("unreadable ", path, ": ", read.error) } } else { home_module_text_read(home: home, file: path, text: read.content, prepared: prepared, lex: lex) }
     }
   }
 }
@@ -69,19 +81,19 @@ fn refusal_reasons_text(d: NonEmptyDiagnostics) -> String {
 // own reason in `cause` rather than a stage name alone.
 fn home_module_text_read(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleRead {
   match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: file), prepared: lex) {
-    Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: concat("tokenize ", file, ": ", refusal_reasons_text(d)) }
+    Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: Present { value: file }, cause: concat("tokenize ", file, ": ", refusal_reasons_text(d)) }
     Accepted { value: stream, diagnostics: _ } =>
       match parse_module_prepared(tokens: stream, prepared: prepared) {
-        Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: concat("parse ", file, ": ", refusal_reasons_text(d)) }
+        Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: Present { value: file }, cause: concat("parse ", file, ": ", refusal_reasons_text(d)) }
         Accepted { value: artifact, diagnostics: _ } =>
           match module_header_admits_cited(read: module_header_of_parsed_root(root: artifact.tree), cited: home) {
             HeaderDisagreesWithCitedModule { cited: cited, declared: declared } =>
-              HomeModuleUnread { home: home, file: file, cause: concat("declared-module ", file, ": names ", declared, ", not ", cited) }
-            HeaderLineAbsent => HomeModuleUnread { home: home, file: file, cause: concat("no-module-header ", file) }
-            HeaderLineMalformed { cause: cause } => HomeModuleUnread { home: home, file: file, cause: concat("malformed-module-header ", file, ": ", cause) }
+              HomeModuleUnread { home: home, file: Present { value: file }, cause: concat("declared-module ", file, ": names ", declared, ", not ", cited) }
+            HeaderLineAbsent => HomeModuleUnread { home: home, file: Present { value: file }, cause: concat("no-module-header ", file) }
+            HeaderLineMalformed { cause: cause } => HomeModuleUnread { home: home, file: Present { value: file }, cause: concat("malformed-module-header ", file, ": ", cause) }
             HeaderAdmitsCitedModule { declared: _ } =>
               match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
-                Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: concat("normalize ", file, ": ", refusal_reasons_text(d)) }
+                Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: Present { value: file }, cause: concat("normalize ", file, ": ", refusal_reasons_text(d)) }
                 Accepted { value: scoped, diagnostics: _ } =>
                   HomeModuleParsed { home: home, file: file, root: scoped.tree.root, imported: scoped.tree.import_bindings, bindings: module_root_bindings(root: scoped.tree.root) }
               }

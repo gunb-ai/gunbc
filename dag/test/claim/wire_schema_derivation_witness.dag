@@ -22,7 +22,7 @@ module test.claim.wire_schema_derivation_witness
 // read REFUSES rather than answering "the record has no fields."
 
 import std.types { String, List, Bool }
-import std.optional { Absent, Present }
+import std.optional { Absent, Optional, Present }
 import std.algebra { list_head }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
 import v2.std.node { Node, symbol_lexeme }
@@ -30,6 +30,32 @@ import v2.std.node_query { declared_field_list }
 import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleUnread, home_module_read }
 import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import test.claim.wire_strict_reader_witness { read_authentication_declared }
+
+// Render the keyed read's refusal for a message, WITHOUT posing a module name as a file: the read's `file` is
+// Optional -- `Absent` when the name derived no file at all (v2.compiler.module_file ModuleNameUnderivable).
+fn home_unread_cause(home: String, file: Optional<String>, cause: String) -> String {
+  match file {
+    Present { value: p } => concat("unread home ", home, " file ", p, ": ", cause)
+    Absent => concat("unread home ", home, " has no derived file: ", cause)
+  }
+}
+
+// THE ONE ORDERED COMPARISON both claims consume. A derived field list matches only when it equals the
+// expected list element-by-element, IN ORDER. The positive feeds it the real read's output vs the declared
+// list; the negative feeds it a SUPPLIED equal-length permutation vs the declared list and requires THIS SAME
+// predicate to reject it. Weakening this predicate to set/multiset equality would keep the positive green but
+// flip the negative red, because a permutation is equal as a multiset yet not in order (gunbc.design_argument::
+// single_authority: the two claims share one comparison, they do not each re-spell it).
+fn derived_list_matches_in_order(derived: List<String>, expected: List<String>) -> Bool {
+  derived == expected
+}
+
+// The multiset test the NEGATIVE needs to prove its reordered input is a genuine re-ordering (same elements,
+// same count) and not merely a different list -- so the ONLY thing the shared ordered predicate can reject it
+// for is the order.
+fn same_multiset(a: List<String>, b: List<String>) -> Bool {
+  count(a) == count(b) && all(a, f => any(b, g => g == f))
+}
 
 // The read's outcome, TYPED: the read answered with the field names of the sole ReadAuthentication
 // declaration, or it REFUSED with its cause. A refused or ambiguous read is never "no fields."
@@ -66,7 +92,7 @@ fn read_authentication_fields() -> ReadFieldsRead {
           }
         }
         HomeModuleUnread { home: h, file: f, cause: c } =>
-          ReadFieldsFailed { cause: concat("unread home ", h, " file ", f, ": ", c) }
+          ReadFieldsFailed { cause: home_unread_cause(home: h, file: f, cause: c) }
       }
     Rejected { diagnostics: d } => ReadFieldsFailed { cause: concat("grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)) }
   }
@@ -77,20 +103,20 @@ fn read_authentication_fields() -> ReadFieldsRead {
 // answered the wrong record, or with the fields in the wrong order, is Accepted but fails here.
 test fn derived_fields_of_read_authentication_are_the_supplied_list() -> Bool {
   match read_authentication_fields() {
-    ReadFieldsOf { fields: fields } => fields == read_authentication_declared
+    ReadFieldsOf { fields: fields } => derived_list_matches_in_order(derived: fields, expected: read_authentication_declared)
     ReadFieldsFailed { cause: _ } => false
   }
 }
 
-// RED, OVER SUPPLIED INPUT SHAPED LIKE THE READ'S OUTPUT (gunbc.design_argument::witness_one_interface).
-// The read's output is a field list (`node_field_names`), and the discriminator is field ORDER, so the
-// negative runs over the supplied list the live pairing pinned to be the declared one -- no second
-// home_module_read. It asserts the declared order is a genuine permutation of, and not equal to, the
-// reordered list: if the positive claim's `== read_authentication_declared` loosened to accept any
-// permutation, the positive would still pass but THIS would go red, because a reordered list of the same
-// names is not the derived one in declaration order.
+// RED, OVER SUPPLIED INPUT SHAPED LIKE THE READ'S OUTPUT (gunbc.design_argument::witness_one_interface), AND
+// COUPLED TO THE POSITIVE'S COMPARISON. The discriminator is field ORDER, so the negative runs over a SUPPLIED
+// equal-length permutation -- no second home_module_read. It goes through the SAME `derived_list_matches_in_order`
+// the positive relies on: the permutation must be REJECTED by that predicate, yet be a genuine re-ordering (same
+// multiset). If `derived_list_matches_in_order` were weakened to multiset/set equality, the positive would stay
+// green but THIS claim would flip red -- because the reordered list is equal as a multiset and so would pass a
+// weakened predicate, and this claim requires that predicate to REJECT it.
 test fn derived_fields_differ_from_a_reordered_list() -> Bool {
   let declared = read_authentication_declared
   let reordered = ["requested_at", "enrollment_id", "assertion_b64"]
-  declared != reordered && all(declared, f => any(reordered, g => g == f)) && count(declared) == count(reordered)
+  !derived_list_matches_in_order(derived: reordered, expected: declared) && same_multiset(a: reordered, b: declared)
 }
