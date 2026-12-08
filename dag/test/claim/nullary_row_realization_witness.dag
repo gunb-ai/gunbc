@@ -293,8 +293,13 @@ test fn witness_nullary_row_synthesizes_the_named_item_in_the_calling_module() -
   compile_dag_rust_emit_check(
     source: all_nullary_probe_source(),
     file_path: "src/nullary_row_probe.rs",
-    includes: ["coproduct_nullary_inhabitants_RustCapability"],
-    excludes: []
+    includes: [
+      "fn coproduct_nullary_inhabitants__rust_capability(",
+      "coproduct_nullary_inhabitants__rust_capability(\"RustCapability\"",
+      "impl Fn(RustCapability) -> std::string::String",
+      "Vec<RustCapability>",
+    ],
+    excludes: ["impl Fn(RustCapability) -> ()"]
   )
 }
 
@@ -304,7 +309,11 @@ test fn witness_nullary_row_synthesizes_a_same_module_named_sum() -> Bool {
   compile_dag_rust_emit_check(
     source: local_sum_probe_source(),
     file_path: "src/nullary_row_probe.rs",
-    includes: ["coproduct_nullary_inhabitants_NullaryRowLocalSum"],
+    includes: [
+      "fn coproduct_nullary_inhabitants__nullary_row_local_sum(",
+      "coproduct_nullary_inhabitants__nullary_row_local_sum(\"NullaryRowLocalSum\"",
+      "vec![NullaryRowLocalSum::LocalFirst, NullaryRowLocalSum::LocalSecond, NullaryRowLocalSum::LocalThird]",
+    ],
     excludes: []
   )
 }
@@ -436,8 +445,11 @@ test fn witness_synthesis_and_refusal_are_the_same_rows_apart() -> Bool {
     && compile_dag_rust_emit_check(
       source: all_nullary_probe_source(),
       file_path: "src/nullary_row_probe.rs",
-      includes: ["coproduct_nullary_inhabitants_RustCapability"],
-      excludes: []
+      includes: [
+        "fn coproduct_nullary_inhabitants__rust_capability(",
+        "Vec<RustCapability>",
+      ],
+      excludes: ["impl Fn(RustCapability) -> ()"]
     )
     && refuses_at_exactly(
       red_source: payload_arm_probe_source(),

@@ -22867,10 +22867,10 @@ fn nullary_synthesize_item(t_name: String, scope: RealizeScope) -> Node? {
         Absent => none
         Present { value: decl } =>
           let param_name = nullary_generic_param_name(decl: decl, env: env)
-          let params = decl.params |> filter(p => p.name != param_name) |> map(p => nullary_concretize(n: p, from: param_name, to: t_name, m: m))
+          let params = decl.params |> filter(p => p.name != param_name) |> map(p => nullary_concretize(n: p, from: param_name, to: t_name, m: m, env: env))
           let return_type = match nullary_declared_return(decl: decl) {
             Absent => equality_synthetic_type(module_name: m, name: nullary_outcome_parent())
-            Present { value: rt } => nullary_concretize(n: rt, from: param_name, to: t_name, m: m)
+            Present { value: rt } => nullary_concretize(n: rt, from: param_name, to: t_name, m: m, env: env)
           }
           Present { value: equality_synthetic_fn(
             module_name: m,
@@ -22881,6 +22881,7 @@ fn nullary_synthesize_item(t_name: String, scope: RealizeScope) -> Node? {
       }
   }
 }
+
 
 fn nullary_host_declaration(env: TypeEnv) -> Node? {
   match lookup_binding_by_name(env: env, name: nullary_callee_name()) {
@@ -22907,16 +22908,44 @@ fn nullary_declared_return(decl: Node) -> Node? {
 // touches synthetically. `inferred` and `declaration` are DROPPED: the copy is a new reference in the
 // calling module and inference re-resolves it there, which is what keeps a copied `fn(T) -> Symbol` from
 // carrying a resolution made in another module's scope.
-fn nullary_concretize(n: Node, from: String, to: String, m: String) -> Node {
+fn nullary_concretize(n: Node, from: String, to: String, m: String, env: TypeEnv) -> Node {
   let nm = if n.name == from { to } else { n.name }
   let sp = equality_synthetic_span(module_name: m, name: nm)
+  // THE RESOLUTION TRAVELS, CONCRETIZED. Dropping `inferred` here (the first revision) was right about
+  // the CHECKER -- it re-resolves the item in the calling module -- but the EMITTER renders two shapes
+  // off the stored node and nothing else: an arrow parameter's RESULT (render_rust_arrow_type_in_scope
+  // reads n.inferred, falling to void on absence) and an applied generic's rendering path. A stored
+  // copy without its Resolved shapes emitted `impl Fn(RustCapability) -> ()` and left `Vec<T>` unbound:
+  // the concretization was stored where the checker re-read it and lost where the emitter read it.
+  // Concretizing the resolution keeps cross-module identity (names resolve in the CALLING env, and the
+  // type parameter's own resolution follows the rename), and a non-Resolved inference -- a TypeVariable
+  // made in the host declaration's scope -- is still dropped, exactly as before.
+  let inf = match n.inferred {
+    Present { value: Resolved { node: r } } => Present { value: Resolved { node: nullary_concretize(n: r, from: from, to: to, m: m, env: env) } }
+    // THE STAMP THE HAND-WRITTEN AST CARRIES AND A RAW PARSE COPY DOES NOT. A declared type leaf in an
+    // ANALYZED module carries inferred Resolved{its declaring node} -- that is what the Rust emitter's
+    // applied-argument renderer reads (render_rust_applied_type_arg: a leaf with no resolution spells the
+    // APPLIED DECLARATION'S generic parameter name, so the stored List<RustCapability> emitted Vec<T>
+    // with T unbound -- measured). The seam's declared return node predates any such stamp, so the copy
+    // takes it from THIS module's type environment: the same identity inference would have written, and
+    // the same lookup nullary_inhabitant_arms uses -- a name resolves to its declaring node in the
+    // CALLING env, never to the host declaration's scope. A leaf the environment does not bind (a
+    // container head like List) keeps no resolution, exactly as before.
+    _ =>
+      if n.connective == NoConnective && (n.children |> count) == 0 {
+        match lookup_type_by_name(env: env, name: nm) {
+          Present { value: t } => Present { value: Resolved { node: t } }
+          Absent => none
+        }
+      } else { none }
+  }
   Node {
     occurrence_identity: OccurrenceSynthetic,
     name: nm, span: sp, ident: Absent, ident_span: Present { value: sp },
-    children: n.children |> map(c => nullary_concretize(n: c, from: from, to: to, m: m)),
+    children: n.children |> map(c => nullary_concretize(n: c, from: from, to: to, m: m, env: env)),
     connective: n.connective,
-    params: n.params |> map(p => nullary_concretize(n: p, from: from, to: to, m: m)),
-    inferred: none, return_cardinality: n.return_cardinality,
+    params: n.params |> map(p => nullary_concretize(n: p, from: from, to: to, m: m, env: env)),
+    inferred: inf, return_cardinality: n.return_cardinality,
     uses: [], body: none, transport: none, properties: [],
     type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false,
     match_pattern: none, module_item_kind: NotAModuleItem, declaration_marker: Unmarked,
