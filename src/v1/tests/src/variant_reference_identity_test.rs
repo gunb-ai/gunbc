@@ -279,6 +279,24 @@ fn qualified_arms_over_any_cross_module_generic_coproduct_result_are_accepted() 
 }
 
 #[test]
+fn qualified_arm_over_call_result_without_declaration_reading_refuses() {
+    // THE KEPT REFUSAL (manager check): a cross-module call whose result the identity reading
+    // declaration_ref_of_type_node DECLINES -- here pass<Int> returns the instantiated type
+    // argument position, read as the kernel Int, which names no corpus declaration. The carry
+    // leaves such a node untouched (it never stamps a kernel or binder), and the qualified arm
+    // still refuses, located at the arm (executed: "variant
+    // 'fixtures.sk11_regression.fx_gen_tv_mod.Leaf' not found in type 'Int'" at fx_gen_tv_use.dag:8:5).
+    refused(
+        "fixtures/sk11_regression/fx_gen_tv_use.dag",
+        "RED reading declines: qualified arm over a call result naming no declaration",
+        "variant 'fixtures.sk11_regression.fx_gen_tv_mod.Leaf' not found in type 'Int'",
+        "fx_gen_tv_use.dag",
+        8,
+        5,
+    );
+}
+
+#[test]
 fn qualified_ctor_arm_on_applied_generic_record_is_accepted() {
     // THE QUALIFIED-VS-BARE GENERIC CONTROL (side-chat P2-1). An applied generic record
     // (Box<Int>) carries its declaration with the USE-SITE span, so a span-derived
