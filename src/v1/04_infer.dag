@@ -3828,6 +3828,17 @@ fn equality_route_for_carrier(owner_module: String, declared_name: String) -> Eq
   equality_route_declarations |> filter(d => d.declared_name == declared_name && d.function.module_path == owner_module) |> first
 }
 
+// is_key_realization_admitted: whether a carrier has a well-formed key-realization admission (present
+// with a non-empty hash realization naming). The consume site joins this with the carrier's existing
+// equality route (equality_route_for_carrier); a key demand on a routed carrier WITHOUT a well-formed
+// admission is a refusal (it never manufactures one). Consumes the admission; makes no admission decision.
+fn is_key_realization_admitted(owner_module: String, declared_name: String) -> Bool {
+  match key_realization_admission_for_carrier(owner_module: owner_module, declared_name: declared_name) {
+    Present { value: a } => a.hash_function.module_path != "" && a.hash_function.decl_name != ""
+    Absent => false
+  }
+}
+
 // WHY THE DECLARED NAME IS READ AS WELL AS THE IDENTITY (measured on the bare-Node fixture, 2026-10-24):
 // a top-level operand's type node carries no Resolved declaration, so type_reference_identity keys it by
 // the USE-SITE file ("test.dag::Node", never "src/v2/std/node.dag::Node"). So the identity test alone
