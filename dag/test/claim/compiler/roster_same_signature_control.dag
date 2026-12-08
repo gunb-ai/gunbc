@@ -63,6 +63,17 @@ fn rss_parse(source: String) -> std.optional.Optional<v2.std.node.Node> {
   }
 }
 
+fn rss_lower_decl_answer(shell: v2.std.node.Node) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.compiler.body_lowering_fold.body_lower_fn_decl_to_arrow(shell: shell) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: lowered, diagnostics: _ } =>
+      match lowered {
+        v2.compiler.body_lowering_fold.BodyLowered { node: n } => std.optional.optional_present(value: n)
+        v2.compiler.body_lowering_fold.BodyWrapperRetained { retention: _ } => std.optional.optional_absent()
+      }
+  }
+}
+
 fn rss_has_fold_encoding(root: v2.std.node.Node) -> Bool {
   match v2.compiler.fold_lowering.fold_recurrence_loop(encoding: root) {
     std.optional.Optional.Present { value: _ } => true
@@ -103,16 +114,12 @@ fn rss_roster_committed(source: String) -> std.optional.Optional<Bool> {
   match rss_parse(source: source) {
     std.optional.Optional.Absent => std.optional.optional_absent()
     std.optional.Optional.Present { value: tree } =>
-      match rss_first_body_node(root: tree, production: ^dag_surface_fn_body) {
+      match rss_first_body_node(root: tree, production: ^dag_surface_fn_decl) {
         std.optional.Optional.Absent => std.optional.optional_absent()
-        std.optional.Optional.Present { value: body } =>
-          match rss_first_body_node(root: body, production: ^dag_surface_expr) {
-            std.optional.Optional.Absent => std.optional.optional_absent()
-            std.optional.Optional.Present { value: expr } =>
-              match rss_lower_answer(captured: expr) {
-                Absent => std.optional.optional_present(value: rss_has_fold_encoding(root: expr))
-                Present { value: lowered } => std.optional.optional_present(value: rss_has_fold_encoding(root: lowered))
-              }
+        std.optional.Optional.Present { value: shell } =>
+          match rss_lower_decl_answer(shell: shell) {
+            std.optional.Optional.Absent => std.optional.optional_present(value: rss_has_fold_encoding(root: shell))
+            std.optional.Optional.Present { value: lowered } => std.optional.optional_present(value: rss_has_fold_encoding(root: lowered))
           }
       }
   }
