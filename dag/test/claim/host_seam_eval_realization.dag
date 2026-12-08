@@ -496,6 +496,29 @@ fn seam_call_node(callee: Node) -> Node {
   }
 }
 
+// THE SAME CALL SITE WITH ITS ACTUALS. v2.std.arrow_signature::application_actual_edges excludes the HEAD (the
+// callee reference) and calls the rest the actuals, so a call that passes one argument carries one positional edge
+// BEYOND the callee -- a site without it is a positional deficit to the one binding authority
+// (v2.std.arrow_signature::application_binding_plan), which is the shape the ordinary route refuses. The actuals'
+// VALUES come from `args`, which eval binds by the plan's `actual_index`; their targets are minted atoms because
+// this file is exercising the callee's dispatch and this plan's decision, not the lowering of an expression.
+fn seam_call_node_with_actuals(callee: Node, args: List<RuntimeValue>) -> Node {
+  Node {
+    kind: ComputationNode { behavior: Transform },
+    children: fold(args, init: [Edge { label: Positional, target: callee, declaration: NotADeclaration }], f: fn(acc, _a) {
+      list_snoc_item(
+        xs: acc,
+        item: Edge {
+          label: Positional,
+          target: claim_minted_atom(identity: ^host_seam_fixture_actual, n: count(acc)),
+          declaration: NotADeclaration
+        }
+      )
+    }),
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
 fn seam_facts_with(node: Node, denotation: Optional<Node>) -> InferredFacts {
   let base = claim_inferred_facts_from_nodes(
     resolved: node,
@@ -543,7 +566,7 @@ fn seam_tree(callee: Node, arrow: Node, call: Node) -> InferredTree {
 // placement, which asked the authority only after ordinary body admission, leaves those green and reddens the
 // three cases below, which is why they exist.
 fn dynamic_call(callee: Node, arrow: Node, args: List<RuntimeValue>) -> Outcome<RuntimeValue> {
-  let call = seam_call_node(callee: callee)
+  let call = seam_call_node_with_actuals(callee: callee, args: args)
   let interpretation = v2_evaluator_interpretation()
   eval_transform_node(
     node: call,

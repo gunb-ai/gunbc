@@ -2032,16 +2032,50 @@ fn v2_eval_realize_bytes_octets(
 fn eval_seam_declared_parameter_type(arrow: Node, position: Int) -> Optional<Node> {
   match eval_nth_child(node: arrow, wanted: 0, absent_reason: ^eval_rejected_callee_absent) {
     Accepted { value: domain_edge, diagnostics: _ } =>
-      match list_at_optional(xs: positional_child_target_nodes(node: domain_edge.target), index: position) {
-        Absent => none
-        Present { value: binder } =>
-          match binder_node_parts(n: binder) {
+      // THE PARAMETER AT A POSITION IS THE BINDER THE ARROW'S ORDER EDGE NAMES AT THAT POSITION -- never the
+      // domain's stored sequence: the domain is a Conj, a set of labelled binders whose stored sequence is not a
+      // fact about the signature (v2.std.arrow_signature::arrow_declared_parameter_order, the one reader of
+      // declared parameter order, and the only thing positional binding may read it from). This is the SAME
+      // authority the ordinary route binds through (v2.compiler.eval::eval_bind_arrow_params ->
+      // v2.std.arrow_signature::application_binding_plan), so a seam's argument is admitted against the parameter
+      // the declaration itself declares, in the order the declaration itself declares -- not against a node this
+      // module picked, and not against the domain's accidental order.
+      match arrow_declared_parameter_order(arrow: arrow) {
+        ArrowParameterOrderDeclared { labels: labels } =>
+          match list_at_optional(xs: labels, index: position) {
             Absent => none
-            Present { value: parts } => Present { value: parts.type_node }
+            Present { value: label } => eval_seam_domain_binder_type(domain: domain_edge.target, label: label)
           }
+        ArrowParameterOrderAbsent => none
+        ArrowParameterOrderMalformed => none
       }
     Rejected { diagnostics: _ } => none
   }
+}
+
+// THE BINDER THE DOMAIN CARRIES UNDER A DECLARED LABEL: the `Authored` edge whose name is the ordered label, read
+// as a binder. No such label, no binder, or an unreadable binder is `none` -- the caller treats that as
+// UNESTABLISHED and refuses rather than assuming the argument it was handed is the type it wanted.
+fn eval_seam_domain_binder_type(domain: Node, label: Symbol) -> Optional<Node> {
+  fold(domain.children, init: none, f: fn(acc, e) {
+    match acc {
+      Present { value: _ } => acc
+      Absent =>
+        match e.label {
+          Authored { name: name } =>
+            if symbol_lexeme(sym: name) == symbol_lexeme(sym: label) {
+              match binder_node_parts(n: e.target) {
+                Absent => none
+                Present { value: parts } => Present { value: parts.type_node }
+              }
+            } else {
+              none
+            }
+          StructuralLabel { label: _ } => none
+          Positional => none
+        }
+    }
+  })
 }
 
 // THE LOOKUP, keyed by the identity the decision handed over, under THE SAME AMBIGUITY DISCIPLINE the emitter's
