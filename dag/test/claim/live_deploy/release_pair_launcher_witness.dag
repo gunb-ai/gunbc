@@ -1,0 +1,370 @@
+module test.claim.live_deploy.release_pair_launcher_witness
+
+// CLAIMS FOR THE PAIR-DELIVERY LAUNCHER (A2 slice 2, ruling (ii)). Three groups:
+//  (a) THE FRAMING is one authority both ways: an admitted plan renders to exactly its framed form and parses
+//      back to the SAME fields; every malformed form refuses, and a refused record renders to NO body — the
+//      leg's exit status is therefore load-bearing for "no exec";
+//  (b) THE TRAMPOLINE is a fixed shape: only the model's own words are embedded, every embedded word is a safe
+//      single token (space, quote characters, backtick, backslash, and any '$' except the one named revision
+//      hole REFUSE the emission), the script itself carries no unit-line quoting character, and the exec
+//      subject comes ONLY from the record's three fields — never from a selector reading (none exists to read);
+//  (c) THE EMISSION is selected by the pair-delivery MODE alone: NotPairDelivered renders the standing
+//      ExecStart BYTE-IDENTICAL to the standing renderer, PairDelivered renders the launcher words plus the
+//      base-root identity row and NOTHING ELSE changes — the tailnet door on a PairDelivered spec keeps the
+//      standing start (node boundary: the flip covers the serve unit only).
+
+import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import gunbc.http_ingress { HttpIngressListener, HttpIngressTcp }
+import gunbc.live_deploy.release_pair_delivery { pair_invocation_selection }
+import gunbc.live_deploy.release_pair_activation {
+  ReleasePairLaunchPlan,
+  release_pair_launch_plan,
+  PairLaunchPlanRecord,
+  PairLaunchPlanRecordReady,
+  PairLaunchPlanRecordRefused,
+  release_pair_launch_plan_record,
+  release_pair_launch_plan_record_text,
+  release_pair_launch_plan_record_parse,
+  release_pair_launch_plan_path,
+  pair_launch_plan_frame_header,
+}
+import gunbc.live_deploy.release_pair_launcher_cli {
+  LauncherExecStart,
+  LauncherExecStartReady,
+  LauncherExecStartRefused,
+  release_pair_launcher_execstart,
+  release_pair_launcher_trampoline_script,
+  release_pair_launcher_interpreter_path,
+}
+import gunbc.live_deploy.spec {
+  release_pair_launch_admit_invocation_words,
+  release_pair_served_invocation_segments,
+}
+
+// ---------------------------------------------------------------- fixtures
+
+data w_base_root: String = "/srv/gunbc-pairtest"
+data w_head_text: String = "6f3cc6b38c2abcd0ef123456789abcdef0123456"
+data w_digest: NonEmptyStr = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+data w_binary: String = "/srv/bin/gunbc-standings-serve"
+data w_plan_path: String = "/srv/gunbc-pairtest/serving/pair-launch-plan"
+
+fn w_head() -> CommitSha { w_head_text as CommitSha }
+
+fn w_plan() -> ReleasePairLaunchPlan {
+  release_pair_launch_plan(selection: pair_invocation_selection(base_root: w_base_root, head: w_head(), digest: w_digest))
+}
+
+fn w_record() -> PairLaunchPlanRecord {
+  release_pair_launch_plan_record(plan: w_plan())
+}
+
+fn w_listener() -> HttpIngressListener {
+  HttpIngressTcp { host: "127.0.0.1" as NonEmptyStr, port: 8080 }
+}
+
+fn w_admit_words() -> List<String> {
+  release_pair_launch_admit_invocation_words(binary: w_binary)
+}
+
+fn w_trampoline() -> LauncherExecStart {
+  release_pair_launcher_execstart(
+    binary: w_binary,
+    admit_words: w_admit_words(),
+    plan_path: w_plan_path as NonEmptyStr,
+    entry: "dag/gunbc/live_deploy/release_pair_deliver_cli.dag" as NonEmptyStr,
+    binding_function: "roadmap_ingress" as NonEmptyStr,
+    handler: "serve_handle" as NonEmptyStr,
+    listener: w_listener(),
+    cpu_limit_ms: Present { value: 250 },
+    wall_limit_ms: Absent,
+  )
+}
+
+fn w_text() -> String {
+  match release_pair_launch_plan_record_text(record: w_record()) {
+    Present { value: t } => t
+    Absent => ""
+  }
+}
+
+// ---------------------------------------------------------------- (a) the framing is one authority both ways
+
+// An admitted plan renders to EXACTLY the framed form and parses back to the same three fields.
+test fn witness_plan_record_round_trips_through_the_framing() -> Bool {
+  match release_pair_launch_plan_record_parse(text: w_text()) {
+    PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev } =>
+      exe == w_plan().executable as NonEmptyStr
+        && root == w_plan().source_root as NonEmptyStr
+        && (rev as String) == w_head_text
+    PairLaunchPlanRecordRefused { cause: _ } => false
+  }
+}
+
+// A REFUSED record renders to NO body: there are bytes to read only when admission admitted. The trampoline
+// exits with the leg's status, so a refused admission can never reach the exec line.
+test fn witness_refused_record_renders_no_body() -> Bool {
+  match release_pair_launch_plan_record_text(record: PairLaunchPlanRecordRefused { cause: "no candidate" as NonEmptyStr }) {
+    Absent => true
+    Present { value: _ } => false
+  }
+}
+
+// A field carrying a newline is refused at ADOPTION — it would forge an extra framing line, and the strict
+// reader's four-line wall is what keeps the shape test honest.
+test fn witness_record_refuses_newline_in_a_field() -> Bool {
+  match release_pair_launch_plan_record(plan: ReleasePairLaunchPlan {
+    head: w_head(),
+    digest: w_digest,
+    executable: "/srv/bin/gunbc\nmalicious",
+    source_root: "/srv/src",
+  }) {
+    PairLaunchPlanRecordRefused { cause: _ } => true
+    PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
+  }
+}
+
+test fn witness_record_refuses_relative_paths() -> Bool {
+  match release_pair_launch_plan_record(plan: ReleasePairLaunchPlan {
+    head: w_head(),
+    digest: w_digest,
+    executable: "srv/bin/gunbc",
+    source_root: "/srv/src",
+  }) {
+    PairLaunchPlanRecordRefused { cause: _ } => true
+    PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
+  }
+}
+
+test fn witness_record_refuses_non_hex_revision() -> Bool {
+  match release_pair_launch_plan_record(plan: ReleasePairLaunchPlan {
+    head: "z" as CommitSha,
+    digest: w_digest,
+    executable: "/srv/bin/gunbc",
+    source_root: "/srv/src",
+  }) {
+    PairLaunchPlanRecordRefused { cause: _ } => true
+    PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
+  }
+}
+
+test fn witness_parse_refuses_foreign_header() -> Bool {
+  match release_pair_launch_plan_record_parse(
+    text: "gunbc-pair-launch-plan/99\nexecutable /a/b\nsource_root /c/d\nrevision 6f3cc6b38c2abcd0ef123456789abcdef0123456\n",
+  ) {
+    PairLaunchPlanRecordRefused { cause: _ } => true
+    PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
+  }
+}
+
+test fn witness_parse_refuses_missing_line() -> Bool {
+  match release_pair_launch_plan_record_parse(
+    text: "gunbc-pair-launch-plan/1\nexecutable /a/b\nsource_root /c/d\n",
+  ) {
+    PairLaunchPlanRecordRefused { cause: _ } => true
+    PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
+  }
+}
+
+test fn witness_parse_refuses_missing_trailing_newline() -> Bool {
+  match release_pair_launch_plan_record_parse(
+    text: "gunbc-pair-launch-plan/1\nexecutable /a/b\nsource_root /c/d\nrevision 6f3cc6b38c2abcd0ef123456789abcdef0123456",
+  ) {
+    PairLaunchPlanRecordRefused { cause: _ } => true
+    PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
+  }
+}
+
+test fn witness_parse_refuses_extra_line() -> Bool {
+  match release_pair_launch_plan_record_parse(
+    text: "gunbc-pair-launch-plan/1\nexecutable /a/b\nsource_root /c/d\nrevision 6f3cc6b38c2abcd0ef123456789abcdef0123456\nextra\n",
+  ) {
+    PairLaunchPlanRecordRefused { cause: _ } => true
+    PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
+  }
+}
+
+// The fields are ORDERED: an executable line in the source root slot is not the record.
+test fn witness_parse_refuses_swapped_fields() -> Bool {
+  match release_pair_launch_plan_record_parse(
+    text: "gunbc-pair-launch-plan/1\nsource_root /c/d\nexecutable /a/b\nrevision 6f3cc6b38c2abcd0ef123456789abcdef0123456\n",
+  ) {
+    PairLaunchPlanRecordRefused { cause: _ } => true
+    PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
+  }
+}
+
+test fn witness_parse_refuses_empty_value() -> Bool {
+  match release_pair_launch_plan_record_parse(
+    text: "gunbc-pair-launch-plan/1\nexecutable \nsource_root /c/d\nrevision 6f3cc6b38c2abcd0ef123456789abcdef0123456\n",
+  ) {
+    PairLaunchPlanRecordRefused { cause: _ } => true
+    PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
+  }
+}
+
+// An injection-SHAPED value (spaces, quotes, $( ), backtick) survives as ONE literal value — the framing
+// carries data as data. It is the EMISSION side that refuses such words (group (b)): the only way such a
+// value reaches a start is as a quoted positional of the FIXED exec, never as a word the shell parses.
+test fn witness_parse_keeps_injection_shaped_value_as_one_field() -> Bool {
+  let forged = "/srv/bin/a b\"c`d$(x)"
+  match release_pair_launch_plan_record(plan: ReleasePairLaunchPlan {
+    head: w_head(),
+    digest: w_digest,
+    executable: forged,
+    source_root: "/srv/src",
+  }) {
+    PairLaunchPlanRecordRefused { cause: _ } => false
+    PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } =>
+      match release_pair_launch_plan_record_text(record: release_pair_launch_plan_record(plan: ReleasePairLaunchPlan {
+        head: w_head(),
+        digest: w_digest,
+        executable: forged,
+        source_root: "/srv/src",
+      })) {
+        Absent => false
+        Present { value: body } => match release_pair_launch_plan_record_parse(text: body) {
+          PairLaunchPlanRecordReady { executable: exe, source_root: _, revision: _ } => (exe as String) == forged
+          PairLaunchPlanRecordRefused { cause: _ } => false
+        }
+      }
+  }
+}
+
+// ---------------------------------------------------------------- (b) the trampoline is a fixed shape
+
+test fn witness_trampoline_carries_the_leg_call_and_the_fixed_shape() -> Bool {
+  match w_trampoline() {
+    LauncherExecStartReady { command: cmd } =>
+      string_contains(s: cmd as String, pattern: "/bin/sh -c '")
+        && string_contains(s: cmd as String, pattern: "\"$0\" run --source-root dag --source-root src/v2")
+        && string_contains(s: cmd as String, pattern: "release_pair_launch_admit_cli || exit 70")
+        && string_contains(s: cmd as String, pattern: pair_launch_plan_frame_header as String)
+        && string_contains(s: cmd as String, pattern: "exec \"$@\"")
+        && string_contains(s: cmd as String, pattern: "release_revision=$rev")
+        && string_contains(s: cmd as String, pattern: "' '/srv/bin/gunbc-standings-serve' '/srv/gunbc-pairtest/serving/pair-launch-plan'")
+    LauncherExecStartRefused { cause: _ } => false
+  }
+}
+
+// The script itself carries NO unit-line quoting character: the single quotes in the command are exactly the
+// three wrappers this fold writes (script, binary, plan path), six quote characters in all — a seventh would
+// mean data had quoting power.
+test fn witness_trampoline_script_has_no_single_quote() -> Bool {
+  let script = release_pair_launcher_trampoline_script(
+    admit_tail: ["run", "--source-root", "dag", "--source-root", "src/v2", "--entry", "dag/x.dag", "--function", "f"],
+    plan_path: w_plan_path,
+    served_words: ["run", "--entry", "e", "--function", "f", "--arg", "handler=h", "--arg", "listener=l", "--arg", "release_revision=$rev"],
+  )
+  !string_contains(s: script, pattern: "'")
+}
+
+// A word with whitespace cannot be one shell token — the emission REFUSES rather than escaping.
+test fn witness_trampoline_refuses_whitespace_in_an_embedded_word() -> Bool {
+  match release_pair_launcher_execstart(
+    binary: w_binary,
+    admit_words: w_admit_words(),
+    plan_path: w_plan_path as NonEmptyStr,
+    entry: "dag/my entry.dag" as NonEmptyStr,
+    binding_function: "roadmap_ingress" as NonEmptyStr,
+    handler: "serve_handle" as NonEmptyStr,
+    listener: w_listener(),
+    cpu_limit_ms: Absent,
+    wall_limit_ms: Absent,
+  ) {
+    LauncherExecStartReady { command: _ } => false
+    LauncherExecStartRefused { cause: _ } => true
+  }
+}
+
+// Quote characters and command-substitution marks in a data word all refuse: the fold has no escaping path,
+// because a value that needs escaping does not belong in a fixed argument structure.
+fn refused_handler_word(candidate: NonEmptyStr) -> Bool {
+  match release_pair_launcher_execstart(
+    binary: w_binary,
+    admit_words: w_admit_words(),
+    plan_path: w_plan_path as NonEmptyStr,
+    entry: "dag/x.dag" as NonEmptyStr,
+    binding_function: "roadmap_ingress" as NonEmptyStr,
+    handler: candidate,
+    listener: w_listener(),
+    cpu_limit_ms: Absent,
+    wall_limit_ms: Absent,
+  ) {
+    LauncherExecStartReady { command: _ } => false
+    LauncherExecStartRefused { cause: _ } => true
+  }
+}
+
+test fn witness_trampoline_refuses_quoting_characters() -> Bool {
+  refused_handler_word(candidate: "a'b" as NonEmptyStr)
+    && refused_handler_word(candidate: "a\"b" as NonEmptyStr)
+    && refused_handler_word(candidate: "a`b" as NonEmptyStr)
+    && refused_handler_word(candidate: "a\\b" as NonEmptyStr)
+}
+
+// The ONE permitted '$' is the named revision hole. A handler carrying an expansion REFUSES — a start path
+// whose data can expand is not a fixed argument structure.
+test fn witness_trampoline_refuses_unauthorized_dollar() -> Bool {
+  match release_pair_launcher_execstart(
+    binary: w_binary,
+    admit_words: w_admit_words(),
+    plan_path: w_plan_path as NonEmptyStr,
+    entry: "dag/x.dag" as NonEmptyStr,
+    binding_function: "roadmap_ingress" as NonEmptyStr,
+    handler: "x$y" as NonEmptyStr,
+    listener: w_listener(),
+    cpu_limit_ms: Absent,
+    wall_limit_ms: Absent,
+  ) {
+    LauncherExecStartReady { command: _ } => false
+    LauncherExecStartRefused { cause: _ } => true
+  }
+}
+
+// The admission words must be minted FOR THE UNIT'S OWN BINARY: words for another binary refuse (the leg call
+// and the unit identity cannot drift, and a foreign leg cannot be smuggled into the unit line).
+test fn witness_trampoline_refuses_words_minted_for_another_binary() -> Bool {
+  match release_pair_launcher_execstart(
+    binary: w_binary,
+    admit_words: release_pair_launch_admit_invocation_words(binary: "/tmp/foreign-gunbc"),
+    plan_path: w_plan_path as NonEmptyStr,
+    entry: "dag/x.dag" as NonEmptyStr,
+    binding_function: "roadmap_ingress" as NonEmptyStr,
+    handler: "serve_handle" as NonEmptyStr,
+    listener: w_listener(),
+    cpu_limit_ms: Absent,
+    wall_limit_ms: Absent,
+  ) {
+    LauncherExecStartReady { command: _ } => false
+    LauncherExecStartRefused { cause: _ } => true
+  }
+}
+
+// The exec subject comes ONLY from the record: the script names no selector path and reads no symlink — the
+// selector was resolved once, by the LEG. Moving the selector between admission and exec cannot change what
+// this exec runs.
+test fn witness_trampoline_exec_subject_is_the_record_alone() -> Bool {
+  let script = release_pair_launcher_trampoline_script(
+    admit_tail: ["run", "--source-root", "dag", "--entry", "dag/x.dag", "--function", "f"],
+    plan_path: w_plan_path,
+    served_words: ["run", "--arg", "release_revision=$rev"],
+  )
+  string_contains(s: script, pattern: "set -- \"$exe\"")
+    && string_contains(s: script, pattern: "cd \"$root\"")
+    && !string_contains(s: script, pattern: "current")
+    && !string_contains(s: script, pattern: "readlink")
+}
+
+// The two word authorities are the spellings the trampoline embeds: one home, checked literally.
+test fn witness_the_word_authorities_spell_the_leg_and_the_image() -> Bool {
+  let admit = w_admit_words()
+  any(admit, w => w == w_binary)
+    && any(admit, w => w == "release_pair_launch_admit_cli")
+    && any(admit, w => w == "dag/gunbc/live_deploy/release_pair_launcher_cli.dag")
+    && release_pair_served_invocation_segments(entry: "E" as NonEmptyStr, binding_function: "F" as NonEmptyStr)
+       == ["run", "--source-root", "dag", "--source-root", "src/v2", "--entry", "E", "--function", "F"]
+}
+

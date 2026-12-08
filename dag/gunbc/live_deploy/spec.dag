@@ -1123,11 +1123,18 @@ data release_pair_deliver_base_root_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_BASE_
 data release_pair_deliver_serve_unit_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_SERVE_UNIT"
 data release_pair_deliver_repo_root_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_REPO_ROOT"
 
-// THE LEASE GUARD ROWS (A2 slice 2, side-chat ruling (a)): the delegate sets UNDER_LEASE on the wrapped
-// copy ONLY (the unit file never sets it — an operator-set value would skip the wrap), and SERVE_BINARY
-// carries the unit's own ExecStart binary so the wrapped continuation is the unit ITSELF. Both are unit
-// identity (the same category as the three rows above); neither is keep-last-good material.
-data release_pair_deliver_under_lease_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_UNDER_LEASE"
+// THE LAUNCHER'S LOCUS ROOT (A2 slice 2, side-chat ruling (ii)): the emitted PairDelivered serve unit sets
+// this from its mode's base_root, and the admission leg reads exactly this one name at one site. The launcher
+// resolves the selector ONCE through it — it is never reached through the mutable selector itself (the leg is
+// invoked by the unit's own stable binary; only the SERVED subject comes from the selector).
+data release_pair_launch_base_root_env: NonEmptyStr = "GUNBC_PAIR_LAUNCH_BASE_ROOT"
+
+// THE DELEGATE IDENTITY ROW (A2 slice 2, side-chat ruling (a)/(b)): SERVE_BINARY carries the unit's own
+// ExecStart binary into the flock-wrapped delegate, so the wrapped continuation is the unit ITSELF — the
+// same process, the same environment, under the held lease. The old GUNBC_PAIR_DELIVER_UNDER_LEASE marker
+// row was DELETED with the env-marker guard it served (P1-2): holding the lease is now proved by the
+// inherited fd's dev+inode against the derived lock path, never by an environment value. Unit identity
+// (the same category as the three rows above); not keep-last-good material.
 data release_pair_deliver_serve_binary_env: NonEmptyStr = "GUNBC_PAIR_DELIVER_SERVE_BINARY"
 
 // THE UNIT'S OWN INVOCATION, ONCE. The emitted pair-delivery ExecStart renders these words joined by
@@ -1149,6 +1156,48 @@ fn release_pair_deliver_invocation_words(binary: String) -> List<String> {
     "dag/gunbc/live_deploy/release_pair_deliver_cli.dag",
     "--function",
     "release_pair_deliver_once_cli",
+  ]
+}
+
+// THE ADMISSION LEG'S OWN INVOCATION, ONCE (A2 slice 2, ruling (ii)). The trampoline calls these words through
+// the unit's STABLE binary ($0), never through the selector: admission resolves the selector once, verifies the
+// executable and writes the framed launch plan; the trampoline then execs the ADMITTED subject. One authority:
+// the emitted trampoline embeds these words (minus the binary, which arrives as the positional $0), so the unit
+// text and the leg's identity cannot drift (gunbc.design_argument::single_authority).
+fn release_pair_launch_admit_invocation_words(binary: String) -> List<String> {
+  [
+    binary,
+    "run",
+    "--source-root",
+    "dag",
+    "--source-root",
+    "src/v2",
+    "--entry",
+    "dag/gunbc/live_deploy/release_pair_launcher_cli.dag",
+    "--function",
+    "release_pair_launch_admit_cli",
+  ]
+}
+
+// THE SERVED IMAGE'S OWN WORDS, ONCE (A2 slice 2, ruling (ii)): the FIXED argument structure the trampoline
+// execs — the same selector spelling the pair-delivery unit's own words above carry, with the served entry and
+// function, plus the binding arguments composed beside (gunbc.http_ingress http_ingress_binding_arguments,
+// consumed at the trampoline fold). The revision is a NAMED HOLE the framed record fills at start time; nothing
+// else in this structure is dynamic. Same spelling precedent as release_pair_deliver_invocation_words above:
+// both are word lists consumed verbatim, which is why neither may grow a dynamic element.
+data release_pair_served_revision_hole: NonEmptyStr = "$rev"
+
+fn release_pair_served_invocation_segments(entry: NonEmptyStr, binding_function: NonEmptyStr) -> List<String> {
+  [
+    "run",
+    "--source-root",
+    "dag",
+    "--source-root",
+    "src/v2",
+    "--entry",
+    entry as String,
+    "--function",
+    binding_function as String,
   ]
 }
 

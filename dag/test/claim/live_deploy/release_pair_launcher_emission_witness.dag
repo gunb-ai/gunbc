@@ -1,0 +1,141 @@
+module test.claim.live_deploy.release_pair_launcher_emission_witness
+
+// EMISSION CLAIMS FOR THE PAIR-DELIVERY LAUNCHER (A2 slice 2, ruling (ii)) — kept as a SEPARATE claim module
+// from the framing/trampoline witness because the emission closure (the unit emitter and the apply-side
+// standing chain) and the executor closure (the admission leg and its command chain) must stay separable: this
+// module asserts only what the EMITTED SERVE UNIT looks like under each deployment mode. NotPairDelivered
+// renders the standing ExecStart BYTE-IDENTICAL to the standing renderer; PairDelivered renders the launcher
+// words plus the base-root identity row and NOTHING ELSE changes — the tailnet door on a PairDelivered spec
+// keeps the standing start (node boundary: the flip covers the serve unit only).
+
+import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List }
+import std.optional { Present, Absent }
+import std.algebra { string_contains }
+import std.list { first_where }
+import extdeps.systemd.unit_file { SystemdUnitFile, ServiceUnitFile, SystemdServiceDirective, ExecStart, Environment }
+import gunbc.http_ingress { HttpIngressListener, HttpIngressTcp }
+import gunbc.live_deploy.release_pair_activation { pair_launch_plan_frame_header }
+import gunbc.live_deploy.emit {
+  live_deploy_serve_unit_file_over,
+  live_deploy_tailnet_door_serve_unit_file,
+  live_deploy_ingress_execstart,
+  pair_delivery_serve_start_path,
+  ServeUnitStartPath,
+  StartPathIngress,
+  StartPathLauncher,
+}
+import gunbc.live_deploy.spec {
+  DeploymentSpec,
+  PairDelivery,
+  PairDelivered,
+  NotPairDelivered,
+  srv1_live_deployment_names,
+}
+import gunbc.live_deploy.release_locus { RevisionBoundAtEmission, ReleaseRevisionBinding }
+import gunbc.live_deploy.desired {
+  deployment_spec_for,
+  prod_role_actuated_realization,
+  deployment_srv1_target,
+}
+import gunbc.roadmap.roadmap_dashboard_instance { srv1_live_dashboard_instance }
+
+data e_head_text: String = "6f3cc6b38c2abcd0ef123456789abcdef0123456"
+
+fn e_head() -> CommitSha { e_head_text as CommitSha }
+
+fn e_srv1_spec() -> DeploymentSpec {
+  deployment_spec_for(
+    realization: prod_role_actuated_realization(),
+    instance: srv1_live_dashboard_instance(),
+    target: deployment_srv1_target(),
+    names: srv1_live_deployment_names(instance: srv1_live_dashboard_instance()),
+    pair_delivery: NotPairDelivered,
+  )
+}
+
+fn e_pair_spec() -> DeploymentSpec {
+  deployment_spec_for(
+    realization: prod_role_actuated_realization(),
+    instance: srv1_live_dashboard_instance(),
+    target: deployment_srv1_target(),
+    names: srv1_live_deployment_names(instance: srv1_live_dashboard_instance()),
+    pair_delivery: PairDelivered { base_root: "/srv/gunbc-pairtest" as NonEmptyStr },
+  )
+}
+
+fn e_rev() -> ReleaseRevisionBinding {
+  RevisionBoundAtEmission { revision: e_head() }
+}
+
+fn e_directives(file: SystemdUnitFile) -> List<SystemdServiceDirective> {
+  match file {
+    ServiceUnitFile { unit: _, service: ds, install: _ } => ds
+    _ => []
+  }
+}
+
+fn execstart_of(file: SystemdUnitFile) -> String {
+  match first_where(xs: e_directives(file: file), keep: fn(d) { match d { ExecStart { command: _ } => true, _ => false } }) {
+    Present { value: ExecStart { command: cmd } } => cmd as String
+    _ => ""
+  }
+}
+
+fn has_environment(file: SystemdUnitFile, assignment: String) -> Bool {
+  any(e_directives(file: file), d => match d {
+    Environment { assignment: a } => (a as String) == assignment
+    _ => false
+  })
+}
+
+// ---------------------------------------------------------------- (c) the mode selects the start path
+
+test fn witness_mode_maps_to_start_paths() -> Bool {
+  match pair_delivery_serve_start_path(mode: NotPairDelivered) {
+    StartPathIngress => match pair_delivery_serve_start_path(mode: PairDelivered { base_root: "/srv/x" as NonEmptyStr }) {
+      StartPathLauncher { base_root: b } => (b as String) == "/srv/x"
+      StartPathIngress => false
+    }
+    StartPathLauncher { base_root: _ } => false
+  }
+}
+
+// NotPairDelivered: the serve unit's ExecStart is the STANDING bytes — the direct standing renderer's result,
+// with no launcher anywhere. This is the byte-identity the manager holds this PR to.
+test fn witness_not_pair_delivered_serve_unit_is_the_standing_execstart() -> Bool {
+  let file = live_deploy_serve_unit_file_over(spec: w_srv1_spec(), revision: w_rev(), oidc_env: [])
+  let standing = live_deploy_ingress_execstart(
+    binary: "/srv/bin/gunbc-standings-serve",
+    entry: w_srv1_spec().service.serve_entry,
+    binding_function: "roadmap_ingress" as NonEmptyStr,
+    handler: w_srv1_spec().service.serve_function,
+    listener: HttpIngressTcp { host: "127.0.0.1" as NonEmptyStr, port: w_srv1_spec().service.listen.port as Int },
+    revision: w_rev(),
+    cpu_limit: w_srv1_spec().service.serve_cpu_limit,
+    wall_limit: w_srv1_spec().service.serve_wall_limit,
+  )
+  (execstart_of(file: file) as String) == (standing as String)
+    && !string_contains(s: execstart_of(file: file), pattern: "sh -c")
+    && !has_environment(file: file, "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
+}
+
+// PairDelivered: the serve unit starts through the launcher, and the ONLY other difference is the base-root
+// identity row — the mode's own value, consumed verbatim.
+test fn witness_pair_delivered_serve_unit_carries_the_launcher_words() -> Bool {
+  let file = live_deploy_serve_unit_file_over(spec: w_pair_spec(), revision: w_rev(), oidc_env: [])
+  let cmd = execstart_of(file: file)
+  string_contains(s: cmd, pattern: "/bin/sh -c '")
+    && string_contains(s: cmd, pattern: "release_pair_launch_admit_cli")
+    && string_contains(s: cmd, pattern: pair_launch_plan_frame_header as String)
+    && has_environment(file: file, "GUNBC_PAIR_LAUNCH_BASE_ROOT=/srv/gunbc-pairtest")
+}
+
+// The tailnet door on the SAME PairDelivered spec keeps the standing start: the flip covers the serve unit
+// only (node boundary), and the door's unit proves nothing else moved.
+test fn witness_pair_delivered_door_keeps_the_standing_start() -> Bool {
+  let file = live_deploy_tailnet_door_serve_unit_file(
+    spec: w_pair_spec(), revision: w_rev(), oidc_env: [], socket: "/run/gunbc-door.sock",
+  )
+  !string_contains(s: execstart_of(file: file), pattern: "sh -c")
+    && !string_contains(s: execstart_of(file: file), pattern: "pair-launch")
+}

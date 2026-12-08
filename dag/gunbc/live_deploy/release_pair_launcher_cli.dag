@@ -1,0 +1,334 @@
+module gunbc.live_deploy.release_pair_launcher_cli
+
+// THE PAIR-DELIVERY LAUNCHER (A2 slice 2, side-chat ruling (ii), 2026-12-08): the admitted subject reaches the
+// serve unit through a NARROW SHELL-TO-EXEC TRAMPOLINE — no supervising process, no new kernel effect, no second
+// selection authority. The admission leg resolves the selector ONCE (through the unit's own stable binary, never
+// through the mutable selector), verifies the executable and writes the admitted launch plan as a STRICTLY FRAMED
+// DATA RECORD at a derived path (gunbc.live_deploy.release_pair_activation release_pair_launch_plan_record /
+// _record_text / _record_parse — one framing authority, written here, read by the model's parser there, and
+// judged by the trampoline's shape test against the SAME framed literals). The trampoline then consumes exactly
+// three fields — executable, source root, revision — as QUOTED arguments into a FIXED argument structure and
+// execs it. There is no eval, no generated shell command and no unquoted expansion of admission data on that
+// path; if you find yourself adding one, the ruling is being violated — stop. MainPID becomes the admitted
+// image, so the (c4) /proc/<MainPID>/exe activation reading stands as ruled. The admission mechanism itself is
+// reached through the unit's STABLE binary and its own checkout, so every automatic restart (systemd Restart=)
+// repeats admission WITHOUT taking the publisher's deployment-execution lease — the publisher may hold that
+// lease across the very restart that started this unit, and a launcher that waited on it would deadlock the
+// serve path (side-chat ruling (c1)).
+//
+// The admitted subject is kept immutable between admission and exec by the placement discipline the pair path
+// already enforces: the locus members are create-only effects under the deployment-execution lease, so the file
+// verified here cannot be re-pointed by a later tick without a lease it does not hold.
+
+import std.types { String, NonEmptyStr, Bool, Int, List, FreeMonoid }
+import std.optional { Present, Absent }
+import std.algebra { trim, string_contains, Empty }
+import std.decl_ref { DeclarationRef, WholeDeclaration }
+import std.disposition { Disposition, Scaffold, SingleAuthority }
+import std.dissolution { DissolutionCondition, unbound_dissolution }
+import std.process { ProcessExit, ExitSuccess, exit_failure }
+import extdeps.shell
+import extdeps.exec.command { LocalExec }
+import extdeps.filesystem.filesystem_io {
+  Filesystem,
+  filesystem_create_new,
+  FilesystemCreated,
+}
+import extdeps.tools.gnu_coreutils { mv_exact_destination_command }
+import gunbc.command_runner { run_shell_command_capture }
+import gunbc.http_ingress {
+  HttpIngressListener,
+  http_ingress_binding_arguments,
+}
+import gunbc.live_deploy.spec {
+  release_pair_launch_base_root_env,
+  release_pair_launch_admit_invocation_words,
+  release_pair_served_invocation_segments,
+  release_pair_served_revision_hole,
+}
+import gunbc.live_deploy.release_pair_activation {
+  PairLaunchPlanRecord,
+  PairLaunchPlanRecordReady,
+  PairLaunchPlanRecordRefused,
+  StartupAdmissionBound,
+  StartupAdmissionRefused,
+  release_pair_launch_plan_record,
+  release_pair_launch_plan_record_text,
+  release_pair_launch_plan_path,
+  release_pair_launch_plan_staging_path,
+  pair_launch_plan_frame_header,
+  pair_launch_plan_field_executable_word,
+  pair_launch_plan_field_source_root_word,
+  pair_launch_plan_field_revision_word,
+}
+import gunbc.live_deploy.release_pair_activation_exec {
+  exec_launcher_admit,
+  exec_ran,
+}
+
+// THE INTERPRETER FOR THE UNIT LINE. systemd ExecStart= requires an ABSOLUTE path — a PATH-resolved "sh"
+// (extdeps.posix.sh_invocation posix_sh_program_name, right for spawned commands) cannot stand in a unit file.
+// This is the same observation-claim category the deployment already carries for the pair path's other unit-line
+// programs (the flock row of gunbc.extdeps.tools.util_linux_flock, the serve binary rows): the hosts this unit
+// is emitted for run /bin/sh (the very hosts the admitted pair path executes its shell-as-medium legs on —
+// /bin/sh is the POSIX floor those legs already assume). Named, dated, and falsifiable: a host without it fails
+// the start loudly (exit 203/EXEC), never silently.
+data release_pair_launcher_interpreter_path: NonEmptyStr = "/bin/sh"
+
+// ---------------------------------------------------------------- shell-as-medium scaffold (declared, dissolved)
+
+// THE TRAMPOLINE IS SHELL AS MEDIUM, ADMITTED AS A NARROW SCAFFOLD beside the two shell-as-medium steps the
+// operator ruled on 2026-11-18 (gunbc.design_ruling::pair_delivery_shell_as_medium_steps_admitted) — that
+// ruling approved exactly those two steps and authorizes no new shell leg, so THIS leg carries its own scaffold
+// and its own dissolution trigger, named here and in the PR.
+data release_pair_launcher_shell_scaffold: Disposition = Scaffold {
+  dissolves_to: SingleAuthority,
+  bind: DeclarationRef {
+    module_path: "gunbc.live_deploy.release_pair_launcher_cli",
+    decl_name: "release_pair_launcher_execstart",
+    field: WholeDeclaration,
+  }
+}
+
+data release_pair_launcher_shell_dissolution_trigger: DissolutionCondition = unbound_dissolution(description: "dissolve-on: the shell-to-exec trampoline exists ONLY to move three quoted fields from a framed record into a fixed exec; the moment an exec-in-place realization of the start path exists (a sealed-argv start effect that runs the admitted image directly from the model, without a shell intermediary), the script has no remaining job. DISSOLVES WHEN such a realization lands and the emitted PairDelivered ExecStart carries its sealed argv instead of this script — the framing authority (release_pair_launch_plan_record and its parse) stays; the medium goes.")
+
+// ---------------------------------------------------------------- the admission leg (lease-free, every start)
+
+// THE ADMISSION LEG: resolve the selector ONCE, verify the executable, write the framed plan. Every refusal is
+// fail-closed: no plan body is ever written for a subject that was not admitted (the renderer itself yields
+// nothing for a refused record), so the trampoline's exit-status check is load-bearing — a refused leg exits
+// nonzero and NOTHING is execed.
+fn release_pair_launch_admit_cli() -> ProcessExit {
+  match shell.Env.Get(name: release_pair_launch_base_root_env).value {
+    Absent => exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT not set — the release locus root is the unit's own identity (fail-closed)")
+    Present { value: base_root } =>
+      if trim(s: base_root) == "" {
+        exit_failure(reason: "pair-launch-admit: GUNBC_PAIR_LAUNCH_BASE_ROOT is empty (fail-closed)")
+      } else {
+        release_pair_launch_admit_run(base_root: base_root)
+      }
+  }
+}
+
+fn release_pair_launch_admit_run(base_root: String) -> ProcessExit {
+  match exec_launcher_admit(base_root: base_root) {
+    StartupAdmissionRefused { cause: cause } =>
+      exit_failure(reason: concat("pair-launch-admit: no admitted launch subject: ", cause))
+    StartupAdmissionBound { plan: plan, revision: _ } =>
+      match release_pair_launch_plan_record(plan: plan) {
+        PairLaunchPlanRecordRefused { cause: cause } =>
+          exit_failure(reason: concat("pair-launch-admit: the admitted plan cannot be framed: ", cause))
+        PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev } =>
+          write_framed_plan(
+            record: PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev },
+            base_root: base_root,
+          )
+      }
+  }
+}
+
+// STAGING IS SCRATCH, THE PLAN IS RENAMED: the leg clears its OWN staging path, creates it fresh (the create-new
+// is the race guard — a foreign object at the staging path after the clear refuses rather than being adopted),
+// and only a COMPLETED body is renamed onto the plan path. The trampoline therefore never reads a half-written
+// plan, and a crashed leg can strand only the staging file, never a published plan.
+fn write_framed_plan(record: PairLaunchPlanRecord, base_root: String) -> ProcessExit {
+  match release_pair_launch_plan_record_text(record: record) {
+    Absent => exit_failure(reason: "pair-launch-admit: the admitted record rendered to no body (framing-authority refusal, fail-closed)")
+    Present { value: body } => {
+      // The staging file is THIS leg's own scratch; the clear is best-effort because the create-new below is the
+      // real guard: whatever survives the clear either blocks the create-new (refusal) or is not there.
+      let _ = Filesystem.Delete(path: release_pair_launch_plan_staging_path(base_root: base_root))
+      let staged = Filesystem.WriteCreateNew(
+        path: release_pair_launch_plan_staging_path(base_root: base_root),
+        content: body,
+      )
+      match filesystem_create_new(
+        path: release_pair_launch_plan_staging_path(base_root: base_root),
+        success: staged.success,
+        error: staged.error,
+        error_kind: staged.error_kind,
+      ) {
+        FilesystemCreated { path: _ } =>
+          if exec_ran(
+            run_shell_command_capture(
+              command: mv_exact_destination_command(
+                source: release_pair_launch_plan_staging_path(base_root: base_root),
+                destination: release_pair_launch_plan_path(base_root: base_root),
+              ),
+              transport: LocalExec,
+            )
+          ) {
+            ExitSuccess
+          } else {
+            exit_failure(reason: "pair-launch-admit: the framed plan's rename was refused (fail-closed: the start path will not run against an unpublished record)")
+          }
+        _ => exit_failure(reason: "pair-launch-admit: the plan staging could not be created (fail-closed)")
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- the emitted trampoline (fixed shape)
+
+type LauncherExecStart
+  = LauncherExecStartReady { command: NonEmptyStr }
+  | LauncherExecStartRefused { cause: NonEmptyStr }
+
+// A word may be EMBEDDED in the script only if it is one shell token with NO QUOTING POWER: non-empty, no
+// whitespace, no newline, and none of the characters that a double-quoted embedding or the unit-line single
+// quoting would hand to the shell — ' " $ ` \. Anything else REFUSES the emission fail-closed; there is no
+// escaping path, because a value that needs escaping is a value that does not belong in this structure.
+fn launcher_word_safe(word: String) -> Bool {
+  word != ""
+    && !string_contains(s: word, pattern: " ")
+    && !string_contains(s: word, pattern: "\t")
+    && !string_contains(s: word, pattern: "\n")
+    && !string_contains(s: word, pattern: "'")
+    && !string_contains(s: word, pattern: "\"")
+    && !string_contains(s: word, pattern: "`")
+    && !string_contains(s: word, pattern: "\\")
+}
+
+// THE ONE WORD PERMITTED TO CARRY A '$' IS the release_revision word with the named hole — the shell
+// reference to the shape-checked 40-hex record field, inside double quotes, and nothing else.
+fn launcher_allowed_revision_word() -> String {
+  concat("release_revision=", release_pair_served_revision_hole as String)
+}
+
+fn launcher_words_safe(words: List<String>) -> Bool {
+  !any(words, w => !launcher_word_safe(word: w))
+}
+
+fn launcher_words_safe_except_revision(words: List<String>) -> Bool {
+  !any(words, w =>
+    if w == launcher_allowed_revision_word() {
+      false
+    } else if string_contains(s: w, pattern: "$") {
+      true
+    } else {
+      !launcher_word_safe(word: w)
+    })
+}
+
+fn launcher_word_refused(cause: NonEmptyStr) -> LauncherExecStart {
+  LauncherExecStartRefused { cause: cause }
+}
+
+fn launcher_quote(word: String) -> String {
+  concat("'", concat(word, "'"))
+}
+
+fn launcher_double_quote(word: String) -> String {
+  concat("\"", concat(word, "\""))
+}
+
+// THE TRAMPOLINE FOLD. Everything the script embeds is an EMISSION-TIME constant validated word-by-word (the
+// admission leg's own words minus the binary, which arrives as the stable positional $0; the served fixed
+// argument structure from the two spec word authorities and the ONE http_ingress binding composition; the plan
+// path as positional $1). The ONLY runtime-dynamic tokens are the framed record's three fields, each consumed
+// exactly once as a quoted positional. The script's shape test judges the SAME framed literals the model's
+// parser judges (the data rows are consumed into both), so the two readers cannot disagree.
+// THE UNIT-LINE COMMAND: /bin/sh -c '<script>' '<stable binary>' '<plan path>'. The three tail tokens are
+// unit-line single-quoted; the script carries no single quote at all (every embedded word is guarded, and the
+// claim surface asserts it), so the quoting cannot be broken out of. The admission words arrive AS DATA from
+// the caller — the ONE authority (release_pair_launch_admit_invocation_words) — and the fold refuses any
+// mismatch between them and the unit's own binary, so the emitted leg call and the leg's identity cannot drift.
+fn release_pair_launcher_execstart(
+  binary: String,
+  admit_words: List<String>,
+  plan_path: NonEmptyStr,
+  entry: NonEmptyStr,
+  binding_function: NonEmptyStr,
+  handler: NonEmptyStr,
+  listener: HttpIngressListener,
+  cpu_limit_ms: Int?,
+  wall_limit_ms: Int?
+) -> LauncherExecStart {
+  let served_words = concat(
+    release_pair_served_invocation_segments(entry: entry, binding_function: binding_function),
+    http_ingress_binding_arguments(
+      handler: handler as String,
+      listener: listener,
+      release_revision: release_pair_served_revision_hole as String,
+      cpu_limit_ms: cpu_limit_ms,
+      wall_limit_ms: wall_limit_ms,
+    ),
+  )
+  match admit_words {
+    Cons { head: words_binary, tail: admit_tail } =>
+      if words_binary != binary {
+        launcher_word_refused("the admission words were not minted for the unit's own binary (drift guard on release_pair_launch_admit_invocation_words)")
+      } else if !launcher_words_safe(concat([binary], concat(admit_tail, release_pair_served_invocation_segments(entry: entry, binding_function: binding_function)))) {
+        launcher_word_refused("a fixed word embedded in the launcher trampoline is not a safe single shell token (fail-closed: the emission refuses rather than escaping)")
+      } else if !launcher_words_safe_except_revision(served_words) {
+        launcher_word_refused("a served binding word embedded in the launcher trampoline is not a safe single shell token (fail-closed)")
+      } else if !launcher_word_safe(word: plan_path as String) {
+        launcher_word_refused("the launch plan path is not a safe single shell token (fail-closed)")
+      } else {
+        LauncherExecStartReady {
+          command: join([
+            release_pair_launcher_interpreter_path as String, " ",
+            "-c ", launcher_quote(release_pair_launcher_trampoline_script(admit_tail: admit_tail, plan_path: plan_path as String, served_words: served_words)),
+            " ", launcher_quote(binary), " ", launcher_quote(plan_path as String),
+          ], "") as NonEmptyStr,
+        }
+      }
+    Empty => launcher_word_refused("the admission words are empty (fail-closed)")
+  }
+}
+
+// THE SCRIPT, one line per element of the joined list. Positional contract: $0 = the unit's stable binary (the
+// leg AND the exec both run through it), $1 = the framed plan path. Exit 70: the admission leg refused — no
+// plan, no exec. Exit 71: the record is not framed — malformed admission output never execs. Exit 72: the
+// admitted source root cannot be entered. Every data expansion is quoted; the final exec consumes the built
+// positional list with no further parsing.
+fn release_pair_launcher_trampoline_script(admit_tail: List<String>, plan_path: String, served_words: List<String>) -> String {
+  join([
+    "set -u\n",
+    // The admission leg, through the unit's own STABLE binary ($0): the selector is resolved once, here.
+    launcher_leg_call(admit_tail: admit_tail),
+    // The framed record, read as bytes on a private descriptor — never sourced, never evaluated.
+    "exec 3< \"$1\" || exit 71\n",
+    "IFS= read -r l1 <&3 || exit 71\n",
+    "IFS= read -r l2 <&3 || exit 71\n",
+    "IFS= read -r l3 <&3 || exit 71\n",
+    "IFS= read -r l4 <&3 || exit 71\n",
+    "if IFS= read -r l5 <&3; then exit 71; fi\n",
+    // Shape test: the SAME framed literals the model's parser judges.
+    concat(concat(concat("if [ \"$l1\" != \"", pair_launch_plan_frame_header as String), "\" ]; then exit 71; fi\n")),
+    launcher_strip_field(line: "l2", word: pair_launch_plan_field_executable_word as String, var: "exe"),
+    "if [ \"$exe\" = \"$l2\" ]; then exit 71; fi\n",
+    "if [ -z \"$exe\" ]; then exit 71; fi\n",
+    launcher_strip_field(line: "l3", word: pair_launch_plan_field_source_root_word as String, var: "root"),
+    "if [ \"$root\" = \"$l3\" ]; then exit 71; fi\n",
+    "if [ -z \"$root\" ]; then exit 71; fi\n",
+    launcher_strip_field(line: "l4", word: pair_launch_plan_field_revision_word as String, var: "rev"),
+    "if [ \"$rev\" = \"$l4\" ]; then exit 71; fi\n",
+    "if [ -z \"$rev\" ]; then exit 71; fi\n",
+    // The revision is 40 lower hex — the shell re-checks what the model's parser also checks; belt AND
+    // braces, because this line runs when the record came from the disk, not from the parser.
+    "case \"$rev\" in *[!0-9a-f]*) exit 71 ;; esac\n",
+    "if [ \"${#rev}\" -ne 40 ]; then exit 71; fi\n",
+    "case \"$exe\" in /*) ;; *) exit 71 ;; esac\n",
+    "case \"$root\" in /*) ;; *) exit 71 ;; esac\n",
+    // The FIXED argument structure, with the three admitted fields quoted; no word of it comes from data.
+    launcher_set_command(served_words: served_words),
+    "cd \"$root\" || exit 72\n",
+    "exec \"$@\"\n",
+  ], "")
+}
+
+fn launcher_leg_call(admit_tail: List<String>) -> String {
+  concat(concat("\"$0\"", concat(map(admit_tail, w => concat(" ", w)), "")), " || exit 70\n")
+}
+
+fn launcher_strip_field(line: String, word: String, var: String) -> String {
+  concat(concat(concat(concat(var, "=${"), line), "#"), concat(word, " }\"\n"))
+}
+
+fn launcher_set_command(served_words: List<String>) -> String {
+  concat(
+    concat("set -- \"$exe\"", concat(map(served_words, w => concat(" ", launcher_double_quote(word: w)), ), "")),
+    "\n",
+  )
+}

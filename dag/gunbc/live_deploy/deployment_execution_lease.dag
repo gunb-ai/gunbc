@@ -33,7 +33,14 @@ module gunbc.live_deploy.deployment_execution_lease
 
 import std.types { NonEmptyStr, String, Int, List }
 import std.measure { Second }
-import extdeps.tools.util_linux_flock { flock_exclusive_wait_words }
+import std.algebra { trim, Cons, Empty }
+import std.integer { int_to_decimal_string }
+import std.optional { Present, Absent }
+import extdeps.exec.command { ArgvCommand, LocalExec }
+import extdeps.exec.program { ProgramIdentity, uncataloged_program }
+import extdeps.shell.exec { ProcessOutcome, ProcessOutputPresent, ProcessOutputAbsent, ProcessRefused }
+import extdeps.tools.util_linux_flock { flock_absolute_path, flock_exclusive_wait_words, flock_program }
+import gunbc.command_runner { run_shell_command_capture }
 
 // THE LOCK FILE LIVES UNDER THE DEPLOYMENT'S OWN STABLE BASE ROOT, named for the admitted identity that
 // realizes it. One dotfile per deployment, no directory to keep, no second namespace: the base root is
@@ -60,10 +67,24 @@ fn deployment_execution_lease_path(
   ) as NonEmptyStr
 }
 
-// THE CONFLICT STATUS IS NAMED, not improvised at a call site: flock reports "someone else holds it" with
-// THIS exit code (--conflict-exit-code), and only this value classifies as held-by-another. Any other
-// non-zero exit is the continuation's own failure, not contention.
+// THE CONFLICT STATUS IS NAMED, not improvised at a call site: flock reports "someone else could not be
+// given the lock" with THIS exit code (--conflict-exit-code). WHY 75 MEANS "NEVER LAUNCHED" WITH CERTAINTY:
+// flock uses the conflict code ONLY when lock acquisition fails, and the wrapped continuation CANNOT mint
+// 75 — the continuation is always the deployment's own unit entry, whose exit vocabulary is the two named
+// entry codes (success and the located failure); nothing inside it returns a subprocess's raw code as the
+// entry's own exit. A 75 from the fenced run is therefore flock's acquisition refusal, and the continuation
+// provably never started. Any OTHER non-zero exit stays honestly uncertain: flock itself can die before
+// launching (its own errors are exit 1/2), and a launched continuation's failure passes through unchanged —
+// the caller may classify that state as "did not complete", never as "did not start".
 data deployment_execution_held_exit: Int = 75
+
+// THE INHERITED LOCK DESCRIPTOR. util-linux flock(1) opens the lock file on the LOWEST AVAILABLE descriptor
+// before exec'ing the wrapped command (0/1/2 are taken by the unit's stdio, so under a systemd unit that
+// descriptor is 3) and does not set FD_CLOEXEC, so the wrapped command inherits it — the same open file
+// description, hence the same lock. The child proves its admission on THAT descriptor (see
+// deployment_execution_lease_holding): an env marker is not evidence of holding a lock; a descriptor the
+// wrap opened and the child inherited is.
+data deployment_execution_lease_lock_fd: Int = 3
 
 // THE WRAP, spelled through the shared flock authority. The continuation is the argv of the WHOLE executing
 // leg, run under the exclusive lock with a bounded wait: the bound is the caller's budget as a std.measure
@@ -80,6 +101,23 @@ fn deployment_execution_under_lease_command(
     conflict_exit_code: deployment_execution_held_exit,
     command: continuation,
   )
+}
+
+// THE FENCED RUN AS ONE SEALED ARGV: the wrap words spelled by the shared flock authority, split at
+// the program position the ArgvCommand model expects. The Empty arm is unreachable — the words always
+// begin with the flock row — and is written down rather than silently dropped.
+fn deployment_execution_under_lease_argv(
+  lock_path: NonEmptyStr,
+  wait: Second,
+  continuation: List<String>
+) -> ArgvCommand {
+  let words = deployment_execution_under_lease_command(lock_path: lock_path, wait: wait, continuation: continuation)
+  match words {
+    Cons { head: program, tail: arguments } =>
+      ArgvCommand { program: uncataloged_program(invocation: program as NonEmptyStr), arguments: arguments }
+    Empty =>
+      ArgvCommand { program: uncataloged_program(invocation: flock_absolute_path), arguments: [] as List<String> }
+  }
 }
 
 // THE OUTCOMES OF ONE FENCED RUN. Three states, never conflated: the continuation ran under the lock; the
@@ -99,4 +137,112 @@ fn deployment_execution_lease_outcome(exit_code: Int, stderr: String) -> Deploym
   } else {
     LeaseCommandFailed { exit_code: exit_code, stderr: stderr }
   }
+}
+
+// ---------------------------------------------------------------- the child-side admission: the inherited fd IS the evidence
+
+// WHY AN ENV MARKER WAS DELETED. A variable readable in the environment is not evidence that THIS process
+// holds a lock — an operator (or a stray drop-in) could set it and skip the wrap entirely. The honest
+// boundary is the descriptor the wrap itself created: util-linux flock(1) opens the lock file, takes the
+// exclusive lock on that descriptor, and exec's the wrapped command with it inherited (same open file
+// description, same lock). The child proves holding in TWO parts, because each half alone is weak:
+//   (1) flock --nonblock on the inherited descriptor succeeds — proving THIS process can take the lock on
+//       that description (an already-held description always admits; an unheld-but-free file would be
+//       acquired here, which is also a real hold — the child now holds it, never a false hold);
+//   (2) the descriptor is THE DEPLOYMENT'S lock file, established by identity, not by name: stat of
+//       /proc/self/fd/<fd> and stat of the derived lock path must agree on dev+inode. Path equality and
+//       name agreement prove nothing about the inode; a lookalike file at another inode refuses.
+// A missing descriptor, a refused probe, an unreadable stat or any disagreement REFUSES admission —
+// unreadability is never admitted as holding, and never admitted as "probably held".
+
+fn lease_stat_program() -> ProgramIdentity = uncataloged_program(invocation: "stat")
+
+// THE PROBE: flock --nonblock <fd> against the inherited descriptor (util-linux accepts a bare descriptor
+// number; success = the lock is ours on that description, refusal = it is not, and is never ours to assume).
+fn deployment_execution_lease_fd_hold_command(fd: Int) -> ArgvCommand {
+  ArgvCommand {
+    program: flock_program(),
+    arguments: ["--nonblock", int_to_decimal_string(value: fd)],
+  }
+}
+
+// THE DESCRIPTOR'S IDENTITY: dev:inode behind the inherited fd, through the kernel's own /proc/self/fd link
+// (stat -L follows the symlink to the open file's inode).
+fn deployment_execution_lease_fd_identity_command(fd: Int) -> ArgvCommand {
+  ArgvCommand {
+    program: lease_stat_program(),
+    arguments: ["-c", "%d:%i", concat("/proc/self/fd/", int_to_decimal_string(value: fd))],
+  }
+}
+
+// THE DERIVED PATH'S IDENTITY: the same dev:inode spelling against the path the lease module derived from
+// the admitted deployment identity — the reference the descriptor is measured against.
+fn deployment_execution_lease_path_identity_command(path: NonEmptyStr) -> ArgvCommand {
+  ArgvCommand {
+    program: lease_stat_program(),
+    arguments: ["-c", "%d:%i", path as String],
+  }
+}
+
+type DeploymentExecutionLeaseHolding
+  = LeaseHoldingAdmitted { inode_identity: NonEmptyStr }
+  | LeaseHoldingRefused { cause: NonEmptyStr }
+
+// THE PURE JUDGMENT over the three readings. Every refusal NAMES what was missing; no arm defaults.
+fn deployment_execution_lease_holding(
+  fd_hold: ProcessOutcome,
+  fd_identity: ProcessOutcome,
+  path_identity: ProcessOutcome
+) -> DeploymentExecutionLeaseHolding {
+  match fd_hold {
+    ProcessRefused { exit_code: code, stderr: err } =>
+      LeaseHoldingRefused {
+        cause: concat(
+          "the inherited lock descriptor could not be held: flock --nonblock on the wrap's descriptor was refused (exit ",
+          concat(int_to_decimal_string(value: code), concat("): ", concat(err.trim(), " — this process is not the fenced child")))
+        ) as NonEmptyStr
+      }
+    _ =>
+      match fd_identity {
+        ProcessOutputPresent { text: fd_text } =>
+          match path_identity {
+            ProcessOutputPresent { text: path_text } =>
+              let fd_id = fd_text.trim()
+              let path_id = path_text.trim()
+              if fd_id.is_empty() || path_id.is_empty() {
+                LeaseHoldingRefused {
+                  cause: "the lease identity could not be established: a stat of the inherited descriptor or the derived path returned no identity (unreadable is never admitted as holding)" as NonEmptyStr
+                }
+              } else if fd_id != path_id {
+                LeaseHoldingRefused {
+                  cause: concat(
+                    "the inherited descriptor is not this deployment's lock inode: fd identity ",
+                    concat(fd_id, concat(" is not the derived lock path identity ", path_id))
+                  ) as NonEmptyStr
+                }
+              } else {
+                LeaseHoldingAdmitted { inode_identity: fd_id as NonEmptyStr }
+              }
+            _ =>
+              LeaseHoldingRefused {
+                cause: "the derived lock path identity could not be read (stat of the lock path was refused or empty — unreadable is never admitted as holding)" as NonEmptyStr
+              }
+          }
+        _ =>
+          LeaseHoldingRefused {
+            cause: "the inherited descriptor identity could not be read (stat of /proc/self/fd was refused or empty — a missing descriptor is an unwrapped entry, never a hold)" as NonEmptyStr
+          }
+      }
+  }
+}
+
+// THE CHILD'S ONE CALL. Runs the three readings at the ACTUAL derived path and hands the fold the three
+// honest outcomes; the caller may proceed with deployment effects ONLY on LeaseHoldingAdmitted.
+fn deployment_execution_lease_admit_child(lock_path: NonEmptyStr) -> DeploymentExecutionLeaseHolding {
+  let fd = deployment_execution_lease_lock_fd
+  deployment_execution_lease_holding(
+    fd_hold: run_shell_command_capture(command: deployment_execution_lease_fd_hold_command(fd: fd), transport: LocalExec),
+    fd_identity: run_shell_command_capture(command: deployment_execution_lease_fd_identity_command(fd: fd), transport: LocalExec),
+    path_identity: run_shell_command_capture(command: deployment_execution_lease_path_identity_command(path: lock_path), transport: LocalExec),
+  )
 }
