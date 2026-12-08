@@ -290,7 +290,7 @@ test fn w_qualified_call_emits_only_the_declaration_last_segment() -> Bool {
 }
 
 // LENGTH, THE DISCRIMINATING RED. std.algebra length is a ModeledProjection of the `length`
-// primitive and rt_function_registry has no `length` row, so emission took the identity arm of
+// primitive and the bridge inventory carries no `length` row, so emission took the identity arm of
 // rust_runtime_bridge_name and wrote `v1_rt::length` -- a symbol the seed does not define -- at
 // 73 sites. The declaration has a real fold body, so it is what a call must reach.
 test fn w_unbridged_modeled_primitive_emits_its_declaration() -> Bool {
@@ -317,7 +317,7 @@ test fn w_bridged_modeled_primitive_still_lowers_to_the_bridge() -> Bool {
 }
 
 // A REGISTRATION GAP, THE DISCRIMINATING RED. json_unescape_checked has a v1_rt body (v1.runtime_rust) and
-// a std.primitives contract but had no rt_function_registry row, so is_rt was false and every call emitted
+// a std.primitives contract but had no bridge-inventory row, so is_rt was false and every call emitted
 // `v1_rt::unrealized_host_seam::<_>(..)`, a runtime panic that reached json_member_presence and
 // json_field_string. The row registers the existing realization; the call must lower to the bridge.
 test fn w_registered_json_unescape_checked_lowers_to_its_bridge() -> Bool {
@@ -343,7 +343,7 @@ test fn w_callable_record_field_lowers_as_a_field_not_a_bridge() -> Bool {
   )
 }
 
-// THE BOUNDARY CONTROL FOR THE B REPAIR. `trim` is in rt_function_registry and, unlike count /
+// THE BOUNDARY CONTROL FOR THE B REPAIR. `trim` is carried by the bridge inventory and, unlike count /
 // join / first and the rest of rust_simple_method_specs, has NO method template -- so it is one of
 // the few names that actually REACHES the algebra fallback this repair changed. A repair that had
 // stopped that fallback reaching v1_rt at all, rather than asking whether this particular name is
