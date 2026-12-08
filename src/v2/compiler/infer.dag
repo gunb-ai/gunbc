@@ -3024,7 +3024,7 @@ fn infer_coproduct_tag_coverage_verdict(
   match tag_rows {
     // No arm names this alternative: this check does not credit it, and the inhabitance fold below
     // raises the honest non-exhaustive refusal. Silence here is not coverage.
-    Empty => InferTagCoverageReading { verdict: TagCoverageUnclaimed, fuel: fuel }
+    Empty => InferTagCoverageReading { verdict: TagCoverageUnclaimed, fuel: if 0 >= fuel { 0 } else { fuel - 1 } }
     Cons { head: _, tail: _ } =>
       if tag_rows |> any(fn(row) {
         match row.restriction {
@@ -3033,7 +3033,7 @@ fn infer_coproduct_tag_coverage_verdict(
           ArmRestrictedAt { restrictions: _ } => false
         }
       }) {
-        InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: fuel }
+        InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: if 0 >= fuel { 0 } else { fuel - 1 } }
       } else if tag_rows |> any(fn(row) {
         match row.restriction {
           ArmUnrestricted => true
@@ -3043,12 +3043,12 @@ fn infer_coproduct_tag_coverage_verdict(
       }) {
         // Some arm binds or wildcards the whole payload, so every value of the alternative reaches a
         // body; the other arms only add refines, never gaps. No walk, no charge.
-        InferTagCoverageReading { verdict: TagCoverageEstablished, fuel: fuel }
+        InferTagCoverageReading { verdict: TagCoverageEstablished, fuel: if 0 >= fuel { 0 } else { fuel - 1 } }
       } else {
         match infer_match_variant_payload(variants: coproduct.variants, tag: variant_tag) {
           // An arm names a tag with no payload yet restricts a slot: the shape this reader cannot
           // have produced, so it is declined, not credited.
-          Absent => InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: fuel }
+          Absent => InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: if 0 >= fuel { 0 } else { fuel - 1 } }
           Present { value: payload } =>
             match payload.kind {
               TypeNode { connective: Conj } =>
@@ -3068,8 +3068,8 @@ fn infer_coproduct_tag_coverage_verdict(
                 }
               // A payload that is not a named-field set carries no nested slot to restrict; an arm
               // that claims a restriction against it is a shape this reader did not produce.
-              TypeNode { connective: _ } => InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: fuel }
-              ComputationNode { behavior: _ } => InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: fuel }
+              TypeNode { connective: _ } => InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: if 0 >= fuel { 0 } else { fuel - 1 } }
+              ComputationNode { behavior: _ } => InferTagCoverageReading { verdict: TagCoverageUndecided, fuel: if 0 >= fuel { 0 } else { fuel - 1 } }
             }
         }
       }
