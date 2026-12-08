@@ -90,7 +90,16 @@ import std.compiler_entry { NativeEffectDenominator, native_compiler_route_denom
 import v1.compiler.artifact { RenderTarget, Rust, RustModuleRenderSelection, RenderEveryModule, RenderSelectedMirrors }
 import extdeps.languages.rust.emit {
   rust_trait_derive_attr_from_traits,
-  rt_functions, rt_ref_map_functions, rt_wraps_result, rt_bridge_function_names, rust_container_templates, rust_method_wraps_result, rust_method_templates,
+  rust_host_bridge_by_runtime_name, rust_host_bridge_exists_by_runtime_name, rust_seam_bridge_for_declaration,
+  rust_host_seam_bridge_by_declaration,
+  rust_host_seam_bridge_selection, rust_host_seam_definition_refusal, rust_host_seam_call_refusal,
+  rust_host_seam_definition_refusal_reason, rust_host_seam_call_refusal_reason,
+  rust_host_seam_call_ambiguity_refusal_reason_for_emission,
+  rust_host_string_op_override_applies,
+  RustHostSeamBridge, SeamRealized, NotAHostSeam, AmbiguousHostSeam, HostSeamRealizationAbsent,
+  RustHostSeamCallShape, CarriesDeclaration, CarriesNoDeclaration,
+  rust_host_seam_call_decision,
+  rust_container_templates, rust_method_wraps_result, rust_method_templates,
   rust_machine_word_lowering,
   rust_serde_rename_all_snake_case, rust_serde_rename_all_screaming_snake_case,
   HigherOrderMethodSpec, rust_higher_order_methods,
@@ -786,16 +795,22 @@ fn emit_rust_dag_string_to_host_via_seam(dag_expr: String) -> String {
 // body through ordinary emission, which already routes list_head/list_tail/is_empty/fold_list to
 // crate::v2_std_algebra. `trim` remains the name-keyed residue of that class (not redesigned
 // here). `string_contains` is NOT selected by spelling: emit_fn_def asks this with the
-// declaration's module path, and the bridge fires only when std.primitive_projection has a row
-// for that exact DeclarationRef whose primitive is string_contains. A same-named fn in any
+// declaration's module path, and the bridge fires only when the shared selection
+// (`extdeps.languages.rust.emit::rust_host_string_op_override_applies`, over the FULL matching
+// population in #std.host_seam_realization) selects exactly one `HostRealizedSeam` row for that
+// DeclarationRef and that row's primitive is string_contains. It used to read
+// `primitive_projection_row_for_declaration` -- the FIRST row, fidelity-agnostic -- which meant a
+// declaration carrying a second row of any fidelity still emitted this bridge, in either roster
+// order, returning from `emit_fn_def` before the definition-side arm could refuse: the population
+// is now counted before the override can fire, so an ambiguous declaration emits no realization
+// here and falls through to the located refusal its definition already carries. The runtime-refusal
+// policy is unchanged. A same-named fn in any
 // other module keeps its authored body. Dissolves when fn-body realization is keyed on
 // declaration identity rather than name for the remaining name-keyed arm (`trim`) — the same
 // trigger checkpoint_table_bypasses_identity_note records.
 fn rust_host_string_contains_bridge_applies(module_path: String, name: String) -> Bool {
-  match primitive_projection_row_for_declaration(declaration: decl_ref(module_path: module_path, decl_name: name)) {
-    Present { value: row } => primitive_identity_runtime_name(identity: row.primitive) == "string_contains"
-    Absent => false
-  }
+  rust_host_string_op_override_applies(
+    declaration: decl_ref(module_path: module_path, decl_name: name))
 }
 
 fn rust_host_string_op_fn_emit(name: String, module_path: String) -> String? {
@@ -10558,19 +10573,18 @@ fn rust_body_is_bare_self_call(name: String, body: Node, source_indices: Map<Str
 // ordinary emission writes `v1_rt::symbol_lexeme(sym)` as the body with no help from here.
 // Suppression was solving a problem resolution had already solved, and paying for it with the
 // import surface. The wall's whole job is the UNREALIZED arm.
-// THE PRIMITIVE A DECLARATION PROJECTS, WHICH IS NOT ITS OWN NAME. A seam's declaration name and
-// the primitive it realizes are different facts, and keying realization on the declaration name
-// was a defect measured rather than reasoned: v2.std.collection empty_map_primitive_delegate is
-// rostered to the `empty_map` primitive, whose bridge is rc_empty_map, so it IS realized -- but the
-// registry holds `empty_map`, not `empty_map_primitive_delegate`, so a decl-name lookup missed and
-// the wall refused a seam that had a perfectly good realization. The roster is the authority that
-// joins the two; the declaration name is only the fallback for a seam nobody has rostered.
-fn rust_seam_primitive_name(module_path: String, name: String) -> String {
-  match primitive_projection_row_for_declaration(declaration: decl_ref(module_path: module_path, decl_name: name)) {
-    Present { value: row } => primitive_identity_runtime_name(identity: row.primitive)
-    Absent => name
-  }
-}
+// THE PRIMITIVE A DECLARATION PROJECTS IS NOT ITS OWN NAME, AND NO SPELLING IS A FALLBACK. A seam's
+// declaration name and the primitive it realizes are different facts, and keying realization on the
+// declaration name was a defect measured rather than reasoned: v2.std.collection
+// empty_map_primitive_delegate is rostered to the `empty_map` primitive, whose bridge is rc_empty_map,
+// so it IS realized -- but the old hand list held `empty_map`, not `empty_map_primitive_delegate`, so a
+// decl-name lookup missed and the wall refused a seam that had a perfectly good realization. The roster
+// is the one authority that joins the two. The name fallback this file used to carry (`Absent => name`
+// in `rust_seam_primitive_name`, deleted with the hand list it served) is what let an UNROSTERED
+// declaration whose spelling happened to match a bridge be emitted as that bridge's call: the
+// same-leaf collision gunbc.recurring_failure_mode
+// ::host_seam_realization_is_keyed_by_primitive_spelling is named for. A declaration with no projection
+// row has no realization here; it takes the located refusal below, which names the row its repair needs.
 
 // A REALIZED SEAM IS NOT RECURSION. Its self-call resolves through the roster to the runtime
 // bridge, so the body's one call is to v1_rt, never to this function -- but the tail-call and
@@ -10583,12 +10597,39 @@ fn rust_seam_primitive_name(module_path: String, name: String) -> String {
 // as the ordinary routed call.
 fn rust_host_seam_is_realized(module_path: String, name: String, body: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   rust_body_is_bare_self_call(name: name, body: body, source_indices: source_indices)
-    && rust_runtime_primitive_has_bridge(primitive_name: rust_seam_primitive_name(module_path: module_path, name: name))
+    && rust_seam_bridge_exists_for_declaration(module_path: module_path, name: name)
 }
 
 fn rust_host_seam_is_unrealized(module_path: String, name: String, body: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   rust_body_is_bare_self_call(name: name, body: body, source_indices: source_indices)
-    && rust_runtime_primitive_has_bridge(primitive_name: rust_seam_primitive_name(module_path: module_path, name: name)) == false
+    && rust_seam_bridge_exists_for_declaration(module_path: module_path, name: name) == false
+}
+
+// THE DECLARATION'S OWN ROW, JOINED TO THE TARGET'S INVENTORY BY IDENTITY. One question, one authority:
+// the join lives at `extdeps.languages.rust.emit::rust_seam_bridge_for_declaration` (the declaration's
+// `std.primitive_projection` row, then the row's `PrimitiveIdentity` against the bridge inventory). No
+// spelling is consulted between the declaration and its realization, and the nullary seam arm below
+// takes its bridge symbol from the same join, so the two can never disagree about which seam is realized
+// by which bridge.
+fn rust_seam_bridge_exists_for_declaration(module_path: String, name: String) -> Bool {
+  match rust_seam_bridge_for_declaration(declaration: decl_ref(module_path: module_path, decl_name: name)) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+// THE BRIDGE SYMBOL FOR THE NULLARY SEAM ARM, FROM THE SAME JOIN. A nullary seam has no by-ref or
+// result-wrapping choice to get wrong, but it does have a bridge NAME, and the name is the row's
+// identity's answer -- never a re-derivation from the declaration's spelling. A declaration the join
+// does not carry reaches no arm that asks this (both seam arms key on the join's presence), so the
+// fallback here is a rendering of the declaration's own symbol for a path nothing takes; it is written
+// as an error, so a future caller that forgets the join's precondition fails loudly instead of emitting
+// `v1_rt::<something>`.
+fn rust_seam_bridge_symbol(module_path: String, name: String) -> String {
+  match rust_seam_bridge_for_declaration(declaration: decl_ref(module_path: module_path, decl_name: name)) {
+    Present { value: bridge } => bridge.bridge_name
+    Absent => concat("__rust_seam_bridge_asked_without_a_row__", name)
+  }
 }
 
 // THE CALL ARM'S DISPOSITION, WHICH IS THE INTERPRETER'S. v1_interpreter.rs answers a recorded
@@ -10601,7 +10642,9 @@ fn rust_host_seam_is_unrealized(module_path: String, name: String, body: Node, s
 // sibling of the refusal below -- a well-formed, compiling, NONTERMINATING function, the class
 // gunbc.recurring_failure_mode.host_seam_self_call_diverges_when_its_arm_is_absent names. The roster joins
 // a declaration to its primitive and carries the fidelity; a declaration nobody has rostered is its
-// own primitive's seam by name, the fallback `rust_seam_primitive_name` already uses.
+// own primitive's seam by name: the `Absent` arm below compares the declaration's name to the runtime
+// name the call target RECORDS, which is the fallback the deleted `rust_seam_primitive_name` derived from
+// the declaration's own spelling.
 fn projected_declaration_is_the_primitives_seam(declared: DeclaredCallableIdentity, primitive_name: String) -> Bool {
   match primitive_projection_row_for_declaration(declaration: decl_ref(module_path: declared.owner_module_path, decl_name: declared.decl_name)) {
     Present { value: row } =>
@@ -10615,16 +10658,47 @@ fn projected_declaration_is_the_primitives_seam(declared: DeclaredCallableIdenti
 
 // THE LOCATED EMISSION REFUSAL FOR THAT RECORD, in the emitter's own refusal vehicle. It names the
 // calling module, the primitive, and the seam, because the repair is a roster decision: the primitive
-// needs a row in `extdeps.languages.rust.emit`'s `rt_function_registry` and a body in
+// needs a projection row in `std.primitive_projection`, a bridge row in
+// `extdeps.languages.rust.emit`'s `rust_host_bridge_shapes` and a body in
 // `v1.runtime_rust`, or its consumers go. `compile_error!` is what the emitter uses for every other
 // "this source cannot be lowered" answer (the map-rendering refusal, the unestablished-resource
 // refusal), so whatever scans an emitted crate for `compile_error!` finds this too.
+// THE CALL ARM'S SHAPE, FROM THE DECLARATION'S OWN IDENTITY. Both plain-call renderers ask this one helper
+// so the bridge NAME, its by-ref and its wrap flag all come from the same join
+// (`extdeps.languages.rust.emit::rust_host_seam_bridge_by_declaration`, whose answer is
+// `rust_host_seam_bridge_selection` over the declaration's own projection rows), and none of the three can be
+// selected by a spelling the call site happens to carry. `Absent` means the projection roster carries no
+// `HostRealizedSeam` row for that target: only then do the name-keyed bridge arms answer, which is the stated
+// divergence of this slice.
+fn rust_host_seam_call_target_shape(call_target: CallTargetIdentity) -> RustHostSeamCallShape {
+  match call_target {
+    SourceDeclarationCall { owner_module_path: seam_owner, decl_name: seam_decl } =>
+      CarriesDeclaration { declaration: decl_ref(module_path: seam_owner, decl_name: seam_decl) }
+    // THE SHAPE AN ORDINARY PROJECTED SEAM ACTUALLY ARRIVES IN. A `HostRealizedSeam` row becomes a
+    // `RuntimePrimitiveCall` whose `projected_from` carries the declaration (what
+    // v1.compiler.infer_lookup::resolved_declaration_call_target records for a declared seam);
+    // that carried identity, not the name sitting beside it, is what reaches the decision.
+    RuntimePrimitiveCall { primitive_name: _, projected_from: Present { value: declared } } =>
+      CarriesDeclaration { declaration: decl_ref(module_path: declared.owner_module_path, decl_name: declared.decl_name) }
+    RuntimePrimitiveCall { primitive_name: _, projected_from: Absent } => CarriesNoDeclaration
+    LocallyBoundCall { name: _ } => CarriesNoDeclaration
+    CallableTargetUndetermined => CarriesNoDeclaration
+  }
+}
+
+fn rust_host_seam_call_bridge(call_target: CallTargetIdentity) -> RustHostSeamBridge? {
+  match rust_host_seam_call_decision(call_shape: rust_host_seam_call_target_shape(call_target: call_target)) {
+    Present { value: SeamRealized { bridge: realized_bridge } } => Present { value: realized_bridge }
+    _ => none
+  }
+}
+
 fn unrealized_seam_emission_refusal(scope_module: String, primitive_name: String, declared: DeclaredCallableIdentity) -> String {
   emit_rust_compile_error_expr(message: concat(
     concat(concat("EMIT REFUSED: ", scope_module), " calls primitive "),
     concat(concat(concat(primitive_name, " which this target does not realize; its only declaration is the seam "),
       concat(concat(declared.owner_module_path, "."), declared.decl_name)),
-      " whose body re-enters the primitive: give it a row in extdeps.languages.rust.emit rt_function_registry and a body in v1.runtime_rust, or delete this call"))
+      " whose body re-enters the primitive: give it a row in std.primitive_projection projecting the declaration to the primitive, with a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes beside its body in v1.runtime_rust, or delete this call"))
   )
 }
 
@@ -10790,6 +10864,23 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
   let use_trmc = !realized_seam && !plain_tco && is_trmc_eligible(body: body, fn_name: name, emit_info: emit_info, si: si)
   let use_tco = plain_tco || use_trmc
   let needs_stacker = !realized_seam && is_self_recursive(id: DeclaredCallableIdentity { owner_module_path: scope.module_name, decl_name: name }, body: body, registry: registry, source_indices: si) && use_tco == false
+  // ONE DECLARATION PROJECTS ONE PRIMITIVE, AND A SECOND ROW IS A REFUSAL AT BOTH SELECTORS, done-when (iv)
+  // of gunbc.plans.host_seams_realize_by_identity. The decision is
+  // `extdeps.languages.rust.emit::rust_host_seam_bridge_selection`, and this arm renders its ambiguity answer
+  // for the declaration's own definition. THIS ARM IS NOT WHAT STOPS A CALLER: the enforcement point is the
+  // call arm in `emit_typed_call`, which asks the SAME decision (one function, one roster read) and writes a
+  // located `compile_error!` where the `v1_rt::` call would have gone -- so an ambiguous pair selects no
+  // bridge anywhere, including on a seam whose body is not a self-call. This arm exists so the declaration
+  // itself carries the refusal and fails on contact instead of compiling as the routed call its first row
+  // would have given it.
+  let seam_definition_refusal_reason = rust_host_seam_definition_refusal_reason(
+    declaration: decl_ref(module_path: scope.module_name, decl_name: name))
+  if seam_definition_refusal_reason != "" && rust_body_is_bare_self_call(name: name, body: body, source_indices: si) {
+    let kw = rust_items().func_keyword
+    return concat(rust_visibility_prefix(), kw, " ", emit_ident(name: name, target: Rust), type_params_str, "(", params_str, ")", ret_str, " {\n",
+      make_indent(level: 1),
+      rust_host_seam_definition_refusal(reason: seam_definition_refusal_reason), "\n}")
+  }
   if rust_host_seam_is_unrealized(module_path: scope.module_name, name: name, body: body, source_indices: si) {
     let kw = rust_items().func_keyword
     return concat(rust_visibility_prefix(), kw, " ", emit_ident(name: name, target: Rust), type_params_str, "(", params_str, ")", ret_str, " {\n",
@@ -10797,12 +10888,12 @@ fn emit_fn_def(name: String, params: List<Node>, inferred: Node, body: Node, reg
       "panic!(\"unrealized host seam '", name, "' in ", scope.module_name,
       ": this declaration's whole body is a self-call, so it has no behaviour on this target. ",
       "It compiles as a refusal rather than as recursion. Give it a row in ",
-      "extdeps.languages.rust.emit rt_function_registry and a body in v1.runtime_rust, or delete its consumers.\")\n}")
+      "std.primitive_projection projecting it, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers.\")\n}")
   }
   if realized_seam && (value_params |> count) == 0 {
     let kw = rust_items().func_keyword
     return concat(rust_uninhabited_elim_allow_attr(module_path: scope.module_name, name: name), rust_visibility_prefix(), kw, " ", emit_ident(name: name, target: Rust), type_params_str, "()", ret_str, " {\n",
-      make_indent(level: 1), "v1_rt::", emit_ident(name: rust_runtime_bridge_name(function_name: rust_seam_primitive_name(module_path: scope.module_name, name: name)), target: Rust), "()\n}")
+      make_indent(level: 1), "v1_rt::", emit_ident(name: rust_seam_bridge_symbol(module_path: scope.module_name, name: name), target: Rust), "()\n}")
   }
   if use_tco {
     let tco_params_str = emit_tco_params(params: value_params, generic_param_names: generic_param_names, shared_types: shared_types, source_indices: si, variant_to_enum: emit_info.variant_to_enum, env: scope.type_env)
@@ -12972,15 +13063,18 @@ fn type_needs_rc_seen(type_node: Node, seen: Map<String, Bool>, source_indices: 
 }
 
 fn rust_runtime_bridge_passes_receiver_by_ref(function_name: String) -> Bool {
-  map_contains_key(rt_ref_map_functions(), function_name)
+  match rust_host_bridge_by_runtime_name(runtime_name: function_name) {
+    Present { value: shape } => shape.passes_by_ref
+    Absent => false
+  }
 }
 
 // ONE BORROW, BOTH SPELLINGS. A by-ref bridge takes its carrier by reference in two spellings --
 // `map_keys(m: x)` as the bridge's first argument, and `x.map_keys()` as a method receiver -- and the
 // borrow is one fact, so it is spelled by one function rather than a `concat` repeated per position:
-// neither spelling can drift from the other, and the roster they apply to stays derived from the
-// declarations (`rt_ref_map_functions`, `rust_runtime_bridge_passes_receiver_by_ref`) rather than a
-// name list written here. The other half of the rule this borrow once needed -- a generic callee
+// neither spelling can drift from the other, and the roster they apply to is the bridge inventory
+// (`rust_host_bridge_shapes`, read by `rust_runtime_bridge_passes_receiver_by_ref` through the row's
+// `PrimitiveIdentity`) rather than a name list written here. The other half of the rule this borrow once needed -- a generic callee
 // rendering its own `::<..>` clause, because at a borrow the callee's type arguments are otherwise
 // rustc's to invent -- ships with the change that brings its first eligible call site; the class, the
 // receipts and the named trigger live in `gunbc.recurring_failure_mode`
@@ -12989,29 +13083,29 @@ fn rust_by_ref_bridge_argument(base: String) -> String {
   concat("&", base)
 }
 
-// The Absent arm returns function_name UNCHANGED, and that is the identity case,
-// not a fallback for an unknown name. rt_bridge_function_names is derived by
-// filter(f => f.name != f.bridge_name) over rt_function_registry, so it holds
-// ONLY the rows that rename; a miss means this bridge's v1_rt symbol is spelled
-// exactly like its .dag name, which is true of most of the registry.
-// The totality of the Absent arm DEPENDS on that derivation: if
-// rt_bridge_function_names ever becomes hand-authored rather than derived from
-// rt_function_registry, a miss stops meaning "spelled the same" and this arm
-// becomes a fabrication, so that change invalidates this argument.
+// The Present arm answers with the inventory's OWN word for the bridge symbol: `bridge_name` is the
+// v1_rt function that implements the primitive, equal to the primitive's runtime name except on the
+// rows that rename (the `rc_` collection constructors, `get` to `list_get_optional`). The Absent arm
+// returns function_name UNCHANGED, and its premise is established rather than assumed:
+// `rust_runtime_primitive_has_bridge` is asked before this function is reached, so no arm of the
+// emitter gets here with a name the inventory does not carry -- which is the hole the
+// `length` receipt below records. If a future change lets this be reached unguarded, the Absent arm
+// becomes a fabrication and that change, not this line, owns the defect.
 // AN UNKNOWN NAME COULD REACH THIS, AND DID -- the claim that stood here was false and the
 // receipt is worth keeping. `length` is a primitive with a projection row and NO row in
-// rt_function_registry, so it arrived as a runtime primitive, missed rt_bridge_function_names,
+// the bridge inventory, so it arrived as a runtime primitive, missed the bridge names,
 // took the identity arm, and emitted `v1_rt::length` at 73 sites in the v2 compiler closure --
 // a symbol the seed does not define. The Absent arm was never the defect: the derivation
-// argument below is sound for every name the registry HOLDS, and the hole was that nothing
-// checked membership first. `rust_runtime_primitive_has_bridge` is now that check, asked before
-// this function is reached, so the Absent arm's premise -- this primitive is in the registry and
-// merely spelled the same -- is established rather than assumed.
+// argument is sound for every name the inventory HOLDS, and the hole was that nothing
+// checked membership first. `rust_runtime_primitive_has_bridge` is that check -- a hit on
+// `rust_host_bridge_shapes`, keyed by the row's `PrimitiveIdentity` -- asked before
+// this function is reached, so the Absent arm's premise -- this primitive is in the inventory and
+// merely spells the same as its bridge -- is established rather than assumed.
 // THE MECHANISM CHANGED WITH CallTargetIdentity and
 // the argument is restated rather than kept, because the old wording named the
 // two name-matching guards that no longer exist: emit_typed_call consumed
-// runtime_name only inside `if is_rt`, and is_rt was
-// map_contains_key(rt_functions(), func). It now consumes runtime_primitive_name,
+// runtime_name only inside `if is_rt`, and is_rt was a membership test on the displaced
+// hand list. It now consumes runtime_primitive_name,
 // which exists ONLY on a RuntimePrimitiveCall target -- produced by builtin
 // resolution or by a projection roster row, never by a leaf spelling -- and is
 // "" on every other arm. emit_rust_generic_method_call likewise takes
@@ -13019,11 +13113,11 @@ fn rust_by_ref_bridge_argument(base: String) -> String {
 // name. So the guard is stronger than it was: the name reaching this function is
 // a primitive's own identity rather than whatever the author happened to spell.
 // Registry-vs-derivation agreement is held by
-// test.claim.rt_bridge_registry_witness
-// rt_bridge_name_agrees_with_registry_on_every_row.
+// test.claim.rt_bridge_inventory_witness
+// bridge_name_agrees_with_registry_on_every_row.
 fn rust_runtime_bridge_name(function_name: String) -> String {
-  match map_get(rt_bridge_function_names(), function_name) {
-    Present { value: runtime_name } => runtime_name
+  match rust_host_bridge_by_runtime_name(runtime_name: function_name) {
+    Present { value: shape } => shape.bridge_name
     Absent => function_name
   }
 }
@@ -13188,7 +13282,7 @@ fn emit_rust_empty_set_expr(set_type: Node, shared_types: Set<String>, source_in
 }
 
 // ONE ROSTER ANSWERS FOR THE POSITION IT LOWERS, AND FOR NO OTHER. The predicate replaced here was
-// the union of two rosters -- rt_wraps_result (v1_rt bridge functions) and rust_method_wraps_result
+// the union of two rosters -- the bridge inventory's wrap flags and rust_method_wraps_result
 // (the simple-method templates) -- consulted at four positions, only two of which lower through the
 // roster they were asking. The wrap is not a fact about a NAME: it is a fact about the TEXT the
 // emitter just produced, because a template that ends in `.collect::<Vec<_>>()` yields a bare Vec
@@ -13216,7 +13310,10 @@ fn emit_rust_empty_set_expr(set_type: Node, shared_types: Set<String>, source_in
 // is still writable, and that residue's next rung is the modeled layer transition
 // v2.compiler.wrap_decision wrap_decision_flow_gate names.
 fn rust_runtime_bridge_result_wraps_in_rc(function_name: String) -> Bool {
-  map_contains_key(rt_wraps_result(), function_name)
+  match rust_host_bridge_by_runtime_name(runtime_name: function_name) {
+    Present { value: shape } => shape.wraps_result
+    Absent => false
+  }
 }
 
 fn rust_method_template_result_wraps_in_rc(method_name: String) -> Bool {
@@ -13228,7 +13325,7 @@ fn rust_method_template_result_wraps_in_rc(method_name: String) -> Bool {
 // it holds. A function value is excluded at both ends because a value call names a binding, never a
 // bridge.
 fn rust_plain_call_emits_as_runtime_bridge(func: String, callee_is_function_value: Bool) -> Bool {
-  callee_is_function_value == false && map_contains_key(rt_functions(), func)
+  callee_is_function_value == false && rust_host_bridge_exists_by_runtime_name(runtime_name: func)
 }
 
 fn emit_rust_expr_var(expr: Node, registry: Map<String, ItemInfo>, shared_types: Set<String>, emit_info: EmitGraphInfo, source_indices: Map<String, NewlineIndex>, module_name: String) -> String {
@@ -13354,7 +13451,7 @@ fn call_target_is_runtime_primitive(target: CallTargetIdentity) -> Bool {
 // FUNCTION whenever its body reaches a seam, which type-checks cleanly because `!` coerces in return
 // position.
 //
-// IT CANNOT BE DECIDED FROM A BODY WALK. `rt_functions()` is not the set of realizable primitives:
+// IT CANNOT BE DECIDED FROM A BODY WALK. `rust_host_bridge_shapes` is not the set of realizable primitives:
 // many builtins -- collection folds, pipelines, the operators -- are rendered by dedicated arms in
 // this emitter and carry no bridge row, so a walk that asks only "runtime primitive, no bridge, no
 // projected declaration" calls them unrealized. The CALL SITE is safe precisely because it sits at
@@ -13416,7 +13513,7 @@ fn call_target_unrealized_primitive_name(target: CallTargetIdentity) -> String {
 // cannot tell an unrealized primitive from one the emitter renders through a dedicated arm. The
 // collector that was built called `v1.compiler.tokenize source_code_point` unrealized and panicked
 // the rebuilt seed on its own first tokenize. The climb this class is waiting on is a realizability
-// roster -- `extdeps.languages.rust.emit` `rt_functions` is NOT that roster, since the collection
+// roster -- `extdeps.languages.rust.emit` `rust_host_bridge_shapes` is NOT that roster, since the collection
 // folds, the pipelines and the operators are realized with no bridge row -- and not a second
 // consumer of this predicate placed earlier.
 fn call_target_is_unrealized_primitive(target: CallTargetIdentity) -> Bool {
@@ -13456,11 +13553,13 @@ fn call_target_projected_declaration(target: CallTargetIdentity) -> DeclaredCall
 }
 
 // THE REALIZATION HALF OF THE DECISION, ASKED OF THE PRIMITIVE'S OWN IDENTITY RATHER THAN THE
-// AUTHORED LEAF SPELLING. `rt_functions()` is derived from rt_function_registry, so membership
-// here is exactly `this primitive has a v1_rt realization`. A target that is a runtime primitive
-// but has no row is NOT a bridge call, and treating it as one is what emitted `v1_rt::length`.
+// AUTHORED LEAF SPELLING. The answer is a hit on `rust_host_bridge_shapes`, the Rust target's
+// bridge inventory keyed by `PrimitiveIdentity`, so membership here is exactly `this primitive has a
+// v1_rt bridge` -- a SHAPE fact, completing a realization only where `std.host_seam_realization`
+// already said the declaration is a `HostRealizedSeam`. A target that is a runtime primitive but has
+// no row is NOT a bridge call, and treating it as one is what emitted `v1_rt::length`.
 fn rust_runtime_primitive_has_bridge(primitive_name: String) -> Bool {
-  map_contains_key(rt_functions(), primitive_name)
+  rust_host_bridge_exists_by_runtime_name(runtime_name: primitive_name)
 }
 
 fn emit_rust_expr_call(expr: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
@@ -13914,6 +14013,20 @@ fn emit_discriminant_call_scrutinee_lowering(arg: Node, registry: Map<String, It
 }
 
 fn emit_typed_call_expr(func: String, args: List<Node>, inferred: InferredNode?, call_semantics: CallSemantics?, callee_is_function_value: Bool, call_target: CallTargetIdentity, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
+  // THE EARLY COLLECTION BRANCHES BELOW DO NOT GET TO SKIP THE ROSTER. `empty_map` and `empty_set` are rendered
+  // HERE, without ever reaching `emit_typed_call`, so an ambiguity arm that lived only in `emit_typed_call` left
+  // those two spellings to the first row of the roster -- the first-wins lookup this plan retires. The projected
+  // `empty_map` is exactly that shape: the resolver hands it over as `RuntimePrimitiveCall` with
+  // `projected_from` carrying the declaration, this branch emitted its constructor, and the wrapper's later
+  // wrapping lookup asks `rust_host_seam_call_bridge`, which has no ambiguity answer and falls back to the
+  // name-keyed query. So the roster is asked HERE, first: one call to the same function `emit_typed_call` asks,
+  // one population count, and the refusal is the emitter's own located vehicle. Non-empty only for an ambiguous
+  // population -- the missing-realization divergence stays as the acceptance comment states it.
+  let seam_early_refusal_reason = rust_host_seam_call_ambiguity_refusal_reason_for_emission(
+    call_shape: rust_host_seam_call_target_shape(call_target: call_target))
+  if seam_early_refusal_reason != "" {
+    return rust_host_seam_call_refusal(scope_module: scope.module_name, reason: seam_early_refusal_reason)
+  }
   let target_is_runtime = call_target_is_runtime_primitive(target: call_target)
   let call_str = if target_is_runtime && func == "empty_map" {
     match inferred {
@@ -13931,9 +14044,15 @@ fn emit_typed_call_expr(func: String, args: List<Node>, inferred: InferredNode?,
     emit_typed_call(func: func, args: args, inferred: inferred, call_semantics: call_semantics, callee_is_function_value: callee_is_function_value, call_target: call_target, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   }
 
-  let wraps_in_rc = match call_target_runtime_primitive_name(target: call_target) {
-    Present { value: primitive_name } => rust_runtime_bridge_result_wraps_in_rc(function_name: primitive_name)
-    Absent => false
+  let wraps_in_rc = match rust_host_seam_call_bridge(call_target: call_target) {
+    // The wrap is part of the realization's SHAPE, so a seam-backed call takes it from the same identity join
+    // that chose its bridge: name, by-ref and wrap come from one row of `rust_host_bridge_shapes` and cannot
+    // be split across two rosters (the class this function's header on the pairing gate names).
+    Present { value: realized_bridge } => realized_bridge.wraps_result
+    Absent => match call_target_runtime_primitive_name(target: call_target) {
+      Present { value: primitive_name } => rust_runtime_bridge_result_wraps_in_rc(function_name: primitive_name)
+      Absent => false
+    }
   }
   if callee_is_function_value == false && wraps_in_rc {
     rust_shared_wrap_ctor(inner_expr: call_str)
@@ -14373,6 +14492,76 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
     return emit_typed_function_value_call(func: func, args: args, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   }
   let target_is_runtime = call_target_is_runtime_primitive(target: call_target)
+  // THE CALL ARM ASKS THE SAME IDENTITY DECISION THE DEFINITION ARM ASKS, AND IT IS THE ENFORCEMENT POINT
+  // for a seam's realization. A call whose target is a declaration the roster calls `HostRealizedSeam` gets its
+  // bridge from that declaration's own projection row joined to
+  // `extdeps.languages.rust.emit::rust_host_bridge_shapes` by `PrimitiveIdentity`, and the four answers are
+  // handled differently on purpose:
+  //   `SeamRealized`          -- emits the selected bridge: symbol, borrowing and wrapping all from that row.
+  //   `AmbiguousHostSeam`     -- MORE THAN ONE PROJECTION ROW for the declaration, of any fidelity (the count is
+  //                              over the matching population, so a `ModeledProjection` row competing with a
+  //                              `HostRealizedSeam` row is caught here too): refuses HERE, located, and selects no
+  //                              bridge on either route.
+  //   `HostSeamRealizationAbsent` -- one seam row, no inventory bridge: NOT refused at the call in this slice.
+  //                              `is_rt` answers false for it, so the call cannot take a name-keyed bridge, and
+  //                              the call then renders its own located runtime refusal. Measured reason below.
+  //   `NotAHostSeam`          -- the roster carries NO projection row for the target (or a single row of a
+  //                              non-seam fidelity, whose call behaviour this slice leaves as it was): only here do
+  //                              the name-keyed bridge arms answer, the stated divergence named in the
+  //                              inventory's header.
+  // What no answer does any more is let a declaration the roster calls a seam be realized by the spelling a call
+  // site carried.
+  let seam_target_selection = match rust_host_seam_call_decision(
+    call_shape: rust_host_seam_call_target_shape(call_target: call_target)) {
+    Present { value: seam_decision } => seam_decision
+    Absent => NotAHostSeam { declaration: decl_ref(module_path: scope.module_name, decl_name: func) }
+  }
+  let seam_bridge = match seam_target_selection {
+    SeamRealized { bridge: realized_bridge } => Present { value: realized_bridge }
+    _ => none
+  }
+  // THE ONE REFUSAL THIS ARM WRITES: the ambiguity. MORE THAN ONE PROJECTION ROW for one declaration -- of ANY
+  // fidelity, because the count runs over the matching population in `std.host_seam_realization` before fidelity
+  // is dropped -- is a roster the emitter cannot honour, and list order is not a realization: no bridge is
+  // selected on either route, no call is emitted, and the module that made the call is where the refusal appears.
+  // Before this arm the ordinary projected call never asked, and the first row won; and while the arm existed, a
+  // host-filtered count let a `ModeledProjection` row compete with a `HostRealizedSeam` row for the same
+  // declaration and split the two selectors between two bridges.
+  //
+  // `HostSeamRealizationAbsent` is deliberately NOT refused here in this slice, and the reason is measured, not
+  // stylistic: 50 rostered `HostRealizedSeam` rows exist, 32 of them carry a bridge in
+  // `extdeps.languages.rust.emit::rust_host_bridge_shapes`, and the remaining 18 carry a `PrimitiveIdentity` this
+  // inventory does not (`std.content_hash.sha256_hex_of_text`, the `v2.lens.module_graph` facts family, the
+  // `std.realization_measurement` family, the `gunbc.compile_diagnostic_census` instruments and more), every one
+  // of them with call sites in the corpus. NOT ALL 18 REACH A REFUSAL, AND SAYING SO MATTERS: two of them,
+  // `std.reflection.discriminant` and `std.encoding.utf8_decode_bytes`, are answered by a name-specific lowering
+  // in this module, so the unrealized-seam refusal is unreachable for them today -- the distinction the owner
+  // node records, roadmap `host-seams-realized-or-refused-at-emission`
+  // (`dag/gunbc/roadmap/roadmap_authority.dag`), which also owns realizing or deleting each reachable seam
+  // before emission-time refusal becomes the answer. What the class answers with TODAY is measured on one of
+  // them, not assumed: `std.content_hash.sha256_hex_of_text` has no bridge, its declared body is nothing but the
+  // primitive's own self-call, and its call site renders the located RUNTIME refusal
+  // `v1_rt::unrealized_host_seam::<T>("primitive <name> has no v1_rt realization and no declaration to emit:
+  // give it a row in std.primitive_projection, a bridge row in extdeps.languages.rust.emit
+  // rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers")`. The executed control
+  // `an_unbridged_seam_call_emits_the_located_refusal_not_a_name_bridge`
+  // (dag/test/claim/host_seam_realization_witness.dag) reads exactly that -- and reads no
+  // `v1_rt::sha256_hex_of_text(`, and no `compile_error!`. A seam whose body is a real computation instead is
+  // emitted as a call to its declaration, which is where its own body's refusal lives (several of them route
+  // through `std.error_primitives::pure_dag_seam_unreachable_string`). NEITHER IS GENERATION REJECTION:
+  // done-when (d) of the plan -- a row whose realization cannot be produced refuses at generation, located -- is
+  // UNMET on this route, and stays unmet until the owner node closes the class. Refusing the class at the call
+  // would take the built tree down and would be a roster decision -- delete the row, or give it a bridge row
+  // beside a body in `v1.runtime_rust` -- taken here by a call site. What that class can no longer do is reach
+  // the name-keyed bridge question: the decision owns it now.
+  // THE SAME FUNCTION THE OUTER RENDERER ASKED AT ITS TOP -- not a second copy of the question. It is asked
+  // twice on this route on purpose: `emit_typed_call_expr` is not the only caller of `emit_typed_call`, and each
+  // renderer refuses for the population of the target it is about to emit.
+  let seam_refusal_reason = rust_host_seam_call_ambiguity_refusal_reason_for_emission(
+    call_shape: rust_host_seam_call_target_shape(call_target: call_target))
+  if seam_refusal_reason != "" {
+    return rust_host_seam_call_refusal(scope_module: scope.module_name, reason: seam_refusal_reason)
+  }
   match emit_machine_word_lowered_call(call_target: call_target, func: func, args: args, call_semantics: call_semantics, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info) {
     Present { value: word_call } => return word_call
     Absent => {}
@@ -14472,8 +14661,26 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
     Absent => ""
   }
   let is_rt = callee_is_function_value == false && target_is_runtime
-    && rust_runtime_primitive_has_bridge(primitive_name: runtime_primitive_name)
-  let is_rt_ref_map = is_rt && map_contains_key(rt_ref_map_functions(), runtime_primitive_name)
+    && match seam_target_selection {
+      // A seam-backed target's bridge EXISTS by definition of the decision that produced it. Of the two answers
+      // that are not a bridge, only the ambiguity is refused ABOVE this line: `AmbiguousHostSeam` is therefore
+      // unreachable here (the arm is kept so the sum stays total, and so a future caller that skips the refusal
+      // gets `true` rather than a name-keyed guess), while `HostSeamRealizationAbsent` below is NOT refused at
+      // the call and answers `false`. So a declaration the roster calls a seam can no longer reach the
+      // name-keyed membership question at all -- that question is asked only of `NotAHostSeam`, a target the
+      // roster carries no projection row for (or a lone non-seam row).
+      SeamRealized { bridge: _ } => true
+      NotAHostSeam { declaration: _ } => rust_runtime_primitive_has_bridge(primitive_name: runtime_primitive_name)
+      AmbiguousHostSeam { declaration: _, row_count: _, host_row_count: _ } => true
+      // The decision says this target has no host realization for the row, so the target is NOT a runtime
+      // call: the declaration's own body is emitted, and the located guard named above refuses the one shape
+      // that would be recursion. `true` here would ask a `v1_rt::` symbol the inventory does not carry.
+      HostSeamRealizationAbsent { declaration: _, primitive: _ } => false
+    }
+  let bridge_takes_receiver_by_ref = is_rt && match seam_bridge {
+    Present { value: realized_bridge } => realized_bridge.passes_by_ref
+    Absent => rust_runtime_bridge_passes_receiver_by_ref(function_name: runtime_primitive_name)
+  }
   let arg_strs = filled_args |> enumerate |> map(pair =>
     let idx = pair.first
     let a = pair.second
@@ -14483,7 +14690,7 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
     }
     let arg_emit_info = if callee != none && !is_rt { user_call_lambda_emit_info(arg: arg_value(n: a), emit_info: typed_emit_info, si: scope.type_env.source_indices) } else { typed_emit_info }
     let arg_scope = lambda_argument_scope(arg: arg_value(n: a), scope: scope)
-    if is_rt_ref_map && idx == 0 {
+    if bridge_takes_receiver_by_ref && idx == 0 {
       let base = emit_typed_expr_base(texpr: arg_value(n: a), registry: registry, scope: arg_scope, depth: depth, shared_types: shared_types, emit_info: arg_emit_info)
       rust_by_ref_bridge_argument(base: base)
     } else {
@@ -14510,7 +14717,14 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
   }
   let all_args = concat(arg_strs, extra_args)
   let args_str = all_args |> join(separator: ", ")
-  let runtime_name = rust_runtime_bridge_name(function_name: runtime_primitive_name)
+  // THE SYMBOL, LIKE THE BORROWING AND THE WRAP, FROM THE ONE ROW THE IDENTITY CHOSE -- never re-derived from
+  // the spelling the call site carries. A row whose bridge symbol differs from its identity's spelling
+  // (`list_push` -> `rc_list_push`) is the case that keeps the two from being conflated: the identity is the
+  // key, the symbol is the row's answer.
+  let runtime_name = match seam_bridge {
+    Present { value: realized_bridge } => realized_bridge.bridge_name
+    Absent => rust_runtime_bridge_name(function_name: runtime_primitive_name)
+  }
   let si = scope.type_env.source_indices
 
   let callee_self_capture = if is_rt { false } else {
@@ -14557,7 +14771,7 @@ fn emit_typed_call(func: String, args: List<Node>, inferred: InferredNode?, call
       ">(\"",
       escape_string_literal_body(s: concat(
         concat("primitive ", call_target_unrealized_primitive_name(target: call_target)),
-        " has no v1_rt realization and no declaration to emit: give it a row in extdeps.languages.rust.emit rt_function_registry and a body in v1.runtime_rust, or delete its consumers"
+        " has no v1_rt realization and no declaration to emit: give it a row in std.primitive_projection, a bridge row in extdeps.languages.rust.emit rust_host_bridge_shapes, and a body in v1.runtime_rust, or delete its consumers"
       )),
       "\")"
     )

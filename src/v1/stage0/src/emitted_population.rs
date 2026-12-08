@@ -69,6 +69,7 @@
 // src/std_float.rs
 // src/std_generated_provider.rs
 // src/std_graph.rs
+// src/std_host_seam_realization.rs
 // src/std_host_text.rs
 // src/std_import_statement.rs
 // src/std_induction.rs
