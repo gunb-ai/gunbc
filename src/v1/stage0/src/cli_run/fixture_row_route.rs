@@ -1034,7 +1034,7 @@ fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 
 fn census_count_holds(sum: i64, cmp: &CensusCmp, k: i64) -> bool {
     match cmp {
         CensusCmp::Eq => sum == k,
-        CensusCmp::AtLeast => sum >= k,
+        CensusCmp::AtLeast => sum == k,
     }
 }
 
