@@ -261,7 +261,7 @@ import gunbc.fleet.fleet_converge_receipt {
   admit_apply_plan_binding, PlanBindingAdmitted, plan_binding_admission_text,
   PlanBindingRunIdMismatch, PlanBindingHashMismatch, PlanBindingRevisionMismatch, PlanBindingRepositoryMismatch,
 }
-import v2.lens.module_graph { import_closure_live }
+import v2.lens.module_graph { running_program_source_closure }
 import gunbc.fleet.fleet_plan_apply_ci_step {
   fleet_converge_plan_cli_entry,
   fleet_converge_plan_cli_pool_roots,
@@ -1038,10 +1038,13 @@ fn fleet_converge_plan_scoped_bound_wet(
                 match fleet_converge_plan_cli_entry {
                   Absent => exit_failure(reason: "fleet_converge_plan: the plan CLI entry module has no storage path under the registered layout roots; refusing to mint a receipt without a source closure (fail_closed, never fabricate)")
                   Present { value: entry_path } => {
-                let closure_paths = import_closure_live(
-                  entry_path: entry_path,
-                  pool_roots: fleet_converge_plan_cli_pool_roots,
-                )
+                // running-program-closure-is-compiler-generated (layer 1): the source closure
+                // is the one the COMPILER that loaded this program computed -- the realization
+                // pass synthesizes this call's target as an ordinary function whose body is the
+                // module list, so the emitted binary carries the closure compiled in and reads
+                // no tree at run time. entry_path and pool_roots stay recorded in the receipt;
+                // fleet_converge_descending_main_admit still re-verifies them.
+                let closure_paths = running_program_source_closure()
                 let receipt = FleetConvergePlanReceipt {
                   run: run,
                   observed_host: host_short,

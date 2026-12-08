@@ -265,7 +265,14 @@ fn route_messages(
             requested: Rc::new(requested.iter().map(|s| s.to_string()).collect()),
         })
     };
-    let pass = infer::typecheck_scoped(graph.clone(), si.clone(), intern.clone(), scope, true);
+    let pass = infer::typecheck_scoped(
+        graph.clone(),
+        si.clone(),
+        intern.clone(),
+        scope,
+        true,
+        vec![],
+    );
     pass.graph
         .diagnostics
         .iter()

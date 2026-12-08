@@ -1,0 +1,41 @@
+module test.claim.running_program_source_closure_witness
+
+import std.types { String, Bool, List }
+import v2.lens.module_graph { running_program_source_closure }
+
+// THE COMPILER-SUPPLIED CLOSURE, CHECKED AS A COMPILED-IN FACT (gunbc.plans.interpreter_back_doors /
+// running_program_closure_is_compiler_generated -- the closure's red control). v2.lens.module_graph
+// running_program_source_closure is authored as a native-segment carrier; the realization pass REPLACES
+// it with an ordinary function whose body is the literal list the LOADER handed in for THIS program --
+// the entry being the claim module itself, as the claim route loads it. These two claims are the
+// discriminating pair the roadmap red_control demands: the first goes RED when the compiled-in closure
+// OMITS an imported module (the pass or the loader dropped an import edge); the second goes RED when
+// the closure INCLUDES a module this program never imported (a corpus scan sneaking back in). Neither
+// can answer by re-reading the tree: the item is a literal, so a wrong hand-in is a wrong fact, not a
+// wrong read. If the loader had handed nothing in, the synthesis would have REFUSED and this module
+// would not compile at all -- absent never reads as retired.
+
+data expected_member: String = "src/v2/lens/module_graph.dag"
+  // Imported by THIS module directly: it must be in the closure of the program this claim runs in.
+
+data expected_member_two: String = "src/v2/compiler/normalized_tree.dag"
+  // A second real import leg, reached through v2.lens.module_graph's own imports.
+
+data unimported_member: String = "dag/gunbc/fleet/fleet_converge_plan_cli.dag"
+  // A real module of the corpus that NOTHING in this claim's import graph reaches; its presence in the
+  // closure would mean the closure was grown by a scan rather than by the program's imports.
+
+fn closure_has(closure: List<String>, path: String) -> Bool {
+  any(closure, m => m == path)
+}
+
+test fn the_compiled_in_closure_carries_every_imported_module() -> Bool {
+  let closure = running_program_source_closure()
+  closure_has(closure: closure, path: expected_member)
+    && closure_has(closure: closure, path: expected_member_two)
+}
+
+test fn the_compiled_in_closure_excludes_an_unimported_module() -> Bool {
+  let closure = running_program_source_closure()
+  !closure_has(closure: closure, path: unimported_member)
+}

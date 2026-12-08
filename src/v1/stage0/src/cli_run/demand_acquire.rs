@@ -672,12 +672,23 @@ impl DemandAcquisition {
                 ),
             }
         };
-        let (sources, resolved) = self
-            .settle(
-                module,
-                source,
-                v1_compiler_compile::run_settle_compile_options(Rc::new(scope)),
+        // THE LOADER HANDS IN THE RUNNING-PROGRAM SOURCE CLOSURE for claim-route resolves too
+        // (manager ruling 2026-12-07): the claim's entry module and the acquisition's pool roots are
+        // exactly the loader's own data here. Other settle routes keep the default [] and the row
+        // refuses, leaving the authored carrier.
+        let mut options =
+            (*v1_compiler_compile::run_settle_compile_options(Rc::new(scope))).clone();
+        options.program_source_closure = Rc::new(
+            crate::cli_run::program_source_closure(
+                &source.path.replace('\\', "/"),
+                &self.source_roots,
+                &[],
             )
+            .into_iter()
+            .collect::<im::Vector<String>>(),
+        );
+        let (sources, resolved) = self
+            .settle(module, source, Rc::new(options))
             .map_err(EntryResolveRefusal::from)?;
         resolved_entry(sources, resolved)
     }

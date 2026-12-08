@@ -141,7 +141,26 @@ pub(super) fn prepare(
     }) {
         return stopped("root-admission", cause);
     }
-    let options = v1_compiler_compile::default_compile_pipeline_options();
+    // THE LOADER HANDS IN THE RUNNING-PROGRAM SOURCE CLOSURE (manager ruling 2026-12-07: host-handed
+    // program data, threaded into the realization pass for the ArgumentFreeRow key; never a tree read
+    // at synthesis). Entry-subject compiles know their entry and pool roots; every other subject hands
+    // [] and the row refuses, leaving the authored seam declaration -- inert, honest, never fabricated.
+    let options = {
+        let base = v1_compiler_compile::default_compile_pipeline_options();
+        match &request.subject {
+            super::CompileSubject::Entry(entry_path) => {
+                Rc::new(v1_compiler_compile::CompilePipelineOptions {
+                    program_source_closure: Rc::new(
+                        crate::cli_run::program_source_closure(entry_path, source_roots, &[])
+                            .into_iter()
+                            .collect::<im::Vector<String>>(),
+                    ),
+                    ..(*base).clone()
+                })
+            }
+            _ => base,
+        }
+    };
     let (sources, resolved) = match &request.subject {
         CompileSubject::Entry(entry_path) => {
             // The entry is a FILE, so it is anchored against the workspace root directly rather
