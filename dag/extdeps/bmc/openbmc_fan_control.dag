@@ -103,6 +103,7 @@ import extdeps.bmc.openbmc_operation {
   OpenBmcSensorServices,
   OpenBmcSensorThreshold,
   OpenBmcSensorValue,
+  OpenBmcSensorManagedObjects,
   OpenBmcSynchronizeFilesystems,
   OpenBmcSystemdIsActive,
   OpenBmcSystemdRestart,
@@ -523,6 +524,15 @@ fn openbmc_execute(
         known_hosts_path: session.known_hosts_path,
         service: service,
         sensor_path: sensor_path,
+      )
+    OpenBmcSensorManagedObjects { service, object_manager_path } =>
+      openbmc.PasswordSshTransport.SensorManagedObjects(
+        host: session.host,
+        username: session.username,
+        password: session.password,
+        known_hosts_path: session.known_hosts_path,
+        service: service,
+        object_manager_path: object_manager_path,
       )
     OpenBmcSensorThreshold { service, sensor_path, threshold } =>
       match threshold {
@@ -1181,6 +1191,107 @@ fn openbmc_sensor_value(
     OpenBmcSensorValueRefused { reason: remote.stderr }
   } else {
     openbmc_sensor_integer_projection(content: remote.stdout)
+  }
+}
+
+// EVERY SENSOR OF ONE SERVICE IN ONE REMOTE CALL. openbmc_sensor_value above is one SSH session per sensor, so a
+// reader of seventeen sensors pays seventeen logins (about 22 s on the ALTRAD8UD BMCs, 2026-12-08). This reads the
+// service's ObjectManager once and projects each object's xyz.openbmc_project.Sensor.Value Value locally, rounded to
+// a whole unit exactly as the per-sensor projection rounds it.
+//
+// THE PER-SENSOR REFUSAL SURVIVES THE BATCH. A refused call refuses every sensor read from it, with the call's
+// reason; a sensor the reply does not carry, or carries without a numeric Value, answers OpenBmcSensorValueAbsent for
+// THAT path, so a caller that names the sensors it needs still refuses by the one that is missing.
+type OpenBmcSensorBatchReading {
+  sensor_path: NonEmptyStr
+  value: Int
+}
+
+type OpenBmcSensorBatch
+  = OpenBmcSensorBatchRead { readings: List<OpenBmcSensorBatchReading> }
+  | OpenBmcSensorBatchRefused { reason: String }
+
+// One line per published numeric Value: the object path, a tab, the rounded value. Objects without a numeric Value
+// emit nothing, which is what makes a missing sensor absent rather than zero.
+data openbmc_managed_objects_sensor_lines_program: String = ".data[0] | to_entries[] | (.value[\"xyz.openbmc_project.Sensor.Value\"].Value.data) as $v | select(($v | type) == \"number\") | \"\\(.key)\\t\\($v | round)\""
+
+fn openbmc_sensor_batch_line(line: String) -> List<OpenBmcSensorBatchReading> {
+  let cells = split(s: line, delimiter: "\t")
+  if count(cells) != 2 {
+    []
+  } else {
+    match cells.first() {
+      Absent => []
+      Present { value: path } =>
+        match parse_int(s: trim(text_at_index(xs: cells, i: 1))) {
+          Absent => []
+          Present { value: v } =>
+            match trim(path) {
+              Empty => []
+              non_empty => [OpenBmcSensorBatchReading { sensor_path: non_empty as NonEmptyStr, value: v }]
+            }
+        }
+    }
+  }
+}
+
+fn text_at_index(xs: List<String>, i: Int) -> String {
+  match xs.skip(n: i).first() {
+    Absent => ""
+    Present { value: x } => x
+  }
+}
+
+fn openbmc_sensor_batch_from_lines(text: String) -> OpenBmcSensorBatch {
+  OpenBmcSensorBatchRead { readings: split(s: text, delimiter: "\n") |> flat_map(l => openbmc_sensor_batch_line(line: l)) }
+}
+
+fn openbmc_sensor_batch_result(outcome: JqOutcome) -> OpenBmcSensorBatch {
+  match outcome {
+    JqExecutionRefused { exit_code: _, stderr: stderr } => OpenBmcSensorBatchRefused { reason: stderr }
+    JqOutputAbsent => OpenBmcSensorBatchRead { readings: [] }
+    JqOutputPresent { text: text } => openbmc_sensor_batch_from_lines(text: text)
+  }
+}
+
+fn openbmc_sensor_batch(
+  session: PasswordSshSession,
+  service: NonEmptyStr,
+  object_manager_path: NonEmptyStr,
+) -> OpenBmcSensorBatch {
+  let remote = openbmc_execute(
+    session: session,
+    operation: OpenBmcSensorManagedObjects { service: service, object_manager_path: object_manager_path },
+  )
+  if !remote.success {
+    OpenBmcSensorBatchRefused { reason: remote.stderr }
+  } else {
+    match jq_invocation_process_plan(invocation: JqInvocation {
+      program: JqProgram { source: openbmc_managed_objects_sensor_lines_program },
+      bindings: Empty,
+      input: JqInputStdin { content: remote.stdout },
+      output_encoding: JqRawOutput,
+      exit_policy: JqProgramExit,
+    }) {
+      Rejected { diagnostics: _ } =>
+        OpenBmcSensorBatchRefused { reason: "the managed-objects projection could not be lowered to a jq invocation" }
+      Accepted { value: plan, diagnostics: _ } => {
+        let observed = jq_execute_admitted_plan(plan: plan)
+        openbmc_sensor_batch_result(outcome: jq_classify_observation(plan: plan, observation: observed))
+      }
+    }
+  }
+}
+
+// ONE SENSOR OUT OF A BATCH, as the per-sensor read would have answered it.
+fn openbmc_batch_sensor_value(batch: OpenBmcSensorBatch, sensor_path: NonEmptyStr) -> OpenBmcSensorValueResult {
+  match batch {
+    OpenBmcSensorBatchRefused { reason: r } => OpenBmcSensorValueRefused { reason: r }
+    OpenBmcSensorBatchRead { readings: rs } =>
+      match filter(rs, r => (r.sensor_path as String) == (sensor_path as String)).first() {
+        Absent => OpenBmcSensorValueAbsent
+        Present { value: r } => OpenBmcSensorValueObserved { value: r.value }
+      }
   }
 }
 

@@ -23,8 +23,10 @@ import extdeps.bmc.openbmc_fan_control {
   OpenBmcSensorValueAbsent,
   OpenBmcSensorValueObserved,
   OpenBmcSensorValueRefused,
+  OpenBmcSensorBatch,
   OpenBmcSensorValueResult,
-  openbmc_sensor_value,
+  openbmc_batch_sensor_value,
+  openbmc_sensor_batch,
 }
 import product.host_identity { HostIdentity }
 import gunbc.bmc.altrad8ud_fan_program { FanHost, FanSessionOpen, FanSessionRefused, altrad8ud_fan_hosts, dimm_sensor_name, fan_session }
@@ -43,8 +45,8 @@ import gunbc.clock_read { clock_now_probed_at }
 //     xyz.openbmc_project.AmpereCPUSensor`). A DIMM slot's reading is the module's own on-board thermal sensor (the
 //     JEDEC TSE2004av class, extdeps.memory.jedec tse2004av_class_accuracy_requirement), relayed by the SoC.
 // Each is read as its xyz.openbmc_project.Sensor.Value Value through the same password session the fan program opens
-// (gunbc.bmc.altrad8ud_fan_program fan_session), by the OpenBMC sensor read extdeps.bmc.openbmc_fan_control
-// openbmc_sensor_value already models, which reports the Value rounded to a whole unit.
+// (gunbc.bmc.altrad8ud_fan_program fan_session), projected out of ONE GetManagedObjects reply per host
+// (extdeps.bmc.openbmc_fan_control openbmc_sensor_batch), which reports each Value rounded to a whole unit.
 //
 // WHY ONE RUN READS BOTH: a DIMM temperature with no load beside it says nothing about the margin at a workload, so
 // the temperatures are taken in the same session as the regulator power that loads them, and the observation carries
@@ -62,13 +64,16 @@ import gunbc.clock_read { clock_now_probed_at }
 // regulators bound the CPU and the memory and nothing else on the board. There is no inlet or ambient sensor in the
 // BMC's sensor table (see gunbc.plans.host_thermal_operating_point, section 7, the NH-D9 law design).
 //
-// One run is one read per sensor per host. Run it with:
+// One run is one remote call per host. Run it with:
 //   gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/bmc/altrad8ud_rail_power.dag \
 //     --function altrad8ud_rail_power_observe --arg report=<path>
 // It writes one line per host to the report and exits 0 only when every host's every sensor was read; a host that
 // refused is a line in the report AND the reason the run fails.
 
 data ampere_cpu_sensor_service: NonEmptyStr = "xyz.openbmc_project.AmpereCPUSensor"
+// The service's ObjectManager root, under which every sensor below is published (srv3's BMC, 2026-12-08:
+// GetManagedObjects at "/" is refused as an unknown object, and at this path returns all seventeen).
+data ampere_cpu_sensor_object_manager_path: NonEmptyStr = "/xyz/openbmc_project/sensors"
 
 data core_vrd_path: NonEmptyStr = "/xyz/openbmc_project/sensors/power/PWR_Core_VRD"
 data soc_vrd_path: NonEmptyStr = "/xyz/openbmc_project/sensors/power/PWR_SOC_VRD"
@@ -219,30 +224,40 @@ fn rail_power_from(
   }
 }
 
+// ONE REMOTE CALL PER OBSERVATION (since 2026-12-08): every sensor this module reads is projected out of one
+// GetManagedObjects reply (extdeps.bmc.openbmc_fan_control openbmc_sensor_batch), instead of one SSH session per
+// sensor. The refusals are unchanged: a refused call refuses at the first sensor read from it, and a populated slot
+// or rail the reply does not carry reads as absent and refuses the observation by its own path.
+fn sensor_batch_read(session: PasswordSshSession) -> OpenBmcSensorBatch {
+  openbmc_sensor_batch(session: session, service: ampere_cpu_sensor_service, object_manager_path: ampere_cpu_sensor_object_manager_path)
+}
+
 fn rail_power_session(host: FanHost, session: PasswordSshSession) -> HostRailPowerObservation {
-  let core = openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: core_vrd_path)
-  let soc = openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: soc_vrd_path)
-  let dimm_vr1 = openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: dimm_vr1_path)
-  let dimm_vr2 = openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: dimm_vr2_path)
-  let soc_temperature = openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: soc_temperature_path)
-  let dimm_temperatures = host.dimms |> map(slot => DimmTemperatureResult {
-    slot: slot,
-    result: openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: dimm_temperature_path(slot: slot)),
-  })
+  rail_power_from_batch(host: host, batch: sensor_batch_read(session: session))
+}
+
+fn rail_power_from_batch(host: FanHost, batch: OpenBmcSensorBatch) -> HostRailPowerObservation {
   match clock_now_probed_at() {
     Absent => RailPowerRefused { host: host.host.identity, sensor_path: core_vrd_path, reason: "the observer clock was unreadable, so the reads carry no instant" }
-    Present { value: at } =>
-      rail_power_from(
-        host: host.host.identity,
-        observed_at: at as String,
-        core: core,
-        soc: soc,
-        dimm_vr1: dimm_vr1,
-        dimm_vr2: dimm_vr2,
-        soc_temperature: soc_temperature,
-        dimm_temperatures: dimm_temperatures,
-      )
+    Present { value: at } => rail_power_from_batch_at(host: host, observed_at: at as String, batch: batch)
   }
+}
+
+// The batch's projection, pure: what the witness supplies and the live run reaches through the clock read above.
+fn rail_power_from_batch_at(host: FanHost, observed_at: Timestamp, batch: OpenBmcSensorBatch) -> HostRailPowerObservation {
+  rail_power_from(
+    host: host.host.identity,
+    observed_at: observed_at,
+    core: openbmc_batch_sensor_value(batch: batch, sensor_path: core_vrd_path),
+    soc: openbmc_batch_sensor_value(batch: batch, sensor_path: soc_vrd_path),
+    dimm_vr1: openbmc_batch_sensor_value(batch: batch, sensor_path: dimm_vr1_path),
+    dimm_vr2: openbmc_batch_sensor_value(batch: batch, sensor_path: dimm_vr2_path),
+    soc_temperature: openbmc_batch_sensor_value(batch: batch, sensor_path: soc_temperature_path),
+    dimm_temperatures: host.dimms |> map(slot => DimmTemperatureResult {
+      slot: slot,
+      result: openbmc_batch_sensor_value(batch: batch, sensor_path: dimm_temperature_path(slot: slot)),
+    }),
+  )
 }
 
 fn rail_power_observe(host: FanHost) -> HostRailPowerObservation {
@@ -326,8 +341,9 @@ fn altrad8ud_rail_power_observe(report: String) -> ProcessExit {
 // EVERY SAMPLE IS ITS OWN FILE, sample-NNNN.txt under the report directory, created new (an existing file refuses,
 // so a second run cannot overwrite the first), and written as soon as it is read, so the run can be followed while it
 // goes. summary.txt, written last, names the host, the edges, the count and the first abort. The cadence is the
-// pause PLUS the read time: each sensor is one SSH call (openbmc_sensor_value), so seventeen reads take on the order
-// of twenty seconds on these BMCs, and the stamps, not the pause, say how far apart two samples are.
+// pause PLUS the read time. A sample is one remote call (sensor_batch_read), so the read time is about one SSH
+// login; the first live run, which made one call per sensor, sampled every ~37 s at a 15 s pause. The stamps, not
+// the pause, say how far apart two samples are.
 //
 // Run it with:
 //   gunbc run --source-root dag --source-root src/v2 --entry dag/gunbc/bmc/altrad8ud_rail_power.dag \
@@ -473,10 +489,11 @@ fn sample_aborted(s: ThermalSample) -> Bool {
 
 // One sample on an open session: the one-run reads, then the regulators, then the observer's clock.
 fn thermal_sample_session(host: FanHost, session: PasswordSshSession, index: Nat, edges: ThermalAbortEdges) -> ThermalSample {
-  let rails = rail_power_session(host: host, session: session)
+  let batch = sensor_batch_read(session: session)
+  let rails = rail_power_from_batch(host: host, batch: batch)
   let regulators = regulator_temperature_sensors |> map(s => RegulatorTemperatureResult {
     sensor: s,
-    result: openbmc_sensor_value(session: session, service: ampere_cpu_sensor_service, sensor_path: temperature_path(sensor_name: s)),
+    result: openbmc_batch_sensor_value(batch: batch, sensor_path: temperature_path(sensor_name: s)),
   })
   let stamped_at = clock_now_probed_at()
   thermal_sample_from(index: index, stamped_at: stamped_at, rails: rails, regulators: regulators, edges: edges)

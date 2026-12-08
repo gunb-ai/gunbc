@@ -55,6 +55,24 @@ import std.list { list_cover }
 
 data watt_seconds_per_kilowatt_hour: Nat = 3600000
 
+// THE OPERATOR'S STATED RATE, 2026-12-08: 0.18 USD per kWh, "for now" (gunbc.design_ruling::
+// electricity_is_priced_at_eighteen_cents_per_kwh_for_now_2026_12_08 carries the words and is this row's provenance).
+// A layer-2 parameter: retuned by a superseding ruling or replaced by a reading, never edited to agree with a figure
+// computed elsewhere.
+//
+// IT DIVERGES FROM THE DERIVATION BELOW, AND THE DIVERGENCE IS STATED, NOT RESOLVED. marginal_energy_micros prices
+// energy at the Con Edison EL1 bill's volumetric components (extdeps.energy.con_edison el1_marginal_volumetric_rate),
+// a primary read whose components sum to about twice this figure before tax. Whether that bill is the meter these
+// hosts draw from, and which figure governs, are the operator's to answer. Until then each consumer reads the one it
+// was built on: the existing per-job energy cost keeps the bill, and cut 1's objective (market value less
+// electricity) reads this row.
+// Consumer: declared frontier, the electricity term of cut 1's selection objective in
+// gunbc.plans.host_thermal_operating_point (trigger: cut 1 landing in the P5 home).
+data operator_stated_electricity_rate_2026_12_08: MoneyPerKilowattHour = MoneyPerKilowattHour {
+  amount: money_amount_micro(count: 180000),
+  currency: Usd,
+}
+
 type EnergyCostBasis
   = MarginalEnergyOnly { rate: MoneyPerKilowattHour }
 
