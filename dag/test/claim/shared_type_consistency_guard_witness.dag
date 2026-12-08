@@ -124,3 +124,32 @@ test fn w_pfpair_bare_emits_shared_applied_return() -> Bool {
 test fn w_pfpair_dotted_emits_shared_applied_return_identically() -> Bool {
   gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(pfpair_dotted_source, "fx_pfpair_dotted_out", ["Rc<PartialFunction<"], [])
 }
+
+// THE CONTAINER PAIR (node://adhoc-2340aeea-457, first slice): the same program spelled BARE and
+// with EVERY container head by FULL PATH -- std.types.List/Map/Set each at a field, a parameter and a
+// return, plus nested std.types.Map<String, std.types.List<String>> at a field, a parameter and a
+// return. One same-named include list pins both spellings to the SAME emitted shapes (the full crate,
+// byte-identical between the twins, plus cargo build and run equal, is the gate row; on main the pair
+// was measured byte-identical and run-equal, binary 1393d2555eb7, and the PF pair below carries the
+// RED twin). empty_set/set_insert are corpus builtins used unbuilt (dag/std/graph.dag).
+data container_pair_bare_source: String = "module fx_container_pair_bare\nimport std.types \{ List, Map, Set, String, Int \}\nimport std.algebra \{ empty_map, map_insert \}\n\ntype Bag \{\n  tags: List<String>\n  index: Map<String, List<String>>\n  uniq: Set<String>\n\}\n\nfn make_bag() -> Bag \{\n  Bag \{\n    tags: [\"a\", \"b\"],\n    index: map_insert(empty_map(), \"a\", [\"x\"]),\n    uniq: set_insert(empty_set(), \"a\")\n  \}\n\}\n\nfn pick_tags(b: Bag) -> List<String> \{ b.tags \}\nfn pick_index(b: Bag) -> Map<String, List<String>> \{ b.index \}\nfn pick_uniq(b: Bag) -> Set<String> \{ b.uniq \}\n\nfn total(tags: List<String>, index: Map<String, List<String>>, uniq: Set<String>) -> Int \{\n  tags |> count\n\}\n"
+data container_pair_dotted_source: String = "module fx_container_pair_dotted\nimport std.types \{ List, Map, Set, String, Int \}\nimport std.algebra \{ empty_map, map_insert \}\n\ntype Bag \{\n  tags: std.types.List<String>\n  index: std.types.Map<String, std.types.List<String>>\n  uniq: std.types.Set<String>\n\}\n\nfn make_bag() -> Bag \{\n  Bag \{\n    tags: [\"a\", \"b\"],\n    index: map_insert(empty_map(), \"a\", [\"x\"]),\n    uniq: set_insert(empty_set(), \"a\")\n  \}\n\}\n\nfn pick_tags(b: Bag) -> std.types.List<String> \{ b.tags \}\nfn pick_index(b: Bag) -> std.types.Map<String, std.types.List<String>> \{ b.index \}\nfn pick_uniq(b: Bag) -> std.types.Set<String> \{ b.uniq \}\n\nfn total(tags: std.types.List<String>, index: std.types.Map<String, std.types.List<String>>, uniq: std.types.Set<String>) -> Int \{\n  tags |> count\n\}\n"
+
+fn container_pair_include_list() -> List<String> {
+  [
+    "pub tags: Rc<Vec<String>>,",
+    "pub index: Rc<HashMap<String, Rc<Vec<String>>>>,",
+    "pub uniq: Rc<BTreeSet<String>>,",
+    "pub fn pick_tags(b: Rc<Bag>) -> Rc<Vec<String>>",
+    "pub fn pick_index(b: Rc<Bag>) -> Rc<HashMap<String, Rc<Vec<String>>>>",
+    "pub fn pick_uniq(b: Rc<Bag>) -> Rc<BTreeSet<String>>",
+    "pub fn total(tags: Rc<Vec<String>>, index: Rc<HashMap<String, Rc<Vec<String>>>>, uniq: Rc<BTreeSet<String>>) -> i64"
+  ]
+}
+
+test fn w_container_pair_bare_emits_container_lowering() -> Bool {
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(container_pair_bare_source, "fx_container_pair_bare_out", container_pair_include_list(), [])
+}
+test fn w_container_pair_dotted_emits_the_same_lowering() -> Bool {
+  gunbc.compile_diagnostic_census.compile_dag_rust_emit_check(container_pair_dotted_source, "fx_container_pair_dotted_out", container_pair_include_list(), [])
+}
