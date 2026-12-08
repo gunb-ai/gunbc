@@ -17,6 +17,7 @@ import v2.lens.affected_set {
 import gunbc.ci.ci_gate { Gate }
 import gunbc.commit_workflow { gunbc_ci_gates }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 
 // THE DISPOSITION CHANGED WITH THE CUTOVER, and it is a fact about this module rather than a
 // formality. These claims used to reach reflection through a seam that took only a bare spelling,
@@ -60,24 +61,36 @@ fn read_refused(o: Outcome<List<RepoProcess>>) -> Bool {
 }
 
 test fn affected_set_universe_gate_processes_match_declared_gates() -> Bool {
-  bag_eq(
-    xs: process_identities(
-      ps: processes_or_empty(o: ci_gate_processes())
-    ),
-    ys: gate_discriminants(
-      gates: gunbc_ci_gates
-    ),
-    eq: symbol_eq
-  )
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      bag_eq(
+        xs: process_identities(
+          ps: processes_or_empty(o: ci_gate_processes(prepared: prepared, lex: lex))
+        ),
+        ys: gate_discriminants(
+          gates: gunbc_ci_gates
+        ),
+        eq: symbol_eq
+      )
+    }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn affected_set_universe_includes_meta_self() -> Bool {
-  let metas = processes_or_empty(
-    o: meta_processes()
-  )
-  identity_in(ps: metas, sym: ^AffectedSetLens)
-    && identity_in(ps: metas, sym: ^TestgenLens)
-    && !identity_in(ps: metas, sym: ^NotARealMetaProcess)
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let metas = processes_or_empty(
+        o: meta_processes(prepared: prepared, lex: lex)
+      )
+      identity_in(ps: metas, sym: ^AffectedSetLens)
+        && identity_in(ps: metas, sym: ^TestgenLens)
+        && !identity_in(ps: metas, sym: ^NotARealMetaProcess)
+    }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 // THE READS MUST ACTUALLY RESOLVE, asserted separately because processes_or_empty deliberately
@@ -86,8 +99,14 @@ test fn affected_set_universe_includes_meta_self() -> Bool {
 // !identity_in over an empty list is true -- so the refusal would be invisible exactly where it
 // matters most. This is the claim that makes the others mean what they say.
 test fn affected_set_universe_reflection_reads_resolve() -> Bool {
-  !read_refused(o: ci_gate_processes())
-    && !read_refused(o: meta_processes())
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      !read_refused(o: ci_gate_processes(prepared: prepared, lex: lex))
+        && !read_refused(o: meta_processes(prepared: prepared, lex: lex))
+    }
+    Rejected { diagnostics: _ } => false
+  }
 }
 
 test fn affected_set_universe_is_complete() -> Bool {
@@ -98,12 +117,20 @@ test fn affected_set_universe_is_complete() -> Bool {
 }
 
 test fn affected_set_universe_incomplete_fails_closed() -> Bool {
-  match repo_process_universe_from(
-    processes: processes_or_empty(
-      o: ci_gate_processes()
-    )
-  ) {
-    UniverseComplete { processes: _ } => false
-    UniverseIncomplete { uncovered_kind: k, reason: _ } => k == ^MetaProcessRole
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      match repo_process_universe_from(
+        processes: processes_or_empty(
+          o: ci_gate_processes(prepared: prepared, lex: lex)
+        ),
+        prepared: prepared,
+        lex: lex
+      ) {
+        UniverseComplete { processes: _ } => false
+        UniverseIncomplete { uncovered_kind: k, reason: _ } => k == ^MetaProcessRole
+      }
+    }
+    Rejected { diagnostics: _ } => false
   }
 }
