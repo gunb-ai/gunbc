@@ -1150,7 +1150,7 @@ fn severity_matches(severity: &Severity, blocking: bool) -> bool {
     match severity {
         Severity::Blocking => blocking,
         Severity::Advisory => !blocking,
-        Severity::Either => true,
+        Severity::Either => blocking,
     }
 }
 
