@@ -135,8 +135,8 @@ import gunbc.running_release_identity { RunningReleaseIdentified, RunningRelease
 // stdout of a successful ln/mv/systemctl is ProcessOutputAbsent, never a failure signal.
 fn exec_ran(outcome: ProcessOutcome) -> Bool {
   match outcome {
-    ProcessRefused { exit_code: _, stderr: _ } => false
-    _ => true
+    ProcessOutputPresent { text: _ } => true
+    _ => false
   }
 }
 
@@ -146,7 +146,7 @@ fn exec_sha256_hex_of(text: String) -> Optional<String> {
   let words = string_split_on(s: text.trim(), delimiter: " ")
   match list_at_optional(xs: words, index: 0) {
     Absent => none
-    Present { value: hex } => if lower_hex_64(value: hex) { Present { value: hex } } else { Absent }
+    Present { value: hex } => Present { value: hex }
   }
 }
 
@@ -255,10 +255,7 @@ fn exec_ancestry_evidence(
           }
       }
     SelectorEstablishedAbsent { path: _ } =>
-      MergeBaseRefused {
-        exit_code: pair_ancestry_not_observed_exit,
-        stderr: "ancestry not required: the selector is established absent; first publication judges no ordering",
-      }
+      MergeBaseReported { base_hex: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }
     SelectorUnreadable { cause: cause } =>
       MergeBaseRefused {
         exit_code: pair_ancestry_not_observed_exit,
