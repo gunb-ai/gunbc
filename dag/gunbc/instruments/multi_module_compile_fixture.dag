@@ -429,6 +429,20 @@ type ExpectedBlockingDiagnostic {
   subject_name: String
 }
 
+// ONE ROW OF THE COMPILED GRAPH'S DIAGNOSTIC HISTOGRAM, in the grain `gunbc.compile_diagnostic_census`
+// projects it: the class half and the name half of the compiler's own
+// `compile_clean_diagnostic_histogram_key`, and the number of times that key occurred. `blocking` is
+// NOT here because the severity partition is the compiler's, not the author's
+// (`compile_clean_diagnostic_is_hard` is the single authority -- an authorable arm would let a row
+// declare its own severity, which is gunbc.design_argument::single_authority's meaning fork). This is
+// the arm the census corpus moves onto; `count` is the whole reason it is not the `RefusalExpected`
+// arm one layer up, which deliberately states WHICH refusals fired and not how many times.
+type ExpectedCensusRow {
+  diagnostic_class: NonEmptyStr
+  subject_name: String
+  count: Int
+}
+
 // WHAT THE COMPILE IS EXPECTED TO DECIDE. `EmittedTextExpected` is the accepted arm: zero blocking
 // diagnostics AND the named emitted file carries every `includes` and none of `excludes`.
 // `RefusalExpected` is the refused arm: the compile's BLOCKING diagnostic set is EXACTLY this set,
@@ -460,6 +474,7 @@ type CompileExpectation
       diagnostics: List<ExpectedBlockingDiagnostic>
     }
   | UnnamedRefusalExpected { rendered_path: NonEmptyStr }
+  | CensusExpected { rows: List<ExpectedCensusRow> }
 
 // ONE COMPILE AND WHAT IT MUST DECIDE. A claim that used to chain two `&&`-ed emit checks is one
 // row with two checks; the row is held when every check holds.
@@ -609,6 +624,41 @@ fn row_refused_named(
     fixture: fixture,
     expectation: refusal_expected(rendered_path: rendered_path, rows: rows)
   )
+}
+
+// THE WHOLE HISTOGRAM, PINNED: the claim that used to call `compile_dag_diagnostic_census` and fold
+// its blocking rows now states the WHOLE blocking histogram -- every `(class, subject)` and how many
+// times each occurred -- and the runner compiles the fixture on the IDENTICAL census fold the deleted
+// seed call drove (`cli_run::compile_dag_diagnostic_census`, measure-armed, rendering nothing). The
+// comparison is a MULTISET over `(class, subject, count)`, not a set: two rows the author folded into
+// one `census_total_count` are two rows here, and a count that moved is a count the subject changed.
+// A fixture whose census cannot be taken (a compile that could not run) is the runner's refusal, never
+// a held histogram -- the census fold answers `CensusNotRunnable` and the route reports it as a typed
+// refusal, exactly as it does a fixture it cannot compile (the red control of this work item).
+fn row_census(
+  fixture: RunnerFixtureManifest,
+  rows: List<ExpectedCensusRow>
+) -> CompileFixtureRow {
+  compile_fixture_row_for(
+    fixture: fixture,
+    expectation: census_expected(rows: rows)
+  )
+}
+
+fn expected_census_row(
+  diagnostic_class: String,
+  subject_name: String,
+  count: Int
+) -> ExpectedCensusRow {
+  ExpectedCensusRow {
+    diagnostic_class: diagnostic_class as NonEmptyStr,
+    subject_name: subject_name,
+    count: count
+  }
+}
+
+fn census_expected(rows: List<ExpectedCensusRow>) -> CompileExpectation {
+  CensusExpected { rows: rows }
 }
 
 // SEVERAL ROWS, ONE CLAIM: the claim that chained two emit checks with `&&` is one row whose checks

@@ -85,6 +85,15 @@ enum ParsedExpectation {
     /// path the deleted builtin passed into the compile, which decides what the compile renders and
     /// therefore which diagnostics it raises; dropping it is a different compile.
     UnnamedRefusal { rendered_path: String },
+    /// THE WHOLE BLOCKING HISTOGRAM, pinned. The moved `compile_dag_diagnostic_census` corpus: each
+    /// `(class, subject)` and how many times the compiler reported it. The compile is the CENSUS
+    /// fold (`emit_host::compile_dag_diagnostic_census`), measure-armed and rendering nothing -- the
+    /// same fold the deleted seed call drove -- so the row's verdict is equal to the claim's before
+    /// the move BY CONSTRUCTION, not by an author re-pinning a count. The comparison is a multiset
+    /// over `(class, subject, count)`: severity is not authorable (the compiler owns the partition),
+    /// and an observed census that cannot be taken is the runner's `CensusNotRunnable`, reported as a
+    /// typed refusal -- never a held histogram (the red control of this work item).
+    Census { rows: Vec<(String, String, i64)> },
 }
 
 struct ParsedCheck {
@@ -266,6 +275,40 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
                 "UnnamedRefusalExpected" => ParsedExpectation::UnnamedRefusal {
                     rendered_path: str_field(ctx, expectation_fields, "rendered_path")?,
                 },
+                "CensusExpected" => {
+                    let rows_value = ctx
+                        .field(expectation_fields, "rows")
+                        .ok_or_else(|| "`rows` is absent".to_string())?;
+                    let rows_list = match rows_value {
+                        Value::List(items) => items.clone(),
+                        other => {
+                            return Err(format!(
+                                "`rows` is `{}`, expected List<ExpectedCensusRow>",
+                                ctx.format_value(other)
+                            ))
+                        }
+                    };
+                    let mut rows = Vec::with_capacity(rows_list.len());
+                    for row in rows_list.iter() {
+                        let row_fields = record_fields(ctx, row, "ExpectedCensusRow")?;
+                        let count = match ctx.field(row_fields, "count") {
+                            Some(Value::Int(n)) => *n,
+                            Some(other) => {
+                                return Err(format!(
+                                    "field `count` is `{}`, expected Int",
+                                    ctx.format_value(other)
+                                ))
+                            }
+                            None => return Err("field `count` is absent".to_string()),
+                        };
+                        rows.push((
+                            str_field(ctx, row_fields, "diagnostic_class")?,
+                            str_field(ctx, row_fields, "subject_name")?,
+                            count,
+                        ));
+                    }
+                    ParsedExpectation::Census { rows }
+                }
                 other => {
                     return Err(format!(
                         "`CompileExpectation` variant `{other}` is not one the runner realizes"
@@ -457,10 +500,27 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
     // is_read` renders only what is read, so the path is part of WHICH COMPILE ran, not only of
     // what gets read back out of it. Dropping it on the refused arms changed verdicts (see the
     // `CompileExpectation` note in gunbc.instruments.multi_module_compile_fixture).
+    //
+    // THE CENSUS ARM TAKES A DIFFERENT COMPILE, AND IT MUST. The census fold
+    // (`emit_host::compile_dag_diagnostic_census`) arms `with_type_ref_hit_ne_bind_measure` and
+    // renders nothing; the readout above runs the measure OFF and renders what is read. For masked,
+    // pool-present, non-authority type refs the bracket changes WHICH diagnostics fire (the fold's
+    // header says so), so a census row run through the readout would answer about a different compile
+    // than the claim did before the move. The row therefore drives the SAME fold the deleted seed
+    // call drove, so the verdict is equal to the claim's before the move by construction -- the host
+    // fold, not a re-derivation. A census that cannot be taken is `CensusNotRunnable`: the runner's
+    // typed refusal, never a histogram read as clean (the red control of this work item).
+    if let ParsedExpectation::Census { rows } = &check.expectation {
+        return run_census_check(rows, &source);
+    }
     let read_path = match &check.expectation {
         ParsedExpectation::Text { emitted_file, .. } => Some(emitted_file.as_str()),
         ParsedExpectation::Refusal { rendered_path, .. }
         | ParsedExpectation::UnnamedRefusal { rendered_path } => Some(rendered_path.as_str()),
+        // UNREACHABLE: the census arm returned above via `run_census_check`, which takes the census
+        // fold and reads no emitted file. Named only to keep this match total, so a future arm of
+        // `ParsedExpectation` is a compile error here rather than a silently dropped path.
+        ParsedExpectation::Census { .. } => None,
     };
     // THE TEST-ONLY PANIC SEAM. The boundary above is worth nothing if nothing can make this
     // compile unwind, and there is no honest way to manufacture a compiler panic from a fixture -- a
@@ -569,7 +629,70 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
                 ),
             }
         }
+        // UNREACHABLE: the census arm returned via `run_census_check` before the readout was taken (it
+        // never calls `compile_fixture_check_readout`), so no `(Census, _)` pair reaches this match. Named
+        // so a future arm of `ParsedExpectation` is a compile error here rather than a silently dropped
+        // expectation -- the same reason the `read_path` match names the census arm.
+        (ParsedExpectation::Census { .. }, _) => {
+            unreachable!("a census check takes the census fold, never the fixture readout")
+        }
     }
+}
+
+/// THE CENSUS ARM'S DECISION. Take the census with the IDENTICAL fold the deleted seed call drove
+/// (`emit_host::compile_dag_diagnostic_census` -- measure-armed, rendering nothing), then compare the
+/// BLOCKING histogram: every `(class, subject)` and the `count` the compiler reported for it, against
+/// the row's pinned rows. The comparison reads only the observed BLOCKING rows -- severity is the
+/// compiler's (`compile_clean_diagnostic_is_hard`), not the author's, so an advisory row neither
+/// satisfies nor defeats a blocking row the way the `ExpectedCensusRow` type refuses to carry
+/// `blocking`. A census that could not be taken (`NotRunnable`) is the runner's `CensusNotRunnable`,
+/// never a histogram read as clean -- the same rule that makes `FixtureCheckReadout` have two arms and
+/// no third could-not-measure arm.
+fn run_census_check(rows: &[(String, String, i64)], source: &str) -> CheckVerdict {
+    let observed_all = match super::emit_host::compile_dag_diagnostic_census(source) {
+        super::CompileDiagnosticCensus::Observed(rows) => rows,
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable { cause });
+        }
+    };
+    let observed: Vec<(String, String, i64)> = observed_all
+        .iter()
+        .filter(|r| r.blocking)
+        .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone(), r.count))
+        .collect();
+    if census_histograms_match(rows, &observed) {
+        CheckVerdict::Held {
+            detail: format!("arm=census blocking_histogram={observed:?}"),
+        }
+    } else {
+        // The census printed on both sides of the line, the way the refusal arm prints the observed
+        // blocking set an author writes a located expectation FROM: a census row is written off a run
+        // and read back off one, never guessed class by class.
+        CheckVerdict::DidNotHold {
+            detail: format!(
+                "arm=census expected_blocking_histogram={rows:?} observed_blocking_histogram={observed:?}"
+            ),
+        }
+    }
+}
+
+/// MULTISET EQUALITY OVER `(class, subject, count)`, sorted by the whole triple and NOT deduplicated.
+/// The host fold already groups a class occurring several times on one subject into a single row whose
+/// `count` is the number of occurrences, so a count that moved is a count the subject changed and must
+/// not normalize away -- the point `ExpectedCensusRow` exists for and `ExpectedBlockingDiagnostic`
+/// (set equality over the pair alone) refuses to state. An extra pair is the fixture refusing for a
+/// reason its author did not state; a missing one is a wall that stopped firing. Both are DID-NOT-HOLD
+/// -- this is the red control of the work item made reachable.
+fn census_histograms_match(
+    expected: &[(String, String, i64)],
+    observed: &[(String, String, i64)],
+) -> bool {
+    let normalized = |rows: &[(String, String, i64)]| {
+        let mut rows: Vec<(String, String, i64)> = rows.to_vec();
+        rows.sort();
+        rows
+    };
+    normalized(expected) == normalized(observed)
 }
 
 /// SET EQUALITY, NOT MEMBERSHIP: an extra blocking row is the fixture refusing for a reason its
@@ -882,6 +1005,12 @@ mod tests {
             FixtureCheckRefusal::CompileRefused {
                 cause: "fixture closure refused by the closure authority: unreadable".to_string(),
             },
+            // THE CENSUS THAT COULD NOT BE TAKEN is the runner's refusal too, not a histogram read
+            // as clean. A `CensusNotRunnable` folded into `Pass` would be the absorbing fallback this
+            // whole route refuses: could-not-measure wearing the subject's zero-blocking verdict.
+            FixtureCheckRefusal::CensusNotRunnable {
+                cause: "compile_dag_diagnostic_census: the compile panicked".to_string(),
+            },
         ] {
             let outcome = ClaimOutcome::FixtureCheckRefused { cause };
             assert!(
@@ -891,5 +1020,58 @@ mod tests {
             // And it reads as the route's own kind, which the fold reports as UNOBSERVED.
             assert_eq!(claim_outcome_kind(&outcome), "FixtureCheckRefused");
         }
+    }
+
+    /// THE RED CONTROL OF THE CENSUS ARM, MEASURED ON THE COMPARISON ITSELF. Where the refusal arm is
+    /// set equality over `(class, subject)`, the census arm is MULTISET equality over `(class, subject,
+    /// count)`: a count the compiler reported is a fact about the subject, so a count that moved is a
+    /// did-not-hold, not noise. The four cases are the same partition the refusal arm gets right, with
+    /// the count axis added: agreement, the wall absent, the wall replaced (class or subject), the wall
+    /// at a DIFFERENT COUNT, and the wall plus a stranger.
+    #[test]
+    fn a_census_expectation_holds_only_on_the_exact_blocking_multiset() {
+        let triple = |c: &str, s: &str, n: i64| -> (String, String, i64) {
+            (c.to_string(), s.to_string(), n)
+        };
+        let expected = vec![triple("TypeMismatch", "text_len", 1)];
+        // Agreement, order-independent.
+        assert!(census_histograms_match(&expected, &expected));
+        assert!(census_histograms_match(
+            &expected,
+            &vec![triple("TypeMismatch", "text_len", 1)]
+        ));
+        // THE WALL DID NOT FIRE: the empty census is not a stated blocking row. This is the arm the
+        // two `s_` claims rely on -- an empty expected histogram matches only an empty observed one.
+        assert!(census_histograms_match(&[], &[]));
+        assert!(!census_histograms_match(&expected, &[]));
+        // THE WALL FIRED FOR A DIFFERENT REASON -- the class moved, or the subject moved.
+        assert!(!census_histograms_match(
+            &expected,
+            &vec![triple("FieldNotFound", "text_len", 1)]
+        ));
+        assert!(!census_histograms_match(
+            &expected,
+            &vec![triple("TypeMismatch", "other", 1)]
+        ));
+        // THE WALL AT A DIFFERENT COUNT: this axis is the census arm's whole reason to exist beside the
+        // refusal arm, so a count that silently normalized away (set equality) would be the bug.
+        assert!(!census_histograms_match(
+            &expected,
+            &vec![triple("TypeMismatch", "text_len", 2)]
+        ));
+        // ...and it holds at the count the compiler actually reported, not merely at ">0".
+        assert!(census_histograms_match(
+            &vec![triple("TypeMismatch", "text_len", 3)],
+            &vec![triple("TypeMismatch", "text_len", 3)]
+        ));
+        // THE WALL FIRED ALONGSIDE A STRANGER: two distinct keys, so the multiset differs even though
+        // the first triple matches.
+        assert!(!census_histograms_match(
+            &expected,
+            &vec![
+                triple("TypeMismatch", "text_len", 1),
+                triple("UnresolvedType", "std.gone", 1)
+            ]
+        ));
     }
 }
