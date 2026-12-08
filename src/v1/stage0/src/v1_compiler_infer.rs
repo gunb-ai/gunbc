@@ -25,6 +25,7 @@ use self::HostTextSourceReading::*;
 use self::InhabitanceRefusalReason::*;
 use self::InhabitanceUndecidableReason::*;
 use self::InhabitanceVerdict::*;
+use self::KeyRealizationJudgment::*;
 use self::LiteralBoundary::*;
 use self::NonTextKernel::*;
 use self::OptionalDeclarationReading::*;
@@ -5248,6 +5249,7 @@ pub fn equality_extensional_container_rows() -> Rc<HashMap<String, bool>> {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct EqualityRouteDeclaration {
     pub decl_file: String,
+    pub carrier_module: String,
     pub declared_name: String,
     pub function: Rc<DeclarationRef>,
     pub admitted_at_root: bool,
@@ -5258,21 +5260,25 @@ pub fn equality_route_declarations() -> Rc<Vec<Rc<EqualityRouteDeclaration>>> {
             static CACHED: Rc<Vec<Rc<EqualityRouteDeclaration>>> = {
                 Rc::new(vec![Rc::new(EqualityRouteDeclaration {
         decl_file: "src/v2/std/node.dag".to_string(),
+        carrier_module: "v2.std.node".to_string(),
         declared_name: "Edge".to_string(),
         function: crate::std_decl_ref::decl_ref("v2.std.node".to_string(), "node_edge_equal_ignoring_provenance".to_string()),
         admitted_at_root: false,
     }), Rc::new(EqualityRouteDeclaration {
         decl_file: "src/v2/std/node.dag".to_string(),
+        carrier_module: "v2.std.node".to_string(),
         declared_name: "Node".to_string(),
         function: crate::std_decl_ref::decl_ref("v2.std.node".to_string(), "node_equal_ignoring_provenance".to_string()),
         admitted_at_root: false,
     }), Rc::new(EqualityRouteDeclaration {
         decl_file: "src/v2/std/node.dag".to_string(),
+        carrier_module: "v2.std.node".to_string(),
         declared_name: "NodeOccurrence".to_string(),
         function: crate::std_decl_ref::decl_ref("v2.std.node".to_string(), "node_occurrence_eq".to_string()),
         admitted_at_root: true,
     }), Rc::new(EqualityRouteDeclaration {
         decl_file: "src/v2/std/diagnostic.dag".to_string(),
+        carrier_module: "v2.std.diagnostic".to_string(),
         declared_name: "Locus".to_string(),
         function: crate::std_decl_ref::decl_ref("v2.std.diagnostic".to_string(), "locus_eq".to_string()),
         admitted_at_root: true,
@@ -5320,51 +5326,119 @@ pub fn key_realization_admissions() -> Rc<Vec<Rc<KeyRealizationAdmission>>> {
     CACHED.with(|c: &Rc<Vec<Rc<KeyRealizationAdmission>>>| c.clone())
 }
 
-pub fn key_realization_admission_for_carrier(
-    owner_module: String,
-    declared_name: String,
-) -> Option<Rc<KeyRealizationAdmission>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for a in key_realization_admissions().iter().cloned() {
-            if ((a.owner_module.clone() == owner_module.clone())
-                && (a.declared_name.clone() == declared_name.clone()))
-            {
-                __result.push(a);
-            }
-        }
-        __result
-    })
-    .first()
-    .cloned()
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum KeyRealizationJudgment {
+    KeyRealizationAdmitted {
+        comparison: Rc<DeclarationRef>,
+        hash: Rc<DeclarationRef>,
+    },
+    KeyRealizationNotAdmitted,
+    KeyRealizationAmbiguous {
+        carrier: String,
+    },
+    KeyRealizationInconsistent {
+        carrier: String,
+        reason: String,
+    },
 }
 
-pub fn equality_route_for_carrier(
+pub fn key_realization_judgment(
     owner_module: String,
     declared_name: String,
-) -> Option<Rc<EqualityRouteDeclaration>> {
-    Rc::new({
-        let mut __result = Vec::new();
-        for d in equality_route_declarations().iter().cloned() {
-            if ((d.declared_name.clone() == declared_name.clone())
-                && (d.function.module_path.clone() == owner_module.clone()))
-            {
-                __result.push(d);
+) -> Rc<KeyRealizationJudgment> {
+    {
+        let carrier = v1_rt::concat(
+            v1_rt::concat(owner_module.clone(), "::".to_string()),
+            declared_name.clone(),
+        );
+        let adm_rows = Rc::new({
+            let mut __result = Vec::new();
+            for a in key_realization_admissions().iter().cloned() {
+                if ((a.owner_module.clone() == owner_module.clone())
+                    && (a.declared_name.clone() == declared_name.clone()))
+                {
+                    __result.push(a);
+                }
+            }
+            __result
+        });
+        let route_rows = Rc::new({
+            let mut __result = Vec::new();
+            for d in equality_route_declarations().iter().cloned() {
+                if ((d.carrier_module.clone() == owner_module.clone())
+                    && (d.declared_name.clone() == declared_name.clone()))
+                {
+                    __result.push(d);
+                }
+            }
+            __result
+        });
+        let adm_count = (adm_rows.clone().len() as i64);
+        let route_count = (route_rows.clone().len() as i64);
+        if (adm_count.clone() == 0) {
+            Rc::new(KeyRealizationJudgment::KeyRealizationNotAdmitted)
+        } else {
+            if (adm_count.clone() > 1) {
+                Rc::new(KeyRealizationJudgment::KeyRealizationAmbiguous {
+                    carrier: carrier.clone(),
+                })
+            } else {
+                match adm_rows.clone().first().cloned() {
+                    std::option::Option::None => {
+                        Rc::new(KeyRealizationJudgment::KeyRealizationNotAdmitted)
+                    }
+                    Some(a) => {
+                        if ((a.hash_function.module_path.clone() == "".to_string())
+                            || (a.hash_function.decl_name.clone() == "".to_string()))
+                        {
+                            Rc::new(KeyRealizationJudgment::KeyRealizationInconsistent {
+                                carrier: carrier.clone(),
+                                reason: "the admission names no hash realization".to_string(),
+                            })
+                        } else {
+                            if (route_count.clone() == 0) {
+                                Rc::new(KeyRealizationJudgment::KeyRealizationInconsistent {
+    carrier: carrier.clone(),
+    reason: "admitted for a key realization but no equality route names its comparison; the source must state the relation it intends".to_string(),
+})
+                            } else {
+                                if (route_count.clone() > 1) {
+                                    Rc::new(KeyRealizationJudgment::KeyRealizationAmbiguous {
+                                        carrier: carrier.clone(),
+                                    })
+                                } else {
+                                    match route_rows.clone().first().cloned() {
+    std::option::Option::None => Rc::new(KeyRealizationJudgment::KeyRealizationInconsistent {
+    carrier: carrier.clone(),
+    reason: "admitted but no equality route names its comparison".to_string(),
+}),
+    Some(r) => if !r.admitted_at_root.clone() {
+                                Rc::new(KeyRealizationJudgment::KeyRealizationInconsistent {
+    carrier: carrier.clone(),
+    reason: "the carrier's declared equality is not admitted at the root; the key demand must state the relation it intends".to_string(),
+})
+                            } else {
+                                if ((r.function.module_path.clone() == "".to_string()) || (r.function.decl_name.clone() == "".to_string())) {
+                                    Rc::new(KeyRealizationJudgment::KeyRealizationInconsistent {
+    carrier: carrier.clone(),
+    reason: "the equality route names no comparison function".to_string(),
+})
+                                } else {
+                                    Rc::new(KeyRealizationJudgment::KeyRealizationAdmitted {
+    comparison: r.function.clone(),
+    hash: a.hash_function.clone(),
+})
+                                }
+                            },
+}
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
-        __result
-    })
-    .first()
-    .cloned()
-}
-
-pub fn is_key_realization_admitted(owner_module: String, declared_name: String) -> bool {
-    match key_realization_admission_for_carrier(owner_module, declared_name) {
-        Some(a) => {
-            ((a.hash_function.module_path.clone() != "".to_string())
-                && (a.hash_function.decl_name.clone() != "".to_string()))
-        }
-        std::option::Option::None => false,
     }
 }
 
