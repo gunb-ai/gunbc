@@ -22795,7 +22795,9 @@ fn nullary_callee_spelling(n: Node, scope: InferScope) -> String? {
       match field_access_spine(texpr: recv, source_indices: si) {
         Absent => none
         Present { value: spine } =>
-          if spine_root_is_shadowed(scope: scope, root: spine.root) { none } else
+          if spine_root_is_shadowed(scope: scope, root: spine.root) {
+            none
+          } else {
             match service_spine_projection(texpr: recv, scope: scope) {
               Present { value: _ } => none
               Absent =>
@@ -22805,6 +22807,7 @@ fn nullary_callee_spelling(n: Node, scope: InferScope) -> String? {
                   Present { value: _ } => Present { value: dotted }
                 }
             }
+          }
       }
     _ => none
   }
@@ -23053,32 +23056,21 @@ fn nullary_synth_symbol_literal(m: String, value: String) -> Node {
     name_span: equality_synthetic_span(module_name: m, name: value))
 }
 
-// THE GENERATED BODY: THE LIST, INSIDE THE AGREEMENT CHECK. The deleted host handler compared the
+// THE GENERATED BODY: THE LIST, THROUGH THE AGREEMENT CHECK. The deleted host handler compared the
 // EVALUATED requested type_name against the discriminator's declaration identity, so a computed
 // (nonliteral) request could only ever be answered at run time. The compile-time literal disagreement
 // stays a LOCATED COMPILE REFUSAL (an early diagnostic, `NullarySiteMismatch`), but it is not the only
-// check: the generated function passes its own evaluated `type_name` and the arm discriminator's type
-// as a literal to `v2.std.node_reflection.coproduct_inhabitants_checked`, which refuses when they
-// disagree. The call is built as a module-qualified call through the same helper the equality row
-// uses, so every emitter reads the callee's name.
+// check: the generated function passes its own evaluated `type_name`, the arm discriminator's type as
+// a literal, and the list itself to `v2.std.node_reflection.coproduct_inhabitants_checked`, which
+// answers `Accepted` when they agree and `Rejected` naming the mismatch when they do not. The call is
+// built as a module-qualified call through the same helper the equality row uses, so every emitter
+// reads the callee's name.
 fn nullary_inhabitants_body(arms: List<String>, module_name: String, t_name: String) -> Node {
-  let sp = equality_synthetic_span(module_name: module_name, name: nullary_accepted_arm())
+  let sp = equality_synthetic_span(module_name: module_name, name: "coproduct_inhabitants_checked")
   let values = make_expr_node(
     occurrence_identity: OccurrenceSynthetic, expr_data: ExprListLit,
     children: arms |> map(a => nullary_arm_node(arm_name: a, module_name: module_name)),
     inferred: none, span: sp)
-  let value_field = make_field_init_node(
-    occurrence_identity: OccurrenceSynthetic, name: nullary_value_field(), value: values, span: sp,
-    name_span: equality_synthetic_span(module_name: module_name, name: nullary_value_field()))
-  let diagnostics_field = make_field_init_node(
-    occurrence_identity: OccurrenceSynthetic, name: nullary_diagnostics_field(),
-    value: nullary_bare_variant_node(arm_name: nullary_diagnostics_none_arm(), module_name: module_name), span: sp,
-    name_span: equality_synthetic_span(module_name: module_name, name: nullary_diagnostics_field()))
-  let accepted = make_named_expr_node(
-    occurrence_identity: OccurrenceSynthetic, name: nullary_accepted_arm(),
-    expr_data: ExprRecordLit { parent_enum: Present { value: nullary_outcome_parent() } },
-    children: [value_field, diagnostics_field], inferred: none, span: sp,
-    name_span: equality_synthetic_span(module_name: module_name, name: nullary_accepted_arm()))
   equality_synth_qcall(
     m: module_name,
     module_path: nullary_callee_module(),
@@ -23087,7 +23079,7 @@ fn nullary_inhabitants_body(arms: List<String>, module_name: String, t_name: Str
       equality_synth_var(m: module_name, name: nullary_type_name_param()),
       nullary_synth_symbol_literal(m: module_name, value: t_name),
       nullary_synth_symbol_literal(m: module_name, value: module_name),
-      accepted
+      values
     ])
 }
 
@@ -23113,27 +23105,36 @@ fn nullary_arm_node(arm_name: String, module_name: String) -> Node {
 // refusal above fails the compile, and leaving the call in place means the ordinary path can still report
 // anything else it finds.
 fn nullary_redirect_call(texpr: Node, scope: InferScope) -> Node {
-  if scope.module_name == nullary_callee_module() { texpr } else
-  if !nullary_row_in_scope(env: scope.type_env) { texpr } else
-  if !nullary_call_admits(scope: scope, n: texpr) { texpr } else
-  match nullary_site_reading(call: texpr, env: scope.type_env, module_name: scope.module_name) {
-    NullarySiteOk { t_name: t_name, t_ref: t_ref, arms: _ } =>
-      let synthesized_name = nullary_synthesized_fn_name(module_path: t_ref.module_path, t_name: t_name)
-      let call_children = match texpr.expr_data {
-        ExprCall { call_semantics: _, descent_evidence: _ } => texpr.children
-        ExprMethodCall { method_semantics: _ } => method_arg_nodes(texpr: texpr)
-        _ => []
+  if scope.module_name == nullary_callee_module() {
+    texpr
+  } else {
+    if !nullary_row_in_scope(env: scope.type_env) {
+      texpr
+    } else {
+      if !nullary_call_admits(scope: scope, n: texpr) {
+        texpr
+      } else {
+        match nullary_site_reading(call: texpr, env: scope.type_env, module_name: scope.module_name) {
+          NullarySiteOk { t_name: t_name, t_ref: t_ref, arms: _ } =>
+            let synthesized_name = nullary_synthesized_fn_name(module_path: t_ref.module_path, t_name: t_name)
+            let call_children = match texpr.expr_data {
+              ExprCall { call_semantics: _, descent_evidence: _ } => texpr.children
+              ExprMethodCall { method_semantics: _ } => method_arg_nodes(texpr: texpr)
+              _ => []
+            }
+            make_named_expr_node(
+              occurrence_identity: texpr.occurrence_identity,
+              name: synthesized_name,
+              expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: SourceDeclarationCall { owner_module_path: scope.module_name, decl_name: synthesized_name } } }, descent_evidence: none },
+              children: call_children,
+              inferred: none,
+              span: texpr.span,
+              name_span: equality_synthetic_span(module_name: scope.module_name, name: synthesized_name))
+          NullarySiteTypeParameter { subject: _ } => texpr
+          NullarySiteMismatch { subject: _, cause: _ } => texpr
+        }
       }
-      make_named_expr_node(
-        occurrence_identity: texpr.occurrence_identity,
-        name: synthesized_name,
-        expr_data: ExprCall { call_semantics: Present { value: PlainCallSemantics { target: SourceDeclarationCall { owner_module_path: scope.module_name, decl_name: synthesized_name } } }, descent_evidence: none },
-        children: call_children,
-        inferred: none,
-        span: texpr.span,
-        name_span: equality_synthetic_span(module_name: scope.module_name, name: synthesized_name))
-    NullarySiteTypeParameter { subject: _ } => texpr
-    NullarySiteMismatch { subject: _, cause: _ } => texpr
+    }
   }
 }
 
