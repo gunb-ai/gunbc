@@ -4094,13 +4094,36 @@ fn build_shared_types(type_summaries: TypeSummaryIndex, recursive_type_set: Set<
   // marking rule marks shared, read per-declaration, NOT gated by shared_by_every_declarer. A
   // full-path head and the bare spelling of the same resolved declaration take this same answer; a
   // foreign homonym is answered by its own declaration, not std's.
-  let identity_shared = type_summary_values(index: type_summaries) |> fold(init: empty_set(), f: (acc, summary) =>
-    if set_contains(maybe_mark_shared_type(acc: empty_set(), summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing), summary.name) {
+  // THE COLLECTIONS THE OLD FORCED-COLLECTION LEAF SET SHARED, NOW KEYED BY IDENTITY. The residual
+  // arm below inserts the LEAF to_pascal(key) for each collection spelling; a reference that the routed
+  // resolver resolves to a DECLARATION (not a spelling) must find the same answer under that
+  // declaration's identity. The collection spellings lower to algebra carriers that live in std.algebra,
+  // not std.types: std.types.List = std.algebra.FreeMonoid, Set = FinitePowerSet, Map =
+  // FinitelySupportedFunction, plus std.algebra.PointwisePower and the FreeMonoid carrier itself. So the
+  // identity arm must carry, for each collection spelling, the identity of BOTH the spelling's own
+  // declaration and the carrier its std.types roster row names -- read through type_summaries so each
+  // identity uses the declaration's real owner module. (The earlier hardcode of owner "std.types" for
+  // every key put std.types.FreeMonoid in the set while the alias right-hand side FreeMonoid<Char>
+  // resolved to std.algebra.FreeMonoid, so the Rc answer was missed and the emitted std_algebra call
+  // sites took an unwrapped Vec -- the 16 x E0308 class in v2_std_text.rs / v2_std_cross_tree_import_model.rs.)
+  // container_template_algebra is std.types' existing roster face (spelling -> carrier), already
+  // imported: no new by-spelling binder is minted here.
+  let forced_collection_names = collection_keys |> fold(init: empty_set(), f: (acc, key) =>
+    let pascal = to_pascal(name: key)
+    let with_self = set_insert(acc, pascal)
+    match container_template_algebra(name: pascal) {
+      Present { value: carrier } => set_insert(with_self, carrier)
+      Absent => with_self
+    })
+  // ONE pass over type_summary_values (build_shared_types runs per policy unit, so a second scan here
+  // doubled the per-unit cost and blew up emit): a declaration's identity enters identity_shared when
+  // EITHER the ONE marking rule marks its leaf shared, OR its name is a forced collection spelling or
+  // one of their algebra carriers (read through type_summaries for the real owner module).
+  let identity_with_containers = type_summary_values(index: type_summaries) |> fold(init: empty_set(), f: (acc, summary) =>
+    if set_contains(maybe_mark_shared_type(acc: empty_set(), summary: summary, recursive_type_set: recursive_type_set, target_needs_sharing: sharing.needs_sharing), summary.name)
+      || set_contains(forced_collection_names, summary.name) {
       set_insert(acc, summary.key)
     } else { acc }
-  )
-  let identity_with_containers = collection_keys |> fold(init: identity_shared, f: (acc, key) =>
-    set_insert(acc, type_decl_identity(owner_module: "std.types", decl_name: to_pascal(name: key)))
   )
 
   // (1b) consistency guard, COMPUTED -- not a tautology. A leaf is INCONSISTENT only when it has at
