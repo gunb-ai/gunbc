@@ -123,6 +123,7 @@ fn body() {
             demand.clone(),
             None,
             true,
+            Rc::new(Vec::new()),
         );
         assert_eq!(f.typed.items.len(), p.typed.items.len());
         for (fi, pi) in f.typed.items.iter().zip(p.typed.items.iter()) {
@@ -271,7 +272,7 @@ fn route_messages(
         intern.clone(),
         scope,
         true,
-        vec![],
+        Rc::new(Vec::new()),
     );
     pass.graph
         .diagnostics
@@ -324,6 +325,7 @@ fn grain_typecheck(
             demand.clone(),
             None,
             true,
+            Rc::new(Vec::new()),
         );
         for d in r.diagnostics.iter() {
             messages.push(crate::v1_std_core::diagnostic_to_message(
@@ -1923,6 +1925,7 @@ fn wire_contract_read_seed_body() {
             demand.clone(),
             None,
             true,
+            Rc::new(Vec::new()),
         );
         let path = authored_name_at(si.clone(), r.typed.module.clone());
         let vs = infer::build_variant_export_surface(r.typed.clone(), surfaces.clone(), si.clone());
