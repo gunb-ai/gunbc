@@ -1,0 +1,127 @@
+module v2.test.claim.compiler.roster_same_signature_control
+
+// SAME-SIGNATURE LOCAL-FIELD CONTROL for the collection roster admission (PR #17519, review P1
+// of stern-ant-257): a module that binds a LOCAL record field named `algebra.map` with the same
+// signature as the roster's map realization must continue `std.algebra.map(...)` as an ORDINARY
+// projected call — the fold-family lowering must not commit, i.e. the lowered body carries no
+// fold encoding (Bind over a Loop, read through fold_lowering's one reader fold_recurrence_loop).
+// The stamp pass (v2.compiler.body_lowering_fold body_lower_stamp_lexically_suppressed, read by
+// fold_call_realization_optional) is the admission point that makes this hold; disabling it
+// reproduces the roster selection and turns this control red — the discriminating RED.
+// The positive control proves the detector is not vacuous: the same pipeline DOES lower the
+// encoding for a bare roster head, so a passing negative cannot be explained by "nothing ever
+// lowers".
+//
+// ZERO IMPORTS by design (import-cut series rule: no new import lines or entries), reading every
+// name by its full path. It uses QUALIFIED PATTERNS on generic variants (Present/Absent over
+// std.optional.Optional, Accepted/Rejected over v2.std.diagnostic.Outcome) — the spelling the
+// language is supposed to admit. Measured at origin/main and at this head, those patterns refuse
+// with "variant not found in type" (gunbc regression #17586; fix landing in #17628, sharp-koi-11).
+// Until #17628 lands this claim refuses at prepare at that located diagnostic — recorded honestly,
+// not routed around (the review's ruling: do not design around the regression, do not park the
+// control in a production module to borrow its imports).
+
+data rss_field_source: String = "module m\n\nimport std.types { Int, List }\n\ntype map_field {\n  map: fn(List<Int>, fn(Int) -> Bool) -> List<Int>\n}\n\ntype collector {\n  algebra: map_field\n}\n\nfn rss_probe(std: collector, xs: List<Int>) -> List<Int> {\n  std.algebra.map(xs, fn(x) { x > 0 })\n}\n"
+
+data rss_bare_source: String = "module m\n\nfn rss_p(xs_v: List<Int>) -> List<Int> {\n  map(xs_v, fn(x) { x > 0 })\n}\n"
+
+fn rss_first_body_node(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Optional.Present { value: e } =>
+      if e == production {
+        std.optional.optional_present(value: root)
+      } else {
+        rss_first_body_kids(root: root, production: production)
+      }
+    std.optional.Optional.Absent => rss_first_body_kids(root: root, production: production)
+  }
+}
+
+fn rss_first_body_kids(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  std.algebra.fold_list(
+    xs: root.children,
+    empty: std.optional.optional_absent(),
+    cons: fn(acc: std.optional.Optional<v2.std.node.Node>, e: v2.std.node.Edge) {
+      match acc {
+        std.optional.Optional.Present { value: _ } => acc
+        std.optional.Optional.Absent => rss_first_body_node(root: e.target, production: production)
+      }
+    }
+  )
+}
+
+fn rss_first_body_node(root: v2.std.node.Node, production: v2.std.node.Symbol) -> std.optional.Optional<v2.std.node.Node> {
+  match v2.std.grammar.parse_production_emitted_identity_optional(node: root) {
+    std.optional.Optional.Present { value: e } =>
+      if e == production {
+        std.optional.optional_present(value: root)
+      } else {
+        rss_first_body_kids(root: root, production: production)
+      }
+    std.optional.Optional.Absent => rss_first_body_kids(root: root, production: production)
+  }
+}
+
+fn rss_parse(source: String) -> std.optional.Optional<v2.std.node.Node> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: source, file: ^rss_file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+    v2.std.diagnostic.Accepted { value: ts, diagnostics: _ } =>
+      match v2.compiler.parse.parse_module(tokens: ts, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+        v2.std.diagnostic.Accepted { value: artifact, diagnostics: _ } =>
+          std.optional.optional_present(value: artifact.tree)
+      }
+  }
+}
+
+fn rss_has_fold_encoding(root: v2.std.node.Node) -> Bool {
+  match v2.compiler.fold_lowering.fold_recurrence_loop(encoding: root) {
+    std.optional.Optional.Present { value: _ } => true
+    std.optional.Optional.Absent =>
+      std.algebra.fold_list(
+        xs: root.children,
+        empty: false,
+        cons: fn(acc: Bool, e: v2.std.node.Edge) { acc || rss_has_fold_encoding(root: e.target) }
+      )
+  }
+}
+
+// Lower the single-expression fn body through the body walker; answer whether the fold-family
+// encoding committed. Absent = refused or no body found: both tests refuse on Absent, never a
+// vacuous pass.
+fn rss_roster_committed(source: String) -> std.optional.Optional<Bool> {
+  match rss_parse(source: source) {
+    std.optional.Optional.Absent => std.optional.optional_absent()
+    std.optional.Optional.Present { value: tree } =>
+      match rss_first_body_node(root: tree, production: ^dag_surface_fn_body) {
+        std.optional.Optional.Absent => std.optional.optional_absent()
+        std.optional.Optional.Present { value: body } =>
+          match rss_first_body_node(root: body, production: ^dag_surface_expr) {
+            std.optional.Optional.Absent => std.optional.optional_absent()
+            std.optional.Optional.Present { value: expr } =>
+              match v2.compiler.body_lowering_fold.body_lower_body_subtree_lower(captured: expr) {
+                v2.std.diagnostic.Rejected { diagnostics: _ } => std.optional.optional_absent()
+                v2.std.diagnostic.Accepted { value: std.optional.Optional.Absent, diagnostics: _ } =>
+                  std.optional.optional_present(value: rss_has_fold_encoding(root: expr))
+                v2.std.diagnostic.Accepted { value: std.optional.Optional.Present { value: lowered }, diagnostics: _ } =>
+                  std.optional.optional_present(value: rss_has_fold_encoding(root: lowered))
+              }
+          }
+      }
+  }
+}
+
+test fn rss_local_std_field_same_signature_keeps_the_projected_call() -> Bool {
+  match rss_roster_committed(source: rss_field_source) {
+    std.optional.Optional.Present { value: committed } => !committed
+    std.optional.Optional.Absent => false
+  }
+}
+
+test fn rss_bare_map_head_lowers_the_encoding() -> Bool {
+  match rss_roster_committed(source: rss_bare_source) {
+    std.optional.Optional.Present { value: committed } => committed
+    std.optional.Optional.Absent => false
+  }
+}

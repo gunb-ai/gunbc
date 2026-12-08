@@ -1,0 +1,568 @@
+// Collection-roster named identities (import-cut series, gunbc.plans.names_without_imports).
+//
+// THE CLAIM: the seven collection-roster operations have std.algebra DECLARATIONS whose path is the
+// operation (data fold, data map, data all, data filter, data any, data concat, and
+// data length_roster_signature declaring the size row whose identity is `length`); the roster in
+// v2.compiler.fold_lowering is keyed on those declaring paths instead of on anonymous
+// AlgebraFieldTemplate literals; and a FULLY QUALIFIED call such as `std.algebra.map(xs, fn(x) { x + 1 })`
+// resolves to THAT declaration -- no import -- while the seven BARE heads keep resolving through the
+// keyed rung to the SAME identity, and the eighth spelling `std.algebra.flat_map` keeps refusing.
+//
+// THE ROUTE, and why this one. Every program below goes through the real v2 stages -- tokenize, parse,
+// normalize (where body lowering mints the fold Loop and its realized-declaration edge from the authored
+// path), then resolve_with_admission -- over the REAL std closure read from disk, with the ordinary DAG
+// grammar and the EMPTY prelude (Admission imports: Empty) so no ambient name can carry a program that
+// earned its names. Two properties, read separately:
+// (1) THE IDENTITY, per row form. For the five fold-family rows (fold, map, all, filter, any) it is the
+// realized-declaration edge on the Loop that body lowering minted -- read where production puts it
+// (v2.std.node.loop_realized_declaration_target), never on the enclosing Bind. For the two primitive-call
+// rows (concat, length) the lowering is a Transform, not a Loop: the claim asserts the primitive-call
+// form and asserts NO Loop was minted; their identity is the resolved head's declaration reference, read
+// only when it carries a real mark (v2.std.qualified_name.declaration_reference_path_optional -- an
+// unmarked atom is REFUSED, never completed by spelling).
+// (2) THE DECISION: whether resolve accepted, and with what fatal reason.
+// WHAT THIS WITNESS DOES NOT CLAIM, stated rather than implied: it does not run v1's typing or emission.
+// A qualified roster call TYPE-CHECKING and emitting in v1 is the stacked follow-up (the v1 identity arm,
+// which admits the seven paths by declaration identity and checks the call against the ROW's slots); the
+// fixtures that exercise it belong there, not here. The 947 bare call sites are PR 5/6.
+//
+// THE LOCAL-`std` RULE (the by-spelling trap this slice closes). Lowering reads the head's binding BEFORE
+// the roster is consulted: the stamp pass (v2.compiler.body_lowering_fold body_lower_stamp_lexically_
+// suppressed) marks any call head whose first spine atom is a PARAMETER, and the roster's qualified arm
+// answers absent for a stamped head instead of falling back to the authored dotted text. So a frame-bound
+// `std` -- `fn f(std: Bool, ...) { std.algebra.map(...) }`, or the same-signature FIELD control where
+// `std.algebra.map` names a record field -- keeps the author's binder and records no roster identity;
+// a root binding that NAMES A VALUE (`data std: Int`) likewise keeps its reading. Binding the roster
+// identity from authored TEXT before the head's reading is established would bind a name by its spelling:
+// the exact by-spelling binding this series removes, and it would steal the author's binder. All three
+// controls are below; they must bind their own target and record no roster identity. The import-free
+// qualified calls above are the positive control beside them.
+
+module v2.test.claim.compiler.collection_roster_named_identity
+
+
+data live_tree_disposition: std.live_tree.LiveTreeDisposition = std.live_tree.SubstrateInputsOnly
+
+// ---- THE REAL std CLOSURE, READ FROM DISK ---------------------------------
+// The one authority for what std.algebra declares is the file. A restated std.algebra cannot pass here.
+
+// THE READ IS THE ACQUISITION AUTHORITY'S, NOT THIS MODULE'S. The claim route binds no filesystem
+// spelling in a tested module -- measured, not assumed: five probe modules under this package, covering
+// Filesystem.Read with each live-tree disposition and the raw filesystem_read spelling with and without
+// the extdeps import, every one of them refused at prepare with resolve_reason_unbound_symbol on the read
+// head itself (binary sha in the PR receipts). So the bytes come from the one authority the corpus uses
+// to read the real tree (v2.compiler.module_acquisition acquire_closure_of, the route
+// v2.test.claim.native_census.ambient_inhabittance reads through): it reads the file, and its own module
+// is where the effect is admitted. An entry no module answers returns AcquisitionRefused, which becomes
+// "" and refuses at normalize -- loud, never a silent empty peer.
+
+fn crni_bindings() -> std.types.List<v2.compiler.module_acquisition.SourceRootBinding> {
+  [
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.compiler.source_authority.V2Tree, host_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.compiler.source_authority.V2Tree) },
+    v2.compiler.module_acquisition.SourceRootBinding { tree: v2.compiler.source_authority.DagTree, host_directory: v2.cli.repository_layout.repository_tree_directory(tree: v2.compiler.source_authority.DagTree) }
+  ]
+}
+
+fn crni_content_of(modules: std.types.List<v2.compiler.module_acquisition.AcquiredModule>, wanted: String) -> String {
+  match modules {
+    std.algebra.Empty => ""
+    std.algebra.Cons { head: m, tail: more } => if m.name == wanted { m.content } else { crni_content_of(modules: more, wanted: wanted) }
+  }
+}
+
+fn crni_file_text(name: String) -> String {
+  match v2.compiler.module_acquisition.acquire_closure_of(
+    layout: v2.cli.repository_layout.repository_storage_layout(),
+    bindings: crni_bindings(),
+    entries: [name]
+  ) {
+    v2.compiler.module_acquisition.AcquisitionComplete { entries: _, modules: modules, reads: _, absent_probes: _ } =>
+      crni_content_of(modules: modules, wanted: name)
+    v2.compiler.module_acquisition.AcquisitionRefused { refusal: _, reads: _ } => ""
+  }
+}
+
+fn crni_peer_paths() -> std.types.List<String> {
+  [
+    "std.types",
+    "std.algebra",
+    "std.optional",
+    "std.primitives",
+    "std.error_primitives",
+    "std.unicode.types"
+  ]
+}
+
+fn crni_normalized(text: String, file: Symbol) -> v2.std.diagnostic.Outcome<v2.compiler.normalized_tree.NormalizedTree> {
+  let lm = v2.extdeps.languages.dag.dag_language_model()
+  match v2.compiler.tokenize.tokenize(text: text, file: file, rules: lm.lex) {
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: tokens, diagnostics: _ } =>
+      match v2.compiler.parse.parse(tokens: tokens, grammar: lm.grammar) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: tree, diagnostics: _ } =>
+          match v2.compiler.normalize.normalize(parse_tree: tree) {
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: normalized, diagnostics: d } => v2.std.diagnostic.Accepted { value: normalized, diagnostics: d }
+          }
+      }
+  }
+}
+
+fn crni_peer_trees(paths: std.types.List<String>, acc: std.types.List<v2.compiler.normalized_tree.NormalizedTree>) -> v2.std.diagnostic.Outcome<std.types.List<v2.compiler.normalized_tree.NormalizedTree>> {
+  match paths {
+    std.algebra.Empty => v2.std.diagnostic.Accepted { value: acc, diagnostics: v2.std.diagnostic.None }
+    std.algebra.Cons { head: path, tail: more } =>
+      match crni_normalized(text: crni_file_text(name: path), file: ^crni_peer) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: normalized, diagnostics: _ } =>
+          crni_peer_trees(paths: more, acc: std.algebra.Cons { head: normalized, tail: acc })
+      }
+  }
+}
+
+// ---- THE PROGRAMS, ONE PER HEAD, TWO SPELLINGS ----------------------------
+// `^count` is the bare size head (the rung's spelling); its declaring identity is `length` -- the count
+// fork resolved by the import-cut ruling A1: one size authority, and the arity family keeps its own
+// name (`count_equal`). `std.algebra.count` is therefore NOT a roster path, which is its own claim below.
+
+fn crni_qualified_source(heading: Symbol) -> String {
+  if heading == ^fold {
+    "module p\n\nimport std.types { Int, List, String }\n\nfn crni_probe(xs: List<Int>) -> Int {\n  std.algebra.fold(xs, 0, fn(a, x) { a + x })\n}\n"
+  } else if heading == ^map {
+    "module p\n\nimport std.types { Int, List, String }\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  std.algebra.map(xs, fn(x) { x + 1 })\n}\n"
+  } else if heading == ^all {
+    "module p\n\nimport std.types { Int, List, String }\n\nfn crni_probe(xs: List<Int>) -> Bool {\n  std.algebra.all(xs, fn(x) { x > 0 })\n}\n"
+  } else if heading == ^filter {
+    "module p\n\nimport std.types { Int, List, String }\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  std.algebra.filter(xs, fn(x) { x > 0 })\n}\n"
+  } else if heading == ^any {
+    "module p\n\nimport std.types { Int, List, String }\n\nfn crni_probe(xs: List<Int>) -> Bool {\n  std.algebra.any(xs, fn(x) { x > 0 })\n}\n"
+  } else if heading == ^concat {
+    "module p\n\nimport std.types { Int, List, String }\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  std.algebra.concat(xs, xs)\n}\n"
+  } else if heading == ^count {
+    "module p\n\nimport std.types { Int, List, String }\n\nfn crni_probe(xs: List<Int>) -> Int {\n  std.algebra.count(xs)\n}\n"
+  } else if heading == ^length {
+    "module p\n\nimport std.types { Int, List, String }\n\nfn crni_probe(xs: List<Int>) -> Int {\n  std.algebra.length(xs)\n}\n"
+  } else {
+    ""
+  }
+}
+
+fn crni_bare_source(heading: Symbol) -> String {
+  if heading == ^fold {
+    "module p\n\nimport std.types { Int, List, String }\n\nimport std.algebra { fold }\n\nfn crni_probe(xs: List<Int>) -> Int {\n  fold(xs, 0, fn(a, x) { a + x })\n}\n"
+  } else if heading == ^map {
+    "module p\n\nimport std.types { Int, List, String }\n\nimport std.algebra { map }\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  map(xs, fn(x) { x + 1 })\n}\n"
+  } else if heading == ^all {
+    "module p\n\nimport std.types { Int, List, String }\n\nimport std.algebra { all }\n\nfn crni_probe(xs: List<Int>) -> Bool {\n  all(xs, fn(x) { x > 0 })\n}\n"
+  } else if heading == ^filter {
+    "module p\n\nimport std.types { Int, List, String }\n\nimport std.algebra { filter }\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  filter(xs, fn(x) { x > 0 })\n}\n"
+  } else if heading == ^any {
+    "module p\n\nimport std.types { Int, List, String }\n\nimport std.algebra { any }\n\nfn crni_probe(xs: List<Int>) -> Bool {\n  any(xs, fn(x) { x > 0 })\n}\n"
+  } else if heading == ^concat {
+    "module p\n\nimport std.types { Int, List, String }\n\nimport std.algebra { concat }\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  concat(xs, xs)\n}\n"
+  } else if heading == ^count {
+    "module p\n\nimport std.types { Int, List, String }\n\nimport std.algebra { length }\n\nfn crni_probe(xs: List<Int>) -> Int {\n  count(xs)\n}\n"
+  } else if heading == ^length {
+    "module p\n\nimport std.types { Int, List, String }\n\nimport std.algebra { length }\n\nfn crni_probe(xs: List<Int>) -> Int {\n  length(xs)\n}\n"
+  } else {
+    ""
+  }
+}
+
+// ---- THE RESOLVE ROUTE ----------------------------------------------------
+
+fn crni_resolved(p_src: String) -> v2.std.diagnostic.Outcome<v2.std.node.Node> {
+  match crni_normalized(text: p_src, file: ^p) {
+    v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+    v2.std.diagnostic.Accepted { value: program, diagnostics: _ } =>
+      match crni_peer_trees(paths: crni_peer_paths(), acc: std.algebra.Empty) {
+        v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+        v2.std.diagnostic.Accepted { value: peers, diagnostics: _ } =>
+          match v2.compiler.name_resolve.resolve_with_admission(
+            lm: v2.extdeps.languages.dag.dag_language_model(),
+            roots: std.algebra.Cons { head: program, tail: peers },
+            admission: v2.compiler.name_resolve.Admission {
+              subject: v2.compiler.name_resolve.ResolutionSubject { name: std.algebra.Cons { head: ^p, tail: std.algebra.Empty } },
+              imports: std.algebra.Empty
+            }
+          ) {
+            v2.std.diagnostic.Rejected { diagnostics: r } => v2.std.diagnostic.Rejected { diagnostics: r }
+            v2.std.diagnostic.Accepted { value: resolved, diagnostics: d } => v2.std.diagnostic.Accepted { value: resolved.root, diagnostics: d }
+          }
+      }
+  }
+}
+
+fn crni_reason(p_src: String) -> Symbol {
+  match crni_resolved(p_src: p_src) {
+    v2.std.diagnostic.Rejected { diagnostics: d } => v2.std.diagnostic.diagnostics_fatal_reason(d: d)
+    v2.std.diagnostic.Accepted { value: _, diagnostics: _ } => ^accepted
+  }
+}
+
+// ---- WHAT THE CALL WAS BOUND TO ------------------------------------------
+// THE IDENTITY IS WHAT THE RESOLVER RECORDED, never text read off the call. A head the resolver bound
+// -- bare through the rung, qualified through the roster arm -- is a MARKED REFERENCE node, and the mark
+// carries the declaring path it was bound to (v2.std.qualified_name.declaration_reference_path_optional).
+// An unmarked head is not bound to the roster, and NO path is fabricated for it -- not "std.algebra." +
+// an atom's lexeme, not a spine read off the authored text: a name bound by its text is the exact
+// by-spelling inference this series removes, and a witness that performs it proves nothing.
+// The fold-family Loop keeps its OWN evidence: the realized-declaration edge (v2.std.node
+// loop_realized_declaration_target) is what lowering records on the Loop the roster admitted, and the
+// fold-family claims assert it beside the mark -- the Loop and the mark are two records of ONE binding.
+// concat and length are primitive-call TRANSFORMS (the callee sits in the first positional slot): their
+// head carries the mark and NO Loop is minted -- the claims beside them assert exactly that.
+
+// The roster's own row paths, read from the one authority (v2.compiler.fold_lowering
+// collection_roster_rows). The witness never hardcodes the seven a second time: a marked path counts
+// as a roster binding only if the ROSTER says that path is a row.
+fn crni_row_paths_from(rows: std.types.List<v2.compiler.fold_lowering.CollectionRosterRow>, acc: std.types.List<String>) -> std.types.List<String> {
+  match rows {
+    std.algebra.Empty => acc
+    std.algebra.Cons { head: r, tail: more } =>
+      crni_row_paths_from(rows: more, acc: std.algebra.Cons { head: r.row.module_path + "." + r.row.decl_name, tail: acc })
+  }
+}
+
+fn crni_row_paths(acc: std.types.List<String>) -> std.types.List<String> {
+  crni_row_paths_from(rows: v2.compiler.fold_lowering.collection_roster_rows, acc: acc)
+}
+
+fn crni_is_row_path(rows: std.types.List<String>, path: String) -> Bool {
+  match rows {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: r, tail: more } => if r == path { true } else { crni_is_row_path(rows: more, path: path) }
+  }
+}
+
+// The first marked roster path in the subtree -- the binding the resolver recorded, filtered through
+// the roster's own rows so a marked reference to anything else (an imported type, a plain fn) is not
+// mistaken for a roster binding.
+fn crni_marked_roster_path(nodes: std.types.List<v2.std.node.Node>, rows: std.types.List<String>, found: String) -> String {
+  if found != "" {
+    found
+  } else {
+    match nodes {
+      std.algebra.Empty => ""
+      std.algebra.Cons { head: n, tail: more } =>
+        match v2.std.qualified_name.declaration_reference_path_optional(node: n) {
+          Present { value: qn } =>
+            if crni_is_row_path(rows: rows, path: v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)) {
+              v2.std.qualified_name.qualified_name_to_dotted_string(qn: qn)
+            } else {
+              crni_marked_roster_path(nodes: more, rows: rows, found: "")
+            }
+          Absent => crni_marked_roster_path(nodes: more, rows: rows, found: "")
+        }
+    }
+  }
+}
+
+fn crni_identity(p_src: String) -> String {
+  match crni_resolved(p_src: p_src) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => ""
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      crni_marked_roster_path(nodes: v2.std.node.node_subtree_nodes(root: root), rows: crni_row_paths(std.algebra.Empty), found: "")
+  }
+}
+
+// THE FOLD-FAMILY LOOP EVIDENCE: the Loop that lowering minted from the roster row carries the
+// realized-declaration edge; a primitive-call row mints no Loop at all.
+fn crni_has_realized_loop(nodes: std.types.List<v2.std.node.Node>) -> Bool {
+  match nodes {
+    std.algebra.Empty => false
+    std.algebra.Cons { head: n, tail: more } =>
+      match v2.std.node.loop_realized_declaration_target(children: n.children) {
+        v2.std.node.Found { target: _ } => true
+        _ => crni_has_realized_loop(nodes: more)
+      }
+  }
+}
+
+fn crni_head_has_realized_loop(heading: Symbol, qualified: Bool) -> Bool {
+  match crni_resolved(p_src: crni_source(heading: heading, qualified: qualified)) {
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } => crni_has_realized_loop(nodes: v2.std.node.node_subtree_nodes(root: root))
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+  }
+}
+
+fn crni_source(heading: Symbol, qualified: Bool) -> String {
+  if qualified {
+    crni_qualified_source(heading: heading)
+  } else {
+    crni_bare_source(heading: heading)
+  }
+}
+
+fn crni_head_reason(heading: Symbol, qualified: Bool) -> Symbol {
+  crni_reason(p_src: crni_source(heading: heading, qualified: qualified))
+}
+
+fn crni_head_identity(heading: Symbol, qualified: Bool) -> String {
+  crni_identity(p_src: crni_source(heading: heading, qualified: qualified))
+}
+
+// ---- THE SEVEN QUALIFIED IDENTITIES --------------------------------------
+// Each: the import-free qualified call resolves, AND the edge records THIS operation's declaration.
+
+test fn crni_qualified_fold_binds_the_fold_declaration() -> Bool {
+  crni_head_identity(heading: ^fold, qualified: true) == "std.algebra.fold"
+    && crni_head_has_realized_loop(heading: ^fold, qualified: true)
+}
+
+
+test fn crni_qualified_map_binds_the_map_declaration() -> Bool {
+  crni_head_identity(heading: ^map, qualified: true) == "std.algebra.map"
+    && crni_head_has_realized_loop(heading: ^map, qualified: true)
+}
+
+
+test fn crni_qualified_all_binds_the_all_declaration() -> Bool {
+  crni_head_identity(heading: ^all, qualified: true) == "std.algebra.all"
+    && crni_head_has_realized_loop(heading: ^all, qualified: true)
+}
+
+
+test fn crni_qualified_filter_binds_the_filter_declaration() -> Bool {
+  crni_head_identity(heading: ^filter, qualified: true) == "std.algebra.filter"
+    && crni_head_has_realized_loop(heading: ^filter, qualified: true)
+}
+
+
+test fn crni_qualified_any_binds_the_any_declaration() -> Bool {
+  crni_head_identity(heading: ^any, qualified: true) == "std.algebra.any"
+    && crni_head_has_realized_loop(heading: ^any, qualified: true)
+}
+
+
+test fn crni_qualified_concat_binds_the_concat_declaration() -> Bool {
+  crni_head_identity(heading: ^concat, qualified: true) == "std.algebra.concat"
+    && !crni_head_has_realized_loop(heading: ^concat, qualified: true)
+}
+
+
+test fn crni_qualified_length_binds_the_length_declaration() -> Bool {
+  crni_head_identity(heading: ^length, qualified: true) == "std.algebra.length"
+    && !crni_head_has_realized_loop(heading: ^length, qualified: true)
+}
+
+
+// ---- THE BARE RUNG STILL ADMITS ALL SEVEN, TO THE SAME IDENTITY -----------
+// The rung is keyed on the seven declaring paths; each bare head keeps resolving, and to the SAME
+// declaration its qualified spelling bound. A rung that drifted from the declarations fails here.
+
+test fn crni_bare_fold_still_binds_the_fold_declaration() -> Bool {
+  crni_head_reason(heading: ^fold, qualified: false) == ^accepted
+    && crni_head_identity(heading: ^fold, qualified: false) == "std.algebra.fold"
+    && crni_head_has_realized_loop(heading: ^fold, qualified: false)
+}
+
+
+test fn crni_bare_map_still_binds_the_map_declaration() -> Bool {
+  crni_head_reason(heading: ^map, qualified: false) == ^accepted
+    && crni_head_identity(heading: ^map, qualified: false) == "std.algebra.map"
+    && crni_head_has_realized_loop(heading: ^map, qualified: false)
+}
+
+
+test fn crni_bare_all_still_binds_the_all_declaration() -> Bool {
+  crni_head_reason(heading: ^all, qualified: false) == ^accepted
+    && crni_head_identity(heading: ^all, qualified: false) == "std.algebra.all"
+    && crni_head_has_realized_loop(heading: ^all, qualified: false)
+}
+
+
+test fn crni_bare_filter_still_binds_the_filter_declaration() -> Bool {
+  crni_head_reason(heading: ^filter, qualified: false) == ^accepted
+    && crni_head_identity(heading: ^filter, qualified: false) == "std.algebra.filter"
+    && crni_head_has_realized_loop(heading: ^filter, qualified: false)
+}
+
+
+test fn crni_bare_any_still_binds_the_any_declaration() -> Bool {
+  crni_head_reason(heading: ^any, qualified: false) == ^accepted
+    && crni_head_identity(heading: ^any, qualified: false) == "std.algebra.any"
+    && crni_head_has_realized_loop(heading: ^any, qualified: false)
+}
+
+
+test fn crni_bare_concat_still_binds_the_concat_declaration() -> Bool {
+  crni_head_reason(heading: ^concat, qualified: false) == ^accepted
+    && crni_head_identity(heading: ^concat, qualified: false) == "std.algebra.concat"
+    && !crni_head_has_realized_loop(heading: ^concat, qualified: false)
+}
+
+
+test fn crni_bare_count_reaches_the_length_declaration() -> Bool {
+  crni_head_reason(heading: ^count, qualified: false) == ^accepted
+    && crni_head_identity(heading: ^count, qualified: false) == "std.algebra.length"
+    && !crni_head_has_realized_loop(heading: ^count, qualified: false)
+}
+
+// NEGATIVE VISIBILITY CONTROL (the gate stays whole): the same bare concat program WITHOUT the row
+// name imported. collection_roster_template_visible binds a bare roster head only where the row's
+// name is imported or declared in the file; without that visibility the bare head is unbound and the
+// program refuses. The positive bare fixtures above carry the import for exactly this reason.
+fn crni_bare_invisible_concat_program() -> String {
+  "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  concat(xs, xs)\n}\n"
+}
+
+test fn crni_bare_concat_without_visible_row_refuses() -> Bool {
+  crni_reason(p_src: crni_bare_invisible_concat_program()) != ^accepted
+}
+
+
+// THE SIZE FORK, STATED SO IT CANNOT DRIFT: the size row declares `length` -- there is no
+// std.algebra.count, so the qualified size path that resolves is std.algebra.length (above) and the
+// qualified spelling `std.algebra.count` is not a roster path and names no declaration (below).
+
+test fn crni_qualified_count_is_not_a_roster_path() -> Bool {
+  crni_head_reason(heading: ^count, qualified: true) != ^accepted
+    && !crni_head_has_realized_loop(heading: ^count, qualified: true)
+}
+
+
+// ---- THE EIGHTH SPELLING STILL REFUSES ------------------------------------
+
+fn crni_eighth_program() -> String {
+  "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  std.algebra.flat_map(xs, fn(x) { [x] })\n}\n"
+}
+
+test fn crni_eighth_flat_map_refuses() -> Bool {
+  crni_reason(p_src: crni_eighth_program()) != ^accepted
+}
+
+// ---- THE LOCAL-`std` CONTROLS --------------------------------------------
+// A binder, or a root value, named `std`: the first segment is a value, so the path keeps the projection
+// reading, the roster arm must never be consulted, and NO roster identity may be recorded. Pre-gate
+// these two bound the map identity anyway (the door read only the authored text) -- that is the RED the
+// gate answers; the positive beside them is every qualified claim above.
+
+fn crni_frame_program() -> String {
+  "module p\n\nimport std.types { Int, List }\n\nfn crni_probe(std: Bool, xs: List<Int>) -> List<Int> {\n  std.algebra.map(xs, fn(x) { x + 1 })\n}\n"
+}
+
+fn crni_root_program() -> String {
+  "module p\n\nimport std.types { Int, List }\n\ndata std: Int = 3\n\nfn crni_probe(xs: List<Int>) -> List<Int> {\n  std.algebra.map(xs, fn(x) { x + 1 })\n}\n"
+}
+
+// THE SAME-SIGNATURE FIELD CONTROL (the P1 the side chat found). `std` is a PARAMETER of a record type
+// that carries `algebra.map` -- a field whose signature is the roster map row's own (a List, a predicate,
+// a List back). A lowering that commits on the AUTHORED SPINE would read that head as the dotted path
+// "std.algebra.map", mint the roster Loop, and steal the author's binder. The stamp pass
+// (v2.compiler.body_lowering_fold body_lower_stamp_lexically_suppressed) reads the head's binding BEFORE
+// the roster is consulted, so the call lowers ordinary and the roster records NOTHING: the claim is that
+// no roster identity appears on this program, whatever the field call itself resolves to.
+fn crni_same_signature_field_program() -> String {
+  "module p\n\nimport std.types { Int, List }\n\ntype map_field {\n  map: fn(List<Int>, fn(Int) -> Bool) -> List<Int>\n}\n\ntype collector {\n  algebra: map_field\n}\n\nfn crni_probe(std: collector, xs: List<Int>) -> List<Int> {\n  std.algebra.map(xs, fn(x) { x > 0 })\n}\n"
+}
+
+test fn crni_a_same_signature_field_head_binds_the_field_not_the_roster() -> Bool {
+  // The FIELD program is the subject: its own acceptance is required (a rejection FAILS this control --
+  // an empty list from a Rejected arm would make every absence check vacuously true), and the two
+  // absence checks read THAT result, not the ordinary qualified-map program.
+  match crni_resolved(p_src: crni_same_signature_field_program()) {
+    v2.std.diagnostic.Rejected { diagnostics: _ } => false
+    v2.std.diagnostic.Accepted { value: root, diagnostics: _ } =>
+      crni_marked_roster_path(
+        nodes: v2.std.node.node_subtree_nodes(root: root),
+        rows: crni_row_paths(std.algebra.Empty),
+        found: ""
+      ) == ""
+      && !crni_has_realized_loop(nodes: v2.std.node.node_subtree_nodes(root: root))
+  }
+}
+
+test fn crni_a_frame_bound_std_is_a_projection_not_the_roster() -> Bool {
+  crni_reason(p_src: crni_frame_program()) != ^accepted
+    && crni_identity(p_src: crni_frame_program()) != "std.algebra.map"
+}
+
+test fn crni_a_root_bound_std_is_a_projection_not_the_roster() -> Bool {
+  crni_reason(p_src: crni_root_program()) != ^accepted
+    && crni_identity(p_src: crni_root_program()) != "std.algebra.map"
+}
+
+// ---- THE ROSTER IS EXACTLY THE SEVEN DECLARING PATHS (single authority) ---
+// Keyed on the declarations, seven rows, no eighth. A new anonymous row, or a row keyed on a spelling,
+// fails here.
+
+fn crni_row(path: String) -> std.optional.Optional<v2.compiler.fold_lowering.CollectionRosterRow> {
+  v2.compiler.fold_lowering.collection_roster_row_at_path(path: path)
+}
+
+fn crni_row_exists(path: String) -> Bool {
+  match crni_row(path: path) {
+    Present { value: _ } => true
+    Absent => false
+  }
+}
+
+fn crni_row_decl_name(path: String) -> String {
+  match crni_row(path: path) {
+    Present { value: r } => r.row.decl_name
+    Absent => ""
+  }
+}
+
+fn crni_row_module_path(path: String) -> String {
+  match crni_row(path: path) {
+    Present { value: r } => r.row.module_path
+    Absent => ""
+  }
+}
+
+fn crni_row_is_primitive_call(path: String) -> Bool {
+  match crni_row(path: path) {
+    Present { value: r } => r.form == ^v2.compiler.fold_lowering.RosterFreeMonoidPrimitiveCall
+    Absent => false
+  }
+}
+
+fn crni_row_count() -> Int {
+  crni_count(list: v2.compiler.fold_lowering.collection_roster_rows, n: 0)
+}
+
+fn crni_count(list: std.types.List<v2.compiler.fold_lowering.CollectionRosterRow>, n: Int) -> Int {
+  match list {
+    std.algebra.Empty => n
+    std.algebra.Cons { head: _, tail: more } => crni_count(list: more, n: n + 1)
+  }
+}
+
+test fn crni_roster_is_exactly_the_seven_declaring_paths() -> Bool {
+  crni_row_exists(path: "std.algebra.fold")
+    && crni_row_exists(path: "std.algebra.map")
+    && crni_row_exists(path: "std.algebra.all")
+    && crni_row_exists(path: "std.algebra.filter")
+    && crni_row_exists(path: "std.algebra.any")
+    && crni_row_exists(path: "std.algebra.concat")
+    && crni_row_exists(path: "std.algebra.length")
+    && crni_row_count() == 7
+}
+
+test fn crni_roster_has_no_eighth_row() -> Bool {
+  !crni_row_exists(path: "std.algebra.flat_map")
+}
+
+test fn crni_length_row_declares_length() -> Bool {
+  crni_row_decl_name(path: "std.algebra.length") == "length"
+    && crni_row_module_path(path: "std.algebra.length") == "std.algebra"
+    && crni_row_is_primitive_call(path: "std.algebra.length")
+}
+
+// CONCAT'S REPRESENTATION, ASSERTED FOR WHAT IT IS: the roster classifies concat as a free-monoid
+// PRIMITIVE CALL, not a fold -- so the claim is that it carries the primitive-call form and declares
+// `concat`, and the parity claim beside it is with the BARE head's identity, not with a fold encoding.
+
+test fn crni_concat_row_declares_concat() -> Bool {
+  crni_row_decl_name(path: "std.algebra.concat") == "concat"
+    && crni_row_module_path(path: "std.algebra.concat") == "std.algebra"
+    && crni_row_is_primitive_call(path: "std.algebra.concat")
+}
+
+test fn crni_concat_qualified_and_bare_agree() -> Bool {
+  crni_head_identity(heading: ^concat, qualified: true) == crni_head_identity(heading: ^concat, qualified: false)
+    && crni_head_identity(heading: ^concat, qualified: true) == "std.algebra.concat"
+}

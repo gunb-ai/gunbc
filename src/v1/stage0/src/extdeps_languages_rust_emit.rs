@@ -14,8 +14,7 @@ pub use crate::extdeps_languages_rust_capabilities::{
 use crate::extdeps_uri::UriScheme::Https;
 pub use crate::extdeps_uri::{Uri, UriScheme};
 pub use crate::std_algebra::{
-    collection_concat_shape, collection_count_shape, collection_join_shape, collection_map_shape,
-    list_flat_map, map_lookup,
+    collection_join_shape, concat, length, list_flat_map, map, map_lookup,
 };
 use crate::std_decl_ref::DeclField::WholeDeclaration;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
@@ -716,6 +715,11 @@ pub fn rust_host_bridge_shapes() -> Rc<Vec<Rc<RustHostBridgeShape>>> {
                 Rc::new(vec![Rc::new(RustHostBridgeShape {
         primitive: crate::std_primitive_projection::primitive_identity_slug("concat".to_string()),
         bridge_name: "concat".to_string(),
+        passes_by_ref: false,
+        wraps_result: false,
+    }), Rc::new(RustHostBridgeShape {
+        primitive: crate::std_primitive_projection::primitive_identity_slug("count".to_string()),
+        bridge_name: "count".to_string(),
         passes_by_ref: false,
         wraps_result: false,
     }), Rc::new(RustHostBridgeShape {
