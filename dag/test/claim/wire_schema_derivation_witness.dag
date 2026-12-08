@@ -22,6 +22,7 @@ module test.claim.wire_schema_derivation_witness
 // read REFUSES rather than answering "the record has no fields."
 
 import std.types { String, List, Bool }
+import v2.std.text { string_join }
 import std.optional { Absent, Present }
 import std.algebra { list_head }
 import v2.std.diagnostic { Accepted, Rejected, diagnostics_reason_lexemes }
@@ -66,9 +67,9 @@ fn read_authentication_fields() -> ReadFieldsRead {
           }
         }
         HomeModuleUnread { home: h, file: f, cause: c } =>
-          ReadFieldsFailed { cause: "unread home " + h + " file " + f + ": " + c }
+          ReadFieldsFailed { cause: string_join(["unread home ", h, " file ", f, ": ", c], "") }
       }
-    Rejected { diagnostics: d } => ReadFieldsFailed { cause: "grammar-unprepared " + diagnostics_reason_lexemes(diagnostics: d) }
+    Rejected { diagnostics: d } => ReadFieldsFailed { cause: string_join(["grammar-unprepared ", diagnostics_reason_lexemes(diagnostics: d)], "") }
   }
 }
 

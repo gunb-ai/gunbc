@@ -4,6 +4,7 @@ import std.optional { Absent, Optional, Present }
 
 
 import std.types { List, String }
+import v2.std.text { string_join }
 import std.decl_ref { DeclarationRef }
 import v2.std.diagnostic {
   AmbiguousIntent,
@@ -161,7 +162,7 @@ fn cited_module_unread_diagnostics(type_name: Symbol, home: String, file: String
     head: scoped_type_reflection_diagnostic(type_name: type_name, invariant: ^cited_type_module_unread),
     tail: [
       Diagnostic {
-        reason: symbol_intern_lexeme(lexeme: "cited module " + home + " file " + file + ": " + cause),
+        reason: symbol_intern_lexeme(lexeme: string_join(["cited module ", home, " file ", file, ": ", cause], "")),
         at: Textual { file: symbol_intern_lexeme(lexeme: file), extent: WholeFile },
         correction: Unavailable { reason: ExternalContractUnknown }
       }

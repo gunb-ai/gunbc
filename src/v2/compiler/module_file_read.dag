@@ -2,6 +2,7 @@ module v2.compiler.module_file_read
 
 import std.algebra { fold_list, list_snoc_item }
 import std.types { List, String }
+import v2.std.text { string_join }
 import std.optional { Absent, Optional, Present }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import v2.compiler.lexical_scope { ModuleRootBinding, module_root_bindings }
@@ -37,10 +38,10 @@ type HomeModuleRead
 
 fn home_module_read(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleRead {
   match roster_home_file(home: home) {
-    Absent => HomeModuleUnread { home: home, file: home, cause: "no-home-file " + home }
+    Absent => HomeModuleUnread { home: home, file: home, cause: string_join(["no-home-file ", home], "") }
     Present { value: file } => {
       let read = Filesystem.Read(path: file)
-      if !read.success { HomeModuleUnread { home: home, file: file, cause: "unreadable " + file + ": " + read.error } } else { home_module_text_read(home: home, file: file, text: read.content, prepared: prepared, lex: lex) }
+      if !read.success { HomeModuleUnread { home: home, file: file, cause: string_join(["unreadable ", file, ": ", read.error], "") } } else { home_module_text_read(home: home, file: file, text: read.content, prepared: prepared, lex: lex) }
     }
   }
 }
@@ -57,7 +58,7 @@ fn refusal_reasons_text(d: NonEmptyDiagnostics) -> String {
   fold_list(
     xs: d.tail,
     empty: symbol_lexeme(sym: d.head.reason),
-    cons: fn(acc, diag) { if acc == "" { symbol_lexeme(sym: diag.reason) } else { acc + ", " + symbol_lexeme(sym: diag.reason) } }
+    cons: fn(acc, diag) { if acc == "" { symbol_lexeme(sym: diag.reason) } else { string_join([acc, ", ", symbol_lexeme(sym: diag.reason)], "") } }
   )
 }
 
@@ -69,19 +70,19 @@ fn refusal_reasons_text(d: NonEmptyDiagnostics) -> String {
 // own reason in `cause` rather than a stage name alone.
 fn home_module_text_read(home: String, file: String, text: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HomeModuleRead {
   match tokenize_prepared(text: text, file: symbol_intern_lexeme(lexeme: file), prepared: lex) {
-    Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: "tokenize " + file + ": " + refusal_reasons_text(d) }
+    Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: string_join(["tokenize ", file, ": ", refusal_reasons_text(d)], "") }
     Accepted { value: stream, diagnostics: _ } =>
       match parse_module_prepared(tokens: stream, prepared: prepared) {
-        Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: "parse " + file + ": " + refusal_reasons_text(d) }
+        Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: string_join(["parse ", file, ": ", refusal_reasons_text(d)], "") }
         Accepted { value: artifact, diagnostics: _ } =>
           match module_header_admits_cited(read: module_header_of_parsed_root(root: artifact.tree), cited: home) {
             HeaderDisagreesWithCitedModule { cited: cited, declared: declared } =>
-              HomeModuleUnread { home: home, file: file, cause: "declared-module " + file + ": names " + declared + ", not " + cited }
-            HeaderLineAbsent => HomeModuleUnread { home: home, file: file, cause: "no-module-header " + file }
-            HeaderLineMalformed { cause: cause } => HomeModuleUnread { home: home, file: file, cause: "malformed-module-header " + file + ": " + cause }
+              HomeModuleUnread { home: home, file: file, cause: string_join(["declared-module ", file, ": names ", declared, ", not ", cited], "") }
+            HeaderLineAbsent => HomeModuleUnread { home: home, file: file, cause: string_join(["no-module-header ", file], "") }
+            HeaderLineMalformed { cause: cause } => HomeModuleUnread { home: home, file: file, cause: string_join(["malformed-module-header ", file, ": ", cause], "") }
             HeaderAdmitsCitedModule { declared: _ } =>
               match normalize_with(parse_tree: artifact.tree, source: NormalizeWithIsolatedAllocator, spans: parse_artifact_span_index(artifact: artifact)) {
-                Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: "normalize " + file + ": " + refusal_reasons_text(d) }
+                Rejected { diagnostics: d } => HomeModuleUnread { home: home, file: file, cause: string_join(["normalize ", file, ": ", refusal_reasons_text(d)], "") }
                 Accepted { value: scoped, diagnostics: _ } =>
                   HomeModuleParsed { home: home, file: file, root: scoped.tree.root, imported: scoped.tree.import_bindings, bindings: module_root_bindings(root: scoped.tree.root) }
               }
