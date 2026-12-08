@@ -7,7 +7,8 @@ import extdeps.languages.rust.capabilities {
 }
 import extdeps.uri { UriScheme, uri_scheme_inhabitants }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.std.node_reflection {
   coproduct_arm_keys_at,
   coproduct_nullary_inhabitants
@@ -34,9 +35,13 @@ data reflect_uri_scheme_ref: DeclarationRef = DeclarationRef {
   field: WholeDeclaration
 }
 
-fn conformance_arm_keys_or_empty(o: Outcome<List<Symbol>>) -> List<Symbol> {
-  match o {
-    Accepted { value: keys, diagnostics: _ } => keys
+fn conformance_arm_keys_or_empty(ref: DeclarationRef) -> List<Symbol> {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      match coproduct_arm_keys_at(ref: ref, prepared: prepared, lex: dag_prepared_lex()) {
+        Accepted { value: keys, diagnostics: _ } => keys
+        Rejected { diagnostics: _ } => std.algebra.Empty
+      }
     Rejected { diagnostics: _ } => std.algebra.Empty
   }
 }
@@ -94,7 +99,7 @@ test fn witness_nullary_reflection_accepts_imported_named_coproduct_through_gene
     Accepted { value: inhabitants, diagnostics: _ } =>
       bag_eq(
         xs: imported_derive_trait_discriminants(inhabitants: inhabitants),
-        ys: conformance_arm_keys_or_empty(o: coproduct_arm_keys_at(ref: reflect_imported_derive_trait_ref)),
+        ys: conformance_arm_keys_or_empty(ref: reflect_imported_derive_trait_ref),
         eq: symbol_eq
       )
     Rejected { diagnostics: _ } => false
@@ -127,8 +132,8 @@ test fn witness_nullary_reflection_rejects_requested_a_with_context_b() -> Bool 
 
 test fn witness_connective_behavior_arm_sets_are_distinct() -> Bool {
   !bag_eq(
-    xs: conformance_arm_keys_or_empty(o: coproduct_arm_keys_at(ref: reflect_connective_ref)),
-    ys: conformance_arm_keys_or_empty(o: coproduct_arm_keys_at(ref: reflect_behavior_ref)),
+    xs: conformance_arm_keys_or_empty(ref: reflect_connective_ref),
+    ys: conformance_arm_keys_or_empty(ref: reflect_behavior_ref),
     eq: symbol_eq
   )
 }
@@ -160,7 +165,7 @@ test fn witness_behavior_nullary_inhabitant_set_matches_arm_keys() -> Bool {
     discriminant_of: behavior_discriminant
   ) {
     Accepted { value: inhabitants, diagnostics: _ } =>
-      let keys = conformance_arm_keys_or_empty(o: coproduct_arm_keys_at(ref: reflect_behavior_ref))
+      let keys = conformance_arm_keys_or_empty(ref: reflect_behavior_ref)
       bag_eq(
         xs: nullary_inhabitant_discriminants(inhabitants: inhabitants),
         ys: keys,
@@ -215,9 +220,7 @@ fn uri_scheme_roster_discriminants(inhabitants: List<UriScheme>) -> List<Symbol>
 test fn witness_uri_scheme_declared_roster_matches_reflected_arm_keys() -> Bool {
   bag_eq(
     xs: uri_scheme_roster_discriminants(inhabitants: uri_scheme_inhabitants()),
-    ys: conformance_arm_keys_or_empty(
-      o: coproduct_arm_keys_at(ref: reflect_uri_scheme_ref)
-    ),
+    ys: conformance_arm_keys_or_empty(ref: reflect_uri_scheme_ref),
     eq: symbol_eq
   )
 }
@@ -227,8 +230,6 @@ test fn witness_uri_scheme_declared_roster_matches_reflected_arm_keys() -> Bool 
 // green the wall while checking nothing at all.
 test fn witness_uri_scheme_reflected_arm_keys_are_non_empty() -> Bool {
   length(
-    xs: conformance_arm_keys_or_empty(
-      o: coproduct_arm_keys_at(ref: reflect_uri_scheme_ref)
-    )
+    xs: conformance_arm_keys_or_empty(ref: reflect_uri_scheme_ref)
   ) > 0
 }

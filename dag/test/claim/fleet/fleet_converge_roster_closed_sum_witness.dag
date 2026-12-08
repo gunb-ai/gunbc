@@ -72,7 +72,8 @@ import std.decl_ref { DeclarationRef, decl_ref }
 import gunbc.integration_concern { RetainedExecutionResult }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import std.types { Bool, Int, List, String }
-import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.diagnostic { Accepted, Rejected, bind_outcome }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 import v2.std.node { Symbol, symbol_eq, symbol_lexeme }
 import v2.std.node_reflection { coproduct_arm_keys_at, coproduct_nullary_inhabitants }
 import gunbc.fleet.fleet_converge_workflow {
@@ -124,8 +125,12 @@ fn srv1_nested_mode_discriminant(mode: Srv1RootMutationMode) -> Symbol {
 // "the roster is missing 0 arms it must hold" plus a non-vacuity row going red, and the non-vacuity
 // rows are what make the empty set loud rather than comfortable.
 fn reflected_arm_keys_or_empty(declared: DeclarationRef) -> List<Symbol> {
-  match coproduct_arm_keys_at(ref: declared) {
-    Accepted { value: arms, diagnostics: _ } => arms
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } =>
+      match coproduct_arm_keys_at(ref: declared, prepared: prepared, lex: dag_prepared_lex()) {
+        Accepted { value: arms, diagnostics: _ } => arms
+        Rejected { diagnostics: _ } => []
+      }
     Rejected { diagnostics: _ } => []
   }
 }

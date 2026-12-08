@@ -3,13 +3,14 @@ module v2.test.claim.manual.scoped_type_reflection_conformance
 
 import std.decl_ref { DeclarationRef, WholeDeclaration }
 import std.algebra { for_all, length }
-import v2.std.diagnostic { Accepted, Outcome, Rejected }
-import v2.std.node { Symbol }
+import v2.std.diagnostic { Accepted, Outcome, Rejected, bind_outcome }
+import v2.std.node { Symbol, Node }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import v2.std.node_reflection {
   coproduct_arm_keys_at,
   resolve_type_node_at
 }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -39,12 +40,34 @@ fn outcome_arm_keys_are(o: Outcome<List<Symbol>>, expected: List<Symbol>) -> Boo
   }
 }
 
+// THE ARM-KEY READ WITH ITS PREPARED FRONT END BOUND ONCE AT THE CLAIM FRAME, so the witness does
+// not re-derive the .dag grammar/lex rules per read (v2.std.node_reflection resolve_type_node_at
+// carries the prepared value in; no memo, no cache). These are exempt single-shot witnesses: the
+// read is bound once per claim frame here rather than threaded from a run entry that folds many reads.
+fn arm_keys_of(ref: DeclarationRef) -> Outcome<List<Symbol>> {
+  bind_outcome(
+    o: dag_prepared_grammar(),
+    f: fn(prepared) {
+      coproduct_arm_keys_at(ref: ref, prepared: prepared, lex: dag_prepared_lex())
+    }
+  )
+}
+
+fn type_node_of(ref: DeclarationRef) -> Outcome<Node> {
+  bind_outcome(
+    o: dag_prepared_grammar(),
+    f: fn(prepared) {
+      resolve_type_node_at(ref: ref, prepared: prepared, lex: dag_prepared_lex())
+    }
+  )
+}
+
 // THE POSITIVE CONTROL: a cited closed coproduct resolves through its module's own file, and the
 // claim names the arm keys `Connective` declares, so a route that answered from some other
 // declaration, or with a node of the wrong shape, would still be Accepted and would fail here.
 test fn cited_unique_type_resolves_through_its_module() -> Bool {
   outcome_arm_keys_are(
-    o: coproduct_arm_keys_at(
+    o: arm_keys_of(
       ref: DeclarationRef {
         module_path: "v2.std.node",
         decl_name: "Connective",
@@ -60,7 +83,7 @@ test fn cited_unique_type_resolves_through_its_module() -> Bool {
 // citation must resolve to exactly the arms of the module it names.
 test fn cited_forked_spelling_resolves_to_the_module_named() -> Bool {
   outcome_arm_keys_are(
-    o: coproduct_arm_keys_at(
+    o: arm_keys_of(
       ref: DeclarationRef {
         module_path: "v2.std.integer",
         decl_name: "Representation",
@@ -73,7 +96,7 @@ test fn cited_forked_spelling_resolves_to_the_module_named() -> Bool {
 
 test fn cited_forked_spelling_resolves_to_the_other_module_named() -> Bool {
   outcome_arm_keys_are(
-    o: coproduct_arm_keys_at(
+    o: arm_keys_of(
       ref: DeclarationRef {
         module_path: "v2.lens.intent_linearity",
         decl_name: "Representation",
@@ -86,7 +109,7 @@ test fn cited_forked_spelling_resolves_to_the_other_module_named() -> Bool {
 
 test fn cited_bool_resolves_to_the_types_module_arms() -> Bool {
   outcome_arm_keys_are(
-    o: coproduct_arm_keys_at(
+    o: arm_keys_of(
       ref: DeclarationRef {
         module_path: "std.types",
         decl_name: "Bool",
@@ -101,7 +124,7 @@ test fn cited_bool_resolves_to_the_types_module_arms() -> Bool {
 // than answering an empty or wrong arm set.
 test fn cited_unique_but_non_coproduct_spelling_refuses_rather_than_diverging() -> Bool {
   outcome_is_rejected_for(
-    o: resolve_type_node_at(
+    o: type_node_of(
       ref: DeclarationRef {
         module_path: "v2.std.decl_index",
         decl_name: "DeclFact",
@@ -115,7 +138,7 @@ test fn cited_unique_but_non_coproduct_spelling_refuses_rather_than_diverging() 
 // THE ABSENT ARM: a module that reads but binds no type of the name refuses as absent.
 test fn cited_type_the_module_does_not_declare_refuses_as_absent() -> Bool {
   outcome_is_rejected_for(
-    o: resolve_type_node_at(
+    o: type_node_of(
       ref: DeclarationRef {
         module_path: "v2.std.node",
         decl_name: "NoSuchTypeIsDeclaredInThisModule",
@@ -130,7 +153,7 @@ test fn cited_type_the_module_does_not_declare_refuses_as_absent() -> Bool {
 // that declares nothing, so it refuses for its own reason and never answers "absent".
 test fn cited_type_in_a_module_with_no_file_refuses_as_unread() -> Bool {
   outcome_is_rejected_for(
-    o: resolve_type_node_at(
+    o: type_node_of(
       ref: DeclarationRef {
         module_path: "v2.std.no_such_module_is_declared",
         decl_name: "Connective",
@@ -145,7 +168,7 @@ test fn cited_type_in_a_module_with_no_file_refuses_as_unread() -> Bool {
 // about the module and the name and not about the route refusing everything.
 test fn the_cited_route_accepts_what_the_refusals_vary() -> Bool {
   outcome_is_accepted(
-    o: resolve_type_node_at(
+    o: type_node_of(
       ref: DeclarationRef {
         module_path: "v2.std.node",
         decl_name: "Connective",

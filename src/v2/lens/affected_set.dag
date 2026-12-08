@@ -13,6 +13,9 @@ import v2.std.diagnostic { Diagnostic, Diagnostics, NonEmptyDiagnostics, Outcome
 import v2.std.node { Arrow, Atom, Behavior, Bind, Branch, ComputationNode, Conj, Connective, Diff, Disj, Edit, Hash, Instantiation, Loop, Node, Path, Symbol, Transform, TypeNode, Value, content_hash, node_same_occurrence }
 import std.decl_ref { DeclarationRef, decl_ref }
 import v2.std.node_reflection { coproduct_arm_keys_at }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.tokenize { PreparedLexRules }
 import v2.lens.application { AncestorFrame, AncestorWalk, collect_ancestor_frames, find_child_by_name, subterm_at, substitute_at, find_child_by_label }
 
 
@@ -1255,10 +1258,12 @@ data affected_set_reflect_repo_process_kind_declaration: DeclarationRef = decl_r
 // FailClosedReason.
 fn reflected_processes(
   declared: DeclarationRef,
-  kind: RepoProcessKind
+  kind: RepoProcessKind,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules
 ) -> Outcome<List<RepoProcess>> {
   bind_outcome(
-    o: coproduct_arm_keys_at(ref: declared),
+    o: coproduct_arm_keys_at(ref: declared, prepared: prepared, lex: lex),
     f: fn(keys) {
       outcome_accepted(
         value: keys |> map(key => RepoProcess { kind: kind, identity: key })
@@ -1267,17 +1272,21 @@ fn reflected_processes(
   )
 }
 
-fn ci_gate_processes() -> Outcome<List<RepoProcess>> {
+fn ci_gate_processes(prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcome<List<RepoProcess>> {
   reflected_processes(
     declared: affected_set_reflect_gate_declaration,
-    kind: CiGateProcess
+    kind: CiGateProcess,
+    prepared: prepared,
+    lex: lex
   )
 }
 
-fn meta_processes() -> Outcome<List<RepoProcess>> {
+fn meta_processes(prepared: PreparedGrammar, lex: PreparedLexRules) -> Outcome<List<RepoProcess>> {
   reflected_processes(
     declared: affected_set_reflect_meta_process_kind_declaration,
-    kind: MetaProcessRole
+    kind: MetaProcessRole,
+    prepared: prepared,
+    lex: lex
   )
 }
 
@@ -1321,8 +1330,8 @@ fn repo_process_universe_from_kinds(
 //
 // The uncovered_kind on each refusal arm names WHICH reflection read refused, so the diagnostic
 // locates the unanswerable spelling rather than reporting that the universe is merely unavailable.
-fn repo_process_universe_from(processes: List<RepoProcess>) -> RepoProcessUniverse {
-  match coproduct_arm_keys_at(ref: affected_set_reflect_repo_process_kind_declaration) {
+fn repo_process_universe_from(processes: List<RepoProcess>, prepared: PreparedGrammar, lex: PreparedLexRules) -> RepoProcessUniverse {
+  match coproduct_arm_keys_at(ref: affected_set_reflect_repo_process_kind_declaration, prepared: prepared, lex: lex) {
     Rejected { diagnostics: d } =>
       UniverseIncomplete {
         uncovered_kind: affected_set_reflect_repo_process_kind_type,
@@ -1333,24 +1342,43 @@ fn repo_process_universe_from(processes: List<RepoProcess>) -> RepoProcessUniver
   }
 }
 
+// THE PREPARED FRONT END IS BOUND ONCE AT THIS LENS ENTRY AND THREADED TO EVERY KEYED READ below
+// (ci_gate_processes, meta_processes, repo_process_universe_from all read a cited module through
+// v2.std.node_reflection coproduct_arm_keys_at). It used to be re-derived inside each read; on the
+// native route that meant one prepare_grammar per declaration this universe reads. An invalid
+// grammar refuses the whole universe, the same way the first read's own grammar bind refused it.
 fn repo_process_universe() -> RepoProcessUniverse {
-  match ci_gate_processes() {
+  match dag_prepared_grammar() {
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      match ci_gate_processes(prepared: prepared, lex: lex) {
+        Rejected { diagnostics: d } =>
+          UniverseIncomplete {
+            uncovered_kind: affected_set_reflect_gate_type,
+            reason: ReasonDiagnostics { diagnostics: d }
+          }
+        Accepted { value: gates, diagnostics: _ } =>
+          match meta_processes(prepared: prepared, lex: lex) {
+            Rejected { diagnostics: d } =>
+              UniverseIncomplete {
+                uncovered_kind: affected_set_reflect_meta_process_kind_type,
+                reason: ReasonDiagnostics { diagnostics: d }
+              }
+            Accepted { value: metas, diagnostics: _ } =>
+              repo_process_universe_from(
+                processes: list_append(left: gates, right: metas),
+                prepared: prepared,
+                lex: lex
+              )
+          }
+      }
+    }
+    // An invalid grammar refuses the whole universe, the same way the first read's own grammar
+    // bind refused it before the front end was threaded in.
     Rejected { diagnostics: d } =>
       UniverseIncomplete {
         uncovered_kind: affected_set_reflect_gate_type,
         reason: ReasonDiagnostics { diagnostics: d }
-      }
-    Accepted { value: gates, diagnostics: _ } =>
-      match meta_processes() {
-        Rejected { diagnostics: d } =>
-          UniverseIncomplete {
-            uncovered_kind: affected_set_reflect_meta_process_kind_type,
-            reason: ReasonDiagnostics { diagnostics: d }
-          }
-        Accepted { value: metas, diagnostics: _ } =>
-          repo_process_universe_from(
-            processes: list_append(left: gates, right: metas)
-          )
       }
   }
 }
