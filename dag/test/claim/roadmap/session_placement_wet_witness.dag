@@ -28,7 +28,7 @@ import extdeps.shell
 import gunbc.host.host_layout { srv1_host_layout }
 import gunbc.spool_queue { SpoolAttemptExit, RolePending, RoleRefused, spool_open, spool_role_path }
 import gunbc.roadmap.roadmap_attempt_exit_spool { attempt_exit_entry_parts, attempt_exit_stop_variable_spelling, AttemptExitRecordPutOk, AttemptWorkerRole, attempt_exit_record_put_mkdir_name, attempt_exit_record_observe, attempt_exit_spool_prepare, AttemptExitRecordNone, AttemptExitRecordPutFailed, AttemptExitRecordWriterUnsubstituted }
-import extdeps.systemd.service_exec { ExecLiteral, ExecVariable, exec_word_render, ExecWordRendered, ExecWordRefused, InvocationIdVariable, ServiceResultVariable, ExitCodeVariable, ExitStatusVariable }
+import extdeps.systemd.service_exec { ExecLiteral, ExecVariable, InvocationIdVariable, ServiceResultVariable, ExitCodeVariable, ExitStatusVariable }
 import gunbc.deployment_risk { deployment_id }
 import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance, isolated_dashboard_instance, DashboardActuating, DashboardLocalProvision, srv1_lab_dashboard_instance, srv1_dashboard_lab_id, host_capacity_carrier_of }
 import gunbc.roadmap.roadmap_session_attempt_slots_root { session_attempt_slots_store, session_attempt_slots_path, session_attempt_slots_directory, SessionAttemptSlotsStoreReady, SessionAttemptSlotsStoreUnready }
@@ -2301,7 +2301,7 @@ fn owed_by_current_run(dir: String, loaded: AttemptUnitObservation, stream: Stri
         process: process,
       )
       join(
-        belt_attempt_outstanding(provider: provider, segments: [WorkflowSegment { kind: SubmissionWorkflowSegment, state: WorkflowSegmentPending, detail: "" }])
+        belt_attempt_outstanding(provider: provider, run_gone_session_ended: false, segments: [WorkflowSegment { kind: SubmissionWorkflowSegment, state: WorkflowSegmentPending, detail: "" }])
           |> map(k => belt_attempt_obligation_kind_key(kind: k)),
         ",",
       )
