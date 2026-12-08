@@ -1,0 +1,45 @@
+module gunbc.integration_concern.host_seam_evaluator_answer_body_has_no_shared_binding
+
+// A HOST SEAM'S REALIZATION HAS ONE SELECTED IDENTITY AND TWO ANSWER BODIES. The plan
+// gunbc.plans.host_seams_realize_by_identity (section 1) asks for the realization to be "generated once into a table
+// that both realizers consume"; what exists is one generated table for the SELECTION (std.host_seam_realization,
+// derived from std.primitive_projection's HostRealizedSeam rows) and two independently authored implementations for
+// the same row: the Rust target renders the `bytes_octets` literal in src/v1/runtime_rust.dag, and the evaluator's
+// dynamic arm (v2.compiler.eval::v2_eval_realize_bytes_octets) folds the octets itself. There is no route from .dag
+// to the host runtime -- src/v1/stage0's interpreter arms are host Rust, not .dag callables -- so the evaluator
+// cannot consume the emitted binding, and the two bodies can drift without either side noticing. Recorded at the
+// v2-lane ruling of 2026-12-08 on PR #17613: done-when (c) stays UNMET while a hand-written evaluator answer sits
+// beside the emitted binding, and the shared binding's HOME is an open question this lane does not decide.
+
+import std.algebra { FreeSemigroup }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementUnestablished, SuspectedCapabilityGap }
+
+data host_seam_evaluator_answer_body_has_no_shared_binding: IntegrationConcern = IntegrationConcern {
+  identity: "host_seam_evaluator_answer_body_has_no_shared_binding",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v2.compiler.eval", decl_name: "v2_eval_realize_bytes_octets"),
+    requirement: "one implementation binding, generated once from a declaration's own std.primitive_projection HostRealizedSeam row and consumed by BOTH realizers: the Rust target renders it as a bridge body and v2.compiler.eval evaluates it on the dynamic walk. Today the selection is one table (std.host_seam_realization::host_seam_realization_rows) and the implementation is two -- the `bytes_octets` literal in src/v1/runtime_rust.dag and v2.compiler.eval::v2_eval_realize_bytes_octets -- so the emitted answer and the evaluated answer for one roster row are separate authored code. TRIGGER: a target-neutral binding representation exists with an agreed home, generated from the same row, and both realizers consume it; at that point the evaluator's hand-written answer is deleted, not kept beside it (gunbc.design_argument::replacement_migration), and the plan's done-when (c) can be claimed.",
+    standing: RequirementUnestablished { decided_by: "the plan's section 1 one-implementation-binding rule as read by the v2 lane (2026-12-08, PR #17613 review), plus the module home that no lane has chosen yet -- the requirement's wording is on record, its realization's location is not" },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v2.compiler.eval", decl_name: "v2_eval_realize_bytes_octets"),
+    tail: [
+      decl_ref(module_path: "v2.compiler.eval", decl_name: "v2_eval_host_seam_implementations"),
+      decl_ref(module_path: "v2.compiler.eval", decl_name: "eval_callee_host_seam_decision"),
+      decl_ref(module_path: "std.host_seam_realization", decl_name: "host_seam_realization_rows"),
+    ],
+  },
+  question: "Where does a host seam's IMPLEMENTATION live so that the emitter's bridge rendering and the evaluator's dynamic answer are the same generated artifact, given that .dag cannot call into the host runtime and the selection table (std.host_seam_realization) is already shared?",
+  sightings: [
+    ConcernSighting {
+      revision: "dd8c0b75fa7a961499f882f7d100f7aeaf8fb65f",
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.eval", decl_name: "v2_eval_realize_bytes_octets") },
+        tail: [],
+      },
+      account: "PR #17613 rev 3 executes the evaluator's dynamic realization (dag/test/claim/host_seam_eval_realization.dag: a_dynamic_seam_call_executes_its_realization_through_the_evaluator_call_path) and the identity-keyed decision before ordinary body admission; the v2 lane ruled on the review that this establishes the decision and NOT done-when (c), because the answer body is authored twice. The gap is therefore measured, not inferred: the two bodies exist, both are reached, and nothing keeps them equal.",
+    },
+  ],
+  disposition: Open,
+}
