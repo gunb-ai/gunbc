@@ -1283,6 +1283,18 @@ fn mint_role_read_rows(
                 }
               v2.compiler.occurrence_transport_assembly.BearerFound { chains: chains } =>
                 if chains_agree(chains: chains) {
+                  // THE ONE CHAIN: agreement was decided by the ordered path authority over the
+                  // WHOLE set; the row carries that chain. The head extraction is fail-closed --
+                  // an empty set could not have passed chains_agree, and this arm mints nothing.
+                  match std.algebra.list_head(xs: chains) {
+                    std.optional.Absent =>
+                      v2.compiler.occurrence_transport_assembly.WalkRefused {
+                        refusals: [v2.compiler.occurrence_transport_assembly.RoleReadBinderChainDisagrees {
+                          occurrence_value: binder.occurrence.value,
+                          spelling: binder.spelling
+                        }]
+                      }
+                    std.optional.Present { value: chain } =>
                   match span_of(spans: spans, id: binder.occurrence, role: "declaration") {
                     std.optional.Absent => v2.compiler.occurrence_transport_assembly.WalkRefused {
                       refusals: [v2.compiler.occurrence_transport_assembly.MissingSourceExtent {
@@ -1296,7 +1308,7 @@ fn mint_role_read_rows(
                           rows,
                           [AssemblyRow {
                             occurrence: binder.occurrence,
-                            containment: first_path(chains: chains),
+                            containment: chain,
                             category: binder.category,
                             diagnostic_span: span,
                             authored_name: binder.spelling,
@@ -1310,6 +1322,7 @@ fn mint_role_read_rows(
                           }]
                         )
                       }
+                  }
                   }
                 } else {
                   v2.compiler.occurrence_transport_assembly.WalkRefused {
