@@ -84,7 +84,8 @@ import extdeps.languages.rust.emit {
 }
 
 import gunbc.instruments.multi_module_compile_fixture {
-  CompileFixtureRow, RunnerFixtureManifest, row_with_emitted_text,
+  CompileFixtureRow, RunnerFixtureManifest, inline_fixture_module, row_with_emitted_text,
+  single_module_fixture,
 }
 
 fn seam_decl(module_path: String, decl_name: String) -> DeclarationRef {
@@ -387,7 +388,7 @@ fn projected_seam_call_fixture() -> String {
 
 test fn the_projected_seam_call_emits_its_identity_bridge() -> CompileFixtureRow {
   row_with_emitted_text(
-    projected_seam_call_fixture(),
+    single_module_fixture(inline_fixture_module(projected_seam_call_fixture())),
     "src/test_claim_host_seam_projected_call.rs",
     ["v1_rt::string_length("],
     ["crate::std_host_text::string_length(", "compile_error!("]
@@ -412,7 +413,7 @@ fn carried_sibling_seam_fixture() -> String {
 
 test fn the_carried_concat_separated_seam_emits_its_bridge_not_a_refusal() -> CompileFixtureRow {
   row_with_emitted_text(
-    carried_sibling_seam_fixture(),
+    single_module_fixture(inline_fixture_module(carried_sibling_seam_fixture())),
     "src/test_claim_host_seam_carried_sibling.rs",
     ["v1_rt::concat_separated("],
     ["v1_rt::unrealized_host_seam::<", "crate::std_host_text::concat_separated(", "compile_error!("]
@@ -438,7 +439,7 @@ fn unbridged_seam_call_fixture() -> String {
 
 test fn an_unbridged_seam_call_emits_the_located_refusal_not_a_name_bridge() -> CompileFixtureRow {
   row_with_emitted_text(
-    unbridged_seam_call_fixture(),
+    single_module_fixture(inline_fixture_module(unbridged_seam_call_fixture())),
     "src/test_claim_host_seam_unbridged_call.rs",
     ["v1_rt::unrealized_host_seam::<", "sha256_hex_of_text"],
     ["v1_rt::sha256_hex_of_text(", "compile_error!("]
