@@ -341,18 +341,22 @@ fn dotted_head_holds_std_types_container_home(n: Node, source_indices: Map<Strin
   }
 }
 
-// A FULLY APPLIED std.types CONTAINER BINDS ITS HEAD DECLARATION'S FORMALS BY ITS ARGUMENTS.
-// The spelling std.types.Set<String> is the same type as Set<String>: the head names the std.types
-// Set declaration (leaf test + container home, both on the AUTHORED full path), and one argument
-// saturates its single formal. A walk that reads n.params -- the head declaration's OWN formal
-// parameters -- must therefore not report them as free atoms for such an application: the argument
-// already bound them. Measured on the fold accumulator: with the container head dotted,
-// `|acc: std.types.Set<String>|` rendered `|acc: _|` because the closure-unbound-generic walk read
-// Set's formal T as an unbound atom, while the byte-identical bare spelling rendered
-// Rc<BTreeSet<String>>. Gated on the trio home and on the children COUNT EQUALING the home
-// declaration's arity -- a foreign foo.List fails the home test (keeps its own nominal formals,
-// genuinely free until its site binds them), and a non-trio or under/over-applied dotted head is
-// left for the downstream owners unchanged. No arity row is keyed on the qualified spelling.
+// IS A DOTTED std.types TRIO HEAD FULLY SATURATED BY ITS ARGUMENTS? This predicate answers ONE narrow
+// question, read by the closure-unbound-generic walk (v1.compiler.infer 05_emit_rust
+// type_node_has_closure_unbound_generic_atom) so it can suppress a saturated container head's OWN
+// formals. It checks (a) the AUTHORED full path names a std.types {List,Map,Set} home
+// (dotted_head_holds_std_types_container_home) and (b) the children COUNT equals that home declaration's
+// arity (container_expected_arity on the resolved std.types leaf -- never off the authored text). It is
+// NOT a general proof that the node is a type application: it does not inspect the connective, does not
+// exclude a declaration or a structural node, and does not confirm the children really are type
+// arguments. The walk that reads n.params -- the head declaration's OWN formal parameters -- would
+// otherwise report a saturated trio head's formals as free atoms (measured on the fold accumulator:
+// `|acc: std.types.Set<String>|` rendered `|acc: _|` where the byte-identical bare `Set<String>` rendered
+// Rc<BTreeSet<String>>). When this returns true the caller suppresses only n.params and STILL RECURSES
+// INTO THE ACTUAL ARGUMENTS; the caller's early return also SKIPS this node's own `inferred` check, so a
+// saturated trio head's inference is not re-examined here. A foreign foo.List (home test fails, keeps its
+// own nominal formals genuinely free until its site binds them) and every non-trio or under/over-applied
+// dotted head are left for the downstream owners unchanged. No arity row is keyed on the qualified spelling.
 fn dotted_container_formals_are_argument_bound(n: Node, source_indices: Map<String, NewlineIndex>) -> Bool {
   if !dotted_head_holds_std_types_container_home(n: n, source_indices: source_indices) {
     false

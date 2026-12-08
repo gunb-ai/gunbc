@@ -2582,12 +2582,14 @@ fn type_node_has_closure_unbound_generic_atom(n: Node, generic_param_names: List
   // qualified spelling; no second reground site. See v1.compiler.infer_types
   // .dotted_container_formals_are_argument_bound.
   if v1.compiler.infer_types.dotted_container_formals_are_argument_bound(n: n, source_indices: source_indices) {
-    // The saturated head's OWN formals are bound by its arguments (home + saturated arity established
-    // that), so do NOT read n.params (the head declaration's formal parameters) here -- but DO recurse
-    // into the ACTUAL arguments (n.children): an out-of-scope generic actual such as std.types.List<U>
-    // with U free in the enclosing fn, or a nested one such as std.types.Map<String, std.types.List<U>>,
-    // must still be reported, exactly as the byte-identical bare spelling reports it. Returning false
-    // here for the whole node would suppress that check and leak an unbound head argument.
+    // That predicate is a narrow home + home-arity saturation check (NOT a general proof the node is an
+    // application; it does not exclude declaration/structural nodes). When it holds, the saturated head's
+    // OWN formals are bound by its arguments, so do NOT read n.params (the head declaration's formal
+    // parameters) here -- but DO recurse into the ACTUAL arguments (n.children): an out-of-scope generic
+    // actual such as std.types.List<U> with U free in the enclosing fn, or a nested one such as
+    // std.types.Map<String, std.types.List<U>>, must still be reported, exactly as the byte-identical bare
+    // spelling reports it. Returning false here for the whole node would suppress that check and leak an
+    // unbound head argument. This early return also skips the node's own `inferred` check below.
     return n.children |> any(c => type_node_has_closure_unbound_generic_atom(n: child_type_node(ch: c), generic_param_names: generic_param_names, env: env, source_indices: source_indices))
   }
   if type_node_is_declaration_structure(n: n) {
