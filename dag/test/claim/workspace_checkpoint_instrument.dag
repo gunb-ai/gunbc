@@ -23,7 +23,7 @@ import extdeps.tools.kopia { kopia_snapshot_summary_of }
 import gunbc.instruments.workspace_entry_decode_scaling { DecodeScalingStep, decode_scaling_verdict, DecodeScalingLinear, DecodeScalingSuperlinear, DecodeScalingIncorrect }
 import gunbc.secret_provision { fleet_secret_ref }
 import gunbc.auth.access_token_source { WorkloadIdentityToken }
-import gunbc.fabric.fabric_storage_r2_head { R2HeadCredential, r2_head_binding, R2HeadCasNotGrounded, R2HeadAdvanceKnown, R2HeadAdvancedTo, R2HeadStagingCustody }
+import gunbc.fabric.fabric_storage_r2_head { R2HeadCredential, r2_head_binding, R2HeadCasNotGrounded, R2HeadAdvance, R2HeadAdvancedTo, R2HeadStagingCustody }
 import gunbc.fabric.workspace_source {
   WorkspaceSourceRoot, workspace_credential_exclusions, workspace_exclusions, workspace_path_exclusion, workspace_source_tally,
   workspace_pack_readback, WorkspacePackReadback, WorkspacePackClean, WorkspacePackCarriesExcluded, WorkspacePackPlaceholderAbsent, WorkspacePackPlaceholderSizeDiffers,
@@ -594,8 +594,8 @@ test fn an_unknown_put_without_a_resolving_readback_stays_unknown() -> Bool {
 // a commit that stands AND an exit that fails naming both. Positive control: clean custody exits
 // with the outcome it was given.
 test fn residue_survives_a_committed_advance_into_the_exit() -> Bool {
-  let advanced = R2HeadAdvanceKnown {
-    settled: R2HeadAdvancedTo { object: fabric_object_ref_of(object: put_object), generation: cas_generation_first() },
+  let advanced = R2HeadAdvance {
+    delivery: settled_by_answer(answer: R2HeadAdvancedTo { object: fabric_object_ref_of(object: put_object), generation: cas_generation_first() }),
     credential: WriteCredentialResidueRemains { cause: "the write credential's private directory could not be removed" },
     staging: R2HeadStagingCustody { residue_paths: ["/tmp/tmp.head-stage"] },
   }
