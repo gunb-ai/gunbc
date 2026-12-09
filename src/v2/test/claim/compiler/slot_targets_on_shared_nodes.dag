@@ -11,7 +11,7 @@ import v2.extdeps.languages.dag { dag_type_atom_node }
 import v2.std.compilers.body_lowering { lower_bind, lower_match }
 import v2.std.integer { Int }
 import v2.std.type_binder { type_annotation_edge }
-import v2.std.node {
+import v2.std.node { 
   NotADeclaration,
   ComputationNode,
   Bind,
@@ -19,9 +19,6 @@ import v2.std.node {
   Positional,
   node_synthetic,
   Symbol,
-  BindBinderSlot,
-  BindBodySlot,
-  BindValueSlot,
   MatchArmSlot,
   MatchScrutineeSlot,
   Node,
@@ -31,7 +28,7 @@ import v2.std.node {
   child_slot_target,
   match_slot_target,
   content_hash,
-}
+ }
 import std.optional { Optional, Present, Absent }
 
 fn sts_atom(identity: Symbol) -> Node {
@@ -49,17 +46,17 @@ test fn sts_bind_value_and_body_share_a_node_yet_keep_their_slots() -> Bool {
   let key = sts_atom(identity: ^sts_key)
   let shared = sts_atom(identity: ^sts_shared)
   let bind = lower_bind(key_binding: key, value: shared, body_binding: shared)
-  sts_is(found: bind_slot_target(n: bind, slot: BindBinderSlot), expected: key)
-    && sts_is(found: bind_slot_target(n: bind, slot: BindValueSlot), expected: shared)
-    && sts_is(found: bind_slot_target(n: bind, slot: BindBodySlot), expected: shared)
+  sts_is(found: bind_slot_target(n: bind, slot: std.occurrence_identity.BindBinderSlot), expected: key)
+    && sts_is(found: bind_slot_target(n: bind, slot: std.occurrence_identity.BindValueSlot), expected: shared)
+    && sts_is(found: bind_slot_target(n: bind, slot: std.occurrence_identity.BindBodySlot), expected: shared)
 }
 
 test fn sts_bind_binder_equal_to_value_is_not_the_body() -> Bool {
   let shared = sts_atom(identity: ^sts_shared)
   let body = sts_atom(identity: ^sts_body)
   let bind = lower_bind(key_binding: shared, value: shared, body_binding: body)
-  sts_is(found: bind_slot_target(n: bind, slot: BindBodySlot), expected: body)
-    && !sts_is(found: bind_slot_target(n: bind, slot: BindBodySlot), expected: shared)
+  sts_is(found: bind_slot_target(n: bind, slot: std.occurrence_identity.BindBodySlot), expected: body)
+    && !sts_is(found: bind_slot_target(n: bind, slot: std.occurrence_identity.BindBodySlot), expected: shared)
 }
 
 test fn sts_match_scrutinee_equal_to_an_arm_keeps_its_slot() -> Bool {
@@ -85,9 +82,9 @@ fn sts_child_is_positional_at(n: Node, index: Int) -> Bool {
 }
 
 fn sts_bind_roles_hold(bind: Node, key: Node, value: Node, body: Node) -> Bool {
-  sts_is(found: bind_slot_target(n: bind, slot: BindBinderSlot), expected: key)
-    && sts_is(found: bind_slot_target(n: bind, slot: BindValueSlot), expected: value)
-    && sts_is(found: bind_slot_target(n: bind, slot: BindBodySlot), expected: body)
+  sts_is(found: bind_slot_target(n: bind, slot: std.occurrence_identity.BindBinderSlot), expected: key)
+    && sts_is(found: bind_slot_target(n: bind, slot: std.occurrence_identity.BindValueSlot), expected: value)
+    && sts_is(found: bind_slot_target(n: bind, slot: std.occurrence_identity.BindBodySlot), expected: body)
 }
 
 // The annotation edge is stored FIRST: children are [annotation, binder, value, body], so a reader that
@@ -161,9 +158,9 @@ test fn sts_a_binder_absent_bind_reads_value_and_body_and_no_binder() -> Bool {
     ]
   )
   well_formed(n: bind)
-    && sts_is(found: bind_slot_target(n: bind, slot: BindValueSlot), expected: value)
-    && sts_is(found: bind_slot_target(n: bind, slot: BindBodySlot), expected: body)
-    && match bind_slot_target(n: bind, slot: BindBinderSlot) {
+    && sts_is(found: bind_slot_target(n: bind, slot: std.occurrence_identity.BindValueSlot), expected: value)
+    && sts_is(found: bind_slot_target(n: bind, slot: std.occurrence_identity.BindBodySlot), expected: body)
+    && match bind_slot_target(n: bind, slot: std.occurrence_identity.BindBinderSlot) {
          Absent => true
          Present { value: _ } => false
        }
@@ -178,10 +175,10 @@ test fn sts_a_one_positional_bind_answers_absent_for_every_slot() -> Bool {
     ]
   )
   !well_formed(n: bind)
-    && match bind_slot_target(n: bind, slot: BindBinderSlot) {
+    && match bind_slot_target(n: bind, slot: std.occurrence_identity.BindBinderSlot) {
     Absent =>
-      match bind_slot_target(n: bind, slot: BindValueSlot) {
-        Absent => match bind_slot_target(n: bind, slot: BindBodySlot) {
+      match bind_slot_target(n: bind, slot: std.occurrence_identity.BindValueSlot) {
+        Absent => match bind_slot_target(n: bind, slot: std.occurrence_identity.BindBodySlot) {
           Absent => true
           Present { value: _ } => false
         }
