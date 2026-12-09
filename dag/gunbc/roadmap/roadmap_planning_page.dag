@@ -114,6 +114,7 @@ fn planning_option(n: PlanningIssue, graph: PlanningGraph) -> Fragment {
   let children = filter(adjacent,id => !any(parents,p => p==id))
   el_attrs("option", [
     attr(name:"value",value:n.id),attr(name:"data-standing",value:n.standing),attr(name:"data-owner",value:n.owner),
+    attr(name:"data-unclaimed-frontier",value:match n.unclaimed_frontier {Present {value:ready} => if ready {"yes"} else {"no"} Absent => "unknown"}),
     attr(name:"data-dashboard-sessions",value:to_string(count(n.sessions))),attr(name:"data-dashboard-working",value:to_string(planning_working_sessions(n.sessions))),
     attr(name:"data-dashboard-evidence",value:if count(n.sessions)>0 {planning_session_evidence(n.sessions)}
       else if planning_staffing_complete(graph.session_roster) {"No dashboard session assigned."} else {"Dashboard staffing unknown for this issue."}),
@@ -163,6 +164,6 @@ fn planning_page(graph: PlanningGraph, observed_at: String, refused: String?, st
         el_attrs("div",[attr(name:"id",value:"planning-details"),attr(name:"aria-live",value:"polite")],[]),
       ]),
       planning_dependency_map(graph:graph),
-    ]),el_attrs("script",[attr(name:"src",value:concat(planning_client_path,"?v=3")),attr(name:"defer",value:"")],[]),
+    ]),el_attrs("script",[attr(name:"src",value:concat(planning_client_path,"?v=4")),attr(name:"defer",value:"")],[]),
   ])
 }

@@ -38,7 +38,7 @@ fn planning_work(p: WorkflowAttemptProgress) -> PlanningWork {
   }
 }
 
-type PlanningIssue { id: String, title: String, owner: String, standing: String, issue_page: Bool, work: PlanningWork?, sessions: List<PlanningSession>, placement: PlanningPlacement }
+type PlanningIssue { id: String, title: String, owner: String, standing: String, issue_page: Bool, work: PlanningWork?, sessions: List<PlanningSession>, unclaimed_frontier: Bool?, placement: PlanningPlacement }
 type PlanningLinks { seen: Set<String>, parents: Map<String, List<String>>, adjacent: Map<String, List<String>>, count: Int }
 type PlanningComponents { visited: Set<String>, groups: List<List<String>> }
 type PlanningGoal { id: String, title: String }
@@ -72,7 +72,7 @@ fn planning_components(ids: List<String>, adjacent: Map<String, List<String>>) -
 }
 
 fn planning_graph(standings: List<RoadmapStandingsDocumentRow>, nodes: List<RoadmapNode>, edges: List<RoadmapEdge>, attempts: List<WorkflowAttemptProgress>, bindings: List<IntentionBinding>,
-  session_roster: PlanningSessionRoster = PlanningSessionsUnavailable {reason:"Session dashboard staffing is unavailable."}) -> PlanningGraph {
+  session_roster: PlanningSessionRoster = PlanningSessionsUnavailable {reason:"Session dashboard staffing is unavailable."}, unclaimed_frontier: Set<String>? = none) -> PlanningGraph {
   let declarations = lineage_index(nodes:nodes)
   let bound = bindings_by_node(rows:bindings)
   let fuel = count(nodes) + 1
@@ -93,6 +93,7 @@ fn planning_graph(standings: List<RoadmapStandingsDocumentRow>, nodes: List<Road
       id: row.node, title: match declaration { Present { value: n } => row_headline(line: n.line) Absent => row.node },
       owner: match declaration { Present { value: n } => n.owner Absent => "" }, standing: row.standing_key, issue_page: row.issue_page,
       work: map_get(work, row.node), sessions:planning_sessions_for_node(roster:session_roster,id:row.node),
+      unclaimed_frontier:match unclaimed_frontier {Present {value:ids} => Present {value:set_contains(ids,row.node)} Absent => none},
       placement:planning_placement(id:row.node,nodes:declarations,fuel:fuel,bindings:bound),
     }
   })

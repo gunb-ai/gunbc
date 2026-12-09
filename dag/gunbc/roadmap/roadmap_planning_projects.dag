@@ -48,6 +48,17 @@ fn planning_without_running_worker(issue: PlanningIssue) -> Bool {
   } }
 }
 
+type PlanningStaffability = ReadyToStaff | NotReadyToStaff | StaffingUndetermined
+
+fn planning_staffability(issue: PlanningIssue, workers_observed: Bool) -> PlanningStaffability {
+  if (issue.standing!="open" && issue.standing!="handed_back") || count(issue.sessions)>0 || planning_issue_running(issue:issue) { NotReadyToStaff }
+  else { match issue.unclaimed_frontier {
+    Absent => StaffingUndetermined
+    Present {value:eligible} => if !eligible { NotReadyToStaff }
+      else if workers_observed && planning_without_running_worker(issue:issue) { ReadyToStaff } else { StaffingUndetermined }
+  } }
+}
+
 fn planning_issue_link(issue: PlanningIssue, label: String) -> Fragment {
   el_attrs("a",[attr(name:"class",value:"planning-jump"),attr(name:"data-issue",value:issue.id),
     attr(name:"href",value:if issue.issue_page { issue_work_path(node_id:issue.id) } else { "#planning-inspector" })],[txt(label)])
@@ -140,6 +151,7 @@ fn planning_progress_list(key: String, label: String, rows: List<PlanningIssue>,
     el("summary",[txt(concat(label," · ")),el_class("span","planning-group-count",[txt(to_string(count(rows)))])]),
     el_class("ul","planning-issue-list",map(rows,n=>
       el_attrs("li",[attr(name:"data-plan",value:concat("plan/",planning_plan_key(n:n))),
+          attr(name:"data-ready-to-staff",value:match planning_staffability(n,workers_observed) {ReadyToStaff => "yes" NotReadyToStaff => "no" StaffingUndetermined => "unknown"}),
           attr(name:"data-without-worker",value:if workers_observed && unfinished && planning_without_running_worker(issue:n) {"yes"} else {"no"})],
         concat([planning_issue_link(issue:n,label:n.title)], if count(n.sessions)>0 {
           [el_class("small","planning-session-chip",[txt(concat("Session dashboard · ",planning_session_evidence(n.sessions)))])]
@@ -178,7 +190,12 @@ fn planning_project_browser(project: PlanningProject, workers_observed: Bool) ->
     el_class("label","planning-scope-label",[txt("Named plan"),
       el_class("select","planning-plan-filter",concat([el_attrs("option",[attr(name:"value",value:"")],[txt("All named plans and unbound issues")])],plan_choices))]),
     if workers_observed {
-      el_class("label","planning-worker-filter",[el_attrs("input",[attr(name:"type",value:"checkbox"),attr(name:"class",value:"planning-without-worker")],[]),txt("Only unfinished issues without a dashboard session or lab worker")])
+      el_class("label","planning-scope-label",[txt("Staffing"),
+        el_attrs("select",[attr(name:"class",value:"planning-staffing-filter"),attr(name:"id",value:concat("planning-staffing-",project.id))],[
+          el_attrs("option",[attr(name:"value",value:"")],[txt("All issues")]),
+          el_attrs("option",[attr(name:"value",value:"unstaffed")],[txt("Unfinished without a session or lab worker")]),
+          el_attrs("option",[attr(name:"value",value:"ready")],[txt("Confirmed ready to staff")]),
+        ])])
     } else { el_class("p","planning-subtle",[txt("The unstaffed filter needs a complete dashboard and lab worker observation.")]) },
     el_attrs("p",[attr(name:"class",value:"planning-filter-result"),attr(name:"role",value:"status")],[]),
   ],lists))
@@ -192,6 +209,22 @@ fn planning_progress_segment(key: String, start: Int, width: Int) -> Fragment {
   el_attrs("rect",[attr(name:"class",value:key),attr(name:"x",value:to_string(start)),attr(name:"width",value:to_string(width)),attr(name:"height",value:"1")],[])
 }
 
+fn planning_ready_tally(project: PlanningProject, workers_observed: Bool) -> Fragment {
+  let availability = map(project.members,n=>planning_staffability(n,workers_observed))
+  let ready = count(filter(availability,s=>s==ReadyToStaff))
+  let unknown = count(filter(availability,s=>s==StaffingUndetermined))
+  let partial = unknown>0
+  let detail = if partial {join(["Included in Remaining. Availability is unknown for ",to_string(unknown),if unknown==1 {" other issue."} else {" other issues."}],"")}
+    else {"Included in Remaining. Show issues ready for an assignment."}
+  let label = if partial && ready==0 {"Ready to staff unknown"} else {
+    join([if partial {"At least "} else {""},to_string(ready)," ready to staff"],"")
+  }
+  if workers_observed && (!partial || ready>0) {
+    el_attrs("a",[attr(name:"class",value:"planning-tally planning-ready-link"),
+      attr(name:"href",value:concat("#planning-staffing-",project.id)),attr(name:"title",value:detail)],[txt(label)])
+  } else {el_attrs("span",[attr(name:"class",value:"planning-tally planning-excluded"),attr(name:"title",value:detail)],[txt(label)])}
+}
+
 fn planning_project_card(project: PlanningProject, graph: PlanningGraph, workers_observed: Bool) -> Fragment {
   let item = map_get(graph.by_id,project.id)
   let name = planning_id_label(id:project.id)
@@ -202,7 +235,6 @@ fn planning_project_card(project: PlanningProject, graph: PlanningGraph, workers
   let completed = count(planning_progress_members(project:project,key:"completed"))
   let underway = count(planning_progress_members(project:project,key:"in_progress"))
   let remaining = count(planning_progress_members(project:project,key:"remaining"))
-  let retired = count(planning_progress_members(project:project,key:"retired"))
   let unknown = count(planning_progress_members(project:project,key:"unknown"))
   let staffing = match graph.session_roster {
     PlanningSessionsUnavailable {reason:_} => ""
@@ -217,7 +249,8 @@ fn planning_project_card(project: PlanningProject, graph: PlanningGraph, workers
     ])] } else {[]}
   let tallies = el_class("span","planning-project-standing",concat([
     planning_progress_count("done","completed",completed),planning_progress_count("progress","in progress",underway),planning_progress_count("remaining","remaining",remaining),
-  ],concat(if retired>0 {[planning_progress_count("excluded","retired",retired)]} else {[]},if unknown>0 {[planning_progress_count("excluded","unknown",unknown)]} else {[]})))
+    planning_ready_tally(project,workers_observed),
+  ],if unknown>0 {[planning_progress_count("excluded","unknown",unknown)]} else {[]}))
   let heading = concat([el_class("span","planning-project-name",[txt(name)])],if project.running {[planning_work_mark()]} else {[]})
   el_attrs("details",[attr(name:"class",value:"planning-project"),attr(name:"data-project",value:project.id)],[
     el("summary",concat(heading,concat([el_class("span","planning-project-count",[txt(join([to_string(count(project.members))," issues",staffing],""))]),tallies],meter))),

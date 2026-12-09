@@ -33,7 +33,9 @@ fn planning_picker_filter() -> List<TsStmt> {
 
 fn planning_project_filters() -> TsStmt {
   let plan = planning_local_member("filter","value")
-  let no_worker = js_and(js_id("worker"),planning_local_member("worker","checked"))
+  let scope = js_and(js_id("staffing"),planning_local_member("staffing","value"))
+  let no_worker = js_or(js_eq(scope,js_lit("unstaffed")),js_and(js_id("worker"),planning_local_member("worker","checked")))
+  let only_ready = js_eq(scope,js_lit("ready"))
   let matches_plan = js_or(js_not(plan),js_eq(planning_data("row","plan"),plan))
   let matches_worker = js_or(js_not(no_worker),js_eq(planning_data("row","withoutWorker"),js_lit("yes")))
   let update = js_fn([],[
@@ -41,7 +43,7 @@ fn planning_project_filters() -> TsStmt {
     ts_for_of("group",js_id("groups"),ts_block([
       ts_let("count",ts_lit_num("0")),
       ts_for_of("row",js_send(js_id("group"),"querySelectorAll",[js_lit("li")]),ts_block([
-        ts_const("matches",js_and(matches_plan,matches_worker)),
+        ts_const("matches",js_and(matches_plan,js_and(matches_worker,js_or(js_not(only_ready),js_eq(planning_data("row","readyToStaff"),js_lit("yes")))))),
         js_set(planning_local_member("row","hidden"),js_not(js_id("matches"))),
         js_when(js_id("matches"),[js_set(js_id("count"),js_plus(js_id("count"),ts_lit_num("1")))]),
       ])),
@@ -50,7 +52,7 @@ fn planning_project_filters() -> TsStmt {
       js_set(js_id("total"),js_plus(js_id("total"),js_id("count"))),
     ])),
     js_text(js_id("result"),ts_cond(js_not(js_id("total")),js_lit("No issues match these filters."),
-      ts_cond(js_or(plan,no_worker),js_plus(js_id("total"),ts_cond(js_eq(js_id("total"),ts_lit_num("1")),js_lit(" matching issue"),js_lit(" matching issues"))),js_lit("")))),
+      ts_cond(js_or(plan,js_or(scope,no_worker)),js_plus(js_id("total"),ts_cond(js_eq(js_id("total"),ts_lit_num("1")),js_lit(" matching issue"),js_lit(" matching issues"))),js_lit("")))),
     js_when(js_and(js_id("total"),js_not(planning_query("browser",".planning-progress-group[open]:not([hidden])"))),[
       js_set(js_get(planning_query("browser",".planning-progress-group:not([hidden])"),"open"),js_id("true")),
     ]),
@@ -58,13 +60,22 @@ fn planning_project_filters() -> TsStmt {
   ts_for_of("browser",js_send(js_id("document"),"querySelectorAll",[js_lit(".planning-project-browser")]),ts_block([
     ts_const("filter",planning_query("browser",".planning-plan-filter")),
     ts_const("worker",planning_query("browser",".planning-without-worker")),
+    ts_const("staffing",planning_query("browser",".planning-staffing-filter")),
+    ts_const("card",js_send(js_id("browser"),"closest",[js_lit(".planning-project")])),
+    ts_const("shortcut",planning_query("card",".planning-ready-link")),
     ts_const("groups",js_send(js_id("browser"),"querySelectorAll",[js_lit(".planning-progress-group")])),
     ts_const("result",planning_query("browser",".planning-filter-result")),
     js_when(js_not(js_id("result")),planning_picker_filter()),
     js_when(js_id("result"),[
       ts_const("update",update),planning_event(js_id("filter"),"change",js_id("update")),
       js_when(js_id("worker"),[planning_event(js_id("worker"),"change",js_id("update"))]),
-      js_when(js_or(plan,no_worker),[planning_call("update",[])]),
+      js_when(js_id("staffing"),[planning_event(js_id("staffing"),"change",js_id("update"))]),
+      js_when(js_and(js_id("shortcut"),js_id("staffing")),[planning_event(js_id("shortcut"),"click",js_fn(["event"],[
+        js_do(js_send(js_id("event"),"preventDefault",[])),js_set(planning_local_member("card","open"),js_id("true")),
+        js_set(plan,js_lit("")),js_set(planning_local_member("staffing","value"),js_lit("ready")),
+        planning_call("update",[]),js_do(js_send(js_id("staffing"),"focus",[])),
+      ]))]),
+      js_when(js_or(plan,js_or(scope,no_worker)),[planning_call("update",[])]),
     ]),
   ]))
 }

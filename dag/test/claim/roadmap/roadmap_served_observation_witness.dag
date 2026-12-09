@@ -51,10 +51,25 @@ import gunbc.roadmap.roadmap_event_carrier {
   AllEventsRead, AllEventsReadRefused, CarrierClosed, SnapshotCloseFailed,
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import gunbc.roadmap.roadmap_served_observation { planning_unclaimed_frontier }
+import gunbc.roadmap.roadmap_authority { RoadmapAuthorityProjected, RoadmapAuthorityProjectionRefused }
+import gunbc.roadmap.roadmap_model { RoadmapEdge, RoadmapNodeId }
+import test.claim.roadmap.roadmap_frontier_witness { sized_derivable, fixture_doc }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 data fixture_daily_body: String = "<!doctype html><html><body>daily</body></html>"
+
+test fn planning_dispatch_uses_the_ready_frontier_and_removes_current_claim_holders() -> Bool {
+  let nodes = map(["free","held","upcoming","mismatch"],id=>sized_derivable(id,[],id))
+  let doc = fixture_doc(nodes,[RoadmapEdge {parent:"held" as RoadmapNodeId,child:"upcoming" as RoadmapNodeId}])
+  let plan = RoadmapAuthorityProjected {doc:doc,accepted:[],withheld:[],receipt_mismatched:["mismatch" as RoadmapNodeId]}
+  match planning_unclaimed_frontier(plan,set_insert(empty_set(),"held")) {
+    Absent => false
+    Present {value:ids} => set_contains(ids,"free") && !set_contains(ids,"held") && !set_contains(ids,"upcoming") && !set_contains(ids,"mismatch") &&
+      match planning_unclaimed_frontier(RoadmapAuthorityProjectionRefused {detail:"plan unavailable"},empty_set()) {Absent => true Present {value:_} => false}
+  }
+}
 
 fn fixture_snapshot() -> ServedObservationSnapshot {
   ServedObservationSnapshot {

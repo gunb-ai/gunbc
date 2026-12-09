@@ -11,6 +11,7 @@ import gunbc.roadmap.roadmap_planning_graph { PlanningGraph, PlanningWork, Plann
 import gunbc.roadmap.roadmap_planning_sessions { PlanningSession }
 import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessExited, WorkerProcessRunning, WorkerProcessUnobserved, WorkerProcessAbsent, WorkerProcessSignaled }
 import gunbc.roadmap.roadmap_planning_projects { PlanningProject, planning_current_workers, planning_project, planning_progress_members, planning_progress_key, planning_issue_working, planning_without_running_worker, planning_project_browser }
+import gunbc.roadmap.roadmap_planning_projects { planning_staffability, planning_ready_tally, ReadyToStaff, NotReadyToStaff, StaffingUndetermined }
 import gunbc.roadmap.roadmap_program_view { program_depth_lookup_map }
 import gunbc.roadmap.roadmap_planning_page { planning_page }
 import gunbc.site.document { site_styles }
@@ -45,13 +46,13 @@ test fn graph_preserves_direction_and_issue_route_availability() -> Bool {
 }
 
 fn issue_with_observed_process(id: String, process: WorkerProcessEvidence) -> PlanningIssue {
-  PlanningIssue {id:id,title:id,standing:"open",owner:"team",issue_page:true,sessions:[],
+  PlanningIssue {id:id,title:id,standing:"open",owner:"team",issue_page:true,sessions:[],unclaimed_frontier:Present {value:true},
     placement:planning_placement(id,empty_map(),1,empty_map()),
     work:Present {value:PlanningWork {process:process,evidence:"Recorded rounds"}}}
 }
 
-fn progress_issue(standing: String, work: PlanningWork?, sessions: List<PlanningSession> = []) -> PlanningIssue {
-  PlanningIssue {id:standing,title:standing,standing:standing,owner:"team",issue_page:true,sessions:sessions,
+fn progress_issue(standing: String, work: PlanningWork?, sessions: List<PlanningSession> = [], frontier: Bool? = none) -> PlanningIssue {
+  PlanningIssue {id:standing,title:standing,standing:standing,owner:"team",issue_page:true,sessions:sessions,unclaimed_frontier:frontier,
     placement:planning_placement(standing,empty_map(),1,empty_map()),work:work}
 }
 
@@ -82,6 +83,23 @@ test fn staffed_issues_count_once_and_idle_assignments_are_visible_without_a_wor
     string_contains(html,"Session dashboard · 1 idle") && string_contains(html,"Session dashboard · 1 working") && !string_contains(html,"data-without-worker=\"yes\"")
 }
 
+test fn ready_to_staff_requires_a_free_dispatch_candidate_and_known_worker_absence() -> Bool {
+  let eligible = Present {value:true}
+  let free = progress_issue("open",none,[],eligible)
+  let returned = progress_issue("handed_back",none,[],eligible)
+  let assigned = progress_issue("open",none,[PlanningSession {id:"staffed",status:"idle"}],eligible)
+  let unread = issue_with_observed_process("unread",WorkerProcessUnobserved {reason:"unavailable"})
+  let running = issue_with_observed_process("working",WorkerProcessRunning {command:"worker"})
+  let held = map(["claimed","in_progress","ready_for_review","retired","accepted","blocked","history_incomplete"],s=>progress_issue(s,none,[],eligible))
+  let project = planning_project("one",[free,assigned,unread])
+  let tally = match try_serialize_html_source(node:planning_ready_tally(project,true)) {EmitOk {html} => html EmitRejected {reason} => reason}
+  planning_staffability(free,true)==ReadyToStaff && planning_staffability(returned,true)==ReadyToStaff &&
+    planning_staffability(free,false)==StaffingUndetermined && planning_staffability(unread,true)==StaffingUndetermined &&
+    planning_staffability(progress_issue("open",none),true)==StaffingUndetermined &&
+    planning_staffability(progress_issue("open",none,[],Present {value:false}),true)==NotReadyToStaff &&
+    all(concat(held,[assigned,running]),n=>planning_staffability(n,true)==NotReadyToStaff) && string_contains(tally,"At least 1 ready to staff")
+}
+
 test fn staffing_filters_require_an_observed_absence_and_keep_the_project_owner_independent() -> Bool {
   let unknown = issue_with_observed_process("unread",WorkerProcessUnobserved {reason:"unavailable"})
   let running = issue_with_observed_process("live",WorkerProcessRunning {command:"worker"})
@@ -91,7 +109,7 @@ test fn staffing_filters_require_an_observed_absence_and_keep_the_project_owner_
   let project = planning_project("one",concat(quiet,[unknown,running]))
   let refused = match try_serialize_html_source(node:planning_project_browser(project:project,workers_observed:false)) {EmitOk {html} => html EmitRejected {reason} => reason}
   all(quiet,n=>planning_without_running_worker(issue:n)) && !planning_without_running_worker(unknown) && !planning_without_running_worker(running) &&
-    !string_contains(refused,"planning-without-worker") && !string_contains(refused,"data-without-worker=\"yes\"") && string_contains(refused,"complete dashboard and lab worker observation")
+    !string_contains(refused,"planning-staffing-filter") && !string_contains(refused,"data-without-worker=\"yes\"") && string_contains(refused,"complete dashboard and lab worker observation")
 }
 
 test fn only_a_running_process_appears_on_its_project_and_in_the_worker_list() -> Bool {
