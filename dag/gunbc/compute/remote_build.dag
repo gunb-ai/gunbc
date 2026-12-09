@@ -1,6 +1,12 @@
 module gunbc.compute.remote_build
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
+import std.delivery {
+  Delivery, Readback,
+  may_resend_non_idempotent, is_settled, is_open,
+  settled_by_answer, answered_running, proven_not_sent, uncertain,
+  settle_by_readback, on_lease_expired,
+}
 import std.measure {
   Second, second,
 }
@@ -755,28 +761,53 @@ type RemoteBuildStep
   | RemoteBuildAnswered { host: HostIdentity, answer: RemoteBuildHostAnswer }
   | RemoteBuildNoHostAvailable { attempts: List<RemoteBuildAttempt> }
 
-fn remote_build_answer_moves_on(a: RemoteBuildHostAnswer) -> Bool {
+// WHAT THE ONE CARRIER SAYS ABOUT THIS ANSWER  (node execution-uncertainty-one-carrier, S4a). The delivery
+// knowledge that used to be spelled here per route -- which arm means "nothing was sent", which means "the
+// reply was lost and may have mutated", which means "answered but still running" -- is factored onto the one
+// std.delivery carrier. The domain's own answer rides beside the carrier in the Answered arm, so the receipt
+// and the release obligation stay with remote_build; the carrier decides only the delivery STATE
+// (gunbc.design_argument::root_generalization). The walk policy below -- moves_on and reattach_opens -- reads
+// this one classification instead of each re-spelling it, so a reviewer checks the no-re-send-on-uncertainty
+// rule once, here, and not once per route.
+//
+// The split is exact. Every answer that lets the walk move to the NEXT host is one the transport PROVED it
+// never delivered (a host that cannot serve, a full pool, an unreachable host, an unread exit on a PROBE that
+// named no work, a refusal concluded before the host was touched): ProvenNotSent, the only state that may be
+// re-sent. An answer the host itself gave is Answered: the work failed, succeeded or was refused on its own
+// merits (Finished), or is the same identity already in flight there (Running -- the host answered, but the
+// work is not finished, so it is never reported finished). And HostOutcomeUnknown -- the host was reached, the
+// request was sent, the reply was lost -- is Uncertain: it may have mutated, so it settles only by reading the
+// SAME host back, never by sending to a second host and never by a lease running out.
+type RemoteBuildDelivery = Delivery<RemoteBuildHostAnswer, String>
+
+fn remote_build_delivery_of(a: RemoteBuildHostAnswer) -> RemoteBuildDelivery {
   match a {
-    HostServed { receipt: _ } => false
-    HostWorkFailed { receipt: _ } => false
-    HostWorkInFlight { receipt: _ } => false
-    HostCapacityFull { detail: _, retry: _ } => true
-    HostCannotServe { detail: _ } => true
-    HostUnreachable { detail: _ } => true
-    HostUnknown { exit_code: _, detail: _ } => true
-    HostRefusedRequest { detail: _ } => false
-    HostOutcomeUnknown { detail: _ } => false
-    // Nothing was sent on a probe that overran, so the next candidate is tried; the overrun is in the
-    // attempt record either way.
-    HostLegOverran { deadline: _ } => true
-    // A host that cannot execute the work says nothing about the NEXT host, which is exactly why the
-    // roster exists. The wrong-architecture refusal moves on; it is not the request's fault and the
-    // work has not started anywhere.
-    HostExecutionClassRefused { admission: _, detail: _ } => true
-    // The same reasoning for a host whose route serves a narrower request: it says nothing about the
-    // next host, and nothing was sent to it.
-    HostRouteDoesNotServe { detail: _ } => true
+    HostServed { receipt: _ } => settled_by_answer(answer: a)
+    HostWorkFailed { receipt: _ } => settled_by_answer(answer: a)
+    HostRefusedRequest { detail: _ } => settled_by_answer(answer: a)
+    // The same identity already in flight: the host answered, but the work is not finished. Never reported
+    // finished on the strength of the answer alone; read back inside the re-attach window.
+    HostWorkInFlight { receipt: _ } => answered_running(answer: a)
+    // THE HOST WAS REACHED AND NEVER ANSWERED: a possible mutation whose reply was lost. Uncertain -- the
+    // only state settled by readback, never by re-send and never by a lease running out.
+    HostOutcomeUnknown { detail } => uncertain(cause: detail)
+    HostCapacityFull { detail: detail, retry: _ } => proven_not_sent(cause: detail)
+    HostCannotServe { detail: detail } => proven_not_sent(cause: detail)
+    HostUnreachable { detail: detail } => proven_not_sent(cause: detail)
+    HostUnknown { exit_code: _, detail: detail } => proven_not_sent(cause: detail)
+    // A PROBE leg named no work, so its overrun proves nothing was sent; the next candidate is tried.
+    HostLegOverran { deadline: _ } => proven_not_sent(cause: "the probe leg overran its wall clock")
+    HostExecutionClassRefused { admission: _, detail: detail } => proven_not_sent(cause: detail)
+    HostRouteDoesNotServe { detail: detail } => proven_not_sent(cause: detail)
   }
+}
+
+// The walk moves to the NEXT host exactly when this answer is proven-not-sent -- which is exactly when the
+// carrier licenses re-sending the non-idempotent request. One rule, not a per-arm restatement: a lost reply
+// after the request was sent (Uncertain) STOPS the walk here, because a second host would be a second
+// producer of one identity.
+fn remote_build_answer_moves_on(a: RemoteBuildHostAnswer) -> Bool {
+  may_resend_non_idempotent(d: remote_build_delivery_of(a))
 }
 
 // The step is a pure reading of what has been tried, so the client's loop is "ask, then step" and
@@ -793,18 +824,14 @@ fn remote_build_next_step(candidates: List<RemoteBuildCandidate>, attempts: List
 }
 
 // A WALK THAT SETTLED ON A HOST WHERE THE WORK MAY STILL BE RUNNING OPENS A RE-ATTACH WINDOW AT THAT HOST.
-// Two answers say so: the request leg's answer was never read (HostOutcomeUnknown -- the host accepted the
-// request and may still be producing it), and the same identity is already in flight there
-// (HostWorkInFlight). Every other settled answer is the request's answer and is never re-sent. The walk itself
-// is unchanged: these answers still stop it, because a second host would be a second producer of one
-// identity; the re-send goes back to the SAME host, where the provider's identity-keyed attach
-// (gunbc.compute.work_provider_local compute_attach_under_lease) answers it from the stored success.
+// The window opens exactly when the effect is still OPEN on the carrier: the request leg's answer was never
+// read (Uncertain -- the host accepted the request and may still be producing it), or the same identity is
+// already in flight there (Answered{Running}). Every other settled answer is the request's answer and is
+// never re-sent. The walk itself is unchanged: these answers still stop it, because a second host would be a
+// second producer of one identity; the re-send goes back to the SAME host, where the provider's identity-keyed
+// attach (gunbc.compute.work_provider_local compute_attach_under_lease) answers it from the stored success.
 fn remote_build_reattach_opens(a: RemoteBuildHostAnswer) -> Bool {
-  match a {
-    HostOutcomeUnknown { detail: _ } => true
-    HostWorkInFlight { receipt: _ } => true
-    _ => false
-  }
+  is_open(d: remote_build_delivery_of(a))
 }
 
 // WHAT ONE RE-SEND'S ANSWER MEANS INSIDE AN OPEN WINDOW. Still running (unknown or in flight) keeps waiting.
@@ -826,6 +853,17 @@ fn remote_build_reattach_reading(a: RemoteBuildHostAnswer) -> RemoteBuildReattac
     HostCapacityFull { detail: _, retry: _ } => ReattachBehindCapacity
     _ => ReattachSettled
   }
+}
+
+// THE FIRST CONSUMER'S READBACK. A walk that settled with the effect still OPEN at one host is reconciled by
+// reading THAT host back -- the provider's identity-keyed attach (work_provider_local compute_attach_under_lease)
+// answers the same identity from its stored success -- and NEVER by re-sending a fresh mutation to a second
+// host and NEVER by letting the lease run out (the carrier's on_lease_expired keeps an open effect open; the
+// client's re-attach loop keeps reading inside its window). A readback that observes the stored success
+// settles the request WITHOUT a second send; one that observes it still running, or cannot be taken, keeps it
+// Uncertain to be read again. This is the single delivery rule driving the real remote-build route.
+fn remote_build_readback(d: RemoteBuildDelivery, rb: Readback<RemoteBuildHostAnswer, String>) -> RemoteBuildDelivery {
+  settle_by_readback(d: d, rb: rb)
 }
 
 // ── WHERE A REQUEST MAY BE PLACED ────────────────────────────────────────────────────────────────────
