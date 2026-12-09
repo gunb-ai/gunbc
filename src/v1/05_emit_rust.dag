@@ -14009,11 +14009,20 @@ fn discriminant_zero_field_variant_tag(arg: Node, scope: InferScope, emit_info: 
   }
 }
 
+// ONE renderer for a discriminant tag as a Rust String expression, shared by every arm of this
+// lowering (zero-field fold, coproduct match arms, non-coproduct and Absent type-name arms). The
+// arms previously each concat-ed their own literal; one of them got the owned-String contract
+// right and the others shipped a bare &str (E0308, latent until a generic-T discriminant call
+// became lowering-reachable). With one helper a fourth arm cannot drift.
+fn discriminant_tag_string_expr(tag: String) -> String {
+  concat("\"", tag, "\".to_string()")
+}
+
 fn emit_discriminant_call_lowering(value_arg: Node, registry: Map<String, ItemInfo>, scope: InferScope, depth: Int, shared_types: Set<String>, emit_info: EmitGraphInfo) -> String {
   let arg = arg_value(n: value_arg)
   match discriminant_zero_field_variant_tag(arg: arg, scope: scope, emit_info: emit_info) {
     Present { value: tag } =>
-      emit_rust_host_to_dag_string_via_seam(host_expr: concat("\"", tag, "\".to_string()"))
+      emit_rust_host_to_dag_string_via_seam(host_expr: discriminant_tag_string_expr(tag: tag))
     Absent =>
       emit_discriminant_call_scrutinee_lowering(arg: arg, registry: registry, scope: scope, depth: depth, shared_types: shared_types, emit_info: emit_info)
   }
@@ -14035,7 +14044,7 @@ fn emit_discriminant_call_scrutinee_lowering(arg: Node, registry: Map<String, It
           } else {
             concat(variant_path, " { .. }")
           }
-        concat("        ", pat, " => ", emit_rust_host_to_dag_string_via_seam(host_expr: concat("\"", child_text, "\".to_string()")), ",")
+        concat("        ", pat, " => ", emit_rust_host_to_dag_string_via_seam(host_expr: discriminant_tag_string_expr(tag: child_text)), ",")
         )
 
         let scrut_ref = if set_contains(shared_types, ty_name) {
@@ -14046,9 +14055,9 @@ fn emit_discriminant_call_scrutinee_lowering(arg: Node, registry: Map<String, It
         concat("(match ", scrut_ref, " {\n", arms |> join(separator: "\n"), "\n    })")
       } else {
 
-        emit_rust_host_to_dag_string_via_seam(host_expr: concat("\"", ty_name, "\".to_string()"))
+        emit_rust_host_to_dag_string_via_seam(host_expr: discriminant_tag_string_expr(tag: ty_name))
       }
-    Absent => emit_rust_host_to_dag_string_via_seam(host_expr: concat("\"", ty_name, "\".to_string()"))
+    Absent => emit_rust_host_to_dag_string_via_seam(host_expr: discriminant_tag_string_expr(tag: ty_name))
   }
 }
 

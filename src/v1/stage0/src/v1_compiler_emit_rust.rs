@@ -28930,6 +28930,13 @@ pub fn discriminant_zero_field_variant_tag(
     }
 }
 
+pub fn discriminant_tag_string_expr(tag: String) -> String {
+    v1_rt::concat(
+        v1_rt::concat("\"".to_string(), tag.clone()),
+        "\".to_string()".to_string(),
+    )
+}
+
 pub fn emit_discriminant_call_lowering(
     value_arg: Rc<Node>,
     registry: Rc<HashMap<String, Rc<ItemInfo>>>,
@@ -28941,10 +28948,9 @@ pub fn emit_discriminant_call_lowering(
     {
         let arg = crate::v1_std_core::arg_value(value_arg);
         match discriminant_zero_field_variant_tag(arg.clone(), scope.clone(), emit_info.clone()) {
-            Some(tag) => emit_rust_host_to_dag_string_via_seam(v1_rt::concat(
-                v1_rt::concat("\"".to_string(), tag.clone()),
-                "\".to_string()".to_string(),
-            )),
+            Some(tag) => {
+                emit_rust_host_to_dag_string_via_seam(discriminant_tag_string_expr(tag.clone()))
+            }
             std::option::Option::None => emit_discriminant_call_scrutinee_lowering(
                 arg.clone(),
                 registry,
@@ -29017,10 +29023,9 @@ pub fn emit_discriminant_call_scrutinee_lowering(
                                                 v1_rt::concat("        ".to_string(), pat.clone()),
                                                 " => ".to_string(),
                                             ),
-                                            emit_rust_host_to_dag_string_via_seam(v1_rt::concat(
-                                                v1_rt::concat("\"".to_string(), child_text.clone()),
-                                                "\".to_string()".to_string(),
-                                            )),
+                                            emit_rust_host_to_dag_string_via_seam(
+                                                discriminant_tag_string_expr(child_text.clone()),
+                                            ),
                                         ),
                                         ",".to_string(),
                                     )
@@ -29051,16 +29056,14 @@ pub fn emit_discriminant_call_scrutinee_lowering(
                         )
                     }
                 } else {
-                    emit_rust_host_to_dag_string_via_seam(v1_rt::concat(
-                        v1_rt::concat("\"".to_string(), ty_name.clone()),
-                        "\".to_string()".to_string(),
+                    emit_rust_host_to_dag_string_via_seam(discriminant_tag_string_expr(
+                        ty_name.clone(),
                     ))
                 }
             }
-            std::option::Option::None => emit_rust_host_to_dag_string_via_seam(v1_rt::concat(
-                v1_rt::concat("\"".to_string(), ty_name.clone()),
-                "\".to_string()".to_string(),
-            )),
+            std::option::Option::None => {
+                emit_rust_host_to_dag_string_via_seam(discriminant_tag_string_expr(ty_name.clone()))
+            }
         }
     }
 }
