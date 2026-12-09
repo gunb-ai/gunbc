@@ -1,7 +1,7 @@
 module gunbc.roadmap.roadmap_planning_client
 import std.types { String, List }
-import extdeps.languages.typescript.program { TsExpr, TsStmt, TsProgram, serialize_typescript_program, ts_const, ts_index, ts_cond, ts_for_of, ts_block, ts_return, ts_binop, ts_lit_num, ts_object, ts_field, ts_new }
-import gunbc.roadmap.roadmap_allocation_client { js_id, js_lit, js_get, js_send, js_set, js_do, js_fn, js_invoke, js_when, js_eq, js_not, js_or, js_plus, js_element, js_create, js_text }
+import extdeps.languages.typescript.program { TsExpr, TsStmt, TsProgram, serialize_typescript_program, ts_const, ts_let, ts_index, ts_cond, ts_for_of, ts_block, ts_return, ts_binop, ts_lit_num, ts_object, ts_field, ts_new }
+import gunbc.roadmap.roadmap_allocation_client { js_id, js_lit, js_get, js_send, js_set, js_do, js_fn, js_invoke, js_when, js_eq, js_not, js_or, js_and, js_plus, js_element, js_create, js_text }
 
 fn planning_local_member(name: String, property: String) -> TsExpr { js_get(js_id(name),property) }
 fn planning_data(name: String, key: String) -> TsExpr { js_get(planning_local_member(name,"dataset"),key) }
@@ -9,6 +9,65 @@ fn planning_event(target: TsExpr, kind: String, handler: TsExpr) -> TsStmt { js_
 fn planning_call(name: String, args: List<TsExpr>) -> TsStmt { js_do(js_invoke(name,args)) }
 fn planning_append_detail(child: String) -> TsStmt { js_do(js_send(js_id("details"),"append",[js_id(child)])) }
 fn planning_line(text: TsExpr) -> TsStmt { planning_call("line",[text]) }
+
+fn planning_query(element: String, selector: String) -> TsExpr {
+  js_send(js_id(element),"querySelector",[js_lit(selector)])
+}
+
+// The server can serve the preceding HTML observation during a release refresh.
+// That observation puts its plan choices in a native issue picker.
+fn planning_picker_filter() -> List<TsStmt> {
+  let selected = planning_local_member("filter","value")
+  [
+    ts_const("choices",planning_query("browser",".planning-scope")),
+    ts_const("options",js_send(js_id("Array"),"from",[planning_local_member("choices","options")])),
+    planning_event(js_id("filter"),"change",js_fn([],[
+      js_do(js_send(js_id("choices"),"replaceChildren",[])),
+      ts_for_of("option",js_id("options"),ts_block([
+        js_when(js_or(js_not(planning_local_member("option","value")),js_or(js_not(selected),js_eq(planning_data("option","plan"),selected))),
+          [js_do(js_send(js_id("choices"),"append",[js_id("option")]))]),
+      ])),js_set(planning_local_member("choices","value"),js_lit("")),
+    ])),
+  ]
+}
+
+fn planning_project_filters() -> TsStmt {
+  let plan = planning_local_member("filter","value")
+  let no_worker = js_and(js_id("worker"),planning_local_member("worker","checked"))
+  let matches_plan = js_or(js_not(plan),js_eq(planning_data("row","plan"),plan))
+  let matches_worker = js_or(js_not(no_worker),js_eq(planning_data("row","withoutWorker"),js_lit("yes")))
+  let update = js_fn([],[
+    ts_let("total",ts_lit_num("0")),
+    ts_for_of("group",js_id("groups"),ts_block([
+      ts_let("count",ts_lit_num("0")),
+      ts_for_of("row",js_send(js_id("group"),"querySelectorAll",[js_lit("li")]),ts_block([
+        ts_const("matches",js_and(matches_plan,matches_worker)),
+        js_set(planning_local_member("row","hidden"),js_not(js_id("matches"))),
+        js_when(js_id("matches"),[js_set(js_id("count"),js_plus(js_id("count"),ts_lit_num("1")))]),
+      ])),
+      js_set(planning_local_member("group","hidden"),js_not(js_id("count"))),
+      js_text(planning_query("group",".planning-group-count"),js_id("count")),
+      js_set(js_id("total"),js_plus(js_id("total"),js_id("count"))),
+    ])),
+    js_text(js_id("result"),ts_cond(js_not(js_id("total")),js_lit("No issues match these filters."),
+      ts_cond(js_or(plan,no_worker),js_plus(js_id("total"),ts_cond(js_eq(js_id("total"),ts_lit_num("1")),js_lit(" matching issue"),js_lit(" matching issues"))),js_lit("")))),
+    js_when(js_and(js_id("total"),js_not(planning_query("browser",".planning-progress-group[open]:not([hidden])"))),[
+      js_set(js_get(planning_query("browser",".planning-progress-group:not([hidden])"),"open"),js_id("true")),
+    ]),
+  ])
+  ts_for_of("browser",js_send(js_id("document"),"querySelectorAll",[js_lit(".planning-project-browser")]),ts_block([
+    ts_const("filter",planning_query("browser",".planning-plan-filter")),
+    ts_const("worker",planning_query("browser",".planning-without-worker")),
+    ts_const("groups",js_send(js_id("browser"),"querySelectorAll",[js_lit(".planning-progress-group")])),
+    ts_const("result",planning_query("browser",".planning-filter-result")),
+    js_when(js_not(js_id("result")),planning_picker_filter()),
+    js_when(js_id("result"),[
+      ts_const("update",update),planning_event(js_id("filter"),"change",js_id("update")),
+      js_when(js_id("worker"),[planning_event(js_id("worker"),"change",js_id("update"))]),
+      js_when(js_or(plan,no_worker),[planning_call("update",[])]),
+    ]),
+  ]))
+}
 
 fn planning_inspector_statements() -> List<TsStmt> {
   [
@@ -57,19 +116,7 @@ fn planning_inspector_statements() -> List<TsStmt> {
       js_do(js_send(js_id("picker"),"scrollIntoView",[ts_object([ts_field("block",js_lit("center"))])])),
     ])),
     planning_event(js_id("picker"),"change",js_id("inspect")),
-    ts_for_of("browser",js_send(js_id("document"),"querySelectorAll",[js_lit(".planning-project-browser")]),ts_block([
-      ts_const("filter",js_send(js_id("browser"),"querySelector",[js_lit(".planning-plan-filter")])),
-      ts_const("choices",js_send(js_id("browser"),"querySelector",[js_lit(".planning-scope")])),
-      ts_const("rows",js_send(js_id("Array"),"from",[planning_local_member("choices","options")])),
-      planning_event(js_id("filter"),"change",js_fn([],[
-        js_do(js_send(js_id("choices"),"replaceChildren",[])),
-        ts_for_of("row",js_id("rows"),ts_block([
-          js_when(js_or(js_not(planning_local_member("row","value")),js_or(js_not(planning_local_member("filter","value")),js_eq(planning_data("row","plan"),planning_local_member("filter","value")))),[
-            js_do(js_send(js_id("choices"),"append",[js_id("row")])),
-          ]),
-        ])),js_set(planning_local_member("choices","value"),js_lit("")),
-      ])),
-    ])),
+    planning_project_filters(),
     ts_for_of("scope",js_send(js_id("document"),"querySelectorAll",[js_lit(".planning-scope")]),ts_block([
       planning_event(js_id("scope"),"change",js_fn([],[
         js_when(planning_local_member("scope","value"),[planning_call("choose",[planning_local_member("scope","value")]),js_set(planning_local_member("scope","value"),js_lit(""))]),
@@ -87,7 +134,7 @@ fn planning_inspector_statements() -> List<TsStmt> {
 fn planning_follow_statements() -> List<TsStmt> {
   let params = planning_local_member("url","searchParams")
   let update = js_fn(["observation"],[
-    js_when(js_or(js_not(js_id("observation")),js_send(js_id("document"),"querySelector",[js_lit(".planning-page details[open]")])),[ts_return(none)]),
+    js_when(js_or(js_not(js_id("observation")),planning_query("document",".planning-page details[open]:not(.planning-progress-group)")),[ts_return(none)]),
     js_when(ts_binop(planning_local_member("observation","observed_at"),">",planning_data("main","observedAt")),[
       js_do(js_send(params,"set",[js_lit("issue"),planning_local_member("picker","value")])),
       js_do(js_send(js_id("location"),"replace",[planning_local_member("url","href")])),

@@ -16,7 +16,7 @@ import gunbc.worker_lifecycle { WorkerProcessEvidence, worker_process_observed_c
 import gunbc.harness.harness_throughput { RoundsObserved, RoundsUnobserved }
 import gunbc.roadmap.roadmap_program_view { program_parent_ids_index, program_depth_lookup_map, program_int_max }
 
-type PlanningWork { running: Bool, evidence: String }
+type PlanningWork { process: WorkerProcessEvidence, evidence: String }
 
 fn planning_process_running(process: WorkerProcessEvidence) -> Bool {
   match worker_process_observed_command(process:process) { Present {value:_} => true Absent => false }
@@ -32,7 +32,7 @@ fn planning_work(p: WorkflowAttemptProgress) -> PlanningWork {
   }
   let stages = map(p.segments, s => join([workflow_segment_kind_label(kind: s.kind), " ", workflow_segment_state_key(state: s.state)], ""))
   PlanningWork {
-    running: planning_process_running(process:p.process),
+    process: p.process,
     evidence: join([concat("Attempt ", p.attempt_key), rounds_text, worker_process_evidence_label(evidence: p.process), candidate_handoff_state_key(state: p.handoff), join(stages, " · ")], " · "),
   }
 }

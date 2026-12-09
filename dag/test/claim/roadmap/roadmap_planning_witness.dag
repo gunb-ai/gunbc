@@ -7,9 +7,9 @@ import gunbc.roadmap.roadmap_lineage { lineage_index }
 import gunbc.roadmap.roadmap_intention_binding { serves, bindings_by_node }
 import gunbc.roadmap.roadmap_planning_direction { planning_placement }
 import gunbc.roadmap.roadmap_standings_document { RoadmapStandingsDocumentRow }
-import gunbc.roadmap.roadmap_planning_graph { PlanningGraph, PlanningWork, PlanningIssue, planning_graph, planning_process_running }
-import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessExited, WorkerProcessRunning }
-import gunbc.roadmap.roadmap_planning_projects { planning_current_workers, planning_project }
+import gunbc.roadmap.roadmap_planning_graph { PlanningGraph, PlanningWork, PlanningIssue, planning_graph }
+import gunbc.worker_lifecycle { WorkerProcessEvidence, WorkerProcessExited, WorkerProcessRunning, WorkerProcessUnobserved, WorkerProcessAbsent, WorkerProcessSignaled }
+import gunbc.roadmap.roadmap_planning_projects { PlanningProject, planning_current_workers, planning_project, planning_progress_members, planning_progress_key, planning_without_running_worker, planning_project_browser }
 import gunbc.roadmap.roadmap_program_view { program_depth_lookup_map }
 import gunbc.roadmap.roadmap_planning_page { planning_page }
 import gunbc.site.document { site_styles }
@@ -46,7 +46,38 @@ test fn graph_preserves_direction_and_issue_route_availability() -> Bool {
 fn issue_with_observed_process(id: String, process: WorkerProcessEvidence) -> PlanningIssue {
   PlanningIssue {id:id,title:id,standing:"open",owner:"team",issue_page:true,
     placement:planning_placement(id,empty_map(),1,empty_map()),
-    work:Present {value:PlanningWork {running:planning_process_running(process:process),evidence:"Recorded rounds"}}}
+    work:Present {value:PlanningWork {process:process,evidence:"Recorded rounds"}}}
+}
+
+fn progress_issue(standing: String, work: PlanningWork?) -> PlanningIssue {
+  PlanningIssue {id:standing,title:standing,standing:standing,owner:"team",issue_page:true,
+    placement:planning_placement(standing,empty_map(),1,empty_map()),work:work}
+}
+
+fn progress_ids(project: PlanningProject, key: String) -> List<String> {
+  map(planning_progress_members(project:project,key:key),n=>n.id)
+}
+
+test fn project_progress_partitions_work_without_counting_retirement_as_completion() -> Bool {
+  let rows = map(["open","handed_back","blocked","claimed","in_progress","ready_for_review","accepted","retired","forked","history_incomplete","acceptance_receipt_mismatched","new_key"],s=>progress_issue(s,none))
+  let running = issue_with_observed_process("worker",WorkerProcessRunning {command:"worker"})
+  let project = planning_project("one",concat(rows,[running]))
+  progress_ids(project,"remaining")==["open","handed_back","blocked"] && progress_ids(project,"in_progress")==["claimed","in_progress","ready_for_review","worker"] &&
+    progress_ids(project,"completed")==["accepted"] && progress_ids(project,"retired")==["retired"] &&
+    progress_ids(project,"unknown")==["forked","history_incomplete","acceptance_receipt_mismatched","new_key"] &&
+    planning_progress_key(progress_issue("accepted",running.work))=="completed" && planning_progress_key(progress_issue("retired",running.work))=="retired"
+}
+
+test fn staffing_filters_require_an_observed_absence_and_keep_the_project_owner_independent() -> Bool {
+  let unknown = issue_with_observed_process("unread",WorkerProcessUnobserved {reason:"unavailable"})
+  let running = issue_with_observed_process("live",WorkerProcessRunning {command:"worker"})
+  let quiet = [progress_issue("claimed",none),issue_with_observed_process("absent",WorkerProcessAbsent),
+    issue_with_observed_process("exited",WorkerProcessExited {exit_code:0,last_command:"worker"}),
+    issue_with_observed_process("signaled",WorkerProcessSignaled {signal:15,last_command:"worker"})]
+  let project = planning_project("one",concat(quiet,[unknown,running]))
+  let refused = match try_serialize_html_source(node:planning_project_browser(project:project,workers_observed:false)) {EmitOk {html} => html EmitRejected {reason} => reason}
+  all(quiet,n=>planning_without_running_worker(issue:n)) && !planning_without_running_worker(unknown) && !planning_without_running_worker(running) &&
+    !string_contains(refused,"planning-without-worker") && !string_contains(refused,"data-without-worker=\"yes\"") && string_contains(refused,"Worker status unavailable")
 }
 
 test fn only_a_running_process_appears_on_its_project_and_in_the_worker_list() -> Bool {
