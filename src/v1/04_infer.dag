@@ -14,7 +14,8 @@ import std.content_hash {
 }
 import extdeps.container.oci.digest { oci_other_digest_algorithm, oci_other_digest_encoded }
 import std.syntax { Add, Sub, Mul, Div, Mod, Eq, Ne, Lt, Gt, Le, Ge, And, Or, NullCoalesce, BinOp, LitStr, LitInt, LitBool, LiteralValue }
-import std.decl_ref { DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter, decl_ref, decl_field_ref, declaration_ref_eq, declaration_ref_display_key }
+import std.decl_ref { DeclarationRef, DeclField, WholeDeclaration, NamedField, TypeParameter, decl_ref, decl_field_ref, declaration_ref_eq, declaration_ref_display_key, declaration_ref_is_type_parameter }
+import std.kernel_spelling { kernel_spelling_holds_home }
 import std.target_representation { VariantParentIdentity, VariantParentIdentified, VariantParentBeforeInference, VariantParentUnrecovered, VariantParentDeclaration, VariantParentKernelType }
 import std.kernel_type_name { kernel_type_name, KernelTypeNameAdmitted, NotAKernelTypeName }
 import std.operator_realization {
@@ -3879,6 +3880,97 @@ fn key_realization_judgment(owner_module: String, declared_name: String) -> KeyR
           }
         }
     }
+  }
+}
+
+// ── KEY REALIZATION AT THE RUNTIME BOUNDARY ────────────────────────────────────────────────────
+// The emitter realizes a map's key relation from the carrier declaration it is emitting for, by the
+// join at `key_realization_judgment` just above. The seed interpreter owes the same realization at a
+// different place: a map VALUE is built where its construction expression's declared type lives,
+// while the runtime value carries no declaring identity at all (`Value::Record.type_name` is the
+// literal's SPELLING, which structural equality ignores). So the interpreter asks ONE question of
+// .dag and keeps no key semantics of its own: given a construction expression's declared map type,
+// what relation answers its keys? The shape is `05_emit_rust.map_literal_key_is_string`'s, which the
+// interpreter likewise asks rather than decide (gunbc.design_argument::single_authority).
+//
+// THE VERDICTS ARE THE ROW, so the three that are easily confused are stated apart:
+//  - NoOpinion: the position says nothing - not a keyed collection, no readable key axis, or a key
+//    type carrying no declaring identity. The carrier's standing is left EXACTLY as it was. Silence
+//    is never a structural judgment: a corpus map that never reaches a declared position stays
+//    unjudged, and nothing becomes "Structural" by default.
+//  - Structural: POSITIVELY judged structural, in two distinguishable ways - the key type holds a
+//    kernel spelling's home (std.kernel_spelling, read from the declaring identity so a corpus
+//    declaration that only SHARES a kernel leaf name falls through to the judgment), or it is a
+//    concrete declared type whose `key_realization_judgment` answers NotAdmitted (a user record
+//    carrying no admission). Both are answers reached by authority, and an established Structural
+//    never turns into Admitted.
+//  - GenericBinder: the key type is a type parameter. Its concrete instantiation, not the binder,
+//    could establish a relation; the seed holds no instantiated key type at a generic body's
+//    construction sites, so the free-standing and generic-construction controls stay ENROLLED
+//    against this arm. It must never be read as structural: the emitted route gives every
+//    Map<K, _> its key's Eq/Hash at every instantiation, so calling a binder structural is exactly
+//    the route disagreement this node exists to remove.
+//  - Admitted: the ONE case where the interpreter realizes a declared relation. It carries the
+//    carrier's declaring identity plus the comparison and hash the judgment named, so the runtime
+//    consumes the identities the emitter consumed - no second roster, no NodeOccurrence exception,
+//    no decision beside the judgment.
+//  - Refused: the JUDGMENT itself refused - several admission rows matched the carrier (Ambiguous),
+//    or it is admitted yet inconsistent (no route, no named comparison, or its declared equality is
+//    not admitted at the root). The runtime refuses the operation instead of comparing structurally:
+//    a silent fallback here answers key questions by a relation the source never stated, which is
+//    the failure this row is written against (gunbc.design_argument::fail_closed).
+type MapKeyStructuralBasis
+  = MapKeyStructuralKernel
+  | MapKeyStructuralDeclaredNotAdmitted
+
+type MapKeyRealizationEvidence
+  = MapKeyEvidenceNoOpinion
+  | MapKeyEvidenceStructural { basis: MapKeyStructuralBasis }
+  | MapKeyEvidenceAdmitted { carrier_identity: String, comparison: DeclarationRef, hash: DeclarationRef }
+  | MapKeyEvidenceGenericBinder
+  | MapKeyEvidenceRefused { at: Node, carrier: String, reason: String }
+
+// WHAT THE DECLARED MAP TYPE AT A CONSTRUCTION BOUNDARY ESTABLISHES. Keyedness comes from
+// `node_is_keyed_collection` - the same `04_types` relation the emitter reads when it renders the
+// value as a `HashMap` - and the key axis is the first child, the position
+// `map_literal_key_is_string` reads for the same decision. Neither is re-derived here.
+fn map_key_realization_evidence(map_type_node: Node, source_indices: Map<String, NewlineIndex>) -> MapKeyRealizationEvidence {
+  if !node_is_keyed_collection(n: map_type_node, source_indices: source_indices) {
+    MapKeyEvidenceNoOpinion
+  } else {
+    match map_type_node.children |> first {
+      // A keyed collection with no children is not something the corpus builds; the key axis is
+      // unreadable, so the position says nothing. Unreadable is not read as structural.
+      Absent => MapKeyEvidenceNoOpinion
+      Present { value: key_child } => map_key_evidence_from_key_type(key_child: key_child)
+    }
+  }
+}
+
+fn map_key_evidence_from_key_type(key_child: Node) -> MapKeyRealizationEvidence {
+  match declaration_carried_through_resolution(n: key_child, hops: 8) {
+    // No declaring identity is evidence ABSENCE, not a negative answer: the standing is untouched.
+    Absent => MapKeyEvidenceNoOpinion
+    Present { value: r } =>
+      if std.decl_ref.declaration_ref_is_type_parameter(ref: r) {
+        MapKeyEvidenceGenericBinder
+      } else if std.kernel_spelling.kernel_spelling_holds_home(module_path: (r.module_path as String), decl_name: (r.decl_name as String)) {
+        MapKeyEvidenceStructural { basis: MapKeyStructuralKernel }
+      } else {
+        match key_realization_judgment(owner_module: (r.module_path as String), declared_name: (r.decl_name as String)) {
+          KeyRealizationAdmitted { comparison: c, hash: h } =>
+            MapKeyEvidenceAdmitted {
+              carrier_identity: type_declaration_identity_key(decl_file: (r.module_path as String), declared_name: (r.decl_name as String)),
+              comparison: c,
+              hash: h
+            }
+          KeyRealizationNotAdmitted => MapKeyEvidenceStructural { basis: MapKeyStructuralDeclaredNotAdmitted }
+          KeyRealizationAmbiguous { carrier: carrier } =>
+            MapKeyEvidenceRefused { at: key_child, carrier: carrier, reason: "the carrier matches more than one key realization admission, so the source does not name one relation" }
+          KeyRealizationInconsistent { carrier: carrier, reason: why } =>
+            MapKeyEvidenceRefused { at: key_child, carrier: carrier, reason: why }
+        }
+      }
   }
 }
 

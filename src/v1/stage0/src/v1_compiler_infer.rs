@@ -27,6 +27,8 @@ use self::InhabitanceUndecidableReason::*;
 use self::InhabitanceVerdict::*;
 use self::KeyRealizationJudgment::*;
 use self::LiteralBoundary::*;
+use self::MapKeyRealizationEvidence::*;
+use self::MapKeyStructuralBasis::*;
 use self::NonTextKernel::*;
 use self::OptionalDeclarationReading::*;
 use self::PeanoPatternReading::*;
@@ -86,8 +88,8 @@ pub use crate::std_content_hash::{
 };
 use crate::std_decl_ref::DeclField::{NamedField, TypeParameter, WholeDeclaration};
 pub use crate::std_decl_ref::{
-    decl_field_ref, decl_ref, declaration_ref_display_key, declaration_ref_eq, DeclField,
-    DeclarationRef,
+    decl_field_ref, decl_ref, declaration_ref_display_key, declaration_ref_eq,
+    declaration_ref_is_type_parameter, DeclField, DeclarationRef,
 };
 use crate::std_dissolution::DissolutionCondition::*;
 pub use crate::std_dissolution::{
@@ -118,6 +120,7 @@ use crate::std_interface_summary::ExportKind::{ExportData, ExportFn, ExportServi
 pub use crate::std_interface_summary::{
     interface_summary_rollup, signature_contract, ExportEntry, ExportKind, InterfaceSummary,
 };
+pub use crate::std_kernel_spelling::kernel_spelling_holds_home;
 use crate::std_kernel_type_name::KernelTypeNameAdmission::{
     KernelTypeNameAdmitted, NotAKernelTypeName,
 };
@@ -5436,6 +5439,98 @@ pub fn key_realization_judgment(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "_variant")]
+pub enum MapKeyStructuralBasis {
+    MapKeyStructuralKernel,
+    MapKeyStructuralDeclaredNotAdmitted,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "_variant")]
+pub enum MapKeyRealizationEvidence {
+    MapKeyEvidenceNoOpinion,
+    MapKeyEvidenceStructural {
+        basis: MapKeyStructuralBasis,
+    },
+    MapKeyEvidenceAdmitted {
+        carrier_identity: String,
+        comparison: Rc<DeclarationRef>,
+        hash: Rc<DeclarationRef>,
+    },
+    MapKeyEvidenceGenericBinder,
+    MapKeyEvidenceRefused {
+        at: Rc<Node>,
+        carrier: String,
+        reason: String,
+    },
+}
+
+pub fn map_key_realization_evidence(
+    map_type_node: Rc<Node>,
+    source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+) -> Rc<MapKeyRealizationEvidence> {
+    if !crate::v1_compiler_infer_types::node_is_keyed_collection(
+        map_type_node.clone(),
+        source_indices,
+    ) {
+        Rc::new(MapKeyRealizationEvidence::MapKeyEvidenceNoOpinion)
+    } else {
+        match map_type_node.children.clone().first().cloned() {
+            std::option::Option::None => {
+                Rc::new(MapKeyRealizationEvidence::MapKeyEvidenceNoOpinion)
+            }
+            Some(key_child) => map_key_evidence_from_key_type(key_child.clone()),
+        }
+    }
+}
+
+pub fn map_key_evidence_from_key_type(key_child: Rc<Node>) -> Rc<MapKeyRealizationEvidence> {
+    match crate::v1_compiler_infer_types::declaration_carried_through_resolution(
+        key_child.clone(),
+        8,
+    ) {
+        std::option::Option::None => Rc::new(MapKeyRealizationEvidence::MapKeyEvidenceNoOpinion),
+        Some(r) => {
+            if crate::std_decl_ref::declaration_ref_is_type_parameter(r.clone()) {
+                Rc::new(MapKeyRealizationEvidence::MapKeyEvidenceGenericBinder)
+            } else {
+                if crate::std_kernel_spelling::kernel_spelling_holds_home(
+                    r.module_path.clone(),
+                    r.decl_name.clone(),
+                ) {
+                    Rc::new(MapKeyRealizationEvidence::MapKeyEvidenceStructural {
+                        basis: MapKeyStructuralBasis::MapKeyStructuralKernel,
+                    })
+                } else {
+                    match (*key_realization_judgment(r.module_path.clone(), r.decl_name.clone())).clone() {
+    KeyRealizationJudgment::KeyRealizationAdmitted { comparison: c, hash: h, .. } => Rc::new(MapKeyRealizationEvidence::MapKeyEvidenceAdmitted {
+    carrier_identity: crate::v1_compiler_type_head_exposure::type_declaration_identity_key(r.module_path.clone(), r.decl_name.clone()),
+    comparison: c.clone(),
+    hash: h.clone(),
+}),
+    KeyRealizationJudgment::KeyRealizationNotAdmitted => Rc::new(MapKeyRealizationEvidence::MapKeyEvidenceStructural {
+    basis: MapKeyStructuralBasis::MapKeyStructuralDeclaredNotAdmitted,
+}),
+    KeyRealizationJudgment::KeyRealizationAmbiguous { carrier: carrier, .. } => Rc::new(MapKeyRealizationEvidence::MapKeyEvidenceRefused {
+    at: key_child.clone(),
+    carrier: carrier.clone(),
+    reason: "the carrier matches more than one key realization admission, so the source does not name one relation".to_string(),
+}),
+    KeyRealizationJudgment::KeyRealizationInconsistent { carrier, reason: why, .. } => Rc::new(MapKeyRealizationEvidence::MapKeyEvidenceRefused {
+    at: key_child.clone(),
+    carrier: carrier.clone(),
+    reason: why.clone(),
+}),
+}
                 }
             }
         }
@@ -45224,6 +45319,10 @@ pub struct BrandNominalSameDeclaration;
 pub struct BrandNominalDistinctDeclarations;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BrandNominalSiteUndeterminable;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MapKeyStructuralKernel;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MapKeyStructuralDeclaredNotAdmitted;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PositionRecordLiteralField;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
