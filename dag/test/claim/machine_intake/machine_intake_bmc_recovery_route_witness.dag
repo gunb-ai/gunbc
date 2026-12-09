@@ -39,8 +39,21 @@ import gunbc.auth.privileged_effect_registry {
   PrivilegedEffectInterlock, privileged_effect_interlocks,
 }
 import gunbc.machine_intake.bmc_recovery_route_frontier {
-  bmc_recovery_route_pairing_frontier_rows
+  bmc_recovery_route_pairing_frontier_rows,
+  bmc_recovery_route_consumer_frontier_rows,
+  bmc_recovery_route_onboarding_consumer_frontier_rows,
 }
+import std.dissolution { BoundDissolution, UnboundDissolution, dissolution_trigger_ref }
+import std.roster_frontier { DeclSubject, FrontierRow, PathSubject }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read }
+import v2.compiler.parse { PreparedGrammar }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.compiler.lexical_scope { ModuleRootBinding, module_root_declaration_bindings }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.std.node { symbol_lexeme }
+import std.algebra { string_contains }
+import std.decl_ref { DeclarationRef, decl_ref }
 import extdeps.ssh.known_hosts { openssh_standard_port }
 // THE NAME-TO-PATH RULE, asked directly: the pending census walks the directory THAT RULE resolves a
 // trigger's module to (see recovery_trigger_pool_roots), so the population is derived from the trigger,
@@ -69,7 +82,9 @@ import gunbc.machine_intake.bmc_recovery_route {
   recovery_factory_credential_readback,
   recovery_admitted_in_band_write,
   recovery_admitted_reset_write,
-  recovery_test_controller_observation
+  recovery_test_controller_observation,
+  recovery_convergence_steps,
+  recovery_proof_requires,
 }
 import gunbc.machine_intake.arrival_converge {
   ArrivalStepRefusal, AccessDiscoverCredentialUnknownRecoveryRouteAvailable, access_discover, access_discover_step_ref,
@@ -78,7 +93,7 @@ import gunbc.machine_intake.mtjade1_access_observation {
   read_mtjade1_current_manager_read,
 }
 import gunbc.fleet.convergence_fold { step_instance_key, step_outcome_refusal, ConvergenceRunId, StepSubjectKey }
-import std.algebra { length }
+import std.algebra { Cons, Empty, length, list_append }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -678,4 +693,483 @@ test fn the_recovery_controller_observation_carries_the_window_and_no_instant() 
     }
     Absent => false
   }
+}
+
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+// THE NAMED DECLARATIONS THE ROUTE POINTS AT ARE DECLARED -- restored on the keyed read.
+//
+// Layer 0 (3839fd3e9b7 / gunbc#17517, node layer-zero-bounded-checks-are-ported-to-the-keyed-read)
+// deleted three identities from this file -- `each_recovery_census_row_points_at_a_declaration_the_live_tree_has`,
+// `every_convergence_step_names_a_declaration_the_tree_actually_contains` and
+// `the_recovery_obligations_are_rostered_as_pending_frontiers` -- because each of them reached the tree
+// through `v2.std.decl_index.decl_facts(pool_roots: ["dag/gunbc/machine_intake"])`, a directory census.
+// What they asked about was never the directory: it was a SHORT LIST OF NAMED DECLARATIONS IN THREE NAMED
+// HOMES -- the two recovery gates and the two census sites (gunbc.machine_intake.bmc_recovery_route), the
+// six convergence steps and four handoff preconditions (the same home), and the three frontier rows'
+// subjects and dissolution triggers (bmc_recovery_route again, plus gunbc.machine_intake.arrival_converge
+// and gunbc.machine_intake.bmc_secure). A bounded population over named files is a PORT, not a retirement,
+// so all three come back on `v2.compiler.module_file_read.home_module_read` (which since gunbc#17623
+// refuses a file whose own header names a DIFFERENT module, so a sibling cannot stand in for a promised
+// home). No deleted host reader returns and no pool root is passed anywhere: the population is DERIVED
+// from the production rosters themselves -- the census rows' own `site`, the two step rosters, the frontier
+// rows' own subjects and triggers -- so the witness cannot keep a stale list of homes the way the deleted
+// `recovery_live_pool_roots` could.
+//
+// ONE ACQUISITION, THREE IDENTITIES (gunbc.design_argument::witness_one_interface, and the manager's
+// instruction for this node that ONE real acquisition drives every live obligation rather than two
+// identities each paying a read). `each_recovery_census_row_points_at_a_declaration_the_live_tree_has` is
+// this module's ONE inhabitance claim: the only claim that opens a real home, and it opens each derived
+// home EXACTLY ONCE under ONE prepared front end
+// (gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run). It carries the live half of
+// ALL THREE restored identities, because the three populations overlap in the same home and a home is
+// never read twice in one module. The other two identities are restored with their names as the
+// FALSIFICATION controls of the same decisions: they run the same functions over supplied populations
+// shaped exactly like the read's output, each carrying a planted defect that must make the decision
+// REFUSE. There is no cache, no memo and no module-scope data row of read output;
+// `recovery_pool_observations` is called from the one claim alone. The ledger for this file therefore
+// records: 3 restored identities, 1 live acquisition (all tree-answered conjuncts of all three), 2
+// shared-decision controls, plus the roster conjuncts of the two controls which are tree-independent and
+// run live on production rows.
+//
+// FAIL CLOSED, INCLUDING ON THE READ ITSELF. A trigger's ABSENCE is what makes a frontier row pending, and
+// an absence is only established when the tree has really said nothing: a home that parsed and does not
+// bind the name is `TriggerAbsent`, and a home whose NAME derives no file at all is `TriggerAbsent` too
+// (the deleted claim's own rule -- "a name the storage rule refuses cannot be declared anywhere"). A home
+// that EXISTS but refused -- unreadable, tokenize, parse, normalize, or a header naming somebody else --
+// yields `TriggerObservationWithheld`, which WITH HOLDS the conclusion: the row is not credited as pending.
+// The deleted census could not tell "no such declaration" from "the walk failed", and reported pending for
+// both. Nothing here survives a read it could not make.
+// ─────────────────────────────────────────────────────────────────────────────────────────────
+
+// WHAT ONE READ ESTABLISHES about one named home: that it opened, the names it binds at its root (fn, data
+// and type alike -- the census indexed types too, and `InBandRecoveryOutcome` is one), and, when it
+// refused, the CAUSE the reader carried.
+type RecoveryHomeObservation {
+  home: String
+  read: Bool
+  cause: String
+  declarations: List<String>
+}
+
+// THE THREE STANDINGS A TRIGGER OBSERVATION CAN LEAVE THE CLAIM IN. `TriggerObservationWithheld` is the
+// third class the fail-closed rule requires: it withholds the pending conclusion rather than surviving it.
+type RecoveryTriggerStanding
+  = TriggerDeclared { home: String, decl: String }
+  | TriggerAbsent { home: String, decl: String }
+  | TriggerObservationWithheld { home: String, decl: String, cause: String }
+
+// THE POPULATION IS WHAT THE HOME DECLARES, by provenance and not by spelling: the edges whose own
+// `declaration` field is DeclaresAt, through v2.compiler.lexical_scope module_root_declaration_bindings
+// (built on v2.std.node edge_declared). v2.compiler.module_root_bindings keeps every AUTHORED-labelled
+// root edge, which resolution needs and a bounded declaration claim does not: an edge the surface parse
+// stamped carries no declaring token, so it may not be credited as a declaration the file authors.
+fn recovery_declaration_names(declarations: List<ModuleRootBinding>) -> List<String> {
+  fold(declarations, init: [], f: fn(acc, binding) {
+    Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
+  })
+}
+
+fn recovery_observe_read(home: String, read: HomeModuleRead) -> RecoveryHomeObservation {
+  match read {
+    HomeModuleUnread { home: h, file: _, cause: cause } =>
+      RecoveryHomeObservation { home: h, read: false, cause: cause as String, declarations: [] }
+    HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: _ } =>
+      RecoveryHomeObservation {
+        home: h,
+        read: true,
+        cause: "",
+        declarations: recovery_declaration_names(declarations: module_root_declaration_bindings(root: root)),
+      }
+  }
+}
+
+fn recovery_observe_home(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> RecoveryHomeObservation {
+  recovery_observe_read(home: home, read: home_module_read(home: home, prepared: prepared, lex: lex))
+}
+
+// EVERY DECLARATION REFERENCE THE THREE IDENTITIES ASK ABOUT, gathered from the production rosters and not
+// restated here: the two census sites as the registry writes them, the six convergence steps, the four
+// handoff preconditions, and each frontier row's subject and dissolution trigger.
+fn recovery_cited_refs() -> List<DeclarationRef> {
+  let from_rows = filter(registry_verdicts(), v =>
+    declaration_ref_display_key(v.site) == recovery_in_band_site_name
+      || declaration_ref_display_key(v.site) == recovery_reset_site_name,
+  ).map(v => v.site)
+  let from_steps = recovery_convergence_steps()
+  let from_requires = recovery_proof_requires()
+  let from_frontiers = fold(
+    list_append(
+      left: list_append(
+        left: bmc_recovery_route_consumer_frontier_rows(),
+        right: bmc_recovery_route_pairing_frontier_rows(),
+      ),
+      right: bmc_recovery_route_onboarding_consumer_frontier_rows(),
+    ),
+    init: [],
+    f: fn(acc, row) {
+      let with_subject = match row.subject {
+        DeclSubject { ref: r } => Cons { head: r, tail: acc }
+        PathSubject { path: _ } => acc
+      }
+      match row.dissolution {
+        BoundDissolution { trigger: t } => Cons { head: dissolution_trigger_ref(trigger: t), tail: with_subject }
+        UnboundDissolution { description: _ } => with_subject
+      }
+    },
+  )
+  list_append(
+    left: list_append(
+      left: list_append(left: from_rows, right: from_steps),
+      right: from_requires,
+    ),
+    right: from_frontiers,
+  )
+}
+
+// THE HOMES THE CITATIONS NAME, deduplicated: two steps into one home are ONE parse. Derived from the
+// citations above, so a roster that starts pointing at another module is read there, and a module that
+// cannot be named is a refusal the claim sees rather than a hole it walks past.
+fn recovery_cited_homes() -> List<String> {
+  fold(recovery_cited_refs(), init: [], f: fn(acc, reference) {
+    if any(acc, h => (h as String) == (reference.module_path as String)) {
+      acc
+    } else {
+      Cons { head: reference.module_path as String, tail: acc }
+    }
+  })
+}
+
+// THE ROSTER SPELLINGS, deduplicated, with the element type carried on the RETURN ANNOTATION: an
+// unannotated `init: []` fold infers `List<Primitive>` for the accumulator and then refuses the `Cons`
+// branch as an incompatible type.
+fn recovery_step_names() -> List<String> {
+  fold(list_append(left: recovery_convergence_steps(), right: recovery_proof_requires()), init: [], f: fn(acc, step) {
+    if any(acc, n => (n as String) == (step.decl_name as String)) {
+      acc
+    } else {
+      Cons { head: step.decl_name as String, tail: acc }
+    }
+  })
+}
+
+fn recovery_pool_observations(
+  homes: List<String>,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules
+) -> List<RecoveryHomeObservation> {
+  fold(homes, init: [], f: fn(acc, home) {
+    Cons { head: recovery_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
+  })
+}
+
+// THE SHARED DECISIONS. Both the live claim and the two controls call these, so no control is ever judged
+// by a different rule than the one that decides the wall.
+fn recovery_name_is_declared(pool: List<RecoveryHomeObservation>, reference: DeclarationRef) -> Bool {
+  any(pool, observation =>
+    (observation.home as String) == (reference.module_path as String)
+      && observation.read
+      && any(observation.declarations, name => (name as String) == (reference.decl_name as String)),
+  )
+}
+
+fn recovery_home_is_open(pool: List<RecoveryHomeObservation>, home: String) -> Bool {
+  any(pool, observation => (observation.home as String) == (home as String) && observation.read)
+}
+
+// THE TRIGGER STANDING, in the three classes above. Order matters: a home that DECLARED the trigger is
+// decided first, so no other reading can override it; a home that exists but refused outranks the absence
+// conclusion; only a parsed home that does not bind the name, or a name that derives no file at all, is an
+// absence.
+fn recovery_trigger_standing(pool: List<RecoveryHomeObservation>, reference: DeclarationRef) -> RecoveryTriggerStanding {
+  let home = reference.module_path as String
+  let decl = reference.decl_name as String
+  let declared = recovery_name_is_declared(pool: pool, reference: reference)
+  let opened = recovery_home_is_open(pool: pool, home: home)
+  let withheld = any(pool, observation =>
+    (observation.home as String) == (home as String)
+      && (observation.read == false)
+      && (string_contains(s: observation.cause, pattern: "no-derived-file for ") == false),
+  )
+  let derives_no_file = any(pool, observation =>
+    (observation.home as String) == (home as String)
+      && (observation.read == false)
+      && string_contains(s: observation.cause, pattern: "no-derived-file for "),
+  )
+  if declared {
+    TriggerDeclared { home: home, decl: decl }
+  } else if withheld {
+    TriggerObservationWithheld { home: home, decl: decl, cause: "the home exists but the read refused" }
+  } else if opened {
+    TriggerAbsent { home: home, decl: decl }
+  } else if derives_no_file {
+    TriggerAbsent { home: home, decl: decl }
+  } else {
+    TriggerObservationWithheld { home: home, decl: decl, cause: "the home was never opened by the acquisition" }
+  }
+}
+
+fn recovery_trigger_is_pending(pool: List<RecoveryHomeObservation>, row: FrontierRow) -> Bool {
+  match row.dissolution {
+    BoundDissolution { trigger: t } =>
+      match recovery_trigger_standing(pool: pool, reference: dissolution_trigger_ref(trigger: t)) {
+        TriggerAbsent { home: _, decl: _ } => true
+        TriggerDeclared { home: _, decl: _ } => false
+        TriggerObservationWithheld { home: _, decl: _, cause: _ } => false
+      }
+    // An UnboundDissolution is a description: nothing can discharge it, and a row that carries one is not
+    // pending -- it is the shape these rows were written to avoid.
+    UnboundDissolution { description: _ } => false
+  }
+}
+
+fn recovery_frontier_subject_is_declared(pool: List<RecoveryHomeObservation>, row: FrontierRow) -> Bool {
+  match row.subject {
+    DeclSubject { ref: r } => recovery_name_is_declared(pool: pool, reference: r)
+    // A PATH SUBJECT is not an obligation with a carrier: this file has no authority that reads a file
+    // listing, so it is refused rather than credited (the deleted claim said the same).
+    PathSubject { path: _ } => false
+  }
+}
+
+fn recovery_frontier_trigger_module(row: FrontierRow) -> String {
+  match row.dissolution {
+    BoundDissolution { trigger: t } => dissolution_trigger_ref(trigger: t).module_path as String
+    UnboundDissolution { description: _ } => ""
+  }
+}
+
+// THE ONE INHABITANCE CLAIM: the module's only keyed read, and the live half of all three restored
+// identities.
+test fn each_recovery_census_row_points_at_a_declaration_the_live_tree_has() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let homes = recovery_cited_homes()
+      let pool = recovery_pool_observations(homes: homes, prepared: prepared, lex: lex)
+      // the acquisition opened every named home; a refusal here is a RED, never an observed absence
+      length(xs: pool) == length(xs: homes)
+        && length(xs: homes) == 3
+        && all(pool, observation => observation.read)
+        // ---- identity A's own obligations: the two gates and the two census rows, each answered in the
+        // home the registry's OWN site names. The gate must be the site's own declaration, so the gate name
+        // is not merely found somewhere in a directory (what the deleted `recovery_declares_gate` accepted)
+        // but declared exactly where the census says it is.
+        && match verdict_for(wanted: recovery_in_band_site_name) {
+          Absent => false
+          Present { value: verdict } =>
+            declaration_ref_display_key(verdict.site) == recovery_in_band_site_name
+              && (verdict.site.decl_name as String) == "admit_recovery_in_band_password_write"
+              && recovery_name_is_declared(pool: pool, reference: verdict.site)
+        }
+        && match verdict_for(wanted: recovery_reset_site_name) {
+          Absent => false
+          Present { value: verdict } =>
+            declaration_ref_display_key(verdict.site) == recovery_reset_site_name
+              && (verdict.site.decl_name as String) == "admit_recovery_manager_reset_to_defaults"
+              && recovery_name_is_declared(pool: pool, reference: verdict.site)
+        }
+        // a site name that was never declared is refused, exactly as before
+        && (match verdict_for(wanted: "gunbc.machine_intake.bmc_recovery_route::no_such_recovery_gate") {
+          Absent => true
+          Present { value: verdict } => recovery_name_is_declared(pool: pool, reference: verdict.site) == false
+        })
+        // ---- identity B's live half: every ref in BOTH convergence rosters is declared in the home it
+        // names, and the two rosters are genuinely different lists.
+        && all(recovery_convergence_steps(), step => recovery_name_is_declared(pool: pool, reference: step))
+        && all(recovery_proof_requires(), step => recovery_name_is_declared(pool: pool, reference: step))
+        && length(xs: recovery_convergence_steps()) != length(xs: recovery_proof_requires())
+        // ---- identity C's live half: three groups, exactly one row each, each subject declared, each
+        // trigger pending against the tree, and the two named trigger modules still the ones they must be.
+        && recovery_frontier_groups_are_rostered(pool: pool)
+    }
+  }
+}
+
+// THE FRONTIER GROUPS, judged by the shared decisions. Split out so the control below can run the SAME
+// function over a supplied population with a planted defect.
+fn recovery_frontier_groups_are_rostered(pool: List<RecoveryHomeObservation>) -> Bool {
+  let consumer = bmc_recovery_route_consumer_frontier_rows()
+  let pairing = bmc_recovery_route_pairing_frontier_rows()
+  let onboarding = bmc_recovery_route_onboarding_consumer_frontier_rows()
+  length(xs: consumer) == 1
+    && length(xs: pairing) == 1
+    && length(xs: onboarding) == 1
+    && any(xs: consumer, predicate: fn(row) {
+      recovery_trigger_is_pending(pool: pool, row: row)
+        && recovery_frontier_subject_is_declared(pool: pool, row: row)
+        // the named consumer is a future arrival entry, in the module that owns arrivals
+        && recovery_frontier_trigger_module(row: row) == "gunbc.machine_intake.arrival_converge"
+    })
+    && any(xs: pairing, predicate: fn(row) {
+      recovery_trigger_is_pending(pool: pool, row: row)
+        && recovery_frontier_subject_is_declared(pool: pool, row: row)
+    })
+    && any(xs: onboarding, predicate: fn(row) {
+      recovery_trigger_is_pending(pool: pool, row: row)
+        && recovery_frontier_subject_is_declared(pool: pool, row: row)
+        // the dissolve trigger is the fold this row exists to demand: a bmc_secure fold, which does not
+        // exist today -- if someone repoints the trigger at a live declaration this goes red, and the row's
+        // pending status stops being something the module can quietly wish away.
+        && recovery_frontier_trigger_module(row: row) == "gunbc.machine_intake.bmc_secure"
+    })
+}
+
+// ---- SUPPLIED CONTROLS: the falsification halves of the other two restored identities. Each runs the
+// SHARED decisions over populations shaped exactly like what `recovery_observe_read` hands over, with a
+// defect planted that must make the decision refuse.
+
+fn recovery_supplied_home(home: String, read: Bool, cause: String, declarations: List<String>) -> RecoveryHomeObservation {
+  RecoveryHomeObservation { home: home, read: read, cause: cause, declarations: declarations }
+}
+
+// THE CONVERGENCE ROSTER IS CHECKED, NOT ASSUMED. Under a population that omits one step, or that never
+// opened the home, the same decision the live claim runs must REFUSE -- and under the full population it
+// must accept, so the refusal above is the omission and not the machinery. The roster itself comes from
+// production (`recovery_convergence_steps()` / `recovery_proof_requires()`), so what is planted here is the
+// tree's answer, never the list.
+test fn every_convergence_step_names_a_declaration_the_tree_actually_contains() -> Bool {
+  let steps = recovery_convergence_steps()
+  let requires = recovery_proof_requires()
+  let home = "gunbc.machine_intake.bmc_recovery_route"
+  let all_names = recovery_step_names()
+  let full_pool = [recovery_supplied_home(home: home, read: true, cause: "", declarations: all_names)]
+  let one_step_missing = [
+    recovery_supplied_home(
+      home: home,
+      read: true,
+      cause: "",
+      declarations: filter(all_names, n => (n as String) != "recovery_host_refusal"),
+    ),
+  ]
+  let unread_pool = [recovery_supplied_home(home: home, read: false, cause: "unreadable dag/gunbc/machine_intake/bmc_recovery_route.dag: io", declarations: [])]
+  // the home was never opened at all: a different module read, and nothing for these refs to be found in
+  let no_roster_pool = [recovery_supplied_home(home: "gunbc.machine_intake.something_else", read: true, cause: "", declarations: all_names)]
+  all(steps, step => recovery_name_is_declared(pool: full_pool, reference: step))
+    && all(requires, step => recovery_name_is_declared(pool: full_pool, reference: step))
+    && (all(steps, step => recovery_name_is_declared(pool: one_step_missing, reference: step)) == false)
+    && (all(steps, step => recovery_name_is_declared(pool: unread_pool, reference: step)) == false)
+    && (all(steps, step => recovery_name_is_declared(pool: no_roster_pool, reference: step)) == false)
+    // the two rosters are genuinely different lists: equal lengths would mean the ordering law had
+    // collapsed into one list. Tree-independent, so it runs live here as well as in the acquisition.
+    && length(xs: steps) != length(xs: requires)
+    // and the rosters are not empty, which is how a "declared" wall usually starts lying
+    && length(xs: steps) == 6
+    && length(xs: requires) == 4
+}
+
+// THE PENDING STATUS IS THE TREE'S ANSWER, NOT THIS FILE'S. Three plantings, all through the shared
+// decision: a trigger the home DECLARES must make the row not-pending (the repoint the deleted comment
+// warned about); a home that exists but REFUSED must withhold the conclusion rather than read as pending;
+// and only a parsed home that does not bind the name -- or a name that derives no file -- counts. Plus the
+// tree-independent roster conjuncts (one row per group, the two named trigger modules), which run live.
+test fn the_recovery_obligations_are_rostered_as_pending_frontiers() -> Bool {
+  let consumer = bmc_recovery_route_consumer_frontier_rows()
+  let pairing = bmc_recovery_route_pairing_frontier_rows()
+  let onboarding = bmc_recovery_route_onboarding_consumer_frontier_rows()
+  let arrival_home = "gunbc.machine_intake.arrival_converge"
+  let route_home = "gunbc.machine_intake.bmc_recovery_route"
+  let secure_home = "gunbc.machine_intake.bmc_secure"
+  // the honest population: the three homes parsed, and none of the three triggers bound.
+  let pending_pool = [
+    recovery_supplied_home(
+      home: arrival_home,
+      read: true,
+      cause: "",
+      declarations: ["access_discover", "access_discover_step_ref"],
+    ),
+    recovery_supplied_home(
+      home: route_home,
+      read: true,
+      cause: "",
+      declarations: ["converge_in_band_recovery", "admit_recovery_manager_reset_to_defaults", "InBandRecoveryOutcome"],
+    ),
+    recovery_supplied_home(
+      home: secure_home,
+      read: true,
+      cause: "",
+      declarations: ["bmc_secure_rotate_credential"],
+    ),
+  ]
+  // the repoint: somebody lands the pairing fold the row demands and leaves the row rostered anyway.
+  let trigger_landed_pool = [
+    recovery_supplied_home(
+      home: arrival_home,
+      read: true,
+      cause: "",
+      declarations: ["access_discover", "altrad8ud_1l2t_6_arrival_entry"],
+    ),
+    recovery_supplied_home(
+      home: route_home,
+      read: true,
+      cause: "",
+      declarations: ["converge_in_band_recovery", "admit_recovery_manager_reset_to_defaults", "InBandRecoveryOutcome"],
+    ),
+    recovery_supplied_home(home: secure_home, read: true, cause: "", declarations: []),
+  ]
+  // the read that cannot establish an absence: the file is there and the reader refused it.
+  let refused_pool = [
+    recovery_supplied_home(
+      home: arrival_home,
+      read: false,
+      cause: "parse dag/gunbc/machine_intake/arrival_converge.dag: malformed token",
+      declarations: [],
+    ),
+    recovery_supplied_home(home: route_home, read: true, cause: "", declarations: ["converge_in_band_recovery"]),
+    recovery_supplied_home(home: secure_home, read: true, cause: "", declarations: []),
+  ]
+  // and the one absence that is legitimately the tree's: the name derives no file at all.
+  let no_file_pool = [
+    recovery_supplied_home(home: arrival_home, read: false, cause: "no-derived-file for gunbc.machine_intake.arrival_converge: the name derives no file", declarations: []),
+    recovery_supplied_home(home: route_home, read: true, cause: "", declarations: ["converge_in_band_recovery"]),
+    recovery_supplied_home(home: secure_home, read: true, cause: "", declarations: []),
+  ]
+  recovery_frontier_groups_are_rostered(pool: pending_pool)
+    // a declared trigger is NOT pending -- the row must go red rather than keep its pending cover.
+    && (any(xs: consumer, predicate: fn(row) { recovery_trigger_is_pending(pool: trigger_landed_pool, row: row) }) == false)
+    // a refused read WITHHOLDS the conclusion: the row is not credited as pending.
+    && (any(xs: consumer, predicate: fn(row) { recovery_trigger_is_pending(pool: refused_pool, row: row) }) == false)
+    // an unread subject home is not a declared subject either: the pairing row's subject is only in the
+    // home the refused read never got names out of.
+    && (any(xs: pairing, predicate: fn(row) {
+      recovery_frontier_subject_is_declared(pool: refused_pool, row: row)
+    }) == false)
+    // a name whose home derives no file really is absent: that alone makes the row pending.
+    && any(xs: consumer, predicate: fn(row) { recovery_trigger_is_pending(pool: no_file_pool, row: row) })
+    // THE THREE STANDINGS ARE GENUINELY THREE, named directly: a home that binds the trigger is
+    // TriggerDeclared, a parsed home that does not is TriggerAbsent, and a home that exists but refused is
+    // TriggerObservationWithheld -- never collapsed into the absence.
+    && (match recovery_trigger_standing(
+      pool: trigger_landed_pool,
+      reference: decl_ref(module_path: arrival_home, decl_name: "altrad8ud_1l2t_6_arrival_entry"),
+    ) {
+      TriggerDeclared { home: _, decl: _ } => true
+      _ => false
+    })
+    && (match recovery_trigger_standing(
+      pool: pending_pool,
+      reference: decl_ref(module_path: secure_home, decl_name: "factory_login_from_recovery_route_proof"),
+    ) {
+      TriggerAbsent { home: _, decl: _ } => true
+      _ => false
+    })
+    && (match recovery_trigger_standing(
+      pool: refused_pool,
+      reference: decl_ref(module_path: arrival_home, decl_name: "altrad8ud_1l2t_6_arrival_entry"),
+    ) {
+      TriggerObservationWithheld { home: _, decl: _, cause: _ } => true
+      _ => false
+    })
+    // the roster conjuncts are tree-independent, so they run here as well as in the acquisition: exactly
+    // one row per group, and the two trigger modules the rows are required to name.
+    && length(xs: consumer) == 1
+    && length(xs: pairing) == 1
+    && length(xs: onboarding) == 1
+    && any(xs: consumer, predicate: fn(row) {
+      recovery_frontier_trigger_module(row: row) == "gunbc.machine_intake.arrival_converge"
+    })
+    && any(xs: onboarding, predicate: fn(row) {
+      recovery_frontier_trigger_module(row: row) == "gunbc.machine_intake.bmc_secure"
+    })
 }
