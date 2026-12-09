@@ -423,6 +423,8 @@ import v2.std.node {
 }
 import v2.compiler.inferred_tree {
   AuthoredOccurrenceCollision,
+  ConstructTypeAbsent,
+  ConstructTypeAbsentCause,
   DerivedGrounding,
   GroundingNotDerived,
   NotDerivedSite,
@@ -802,6 +804,18 @@ fn native_infer_walk_module_scoped(
 // `std.algebra::list_snoc_item` is written with it, and the seed lowers both to one push_back -- so the flip was
 // turning last-met-first and the growth was quadratic. `mrf_a_site_details_are_emitted_in_first_met_order` is the
 // control that reads the order now.)
+// THE CAUSE BELONGS TO ONE CLASS AND TO NO OTHER. `ConstructTypeAbsentCause` is the settlement answer of
+// v2.compiler.infer::infer_record_construct_type, so it explains a `ConstructTypeAbsent` site and nothing else:
+// the gate drops a cause recorded on any other class rather than let it decorate a class it does not explain, and
+// it leaves the field Absent on a construct site whose record said nothing (an answer about what was recorded,
+// never a guessed exit). The counted class is `site` alone -- this field is not a census input, so no count moves.
+fn native_infer_construct_cause_for(
+  site: NotDerivedSite,
+  cause: Optional<ConstructTypeAbsentCause>
+) -> Optional<ConstructTypeAbsentCause> {
+  if site == ConstructTypeAbsent { cause } else { optional_absent() }
+}
+
 fn native_infer_not_derived_site_details(
   tree: InferredTree,
   module: QualifiedName,
@@ -816,7 +830,7 @@ fn native_infer_not_derived_site_details(
         Absent => acc
         Present { value: facts } =>
           match facts.grounding {
-            GroundingNotDerived { node: n, site: s } =>
+            GroundingNotDerived { node: n, site: s, cause: c } =>
               Cons {
                 head: NativeInferSiteDetail {
                   site: s,
@@ -824,7 +838,8 @@ fn native_infer_not_derived_site_details(
                   node_kind: n.kind,
                   identity: n.occurrence_id,
                   census_key: native_census_owner_key(node: n),
-                  authored: native_node_authored_locus(node: n, positions: positions)
+                  authored: native_node_authored_locus(node: n, positions: positions),
+                  construct_cause: native_infer_construct_cause_for(site: s, cause: c)
                 },
                 tail: acc
               }
