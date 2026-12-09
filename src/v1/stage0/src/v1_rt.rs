@@ -1161,7 +1161,10 @@ pub fn map_has<K: std::cmp::Eq + std::hash::Hash, V>(m: &HashMap<K, V>, key: K) 
 // failure, never a quiet fact.
 pub fn discriminant<T: core::fmt::Debug>(v: &T) -> String {
     let rendered = format!("{v:?}");
-    let tag: String = rendered.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+    let tag: String = rendered
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || *c == '_')
+        .collect();
     if tag.is_empty() || tag.chars().next().map_or(true, |c| c.is_ascii_digit()) {
         panic!("std.reflection.discriminant: value has no constructor-headed Debug rendering, so its tag is unreadable: \"{rendered}\"");
     }
