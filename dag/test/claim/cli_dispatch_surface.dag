@@ -3,12 +3,8 @@ module test.claim.cli_dispatch_surface
 import std.live_tree { LiveTreeDisposition }
 import gunbc.cli_dispatch_surface {
   dispatch_local_binding_names,
-  gunbc_cli_dispatch_executor_binding_prefix,
-  CliBuildSliceIdentity,
-  gunbc_cli_version_text
+  gunbc_cli_dispatch_executor_binding_prefix
 }
-import std.content_hash { sha256_hex_digest }
-import std.optional { Present, Absent }
 import extdeps.languages.rust.emit {
   rust_value_binding_candidate,
   fresh_rust_value_binding_name
@@ -207,29 +203,8 @@ test fn live_long_spellings_are_distinct_within_a_verb() -> Bool {
   })
 }
 
-test fn version_identity_is_the_build_slice_wire_form() -> Bool {
-  match sha256_hex_digest(hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") {
-    Present { value: slice } =>
-      gunbc_cli_version_text(identity: CliBuildSliceIdentity { slice: slice })
-        == "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-    Absent => false
-  }
-}
-
-// Discriminating control: two slices that differ in one digit report different versions, so the
-// version cannot collapse distinct binaries' causes into one string.
-test fn distinct_slices_report_distinct_versions() -> Bool {
-  match sha256_hex_digest(hex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") {
-    Present { value: a } =>
-      match sha256_hex_digest(hex: "1123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") {
-        Present { value: b } =>
-          gunbc_cli_version_text(identity: CliBuildSliceIdentity { slice: a })
-            != gunbc_cli_version_text(identity: CliBuildSliceIdentity { slice: b })
-        Absent => false
-      }
-    Absent => false
-  }
-}
+// THE VERSION IDENTITY'S CLAIMS LIVE IN test.claim.seed_build_slice_witness, beside the slice the identity is the
+// digest of (this module does not resolve under the claim route, so a claim here would never execute).
 
 // THE TOGGLE-DEFAULT CHECK IS DELETED, NOT MOVED.
 //
