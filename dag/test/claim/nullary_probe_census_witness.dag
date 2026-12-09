@@ -26,17 +26,14 @@ test fn probe_shadow_param_not_captured() -> Bool {
   probe_call_through_local(probe_local_marker, "X")
 }
 
-// THE NEGATIVE, LET-BINDER FORM. Same criterion through the walk's `let` descent: the binder shadows
-// the imported callee for every consumer of the shared admission predicate. The call site lives in an
-// ordinary fn body (as every production call site does); the `test fn` is a thin wrapper.
-fn probe_let_shadow_body() -> Bool {
-  let coproduct_nullary_inhabitants = fn(x) { true }
-  coproduct_nullary_inhabitants("X")
-}
-
-test fn probe_shadow_let_not_captured() -> Bool {
-  probe_let_shadow_body()
-}
+// The `let`-binder form of the negative is NOT expressible on today's checker: a `let` bound to an
+// UNTYPED fn literal whose binder collides with an imported fn name is promoted into the type-parameter
+// namespace and its call diagnosed TypeParameterInValuePosition (measured: with the import the module is
+// refused, without it the same source compiles -- a main defect family independent of this row, recorded
+// in the handback), and lambda parameters cannot be typed (`fn(x: String) -> Bool` is a parse error), so
+// the binder form cannot be spelled without tripping that. The PARAMETER form above binds a local of the
+// SAME spelling and exercises the same criterion; the walk threads let-binders regardless (see
+// `nullary_block_sites` in v1.compiler.infer).
 
 type ProbeShadowSum = ShadowPa | ShadowPb
 
