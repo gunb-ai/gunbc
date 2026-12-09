@@ -1054,11 +1054,13 @@ fn run_verb(
     ) {
         Ok(loaded) => loaded,
         Err(cause) => {
+            let what = match cause {
+                cli_run::LoadEntryRefusal::Resolve(_) => "resolve failed",
+                cli_run::LoadEntryRefusal::Store(_) => "run refused",
+            };
             return Verdict {
                 status: cause.exit_status(),
-                message: Some(format!(
-                    "error: resolve failed for {entry_file}\n  cause: {cause}"
-                )),
+                message: Some(format!("error: {what} for {entry_file}\n  cause: {cause}")),
             };
         }
     };

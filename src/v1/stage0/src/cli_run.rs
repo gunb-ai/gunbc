@@ -14745,7 +14745,11 @@ pub fn run_bootstrap_dag_operation(
     ) {
         Ok((_graph, ctx)) => ctx,
         Err(cause) => {
-            eprintln!("REFUSED: bootstrap operation resolve failed at `{entry_path}`: {cause}");
+            let what = match cause {
+                LoadEntryRefusal::Resolve(_) => "resolve failed",
+                LoadEntryRefusal::Store(_) => "refused",
+            };
+            eprintln!("REFUSED: bootstrap operation {what} at `{entry_path}`: {cause}");
             std::process::exit(cause.exit_status());
         }
     };
