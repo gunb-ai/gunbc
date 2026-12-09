@@ -315,7 +315,7 @@ fn workspace_exit_with_custody(outcome: ProcessExit, custody: WorkspaceCustody) 
 type WorkspaceInstrumentCommit
   = InstrumentCommitCasNotGrounded { read_obligation: NonEmptyStr }
   | InstrumentCommitObjectUnput { verdict: FabricObjectR2PutVerdict }
-  | InstrumentCommitOutcomeUnknown { cause: NonEmptyStr }
+  | InstrumentCommitHeadAdvance { advance: R2HeadAdvance }
   | InstrumentCommitClassified { commit: WorkspaceCommit, state: WorkspaceDurabilityState }
 
 type WorkspaceCommitAttempt {
@@ -347,7 +347,7 @@ fn workspace_instrument_commit_admitted(admitted: R2HeadCasAdmitted, plan: Works
       let result = r2_head_advance(binding: binding, expected: workspace_plan_expected(plan: plan), to: stored, token_source: token_source)
       let advance_custody = workspace_custody_join(a: put_custody, b: workspace_custody_of_head_advance(r: result))
       match r2_head_fabric_advance(admitted: admitted, result: result) {
-        Absent => WorkspaceCommitAttempt { commit: InstrumentCommitOutcomeUnknown { cause: "the head put's outcome is unknown; the next head read decides whether it committed" }, custody: advance_custody }
+        Absent => WorkspaceCommitAttempt { commit: InstrumentCommitHeadAdvance { advance: result }, custody: advance_custody }
         Present { value: advance } => {
           let observed = workspace_observed_entry(binding: binding, token_source: token_source)
           let commit = workspace_commit_classify(plan: plan, advance: advance, observed_entry: observed.entry)
@@ -410,7 +410,12 @@ fn workspace_commit_words(c: WorkspaceInstrumentCommit) -> String {
   match c {
     InstrumentCommitCasNotGrounded { read_obligation: o } => join(["refused-cas-not-grounded read_obligation=", o as String], "")
     InstrumentCommitObjectUnput { verdict: v } => join(["refused-revision-object-unput ", workspace_object_put_words(v: v)], "")
-    InstrumentCommitOutcomeUnknown { cause: c } => join(["outcome-unknown ", c as String], "")
+    InstrumentCommitHeadAdvance { advance: a } =>
+      match a.delivery {
+        Uncertain { cause: c } => join(["head-advance-outcome-unknown ", c as String], "")
+        ProvenNotSent { cause: c } => join(["head-advance-not-sent ", c as String], "")
+        Answered { answer: _, running: _ } => "head-advance-answered"
+      }
     InstrumentCommitClassified { commit: k, state: _ } =>
       match k {
         WorkspaceCommitted { receipt: r } => join(["committed revision=", fabric_object_ref_wire(object: workspace_receipt_revision(receipt: r)) as String], "")
@@ -429,7 +434,7 @@ fn workspace_commit_is_committed(c: WorkspaceInstrumentCommit) -> Bool {
     InstrumentCommitClassified { commit: _, state: _ } => false
     InstrumentCommitCasNotGrounded { read_obligation: _ } => false
     InstrumentCommitObjectUnput { verdict: _ } => false
-    InstrumentCommitOutcomeUnknown { cause: _ } => false
+    InstrumentCommitHeadAdvance { advance: _ } => false
   }
 }
 
