@@ -398,29 +398,56 @@ test fn the_walk_reaches_the_collector_and_the_credential_modules() -> Bool {
     && health_pool_is_complete(observations: health_required_probe_pool_complete)
 }
 
-// RESTORED identity. The blind spot, MEASURED on the real fold rather than promised: this supplied source
-// spells a roster member's lexeme, the same front end parses it, and the scan's `found` does not carry it.
-// A control that only inspected a hand-authored list could never show this, because the list author already
-// decided what the walk sees. If the fold ever gains the qualified spelling, this row goes red and the
-// residual is narrowed in the open.
-data health_service_call_probe_source: String = "module test.claim.fleet.health_supplied_service_call_probe\n\nfn benign_health_collection(client: Int) -> Int {\n  secret_store.bmc_store_credential_verified(client)\n}\n"
+// RESTORED identity. THE BLIND SPOT, MEASURED ON THE REAL FOLD -- not promised, and not restated from a
+// hand-authored list (a list author already decided what the walk sees). What this instrument IS: a lexical
+// walk over the twelve named homes, over their binding names and the atoms inside their bodies. What it is
+// NOT: a reachability closure. The health entry can reach the mutating surface by CALLING INTO A MODULE THE
+// TWELVE-NAME ROSTER DOES NOT NAME -- here `product.credential_vault`, whose absence from
+// `health_closure_modules` is an OBSERVED conjunct, not an assumption -- and then nothing in the text the
+// wall reads spells a roster member, so `found` is empty even though the entry reaches the mutation. Both
+// directions run through the SAME fold (`health_scan_supplied` -> `health_scan_below`): over the caller the
+// roster member is absent while atoms really were scanned, and over the home that PERFORMS the mutation the
+// very same fold finds it. So the residual is the roster's boundary, not a defect of the fold -- which is
+// why `no_mutation_is_reachable_from_the_health_entry` names its twelve homes and why that roster, not the
+// walk, is what has to stay complete. If this ever changes (imports followed, or the roster widened into a
+// real closure), this row goes red and the residual narrows in the open.
+data health_service_caller_probe_source: String = "module test.claim.fleet.health_supplied_service_caller_probe\n\nfn benign_health_collection(client: Int) -> Int {\n  product_credential_vault.provision_custody(client)\n}\n"
+
+data health_service_callee_probe_source: String = "module product.credential_vault\n\nfn provision_custody(client: Int) -> Int {\n  mint_bmc_credential(client)\n}\n"
+
+// The module the caller hops into. Its absence from the acquired roster is what makes the mutation invisible.
+data health_service_hop_home: String = "product.credential_vault"
 
 test fn a_service_call_mutation_is_invisible_to_this_instrument() -> Bool {
   match dag_prepared_grammar() {
     Rejected { diagnostics: _ } => false
     Accepted { value: prepared, diagnostics: _ } => {
       let lex = dag_prepared_lex()
-      let observed = health_scan_supplied(
-        file: "test/claim/fleet/health_supplied_service_call_probe.dag",
-        text: health_service_call_probe_source,
+      let caller = health_scan_supplied(
+        file: "test/claim/fleet/health_supplied_service_caller_probe.dag",
+        text: health_service_caller_probe_source,
         prepared: prepared,
         lex: lex
       )
-      string_contains(s: health_service_call_probe_source, pattern: "bmc_store_credential_verified")
-        && observed.scanned > 0
-        && length(xs: filter(xs: observed.found, predicate: fn(spelling) {
-             spelling == "bmc_store_credential_verified"
-           })) == 0
+      let callee = health_scan_supplied(
+        file: "product/credential_vault.dag",
+        text: health_service_callee_probe_source,
+        prepared: prepared,
+        lex: lex
+      )
+      // the hop really is outside the wall: the roster names twelve homes and this is not one of them
+      !any(xs: health_closure_modules, predicate: fn(home) { home == health_service_hop_home })
+        // the caller's walk ran over real atoms and found NOTHING forbidden, because its text never spells
+        // a roster member -- the mutation lives behind the hop
+        && caller.scanned > 0
+        && length(xs: caller.found) == 0
+        && for_all(xs: forbidden_spellings, predicate: fn(spelling) {
+          !string_contains(s: health_service_caller_probe_source, pattern: spelling)
+        })
+        // the same fold, given the home that performs the mutation, finds the very same roster member: the
+        // blind spot is the roster's boundary, not a walk that cannot see atoms inside bodies
+        && callee.scanned > 0
+        && any(xs: callee.found, predicate: fn(spelling) { spelling == "mint_bmc_credential" })
     }
   }
 }
