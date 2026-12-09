@@ -1430,13 +1430,16 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
   // THE RESTART EFFECT TRACE: one live process IS the unit's MainPID (no fork daemon, no /proc
   // forgery); the counter byte counts restart effects, the unit state carries the host pid and a fixed
   // InvocationID as systemd assigns them at the start.
+  // The MAINPID is $! of the backgrounded start ($! is POSIX-portable; `jobs` is EMPTY in a
+  // non-interactive dash — a `jobs -p` capture silently records an empty MainPID and the identity
+  // readback then has no live process: exactly the host-leg defect the first wet run exposed).
   let restart_cmd = concat(
     "nohup sh -c 'cd ", source_dir, " && exec ", exe_path,
-    " 3600' </dev/null >/dev/null 2>&1 & ",
+    " 3600' </dev/null >/dev/null 2>&1 & gunbc_main_pid=$!; ",
     "printf x >> ", counter, "; ",
-    "printf 'MainPID=%s\\nInvocationID=%s\\n' \"$(jobs -p | head -n1)\" ",
+    "printf 'MainPID=%s\\nInvocationID=%s\\n' \"$gunbc_main_pid\" ",
     "0123456789abcdef0123456789abcdef > ", unitstate, "; ",
-    "test -n \"$(jobs -p | head -n1)\"")
+    "test -d \"/proc/$gunbc_main_pid\"")
   let t0 = if p5 {
     exec_stage_then_switch(
       base_root: base,
