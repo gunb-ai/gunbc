@@ -4,7 +4,7 @@ import std.types { Bool, Int, List, String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, inline_fixture_module, single_module_fixture,
-  row_blocking_classes_eq, row_census_pair, census_relation_total_blocking_delta, delta_cmp_eq,
+  row_blocking_classes_eq, row_census_pair, census_relation_total_blocking_delta, delta_cmp_eq, rows_all,
 }
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
@@ -33,7 +33,8 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // pinned histogram); the accepted shape asserted that same class == 0 on the typed source, and the delta
 // asserted the red adds EXACTLY ONE blocking diagnostic over the typed control (`CountDelta { AllBlocking,
 // Eq, 1 }`). Every one of these held on the seed and holds here. The claim `the_typed_producer_is_accepted`
-// chained two checks with `census_verdict_all`; per one-claim-one-row it is now two claims, named below.
+// chained two checks with `census_verdict_all`; per one-claim-identity-one-row both checks stay under the
+// original identity via `rows_all` (a row carries a `List<CompileFixtureCheck>`), never a split sibling.
 
 data present_arm_unresolved_red_source: String = "module probe_present_arm_unresolved\ntype ProbeCause = | ProbeBad { detail: String }\ntype ProbeAttempt<T, E> = ProbeKept { observed: T } | ProbeRefused { cause: E }\nfn f() -> String {\n  let attempts = [ProbeRefused { cause: ProbeBad { detail: \"x\" } }]\n  let causes = flat_map(attempts, a => match a { ProbeRefused { cause: c } => [c]  _ => [] })\n  match first(causes) { Present { value: c } => \"present\"  _ => \"absent\" }\n}\n"
 
@@ -52,24 +53,25 @@ test data a_present_arm_over_an_unresolved_scrutinee_refuses: CompileFixtureRow 
     k: 1
   )
 
-// THE CONTROL. The typed producer is accepted: the blocking sum over the same class on the typed source
-// is exactly zero. (This is `the_typed_producer_is_accepted`; its chained delta check is a sibling row
-// below under one-claim-one-row.)
+// THE CONTROL, ONE IDENTITY. The typed producer is accepted (the blocking sum over the same class on
+// the typed source is exactly zero) AND the red adds EXACTLY ONE blocking diagnostic over the typed
+// control (the refusal the remedy names, counted on the whole blocking census). The original
+// `census_verdict_all` chained both under one identity, so they stay one claim identity via `rows_all`
+// — one row, both checks, compiled once per source and ranked as one conjunction (a disagreement outranks
+// an unobserved check), never split into a sibling that could go green while its delta conjunct fails.
 test data the_typed_producer_is_accepted: CompileFixtureRow =
-  row_blocking_classes_eq(
-    fixture: single_module_fixture(source: inline_fixture_module(content: present_arm_unresolved_green_source)),
-    classes: [present_arm_unresolved_class],
-    k: 0
-  )
-
-// THE DELTA, NOT ONLY THE VERDICT (the pairing obligation). The red adds EXACTLY ONE blocking diagnostic
-// over the typed control -- the refusal the remedy names -- counted on the whole blocking census.
-test data the_typed_producer_is_accepted_red_delta: CompileFixtureRow =
-  row_census_pair(
-    fixture: single_module_fixture(source: inline_fixture_module(content: present_arm_unresolved_red_source)),
-    source_b: present_arm_unresolved_green_source,
-    relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1)
-  )
+  rows_all(rows: [
+    row_blocking_classes_eq(
+      fixture: single_module_fixture(source: inline_fixture_module(content: present_arm_unresolved_green_source)),
+      classes: [present_arm_unresolved_class],
+      k: 0
+    ),
+    row_census_pair(
+      fixture: single_module_fixture(source: inline_fixture_module(content: present_arm_unresolved_red_source)),
+      source_b: present_arm_unresolved_green_source,
+      relation: census_relation_total_blocking_delta(cmp: delta_cmp_eq(), k: 1)
+    )
+  ])
 
 // THE ROUTE, NOT ONLY THE VERDICT (gunbc.design_argument::witness_one_interface, the pairing obligation). The accepted shape is
 // executed here by the interpreter and must take the Present arm for a one-element list whose
