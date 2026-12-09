@@ -125,15 +125,13 @@ import gunbc.live_deploy.release_pair_activation {
   release_pair_process_cwd_command,
   release_pair_process_pid,
 }
-import gunbc.live_deploy.release_pair_delivery { pair_invocation_selection, release_pair_occupied_link_benign }
+import gunbc.live_deploy.release_pair_delivery { pair_invocation_selection }
+import gunbc.live_deploy.deployment_execution_lease { deployment_execution_lease_path_identity_command }
 import gunbc.live_deploy.release_locus { release_locus_dir }
 import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_body }
-import gunbc.live_deploy.release_binding { PairBoundToServe, PairServeRefused }
-import gunbc.roadmap.roadmap_belt_tick_cli { belt_pair_serve_gate }
-import gunbc.roadmap.roadmap_dashboard_instance { HostDashboardInstance }
 import std.content_hash { lower_hex_64 }
 import std.algebra { list_at_optional }
-import std.host_text { string_split_on }
+import std.host_text { string_split_on, trim }
 import std.nat { Nat }
 import std.integer { int_to_decimal_string }
 import extdeps.posix.sh_invocation { posix_sh_program_command }
@@ -308,8 +306,22 @@ fn exec_ancestry_evidence(
 
 type ContinuationRun
   = ActivationCredited { revision: CommitSha, restarted: Bool }
+  | ActivationEstablished { revision: CommitSha }
   | ActivationPending { reason: NonEmptyStr, restarted: Bool }
   | ContinuationRefused { cause: NonEmptyStr }
+
+// THE ESTABLISHED-ACTIVATION OBSERVATION, read as a value. A live, invocation-correlated process that
+// reports the ADMITTED revision is ACTIVATION ESTABLISHED: the recovery route's authority ends there and
+// ordinary discovery owns the next advance — an established state is never re-credited, never re-restarted,
+// and never allowed to swallow discovery of a newer release. Everything else (a live process reporting
+// another revision, an undetermined reading, no live invocation, a bracket that moved) leaves the restart
+// authority intact for the driver below.
+fn exec_established_activation(activation: PairActivationRun) -> Optional<CommitSha> {
+  match activation {
+    ActivationVerdictRun { verdict: ActivatedWithRevision { revision: revision } } => Present { value: revision }
+    _ => Absent
+  }
+}
 
 // ONE PASS of the pure composition: the five observations, the reconcile, its projection, the resume table.
 // The pass is a value; the driver below is what may act on it. The RESUME TABLE'S OWN refusal stands for
@@ -393,7 +405,6 @@ fn exec_run_activation_continuation(
   restart_script: String,
   serve_unit: NonEmptyStr,
   repository_path: String,
-  instance: HostDashboardInstance,
   port: Int
 ) -> ContinuationRun {
   match exec_continuation_pass(
@@ -404,16 +415,16 @@ fn exec_run_activation_continuation(
     repository_path: repository_path,
   ) {
     PassRefused { cause: cause } => ContinuationRefused { cause: cause }
-    PassRestartOnly {} => exec_gated_restart_and_activate(
+    PassRestartOnly {} => exec_activate_admitted(
       base_root: base_root, head: head, expected_digest: expected_digest,
-      restart_script: restart_script, serve_unit: serve_unit, instance: instance, port: port,
+      restart_script: restart_script, serve_unit: serve_unit, port: port,
       credit_first: true,
     )
     PassPublish { decision: decision } =>
-      exec_stage_then_switch(base_root: base_root, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, instance: instance, port: port)
-    PassLinkMember {} => exec_complete_then_continue(base_root: base_root, head: head, expected_digest: expected_digest, pack_member: pack_member, link_member: true, write_receipt: false, restart_script: restart_script, serve_unit: serve_unit, repository_path: repository_path, instance: instance, port: port)
-    PassWriteReceipt {} => exec_complete_then_continue(base_root: base_root, head: head, expected_digest: expected_digest, pack_member: pack_member, link_member: false, write_receipt: true, restart_script: restart_script, serve_unit: serve_unit, repository_path: repository_path, instance: instance, port: port)
-    PassLinkMemberAndReceipt {} => exec_complete_then_continue(base_root: base_root, head: head, expected_digest: expected_digest, pack_member: pack_member, link_member: true, write_receipt: true, restart_script: restart_script, serve_unit: serve_unit, repository_path: repository_path, instance: instance, port: port)
+      exec_stage_then_switch(base_root: base_root, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
+    PassLinkMember {} => exec_complete_then_continue(base_root: base_root, head: head, expected_digest: expected_digest, pack_member: pack_member, link_member: true, write_receipt: false, restart_script: restart_script, serve_unit: serve_unit, repository_path: repository_path, port: port)
+    PassWriteReceipt {} => exec_complete_then_continue(base_root: base_root, head: head, expected_digest: expected_digest, pack_member: pack_member, link_member: false, write_receipt: true, restart_script: restart_script, serve_unit: serve_unit, repository_path: repository_path, port: port)
+    PassLinkMemberAndReceipt {} => exec_complete_then_continue(base_root: base_root, head: head, expected_digest: expected_digest, pack_member: pack_member, link_member: true, write_receipt: true, restart_script: restart_script, serve_unit: serve_unit, repository_path: repository_path, port: port)
   }
 }
 
@@ -431,7 +442,6 @@ fn exec_complete_then_continue(
   restart_script: String,
   serve_unit: NonEmptyStr,
   repository_path: String,
-  instance: HostDashboardInstance,
   port: Int
 ) -> ContinuationRun {
   let selection = pair_invocation_selection(base_root: base_root, head: head, digest: expected_digest)
@@ -454,13 +464,13 @@ fn exec_complete_then_continue(
             PassWriteReceipt {} => ContinuationRefused { cause: "the placement effects ran but the composition still reports the placement incomplete — refusing rather than looping (fail-closed)" as NonEmptyStr }
             PassLinkMemberAndReceipt {} => ContinuationRefused { cause: "the placement effects ran but the composition still reports the placement incomplete — refusing rather than looping (fail-closed)" as NonEmptyStr }
             PassRefused { cause: cause } => ContinuationRefused { cause: cause }
-            PassRestartOnly {} => exec_gated_restart_and_activate(
+            PassRestartOnly {} => exec_activate_admitted(
               base_root: base_root, head: head, expected_digest: expected_digest,
-              restart_script: restart_script, serve_unit: serve_unit, instance: instance, port: port,
+              restart_script: restart_script, serve_unit: serve_unit, port: port,
               credit_first: true,
             )
             PassPublish { decision: decision } =>
-              exec_stage_then_switch(base_root: base_root, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, instance: instance, port: port)
+              exec_stage_then_switch(base_root: base_root, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
           }
       }
   }
@@ -489,13 +499,18 @@ fn exec_place_member(
     ) {
       FilesystemLinked { path: _ } => PlacementDone {}
       FilesystemLinkTargetOccupied { path: p } =>
-        if release_pair_occupied_link_benign(
-          link_read: run_shell_command_capture(command: readlink_command(path: p), transport: LocalExec),
-          expected_source: pack_member,
+        // THE OCCUPIED DESTINATION IS IDENTIFIED BY IDENTITY, NOT BY NAME. The destination is a HARD link,
+        // so readlink says nothing about it (its own fold refuses on a non-symlink); what makes an occupied
+        // destination benign is being THE SAME FILE as the delivered pack member — the kernel's dev:inode
+        // pair, read through the one stat authority the deployment already owns. Absence, refusal or any
+        // disagreement is a foreign occupation and refuses; the executor never adopts what it cannot prove.
+        if exec_hardlink_identity_agrees(
+          member_stat: run_shell_command_capture(command: deployment_execution_lease_path_identity_command(path: p as NonEmptyStr), transport: LocalExec),
+          pack_stat: run_shell_command_capture(command: deployment_execution_lease_path_identity_command(path: pack_member as NonEmptyStr), transport: LocalExec),
         ) {
           PlacementDone {}
         } else {
-          PlacementContinuationRefused { cause: "the stable member path is occupied by a target other than the delivered pack member — refusing rather than adopting a foreign placement (fail-closed)" as NonEmptyStr }
+          PlacementContinuationRefused { cause: "the stable member path is occupied by a file whose identity does not provably agree with the delivered pack member — refusing rather than adopting a foreign placement (fail-closed)" as NonEmptyStr }
         }
       _ => PlacementContinuationRefused { cause: "the delivered serve member could not be placed at the locus (fail-closed)" as NonEmptyStr }
     }
@@ -535,6 +550,26 @@ fn exec_write_receipt_new(
   }
 }
 
+// THE ONE IDENTITY AGREEMENT TEST FOR AN OCCUPIED HARD-LINK DESTINATION. Both readings must be present,
+// non-empty and EQUAL dev:inode strings; a refusal, an absence, an empty stat or a disagreement all say
+// "not provably the same file" and the placement refuses. Pure over the two process outcomes so the
+// executor's occupied arm is witnessable without touching the host.
+fn exec_hardlink_identity_agrees(member_stat: ProcessOutcome, pack_stat: ProcessOutcome) -> Bool {
+  match member_stat {
+    ProcessOutputPresent { text: member_text } => {
+      match pack_stat {
+        ProcessOutputPresent { text: pack_text } => {
+          let member_id = trim(s: member_text)
+          let pack_id = trim(s: pack_text)
+          !(member_id == "") && !(pack_id == "") && member_id == pack_id
+        }
+        _ => false
+      }
+    }
+    _ => false
+  }
+}
+
 // STAGING IS OBSERVED BEFORE IT IS MUTATED (P1-3): the force-stage-before-observe leg that could destroy a
 // foreign sibling is gone. The effect creates the sibling ONLY on an established absence (create-only `ln
 // -s`: its own EEXIST is the race guard); a sibling that already exists is LEFT EXACTLY AS IT IS and judged
@@ -547,26 +582,40 @@ fn exec_stage_then_switch(
   decision: PairPublicationDecision,
   restart_script: String,
   serve_unit: NonEmptyStr,
-  instance: HostDashboardInstance,
   port: Int
 ) -> ContinuationRun {
-  let staging = exec_observe_staging(base_root: base_root)
-  match staging {
-    StagingUnreadable { cause: cause } =>
-      ContinuationRefused { cause: concat("the staging sibling could not be observed; nothing is staged, renamed or published over an unobservable sibling: ", cause) as NonEmptyStr }
-    StagingNamesTarget { target: _ } =>
-      exec_switch_then_rename(base_root: base_root, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, instance: instance, port: port)
-    StagingEstablishedAbsent { path: _ } => {
-      let locus = release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: head })
-      if exec_ran(
-        run_shell_command_capture(
-          command: ln_symbolic_command(target: locus, link_name: release_pair_selector_next_path(base_root: base_root)),
-          transport: LocalExec,
-        )
-      ) {
-        exec_switch_then_rename(base_root: base_root, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, instance: instance, port: port)
+  // THE AUTHORITY IS CONSUMED BEFORE THE FIRST MUTATION (P2, side-chat round 4): creating a staging
+  // sibling is an effect, and an effect never runs on an unauthorized or mismatched-subject decision.
+  // The sibling is created ONLY toward the locus THIS decision admitted, under the base root THIS decision
+  // was judged against — the executor stages what the judgment authorized, never a re-derived selection.
+  match decision {
+    PublicationUnauthorized { cause: cause } =>
+      ContinuationRefused { cause: concat("publication was not authorized, so no staging sibling is created: ", cause) as NonEmptyStr }
+    PublicationAuthorized { base_root: judged_root, incoming_locus: admitted_locus, judged_against: _ } => {
+      if !(judged_root == (base_root as NonEmptyStr)) {
+        ContinuationRefused { cause: "the publication decision was judged against another deployment's base root — refusing before any effect (fail-closed)" as NonEmptyStr }
+      } else if !(admitted_locus == (release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: head }) as NonEmptyStr)) {
+        ContinuationRefused { cause: "the publication decision admits a locus other than this head's release locus — refusing before any effect (fail-closed)" as NonEmptyStr }
       } else {
-        ContinuationRefused { cause: "staging the admitted locus was refused (its name was taken between the lookup and the create — a race this tick does not break)" as NonEmptyStr }
+      let staging = exec_observe_staging(base_root: base_root)
+      match staging {
+        StagingUnreadable { cause: cause } =>
+          ContinuationRefused { cause: concat("the staging sibling could not be observed; nothing is staged, renamed or published over an unobservable sibling: ", cause) as NonEmptyStr }
+        StagingNamesTarget { target: _ } =>
+          exec_switch_then_rename(base_root: base_root, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
+        StagingEstablishedAbsent { path: _ } => {
+          if exec_ran(
+            run_shell_command_capture(
+              command: ln_symbolic_command(target: admitted_locus as String, link_name: release_pair_selector_next_path(base_root: base_root)),
+              transport: LocalExec,
+            )
+          ) {
+          exec_switch_then_rename(base_root: base_root, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
+        } else {
+          ContinuationRefused { cause: "staging the admitted locus was refused (its name was taken between the lookup and the create — a race this tick does not break)" as NonEmptyStr }
+          }
+        }
+        }
       }
     }
   }
@@ -583,7 +632,6 @@ fn exec_switch_then_rename(
   decision: PairPublicationDecision,
   restart_script: String,
   serve_unit: NonEmptyStr,
-  instance: HostDashboardInstance,
   port: Int
 ) -> ContinuationRun {
   match release_pair_selector_switch(
@@ -592,7 +640,7 @@ fn exec_switch_then_rename(
     reading: exec_resolve_selector(base_root: base_root),
     staging: exec_observe_staging(base_root: base_root),
   ) {
-    SwitchContinuationRefused { cause: cause } => ContinuationRefused { cause: cause }
+    SwitchRefused { cause: cause } => ContinuationRefused { cause: cause }
     SwitchPublishesStaged { from: from, to: to } =>
       if exec_ran(
         run_shell_command_capture(
@@ -600,9 +648,9 @@ fn exec_switch_then_rename(
           transport: LocalExec,
         )
       ) {
-        exec_gated_restart_and_activate(
+        exec_activate_admitted(
           base_root: base_root, head: head, expected_digest: expected_digest,
-          restart_script: restart_script, serve_unit: serve_unit, instance: instance, port: port,
+          restart_script: restart_script, serve_unit: serve_unit, port: port,
           credit_first: false,
         )
       } else {
@@ -611,44 +659,50 @@ fn exec_switch_then_rename(
   }
 }
 
-// THE RESTART, GATED, AND THE ACTIVATION READING. credit_first=true (restart-only states): the live
-// invocation is read back FIRST — an already-serving admitted revision is credited WITHOUT a restart, and
-// only a live process that reports otherwise, or a unit with no live invocation at all, earns the restart;
-// an unstable identity bracket refuses rather than being laundered by a restart. credit_first=false (right
-// after a publication): the restart is the authorized effect; afterwards the readings either CREDIT, say
-// NOT YET (the serve pays its cold start on its own clock — pending, never a false credit and never a
-// refused delivery), or REFUSE on a located mismatch.
-fn exec_gated_restart_and_activate(
+// THE ACTIVATION CONTINUATION UNDER ADMISSION AUTHORITY — NOT UNDER THE SERVE GATE (side-chat round 4,
+// P1-3). The restart of an interrupted delivery is authorized by ADMISSION: the selector names this
+// deployment's own admitted locus, the delivered pack's manifest binds the digest, the pair stands under
+// the selection authority, and the live readings fail to establish the admitted revision. The serve gate
+// (belt_pair_serve_gate) observes whether a release SERVES CORRECTLY — that observation owns the ordinary
+// delivery entry, unchanged; requiring it here was circular, because an unavailable endpoint or a mixed
+// binding is exactly the interrupted state this continuation exists to repair. Removing it from THIS
+// continuation does not weaken it: it still stands where it stands, and the recovery legs below refuse
+// everything the observations do not positively establish.
+//
+// credit_first=true (restart-only states): the live invocation is read back FIRST — an already-serving
+// admitted revision is ACTIVATION ESTABLISHED and hands back to ordinary discovery WITHOUT a restart
+// (never a redundant credit, never a redundant restart, never a swallowed discovery of a newer release);
+// a live process that reports otherwise, an undetermined reading, or a unit with no live invocation earns
+// the restart; an unstable identity bracket refuses rather than being laundered by a restart.
+// credit_first=false (right after a publication): the restart is the authorized effect; afterwards the
+// readings either CREDIT, say NOT YET (the serve pays its cold start on its own clock — pending, never a
+// false credit and never a refused delivery), or REFUSE on a located mismatch.
+fn exec_activate_admitted(
   base_root: String,
   head: CommitSha,
   expected_digest: NonEmptyStr,
   restart_script: String,
   serve_unit: NonEmptyStr,
-  instance: HostDashboardInstance,
   port: Int,
   credit_first: Bool
 ) -> ContinuationRun {
   let selection = pair_invocation_selection(base_root: base_root, head: head, digest: expected_digest)
-  match belt_pair_serve_gate(instance: instance) {
-    PairServeContinuationRefused { binding: _, reason: why } =>
-      ContinuationRefused { cause: concat("the serve gate refused the restart of ", concat(serve_unit as String, concat(": ", why))) as NonEmptyStr }
-    PairBoundToServe { binding: _ } =>
-      if credit_first {
-        match exec_observe_activation(unit: serve_unit, selection: selection, port: port) {
-          ActivationVerdictRun { verdict: ActivatedWithRevision { revision: revision } } =>
-            ActivationCredited { revision: revision, restarted: false }
-          ActivationCrossInvocation { cause: cause } =>
-            ContinuationRefused { cause: concat("the activation identity moved across the bracket; a restart does not launder an unstable observation: ", cause) as NonEmptyStr }
-          ActivationVerdictRun { verdict: Refused { cause: cause } } =>
-            exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, instance: instance, port: port, "the live invocation reports against the admitted selection")
-          ActivationVerdictRun { verdict: ActivationUndetermined { reason: reason } } =>
-            exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, instance: instance, port: port, concat("restart authorized by the table; observation was undetermined: ", reason))
-          ActivationUnobservable { cause: cause } =>
-            exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, instance: instance, port: port, concat("no live invocation to credit: ", cause))
-        }
-      } else {
-        exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, instance: instance, port: port, "publication renamed the selector; the restart is the authorized continuation")
-      }
+  if credit_first {
+    match exec_observe_activation(unit: serve_unit, selection: selection, port: port) {
+      ActivationVerdictRun { verdict: ActivatedWithRevision { revision: revision } } =>
+        // ESTABLISHED, NOT CREDITED: the recovery authority is spent; the caller hands back to discovery.
+        ActivationEstablished { revision: revision }
+      ActivationCrossInvocation { cause: cause } =>
+        ContinuationRefused { cause: concat("the activation identity moved across the bracket; a restart does not launder an unstable observation: ", cause) as NonEmptyStr }
+      ActivationVerdictRun { verdict: Refused { cause: cause } } =>
+        exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, port: port, reason: "the live invocation reports against the admitted selection")
+      ActivationVerdictRun { verdict: ActivationUndetermined { reason: reason } } =>
+        exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, port: port, reason: concat("restart authorized by the admitted pair; observation was undetermined: ", reason))
+      ActivationUnobservable { cause: cause } =>
+        exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, port: port, reason: concat("no live invocation to credit: ", cause))
+    }
+  } else {
+    exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, port: port, reason: "publication renamed the selector; the restart is the authorized continuation")
   }
 }
 
@@ -658,7 +712,6 @@ fn exec_restart_then_observe(
   expected_digest: NonEmptyStr,
   restart_script: String,
   serve_unit: NonEmptyStr,
-  instance: HostDashboardInstance,
   port: Int,
   reason: NonEmptyStr
 ) -> ContinuationRun {

@@ -100,8 +100,9 @@ fn launcher_word_safe(word: String) -> Bool {
     && !string_contains(s: word, pattern: "\\")
 }
 
-// THE ONE WORD PERMITTED TO CARRY A '$' IS the release_revision word with the named hole — the shell
-// reference to the shape-checked 40-hex record field, inside double quotes, and nothing else.
+// THE ONE WORD PERMITTED TO CARRY A '$' IS the release_revision word with the positional hole ($7) — the
+// shell reference to the shape-checked 40-hex record field, inside double quotes, and nothing else. Named
+// references are not permitted ANYWHERE in the emitted line: systemd expands $NAME before the shell sees it.
 fn launcher_allowed_revision_word() -> String {
   concat("release_revision=", release_pair_served_revision_hole as String)
 }
@@ -188,47 +189,58 @@ fn release_pair_launcher_execstart(
   }
 }
 
-// THE SCRIPT, one line per element of the joined list. Positional contract: $0 = the unit's stable binary (the
-// leg AND the exec both run through it), $1 = the framed plan path. Exit 70: the admission leg refused — no
+// THE SCRIPT, ONE LINE, systemd-safe. Positional contract: $0 = the unit's stable binary (the leg AND the
+// exec both run through it). NO NAMED SHELL VARIABLES: systemd performs its own environment expansion on
+// `$NAME`/`${NAME}` words of ExecStart, so a named `$exe` would be eaten before the shell ever saw it;
+// positional digits, `$#` and `$@` are outside systemd's variable-name shape and pass through untouched,
+// and the script carries no `%` (specifiers) and no backtick. The framed record is read as DATA via
+// `set -- $(cat <plan>)` under `set -f`: the ONLY legal record is exactly seven tokens
+// (header, word, value, word, value, word, value) — any extra line, trailing bytes, space-bearing field
+// or missing field shifts the count and refuses. EOF is sound by construction: the token count, not a
+// `read` exit status, decides (an unterminated fifth line adds tokens, never hides). The final exec
+// consumes the built positional list with no further parsing. Exit 70: the admission leg refused — no
 // plan, no exec. Exit 71: the record is not framed — malformed admission output never execs. Exit 72: the
-// admitted source root cannot be entered. Every data expansion is quoted; the final exec consumes the built
-// positional list with no further parsing.
+// admitted source root cannot be entered.
 fn release_pair_launcher_trampoline_script(admit_tail: List<String>, plan_path: String, served_words: List<String>) -> String {
   join([
-    "set -u\n",
+    "set -u; set -f; ",
     // The admission leg, through the unit's own STABLE binary ($0): the selector is resolved once, here.
     launcher_leg_call(admit_tail: admit_tail),
-    // The framed record, read as bytes on a private descriptor — never sourced, never evaluated.
-    "exec 3< \"$1\" || exit 71\n",
-    "IFS= read -r l1 <&3 || exit 71\n",
-    "IFS= read -r l2 <&3 || exit 71\n",
-    "IFS= read -r l3 <&3 || exit 71\n",
-    "IFS= read -r l4 <&3 || exit 71\n",
-    "if IFS= read -r l5 <&3; then exit 71; fi\n",
-    // Shape test: the SAME framed literals the model's parser judges.
-    concat(concat(concat("if [ \"$l1\" != \"", pair_launch_plan_frame_header as String), "\" ]; then exit 71; fi\n")),
-    launcher_strip_field(line: "l2", word: pair_launch_plan_field_executable_word as String, var: "exe"),
-    "if [ \"$exe\" = \"$l2\" ]; then exit 71; fi\n",
-    "if [ -z \"$exe\" ]; then exit 71; fi\n",
-    launcher_strip_field(line: "l3", word: pair_launch_plan_field_source_root_word as String, var: "root"),
-    "if [ \"$root\" = \"$l3\" ]; then exit 71; fi\n",
-    "if [ -z \"$root\" ]; then exit 71; fi\n",
-    launcher_strip_field(line: "l4", word: pair_launch_plan_field_revision_word as String, var: "rev"),
-    "if [ \"$rev\" = \"$l4\" ]; then exit 71; fi\n",
-    "if [ -z \"$rev\" ]; then exit 71; fi\n",
-    // The revision is 40 lower hex — the shell re-checks what the model's parser also checks; belt AND
-    // braces, because this line runs when the record came from the disk, not from the parser.
-    "case \"$rev\" in *[!0-9a-f]*) exit 71 ;; esac\n",
-    "if [ \"${#rev}\" -ne 40 ]; then exit 71; fi\n",
-    "case \"$exe\" in /*) ;; *) exit 71 ;; esac\n",
-    "case \"$root\" in /*) ;; *) exit 71 ;; esac\n",
+    // The framed record, read as bytes — never sourced, never evaluated, never glob-expanded.
+    "set -- $(cat ", plan_path, "); ",
+    // The frame: exactly seven tokens, each FIELD WORD an emission-time literal the model's parser also
+    // judges (the data rows are consumed into both), each VALUE bound by position. Shape and content are
+    // one judgment; the two readers cannot disagree.
+    "if [ \"$#\" -ne 7 ]; then exit 71; fi; ",
+    "if [ \"$1\" != \"", pair_launch_plan_frame_header as String, "\" ]; then exit 71; fi; ",
+    "if [ \"$2\" != \"", pair_launch_plan_field_executable_word as String, "\" ]; then exit 71; fi; ",
+    "if [ \"$4\" != \"", pair_launch_plan_field_source_root_word as String, "\" ]; then exit 71; fi; ",
+    "if [ \"$6\" != \"", pair_launch_plan_field_revision_word as String, "\" ]; then exit 71; fi; ",
+    // The values: absolute paths and the 40-lower-hex revision, re-checked shell-side exactly as the
+    // model's parser checks them. The 40-hex case pattern (forty repetitions) binds length AND alphabet
+    // in one judgment — no ${#var}, which positional parameters do not have.
+    "case \"$3\" in /*) ;; *) exit 71 ;; esac; ",
+    "case \"$5\" in /*) ;; *) exit 71 ;; esac; ",
+    "case \"$7\" in ", launcher_hex40_case_pattern(), ") ;; *) exit 71 ;; esac; ",
     // The FIXED argument structure, with the three admitted fields quoted; no word of it comes from data.
+    "cd \"$5\" || exit 72; ",
     launcher_set_command(served_words: served_words),
-    "cd \"$root\" || exit 72\n",
-    "exec \"$@\"\n",
+    "exec \"$@\"",
   ], "")
 }
 
+// THE FORTY-REPETITION hex pattern, built by a bounded walk (no string-repeat builtin to trust).
+fn launcher_hex40_case_pattern() -> String {
+  launcher_hex40_pattern_walk(n: 40, acc: "")
+}
+
+fn launcher_hex40_pattern_walk(n: Int, acc: String) -> String {
+  if n == 0 {
+    acc
+  } else {
+    launcher_hex40_pattern_walk(n: n - 1, acc: concat(acc, "[0-9a-f]"))
+  }
+}
 
 /// A space-prefixed join of words onto one argument string. A recursive Cons/Empty match, not a
 /// mapping fold: the trampoline's argv construction must not depend on any builtin whose join
@@ -241,16 +253,12 @@ fn launcher_join_prefixed(words: List<String>) -> String {
 }
 
 fn launcher_leg_call(admit_tail: List<String>) -> String {
-  concat(concat("\"$0\"", launcher_join_prefixed(words: admit_tail)), " || exit 70\n")
-}
-
-fn launcher_strip_field(line: String, word: String, var: String) -> String {
-  concat(concat(concat(concat(var, "=${"), line), "#"), concat(word, " }\"\n"))
+  concat(concat("\"$0\"", launcher_join_prefixed(words: admit_tail)), " || exit 70; ")
 }
 
 fn launcher_set_command(served_words: List<String>) -> String {
   concat(
-    concat("set -- \"$exe\"", launcher_join_prefixed(words: map(served_words, w => launcher_double_quote(word: w)))),
-    "\n",
+    concat("set -- \"$3\"", launcher_join_prefixed(words: map(served_words, w => launcher_double_quote(word: w)))),
+    "; ",
   )
 }

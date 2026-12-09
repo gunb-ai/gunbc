@@ -13,10 +13,16 @@ module test.claim.live_deploy.release_pair_launcher_witness
 //      base-root identity row and NOTHING ELSE changes — the tailnet door on a PairDelivered spec keeps the
 //      standing start (node boundary: the flip covers the serve unit only).
 
-import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List }
+import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List, Char }
 import std.optional { Present, Absent }
-import std.algebra { string_contains }
-import std.host_text { string_split_on }
+import std.algebra { string_contains, list_at_optional, trim }
+import std.integer { int_to_decimal_string }
+import extdeps.exec.command { ArgvCommand, LocalExec, argv_command }
+import extdeps.exec.program { ProgramIdentity, uncataloged_program }
+import extdeps.shell.exec { ProcessRefused }
+import extdeps.filesystem.filesystem_io { Filesystem }
+import gunbc.command_runner { run_shell_command_capture }
+import std.host_text { string_split_on, chars, code_point }
 import gunbc.http_ingress { HttpIngressListener, HttpIngressTcp }
 import gunbc.live_deploy.release_pair_delivery { pair_invocation_selection }
 import gunbc.live_deploy.release_pair_activation {
@@ -38,6 +44,7 @@ import gunbc.live_deploy.release_pair_launcher_cli {
   release_pair_launcher_execstart,
   release_pair_launcher_trampoline_script,
   release_pair_launcher_interpreter_path,
+  launcher_hex40_case_pattern,
 }
 import gunbc.live_deploy.spec {
   release_pair_launch_admit_invocation_words,
@@ -94,6 +101,18 @@ fn w_text() -> String {
 // ---------------------------------------------------------------- (a) the framing is one authority both ways
 
 // An admitted plan renders to EXACTLY the framed form and parses back to the same three fields.
+// ONE MINT SITE for the shell used by the executing trampoline controls; roster-named at its entry in
+// extdeps.exec.program (reviewed at the builder).
+fn w_l_uncataloged(name: String) -> ProgramIdentity {
+  uncataloged_program(invocation: name as NonEmptyStr)
+}
+
+// THE ARGV WALL IS HONOURED: one sealed-builder funnel for the trampoline controls; roster-named at its
+// entry in extdeps.exec.command.
+fn w_l_argv(program: ProgramIdentity, arguments: List<String>) -> ArgvCommand {
+  argv_command(program: program, arguments: arguments)
+}
+
 test fn witness_plan_record_round_trips_through_the_framing() -> Bool {
   match release_pair_launch_plan_record_parse(text: w_text()) {
     PairLaunchPlanRecordReady { executable: exe, source_root: root, revision: rev } =>
@@ -247,8 +266,10 @@ fn w_expected_leg_line() -> String {
 }
 
 fn w_has_leg_call() -> Bool {
-  let script_lines = string_split_on(s: w_trampoline_cmd(), delimiter: "\n")
-  any(script_lines, line => line == w_expected_leg_line())
+  // ONE-LINE script: the leg call the spec's OWN words produce must appear as a substring of the emitted
+  // script — reconstructed from the spec's list (a second reading of the single authority), so this
+  // witnesses the trampoline consumed THE LIST, in order, under the unit binary, fail-closed exit 70.
+  string_contains(s: w_trampoline_cmd(), pattern: w_expected_leg_line())
 }
 
 test fn witness_trampoline_calls_the_leg_through_the_unit_binary() -> Bool {
@@ -279,11 +300,84 @@ test fn witness_trampoline_carries_the_frame_header_test() -> Bool {
 
 test fn witness_trampoline_ends_with_the_fixed_exec() -> Bool {
   string_contains(s: w_trampoline_cmd(), pattern: "exec \"$@\"")
-    && string_contains(s: w_trampoline_cmd(), pattern: "release_revision=$rev")
+    && string_contains(s: w_trampoline_cmd(), pattern: "release_revision=$7")
 }
 
-test fn witness_trampoline_quotes_binary_and_plan_path() -> Bool {
-  string_contains(s: w_trampoline_cmd(), pattern: "' '/srv/bin/gunbc-standings-serve' '/srv/gunbc-pairtest/serving/pair-launch-plan'")
+// THE UNIT LINE'S QUOTING IS EXACTLY THE THREE FIXED WRAPPERS the fold writes (script, unit binary, plan
+// path): six single-quote characters in the command, ZERO inside the script (pinned by the claim below).
+// A seventh would mean data had quoting power.
+test fn witness_trampoline_unit_line_quoting_is_three_wrappers() -> Bool {
+  let cmd = w_trampoline_cmd()
+  w_count_char(text: cmd, target: "'") == 6
+    && string_contains(s: cmd, pattern: "/bin/sh -c '")
+}
+
+fn w_count_char(text: String, target: String) -> Int {
+  w_count_char_walk(cs: chars(text: text), i: 0, count: 0, target: code_point(c: target))
+}
+
+fn w_count_char_walk(cs: List<Char>, i: Int, count: Int, target: Int) -> Int {
+  match list_at_optional(xs: cs, index: i) {
+    Absent => count
+    Present { value: c } =>
+      if c == target {
+        w_count_char_walk(cs: cs, i: i + 1, count: count + 1, target: target)
+      } else {
+        w_count_char_walk(cs: cs, i: i + 1, count: count, target: target)
+      }
+  }
+}
+
+// THE TRAMPOLINE SURVIVES systemd's OWN EXPANSION: no named shell variables, no ${NAME}, no specifier `%`,
+// no backtick. Positional digits, $# and $@ alone are outside systemd's variable-name shape and pass to
+// the shell untouched; every '$' in the emitted script is one of those.
+test fn witness_trampoline_positional_safe_for_systemd() -> Bool {
+  let cmd = w_trampoline_cmd()
+  string_contains(s: cmd, pattern: "$@")
+    && !string_contains(s: cmd, pattern: "$exe")
+    && !string_contains(s: cmd, pattern: "$root")
+    && !string_contains(s: cmd, pattern: "$rev")
+    && !string_contains(s: cmd, pattern: "${")
+    && !string_contains(s: cmd, pattern: "%")
+    && !string_contains(s: cmd, pattern: "`")
+    && w_no_named_dollar_walk(cs: chars(text: cmd), i: 0)
+}
+
+fn w_no_named_dollar_walk(cs: List<Char>, i: Int) -> Bool {
+  match list_at_optional(xs: cs, index: i) {
+    Absent => true
+    Present { value: c } =>
+      if c == code_point(c: "$") {
+        match list_at_optional(xs: cs, index: i + 1) {
+          Absent => false
+          Present { value: n } =>
+            !(w_is_name_start(cp: n) || n == code_point(c: "{"))
+              && w_no_named_dollar_walk(cs: cs, i: i + 1)
+        }
+      } else {
+        w_no_named_dollar_walk(cs: cs, i: i + 1)
+      }
+  }
+}
+
+// letters and underscore: the characters systemd would treat as the head of a variable name.
+fn w_is_name_start(cp: Int) -> Bool {
+  (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 95
+}
+
+// THE DATA PATH IS `set -- $(cat <plan>)` AND THE FRAME IS EXACTLY SEVEN TOKENS bound by position: the
+// record is bytes, never commands; EOF is sound because the token COUNT decides. Values are re-checked
+// shell-side exactly as the model's parser checks them (absolute paths; forty-repetition hex revision).
+test fn witness_trampoline_frame_is_positional_and_token_counted() -> Bool {
+  let cmd = w_trampoline_cmd()
+  string_contains(s: cmd, pattern: "set -- $(cat ")
+    && string_contains(s: cmd, pattern: w_plan_path)
+    && string_contains(s: cmd, pattern: "-ne 7")
+    && string_contains(s: cmd, pattern: "case \"$3\" in /*)")
+    && string_contains(s: cmd, pattern: "case \"$5\" in /*)")
+    && string_contains(s: cmd, pattern: "cd \"$5\"")
+    && string_contains(s: cmd, pattern: launcher_hex40_case_pattern())
+    && launcher_hex40_case_pattern().length() == 320
 }
 
 // The script itself carries NO unit-line quoting character: the single quotes in the command are exactly the
@@ -293,7 +387,7 @@ test fn witness_trampoline_script_has_no_single_quote() -> Bool {
   let script = release_pair_launcher_trampoline_script(
     admit_tail: ["run", "--source-root", "dag", "--source-root", "src/v2", "--entry", "dag/x.dag", "--function", "f"],
     plan_path: w_plan_path,
-    served_words: ["run", "--entry", "e", "--function", "f", "--arg", "handler=h", "--arg", "listener=l", "--arg", "release_revision=$rev"],
+    served_words: ["run", "--entry", "e", "--function", "f", "--arg", "handler=h", "--arg", "listener=l", "--arg", "release_revision=$7"],
   )
   !string_contains(s: script, pattern: "'")
 }
@@ -342,8 +436,9 @@ test fn witness_trampoline_refuses_quoting_characters() -> Bool {
     && refused_handler_word(candidate: "a\\b" as NonEmptyStr)
 }
 
-// The ONE permitted '$' is the named revision hole. A handler carrying an expansion REFUSES — a start path
-// whose data can expand is not a fixed argument structure.
+// NO '$' HOLE EXISTS in the fixed argument structure: the exec subject is bound by position from the
+// admitted record. A data word carrying an expansion REFUSES — a start path whose data can expand is not
+// a fixed argument structure.
 test fn witness_trampoline_refuses_unauthorized_dollar() -> Bool {
   match release_pair_launcher_execstart(
     binary: w_binary,
@@ -387,10 +482,10 @@ test fn witness_trampoline_exec_subject_is_the_record_alone() -> Bool {
   let script = release_pair_launcher_trampoline_script(
     admit_tail: ["run", "--source-root", "dag", "--entry", "dag/x.dag", "--function", "f"],
     plan_path: w_plan_path,
-    served_words: ["run", "--arg", "release_revision=$rev"],
+    served_words: ["run", "--arg", "release_revision=$7"],
   )
-  string_contains(s: script, pattern: "set -- \"$exe\"")
-    && string_contains(s: script, pattern: "cd \"$root\"")
+  string_contains(s: script, pattern: "set -- \"$3\"")
+    && string_contains(s: script, pattern: "cd \"$5\"")
     && !string_contains(s: script, pattern: "current")
     && !string_contains(s: script, pattern: "readlink")
 }
@@ -423,5 +518,224 @@ test fn witness_parse_refuses_relative_source_root() -> Bool {
   match release_pair_launch_plan_record_parse(text: body) {
     PairLaunchPlanRecordReady { executable: _, source_root: _, revision: _ } => false
     PairLaunchPlanRecordRefused { cause: _ } => true
+  }
+}
+
+// ------------------------------------------------ THE EMITTED TRAMPOLINE, EXECUTED (side-chat round 4, P1-2)
+
+// THE SCRIPT AS systemd WOULD RUN IT, run FOR REAL against a controlled admission binary and a controlled
+// admitted image, on a scratch home. What the trampoline is — a shell-to-exec trampoline — is witnessed by
+// its EFFECTS: the admitted image ran (marker), or nothing ran (refusal, malformed record, injection).
+// No selector appears on any data path: the selector-movement control is the ADMITTED SUBJECT still running
+// when a pointer file was moved after admission.
+
+data w_lh: String = "/tmp/ws85-launch-test"
+
+fn w_l_plan() -> String {
+  concat(w_lh, "/plan")
+}
+
+fn w_l_image_marker() -> String {
+  concat(w_lh, "/exec.marker")
+}
+
+fn w_l_b_marker() -> String {
+  concat(w_lh, "/imageB.marker")
+}
+
+fn w_l_c_marker() -> String {
+  concat(w_lh, "/imageC.marker")
+}
+
+fn w_l_pwned() -> String {
+  concat(w_lh, "/PWNED")
+}
+
+fn w_l_script() -> String {
+  release_pair_launcher_trampoline_script(
+    admit_tail: ["run", "--source-root", "dag", "--entry", "dag/x.dag", "--function", "f"],
+    plan_path: w_l_plan(),
+    served_words: ["run", "--entry", "e", "--function", "f", "--arg", "handler=h", "--arg", "listener=l", "--arg", "release_revision=$7"],
+  )
+}
+
+fn w_l_sh(command: String) -> Int {
+  match run_shell_command_capture(
+    command: w_l_argv( program: w_l_uncataloged(name: "sh"), arguments: ["-c", command, concat(w_lh, "/admit")] ),
+    transport: LocalExec,
+  ) {
+    ProcessRefused { exit_code: code, stderr: _ } => code
+    _ => 0
+  }
+}
+
+fn w_l_exists(path: String) -> Bool {
+  let r = Filesystem.Read(path: path)
+  r.success
+}
+
+fn w_l_write(path: String, content: String) -> Bool {
+  let w = Filesystem.Write(path: path, content: content)
+  w.success
+}
+
+fn w_l_executable(path: String) -> Bool {
+  w_l_sh(command: concat("chmod +x ", path)) == 0
+}
+
+fn w_l_prepare() -> Bool {
+  w_l_sh(command: concat("rm -rf ", concat(w_lh, " && mkdir -p ", concat(w_lh, "/root")))) == 0
+}
+
+fn w_l_plan_body(exe: String, revision: String) -> String {
+  join([
+    pair_launch_plan_frame_header as String, "\n",
+    "executable ", exe, "\n",
+    "source_root ", w_lh, "/root\n",
+    "revision ", revision, "\n",
+  ], "")
+}
+
+fn w_l_hex40() -> String {
+  "6f3cc6b38c2abcd0ef123456789abcdef0123456"
+}
+
+fn w_l_image_script(marker: String) -> String {
+  concat("#!/bin/sh\ntouch ", concat(marker, "\n"))
+}
+
+// THE ADMISSION BINARY (a shell stand-in for the unit's own stable binary running the admit leg): the plan
+// bytes are literal DATA between heredoc fences; then the scenario's pointer move and exit status.
+fn w_l_admit_script(plan_body: String, exit_code: Int, move_selector_to: String) -> Bool {
+  let move_leg = if move_selector_to == "" {
+    ""
+  } else {
+    concat("echo ", concat(move_selector_to, " > ", concat(w_lh, "/selector; ")))
+  }
+  let full = if exit_code != 0 {
+    // A REFUSED admission writes NO plan — the plan is what an admitted start carries; a refusal that left
+    // a usable plan behind would let the trampoline exec on refused data.
+    concat("#!/bin/sh\n", concat(move_leg, concat("exit ", int_to_decimal_string(value: exit_code))))
+  } else {
+    let body = concat(
+      "#!/bin/sh\ncat > ",
+      concat(w_l_plan(), " <<'WS85PLAN'\n"),
+    )
+    concat(body, concat(plan_body, concat("WS85PLAN\n", concat(move_leg, "exit 0"))))
+  }
+  w_l_write(path: concat(w_lh, "/admit"), content: full) && w_l_executable(path: concat(w_lh, "/admit"))
+}
+
+test fn witness_trampoline_executes_the_admitted_image() -> Bool {
+  if !w_l_prepare() {
+    false
+  } else if !w_l_admit_script(plan_body: w_l_plan_body(exe: concat(w_lh, "/image"), revision: w_l_hex40()), exit_code: 0, move_selector_to: "") {
+    false
+  } else if !w_l_write(path: concat(w_lh, "/image"), content: w_l_image_script(marker: w_l_image_marker())) {
+    false
+  } else if !w_l_executable(path: concat(w_lh, "/image")) {
+    false
+  } else {
+    w_l_sh(command: w_l_script()) == 0 && w_l_exists(path: w_l_image_marker())
+  }
+}
+
+test fn witness_trampoline_admission_refusal_buys_no_exec() -> Bool {
+  if !w_l_prepare() {
+    false
+  } else if !w_l_admit_script(plan_body: w_l_plan_body(exe: concat(w_lh, "/image"), revision: w_l_hex40()), exit_code: 70, move_selector_to: "") {
+    false
+  } else if !w_l_write(path: concat(w_lh, "/image"), content: w_l_image_script(marker: w_l_image_marker())) {
+    false
+  } else if !w_l_executable(path: concat(w_lh, "/image")) {
+    false
+  } else {
+    let code = w_l_sh(command: w_l_script())
+    code == 70 && !w_l_exists(path: w_l_image_marker()) && !w_l_exists(path: w_l_plan())
+  }
+}
+
+test fn witness_trampoline_malformed_records_refuse_without_exec() -> Bool {
+  if !w_l_prepare() {
+    false
+  } else if !w_l_write(path: concat(w_lh, "/image"), content: w_l_image_script(marker: w_l_image_marker())) {
+    false
+  } else if !w_l_executable(path: concat(w_lh, "/image")) {
+    false
+  } else {
+    let extra_line = concat(w_l_plan_body(exe: concat(w_lh, "/image"), revision: w_l_hex40()), "junk\n")
+    let non_hex = w_l_plan_body(exe: concat(w_lh, "/image"), revision: "zz3cc6b38c2abcd0ef123456789abcdef0123456")
+    let swapped = join([
+      pair_launch_plan_frame_header as String, "\n",
+      "source_root ", concat(w_lh, "/root\n"),
+      "executable ", concat(w_lh, "/image\n"),
+      "revision ", w_l_hex40(), "\n",
+    ], "")
+    let no_newline = trim(s: w_l_plan_body(exe: concat(w_lh, "/image"), revision: w_l_hex40()))
+    w_l_one_refuses(body: extra_line)
+      && w_l_one_refuses(body: non_hex)
+      && w_l_one_refuses(body: swapped)
+      && w_l_runs(body: no_newline)
+  }
+}
+
+fn w_l_one_refuses(body: String) -> Bool {
+  if !w_l_admit_script(plan_body: body, exit_code: 0, move_selector_to: "") {
+    false
+  } else {
+    let code = w_l_sh(command: w_l_script())
+    code == 71 && !w_l_exists(path: w_l_image_marker())
+  }
+}
+
+fn w_l_runs(body: String) -> Bool {
+  if !w_l_admit_script(plan_body: body, exit_code: 0, move_selector_to: "") {
+    false
+  } else {
+    w_l_sh(command: w_l_script()) == 0 && w_l_exists(path: w_l_image_marker())
+  }
+}
+
+test fn witness_trampoline_exec_subject_is_the_admitted_record_not_a_moved_pointer() -> Bool {
+  if !w_l_prepare() {
+    false
+  } else if !w_l_write(path: concat(w_lh, "/imageB"), content: w_l_image_script(marker: w_l_b_marker())) {
+    false
+  } else if !w_l_executable(path: concat(w_lh, "/imageB")) {
+    false
+  } else if !w_l_write(path: concat(w_lh, "/imageC"), content: w_l_image_script(marker: w_l_c_marker())) {
+    false
+  } else if !w_l_executable(path: concat(w_lh, "/imageC")) {
+    false
+  } else if !w_l_admit_script(
+    plan_body: w_l_plan_body(exe: concat(w_lh, "/imageB"), revision: w_l_hex40()),
+    exit_code: 0,
+    move_selector_to: "C",
+  ) {
+    false
+  } else {
+    let code = w_l_sh(command: w_l_script())
+    let sel = Filesystem.Read(path: concat(w_lh, "/selector"))
+    code == 0 && w_l_exists(path: w_l_b_marker()) && !w_l_exists(path: w_l_c_marker())
+      && sel.success && trim(s: sel.content) == "C"
+  }
+}
+
+test fn witness_trampoline_injection_is_refused_or_harmless() -> Bool {
+  if !w_l_prepare() {
+    false
+  } else {
+    let injection_path = concat(w_lh, "/x; touch ", concat(w_lh, "/PWNED"))
+    let injection_rev = concat("aaaa$(touch ", concat(w_lh, "/PWNED)aaa"))
+    let code_a = (if !w_l_admit_script(plan_body: w_l_plan_body(exe: injection_path, revision: w_l_hex40()), exit_code: 0, move_selector_to: "") { 999 } else { w_l_sh(command: w_l_script()) })
+    let pwned_a = w_l_exists(path: w_l_pwned())
+    if !w_l_prepare() {
+      false
+    } else if !w_l_admit_script(plan_body: w_l_plan_body(exe: concat(w_lh, "/image"), revision: injection_rev), exit_code: 0, move_selector_to: "") {
+      false
+    } else {
+      let code_b = w_l_sh(command: w_l_script())
+      (code_a != 0) && !pwned_a && code_b == 71 && !w_l_exists(path: w_l_pwned())
+    }
   }
 }

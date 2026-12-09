@@ -44,8 +44,12 @@ import gunbc.live_deploy.deployment_execution_lease {
   LeaseHeldByOther,
   LeaseCommandFailed,
   deployment_execution_lease_admit_child,
-  LeaseHoldingAdmitted,
-  LeaseHoldingRefused,
+  deployment_execution_lease_child_role_env,
+  deployment_execution_lease_child_role_value,
+  deployment_execution_lease_route,
+  RouteWrapAsOuter,
+  RouteChildAdmitted,
+  RouteChildRefusedTerminal,
 }
 import gunbc.live_deploy.release_pair_activation_exec {
   exec_launcher_admit,
@@ -54,6 +58,7 @@ import gunbc.live_deploy.release_pair_activation_exec {
   exec_resolve_selector,
   exec_run_activation_continuation,
   ActivationCredited,
+  ActivationEstablished,
   ActivationPending,
   ContinuationRefused,
 }
@@ -973,36 +978,43 @@ fn release_pair_deliver_observe_and_deliver(base_root: String, serve_unit: Strin
           host_identity: instance.host_identity,
           base_root: base_root,
         )
-      match deployment_execution_lease_admit_child(lock_path: lock_path) {
-        LeaseHoldingAdmitted { inode_identity: _ } =>
-          release_pair_deliver_body(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
-        LeaseHoldingRefused { cause: cause } =>
-          release_pair_deliver_delegate_under_lease(
+      // THE ROUTE IS JUDGED BY THE FOLD, not by ad-hoc control flow: the marker selects the ROUTE only,
+      // and the child route stands or falls on the descriptor admission. A refused child terminates LOUD
+      // here — the only leg that ever builds a flock wrap is the outer route, so a refused child cannot
+      // and does not re-wrap (recursion is impossible by construction, side-chat P1-1).
+      let marker = shell.Env.Get(name: deployment_execution_lease_child_role_env as String).value
+      match deployment_execution_lease_route(marker: marker, holding: deployment_execution_lease_admit_child(lock_path: lock_path)) {
+        RouteWrapAsOuter {} =>
+          release_pair_deliver_outer_wrap(
             base_root: base_root,
             serve_unit: serve_unit,
             repo_root: repo_root,
             instance: instance,
             lock_path: lock_path,
-            refused_cause: cause,
           )
+        RouteChildAdmitted { inode_identity: _ } =>
+          release_pair_deliver_body(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
+        RouteChildRefusedTerminal { cause: cause } =>
+          exit_failure(reason: concat("pair-deliver: the fenced continuation's lease admission refused terminally — no re-wrap (the marker selects the route, only the inherited descriptor proves the hold): ", cause))
       }
     }
   }
 }
 
-// THE DELEGATION: re-run the unit's own invocation words as the fenced command (the one wrap authority),
-// and classify the fenced run HONESTLY across its three states. The conflict code means the wrap never
-// launched the continuation — the lease is held by another writer of THIS deployment past the bounded wait,
-// which is a loud red (contention that outlives the tick budget deserves attention, and the timer re-arms).
-// Any other non-zero exit is written down as it honestly is: the continuation did not complete, and whether
-// it ever STARTED is NOT established (flock itself can die before launching).
-fn release_pair_deliver_delegate_under_lease(
+// THE OUTER WRAP: re-run the unit's own invocation words AS the fenced command (the one wrap authority),
+// marked with the named continuation role so the re-invoked process takes the CHILD route and proves its
+// hold on the inherited descriptor. The classification of the fenced run stays honest across its three
+// states: the conflict code means the wrap never launched the continuation — the lease is held by another
+// writer of THIS deployment past the bounded wait, which is a loud red (contention that outlives the tick
+// budget deserves attention, and the timer re-arms). Any other non-zero exit is written down as it honestly
+// is: the continuation did not complete, and whether it ever STARTED is NOT established (flock itself can
+// die before launching).
+fn release_pair_deliver_outer_wrap(
   base_root: String,
   serve_unit: String,
   repo_root: String,
   instance: HostDashboardInstance,
   lock_path: NonEmptyStr,
-  refused_cause: NonEmptyStr
 ) -> ProcessExit {
   match shell.Env.Get(name: release_pair_deliver_serve_binary_env).value {
     Absent =>
@@ -1013,13 +1025,14 @@ fn release_pair_deliver_delegate_under_lease(
       } else if !starts_with(s: binary, prefix: "/") {
         exit_failure(reason: "pair-deliver: GUNBC_PAIR_DELIVER_SERVE_BINARY is not an absolute path (fail-closed)")
       } else {
-        let wrap =
-          deployment_execution_under_lease_argv(
-            lock_path: lock_path,
-            wait: belt_tick_run_bound,
-            continuation: release_pair_deliver_invocation_words(binary: binary),
+        let continuation =
+          concat(
+            ["env", concat(deployment_execution_lease_child_role_env as String, "=", deployment_execution_lease_child_role_value as String)],
+            release_pair_deliver_invocation_words(binary: binary),
           )
-        match run_shell_command_capture(command: wrap, transport: LocalExec) {
+        match deployment_execution_under_lease_argv(lock_path: lock_path, wait: belt_tick_run_bound, continuation: continuation) {
+          Absent => exit_failure(reason: "pair-deliver: the fenced wrap did not begin with the shared flock row — the continuation is never run unlocked or mis-wrapped (fail-closed)")
+          Present { value: wrap } => match run_shell_command_capture(command: wrap, transport: LocalExec) {
           ProcessRefused { exit_code: code, stderr: err } =>
             match deployment_execution_lease_outcome(exit_code: code, stderr: err) {
               LeaseHeldByOther =>
@@ -1028,13 +1041,12 @@ fn release_pair_deliver_delegate_under_lease(
                 exit_failure(reason: join([
                   "pair-deliver: the fenced continuation did not complete (exit ",
                   join([int_to_decimal_string(value: c), "): ", e], ""),
-                  " — whether it started is not established (flock can fail before launching; the unwrapped entry was refused: ",
-                  refused_cause,
-                  ")",
+                  " — whether it started is not established (flock can fail before launching)",
                 ], ""))
               LeaseAcquiredRan { exit_code: _ } => ExitSuccess
             }
-          _ => ExitSuccess
+            _ => ExitSuccess
+          }
         }
       }
   }
@@ -1052,7 +1064,7 @@ fn release_pair_deliver_body(base_root: String, serve_unit: String, repo_root: S
   let staging = exec_observe_staging(base_root: base_root)
   match release_pair_deliver_recovery_candidate(base_root: base_root, reading: reading, staging: staging) {
     RecoveryTarget { head: head, expected_digest: digest, pack_member: member } =>
-      release_pair_deliver_run_continuation(
+      match release_pair_deliver_run_continuation(
         base_root: base_root,
         serve_unit: serve_unit as NonEmptyStr,
         repo_root: repo_root,
@@ -1061,7 +1073,13 @@ fn release_pair_deliver_body(base_root: String, serve_unit: String, repo_root: S
         expected_digest: digest,
         pack_member: member,
         restart_script: systemctl_restart_command(unit: serve_unit as NonEmptyStr, privileged: true),
-      )
+      ) {
+        DeliverFinished { exit: finished } => finished
+        // ESTABLISHED: recovery is done; the ordinary path — gate, serving map, discovery — owns the
+        // advance, and a newer available release is discovered on THIS tick.
+        DeliverSeekDiscovery {} =>
+          release_pair_deliver_at_gate(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
+      }
     NoRecovery { reason: _ } =>
       release_pair_deliver_at_gate(base_root: base_root, serve_unit: serve_unit, repo_root: repo_root, instance: instance)
   }
@@ -1123,7 +1141,7 @@ fn release_pair_deliver_delivered_expectation(base_root: String, head: CommitSha
       RecoveryTarget { head: head, expected_digest: hex as NonEmptyStr, pack_member: member }
     PackAbsent { reason: reason } =>
       NoRecovery {
-        reason: concat("the delivered pack does not bind the named revision (", concat(reason, ") — the ordinary path judges this state")) as NonRecovery }
+        reason: concat("the delivered pack does not bind the named revision (", concat(reason, ") — the ordinary path judges this state")) as NonEmptyStr }
   }
 }
 
@@ -1141,7 +1159,7 @@ fn release_pair_deliver_run_continuation(
   expected_digest: NonEmptyStr,
   pack_member: String,
   restart_script: String
-) -> ProcessExit {
+) -> DeliverStep {
   match exec_run_activation_continuation(
     base_root: base_root,
     head: head,
@@ -1150,15 +1168,24 @@ fn release_pair_deliver_run_continuation(
     restart_script: restart_script,
     serve_unit: serve_unit,
     repository_path: repo_root,
-    instance: instance,
     port: instance.listen_port,
   ) {
-    ActivationCredited { revision: _, restarted: _ } => ExitSuccess
-    ActivationPending { reason: _, restarted: _ } => ExitSuccess
+    ActivationCredited { revision: _, restarted: _ } => DeliverFinished { exit: ExitSuccess }
+    ActivationEstablished { revision: _ } => DeliverSeekDiscovery {}
+    ActivationPending { reason: _, restarted: _ } => DeliverFinished { exit: ExitSuccess }
     ContinuationRefused { cause: cause } =>
-      exit_failure(reason: concat("pair-deliver: ", cause) as NonEmptyStr)
+      DeliverFinished { exit: exit_failure(reason: concat("pair-deliver: ", cause) as NonEmptyStr) }
   }
 }
+
+// WHAT THE CONTINUATION LEAVES TO THE CALLER. The continuation reports; it does not decide the caller's
+// exit doctrine. An ESTABLISHED activation spends the recovery authority: the route that was recovering
+// hands back to the ordinary path (serve gate, serving map, discovery — a newer release is found on this
+// same tick, never swallowed by a redundant credit-and-exit). A just-installed target found already
+// serving is simply the green this tick earned; discovery owns the next tick.
+type DeliverStep
+  = DeliverFinished { exit: ProcessExit }
+  | DeliverSeekDiscovery {}
 
 // THE ORDINARY PATH, behind the recovery candidate check and the lease admission: serve gate -> serving
 // mapping -> discovery -> plan. Every non-benign plan outcome is loud (the green/red doctrine lives in the
@@ -1210,7 +1237,7 @@ fn release_pair_deliver_at_gate(
                         if selection.executable != place.destination || release_locus_tree_receipt_path(root: base_root, revision: revision) != receipt.destination {
                           exit_failure(reason: "pair-deliver: the plan writes outside the one selection authority's paths (fail-closed: nothing is placed)" as NonEmptyStr)
                         } else {
-                          release_pair_deliver_run_continuation(
+                          match release_pair_deliver_run_continuation(
                             base_root: base_root,
                             serve_unit: serve_unit as NonEmptyStr,
                             repo_root: repo_root,
@@ -1219,7 +1246,12 @@ fn release_pair_deliver_at_gate(
                             expected_digest: receipt.digest,
                             pack_member: place.source as String,
                             restart_script: restart,
-                          )
+                          ) {
+                            DeliverFinished { exit: finished } => finished
+                            // A just-installed target found already serving is the green this tick
+                            // earned; discovery owns the next tick — no further effect here.
+                            DeliverSeekDiscovery {} => ExitSuccess
+                          }
                         }
                       }
                   }
