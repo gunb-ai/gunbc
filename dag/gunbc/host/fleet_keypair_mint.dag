@@ -20,7 +20,8 @@ import extdeps.transports.rest {
 }
 import gunbc.auth.access_token_source { WorkloadIdentityToken, ensure_access_token, AccessTokenReady, AccessTokenUpsertRequired, AccessTokenEnsureRefused }
 import gunbc.host_command_binding { LocalCommandHost, HostCommandDone, HostCommandFailed, HostCommandUnconfirmed, HostCommandNotDispatched, HostCommandUnanswered, host_command, host_command_outcome_text, HostCommandOutcome }
-import gunbc.secret_provision_actuator { observe_secret_container, create_secret_container, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused, SecretContainerCreated, SecretContainerCreationRefused, SecretContainerCreationOutcomeUnknown }
+import gunbc.secret_provision_actuator { observe_secret_container, create_secret_container, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused, SecretContainerCreated, SecretContainerCreateRejected, SecretContainerCreation }
+import std.delivery { Answered, ProvenNotSent, Uncertain }
 import gunbc.host.boot_medium_reader_key { boot_medium_reader_ssh_privkey_secret }
 import gunbc.fleet.fleet_ssh_access { mtcollins1_ssh_host_key_secret }
 import gunbc.ci.ci_run_step_target { gunbc_run_step_target, GunbcRunStepTarget }
@@ -461,30 +462,51 @@ fn fleet_keypair_store_verdict(project: GcpProjectId, secret_id: NonEmptyStr, re
     AccessTokenEnsureRefused { reason } => FleetAddRefusedWith { detail: reason as String }
     AccessTokenReady { token } =>
       match fleet_keypair_establish_container(project: project, secret_id: secret_id, token: token) {
-        FleetContainerUnestablishable { detail: d } => FleetAddContainerUnestablishable { detail: d }
         FleetContainerReady => fleet_keypair_add_under_token(token: token, resource: resource, payload: payload)
+        FleetContainerProceedOnUnreadableRead => fleet_keypair_add_under_token(token: token, resource: resource, payload: payload)
+        FleetContainerNotEstablished { delivery: delivery } => FleetAddContainerUnestablishable { detail: fleet_container_unestablishable_detail(delivery: delivery) }
       }
   }
 }
 
 type FleetKeypairContainer
   = FleetContainerReady
-  | FleetContainerUnestablishable { detail: String }
+  | FleetContainerProceedOnUnreadableRead
+  | FleetContainerNotEstablished { delivery: SecretContainerCreation }
+
+// The fleet's rendering of why the container is not established, ASKED OF THE CARRIER's readings -- not a
+// domain re-spelling of the three delivery states. Each carrier state earns its own remedy text.
+fn fleet_container_unestablishable_detail(delivery: SecretContainerCreation) -> String {
+  match delivery {
+    Answered { answer: SecretContainerCreateRejected { cause: c }, running: _ } =>
+      concat("the secret exists with no versions and no container, and the service refused to create it -- an identity without project-level secretmanager.secrets.create reaches this arm, and the container is established by the bootstrap delta (an operator-approved apply), never by a human shell: ", c as String)
+    ProvenNotSent { cause: c } =>
+      concat("the container create never reached the service and may be re-run: ", c as String)
+    Uncertain { cause: c } =>
+      concat("the create's outcome is UNKNOWN -- do not re-run the mint; a later 404 no longer establishes absence, so a human holding the identity's read must confirm whether the container exists: ", c as String)
+    Answered { answer: SecretContainerCreated { container: _ }, running: _ } =>
+      "the container was established"
+  }
+}
+
+fn fleet_container_is_established(delivery: SecretContainerCreation) -> Bool {
+  match delivery { Answered { answer: SecretContainerCreated { container: _ }, running: _ } => true  _ => false }
+}
 
 // THE CONTAINER, ESTABLISHED IF THE IDENTITY MAY. The read is not a check that a container exists so much as
 // a question that decides whether a create is permitted -- which is why a permission refusal on the read is
 // NOT a refusal of the mint: the add itself will answer, and requiring a read permission the fleet identity
-// deliberately lacks would turn a working mint into one that refuses.
+// deliberately lacks would turn a working mint into one that refuses. Whether the create was DELIVERED is the
+// carrier's question; proceeding on a read that could not answer is the fleet's own call.
 fn fleet_keypair_establish_container(project: GcpProjectId, secret_id: NonEmptyStr, token: Secret) -> FleetKeypairContainer {
   match observe_secret_container(project: project, secret_id: secret_id, token: token) {
     SecretContainerObserved { container: _ } => FleetContainerReady
-    SecretObservationRefused { cause: c } => FleetContainerReady // the read could not answer; the add will (see above)
-    SecretContainerAbsent { project: _, secret_id: _ } =>
-      match create_secret_container(project: project, secret_id: secret_id, token: token) {
-        SecretContainerCreated { container: _ } => FleetContainerReady
-        SecretContainerCreationRefused { cause: c } => FleetContainerUnestablishable { detail: concat("the secret exists with no versions and no container, and the container could not be created -- an identity without project-level secretmanager.secrets.create reaches this arm, and the container is established by the bootstrap delta (an operator-approved apply), never by a human shell: ", c as String) }
-        SecretContainerCreationOutcomeUnknown { cause: c } => FleetContainerUnestablishable { detail: concat("the create's outcome is UNKNOWN -- do not re-run the mint; a later 404 no longer establishes absence, so a human holding the identity's read must confirm whether the container exists: ", c as String) }
-      }
+    SecretObservationRefused { cause: _ } => FleetContainerProceedOnUnreadableRead // the read could not answer; the add will (see above)
+    SecretContainerAbsent { project: _, secret_id: _ } => {
+      let delivery = create_secret_container(project: project, secret_id: secret_id, token: token)
+      if fleet_container_is_established(delivery: delivery) { FleetContainerReady }
+      else { FleetContainerNotEstablished { delivery: delivery } }
+    }
   }
 }
 

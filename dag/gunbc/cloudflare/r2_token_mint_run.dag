@@ -83,6 +83,7 @@ import gunbc.auth.secret_ref_credential {
   SecretCredentialResolvedVersionMismatch,
 }
 import extdeps.cloud.gcp.secret_manager { SmResolvedVersionIdentity }
+import std.delivery { Answered, ProvenNotSent, Uncertain }
 import gunbc.secret_provision { SecretProvisionAttemptIdentity, fleet_secret_ref }
 import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
 import gunbc.secret_provision_actuator {
@@ -90,9 +91,9 @@ import gunbc.secret_provision_actuator {
   CredentialSnapshotTaken, CredentialSnapshotRefused, CredentialSnapshotRefusedResidueRemains,
   OwnedCredentialSnapshot,
   observe_secret_container, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused,
-  create_secret_container, SecretContainerCreated, SecretContainerCreationRefused, SecretContainerCreationOutcomeUnknown,
+  create_secret_container, SecretContainerCreated, SecretContainerCreateRejected,
   ObservedSecretContainer, version_add_capability_for_observed_container,
-  add_initial_version, VersionAddedAndVerified, VersionAdditionRefused, VersionAdditionOutcomeUnknown,
+  add_initial_version, VersionAddedAndVerified, VersionAdditionRejected,
   VersionAddedButUnverified,
   verified_exact_ref,
 }
@@ -355,14 +356,14 @@ fn ensure_r2_mint_custody_container(
       }
     SecretContainerAbsent { project: project, secret_id: _ } =>
       match create_secret_container(project: project, secret_id: secret_id, token: gcp_token) {
-        SecretContainerCreated { container: container } =>
+        Answered { answer: SecretContainerCreated { container: container }, running: _ } =>
           R2MintCustodyContainerPresent { container: container }
-        SecretContainerCreationRefused { cause: cause } =>
+        Answered { answer: SecretContainerCreateRejected { cause: cause }, running: _ } =>
           R2MintCustodyContainerNotEnsured {
             intervention: r2_mint_custody_container_intervention(
               secret_id: secret_id,
               cause: join([
-                "the container is absent and this run's identity could not create it (",
+                "the container is absent and the service refused to create it (",
                 cause as String,
                 "); creating a secret needs the PROJECT-level permission ",
                 r2_mint_container_create_permission as String,
@@ -370,7 +371,14 @@ fn ensure_r2_mint_custody_container(
               ], "") as NonEmptyStr,
             ),
           }
-        SecretContainerCreationOutcomeUnknown { cause: cause } =>
+        ProvenNotSent { cause: cause } =>
+          R2MintCustodyContainerNotEnsured {
+            intervention: r2_mint_custody_container_intervention(
+              secret_id: secret_id,
+              cause: concat("the container create never reached the service and may be re-run: ", cause as String) as NonEmptyStr,
+            ),
+          }
+        Uncertain { cause: cause } =>
           R2MintCustodyContainerNotEnsured {
             intervention: r2_mint_custody_container_intervention(
               secret_id: secret_id,
@@ -835,23 +843,29 @@ fn store_minted_token(
         snapshot: snapshot,
       )
       match add_initial_version(capability: capability, token: gcp_token) {
-            VersionAdditionRefused { cause: cause } =>
+            Answered { answer: VersionAdditionRejected { cause: cause }, running: _ } =>
               R2CredentialStoreRefused {
                 cause: concat("THE TOKEN WAS MINTED BUT ITS VERSION WAS REFUSED: ", cause as String) as NonEmptyStr,
                 custody: NothingWasWritten,
               }
-            VersionAdditionOutcomeUnknown { cause: cause } =>
+            ProvenNotSent { cause: cause } =>
+              R2CredentialStoreRefused {
+                cause: concat("THE TOKEN WAS MINTED BUT ITS VERSION NEVER SENT: ", concat(cause as String,
+                  " -- nothing reached the service, so the version add is safe to re-run")) as NonEmptyStr,
+                custody: NothingWasWritten,
+              }
+            Uncertain { cause: cause } =>
               R2CredentialStoreRefused {
                 cause: concat("THE TOKEN WAS MINTED AND THE VERSION OUTCOME IS UNKNOWN: ", cause as String) as NonEmptyStr,
                 custody: WriteOutcomeUnknown,
               }
-            VersionAddedButUnverified { version: version, cause: cause } =>
+            Answered { answer: VersionAddedButUnverified { version: version, cause: cause }, running: _ } =>
               R2CredentialStoreRefused {
                 cause: concat(concat(concat("A VERSION LANDED AT ", version as String), " BUT DID NOT VERIFY: "),
                   concat(cause as String, " -- disable that version rather than rewriting it")) as NonEmptyStr,
                 custody: VersionLandedUnverified { version: version as NonEmptyStr },
               }
-            VersionAddedAndVerified { verified: verified } =>
+            Answered { answer: VersionAddedAndVerified { verified: verified }, running: _ } =>
               R2CredentialStoredAt { version_resource: verified_exact_ref(verified) as String }
       }
     }
