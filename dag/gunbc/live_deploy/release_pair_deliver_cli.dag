@@ -1124,6 +1124,25 @@ fn release_pair_deliver_recovery_candidate(
   }
 }
 
+// THE CANDIDATE CONSTRUCTION, EXTRACTED PURE over the pack's verdict: which state counts as an
+// INTERRUPTED DELIVERY (and which the ordinary path judges) is a judgment the model must answer
+// WITHOUT touching the host — delivered_expectation supplies the manifest reading, this fold decides
+// what it means. An interrupted delivery of a bound pack is NEVER declined, and the recovery target
+// carries the digest the DELIVERED PACK'S MANIFEST bound, never a re-derived one.
+fn release_pair_recovery_candidate_from_pack_verdict(
+  head: CommitSha,
+  member: String,
+  verdict: PackFetch
+) -> DeliverRecoveryCandidate {
+  match verdict {
+    PackPresent { sha256: hex, pack_dir: _, binary_source: _ } =>
+      RecoveryTarget { head: head, expected_digest: hex as NonEmptyStr, pack_member: member }
+    PackAbsent { reason: reason } =>
+      NoRecovery {
+        reason: concat("the delivered pack does not bind the named revision (", concat(reason, ") — the ordinary path judges this state")) as NonEmptyStr }
+  }
+}
+
 // THE MANIFEST-BOUND EXPECTATION (P1-3): the digest the recovery must verify is the one the DELIVERED PACK'S
 // OWN MANIFEST binds for the serve member — the same boundary a fresh install consumes — read again at the
 // delivered pack directory. Hashing the incoming file alone would re-establish presence, not the manifest
@@ -1132,17 +1151,15 @@ fn release_pair_deliver_delivered_expectation(base_root: String, head: CommitSha
   let pack_dir = release_pair_incoming_pack_dir(base_root: base_root, revision: head as String)
   let member = release_pair_incoming_serve_source(base_root: base_root, revision: head as String)
   let manifest = Filesystem.Read(path: join([pack_dir, "/", release_bins_manifest_name], ""))
-  match release_pair_pack_digest_bound(
-    manifest_read: filesystem_read_outcome(content: manifest.content, success: manifest.success, error: manifest.error),
-    pack_dir: pack_dir,
-    member_src: member,
-  ) {
-    PackPresent { sha256: hex, pack_dir: _, binary_source: _ } =>
-      RecoveryTarget { head: head, expected_digest: hex as NonEmptyStr, pack_member: member }
-    PackAbsent { reason: reason } =>
-      NoRecovery {
-        reason: concat("the delivered pack does not bind the named revision (", concat(reason, ") — the ordinary path judges this state")) as NonEmptyStr }
-  }
+  release_pair_recovery_candidate_from_pack_verdict(
+    head: head,
+    member: member,
+    verdict: release_pair_pack_digest_bound(
+      manifest_read: filesystem_read_outcome(content: manifest.content, success: manifest.success, error: manifest.error),
+      pack_dir: pack_dir,
+      member_src: member,
+    ),
+  )
 }
 
 // THE ONE CONTINUATION CALL, shared by the recovery route and the plan-driven install below. Exit doctrine
