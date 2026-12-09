@@ -122,9 +122,13 @@ type FastLaneDeclaredInput
 // the workspace manifests, lockfile, toolchain pin and cargo configuration decide how both the seed and the
 // emitted crates are built; the native CLI's control walks read fixture roots; and .github holds the workflow
 // that is executing, including this decision's own emitted script.
-// The seed's build inputs are declared once in gunbc.seed_build_inputs (heal's scoped round reads the same
-// list); this lane adds what is its own: the fixture roots and the executing workflow tree.
+// The seed's build inputs are declared once in gunbc.seed_build_inputs; this lane adds what is its own: the
+// whole of src/v1, the fixture roots and the executing workflow tree. src/v1 is the lane's own member, not
+// the build slice's: the slice is narrowed to the crates the executable links, while this lane keeps every
+// src/v1 path invalidating until A1 above holds -- narrowing it is a change to this lane's decision, made
+// here when A1 lands and not inherited from the slice.
 data fast_lane_fixed_input_members: List<ReadSetMember> = concat(seed_build_input_members, [
+  ReadSetDir { path: "src/v1" },
   ReadSetDir { path: "fixtures" },
   ReadSetDir { path: ".github" },
 ])

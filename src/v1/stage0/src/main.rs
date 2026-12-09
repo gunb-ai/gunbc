@@ -285,7 +285,6 @@ fn main() {
     // THE OUTER BOUNDARY STARTS HERE (§5a amendment A), before argv decode: the CLI prints the
     // invocation rows on its return path (see `cli_run::pre_entry_phase`).
     v1_compiler::cli_run::pre_entry_phase::record_invocation_start();
-    v1_compiler::cli_run::bind_seed_build_identity(GUNBC_BUILD_IDENTITY);
     let cli = parse_cli();
     let host = RetainedCliHost {
         dry_run: cli.dry_run,
@@ -293,11 +292,13 @@ fn main() {
     v1_compiler::gunbc_cli_dispatch_generated::dispatch(cli.command, cli.dry_run, &host)
 }
 
-// THE ONE PLACE THE COMMIT STAMP IS READ (#test.claim.entry_authority_witness::ea_seed_build_identity_marker:
-// only the retained-host main may name it). The library never reads it: a compile-time read there
-// put the commit into the library's dep-info, so every commit recompiled the library even when no
-// library source moved. This binary hands it over at run time -- to clap as the version, and to
-// `cli_run` for the bootstrap receipt -- so only the binary's own compilation moves with the commit.
+// THE VERSION IS THE BUILD IDENTITY: the SHA-256 of the build slice this executable was compiled
+// from (`gunbc.seed_build_inputs` `seed_build_input_members`, stamped by build.rs), not a commit. It
+// names what caused the binary, so a commit that changes no linked source leaves it unchanged and two
+// checkouts with the same slice report the same version. Which revision a deployment runs is the
+// release record's readback, never this stamp. Only the retained-host main sets it as the clap
+// version (#test.claim.entry_authority_witness::ea_seed_build_identity_marker); the library reads the
+// same value as `target_invocation_host` `CARRIED_BUILD_SLICE_IDENTITY`.
 const GUNBC_BUILD_IDENTITY: &str = env!("GUNBC_BUILD_IDENTITY");
 
 fn cli_command() -> clap::Command {
@@ -835,13 +836,19 @@ mod tests {
     }
 
     #[test]
-    fn version_surface_reports_the_exact_source_commit() {
+    fn version_surface_reports_the_build_slice_identity() {
         assert_eq!(cli_command().get_version(), Some(GUNBC_BUILD_IDENTITY));
-        let identity = GUNBC_BUILD_IDENTITY;
-        let commit = identity.strip_suffix("-dirty").unwrap_or(identity);
-        assert_eq!(commit.len(), 40);
-        assert!(commit.bytes().all(|byte| byte.is_ascii_hexdigit()));
-        assert!(identity == commit || identity == format!("{commit}-dirty"));
+        assert_eq!(
+            GUNBC_BUILD_IDENTITY,
+            v1_compiler::cli_run::target_invocation_host::CARRIED_BUILD_SLICE_IDENTITY
+        );
+        let hex = GUNBC_BUILD_IDENTITY
+            .strip_prefix("sha256:")
+            .expect("the version is a sha256 build-slice identity");
+        assert_eq!(hex.len(), 64);
+        assert!(hex
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
     }
 
     #[test]
