@@ -1,9 +1,10 @@
 module test.claim.generic_sibling_bound_argument_witness
 
 import std.types { Bool, Int, String }
-import gunbc.compile_census_probe { any_class_census, census_sum_verdict, census_verdict, census_exit}
-import std.process { ProcessExit }
-
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, rows_all, row_count, selector_classes, severity_either, cmp_eq, cmp_at_least,
+  selector_all_blocking, single_module_fixture, inline_fixture_module,
+}
 // THE EXECUTING EVIDENCE for gunbc.recurring_failure_mode
 // generic_formal_unjudged_against_a_sibling_bound_argument, at its honest rung. The class sits
 // inside the declared drop gunbc.rung_drop.direct_call_unbound_carried_generic_compat, so today the
@@ -20,16 +21,13 @@ data sibling_bound_snoc_source: String = "module test.claim.sibling_bound_snoc_p
 
 data concrete_formal_source: String = "module test.claim.concrete_formal_probe\nimport std.types { Int, String }\ntype SbItem { v: Int }\ntype SbOther { w: String }\nfn sb_other() -> SbOther { SbOther { w: \"o\" } }\nfn sb_take(b: SbItem) -> SbItem { b }\nfn probe() -> SbItem { sb_take(b: sb_other()) }\n"
 
-test fn sibling_bound_mismatch_is_refused_or_counted_never_silent() -> ProcessExit {
-  census_exit(census_sum_verdict(first: any_class_census(source: sibling_bound_pair_source, wanted_class: "DeclaredTypeNotInhabited"), second: any_class_census(source: sibling_bound_pair_source, wanted_class: "DeclaredTypeInhabitanceUndecided"), holds: fn(n) { n >= 1 }))
-}
+test data sibling_bound_mismatch_is_refused_or_counted_never_silent: CompileFixtureRow =
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: sibling_bound_pair_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "DeclaredTypeInhabitanceUndecided"], severity: severity_either()), cmp: cmp_at_least(), k: 1)
 
-test fn the_same_mismatch_at_a_concrete_formal_refuses() -> ProcessExit {
-  census_exit(census_verdict(census: any_class_census(source: concrete_formal_source, wanted_class: "DeclaredTypeNotInhabited"), holds: fn(n) { n >= 1 }))
-}
+test data the_same_mismatch_at_a_concrete_formal_refuses: CompileFixtureRow =
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: concrete_formal_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited"], severity: severity_either()), cmp: cmp_at_least(), k: 1)
 
 // The second specimen the row's SUFFICIENT FOR names: the std generic whose parameter is fixed by
 // the list argument, the shape a fold step reaches when it pushes a foreign element.
-test fn sibling_bound_snoc_mismatch_is_refused_or_counted_never_silent() -> ProcessExit {
-  census_exit(census_sum_verdict(first: any_class_census(source: sibling_bound_snoc_source, wanted_class: "DeclaredTypeNotInhabited"), second: any_class_census(source: sibling_bound_snoc_source, wanted_class: "DeclaredTypeInhabitanceUndecided"), holds: fn(n) { n >= 1 }))
-}
+test data sibling_bound_snoc_mismatch_is_refused_or_counted_never_silent: CompileFixtureRow =
+  row_count(fixture: single_module_fixture(inline_fixture_module(content: sibling_bound_snoc_source)), selector: selector_classes(classes: ["DeclaredTypeNotInhabited", "DeclaredTypeInhabitanceUndecided"], severity: severity_either()), cmp: cmp_at_least(), k: 1)
