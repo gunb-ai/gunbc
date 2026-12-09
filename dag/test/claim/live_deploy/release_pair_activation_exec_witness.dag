@@ -15,6 +15,9 @@ import gunbc.live_deploy.release_pair_activation_exec {
   exec_hardlink_identity_agrees,
   exec_stage_then_switch,
   exec_activate_admitted,
+  exec_stage_then_switch_at,
+  exec_activate_admitted_at,
+  HostSupplied,
   exec_place_member,
   PlacementDone,
   PlacementContinuationRefused,
@@ -1548,4 +1551,120 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
   let tc_ok = w_2tick_trace(concat("T5 cleanup=", if cleanup_ok { "OK" } else { "FAIL" }))
   t1_ok && t2_ok && t3_ok && t4_ok && t5_ok && t0_ok && t12_ok && th_ok && t3_ok && tc_ok
     && once && twice_pending && counter_still_one && healthz && established && cleanup_ok
+}
+
+// THE COMPOSED TWO-TICK CONTROL, HERMETIC THROUGH THE ONE PRODUCTION CONTINUATION (side chat #17656,
+// option C ruling 2026-12-09): the four legs run IN ORDER through the SAME bodies the production driver
+// consumes — exec_run_activation_continuation's PassPublish arm calls exec_stage_then_switch and its
+// PassRestartOnly arm calls exec_activate_admitted; the _at entries ARE those bodies, with the host
+// boundary named — and observations and effects are SUPPLIED at that boundary only (PairActivationRun is
+// the production observer's own output type; the process outcomes are what exec_ran classifies). Every
+// judgment, the switch consumption, the restart authority and the hand-offs are production code.
+// LEG 0 Publication: the admitted B is published (staging observed absent, the switch consumes the
+//   authorized-absent carrier over the own-locus staging, the rename lands) and the admitted restart
+//   carrier is consumed EXACTLY ONCE — the leg returns PENDING with restarted=true (the post-restart
+//   observation is not yet identity-bearing: no credit without readings).
+// LEGS 1-2 Recovery: the SAME invocation, every subject reading agreeing, only the health readback
+//   outstanding — AWAITING READINESS. Zero additional restart effects, and the zero is PROVEN by the
+//   carriers themselves: their restart fields are MUST-NOT-RUN refusals, so a continuation that restarted
+//   a pending invocation (mutation M10) would turn these green pendings into located refusals — or, with
+//   an admitted carrier, into restarted=true. The judgment is never applied repeatedly by the test: the
+//   test dispatches the CONTINUATION and the continuation consumes the judgments.
+// LEG 3 Recovery, ready: the same invocation reports the delivered revision — ACTIVATION ESTABLISHED,
+//   from which ordinary discovery proceeds (the DeliverSeekDiscovery hand-off is claimed on the deliver
+//   route). Attributable reds: M4 (unobservable credits an established activation) turns leg 0's honest
+//   pending into a false ActivationCredited; M10 (pending laundered into restart) breaks legs 1-2.
+test fn witness_exec_two_ticks_composed_hermetically_through_the_production_continuation() -> Bool {
+  let digest = hex64_a() as NonEmptyStr
+  let unit = "ws85-composed-serve.unit" as NonEmptyStr
+  let script = "systemctl restart ws85-composed-serve.unit"
+  let must_not_run = "MUST-NOT-RUN: a pending invocation pays its start; a second restart is a defect" as NonEmptyStr
+  let publish_boundary = HostSupplied {
+    staging_first: StagingEstablishedAbsent { path: release_pair_selector_next_path(base_root: w_base) as NonEmptyStr },
+    staging_create: ProcessOutputAbsent,
+    selector_at_switch: SelectorEstablishedAbsent { path: release_pair_selector_path(base_root: w_base) as NonEmptyStr },
+    staging_at_switch: StagingNamesTarget { target: w_locus(head: w_head_b()) },
+    rename: ProcessOutputAbsent,
+    activation: ActivationCrossInvocation { cause: "UNUSED on the publication leg: the credit-first branch is not taken" as NonEmptyStr },
+    restart: ProcessOutputAbsent,
+    post_restart: ActivationUnobservable { cause: "the restarted unit had not yet produced an identity-bearing observation" as NonEmptyStr },
+  }
+  let pending_boundary = HostSupplied {
+    staging_first: StagingEstablishedAbsent { path: release_pair_selector_next_path(base_root: w_base) as NonEmptyStr },
+    staging_create: ProcessRefused { exit_code: 99, stderr: must_not_run },
+    selector_at_switch: SelectorEstablishedAbsent { path: release_pair_selector_path(base_root: w_base) as NonEmptyStr },
+    staging_at_switch: StagingEstablishedAbsent { path: release_pair_selector_next_path(base_root: w_base) as NonEmptyStr },
+    rename: ProcessRefused { exit_code: 99, stderr: must_not_run },
+    activation: ActivationVerdictRun {
+      verdict: ActivationPendingReadiness { reason: "subjects agree; healthz outstanding" as NonEmptyStr },
+    },
+    restart: ProcessRefused { exit_code: 99, stderr: must_not_run },
+    post_restart: ActivationUnobservable { cause: "UNUSED: a pending tick never reaches the restart leg" as NonEmptyStr },
+  }
+  let ready_boundary = HostSupplied {
+    staging_first: StagingEstablishedAbsent { path: release_pair_selector_next_path(base_root: w_base) as NonEmptyStr },
+    staging_create: ProcessRefused { exit_code: 99, stderr: must_not_run },
+    selector_at_switch: SelectorEstablishedAbsent { path: release_pair_selector_path(base_root: w_base) as NonEmptyStr },
+    staging_at_switch: StagingEstablishedAbsent { path: release_pair_selector_next_path(base_root: w_base) as NonEmptyStr },
+    rename: ProcessRefused { exit_code: 99, stderr: must_not_run },
+    activation: ActivationVerdictRun { verdict: ActivatedWithRevision { revision: w_head_b() } },
+    restart: ProcessRefused { exit_code: 99, stderr: must_not_run },
+    post_restart: ActivationUnobservable { cause: "UNUSED: an established activation never restarts" as NonEmptyStr },
+  }
+  let leg0 = exec_stage_then_switch_at(
+    boundary: publish_boundary,
+    base_root: w_base,
+    head: w_head_b(),
+    expected_digest: digest,
+    decision: w_authorized_absent(),
+    restart_script: script,
+    serve_unit: unit,
+    port: 39817,
+  )
+  let tick1 = exec_activate_admitted_at(
+    boundary: pending_boundary,
+    base_root: w_base,
+    head: w_head_b(),
+    expected_digest: digest,
+    restart_script: script,
+    serve_unit: unit,
+    port: 39817,
+    credit_first: true,
+  )
+  let tick2 = exec_activate_admitted_at(
+    boundary: pending_boundary,
+    base_root: w_base,
+    head: w_head_b(),
+    expected_digest: digest,
+    restart_script: script,
+    serve_unit: unit,
+    port: 39817,
+    credit_first: true,
+  )
+  let tick3 = exec_activate_admitted_at(
+    boundary: ready_boundary,
+    base_root: w_base,
+    head: w_head_b(),
+    expected_digest: digest,
+    restart_script: script,
+    serve_unit: unit,
+    port: 39817,
+    credit_first: true,
+  )
+  (match leg0 {
+    ActivationPending { reason: _, restarted: true } => true,
+    _ => false,
+  })
+    && (match tick1 {
+      ActivationPending { reason: _, restarted: false } => true,
+      _ => false,
+    })
+    && (match tick2 {
+      ActivationPending { reason: _, restarted: false } => true,
+      _ => false,
+    })
+    && (match tick3 {
+      ActivationEstablished { revision: revision } => (revision as String) == hex40_b(),
+      _ => false,
+    })
 }

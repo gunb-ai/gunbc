@@ -631,6 +631,28 @@ fn exec_stage_then_switch(
   serve_unit: NonEmptyStr,
   port: Int
 ) -> ContinuationRun {
+  exec_stage_then_switch_at(
+    boundary: HostLive {},
+    base_root: base_root,
+    head: head,
+    expected_digest: expected_digest,
+    decision: decision,
+    restart_script: restart_script,
+    serve_unit: serve_unit,
+    port: port,
+  )
+}
+
+fn exec_stage_then_switch_at(
+  boundary: ContinuationBoundary,
+  base_root: String,
+  head: CommitSha,
+  expected_digest: NonEmptyStr,
+  decision: PairPublicationDecision,
+  restart_script: String,
+  serve_unit: NonEmptyStr,
+  port: Int
+) -> ContinuationRun {
   // THE AUTHORITY IS CONSUMED BEFORE THE FIRST MUTATION (P2, side-chat round 4): creating a staging
   // sibling is an effect, and an effect never runs on an unauthorized or mismatched-subject decision.
   // The subject judgment is ONE pure authority (exec_stage_subject_agreement, claimed without any host
@@ -642,20 +664,15 @@ fn exec_stage_then_switch(
       PublicationUnauthorized { cause: cause } =>
         ContinuationRefused { cause: concat("the subject agreement admitted an unauthorized carrier (unreachable by construction): ", cause) as NonEmptyStr }
       PublicationAuthorized { base_root: _, incoming_locus: admitted_locus, judged_against: _ } => {
-      let staging = exec_observe_staging(base_root: base_root)
+      let staging = boundary_staging_first(boundary: boundary, base_root: base_root)
       match staging {
         StagingUnreadable { cause: cause } =>
           ContinuationRefused { cause: concat("the staging sibling could not be observed; nothing is staged, renamed or published over an unobservable sibling: ", cause) as NonEmptyStr }
         StagingNamesTarget { target: _ } =>
-          exec_switch_then_rename(base_root: base_root, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
+          exec_switch_then_rename_at(boundary: boundary, base_root: base_root, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
         StagingEstablishedAbsent { path: _ } => {
-          if exec_ran(
-            run_shell_command_capture(
-              command: ln_symbolic_command(target: admitted_locus as String, link_name: release_pair_selector_next_path(base_root: base_root)),
-              transport: LocalExec,
-            )
-          ) {
-          exec_switch_then_rename(base_root: base_root, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
+          if boundary_ln_staging(boundary: boundary, base_root: base_root, admitted_locus: admitted_locus) {
+          exec_switch_then_rename_at(boundary: boundary, base_root: base_root, head: head, expected_digest: expected_digest, decision: decision, restart_script: restart_script, serve_unit: serve_unit, port: port)
         } else {
           ContinuationRefused { cause: "staging the admitted locus was refused (its name was taken between the lookup and the create — a race this tick does not break)" as NonEmptyStr }
           }
@@ -670,7 +687,8 @@ fn exec_stage_then_switch(
 // subject) travel in the carrier the reconciliation minted; the switch re-observes selector and staging
 // HERE, at the rename boundary, and a world that moved since the judgment refuses. The rename uses the
 // switch's OWN from/to spelling: the executor supplies no paths to the publication act.
-fn exec_switch_then_rename(
+fn exec_switch_then_rename_at(
+  boundary: ContinuationBoundary,
   base_root: String,
   head: CommitSha,
   expected_digest: NonEmptyStr,
@@ -682,18 +700,14 @@ fn exec_switch_then_rename(
   match release_pair_selector_switch(
     base_root: base_root,
     decision: decision,
-    reading: exec_resolve_selector(base_root: base_root),
-    staging: exec_observe_staging(base_root: base_root),
+    reading: boundary_selector_at_switch(boundary: boundary, base_root: base_root),
+    staging: boundary_staging_at_switch(boundary: boundary, base_root: base_root),
   ) {
     SwitchRefused { cause: cause } => ContinuationRefused { cause: cause }
     SwitchPublishesStaged { from: from, to: to } =>
-      if exec_ran(
-        run_shell_command_capture(
-          command: mv_exact_destination_command(source: from as String, destination: to as String),
-          transport: LocalExec,
-        )
-      ) {
-        exec_activate_admitted(
+      if boundary_rename(boundary: boundary, from: from, to: to) {
+        exec_activate_admitted_at(
+          boundary: boundary,
           base_root: base_root, head: head, expected_digest: expected_digest,
           restart_script: restart_script, serve_unit: serve_unit, port: port,
           credit_first: false,
@@ -701,6 +715,104 @@ fn exec_switch_then_rename(
       } else {
         ContinuationRefused { cause: "the authorized rename was refused (fail-closed: the selector was not moved)" as NonEmptyStr }
       }
+  }
+}
+
+
+// THE HOST-BOUNDARY CARRIER FOR THE ACTIVATION CONTINUATION (side chat #17656, option C ruling
+// 2026-12-09): ONE continuation body serves both routes. HostLive is the production route, byte for byte
+// as before: every observation and effect below is DISPATCHED here through the same authorities.
+// HostSupplied is the boundary the HERMETIC composed control stands at: the caller hands the very values
+// the production observer and dispatchers would have produced (PairActivationRun is the OBSERVER'S OWN
+// output type; the process outcomes are what exec_ran classifies), and every JUDGMENT, the restart
+// authority, the switch consumption and the hand-offs are the same production code paths. A supplied
+// effect value materializes ONLY where the continuation decides to act — a pending tick never consumes
+// the restart carrier, so "zero additional restart effects" stays a decision of this body, not an
+// assumption about supplied data. No injectable executable identity (option B was rejected): the carrier
+// carries the observer's verdicts, never a program path, and the production entries below hard-code
+// HostLive; the witness entries are the only HostSupplied callers, and they drive THESE bodies.
+type ContinuationBoundary
+  = HostLive {}
+  | HostSupplied {
+      staging_first: PairStagingLinkObservation,
+      staging_create: ProcessOutcome,
+      selector_at_switch: PairSelectorObservation,
+      staging_at_switch: PairStagingLinkObservation,
+      rename: ProcessOutcome,
+      activation: PairActivationRun,
+      restart: ProcessOutcome,
+      post_restart: PairActivationRun,
+    }
+
+// THE BOUNDARY READS, one per effect/observation site. Under HostLive each dispatches EXACTLY what the
+// pre-boundary body dispatched; under HostSupplied each hands back the carrier's value for its site.
+
+fn boundary_staging_first(boundary: ContinuationBoundary, base_root: String) -> PairStagingLinkObservation {
+  match boundary {
+    HostLive {} => exec_observe_staging(base_root: base_root)
+    HostSupplied { staging_first: value, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, activation: _, restart: _, post_restart: _ } => value
+  }
+}
+
+fn boundary_ln_staging(boundary: ContinuationBoundary, base_root: String, admitted_locus: NonEmptyStr) -> Bool {
+  match boundary {
+    HostLive {} =>
+      exec_ran(
+        run_shell_command_capture(
+          command: ln_symbolic_command(target: admitted_locus as String, link_name: release_pair_selector_next_path(base_root: base_root)),
+          transport: LocalExec,
+        )
+      )
+    HostSupplied { staging_first: _, staging_create: outcome, selector_at_switch: _, staging_at_switch: _, rename: _, activation: _, restart: _, post_restart: _ } => exec_ran(outcome)
+  }
+}
+
+fn boundary_selector_at_switch(boundary: ContinuationBoundary, base_root: String) -> PairSelectorObservation {
+  match boundary {
+    HostLive {} => exec_resolve_selector(base_root: base_root)
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: value, staging_at_switch: _, rename: _, activation: _, restart: _, post_restart: _ } => value
+  }
+}
+
+fn boundary_staging_at_switch(boundary: ContinuationBoundary, base_root: String) -> PairStagingLinkObservation {
+  match boundary {
+    HostLive {} => exec_observe_staging(base_root: base_root)
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: value, rename: _, activation: _, restart: _, post_restart: _ } => value
+  }
+}
+
+fn boundary_rename(boundary: ContinuationBoundary, from: NonEmptyStr, to: NonEmptyStr) -> Bool {
+  match boundary {
+    HostLive {} =>
+      exec_ran(
+        run_shell_command_capture(
+          command: mv_exact_destination_command(source: from as String, destination: to as String),
+          transport: LocalExec,
+        )
+      )
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: outcome, activation: _, restart: _, post_restart: _ } => exec_ran(outcome)
+  }
+}
+
+fn boundary_activation(boundary: ContinuationBoundary, unit: NonEmptyStr, selection: PairInvocationSelection, port: Int) -> PairActivationRun {
+  match boundary {
+    HostLive {} => exec_observe_activation(unit: unit, selection: selection, port: port)
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, activation: value, restart: _, post_restart: _ } => value
+  }
+}
+
+fn boundary_restart(boundary: ContinuationBoundary, restart_script: String) -> Bool {
+  match boundary {
+    HostLive {} =>
+      exec_ran(run_shell_command_capture(command: posix_sh_program_command(script: restart_script), transport: LocalExec))
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, activation: _, restart: outcome, post_restart: _ } => exec_ran(outcome)
+  }
+}
+
+fn boundary_post_restart(boundary: ContinuationBoundary, unit: NonEmptyStr, selection: PairInvocationSelection, port: Int) -> PairActivationRun {
+  match boundary {
+    HostLive {} => exec_observe_activation(unit: unit, selection: selection, port: port)
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, activation: _, restart: _, post_restart: value } => value
   }
 }
 
@@ -735,9 +847,31 @@ fn exec_activate_admitted(
   port: Int,
   credit_first: Bool
 ) -> ContinuationRun {
+  exec_activate_admitted_at(
+    boundary: HostLive {},
+    base_root: base_root,
+    head: head,
+    expected_digest: expected_digest,
+    restart_script: restart_script,
+    serve_unit: serve_unit,
+    port: port,
+    credit_first: credit_first,
+  )
+}
+
+fn exec_activate_admitted_at(
+  boundary: ContinuationBoundary,
+  base_root: String,
+  head: CommitSha,
+  expected_digest: NonEmptyStr,
+  restart_script: String,
+  serve_unit: NonEmptyStr,
+  port: Int,
+  credit_first: Bool
+) -> ContinuationRun {
   let selection = pair_invocation_selection(base_root: base_root, head: head, digest: expected_digest)
   if credit_first {
-    match exec_reactivation_judgment(activation: exec_observe_activation(unit: serve_unit, selection: selection, port: port)) {
+    match exec_reactivation_judgment(activation: boundary_activation(boundary: boundary, unit: serve_unit, selection: selection, port: port)) {
       JudgmentEstablished { revision: revision } =>
         // ESTABLISHED, NOT CREDITED: the recovery authority is spent; the caller hands back to discovery.
         ActivationEstablished { revision: revision }
@@ -748,16 +882,17 @@ fn exec_activate_admitted(
         // no new readiness policy). A fold that restarted here restarted the same invocation on every tick.
         ActivationPending { reason: reason, restarted: false }
       JudgmentRestartAuthorized { reason: reason } =>
-        exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, port: port, reason: reason)
+        exec_restart_then_observe_at(boundary: boundary, base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, port: port, reason: reason)
       JudgmentRefused { cause: cause } =>
         ContinuationRefused { cause: cause }
     }
   } else {
-    exec_restart_then_observe(base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, port: port, reason: "publication renamed the selector; the restart is the authorized continuation")
+    exec_restart_then_observe_at(boundary: boundary, base_root: base_root, head: head, expected_digest: expected_digest, restart_script: restart_script, serve_unit: serve_unit, port: port, reason: "publication renamed the selector; the restart is the authorized continuation")
   }
 }
 
-fn exec_restart_then_observe(
+fn exec_restart_then_observe_at(
+  boundary: ContinuationBoundary,
   base_root: String,
   head: CommitSha,
   expected_digest: NonEmptyStr,
@@ -767,10 +902,10 @@ fn exec_restart_then_observe(
   reason: NonEmptyStr
 ) -> ContinuationRun {
   let selection = pair_invocation_selection(base_root: base_root, head: head, digest: expected_digest)
-  if !exec_ran(run_shell_command_capture(command: posix_sh_program_command(script: restart_script), transport: LocalExec)) {
+  if !boundary_restart(boundary: boundary, restart_script: restart_script) {
     ContinuationRefused { cause: concat("the restart of the serve unit was refused (", concat(reason, ") — kept, not restarted (fail-closed)")) as NonEmptyStr }
   } else {
-    match exec_observe_activation(unit: serve_unit, selection: selection, port: port) {
+    match boundary_post_restart(boundary: boundary, unit: serve_unit, selection: selection, port: port) {
       ActivationVerdictRun { verdict: ActivatedWithRevision { revision: revision } } =>
         ActivationCredited { revision: revision, restarted: true }
       ActivationVerdictRun { verdict: ActivationUndetermined { reason: why } } =>
