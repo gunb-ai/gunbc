@@ -1,0 +1,115 @@
+module test.claim.jolly_receipt_probe
+
+// AN OBSERVATION, NOT A CLAIM: this file is deliberately never committed. It reads the row for
+// gunbc.rung_drop variant_fields_unlowered_on_the_native_route out of the authority of ITS OWN
+// checkout, takes the criteria digest through gunbc.roadmap.roadmap_model node_criteria_digest, and
+// round-trips the operator's line through the pair of functions that own its grammar
+// (gunbc.roadmap.roadmap_operator_acceptance roadmap_operator_acceptance_receipt_line then
+// roadmap_operator_acceptance_line_parse). No digest and no member is re-spelled by hand.
+//
+//   gunbc run --entry dag/test/claim/jolly_receipt_probe.dag --function jolly_digest --source-root dag --source-root src/v2
+//   gunbc run --entry dag/test/claim/jolly_receipt_probe.dag --function jolly_line   --source-root dag --source-root src/v2
+//   gunbc run --entry dag/test/claim/jolly_receipt_probe.dag --function jolly_parse  --source-root dag --source-root src/v2
+
+import gunbc.roadmap.roadmap_authority { declared_roadmap_nodes }
+import gunbc.roadmap.roadmap_model { RoadmapNode, RoadmapNodeId, RoadmapAcceptanceReceipt, node_criteria_digest }
+import gunbc.roadmap.roadmap_status {
+  RedControlEvidence, RedControlExecuted, RedProbe, HandbackEvidence, HandbackDelivered
+}
+import gunbc.roadmap.roadmap_operator_acceptance {
+  RoadmapAcceptanceLineParse, AcceptanceLineParsed, AcceptanceLineRefused,
+  roadmap_operator_acceptance_receipt_line, roadmap_operator_acceptance_line_parse
+}
+import std.content_hash { Fnv1a64Structural }
+import std.types { Bool, String, List }
+import std.algebra { Cons, Empty }
+
+data jolly_node_id: RoadmapNodeId = "variant_fields_unlowered_on_the_native_route"
+
+// THE PAIR AS EXECUTED: red_at is the single commit on
+// red-control/variant_fields_unlowered_on_the_native_route (production files only); its first
+// parent, and the tree both arms of the native pair adjudicated on, is red_base = green_at.
+data jolly_probe_red_at: String = "afbe38d6eabf83816703dc9ad16633e78a0f7766"
+
+data jolly_probe_base: String = "0913fa163047cd8e335ad257aeaa3ae9e38d5c84"
+
+data jolly_witness_module: String = "v2.test.claim.variant_field_native_binding"
+
+data jolly_witness_fn: String = "vfb_positional_construction_and_match_round_trip_field_zero"
+
+fn jolly_row_found(nodes: List<RoadmapNode>) -> RoadmapNode? {
+  match nodes {
+    Empty => Absent
+    Cons { head, tail } => if head.node == jolly_node_id {
+        Present { value: head }
+      } else {
+        jolly_row_found(nodes: tail)
+      }
+  }
+}
+
+fn jolly_row() -> RoadmapNode? {
+  jolly_row_found(nodes: declared_roadmap_nodes())
+}
+
+fn jolly_digest_value() -> String {
+  match jolly_row() {
+    Absent => "ROW NOT FOUND"
+    Present { value } => match node_criteria_digest(rn: value) {
+      Absent => "ROW HAS NO TICKET FIELDS"
+      Present { value: digest } => digest.digest
+    }
+  }
+}
+
+fn jolly_digest() -> String {
+  jolly_digest_value()
+}
+
+fn jolly_receipt(d: Fnv1a64Structural) -> RoadmapAcceptanceReceipt {
+  RoadmapAcceptanceReceipt {
+    node: jolly_node_id,
+    criteria_digest: d,
+    red_control: RedControlExecuted {
+      witness_module: jolly_witness_module as NonEmptyStr,
+      witness_fn: jolly_witness_fn as NonEmptyStr,
+      executed_on: "2026-12-08" as NonEmptyStr,
+      observation: RedProbe {
+        red_at: jolly_probe_red_at,
+        red_base: jolly_probe_base,
+        green_at: jolly_probe_base,
+        probe_ref: "red-control/variant_fields_unlowered_on_the_native_route" as NonEmptyStr
+      },
+    },
+    handback: HandbackDelivered {
+      first_artifact: "https://github.com/gunb-ai/gunbc/pull/17634" as NonEmptyStr,
+      further_artifacts: [] as List<NonEmptyStr>,
+    },
+    accepted_by: "manager:bold-eagle-238" as NonEmptyStr,
+    accepted_on: "2026-12-08" as NonEmptyStr,
+  }
+}
+
+// THE ROW'S DIGEST, READ FROM THE ROW ITSELF, FED TO THE ONE FUNCTION THAT WRITES THE LINE.
+fn jolly_built_line() -> String {
+  match jolly_row() {
+    Absent => "ROW NOT FOUND"
+    Present { value } => match node_criteria_digest(rn: value) {
+      Absent => "ROW HAS NO TICKET FIELDS"
+      Present { value: digest } => roadmap_operator_acceptance_receipt_line(receipt: jolly_receipt(d: digest))
+    }
+  }
+}
+
+fn jolly_line() -> String {
+  jolly_built_line()
+}
+
+// THE SAME LINE, READ BY THE READER THE FOLD USES. Parsed is the verdict this observation reports;
+// the recorder's own CLI re-checks before any write.
+fn jolly_parse() -> String {
+  match roadmap_operator_acceptance_line_parse(text: jolly_built_line()) {
+    AcceptanceLineParsed { line: _ } => "AcceptanceLineParsed"
+    AcceptanceLineRefused { reason } => reason as String
+  }
+}
