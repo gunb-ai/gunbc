@@ -18,20 +18,42 @@ import gunbc.guarantee_rung { Mitigatable, MechanicallyPreventable }
 // native-route frontier, not this frontier: that one records variant-field lowering and match-arm binder
 // binding being observed on the interpreted v2 stages but not on the native route; this one records the
 // record-field `from` tail, a different member and a different fold site, so it is its own class.
+//
+// POPULATION PROVENANCE (widened 2026-12-09, still-cat-267, manager ruling msg_177d7310). The row
+// declared one member; the loss is plural. SCAN (command + revision): at origin/main, python walk of
+// dag/extdeps/**/*.dag matching a field line `^\s*[a-z_][a-z0-9_]*:\s+[A-Z][A-Za-z0-9_<>\.\[\], ]*\s+from\s+"`
+// outside `//` comment lines, then keeping only hits whose enclosing top-level declaration is `data`
+// (a record field, not a service io output -- the io `from` tail is the service-realization class,
+// gunbc.recurring_failure_mode.service_interface_member_has_no_carrier, not this row). Five files
+// survive: cloud/gcp/gcp, cloud/gcp/iam_deny, cloud/gcp/secret_manager, google/userinfo,
+// tailscale/device_api. WHAT THE SCAN CANNOT SEE: (1) `from` tails inside comments or string prose
+// (the loose scan without the enclosing-declaration filter reported 92 files; those extras are
+// comment prose false positives); (2) record-field `from` tails whose type is spelled with
+// characters outside the class above (nested record literals, parenthesized types); (3) whether a
+// scanned file's refusal is THIS reason -- each surviving member is confirmed individually by an
+// executed ALONE fold-seam leg (population {member}, importer member), printed in its population
+// entry, and members that did not refuse would not be added; (4) files outside dag/extdeps -- the
+// scan covered dag/extdeps only, which is where the drop's declared member lived and where all
+// wire-key-bearing model records live today; a corpus-wide sweep belongs with the replacement.
 data gcp_record_field_from_tail_unlowered_on_the_native_route_population: FreeSemigroup<String> = FreeSemigroup {
   head: "extdeps.cloud.gcp.gcp: the native route refuses the record's `from`-tailed (wire-key) field at `v2.compiler.body_lowering_fold` `body_lower_field_decl_block_payload` as `body_lowering_reason_interface_member_unmodeled`, because that tail is not a service io field and the v2 body lowering models no record-field `from` tail; the gcp workflow emitter is the only renderer of this body and nothing on the required path exercises it natively, which is why the refusal stood unrecorded until the shared repository CI profile witness was chased to it (2026-11-07)",
-  tail: []
+  tail: [
+    "extdeps.cloud.gcp.iam_deny: same site and reason, discovered by the 2026-12-09 population scan and confirmed ALONE (population {iam_deny}, importer iam_deny) on the reference-derived fold seam: FS|ALONE|dag/extdeps/cloud/gcp/iam_deny.dag|refused|body_lowering_reason_interface_member_unmodeled; the ordinary `gunbc compile` route ACCEPTS the file (rc=0), so the loss bites the body-descent route, not the ordinary compile route",
+    "extdeps.cloud.gcp.secret_manager: same site and reason, ALONE-confirmed on the same seam: FS|ALONE|dag/extdeps/cloud/gcp/secret_manager.dag|refused|body_lowering_reason_interface_member_unmodeled; ordinary compile rc=0",
+    "extdeps.google.userinfo: same site and reason, ALONE-confirmed on the same seam: FS|ALONE|dag/extdeps/google/userinfo.dag|refused|body_lowering_reason_interface_member_unmodeled; ordinary compile rc=1 for an unrelated class (declared-type inhabitance advisories at emit), which is not this refusal and does not lower the file either",
+    "extdeps.tailscale.device_api: same site and reason, ALONE-confirmed on the same seam: FS|ALONE|dag/extdeps/tailscale/device_api.dag|refused|body_lowering_reason_interface_member_unmodeled; ordinary compile rc=0"
+  ]
 }
 
 data gcp_record_field_from_tail_unlowered_on_the_native_route: RungDrop = RungDrop {
   identity: "gcp_record_field_from_tail_unlowered_on_the_native_route" as NonEmptyStr,
-  subject: "the native route (the emitted compiler's v2 body-lowering fold) lowers a record field carrying a `from` (wire-key) tail, so extdeps.cloud.gcp.gcp emits instead of refusing body_lowering_reason_interface_member_unmodeled",
+  subject: "the native route (the emitted compiler's v2 body-lowering fold) lowers a record field carrying a `from` (wire-key) tail, so every population member (extdeps.cloud.gcp.gcp, extdeps.cloud.gcp.iam_deny, extdeps.cloud.gcp.secret_manager, extdeps.google.userinfo, extdeps.tailscale.device_api) emits instead of refusing body_lowering_reason_interface_member_unmodeled",
   declared: "2026-11-07",
   standing: Standing { declaration: TypedDeclaration {
     previous: MechanicallyPreventable,
     temporary: Mitigatable,
     reason: ReplacementStaged { replacement: "a v2 body-lowering stage models the record-field `from` tail (wire-key) in `v2.compiler.body_lowering_fold` `body_lower_field_decl_block_payload` the way a service io field is already modeled, so that tail lowers on the native route rather than refusing as body_lowering_reason_interface_member_unmodeled" },
     population: Enumerated { members: gcp_record_field_from_tail_unlowered_on_the_native_route_population },
-    restoration_trigger: "on the native route, extdeps.cloud.gcp.gcp emits with no body_lowering_reason_interface_member_unmodeled refusal: a record field carrying a `from` (wire-key) tail lowers in `v2.compiler.body_lowering_fold` `body_lower_field_decl_block_payload`, the way a service io field does; a name-bound probe runs that emit and fails it at that refusal until this is so"
+    restoration_trigger: "on the native route, every population member emits with no body_lowering_reason_interface_member_unmodeled refusal: a record field carrying a `from` (wire-key) tail lowers in `v2.compiler.body_lowering_fold` `body_lower_field_decl_block_payload`, the way a service io field does; a name-bound probe runs that emit for each member and fails it at that refusal until this is so for all five"
   } }
 }
