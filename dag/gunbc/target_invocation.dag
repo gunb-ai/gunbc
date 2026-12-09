@@ -561,6 +561,113 @@ fn claim_route_located_line(line: String) -> ClaimRouteLocatedLine? {
   }
 }
 
+// THE EVAL-STEP STANDING A HELD CLAIM'S LINE CARRIES WHEN THE ROUTE IS ASKED FOR IT (`gunbc test
+// --eval-step-standing`). The route judges it by the required floor's own chain, over the corpus the run was given
+// (v2.workflow.required_floor claim_eval_step_budget_for_identity, then claim_eval_step_standing_for_identity, then
+// claim_eval_step_standing_blocks), and prints the floor's answer as a word: `admits` when the standing does not
+// block and `blocks` when it does, each beside the budget it was judged against; `unjudged` when the chain gave no
+// answer. A reader takes the word and never re-derives it, so the floor's policy -- its tiers, its rate, its
+// declared drop -- keeps one home, and this module does not import it.
+//
+// THE FIELDS CLOSE THE LINE, after `eval_steps=` and `cpu_ms=`:
+//   '... eval_steps=<n> cpu_ms=<n> eval_step_budget=<n> eval_step_standing=admits|blocks'
+//   '... eval_steps=<n> cpu_ms=<n> eval_step_standing=unjudged'
+// so they are read from the line's end. The quoted `detail` is always followed by `eval_steps=` and `cpu_ms=`, so a
+// word inside its quotes is never among a line's last tokens. Only a HELD claim is judged: a claim that did not hold
+// or was not observed is never stored, so its standing decides nothing. A line with no standing word reads Absent,
+// never a standing.
+type ClaimRouteEvalStepStanding
+  = ClaimEvalStepsAdmitted { eval_steps: Int, budget_steps: Int }
+  | ClaimEvalStepsBlocked { eval_steps: Int, budget_steps: Int }
+  | ClaimEvalStepsUnjudged
+
+data claim_route_eval_step_standing_key: String = "eval_step_standing"
+data claim_route_eval_step_budget_key: String = "eval_step_budget"
+data claim_route_eval_step_standing_word_admits: String = "admits"
+data claim_route_eval_step_standing_word_blocks: String = "blocks"
+data claim_route_eval_step_standing_word_unjudged: String = "unjudged"
+
+fn claim_route_eval_step_standing_word(s: ClaimRouteEvalStepStanding) -> String {
+  match s {
+    ClaimEvalStepsAdmitted { eval_steps: _, budget_steps: _ } => claim_route_eval_step_standing_word_admits
+    ClaimEvalStepsBlocked { eval_steps: _, budget_steps: _ } => claim_route_eval_step_standing_word_blocks
+    ClaimEvalStepsUnjudged => claim_route_eval_step_standing_word_unjudged
+  }
+}
+
+// ONE `key=value` TOKEN'S VALUE, when the token is exactly that key's field.
+fn claim_route_line_field(token: String?, key: String) -> String? {
+  match token {
+    Absent => none
+    Present { value: t } => {
+      let parts = split(s: t, delimiter: "=")
+      match parts |> first {
+        Present { value: k } => if k == key && count(parts) == 2 { parts |> skip(n: 1) |> first } else { none }
+        Absent => none
+      }
+    }
+  }
+}
+
+fn claim_route_line_int_field(token: String?, key: String) -> Int? {
+  match claim_route_line_field(token: token, key: key) {
+    Present { value: v } => parse_int(s: v)
+    Absent => none
+  }
+}
+
+// THE STANDING, READ FROM THE LINE'S END. Each word has one shape: `unjudged` follows `cpu_ms=`; `admits` and `blocks`
+// follow `eval_step_budget=` and then `cpu_ms=` and `eval_steps=`, and both numbers must read. Any other ending is
+// Absent: a line that names a standing in another shape is not read as one.
+fn claim_route_eval_step_standing_of_line(line: String) -> ClaimRouteEvalStepStanding? {
+  let back = reverse(split(s: line, delimiter: " "))
+  match claim_route_line_field(token: back |> skip(n: 0) |> first, key: claim_route_eval_step_standing_key) {
+    Absent => none
+    Present { value: word } =>
+      if word == claim_route_eval_step_standing_word_unjudged {
+        match claim_route_line_int_field(token: back |> skip(n: 1) |> first, key: "cpu_ms") { Present { value: _ } => Present { value: ClaimEvalStepsUnjudged }  Absent => none }
+      } else if word == claim_route_eval_step_standing_word_admits || word == claim_route_eval_step_standing_word_blocks {
+        match claim_route_line_int_field(token: back |> skip(n: 1) |> first, key: claim_route_eval_step_budget_key) {
+          Absent => none
+          Present { value: budget } => match claim_route_line_int_field(token: back |> skip(n: 2) |> first, key: "cpu_ms") {
+            Absent => none
+            Present { value: _ } => match claim_route_line_int_field(token: back |> skip(n: 3) |> first, key: "eval_steps") {
+              Absent => none
+              Present { value: steps } =>
+                if word == claim_route_eval_step_standing_word_admits {
+                  Present { value: ClaimEvalStepsAdmitted { eval_steps: steps, budget_steps: budget } }
+                } else {
+                  Present { value: ClaimEvalStepsBlocked { eval_steps: steps, budget_steps: budget } }
+                }
+            }
+          }
+        }
+      } else {
+        none
+      }
+  }
+}
+
+// A HELD CLAIM STANDS ONLY WHEN ITS STANDING ADMITS IT. A HELD claim whose standing blocks, or could not be judged, is
+// read as not observed, as the route itself reads a claim that completed over its budget (`CompletedOverBudget`), and as
+// the floor reads it: a budget refusal, which blocks without being a verdict on the claim. A standing that is Absent
+// leaves the verdict as it is: that is a claim the reader was handed without a line, such as one served from a store that
+// holds only admitted claims. Every other verdict is unchanged.
+fn claim_route_verdict_under_eval_step_standing(verdict: ClaimRouteVerdict, standing: ClaimRouteEvalStepStanding?) -> ClaimRouteVerdict {
+  match verdict {
+    ClaimHeld => match standing {
+      Absent => ClaimHeld
+      Present { value: s } => match s {
+        ClaimEvalStepsAdmitted { eval_steps: _, budget_steps: _ } => ClaimHeld
+        ClaimEvalStepsBlocked { eval_steps: _, budget_steps: _ } => ClaimUnobserved
+        ClaimEvalStepsUnjudged => ClaimUnobserved
+      }
+    }
+    ClaimDidNotHold => ClaimDidNotHold
+    ClaimUnobserved => ClaimUnobserved
+  }
+}
+
 type ClaimRouteTally {
   did_not_hold: Bool
   unobserved: Bool

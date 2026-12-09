@@ -1,0 +1,24 @@
+module test.claim.compute.eval_step_standing_fixture
+
+import std.types { Int, Bool, List }
+
+// THE SPECIMEN FOR THE CLAIM ROUTE'S EVAL-STEP STANDING (gunbc.target_invocation ClaimRouteEvalStepStanding), run by
+// test.claim.compute.restricted_compile_eval_step_standing_wet_witness through the built gunbc. Two claims that both
+// hold: one does almost nothing, and one folds over a list long enough that its eval steps exceed any budget the
+// required floor gives an identity it does not roster. Neither identity is rostered, so the floor judges both at the
+// new-witness tier.
+
+// THE CLAIM WELL INSIDE ITS BUDGET.
+test fn holds_within_its_budget() -> Bool {
+  true
+}
+
+fn eval_step_standing_fixture_doubled(xs: List<Int>, times: Int) -> List<Int> {
+  if times == 0 { xs } else { eval_step_standing_fixture_doubled(xs: concat(xs, xs), times: times - 1) }
+}
+
+// THE CLAIM OVER ITS BUDGET: it holds, and its fold's steps are what the floor's standing blocks.
+test fn holds_over_its_budget() -> Bool {
+  let ones = eval_step_standing_fixture_doubled(xs: [1], times: 15)
+  fold(ones, init: 0, f: (acc, x) => acc + x) == 32768
+}

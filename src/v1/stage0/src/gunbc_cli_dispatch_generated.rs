@@ -174,6 +174,11 @@ pub enum Commands {
         /// honour the corpus it is asked to read refuses rather than reading the default.
         #[arg(long = "source-root")]
         source_roots: Vec<String>,
+        /// Judge each held claim's eval steps by the required floor's step standing for
+        /// its identity, read from the corpus, and print the standing on its line.
+        /// Claim-route only.
+        #[arg(long)]
+        eval_step_standing: bool,
     },
 }
 
@@ -210,6 +215,7 @@ pub trait CliDispatchHost {
         record: bool,
         fixture_store: Option<String>,
         source_roots: Vec<String>,
+        eval_step_standing: bool,
     ) -> !;
 }
 
@@ -341,6 +347,7 @@ pub fn dispatch<H: CliDispatchHost>(
                 record,
                 fixture_store,
                 source_roots,
+                eval_step_standing,
             },
             _,
         ) => __gunbc_dispatch_executor_0.invoke_bound_target_producer(
@@ -350,6 +357,7 @@ pub fn dispatch<H: CliDispatchHost>(
             record,
             fixture_store,
             source_roots,
+            eval_step_standing,
         ),
     }
 }
