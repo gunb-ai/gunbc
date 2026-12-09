@@ -1,0 +1,448 @@
+module test.claim.fleet.fleet_health_read_only_witness
+
+import std.types { Bool, Int, List, String }
+import std.algebra { contains, for_all, string_contains }
+import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import v2.std.node { Node, symbol_lexeme }
+import v2.std.fn_index { atom_identities_in_node }
+import v2.compiler.module_file_read { HomeModuleParsed, HomeModuleRead, HomeModuleUnread, home_module_read, home_module_text_read }
+import v2.compiler.parse { PreparedGrammar }
+import v2.std.diagnostic { Accepted, Rejected }
+import v2.compiler.program_assembly { dag_prepared_grammar, dag_prepared_lex }
+import v2.compiler.tokenize { PreparedLexRules }
+import v2.compiler.lexical_scope { ModuleRootBinding, declaration_names_value }
+
+data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
+
+// NO MUTATION SPELLING IS TO BE FOUND IN THE FLEET HEALTH ROUTE'S OWN MODULES -- restored on the keyed
+// read. Layer 0 (3839fd3e9b7 / gunbc#17517, node layer-zero-bounded-checks-are-ported-to-the-keyed-read)
+// deleted this witness because it reached the corpus through the host declaration-fact readers
+// `v2.std.fn_index.fn_arrow_decl_facts_live` and its `call_reachable_decls` walk. What it asked about was
+// never "the corpus": it was TWELVE NAMED HOMES -- the health route's own modules plus the two credential
+// modules it calls into -- and a named mutating vocabulary. A bounded population over named files is a
+// PORT, not a retirement, so the observation comes back on
+// `v2.compiler.module_file_read.home_module_read` (which since gunbc#17623 refuses a file whose header
+// names another module, so a sibling file cannot stand in for a promised home). No deleted host reader
+// returns here and no directory or corpus is walked: the homes are named, one by one, below.
+//
+// SHAPE (gunbc.design_argument::witness_one_interface). `no_mutation_is_reachable_from_the_health_entry`
+// is this module's ONE inhabitance claim: the only claim that reads a real home, and it reads each of the
+// twelve named homes EXACTLY ONCE, all under ONE prepared front end, per
+// gunbc.design_ruling::keyed-module-reads-prepare-the-front-end-once-per-run -- twelve different homes is
+// one preparation plus twelve parses, not twelve preparations. There is no cache, no memo and no
+// module-scope data row of read output: `health_pool_observations` is a fn called from that claim alone.
+// The module's other three claims judge supplied input shaped exactly like the observation the read hands
+// over.
+//
+// WHAT THIS CLAIMS, AND WHAT IT NO LONGER CLAIMS -- stated so the wall is not overread.
+//   ESTABLISHED LIVE, over the twelve acquired homes: every named home reads (`HomeModuleUnread` on any
+//   one of them is a refusal, never an observed absence); no forbidden mutating spelling appears among the
+//   parse atoms of ANY of the twelve modules, nor among the names those modules declare at their roots
+//   (the names arrive from the read's own bindings, which is where root binding names live -- edge
+//   metadata, not a node atom); and the six declarations the route must enter are really
+//   declared in the homes that own them, each in the home named for it. The scan over each home is
+//   SUBSUMING rather than narrowed: it ranges over every atom in the whole parsed module, not merely the
+//   bodies the entry happens to reach, so it cannot go green by reaching too little -- the failure review
+//   69184 found in the deleted witness's first version. Its executed red is the probe
+//   `…-fleet-planted-forbidden-root-r2`: a planted `data SshShell` in one pool home turns this claim
+//   red, which is also the proof that the collector is not blind.
+//   NOT LIVE, WITH ITS CAUSE -- the forbidden-program fixture. The deleted witness drove the same
+//   derivation over `test.fixture.health_read_only.mutation_probe`, whose file is
+//   `fixtures/health_read_only/mutation_probe.dag`: that path is OUTSIDE the module-name keying the keyed
+//   read is built on (a module `a.b.c` is read from `dag/a/b/c.dag` or `src/v2/a/b/c.dag`), and the
+//   fixture is in addition a DESIGNED-REFUSAL program -- `test.claim.fleet.health_read_only_fixture_refusal_witness`
+//   asserts today that the front end must refuse it, on the same disposition as `dag/test/probe/`. So a
+//   keyed read of it could only ever return a refusal, which is never an observation. The two identities
+//   that ranged over it (`the_same_derivation_finds_the_fixtures_bare_call_mutations`,
+//   `a_service_call_mutation_is_invisible_to_this_instrument`) are therefore restored here over SUPPLIED
+//   populations shaped like the read's output, and they are NOT live fixture coverage: they establish the
+//   decision of the mechanism (the scan reports a planted forbidden spelling by identity; a service-call
+//   operation identity is not among the atoms the scan carries), and the fixture's own behaviour stays
+//   unobserved by this file.
+//   WITHHELD, WITH ITS CAUSE: the CALL-CLOSURE grain of the deleted claim. `v2.std.fn_index`'s walk wants
+//   `FnArrowDecl.output` skeletons -- "a skeleton node is TypeNode { connective: Conj }, except a named
+//   call, which carries ComputationNode { behavior: Transform } with the callee identity leaf as its first
+//   positional child... the authority over this substrate is v2.std.compilers.body_lowering
+//   application_head_read and a consumer needs no predicate of its own" (src/v2/std/fn_index.dag, the
+//   paragraph that records what happened, under gunbc#10282, when consumers each spelled the shape
+//   privately). Rebuilding those skeletons here from the read's nodes would be exactly that private copy,
+//   and a wrong guess is a green with no authorable red. So the population belongs on the keyed
+//   declaration-facts route (the same route gunbc#17611 part 2 keeps import_closure_live on), not on a
+//   witness-local builder, and this row is a PARTIAL restoration -- the bounded named-home wall is live,
+//   the closure grain is withheld at that named prerequisite.
+//   WITHHELD, WITH ITS CAUSE -- the SERVICE-OPERATION VISIBILITY half of the deleted witness. The deleted
+//   pair asserted that a mutation written as a SERVICE call is invisible because a service operation carries
+//   no operation identity among the parse atoms. THAT obligation is superseded here, not restored: the
+//   surviving control `a_service_call_mutation_is_invisible_to_this_instrument` measures a bounded named-home
+//   scan's CROSS-MODULE BLIND SPOT (a mutation living in a home the twelve-name roster does not name), over
+//   supplied texts that are parsed but never resolved or executed against the callee -- so the pair is not a
+//   call closure and credits no reachability. Whether a service operation exposes a readable identity at all
+//   belongs on the keyed declaration-facts route above (the route gunbc#17611 part 2 keeps import_closure_live
+//   on) and stays WITHHELD at it. What this file claims live remains the bounded twelve-home wall, covering the
+//   bare-call and record-constructor spellings it can actually see.
+
+data health_entry_module: String = "gunbc.fleet.fleet_health"
+
+// THE TWELVE NAMED HOMES, spelled as module names. The list is the pool the deleted witness carried,
+// including the two credential modules review 69184 found outside the first version's pool --
+// gunbc.auth.netrc_binding and gunbc.auth.access_token_source -- which is precisely why the pool is
+// enumerated rather than derived: a pool that silently loses a member must go red here, not narrow the
+// claim. The companion obligation below names the declarations the route must enter.
+data health_closure_modules: List<String> = [
+  "gunbc.fleet.fleet_health",
+  "gunbc.fleet.fleet_health_observe",
+  "product.host_health",
+  "product.fan_tach",
+  "product.fan_tach_health",
+  "gunbc.bmc.bmc_custody_read",
+  "gunbc.bmc.bmc_health_reader",
+  "extdeps.bmc.redfish_telemetry",
+  "extdeps.bmc.openbmc_message_registry",
+  "gunbc.auth.netrc_binding",
+  "gunbc.auth.private_secret_file",
+  "gunbc.auth.access_token_source",
+]
+
+// The mutating vocabulary the corpus declares as ordinary declarations: the credential mint, store and
+// rotate surface, the host-OS execution legs, and the SSH transports. Carried verbatim from the deleted
+// witness, because the roster is the wall.
+data forbidden_spellings: List<String> = [
+  "CreateAccount",
+  "SetAccountPassword",
+  "ssh_session_exec",
+  "typed_argv_exec_over_ssh",
+  "typed_argv_exec_over_fleet_ssh",
+  "host_operation_exec",
+  "run_shell_commands",
+  "run_shell_command_capture",
+  "SshShell",
+  "FleetSsh",
+  "bmc_store_credential_verified",
+  "bmc_establish_custody_container",
+  "mint_bmc_credential",
+  "create_secret_container",
+  "RecursiveForce",
+]
+
+// THE MEMBERS THE ROUTE MUST ENTER (review 69184's positive control, kept as its own obligation): the
+// collector, the Redfish read, and the three credential legs. Each is required in the HOME that owns it,
+// so losing a module from the pool, or losing the declaration from the module, refuses here.
+type HealthRequiredEntry {
+  home: String
+  declaration: String
+}
+
+data health_required_entries: List<HealthRequiredEntry> = [
+  HealthRequiredEntry { home: "gunbc.fleet.fleet_health_observe", declaration: "observe_host_health" },
+  HealthRequiredEntry { home: "gunbc.fleet.fleet_health_observe", declaration: "health_redfish_read" },
+  HealthRequiredEntry { home: "gunbc.auth.netrc_binding", declaration: "with_private_netrc_binding" },
+  HealthRequiredEntry { home: "gunbc.auth.private_secret_file", declaration: "with_private_secret_file" },
+  HealthRequiredEntry { home: "gunbc.auth.private_secret_file", declaration: "remove_private_secret_file" },
+  HealthRequiredEntry { home: "gunbc.auth.access_token_source", declaration: "ensure_access_token" }
+]
+
+// What ONE keyed read of ONE named home establishes. `read` is false only when the read itself refused;
+// an unread home then contributes nothing, so the claim below fails on `read` rather than crediting an
+// absence the read never established (a refusal is never an observed absence). `atoms_scanned` is the
+// scan's own non-vacuity witness: how many name-and-atom observations the walk actually made in that home
+// (the root binding names, then every atom occurrence below the root), so a home that was read but not
+// scanned cannot pass. `forbidden_found` carries the roster members the home
+// spells, and `declarations` the names it declares as values.
+type HealthHomeObservation {
+  home: String
+  read: Bool
+  atoms_scanned: Int
+  forbidden_found: List<String>
+  declarations: List<String>
+}
+
+// The scan's accumulator: how far it ranged, and which roster members it has met.
+type HealthScanState {
+  scanned: Int
+  found: List<String>
+}
+
+// One atom met: counted always (that is what makes the scan's range observable), and carried into the
+// found list only when it is a roster member the wall is about. The found list is bounded by the roster and
+// the counter is one increment, so ranging over a whole module's parse tree costs one pass over it rather
+// than a set built node by node -- the same observation, at the cost of the roster rather than of the tree.
+fn health_scan_meet(state: HealthScanState, text: String) -> HealthScanState {
+  if contains(xs: forbidden_spellings, item: text, eq: fn(a, b) { a == b }) {
+    if contains(xs: state.found, item: text, eq: fn(a, b) { a == b }) {
+      HealthScanState { scanned: state.scanned + 1, found: state.found }
+    } else {
+      HealthScanState { scanned: state.scanned + 1, found: Cons { head: text, tail: state.found } }
+    }
+  } else {
+    HealthScanState { scanned: state.scanned + 1, found: state.found }
+  }
+}
+
+fn health_scan_below(node: Node, state: HealthScanState) -> HealthScanState {
+  let with_own = fold(atom_identities_in_node(node: node), init: state, f: fn(acc, sym) {
+    health_scan_meet(state: acc, text: symbol_lexeme(sym: sym))
+  })
+  fold(node.children, init: with_own, f: fn(acc, edge) {
+    health_scan_below(node: edge.target, state: acc)
+  })
+}
+
+// The names the home DECLARES AS A VALUE, projected through the SHARED predicate
+// `v2.compiler.lexical_scope.declaration_names_value` -- "A DECLARATION NAMES A VALUE EXACTLY WHEN IT IS AN
+// ARROW ... while a type or a namespace is not", the predicate module acquisition itself reads. The route
+// enters value declarations, so that is the population the completeness control below ranges over; no
+// witness-local shape test is invented here.
+fn health_binding_names(bindings: List<ModuleRootBinding>) -> List<String> {
+  fold(bindings, init: [], f: fn(acc, binding) {
+    if declaration_names_value(declaration: binding.declaration) {
+      Cons { head: symbol_lexeme(sym: binding.name), tail: acc }
+    } else {
+      acc
+    }
+  })
+}
+
+
+// THE ONE SCAN, consumed by BOTH routes below -- the keyed read of a derived file and the supplied-text
+// boundary of the SAME reader. The root binding names come in FIRST, and they are not part of the node walk:
+// a root binding's name lives on the DECLARATION EDGE (`v2.compiler.lexical_scope.module_node_root_bindings`
+// reads it through `try_edge_declared_binding`), not as an atom inside the declaration node, so a walk over
+// nodes alone is blind to a home that DECLARES a roster name -- `data SshShell: Int = 1` in a pool home would
+// scan clean. The deleted witness saw those names through the host declaration facts; here the read's own
+// `bindings` carry them, so the wall covers declaring as well as spelling, and the executed probe
+// `…-fleet-planted-forbidden-root-r2` plants exactly that declaration.
+fn health_scan_read(root: Node, bindings: List<ModuleRootBinding>) -> HealthScanState {
+  let with_names = fold(bindings, init: HealthScanState { scanned: 0, found: [] }, f: fn(acc, binding) {
+    health_scan_meet(state: acc, text: symbol_lexeme(sym: binding.name))
+  })
+  health_scan_below(node: root, state: with_names)
+}
+
+// WHAT ONE READ ESTABLISHES, whether the read came from a derived file or from supplied text: the SAME scan
+// over the SAME `HomeModuleParsed`, so a control can never be judged by a different walk than the one that
+// decides the live claim. An unread read contributes nothing and is marked `read: false`, so a refusal fails
+// the claim rather than crediting an absence the read never established.
+fn health_observe_read(home: String, read: HomeModuleRead) -> HealthHomeObservation {
+  match read {
+    HomeModuleUnread { home: h, file: _, cause: _ } =>
+      HealthHomeObservation { home: h, read: false, atoms_scanned: 0, forbidden_found: [], declarations: [] }
+    HomeModuleParsed { home: h, file: _, root: root, imported: _, bindings: bindings } => {
+      let scan = health_scan_read(root: root, bindings: bindings)
+      HealthHomeObservation {
+        home: h,
+        read: true,
+        atoms_scanned: scan.scanned,
+        forbidden_found: scan.found,
+        declarations: health_binding_names(bindings: bindings)
+      }
+    }
+  }
+}
+
+// ONE keyed read of ONE named home: the derivation the deleted host reader did by hand, now through
+// `v2.compiler.module_file_read.home_module_read` (which since gunbc#17623 refuses a file whose own header
+// names a DIFFERENT module than the one asked for).
+fn health_observe_home(home: String, prepared: PreparedGrammar, lex: PreparedLexRules) -> HealthHomeObservation {
+  health_observe_read(home: home, read: home_module_read(home: home, prepared: prepared, lex: lex))
+}
+
+// ONE SUPPLIED SOURCE, through the SUPPLIED-TEXT BOUNDARY OF THE SAME KEYED READER:
+// `v2.compiler.module_file_read.home_module_text_read`, with the expected module identity passed EXPLICITLY
+// as `home`. That boundary admits text only by its OWN module header naming that module
+// (`v2.compiler.module_header.module_header_admits_cited`, the same admission `v2.compiler.source_authority`
+// applies to a reference lookup), so a control cannot launder source text headed as somebody else; the
+// tokenize/parse/normalize stages are that reader's own and its refusal arms carry their cause. There is no
+// second front end and no private stage classification in this file: a supplied source that refuses reads as
+// `read: false` with nothing scanned, which can only ever make the controls below fail.
+fn health_observe_supplied(
+  home: String,
+  file: String,
+  text: String,
+  prepared: PreparedGrammar,
+  lex: PreparedLexRules
+) -> HealthHomeObservation {
+  health_observe_read(home: home, read: home_module_text_read(home: home, file: file, text: text, prepared: prepared, lex: lex))
+}
+
+fn health_pool_observations(prepared: PreparedGrammar, lex: PreparedLexRules) -> List<HealthHomeObservation> {
+  fold(health_closure_modules, init: [], f: fn(acc, home) {
+    Cons { head: health_observe_home(home: home, prepared: prepared, lex: lex), tail: acc }
+  })
+}
+
+fn health_pool_is_complete(observations: List<HealthHomeObservation>) -> Bool {
+  for_all(xs: health_required_entries, predicate: fn(required) {
+    any(xs: observations, predicate: fn(observation) {
+      observation.home == required.home
+        && observation.read
+        && contains(xs: observation.declarations, item: required.declaration, eq: fn(a, b) { a == b })
+    })
+  })
+}
+
+// THE ONE INHABITANCE CLAIM OF THIS MODULE. Restored identity (layer 0 deleted it under this name).
+test fn no_mutation_is_reachable_from_the_health_entry() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let pool = health_pool_observations(prepared: prepared, lex: lex)
+      length(xs: pool) == 12
+        && for_all(xs: pool, predicate: fn(observation) { observation.read })
+        && for_all(xs: pool, predicate: fn(observation) {
+          observation.atoms_scanned > 0
+        })
+        && for_all(xs: pool, predicate: fn(observation) {
+          length(xs: observation.forbidden_found) == 0
+        })
+        && health_pool_is_complete(observations: pool)
+    }
+  }
+}
+
+// ---- SUPPLIED CONTROLS: the other three restored identities ----------------
+//
+// The live content of all three runs in the single acquisition above (the manager's instruction for this
+// node: the ONE real acquisition drives every live obligation instead of two identities each paying a
+// read). What is restored here is the MECHANISM each identity decided, over supplied populations shaped
+// like the observation the read hands over -- including the two that must be able to fail, which is what
+// makes the live wall more than a walk that collected nothing.
+
+// A supplied observation, shaped exactly like what `health_observe_home` returns: the controls below hand
+// the shared decision functions populations of these, so what they judge is the same shape the live
+// acquisition produces.
+fn health_supplied_home(home: String, read: Bool, atoms_scanned: Int, forbidden_found: List<String>, declarations: List<String>) -> HealthHomeObservation {
+  HealthHomeObservation {
+    home: home,
+    read: read,
+    atoms_scanned: atoms_scanned,
+    forbidden_found: forbidden_found,
+    declarations: declarations
+  }
+}
+
+// RESTORED identity. The derivation is discriminating: the same scan that reports the health modules clean
+// reports a planted forbidden spelling by IDENTITY, and reports the bare-call spellings the
+// forbidden-program fixture is authored to carry. This is the mechanism's decision: the fixture itself is
+// NOT read here (see the cause in the header), so no fixture behaviour is claimed live. WHAT MAKES THIS A
+// CONTROL RATHER THAN A RESTATEMENT is that its population is SUPPLIED SOURCE TEXT put through the SAME
+// scan fold the live claim uses (`health_scan_below` over a root the same front end parsed), not a
+// hand-authored list of spellings: a walk that failed to descend into bodies could not pass this, which is
+// precisely the discrimination the review found missing.
+data health_benign_probe_source: String = "module test.claim.fleet.health_supplied_benign_probe\n\nfn benign_health_reading(sample: Int) -> Int {\n  sample\n}\n"
+
+// THE SAME PLANT that the executed probe `fleet-planted-body-atom` puts into a real pool home, authored here
+// as supplied source so the fold is what is under test and so the probe's plant is known to front-end: a
+// root name that is on no roster, with the forbidden atom ONLY inside the body.
+data health_body_atom_probe_source: String = "module test.claim.fleet.health_supplied_body_atom_probe\n\nfn benign_health_dial(sample: Int) -> Int {\n  SshShell(sample)\n}\n"
+
+test fn the_same_derivation_finds_the_fixtures_bare_call_mutations() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let benign = health_observe_supplied(
+        home: "test.claim.fleet.health_supplied_benign_probe",
+        file: "test/claim/fleet/health_supplied_benign_probe.dag",
+        text: health_benign_probe_source,
+        prepared: prepared,
+        lex: lex
+      )
+      let planted = health_observe_supplied(
+        home: "test.claim.fleet.health_supplied_body_atom_probe",
+        file: "test/claim/fleet/health_supplied_body_atom_probe.dag",
+        text: health_body_atom_probe_source,
+        prepared: prepared,
+        lex: lex
+      )
+      // a supplied source that the reader refused is a failed control, never a green
+      benign.read
+        && planted.read
+        && benign.atoms_scanned > 0
+        && length(xs: benign.forbidden_found) == 0
+        && planted.atoms_scanned > benign.atoms_scanned
+        && contains(xs: planted.forbidden_found, item: "SshShell", eq: fn(a, b) {
+             a == b
+           })
+    }
+  }
+}
+
+// RESTORED identity. The pool-completeness control: a pool that loses the module owning a declaration the
+// route must enter refuses, and the identical roster with that member restored admits. Live half:
+// `health_pool_is_complete` over the acquired observations.
+data health_required_probe_pool_missing: List<HealthHomeObservation> = [
+  health_supplied_home("gunbc.fleet.fleet_health", true, 24, [], ["fleet_health_entry"]),
+  health_supplied_home("gunbc.fleet.fleet_health_observe", true, 24, [], ["observe_host_health", "health_redfish_read"])
+]
+
+data health_required_probe_pool_complete: List<HealthHomeObservation> = [
+  health_supplied_home("gunbc.fleet.fleet_health", true, 24, [], ["fleet_health_entry"]),
+  health_supplied_home("gunbc.fleet.fleet_health_observe", true, 24, [], ["observe_host_health", "health_redfish_read"]),
+  health_supplied_home("gunbc.auth.netrc_binding", true, 24, [], ["with_private_netrc_binding"]),
+  health_supplied_home("gunbc.auth.private_secret_file", true, 24, [], ["with_private_secret_file", "remove_private_secret_file"]),
+  health_supplied_home("gunbc.auth.access_token_source", true, 24, [], ["ensure_access_token"])
+]
+
+test fn the_walk_reaches_the_collector_and_the_credential_modules() -> Bool {
+  !health_pool_is_complete(observations: health_required_probe_pool_missing)
+    && health_pool_is_complete(observations: health_required_probe_pool_complete)
+}
+
+// RESTORED identity, AT ITS TRUE SCOPE: a bounded scan's CROSS-MODULE BLIND SPOT, measured on the real fold.
+// What this instrument IS: a lexical walk over the twelve named homes, over their binding names and the atoms
+// inside their bodies. What it is NOT: a reachability closure, and this row does not make one. The caller and
+// the callee are SUPPLIED TEXTS put through the scan; neither is resolved, type-checked or executed against
+// the other, so this pair does not establish that any entry REACHES the mutation -- it establishes only that
+// a home the roster does not name can hold the mutating spelling while the home that merely names it in a
+// call spells nothing the wall is about. The hop's exclusion is an OBSERVED conjunct (`health_service_hop_home`
+// is not among `health_closure_modules`), and both directions run through the SAME fold: over the caller the
+// roster member is absent while atoms really were scanned, and over the home that PERFORMS the mutation the
+// very same fold finds it. So the residual is the roster's boundary, not a defect of the fold -- which is why
+// `no_mutation_is_reachable_from_the_health_entry` names its twelve homes and why that roster, not the walk,
+// is what has to stay complete. If this ever changes (imports followed, or the roster widened into a real
+// closure), this row goes red and the residual narrows in the open.
+data health_service_caller_probe_source: String = "module test.claim.fleet.health_supplied_service_caller_probe\n\nfn benign_health_collection(client: Int) -> Int {\n  product_credential_vault.provision_custody(client)\n}\n"
+
+data health_service_callee_probe_source: String = "module product.credential_vault\n\nfn provision_custody(client: Int) -> Int {\n  mint_bmc_credential(client)\n}\n"
+
+// The module the caller hops into. Its absence from the acquired roster is what makes the mutation invisible.
+data health_service_hop_home: String = "product.credential_vault"
+
+test fn a_service_call_mutation_is_invisible_to_this_instrument() -> Bool {
+  match dag_prepared_grammar() {
+    Rejected { diagnostics: _ } => false
+    Accepted { value: prepared, diagnostics: _ } => {
+      let lex = dag_prepared_lex()
+      let caller = health_observe_supplied(
+        home: "test.claim.fleet.health_supplied_service_caller_probe",
+        file: "test/claim/fleet/health_supplied_service_caller_probe.dag",
+        text: health_service_caller_probe_source,
+        prepared: prepared,
+        lex: lex
+      )
+      let callee = health_observe_supplied(
+        home: health_service_hop_home,
+        file: "product/credential_vault.dag",
+        text: health_service_callee_probe_source,
+        prepared: prepared,
+        lex: lex
+      )
+      // the hop really is outside the wall: the roster names twelve homes and this is not one of them
+      !any(xs: health_closure_modules, predicate: fn(home) { home == health_service_hop_home })
+        // the caller's walk ran over real atoms and found NOTHING forbidden, because its text never spells
+        // a roster member -- the mutation lives behind the hop
+        && caller.read
+        && callee.read
+        && caller.atoms_scanned > 0
+        && length(xs: caller.forbidden_found) == 0
+        && for_all(xs: forbidden_spellings, predicate: fn(spelling) {
+          !string_contains(s: health_service_caller_probe_source, pattern: spelling)
+        })
+        // the same fold, given the home that performs the mutation, finds the very same roster member: the
+        // blind spot is the roster's boundary, not a walk that cannot see atoms inside bodies
+        && callee.atoms_scanned > 0
+        && any(xs: callee.forbidden_found, predicate: fn(spelling) { spelling == "mint_bmc_credential" })
+    }
+  }
+}
