@@ -3,10 +3,12 @@ module test.claim.approval_device_redemption_witness
 import std.decl_ref { DeclarationRef, decl_ref }
 import std.logic { Bool }
 import std.types { String, NonEmptyStr, Timestamp, Secret }
+import std.delivery { Answered, Uncertain, ProvenNotSent, is_settled, is_open, may_resend_non_idempotent }
 import std.measure { byte_size }
 import std.scoped_authorization { AttemptIdentity }
 import extdeps.crypto.mac { MacKey, HmacSha256, mac_sign, MacSigned, MacKeyMaterialNotHex }
-import extdeps.transports.rest { RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused }
+import extdeps.transports.rest { RestAnswered, RestRefused, RestStatusRefused, RestTransportRefused, RestCredentialRefused }
+import std.access { AccessRefusal, AccessRefusalLocation, AccessEvidenceAbsent }
 import extdeps.apple.apns { apns_send_outcome_of }
 import extdeps.apple.app_attest {
   AppAttestProduction, AppAttestDevelopment, AppAttestEnvironment, AttestationExpectation, AttestKeyId, AssertionExpectation, AssertionRefused, AttestationVerification, AssertionVerification, AssertionSignatureInvalid, AttestationNonceMismatch,
@@ -18,7 +20,7 @@ import extdeps.crypto.signature {
 }
 import gunbc.auth.approval_capability { ProposedDecision, ProposeApprove, ProposeDeny, approval_capability_signing_input, issue_capability, CapabilityIssued, CapabilityIssuanceRefused }
 import gunbc.auth.approval_device_redemption {
-  PushProviderAccepted, PushProviderRefused, PushRegistrationInvalid, PushProviderUnreached, PushProviderUndecodable,
+  PushProviderAccepted, PushProviderRefused, PushRegistrationInvalid,
   push_outcome_of_apns,
   DeviceAdmission, DeviceAdmitted, DeviceNotAdmitted,
   DeviceSignedForAnotherRequest, DeviceChallengeExpired, DeviceChallengeNotIssuedHere, DeviceCapabilityRefused, DeviceCapabilityTagMalformed,
@@ -49,39 +51,58 @@ data sig: SignatureBytes = SignatureBytes { suite: EcdsaP256Sha256, encoding: P1
 
 // ── Push outcomes ────────────────────────────────────────────────────────────────────────────
 
-// 410 IS THE ONE STATUS THAT IS NOT A RETRY: the registration is dead.
+// 410 IS THE ONE STATUS THAT IS NOT A RETRY: the registration is dead. The target ANSWERED, so it is Answered, not uncertain.
 test fn witness_apns_410_becomes_registration_invalid() -> Bool {
   match push_outcome_of_apns(o: apns_send_outcome_of(rest: RestRefused { refusal: RestStatusRefused { status: 410, body: "{\"reason\":\"Unregistered\"}" } })) {
-    PushRegistrationInvalid { provider: _, detail } => detail != ""
+    Answered { answer: PushRegistrationInvalid { provider: _, detail } } => detail != ""
     _ => false
   }
 }
 
 test fn witness_apns_429_stays_a_retryable_refusal_carrying_its_status() -> Bool {
   match push_outcome_of_apns(o: apns_send_outcome_of(rest: RestRefused { refusal: RestStatusRefused { status: 429, body: "{\"reason\":\"TooManyRequests\"}" } })) {
-    PushProviderRefused { provider: _, status, detail: _, retryable } => status == 429 && retryable
+    Answered { answer: PushProviderRefused { provider: _, status, detail: _, retryable } } => status == 429 && retryable
     _ => false
   }
 }
 
-test fn witness_apns_ok_carries_apns_id() -> Bool {
-  match push_outcome_of_apns(o: apns_send_outcome_of(rest: RestAnswered { answer: "id-7" })) {
-    PushProviderAccepted { provider: _, receipt } => receipt as String == "id-7"
+// POSITIVE CONTROL: an accepted push is settled on the carrier -- it reached APNs and got its apns-id back.
+test fn witness_apns_ok_carries_apns_id_and_is_settled() -> Bool {
+  let d = push_outcome_of_apns(o: apns_send_outcome_of(rest: RestAnswered { answer: "id-7" }))
+  match d {
+    Answered { answer: PushProviderAccepted { provider: _, receipt } } => (receipt as String) == "id-7" && is_settled(d: d)
     _ => false
   }
 }
 
-// A 200 WITHOUT apns-id IS NOT AN ACCEPTANCE: it must not become PushProviderAccepted on an empty id.
-test fn witness_apns_ok_without_apns_id_is_undecodable() -> Bool {
-  match push_outcome_of_apns(o: apns_send_outcome_of(rest: RestAnswered { answer: "" })) {
-    PushProviderUndecodable { provider: _, status, cause: _ } => status == 200
+// A 200 WITHOUT apns-id IS NOT AN ACCEPTANCE, and it is NOT a proven-not-sent either: APNs may have accepted it, we
+// simply could not read the id. RED CONTROL: this arm is Uncertain -- if it were ever mapped to ProvenNotSent it would
+// carry a re-send licence (may_resend_non_idempotent true) and would close (is_open false); if settled, is_settled true.
+test fn witness_apns_ok_without_apns_id_is_uncertain_not_settled_not_not_sent() -> Bool {
+  let d = push_outcome_of_apns(o: apns_send_outcome_of(rest: RestAnswered { answer: "" }))
+  match d {
+    Uncertain { cause: _ } => (! is_settled(d: d)) && (! may_resend_non_idempotent(d: d)) && is_open(d: d)
     _ => false
   }
 }
 
-test fn witness_apns_transport_refusal_has_no_status() -> Bool {
-  match push_outcome_of_apns(o: apns_send_outcome_of(rest: RestRefused { refusal: RestTransportRefused { cause: "connect refused" } })) {
-    PushProviderUnreached { provider: _, cause } => cause == "connect refused"
+// A TRANSPORT REFUSAL IS NOT A PROVEN-NOT-SENT: RestTransportRefused answers nothing but does not prove the request
+// never left (rest.dag), so it is Uncertain, NOT a re-send licence. RED CONTROL: ProvenNotSent here would make
+// may_resend_non_idempotent true and is_open false; both would flip this claim.
+test fn witness_apns_transport_refusal_is_uncertain_not_proven_not_sent() -> Bool {
+  let d = push_outcome_of_apns(o: apns_send_outcome_of(rest: RestRefused { refusal: RestTransportRefused { cause: "connect refused" } }))
+  match d {
+    Uncertain { cause: _ } => (! may_resend_non_idempotent(d: d)) && is_open(d: d)
+    _ => false
+  }
+}
+
+// THE CREDENTIAL REFUSED BEFORE DISPATCH IS the proven-not-sent: nothing left this process, so it is the ONLY arm
+// that licenses a re-send (may_resend_non_idempotent true) and it is not open (is_open false, awaiting its send).
+test fn witness_apns_credential_refused_is_proven_not_sent() -> Bool {
+  let d = push_outcome_of_apns(o: apns_send_outcome_of(rest: RestRefused { refusal: RestCredentialRefused { refusal: AccessRefusal { cause: AccessEvidenceAbsent { evidence: "no key" }, location: AccessRefusalLocation { profile: "apns", subject: "key", action: "sign", object: "token" } } } }))
+  match d {
+    ProvenNotSent { cause: _ } => may_resend_non_idempotent(d: d) && (! is_open(d: d))
     _ => false
   }
 }

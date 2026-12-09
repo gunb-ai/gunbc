@@ -2,6 +2,7 @@ module test.claim.approval_apns_publish_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, NonEmptyStr, String, Int, List }
+import std.delivery { Answered, settled_by_answer }
 import std.algebra { length }
 import std.optional { Absent, Present }
 import extdeps.tools.openssl { openssl_signature_of, OpensslSigned, OpensslSignRefused }
@@ -21,7 +22,7 @@ import gunbc.auth.approval_device_redemption { push_outcome_of_apns, PushRegistr
 import gunbc.auth.approval_apns_publish {
   approval_apns_provider, CachedProviderToken, cached_provider_token_text, parse_cached_provider_token, provider_token_reusable,
   approval_push_request, approval_request_push_notice, new_device_push_notice, ApprovalPushRequestReady, ApprovalPushRequestRefused, apns_curl_config, apns_rest_result_of,
-  DeviceNotificationAttempted, DevicePushSent, DevicePushNotSent, device_notification_sentence,
+  DeviceNotificationAttempted, DevicePushRecord, device_notification_sentence,
 }
 
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
@@ -182,7 +183,7 @@ test fn curls_answer_folds_to_apples_outcomes() -> Bool {
   match accepted { ApnsAccepted { apns_id: i } => (i as String) == "7d2b0c1e-0000-4000-8000-000000000001"  _ => false }
     && match no_id { ApnsUndecodable { status: s, cause: c } => s == 200 && contains(c, "no apns-id header")  _ => false }
     && match gone { ApnsRefused { status: s, class: ApnsTokenUnregistered, reason: r } => s == 410 && r == "Unregistered"  _ => false }
-    && match push_outcome_of_apns(o: gone) { PushRegistrationInvalid { provider: ProviderApns, detail: d } => d == "Unregistered"  _ => false }
+    && match push_outcome_of_apns(o: gone) { Answered { answer: PushRegistrationInvalid { provider: ProviderApns, detail: d } } => d == "Unregistered"  _ => false }
     && match unreached { ApnsUnreached { cause: c } => contains(c, "curl exit 6")  _ => false }
 }
 
@@ -190,8 +191,8 @@ test fn curls_answer_folds_to_apples_outcomes() -> Bool {
 test fn the_sentence_counts_accepted_devices_out_of_attempted() -> Bool {
   let n = DeviceNotificationAttempted {
     outcomes: [
-      DevicePushSent { enrollment_id: "genr-a", outcome: PushProviderAccepted { provider: ProviderApns, receipt: "id-a" } },
-      DevicePushSent { enrollment_id: "genr-b", outcome: PushProviderRefused { provider: ProviderApns, status: 403, detail: "InvalidProviderToken", retryable: false } },
+      DevicePushRecord { enrollment_id: "genr-a", delivery: settled_by_answer(answer: PushProviderAccepted { provider: ProviderApns, receipt: "id-a" }) },
+      DevicePushRecord { enrollment_id: "genr-b", delivery: settled_by_answer(answer: PushProviderRefused { provider: ProviderApns, status: 403, detail: "InvalidProviderToken", retryable: false }) },
     ],
     unregistered: ["genr-c" as NonEmptyStr],
     unreadable: [],

@@ -1,7 +1,7 @@
 module gunbc.auth.approval_apns_publish
 
-import std.access { access_refusal_reason }
 import std.types { NonEmptyStr, String, Int, List, Bool, Unit, EpochSecs }
+import std.delivery { Delivery, Answered, ProvenNotSent, Uncertain, is_open, proven_not_sent }
 import std.optional { Absent, Present }
 import std.algebra { trim, length }
 import std.decl_ref { decl_ref }
@@ -56,7 +56,7 @@ import gunbc.auth.approval_device_redemption {
   ApprovalDeviceStore, approval_device_store, ApprovalDeviceStoreReady, ApprovalDeviceStoreUnready,
   observe_device_windowed_slot, commit_device_windowed_slot, list_google_enrolments, GoogleEnrolmentsListed, GoogleEnrolmentListingRefused,
   observe_push_registration, PushRegistrationAbsent, PushRegistrationStored, PushRegistrationUnreadable,
-  PushProviderOutcome, PushProviderAccepted, PushProviderRefused, PushRegistrationInvalid, PushProviderUnreached, PushProviderNotSent, PushProviderUndecodable,
+  PushProviderAnswer, PushProviderAccepted, PushProviderRefused, PushRegistrationInvalid,
   push_outcome_of_apns,
 }
 
@@ -559,15 +559,24 @@ fn send_apns(r: ApnsRequest, token: JwtCompactSerialization) -> ApnsSendOutcome 
 }
 
 // ── The fan-out ──────────────────────────────────────────────────────────────────────────────
-type DevicePushOutcome
-  = DevicePushSent { enrollment_id: NonEmptyStr, outcome: PushProviderOutcome }
-  | DevicePushNotSent { enrollment_id: NonEmptyStr, detail: NonEmptyStr }
+// ONE PER-DEVICE RECORD: the enrolment it woke, and that push's DELIVERY on the one carrier. DevicePushSent /
+// DevicePushNotSent are deleted -- what happened on the wire is the carrier's states, the APNs verdict rides the answer.
+type DevicePushRecord {
+  enrollment_id: NonEmptyStr
+  delivery: Delivery<PushProviderAnswer, NonEmptyStr>
+}
+
+// THE AT-LEAST-ONCE POLICY, DECLARED not implied: a duplicate notification is harmless, so while a push is OPEN its
+// effect may be sent again (a re-submission re-notifies the same request). It reads the carrier, it re-spells no arms.
+fn push_may_repeat(record: DevicePushRecord) -> Bool {
+  is_open(d: record.delivery)
+}
 
 // NO RECIPIENT IS ITS OWN ARM, apart from a failure to attempt: the first device to enrol has no
 // other device to tell, which the new-device notice must be able to say without refusing the
 // enrolment, while an approval filing reads the same arm as "nobody was woken".
 type DeviceNotification
-  = DeviceNotificationAttempted { outcomes: List<DevicePushOutcome>, unregistered: List<NonEmptyStr>, unreadable: List<NonEmptyStr> }
+  = DeviceNotificationAttempted { outcomes: List<DevicePushRecord>, unregistered: List<NonEmptyStr>, unreadable: List<NonEmptyStr> }
   | DeviceNotificationNoRecipient { unregistered: List<NonEmptyStr>, unreadable: List<NonEmptyStr> }
   | DeviceNotificationNotAttempted { detail: String }
 
@@ -583,8 +592,8 @@ fn notify_devices(targets: DevicePushTargets, sender: ApnsSender, notice: Device
           ApnsSenderReady { token: token } =>
             DeviceNotificationAttempted {
               outcomes: map(ts, t => match approval_push_request(registration: t.registration, notice: notice) {
-                ApprovalPushRequestRefused { detail: d } => DevicePushNotSent { enrollment_id: t.enrollment_id, detail: d }
-                ApprovalPushRequestReady { request: r } => DevicePushSent { enrollment_id: t.enrollment_id, outcome: push_outcome_of_apns(o: send_apns(r: r, token: token)) }
+                ApprovalPushRequestRefused { detail: d } => DevicePushRecord { enrollment_id: t.enrollment_id, delivery: proven_not_sent(cause: d) }
+                ApprovalPushRequestReady { request: r } => DevicePushRecord { enrollment_id: t.enrollment_id, delivery: push_outcome_of_apns(o: send_apns(r: r, token: token)) }
               }),
               unregistered: un,
               unreadable: ur,
@@ -594,32 +603,23 @@ fn notify_devices(targets: DevicePushTargets, sender: ApnsSender, notice: Device
   }
 }
 
-fn device_push_outcome_accepted(o: DevicePushOutcome) -> Bool {
-  match o {
-    DevicePushSent { enrollment_id: _, outcome: p } => match p {
-      PushProviderAccepted { provider: _, receipt: _ } => true
-      PushProviderRefused { provider: _, status: _, detail: _, retryable: _ } => false
-      PushRegistrationInvalid { provider: _, detail: _ } => false
-      PushProviderUnreached { provider: _, cause: _ } => false
-      PushProviderUndecodable { provider: _, status: _, cause: _ } => false
-      PushProviderNotSent { provider: _, refusal: _ } => false
-    }
-    DevicePushNotSent { enrollment_id: _, detail: _ } => false
+// A device was reached only when the carrier ANSWERED with APNs's acceptance. An Uncertain (unreached / undecodable)
+// is NOT "accepted" -- nothing can be said about delivery -- and a ProvenNotSent never reached the network.
+fn device_push_accepted(record: DevicePushRecord) -> Bool {
+  match record.delivery {
+    Answered { answer: PushProviderAccepted { provider: _, receipt: _ } } => true
+    _ => false
   }
 }
 
-fn device_push_outcome_sentence(o: DevicePushOutcome) -> String {
-  match o {
-    DevicePushNotSent { enrollment_id: e, detail: d } => join([e as String, ": not sent: ", d as String], "")
-    DevicePushSent { enrollment_id: e, outcome: p } => join([e as String, ": ", match p {
-      PushProviderAccepted { provider: _, receipt: r } => join(["accepted (apns-id ", r as String, ")"], "")
-      PushProviderRefused { provider: _, status: s, detail: d, retryable: r } => join(["refused ", to_string(s), " ", d, if r { " (retryable)" } else { "" }], "")
-      PushRegistrationInvalid { provider: _, detail: d } => join(["the token is no longer registered (", d, "); the app re-presents one on launch"], "")
-      PushProviderUnreached { provider: _, cause: c } => concat("APNs unreached: ", c)
-      PushProviderUndecodable { provider: _, status: s, cause: c } => join(["APNs answer undecodable (", to_string(s), "): ", c], "")
-      PushProviderNotSent { provider: _, refusal: r } => concat("not sent, the credential was refused before dispatch: ", access_refusal_reason(refusal: r))
-    }], "")
-  }
+fn device_push_sentence(record: DevicePushRecord) -> String {
+  join([record.enrollment_id as String, ": ", match record.delivery {
+    Answered { answer: PushProviderAccepted { provider: _, receipt: r } } => join(["accepted (apns-id ", r as String, ")"], "")
+    Answered { answer: PushProviderRefused { provider: _, status: s, detail: d, retryable: r } } => join(["refused ", to_string(s), " ", d, if r { " (retryable)" } else { "" }], "")
+    Answered { answer: PushRegistrationInvalid { provider: _, detail: d } } => join(["the token is no longer registered (", d, "); the app re-presents one on launch"], "")
+    Uncertain { cause: c } => join(["outcome unknown, APNs may have accepted it: ", c as String], "")
+    ProvenNotSent { cause: c } => concat("not sent, the credential was refused before dispatch: ", c as String)
+  }], "")
 }
 
 // THE SENTENCE A FILER READS: every device's outcome by enrolment id, and the unregistered and
@@ -631,8 +631,8 @@ fn device_notification_sentence(n: DeviceNotification) -> String {
       join(["no enrolled approver device has a push registration (", to_string(length(un)), " unregistered, ", to_string(length(ur)), " unreadable)"], "")
     DeviceNotificationAttempted { outcomes: os, unregistered: un, unreadable: ur } =>
       join([
-        "device push ", to_string(length(filter(os, o => device_push_outcome_accepted(o: o)))), "/", to_string(length(os)), " accepted: ",
-        join(map(os, o => device_push_outcome_sentence(o: o)), "; "),
+        "device push ", to_string(length(filter(os, o => device_push_accepted(record: o)))), "/", to_string(length(os)), " accepted: ",
+        join(map(os, o => device_push_sentence(record: o)), "; "),
         if length(un) == 0 { "" } else { join([" (", to_string(length(un)), " enrolled device(s) without a registration)"], "") },
         if length(ur) == 0 { "" } else { join([" (", to_string(length(ur)), " enrolment(s) unreadable: ", join(map(ur, d => d as String), "; "), ")"], "") },
       ], "")
@@ -643,6 +643,6 @@ fn device_notification_reached_anyone(n: DeviceNotification) -> Bool {
   match n {
     DeviceNotificationNotAttempted { detail: _ } => false
     DeviceNotificationNoRecipient { unregistered: _, unreadable: _ } => false
-    DeviceNotificationAttempted { outcomes: os, unregistered: _, unreadable: _ } => any(os, o => device_push_outcome_accepted(o: o))
+    DeviceNotificationAttempted { outcomes: os, unregistered: _, unreadable: _ } => any(os, o => device_push_accepted(record: o))
   }
 }

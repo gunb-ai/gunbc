@@ -1,6 +1,7 @@
 module test.claim.approval_request_submission_witness
 
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+import std.delivery { Answered }
 import std.types { Bool, NonEmptyStr, String, Secret }
 import std.algebra { length }
 import std.optional { Present }
@@ -13,7 +14,7 @@ import gunbc.auth.approval_decision_store {
 import gunbc.auth.approval_broker { BrokerDenied }
 import gunbc.auth.approval_apns_publish {
   DevicePushTargets, DevicePushTargetsListed, DevicePushTarget, ApnsSender, ApnsSenderReady, ApnsSenderUnavailable,
-  DeviceNotification, DeviceNotificationAttempted, DeviceNotificationNoRecipient, DeviceNotificationNotAttempted, DevicePushSent, DevicePushNotSent, hermetic_apns_id,
+  DeviceNotification, DeviceNotificationAttempted, DeviceNotificationNoRecipient, DeviceNotificationNotAttempted, DevicePushRecord, hermetic_apns_id,
   device_notification_sentence,
 }
 import gunbc.auth.approval_device_wire { ApnsRegistration }
@@ -167,7 +168,7 @@ fn accepted_by_the_one_device(n: DeviceNotification) -> Bool {
   match n {
     DeviceNotificationAttempted { outcomes: os, unregistered: _, unreadable: _ } =>
       length(os) == 1 && match os.get(index: 0) {
-        Present { value: DevicePushSent { enrollment_id: e, outcome: PushProviderAccepted { provider: ProviderApns, receipt: r } } } => e == "genr-witness" && (r as String) == hermetic_apns_id
+        Present { value: DevicePushRecord { enrollment_id: e, delivery: Answered { answer: PushProviderAccepted { provider: ProviderApns, receipt: r } } } } => e == "genr-witness" && (r as String) == hermetic_apns_id
         _ => false
       }
     DeviceNotificationNoRecipient { unregistered: _, unreadable: _ } => false
