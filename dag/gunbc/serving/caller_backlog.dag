@@ -15,7 +15,8 @@ import extdeps.languages.json.parse {
 import product.fabric.execution { ReservationRef }
 import product.capacity.event_chain { PartitionId }
 import product.fabric.budget { MoneyAccount, fence_admits }
-import product.capacity.lease { LeaseGrant, LeaseFence, FenceCurrent, FenceObsolete, FenceAhead, FenceForeignGrant, fence_verdict, lease_grant_expired_at }
+import product.capacity.lease { LeaseGrant, lease_grant_expired_at }
+import std.durable_fence { Fence, fence_verdict, FenceCurrent, FenceGenerationStale, FenceForeignResource, FenceForeignScope }
 import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused }
 import std.bytes { bytes_qualified_octets, utf8_encode_bytes }
 import std.encoding { base64_encode, UrlSafe }
@@ -830,17 +831,17 @@ type AttemptCommit
 // THE FENCE IS A SUM OVER THE TWO SHAPES OF HOLDER, NOT TWO COMMIT FOLDS. A compute cell is fenced
 // by the money account's lease generation; a serving seat is not a money-settling cell
 // (docs/plans/serving-capacity-home-ruling.md) and is fenced by the generation of its
-// product.capacity.lease LeaseGrant: the replica presents its LeaseFence (grant identity and generation),
+// product.capacity.lease LeaseGrant: the replica presents its capacity Fence (resource identity and generation),
 // fence_verdict must find it current, the grant must be the work's reservation, and unexpired at `at`.
 // CONSUMERS (gunbc.design_argument::consumption): SeatLeaseFence and logical_work_id_of/DispatchTurnKey are consumed by the harness
 // serving seat (gunbc.harness.harness_seat harness_complete_caller_turn, harness_caller_admit), which
 // builds the fence from the grant it reads out of the seat partition at completion.
 type AttemptFence
   = ComputeCellFence { account: MoneyAccount, presented: Int }
-  | SeatLeaseFence { grant: LeaseGrant, holder: LeaseFence, at: EpochSecs }
+  | SeatLeaseFence { grant: LeaseGrant, holder: Fence, at: EpochSecs }
 
 // The generation a replica presents lives in its fence, once: the compute-cell arm carries it
-// beside the account, the seat arm carries it as the holder's LeaseFence.
+// beside the account, the seat arm carries it as the holder Fence's generation.
 fn attempt_fence_generation(fence: AttemptFence) -> Int {
   match fence {
     ComputeCellFence { account: _, presented: g } => g
@@ -856,9 +857,14 @@ fn attempt_fence_admits(fence: AttemptFence, reservation: ReservationRef) -> Boo
         && !lease_grant_expired_at(grant: g, at: now)
         && (match fence_verdict(current: g.fence, presented: h) {
           FenceCurrent => true
-          FenceObsolete { presented: _, current: _ } => false
-          FenceAhead { presented: _, current: _ } => false
-          FenceForeignGrant { presented: _, current: _ } => false
+          FenceGenerationStale { presented: _, current: _ } => false
+          FenceForeignResource { presented: _, current: _ } => false
+          FenceForeignScope { presented: _, current: _ } => false
+          // A seat fence is the claim-less core Fence, so the claim arms cannot fire; they are
+          // listed only because the shared FenceVerdict coproduct carries them and v1 requires
+          // a total match.
+          FenceClaimDifferent => false
+          FenceClaimIncomparable => false
         })
   }
 }
