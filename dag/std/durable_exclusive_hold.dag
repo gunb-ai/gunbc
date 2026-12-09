@@ -30,7 +30,10 @@ import std.types { NonEmptyStr, String, Bool, brand }
 import std.optional { Present, Absent }
 import std.durable_compare_and_set {
   CasGeneration, CasExpectation, ExpectSlotAbsent, ExpectSlotGeneration,
-  CasUnreadableSlot, cas_generation_count,
+  CasUnreadableSlot,
+}
+import std.durable_fence {
+  Fence, FenceScope, FenceResource, fence_admits_current,
 }
 import std.scoped_authorization {
   AuthorizationDecision, AuthorizationPermitted, AuthorizationRefused,
@@ -53,6 +56,26 @@ type DurableHoldReleaseRef = NonEmptyStr where brand("DurableHoldReleaseRef")
 // holder" and have the release wall silently mean something else.
 fn durable_hold_owner_equal(left: DurableHoldOwnerRef, right: DurableHoldOwnerRef) -> Bool {
   (left as String) == (right as String)
+}
+
+// THE HOLD IS ONE FENCE AMONG THE S4b FORMS. Its counter is the hold's durable CAS
+// generation; it keeps its OWN scope so a hold generation never compares equal to a money
+// epoch, a seat generation or a capacity lease (gunbc.plans.factory_dogfood section 9: a shared
+// generation TYPE does not make distinct counters one counter); and its resource is the hold
+// reference the realization mints -- so a release or recovery for one slot cannot free another
+// that happens to stand at the same holder and generation. Holder equality is NOT a fence facet
+// (a holder is who, not which version) and stays durable_hold_owner_equal, BESIDE the fence --
+// the same split as product.fabric.execution. The release and recovery generation checks read
+// this fence through the one std fence_admits_current; the inline generation comparison they
+// used to spell themselves is deleted, not left beside it.
+fn hold_fence_scope() -> FenceScope { "std.durable_exclusive_hold" as FenceScope }
+
+fn hold_fence_of(hold: NonEmptyStr, generation: CasGeneration) -> Fence {
+  Fence {
+    counter_scope: hold_fence_scope(),
+    resource: hold as FenceResource,
+    generation: generation,
+  }
 }
 
 // What a slot says about itself once its payload has been read. Held carries
@@ -149,6 +172,7 @@ type DurableHoldReleaseAssessment
 
 fn durable_hold_release_assess(
   observed: DurableHoldObservation,
+  hold: NonEmptyStr,
   owner: DurableHoldOwnerRef,
   acquired_generation: CasGeneration,
 ) -> DurableHoldReleaseAssessment {
@@ -163,14 +187,15 @@ fn durable_hold_release_assess(
     HoldSlotHeld { generation: g, owner: holder } =>
       if !durable_hold_owner_equal(left: holder, right: owner) {
         HoldReleaseRefused { refusal: HoldReleaseHeldByAnotherOwner { generation: g, holder: holder } }
-      } else {
-        if cas_generation_count(g: g) != cas_generation_count(g: acquired_generation) {
-          HoldReleaseRefused {
-            refusal: HoldReleaseAgainstAnotherGeneration { acquired: acquired_generation, observed: g },
-          }
-        } else {
-          HoldReleaseEligible { generation: g }
+      } else if !fence_admits_current(
+        current: hold_fence_of(hold: hold, generation: acquired_generation),
+        presented: hold_fence_of(hold: hold, generation: g),
+      ) {
+        HoldReleaseRefused {
+          refusal: HoldReleaseAgainstAnotherGeneration { acquired: acquired_generation, observed: g },
         }
+      } else {
+        HoldReleaseEligible { generation: g }
       }
   }
 }
@@ -219,7 +244,11 @@ type DurableHoldRecoveryAssessment
   = HoldRecoveryEligible { generation: CasGeneration, dead_holder: DurableHoldOwnerRef, evidence: NonEmptyStr }
   | HoldRecoveryRefused { refusal: DurableHoldRecoveryRefusal }
 
-fn durable_hold_recovery_assess(observed: DurableHoldObservation, report: DurableHoldHolderReport) -> DurableHoldRecoveryAssessment {
+fn durable_hold_recovery_assess(
+  observed: DurableHoldObservation,
+  hold: NonEmptyStr,
+  report: DurableHoldHolderReport,
+) -> DurableHoldRecoveryAssessment {
   match observed {
     HoldSlotAbsent => HoldRecoveryRefused { refusal: HoldRecoveryNothingHeld }
     HoldSlotFree { generation: _, released_by: _ } => HoldRecoveryRefused { refusal: HoldRecoveryNothingHeld }
@@ -230,7 +259,10 @@ fn durable_hold_recovery_assess(observed: DurableHoldObservation, report: Durabl
     HoldSlotHeld { generation: g, owner: holder } =>
       if !durable_hold_owner_equal(left: holder, right: report.holder) {
         HoldRecoveryRefused { refusal: HoldRecoveryReportForAnotherHolder { holder: holder, reported: report.holder } }
-      } else if cas_generation_count(g: g) != cas_generation_count(g: report.generation) {
+      } else if !fence_admits_current(
+        current: hold_fence_of(hold: hold, generation: report.generation),
+        presented: hold_fence_of(hold: hold, generation: g),
+      ) {
         HoldRecoveryRefused { refusal: HoldRecoverySlotMoved { reported: report.generation, observed: g } }
       } else {
         match report.liveness {
@@ -345,7 +377,10 @@ fn durable_hold_nonholder_subject_refusal<Observation>(
     Present { value: NonHolderReleaseForAnotherHold { hold: hold, subject: subject.hold } }
   } else if !durable_hold_owner_equal(left: holder, right: subject.holder) {
     Present { value: NonHolderReleaseForAnotherHolder { holder: holder, subject: subject.holder } }
-  } else if cas_generation_count(g: generation) != cas_generation_count(g: subject.generation) {
+  } else if !fence_admits_current(
+    current: hold_fence_of(hold: hold as NonEmptyStr, generation: subject.generation),
+    presented: hold_fence_of(hold: hold as NonEmptyStr, generation: generation),
+  ) {
     Present { value: NonHolderReleaseSlotMoved { subject: subject.generation, observed: generation } }
   } else {
     none
