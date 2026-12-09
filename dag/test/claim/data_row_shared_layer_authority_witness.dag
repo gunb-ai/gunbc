@@ -2,10 +2,17 @@ module test.claim.data_row_shared_layer_authority_witness
 
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
 // ReadsLiveTree, and it is declared even though it COSTS admission rather than buying it. Every
-// test below calls compile_dag_rust_emit_check, which resolves its virtual source against
+// test below is a fixture row (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row),
+// and the route resolves its virtual source against
 // build_module_path_index_from_witness_roots -- a walk of the live checkout. Three files on this
 // same surface already adjudicated it in that direction: compile_diagnostic_census_witness_test's
 // census_live_tree_note traced the call and concluded the SubstrateInputsOnly spelling was a
@@ -21,10 +28,12 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // which is how both directions of its discriminating pair were originally taken.
 //
 // THE POPULATION THIS CORRECTION DOES NOT REPAIR, named because the split is real and a reader
-// will find it: 24 further files under dag/test/claim call compile_dag_rust_emit_check while
-// declaring SubstrateInputsOnly, against 5 declaring ReadsLiveTree. Those 24 are the un-corrected
-// residue of this same class, not a competing authority for it; correcting them is a sweep with
-// its own admission consequences and is not this change's to make.
+// will find it: 24 further files under dag/test/claim wrote their fixtures on the untyped compile
+// check while declaring SubstrateInputsOnly, against 5 declaring ReadsLiveTree. Those files now write
+// the same fixtures as rows (#gunbc.instruments.multi_module_compile_fixture::compile_fixture_row),
+// and the route reads the live tree exactly as the host call did -- the declarations, not the call
+// sites, are the un-corrected residue of this same class, not a competing authority for it.
+// Correcting them is a sweep with its own admission consequences and is not this change's to make.
 
 // PERMANENT REGRESSION CONTROL for the module-scope data row's reference-layer decision, and the
 // executing evidence behind the one row gunbc.emitter_shared_layer_producer_census routed before that
@@ -73,29 +82,11 @@ fn shared_required_data_row_source() -> String {
   "module dslreq\n\ntype DslNode = DslNode { child: DslNode? }\n\ndata dsl_req: DslNode = DslNode { child: none }\n"
 }
 
-test fn w_shared_optional_data_row_carries_the_optional() -> Bool {
-  compile_dag_rust_emit_check(
-    shared_optional_data_row_source(),
-    "src/dslshared.rs",
-    ["pub fn dsl_opt() -> Option<Rc<DslNode>> {", "static CACHED: Option<Rc<DslNode>> = {"],
-    ["pub fn dsl_opt() -> Rc<DslNode> {", "pub fn dsl_opt() -> DslNode {"]
-  )
-}
+test data w_shared_optional_data_row_carries_the_optional: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(shared_optional_data_row_source())), "src/dslshared.rs", ["pub fn dsl_opt() -> Option<Rc<DslNode>> {", "static CACHED: Option<Rc<DslNode>> = {"], ["pub fn dsl_opt() -> Rc<DslNode> {", "pub fn dsl_opt() -> DslNode {"])
 
-test fn w_unshared_optional_data_row_unchanged() -> Bool {
-  compile_dag_rust_emit_check(
-    unshared_optional_data_row_source(),
-    "src/dslplain.rs",
-    ["pub fn dsl_plain_opt() -> Option<DslPlain> {"],
-    ["pub fn dsl_plain_opt() -> Option<Rc<DslPlain>> {", "pub fn dsl_plain_opt() -> Rc<"]
-  )
-}
+test data w_unshared_optional_data_row_unchanged: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(unshared_optional_data_row_source())), "src/dslplain.rs", ["pub fn dsl_plain_opt() -> Option<DslPlain> {"], ["pub fn dsl_plain_opt() -> Option<Rc<DslPlain>> {", "pub fn dsl_plain_opt() -> Rc<"])
 
-test fn w_shared_required_data_row_unchanged() -> Bool {
-  compile_dag_rust_emit_check(
-    shared_required_data_row_source(),
-    "src/dslreq.rs",
-    ["pub fn dsl_req() -> Rc<DslNode> {"],
-    ["pub fn dsl_req() -> Option<Rc<DslNode>> {", "pub fn dsl_req() -> DslNode {"]
-  )
-}
+test data w_shared_required_data_row_unchanged: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(shared_required_data_row_source())), "src/dslreq.rs", ["pub fn dsl_req() -> Rc<DslNode> {"], ["pub fn dsl_req() -> Option<Rc<DslNode>> {", "pub fn dsl_req() -> DslNode {"])

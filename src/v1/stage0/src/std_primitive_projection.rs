@@ -596,15 +596,6 @@ pub fn primitive_claim_scope_dag_multi_module_fixture() -> Rc<PrimitiveIdentity>
     CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
 }
 
-pub fn primitive_compile_dag_rust_emit_check() -> Rc<PrimitiveIdentity> {
-    thread_local! {
-        static CACHED: Rc<PrimitiveIdentity> = {
-            primitive_identity_slug("compile_dag_rust_emit_check".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<PrimitiveIdentity>| c.clone())
-}
-
 pub fn primitive_shell_transport_operation_rows() -> Rc<PrimitiveIdentity> {
     thread_local! {
         static CACHED: Rc<PrimitiveIdentity> = {
@@ -912,12 +903,6 @@ pub fn primitive_projection_roster() -> Rc<Vec<Rc<PrimitiveProjection>>> {
             primitive_claim_scope_dag_multi_module_fixture(),
             "gunbc.instruments.multi_module_compile_fixture".to_string(),
             "claim_scope_dag_multi_module_fixture".to_string(),
-            Rc::new(ProjectionFidelity::HostRealizedSeam),
-        ),
-        primitive_projection_row(
-            primitive_compile_dag_rust_emit_check(),
-            "gunbc.compile_diagnostic_census".to_string(),
-            "compile_dag_rust_emit_check".to_string(),
             Rc::new(ProjectionFidelity::HostRealizedSeam),
         ),
         primitive_projection_row(

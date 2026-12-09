@@ -1,5 +1,11 @@
 module test.claim.emitter_bare_variant_expected_adoption_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // PERMANENT REGRESSION CONTROL for the cardinality half of bare-variant expected-type adoption.
 //
 // THE UNDERLYING DEFECT, measured on the emitted v2.compiler.05_eval closure: a bare variant
@@ -78,23 +84,11 @@ module test.claim.emitter_bare_variant_expected_adoption_witness
 // unwrapped spelling `sign: Sign::Plus` must be absent. The must-contain row alone
 // would be satisfiable by an emitter that produced both forms; the must-not-contain row
 // alone passes vacuously if emission fails and yields no text at all.
-test fn w_optional_field_bare_variant_keeps_its_wrapper() -> Bool {
-  compile_dag_rust_emit_check(
-    "module optvar\n\nimport std.types { String }\n\ntype Sign\n  = Plus\n  | Minus\n\ntype Holder {\n  sign: Sign?\n  label: String\n}\n\nfn make(l: String) -> Holder {\n  Holder { sign: Plus, label: l }\n}\n",
-    "src/optvar.rs",
-    ["Some(Sign::Plus)"],
-    ["sign: Sign::Plus"]
-  )
-}
+test data w_optional_field_bare_variant_keeps_its_wrapper: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module optvar\n\nimport std.types { String }\n\ntype Sign\n  = Plus\n  | Minus\n\ntype Holder {\n  sign: Sign?\n  label: String\n}\n\nfn make(l: String) -> Holder {\n  Holder { sign: Plus, label: l }\n}\n")), "src/optvar.rs", ["Some(Sign::Plus)"], ["sign: Sign::Plus"])
 
 // The same shape at a REQUIRED field, which must keep rendering the bare constructor.
 // This is the feature's positive control: it is what keeps the repair above from being
 // satisfiable by wrapping every variant, or by refusing every adoption.
-test fn w_required_field_bare_variant_is_not_wrapped() -> Bool {
-  compile_dag_rust_emit_check(
-    "module reqvar\n\nimport std.types { String }\n\ntype Sign\n  = Plus\n  | Minus\n\ntype Holder {\n  sign: Sign\n  label: String\n}\n\nfn make(l: String) -> Holder {\n  Holder { sign: Minus, label: l }\n}\n",
-    "src/reqvar.rs",
-    ["Sign::Minus"],
-    ["Some(Sign::Minus)"]
-  )
-}
+test data w_required_field_bare_variant_is_not_wrapped: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module reqvar\n\nimport std.types { String }\n\ntype Sign\n  = Plus\n  | Minus\n\ntype Holder {\n  sign: Sign\n  label: String\n}\n\nfn make(l: String) -> Holder {\n  Holder { sign: Minus, label: l }\n}\n")), "src/reqvar.rs", ["Sign::Minus"], ["Some(Sign::Minus)"])

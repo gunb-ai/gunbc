@@ -12391,7 +12391,20 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       let scrut_typed = scrut_result.typed
       let scrut_emissions = scrut_result.emissions
       let scrut_rt = resolved_type(n: scrut_typed)
-      let scrut_subject = pattern_subject_from_inferred(n: scrut_typed.inferred)
+      // THE SUBJECT-BOUNDARY CARRY (still-cat-267 field/bound-chain classes, #17628 round 2):
+      // every scrutinee producer -- call substitution, FIELD materialization of an instantiated
+      // record member, bound-chain pass-through -- converges here: pattern_subject_from_inferred
+      // unwraps Resolved{node} and hands the INNER instantiated type node to the qualified-arm
+      // identity gate. The carry therefore stamps that inner node -- the one the gate actually
+      // reads -- using the same existing resolver-left authorities (declaration_ref_of_type_node:
+      // by-span first, then the qualified-name operand reading); refusal stands when they all
+      // decline, no lookup by fresh spelling, no widened fallback. Carried nodes pass through
+      // untouched; CompilerError/TypeVariable/Divergent nodes stay bare so the kept refusals hold.
+      let scrut_subject_inner = match scrut_typed.inferred {
+        Present { value: Resolved { node: inner } } => Present { value: Resolved { node: carry_instantiated_coproduct_declaration(n: inner, env: scope.type_env) } }
+        _ => scrut_typed.inferred
+      }
+      let scrut_subject = pattern_subject_from_inferred(n: scrut_subject_inner)
       let scrut_provenance = classify_binding_provenance(val: scrut, scope: scope)
       let absent_arm_index = match_unguarded_absent_arm_index(arm_nodes: arm_nodes)
       let arm_infer_results = arm_nodes |> enumerate |> map(arm_pair =>
@@ -19047,6 +19060,82 @@ fn unify_record_lit_generics(formal: Node, record: Node, generic_names: List<Str
       scope: scope,
       acc: acc
     )
+  }
+}
+
+// CARRY THE COPRODUCT IDENTITY THE RESOLVER ALREADY RECORDED onto the instantiated type node
+// a match scrutinee converges into. Every producer -- call substitution, FIELD materialization
+// of an instantiated record member, bound-chain pass-through -- hands the qualified-arm identity
+// gate the INNER node pattern_subject_from_inferred unwraps from the scrutinee's Resolved
+// inference. substitute_generics_apply copies declaration, but a declared return/member type is
+// a USE node whose carrier is Absent, and its span is the use site inside the callee's signature
+// or record declaration -- span derivation cannot see the coproduct from there. Before #17586
+// this field was never consulted for qualified pattern heads; after #17586 the qualified arm is
+// a declaration-identity gate, so the inferred instantiation reached the gate with neither a
+// carrier nor a derivable span and refused with "variant not found". This is the producer the
+// gate assumed but which did not carry identity, carried at the ONE boundary every producer
+// shares. The carry is RESTRICTED TO THE SUBJECT'S OWN IDENTITY: only a nominal application
+// shape -- the existing subject authority, NoConnective with arguments -- may be stamped from
+// below, because an Arrow's inferred is its CODOMAIN (child_type_node / make_callable_type,
+// 04_types) and stamping through it would treat a function value as its result. The reading
+// itself is not a new authority: declaration_ref_of_type_node first mints from the node's own
+// declaring span via the declaration index, then consults the qualified-name reader, which
+// JOINS the module prefix plus leaf against the census (global_bare) -- it does consult
+// spelling, as every existing reading in this area does; what is not added is any
+// last-segment-only or leaf-name fallback. When no identity derives the node stays Absent and
+// the qualified arm keeps refusing.
+fn carry_instantiated_coproduct_declaration(n: Node, env: TypeEnv) -> Node {
+  match n.declaration {
+    // Already carries an identity: nothing to add, nothing to invent.
+    Present { value: _ } => n
+    Absent =>
+      // NOMINAL-APPLICATION SHAPE ONLY (pattern_subject_from_node's own authority: connective ==
+      // NoConnective with children). A callable (Arrow), a bare name, or any other shape is NOT
+      // stamped from below: its inferred may name something else entirely (an Arrow's inferred is
+      // its codomain), and the recovered identity must belong to the subject itself. Unstamped
+      // means the qualified-arm refusal stands. A compiler-error, type-variable or divergent
+      // instantiation is likewise no coproduct to carry: no verdict is invented.
+      if !(n.connective == NoConnective && n.children |> count > 0) { n }
+      else {
+        // THE SCRUTINEE THAT PATTERNS ACTUALLY READ. lookup_variant_in_type hands the identity
+        // check the PatternResolved node -- for a call scrutinee that is the instantiated TYPE
+        // node, not the call wrapper -- so the stamp goes wherever the carrier is absent: first
+        // what the instantiation itself carries, then what the resolve left on it (authored join,
+        // then the resolve-bound node), then the same reading of the resolve-bound node itself.
+        // Each hop is an existing identity authority; none is a last-segment lookup.
+        match n.inferred {
+          Present { value: CompilerError { message: _, span: _ } } => n
+          Present { value: TypeVariable { id: _ } } => n
+          Present { value: Divergent } => n
+          _ =>
+            match carry_candidate(n: n, env: env) {
+              Present { value: d } => Node {
+                ident: n.ident,
+                occurrence_identity: n.occurrence_identity, name: n.name, span: n.span, ident_span: n.ident_span,
+                children: n.children, connective: n.connective, params: n.params, inferred: n.inferred,
+                return_cardinality: n.return_cardinality, uses: n.uses, body: n.body, transport: n.transport,
+                properties: n.properties, type_annotation: n.type_annotation,
+                is_self_recursive: n.is_self_recursive, has_non_tail_self_call: n.has_non_tail_self_call,
+                match_pattern: n.match_pattern, module_item_kind: n.module_item_kind,
+                declaration_marker: n.declaration_marker, declaration: Present { value: d }, expr_data: n.expr_data
+              }
+              Absent => n
+            }
+        }
+      }
+  }
+}
+
+fn carry_candidate(n: Node, env: TypeEnv) -> DeclarationRef? {
+  match declaration_ref_of_type_node(rt: n, source_indices: env.source_indices, env: env) {
+    Present { value: d } => Present { value: d }
+    Absent => match n.inferred {
+      Present { value: Resolved { node: rt } } => declaration_ref_of_type_node(rt: rt, source_indices: env.source_indices, env: env)
+      Present { value: CompilerError { message: _, span: _ } } => none
+      Present { value: TypeVariable { id: _ } } => none
+      Present { value: Divergent } => none
+      Absent => none
+    }
   }
 }
 

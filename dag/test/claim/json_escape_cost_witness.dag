@@ -1,0 +1,64 @@
+module test.claim.json_escape_cost_witness
+
+import extdeps.languages.json.emit { escape_json_string }
+import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
+
+data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
+
+// THE ESCAPE'S OUTPUT AND ITS COST, ONE CLAIM PER SUBJECT STRING. Each subject is a supplied literal and
+// each expected value is the RFC 8259 section 7 escape computed OUTSIDE this repository's escape (named
+// short escapes for 8, 9, 10, 12, 13, the quote and the reverse solidus; uppercase \u00XX for the rest of
+// 0..31; the solidus, U+007F and every non-ASCII scalar pass through), so a claim holds only when the
+// bytes agree. The claims are split by subject rather than conjoined so each one's eval-step cost is the
+// escape of ONE string of a stated size, read from the claim route's own report: the 1000-scalar subjects
+// are the discriminator for the escape's cost shape, and they exceed the floor's new-witness eval-step
+// budget under a per-pass escape whose every pass walks the text in .dag.
+
+data jecw_short_plain: String = "hello"
+
+data jecw_plain_100: String = "the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0"
+
+data jecw_mixed_100: String = "a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c"
+
+data jecw_plain_1000: String = "the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick "
+
+data jecw_mixed_1000: String = "a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f} géh日😀 a\"b\\c\u{a}d\u{9}e\u{1}f\u{1f}"
+
+data jecw_all_controls: String = "\u{0}\u{1}\u{2}\u{3}\u{4}\u{5}\u{6}\u{7}\u{8}\u{9}\u{a}\u{b}\u{c}\u{d}\u{e}\u{f}\u{10}\u{11}\u{12}\u{13}\u{14}\u{15}\u{16}\u{17}\u{18}\u{19}\u{1a}\u{1b}\u{1c}\u{1d}\u{1e}\u{1f}\"\\/é日😀\u{7f}"
+
+data jecw_short_plain_expected: String = "hello"
+
+data jecw_plain_100_expected: String = "the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0"
+
+data jecw_mixed_100_expected: String = "a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c"
+
+data jecw_plain_1000_expected: String = "the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick brown fox jumps over the lazy dog 0123456789 the quick "
+
+data jecw_mixed_1000_expected: String = "a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F géh日😀 a\\\"b\\\\c\\nd\\te\\u0001f\\u001F"
+
+data jecw_all_controls_expected: String = "\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000B\\f\\r\\u000E\\u000F\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001A\\u001B\\u001C\\u001D\\u001E\\u001F\\\"\\\\/é日😀\u{7f}"
+
+test fn escape_short_plain_is_the_rfc_8259_escape() -> Bool {
+  escape_json_string(s: jecw_short_plain) == jecw_short_plain_expected
+}
+
+test fn escape_plain_100_is_the_rfc_8259_escape() -> Bool {
+  escape_json_string(s: jecw_plain_100) == jecw_plain_100_expected
+}
+
+test fn escape_mixed_100_is_the_rfc_8259_escape() -> Bool {
+  escape_json_string(s: jecw_mixed_100) == jecw_mixed_100_expected
+}
+
+test fn escape_plain_1000_is_the_rfc_8259_escape() -> Bool {
+  escape_json_string(s: jecw_plain_1000) == jecw_plain_1000_expected
+}
+
+test fn escape_mixed_1000_is_the_rfc_8259_escape() -> Bool {
+  escape_json_string(s: jecw_mixed_1000) == jecw_mixed_1000_expected
+}
+
+test fn escape_all_controls_is_the_rfc_8259_escape() -> Bool {
+  escape_json_string(s: jecw_all_controls) == jecw_all_controls_expected
+}
+

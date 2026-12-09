@@ -8,6 +8,12 @@ import gunbc.compile_diagnostic_census {
   census_total_count,
 }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // A PARAMETER DEFAULT IS JUDGED AGAINST ITS PARAMETER'S DECLARED TYPE (v1.compiler.infer PositionParameterDefault via
 // parameter_defaults_inferred). Before it, `fn f(v: Nat = "x")` was accepted silently: gunbc.recurring_failure_mode
 // a_parameter_default_value_is_never_judged_against_its_parameter_type, executed by sunny-newt-661 on binary f6c9e59c3d84
@@ -70,11 +76,5 @@ fn pdw_qualified_default_source() -> String {
   "module pdw.qualified_default\n\nfn read(x: std.integer.Int = test.fixture.qualified_spellings.default_base) -> std.integer.Int {\n  x\n}\n\nfn read_default() -> std.integer.Int {\n  read()\n}\n"
 }
 
-test fn a_qualified_default_fills_the_emitted_call_from_its_declaration() -> Bool {
-  compile_dag_rust_emit_check(
-    pdw_qualified_default_source(),
-    "src/pdw_qualified_default.rs",
-    ["read(crate::test_fixture_qualified_spellings::default_base())"],
-    ["compile_error!"]
-  )
-}
+test data a_qualified_default_fills_the_emitted_call_from_its_declaration: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module(pdw_qualified_default_source())), "src/pdw_qualified_default.rs", ["read(crate::test_fixture_qualified_spellings::default_base())"], ["compile_error!"])
