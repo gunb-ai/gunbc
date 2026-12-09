@@ -2,7 +2,10 @@ module v2.test.claim.infer_not_derived_site
 
 import v2.compiler.source_root_eval {
   native_infer_accepted_frontier,
-  native_infer_not_derived_site_counts,
+  native_infer_not_derived_site_details,
+  native_infer_site_counts_from_details,
+  native_infer_site_rows_total,
+  native_census_position_table_empty,
   native_test_context_from_ingest,
   native_test_infer_resolved,
   native_test_resolve_module,
@@ -13,9 +16,17 @@ import v2.compiler.source_authority { DagSourceReadWitness }
 import v2.std.artifact { Artifact, SourceFile }
 import v2.std.cross_tree.import_model { DagTree }
 import v2.std.diagnostic { Accepted, None, Rejected }
-import v2.std.node { node_subtree_nodes, Symbol }
+import v2.std.node {
+  node_subtree_nodes, Symbol, NodeKind, ComputationNode, Match, NodeOccurrenceIdentity
+}
+import std.occurrence_identity {
+  OccurrenceId, OccurrenceMinted, OccurrenceProjected, OccurrenceSynthetic, OccurrencePending,
+  ScopedOccurrenceRef
+}
+import std.content_hash { structural_content_hash }
 import v2.std.qualified_name { QualifiedName }
-import std.algebra { fold_list, contains, length, Cons }
+import std.algebra { fold_list, contains, length, Cons, Empty, list_snoc_item, map_support_keys }
+import v2.compiler.resolve { ResolvedTree }
 import std.optional { Absent, Optional, Present, optional_absent, optional_present }
 import std.types { Bool, Int, List, String }
 import extdeps.communication.medium { Lossless, Medium }
@@ -23,7 +34,7 @@ import extdeps.communication.medium { Lossless, Medium }
 // Control imports for the per-identity module_frontier field (literal-elaboration blind-spot PR).
 import v2.compiler.native_test_vocabulary {
   NativeRouteMemberRow, NativeTestVerdict, NativeTestPassed, NativeTestRefused, NativeTestStagePrepare, NativeTestStageEntry,
-  NativeInferAcceptedFrontier, NativeInferSiteCount, native_infer_accepted_frontier_empty
+  NativeInferAcceptedFrontier, NativeInferSiteCount, NativeInferSiteDetail, native_infer_accepted_frontier_empty
 }
 import v2.compiler.source_root_eval {
   native_infer_accepted_frontier_from_sites, native_infer_advisory_count_for, native_lane_member_row,
@@ -54,7 +65,7 @@ fn nds_prepared(read: DagSourceReadWitness, module: QualifiedName) -> Optional<N
       match native_test_resolve_module(context: context, module: module).resolved {
         Rejected { diagnostics: _ } => optional_absent()
         Accepted { value: resolved, diagnostics: _ } =>
-          match native_test_infer_resolved(module: module, resolved: resolved) {
+          match native_test_infer_resolved(module: module, resolved: resolved, positions: context.positions) {
             Rejected { diagnostics: _ } => optional_absent()
             Accepted { value: prepared, diagnostics: _ } => optional_present(value: prepared)
           }
@@ -134,8 +145,7 @@ test fn nds_q1_frontier_total_matches_an_independent_count() -> Bool {
   ) {
     Absent => false
     Present { value: p } =>
-      native_infer_accepted_frontier(tree: p.inferred, diagnostics: None).grounding_not_derived
-        == length(xs: nds_sites(prepared: Present { value: p }))
+      p.frontier.grounding_not_derived == length(xs: nds_sites(prepared: Present { value: p }))
   }
 }
 
@@ -162,7 +172,7 @@ test fn nds_q1_wrapper_row_count_is_its_occurrence_count() -> Bool {
     Present { value: p } =>
       nds_occurrences(sites: nds_sites(prepared: Present { value: p }), site: DeclarationWrapperEvidenceEdgesAbsent) >= 1
         && nds_row_matches(
-          rows: native_infer_not_derived_site_counts(tree: p.inferred),
+          rows: native_infer_site_counts_from_details(details: p.frontier.site_details),
           sites: nds_sites(prepared: Present { value: p }),
           site: DeclarationWrapperEvidenceEdgesAbsent
         )
@@ -320,6 +330,7 @@ test fn mrf_module_refusal_rows_report_absent_frontier() -> Bool {
 test fn mrf_synthetic_frontier_groups_the_arm_body_advisory_with_nonzero_count() -> Bool {
   let f = native_infer_accepted_frontier_from_sites(
     sites: [NativeInferSiteCount { site: MatchFrontier, count: 1 }],
+    details: [mrf_match_detail()],
     diagnostics: Some { diagnostics: NonEmptyDiagnostics { head: mrf_arm_body_diag(), tail: [mrf_arm_body_diag()] } }
   )
   let row = mrf_row_with(f)
@@ -363,5 +374,453 @@ test fn mrf_pre_infer_row_reports_absent_not_empty() -> Bool {
   match row.module_frontier {
     Absent => true
     Present { value: _ } => false
+  }
+}
+
+// ---- per-site DETAIL stratum controls (locus instrument, native-seven R0) ----
+// The class census says HOW MANY of each site left a module's inference underived; it cannot say WHERE, and that
+// gap is what stopped the N7 measurement (three MatchFrontier rows with no subject). The frontier now carries a
+// second stratum beside it -- one entry per not-derived fact, with the subject's own occurrence identity, the
+// position authority's key, the node kind, the enclosing declaration's qualified identity, and the authored span
+// through the one position table (v2.compiler.source_root_eval::native_infer_not_derived_site_details). These
+// controls hold the properties that make the stratum worth reading rather than merely present: it must agree with
+// the census it was derived from, keep subjects that the census merges, and report a missing span as an absence.
+// The detail entries below that are hand-built exist to exercise the BUILDER; every other check reads the
+// PRODUCTION frontier off a prepared fixture, so a repair that drops the stratum or rebuilds it from a second
+// walk goes red here.
+
+fn mrf_match_detail() -> NativeInferSiteDetail {
+  NativeInferSiteDetail {
+    site: MatchFrontier,
+    declaration: [^v2, ^test, ^claim, ^infer_not_derived_site, ^mrf_subject],
+    node_kind: ComputationNode { behavior: Match },
+    identity: OccurrenceMinted { id: OccurrenceId { value: 17 } },
+    census_key: optional_present(value: OccurrenceId { value: 17 }),
+    authored: optional_absent()
+  }
+}
+
+fn mrf_detail_count_for(details: List<NativeInferSiteDetail>, site: NotDerivedSite) -> Int {
+  fold_list(xs: details, empty: 0, cons: fn(acc, d) { if d.site == site { acc + 1 } else { acc } })
+}
+
+// THE PROPERTY THE WHOLE STRATUM IS WORTH, checked BOTH WAYS: every census row's count is the number of details
+// carrying that site, and every detail's site has a census row counting it. One direction alone lets a stratum
+// silently gain or lose entries, so a control that only reads the aggregate total is not this control.
+fn mrf_census_agrees_with_details(
+  census: List<NativeInferSiteCount>,
+  details: List<NativeInferSiteDetail>
+) -> Bool {
+  let census_rows_match_details = fold_list(
+    xs: census,
+    empty: true,
+    cons: fn(acc, r) { acc && mrf_detail_count_for(details: details, site: r.site) == r.count }
+  )
+  let details_have_census_rows = fold_list(
+    xs: details,
+    empty: true,
+    cons: fn(acc, d) {
+      acc && nds_row_count(rows: census, site: d.site) == mrf_detail_count_for(details: details, site: d.site)
+    }
+  )
+  census_rows_match_details && details_have_census_rows
+}
+
+fn mrf_any_site(details: List<NativeInferSiteDetail>, site: NotDerivedSite) -> Bool {
+  fold_list(xs: details, empty: false, cons: fn(acc, d) { if d.site == site { true } else { acc } })
+}
+
+// THE COLLAPSE A REPAIR WOULD REACH FOR: one entry per (site), keeping the first subject it met. The aggregate
+// census is untouched by it -- the totals stay right, which is exactly why the aggregate is not the check.
+fn mrf_collapse_by_site(details: List<NativeInferSiteDetail>) -> List<NativeInferSiteDetail> {
+  fold_list(
+    xs: details,
+    empty: [],
+    cons: fn(acc, d) { if mrf_any_site(details: acc, site: d.site) { acc } else { list_snoc_item(xs: acc, item: d) } }
+  )
+}
+
+// C4 -- the production stratum and the production census agree, and the stratum's population is the same
+// population the independent walk above counts (which skips no-value and derived groundings, so this is also the
+// control that no decided answer joined the detail stratum).
+test fn mrf_detail_stratum_agrees_with_the_census_and_the_independent_walk() -> Bool {
+  match nds_prepared(
+    read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
+    module: [^v2, ^test, ^nds_q1]
+  ) {
+    Absent => false
+    Present { value: p } =>
+      let independent = nds_sites(prepared: Present { value: p })
+      length(xs: p.frontier.site_details) == length(xs: independent)
+        && mrf_census_agrees_with_details(census: p.frontier.not_derived_sites, details: p.frontier.site_details)
+        && nds_row_count(
+             rows: native_infer_site_counts_from_details(details: p.frontier.site_details),
+             site: DeclarationWrapperEvidenceEdgesAbsent
+           ) == nds_occurrences(sites: independent, site: DeclarationWrapperEvidenceEdgesAbsent)
+  }
+}
+
+// THE KEY MUTATION. Collapse two same-class subjects into one and the aggregate census is STILL RIGHT: the total
+// is unchanged and every census row still sums correctly. So this must go RED while the totals stay green --
+// which is what makes it a control over the stratum rather than over the census. The `length` conjunct pins that
+// the collapse really did drop entries, so the refusal cannot come from an unrelated defect.
+test fn mrf_collapsed_detail_is_refused_even_with_the_right_census() -> Bool {
+  match nds_prepared(
+    read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
+    module: [^v2, ^test, ^nds_q1]
+  ) {
+    Absent => false
+    Present { value: p } =>
+      let census = p.frontier.not_derived_sites
+      let collapsed = mrf_collapse_by_site(details: p.frontier.site_details)
+      length(xs: collapsed) < length(xs: p.frontier.site_details)
+        && native_infer_site_rows_total(rows: census) == p.frontier.grounding_not_derived
+        && mrf_census_agrees_with_details(census: census, details: collapsed) == false
+  }
+}
+
+// A MISSING SPAN IS AN ANSWER, NOT A GAP. Read the SAME tree through the frontier boundary with NO position
+// table: every detail must report `authored` Absent, and the census must be IDENTICAL -- a table that records
+// nothing changes what is LOCATED, never what is COUNTED, and it must never leave a span standing in for a file
+// the census never accepted (gunbc.design_ruling::dag_absence_is_one_meaning).
+test fn mrf_missing_span_reports_absent_without_changing_the_census() -> Bool {
+  match nds_prepared(
+    read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
+    module: [^v2, ^test, ^nds_q1]
+  ) {
+    Absent => false
+    Present { value: p } =>
+      let bare = native_infer_accepted_frontier(
+        module: [^v2, ^test, ^nds_q1],
+        tree: p.inferred,
+        resolved: p.resolved,
+        diagnostics: None,
+        positions: native_census_position_table_empty()
+      )
+      length(xs: bare.site_details) == length(xs: p.frontier.site_details)
+        && p.frontier.not_derived_sites == bare.not_derived_sites
+        && fold_list(
+             xs: bare.site_details,
+             empty: true,
+             cons: fn(acc, d) {
+               acc && match d.authored {
+                 Absent => true
+                 Present { value: _ } => false
+               }
+             }
+           )
+  }
+}
+
+// DECLARATION OWNERSHIP. Two same-class sites in two declarations stay TWO rows here -- the merge the class census
+// performs must not happen in the stratum -- and every subject is owned by SOME declaration (an empty path would
+// quietly unattribute the whole stratum).
+test fn mrf_declaration_ownership_keeps_same_class_sites_distinct() -> Bool {
+  match nds_prepared(
+    read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
+    module: [^v2, ^test, ^nds_q1]
+  ) {
+    Absent => false
+    Present { value: p } =>
+      let details = p.frontier.site_details
+      fold_list(
+        xs: details,
+        empty: true,
+        cons: fn(acc, d) { acc && length(xs: d.declaration) > 0 }
+      )
+        && mrf_has_same_site_two_declarations(details: details)
+        && mrf_census_agrees_with_details(census: p.frontier.not_derived_sites, details: details)
+  }
+}
+
+fn mrf_has_same_site_two_declarations(details: List<NativeInferSiteDetail>) -> Bool {
+  fold_list(
+    xs: details,
+    empty: false,
+    cons: fn(acc, a) {
+      acc || mrf_any_other_declaration_for_site(details: details, site: a.site, declaration: a.declaration)
+    }
+  )
+}
+
+fn mrf_any_other_declaration_for_site(
+  details: List<NativeInferSiteDetail>,
+  site: NotDerivedSite,
+  declaration: QualifiedName
+) -> Bool {
+  fold_list(
+    xs: details,
+    empty: false,
+    cons: fn(acc, d) { acc || (d.site == site && d.declaration != declaration) }
+  )
+}
+
+// OWNERSHIP AUTHORITY (instrument review, 2026-12-09). A detail's `declaration` must be a path the RESOLVE ROUTE
+// recorded, never a label the walk happened to cross. The first version named a grammar production
+// (`grammar_production_captured_node_projection`) as the owner of every site of a grammar-wrapped module -- a real
+// edge label, and the wrong noun. So the check reads the same table the instrument reads, the resolve route's
+// declaration index, and refuses any owner that is neither a recorded declaring path under the module nor the
+// module path itself (the walk's documented outermost owner). A crossed edge label is by construction not a
+// declaring path, so no list of forbidden names is needed to catch one.
+fn mrf_recorded_declaration_paths(resolved: ResolvedTree, module: QualifiedName) -> List<QualifiedName> {
+  fold_list(
+    xs: map_support_keys(m: resolved.resolved_declarations.entries),
+    empty: [],
+    cons: fn(acc, path) {
+      if mrf_path_has_prefix(path: path, prefix: module) { list_snoc_item(xs: acc, item: path) } else { acc }
+    }
+  )
+}
+
+fn mrf_path_has_prefix(path: QualifiedName, prefix: QualifiedName) -> Bool {
+  match prefix {
+    Empty => true
+    Cons { head: head, tail: rest } =>
+      match path {
+        Empty => false
+        Cons { head: phead, tail: pretail } => phead == head && mrf_path_has_prefix(path: pretail, prefix: rest)
+      }
+  }
+}
+
+fn mrf_owner_is_recorded(owner: QualifiedName, recorded: List<QualifiedName>, module: QualifiedName) -> Bool {
+  owner == module || contains(xs: recorded, item: owner, eq: fn(a, b) { a == b })
+}
+
+// BOTH LEGS ARE NEEDED. The membership leg refuses an owner the route never recorded -- the crossed-label defect.
+// The depth leg refuses the opposite cheat, attributing every site to the module path, which would satisfy the
+// membership leg vacuously. The length conjuncts keep the stratum and the table both non-empty, so neither leg can
+// be satisfied by an empty population.
+fn mrf_owners_are_recorded_declarations(
+  prep: Optional<NativeTestPreparedModule>,
+  module: QualifiedName
+) -> Bool {
+  match prep {
+    Absent => false
+    Present { value: p } =>
+      let recorded = mrf_recorded_declaration_paths(resolved: p.resolved, module: module)
+      let details = p.frontier.site_details
+      length(xs: details) > 0
+        && length(xs: recorded) > 0
+        && fold_list(
+             xs: details,
+             empty: true,
+             cons: fn(acc, d) { acc && mrf_owner_is_recorded(owner: d.declaration, recorded: recorded, module: module) }
+           )
+        && fold_list(
+             xs: details,
+             empty: false,
+             cons: fn(acc, d) { acc || length(xs: d.declaration) > length(xs: module) }
+           )
+  }
+}
+
+test fn mrf_every_owner_is_a_declaration_the_route_recorded() -> Bool {
+  mrf_owners_are_recorded_declarations(
+    prep: nds_prepared(
+      read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
+      module: [^v2, ^test, ^nds_q1]
+    ),
+    module: [^v2, ^test, ^nds_q1]
+  )
+}
+
+// THE SHAPE THAT PRODUCED THE WRONG NOUN: an expression-bodied fn declaration, the declaration form the N7 module
+// is about, whose lowering hangs the body under a grammar production. A site inside a wrapped body is owned by the
+// declaration that contains it, named the way resolve names it -- not by the production that wrapped it.
+data nds_q3_source: String = "module v2.test.nds_q3\n\nfn f0() -> Int { 7 }\n\nfn h0() -> Int = 1\n"
+
+test fn mrf_a_grammar_wrapped_declaration_owns_its_own_sites() -> Bool {
+  mrf_owners_are_recorded_declarations(
+    prep: nds_prepared(
+      read: nds_read(source: nds_q3_source, id: ^nds_q3_read, file: "src/v2/test/fixture/nds/q3.dag"),
+      module: [^v2, ^test, ^nds_q3]
+    ),
+    module: [^v2, ^test, ^nds_q3]
+  )
+}
+
+// OCCURRENCE IDENTITY, KEPT HONEST. The node's own identity and the position authority's key are TWO facts with
+// two different rules, and they must not be collapsed: a minted node keys on itself, a projected node keeps its
+// OWN id in `identity` while the authority keys it on its authored CAUSE, and a synthetic or pending occurrence
+// keys on nothing and has no authored span to report. An implementation that used the cause as the identity -- the
+// easy collapse -- loses which node was underived, which is the whole subject of this stratum.
+test fn mrf_occurrence_identity_and_census_key_keep_their_own_rules() -> Bool {
+  match nds_prepared(
+    read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
+    module: [^v2, ^test, ^nds_q1]
+  ) {
+    Absent => false
+    Present { value: p } =>
+      let details = p.frontier.site_details
+      length(xs: details) > 0
+        && fold_list(
+             xs: details,
+             empty: true,
+             cons: fn(acc, d) {
+               acc && match d.identity {
+                 OccurrenceMinted { id: id } =>
+                   match d.census_key {
+                     Present { value: k } => k == id
+                     Absent => false
+                   }
+                 OccurrenceProjected { id: id, caused_by: cause } =>
+                   match d.census_key {
+                     Present { value: k } => k == cause.occurrence && id != cause.occurrence
+                     Absent => false
+                   }
+                 OccurrenceSynthetic =>
+                   match d.census_key {
+                     Absent => match d.authored {
+                       Absent => true
+                       Present { value: _ } => false
+                     }
+                     Present { value: _ } => false
+                   }
+                 OccurrencePending { caused_by: _ } =>
+                   match d.census_key {
+                     Absent => match d.authored {
+                       Absent => true
+                       Present { value: _ } => false
+                     }
+                     Present { value: _ } => false
+                   }
+               }
+             }
+           )
+        && fold_list(
+             xs: details,
+             empty: false,
+             cons: fn(acc, d) {
+               acc || match d.census_key {
+                 Present { value: _ } => true
+                 Absent => acc
+               }
+             }
+           )
+  }
+}
+
+// THE STRATUM IS A WALK, NOT A HASH-BAG: first-met order, reproduced across two independent reads of the same
+// source. Order is what lets a reader pair a detail with the declaration and span above it, so a stratum that
+// reorders between runs cannot be quoted twice.
+test fn mrf_detail_stratum_is_in_walk_order_across_two_reads() -> Bool {
+  match nds_prepared(
+    read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
+    module: [^v2, ^test, ^nds_q1]
+  ) {
+    Absent => false
+    Present { value: first } =>
+      match nds_prepared(
+        read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
+        module: [^v2, ^test, ^nds_q1]
+      ) {
+        Absent => false
+        Present { value: second } =>
+          mrf_details_same_subject_sequence(a: first.frontier.site_details, b: second.frontier.site_details)
+      }
+  }
+}
+
+fn mrf_details_same_subject_sequence(a: List<NativeInferSiteDetail>, b: List<NativeInferSiteDetail>) -> Bool {
+  length(xs: a) == length(xs: b) && mrf_pairwise(a: a, b: b)
+}
+
+fn mrf_pairwise(a: List<NativeInferSiteDetail>, b: List<NativeInferSiteDetail>) -> Bool {
+  match a {
+    Empty => length(xs: b) == 0
+    Cons { head: x, tail: xs } =>
+      match b {
+        Empty => false
+        Cons { head: y, tail: ys } =>
+          x.site == y.site && x.declaration == y.declaration && mrf_pairwise(a: xs, b: ys)
+      }
+  }
+}
+
+// A PROJECTED OCCURRENCE KEEPS ITS OWN IDENTITY AND ITS CAUSE'S KEY. The fixture's subjects are all
+// minted, so the variant the census treats differently from the node -- a projected occurrence, keyed
+// by the authored cause it projects rather than by itself -- is pinned on a hand-built pair here. The
+// pair shares ONE class on purpose: the census groups the projected node with its cause, and the
+// stratum must still show two subjects with two identities. If a repair fused them, the class count
+// would stay right and the subject would be gone.
+fn mrf_projected_detail() -> NativeInferSiteDetail {
+  NativeInferSiteDetail {
+    site: MatchFrontier,
+    declaration: [^v2, ^test, ^claim, ^infer_not_derived_site, ^mrf_subject],
+    node_kind: ComputationNode { behavior: Match },
+    identity: OccurrenceProjected {
+      id: OccurrenceId { value: 41 },
+      caused_by: ScopedOccurrenceRef {
+        scope: structural_content_hash(digest: "0123456789abcdef"),
+        occurrence: OccurrenceId { value: 7 }
+      }
+    },
+    census_key: optional_present(value: OccurrenceId { value: 7 }),
+    authored: optional_absent()
+  }
+}
+
+test fn mrf_a_projected_occurrence_keeps_its_own_identity_and_its_cause_key() -> Bool {
+  let details = [mrf_match_detail(), mrf_projected_detail()]
+  let projected = mrf_projected_detail()
+  mrf_detail_count_for(details: details, site: MatchFrontier) == 2
+    && nds_row_count(
+         rows: native_infer_site_counts_from_details(details: details),
+         site: MatchFrontier
+       )
+         == 2
+    && match projected.identity {
+         OccurrenceProjected { id: id, caused_by: cause } =>
+           id == OccurrenceId { value: 41 }
+             && cause.occurrence == OccurrenceId { value: 7 }
+             && id != cause.occurrence
+         OccurrenceMinted { id: _ } => false
+         OccurrenceSynthetic => false
+         OccurrencePending { caused_by: _ } => false
+       }
+    && match projected.census_key {
+         Present { value: k } => k == OccurrenceId { value: 7 }
+         Absent => false
+       }
+}
+
+// A KEYED SITE CARRIES THE SPAN THE CENSUS USED TO GROUP IT. The census grouped by `census_key`, which
+// is read from the same position table that resolves `authored`; a detail keyed by an occurrence the
+// table knows but with no span would mean the stratum reports a grouping it cannot show. Measured on
+// the fixture: every keyed detail carries one, and at least one detail carries one -- the contrast
+// with the empty-table control above, which reports them all `Absent`.
+test fn mrf_a_keyed_site_carries_its_authored_span() -> Bool {
+  match nds_prepared(
+    read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
+    module: [^v2, ^test, ^nds_q1]
+  ) {
+    Absent => false
+    Present { value: p } =>
+      let details = p.frontier.site_details
+      length(xs: details) > 0
+        && fold_list(
+             xs: details,
+             empty: true,
+             cons: fn(acc, d) {
+               acc && match d.census_key {
+                 Absent => true
+                 Present { value: _ } => match d.authored {
+                   Present { value: _ } => true
+                   Absent => false
+                 }
+               }
+             }
+           )
+        && fold_list(
+             xs: details,
+             empty: false,
+             cons: fn(acc, d) {
+               acc || match d.authored {
+                 Present { value: _ } => true
+                 Absent => acc
+               }
+             }
+           )
   }
 }

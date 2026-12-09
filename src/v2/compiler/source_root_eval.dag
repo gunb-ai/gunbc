@@ -149,6 +149,9 @@ import v2.std.provenance {
   span_index_in_scope,
 }
 import v2.std.sorted_floor { SortedFloorStrides, sorted_floor_position, sorted_floor_strides_empty, sorted_floor_strides_grown }
+import v2.std.symbol_index {
+  symbol_index_entry_at,
+}
 import v2.std.source_position {
   SourceLineCol,
   SourcePositionIndex,
@@ -237,6 +240,7 @@ import v2.cli.source_root_bindings {
 import v2.compiler.native_test_vocabulary {
   NativeInferAdvisoryCount,
   NativeInferSiteCount,
+  NativeInferSiteDetail,
   NativeInferAcceptedFrontier,
   native_infer_accepted_frontier_empty,
   NativeTestFileAdvisories,
@@ -529,9 +533,12 @@ type NativeTestContext {
   positions: NativeCensusPositionTable
 }
 
+// `resolved` travels with the inference so a consumer reads the SAME declaration table the frontier was built from
+// -- a control that checks a detail's owner must not consult a second authority.
 type NativeTestPreparedModule {
   module: QualifiedName
   inferred: InferredTree
+  resolved: ResolvedTree
   frontier: NativeInferAcceptedFrontier
 }
 
@@ -579,19 +586,124 @@ fn native_infer_site_counts_add(acc: List<NativeInferSiteCount>, site: NotDerive
   }
 }
 
-fn native_infer_not_derived_site_counts(tree: InferredTree) -> List<NativeInferSiteCount> {
+// WHOSE DECLARATION IS THIS NODE? (instrument review, 2026-12-09.) The first answer here took the LABEL of the edge
+// the walk met a subtree under, which in a grammar-bearing module named a grammar production for every one of its
+// sites (`grammar_production_captured_node_projection`) -- a real edge label, and the wrong noun. Ownership is
+// therefore read off the resolve route's own declaration table: `resolved_declarations` maps each declaration's
+// qualified path to THE NODE that is that declaration, so a node is a declaration exactly when that table has a path
+// for its occurrence identity. Nothing here reads an edge label, matches a name, or inspects a wrapper shape, so no
+// future wrapper can rename a subject again.
+fn native_infer_owner_table(resolved: ResolvedTree) -> Map<Int, QualifiedName> {
+  let seed: Map<Int, QualifiedName> = empty_map()
+  let index = resolved.resolved_declarations
   fold_list(
-    xs: node_subtree_nodes(root: tree.root),
+    xs: map_support_keys(m: index.entries),
+    empty: seed,
+    cons: fn(acc, path) {
+      match symbol_index_entry_at(index: index, qualified_path: path) {
+        Present { value: node } =>
+          match node.occurrence_id {
+            OccurrenceMinted { id: id } =>
+              match map_lookup(m: acc, key: id.value) {
+                // First path wins. The keys arrive in one deterministic order, so a node claimed twice keeps the
+                // first; either path is a real declaration that owns this node, and picking by length would be a
+                // preference with no authority behind it.
+                Absent => map_insert(m: acc, key: id.value, value: path)
+                Present { value: _ } => acc
+              }
+            _ => acc
+          }
+        Absent => acc
+      }
+    }
+  )
+}
+
+// THE WALK THE CENSUS AND THE DETAIL SHARE. `node_subtree_nodes` gives the same sequence of nodes in the same
+// preorder, but it forgets WHERE each node sat: every not-derived fact arrived class-coded with no subject, which
+// is what stopped the N7 measurement (three MatchFrontier rows, no way to tell three sites in one declaration
+// from one site in three). So this walk visits EXACTLY the same nodes in EXACTLY the same order -- self first,
+// then each child subtree in edge order -- and carries one extra fact: the declaration the walk was inside, read
+// from the table above. A node that table names owns itself; anything else inherits the declaration it was met
+// under, so a binder, a field or a grammar edge can never be reported as an owner.
+type NativeInferWalkedNode {
+  node: Node
+  // For a node the declaration table does NOT name, this is a CONTAINMENT FACT, not an authored location: the owner
+  // is the nearest enclosing declaration the table does name, found by following the tree's own ancestry. So a
+  // synthetic node -- no occurrence identity, therefore no key for the position authority -- still gets an owner
+  // while its `authored` stays `Absent`. Neither identity nor span is inferred from that containment: `identity` is
+  // the node's own `NodeOccurrenceIdentity` (a synthetic occurrence stays synthetic) and `authored` is only ever
+  // what `native_node_authored_locus` returns for the census key, which is nothing when there is no key. Owning a
+  // site and locating it are two different facts, and only one of them is derivable from the tree.
+  owner: QualifiedName
+}
+
+fn native_infer_walk_under(
+  n: Node,
+  owners: Map<Int, QualifiedName>,
+  under: QualifiedName
+) -> List<NativeInferWalkedNode> {
+  let owner =
+    match n.occurrence_id {
+      OccurrenceMinted { id: id } =>
+        match map_lookup(m: owners, key: id.value) {
+          Present { value: path } => path
+          Absent => under
+        }
+      _ => under
+    }
+  let deeper = fold_list(
+    xs: n.children,
     empty: [],
-    cons: fn(acc, n) {
-      match tree.facts.lookup(n) {
+    cons: fn(acc, e) { concat(acc, native_infer_walk_under(n: e.target, owners: owners, under: owner)) }
+  )
+  concat([NativeInferWalkedNode { node: n, owner: owner }], deeper)
+}
+
+// The module's own path is the outermost declaration, so a node the table does not name belongs to the module
+// itself -- which is what the module path names, not a guess at a wrapper.
+fn native_infer_walk_module_scoped(
+  root: Node,
+  module: QualifiedName,
+  owners: Map<Int, QualifiedName>
+) -> List<NativeInferWalkedNode> {
+  native_infer_walk_under(n: root, owners: owners, under: module)
+}
+
+// ONE WALK, TWO STRATA. The detail entries are the observation; the class census is a PROJECTION of them through
+// the same `native_infer_site_counts_add`, over the same sequence in the same first-met order, so the two cannot
+// drift and there is no second walk that might agree by luck (gunbc.design_argument::single_authority). Nothing about
+// what COUNTS as a row changes: the three grounding arms are the standing ones, and the no-value arm stays out of
+// the census because it is a DECIDED answer, not counted ignorance (DESIGN 5; ruling keen-heron-809). The subject of
+// each detail is the node the FACT names (`GroundingNotDerived { node: n, site: s }`), which is what infer said was
+// underived; the declaration is the walk's, because ownership and location come apart -- a projected node's
+// authored span sits in its cause's file while its declaration is where the walk met it.
+fn native_infer_not_derived_site_details(
+  tree: InferredTree,
+  module: QualifiedName,
+  owners: Map<Int, QualifiedName>,
+  positions: NativeCensusPositionTable
+) -> List<NativeInferSiteDetail> {
+  fold_list(
+    xs: native_infer_walk_module_scoped(root: tree.root, module: module, owners: owners),
+    empty: [],
+    cons: fn(acc, w) {
+      match tree.facts.lookup(w.node) {
         Absent => acc
         Present { value: facts } =>
           match facts.grounding {
-            GroundingNotDerived { node: _, site: s } =>
-              native_infer_site_counts_add(acc: acc, site: s)
-            // THE NO-VALUE ARM IS NOT A FRONTIER ROW: it is a DECIDED answer, not counted ignorance, so it
-            // must not join the not-derived census (DESIGN 5; ruling keen-heron-809).
+            GroundingNotDerived { node: n, site: s } =>
+              list_snoc_item(
+                xs: acc,
+                item: NativeInferSiteDetail {
+                  site: s,
+                  declaration: w.owner,
+                  node_kind: n.kind,
+                  identity: n.occurrence_id,
+                  census_key: native_census_owner_key(node: n),
+                  authored: native_node_authored_locus(node: n, positions: positions)
+                }
+              )
             GroundingNoValue { node: _ } => acc
             DerivedGrounding { grounding: _ } => acc
           }
@@ -600,20 +712,51 @@ fn native_infer_not_derived_site_counts(tree: InferredTree) -> List<NativeInferS
   )
 }
 
+fn native_infer_site_counts_from_details(details: List<NativeInferSiteDetail>) -> List<NativeInferSiteCount> {
+  fold_list(xs: details, empty: [], cons: fn(acc, d) { native_infer_site_counts_add(acc: acc, site: d.site) })
+}
+
 fn native_infer_site_rows_total(rows: List<NativeInferSiteCount>) -> Int {
   fold_list(xs: rows, empty: 0, cons: fn(acc, r) { acc + r.count })
 }
 
-fn native_infer_accepted_frontier_from_sites(sites: List<NativeInferSiteCount>, diagnostics: Diagnostics) -> NativeInferAcceptedFrontier {
+fn native_infer_accepted_frontier_from_sites(
+  sites: List<NativeInferSiteCount>,
+  details: List<NativeInferSiteDetail>,
+  diagnostics: Diagnostics
+) -> NativeInferAcceptedFrontier {
   NativeInferAcceptedFrontier {
     grounding_not_derived: native_infer_site_rows_total(rows: sites),
     not_derived_sites: sites,
-    advisories: native_infer_advisory_counts(d: diagnostics)
+    advisories: native_infer_advisory_counts(d: diagnostics),
+    site_details: details
   }
 }
 
-fn native_infer_accepted_frontier(tree: InferredTree, diagnostics: Diagnostics) -> NativeInferAcceptedFrontier {
-  native_infer_accepted_frontier_from_sites(sites: native_infer_not_derived_site_counts(tree: tree), diagnostics: diagnostics)
+// THE FRONTIER BOUNDARY, WHERE THE POSITION TABLE HAS TO REACH. `positions` is the SAME table the census built
+// during ingest and that the resolve-refusal loci already read (native_census_binding_loci, native_node_authored_locus):
+// one position authority for the route, and a frontier that asks a different question must not consult a second
+// one. A caller with no table at all passes native_census_position_table_empty(), which yields an Absent `authored`
+// for every detail -- an answer about what the census never recorded, never a fabricated span.
+fn native_infer_accepted_frontier(
+  module: QualifiedName,
+  tree: InferredTree,
+  resolved: ResolvedTree,
+  diagnostics: Diagnostics,
+  positions: NativeCensusPositionTable
+) -> NativeInferAcceptedFrontier {
+  let details =
+    native_infer_not_derived_site_details(
+      tree: tree,
+      module: module,
+      owners: native_infer_owner_table(resolved: resolved),
+      positions: positions
+    )
+  native_infer_accepted_frontier_from_sites(
+    sites: native_infer_site_counts_from_details(details: details),
+    details: details,
+    diagnostics: diagnostics
+  )
 }
 
 fn native_infer_advisory_count_for(frontier: NativeInferAcceptedFrontier, reason: Symbol) -> Int {
@@ -1152,9 +1295,13 @@ fn native_test_resolve_module_walk(
   }
 }
 
+// `positions` is threaded IN rather than rebuilt here: the ingest fold already built the one position table this
+// route owns (NativeTestContext.positions), the resolve-stage loci already read it, and the frontier has to answer
+// authored-span questions about the SAME occurrences. A second table would be a second position authority.
 fn native_test_infer_resolved(
   module: QualifiedName,
-  resolved: ResolvedTree
+  resolved: ResolvedTree,
+  positions: NativeCensusPositionTable
 ) -> Outcome<NativeTestPreparedModule> {
   match infer_and_discharge(tree: resolved) {
     Rejected { diagnostics: d } => Rejected { diagnostics: d }
@@ -1163,7 +1310,14 @@ fn native_test_infer_resolved(
         value: NativeTestPreparedModule {
           module: module,
           inferred: inferred,
-          frontier: native_infer_accepted_frontier(tree: inferred, diagnostics: d)
+          resolved: resolved,
+          frontier: native_infer_accepted_frontier(
+            module: module,
+            tree: inferred,
+            resolved: resolved,
+            diagnostics: d,
+            positions: positions
+          )
         },
         diagnostics: d
       }
@@ -1183,7 +1337,7 @@ fn native_test_prepare_module(
   NativeTestPrepared {
     prepared: bind_outcome(
       o: step.resolved,
-      f: fn(resolved) { native_test_infer_resolved(module: module, resolved: resolved) }
+      f: fn(resolved) { native_test_infer_resolved(module: module, resolved: resolved, positions: step.context.positions) }
     ),
     context: step.context
   }
@@ -2894,11 +3048,13 @@ fn native_lane_module_resolution(
 
 fn native_lane_module_inference(
   entry: NativeLaneUniverseModule,
-  resolved: ResolvedTree
+  resolved: ResolvedTree,
+  positions: NativeCensusPositionTable
 ) -> NativeLaneModulePreparation {
   match native_test_infer_resolved(
     module: qualified_name_from_dotted_string(dotted: entry.module),
-    resolved: resolved
+    resolved: resolved,
+    positions: positions
   ) {
     Rejected { diagnostics: d } =>
       NativeLaneModuleRowsDecided {
@@ -3180,7 +3336,11 @@ fn native_census_module_inference(
       NativeModuleResolveRefused { first: f, rest: r, observation: o } =>
         NativeInferCensusResolveRefused { first: f, rest: r, observation: o, partial: step.partial, loci: native_census_binding_loci(positions: context.positions, path: entry.path, ids: list_map(xs: step.partial, f: fn(e) { e.reference })), unbound: native_census_unbound_lines(positions: context.positions, entry: entry, first: f, rest: r) }
       NativeModuleResolveAccepted { resolved: resolved } =>
-        match native_test_infer_resolved(module: qualified_name_from_dotted_string(dotted: entry.module), resolved: resolved) {
+        match native_test_infer_resolved(
+          module: qualified_name_from_dotted_string(dotted: entry.module),
+          resolved: resolved,
+          positions: context.positions
+        ) {
           Accepted { value: prepared, diagnostics: _ } =>
             NativeInferCensusInferred {
               resolved: resolved,
@@ -5167,7 +5327,11 @@ fn native_demand_execute(
               NativeLaneModuleResolved { resolved: resolved } =>
                 DemandAvailable {
                   value: NativeInferValue {
-                    preparation: native_lane_module_inference(entry: entry, resolved: resolved)
+                    preparation: native_lane_module_inference(
+                      entry: entry,
+                      resolved: resolved,
+                      positions: context.positions
+                    )
                   }
                 }
               NativeLaneModuleContextRowsDecided { rows: _ } => DemandRefused
