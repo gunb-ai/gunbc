@@ -33405,7 +33405,7 @@ mod value_str_rc_semantic_parity_tests {
             panic!("expected Map");
         };
         let ck = CanonKey::new(k2).expect("lookup key");
-        assert_eq!(stored.get(&ck), Some(&str_value("v")));
+        assert_eq!(stored.spine().get(&ck), Some(&str_value("v")));
     }
 
     #[test]
@@ -34201,13 +34201,7 @@ mod push_hash_extension_tests {
 
     /// THROUGH THE PRODUCTION ARMS: even `i` is the free `map_insert` (`eval_builtin`), odd is the
     /// method `insert`, so deleting the extension from either arm turns the property red.
-    fn insert(
-        ctx: &InterpContext,
-        m: &Rc<HamtMap<CanonKey, Value>>,
-        k: Value,
-        v: Value,
-        i: u64,
-    ) -> Value {
+    fn insert(ctx: &InterpContext, m: &Rc<MapCarrier>, k: Value, v: Value, i: u64) -> Value {
         let receiver = Value::Map(m.clone());
         if i % 2 == 0 {
             eval_builtin("map_insert", &[(None, receiver), (None, k), (None, v)], ctx)
@@ -34225,7 +34219,7 @@ mod push_hash_extension_tests {
     #[test]
     fn inserted_map_hash_is_the_full_fold_under_insert_and_overwrite() {
         let ctx = test_ctx();
-        let empty = Value::Map(Rc::new(HamtMap::new()));
+        let empty = map_value(HamtMap::new());
         let Value::Map(ref rc0) = empty.clone() else {
             unreachable!()
         };
@@ -34263,7 +34257,10 @@ mod push_hash_extension_tests {
             let Value::Map(ref rc) = acc.clone() else {
                 unreachable!()
             };
-            if rc.contains_key(&CanonKey::new(key.clone()).expect("key")) {
+            if rc
+                .spine()
+                .contains_key(&CanonKey::new(key.clone()).expect("key"))
+            {
                 overwrites += 1;
             }
             acc = insert(&ctx, &rc, key, value, i);
@@ -34306,7 +34303,7 @@ mod push_hash_extension_tests {
                 list_value(vec![Value::Int(i), str_value(format!("e{i}"))]),
             );
         }
-        let shared = Value::Map(Rc::new(big));
+        let shared = map_value(big);
         let t1 = record(
             &ctx,
             vec![("entries", shared.clone()), ("hits", Value::Int(1))],
@@ -34348,7 +34345,7 @@ mod push_hash_extension_tests {
             }
             record(
                 &ctx,
-                vec![("entries", Value::Map(Rc::new(m))), ("hits", Value::Int(0))],
+                vec![("entries", map_value(m)), ("hits", Value::Int(0))],
             )
         };
         let (a, b, c) = (deep(63), deep(63), deep(-1));
@@ -34401,7 +34398,7 @@ mod value_depth_walker_tests {
         free_monoid_symbol_value_to_dotted_string, json_to_value, list_value, map_value,
         optional_absent, portable_value_digest, portable_value_eq, portable_value_from_ctx_at,
         portable_value_size_bytes, value_fast_eq, value_from_portable_ctx, value_hash, CanonKey,
-        ExecutionMode, InterpContext, MemoryAccounting, Value,
+        ExecutionMode, InterpContext, MapCarrier, MemoryAccounting, Value,
     };
 
     const DEPTH: usize = 262_144;
@@ -34514,7 +34511,7 @@ mod value_depth_walker_tests {
                 CanonKey::new(Value::Int(level as i64)).expect("reflexive key"),
                 value,
             );
-            let carrier = Rc::new(entries);
+            let carrier = Rc::new(MapCarrier::unbound(entries));
             weaks.push(Rc::downgrade(&carrier));
             value = Value::Map(carrier);
         }
