@@ -3411,9 +3411,8 @@ fn occurrence_transport_anchor_misassignment_control_verdict() -> Bool {
                             // ancestor chain is kept; the consistent pair (id + its extent + its
                             // terminal) swaps sites. The OLD anchored_row then accepts the mutant
                             // (id in parser population, terminal == own id, picks among the kept
-                            // ancestors, span == that id's OWN recorded extent); the set-level
-                            // id-keyed bijection also accepts (both rows are self-consistent);
-                            // only the POSITIONAL correspondence predicate -- expected sites from
+                            // ancestors, span == that id's OWN recorded extent); only the
+                            // POSITIONAL correspondence predicate -- expected sites from
                             // the parser walk, projected rows in parse order, paired step to step
                             // -- rejects, because site 1's id no longer arrives at position 1.
                             let m1 = std.occurrence_identity.DeclarationOccurrence {
@@ -3437,8 +3436,11 @@ fn occurrence_transport_anchor_misassignment_control_verdict() -> Bool {
                               bind_slot: r1.bind_slot
                             }
                             let mutated = [m1, m2]
-                            // population kept (same two genuine ids), OLD predicate accepts,
-                            // set-level bijection accepts, positional correspondence REJECTS.
+                            // population kept (same two genuine ids), OLD anchored_row accepts
+                            // both mutants, positional correspondence REJECTS. (The set-level
+                            // id-keyed bijection also rejects this mutant -- each row's chain
+                            // stayed with its site -- so it is NOT asserted here; the load-bearing
+                            // pair of assertions is: old accepts, positional rejects.)
                             count(mutated) == count(projected)
                               && has_id(ids: ready.parse_ids, wanted: m1.occurrence)
                               && has_id(ids: ready.parse_ids, wanted: m2.occurrence)
@@ -3455,13 +3457,6 @@ fn occurrence_transport_anchor_misassignment_control_verdict() -> Bool {
                                 span: m2.diagnostic_span,
                                 containment: m2.containment,
                                 ready: ready
-                              )
-                              && sites_match(
-                                expected: binder_sites,
-                                projected: mutated,
-                                id_of: fn(r) { r.occurrence },
-                                span_of: fn(r) { r.diagnostic_span },
-                                chain_of: fn(r) { r.containment }
                               )
                               && !sites_match_in_order(
                                 expected: binder_sites,
