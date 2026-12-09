@@ -42321,11 +42321,7 @@ pub fn compiler_realized_nullary_refusals(
     name: subject.clone(),
     span: s.span.clone(),
 }), module_name.clone())]),
-    NullarySite::NullarySiteMismatch { subject, cause, .. } => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TypeMismatch {
-    expected: subject.clone(),
-    got: v1_rt::concat(v1_rt::concat(nullary_callee_name(), ": ".to_string()), cause.clone()),
-    span: s.span.clone(),
-}), module_name.clone())]),
+    NullarySite::NullarySiteMismatch { .. } => Rc::new(vec![]),
     NullarySite::NullarySiteUnreadable { subject: subject, .. } => Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::TypeMismatch {
     expected: v1_rt::concat("a statically readable T at '".to_string(), v1_rt::concat(subject.clone(), "': named arguments type_name and discriminant_of".to_string())),
     got: v1_rt::concat(subject.clone(), " called with arguments the route cannot read statically".to_string()),

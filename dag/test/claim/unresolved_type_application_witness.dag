@@ -1,16 +1,25 @@
 module test.claim.unresolved_type_application_witness
 
 import std.types { String }
-import std.process { ProcessExit }
-import gunbc.compile_census_probe { blocking_class_census, total_blocking_census, census_verdict, census_verdict_all }
+
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow, inline_fixture_module, single_module_fixture,
+  rows_all, row_count, row_located_blocking_eq,
+  selector_classes, selector_all_blocking, severity_blocking, cmp_eq, cmp_at_least,
+}
 
 data unresolved_application_source: String = "module probe_unresolved_type_application\nfn nope(x: Nope<Int>) -> Int {\n  0\n}\n"
 
 data declared_application_source: String = "module probe_declared_type_application\ntype Box<T> {\n  v: T\n}\nfn boxed(b: Box<Int>) -> Int {\n  0\n}\nfn listed(xs: List<Int>) -> Int {\n  0\n}\n"
 
-test fn w_an_application_of_a_type_nothing_declares_refuses() -> ProcessExit {
-  census_verdict_all(verdicts: [
-    census_verdict(census: blocking_class_census(source: unresolved_application_source, wanted_class: "UnresolvedType"), holds: fn(n) { n >= 1 }),
-    census_verdict(census: total_blocking_census(source: declared_application_source), holds: fn(n) { n == 0 }),
+test data w_an_application_of_a_type_nothing_declares_refuses: CompileFixtureRow =
+  rows_all([
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(content: unresolved_application_source)),
+      selector: selector_classes(classes: ["UnresolvedType"], severity: severity_blocking()),
+      cmp: cmp_at_least(), k: 1),
+    row_count(
+      fixture: single_module_fixture(inline_fixture_module(content: declared_application_source)),
+      selector: selector_all_blocking(),
+      cmp: cmp_eq(), k: 0),
   ])
-}
