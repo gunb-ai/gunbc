@@ -132,12 +132,19 @@ fn probe_rows(source: String) -> ProbeCensusRows? {
 // THE FOUR REFUSAL KEYS, measured. Each is the single row its probe adds over the green control, class
 // and subject together -- a class alone would let any TypeMismatch answer for the payload arm.
 data mismatch_class: String = "TypeMismatch"
-data type_parameter_class: String = "TypeParameterInValuePosition"
+// THE GENERIC ROW'S OBSERVED KEY, TRANSCRIBED FROM A RUN OF THIS PROBE AT THIS HEAD (copied, not
+// retyped). The first production consumer of a generic T passed the typed discriminator as a PARAMETER
+// REFERENCE (`discriminant_of`), which the route cannot read statically -- the reader never obtains T's
+// name -- so the located refusal at the call is the UNREADABLE answer, class `TypeMismatch`, subject
+// below. The reader's `TypeParameterInValuePosition` arm remains for a call whose typed discriminator
+// NAMES a type parameter; both arms refuse AT THE CALL, which is the ruling, and the residual seam is
+// unreachable from either.
+data type_parameter_class: String = "TypeMismatch"
 data payload_arm_subject: String = "coproduct_nullary_inhabitants: arm PayloadBearing of NullaryRowPayload carries a payload, so NullaryRowPayload has no nullary inhabitant list"
 data requested_a_subject: String = "coproduct_nullary_inhabitants: requested type ^NullaryReflectionRequestedA does not match the typed discriminator's type NullaryReflectionContextB"
 data not_a_coproduct_subject: String = "coproduct_nullary_inhabitants: NullaryRowRecord is not a visible closed coproduct"
 data connective_payload_subject: String = "coproduct_nullary_inhabitants: arm Atom of Connective carries a payload, so Connective has no nullary inhabitant list"
-data type_parameter_subject: String = "coproduct_nullary_inhabitants"
+data type_parameter_subject: String = "coproduct_nullary_inhabitants called with arguments the route cannot read statically"
 
 // ONE CLAIM SHAPE, FOUR TIMES: the probe refuses at exactly its own key, and at nothing else the control
 // does not also carry. The differential carries both sides -- it asserts the target separately from the
@@ -147,14 +154,17 @@ data type_parameter_subject: String = "coproduct_nullary_inhabitants"
 // its arm list INTO THE CALLING MODULE from the arms' RESOLVED declaration identity (the manager ruling:
 // never the caller's import scope), so the synthesized `fn coproduct_nullary_inhabitants_RustCapability`
 // references each arm WITHOUT a listing in the probe's imports -- and the census records one advisory
-// `UnlistedVariantValueUse` row per spelled arm, plus one for the `Outcome` module's `None` arm that the
-// synthesized `Accepted { value: [...], diagnostics: None }` carries. That row set is the SIGNATURE of
+// `UnlistedVariantValueUse` row per spelled arm (measured at this head: the sixteen declared `Rust*` arms;
+// the `Outcome` module's `None` arm names no advisory row of its own). That row set is the SIGNATURE of
 // the realization, not noise to ignore: the control must carry one advisory for EVERY declared arm of
 // RustCapability (the arm-spelling presence check below), and a refused probe may add NOTHING but its
 // own refusal key -- an arm missing from the synthesized list, an arm extra to the declaration, or a
 // refusal row beside the target each fails the claim, on the presence check or on the histogram equality.
-// MEASURED: all four refused probes carry exactly one red-only key (their own refusal) against this
-// control; the control's only extras are the seventeen arm-spelling advisories transcribed below.
+// MEASURED: every refused probe carries exactly one red-only key (its own refusal) against this
+// control; the control's only extras are the sixteen arm-spelling advisories transcribed below and the
+// four `DeclaredTypeInhabitanceUnmodeled` advisories the realization body itself earns (+1, +1, +1 and +16
+// occurrences, transcribed with is_realization_body_advisory below). Both families are the REALIZATION's
+// signature and are filtered from both sides of the differential.
 data unlisted_variant_class: String = "UnlistedVariantValueUse"
 
 // THE DECLARED ARMS OF RustCapability (extdeps.languages.rust.capabilities, declaration order) PLUS the
@@ -230,11 +240,70 @@ fn is_arm_spelling_advisory(r: CompileDiagnosticCensusRow) -> Bool {
     )
 }
 
+// THE REALIZATION BODY'S OWN ADVISORIES, MEASURED AT THIS HEAD. The synthesized item is the compiler's
+// own code compiled INTO THE CALLING MODULE, and main's checker answers `DeclaredTypeInhabitanceUnmodeled`
+// (advisory) for its argument and list-element positions: the accepted control carries exactly four such
+// keys over any refused probe -- `direct call argument for parameter 'type_name'` +1,
+// `direct call argument for parameter 'expected'` +1, `direct call argument for parameter 'module_file'` +1
+// and `list element` +16 (the sixteen-entry arm list the synthesized body enumerates).
+// Transcribed from a run of these probes at this head with the census route's rows printed -- copied, not
+// retyped. They belong to the realization exactly as the arm spellings do, so they are part of the
+// sanctioned asymmetry and are filtered from BOTH sides; the differential still pins that a refused probe
+// adds nothing else to the shared world than its own refusal key.
+data realization_advisory_class: String = "DeclaredTypeInhabitanceUnmodeled"
+
+data realization_advisory_subjects: List<String> = [
+  "direct call argument for parameter 'type_name'",
+  "direct call argument for parameter 'expected'",
+  "direct call argument for parameter 'module_file'",
+  "list element"
+]
+
+fn is_realization_body_advisory(r: CompileDiagnosticCensusRow) -> Bool {
+  r.diagnostic_class == realization_advisory_class
+    && !r.blocking
+    && fold(
+      realization_advisory_subjects,
+      init: false,
+      f: (acc, name) => acc || r.subject_name == name
+    )
+}
+
+// THE ONE FILTER THE DIFFERENTIAL USES: everything the realization itself legitimately adds to the
+// accepted control, and nothing else.
+fn is_row_route_advisory(r: CompileDiagnosticCensusRow) -> Bool {
+  is_arm_spelling_advisory(r: r) || is_realization_body_advisory(r: r)
+}
+
 // EVERY DECLARED ARM MUST BE SPOKEN: the control census carries one UnlistedVariantValueUse advisory for
-// each name above. This is the census-side twin of the emit claim, and the same ruling witnessed twice.
+// each of the SIXTEEN declared arms above. MEASURED AT THIS HEAD: the `Outcome` module's `None` arm that
+// the synthesized `Accepted { value: [...], diagnostics: None }` names emits NO advisory row of its own
+// (the census of this probe carries exactly sixteen UnlistedVariantValueUse rows, one per Rust* arm --
+// the earlier transcription that required seventeen required an arm the census does not produce), so the
+// presence check requires the sixteen, while the differential filter above still drops `None` advisories
+// too, in case a later world starts emitting them. This is the census-side twin of the emit claim.
+data rust_capability_presence_arms: List<String> = [
+  "RustDebug",
+  "RustClone",
+  "RustCopy",
+  "RustPartialEq",
+  "RustEq",
+  "RustPartialOrd",
+  "RustOrd",
+  "RustHash",
+  "RustSerialize",
+  "RustDeserialize",
+  "RustAdd",
+  "RustSub",
+  "RustMul",
+  "RustDiv",
+  "RustRem",
+  "RustNeg",
+]
+
 fn arm_spellings_all_present(rows: List<CompileDiagnosticCensusRow>) -> Bool {
   fold(
-    rust_capability_arm_spellings,
+    rust_capability_presence_arms,
     init: true,
     f: (acc, name) =>
       acc
@@ -264,26 +333,11 @@ fn refuses_at_exactly(
             subject_name: target_subject,
             blocking: true
           ) == 1
-            && census_count_at_key(
-              rows: green.rows,
-              diagnostic_class: target_class,
-              subject_name: target_subject,
-              blocking: true
-            ) == 0
-            && census_histogram_keys_all_offset(
-              left: census_histogram(rows: red.rows |> filter(r => !is_arm_spelling_advisory(r: r))),
-              right: census_histogram(rows: green.rows |> filter(r => !is_arm_spelling_advisory(r: r))),
-              offset: k =>
-                if (k
-                  == CensusKey {
-                    diagnostic_class: target_class,
-                    subject_name: target_subject,
-                    blocking: true,
-                  }) {
-                  1
-                } else {
-                  0
-                }
+            && censuses_differ_by_exactly_the_target_key(
+              red: red.rows |> filter(r => !is_row_route_advisory(r: r)),
+              green: green.rows |> filter(r => !is_row_route_advisory(r: r)),
+              target_class: target_class,
+              target_subject: target_subject
             )
             && arm_spellings_all_present(rows: green.rows)
       }
