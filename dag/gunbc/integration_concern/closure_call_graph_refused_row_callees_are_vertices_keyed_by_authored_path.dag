@@ -1,0 +1,45 @@
+module gunbc.integration_concern.closure_call_graph_refused_row_callees_are_vertices_keyed_by_authored_path
+
+// One row of the integration-concern register (gunbc.integration_concern). Debt NOTE PRESERVED, NOT
+// ADDED: these vertices exist on main today (src/v2/compiler/name_resolve.dag closure_phase1_walk_module
+// builds DeclPhase1Row.callees from the authored binding.declaration for LocallyRefused rows, and
+// closure_decl_call_graph turns every callee into a qn_vertex; first-occurrence dedup runs over those
+// authored paths). The bounded-producer rewrite KEEPS them for the identity join - behaviour-preserving
+// - and the ruling (stern-ant-257 msg_bfd19372) caps their reach: no new consumer may read the
+// authored-path entries except the call-graph vertex and the diagnostic.
+
+import std.algebra { FreeSemigroup }
+import std.types { CommitSha }
+import std.decl_ref { decl_ref }
+import gunbc.integration_concern { CitesDeclaration, ConcernSighting, IntegrationConcern, Open, RequirementEstablished, SuspectedCapabilityGap }
+
+data closure_call_graph_refused_row_callees_are_vertices_keyed_by_authored_path: IntegrationConcern = IntegrationConcern {
+  identity: "closure_call_graph_refused_row_callees_are_vertices_keyed_by_authored_path",
+  kind: SuspectedCapabilityGap {
+    model: decl_ref(module_path: "v2.compiler.name_resolve", decl_name: "closure_phase1_walk_module"),
+    requirement: "every callee entry that serves as a call-graph vertex carries a resolved declaration identity or a typed refusal; first-occurrence dedup then collapses entries of one identity kind only. Until then the authored-path entries preserved for the blocked-set identity join have exactly two consumers - the call-graph vertex and the located diagnostic - and no new consumer may read them",
+    standing: RequirementEstablished { by: CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.name_resolve", decl_name: "closure_phase1_walk_module") } },
+  },
+  affected: FreeSemigroup {
+    head: decl_ref(module_path: "v2.compiler.name_resolve", decl_name: "closure_phase1_walk_module"),
+    tail: [
+      decl_ref(module_path: "v2.compiler.name_resolve", decl_name: "closure_decl_call_graph"),
+      decl_ref(module_path: "v2.compiler.name_resolve", decl_name: "closure_component_blocking_refusal"),
+    ],
+  },
+  question: "For LocallyRefused rows the call graph's callee vertices are AUTHORED PATHS (identity by spelling), while LocallyResolved rows carry the resolved node's declaration reference (identity by declaration). The same call edge can therefore be keyed two ways depending on a local resolution accident, and first-occurrence dedup collapses entries across the two kinds. The bounded rewrite keeps both for the blocked-set identity join; the debt is to end the second kind: refused references must carry a resolved identity or a typed refusal. Removal trigger: refused references carry a resolved identity or a typed refusal, within this series (gunbc.plans.names_without_imports). Reach cap until then: the authored-path entries have exactly two consumers - the call-graph vertex and the located diagnostic.",
+  sightings: FreeSemigroup {
+    head: ConcernSighting {
+      revision: "59cb0f2439a8b6e541850f3a36b837a82c1d0aea" as CommitSha,
+      evidence: FreeSemigroup {
+        head: CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.name_resolve", decl_name: "closure_phase1_walk_module") },
+        tail: [
+          CitesDeclaration { declaration: decl_ref(module_path: "v2.compiler.name_resolve", decl_name: "closure_decl_call_graph") },
+        ],
+      },
+      account: "Recorded at the seam design for namespace-reference-derived-producer-bounded: the shared callee record (v2.lens.module_graph DeclarationCallees/CalleeEntry, ruling msg_bfd19372) preserves today's one ordered sequence per declaration, including AuthoredPathCallee entries that serve as call-graph vertices - identity by spelling, deduped at first occurrence over them. The rewrite is behaviour-preserving on this; the row keeps the debt visible with its removal trigger and its two-consumer cap (vertex, diagnostic).",
+    },
+    tail: [],
+  },
+  disposition: Open,
+}
