@@ -1147,30 +1147,6 @@ pub fn map_has<K: std::cmp::Eq + std::hash::Hash, V>(m: &HashMap<K, V>, key: K) 
     m.contains_key(&key)
 }
 
-// Host realization for the `std.reflection.discriminant` seam: the identity-keyed row in
-// `rust_host_bridge_shapes` routes the emitted call here; reads the constructor name, matching
-// the interpreter's `free_call.discriminant` arm (variant name for a Variant, type name for a Record).
-// The Debug rendering is the authority for the tag, so this fn is correct only for CONSTRUCTOR-
-// HEADED Debug values -- a Rust enum (Debug renders the variant identifier) or a struct (Debug
-// renders 'StructName ..'), and for emitted types the Rust constructor identifier IS the Dag
-// authored name: this emitter names every enum variant and struct from the same authored name
-// node it reads for the discriminant tag (authored_name / rust_variant_path), so no emitted type
-// can reach this seam under a Rust name distinct from its Dag name. A value that is NOT
-// constructor-headed -- a String, a number, a tuple, a wrapper type -- would otherwise misanswer
-// SILENTLY (empty prefix, or a numeric 'tag'). It refuses visibly instead: a wrong tag is a loud
-// failure, never a quiet fact.
-pub fn discriminant<T: core::fmt::Debug>(v: &T) -> String {
-    let rendered = format!("{v:?}");
-    let tag: String = rendered
-        .chars()
-        .take_while(|c| c.is_alphanumeric() || *c == '_')
-        .collect();
-    if tag.is_empty() || tag.chars().next().map_or(true, |c| c.is_ascii_digit()) {
-        panic!("std.reflection.discriminant: value has no constructor-headed Debug rendering, so its tag is unreadable: \"{rendered}\"");
-    }
-    tag
-}
-
 pub fn rc_empty_set<T: Ord>() -> Rc<BTreeSet<T>> {
     Rc::new(BTreeSet::new())
 }

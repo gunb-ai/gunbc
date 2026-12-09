@@ -30109,7 +30109,15 @@ pub fn emit_typed_call(
                 return decode_result;
             }
         }
-        if (target_is_runtime.clone() && (func.clone() == "discriminant".to_string())) {
+        let discriminant_target_is_primitive = if target_is_runtime.clone() {
+            match call_target_runtime_primitive_name(call_target.clone()) {
+                Some(pn) => (pn.clone() == "discriminant".to_string()),
+                std::option::Option::None => false,
+            }
+        } else {
+            false
+        };
+        if discriminant_target_is_primitive.clone() {
             {
                 let disc_args = crate::v1_compiler_emit::order_typed_call_args_from_semantics(
                     args.clone(),

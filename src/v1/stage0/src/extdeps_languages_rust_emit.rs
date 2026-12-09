@@ -789,11 +789,6 @@ pub fn rust_host_bridge_shapes() -> Rc<Vec<Rc<RustHostBridgeShape>>> {
         passes_by_ref: true,
         wraps_result: false,
     }), Rc::new(RustHostBridgeShape {
-        primitive: crate::std_primitive_projection::primitive_identity_slug("discriminant".to_string()),
-        bridge_name: "discriminant".to_string(),
-        passes_by_ref: true,
-        wraps_result: false,
-    }), Rc::new(RustHostBridgeShape {
         primitive: crate::std_primitive_projection::primitive_identity_slug("get".to_string()),
         bridge_name: "list_get_optional".to_string(),
         passes_by_ref: true,
