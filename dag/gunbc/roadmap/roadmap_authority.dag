@@ -7236,6 +7236,26 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       ) },
       parent: in_project(project: "fabric-application-authority", contribution: "The fabric decides placement from observed fleet facts; fleet health, convergence and hardware observation are those facts."),
     ),
+    // FLEET HARDWARE ERROR HEALTH (2026-12-09). The operator's disposition of srv3's and srv4's degraded memory and
+    // the scope widened to every hardware error class: gunbc.design_ruling
+    // fleet_hardware_errors_are_acknowledged_planned_health_work_2026_12_09. It follows HEALTH-0's live observer and
+    // HEALTH-1's admitted baselines, whose scope the correctable-rate half reuses rather than restates.
+    roadmap_node(
+      identity: "rn_V54M649EVNX2A5M0G2G61A4V91",
+      id: "fleet-hardware-error-health",
+      owner: "fleet",
+      carriers: concat(carrier(path: "dag/product/host_health.dag"), carrier(path: "dag/gunbc/fleet/fleet_health_observe.dag")),
+      line: TicketLine { ticket: updated(t: fields(
+        headline: "Every host's hardware errors are observed, and an uncorrectable one reaches the operator as an alert",
+        boundary: "Every hardware error class a host reports is observed per host and judged: memory corrected and uncorrectable errors and repeated rows, CPU and cache uncorrectable or machine-check errors, PCIe AER, disk health (SMART and NVMe critical warnings, media and integrity errors, reallocated or pending sectors), and whatever else the DFS finds. Any uncorrectable error, repeated row or disk critical warning raises an operator alert, the signal to pull or replace a part; correctable rates are judged against a per-host baseline. Not urgent (gunbc.design_ruling::fleet_hardware_errors_are_acknowledged_planned_health_work_2026_12_09).",
+        displaced_cost: "srv3 and srv4 log corrected memory errors at normal load and nothing outside an ad hoc session sees them; an uncorrectable error, the event that crashes a host or corrupts a result, would today be found by its consequence. Disk, CPU and PCIe errors are observed nowhere.",
+        first_slice: "Per class, the observation producer on the existing health route: memory first, then the classes whose slot exists, then the obligations; and the alert route for an uncorrectable memory error on srv3 and srv4.",
+        red_control: "An uncorrectable error, a repeated DRAM row or a disk critical warning planted in a fixture observation raises no alert, or a class reports healthy where its producer is absent instead of unknown: either keeps this open.",
+        out_of_scope: "Disabling or replacing any module (the operator's act, on the alert); baselines (fleet-health-1-admitted-baselines); serving admission (fleet-health-2-serving-admission); flashing srv1 and srv2 (srv1-srv2-bmc-firmware-exposes-memory-errors); any in-band read before the operator rules on tier 2 reads for health.",
+        handback: "A health receipt per host naming every class with its standing (observed, not exposed, or unreadable), the alert route exercised once on a planted uncorrectable record, and the card-to-slot mapping verified or stated as a bet with its discriminator."
+      ), on: "2026-12-09", note: "Authored 2026-12-09 from gunbc.design_ruling::fleet_hardware_errors_are_acknowledged_planned_health_work_2026_12_09: srv3 and srv4 run with degraded memory by the operator's choice, classed unhealthy, kept in CI, nothing disabled; the alert is the pull signal; the operator said this is not urgent. PER CLASS, WHERE ITS HOME STANDS (DFS on main 2026-12-09): (1) Memory corrected and uncorrectable: HOME EXISTS. product.host_health carries MemoryErrorCounterSignal and BmcEventKind CorrectedMemoryErrorEvent and UncorrectedMemoryErrorEvent; gunbc.fleet.fleet_health_observe reads them from the BMC event log through extdeps.bmc.openbmc_message_registry (MemoryECCCorrectable and MemoryECCUncorrectable), which srv3 and srv4 expose and srv1 and srv2 do not (srv1-srv2-bmc-firmware-exposes-memory-errors); its memory counter slot answers SignalNotExposedOutOfBand today. (2) Repeated DRAM row, and the module behind an error: MODELING OBLIGATION. BmcEventRecord carries no location; the Ampere RAS section decoder (extdeps.ampere.ras_error_section) exists but only machine intake consumes it; the firmware card number's mapping to a slot label is unverified on the ALTRAD8UD boards (the bet is card equals channel, card 0 is DDR4_A1), and its discriminator is a serial-tracked swap that the errors follow. (3) CPU and cache uncorrectable or machine check: SLOT EXISTS, NO PRODUCER. HostHealthSignal ProcessorPlatformErrorSignal is filled SignalNotExposedOutOfBand; on arm64 the records are APEI/GHES processor sections (decoder as in 2); on the x86 hosts MCE has no home, a modeling obligation. (4) PCIe AER: SLOT EXISTS, NO PRODUCER: the same processor_platform slot, which product.host_health names for AER. (5) Disk health: MODELING OBLIGATION. HostHealthSignal has no storage arm, and extdeps.storage.device_identification carries device identity but no health fields. (6) The DFS's 'etc': BMC sensor thresholds and DIMM thermal events, fan tach and temperatures have homes in product.host_health; their limits are dimm-temperature-limits-need-a-citation. GPU errors (NVIDIA Xid, GPU ECC and row remapping) have no home, a modeling obligation. (7) The operator alert itself: MODELING OBLIGATION. No health alert route exists; the operator's only push channel today is the approval device's APNs route (gunbc.auth.approval_apns_publish), and whether an alert reuses it is a conformance question for the first slice. OPEN, FOR THE OPERATOR: product.host_health's standing rule says a count the BMC does not expose is an unknown, never a host-OS read, and no BMC in the fleet is known to expose disk health, CPU machine-check records or AER. gunbc.plans.host_thermal_operating_point section 5 already plans tier 2 bounded on-host reads (ReadMemoryErrorStanding, ReadKernelThermalEvents; Workstream A4) for what the BMC cannot see. Whether fleet health may consume tier 2 reads is not ruled. EXISTING CONSUMER OF THE SAME FACT: the worst-case workload test of gunbc.plans.host_thermal_operating_point section 7a stops on any new memory error. The dated readings that prompted this node are the receipt in the pull request that added it, not figures carried here.") },
+      parent: in_project(project: "fabric-application-authority", contribution: "The fabric decides placement from observed fleet facts; fleet health, convergence and hardware observation are those facts."),
+    ),
     roadmap_node(
       identity: "rn_9MJ8KZ5D59N6SEWM8XDKDJ42HR",
       id: "fleet-fan-actuation",
@@ -7880,6 +7900,22 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
       parent: in_project(project: "claim-loop-is-tight", contribution: "A claim that guards a closed roster runs within its budget again."),
     ),
     roadmap_node(
+      identity: "rn_GVG3HJF8533GEQ6VVEP90SM4R4",
+      id: "router-upstream-keys-rotate-through-the-kernel",
+      owner: "fleet",
+      carriers: carrier(path: "dag/gunbc/auth/secret_rotation.dag"),
+      line: TicketLine { ticket: fields(
+        headline: "The srv1 router's upstream keys are held in custody and rotate through the existing rotation kernel",
+        boundary: "Asked by gunbc.design_ruling::router_upstream_keys_not_rotated_and_a_rotation_route_is_owed_2026_12_09. The kernel exists: gunbc.auth.secret_rotation sequences observe, replace, add once, read back, verify consumers, disable and receipt, parameterized by subject and written to cover serving API keys; the modules importing it today are gunbc.auth.ci_app_key_rotation and gunbc.spark.credential_workflow. The router's per-upstream keys have no route into it: they are joined into srv1:~/router/upstreams.json by name at deploy (gunbc.serving.router_dev_policy srv1_router_upstreams_json_observation) and no gunbai-secrets entry holds them, so there is no prior version to observe and no store to add a replacement to. This node is that custody plus one consumer module.",
+        displaced_cost: "A key exposure today can end only in a decision not to rotate or in a hand edit on srv1, and the 2026-12-07 exposure ended in the first for want of the second.",
+        first_slice: "Per upstream row, one secret in gunbai-secrets holding the key the router presents, the deploy's key join reading it from there by name; then one consumer of gunbc.auth.secret_rotation whose verification roster is the router answering through that upstream with the new key.",
+        red_control: "A rotation whose replacement key the router cannot authenticate with refuses before the prior version is disabled; the succeeding rotation's receipt names the exact new version read back through the router.",
+        out_of_scope: "Rotating keys of other services; the revocation drill of credential-lifecycle-revocation as a whole; reconciling the hand-edited upstreams.json with the render (gunbc.integration_concern.srv1_router_files_are_hand_edited_ahead_of_what_the_router_module_renders).",
+        handback: "The custody rows, the consumer module, and one executed rotation receipt for one upstream."
+      ) },
+      parent: in_project(project: "managed-identity-access-dependencies", contribution: "A credential exposure can end in a rotation rather than only in a decision not to rotate."),
+    ),
+    roadmap_node(
       identity: "rn_QHZX53470S5G9A1JMDZ352M6YJ",
       id: "operator-router-upstream-key-rotation-decision",
       owner: "operator",
@@ -7888,7 +7924,7 @@ fn declared_roadmap_nodes() -> List<RoadmapNode> {
         headline: "DECISION GATE: whether to rotate the srv1 router's upstream keys",
         boundary: "On 2026-12-07 the srv1 router's upstream API keys (srv1:~/router/upstreams.json) were printed into a coordinating session's transcript. Rotating them is the operator's decision; this row records the decision, and the rotation, if chosen, is carried out by whatever route the operator names.",
         displaced_cost: "Without a named gate the exposure reads as either forgotten or handled, and neither is established.",
-        first_slice: "The operator's decision, recorded on this row.",
+        first_slice: "The operator's decision, recorded on this row. RECORDED 2026-12-09: not rotated (gunbc.design_ruling::router_upstream_keys_not_rotated_and_a_rotation_route_is_owed_2026_12_09). The rotation route the same ruling asks for is router-upstream-keys-rotate-through-the-kernel, not this row.",
         red_control: "A claim that the exposure is closed with no recorded decision refuses.",
         out_of_scope: "Making the decision; the rotation mechanism itself.",
         handback: "A recorded decision, and if rotation was chosen, the new keys read back through the router."
@@ -12273,6 +12309,10 @@ fn declared_roadmap_edges() -> List<RoadmapEdge> {
     edge(child: "thermal-allowance-accounted", parent: "fleet-operating-envelope-selection"),
     edge(child: "thermal-allowance-accounted", parent: "altrad8ud-fan-zones-and-failure-arms"),
     edge(child: "thermal-allowance-accounted", parent: "cpu-clock-cap-converged-with-readback"),
+    // fleet-hardware-error-health reads through HEALTH-0's live observer and judges correctable rates against HEALTH-1's
+    // admitted baselines (gunbc.design_ruling::fleet_hardware_errors_are_acknowledged_planned_health_work_2026_12_09).
+    edge(child: "fleet-hardware-error-health", parent: "fleet-health-0-live-receipt"),
+    edge(child: "fleet-hardware-error-health", parent: "fleet-health-1-admitted-baselines"),
   ], guarantee_ladder_edges())
 }
 
