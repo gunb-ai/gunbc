@@ -29053,13 +29053,13 @@ pub fn emit_discriminant_call_scrutinee_lowering(
                 } else {
                     emit_rust_host_to_dag_string_via_seam(v1_rt::concat(
                         v1_rt::concat("\"".to_string(), ty_name.clone()),
-                        "\"".to_string(),
+                        "\".to_string()".to_string(),
                     ))
                 }
             }
             std::option::Option::None => emit_rust_host_to_dag_string_via_seam(v1_rt::concat(
                 v1_rt::concat("\"".to_string(), ty_name.clone()),
-                "\"".to_string(),
+                "\".to_string()".to_string(),
             )),
         }
     }
