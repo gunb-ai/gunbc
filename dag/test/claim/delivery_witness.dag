@@ -14,7 +14,7 @@ import std.delivery {
   Delivery, Answered, ProvenNotSent, Uncertain, Running, Finished,
   Readback, ObservedFinished, ObservedRunning, ReadbackUnavailable,
   may_resend_non_idempotent, is_settled, settled_by_answer, answered_running,
-  proven_not_sent, uncertain, settle_by_readback, on_lease_expired,
+  proven_not_sent, uncertain, settle_by_readback,
 }
 
 // A domain result is a String receipt here; a cause is a String detail. The carrier is generic; the claims
@@ -138,14 +138,15 @@ test fn an_answered_finished_delivery_is_settled_and_not_re_sent() -> Bool {
 }
 
 // ── THE LEASE-EXPIRY RULE ──────────────────────────────────────────────────────────────────────────────
-// A lease running out is NOT a readback and never settles an uncertainty. on_lease_expired returns the
-// delivery unchanged, so an Uncertain effect stays Uncertain after its lease term ends: it is not closed by
-// its deadline. (The standing decision: restart safety comes from the attempt standing fold, not a lease
-// settling an open effect.)
-test fn a_lease_running_out_never_settles_an_uncertainty() -> Bool {
-  let after = on_lease_expired(d: an_uncertain())
+// A lease running out is NOT a readback and never settles an uncertainty. There is no expiry arm on the
+// Readback type and settle_by_readback is the only function that moves an Uncertain at all — and only
+// Observed* outcomes settle. So a lease that merely runs out (no readback observation) cannot close an
+// open effect; it stays Uncertain. The standing decision: restart safety comes from the attempt standing
+// fold (S1), never from a lease settling an open effect.
+test fn an_uncertain_effect_survives_its_lease_ending() -> Bool {
+  let after = settle_by_readback(d: an_uncertain(), rb: ReadbackUnavailable{cause: "lease ran out, no observation"})
   match after {
-    Uncertain { cause } => cause == a_cause
+    Uncertain { cause } => cause == "lease ran out, no observation"
     _ => false
   }
     && !is_settled(d: after)

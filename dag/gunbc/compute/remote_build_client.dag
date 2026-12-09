@@ -80,8 +80,9 @@ import gunbc.compute.remote_build {
   remote_build_host_placement, remote_build_host_route_placement, remote_build_any_host_admits, remote_build_admissible_hosts,
   remote_build_execution_requirements,
   RemoteBuildAttempt, RemoteBuildStep, RemoteBuildTryHost, RemoteBuildAnswered, RemoteBuildNoHostAvailable, remote_build_next_step,
-  remote_build_reattach_opens, remote_build_reattach_reading,
+  remote_build_reattach_opens, remote_build_reattach_reading, RemoteBuildReattachStep,
   RemoteBuildReattachReading, ReattachStillRunning, ReattachBehindCapacity, ReattachSettled,
+  RemoteBuildDelivery, remote_build_delivery_of,
   RemoteBuildOperationDecode,
   remote_build_probe_from_exit, remote_build_probe_answer, remote_build_answer_from_exit,
   ProbeReady, ProbeUnreachable, ProbeCannotServe, ProbeUnrecognized,
@@ -663,7 +664,8 @@ fn remote_build_drive_from(context: FleetSshExecutionContext, worktree: String, 
                 let waited = remote_build_reattach_loop(
                   context: context, worktree: worktree, request: request, candidate: candidate,
                   deadline: d, attach: attach,
-                  last: answer, resends: 0, capacity_full: 0, deliveries: [],
+                  last: answer, open: remote_build_delivery_of(a: answer),
+                  resends: 0, capacity_full: 0, deliveries: [],
                   remaining: remote_build_reattach_rounds(),
                 )
                 RemoteBuildDriven {
@@ -886,7 +888,7 @@ fn remote_build_client_clock_secs() -> EpochSecs? {
 // interval, so the loop stops rather than bursting its remaining re-sends at the host (the same rule
 // gunbc.auth.gcp_operation_wait keeps); an unreadable clock stops it too, because a re-send it cannot place against
 // the deadline might be the one that starts a second production.
-fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline, attach: RemoteBuildAttachKey, last: RemoteBuildHostAnswer, resends: Nat, capacity_full: Nat, deliveries: List<RemoteBuildDeliveryRecord>, remaining: Nat) -> RemoteBuildReattachWaited {
+fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: String, request: RemoteBuildRequest, candidate: RemoteBuildCandidate, deadline: RemoteBuildWaitDeadline, attach: RemoteBuildAttachKey, last: RemoteBuildHostAnswer, open: RemoteBuildDelivery, resends: Nat, capacity_full: Nat, deliveries: List<RemoteBuildDeliveryRecord>, remaining: Nat) -> RemoteBuildReattachWaited {
   let spent = RemoteBuildReattachWaited { answer: last, deliveries: deliveries, receipt: ReattachWindowSpent { resends: resends, capacity_full: capacity_full, bound_by: deadline.bound_by, attach: attach } }
   let unclocked = RemoteBuildReattachWaited { answer: last, deliveries: deliveries, receipt: ReattachRefused { resends: resends, capacity_full: capacity_full, attach: attach, detail: "the client clock could not be read, so a re-send could not be placed inside the request's deadline" } }
   if remaining == 0 {
@@ -908,10 +910,11 @@ fn remote_build_reattach_loop(context: FleetSshExecutionContext, worktree: Strin
               } else {
                 let tried = remote_build_try_host(context: context, worktree: worktree, request: request, candidate: candidate, deadline: Present { value: deadline })
                 let sent = concat(deliveries, match tried.delivery { Absent => []  Present { value: d } => [d] })
-                match remote_build_reattach_reading(a: tried.answer) {
+                let step = remote_build_reattach_reading(open: open, a: tried.answer)
+                match step.reading {
                   ReattachSettled => RemoteBuildReattachWaited { answer: tried.answer, deliveries: sent, receipt: ReattachSettledBy { resends: resends + 1, capacity_full: capacity_full } }
-                  ReattachStillRunning => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, attach: attach, last: tried.answer, resends: resends + 1, capacity_full: capacity_full, deliveries: sent, remaining: remaining - 1)
-                  ReattachBehindCapacity => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, attach: attach, last: tried.answer, resends: resends + 1, capacity_full: capacity_full + 1, deliveries: sent, remaining: remaining - 1)
+                  ReattachStillRunning => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, attach: attach, last: tried.answer, open: step.open_next, resends: resends + 1, capacity_full: capacity_full, deliveries: sent, remaining: remaining - 1)
+                  ReattachBehindCapacity => remote_build_reattach_loop(context: context, worktree: worktree, request: request, candidate: candidate, deadline: deadline, attach: attach, last: tried.answer, open: step.open_next, resends: resends + 1, capacity_full: capacity_full + 1, deliveries: sent, remaining: remaining - 1)
                 }
               }
           }

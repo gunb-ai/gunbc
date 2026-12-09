@@ -2,10 +2,10 @@ module gunbc.compute.remote_build
 
 import std.types { String, Bool, Int, List, NonEmptyStr, FilePath }
 import std.delivery {
-  Delivery, Readback,
+  Delivery, Readback, ObservedFinished, ObservedRunning,
   may_resend_non_idempotent, is_settled, is_open,
   settled_by_answer, answered_running, proven_not_sent, uncertain,
-  settle_by_readback, on_lease_expired,
+  settle_by_readback,
 }
 import std.measure {
   Second, second,
@@ -846,25 +846,51 @@ type RemoteBuildReattachReading
   | ReattachBehindCapacity
   | ReattachSettled
 
-fn remote_build_reattach_reading(a: RemoteBuildHostAnswer) -> RemoteBuildReattachReading {
+// What one re-send means for the window, and the window's open delivery carried forward. A capacity answer is
+// remote_build's OWN domain fact (it is not a delivery state: inside a window a full pool keeps the request
+// waiting at this host, where outside a window HostCapacityFull is proven-not-sent and moves the walk on), and
+// it leaves the effect's open standing untouched. Every other answer is read back onto the open effect through
+// the one carrier rule (settle_by_readback) and is settled only when the readback observed completion -- the
+// duplicated per-arm spelling of HostOutcomeUnknown / HostWorkInFlight is gone; the single rule drives the route.
+type RemoteBuildReattachStep {
+  reading: RemoteBuildReattachReading
+  open_next: RemoteBuildDelivery
+}
+
+// THE RE-SEND'S ANSWER AS A READBACK of the effect still open at this host. Only a still-running observation --
+// the same identity already in flight, or reached-and-never-answered -- keeps the effect open; any other final
+// standing the provider returned on the re-send closes it, and the request is reported with the provider's own
+// answer. There is no second send here: the provider answers the SAME identity from its stored result.
+fn remote_build_readback_of(a: RemoteBuildHostAnswer) -> Readback<RemoteBuildHostAnswer, String> {
   match a {
-    HostOutcomeUnknown { detail: _ } => ReattachStillRunning
-    HostWorkInFlight { receipt: _ } => ReattachStillRunning
-    HostCapacityFull { detail: _, retry: _ } => ReattachBehindCapacity
-    _ => ReattachSettled
+    HostWorkInFlight { receipt } => ObservedRunning { at: receipt }
+    HostOutcomeUnknown { detail } => ObservedRunning { at: detail }
+    _ => ObservedFinished { answer: a }
   }
 }
 
-// THE FIRST CONSUMER'S READBACK. A walk that settled with the effect still OPEN at one host is reconciled by
-// reading THAT host back -- the provider's identity-keyed attach (work_provider_local compute_attach_under_lease)
-// answers the same identity from its stored success -- and NEVER by re-sending a fresh mutation to a second
-// host and NEVER by letting the lease run out (the carrier's on_lease_expired keeps an open effect open; the
-// client's re-attach loop keeps reading inside its window). A readback that observes the stored success
-// settles the request WITHOUT a second send; one that observes it still running, or cannot be taken, keeps it
-// Uncertain to be read again. This is the single delivery rule driving the real remote-build route.
-fn remote_build_readback(d: RemoteBuildDelivery, rb: Readback<RemoteBuildHostAnswer, String>) -> RemoteBuildDelivery {
-  settle_by_readback(d: d, rb: rb)
+fn remote_build_reattach_reading(open: RemoteBuildDelivery, a: RemoteBuildHostAnswer) -> RemoteBuildReattachStep {
+  match a {
+    HostCapacityFull { detail: _, retry: _ } => RemoteBuildReattachStep { reading: ReattachBehindCapacity, open_next: open }
+    _ => {
+      let after = settle_by_readback(d: open, rb: remote_build_readback_of(a))
+      if is_settled(d: after) {
+        RemoteBuildReattachStep { reading: ReattachSettled, open_next: after }
+      } else {
+        RemoteBuildReattachStep { reading: ReattachStillRunning, open_next: after }
+      }
+    }
+  }
 }
+
+// THE FIRST CONSUMER'S READBACK lives on the real route: the client's re-attach loop (remote_build_client)
+// reads the SAME host back through remote_build_reattach_reading, which settles the window's open delivery with
+// settle_by_readback -- the provider's identity-keyed attach (work_provider_local compute_attach_under_lease)
+// answers the same identity from its stored result. Uncertainty is settled only by that readback, never by
+// re-sending a fresh mutation to a second host (may_resend_non_idempotent forbids it) and never by a deadline
+// elapsing (there is no lease-expiry transition into the carrier). A readback that observes the stored success
+// settles the request WITHOUT a second send; one that observes it still running, or cannot be taken, keeps it
+// open to be read again.
 
 // ── WHERE A REQUEST MAY BE PLACED ────────────────────────────────────────────────────────────────────
 //

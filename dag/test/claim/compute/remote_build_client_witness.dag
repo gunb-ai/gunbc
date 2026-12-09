@@ -31,7 +31,7 @@ import gunbc.compute.remote_build {
   remote_build_execution_requirements,
   HostServed, HostWorkFailed, HostCapacityFull, RemoteBuildAnswered, RemoteBuildNoHostAvailable, RemoteBuildAttempt,
   HostLegOverran, HostOutcomeUnknown, remote_build_answer_moves_on,
-  HostWorkInFlight, HostRefusedRequest, remote_build_reattach_opens, remote_build_reattach_reading,
+  HostWorkInFlight, HostRefusedRequest, remote_build_reattach_opens, remote_build_reattach_reading, remote_build_delivery_of,
   ReattachStillRunning, ReattachBehindCapacity, ReattachSettled,
   RemoteBuildHostPin, PinRostered, PinOffRoster, remote_build_host_pin, remote_build_pinned_candidates, remote_build_pin_refusal,
 }
@@ -667,9 +667,9 @@ test fn the_window_opens_only_where_the_work_may_run_and_reads_capacity_full_as_
     && !remote_build_reattach_opens(a: HostWorkFailed { receipt: "{}" })
     && !remote_build_reattach_opens(a: HostRefusedRequest { detail: "bad words" })
     && !remote_build_reattach_opens(a: full)
-    && match remote_build_reattach_reading(a: full) { ReattachBehindCapacity => true  _ => false }
-    && match remote_build_reattach_reading(a: HostOutcomeUnknown { detail: "leg overran" }) { ReattachStillRunning => true  _ => false }
-    && match remote_build_reattach_reading(a: HostWorkFailed { receipt: "{}" }) { ReattachSettled => true  _ => false }
+    && match remote_build_reattach_reading(open: remote_build_delivery_of(a: HostWorkInFlight { receipt: "{}" }), a: full).reading { ReattachBehindCapacity => true  _ => false }
+    && match remote_build_reattach_reading(open: remote_build_delivery_of(a: HostWorkInFlight { receipt: "{}" }), a: HostOutcomeUnknown { detail: "leg overran" }).reading { ReattachStillRunning => true  _ => false }
+    && match remote_build_reattach_reading(open: remote_build_delivery_of(a: HostWorkInFlight { receipt: "{}" }), a: HostWorkFailed { receipt: "{}" }).reading { ReattachSettled => true  _ => false }
     && remote_build_answer_moves_on(a: full)
 }
 

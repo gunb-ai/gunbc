@@ -12,7 +12,7 @@ import std.types { Bool, String, List }
 import std.algebra { for_all }
 import std.delivery {
   Delivery, Answered, Uncertain, ProvenNotSent, Running, Finished,
-  may_resend_non_idempotent, is_settled, is_open, is_uncertain,
+  may_resend_non_idempotent, is_settled, is_open, settle_by_readback,
   ObservedFinished, ObservedRunning,
 }
 import gunbc.compute.remote_build {
@@ -20,7 +20,7 @@ import gunbc.compute.remote_build {
   HostCannotServe, HostUnreachable, HostUnknown, HostRefusedRequest, HostOutcomeUnknown,
   RemoteBuildDelivery, remote_build_delivery_of, remote_build_answer_moves_on,
   remote_build_reattach_opens, remote_build_reattach_reading, ReattachSettled,
-  ReattachStillRunning, remote_build_readback, remote_build_answer_from_exit,
+  ReattachStillRunning, remote_build_answer_from_exit,
 }
 import gunbc.compute.remote_build_wire {
   RemoteBuildServeEnding, ServeServed, ServeReady, ServeWorkInFlight, ServeHostFull,
@@ -55,7 +55,6 @@ test fn a_lost_reply_on_the_real_route_is_uncertain_and_is_not_re_sent_or_walked
       Uncertain { cause: _ } => true
       _ => false
     }
-    && is_uncertain(d: remote_build_delivery_of(a: a))
     && !may_resend_non_idempotent(d: remote_build_delivery_of(a: a))
     // The walk stops here: it is never re-sent to a second host.
     && !remote_build_answer_moves_on(a: a)
@@ -101,12 +100,12 @@ test fn a_full_pool_is_proven_not_sent_and_may_retry() -> Bool {
 test fn a_readback_observing_completion_settles_without_a_second_send() -> Bool {
   let served = answer_of(e: ServeServed)
   // The route's own re-attach reading treats a served answer as settled.
-  match remote_build_reattach_reading(a: served) {
+  match remote_build_reattach_reading(open: remote_build_delivery_of(a: HostOutcomeUnknown { detail: "lost" }), a: served).reading {
     ReattachSettled => true
     _ => false
   }
     // The carrier settles an Uncertain effect from the same observation, with no re-send.
-    && match remote_build_readback(d: remote_build_delivery_of(a: HostOutcomeUnknown { detail: "lost" }), rb: ObservedFinished { answer: served }) {
+    && match settle_by_readback(d: remote_build_delivery_of(a: HostOutcomeUnknown { detail: "lost" }), rb: ObservedFinished { answer: served }) {
       Answered { answer: _, running: Finished } => true
       _ => false
     }
@@ -129,12 +128,12 @@ test fn a_readback_observing_running_keeps_it_uncertain_and_not_finished() -> Bo
     && is_open(d: remote_build_delivery_of(a: in_flight))
     && remote_build_reattach_opens(a: in_flight)
     // The route's re-attach reading keeps waiting rather than settling.
-    && match remote_build_reattach_reading(a: in_flight) {
+    && match remote_build_reattach_reading(open: remote_build_delivery_of(a: in_flight), a: in_flight).reading {
       ReattachStillRunning => true
       _ => false
     }
     // And a carrier readback that sees it still running keeps it Uncertain, not settled.
-    && match remote_build_readback(d: remote_build_delivery_of(a: in_flight), rb: ObservedRunning { at: "still building" }) {
+    && match settle_by_readback(d: remote_build_delivery_of(a: in_flight), rb: ObservedRunning { at: "still building" }) {
       Answered { answer: _, running: _ } => !is_settled(d: remote_build_delivery_of(a: in_flight))
       _ => false
     }

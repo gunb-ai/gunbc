@@ -120,12 +120,13 @@ fn uncertain<A, N>(cause: N) -> Delivery<A, N> {
   Uncertain { cause: cause }
 }
 
-// SETTLE AN UNCERTAINTY BY READBACK -- the only transition out of Uncertain. A readback closes ONLY an open
-// (Uncertain) delivery: ObservedFinished moves it to Answered{Finished}, while ObservedRunning and
-// ReadbackUnavailable keep it Uncertain. Any other state is returned UNCHANGED -- a readback cannot invent a
-// settlement for a state that is not open, and cannot turn a ProvenNotSent into an Answer (that would re-send
-// the effect through the readback path). There is no second send anywhere on this path: settling reads, it
-// does not re-issue the effect.
+// SETTLE AN OPEN EFFECT BY READBACK -- the only transition out of Uncertain and out of Answered{Running}. A
+// readback closes an OPEN delivery (Uncertain, or an answered async op still Running): ObservedFinished moves
+// it to Answered{Finished}, while ObservedRunning and ReadbackUnavailable keep it exactly as it was -- an
+// operation still running is NOT reported finished, and no observation means no settlement. A ProvenNotSent is
+// returned UNCHANGED: it awaits its send, not a readback, and turning it into an Answer would re-send the
+// effect through the readback path. An already-Finished answer is unchanged. There is no second send anywhere
+// on this path: settling reads, it does not re-issue the effect.
 fn settle_by_readback<A, N>(d: Delivery<A, N>, rb: Readback<A, N>) -> Delivery<A, N> {
   match d {
     Uncertain { cause } => match rb {
@@ -133,20 +134,14 @@ fn settle_by_readback<A, N>(d: Delivery<A, N>, rb: Readback<A, N>) -> Delivery<A
       ObservedRunning { at: _ } => Uncertain { cause: cause }
       ReadbackUnavailable { cause: rc } => Uncertain { cause: rc }
     }
-    Answered { answer, running } => Answered { answer: answer, running: running }
+    Answered { answer, running: Running } => match rb {
+      ObservedFinished { answer: obs } => Answered { answer: obs, running: Finished }
+      ObservedRunning { at: _ } => Answered { answer: answer, running: Running }
+      ReadbackUnavailable { cause: _ } => Answered { answer: answer, running: Running }
+    }
+    Answered { answer, running: Finished } => Answered { answer: answer, running: Finished }
     ProvenNotSent { cause } => ProvenNotSent { cause: cause }
   }
-}
-
-// A LEASE RUNNING OUT IS NOT A READBACK. The standing decision (rollout_and_state_consolidation_decisions)
-// is that restart safety comes from the attempt standing fold, never from a lease expiring; a lease term
-// ending says nothing about whether the target mutated. This function is the place a route reports its lease
-// having run out, and it deliberately returns the delivery UNCHANGED: an Uncertain effect stays Uncertain, so
-// an open effect is never closed by its deadline. The identity here is the rule, not a placeholder: the
-// control (test.claim.std_delivery) checks that a lease expiry on an Uncertain delivery leaves it Uncertain
-// and not settled.
-fn on_lease_expired<A, N>(d: Delivery<A, N>) -> Delivery<A, N> {
-  d
 }
 
 // ── NAMED READINGS OF THE STATE, so a domain routes its decisions through the rule rather than matching the
@@ -161,15 +156,6 @@ fn is_open<A, N>(d: Delivery<A, N>) -> Bool {
     Uncertain { cause: _ } => true
     Answered { answer: _, running: Running } => true
     Answered { answer: _, running: Finished } => false
-    ProvenNotSent { cause: _ } => false
-  }
-}
-
-// The effect was issued and its reply is lost (settled only by readback), as opposed to answered-but-running.
-fn is_uncertain<A, N>(d: Delivery<A, N>) -> Bool {
-  match d {
-    Uncertain { cause: _ } => true
-    Answered { answer: _, running: _ } => false
     ProvenNotSent { cause: _ } => false
   }
 }

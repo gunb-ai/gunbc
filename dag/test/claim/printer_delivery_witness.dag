@@ -8,7 +8,7 @@ module test.claim.printer_delivery_witness
 // re-sent -- it is to be reconciled by reading the Bambu report topic back, which this module does not yet do.
 
 import std.types { Bool, NonEmptyStr }
-import std.delivery { Uncertain, may_resend_non_idempotent, is_open, is_uncertain }
+import std.delivery { Uncertain, may_resend_non_idempotent, is_open }
 import gunbc.fleet.printer_job_start { PrintStart, PrintStartOutcomeUnknown, PrintStartRefused, print_start_delivery, start_may_be_replayed }
 import gunbc.fleet.fleet_asset_identity { printer_02 }
 
@@ -18,7 +18,6 @@ test fn a_lost_publish_classifies_uncertain_and_is_not_replayed() -> Bool {
     Uncertain { cause: _ } => true
     _ => false
   }
-    && is_uncertain(d: print_start_delivery(o: o))
     && !may_resend_non_idempotent(d: print_start_delivery(o: o))
     // The route's own predicate agrees: the duplicated arm is now the carrier's rule, not a hand-spelled false.
     && !start_may_be_replayed(o: o)
