@@ -6,12 +6,13 @@ import std.optional { Present, Absent }
 import std.algebra { Cons, Empty, empty_map, map_insert, map_lookup, map_contains_key }
 import std.process { ProcessExit, ExitSuccess, exit_failure }
 import std.measure { ByteSize, byte_size, measure_count, nanosecond, nanosecond_count, ObservationInstant, ProcessMonotonic, WallClock }
+import std.delivery { Answered, ProvenNotSent, Uncertain }
 import std.checkpointed_workspace { WorkspaceAgeOf, WorkspaceAgeUndefined, workspace_age_between }
 import std.content_hash { Sha256Digest, sha256_hex_digest }
 import std.fabric_blob {
   FabricBlobAddress, FabricBlobReading, fabric_blob_object_name, fabric_blob_reading_digest, fabric_blob_reading_size,
   FabricBlobRead, FabricBlobReadRefused, read_staged_fabric_blob, fabric_blob_fault_text,
-  FabricBlobPut, FabricBlobStored, FabricBlobOccupied, FabricBlobPutRefused, FabricBlobPutOutcomeUnknown, FabricBlobPutRefusedTooLarge, fabric_blob_put_landed,
+  FabricBlobPut, FabricBlobStored, FabricBlobOccupied, FabricBlobRejected, fabric_blob_put_landed, fabric_blob_not_sent_words,
 }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.shell
@@ -671,16 +672,15 @@ fn workspace_tally_line(e: WorkspaceSourceEnumeration) -> String {
 
 fn workspace_put_words(put: FabricBlobPut) -> String {
   match put {
-    FabricBlobStored { address: _ } => "stored"
-    FabricBlobOccupied { address: _ } => "already-present"
-    FabricBlobPutRefused { address: _, fault: f } => join(["refused: ", fabric_blob_fault_text(fault: f)], "")
-    FabricBlobPutOutcomeUnknown { address: _, cause: c } => join(["outcome-unknown: ", c as String], "")
-    FabricBlobPutRefusedTooLarge { address: _, size: s, bound: b } => join(["too-large: ", to_string(measure_count(m: s)), " > ", to_string(measure_count(m: b))], "")
+    Answered { answer: FabricBlobStored { address: _ }, running: _ } => "stored"
+    Answered { answer: FabricBlobOccupied { address: _ }, running: _ } => "already-present"
+    Answered { answer: FabricBlobRejected { address: _, fault: f }, running: _ } => join(["refused: ", fabric_blob_fault_text(fault: f)], "")
+    ProvenNotSent { cause: u } => fabric_blob_not_sent_words(u: u)
+    Uncertain { cause: u } => fabric_blob_not_sent_words(u: u)
   }
 }
 
-// Landed is the carrier's is_settled read off fabric_blob_put_delivery -- the duplicated per-arm
-// "=> true/false" match is deleted; the one carrier rule owns the fact (S4a).
+// Landed is the blob domain's reading (Answered with stored or occupied), read off fabric_blob_put_landed.
 fn workspace_put_landed(put: FabricBlobPut) -> Bool {
   fabric_blob_put_landed(put: put)
 }

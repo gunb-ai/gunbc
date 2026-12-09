@@ -1,6 +1,7 @@
 module gunbc.fabric.workspace_checkpoint_instrument
 
 import std.types { String, NonEmptyStr, Int, Bool, List, FilePath, Map }
+import std.delivery { Answered, ProvenNotSent, Uncertain }
 import std.optional { Present, Absent }
 import std.algebra { Cons, Empty, MapIntroductionEntry, map_from_entries }
 import std.process { ProcessExit, ExitSuccess, ExitFailure, exit_failure }
@@ -11,7 +12,7 @@ import std.fabric_blob {
   FabricBlobAddress, FabricBlobReading, fabric_blob_address_eq, fabric_blob_object_name,
   fabric_blob_reading_digest, fabric_blob_reading_size, fabric_blob_reading_path,
   FabricBlobRead, FabricBlobReadRefused, read_staged_fabric_blob, fabric_blob_fault_text,
-  FabricBlobPut, FabricBlobStored, FabricBlobOccupied, FabricBlobPutRefused, FabricBlobPutOutcomeUnknown, FabricBlobPutRefusedTooLarge,
+  FabricBlobPut, FabricBlobStored, FabricBlobOccupied, FabricBlobRejected,
   FabricBlobFetched, FabricBlobAbsent, FabricBlobGetUnavailable,
 }
 import std.fabric_storage {
@@ -728,11 +729,11 @@ fn workspace_chunk_of_file(root: NonEmptyStr, relative: String, token_source: Ac
       let put = put_workspace_chunk(address: address, reading: r, token_source: token_source)
       let custody = workspace_custody_of_credential(c: put.credential)
       match put.verdict {
-        FabricBlobStored { address: _ } => ChunkStored { entry: entry, custody: custody }
-        FabricBlobOccupied { address: _ } => ChunkOccupied { entry: entry, custody: custody }
-        FabricBlobPutRefused { address: _, fault: _ } => ChunkRefused { detail: join([relative, ": ", workspace_put_words(put: put.verdict)], ""), custody: custody }
-        FabricBlobPutOutcomeUnknown { address: _, cause: _ } => ChunkRefused { detail: join([relative, ": ", workspace_put_words(put: put.verdict)], ""), custody: custody }
-        FabricBlobPutRefusedTooLarge { address: _, size: _, bound: _ } => ChunkRefused { detail: join([relative, ": ", workspace_put_words(put: put.verdict)], ""), custody: custody }
+        Answered { answer: FabricBlobStored { address: _ }, running: _ } => ChunkStored { entry: entry, custody: custody }
+        Answered { answer: FabricBlobOccupied { address: _ }, running: _ } => ChunkOccupied { entry: entry, custody: custody }
+        Answered { answer: FabricBlobRejected { address: _, fault: _ }, running: _ } => ChunkRefused { detail: join([relative, ": ", workspace_put_words(put: put.verdict)], ""), custody: custody }
+        ProvenNotSent { cause: _ } => ChunkRefused { detail: join([relative, ": ", workspace_put_words(put: put.verdict)], ""), custody: custody }
+        Uncertain { cause: _ } => ChunkRefused { detail: join([relative, ": ", workspace_put_words(put: put.verdict)], ""), custody: custody }
       }
     }
   }
