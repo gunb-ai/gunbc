@@ -7,58 +7,18 @@ import gunbc.instruments.multi_module_compile_fixture {
   inline_fixture_module,
   single_module_fixture
 }
-import v2.std.core { Outcome }
-import v2.std.diagnostic { Accepted, outcome_accepted, Rejected }
-import v2.std.list { List }
-import v2.std.string { String }
+import std.types { List, String }
+import v2.std.diagnostic { Accepted, outcome_accepted, Outcome, Rejected }
 import v2.std.node { Symbol }
 
-data probe_matching_fixture: String =
-  "claim_module test.claim.probe_matching {\n"
-  + "  summary = \"probe\"\n"
-  + "  meta {\n"
-  + "    package = \"test.claim.probe_matching\"\n"
-  + "    kind = \"test\"\n"
-  + "    layer = \"test\"\n"
-  + "    language = \"gunbc\"\n"
-  + "    execution = \"wet\"\n"
-  + "    status = \"active\"\n"
-  + "    tests = [\"test.claim.probe_matching.probe_matching_test\"]\n"
-  + "  }\n"
-  + "}\n"
-  + "import v2.std.core { Outcome, OutcomePure }\n"
-  + "import v2.std.list { List }\n"
-  + "import v2.std.string { String }\n"
-  + "type NullaryReflectionContextB = Idle | Busy\n"
-  + "data probe_matching_test: List<String> = "
-  + "coproduct_nullary_inhabitants(\"NullaryReflectionContextB\", NullaryReflectionContextB) "
-  + "||> inhabitants_of ||> fn(items) { items }\n"
-
-data probe_mismatch_fixture: String =
-  "claim_module test.claim.probe_mismatch {\n"
-  + "  summary = \"probe\"\n"
-  + "  meta {\n"
-  + "    package = \"test.claim.probe_mismatch\"\n"
-  + "    kind = \"test\"\n"
-  + "    layer = \"test\"\n"
-  + "    language = \"gunbc\"\n"
-  + "    execution = \"wet\"\n"
-  + "    status = \"active\"\n"
-  + "    tests = [\"test.claim.probe_mismatch.probe_mismatch_test\"]\n"
-  + "  }\n"
-  + "}\n"
-  + "import v2.std.core { Outcome, OutcomePure }\n"
-  + "import v2.std.list { List }\n"
-  + "import v2.std.string { String }\n"
-  + "type NullaryReflectionContextB = Idle | Busy\n"
-  + "type NullaryReflectionRequestedA = One | Two\n"
-  + "data probe_mismatch_test: List<String> = "
-  + "coproduct_nullary_inhabitants(\"NullaryReflectionRequestedA\", NullaryReflectionContextB) "
-  + "||> inhabitants_of ||> fn(items) { items }\n"
+fn probe_mismatch_source() -> String {
+  "module nullary_row.probe\nimport std.types { Int, List }\nimport v2.std.node { Connective, Symbol }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\nimport extdeps.languages.rust.capabilities { RustCapability }\n"
+  + "type NullaryReflectionRequestedA = NullaryReflectionRequestedAFirst | NullaryReflectionRequestedASecond\n  type NullaryReflectionContextB = NullaryReflectionContextBFirst | NullaryReflectionContextBSecond\nfn probe_discriminant(value: NullaryReflectionContextB) -> Symbol { ^NullaryReflectionContextBFirst }\nfn probe_read() -> Outcome<List<NullaryReflectionContextB>> {\n  coproduct_nullary_inhabitants(type_name: ^NullaryReflectionRequestedA, discriminant_of: probe_discriminant)\n}\n"
+}
 
 test data probe_runner_census: CompileFixtureRow =
   compile_fixture_row_for(
-    fixture: single_module_fixture(inline_fixture_module(probe_mismatch_fixture())),
+    fixture: single_module_fixture(inline_fixture_module(probe_mismatch_source())),
     expectation: CompileExpectation.CensusExpected {
       rows: [
         ExpectedCensusRow {
