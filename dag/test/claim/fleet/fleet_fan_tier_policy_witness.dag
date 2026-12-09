@@ -25,7 +25,7 @@ module test.claim.fleet.fleet_fan_tier_policy_witness
 import std.types { Bool, Int, List, NonEmptyStr }
 import std.nat { Nat }
 import std.optional { Absent, Present }
-import std.measure { celsius, celsius_count, hertz_count, millikelvin_per_watt_count, percent, percent_count, rpm, rpm_count, second, watt_count }
+import std.measure { celsius, celsius_count, hertz_count, millikelvin_per_watt_count, percent, percent_count, rpm, rpm_count, second, second_count, watt_count }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import extdeps.units.iec_61672 { AWeightedLevelDifference, dba_tenths, tenths_dba }
 import extdeps.fans.dynatron { dynatron_df126025bu_pwmh_catalog }
@@ -76,7 +76,7 @@ import product.fan_policy_standing {
 }
 import product.fan_tach { FanTachEndpointIdentity }
 import std.decl_ref { DeclarationRef, WholeDeclaration }
-import gunbc.fleet.fleet_acoustic_intent { operator_site_listening_offset, operator_site_tier_scale }
+import gunbc.fleet.fleet_acoustic_intent { operator_site_listening_offset, operator_site_tier_scale, thermal_allowance_episode_at_most }
 import gunbc.fleet.fleet_cpu_heat_rejection { CoolerNotRated, ProcessorUnread, fleet_cpu_heat_rejection_target }
 import gunbc.fleet.fleet_host_identity {
   operator_host_6ce85c,
@@ -192,6 +192,15 @@ test fn w_frozen_policy_budgets_at_its_pinned_offset_not_the_sites() -> Bool {
       Absent => true
       Present { value: p } => dba_tenths(level: p.group_budget) != expected
     })) == 0
+}
+
+// THE ALLOWANCE'S EPISODE BOUND IS THE OPERATOR'S TEN MINUTES (gunbc.design_ruling::thermal_allowance_episode_lasts_at_most_ten_minutes_2026_12_09),
+// and it agrees with the 2026-12-07 reading it supersedes: a draw is bounded, so the figure is positive, and it is
+// "not for hours", so it is shorter than one. A row retuned to zero (no draw ever admitted, which the ruling did not
+// say) or to an hour or more (which contradicts both statements) fails here.
+test fn w_an_allowance_draw_lasts_at_most_the_operators_ten_minutes() -> Bool {
+  let s = second_count(s: thermal_allowance_episode_at_most)
+  s == 600 && s > 0 && s < 3600
 }
 
 // ── pricing a fan ───────────────────────────────────────────────────────────────────────────────────
