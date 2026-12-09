@@ -1,0 +1,60 @@
+module v2.test.claim.compiler.model_core_discriminant_parity
+
+// THE AXIS READS AGREE, native against interpreted (#17565 review, 2026-12-09). model_core's
+// primitive-fact axis reads compare a Symbol against a discriminant tag; the tag is realized two
+// ways -- statically lowered at emit (zero-field fold, synthesized coproduct match, type-name arm)
+// and, through the identity-keyed host bridge, by v1_rt::discriminant over the Debug rendering.
+// Twelve members below pin the six ModelCorePrimitiveFactAxis constructors against
+// model_core_primitive_fact_axis_is_surface / _is_core with NO literal atom at the member root
+// (each body is a call, or a negated call), so acceptance is the functions' own answers rather than
+// a comparison whose atoms the claim-route eval gate today grounds. The pair leg runs the SAME
+// twelve through the interpreter (gunbc run --function) and the twelve must answer true on both
+// routes. ZERO imports (import-cut rule): every head is a full path.
+
+test fn mcdp_surface_is_true_for_surface_spelling() -> Bool {
+  v2.std.model_core.model_core_primitive_fact_axis_is_surface(axis: ^ModelCoreFactAxisSurfaceSpelling)
+}
+
+test fn mcdp_surface_is_false_for_width() -> Bool {
+  !v2.std.model_core.model_core_primitive_fact_axis_is_surface(axis: ^ModelCoreFactAxisWidth)
+}
+
+test fn mcdp_surface_is_false_for_signedness() -> Bool {
+  !v2.std.model_core.model_core_primitive_fact_axis_is_surface(axis: ^ModelCoreFactAxisSignedness)
+}
+
+test fn mcdp_surface_is_false_for_range() -> Bool {
+  !v2.std.model_core.model_core_primitive_fact_axis_is_surface(axis: ^ModelCoreFactAxisRange)
+}
+
+test fn mcdp_surface_is_false_for_encoding() -> Bool {
+  !v2.std.model_core.model_core_primitive_fact_axis_is_surface(axis: ^ModelCoreFactAxisEncoding)
+}
+
+test fn mcdp_surface_is_false_for_overflow_disposition() -> Bool {
+  !v2.std.model_core.model_core_primitive_fact_axis_is_surface(axis: ^ModelCoreFactAxisOverflowDisposition)
+}
+
+test fn mcdp_core_is_true_for_width() -> Bool {
+  v2.std.model_core.model_core_primitive_fact_axis_is_core(axis: ^ModelCoreFactAxisWidth)
+}
+
+test fn mcdp_core_is_true_for_signedness() -> Bool {
+  v2.std.model_core.model_core_primitive_fact_axis_is_core(axis: ^ModelCoreFactAxisSignedness)
+}
+
+test fn mcdp_core_is_true_for_range() -> Bool {
+  v2.std.model_core.model_core_primitive_fact_axis_is_core(axis: ^ModelCoreFactAxisRange)
+}
+
+test fn mcdp_core_is_true_for_encoding() -> Bool {
+  v2.std.model_core.model_core_primitive_fact_axis_is_core(axis: ^ModelCoreFactAxisEncoding)
+}
+
+test fn mcdp_core_is_true_for_overflow_disposition() -> Bool {
+  v2.std.model_core.model_core_primitive_fact_axis_is_core(axis: ^ModelCoreFactAxisOverflowDisposition)
+}
+
+test fn mcdp_core_is_false_for_surface_spelling() -> Bool {
+  !v2.std.model_core.model_core_primitive_fact_axis_is_core(axis: ^ModelCoreFactAxisSurfaceSpelling)
+}
