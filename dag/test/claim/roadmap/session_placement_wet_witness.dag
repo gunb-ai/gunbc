@@ -39,7 +39,8 @@ import gunbc.systemd_unit_invocation_liveness {
 }
 import std.optional { Optional, Present, Absent }
 import std.durable_compare_and_set { CasGeneration, cas_generation, cas_generation_first, cas_generation_count }
-import product.capacity.lease { LeaseGrant, LeaseFence, GrantIdentity }
+import product.capacity.lease { LeaseGrant, capacity_fence_scope }
+import std.durable_fence { Fence, FenceResource }
 import product.capacity.event_chain { PartitionId }
 import gunbc.fabric.fabric_storage_client { FabricStorageLocalFiles }
 import gunbc.compute.host_capacity { compute_capacity_directories, ComputeCapacityStoreStanding, ComputeCapacityStoreReady, ComputeCapacityStoreUnready }
@@ -271,7 +272,7 @@ fn grant_for(node_id: String, attempt_key: String, slot: AttemptRecord) -> Sessi
         Present { value: u } => u
         Absent => "unnameable" as NonEmptyStr
       },
-      fence: LeaseFence { grant: "evt-7" as NonEmptyStr as GrantIdentity, generation: witness_cas_generation(n: 7) },
+      fence: Fence { counter_scope: capacity_fence_scope(), resource: "evt-7" as FenceResource, generation: witness_cas_generation(n: 7) },
       granted_at: 1000,
       maximum_duration_seconds: 14400,
       expires_at: 15400,
