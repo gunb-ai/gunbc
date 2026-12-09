@@ -21,7 +21,7 @@ import extdeps.transports.rest {
 import gunbc.auth.access_token_source { WorkloadIdentityToken, ensure_access_token, AccessTokenReady, AccessTokenUpsertRequired, AccessTokenEnsureRefused }
 import gunbc.host_command_binding { LocalCommandHost, HostCommandDone, HostCommandFailed, HostCommandUnconfirmed, HostCommandNotDispatched, HostCommandUnanswered, host_command, host_command_outcome_text, HostCommandOutcome }
 import gunbc.secret_provision_actuator { observe_secret_container, create_secret_container, SecretContainerObserved, SecretContainerAbsent, SecretObservationRefused, SecretContainerCreated, SecretContainerCreateRejected, SecretContainerCreation }
-import std.delivery { Answered, ProvenNotSent, Uncertain }
+import std.delivery { Answered, ProvenNotSent, Uncertain, Delivery, settled_by_answer, uncertain }
 import gunbc.host.boot_medium_reader_key { boot_medium_reader_ssh_privkey_secret }
 import gunbc.fleet.fleet_ssh_access { mtcollins1_ssh_host_key_secret }
 import gunbc.ci.ci_run_step_target { gunbc_run_step_target, GunbcRunStepTarget }
@@ -546,12 +546,33 @@ fn fleet_keypair_privkey_resource(subject: FleetKeypairMintSubject) -> String {
 //   a REFUSED ADD is reported with the detail REDACTED, and a MAY-HAVE-LANDED ADD is reported as unknown
 //   rather than as a failure, because the difference between those two arms is the difference between
 //   "retry" and "go look, a credential may exist".
-// Each mint projects these four verdicts into its own arm names; neither gets to write its own ordering.
+//
+// THE ADD IS A SEND, SO ITS OUTCOME RIDES THE ONE CARRIER (execution-uncertainty-one-carrier). The verdict
+// is a PROCESS result (generate then add), so the process steps live in this coproduct and the DELIVERY
+// STATES live only inside the carrier the add step holds -- the delivery states are never re-spelled here:
+//   - ALREADY-PINNED is the domain's no-op answer, decided before any effect;
+//   - PRECONDITION-REFUSED is a decision made LOCALLY before anything was sent to the store -- a refused key
+//     generation, or a container that could not be established for the add. Nothing left, so it is not a
+//     delivery state and not a re-send question;
+//   - the MINT STEP holds the add's Delivery: an answered store refusal (the store DECIDED, a receipt, not a
+//     re-send licence), a minted version (success), or the uncertain may-have-landed. The uncertain N carries
+//     the attempt's public line and fingerprint so the operator can compare each public half against the
+//     intended pin -- the reconciliation fleet_keypair_unknown_outcome_guidance asks for, kept as typed detail
+//     rather than folded into a cause string.
 type FleetKeypairMintVerdict
   = MintVerdictAlreadyPinned { public_line: String }
-  | MintVerdictMinted { version_name: String, public_line: NonEmptyStr, fingerprint: NonEmptyStr }
-  | MintVerdictRefused { cause: String }
-  | MintVerdictOutcomeUnknown { cause: String, public_line: NonEmptyStr, fingerprint: NonEmptyStr }
+  | MintVerdictPreconditionRefused { cause: String }
+  | MintVerdictMintStep { delivery: Delivery<MintVerdictAnswer, FleetKeypairMintUncertain> }
+
+type MintVerdictAnswer
+  = MintVerdictMinted { version_name: String, public_line: NonEmptyStr, fingerprint: NonEmptyStr }
+  | MintVerdictStoreRefused { cause: String }
+
+type FleetKeypairMintUncertain {
+  cause: String,
+  public_line: NonEmptyStr,
+  fingerprint: NonEmptyStr,
+}
 
 fn fleet_keypair_mint_verdict(
   pinned: String?,
@@ -562,28 +583,35 @@ fn fleet_keypair_mint_verdict(
     Present { value: line } => MintVerdictAlreadyPinned { public_line: line }
     Absent =>
       match generate() {
-        GenerationRefusedWith { cause: c } => MintVerdictRefused { cause: c }
+        GenerationRefusedWith { cause: c } => MintVerdictPreconditionRefused { cause: c }
         GenerationYielded { pair: p } =>
           match add(p.private_half) {
-            FleetAddVersionNamed { version_name: v } => MintVerdictMinted { version_name: v, public_line: p.public_line, fingerprint: p.fingerprint }
-            FleetAddRefusedWith { detail: d } => MintVerdictRefused { cause: concat("the store refused the version: ", redact_fleet_keypair_private(text: d, private_half: p.private_half)) }
-            FleetAddMayHaveLanded { detail: d } => MintVerdictOutcomeUnknown { cause: concat("the add may have landed: ", redact_fleet_keypair_private(text: d, private_half: p.private_half)), public_line: p.public_line, fingerprint: p.fingerprint }
-            FleetAddContainerUnestablishable { detail: d } => MintVerdictRefused { cause: redact_fleet_keypair_private(text: d, private_half: p.private_half) }
+            FleetAddVersionNamed { version_name: v } =>
+              MintVerdictMintStep { delivery: settled_by_answer(MintVerdictMinted { version_name: v, public_line: p.public_line, fingerprint: p.fingerprint }) }
+            FleetAddRefusedWith { detail: d } =>
+              MintVerdictMintStep { delivery: settled_by_answer(MintVerdictStoreRefused { cause: concat("the store refused the version: ", redact_fleet_keypair_private(text: d, private_half: p.private_half)) }) }
+            FleetAddMayHaveLanded { detail: d } =>
+              MintVerdictMintStep { delivery: uncertain(FleetKeypairMintUncertain { cause: concat("the add may have landed: ", redact_fleet_keypair_private(text: d, private_half: p.private_half)), public_line: p.public_line, fingerprint: p.fingerprint }) }
+            FleetAddContainerUnestablishable { detail: d } =>
+              MintVerdictPreconditionRefused { cause: redact_fleet_keypair_private(text: d, private_half: p.private_half) }
           }
       }
   }
 }
 
 // WHAT MAKES A MINT STEP PASS. A key that is in the store holds; a key that was already pinned holds, which
-// is the no-op the mode promises; a refusal does not; and an UNKNOWN OUTCOME DOES NOT EITHER -- letting a run
-// that may have created a credential nothing can prove it holds report success is how a fleet acquires a key
-// nobody can account for. Stated once, so a second mint cannot quietly adopt a softer rule.
+// is the no-op the mode promises; a precondition refusal does not; an answered store refusal does not; and an
+// UNKNOWN OUTCOME DOES NOT EITHER -- letting a run that may have created a credential nothing can prove it
+// holds report success is how a fleet acquires a live credential nobody can account for. Stated once, so a
+// second mint cannot quietly adopt a softer rule.
 fn fleet_keypair_mint_verdict_holds(v: FleetKeypairMintVerdict) -> Bool {
   match v {
-    MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ } => true
     MintVerdictAlreadyPinned { public_line: _ } => true
-    MintVerdictRefused { cause: _ } => false
-    MintVerdictOutcomeUnknown { cause: _, public_line: _, fingerprint: _ } => false
+    MintVerdictPreconditionRefused { cause: _ } => false
+    MintVerdictMintStep { delivery: d } => match d {
+      Answered { answer: MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ } } => true
+      _ => false
+    }
   }
 }
 
@@ -606,14 +634,20 @@ fn fleet_keypair_receipt_line(word: String, version_name: String, public_line: S
 // a private half, so no arm can render one.
 fn fleet_keypair_mint_receipt_text(subject: FleetKeypairMintSubject, v: FleetKeypairMintVerdict) -> String {
   match v {
-    MintVerdictMinted { version_name: vn, public_line: l, fingerprint: f } =>
-      fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=minted"), version_name: vn, public_line: l as String, fingerprint: f as String, cause: "")
     MintVerdictAlreadyPinned { public_line: l } =>
       fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=already pinned"), version_name: "", public_line: l, fingerprint: "", cause: "")
-    MintVerdictRefused { cause: c } =>
+    MintVerdictPreconditionRefused { cause: c } =>
       fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=refused"), version_name: "", public_line: "", fingerprint: "", cause: c)
-    MintVerdictOutcomeUnknown { cause: c, public_line: l, fingerprint: f } =>
-      fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=outcome unknown"), version_name: "", public_line: l as String, fingerprint: f as String, cause: c)
+    MintVerdictMintStep { delivery: d } => match d {
+      Answered { answer: MintVerdictMinted { version_name: vn, public_line: l, fingerprint: f } } =>
+        fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=minted"), version_name: vn, public_line: l as String, fingerprint: f as String, cause: "")
+      Answered { answer: MintVerdictStoreRefused { cause: c } } =>
+        fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=refused"), version_name: "", public_line: "", fingerprint: "", cause: c)
+      Uncertain { cause: n } =>
+        fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=outcome unknown"), version_name: "", public_line: n.public_line as String, fingerprint: n.fingerprint as String, cause: n.cause)
+      ProvenNotSent { cause: n } =>
+        fleet_keypair_receipt_line(word: concat(subject.receipt_prefix as String, "=not sent"), version_name: "", public_line: n.public_line as String, fingerprint: n.fingerprint as String, cause: n.cause)
+    }
   }
 }
 

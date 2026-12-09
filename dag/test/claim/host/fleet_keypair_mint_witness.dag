@@ -3,6 +3,7 @@ module test.claim.host.fleet_keypair_mint_witness
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, List, NonEmptyStr, Secret, String }
 import std.optional { Optional, Present, Absent }
+import std.delivery { Answered, Uncertain, settled_by_answer, uncertain }
 import v2.std.diagnostic { outcome_accepted_value }
 import gunbc.host_command_binding { HostCommandDone, HostCommandFailed, HostCommandUnconfirmed, HostCommandNotDispatched }
 import gunbc.host.fleet_keypair_mint {
@@ -11,7 +12,8 @@ import gunbc.host.fleet_keypair_mint {
   MintDirOnTmpfs, MintDirRefusedAt, fleet_keypair_mint_dir_verdict,
   GenerationYielded, GenerationRefusedWith, fleet_keypair_generation_verdict,
   FleetAddRefusedWith, FleetAddMayHaveLanded, FleetAddContainerUnestablishable,
-  MintVerdictMinted, MintVerdictAlreadyPinned, MintVerdictRefused, MintVerdictOutcomeUnknown,
+  MintVerdictMinted, MintVerdictAlreadyPinned, MintVerdictStoreRefused, MintVerdictPreconditionRefused,
+  MintVerdictMintStep, FleetKeypairMintUncertain,
   fleet_keypair_mint_verdict, fleet_keypair_mint_verdict_holds,
   redact_fleet_keypair_private, fleet_keypair_public_line_admitted, fleet_keypair_fingerprint_admitted,
   fleet_keypair_receipt_line, fleet_keypair_mint_receipt_text, fleet_keypair_mint_argv,
@@ -201,19 +203,20 @@ test fn a_pinned_key_is_never_minted_again_and_the_effects_are_never_reached() -
       generate: fn() { GenerationRefusedWith { cause: "ssh-keygen refused" } },
       add: fn(half) { FleetAddVersionNamed { version_name: "versions/999" } },
     ) {
-      MintVerdictRefused { cause: c } => string_contains(s: c, pattern: "ssh-keygen refused")
+      MintVerdictPreconditionRefused { cause: c } => string_contains(s: c, pattern: "ssh-keygen refused")
       _ => false
     }
-    // A REFUSED ADD IS REPORTED WITH THE DETAIL REDACTED.
+    // A REFUSED ADD IS REPORTED WITH THE DETAIL REDACTED, as an ANSWERED store refusal on the carrier -- the
+    // store DECIDED, so this is a receipt and not a re-send question.
     && match fleet_keypair_mint_verdict(
       pinned: none,
       generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
       add: fn(half) { FleetAddRefusedWith { detail: concat("payload rejected: ", planted_private) } },
     ) {
-      MintVerdictRefused { cause: c } => !string_contains(s: c, pattern: "BEGIN OPENSSH")
+      MintVerdictMintStep { delivery: Answered { answer: MintVerdictStoreRefused { cause: c } } } => !string_contains(s: c, pattern: "BEGIN OPENSSH")
       _ => false
     }
-    // A MAY-HAVE-LANDED ADD IS OUTCOME-UNKNOWN, NOT A FAILURE: the difference between those arms is the
+    // A MAY-HAVE-LANDED ADD IS UNCERTAIN, NOT A FAILURE: the difference between those arms is the
     // difference between "retry" and "go look, a credential may exist", and collapsing them loses the only
     // information an operator has.
     && match fleet_keypair_mint_verdict(
@@ -221,8 +224,8 @@ test fn a_pinned_key_is_never_minted_again_and_the_effects_are_never_reached() -
       generate: fn() { GenerationYielded { pair: FleetKeypairPairData { private_half: planted_private, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr } } },
       add: fn(half) { FleetAddMayHaveLanded { detail: "connection reset after the request left" } },
     ) {
-      MintVerdictOutcomeUnknown { cause: c, public_line: l, fingerprint: f } =>
-        string_contains(s: c, pattern: "may have landed") && (l as String) == public_line && (f as String) == fingerprint_line
+      MintVerdictMintStep { delivery: Uncertain { cause: n } } =>
+        string_contains(s: n.cause, pattern: "may have landed") && (n.public_line as String) == public_line && (n.fingerprint as String) == fingerprint_line
       _ => false
     }
 }
@@ -230,11 +233,12 @@ test fn a_pinned_key_is_never_minted_again_and_the_effects_are_never_reached() -
 // AN UNKNOWN OUTCOME DOES NOT HOLD (RED). This is the arm a mint is tempted to soften -- reporting success
 // because the add might have worked -- and it is how a fleet acquires a live credential nobody can account
 // for. The rule is stated once, in the core, so a second mint cannot adopt a softer one and still call itself
-// the same policy.
+// the same policy. A precondition refusal does not hold either; a minted version and an already-pinned key do.
 test fn an_unknown_add_outcome_never_holds_and_a_pinned_key_always_does() -> Bool {
-  fleet_keypair_mint_verdict_holds(v: MintVerdictOutcomeUnknown { cause: "may have landed", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) == false
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictRefused { cause: "no" }) == false
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictMinted { version_name: "versions/1", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) == true
+  fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: uncertain(FleetKeypairMintUncertain { cause: "may have landed", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) }) == false
+    && fleet_keypair_mint_verdict_holds(v: MintVerdictPreconditionRefused { cause: "no" }) == false
+    && fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictStoreRefused { cause: "the store refused" }) }) == false
+    && fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictMinted { version_name: "versions/1", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) }) == true
     && fleet_keypair_mint_verdict_holds(v: MintVerdictAlreadyPinned { public_line: public_line }) == true
 }
 
@@ -325,17 +329,17 @@ test fn a_receipt_names_version_public_key_and_fingerprint_and_never_the_private
 test fn the_host_key_receipt_names_the_fingerprint_because_the_anchor_is_verified_on_every_connect() -> Bool {
   // THE CORE RENDERS, THE ROW NAMES THE WORD (review 88082): the receipt is built from the verdict's arms and
   // the subject row's receipt_prefix, so "which word opens which key's receipt" is row data, not module code.
-  let rendered = fleet_keypair_mint_receipt_text(subject: mtcollins1_host_keypair_mint_subject, v: MintVerdictMinted { version_name: "versions/3" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_token as NonEmptyStr })
+  let rendered = fleet_keypair_mint_receipt_text(subject: mtcollins1_host_keypair_mint_subject, v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictMinted { version_name: "versions/3" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_token as NonEmptyStr }) })
   starts_with(s: rendered, prefix: "host_key=minted")
     && string_contains(s: rendered, pattern: "fingerprint=SHA256:")
     && string_contains(s: rendered, pattern: "public_key=ssh-ed25519")
     && string_contains(s: rendered, pattern: "version_name=versions/3")
     && !string_contains(s: rendered, pattern: "BEGIN OPENSSH")
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictMinted { version_name: "versions/3" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) == true
-    && fleet_keypair_mint_verdict_holds(v: MintVerdictOutcomeUnknown { cause: "the add may have landed", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) == false
+    && fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictMinted { version_name: "versions/3" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) }) == true
+    && fleet_keypair_mint_verdict_holds(v: MintVerdictMintStep { delivery: uncertain(FleetKeypairMintUncertain { cause: "the add may have landed", public_line: public_line as NonEmptyStr, fingerprint: fingerprint_line as NonEmptyStr }) }) == false
     // THE OTHER ROW OPENS WITH THE OTHER WORD -- one renderer, two rows, no second module.
     && starts_with(
-      s: fleet_keypair_mint_receipt_text(subject: boot_medium_reader_keypair_mint_subject, v: MintVerdictMinted { version_name: "versions/1" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_token as NonEmptyStr }),
+      s: fleet_keypair_mint_receipt_text(subject: boot_medium_reader_keypair_mint_subject, v: MintVerdictMintStep { delivery: settled_by_answer(MintVerdictMinted { version_name: "versions/1" as NonEmptyStr, public_line: public_line as NonEmptyStr, fingerprint: fingerprint_token as NonEmptyStr }) }),
       prefix: "reader_key=minted"
     )
     // THE RECEIPT LANDS WHERE THE UPLOAD STEP LOOKS FOR IT.
@@ -382,7 +386,7 @@ test fn the_host_mint_s_refusal_diagnostics_come_back_redacted_through_the_core_
   )
   let rendered = fleet_keypair_mint_receipt_text(subject: mtcollins1_host_keypair_mint_subject, v: v)
   match v {
-    MintVerdictRefused { cause: c } => !string_contains(s: c, pattern: "BEGIN OPENSSH") && !string_contains(s: c, pattern: planted_private)
+    MintVerdictMintStep { delivery: Answered { answer: MintVerdictStoreRefused { cause: c } } } => !string_contains(s: c, pattern: "BEGIN OPENSSH") && !string_contains(s: c, pattern: planted_private)
     _ => false
   }
     && !string_contains(s: rendered, pattern: planted_private)

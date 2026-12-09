@@ -83,7 +83,7 @@ import gunbc.auth.secret_ref_credential {
   SecretCredentialResolvedVersionMismatch,
 }
 import extdeps.cloud.gcp.secret_manager { SmResolvedVersionIdentity }
-import std.delivery { Answered, ProvenNotSent, Uncertain, settled_by_answer, proven_not_sent, uncertain }
+import std.delivery { Answered, ProvenNotSent, Uncertain, settled_by_answer, proven_not_sent, uncertain, Readback, ObservedFinished, ObservedRunning, ReadbackUnavailable, settle_by_readback }
 import gunbc.secret_provision { SecretProvisionAttemptIdentity, fleet_secret_ref }
 import gunbc.fleet.fleet_secrets_config { fleet_secrets_gcp_project }
 import gunbc.secret_provision_actuator {
@@ -631,6 +631,43 @@ fn list_account_tokens(
   }
 }
 
+// RECONCILE AN UNCERTAIN CREATE BY LISTING, NEVER BY CREATING AGAIN (execution-uncertainty-one-carrier). The
+// intended token name is the attempt identity. A listed row with that name and a non-revoked status is the
+// observation that the create LANDED: the listing returns no value (Create returns it once), so the fact is
+// "landed, revoke it by id" -- never a usable credential here. Absence is NOT read as not-sent: a listing can
+// lag, so it keeps the delivery Uncertain and licenses no re-create; a refused listing does the same. This is
+// the module's own stated remedy ("reconcile by listing the account's tokens rather than creating again")
+// made into the carrier readback.
+fn r2_token_mint_readback(
+  listing: R2AccountTokenListing,
+  intended_name: String,
+) -> Readback<R2TokenMintAnswer, NonEmptyStr> {
+  match listing {
+    R2AccountTokenListRefused { cause: cause } => ReadbackUnavailable { cause: cause }
+    R2AccountTokensListed { tokens: rows } =>
+      match fold(rows, init: none, f: (acc: AccountTokenListRow?, row: AccountTokenListRow) =>
+        match acc {
+          Present { value: _ } => acc
+          Absent => if row.name == intended_name && row.status != "revoked" {
+            Present { value: row }
+          } else { acc }
+        }
+      ) {
+        Present { value: row } =>
+          ObservedFinished { answer: R2TokenMintLandedObserved { token_id: row.id, name: row.name } }
+        Absent =>
+          ObservedRunning { at: concat("no active token named ", concat(intended_name, " is listed; a lost create stays unresolved pending a fresh listing and is never re-created")) as NonEmptyStr }
+      }
+  }
+}
+
+// THE ONE ROUTE THAT SETTLES AN UNCERTAIN CREATE. settle_by_readback returns a ProvenNotSent or an already-
+// answered outcome unchanged and never re-sends; only an Uncertain can move, and only to Answered when the
+// listing observed the token.
+fn reconcile_r2_token_mint(outcome: R2TokenMintOutcome, listing: R2AccountTokenListing, intended_name: String) -> R2TokenMintOutcome {
+  settle_by_readback(d: outcome, rb: r2_token_mint_readback(listing: listing, intended_name: intended_name))
+}
+
 // THE PIN, NOT A TRANSCRIBED TOKEN ID, IS WHETHER ORIGIN-READ CUSTODY EXISTS. The stored secret
 // is the token VALUE; listing does not return it, so there is no live join from Secret Manager
 // bytes to a Cloudflare token id. An exact version on the origin read_credential is the live
@@ -686,6 +723,11 @@ fn origin_read_pin_is_exact(origin: R2OriginStanding) -> Bool {
 type R2TokenMintAnswer =
     R2TokenMinted { token: CreatedAccountToken, pair: R2S3AccessPair }
   | R2TokenMintStoreRefused { cause: NonEmptyStr }
+  // OBSERVED LANDED BY THE RECONCILING LISTING. The listing returns a token's id, name and status but NEVER
+  // its value (which Create returns once), so a reconciled create is known landed but not usable by this
+  // run: it must be revoked by id, not created again. This is a domain fact from the readback, not a re-
+  // spelling of a delivery state.
+  | R2TokenMintLandedObserved { token_id: NonEmptyStr, name: String }
 
 type R2TokenMintOutcome = Delivery<R2TokenMintAnswer, NonEmptyStr>
 
@@ -1336,8 +1378,24 @@ fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: BucketPur
         ProvenNotSent { cause: cause } =>
           exit_failure(reason: concat("MINT NOT SENT, SO NO TOKEN WAS CREATED: ", cause as String))
         Uncertain { cause: cause } =>
-          exit_failure(reason: concat("MINT OUTCOME UNKNOWN, AND THIS RUN WILL NOT CREATE AGAIN: ", cause as String))
+          // UNCERTAINTY IS SETTLED ONLY BY THE LISTING, never by a re-create. The readback either observes the
+          // intended token landed (reconciled to Answered, value unrecoverable -> revoke by id) or keeps it
+          // Uncertain; there is no branch here that creates again.
+          match settle_by_readback(
+            d: uncertain(cause: cause),
+            rb: r2_token_mint_readback(
+              listing: list_account_tokens(bootstrap: bootstrap, account_id: account_id),
+              intended_name: request.name,
+            ),
+          ) {
+            Answered { answer: R2TokenMintLandedObserved { token_id: tid, name: nm } } =>
+              exit_failure(reason: concat("MINT RECONCILED BY THE LISTING: THE CREATE LANDED AS TOKEN ", concat(tid as String, concat(" (name ", concat(nm, ") WHOSE VALUE WAS NEVER READ; REVOKE IT BY ID, THIS RUN WILL NOT CREATE AGAIN")))))
+            _ =>
+              exit_failure(reason: concat("MINT OUTCOME UNKNOWN, AND THIS RUN WILL NOT CREATE AGAIN: ", cause as String))
+          }
         Answered { answer: a } => match a {
+          R2TokenMintLandedObserved { token_id: tid, name: nm } =>
+            exit_failure(reason: concat("CREATE OBSERVED LANDED AS TOKEN ", concat(tid as String, concat(" (name ", concat(nm, "); REVOKE BY ID, DO NOT CREATE AGAIN")))))
           R2TokenMintStoreRefused { cause: cause } =>
             exit_failure(reason: concat("MINT REFUSED BY THE ACCOUNT: ", cause as String))
           R2TokenMinted { token: token, pair: _ } =>

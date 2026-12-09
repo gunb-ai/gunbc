@@ -3,6 +3,7 @@ module test.claim.host.boot_medium_reader_key_mint_witness
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 import std.types { Bool, List, NonEmptyStr, Secret, String }
 import std.optional { Present, Absent }
+import std.delivery { Answered, Uncertain, ProvenNotSent }
 import v2.std.diagnostic { outcome_accepted_value, outcome_accepted_values }
 import extdeps.ssh.keys { SshPublicKey, Ed25519, ssh_public_key_line }
 import extdeps.ssh.openssh_client_commands { ssh_keygen_generate_command, ssh_keygen_ed25519_type }
@@ -15,7 +16,8 @@ import gunbc.host.boot_medium_reader_key { boot_medium_reader_ssh_key }
 import gunbc.host.fleet_keypair_mint {
   boot_medium_reader_keypair_mint_subject, FleetKeypairGeneration, GenerationYielded, GenerationRefusedWith,
   FleetAddVerdict, FleetAddVersionNamed, FleetAddRefusedWith, FleetAddMayHaveLanded,
-  FleetKeypairMintVerdict, MintVerdictMinted, MintVerdictAlreadyPinned, MintVerdictRefused, MintVerdictOutcomeUnknown,
+  FleetKeypairMintVerdict, MintVerdictMinted, MintVerdictAlreadyPinned, MintVerdictStoreRefused,
+  MintVerdictPreconditionRefused, MintVerdictMintStep,
   FleetMintDirVerdict, MintDirOnTmpfs, MintDirRefusedAt,
   fleet_keypair_generation_verdict, fleet_keypair_mint_dir_verdict, fleet_keypair_mint_verdict,
   fleet_keypair_mint_verdict_holds, fleet_keypair_mint_receipt_text, redact_fleet_keypair_private,
@@ -47,10 +49,14 @@ fn no_private_in(text: String) -> Bool {
 
 fn receipt_word(v: FleetKeypairMintVerdict) -> String {
   match v {
-    MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ } => "minted"
     MintVerdictAlreadyPinned { public_line: _ } => "pinned"
-    MintVerdictRefused { cause: _ } => "refused"
-    MintVerdictOutcomeUnknown { cause: _, public_line: _, fingerprint: _ } => "unknown"
+    MintVerdictPreconditionRefused { cause: _ } => "refused"
+    MintVerdictMintStep { delivery: d } => match d {
+      Answered { answer: MintVerdictMinted { version_name: _, public_line: _, fingerprint: _ } } => "minted"
+      Answered { answer: MintVerdictStoreRefused { cause: _ } } => "refused"
+      Uncertain { cause: _ } => "unknown"
+      ProvenNotSent { cause: _ } => "not sent"
+    }
   }
 }
 
