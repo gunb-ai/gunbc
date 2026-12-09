@@ -14507,9 +14507,9 @@ pub fn load_entry_for_functions(
                 eprintln!(
                     "[resolved-program] loaded stored program: resolve 0 modules, typing 0 functions"
                 );
-                let graph = Rc::unwrap_or_clone(record.graph);
-                let ctx = make_eval_context(&graph, record.source_indices, execution_mode);
-                return Ok((Rc::new(graph), ctx));
+                let ctx =
+                    make_eval_context(record.graph.as_ref(), record.source_indices, execution_mode);
+                return Ok((record.graph, ctx));
             }
             resolved_program_store::Lookup::Corrupt { entry, cause } => {
                 return Err(LoadEntryRefusal::Store(format!(
