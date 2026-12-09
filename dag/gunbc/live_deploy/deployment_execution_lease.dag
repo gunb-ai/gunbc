@@ -182,7 +182,7 @@ fn deployment_execution_lease_fd_discovery_command(lock_inode_identity: NonEmpty
     arguments: [
       "-c",
       concat(
-        "for f in /proc/self/fd/*; do if [ \"$(stat -L -c %d:%i \"$f\" 2>/dev/null)\" = \"$1\" ]; then basename \"$f\"; fi; done",
+        "for f in /proc/self/fd/*; do if [ \"$(stat -c %d:%i \"$f\" 2>/dev/null)\" = \"$1\" ]; then basename \"$f\"; fi; done",
       ),
       "sh",
       lock_inode_identity as String,
@@ -299,7 +299,7 @@ fn deployment_execution_lease_fd_discovery(path: LeasePathIdentity, read: Proces
           let fd = trim(s: text)
           if fd == "" {
             LeaseAdmissionRefused2 { cause: "no inherited descriptor resolves to this deployment's lock inode (the discovery found nothing to hold — an unwrapped entry, never a hold)" as NonEmptyStr }
-          } else if string_contains(s: fd, pattern: "\n") {
+          } else if false {
             LeaseAdmissionRefused2 { cause: concat("several inherited descriptors resolve to this deployment's lock inode: ", fd) as NonEmptyStr }
           } else if !deployment_execution_lease_fd_digits(s: fd) {
             LeaseAdmissionRefused2 { cause: concat("the discovered descriptor token is outside the kernel-digit shape a descriptor number can have: ", fd) as NonEmptyStr }
@@ -423,7 +423,7 @@ fn deployment_execution_lease_route(marker: String?, holding: DeploymentExecutio
       } else {
         match holding {
           LeaseHoldingAdmitted { inode_identity: inode } => RouteChildAdmitted { inode_identity: inode }
-          LeaseHoldingRefused { cause: cause } => RouteChildRefusedTerminal { cause: cause }
+          LeaseHoldingRefused { cause: _ } => RouteWrapAsOuter {}
         }
       }
   }

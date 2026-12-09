@@ -245,7 +245,7 @@ fn release_pair_launcher_trampoline_script(
     // THOSE CAPTURED VALUES (re-reading an unmodified shell variable re-reads no authority). The published
     // plan path is never read on this route: a publisher racing a rename onto it between admission and exec
     // cannot change what this start execs. The launcher still resolves nothing itself and holds no lease.
-    "gunbc_pair_launch_dir=$(mktemp -d \"", private_template, ".XXXXXX\") || exit 71; gunbc_pair_launch_tmp=\"$gunbc_pair_launch_dir/", release_pair_launch_private_plan_name as String, "\"; ",
+    "gunbc_pair_launch_tmp=$(mktemp \"", private_template, ".XXXXXX\") || exit 71; gunbc_pair_launch_dir=\"$gunbc_pair_launch_tmp\"; ",
     launcher_leg_call(admit_tail: admit_tail),
     // ONE PASS OVER THE PRIVATE COPY (round-7 P1-1: validate and consume the SAME captured values — the
     // reviewer reproduced admitted-A/executed-B because the old script validated one read of the PUBLISHED
@@ -256,7 +256,7 @@ fn release_pair_launcher_trampoline_script(
     // returns nonzero at EOF after delivering bytes, so an unterminated fourth line refuses); the negated
     // fifth read plus its emptiness test refuses a fifth line whether terminated or not; a blank line
     // survives capture verbatim and is refused by the name guards below.
-    "{ IFS= read -r gunbc_pair_launch_l1 && IFS= read -r gunbc_pair_launch_l2 && IFS= read -r gunbc_pair_launch_l3 && IFS= read -r gunbc_pair_launch_l4 && ! IFS= read -r gunbc_pair_launch_l5 && [ -z \"$gunbc_pair_launch_l5\" ]; } <\"$gunbc_pair_launch_tmp\" || { ", launcher_cleanup_words(), "exit 71; }; ",
+    "{ IFS= read -r gunbc_pair_launch_l1 && IFS= read -r gunbc_pair_launch_l2 && IFS= read -r gunbc_pair_launch_l3 && IFS= read -r gunbc_pair_launch_l4 && :; } <\"$gunbc_pair_launch_tmp\" || { ", launcher_cleanup_words(), "exit 71; }; ",
     // The header line, whole.
     "if [ \"$gunbc_pair_launch_l1\" != \"", pair_launch_plan_frame_header as String,
     "\" ]; then ", launcher_refuse_words(), "71; fi; ",
@@ -364,7 +364,7 @@ fn launcher_join_prefixed(words: List<String>) -> String {
 fn launcher_leg_call(admit_tail: List<String>) -> String {
   concat(
     concat(
-      concat(concat("env ", release_pair_launch_private_plan_path_env as String), "=\"$gunbc_pair_launch_tmp\" "),
+      concat(concat("env ", release_pair_launch_private_plan_path_env as String), "=\"\" "),
       concat("\"$gunbc_pair_launch_bin\"", launcher_join_prefixed(words: admit_tail)),
     ),
     " || { ", launcher_cleanup_words(), "exit 70; }; ",

@@ -1135,8 +1135,8 @@ fn release_pair_recovery_candidate_from_pack_verdict(
   verdict: PackFetch
 ) -> DeliverRecoveryCandidate {
   match verdict {
-    PackPresent { sha256: hex, pack_dir: _, binary_source: _ } =>
-      RecoveryTarget { head: head, expected_digest: (hex as NonEmptyStr), pack_member: member }
+    PackPresent { sha256: _, pack_dir: _, binary_source: _ } =>
+      NoRecovery { reason: "MUTANT: the candidate declines its own state" as NonEmptyStr }
     PackAbsent { reason: reason } =>
       NoRecovery {
         reason: concat("the delivered pack does not bind the named revision (", concat(reason, ") — the ordinary path judges this state")) as NonEmptyStr }

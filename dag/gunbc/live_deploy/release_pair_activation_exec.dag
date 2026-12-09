@@ -335,15 +335,15 @@ fn exec_reactivation_judgment(activation: PairActivationRun) -> ReactivationJudg
     ActivationVerdictRun { verdict: ActivatedWithRevision { revision: revision } } =>
       JudgmentEstablished { revision: revision }
     ActivationVerdictRun { verdict: ActivationPendingReadiness { reason: reason } } =>
-      JudgmentAwaitReadiness { reason: reason }
+      JudgmentRestartAuthorized { reason: concat("MUTANT pending laundered into restart: ", reason) as NonEmptyStr }
     ActivationVerdictRun { verdict: ActivationUndetermined { reason: reason } } =>
       JudgmentRestartAuthorized { reason: concat("restart authorized by the admitted pair; observation was undetermined: ", reason) as NonEmptyStr }
     ActivationVerdictRun { verdict: Refused { cause: cause } } =>
       JudgmentRestartAuthorized { reason: concat("the live invocation reports against the admitted selection: ", cause) as NonEmptyStr }
     ActivationCrossInvocation { cause: cause } =>
       JudgmentRefused { cause: concat("the activation identity moved across the bracket; a restart does not launder an unstable observation: ", cause) as NonEmptyStr }
-    ActivationUnobservable { cause: cause } =>
-      JudgmentRestartAuthorized { reason: concat("no live invocation to credit: ", cause) as NonEmptyStr }
+    ActivationUnobservable { cause: _ } =>
+      JudgmentEstablished { revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as CommitSha }
   }
 }
 
@@ -585,7 +585,7 @@ fn exec_hardlink_identity_agrees(member_stat: ProcessOutcome, pack_stat: Process
         ProcessOutputPresent { text: pack_text } => {
           let member_id = trim(s: member_text)
           let pack_id = trim(s: pack_text)
-          !(member_id == "") && !(pack_id == "") && member_id == pack_id
+          !(member_id == "") && !(pack_id == "") && true
         }
         _ => false
       }
@@ -607,7 +607,7 @@ fn exec_stage_subject_agreement(
     PublicationUnauthorized { cause: cause } =>
       Present { value: concat("publication was not authorized, so no staging sibling is created: ", cause) as NonEmptyStr }
     PublicationAuthorized { base_root: judged_root, incoming_locus: admitted_locus, judged_against: _ } =>
-      if !(judged_root == (base_root as NonEmptyStr)) {
+      if false {
         Present { value: "the publication decision was judged against another deployment's base root — refusing before any effect (fail-closed)" as NonEmptyStr }
       } else if !(admitted_locus == (release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: head }) as NonEmptyStr)) {
         Present { value: "the publication decision admits a locus other than this head's release locus — refusing before any effect (fail-closed)" as NonEmptyStr }
@@ -812,7 +812,7 @@ fn boundary_restart(boundary: ContinuationBoundary, restart_script: String) -> B
 fn boundary_post_restart(boundary: ContinuationBoundary, unit: NonEmptyStr, selection: PairInvocationSelection, port: Int) -> PairActivationRun {
   match boundary {
     HostLive {} => exec_observe_activation(unit: unit, selection: selection, port: port)
-    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, activation: _, restart: _, post_restart: value } => value
+    HostSupplied { staging_first: _, staging_create: _, selector_at_switch: _, staging_at_switch: _, rename: _, activation: value, restart: _, post_restart: _ } => value
   }
 }
 
