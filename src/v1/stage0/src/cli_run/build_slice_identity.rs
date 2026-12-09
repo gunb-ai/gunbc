@@ -118,14 +118,6 @@ pub fn observed_build_toolchain_identity() -> Result<String, String> {
     Ok(lines.join("; "))
 }
 
-/// The tag that makes the native compiler's identity its OWN quantity. The build slice identity is
-/// a hash over the sources the compiler identity is keyed on; without a tag of its own the two could
-/// be brought into agreement, and `native_route_reading`
-/// `witness_the_seed_binary_and_the_build_slice_are_not_one_quantity` is the precedent that these
-/// quantities stay distinguishable. The version suffix is the preimage contract: a field added to
-/// the fold bumps it, so an old identity is never read as a new one's.
-pub const COMPILER_IDENTITY_TAG: &str = "gunbc.native-compiler.identity.v1";
-
 /// One member root, relative to the workspace root: a file, or a directory read recursively.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SliceRoot {
