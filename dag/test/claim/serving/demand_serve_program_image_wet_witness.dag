@@ -247,18 +247,22 @@ test fn a_changed_closure_rebuilds_and_never_serves_stale() -> Bool {
   kept && removed
 }
 
-// CONTROL 3c (a file OUTSIDE the closure changed: still a hit; operator ruling relayed 2026-12-09, Q5). The
-// key is the DEMANDED closure, not every file under the source roots, so editing a module in the staged root
-// that the probe never imports leaves the stored program valid: the next run reuses it. RED for an
-// over-approximating key (every file under every root): the edit would miss and the run would resolve.
-test fn a_file_outside_the_closure_changed_still_hits() -> Bool {
+// CONTROL 3c (a file the resolve did not read changed: still a hit; operator ruling relayed 2026-12-09, Q5).
+// The key is the DEMANDED closure -- the files the resolve read -- not every file under the source roots, so
+// editing a file in the staged root that the resolve never read leaves the stored program valid: the next
+// run reuses it. The file is a non-module file because a CUSTOM root such as the staged one is read whole,
+// every `.dag` under it (demand_acquire seed_root_closure records each), so a `.dag` there is read by
+// construction; the governed-root case -- a module of `dag/` outside the entry's closure -- is exercised by
+// the node's acceptance runs over the real front door. RED for an over-approximating key (every file under
+// every root, #17704's first revision): the edit would miss and the run would resolve.
+test fn a_file_the_resolve_did_not_read_changed_still_hits() -> Bool {
   let dir = w_stage(label: "outside")
   let bins = w_bin_dir(label: "outside")
   let bin = w_bin(dir: bins, store: true)
-  let other = concat(dir, "/unread.dag")
-  let before = Filesystem.Write(path: other, content: "module demand_serve_probe.unread\n\nfn unread() -> Int { 1 }\n").success
+  let other = concat(dir, "/notes.txt")
+  let before = Filesystem.Write(path: other, content: "first\n").success
   let stored = w_child(dir: dir, bin: bin, qty: 40)
-  let edited = Filesystem.Write(path: other, content: "module demand_serve_probe.unread\n\nfn unread() -> Int { 2 }\n").success
+  let edited = Filesystem.Write(path: other, content: "second\n").success
   let again = w_child(dir: dir, bin: bin, qty: 40)
   let kept =
     bin != "" && before && edited
