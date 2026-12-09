@@ -14,13 +14,15 @@ import extdeps.currency.currency { CurrencyCode, Usd }
 import std.durable_compare_and_set {
   CasStoreFailure, CasSlotObservationRefused, CasGenerationPublicationRefused, CasGenerationSpaceExhausted, cas_generation_count, cas_generation_first,
   CasUnreadableSlot, CasUnreadableMalformed, CasUnreadableContentMissing, CasUnreadableReadRefused,
-  CasUnreadableObservationBoundExceeded,
+  CasUnreadableObservationBoundExceeded, CasGeneration,
 }
+import std.durable_fence { Fence }
 import std.durable_exclusive_hold {
   DurableHoldOwnerRef, DurableHoldReleaseRef,
   DurableHoldReleaseRefusal, HoldReleaseSlotAbsent, HoldReleaseAlreadyFree,
   HoldReleaseHeldByAnotherOwner, HoldReleaseAgainstAnotherGeneration,
   HoldReleaseSlotUndecodable, HoldReleaseObservationUnavailable,
+  hold_fence_of,
 }
 import product.fabric.identity { FabricIdentity, OfferKey, DemandKey, WorkKey, fabric_identity_eq }
 import product.fabric.demand { Demand }
@@ -169,9 +171,16 @@ fn fabric_reservation_payload(
 // product.fabric.grant_issue's issue_grant, which this path never calls.
 type CellReservation
   = CellReserved {
+      // The cell reservation carries the cell hold's own Fence (scope
+      // std.durable_exclusive_hold; the slot is its resource, the acquired CAS
+      // generation its generation). One counter, one identity: no separate
+      // 'gunbc.fabric.cell' scope (a second identity over the hold's counter is the
+      // split this node removes), no claim (no site compares two reservations by
+      // content; the reservation IS the holder, checked outside the fence by
+      // durable_hold_owner_equal), and the fenced hold release reads the very Fence the
+      // release presents. slot_key is read as fence.resource, never carried twice.
       offer: FabricIdentity<NonEmptyStr, OfferKey>,
-      slot_key: NonEmptyStr,
-      generation: Int,
+      fence: Fence,
       account: MoneyAccount,
     }
   | NoCellAdmissible {
@@ -261,8 +270,7 @@ fn reserve_selected_cell_under_exclusion(
     FileHoldAcquired { slot_key: _, owner: _, generation: g } =>
       CellReserved {
         offer: offer_id,
-        slot_key: slot_key,
-        generation: cas_generation_count(g: g),
+        fence: hold_fence_of(hold: slot_key, generation: g),
         account: account,
       }
     FileHoldOccupied { slot_key: _, holder: _, generation: _ } => ReservationLost { slot_key: slot_key }
@@ -683,7 +691,7 @@ fn end_cell_hold(
   store: FabricAllocationStore,
   slot_key: NonEmptyStr,
   reservation: ReservationRef,
-  acquired_generation: Int,
+  acquired_generation: CasGeneration,
   money: MoneyOutcome,
   reason: NonEmptyStr,
 ) -> CellHoldEnd
@@ -816,7 +824,7 @@ fn free_cell_slot(store: FabricAllocationStore, plan: FileHoldReleasePlan, accou
 fn release_reserved_cell_at(
   store: FabricAllocationStore,
   slot_key: NonEmptyStr,
-  acquired_generation: Int,
+  acquired_generation: CasGeneration,
   money_generation: CasGeneration,
   reservation: ReservationRef,
   reason: NonEmptyStr,
@@ -831,7 +839,7 @@ fn release_reserved_cell_at(
 fn release_reserved_cell_money_generation(
   store: FabricAllocationStore,
   slot_key: NonEmptyStr,
-  acquired_generation: Int,
+  acquired_generation: CasGeneration,
   money_generation: CasGeneration,
   reservation: ReservationRef,
   reason: NonEmptyStr,
@@ -976,7 +984,7 @@ type CellSettlement
 fn settle_reserved_cell_at<P>(
   store: FabricAllocationStore,
   slot_key: NonEmptyStr,
-  acquired_generation: Int,
+  acquired_generation: CasGeneration,
   receipt: Receipt<P>,
   grant: ExecutionGrant<P>,
   reason: NonEmptyStr,
