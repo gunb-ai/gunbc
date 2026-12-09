@@ -61,7 +61,7 @@ import gunbc.fabric.fabric_blob_r2 {
 import gunbc.fabric.fabric_blob_placement { fabric_workspace_object_bound }
 import gunbc.fabric.fabric_object_r2 {
   put_fabric_object_r2, get_fabric_object_r2,
-  FabricObjectR2PutVerdict, FabricObjectR2Stored, FabricObjectR2PresentVerified, FabricObjectR2OccupiedByOther, FabricObjectR2Refused, FabricObjectR2OutcomeUnknown,
+  FabricObjectR2PutVerdict, FabricObjectR2Answer, FabricObjectR2Unanswered, FabricObjectR2PreconditionRefused, FabricObjectR2PutStep, FabricObjectR2Stored, FabricObjectR2PresentVerified, FabricObjectR2OccupiedByOther, FabricObjectR2TargetRefused,
 }
 import gunbc.fabric.workspace_source { fabric_workspace_source_key, workspace_put_words, workspace_put_landed, workspace_transcript_caveat }
 import gunbc.fabric.fabric_storage_r2_head {
@@ -363,21 +363,22 @@ fn workspace_instrument_commit_admitted(admitted: R2HeadCasAdmitted, plan: Works
 
 fn workspace_put_stored_object(verdict: FabricObjectR2PutVerdict) -> FabricObjectRef? {
   match verdict {
-    FabricObjectR2Stored { object: o } => Present { value: o }
-    FabricObjectR2PresentVerified { object: o } => Present { value: o }
-    FabricObjectR2OccupiedByOther { object: _, fault: _ } => none
-    FabricObjectR2Refused { fault: _ } => none
-    FabricObjectR2OutcomeUnknown { object: _, cause: _ } => none
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2Stored { object: o }, running: _ } } => Present { value: o }
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2PresentVerified { object: o }, running: _ } } => Present { value: o }
+    FabricObjectR2PreconditionRefused { object: _, cause: _ } => none
+    FabricObjectR2PutStep { delivery: _ } => none
   }
 }
 
 fn workspace_object_put_words(v: FabricObjectR2PutVerdict) -> String {
   match v {
-    FabricObjectR2Stored { object: _ } => "stored"
-    FabricObjectR2PresentVerified { object: _ } => "present-verified"
-    FabricObjectR2OccupiedByOther { object: _, fault: f } => join(["occupied-by-other-bytes ", fabric_storage_fault_wire(fault: f)], "")
-    FabricObjectR2Refused { fault: f } => join(["refused ", fabric_storage_fault_wire(fault: f)], "")
-    FabricObjectR2OutcomeUnknown { object: _, cause: c } => join(["outcome-unknown ", c as String], "")
+    FabricObjectR2PreconditionRefused { object: _, cause: c } => join(["precondition-refused ", c as String], "")
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2Stored { object: _ }, running: _ } } => "stored"
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2PresentVerified { object: _ }, running: _ } } => "present-verified"
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2OccupiedByOther { object: _, fault: f }, running: _ } } => join(["occupied-by-other-bytes ", fabric_storage_fault_wire(fault: f)], "")
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2TargetRefused { fault: f }, running: _ } } => join(["target-refused ", fabric_storage_fault_wire(fault: f)], "")
+    FabricObjectR2PutStep { delivery: ProvenNotSent { cause: u } } => join(["not-sent ", u.cause as String], "")
+    FabricObjectR2PutStep { delivery: Uncertain { cause: u } } => join(["outcome-unknown ", u.cause as String], "")
   }
 }
 

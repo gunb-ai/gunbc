@@ -2,7 +2,7 @@ module test.claim.workspace_checkpoint_instrument
 
 import std.types { String, NonEmptyStr, Int, Bool, List, Map }
 import std.optional { Present, Absent }
-import std.delivery { settled_by_answer, uncertain }
+import std.delivery { settled_by_answer, uncertain, proven_not_sent, Answered, Uncertain, ProvenNotSent, is_settled, is_open, may_resend_non_idempotent }
 import std.algebra { Cons, Empty, empty_map, map_insert }
 import std.measure { byte_size, measure_count, Nanosecond, nanosecond, nanosecond_count }
 import std.content_hash { Sha256Digest, sha256_hex_digest }
@@ -11,8 +11,8 @@ import std.fabric_blob { FabricBlobAddress }
 import std.fabric_storage { FabricObject, FabricStoredObject, FabricObjectFetched, FabricObjectGetRefused, FabricObjectMissing, fabric_object_ref_of, fabric_object_ref_eq }
 import std.durable_compare_and_set { cas_generation_first }
 import std.process { ExitSuccess, ExitFailure }
-import gunbc.cloudflare.r2_staged_transfer { R2ObjectAlreadyPresent, R2ObjectStored, WriteCredentialShredded, WriteCredentialResidueRemains }
-import gunbc.fabric.fabric_object_r2 { fabric_object_r2_put_verdict, FabricObjectR2Stored, FabricObjectR2PresentVerified, FabricObjectR2OccupiedByOther, FabricObjectR2Refused, FabricObjectR2OutcomeUnknown }
+import gunbc.cloudflare.r2_staged_transfer { R2ObjectAlreadyPresent, R2ObjectStored, R2PutStoreRefused, WriteCredentialShredded, WriteCredentialResidueRemains }
+import gunbc.fabric.fabric_object_r2 { fabric_object_r2_put_verdict, fabric_object_r2_unput, FabricObjectR2Answer, FabricObjectR2Unanswered, FabricObjectR2PreconditionRefused, FabricObjectR2PutStep, FabricObjectR2Stored, FabricObjectR2PresentVerified, FabricObjectR2OccupiedByOther, FabricObjectR2TargetRefused }
 import std.checkpointed_workspace {
   WorkspaceWriterEpoch, WorkspaceEntry, WorkspaceHeadEntry, WorkspaceRevision, WorkspaceFence,
   workspace_head_entry_object, workspace_head_entry_decode, workspace_stored_entry_of, WorkspaceStoredEntryAdmitted,
@@ -23,7 +23,7 @@ import extdeps.tools.kopia { kopia_snapshot_summary_of }
 import gunbc.instruments.workspace_entry_decode_scaling { DecodeScalingStep, decode_scaling_verdict, DecodeScalingLinear, DecodeScalingSuperlinear, DecodeScalingIncorrect }
 import gunbc.secret_provision { fleet_secret_ref }
 import gunbc.auth.access_token_source { WorkloadIdentityToken }
-import gunbc.fabric.fabric_storage_r2_head { R2HeadCredential, r2_head_binding, R2HeadCasNotGrounded, R2HeadAdvance, R2HeadAdvancedTo, R2HeadStagingCustody }
+import gunbc.fabric.fabric_storage_r2_head { R2HeadCredential, r2_head_binding, R2HeadCasNotGrounded, R2HeadAdvance, R2HeadAdvancedTo, R2HeadStagingCustody, r2_head_staging_of, R2StagingNotCreated }
 import gunbc.fabric.workspace_source {
   WorkspaceSourceRoot, workspace_credential_exclusions, workspace_exclusions, workspace_path_exclusion, workspace_source_tally,
   workspace_pack_readback, WorkspacePackReadback, WorkspacePackClean, WorkspacePackCarriesExcluded, WorkspacePackPlaceholderAbsent, WorkspacePackPlaceholderSizeDiffers,
@@ -562,32 +562,73 @@ fn occupant(content: FabricObject) -> std.fabric_storage.FabricObjectGet {
 // locator collision -- so the put is NOT stored. Positive control: matching bytes are.
 test fn an_occupied_key_with_other_bytes_is_not_stored() -> Bool {
   let mismatch = match fabric_object_r2_put_verdict(object: put_object, verdict: settled_by_answer(answer: R2ObjectAlreadyPresent), readback: Present { value: occupant(content: other_object) }) {
-    FabricObjectR2OccupiedByOther { object: _, fault: _ } => true
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2OccupiedByOther { object: _, fault: _ }, running: _ } } => true
     other => false
   }
   let matching = match fabric_object_r2_put_verdict(object: put_object, verdict: settled_by_answer(answer: R2ObjectAlreadyPresent), readback: Present { value: occupant(content: put_object) }) {
-    FabricObjectR2PresentVerified { object: _ } => true
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2PresentVerified { object: _ }, running: _ } } => true
     other => false
   }
   mismatch && matching
 }
 
-// RED: an outcome-unknown put with no readback, or a readback that found nothing, is NOT stored
-// and NOT "store unreachable": it stays a typed unknown.
+// RED: an outcome-unknown put with no readback, or a readback that found nothing, stays OPEN (a carrier
+// Uncertain) -- it is NOT settled, NOT stored, and NOT (as it once was) mislabeled a "store unreachable"
+// answered refusal.
 test fn an_unknown_put_without_a_resolving_readback_stays_unknown() -> Bool {
   let unread = match fabric_object_r2_put_verdict(object: put_object, verdict: uncertain(cause: "connection reset after upload" as NonEmptyStr), readback: none) {
-    FabricObjectR2OutcomeUnknown { object: _, cause: _ } => true
+    FabricObjectR2PutStep { delivery: Uncertain { cause: _ } } => true
     other => false
   }
   let missing = match fabric_object_r2_put_verdict(object: put_object, verdict: uncertain(cause: "connection reset after upload" as NonEmptyStr), readback: Present { value: FabricObjectGetRefused { fault: FabricObjectMissing { object: fabric_object_ref_of(object: put_object) } } }) {
-    FabricObjectR2OutcomeUnknown { object: _, cause: _ } => true
+    FabricObjectR2PutStep { delivery: Uncertain { cause: _ } } => true
     other => false
   }
   let stored = match fabric_object_r2_put_verdict(object: put_object, verdict: settled_by_answer(answer: R2ObjectStored { tag: none }), readback: none) {
-    FabricObjectR2Stored { object: _ } => true
+    FabricObjectR2PutStep { delivery: Answered { answer: FabricObjectR2Stored { object: _ }, running: _ } } => true
     other => false
   }
   unread && missing && stored
+}
+
+// RED (the S4a bug this migration removes): a put the transport PROVED never left is a put STEP whose
+// delivery is ProvenNotSent -- NOT a settled answered refusal. Not settled, not open, the only re-send
+// licence. Before the fix line 141 mapped it to FabricObjectR2Refused { FabricStoreUnreachable }.
+test fn a_proven_not_sent_object_put_is_not_an_answered_refusal() -> Bool {
+  let step = fabric_object_r2_put_verdict(object: put_object, verdict: proven_not_sent(cause: "netrc refused before dispatch" as NonEmptyStr), readback: none)
+  match step {
+    FabricObjectR2PutStep { delivery: d } => match d {
+      ProvenNotSent { cause: u } => (! is_settled(d: d)) && (! is_open(d: d)) && may_resend_non_idempotent(d: d) && (u.cause as String) == "netrc refused before dispatch"
+      other => false
+    }
+    other => false
+  }
+}
+
+// CONTROL: a refusal the TARGET gave (a 4xx the store answered) is a put STEP, settled -- not open, never
+// re-sent; sending again gets the same answer. It is still not "stored".
+test fn a_target_refused_object_put_is_settled_and_not_a_resend_licence() -> Bool {
+  let step = fabric_object_r2_put_verdict(object: put_object, verdict: settled_by_answer(answer: R2PutStoreRefused { cause: "the store answered a non-ambiguous 4xx" as NonEmptyStr }), readback: none)
+  match step {
+    FabricObjectR2PutStep { delivery: d } => match d {
+      Answered { answer: FabricObjectR2TargetRefused { fault: _ }, running: _ } => is_settled(d: d) && (! may_resend_non_idempotent(d: d)) && (! is_open(d: d))
+      other => false
+    }
+    other => false
+  }
+}
+
+// CONTROL (manager ruling): a LOCAL precondition refusal -- standing unminted, no private dir, staging
+// write failed (fabric_object_r2_unput) -- is a PRECONDITION step BESIDE the carrier: neither open nor a
+// delivery state at all. It is not settled, not a delivery, so it is never a re-send licence and no
+// readback could settle it. Discriminating: were it modelled ProvenNotSent it would carry a re-send
+// licence it must not have; were it an answered refusal it would claim a send that never happened.
+test fn a_precondition_refusal_is_neither_open_nor_a_delivery_state() -> Bool {
+  let v = fabric_object_r2_unput(object: put_object, cause: "no private directory could be minted to stage the object; nothing was put", staging: r2_head_staging_of(custody: R2StagingNotCreated))
+  match v.verdict {
+    FabricObjectR2PreconditionRefused { object: _, cause: c } => (c as String) == "no private directory could be minted to stage the object; nothing was put"
+    other => false
+  }
 }
 
 // RED: a head that ADVANCED while its write credential and a staging directory were left behind is
