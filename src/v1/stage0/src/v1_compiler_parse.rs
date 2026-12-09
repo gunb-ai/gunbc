@@ -104,12 +104,12 @@ pub use crate::v1_std_core::{
     transport_query_key, transport_response_format_key, transport_stdin_file_key,
     transport_stdin_key, transport_tls_key, transport_url_key, type_param_kind_property_name,
     undeclared_transport_node, unlocated_cause_phrase, variant_node_fields, variant_node_name_at,
-    with_required_cardinality, Cardinality, CompilerDiagnostic, Connective, DeclarationMarker,
-    ErrorNode, ExprData, ExprErrorKind, FieldAccessSpine, InferredNode, InternResult, InternTable,
-    MatchPattern, NewlineIndex, Node, OperationModifier, ParsedModuleItemKind, SpanLocation,
-    StringPart, Token, TokenShape, UnaryOpKind,
+    with_required_cardinality, CallSemantics, Cardinality, CompilerDiagnostic, Connective,
+    DeclarationMarker, ErrorNode, ExprData, ExprErrorKind, FieldAccessSpine, InferredNode,
+    InternResult, InternTable, MatchPattern, NewlineIndex, Node, OperationModifier,
+    ParsedModuleItemKind, SpanLocation, StringPart, Token, TokenShape, UnaryOpKind,
 };
-pub use crate::v1_std_core::{transport_wall_deadline_key, CallSemantics, CallTargetIdentity};
+pub use crate::v1_std_core::{transport_wall_deadline_key, CallTargetIdentity};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -15467,7 +15467,7 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                     }),
                     Rc::new(vec![]),
                     std::option::Option::None,
-                    call_span,
+                    call_span.clone(),
                     crate::v1_std_core::kernel_span("discriminant".to_string()),
                 );
                 let call_mint = mint_parsed_node_identity(
@@ -15477,27 +15477,20 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                         to: r2.tokens.clone(),
                     }),
                 );
-                let call = crate::v1_std_core::make_named_expr_node(
+                let call = make_call_expr(
                     call_mint.identity.clone(),
-                    crate::v1_std_core::expr_var_name_at(
-                        callee.clone(),
-                        ctx.source_indices.clone(),
-                    ),
-                    Rc::new(ExprData::ExprCall {
-                        call_semantics: Some(Rc::new(CallSemantics::PlainCallSemantics {
-                            target: Rc::new(CallTargetIdentity::SourceDeclarationCall {
-                                owner_module_path: std_reflection_discriminant_row()
-                                    .module_path
-                                    .clone(),
-                                decl_name: std_reflection_discriminant_row().decl_name.clone(),
-                            }),
-                        })),
-                        descent_evidence: std::option::Option::None,
-                    }),
+                    callee,
                     Rc::new(vec![r.expr.clone()]),
-                    std::option::Option::None,
-                    callee.span.clone(),
-                    crate::v1_std_core::node_name_span(callee.clone()),
+                    call_span.clone(),
+                    ctx.source_indices.clone(),
+                    Some(Rc::new(CallSemantics::PlainCallSemantics {
+                        target: Rc::new(CallTargetIdentity::SourceDeclarationCall {
+                            owner_module_path: std_reflection_discriminant_row()
+                                .module_path
+                                .clone(),
+                            decl_name: std_reflection_discriminant_row().decl_name.clone(),
+                        }),
+                    })),
                 );
                 Rc::new(ExprResult {
                     expr: call.clone(),
@@ -16048,6 +16041,7 @@ pub fn try_postfix(
                             r.args.clone(),
                             span.clone(),
                             ctx.source_indices.clone(),
+                            std::option::Option::None,
                         );
                         Rc::new(PostfixResult {
                             expr: call_expr.clone(),
@@ -16509,6 +16503,7 @@ pub fn make_call_expr(
     args: Rc<Vec<Rc<Node>>>,
     span: Rc<SourceSpan>,
     source_indices: Rc<HashMap<String, Rc<NewlineIndex>>>,
+    call_semantics: Option<Rc<CallSemantics>>,
 ) -> Rc<Node> {
     match (*lhs.expr_data.clone()).clone() {
         ExprData::ExprVar {
@@ -16517,7 +16512,7 @@ pub fn make_call_expr(
             occurrence_identity.clone(),
             crate::v1_std_core::expr_var_name_at(lhs.clone(), source_indices.clone()),
             Rc::new(ExprData::ExprCall {
-                call_semantics: std::option::Option::None,
+                call_semantics: call_semantics.clone(),
                 descent_evidence: std::option::Option::None,
             }),
             args.clone(),
@@ -16543,7 +16538,7 @@ pub fn make_call_expr(
             occurrence_identity.clone(),
             "<expr>".to_string(),
             Rc::new(ExprData::ExprCall {
-                call_semantics: std::option::Option::None,
+                call_semantics: call_semantics.clone(),
                 descent_evidence: std::option::Option::None,
             }),
             args.clone(),
@@ -17152,6 +17147,7 @@ pub fn parse_expr_loop_no_brace(
                         r.args.clone(),
                         span.clone(),
                         ctx.source_indices.clone(),
+                        std::option::Option::None,
                     );
                     {
                         let __tco_0 = r.tokens.clone();
