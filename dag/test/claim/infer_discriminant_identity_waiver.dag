@@ -34,7 +34,8 @@ import std.process { ProcessExit }
 // ZERO TOTAL blocking diagnostics (total_blocking_census, NOT a class-filtered census -- a compile that
 // fails some OTHER way must not slip through as "accepted by identity"). The NEGATIVE legs require the
 // expected missing-field blocker AND no unrelated blockers: exactly one blocking row AND it is of class
-// MissingField (class==1 and total==1 together locate it; these tiny probes have only one possible
+// MissingField (class==1 and total==1 together pin it to exactly one blocker of the expected class; the
+// span is NOT asserted -- these tiny probes admit only one possible
 // MissingField, on `algebra_field`, the empty payload arm of AlgebraPrimitive). On main this module is
 // RED on the full-path leg (the dotted callee misses the spelling waiver, the empty-record arm keeps its
 // MissingField), GREEN at head. The control legs are 1 at head (measured), so they never mask a leg.
@@ -97,7 +98,7 @@ test fn bare_ambient_discriminant_tag_probe_is_accepted_by_bounded_exception() -
   accepted_by_identity(source: bare_ambient_source)
 }
 
-// CONTROL: a homonym `discriminant` from another declaration still refuses its located MissingField.
+// CONTROL: a homonym `discriminant` from another declaration still refuses exactly one MissingField.
 test fn homonym_discriminant_tag_probe_still_refuses() -> ProcessExit {
   refuses_with_one_missing_field(source: homonym_source)
 }
@@ -105,4 +106,27 @@ test fn homonym_discriminant_tag_probe_still_refuses() -> ProcessExit {
 // CONTROL: a local binding named `discriminant` still refuses (Q2 subsumption proof).
 test fn local_binding_discriminant_tag_probe_still_refuses() -> ProcessExit {
   refuses_with_one_missing_field(source: local_binding_source)
+}
+
+// CONTROL (side-chat req 2, msg_a2b0fd49): an ACTUAL authored CARET expression (population A) under a
+// same-spelled LEXICAL binding, with an otherwise VALID argument. Under the accepted alternative (refuse a
+// conflicting target before application admission), the mint witness (the row) disagrees with the resolution
+// (the shadower), so the call REFUSES at the mint/resolution boundary -- it neither calls the shadower nor
+// drops argument admission, and it is not admitted crosswired. The single blocker is the minted-identity
+// refusal, NOT a MissingField (so the waiver cannot be masking a crosswire): total==1 and MissingField==0.
+// This is the source-level witness for the boundary that the 9 predicate_controls exercise only by direct
+// supplied-input predicate calls. (The caret's positive identity-at-the-mint is carried structurally by
+// predicate_controls' mint witness; under the accepted alternative an authored caret additionally requires
+// its bare spelling to denote the row, so a caret with a capturing lexical binding is refused, not admitted.)
+data caret_shadower_source: String = "module probe_dl_caret_shadow\nimport v2.std.compilers.target_model { CanonicalOperation }\nfn f() -> String { let discriminant = fn(v: AlgebraPrimitive {}) -> String { \"shadow\" }\n  ^discriminant(v: AlgebraPrimitive {}) }\n"
+
+fn refuses_by_one_non_missing_field(source: String) -> ProcessExit {
+  census_verdict_all([
+    census_verdict(census: total_blocking_census(source: source), holds: fn(n) { n == 1 }),
+    census_verdict(census: blocking_class_census(source: source, wanted_class: "MissingField"), holds: fn(n) { n == 0 })
+  ])
+}
+
+test fn caret_under_lexical_shadower_refuses_at_the_mint_boundary() -> ProcessExit {
+  refuses_by_one_non_missing_field(source: caret_shadower_source)
 }

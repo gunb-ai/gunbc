@@ -3,7 +3,7 @@ module v1.compiler.infer
 import v1.compiler.infer_sigs { call_target_declared_sig, call_target_is_locally_bound, call_target_local_binding }
 import v1.compiler.infer_types { declaration_carried_through_resolution, declaration_is_std_optional, std_optional_declaration_ref, type_node_is_callable, node_declaration_identity, node_declaration_file }
 import v1.compiler.infer_env { declared_module_owner, global_bare_lookup_candidates, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent }
-import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments, field_access_spine, minted_source_decl_witness, discriminant_waiver_eligible }
+import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments, field_access_spine, minted_source_decl_witness, discriminant_waiver_eligible, callee_is_std_reflection_discriminant }
 import v1.compiler.ownership { fold_terminal_expr }
 import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
 import std.types { SourceSpan, NonEmptyStr, container_param_name, container_template_algebra, container_spelling_is_algebra, container_template_alias_algebra, is_container_type, is_container_algebra_carrier, kernel_type_set, is_kernel_type }
@@ -1284,6 +1284,50 @@ fn scope_map_disagreement_refusal(name: String, span: SourceSpan, scope: InferSc
   InferResult {
     typed: semantic_expr_error_node(message: concat("scope map disagreement for '", name, "'"), span: span),
     emissions: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: InternalError { message: concat("scope construction defect: '", name, "' is present in body_locals with no TypeBinding in scope.locals; the two maps are populated in lockstep and disagreeing is not a writable program state"), span: span }, module_name: scope.module_name)])
+  }
+}
+
+// THE MINTED-IDENTITY DISAGREEMENT REFUSAL (side-chat blocker, msg_a2b0fd49 acceptable alternative).
+// A compiler-minted caret call (`^discriminant(...)`, 02_parse parse_caret_expr) carries its target as
+// identity-at-the-mint: a SourceDeclarationCall naming std.reflection::discriminant (the row). Its
+// `call_target`, however, is resolved below by the BARE callee spelling through call_target_for_direct_call.
+// A well-formed caret discriminant resolves through the kernel/census arm to that same row, so its target
+// and its application plan are the SAME declaration and the substitution in the ExprCall arm is coherent.
+// But if a same-spelled LEXICAL binding captures the bare spelling, call_target denotes the shadower while
+// the ExprCall arm stamps the MINTED row target onto the plan derived from the shadower -- target from one
+// declaration, plan from another. Withholding the MissingField waiver is not enough: a well-formed argument
+// would still be admitted crosswired. So the boundary REFUSES, located, rather than admit the crosswire.
+// This is an InternalError: the compiler minted the caret against its own resolution, a compiler invariant
+// the author's source did not cause, even though the span points at their call. It never fires on a
+// legitimate caret discriminant (whose resolution denotes the row) nor on any authored call (no mint witness).
+fn minted_identity_disagreement_refusal(name: String, span: SourceSpan, scope: InferScope) -> InferResult {
+  InferResult {
+    typed: semantic_expr_error_node(message: concat("minted caret call '", name, "' disagrees with its resolved declaration"), span: span),
+    emissions: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: InternalError { message: concat("compiler-minted caret call '", name, "' carries the minted std.reflection::discriminant identity, but its resolution did not denote that declaration (a same-spelled lexical binding captured the bare spelling); refusing rather than apply another declaration's application plan to the minted target"), span: span }, module_name: scope.module_name)])
+  }
+}
+
+// The boundary guard, as an optional refusal, so the call site mirrors the existing
+// constructor_reference_admission_for_outcome Present/Absent shape (one nesting idiom, not two). Present
+// only when the mint witness is the discriminant row AND the resolved call target is not that row.
+fn minted_identity_disagreement_for_outcome(func_name: String, outcome: CallTargetOutcome, node: Node, span: SourceSpan, scope: InferScope) -> InferResult? {
+  match minted_source_decl_witness(node: node) {
+    Present { value: m } =>
+      if callee_is_std_reflection_discriminant(target: m) && !callee_is_std_reflection_discriminant(target: resolved_plain_call_target_for_outcome(outcome: outcome)) {
+        Present { value: minted_identity_disagreement_refusal(name: func_name, span: span, scope: scope) }
+      } else { Absent }
+    Absent => Absent
+  }
+}
+
+// The single proceed-to-admission gate: the caret mint/resolution agreement refusal runs FIRST (a compiler
+// invariant that must not be admitted crosswired), then the existing constructor-reference admission. One
+// match at the call site (one nesting idiom), and the minted refusal is checked before any application plan
+// is derived, so a caret whose resolution disagrees with its minted row target is refused, never admitted.
+fn minted_then_constructor_admission(func_name: String, call_target: CallTargetOutcome, node: Node, span: SourceSpan, scope: InferScope) -> InferResult? {
+  match minted_identity_disagreement_for_outcome(func_name: func_name, outcome: call_target, node: node, span: span, scope: scope) {
+    Present { value: r } => Present { value: r }
+    Absent => constructor_reference_admission_for_outcome(outcome: call_target, span: span, scope: scope)
   }
 }
 
@@ -11662,7 +11706,13 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       LocallyBoundBindingMissing { name: missing_local } =>
         scope_map_disagreement_refusal(name: missing_local, span: span, scope: scope)
       _ =>
-      match constructor_reference_admission_for_outcome(outcome: call_target, span: span, scope: scope) {
+      // MINTED-IDENTITY AGREEMENT AT THE CARET DISCRIMINANT MINT (side-chat blocker, msg_a2b0fd49,
+      // acceptable alternative -- refuse a conflicting target before application admission). Fires ONLY
+      // when the callee carries a mint witness naming the row AND the bare-spelling resolution did not
+      // denote it (a same-spelled lexical binding captured it); a legit caret discriminant resolves to the
+      // row through the kernel/census arm, and authored bare/fullpath calls have no mint witness, so neither
+      // is affected. Never admits target-from-one-declaration-with-plan-from-another. See the helper above.
+      match minted_then_constructor_admission(func_name: func_name, call_target: call_target, node: texpr, span: span, scope: scope) {
         Present { value: refusal } => refusal
         Absent =>
       let sig = call_target_declared_sig(outcome: call_target)
