@@ -12,7 +12,7 @@ import std.decl_ref { decl_ref }
 import std.measure { MoneyAmountMicro, MoneyPerSecond }
 import extdeps.currency.currency { CurrencyCode, Usd }
 import std.durable_compare_and_set {
-  CasStoreFailure, CasSlotObservationRefused, CasGenerationPublicationRefused, CasGenerationSpaceExhausted, cas_generation_count,
+  CasStoreFailure, CasSlotObservationRefused, CasGenerationPublicationRefused, CasGenerationSpaceExhausted, cas_generation_count, cas_generation_first,
   CasUnreadableSlot, CasUnreadableMalformed, CasUnreadableContentMissing, CasUnreadableReadRefused,
   CasUnreadableObservationBoundExceeded,
 }
@@ -585,7 +585,7 @@ fn reserve_priced_cell(
     a: account,
     request: MoneyReservationRequest {
       reference: reference,
-      generation: 0,
+      generation: cas_generation_first(),
       maximum_liability: selection_liability(c: cost),
       currency: offer_quote_currency(q: offer.quote),
     },
