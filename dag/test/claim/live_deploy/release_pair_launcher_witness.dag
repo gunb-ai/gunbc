@@ -34,7 +34,7 @@ import gunbc.live_deploy.release_pair_activation {
   release_pair_launch_plan_record,
   release_pair_launch_plan_record_text,
   release_pair_launch_plan_record_parse,
-  release_pair_launch_plan_path,
+  release_pair_launch_private_plan_template,
   pair_launch_plan_frame_header,
   pair_launch_plan_field_executable_word,
   pair_launch_plan_field_source_root_word,
@@ -52,7 +52,9 @@ import gunbc.live_deploy.release_pair_launcher_cli {
 import gunbc.live_deploy.spec {
   release_pair_launch_admit_invocation_words,
   release_pair_served_invocation_segments,
+  release_pair_launch_private_plan_path_env,
 }
+import gunbc.live_deploy.emit { launcher_unit_expansion_escape }
 
 // ---------------------------------------------------------------- fixtures
 
@@ -61,6 +63,9 @@ data w_head_text: String = "6f3cc6b38c2abcd0ef123456789abcdef0123456"
 data w_digest: NonEmptyStr = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
 data w_binary: String = "/srv/bin/gunbc-standings-serve"
 data w_plan_path: String = "/srv/gunbc-pairtest/serving/pair-launch-plan"
+
+// THE PRIVATE HANDOFF TEMPLATE fixture (production derivation: plan path + ".private").
+data w_private_template: String = "/srv/gunbc-pairtest/serving/pair-launch-plan.private"
 
 fn w_head() -> CommitSha { w_head_text as CommitSha }
 
@@ -84,7 +89,7 @@ fn w_trampoline() -> LauncherExecStart {
   release_pair_launcher_execstart(
     binary: w_binary,
     admit_words: w_admit_words(),
-    plan_path: w_plan_path as NonEmptyStr,
+    private_template: w_private_template as NonEmptyStr,
     entry: "dag/gunbc/live_deploy/release_pair_deliver_cli.dag" as NonEmptyStr,
     binding_function: "roadmap_ingress" as NonEmptyStr,
     handler: "serve_handle" as NonEmptyStr,
@@ -263,7 +268,13 @@ fn w_expected_leg_line() -> String {
       // Reconstructed from the SPEC's own list (a second reading of the single authority), compared line-wise
       // with the emitted script: witnesses that the trampoline embedded THE LIST, in order, under the unit
       // binary, fail-closed. map's own semantics are pinned by witness_word_to_argv_fragment_is_exact.
-      concat(concat("\"$0\"", w_join_prefixed(words: admit_tail)), " || exit 70")
+      concat(
+        concat(
+          concat(concat("env ", release_pair_launch_private_plan_path_env as String), "=\"$gunbc_pair_launch_tmp\" "),
+          concat("\"$gunbc_pair_launch_bin\"", w_join_prefixed(words: admit_tail)),
+        ),
+        " || { rm -f -- \"$gunbc_pair_launch_tmp\"; exit 70; }; ",
+      )
     Empty => "__UNREACHABLE_EMPTY_ADMIT_WORDS__"
   }
 }
@@ -312,7 +323,7 @@ test fn witness_trampoline_ends_with_the_fixed_exec() -> Bool {
 // A seventh would mean data had quoting power.
 test fn witness_trampoline_unit_line_quoting_is_three_wrappers() -> Bool {
   let cmd = w_trampoline_cmd()
-  w_count_char(text: cmd, target: "'") == 6
+  w_count_char(text: cmd, target: "'") == 4
     && string_contains(s: cmd, pattern: "/bin/sh -c '")
 }
 
@@ -337,17 +348,17 @@ fn w_count_char_walk(cs: List<Char>, i: Int, count: Int, target: Int) -> Int {
 // the shell untouched; every '$' in the emitted script is one of those.
 test fn witness_trampoline_positional_safe_for_systemd() -> Bool {
   let cmd = w_trampoline_cmd()
-  string_contains(s: cmd, pattern: "$@")
+  string_contains(s: cmd, pattern: "exec \"$@\"")
+    && string_contains(s: cmd, pattern: "$(mktemp \"")
     && !string_contains(s: cmd, pattern: "$exe")
     && !string_contains(s: cmd, pattern: "$root")
     && !string_contains(s: cmd, pattern: "$rev")
-    && !string_contains(s: cmd, pattern: "${")
     && !string_contains(s: cmd, pattern: "%")
     && !string_contains(s: cmd, pattern: "`")
-    && w_no_named_dollar_walk(cs: chars(text: cmd), i: 0)
+    && w_carrier_dollar_walk(cs: chars(text: cmd), i: 0)
 }
 
-fn w_no_named_dollar_walk(cs: List<Char>, i: Int) -> Bool {
+fn w_carrier_dollar_walk(cs: List<Char>, i: Int) -> Bool {
   match list_at_optional(xs: cs, index: i) {
     Absent => true
     Present { value: c } =>
@@ -355,11 +366,40 @@ fn w_no_named_dollar_walk(cs: List<Char>, i: Int) -> Bool {
         match list_at_optional(xs: cs, index: i + 1) {
           Absent => false
           Present { value: n } =>
-            !(w_is_name_start(cp: n) || n == code_point(c: "{"))
-              && w_no_named_dollar_walk(cs: cs, i: i + 1)
+            if n == code_point(c: "$") {
+              w_carrier_dollar_walk(cs: cs, i: i + 2)
+            } else if n == code_point(c: "@") || n == code_point(c: "(")
+              || n == code_point(c: "#") || w_is_digit(cp: n) {
+              w_carrier_dollar_walk(cs: cs, i: i + 1)
+            } else if n == code_point(c: "{") {
+              w_at_prefix(cs: cs, i: i + 2, needle: chars(text: "gunbc_pair_launch_"), j: 0)
+                && w_carrier_dollar_walk(cs: cs, i: i + 1)
+            } else {
+              w_at_prefix(cs: cs, i: i + 1, needle: chars(text: "gunbc_pair_launch_"), j: 0)
+                && w_carrier_dollar_walk(cs: cs, i: i + 1)
+            }
         }
       } else {
-        w_no_named_dollar_walk(cs: cs, i: i + 1)
+        w_carrier_dollar_walk(cs: cs, i: i + 1)
+      }
+  }
+}
+
+fn w_is_digit(cp: Int) -> Bool {
+  (cp >= 48 && cp <= 57)
+}
+
+fn w_at_prefix(cs: List<Char>, i: Int, needle: List<Char>, j: Int) -> Bool {
+  match list_at_optional(xs: needle, index: j) {
+    Absent => true
+    Present { value: nc } =>
+      match list_at_optional(xs: cs, index: i + j) {
+        Absent => false
+        Present { value: cc } => if cc == nc {
+          w_at_prefix(cs: cs, i: i, needle: needle, j: j + 1)
+        } else {
+          false
+        }
       }
   }
 }
@@ -369,25 +409,26 @@ fn w_is_name_start(cp: Int) -> Bool {
   (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp == 95
 }
 
-// ONE FRAMING CONTRACT — THE DECLARED RECORD (round-6 P1-2). The trampoline judges the record LINE-WISE
-// exactly as the model's parser judges it — never through shell whitespace tokenization, which was a second
-// framing authority that admitted records the model refuses (missing terminating newline, collapsed lines,
-// blank lines, tab separators) and rejected records the model admits (an absolute exe path with spaces).
-// The claims below re-derive the byte spans from the declared field rows INDEPENDENTLY (w_span_end /
-// w_value_start) and require the emitted script to carry the count guard (`wc -l` == 4 — newline-terminated
-// lines only), the fifth-line emptiness guard, whole-header equality, per-line `<word> ` name spans
-// INCLUDING the trailing space, and every value consumed only through a quoted `cut -c<span>-` command
-// substitution. The old authorities are gone: the script contains neither `set -- $(cat` nor the seven-token
-// count, and the plan path appears ONCE in the unit line — the quoted positional wrapper, never the body.
+// ONE FRAMING CONTRACT — THE DECLARED RECORD, JUDGED ONCE (rounds 6-7). The trampoline reads the
+// invocation-private copy through ONE sequential read stream (`{ IFS= read -r l1 && ... && ! IFS= read -r
+// l5 && [ -z "$l5" ]; } < file`) into shell variables, and judges ONLY those captures — never the file
+// again, never through shell whitespace tokenization, which was a second framing authority that admitted
+// records the model refuses (missing terminating newline, collapsed lines, blank lines, tab separators)
+// and rejected records the model admits (an absolute exe path with spaces). Each captured line must carry
+// the declared `<word> ` PREFIX (stripping it must change the line — the trailing space is in the pattern,
+// so tab separators and misnamed fields refuse), and every value is the prefix-stripped remainder, quoted
+// as one argument. The witnesses re-derive every span from the declared field rows INDEPENDENTLY. The old
+// authorities are gone: the script contains neither `set -- $(cat` nor the seven-token count, it opens no
+// second reader (no sed/wc/cat over the copy), and the PUBLISHED plan path is never named in the script —
+// only the private mktemp template, exactly once.
 
 
 
 
 test fn witness_trampoline_frame_is_the_declared_line_record() -> Bool {
   let cmd = w_trampoline_cmd()
-  string_contains(s: cmd, pattern: "wc -l")
-    && string_contains(s: cmd, pattern: "-eq 4")
-    && string_contains(s: cmd, pattern: "sed -n 5p")
+  string_contains(s: cmd, pattern: w_read_chain())
+    && string_contains(s: cmd, pattern: "if [ \"$gunbc_pair_launch_l1\" != \"" + (pair_launch_plan_frame_header as String) + "\" ]; then ")
     && string_contains(s: cmd, pattern: w_name_guard_needle(line: 2, word: pair_launch_plan_field_executable_word as String))
     && string_contains(s: cmd, pattern: w_name_guard_needle(line: 3, word: pair_launch_plan_field_source_root_word as String))
     && string_contains(s: cmd, pattern: w_name_guard_needle(line: 4, word: pair_launch_plan_field_revision_word as String))
@@ -404,9 +445,87 @@ test fn witness_trampoline_frame_is_the_declared_line_record() -> Bool {
     && string_contains(s: w_hex40_replica(), pattern: launcher_hex40_case_pattern())
     && !string_contains(s: cmd, pattern: "set -- $(cat ")
     && !string_contains(s: cmd, pattern: "-ne 7")
-    // THE PLAN PATH IS NEVER EMBEDDED IN THE SCRIPT BODY: it appears EXACTLY once in the command, as
-    // the positional argument the fixed exec binds ($1) — never interpolated into the judged text.
-    && w_plan_path_once(text: cmd)
+    // ONE READ OF THE PRIVATE COPY, NO SECOND READER: the sequential-read redirect appears EXACTLY once
+    // and the script names no second file authority over it.
+    && w_needle_once(text: cmd, needle: "} <\"$gunbc_pair_launch_tmp\"")
+    && !string_contains(s: cmd, pattern: "sed ")
+    && !string_contains(s: cmd, pattern: "wc ")
+    && !string_contains(s: cmd, pattern: "cat ")
+    // THE PUBLISHED PLAN PATH IS NEVER NAMED IN THE SCRIPT: only the private mktemp template, exactly
+    // once; the published path appears nowhere, so nothing on the start path can read it (round-7 P1-1).
+    && w_needle_once(text: cmd, needle: w_private_template)
+    && !string_contains(s: cmd, pattern: "pair-launch-plan\"")
+    && !string_contains(s: cmd, pattern: "pair-launch-plan ")
+    // THE PRIVATE HANDOFF NAME IS THE SINGLE EXPORTED ROW, AT ONE SITE (the leg call), and the mktemp is
+    // the invocation's only file mint.
+    && w_needle_once(text: cmd, needle: concat(concat("env ", release_pair_launch_private_plan_path_env as String), "=\"$gunbc_pair_launch_tmp\""))
+    && w_needle_once(text: cmd, needle: "mktemp \"")
+}
+
+// THE UNIT-EXPANSION DOUBLING, at the one serialization site (round-7 note 1): `$` and `%` — the bytes
+// systemd expands on ExecStart words — become `$$`/`%%` pass-throughs; ordinary bytes are untouched. The
+// trampoline's named carriers, command substitutions and `$@` exist ONLY because of this fold, and the
+// pair-delivered unit line carries them doubled (pinned on the serialized unit by the emission witness).
+test fn witness_unit_expansion_escape_is_the_pass_through_doubling() -> Bool {
+  launcher_unit_expansion_escape(text: "a$b%c") == "a$$b%%c"
+    && launcher_unit_expansion_escape(text: "read -r x < \"$tmp\"") == "read -r x < \"$$tmp\""
+    && launcher_unit_expansion_escape(text: "exec \"$@\"") == "exec \"$$@\""
+    && launcher_unit_expansion_escape(text: "plain words 123 /bin/sh") == "plain words 123 /bin/sh"
+    && launcher_unit_expansion_escape(text: "$x") == "$$x"
+}
+
+// THE PRIVATE-HANDOFF TEMPLATE IS ADMITTED FAIL-CLOSED: an absolute path survives; every byte that could
+// break out of the double-quoted mktemp interpolation — whitespace, quoting, command grouping, unit
+// expansion — refuses the EMISSION (the fold never escapes data, it refuses).
+fn w_execstart_with_template(template: String) -> LauncherExecStart {
+  release_pair_launcher_execstart(
+    binary: w_binary,
+    admit_words: release_pair_launch_admit_invocation_words(binary: w_binary),
+    private_template: template as NonEmptyStr,
+    entry: "dag/e.dag" as NonEmptyStr,
+    binding_function: "f" as NonEmptyStr,
+    handler: "h" as NonEmptyStr,
+    listener: w_listener(),
+    cpu_limit_ms: Present { value: 250 },
+    wall_limit_ms: Absent,
+  )
+}
+
+test fn witness_private_template_admission_is_fail_closed() -> Bool {
+  match w_execstart_with_template(template: "/srv/gunbc-pairtest/serving/pair-launch-plan.private") {
+    LauncherExecStartReady { command: _ } => true
+    LauncherExecStartRefused { cause: _ } => false
+  }
+    && match w_execstart_with_template(template: "/srv/plan dir/x") {
+      LauncherExecStartReady { command: _ } => false
+      LauncherExecStartRefused { cause: _ } => true
+    }
+    && match w_execstart_with_template(template: "/srv/$(touch /tmp/PWNED)x") {
+      LauncherExecStartReady { command: _ } => false
+      LauncherExecStartRefused { cause: _ } => true
+    }
+    && match w_execstart_with_template(template: "/srv/plan\"y") {
+      LauncherExecStartReady { command: _ } => false
+      LauncherExecStartRefused { cause: _ } => true
+    }
+    && match w_execstart_with_template(template: "/srv/plan;y") {
+      LauncherExecStartReady { command: _ } => false
+      LauncherExecStartRefused { cause: _ } => true
+    }
+    && match w_execstart_with_template(template: "relative/plan.private") {
+      LauncherExecStartReady { command: _ } => false
+      LauncherExecStartRefused { cause: _ } => true
+    }
+    && match w_execstart_with_template(template: "/srv/plan%u") {
+      LauncherExecStartReady { command: _ } => false
+      LauncherExecStartRefused { cause: _ } => true
+    }
+}
+
+// THE READ CHAIN, re-derived by the witness from the framing contract (a second, independent reading of
+// the declared four-lines-plus-absent-fifth shape, not a restatement of the production fold).
+fn w_read_chain() -> String {
+  "{ IFS= read -r gunbc_pair_launch_l1 && IFS= read -r gunbc_pair_launch_l2 && IFS= read -r gunbc_pair_launch_l3 && IFS= read -r gunbc_pair_launch_l4 && ! IFS= read -r gunbc_pair_launch_l5 && [ -z \"$gunbc_pair_launch_l5\" ]; } <\"$gunbc_pair_launch_tmp\""
 }
 
 // THE WITNESS-SIDE PATTERN REPLICA: 40 copies of the one-character class, accumulated with the join authority
@@ -423,11 +542,9 @@ fn w_hex40_replica_walk(n: Int, acc: String) -> String {
   }
 }
 
-// THE ONE-OCCURRENCE WALK for the plan-path positional: corpus-pinned primitives only (chars +
-// list_at_optional + char equality). The trampoline must carry the plan path EXACTLY once — the positional
-// the fixed exec binds — never interpolated into the judged script text.
-fn w_plan_path_once(text: String) -> Bool {
-  w_plan_path_positions(cs: chars(text: text), needle: chars(text: w_plan_path), i: 0, hits: 0)
+// THE ONE-OCCURRENCE WALK: corpus-pinned primitives only (chars + list_at_optional + char equality).
+fn w_needle_once(text: String, needle: String) -> Bool {
+  w_plan_path_positions(cs: chars(text: text), needle: chars(text: needle), i: 0, hits: 0)
 }
 
 fn w_plan_path_positions(cs: List<Char>, needle: List<Char>, i: Int, hits: Int) -> Bool {
@@ -455,32 +572,20 @@ fn w_plan_path_at(cs: List<Char>, needle: List<Char>, i: Int, j: Int) -> Bool {
 
 // The value substitutions and name guards, re-derived by the witness from the declared rows — a second,
 // independent reading of the SAME data, not of the production fold.
-fn w_span_end(word: String) -> Int {
-  string_length(s: word) + 1
-}
-
-fn w_value_start(word: String) -> Int {
-  string_length(s: word) + 2
-}
-
 fn w_value_sub(line: Int, word: String) -> String {
-  join([
-    "\"$(sed -n ", to_string(value: line), "p \"$1\" | cut -c",
-    int_to_decimal_string(value: w_value_start(word: word)), "-)\"",
-  ], "")
+  join(["\"$\{gunbc_pair_launch_l", to_string(value: line), "#", word, " }\""], "")
 }
 
 fn w_name_guard_needle(line: Int, word: String) -> String {
   join([
-    "cut -c1-", int_to_decimal_string(value: w_span_end(word: word)), ")", "\" != \"", word, " \"",
+    "if [ \"$\{gunbc_pair_launch_l", to_string(value: line), "#", word,
+    " }\" = \"$gunbc_pair_launch_l", to_string(value: line),
+    "\" ]; then rm -f -- \"$gunbc_pair_launch_tmp\"; exit 71; fi; ",
   ], "")
 }
 
 fn w_revision_argument_needle() -> String {
-  join([
-    "\"release_revision=$(sed -n 4p \"$1\" | cut -c",
-    int_to_decimal_string(value: w_value_start(word: pair_launch_plan_field_revision_word as String)), "-)\"",
-  ], "")
+  join(["\"release_revision=$\{gunbc_pair_launch_l4#revision }\""], "")
 }
 
 fn w_count_occurrences(text: String, needle: String) -> Int {
@@ -539,6 +644,7 @@ test fn witness_trampoline_script_has_no_single_quote() -> Bool {
   let script = release_pair_launcher_trampoline_script(
     admit_tail: ["run", "--source-root", "dag", "--source-root", "src/v2", "--entry", "dag/x.dag", "--function", "f"],
     served_words: ["run", "--entry", "e", "--function", "f", "--arg", "handler=h", "--arg", "listener=l", "--arg", "release_revision=$7"],
+    private_template: w_private_template,
   )
   !string_contains(s: script, pattern: "'")
 }
@@ -548,7 +654,7 @@ test fn witness_trampoline_refuses_whitespace_in_an_embedded_word() -> Bool {
   match release_pair_launcher_execstart(
     binary: w_binary,
     admit_words: w_admit_words(),
-    plan_path: w_plan_path as NonEmptyStr,
+    private_template: w_private_template as NonEmptyStr,
     entry: "dag/my entry.dag" as NonEmptyStr,
     binding_function: "roadmap_ingress" as NonEmptyStr,
     handler: "serve_handle" as NonEmptyStr,
@@ -567,7 +673,7 @@ fn refused_handler_word(candidate: NonEmptyStr) -> Bool {
   match release_pair_launcher_execstart(
     binary: w_binary,
     admit_words: w_admit_words(),
-    plan_path: w_plan_path as NonEmptyStr,
+    private_template: w_private_template as NonEmptyStr,
     entry: "dag/x.dag" as NonEmptyStr,
     binding_function: "roadmap_ingress" as NonEmptyStr,
     handler: candidate,
@@ -594,7 +700,7 @@ test fn witness_trampoline_refuses_unauthorized_dollar() -> Bool {
   match release_pair_launcher_execstart(
     binary: w_binary,
     admit_words: w_admit_words(),
-    plan_path: w_plan_path as NonEmptyStr,
+    private_template: w_private_template as NonEmptyStr,
     entry: "dag/x.dag" as NonEmptyStr,
     binding_function: "roadmap_ingress" as NonEmptyStr,
     handler: "x$y" as NonEmptyStr,
@@ -613,7 +719,7 @@ test fn witness_trampoline_refuses_words_minted_for_another_binary() -> Bool {
   match release_pair_launcher_execstart(
     binary: w_binary,
     admit_words: release_pair_launch_admit_invocation_words(binary: "/tmp/foreign-gunbc"),
-    plan_path: w_plan_path as NonEmptyStr,
+    private_template: w_private_template as NonEmptyStr,
     entry: "dag/x.dag" as NonEmptyStr,
     binding_function: "roadmap_ingress" as NonEmptyStr,
     handler: "serve_handle" as NonEmptyStr,
@@ -633,9 +739,10 @@ test fn witness_trampoline_exec_subject_is_the_record_alone() -> Bool {
   let script = release_pair_launcher_trampoline_script(
     admit_tail: ["run", "--source-root", "dag", "--entry", "dag/x.dag", "--function", "f"],
     served_words: ["run", "--arg", "release_revision=$7"],
+    private_template: w_private_template,
   )
-  string_contains(s: script, pattern: "set -- \"$(sed -n 2p \"$1\" | cut -c12-)\"")
-    && string_contains(s: script, pattern: "cd \"$(sed -n 3p \"$1\" | cut -c13-)\"")
+  string_contains(s: script, pattern: "set -- \"$\{gunbc_pair_launch_l2#executable }\"")
+    && string_contains(s: script, pattern: "cd \"$\{gunbc_pair_launch_l3#source_root }\"")
     && !string_contains(s: script, pattern: "current")
     && !string_contains(s: script, pattern: "readlink")
 }
@@ -705,6 +812,7 @@ fn w_l_script() -> String {
   release_pair_launcher_trampoline_script(
     admit_tail: ["run", "--source-root", "dag", "--entry", "dag/x.dag", "--function", "f"],
     served_words: ["run", "--entry", "e", "--function", "f", "--arg", "handler=h", "--arg", "listener=l", "--arg", "release_revision=$7"],
+    private_template: concat(w_lh, "/plan.private"),
   )
 }
 
@@ -759,6 +867,16 @@ fn w_l_image_script(marker: String) -> String {
 // THE ADMISSION BINARY (a shell stand-in for the unit's own stable binary running the admit leg): the plan
 // bytes are literal DATA between heredoc fences; then the scenario's pointer move and exit status.
 fn w_l_admit_script(plan_body: String, exit_code: Int, move_selector_to: String) -> Bool {
+  w_l_admit_script_racing(plan_body: plan_body, public_body: plan_body, exit_code: exit_code, move_selector_to: move_selector_to)
+}
+
+// THE ADMIT BINARY, AND THE RACE FIXTURE (round-7 P1-1 control): `plan_body` is what THIS admission admits —
+// it is written ONLY to the invocation-private path the start exported through the single private row (the
+// admission leg of production create-news exactly there). `public_body` is what a racing publisher manages
+// to rename onto the PUBLISHED plan path before the start reads anything: an old (pre-round-7) trampoline
+// validated and exec'd THAT file, so admitting A while B lands publicly executed B; the private handoff
+// makes the published file unread on the start path, so the race always execs A.
+fn w_l_admit_script_racing(plan_body: String, public_body: String, exit_code: Int, move_selector_to: String) -> Bool {
   let move_leg = if move_selector_to == "" {
     ""
   } else {
@@ -769,11 +887,18 @@ fn w_l_admit_script(plan_body: String, exit_code: Int, move_selector_to: String)
     // a usable plan behind would let the trampoline exec on refused data.
     concat("#!/bin/sh\n", concat(move_leg, concat("exit ", int_to_decimal_string(value: exit_code))))
   } else {
-    let body = concat(
-      "#!/bin/sh\ncat > ",
-      concat(w_l_plan(), " <<'WS85PLAN'\n"),
-    )
-    concat(body, concat(plan_body, concat("WS85PLAN\n", concat(move_leg, "exit 0"))))
+    let priv = concat(
+      "#!/bin/sh\ncat > \"$GUNBC_PAIR_LAUNCH_PRIVATE_PLAN_PATH\" <<'WS85PLAN'\n")
+    let mid = concat(priv, concat(plan_body, "WS85PLAN\n"))
+    let pub = if public_body == plan_body {
+      concat("cat > ", concat(w_l_plan(), " <<'WS85PUBLIC'\n"))
+    } else {
+      concat("cat > ", concat(w_l_plan(), " <<'WS85PUBLIC'\n"))
+    }
+    let pubtail = concat(public_body, concat("WS85PUBLIC\n", concat(move_leg, "exit 0")))
+    let midpub = concat(pub, pubtail)
+    let tail = concat(mid, midpub)
+    tail
   }
   w_l_write(path: concat(w_lh, "/admit"), content: full) && w_l_executable(path: concat(w_lh, "/admit"))
 }
@@ -788,7 +913,38 @@ test fn witness_trampoline_executes_the_admitted_image() -> Bool {
   } else if !w_l_executable(path: concat(w_lh, "/image")) {
     false
   } else {
+    // The admitted image ran, and the invocation-private copy is GONE after the start (removed before the
+    // exec at the fold's discard site) — no second reader of the handoff can ever exist.
     w_l_sh(command: w_l_script()) == 0 && w_l_exists(path: w_l_image_marker())
+      && w_l_sh(command: concat("ls ", concat(w_lh, "/plan.private.??????"))) != 0
+  }
+}
+
+// THE ROUND-7 P1-1 DECISIVE CONTROL (reviewer reproduction): admitted A while a racing publisher renames
+// record B onto the PUBLISHED plan path before the start reads anything. The private handoff binds the
+// start to the bytes its OWN admission wrote: the admitted image A runs, B never does. (The pre-round-7
+// trampoline validated and exec'd the published file and ran B.)
+test fn witness_trampoline_published_plan_replaced_after_admission_still_execs_admitted_subject() -> Bool {
+  if !w_l_prepare() {
+    false
+  } else if !w_l_write(path: concat(w_lh, "/image"), content: w_l_image_script(marker: w_l_image_marker())) {
+    false
+  } else if !w_l_executable(path: concat(w_lh, "/image")) {
+    false
+  } else if !w_l_write(path: concat(w_lh, "/imageB"), content: w_l_image_script(marker: w_l_b_marker())) {
+    false
+  } else if !w_l_executable(path: concat(w_lh, "/imageB")) {
+    false
+  } else if !w_l_admit_script_racing(
+    plan_body: w_l_plan_body(exe: concat(w_lh, "/image"), revision: w_l_hex40()),
+    public_body: w_l_plan_body(exe: concat(w_lh, "/imageB"), revision: "1111111111111111111111111111111111111111"),
+    exit_code: 0,
+    move_selector_to: "",
+  ) {
+    false
+  } else {
+    let code = w_l_sh(command: w_l_script())
+    code == 0 && w_l_exists(path: w_l_image_marker()) && !w_l_exists(path: w_l_b_marker())
   }
 }
 
@@ -935,3 +1091,4 @@ test fn witness_trampoline_injection_is_refused_or_harmless() -> Bool {
     }
   }
 }
+

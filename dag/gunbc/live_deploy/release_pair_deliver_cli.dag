@@ -73,6 +73,10 @@ import gunbc.live_deploy.release_pair_activation {
   LocusAdmitted,
   LocusRefused,
   release_pair_locus_admission,
+  release_pair_launch_plan_record,
+  release_pair_launch_plan_record_text,
+  release_pair_launch_plan_path,
+  release_pair_launch_plan_staging_path,
 }
 import gunbc.live_deploy.operations { systemctl_restart_command }
 import gunbc.live_deploy.release_locus {
@@ -123,16 +127,12 @@ import gunbc.live_deploy.spec {
   release_pair_deliver_serve_binary_env,
   release_pair_deliver_invocation_words,
   release_pair_launch_base_root_env,
+  release_pair_launch_private_plan_path_env,
 }
 // THE LAUNCHER'S FRAMING WORDS (A2 slice 2): the admission leg below is the launcher's own leg, homed here
 // because it composes the executor's admitted subject with the framed record; the launcher module stays the
 // pure framing/emission authority so the host-effect closure and the pure model never meet through it.
-import gunbc.live_deploy.release_pair_launcher_cli {
-  release_pair_launch_plan_record,
-  release_pair_launch_plan_record_text,
-  release_pair_launch_plan_path,
-  release_pair_launch_plan_staging_path,
-}
+
 import extdeps.shell
 import extdeps.filesystem.filesystem_io {
   Filesystem, filesystem_link_create_new, filesystem_create_new,
@@ -1136,7 +1136,7 @@ fn release_pair_recovery_candidate_from_pack_verdict(
 ) -> DeliverRecoveryCandidate {
   match verdict {
     PackPresent { sha256: hex, pack_dir: _, binary_source: _ } =>
-      RecoveryTarget { head: head, expected_digest: hex as NonEmptyStr, pack_member: member }
+      RecoveryTarget { head: head, expected_digest: (hex as NonEmptyStr), pack_member: member }
     PackAbsent { reason: reason } =>
       NoRecovery {
         reason: concat("the delivered pack does not bind the named revision (", concat(reason, ") — the ordinary path judges this state")) as NonEmptyStr }
@@ -1333,6 +1333,32 @@ fn write_framed_plan(record: PairLaunchPlanRecord, base_root: String) -> Process
   match release_pair_launch_plan_record_text(record: record) {
     Absent => exit_failure(reason: "pair-launch-admit: the admitted record rendered to no body (framing-authority refusal, fail-closed)")
     Present { value: body } => {
+      // THE INVOCATION-PRIVATE HANDOFF FIRST (side chat #17656 round-7 P1-1): when the launcher exported a
+      // private path (mktemp'd by THIS start, name never reused), the admitted bytes go there create-new —
+      // no existing object is ever adopted, a stranger at that path refuses — BEFORE the public audit copy
+      // is staged. The launcher reads only that private file, once; a publisher racing onto the public plan
+      // path afterwards cannot change what this start execs. A start with no private path (a direct CLI run,
+      // not the unit's trampoline) writes only the audit copy, exactly as before.
+      let private_arm = match shell.Env.Get(name: release_pair_launch_private_plan_path_env).value {
+        Absent => ExitSuccess
+        Present { value: private_path } =>
+          if private_path == "" {
+            exit_failure(reason: "pair-launch-admit: the private handoff path is empty (fail-closed)")
+          } else {
+            let priv = Filesystem.WriteCreateNew(path: private_path, content: body)
+            match filesystem_create_new(
+              path: private_path,
+              success: priv.success,
+              error: priv.error,
+              error_kind: priv.error_kind,
+            ) {
+              FilesystemCreated { path: _ } => ExitSuccess
+              _ => exit_failure(reason: "pair-launch-admit: the private handoff record could not be created new (fail-closed: the launcher start that named it must not exec against an unverified record)")
+            }
+          }
+      }
+      match private_arm {
+        ExitSuccess => {
       // The staging file is THIS leg's own scratch; the clear is best-effort because the create-new below is the
       // real guard: whatever survives the clear either blocks the create-new (refusal) or is not there.
       let _ = Filesystem.Delete(path: release_pair_launch_plan_staging_path(base_root: base_root))
@@ -1361,6 +1387,9 @@ fn write_framed_plan(record: PairLaunchPlanRecord, base_root: String) -> Process
             exit_failure(reason: "pair-launch-admit: the framed plan's rename was refused (fail-closed: the start path will not run against an unpublished record)")
           }
         _ => exit_failure(reason: "pair-launch-admit: the plan staging could not be created (fail-closed)")
+      }
+        }
+        _ => private_arm
       }
     }
   }

@@ -1263,6 +1263,14 @@ fn release_pair_launch_plan_staging_path(base_root: String) -> String {
   join([release_pair_launch_plan_path(base_root: base_root), ".next"], "")
 }
 
+// THE INVOCATION-PRIVATE HANDOFF TEMPLATE (side chat #17656 round-7 P1-1): beside the plan it shadows, this
+// is the mktemp TEMPLATE the launcher mints per start (`template.XXXXXX`, mode 0600, created by the shell
+// before the admission leg runs); the leg create-news the record bytes there, the launcher reads that file
+// exactly once and removes it. The published plan path stays the audit copy — never read on the start path.
+fn release_pair_launch_private_plan_template(base_root: String) -> String {
+  join([release_pair_launch_plan_path(base_root: base_root), ".private"], "")
+}
+
 // THE FIRST OPERAND OF A SEALED COMMAND. ArgvCommand is sealed, so the shared readbacks ask it this one
 // question through the model instead of reaching around the seal.
 fn release_pair_command_first_argument(cmd: ArgvCommand) -> Optional<String> {

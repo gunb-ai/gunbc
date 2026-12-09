@@ -23,7 +23,7 @@ import gunbc.fleet.fleet_generation_execution { fleet_generation_lock }
 import gunbc.runner.runner_microvm_cell_readiness_location { cell_readiness_store_location }
 import gunbc.workspace_commissioning_location { workspace_commissioning_store_location }
 import gunbc.runner.runner_microvm_network { runner_microvm_converged_receipt_root }
-import gunbc.live_deploy.release_pair_activation { release_pair_launch_plan_path }
+import gunbc.live_deploy.release_pair_activation { release_pair_launch_private_plan_template }
 import gunbc.live_deploy.release_pair_launcher_cli {
   LauncherExecStartReady,
   LauncherExecStartRefused,
@@ -703,7 +703,7 @@ fn live_deploy_serve_unit_execstart(
       match release_pair_launcher_execstart(
         binary: fixed_serve_binary_path(binary: svc.serve_binary),
         admit_words: release_pair_launch_admit_invocation_words(binary: fixed_serve_binary_path(binary: svc.serve_binary)),
-        plan_path: release_pair_launch_plan_path(base_root: base_root as String) as NonEmptyStr,
+        private_template: release_pair_launch_private_plan_template(base_root: base_root as String) as NonEmptyStr,
         entry: svc.serve_entry,
         binding_function: roadmap_ingress_function,
         handler: function,
@@ -711,10 +711,26 @@ fn live_deploy_serve_unit_execstart(
         cpu_limit_ms: ingress_limit_ms(limit: svc.serve_cpu_limit),
         wall_limit_ms: ingress_limit_ms(limit: svc.serve_wall_limit),
       ) {
-        LauncherExecStartReady { command: command } => command
+        LauncherExecStartReady { command: command } =>
+          // THE ONE UNIT-EXPANSION SITE (side chat #17656 round-7 note 1): every `$` the trampoline means
+          // LITERALLY (named carriers, `$(...)` substitutions, `$@`) is doubled to `$$` here, where the
+          // directive bytes are composed — systemd performs its own `$NAME`/`${NAME}` and `%x` expansion on
+          // ExecStart words before the shell sees them, and `$$`/`%%` are the documented pass-through
+          // escapes. This applies to the LAUNCHER arm only; the StartPathIngress expression above is the
+          // original call, so a NotPairDelivered emission stays byte-identical to main.
+          launcher_unit_expansion_escape(text: command) as NonEmptyStr
         LauncherExecStartRefused { cause: _ } => live_deploy_launcher_execstart_refusal_poison
       }
   }
+}
+
+// THE UNIT-EXPANSION PASS-THROUGH DOUBLING: `%` -> `%%` then `$` -> `$$`, one pass each, using the two
+// authorities' declared text operations (std.host_text::replace — the same replace-all every emitter site
+// already trusts). No `%` or `$` exists in any VALIDATED word today (the fold guards reject them); the
+// doubling is what lets the trampoline use shell variables at all, and it composes the directive bytes
+// through ONE site so no second serializer can forget it.
+fn launcher_unit_expansion_escape(text: String) -> String {
+  replace(s: replace(s: text, from: "%", to: "%%"), from: "$", to: "$$")
 }
 
 // THE LAUNCHER'S OWN IDENTITY ROW, present ONLY in PairDelivered mode: the base root the admission leg reads.

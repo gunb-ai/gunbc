@@ -33,6 +33,7 @@ import gunbc.http_ingress {
 }
 import gunbc.live_deploy.spec {
   release_pair_launch_base_root_env,
+  release_pair_launch_private_plan_path_env,
   release_pair_launch_admit_invocation_words,
   release_pair_served_invocation_segments,
   release_pair_served_revision_hole,
@@ -45,8 +46,6 @@ import gunbc.live_deploy.release_pair_activation {
   StartupAdmissionRefused,
   release_pair_launch_plan_record,
   release_pair_launch_plan_record_text,
-  release_pair_launch_plan_path,
-  release_pair_launch_plan_staging_path,
   pair_launch_plan_frame_header,
   pair_launch_plan_field_executable_word,
   pair_launch_plan_field_source_root_word,
@@ -136,11 +135,13 @@ fn launcher_double_quote(word: String) -> String {
 }
 
 // THE TRAMPOLINE FOLD. Everything the script embeds is an EMISSION-TIME constant validated word-by-word (the
-// admission leg's own words minus the binary, which arrives as the stable positional $0; the served fixed
-// argument structure from the two spec word authorities and the ONE http_ingress binding composition; the plan
-// path as positional $1). The ONLY runtime-dynamic tokens are the framed record's three fields, each consumed
-// exactly once as a quoted positional. The script's shape test judges the SAME framed literals the model's
-// parser judges (the data rows are consumed into both), so the two readers cannot disagree.
+// admission leg's own words minus the binary, which arrives as the stable positional argument; the served
+// fixed argument structure from the two spec word authorities and the ONE http_ingress binding composition;
+// the mktemp template for the invocation-private handoff, admitted by launcher_template_safe). The ONLY
+// runtime-dynamic data are the framed record's three fields, read ONCE from this start's private copy into
+// captured shell variables and consumed from those captures only — never re-read, never tokenized. The
+// script's shape test judges the SAME framed literals the model's parser judges (the data rows are consumed
+// into both), so the two readers cannot disagree.
 // THE UNIT-LINE COMMAND: /bin/sh -c '<script>' '<stable binary>' '<plan path>'. The three tail tokens are
 // unit-line single-quoted; the script carries no single quote at all (every embedded word is guarded, and the
 // claim surface asserts it), so the quoting cannot be broken out of. The admission words arrive AS DATA from
@@ -149,7 +150,7 @@ fn launcher_double_quote(word: String) -> String {
 fn release_pair_launcher_execstart(
   binary: String,
   admit_words: List<String>,
-  plan_path: NonEmptyStr,
+  private_template: NonEmptyStr,
   entry: NonEmptyStr,
   binding_function: NonEmptyStr,
   handler: NonEmptyStr,
@@ -175,14 +176,14 @@ fn release_pair_launcher_execstart(
         launcher_word_refused("a fixed word embedded in the launcher trampoline is not a safe single shell token (fail-closed: the emission refuses rather than escaping)")
       } else if !launcher_words_safe_except_revision(served_words) {
         launcher_word_refused("a served binding word embedded in the launcher trampoline is not a safe single shell token (fail-closed)")
-      } else if !launcher_word_safe(word: plan_path as String) {
-        launcher_word_refused("the launch plan path is not a safe single shell token (fail-closed)")
+      } else if !launcher_template_safe(word: private_template as String) {
+        launcher_word_refused("the private handoff template is not a safe interpolated path (fail-closed: absolute, no whitespace, no shell-significant byte)")
       } else {
         LauncherExecStartReady {
           command: join([
             release_pair_launcher_interpreter_path as String, " ",
-            "-c ", launcher_quote(release_pair_launcher_trampoline_script(admit_tail: admit_tail, served_words: served_words)),
-            " ", launcher_quote(binary), " ", launcher_quote(plan_path as String),
+            "-c ", launcher_quote(release_pair_launcher_trampoline_script(admit_tail: admit_tail, served_words: served_words, private_template: private_template as String)),
+            " ", launcher_quote(binary),
           ], "") as NonEmptyStr,
         }
       }
@@ -190,13 +191,15 @@ fn release_pair_launcher_execstart(
   }
 }
 
-// THE SCRIPT, ONE LINE, systemd-safe. Positional contract: $0 = the unit's stable binary (the leg AND the
-// exec both run through it); $1 = the plan path (the third unit-line token — consumed as a POSITIONAL, never
-// embedded: interpolating the path into the body would make the unit line a second framing site). NO NAMED
-// SHELL VARIABLES: systemd performs its own environment expansion on `$NAME`/`${NAME}` words of ExecStart,
-// so a named variable would be eaten before the shell ever saw it; positional digits, `$(` and `$@` are
-// outside systemd's variable-name shape and pass through untouched, and the script carries no `%`
-// (specifiers) and no backtick.
+// THE SCRIPT, ONE LINE, systemd-safe. Positional contract: the unit line supplies ONE positional — the
+// unit's stable binary, captured into gunbc_pair_launch_bin at script top; the leg AND the exec both run
+// through it (the stable launcher path; never the mutable selector). The published plan path is not a
+// positional at all: the launcher never reads that file (round-7 P1-1), only the mktemp'd private copy the
+// admission leg create-news under the name this start exported through the single private row. SYSTEMD
+// EXPANSION BYTES: every `$` in the script (named carriers, `$(...)` substitutions, `$$@`) is doubled to
+// `$$` at unit serialization by gunbc.live_deploy.emit::launcher_unit_expansion_escape — the one site that
+// emits the directive (side chat #17656 round-7 note 1) — so systemd hands the shell each word verbatim;
+// the script carries no `%` (specifiers) and no backtick.
 //
 // ONE FRAMING CONTRACT — THE DECLARED RECORD (round-6 P1-2: `set -- $(cat <plan>)` made shell whitespace
 // tokenization a SECOND framing authority, and reviewer-executed fixtures — missing terminating newline,
@@ -214,72 +217,105 @@ fn release_pair_launcher_execstart(
 // re-parsed or re-evaluated. Whitespace tokenization is an authority nowhere. Exit 70: the admission leg
 // refused — no plan, no exec. Exit 71: the record is not framed — malformed admission output never execs.
 // Exit 72: the admitted source root cannot be entered.
-fn release_pair_launcher_trampoline_script(admit_tail: List<String>, served_words: List<String>) -> String {
+fn release_pair_launcher_trampoline_script(
+  admit_tail: List<String>, served_words: List<String>, private_template: String,
+) -> String {
   join([
     "set -u; set -f; ",
-    // The admission leg, through the unit's own STABLE binary ($0): the selector is resolved once, here.
+    // THE FIXED ARGUMENT STRUCTURE'S OWN CARRIERS, initialized before any arm can reference them (set -u):
+    // $$gunbc_pair_launch_bin is the unit's stable binary (positional 1 — the leg AND the exec run through
+    // it); $$gunbc_pair_launch_tmp is this start's private handoff path; l2..l4 are the captured record
+    // lines. Every $ in the script is doubled at unit serialization by
+    // gunbc.live_deploy.emit::launcher_unit_expansion_escape, so systemd hands the shell these words
+    // verbatim (side chat #17656 round-7 note 1: shell variables are permitted where correct; the
+    // unit-expansion byte is handled at SERIALIZATION, at the one site that emits the directive).
+    "gunbc_pair_launch_bin=\"$1\"; gunbc_pair_launch_tmp=\"\"; gunbc_pair_launch_l1=\"\"; gunbc_pair_launch_l2=\"\"; gunbc_pair_launch_l3=\"\"; gunbc_pair_launch_l4=\"\"; gunbc_pair_launch_l5=\"\"; ",
+    // THE INVOCATION-PRIVATE RECORD (side chat #17656 round-7 P1-1, the reviewer's admitted-A/executed-B
+    // reproduction: validate and exec were SEPARATE reads of the published path, which publication renames
+    // onto atomically). This start mints its OWN handoff path under the admitted base root (mktemp, failure
+    // refuses the start), names it to the admission leg through the single private row, and reads that
+    // private file EXACTLY ONCE — into shell variables. Every guard below and every cd/exec argument consumes
+    // THOSE CAPTURED VALUES (re-reading an unmodified shell variable re-reads no authority). The published
+    // plan path is never read on this route: a publisher racing a rename onto it between admission and exec
+    // cannot change what this start execs. The launcher still resolves nothing itself and holds no lease.
+    "gunbc_pair_launch_tmp=$(mktemp \"", private_template, ".XXXXXX\") || exit 71; ",
     launcher_leg_call(admit_tail: admit_tail),
-    // The record exists and is readable, or the start refuses before anything reads it.
-    "if ! [ -f \"$1\" ]; then exit 71; fi; ",
-    // Exactly four terminated lines: the count is byte-level (newlines), never token-level.
-    "if ! [ \"$(wc -l < \"$1\")\" -eq 4 ]; then exit 71; fi; ",
-    "if [ -n \"$(sed -n 5p \"$1\")\" ]; then exit 71; fi; ",
+    // ONE PASS OVER THE PRIVATE COPY (round-7 P1-1: validate and consume the SAME captured values — the
+    // reviewer reproduced admitted-A/executed-B because the old script validated one read of the PUBLISHED
+    // path and exec'd a later one). A single sequential read stream (`{ ... } < file`, one open, lines
+    // consumed in order) captures the declared four lines and the ABSENCE of a fifth into shell variables;
+    // every guard below and every cd/exec argument consumes THOSE CAPTURES — the file is never read again,
+    // and the shell is never asked to tokenize. Each `&&` requires its line to be newline-terminated (read
+    // returns nonzero at EOF after delivering bytes, so an unterminated fourth line refuses); the negated
+    // fifth read plus its emptiness test refuses a fifth line whether terminated or not; a blank line
+    // survives capture verbatim and is refused by the name guards below.
+    "{ IFS= read -r gunbc_pair_launch_l1 && IFS= read -r gunbc_pair_launch_l2 && IFS= read -r gunbc_pair_launch_l3 && IFS= read -r gunbc_pair_launch_l4 && ! IFS= read -r gunbc_pair_launch_l5 && [ -z \"$gunbc_pair_launch_l5\" ]; } <\"$gunbc_pair_launch_tmp\" || { rm -f -- \"$gunbc_pair_launch_tmp\"; exit 71; }; ",
     // The header line, whole.
-    "if [ \"$(sed -n 1p \"$1\")\" != \"", pair_launch_plan_frame_header as String, "\" ]; then exit 71; fi; ",
+    "if [ \"$gunbc_pair_launch_l1\" != \"", pair_launch_plan_frame_header as String,
+    "\" ]; then ", launcher_refuse_words(), "71; fi; ",
     // The three fields: name span judged against the declared row (including its trailing space), value
     // admitted exactly as the model's parser admits it — absolute paths (spaces allowed) and 40 lower hex.
     launcher_field_name_guard(line: 2, field_word: pair_launch_plan_field_executable_word as String),
     "case ", launcher_value_substitution(line: 2, field_word: pair_launch_plan_field_executable_word as String),
-    " in /*) ;; *) exit 71 ;; esac; ",
+    " in /*) ;; *) ", launcher_refuse_words(), "71 ;; esac; ",
     launcher_field_name_guard(line: 3, field_word: pair_launch_plan_field_source_root_word as String),
     "case ", launcher_value_substitution(line: 3, field_word: pair_launch_plan_field_source_root_word as String),
-    " in /*) ;; *) exit 71 ;; esac; ",
+    " in /*) ;; *) ", launcher_refuse_words(), "71 ;; esac; ",
     launcher_field_name_guard(line: 4, field_word: pair_launch_plan_field_revision_word as String),
     "case ", launcher_value_substitution(line: 4, field_word: pair_launch_plan_field_revision_word as String),
-    " in ", launcher_hex40_case_pattern(), ") ;; *) exit 71 ;; esac; ",
+    " in ", launcher_hex40_case_pattern(), ") ;; *) ", launcher_refuse_words(), "71 ;; esac; ",
+    // The private copy has served THIS invocation; it is discarded before anything is exec'd (and on every
+    // refusal arm above), so no second reader can exist.
+    launcher_discard_call(),
     // The FIXED argument structure: the cd target and the executable arrive as the judged, quoted value
-    // substitutions above — one argument each, whitespace inside preserved; no word of the structure comes
-    // from data, and the revision is bound into its single fixed argument beside the fixed served words.
+    // substitutions over the captured lines — one argument each, whitespace inside preserved; no word of the
+    // structure comes from data, and the revision is bound into its single fixed argument beside the fixed
+    // served words.
     "cd ", launcher_value_substitution(line: 3, field_word: pair_launch_plan_field_source_root_word as String),
-    " || exit 72; ",
+    " || { ", launcher_discard_call(), "exit 72; }; ",
     launcher_set_command(served_words: served_words),
     "exec \"$@\"",
   ], "")
 }
 
+// THE REFUSAL ARM of every record-shape guard: the private copy is removed, then the start refuses with the
+// given status. Composed from ONE row so no guard arm can forget the cleanup.
+fn launcher_refuse_words() -> String {
+  "rm -f -- \"$gunbc_pair_launch_tmp\"; exit "
+}
+
+// The cleanup half of the arm, for the sites that continue or exit with their own status.
+fn launcher_discard_call() -> String {
+  "rm -f -- \"$gunbc_pair_launch_tmp\"; "
+}
+
 // THE FIELD NAME GUARD: bytes 1..len(word)+1 of the line (the span is computed from the declared row, so
 // the judgment and the data cannot drift) must equal `<word> ` — the trailing space included, which is what
 // refuses a tab separator and a misnamed or nameless field alike.
+// THE FIELD NAME GUARD: stripping the declared `<word> ` PREFIX (the row's bytes, trailing space included)
+// from the captured line must CHANGE the line — a tab separator, a misnamed field or a missing name leaves
+// the line untouched and refuses. The pattern is the data row's own bytes, so judgment and data cannot
+// drift; the field words are fixed alnum/underscore literals (no pattern byte can enter).
 fn launcher_field_name_guard(line: Int, field_word: String) -> String {
   join([
-    "if [ \"$(sed -n ", to_string(value: line), "p \"$1\" | cut -c1-",
-    int_to_decimal_string(value: launcher_name_span(word: field_word)),
-    ")\" != \"", field_word, " \" ]; then exit 71; fi; ",
+    "if [ ", launcher_value_substitution(line: line, field_word: field_word),
+    " = \"", "$gunbc_pair_launch_l", to_string(value: line),
+    "\" ]; then rm -f -- \"$gunbc_pair_launch_tmp\"; exit 71; fi; ",
   ], "")
 }
 
-// THE VALUE SUBSTITUTION: the value spans bytes len(word)+2..end — EVERYTHING after the judged name and its
-// single space, preserved byte-for-byte, inside a double-quoted command substitution (one argument; never
-// re-split, never evaluated).
+// THE VALUE SUBSTITUTION: the value of field <word> on captured line <line> is the line with the declared
+// `<word> ` prefix stripped — EVERYTHING after the name and its single space, preserved byte-for-byte,
+// inside double quotes (one argument; never re-split, never evaluated). Re-expanding an unmodified shell
+// variable re-reads no authority.
 fn launcher_value_substitution(line: Int, field_word: String) -> String {
   concat("\"", concat(launcher_value_inner(line: line, field_word: field_word), "\""))
 }
 
 fn launcher_value_inner(line: Int, field_word: String) -> String {
   join([
-    "$(sed -n ", to_string(value: line), "p \"$1\" | cut -c",
-    int_to_decimal_string(value: launcher_value_start(word: field_word)), "-)",
+    "$\{gunbc_pair_launch_l", to_string(value: line), "#", field_word, " }",
   ], "")
-}
-
-// THE NAME SPAN: the field word plus its one separating space. THE VALUE START: the very next byte. Both
-// are computed from the declared row — the fold, not a hand count.
-fn launcher_name_span(word: String) -> Int {
-  string_length(s: word) + 1
-}
-
-fn launcher_value_start(word: String) -> Int {
-  string_length(s: word) + 2
 }
 
 // THE FORTY-REPETITION hex pattern, built by a bounded walk (no string-repeat builtin to trust).
@@ -305,8 +341,54 @@ fn launcher_join_prefixed(words: List<String>) -> String {
   }
 }
 
+// THE ADMISSION LEG CALL: the leg runs through the unit's OWN stable binary ($0) with the invocation's
+// private handoff path exported through the single private row (only that leg reads the name; the public
+// plan path is the audit copy it also writes, never read by the launcher). A refused admission removes the
+// private file and exits 70 — no plan, no exec.
 fn launcher_leg_call(admit_tail: List<String>) -> String {
-  concat(concat("\"$0\"", launcher_join_prefixed(words: admit_tail)), " || exit 70; ")
+  concat(
+    concat(
+      concat(concat("env ", release_pair_launch_private_plan_path_env as String), "=\"$gunbc_pair_launch_tmp\" "),
+      concat("\"$gunbc_pair_launch_bin\"", launcher_join_prefixed(words: admit_tail)),
+    ),
+    " || { rm -f -- \"$gunbc_pair_launch_tmp\"; exit 70; }; ",
+  )
+}
+
+// THE PRIVATE-HANDOFF TEMPLATE VALIDATOR: the mktemp template is INTERPOLATED into the script (inside double
+// quotes), so it is admitted only as an absolute path free of every whitespace, quoting, command-grouping and
+// unit-expansion byte — strictly fail-closed. The template's only production source is
+// gunbc.live_deploy.release_pair_activation::release_pair_launch_private_plan_path over the admitted base root.
+fn launcher_template_safe(word: String) -> Bool {
+  word != ""
+    && starts_with(s: word, prefix: "/")
+    && !string_contains(s: word, pattern: " ")
+    && !string_contains(s: word, pattern: "\t")
+    && !string_contains(s: word, pattern: "\n")
+    && !string_contains(s: word, pattern: "\r")
+    && !string_contains(s: word, pattern: "'")
+    && !string_contains(s: word, pattern: "\"")
+    && !string_contains(s: word, pattern: "`")
+    && !string_contains(s: word, pattern: "\\")
+    && !string_contains(s: word, pattern: "$")
+    && !string_contains(s: word, pattern: ";")
+    && !string_contains(s: word, pattern: "|")
+    && !string_contains(s: word, pattern: "&")
+    && !string_contains(s: word, pattern: "(")
+    && !string_contains(s: word, pattern: ")")
+    && !string_contains(s: word, pattern: "<")
+    && !string_contains(s: word, pattern: ">")
+    && !string_contains(s: word, pattern: "{")
+    && !string_contains(s: word, pattern: "}")
+    && !string_contains(s: word, pattern: "*")
+    && !string_contains(s: word, pattern: "?")
+    && !string_contains(s: word, pattern: "[")
+    && !string_contains(s: word, pattern: "]")
+    && !string_contains(s: word, pattern: "#")
+    && !string_contains(s: word, pattern: "%")
+    && !string_contains(s: word, pattern: "~")
+    && !string_contains(s: word, pattern: "=")
+    && !string_contains(s: word, pattern: "^")
 }
 
 fn launcher_set_command(served_words: List<String>) -> String {
