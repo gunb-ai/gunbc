@@ -11,12 +11,13 @@ use self::CliOptionArity::*;
 use self::CliOptionValue::*;
 use self::CliSurfaceEmission::*;
 use self::CliVersionIdentity::*;
+pub use crate::std_content_hash::{sha256_digest_wire_form, Sha256Digest};
 use crate::std_decl_ref::DeclField::WholeDeclaration;
 pub use crate::std_decl_ref::{DeclField, DeclarationRef};
 use crate::std_dissolution::DissolutionCondition::*;
 pub use crate::std_dissolution::{unbound_dissolution, DissolutionCondition};
 pub use crate::std_measure::{millisecond_count, Millisecond};
-pub use crate::std_types::{Bool, CommitSha, List, Port};
+pub use crate::std_types::{Bool, List, Port};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
 use crate::NonEmptyBTreeSet;
@@ -101,14 +102,12 @@ pub enum CliSurfaceEmission {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "_variant")]
 pub enum CliVersionIdentity {
-    CliCleanSourceCommit { commit: CommitSha },
-    CliDirtySourceCommit { commit: CommitSha },
+    CliBuildSliceIdentity { slice: Rc<Sha256Digest> },
 }
 impl CliVersionIdentity {
-    pub fn commit(&self) -> CommitSha {
+    pub fn slice(&self) -> Rc<Sha256Digest> {
         match self {
-            CliVersionIdentity::CliCleanSourceCommit { commit: __val, .. } => __val.clone(),
-            CliVersionIdentity::CliDirtySourceCommit { commit: __val, .. } => __val.clone(),
+            CliVersionIdentity::CliBuildSliceIdentity { slice: __val, .. } => __val.clone(),
         }
     }
 }
@@ -302,37 +301,12 @@ pub fn gunbc_cli_about() -> String {
     "A causal compiler: write .dag, get Rust/Python/Go.".to_string()
 }
 
-pub fn gunbc_cli_version_identity(
-    source_commit: String,
-    source_dirty: bool,
-) -> Rc<CliVersionIdentity> {
-    if source_dirty.clone() {
-        Rc::new(CliVersionIdentity::CliDirtySourceCommit {
-            commit: source_commit.clone(),
-        })
-    } else {
-        Rc::new(CliVersionIdentity::CliCleanSourceCommit {
-            commit: source_commit.clone(),
-        })
-    }
-}
-
 pub fn gunbc_cli_version_text(identity: Rc<CliVersionIdentity>) -> String {
     match (*identity.clone()).clone() {
-        CliVersionIdentity::CliCleanSourceCommit { commit: commit, .. } => commit.clone(),
-        CliVersionIdentity::CliDirtySourceCommit { commit: commit, .. } => {
-            v1_rt::concat(commit.clone(), "-dirty".to_string())
+        CliVersionIdentity::CliBuildSliceIdentity { slice: slice, .. } => {
+            crate::std_content_hash::sha256_digest_wire_form(slice.clone())
         }
     }
-}
-
-pub fn gunbc_cli_build_identity_seed_dissolve_trigger() -> Rc<DissolutionCondition> {
-    thread_local! {
-        static CACHED: Rc<DissolutionCondition> = {
-            crate::std_dissolution::unbound_dissolution("🟡 dissolve-on: the GUNBC_BUILD_IDENTITY observation block in src/v1/stage0/build.rs — exactly one removable seed unit. DISSOLVES WHEN the v1-zero-hand-maintained-rust ROADMAP lane (gunbc.roadmap.roadmap_authority roadmap_nodes) emits the build-time Git observation from gunbc.cli_dispatch_surface, at which point git_output and the identity block delete together rather than leaving a second producer. Checkable until deletion: GUNBC_BUILD_IDENTITY has exactly one cargo:rustc-env producer in src/v1/stage0/build.rs, gunbc_cli_version_text is its sole formatting authority, and the rerun watch set that keeps the identity fresh is read from the one projection src/v1/stage0/linked_partition_crates.generated.txt (Stage0LinkedPartitionCratesArtifact, rendered by gunbc.stage0.stage0_executable_assembly_emit from the partition authority) -- build.rs names no crate itself and refuses the build when that projection is unreadable, names a crate without a manifest, or is empty.".to_string())
-        };
-    }
-    CACHED.with(|c: &Rc<DissolutionCondition>| c.clone())
 }
 
 pub fn gunbc_build_operation_ref() -> Rc<DeclarationRef> {
