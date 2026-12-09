@@ -68,7 +68,7 @@ import v1.compiler.infer_sigs {
   DeclarationBoundFormals, KernelGroundedFormals,
   FuncSigLookup, FuncSigResolved, FuncSigUnresolved, FuncSigAmbiguous,
   CallableCandidate, CallableIdentity, DeclaredCallable, BuiltinCallable,
-  parent_closure_callable_candidates, owner_module_leaf_callable_candidates, decide_callable_candidates
+  parent_closure_callable_candidates, decide_callable_candidates
 }
 
 import v1.compiler.infer_service {
@@ -529,17 +529,76 @@ fn lookup_func_sig(func_env: ResolvedFuncEnv, type_env: TypeEnv, name: String) -
   }
 }
 
-// Direct-call target selection must not consult the whole-tree census before builtin /
+// FULL-PATH DIRECT READ: the qualified arm consults the declaration INDEX, keyed by the full
+// path, beside the func-env facts it already read. owner_module_leaf_callable_candidates
+// (deleted here) answered a qualified callable only from func_env.local and the func-env
+// PARENT closure -- parents exist only for modules the caller IMPORTS -- so
+// `std.algebra.list_head(xs: hits)` typed its result only when the SAME name was also imported
+// by spelling (F1, measured on main 36a21bc555b: with `import std.algebra { list_head }` the
+// match arms bind; without it the subject type stays bare 'Optional' and
+// `std.optional.Present`/`std.optional.Absent` refuse). An owner prefix that must additionally
+// appear in an import list re-introduces exactly the ambient-dependency leak the #17423
+// unique-declaration rule removes: the full spelling ALREADY names the owner and the member,
+// so the owner's declaration is read from symbol_index.entries under owner.leaf -- the same
+// declaration material the bare whole-pool census reads through
+// callable_candidate_from_declaration, so the qualified spelling and the bare one cannot drift
+// on what the declaration's params and return MEAN.
+// THE OLD IMPORT-CLOSURE LOOKUP IS DELETED FOR QUALIFIED CALLS, not kept as a second door.
+// func_env parents exist only for IMPORTED modules, so reading them for a qualified call made
+// the import a co-authority on the answer -- the F1 leak. What remains: the module's OWN
+// declaration (func_env.local: every local sig, forward-declared included -- level 0 of the
+// precedence law, an authored relation the author wrote by declaring it, never an ambient
+// fact) and the full-path INDEX candidate. One declaration enters the population at most once:
+// when the owner names the calling module itself the local sig answers and the index does not
+// also enter (decide_callable_candidates counts CANDIDATES, and two rows for one declaration
+// are an ambiguity it must never see -- measured: it made std.algebra.is_empty refuse as
+// ambiguous the first time this arm carried both).
+fn qualified_owner_callable_candidates(
+  env: ResolvedFuncEnv,
+  type_env: TypeEnv,
+  owner: String,
+  leaf: String
+) -> List<CallableCandidate> {
+  if env.name == owner {
+    match map_get(env.local, leaf) {
+      Present { value: sig } =>
+        [CallableCandidate {
+          identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: owner, decl_name: leaf } },
+          sig: sig
+        }]
+      Absent => []
+    }
+  } else {
+    match symbol_index_lookup(index: type_env.symbol_index, qualified_name: concat(concat(owner, "."), leaf)) {
+      Present { value: node } =>
+        if (node.params |> count) > 0 || node.inferred != none {
+          [callable_candidate_from_declaration(
+            type_env: type_env,
+            name: concat(concat(owner, "."), leaf),
+            owner_module_path: owner,
+            node: node
+          )]
+        } else {
+          []
+        }
+      Absent => []
+    }
+  }
+}
+
+// Direct-call target selection must not consult the whole-pool BARE census before builtin /
 // empty-collection classification. Census fallback is skipped only for empty_map / empty_set
 // so an unimported same-spelled census declaration cannot bind them; an imported declaration
 // in the func-env closure still binds, and kernel empty_map is Builtin only after that miss.
-// This lookup is func-env / import-closure declarations only.
+// A BARE name reads func-env / import-closure declarations; a QUALIFIED name reads the
+// full-path declaration index (qualified_owner_callable_candidates).
 fn func_env_declared_func_sig(func_env: ResolvedFuncEnv, type_env: TypeEnv, name: String) -> FuncSigLookup {
   if listed_import_required_bare_call_blocked(env: type_env, name: name) {
     FuncSigUnresolved
   } else if declared_module_owner(index: type_env.symbol_index, name: name) != none {
-    decide_callable_candidates(candidates: owner_module_leaf_callable_candidates(
+    decide_callable_candidates(candidates: qualified_owner_callable_candidates(
       env: func_env,
+      type_env: type_env,
       owner: qualified_all_but_last(name: name),
       leaf: qualified_last_segment(name: name)
     ))
@@ -671,10 +730,12 @@ fn constructor_declaration_for_admission(
 // rewrote to the builtin method. Loaded providers are unaffected: lookup_resolved_sig runs before
 // the census fallback.
 
-// A whole-pool census node is not a callee module context. Refuse at application instead of
-// manufacturing formal authority through this caller's TypeEnv.
-fn borrowed_census_callable_candidate(type_env: TypeEnv, name: String, candidate: GlobalBareCandidate) -> CallableCandidate {
-  let node = candidate.binding.resolved
+// A census node (bare-pool or full-path index) is not a callee module context. Refuse at
+// application instead of manufacturing formal authority through this caller's TypeEnv. One
+// builder for both readers: the bare whole-pool candidate and the qualified full-path index
+// entry produce their sig the same way, so a full-path call and the same call spelled bare
+// cannot drift on what the declaration's params and return MEAN.
+fn callable_candidate_from_declaration(type_env: TypeEnv, name: String, owner_module_path: String, node: Node) -> CallableCandidate {
   let excluded = borrowed_generic_param_names(params: node.params, source_indices: type_env.source_indices)
   let raw_return = match node.inferred {
     Present { value: Resolved { node: inferred } } => inferred
@@ -685,21 +746,30 @@ fn borrowed_census_callable_candidate(type_env: TypeEnv, name: String, candidate
   }
   let return_type = qualify_borrowed_type_names(
     n: raw_return,
-    owner_module_path: candidate.module_path,
+    owner_module_path: owner_module_path,
     env: type_env,
     excluded: excluded
   )
   CallableCandidate {
-    identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: candidate.module_path, decl_name: qualified_last_segment(name: name) } },
+    identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: owner_module_path, decl_name: qualified_last_segment(name: name) } },
     sig: ResolvedFuncSig {
       name: name,
       params: node.params,
-      resolved_formals: DeclarationBoundFormals { formals: census_declaration_bound_formals(type_env: type_env, owner_module_path: candidate.module_path, node: node) },
+      resolved_formals: DeclarationBoundFormals { formals: census_declaration_bound_formals(type_env: type_env, owner_module_path: owner_module_path, node: node) },
       inferred: return_type,
       output_provenance: [],
       variant_provenance: empty_map()
     }
   }
+}
+
+fn borrowed_census_callable_candidate(type_env: TypeEnv, name: String, candidate: GlobalBareCandidate) -> CallableCandidate {
+  callable_candidate_from_declaration(
+    type_env: type_env,
+    name: name,
+    owner_module_path: candidate.module_path,
+    node: candidate.binding.resolved
+  )
 }
 
 // THE ROSTER IS THE UNION OF TWO FACTS AND NEITHER SUBSUMES THE OTHER. fn_type_param_names reads

@@ -1,0 +1,15 @@
+module fixtures.sk11_regression.fx_r1c_noimp
+
+// F1 RED: the full path std.algebra.list_head is the ONLY mention of std.algebra in this file.
+// On main (36a21bc555b) the qualified call resolves as a call but its instantiated result type
+// never reaches the match subject -- the arms refuse with "variant 'std.optional.Present' not
+// found in type 'Optional'". The same file with `import std.algebra { list_head }` added
+// (fx_r1c_import, the CONTROL) accepts on the same binary. After the full-path direct read the
+// no-import file must accept too; the CONTROL is unaffected either way.
+
+fn r1c_head(hits: List<Int>) -> Int {
+  match std.algebra.list_head(xs: hits) {
+    std.optional.Present { value: v } => v
+    std.optional.Absent => 0
+  }
+}

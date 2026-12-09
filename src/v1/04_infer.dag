@@ -12215,7 +12215,7 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
               // consults the same global_bare map and will return that function NODE as a
               // type (Named(exit_failure)), so the call is typed as the name instead of the
               // return (ProcessExit vs Named(exit_failure) at srv3_boot_once_cd).
-              let type_match = type_match_for_direct_call_target(type_env: scope.type_env, func_name: func_name, call_target: call_target)
+              let type_match = type_match_for_direct_call_target(type_env: scope.type_env, func_name: func_name, call_target: call_target, typed_arg_nodes: typed_arg_nodes, scope: scope)
               let global_bare_callable = match type_match {
                 Present { value: _ } => none
                 Absent => match call_target {
@@ -18669,11 +18669,50 @@ type SigParamSplit {
 // IdentityResolved is census-Present with FuncSigUnresolved (OtherItem: bodiless,
 // zero params, no inferred result, no type_annotation). That node is not a type;
 // lookup_type_by_name would still steal it as Named.
-fn type_match_for_direct_call_target(type_env: TypeEnv, func_name: String, call_target: CallTargetOutcome) -> Node? {
+// THE RESULT TYPE OF A QUALIFIED DIRECT CALL IS READ FROM THE SELECTED DECLARATION SIG, not
+// from a name search. The fallback this arm replaces, lookup_type_by_name(env, func_name),
+// consulted the CALLER's visibility for the full path, so a qualified call's result type bound
+// only when the same name was ALSO imported by spelling (F1 on main 36a21bc555b: with
+// `import std.algebra { list_head }` the match subject typed, without it the arms refused at
+// located lines while the call itself resolved -- the leak #17423 forbids). A qualified
+// name whose owner is a census module now answers from the sig qualified_owner_callable_candidates
+// selected; the sig's return is instantiated over the call's actuals exactly as the census
+// borrowed route does (borrowed_callable_call_type), so the qualified spelling and a borrowed
+// census call cannot drift. BARE names keep their existing route unchanged (lookup_type_by_name
+// below); the census-borrowed IdentityResolved case keeps its own route there.
+fn type_match_for_direct_call_target(
+  type_env: TypeEnv,
+  func_name: String,
+  call_target: CallTargetOutcome,
+  typed_arg_nodes: List<Node>,
+  scope: InferScope
+) -> Node? {
   match call_target {
     DeclaredCallableIdentityResolved { declared: _, borrowed_declaration: _ } => none
+    DeclaredCallableResolved { sig: s, declared: _ } =>
+      if declared_module_owner(index: type_env.symbol_index, name: func_name) != none {
+        Present { value: borrowed_callable_sig_call_type(s: s, typed_args: typed_arg_nodes, scope: scope) }
+      } else {
+        lookup_type_by_name(env: type_env, name: func_name)
+      }
     _ => lookup_type_by_name(env: type_env, name: func_name)
   }
+}
+
+// The sig is what the decision selected; borrowed_callable_call_type consumes a declaration
+// NODE. A sig carries exactly the node material that function reads -- params (with declared
+// type expressions) and the recorded return -- so it is packed into a carrier node and handed
+// over unchanged rather than a second instantiation authority being minted beside it.
+fn borrowed_callable_sig_call_type(s: ResolvedFuncSig, typed_args: List<Node>, scope: InferScope) -> Node {
+  let carrier = Node {
+    ident: Absent,
+    occurrence_identity: OccurrenceSynthetic, name: s.name, span: no_span(), ident_span: Absent, children: [],
+    connective: NoConnective, params: s.params, inferred: Present { value: Resolved { node: s.inferred } },
+    return_cardinality: Required,
+    uses: [], body: none, transport: none, properties: [],
+    type_annotation: none, is_self_recursive: false, has_non_tail_self_call: false, match_pattern: none, module_item_kind: ModuleItemTypeDeclaration, declaration_marker: Unmarked, declaration: none, expr_data: NoExprData
+  }
+  borrowed_callable_call_type(gnode: carrier, typed_args: typed_args, scope: scope)
 }
 
 // DISSOLVED body_shadow_aware_func_sig, WHICH LAUNDERED A SHADOW INTO "NO SIGNATURE".

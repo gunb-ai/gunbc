@@ -382,52 +382,15 @@ fn parent_closure_callable_candidates(env: ResolvedFuncEnv, name: String) -> Lis
   )
 }
 
-// A QUALIFIED CALL NAMES AN OWNER MODULE. Looking up the full spelling in maps keyed
-// by bare leaf, then falling through to the current module's `run_attempt`, is silent
-// mis-resolution (gcp_iam_converge_run after pool_qualified_fill deletion). Collect
-// only the owner whose module path is the prefix; never the leaf in some other parent.
-// A BARE CALL'S OWNER IS ITS OWN MODULE. qualified_all_but_last returns "" for an unqualified
-// name, so a bare call to a name that is ALSO a declared module owner (e.g. a builtin the module
-// re-declares, or a host seam) reached this authority with owner == "". The self-match
-// `env.name == owner` then failed and the module's OWN declaration -- which the level-0 precedence
-// law states must win, and that it "is not a candidate in any decision" -- was silently skipped,
-// dropping the call to the census fallback. There it resolved to a declared identity that does not
-// key the module's own row, so a call to a locally-declared name (measured on a HostRealizedSeam)
-// came back as a call to the wrong authority instead of its own declaration. Treat an empty owner
-// as the current module for the self-match and attribute the candidate to env.name, so downstream
-// resolution keys (env.name, leaf) and consults that declaration's authority. Qualified calls
-// (owner != "") are untouched; a bare call with no local declaration is unaffected (map_get on
-// env.local is Absent, as before). This is the general bare-self-module case, not a name special-case.
-fn owner_module_leaf_callable_candidates(env: ResolvedFuncEnv, owner: String, leaf: String) -> List<CallableCandidate> {
-  let self_owner = if owner == "" { env.name } else { owner }
-  let self_matches = env.name == owner || owner == ""
-  let self_hits = if self_matches {
-    match map_get(env.local, leaf) {
-      Present { value: sig } =>
-        [CallableCandidate {
-          identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: self_owner, decl_name: leaf } },
-          sig: sig
-        }]
-      Absent => []
-    }
-  } else {
-    []
-  }
-  fold(env.parents, init: self_hits, f: (acc, p) =>
-    if p.name == owner {
-      match map_get(p.local, leaf) {
-        Present { value: sig } =>
-          concat(acc, [CallableCandidate {
-            identity: DeclaredCallable { identity: DeclaredCallableIdentity { owner_module_path: owner, decl_name: leaf } },
-            sig: sig
-          }])
-        Absent => acc
-      }
-    } else {
-      acc
-    }
-  )
-}
+// owner_module_leaf_callable_candidates was DELETED at the full-path direct-read cut-over
+// (v1.compiler.infer_lookup qualified_owner_callable_candidates): a qualified callable is now
+// collected from func_env.local, the imported owner's parent sig, and the full-path symbol
+// index, and decided together. The gcp_iam_converge_run lesson stands and is carried by the
+// new authority -- a qualified call is matched on its OWNER prefix, never on the bare leaf in
+// some other parent -- and the bare-self-module repair (empty owner = current module) needs no
+// port because the only remaining caller passes a real owner: a bare name never reaches the
+// qualified arm (declared_module_owner answers none for an empty prefix).
+
 
 // THE DECISION, AND IT IS ORDER-INDEPENDENT BY CONSTRUCTION.
 //
