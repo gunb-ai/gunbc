@@ -40,6 +40,15 @@ fn refusal(reason: impl std::fmt::Display) -> String {
     format!("[materialization-shadow-error] {QUESTION}: {reason}")
 }
 
+/// THE SHADOW OBSERVER'S IMAGE IDENTITY — deliberately NOT the compiler identity.
+///
+/// This is the content digest of the running executable's bytes. It is the opposite quantity from
+/// `crate::closure_identity::transform_content_digest`, which is derived from the compiler's read
+/// set and toolchain inputs precisely so that two builds of one cause set share it. This one must
+/// NOT be shared by two byte-distinct images: the pairing it guards (`compiler_image` appears in
+/// every shadow event) is refuted when a physically different image answers the same question, which
+/// is the negative control `tests/materialization_shadow.rs` exercises by appending bytes to a copy.
+/// Do not unify the two: one asks "same causes?", the other asks "same bytes?".
 fn compiler_image() -> Result<&'static Fingerprint, &'static str> {
     static IMAGE: OnceLock<Result<Fingerprint, String>> = OnceLock::new();
     IMAGE
