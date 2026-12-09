@@ -14,6 +14,7 @@ import extdeps.git.object_store {
 }
 import extdeps.tools.tar { TarVerboseMember, tar_verbose_member_of_line }
 import gunbc.cli_run_workspace_root_scaffold { release_locus_tree_receipt_body }
+import gunbc.compute.work_provider_local { compute_subject_in_build_slice }
 import gunbc.compute.restricted_compile_units { restricted_compile_request_dir_member, restricted_compile_path_member, restricted_compile_claims_member, restricted_compile_tree_receipt_member }
 
 // THE RESTRICTED COMPILE ROUTE'S SOURCE ADMISSION: WHICH TREES MAY BE BUILT, READ FROM GIT'S OWN LISTING.
@@ -174,6 +175,18 @@ data restricted_compile_archive_owner_ids: String = "0/0"
 
 fn restricted_compile_archive_members(paths: List<String>) -> List<String> {
   concat(paths, [restricted_compile_path_member(), restricted_compile_claims_member(), restricted_compile_tree_receipt_member()])
+}
+
+// THE BUILD UNIT'S ARCHIVE IS EXACTLY THE BUILD SLICE: the admitted paths the build key is a function of
+// (gunbc.compute.work_provider_local compute_subject_in_build_slice, over gunbc.compute.work_request
+// work_build_slice_source), in listing order, and nothing else -- no request file, no tree receipt, no .dag. That
+// makes the build key's completeness a fact of execution, not of review: a build that came to read a path
+// outside the slice finds it absent and fails loudly, so it can never become an input the key does not name.
+// It is also the confinement a stored build's reuse rests on: the unit that makes a binary later requests run
+// holds nothing but the slice's own bytes and root's read-only environment (gunbc.design_ruling
+// restricted_compile_build_reuse_operator_approved_2026_12_09, guard one).
+fn restricted_compile_build_archive_members(paths: List<String>) -> List<String> {
+  filter(paths, p => compute_subject_in_build_slice(path: p))
 }
 
 fn restricted_compile_member_list_text(members: List<String>) -> String {

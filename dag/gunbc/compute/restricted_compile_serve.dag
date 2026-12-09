@@ -53,16 +53,20 @@ import gunbc.compute.work_request {
   WorkSubject, GitTreeProvenance, WorkOperation, CompileEntry, WorkToolchainIdentity, AdmittedToolchain, work_toolchain_observed_restricted,
   work_toolchain_requirement, ToolchainRequired, ToolchainRequirementRefused, work_toolchain_admit, ToolchainAdmitted, ToolchainMismatch, rustc_verbose_host_triple,
   WorkOutcome, WorkSucceeded, WorkFailed, WorkRefusedByInfrastructure, WorkInfrastructureRefusal, CheckoutUnavailable, UnitLaunchRefused, UnitEndingUnclassifiable, UnitMemoryGrantExceeded, UnitEndedWithoutResult, ClaimModuleNotRun, StoreUnavailable, SubjectUnresolved, ToolchainUnobserved, HostComputeCapacityFull, HostBelowMemoryFloor, ComputeCapacityLedgerUnavailable,
+  DependencyNotSucceeded, work_default_build,
   work_outcome_wire,
 }
 import gunbc.compute.work_provider_local {
   ComputeExec, ComputeExecOk, ComputeExecFailed, compute_exec, compute_digest_batches, SubjectDigestsRead, SubjectDigestsRefused,
   compute_subject_manifests, SubjectManifestsIdentified, SubjectManifestsRefused, compute_subject_in_declared_source,
-  compute_work_identity, ComputeStore, compute_store, compute_store_read, ComputeStoreServed, ComputeStoreAbsent, ComputeStoreRefused, ComputeStoreNotConsulted,
+  compute_work_identity, ComputeStore, compute_store, compute_store_read, ComputeStoreRead, ComputeStoreServed, ComputeStoreAbsent, ComputeStoreRefused, ComputeStoreNotConsulted,
   compute_store_open, ComputeStoreOpened, ComputeStoreOpenRefused, compute_shared_os_isolation, compute_outputs_manifest,
   ProvideResult, ProvideFresh, ProvideAttached, HostRecordWritten, compute_store_commit_refusal_detail, compute_store_unavailable_detail,
   provide_result_document, provide_result_succeeded, seat_stop_record_end_wire,
+  ComputeDependencyRead, ComputeDependencyResolved, ComputeDependencyRefused, NoComputeDependency, VerifiedBuildBinaries,
+  compute_dependency_build_isolation,
 }
+import std.fabric_blob { FabricBlobReading }
 import gunbc.compute.work_class_grant { work_class_of, work_class_wire }
 import extdeps.systemd.service_exec {
   ServiceResult, ServiceResultSuccess, ServiceResultExitCode, ServiceResultOomKill, service_result_of_wire, service_result_wire_label, service_exit_code_of_wire,
@@ -1018,6 +1022,53 @@ fn restricted_compile_served_or_built(instance: HostDashboardInstance, work: Rem
     }
     RemoteRunClaims { modules } =>
       restricted_compile_claims_served_or_built(instance: instance, work: work, modules: modules, bundle: bundle, limits: limits, command_seconds: command_seconds, scratch: scratch, src: src, paths: paths, subject: subject, build_manifest: build_manifest, toolchain: toolchain, before: before, store: store)
+  }
+}
+
+// ── THE BUILD A REQUEST DEPENDS ON ──────────────────────────────────────────────────────────────────
+//
+// THE BUILD IS ITS OWN REQUEST, KEYED AS THE LOCAL PROVIDER KEYS IT (gunbc.compute.work_provider_local
+// compute_provide_dependent): the default build of the request's build slice, under the admitted toolchain, at the
+// provider's fixed build isolation (compute_dependency_build_isolation) -- never the operation's own isolation, so
+// a compile and a claim run of one slice depend on one build. Its subject's manifest is the slice's, so two trees
+// that differ only outside the slice name one build (test.claim.compute.build_slice_key_witness); the subject's
+// provenance is the request's and is not read by the key.
+fn restricted_compile_build_request(subject: WorkSubject, build_manifest: Sha256Digest, toolchain: AdmittedToolchain) -> ArtifactRequest {
+  ComputeWorkRequest {
+    subject: WorkSubject { manifest: build_manifest, provenance: subject.provenance },
+    operation: work_default_build(),
+    toolchain: toolchain,
+    isolation: compute_dependency_build_isolation,
+  }
+}
+
+// WHAT THE STORE SAYS ABOUT THAT BUILD, DECIDED (pure; gunbc.design_ruling
+// restricted_compile_build_reuse_operator_approved_2026_12_09, guard two). A miss is the one arm that makes a build.
+// A stored success is used only through the dependency read's VERIFIED part -- the binary whose bytes the store
+// re-derived to the digest its record names -- and anything else a stored record can be (a refused lookup, an
+// outcome that is not a success, a part that does not verify, a record with no binary) refuses the request as
+// DependencyNotSucceeded under the build's identity. It never makes a build: a refusal is not a miss, and a fallback
+// that rebuilt past it would serve a different binary under the same key and hide the store's fault for good
+// (DESIGN §5, the absorbing fallback). The read is a thunk so a miss never opens the parts.
+type RestrictedCompileBuildDependency
+  = RestrictedBuildToMake
+  | RestrictedBuildStored { identity: String, gunbc: FabricBlobReading }
+  | RestrictedBuildRefused { cause: WorkInfrastructureRefusal }
+
+fn restricted_compile_build_dependency_of(identity: String, record: ComputeStoreRead, read: fn() -> ComputeDependencyRead) -> RestrictedCompileBuildDependency {
+  match record {
+    ComputeStoreAbsent => RestrictedBuildToMake
+    ComputeStoreNotConsulted => RestrictedBuildRefused { cause: DependencyNotSucceeded { dependency_identity: identity, ending: "its record was not consulted" } }
+    ComputeStoreRefused { detail } => RestrictedBuildRefused { cause: DependencyNotSucceeded { dependency_identity: identity, ending: concat("its stored record refused: ", detail) } }
+    ComputeStoreServed { ending: _, identity: stored, document: _ } =>
+      match read() {
+        ComputeDependencyRefused { detail } => RestrictedBuildRefused { cause: DependencyNotSucceeded { dependency_identity: stored, ending: concat("succeeded, but ", detail) } }
+        ComputeDependencyResolved { dependency } =>
+          match dependency {
+            VerifiedBuildBinaries { gunbc } => RestrictedBuildStored { identity: stored, gunbc: gunbc }
+            NoComputeDependency => RestrictedBuildRefused { cause: DependencyNotSucceeded { dependency_identity: stored, ending: "succeeded, but its record resolved to no binary" } }
+          }
+      }
   }
 }
 

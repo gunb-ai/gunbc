@@ -46,7 +46,9 @@ import gunbc.compute.restricted_compile_capacity {
   RestrictedCompileLimits, restricted_compile_approved_limits, restricted_compile_cpu_budget_for,
   RestrictedCompileSliceBounds, restricted_compile_slice_bounds,
   RestrictedCompileMemoryLimit, restricted_compile_memory_bytes, restricted_compile_memory_granule_bytes,
+  restricted_compile_measured_binary_bytes,
 }
+import gunbc.materialization_store_budgets { materialization_store_compute_work_budget_policy }
 
 // THE RESTRICTED COMPILE ROUTE'S UNITS: THE START RULE AS FILES ROOT INSTALLS.
 //
@@ -252,11 +254,21 @@ fn restricted_compile_limit_maximums() -> RestrictedCompileLimits {
     tasks: 4096,
     stop_seconds: second_count(s: compute_unit_stop_timeout) as Int,
     output_bytes: 16777216,
+    build_output_bytes: (byte_size_count(b: materialization_store_compute_work_budget_policy) as Int) / restricted_compile_stored_builds_per_family_budget,
     free_disk_floor: restricted_compile_least_free_disk_floor,
   }
 }
 
-// EVERY LIMIT POSITIVE AND NONE ABOVE ITS MAXIMUM, AND THE FREE-DISK FLOOR NOT BELOW ITS LEAST. A limit of
+// POLICY, NAMED AS POLICY: the stored builds the compute_work family budget must hold at once
+// (gunbc.materialization_store_budgets materialization_store_compute_work_budget_policy). A build record is its
+// binary, so the build unit's output bound may be at most this share of the family: one stored build per build
+// slot a host carries today, with the compile answers' records beside them. A bound above it would let the
+// builds in flight evict each other's records between commit and read, which the dependency read refuses.
+data restricted_compile_stored_builds_per_family_budget: Int = 8
+
+// EVERY LIMIT POSITIVE AND NONE ABOVE ITS MAXIMUM, AND THE FREE-DISK FLOOR NOT BELOW ITS LEAST. The build unit's
+// output bound has a least as well: the measured binary plus the log's bound, below which every build's answer
+// would reach its bound and no build could ever be stored. A limit of
 // zero is no build at all, and a raised limit or a lowered floor is a change to the rule, which needs its
 // own approval.
 fn restricted_compile_limits_within_maximums(limits: RestrictedCompileLimits) -> Bool {
@@ -266,6 +278,7 @@ fn restricted_compile_limits_within_maximums(limits: RestrictedCompileLimits) ->
     && limits.tasks > 0 && limits.tasks <= max.tasks
     && limits.stop_seconds > 0 && limits.stop_seconds <= max.stop_seconds
     && limits.output_bytes > 0 && limits.output_bytes <= max.output_bytes
+    && limits.build_output_bytes >= restricted_compile_measured_binary_bytes + limits.output_bytes && limits.build_output_bytes <= max.build_output_bytes
     && byte_size_count(b: limits.free_disk_floor) >= byte_size_count(b: max.free_disk_floor)
 }
 
@@ -301,7 +314,7 @@ fn restricted_compile_standing_of(bundle: RestrictedCompileBundle?, limits: Rest
         Absent => RestrictedCompileUnapproved { reason: "no final limits are approved (gunbc.compute.restricted_compile_capacity restricted_compile_approved_limits)" }
         Present { value: l } =>
           if !restricted_compile_limits_within_maximums(limits: l) {
-            RestrictedCompileUnapproved { reason: "an approved limit is zero or above its maximum, or the free-disk floor is below its least" }
+            RestrictedCompileUnapproved { reason: "an approved limit is zero or above its maximum, or the free-disk floor or the build output bound is below its least" }
           } else {
             RestrictedCompileApproved { bundle: b, limits: l }
           }

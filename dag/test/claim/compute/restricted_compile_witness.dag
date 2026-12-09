@@ -42,7 +42,7 @@ import gunbc.compute.restricted_compile_capacity {
   RestrictedCompileLimits, restricted_compile_concurrency_of, RestrictedCompileConcurrency, restricted_compile_slice_bounds, restricted_compile_cpu_budget_for,
   restricted_compile_request_footprint, restricted_compile_user_slice_memory, restricted_compile_approved_limits,
   RestrictedCompileMemoryLimit, restricted_compile_memory_bytes, restricted_compile_memory_granule_bytes,
-  restricted_compile_memory_limit_for_peak, restricted_compile_measured_memory_peak,
+  restricted_compile_memory_limit_for_peak, restricted_compile_measured_memory_peak, restricted_compile_measured_binary_bytes,
 }
 import gunbc.compute.restricted_compile_time_rule {
   RestrictedCompileSlowestClock, RestrictedCompileHostUnclocked, RestrictedCompileNoHost,
@@ -54,7 +54,7 @@ import gunbc.compute.restricted_compile_time_rule {
 import gunbc.compute.restricted_compile_source {
   restricted_compile_tree_admission, RestrictedCompileTreeAdmitted, RestrictedCompileTreeRefused,
   restricted_compile_archive_check, RestrictedCompileArchiveMatches, RestrictedCompileArchiveMismatch,
-  restricted_compile_archive_members,
+  restricted_compile_archive_members, restricted_compile_build_archive_members,
   RestrictedCompileSourceFile,
 }
 import gunbc.compute.restricted_compile_serve {
@@ -187,7 +187,7 @@ test fn setup_admits_an_intended_host_before_its_row() -> Bool {
 
 test fn approval_needs_the_bundle_and_limits_within_maximums() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let over = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks + 1, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
+  let over = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks + 1, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, build_output_bytes: max.build_output_bytes, free_disk_floor: max.free_disk_floor }
   (match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Present { value: max }) { RestrictedCompileApproved { bundle: _, limits: _ } => true  _ => false })
     && (match restricted_compile_standing_of(bundle: Absent, limits: Present { value: max }) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
     && (match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Absent) { RestrictedCompileUnapproved { reason: _ } => true  _ => false })
@@ -318,7 +318,7 @@ fn w_build_line(service: String) -> String {
 
 test fn the_build_runs_as_many_jobs_as_its_cpu_bound() -> Bool {
   let at8 = w_approved()
-  let at4 = RestrictedCompileLimits { memory: at8.memory, cpu: hardware_thread_count(count: 4), tasks: at8.tasks, stop_seconds: at8.stop_seconds, output_bytes: at8.output_bytes, free_disk_floor: at8.free_disk_floor }
+  let at4 = RestrictedCompileLimits { memory: at8.memory, cpu: hardware_thread_count(count: 4), tasks: at8.tasks, stop_seconds: at8.stop_seconds, output_bytes: at8.output_bytes, build_output_bytes: at8.build_output_bytes, free_disk_floor: at8.free_disk_floor }
   let s8 = w_unit_text(units: w_units(limits: at8), name: restricted_compile_service_template_name)
   let s4 = w_unit_text(units: w_units(limits: at4), name: restricted_compile_service_template_name)
   let l8 = w_build_line(service: s8)
@@ -354,7 +354,7 @@ test fn a_command_word_systemd_would_reinterpret_refuses() -> Bool {
 
 test fn w_unit_start_checks_read_slice_limits() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let lower = RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 16384 }, cpu: max.cpu, tasks: 100, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
+  let lower = RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 16384 }, cpu: max.cpu, tasks: 100, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, build_output_bytes: max.build_output_bytes, free_disk_floor: max.free_disk_floor }
   let service = w_unit_text(units: w_units(limits: lower), name: restricted_compile_service_template_name)
   let around_unpack = split(s: service, delimiter: "\nExecStart=/usr/bin/tar")
   let before = match around_unpack |> first { Present { value: b } => b  Absent => "" }
@@ -369,7 +369,7 @@ test fn w_unit_start_checks_read_slice_limits() -> Bool {
 
 test fn w_limits_above_maximum_refuse() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let more_memory = RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: max.memory.granules + 1 }, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: max.free_disk_floor }
+  let more_memory = RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: max.memory.granules + 1 }, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, build_output_bytes: max.build_output_bytes, free_disk_floor: max.free_disk_floor }
   restricted_compile_limits_within_maximums(limits: max)
     && restricted_compile_command_seconds_maximum() == 2320 && max.stop_seconds == 90 && hardware_thread_count_value(t: max.cpu) == 72
     && !restricted_compile_limits_within_maximums(limits: more_memory)
@@ -496,11 +496,30 @@ test fn a_time_above_the_lease_maximum_refuses() -> Bool {
 // THE FREE-DISK FLOOR MAY ONLY BE RAISED: a floor above the least is admitted, and one byte below it refuses.
 test fn the_free_disk_floor_may_only_be_raised() -> Bool {
   let max = restricted_compile_limit_maximums()
-  let raised = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: byte_size(count: byte_size_count(b: max.free_disk_floor) + 1) }
-  let lowered = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, free_disk_floor: byte_size(count: byte_size_count(b: max.free_disk_floor) - 1) }
+  let raised = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, build_output_bytes: max.build_output_bytes, free_disk_floor: byte_size(count: byte_size_count(b: max.free_disk_floor) + 1) }
+  let lowered = RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, build_output_bytes: max.build_output_bytes, free_disk_floor: byte_size(count: byte_size_count(b: max.free_disk_floor) - 1) }
   restricted_compile_limits_within_maximums(limits: raised)
     && !restricted_compile_limits_within_maximums(limits: lowered)
     && match restricted_compile_standing_of(bundle: Present { value: w_bundle }, limits: Present { value: lowered }) { RestrictedCompileUnapproved { reason: _ } => true  RestrictedCompileApproved { bundle: _, limits: _ } => false }
+}
+
+// THE BUILD UNIT'S OUTPUT BOUND HAS A LEAST AND A MAXIMUM (gunbc.design_ruling
+// restricted_compile_build_reuse_operator_approved_2026_12_09, item 3). RED: one byte below the measured binary plus
+// the log's bound refuses -- every build's answer would reach its bound and none could be stored -- and so does one
+// byte above the share of the compute_work family a stored build may take. CONTROL: the least itself is admitted,
+// and the approved row stands approved.
+fn w_build_output_at(max: RestrictedCompileLimits, n: Int) -> RestrictedCompileLimits {
+  RestrictedCompileLimits { memory: max.memory, cpu: max.cpu, tasks: max.tasks, stop_seconds: max.stop_seconds, output_bytes: max.output_bytes, build_output_bytes: n, free_disk_floor: max.free_disk_floor }
+}
+
+test fn w_build_output_bound_has_a_least_and_a_maximum() -> Bool {
+  let max = restricted_compile_limit_maximums()
+  let least = restricted_compile_measured_binary_bytes + max.output_bytes
+  restricted_compile_limits_within_maximums(limits: w_build_output_at(max: max, n: least))
+    && !restricted_compile_limits_within_maximums(limits: w_build_output_at(max: max, n: least - 1))
+    && restricted_compile_limits_within_maximums(limits: w_build_output_at(max: max, n: max.build_output_bytes))
+    && !restricted_compile_limits_within_maximums(limits: w_build_output_at(max: max, n: max.build_output_bytes + 1))
+    && match restricted_compile_standing() { RestrictedCompileApproved { bundle: _, limits: _ } => true  RestrictedCompileUnapproved { reason: _ } => false }
 }
 
 // THE DISK ADMISSION: every file system a build writes to must have the floor free. RED: one below the
@@ -576,6 +595,20 @@ test fn the_archive_readback_must_be_the_keyed_list() -> Bool {
     && (match restricted_compile_archive_check(listing: join([line(name: "Cargo.lock"), "lrwxrwxrwx 0/0 0 1970-01-01 00:00:00 dag/x.dag -> /etc/passwd"], "\n"), members: members) { RestrictedCompileArchiveMismatch { reason: _ } => true  _ => false })
     && (match restricted_compile_archive_check(listing: line(name: "Cargo.lock"), members: members) { RestrictedCompileArchiveMismatch { reason: _ } => true  _ => false })
     && (match restricted_compile_archive_check(listing: join([line(name: "dag/x.dag"), line(name: "Cargo.lock")], "\n"), members: members) { RestrictedCompileArchiveMismatch { reason: _ } => true  _ => false })
+}
+
+// THE BUILD UNIT'S ARCHIVE IS EXACTLY THE SLICE (the control of gunbc.integration_concern
+// restricted_compile_stored_build_serves_later_requests). RED: a .dag module, a v2 file, a request file and a source
+// file of a workspace member the executable does not link are all admitted paths of the tree, and none reaches the
+// build unit. CONTROL: the slice's own members do, in listing order -- the workspace files, the executable's source,
+// and the unlinked member's manifest, which cargo needs to load the workspace.
+test fn w_build_unit_archive_is_exactly_the_slice() -> Bool {
+  let paths = [
+    "Cargo.lock", "Cargo.toml", ".remote-compile/path", "dag/gunbc/x.dag", "src/v1/stage0/src/lib.rs",
+    "src/v1/stage0_emit_core/Cargo.toml", "src/v1/stage0_emit_core/src/emit.rs", "src/v2/std/b.dag",
+  ]
+  restricted_compile_build_archive_members(paths: paths)
+    == ["Cargo.lock", "Cargo.toml", "src/v1/stage0/src/lib.rs", "src/v1/stage0_emit_core/Cargo.toml"]
 }
 
 // THE TREE RECEIPT IS THE SERVICE'S MEMBER: it is archived after the submitted files, and a submitted path
@@ -763,14 +796,14 @@ data w_pool_192gib: ByteSize = byte_size(count: 206158430208)
 fn w_approved() -> RestrictedCompileLimits {
   match restricted_compile_approved_limits {
     Present { value: l } => l
-    Absent => RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 0 }, cpu: hardware_thread_count(count: 0), tasks: 0, stop_seconds: 0, output_bytes: 0, free_disk_floor: byte_size(count: 0) }
+    Absent => RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 0 }, cpu: hardware_thread_count(count: 0), tasks: 0, stop_seconds: 0, output_bytes: 0, build_output_bytes: 0, free_disk_floor: byte_size(count: 0) }
   }
 }
 data w_serving_measured: ByteSize = byte_size(count: 9649573888)
 
 // ONE BUILD'S LIMITS AS A SUPPLIED VALUE: 6 GiB, 8 threads.
 fn w_limits_6gib() -> RestrictedCompileLimits {
-  RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 98304 }, cpu: hardware_thread_count(count: 8), tasks: 42, stop_seconds: 90, output_bytes: 2670436, free_disk_floor: byte_size(count: 2600000000) }
+  RestrictedCompileLimits { memory: RestrictedCompileMemoryLimit { granules: 98304 }, cpu: hardware_thread_count(count: 8), tasks: 42, stop_seconds: 90, output_bytes: 2670436, build_output_bytes: 53303805, free_disk_floor: byte_size(count: 2600000000) }
 }
 
 // THE MEMORY LIMIT IS WHOLE 64 KiB GRANULES, ROUNDED UP BY THE FORMULA (gunbc.design_ruling

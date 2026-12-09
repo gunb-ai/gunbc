@@ -74,6 +74,16 @@ test fn an_unlinked_rostered_crate_is_not_in_the_slice() -> Bool {
   !has(xs: dirs, wanted: "src/unlinked") && length(xs: dirs) == 3
 }
 
+// AN UNLINKED MEMBER IS IN THE SLICE AT ITS MANIFEST AND LIBRARY ROOT ONLY: cargo cannot load the workspace
+// without them (a slice-only tree refuses at workspace load), and no compile of the executable reads the rest.
+// The control is the same member's directory, which stays out -- a load set spelled as the directory would
+// pass the first conjunct and move the identity on every edit to a crate the executable does not link.
+test fn an_unlinked_member_enters_the_slice_as_its_load_set_only() -> Bool {
+  let lines = seed_build_slice_members(deps: ["c"], rows: chain_rows()) |> map(m => read_set_member_line(member: m))
+  has(xs: lines, wanted: "file src/unlinked/Cargo.toml") && has(xs: lines, wanted: "file src/unlinked/src/lib.rs")
+    && has(xs: lines, wanted: "file src/v1/tests/Cargo.toml") && !has(xs: lines, wanted: "dir src/unlinked")
+}
+
 // A DECLARED DEPENDENCY WITH NO ROW REFUSES THE RENDER, naming it. An omission here would be a build
 // identity minted over a population nobody could complete.
 test fn a_declared_dependency_with_no_row_refuses_the_render() -> Bool {
@@ -103,7 +113,7 @@ test fn a_rendered_slice_is_one_member_per_line_and_names_itself() -> Bool {
         && contains(content, "\nfile Cargo.lock\n") && contains(content, "\ndir .cargo\n")
         && contains(content, "\ndir src/a\n") && contains(content, "\ndir src/b\n") && contains(content, "\ndir src/c\n")
         && contains(content, concat("\nfile ", concat(seed_build_slice_projection_path, "\n")))
-        && !contains(content, "src/unlinked")
+        && !contains(content, "\ndir src/unlinked")
     BuildSliceMembersRefused { reason: _ } => false
   }
 }
@@ -111,13 +121,17 @@ test fn a_rendered_slice_is_one_member_per_line_and_names_itself() -> Bool {
 // THE LIVE AUTHORITIES RENDER, the render reaches the foundation crate the host shell never names directly
 // (v1-stage0-runtime is linked only through the layered chain), and src/v1 is NOT a member wholesale: a crate
 // the workspace builds but the executable does not link (stage0_emit_core) and the v1 compiler's .dag
-// sources stay outside, so an edit there cannot move the executable's identity.
+// sources stay outside, so an edit there cannot move the executable's identity. That crate enters only as
+// cargo's workspace load set -- its manifest and library root, never its directory -- and so does the
+// hand-listed member src/v1/tests, without which a slice-only tree does not load.
 test fn the_live_slice_reaches_the_foundation_crate_and_not_all_of_src_v1() -> Bool {
   match expected_stage0_build_slice_members_txt() {
     BuildSliceMembersRendered { content } =>
       contains(content, "\ndir src/v1/stage0_v1_infer\n") && contains(content, "\ndir src/v1/stage0_runtime\n")
         && contains(content, "\ndir src/v1/stage0/src\n")
-        && !contains(content, "\ndir src/v1\n") && !contains(content, "stage0_emit_core")
+        && !contains(content, "\ndir src/v1\n") && !contains(content, "\ndir src/v1/stage0_emit_core")
+        && contains(content, "\nfile src/v1/stage0_emit_core/Cargo.toml\n") && contains(content, "\nfile src/v1/stage0_emit_core/src/lib.rs\n")
+        && contains(content, "\nfile src/v1/tests/Cargo.toml\n") && !contains(content, "\ndir src/v1/tests")
     BuildSliceMembersRefused { reason: _ } => false
   }
 }
