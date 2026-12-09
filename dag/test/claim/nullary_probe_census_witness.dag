@@ -1,16 +1,4 @@
-claim_module test.claim.nullary_probe_census_witness {
-  summary = "Diagnostic-census route observation for the nullary row: the computed-matching-request probe compiles clean and the requested-A-with-context-B probe's refusal reaches the census."
-  meta {
-    package = "test.claim.nullary_probe_census_witness"
-    kind = "test"
-    layer = "test"
-    language = "gunbc"
-    execution = "wet"
-    status = "active"
-    tests = ["test.claim.nullary_probe_census_witness.probe_runner_census"]
-  }
-}
-
+module test.claim.nullary_probe_census_witness
 import gunbc.instruments.multi_module_compile_fixture {
   CompileExpectation,
   ExpectedCensusRow,
@@ -19,205 +7,11 @@ import gunbc.instruments.multi_module_compile_fixture {
   inline_fixture_module,
   single_module_fixture
 }
-import gunbc.test.assert { assert_eq, assert_list_len }
-import v2.std.core { Outcome, OutcomeFailed, OutcomePure }
+import v2.std.core { Outcome }
+import v2.std.diagnostic { Accepted, outcome_accepted, Rejected }
 import v2.std.list { List }
-import v2.std.option { OptionalAbsent, OptionalPresent }
-import v2.std.string { String, concat, equals }
-import v2.std.node_reflection {
-  Node,
-  NodeKindExprCall,
-  NodeKindExprVar,
-  NodeKindTypeRef
-}
-
-type NullaryInhabitantsRow {
-  module: String
-  type_name: String
-  items: List<String>
-}
-
-fn probe_context_b_node() -> Node {
-  Node {
-    kind: OptionalPresent {
-      value: NodeKindExprVar {
-        name: "NullaryReflectionContextB",
-        binding_kind: OptionalAbsent {},
-        binder_span: OptionalAbsent {},
-        is_imported: false,
-        is_generated: false
-      }
-    },
-    span: OptionalAbsent {},
-    ident_span: OptionalAbsent {},
-    children: [],
-    connective: OptionalAbsent {},
-    params: [],
-    uses: [],
-    body: OptionalAbsent {},
-    transport: OptionalAbsent {},
-    properties: [],
-    type_annotation: OptionalAbsent {},
-    inferred: OptionalAbsent {},
-    return_cardinality: OptionalAbsent {}
-  }
-}
-
-fn probe_requested_a_node() -> Node {
-  Node {
-    kind: OptionalPresent {
-      value: NodeKindTypeRef {
-        name: "NullaryReflectionRequestedA",
-        declaration: OptionalPresent {
-          value: {
-            module_path: "src/nullary_probe_census_witness.dag",
-            item_name: "NullaryReflectionRequestedA",
-            span: OptionalAbsent {}
-          }
-        },
-        type_args: [],
-        is_from_import: false
-      }
-    },
-    span: OptionalAbsent {},
-    ident_span: OptionalAbsent {},
-    children: [],
-    connective: OptionalAbsent {},
-    params: [],
-    uses: [],
-    body: OptionalAbsent {},
-    transport: OptionalAbsent {},
-    properties: [],
-    type_annotation: OptionalAbsent {},
-    inferred: OptionalAbsent {},
-    return_cardinality: OptionalAbsent {}
-  }
-}
-
-fn probe_discriminant_node() -> Node {
-  Node {
-    kind: OptionalPresent {
-      value: NodeKindExprCall {
-        callee: probe_context_b_node(),
-        args: [],
-        is_operator: false,
-        is_named_arg_call: false,
-        is_return_propagating: false,
-        is_try: false,
-        is_propagating: false
-      }
-    },
-    span: OptionalAbsent {},
-    ident_span: OptionalAbsent {},
-    children: [],
-    connective: OptionalAbsent {},
-    params: [],
-    uses: [],
-    body: OptionalAbsent {},
-    transport: OptionalAbsent {},
-    properties: [],
-    type_annotation: OptionalAbsent {},
-    inferred: OptionalAbsent {},
-    return_cardinality: OptionalAbsent {}
-  }
-}
-
-fn probe_request_node(type_name: String, discriminant_of: Node) -> Node {
-  Node {
-    kind: OptionalPresent {
-      value: NodeKindExprCall {
-        callee: Node {
-          kind: OptionalPresent {
-            value: NodeKindExprVar {
-              name: "coproduct_nullary_inhabitants",
-              binding_kind: OptionalAbsent {},
-              binder_span: OptionalAbsent {},
-              is_imported: false,
-              is_generated: false
-            }
-          },
-          span: OptionalAbsent {},
-          ident_span: OptionalAbsent {},
-          children: [],
-          connective: OptionalAbsent {},
-          params: [],
-          uses: [],
-          body: OptionalAbsent {},
-          transport: OptionalAbsent {},
-          properties: [],
-          type_annotation: OptionalAbsent {},
-          inferred: OptionalAbsent {},
-          return_cardinality: OptionalAbsent {}
-        },
-        args: [
-          Node {
-            kind: OptionalPresent {
-              value: NodeKindExprVar {
-                name: type_name,
-                binding_kind: OptionalAbsent {},
-                binder_span: OptionalAbsent {},
-                is_imported: false,
-                is_generated: false
-              }
-            },
-            span: OptionalAbsent {},
-            ident_span: OptionalAbsent {},
-            children: [],
-            connective: OptionalAbsent {},
-            params: [],
-            uses: [],
-            body: OptionalAbsent {},
-            transport: OptionalAbsent {},
-            properties: [],
-            type_annotation: OptionalAbsent {},
-            inferred: OptionalAbsent {},
-            return_cardinality: OptionalAbsent {}
-          },
-          discriminant_of
-        ],
-        is_operator: false,
-        is_named_arg_call: false,
-        is_return_propagating: false,
-        is_try: false,
-        is_propagating: false
-      }
-    },
-    span: OptionalAbsent {},
-    ident_span: OptionalAbsent {},
-    children: [],
-    connective: OptionalAbsent {},
-    params: [],
-    uses: [],
-    body: OptionalAbsent {},
-    transport: OptionalAbsent {},
-    properties: [],
-    type_annotation: OptionalAbsent {},
-    inferred: OptionalAbsent {},
-    return_cardinality: OptionalAbsent {}
-  }
-}
-
-fn probe_matching_body(): Outcome<NullaryInhabitantsRow> =
-  let response = coproduct_nullary_inhabitants("NullaryReflectionContextB", NullaryReflectionContextB)
-  let items = bind_outcome(inhabitants_of(response))
-  OutcomePure {
-    value: NullaryInhabitantsRow {
-      module: "src/nullary_probe_census_witness.dag",
-      type_name: "NullaryReflectionContextB",
-      items: items
-    }
-  }
-
-fn probe_mismatch_body(): Outcome<NullaryInhabitantsRow> =
-  let response = coproduct_nullary_inhabitants("NullaryReflectionRequestedA", NullaryReflectionContextB)
-  let items = bind_outcome(inhabitants_of(response))
-  OutcomePure {
-    value: NullaryInhabitantsRow {
-      module: "src/nullary_probe_census_witness.dag",
-      type_name: "NullaryReflectionRequestedA",
-      items: items
-    }
-  }
+import v2.std.string { String }
+import v2.std.node { Symbol }
 
 data probe_matching_fixture: String =
   "claim_module test.claim.probe_matching {\n"
@@ -262,16 +56,40 @@ data probe_mismatch_fixture: String =
   + "coproduct_nullary_inhabitants(\"NullaryReflectionRequestedA\", NullaryReflectionContextB) "
   + "||> inhabitants_of ||> fn(items) { items }\n"
 
-test probe_runner_census: CompileFixtureRow =
+test data probe_runner_census: CompileFixtureRow =
   compile_fixture_row_for(
     fixture: single_module_fixture(inline_fixture_module(probe_mismatch_fixture())),
     expectation: CompileExpectation.CensusExpected {
       rows: [
         ExpectedCensusRow {
-          diagnostic_class: "nullary_call_refusal_error",
-          subject_name: "test.dag",
+          diagnostic_class: "TypeMismatch",
+          subject_name: "coproduct_nullary_inhabitants: requested type ^NullaryReflectionRequestedA does not match the typed discriminator's type NullaryReflectionContextB",
           count: 1
         }
       ]
     }
   )
+
+test fn probe_shadow_alone() -> Bool {
+  let coproduct_nullary_inhabitants = fn(type_name, discriminant_of) { outcome_accepted(value: []) }
+  let answered: Outcome<List<String>> = coproduct_nullary_inhabitants("X", "Y")
+  match answered {
+    Accepted { value: items, diagnostics: _ } => count(items) == 0
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+type ProbeShadowSum = ShadowPa | ShadowPb
+
+fn probe_shadow_disc(v: ProbeShadowSum) -> Symbol {
+  ^ShadowPa
+}
+
+test fn probe_shadow_imported() -> Bool {
+  let coproduct_nullary_inhabitants = fn(type_name, discriminant_of) { outcome_accepted(value: []) }
+  let answered: Outcome<List<ProbeShadowSum>> = coproduct_nullary_inhabitants(^ProbeShadowSum, probe_shadow_disc)
+  match answered {
+    Accepted { value: items, diagnostics: _ } => count(items) == 0
+    Rejected { diagnostics: _ } => false
+  }
+}
