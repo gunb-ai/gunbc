@@ -56,8 +56,8 @@ use crate::std_target_representation::VariantParentIdentity::VariantParentBefore
 pub use crate::std_types::{is_container_type, NonEmptyStr, SourceSpan};
 use crate::v1_rt;
 use crate::v1_rt::{VecCompat, VecJoin};
+pub use crate::v1_std_core::transport_wall_deadline_key;
 use crate::v1_std_core::CallSemantics::*;
-use crate::v1_std_core::CallTargetIdentity::*;
 use crate::v1_std_core::Cardinality::{CardOptional, Required};
 use crate::v1_std_core::CompilerDiagnostic::{InternalError, ParseError};
 use crate::v1_std_core::Connective::{Arrow, Conj, Disj, NoConnective};
@@ -109,7 +109,6 @@ pub use crate::v1_std_core::{
     InternResult, InternTable, MatchPattern, NewlineIndex, Node, OperationModifier,
     ParsedModuleItemKind, SpanLocation, StringPart, Token, TokenShape, UnaryOpKind,
 };
-pub use crate::v1_std_core::{transport_wall_deadline_key, CallTargetIdentity};
 use crate::NonEmptyBTreeSet;
 use crate::NonEmptyVec;
 use im::{vector as vec, HashMap, OrdSet as BTreeSet, Vector as Vec};
@@ -15459,16 +15458,23 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                     r.ctx.clone(),
                     Rc::new(ParsedExtentAt::AtToken { span: span.clone() }),
                 );
+                let caret_callee_path = v1_rt::concat(
+                    v1_rt::concat(
+                        std_reflection_discriminant_row().module_path.clone(),
+                        ".".to_string(),
+                    ),
+                    std_reflection_discriminant_row().decl_name.clone(),
+                );
                 let callee = crate::v1_std_core::make_named_expr_node(
                     callee_mint.identity.clone(),
-                    "discriminant".to_string(),
+                    caret_callee_path.clone(),
                     Rc::new(ExprData::ExprVar {
                         binding_kind: std::option::Option::None,
                     }),
                     Rc::new(vec![]),
                     std::option::Option::None,
                     call_span.clone(),
-                    crate::v1_std_core::kernel_span("discriminant".to_string()),
+                    crate::v1_std_core::kernel_span(caret_callee_path.clone()),
                 );
                 let call_mint = mint_parsed_node_identity(
                     callee_mint.ctx.clone(),
@@ -15483,14 +15489,7 @@ pub fn parse_caret_expr(tokens: Rc<TokenStream>, ctx: Rc<ParseContext>) -> Rc<Ex
                     Rc::new(vec![r.expr.clone()]),
                     call_span.clone(),
                     ctx.source_indices.clone(),
-                    Some(Rc::new(CallSemantics::PlainCallSemantics {
-                        target: Rc::new(CallTargetIdentity::SourceDeclarationCall {
-                            owner_module_path: std_reflection_discriminant_row()
-                                .module_path
-                                .clone(),
-                            decl_name: std_reflection_discriminant_row().decl_name.clone(),
-                        }),
-                    })),
+                    std::option::Option::None,
                 );
                 Rc::new(ExprResult {
                     expr: call.clone(),

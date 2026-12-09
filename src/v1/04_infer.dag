@@ -3,7 +3,7 @@ module v1.compiler.infer
 import v1.compiler.infer_sigs { call_target_declared_sig, call_target_is_locally_bound, call_target_local_binding }
 import v1.compiler.infer_types { declaration_carried_through_resolution, declaration_is_std_optional, std_optional_declaration_ref, type_node_is_callable, node_declaration_identity, node_declaration_file }
 import v1.compiler.infer_env { declared_module_owner, global_bare_lookup_candidates, lookup_unit_variant_phantom_type, UnitVariantPhantomPresent }
-import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments, field_access_spine, minted_source_decl_witness, discriminant_waiver_eligible }
+import v1.std.core { divergent_type, expr_literal_symbol_optional, module_path_segments, field_access_spine, discriminant_waiver_eligible }
 import v1.compiler.ownership { fold_terminal_expr }
 import std.occurrence_identity { NodeOccurrenceIdentity, OccurrenceSynthetic }
 import std.types { SourceSpan, NonEmptyStr, container_param_name, container_template_algebra, container_spelling_is_algebra, container_template_alias_algebra, is_container_type, is_container_algebra_carrier, kernel_type_set, is_kernel_type }
@@ -258,7 +258,7 @@ import v1.compiler.infer_lookup {
   lookup_field_type_node, lookup_coproduct_common_field_node, product_field_result_type,
   map_value_type_in_env, map_key_type_in_env, set_element_type_in_env,
   lookup_in_scope, lookup_func_sig, func_env_declared_func_sig, func_sig_from_global_bare,
-  resolved_plain_call_target_for_outcome, resolved_declaration_call_target, call_target_outcome_for_declaration, census_declaration_identity,
+  resolved_plain_call_target_for_outcome, resolved_declaration_call_target, census_declaration_identity,
   global_bare_callable_node, constructor_declaration_for_admission,
   ConstructorDeclarationLookup, ExactConstructorDeclaration,
   NotAdmissionBearingReference, AdmissionBearingDeclarationUnavailable,
@@ -1287,49 +1287,9 @@ fn scope_map_disagreement_refusal(name: String, span: SourceSpan, scope: InferSc
   }
 }
 
-// THE CARET MINT AUTHORITY (stern-ant-257 amendment A, A-strict). A compiler-minted caret discriminant call
-// (02_parse parse_caret_expr ShLParen -- the ONLY node whose minted_source_decl_witness answers the row) takes its
-// target from the MINTED IDENTITY through call_target_outcome_for_declaration (04_lookup, the reverse of
-// resolved_plain_call_target_for_outcome), NOT from call_target_for_direct_call -- which asks the AUTHORED
-// lexical-binding question about a compiler-generated callee, the wrong question for a mint. Three states, so the
-// ExprCall arm keeps ONE body and never consults a lexical binding for a mint:
-//   OrdinaryCall      -- no mint witness (every authored call): the arm resolves via call_target_for_direct_call.
-//   AuthorizedCaret   -- the minted row realizes through its std.primitive_projection row: carry THAT outcome into
-//                        the arm, so the caret and a bare discriminant resolve identically and a same-spelled
-//                        lexical `discriminant` can never divert the mint (the caret-under-shadower POSITIVE).
-//   UnrealizableCaret -- the minted identity does not realize as the projected primitive: the arm refuses located
-//                        (control 6). Absent is NEVER a fallback to the spelling route.
-type CaretMintAuthority
-  = OrdinaryCall
-  | AuthorizedCaret { outcome: CallTargetOutcome }
-  | UnrealizableCaret
-
-fn caret_mint_authority(node: Node) -> CaretMintAuthority {
-  match minted_source_decl_witness(node: node) {
-    Present { value: SourceDeclarationCall { owner_module_path: om, decl_name: dn } } =>
-      match call_target_outcome_for_declaration(declared: DeclaredCallableIdentity { owner_module_path: om, decl_name: dn }) {
-        Present { value: o } => AuthorizedCaret { outcome: o }
-        Absent => UnrealizableCaret
-      }
-    // No witness at all (any authored call), or a witness that is not a source-declaration mint: the ordinary
-    // lexical/census route applies -- the mint authority governs only a compiler-minted caret discriminant.
-    Present { value: _ } => OrdinaryCall
-    Absent => OrdinaryCall
-  }
-}
-
-// THE UNREALIZABLE-MINT REFUSAL (control 6). The caret mints identity-at-the-mint; when the by-identity outcome
-// authority answers Absent -- no std.primitive_projection row for that declaration, or one that realizes as a bare
-// SourceDeclarationCall rather than the projected primitive -- the minted call cannot be applied without guessing a
-// target, so the arm REFUSES located. This is a compiler invariant the author's source did not cause (the parse mint
-// only ever names the row, which HAS a projection row), so it names its own reason located at the call span,
-// mirroring scope_map_disagreement_refusal rather than falling through to a spelling-based resolution.
-fn caret_mint_unrealizable_refusal(name: String, span: SourceSpan, scope: InferScope) -> InferResult {
-  InferResult {
-    typed: semantic_expr_error_node(message: concat("minted caret call '", name, "' does not realize through its declaration projection"), span: span),
-    emissions: infer_emissions_of_diagnostics(diagnostics: [make_error_node(diagnostic: InternalError { message: concat("compiler-minted caret call '", name, "' carries the minted std.reflection::discriminant identity, but call_target_outcome_for_declaration found no projected-primitive realization for it; refusing rather than guess a target or fall through to a spelling-based resolution"), span: span }, module_name: scope.module_name)])
-  }
-}
+// CARET DISPATCH IS ROUTE B (stern-ant-257 ruling msg_d0a1d1f3): 02_parse parse_caret_expr lowers `^(v)` to a call
+// on the canonical qualified callee `std.reflection.discriminant`, so this arm resolves it on its ordinary qualified
+// route (no caret-mint authority, no side witness -- one fact, the path, read the same by infer and runtime).
 
 data constructor_reference_admission_enforced: Bool = true
 
@@ -11699,31 +11659,22 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
       let span = texpr.span
       let call_args = texpr.children
 
-      // CARET-MINT AUTHORITY (stern-ant-257 amendment A, A-strict). A compiler-minted caret discriminant call takes
-      // its target from the minted identity through call_target_outcome_for_declaration, NEVER from
-      // call_target_for_direct_call (which asks the authored lexical-binding question about a compiler-generated
-      // callee -- the wrong question). A caret whose minted identity does not realize refuses located (control 6);
-      // an authored call carries no mint witness and resolves via the ordinary route, byte-identical. A realized
-      // caret and a bare discriminant both land on the SAME BuiltinCallableResolved outcome, so a same-spelled
-      // lexical `discriminant` can never divert the mint (the caret-under-shadower POSITIVE control).
-      let caret_authority = caret_mint_authority(node: texpr)
-      let caret_unrealizable = match caret_authority { UnrealizableCaret => true  _ => false }
-      if caret_unrealizable {
-        return caret_mint_unrealizable_refusal(name: func_name, span: span, scope: scope)
-      }
-      let call_target = match caret_authority {
-        AuthorizedCaret { outcome: o } => o
-        _ => call_target_for_direct_call(scope: scope, func_name: func_name)
-      }
+      // ROUTE B (stern-ant-257 ruling msg_d0a1d1f3): a compiler-minted caret discriminant call is parsed as a call
+      // on the CANONICAL QUALIFIED callee `std.reflection.discriminant` (02_parse parse_caret_expr), so it resolves
+      // through this SAME ordinary route on its qualified path -- the dotted name is never a bare body-local key, so
+      // a same-spelled lexical `discriminant` cannot divert it. Infer and runtime read one fact (the path); there is
+      // no side witness and no special caret arm here. Authored calls (bare or dotted) are unchanged.
+      let call_target = call_target_for_direct_call(scope: scope, func_name: func_name)
       match call_target {
       CallableAmbiguous { candidates: ambiguous_fn_candidates } =>
         ambiguous_reference_refusal(name: func_name, candidates: callable_candidate_labels(candidates: ambiguous_fn_candidates), span: span, scope: scope)
       LocallyBoundBindingMissing { name: missing_local } =>
         scope_map_disagreement_refusal(name: missing_local, span: span, scope: scope)
       _ =>
-      // CONSTRUCTOR-REFERENCE ADMISSION for the resolved outcome. The caret mint path already carries the row target
-      // (AuthorizedCaret -> call_target), so its sig/formals/plan derive from the ONE minted declaration; authored
-      // calls resolve by the ordinary route. Target and application plan therefore always come from one declaration --
+      // CONSTRUCTOR-REFERENCE ADMISSION for the resolved outcome. Under route B the compiler-minted caret resolves
+      // on its canonical qualified callee `std.reflection.discriminant` through THIS same call_target, so its
+      // sig/formals/plan derive from the ONE declaration the path names; authored calls (bare or dotted) resolve by
+      // the ordinary route identically. Target and application plan therefore always come from one declaration --
       // no spelling-based crosswire is admitted.
       match constructor_reference_admission_for_outcome(outcome: call_target, span: span, scope: scope) {
         Present { value: refusal } => refusal
@@ -11961,11 +11912,12 @@ fn infer_expr_body(texpr: Node, scope: InferScope, expected: Node?) -> InferResu
           scope: scope
         )
         InferResult {
-          // The emitted target AND the application plan both come from the SAME resolved call_target: for a
-          // compiler-minted caret that is the by-identity outcome (AuthorizedCaret -> BuiltinCallableResolved over
-          // the minted row), for an authored call the ordinary resolution. So target and plan always share ONE
-          // declaration, and the caret realizes exactly like a bare discriminant (resolved_plain_call_target_for_outcome
-          // over BuiltinCallableResolved -> RuntimePrimitiveCall over the row). No mint-vs-resolution substitution.
+          // The emitted target AND the application plan both come from the SAME resolved call_target: under route B
+          // the compiler-minted caret resolves on its dotted path `std.reflection.discriminant` via call_target_for_direct_call
+          // (DeclaredCallableResolved/BuiltinCallableResolved over the declaration the path names), and an authored call
+          // resolves identically by its own path. So target and plan always share ONE declaration, and the caret realizes
+          // exactly like an authored qualified discriminant call (resolved_plain_call_target_for_outcome over
+          // BuiltinCallableResolved -> RuntimePrimitiveCall over the row). No mint-vs-resolution substitution.
           typed: make_named_expr_node(occurrence_identity: texpr.occurrence_identity,
             name: func_name, expr_data: ExprCall { call_semantics: Present { value: ResolvedDirectCallSemantics { target: resolved_plain_call_target_for_outcome(outcome: call_target), application_plan: call_application_plan } }, descent_evidence: none },
             children: typed_arg_nodes,

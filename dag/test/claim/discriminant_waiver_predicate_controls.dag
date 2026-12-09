@@ -3,58 +3,48 @@ module test.claim.discriminant_waiver_predicate_controls
 import std.types { Bool }
 import v1.std.core {
   CallTargetIdentity,
-  DeclaredCallableIdentity,
   SourceDeclarationCall,
   RuntimePrimitiveCall,
   LocallyBoundCall,
   discriminant_waiver_eligible,
   std_reflection_discriminant_row,
-  minted_plain_source_target,
-  CallSemantics,
-  PlainCallSemantics,
-  ResolvedDirectCallSemantics,
 }
-import v1.compiler.infer_sigs { BuiltinCallableResolved }
-import v1.compiler.infer_lookup { call_target_outcome_for_declaration }
 
-// SUPPLIED-INPUT CONTROLS AGAINST THE PRODUCTION ADMISSION PREDICATE and the by-identity outcome authority.
-// The compile-level RED/GREEN/CONTROL set lives in the sibling module
+// SUPPLIED-INPUT CONTROLS AGAINST THE PRODUCTION WAIVER PREDICATE discriminant_waiver_eligible(target)
+// (v1.std.core / 00_core). The compile-level RED/GREEN/CONTROL set lives in the sibling module
 // test.claim.infer_discriminant_identity_waiver; those drive the whole inference pipeline through authored
-// seam SOURCES. This module instead feeds CallTargetIdentity / DeclaredCallableIdentity values DIRECTLY into
-// the production predicate `discriminant_waiver_eligible(target)` (v1.std.core / 00_core) and the outcome
-// authority `call_target_outcome_for_declaration(declared)` (v1.compiler.infer_lookup / 04_lookup) so the
-// arms a source cannot naturally produce are still executable and committed.
+// seam SOURCES. This module feeds CallTargetIdentity values DIRECTLY into the production predicate so the
+// arms a source cannot naturally produce (the no-target refusal, the bounded-arm name-bounding, a homonym,
+// a local binding) are still executable and committed.
 //
-// AMENDMENT B (stern-ant-257): the two-witness agreement predicate is RETIRED. Once the caret's CallTargetOutcome
-// is derived FROM the mint through call_target_outcome_for_declaration (04_infer caret_mint_authority), the
-// resolved target IS the minted row identity by construction, so "mint and resolution disagree" is unreachable
-// and its arm was dead machinery. The controls that only exercised that arm -- mint-witness-alone, mint/resolution
-// disagreement, mint-vs-local-shadower -- are retired. What remains is the single fail-closed decision over the
-// RESOLVED target, plus the by-identity authority that feeds it.
+// ROUTE B (stern-ant-257 ruling msg_d0a1d1f3) RETIRED the caret mint witness and its two-witness agreement
+// predicate: 02_parse now lowers the compiler-minted caret to a call on the canonical qualified callee
+// std.reflection.discriminant, so the declaration identity travels in the PATH (one carrier), never in a side
+// SourceDeclarationCall stamp. The controls that tested that mint witness (minted_plain_source_target over
+// PlainCallSemantics vs ResolvedDirectCallSemantics, the by-identity outcome authority call_target_outcome_for_declaration,
+// the caret_mint_authority states) exercised machinery that no longer exists and are removed with it. What
+// remains is the single fail-closed decision over the RESOLVED target, which gates the empty-record-arm tag-probe
+// waiver for the AUTHORED populations B (qualified) and C (legacy ambient-bare):
 //   - the single fail-closed decision over the RESOLVED target admits ONLY the row identity or the bounded
 //     legacy ambient-bare spelling exception;
 //   - the NO-target case (Absent) refuses;
 //   - the BOUNDED legacy ambient-bare spelling exception admits ONLY the row's decl_name and nothing else;
 //   - a qualified homonym (`<foreign>.discriminant`) and a LocallyBoundCall (a function value bound to the name)
 //     never admit -- neither is a RuntimePrimitiveCall, so the bounded arm cannot fire, and neither equals the row.
-//   - call_target_outcome_for_declaration maps the REALIZING row identity to a BuiltinCallableResolved and answers
-//     Absent for an identity that does not realize through the projection (the branch that becomes the arm's
-//     located control-6 refusal).
-// The predicate/authority are witnesses over RESOLVED identities: the count==1 / empty-record-literal /
+// The predicate is a witness over RESOLVED identities: the count==1 / empty-record-literal /
 // payload_arm_tag_reference_is_waived scope conditions live in the caller gate (04_infer
-// payload_arm_tag_reference_waiver_results), NOT here, so a supplied input that names the row admits at THIS
-// layer; the sibling compile-level claims prove the structural conditions still gate the real call.
+// payload_arm_tag_reference_waiver_results); the sibling compile-level claims prove the structural conditions
+// still gate the real call.
 //
 // EXECUTION ROUTE AND STATUS (honest frontier, mirrors test.claim.phantom_alias_opacity_native). This
-// module imports v1.std.core and v1.compiler.infer_lookup DIRECTLY to feed values into the production predicate
-// and authority -- arms a source cannot produce (the no-target refusal, the bounded-arm name-bounding, the
-// unrealizable-projection identity). Its module name deliberately does NOT match any v2.workflow.required_floor
-// required_gate_prefixes row, so the required floor does NOT plan it (gate rosters are closed to growth without
-// operator sign-off; a prefix match -- not a roster edit -- is the only admission-by-construction); like the
-// frontier native seed-adapter controls it is executed by the routed harness over
-// `--source-root dag --source-root src/v2 --source-root src/v1`, where those imports resolve (UNOBSERVED /
-// unresolved-import under the default (dag, src/v2) pair, exactly as the phantom frontier behaves). The
-// ENROLLED executing evidence for the waiver is the required-floor claim
+// module imports v1.std.core DIRECTLY to feed values into the production predicate -- arms a source cannot
+// produce (the no-target refusal, the bounded-arm name-bounding). Its module name deliberately does NOT match
+// any v2.workflow.required_floor required_gate_prefixes row, so the required floor does NOT plan it (gate
+// rosters are closed to growth without operator sign-off; a prefix match -- not a roster edit -- is the only
+// admission-by-construction); like the frontier native seed-adapter controls it is executed by the routed
+// harness over `--source-root dag --source-root src/v2 --source-root src/v1`, where those imports resolve
+// (UNOBSERVED / unresolved-import under the default (dag, src/v2) pair, exactly as the phantom frontier
+// behaves). The ENROLLED executing evidence for the waiver is the required-floor claim
 // test.claim.infer_discriminant_identity_waiver (admitted by the `test.claim.infer_` prefix).
 
 // The ONE row the predicate compares against -- imported, never re-spelled, so a rename of
@@ -79,21 +69,6 @@ fn bare_row_head() -> CallTargetIdentity {
 // A bare ambient head of a DIFFERENT primitive -- the bounded spelling arm must not admit it.
 fn bare_foreign_head() -> CallTargetIdentity {
   RuntimePrimitiveCall { primitive_name: "not_the_discriminant_builtin", projected_from: Absent }
-}
-
-// The row as a DECLARATION IDENTITY (the by-identity authority's input), imported never re-spelled.
-fn the_row_identity() -> DeclaredCallableIdentity {
-  DeclaredCallableIdentity { owner_module_path: std_reflection_discriminant_row.module_path, decl_name: std_reflection_discriminant_row.decl_name }
-}
-
-// The row as a CallTargetIdentity -- the SourceDeclarationCall the caret mint stamps (PlainCallSemantics.target).
-fn the_row_source_target() -> CallTargetIdentity {
-  SourceDeclarationCall { owner_module_path: std_reflection_discriminant_row.module_path, decl_name: std_reflection_discriminant_row.decl_name }
-}
-
-// A foreign declaration identity: same decl_name, no std.primitive_projection row for this owner+name.
-fn foreign_declared_identity() -> DeclaredCallableIdentity {
-  DeclaredCallableIdentity { owner_module_path: "test.claim.foreign_owner", decl_name: std_reflection_discriminant_row.decl_name }
 }
 
 // POSITIVE: an identity-resolved discriminant (SourceDeclarationCall for the row) admits.
@@ -128,61 +103,4 @@ test fn qualified_homonym_refuses() -> Bool {
 // nor the row, so it refuses.
 test fn locally_bound_callee_refuses() -> Bool {
   !discriminant_waiver_eligible(target: Present { value: LocallyBoundCall { name: std_reflection_discriminant_row.decl_name } })
-}
-
-// POSITIVE (by-identity authority realizes): the row declaration identity maps through the projection to a
-// BuiltinCallableResolved -- the outcome the caret arm runs on, sourced from the std.primitive_projection row.
-test fn minted_row_identity_realizes_as_builtin_outcome() -> Bool {
-  match call_target_outcome_for_declaration(declared: the_row_identity()) {
-    Present { value: BuiltinCallableResolved { primitive_name: _, declared: _ } } => true
-    Present { value: _ } => false
-    Absent => false
-  }
-}
-
-// CONTROL 6 (by-identity authority does NOT guess): a foreign declaration identity with no projected-primitive
-// row answers Absent -- never a guessed outcome. This Absent is exactly the branch that the ExprCall arm turns
-// into the located unrealizable-mint refusal.
-test fn foreign_identity_unrealizable_answers_absent() -> Bool {
-  match call_target_outcome_for_declaration(declared: foreign_declared_identity()) {
-    Present { value: _ } => false
-    Absent => true
-  }
-}
-
-// ---- MINT-WITNESS CONTROLS (stern-ant msg_8d1cbea3 additions (3a)/(3b)) ------------------------------
-// The caret is the ONLY node that ever carries a PlainCallSemantics{SourceDeclarationCall} mint witness, and it
-// stamps ONLY the row. These controls pin that boundary -- the thing that makes mint/resolution disagreement
-// UNWRITABLE rather than merely unchecked (quiet-bear condition: "genuinely unwritable, not merely unchecked").
-
-// CONTROL (genuine caret mint IS trusted): a PlainCallSemantics whose target is the ROW is a mint; the authority
-// returns it (non-Absent). This is the shape parse_caret_expr stamps and caret_mint_authority consumes.
-test fn genuine_caret_row_mint_is_trusted() -> Bool {
-  minted_plain_source_target(
-    cs: Present { value: PlainCallSemantics { target: the_row_source_target() } }
-  ) != Absent {}
-}
-
-// CONTROL (3a): a PlainCallSemantics whose target is a SourceDeclarationCall naming a FOREIGN identity is NOT
-// trusted as a caret mint -- the witness is honored ONLY for the row, never for an arbitrary SourceDeclarationCall.
-test fn non_row_source_declaration_witness_is_not_trusted() -> Bool {
-  minted_plain_source_target(
-    cs: Present { value: PlainCallSemantics { target: foreign_row() } }
-  ) == Absent {}
-}
-
-// CONTROL (3b): an ordinary authored call carries NO call_semantics (Absent), so it can never be read as a mint.
-test fn authored_call_without_call_semantics_carries_no_mint() -> Bool {
-  minted_plain_source_target(cs: Absent {}) == Absent {}
-}
-
-// CONTROL (3b): a RESOLUTION-PRODUCED SourceDeclarationCall (ResolvedDirectCallSemantics -- the shape inference
-// builds for an authored declaration call) is NOT a mint, even for the row identity. Mint origin and resolved
-// semantics stay distinct: only the PlainCallSemantics form is a caret mint.
-test fn resolution_produced_source_declaration_is_not_a_mint() -> Bool {
-  minted_plain_source_target(
-    cs: Present {
-      value: ResolvedDirectCallSemantics { target: the_row_source_target(), application_plan: Absent {} }
-    }
-  ) == Absent {}
 }

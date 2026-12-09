@@ -355,49 +355,6 @@ pub fn callee_is_std_reflection_discriminant(target: Rc<CallTargetIdentity>) -> 
     }
 }
 
-pub fn minted_source_decl_witness(node: Rc<Node>) -> Option<Rc<CallTargetIdentity>> {
-    match (*node.expr_data.clone()).clone() {
-        ExprData::ExprCall {
-            call_semantics: c, ..
-        } => minted_plain_source_target(c.clone()),
-        _ => std::option::Option::None,
-    }
-}
-
-pub fn minted_plain_source_target(cs: Option<Rc<CallSemantics>>) -> Option<Rc<CallTargetIdentity>> {
-    match cs.clone().as_deref().cloned() {
-        Some(CallSemantics::PlainCallSemantics {
-            target: ref __rc_target,
-            ..
-        }) if matches!(
-            __rc_target.as_ref(),
-            CallTargetIdentity::SourceDeclarationCall { .. }
-        ) =>
-        {
-            let CallTargetIdentity::SourceDeclarationCall {
-                owner_module_path: om,
-                decl_name: dn,
-                ..
-            } = __rc_target.as_ref()
-            else {
-                unreachable!()
-            };
-            if crate::std_decl_ref::declaration_ref_eq(
-                crate::std_decl_ref::decl_ref(om.clone(), dn.clone()),
-                std_reflection_discriminant_row(),
-            ) {
-                Some(Rc::new(CallTargetIdentity::SourceDeclarationCall {
-                    owner_module_path: om.clone(),
-                    decl_name: dn.clone(),
-                }))
-            } else {
-                std::option::Option::None
-            }
-        }
-        _ => std::option::Option::None,
-    }
-}
-
 pub fn discriminant_bare_legacy_exception(target: Rc<CallTargetIdentity>) -> bool {
     match (*target.clone()).clone() {
         CallTargetIdentity::RuntimePrimitiveCall {

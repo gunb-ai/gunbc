@@ -6,7 +6,6 @@ use self::BrandNominalVerdict::*;
 use self::BuiltinResultArguments::*;
 use self::BuiltinResultAtCall::*;
 use self::CallArgumentFormalSelection::*;
-use self::CaretMintAuthority::*;
 use self::CarrierMatch::*;
 use self::DeclarationDemand::*;
 use self::DeclarationScope::*;
@@ -278,15 +277,15 @@ use crate::v1_compiler_infer_lookup::DeclaredArgContract::{
     ContractKnown, ContractUnavailable, MethodUnresolved,
 };
 pub use crate::v1_compiler_infer_lookup::{
-    call_target_outcome_for_declaration, census_declaration_identity,
-    constructor_declaration_for_admission, declared_arg_types_for_method, field_summary_for_type,
-    func_env_declared_func_sig, func_sig_from_global_bare, global_bare_callable_node,
-    lookup_coproduct_common_field_node, lookup_field_type_node, lookup_func_sig, lookup_in_scope,
-    lookup_structural_method, map_key_type_in_env, map_value_type_in_env,
-    product_field_result_type, resolve_known_method_node, resolve_method_receiver_type,
-    resolve_scrutinee_type_node, resolved_declaration_call_target,
-    resolved_plain_call_target_for_outcome, set_element_type_in_env, ConstructorDeclarationLookup,
-    DeclarationLookupFailure, DeclaredArgContract, ExactDeclarationIdentity, KnownMethodResolution,
+    census_declaration_identity, constructor_declaration_for_admission,
+    declared_arg_types_for_method, field_summary_for_type, func_env_declared_func_sig,
+    func_sig_from_global_bare, global_bare_callable_node, lookup_coproduct_common_field_node,
+    lookup_field_type_node, lookup_func_sig, lookup_in_scope, lookup_structural_method,
+    map_key_type_in_env, map_value_type_in_env, product_field_result_type,
+    resolve_known_method_node, resolve_method_receiver_type, resolve_scrutinee_type_node,
+    resolved_declaration_call_target, resolved_plain_call_target_for_outcome,
+    set_element_type_in_env, ConstructorDeclarationLookup, DeclarationLookupFailure,
+    DeclaredArgContract, ExactDeclarationIdentity, KnownMethodResolution,
 };
 use crate::v1_compiler_infer_method::NonDeclarationBinding::{
     BuiltinFunction, DeclarationOnly, EmptyCollectionConstructor, KernelMethodOnly,
@@ -466,11 +465,11 @@ pub use crate::v1_std_core::{
     make_expr_error_node, make_expr_node, make_field_binding_node, make_field_init_node,
     make_interp_part_node, make_named_expr_node, make_param_node,
     make_pattern_binder_declaration_node, make_text_part_node, make_transport_node, map_children,
-    match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver,
-    minted_source_decl_witness, module_imports, module_items, module_node, module_path_segments,
-    no_span, node_name_span, none_type, param_node_default_value, param_node_name_at,
-    param_node_type_expr, preserve_outer_optional_cardinality, qualified_last_segment,
-    record_lit_expr_optional, record_lit_named_field_value_optional, record_lit_type_name_at,
+    match_arm_nodes, match_scrutinee, method_arg_nodes, method_receiver, module_imports,
+    module_items, module_node, module_path_segments, no_span, node_name_span, none_type,
+    param_node_default_value, param_node_name_at, param_node_type_expr,
+    preserve_outer_optional_cardinality, qualified_last_segment, record_lit_expr_optional,
+    record_lit_named_field_value_optional, record_lit_type_name_at,
     resolved_node_is_kernel_identity_for_name, resource_use_name_at, resource_use_resource,
     return_value, service_config_field_for_property_name, service_config_field_property_name,
     slice_base, slice_end, slice_start, string_type, symbol_type, type_name_compatible,
@@ -2015,60 +2014,6 @@ pub fn scope_map_disagreement_refusal(
     typed: semantic_expr_error_node(v1_rt::concat(v1_rt::concat("scope map disagreement for '".to_string(), name.clone()), "'".to_string()), span.clone()),
     emissions: infer_emissions_of_diagnostics(Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::InternalError {
     message: v1_rt::concat(v1_rt::concat("scope construction defect: '".to_string(), name.clone()), "' is present in body_locals with no TypeBinding in scope.locals; the two maps are populated in lockstep and disagreeing is not a writable program state".to_string()),
-    span: span.clone(),
-}), scope.module_name.clone())])),
-})
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(tag = "_variant")]
-pub enum CaretMintAuthority {
-    OrdinaryCall,
-    AuthorizedCaret { outcome: Rc<CallTargetOutcome> },
-    UnrealizableCaret,
-}
-impl CaretMintAuthority {
-    pub fn outcome(&self) -> Rc<CallTargetOutcome> {
-        match self {
-            CaretMintAuthority::OrdinaryCall => panic!("no outcome on unit variant"),
-            CaretMintAuthority::AuthorizedCaret { outcome: __val, .. } => __val.clone(),
-            CaretMintAuthority::UnrealizableCaret => panic!("no outcome on unit variant"),
-        }
-    }
-}
-
-pub fn caret_mint_authority(node: Rc<Node>) -> Rc<CaretMintAuthority> {
-    match crate::v1_std_core::minted_source_decl_witness(node)
-        .as_deref()
-        .cloned()
-    {
-        Some(CallTargetIdentity::SourceDeclarationCall {
-            owner_module_path: om,
-            decl_name: dn,
-            ..
-        }) => match crate::v1_compiler_infer_lookup::call_target_outcome_for_declaration(Rc::new(
-            DeclaredCallableIdentity {
-                owner_module_path: om.clone(),
-                decl_name: dn.clone(),
-            },
-        )) {
-            Some(o) => Rc::new(CaretMintAuthority::AuthorizedCaret { outcome: o.clone() }),
-            std::option::Option::None => Rc::new(CaretMintAuthority::UnrealizableCaret),
-        },
-        Some(_) => Rc::new(CaretMintAuthority::OrdinaryCall),
-        std::option::Option::None => Rc::new(CaretMintAuthority::OrdinaryCall),
-    }
-}
-
-pub fn caret_mint_unrealizable_refusal(
-    name: String,
-    span: Rc<SourceSpan>,
-    scope: Rc<InferScope>,
-) -> Rc<InferResult> {
-    Rc::new(InferResult {
-    typed: semantic_expr_error_node(v1_rt::concat(v1_rt::concat("minted caret call '".to_string(), name.clone()), "' does not realize through its declaration projection".to_string()), span.clone()),
-    emissions: infer_emissions_of_diagnostics(Rc::new(vec![crate::v1_std_core::make_error_node(Rc::new(CompilerDiagnostic::InternalError {
-    message: v1_rt::concat(v1_rt::concat("compiler-minted caret call '".to_string(), name.clone()), "' carries the minted std.reflection::discriminant identity, but call_target_outcome_for_declaration found no projected-primitive realization for it; refusing rather than guess a target or fall through to a spelling-based resolution".to_string()),
     span: span.clone(),
 }), scope.module_name.clone())])),
 })
@@ -18492,22 +18437,7 @@ Rc::new(InferResult {
             );
             let span = texpr.span.clone();
             let call_args = texpr.children.clone();
-            let caret_authority = caret_mint_authority(texpr.clone());
-            let caret_unrealizable = match (*caret_authority.clone()).clone() {
-                CaretMintAuthority::UnrealizableCaret => true,
-                _ => false,
-            };
-            if caret_unrealizable.clone() {
-                return caret_mint_unrealizable_refusal(
-                    func_name.clone(),
-                    span.clone(),
-                    scope.clone(),
-                );
-            }
-            let call_target = match (*caret_authority.clone()).clone() {
-                CaretMintAuthority::AuthorizedCaret { outcome: o, .. } => o.clone(),
-                _ => call_target_for_direct_call(scope.clone(), func_name.clone()),
-            };
+            let call_target = call_target_for_direct_call(scope.clone(), func_name.clone());
             match (*call_target.clone()).clone() {
                 CallTargetOutcome::CallableAmbiguous {
                     candidates: ambiguous_fn_candidates,

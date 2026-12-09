@@ -245,40 +245,11 @@ fn callee_is_std_reflection_discriminant(target: CallTargetIdentity) -> Bool {
   }
 }
 
-// THE PARSE-MINTED WITNESS -- MINT ORIGIN, ESTABLISHED BY PLAIN SEMANTICS ONLY. The ^Tag kernel mint
-// (02_parse) stamps the minted `discriminant` call with `call_semantics = Present{PlainCallSemantics{
-// SourceDeclarationCall{std_reflection_discriminant_row}}}` -- identity-at-the-mint. It is keyed on the
-// EXACT semantics the mint constructs: `PlainCallSemantics`. ResolvedDirectCallSemantics and
-// LookupCallSemantics also carry a SourceDeclarationCall target, but they are installed by RESOLUTION
-// after parse and do NOT establish that the call ORIGINATED at the caret mint -- reading through them
-// (via call_semantics_target) would let a resolver-produced identity masquerade as a mint witness. An
-// AUTHORED bare or dotted call carries `call_semantics: none` at gate-time, so this reads Some ONLY for
-// the parse-minted ^Tag call and None for every authored call. It is a WITNESS, not an authority: see
-// discriminant_waiver_eligible.
-fn minted_source_decl_witness(node: Node) -> CallTargetIdentity? {
-  match node.expr_data {
-    ExprCall { call_semantics: c, descent_evidence: _ } => minted_plain_source_target(cs: c)
-    _ => Absent
-  }
-}
-
-// THE PLAIN-ONLY, ROW-ONLY WITNESS READER. Takes the semantics by PARAMETER (CallSemantics?) so the Rc the field
-// stores is unwrapped by the same mechanism call_semantics_target relies on -- matching the nested
-// `call_semantics` FIELD inline would bind an `Rc<CallSemantics>` and refuse to match the variant. Only
-// PlainCallSemantics (what the mint constructs) yields a witness; a SourceDeclarationCall carried under
-// ResolvedDirect/Lookup is resolution-produced, not a mint origin, and answers Absent. And the target must BE the
-// row (declaration_ref_eq to std_reflection_discriminant_row): the caret mint only ever stamps that one target, so
-// a SourceDeclarationCall naming anything else is not a genuine caret discriminant mint and answers Absent -- the
-// witness is trusted ONLY for the row, never for an arbitrary minted SourceDeclarationCall.
-fn minted_plain_source_target(cs: CallSemantics?) -> CallTargetIdentity? {
-  match cs {
-    Present { value: PlainCallSemantics { target: SourceDeclarationCall { owner_module_path: om, decl_name: dn } } } =>
-      if declaration_ref_eq(a: decl_ref(module_path: om, decl_name: dn), b: std_reflection_discriminant_row) {
-        Present { value: SourceDeclarationCall { owner_module_path: om, decl_name: dn } }
-      } else { Absent }
-    _ => Absent
-  }
-}
+// minted_source_decl_witness / minted_plain_source_target REMOVED under route B (stern-ant-257 ruling msg_d0a1d1f3):
+// the compiler-minted caret no longer carries a SourceDeclarationCall stamp -- 02_parse lowers `^(v)` to a call on
+// the canonical qualified callee `std.reflection.discriminant`, so the declaration identity travels in the path
+// itself (one carrier). There is no mint witness to read. The empty-record-arm waiver predicate over the RESOLVED
+// target (discriminant_waiver_eligible below) is unchanged.
 
 // THE LEGACY AMBIENT-BARE COMPATIBILITY EXCEPTION -- spelling, NOT resolution. This is the ONE
 // spelling-keyed admission the seed keeps, for population C only: a bare ambient `discriminant(` head

@@ -108,13 +108,14 @@ test fn local_binding_discriminant_tag_probe_still_refuses() -> ProcessExit {
   refuses_with_one_missing_field(source: local_binding_source)
 }
 
-// CARET-MINT CONTROLS (stern-ant-257 signed plan controls 1-3 + msg_8d1cbea3 additions (2)/(3)). These EXECUTE:
-// they assert the compiler-minted `^(<expr>)` (parse_caret_expr ShLParen -- NOT `^discriminant`, which is a
-// LitSymbol and never reaches the mint) evaluates to the REAL constructor tag through the MINTED row identity, and
-// -- under a same-spelled lexical shadower returning a sentinel -- that it does NOT take the shadower's value, while
-// an authored bare `discriminant` head in the same scope DOES. This tells the intended declaration apart from the
-// shadower (addition (2)) and shows mint origin and resolved semantics are distinct: the caret answers the row, the
-// authored head answers its lexical binding.
+// CARET-MINT CONTROLS (stern-ant-257 route B, ruling msg_d0a1d1f3, controls 1-3 + msg_8d1cbea3 additions +
+// manager/stern-ant control 6). These EXECUTE: they assert the compiler-minted `^(<expr>)` (parse_caret_expr
+// ShLParen -- NOT `^discriminant`, which is a LitSymbol and never reaches the mint) evaluates to the REAL
+// constructor tag through the CANONICAL QUALIFIED callee `std.reflection.discriminant` that the parser emits, and
+// -- under a same-spelled lexical shadower returning a sentinel -- that it does NOT take the shadower's value,
+// while an authored bare `discriminant` head in the same scope DOES. Under route B the identity travels in the
+// dotted PATH (one carrier), so infer and runtime read one fact and a same-spelled local cannot divert it; a local
+// named for a path HEAD (std / reflection) cannot make the reference resolve the local's field either.
 //
 // The shadower is TYPE-COMPATIBLE with the builtin discriminant (param CaretProbe -> String) so the caret
 // compiles on BOTH main and head and the assertion differs only by VALUE -- no type error poisons the claim module;
@@ -134,9 +135,9 @@ fn probe_tag(p: CaretProbe) -> String {
 // shadower and returns the sentinel -- the discriminating pair, and it keeps the shadower used (no unused-binding).
 test fn caret_under_shadower_returns_the_real_tag_not_the_shadower() -> Bool {
   let v = TaggedAlpha { x: 1 }
-  let discriminant = fn(z: CaretProbe) -> String { "SHADOWER_SENTINEL" }
+  let discriminant = fn(z) { "SHADOWER_SENTINEL" }
   let via_caret = ^(v)
-  let via_authored = discriminant(v: v)
+  let via_authored = discriminant(v)
   via_caret == probe_tag(v) && via_authored == "SHADOWER_SENTINEL" && via_caret != "SHADOWER_SENTINEL"
 }
 
@@ -149,10 +150,22 @@ test fn caret_unshadowed_returns_the_real_tag() -> Bool {
 }
 
 // CONTROL 3 (an AUTHORED call to the same-spelled lexical binding resolves LOCALLY, no waiver, not to the builtin):
-// no caret here -- a plain `discriminant(v: v)` under a same-spelled binding binds the SHADOWER (the sentinel),
+// no caret here -- a plain authored `discriminant(v)` under a same-spelled binding binds the SHADOWER (the sentinel),
 // proving the mint authority is scoped to the caret syntax and an authored head still answers its lexical binding.
 test fn authored_call_under_shadower_binds_the_lexical_binding() -> Bool {
   let v = TaggedAlpha { x: 2 }
-  let discriminant = fn(z: CaretProbe) -> String { "SHADOWER_SENTINEL" }
-  discriminant(v: v) == "SHADOWER_SENTINEL"
+  let discriminant = fn(z) { "SHADOWER_SENTINEL" }
+  discriminant(v) == "SHADOWER_SENTINEL"
+}
+
+// CONTROL 6 (stern-ant-257 route B condition 6, msg_d0a1d1f3): a body-local named for each path HEAD (`std`,
+// `reflection`) is in scope at the caret. The parser emitted the caret callee as ONE dotted reference
+// `std.reflection.discriminant` (not a field-access chain hung off a local named `std`), so the caret STILL resolves
+// to the std.reflection::discriminant declaration and returns the real tag -- it never resolves the local's field.
+test fn caret_under_path_head_locals_still_dispatches_to_declaration() -> Bool {
+  let v = TaggedAlpha { x: 5 }
+  let std = 41
+  let reflection = 42
+  let via_caret = ^(v)
+  via_caret == probe_tag(v) && via_caret != "SHADOWER_SENTINEL"
 }
