@@ -2,6 +2,7 @@ module gunbc.github_app_acquisition
 
 import extdeps.github.auth { github_rest }
 import std.types { NonEmptyStr, String, Bool, List, Int, Secret }
+import std.delivery { Delivery, settled_by_answer, uncertain }
 import std.resources { Network }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import std.human_intervention {
@@ -1064,23 +1065,32 @@ fn census_app_not_acquired_classification(
 // AND UNKNOWN IS THE ARM THAT CANNOT BE RE-RUN BLIND. A mutation whose outcome we could not read may
 // have created the App and issued the only private key it will ever have, so it demands a read of the
 // account's Apps before anything else - which is what every route into this arm says.
-type CensusAppExchangeOutcome
+// The answered facts the manifest-code exchange (ConvertManifestCode, a non-idempotent one-time
+// conversion) can return. The delivery states -- a request that never reached GitHub, and a send
+// with an ambiguous or unreadable answer -- are std.delivery's, not re-spelled here as an
+// OUTCOME-UNKNOWN arm. That separation is the point: an exchange that never connected left the
+// one-time code live and is safe to re-exchange, while an ambiguous or undecodable reply may have
+// created the App and lost its one-and-only private key, so it must NOT be re-sent blindly.
+type CensusAppExchangeAnswer
   = ExchangeIssued { issuance: GitHubAppCredentialIssuance }
   | ExchangeCodeNotLive { body: String }
   | ExchangeRefused { reason: NonEmptyStr }
-  | ExchangeOutcomeUnknown { detail: NonEmptyStr }
   | ExchangeReplyIncomplete { issuance: ConversionIssuance }
 
+type CensusAppExchangeOutcome = Delivery<CensusAppExchangeAnswer, NonEmptyStr>
+
+// An ambiguous or undecodable reply is UNCERTAIN: the App may have been created and its private
+// key lost, so the operator must read the account before any re-send. A mutation POST has no
+// proven-not-sent state -- a request that got no response may still have landed -- so every
+// transport failure on this write lands here, never in a re-send licence.
 fn exchange_outcome_unknown(detail: String) -> CensusAppExchangeOutcome {
-  ExchangeOutcomeUnknown {
-    detail: join(
-      [
-        detail,
-        " -- READ THE ACCOUNT'S GitHub Apps SETTINGS BEFORE RETRYING: if the App was created, its private key was returned in the reply this client could not read and no endpoint will return it again",
-      ],
-      "",
-    ) as NonEmptyStr
-  }
+  uncertain(cause: join(
+    [
+      detail,
+      " -- READ THE ACCOUNT'S GitHub Apps SETTINGS BEFORE RETRYING: if the App was created, its private key was returned in the reply this client could not read and no endpoint will return it again",
+    ],
+    "",
+  ) as NonEmptyStr)
 }
 
 fn classify_census_app_exchange(
@@ -1089,23 +1099,27 @@ fn classify_census_app_exchange(
   match outcome {
     RestAnswered { answer } =>
       match conversion_issuance(c: answer) {
-        IssuanceRead { issuance: i } => ExchangeIssued { issuance: i }
-        IssuanceSlugEmpty => ExchangeReplyIncomplete { issuance: IssuanceSlugEmpty }
-        IssuanceClientIdEmpty => ExchangeReplyIncomplete { issuance: IssuanceClientIdEmpty }
+        IssuanceRead { issuance: i } => settled_by_answer(answer: ExchangeIssued { issuance: i })
+        IssuanceSlugEmpty => settled_by_answer(answer: ExchangeReplyIncomplete { issuance: IssuanceSlugEmpty })
+        IssuanceClientIdEmpty => settled_by_answer(answer: ExchangeReplyIncomplete { issuance: IssuanceClientIdEmpty })
       }
     RestRefused { refusal } =>
       match classify_rest_refusal(standing: RestMutationExchange { refusal: refusal }) {
         RestExchangeStatusRefused { status: status, body: body } =>
           if status == 404 {
-            ExchangeCodeNotLive { body: body }
+            settled_by_answer(answer: ExchangeCodeNotLive { body: body })
           } else {
-            ExchangeRefused {
+            settled_by_answer(answer: ExchangeRefused {
               reason: join(["manifest conversion refused with status ", to_string(status), ": ", body], "") as NonEmptyStr
-            }
+            })
           }
         RestExchangeCommitAmbiguous { detail: detail } =>
           exchange_outcome_unknown(detail: detail as String)
         RestExchangeUnreached { cause: cause } =>
+          // A mutation POST is never provably not-sent: classify_rest_refusal folds every transport
+          // failure on a write into CommitAmbiguous precisely because the request may have reached
+          // GitHub before the connection dropped. This arm is defensive -- the mutation branch does
+          // not construct it -- and stays uncertain rather than claiming a safe re-send.
           exchange_outcome_unknown(detail: cause as String)
         RestExchangeUndecodable { status: _, cause: cause } =>
           exchange_outcome_unknown(detail: cause as String)

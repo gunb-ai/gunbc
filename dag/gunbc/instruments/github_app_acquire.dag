@@ -1,6 +1,7 @@
 module gunbc.instruments.github_app_acquire
 
 import std.types { NonEmptyStr, String, Secret, List }
+import std.delivery { Answered, ProvenNotSent, Uncertain }
 import std.algebra { trim }
 import extdeps.filesystem.filesystem_io { Filesystem }
 import extdeps.shell
@@ -50,7 +51,6 @@ import gunbc.github_app_acquisition {
   ExchangeIssued,
   ExchangeCodeNotLive,
   ExchangeRefused,
-  ExchangeOutcomeUnknown,
   ExchangeReplyIncomplete,
   classify_census_app_exchange,
   CensusAppReadback,
@@ -636,15 +636,20 @@ fn census_app_acquire_with_code(
           ], ""))
         CustodyPathsClear { paths: _ } =>
           match exchange_census_app_code(code: plan.code) {
-            ExchangeCodeNotLive { body: b } =>
+            Answered { answer: ExchangeCodeNotLive { body: b }, running: _ } =>
               exit_failure(reason: join([
                 "the manifest code is not live: GitHub answered 404 for it. A code is spendable once and expires one hour after the click, so re-run census_app_registration_instruction_receipt and submit the form again. Body: ", b,
               ], ""))
-            ExchangeRefused { reason: r } => exit_failure(reason: r as String)
-            ExchangeOutcomeUnknown { detail: d } => exit_failure(reason: d as String)
-            ExchangeReplyIncomplete { issuance: _ } =>
+            Answered { answer: ExchangeRefused { reason: r }, running: _ } => exit_failure(reason: r as String)
+            Uncertain { cause: d } => exit_failure(reason: d as String)
+            ProvenNotSent { cause: c } =>
+              exit_failure(reason: join([
+                "the manifest exchange never reached GitHub: ", c,
+                ". NOTHING WAS EXCHANGED and the one-time code is still live, so a re-run may convert it within the code's hour.",
+              ], ""))
+            Answered { answer: ExchangeReplyIncomplete { issuance: _ }, running: _ } =>
               exit_failure(reason: "the conversion answered 201 with a reply missing the slug or client id, so the App it created cannot be addressed")
-            ExchangeIssued { issuance: issuance } =>
+            Answered { answer: ExchangeIssued { issuance: issuance }, running: _ } =>
               persist_then_read_back(custody_name: plan.custody_name, issuance: issuance)
           }
       }
