@@ -1,0 +1,202 @@
+module v2.test.claim.infer_construct_cause_regimes
+
+// WHICH EXPECTED-TYPE REGIME LOSES A CONSTRUCTION'S TYPE (construct-settlement observation, 2026-12-09).
+//
+// `infer_record_construct_type`'s Absent now says WHICH exit closed a construction's type
+// (`v2.compiler.infer::ConstructTypeSettlement`, carried on the not-derived fact as
+// `v2.compiler.inferred_tree::ConstructTypeAbsentCause`), so the question the N7 frontier cannot answer from its own
+// instrument -- is the `Rejected { diagnostics: r }` arm of an unannotated callback losing its type because its
+// judgments never decided, or because the coproduct's parameter has no instance -- becomes observable. These controls
+// drive the REAL pass (assemble + `v2.compiler.infer::infer`) over supplied source and read the cause off the facts
+// the pass itself recorded, so the answer is a measurement, not a reading of the fold's source.
+//
+// THE EIGHT REGIMES, AS MEASURED (fixture sources below; `Outcome<T> = | Accepted { value: T } | Rejected {
+// diagnostics: Diagnostic }`, and `Diagnostic` mentions no parameter):
+//   1. construction as the tail expression of a function whose declared return is `Outcome<Int>`  -> SETTLES
+//   2. same, declared return `Outcome<T>` for the enclosing function's own rigid parameter (OPEN)  -> SETTLES
+//   3. callback arm whose payload names the parameter (`Accepted { value: t }`, `t: Int`)          -> SETTLES
+//   4. construction as an argument whose formal is declared `Outcome<Int>` (CLOSED)                -> InstanceMissing, Outcome's own parameter
+//   5. construction as an argument whose formal is declared `Outcome<U>` (OPEN coproduct)          -> InstanceMissing, Outcome's own parameter
+//   6. construction as an argument whose formal is a bare binder `V`                               -> InstanceMissing, Outcome's own parameter
+//   7. unannotated callback arm whose payload does not name the parameter (the N7 callback shape)  -> InstanceMissing, Outcome's own parameter
+//   8. as 4, inside a function whose own declared return is `Outcome<Int>`                         -> InstanceMissing (no leak from the enclosing return)
+// What that says: the coproduct SHAPE is never the problem -- the parameter instance is. Regimes 1-3 settle through
+// the two routes that can supply an instance (`infer_expected_return_seed`'s `JudgedAtConstruct` arm matching the
+// construction pattern against an expected node that reaches it, and payload-argument judging); regimes 4-8 all name
+// the SAME binder, the coproduct's own declared parameter, which is what an unconstrained-instance reading predicts
+// and what an "open coproduct type was available and got dropped" reading does NOT -- regime 2 shows an open
+// coproduct settles when its expected node arrives, and regime 4 shows a CLOSED one is lost when it does not.
+//
+// WHAT THESE CONTROLS DO NOT CLAIM. (a) They are reduced fixtures, not the N7 claim file: the real 1441..1449 site's
+// cause is PREDICTED (`InstanceMissing`, the coproduct's parameter) by shape against regime 7, not measured there --
+// the driver rows carry no cause field until the site-detail stratum lands, and that schema is #17681's, not this
+// PR's. (b) `ObligationsUndecided` is named for `infer_diagnostics_none(jd)` -- no judging diagnostics came back --
+// which is weaker than "every obligation was satisfied"; no regime here exercised that exit. (c) Nothing in this file
+// repairs the loss: the semantic repair waits for this discriminating result.
+
+import std.types { Bool, Int, List }
+import std.optional { Absent, Optional, Present }
+import std.algebra { Cons, Empty, length }
+import v2.std.node { node_subtree_nodes }
+import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.compiler.infer { infer }
+import v2.compiler.inferred_tree {
+  ConstructTypeAbsentCause, DerivedGrounding, GroundingNoValue, GroundingNotDerived, ObligatedInferredTree,
+  InstanceMissing, NotDerivedSite, ObligationsUndecided
+}
+import v2.test.claim.compiler.infer_fold_member_instance { fmi_assemble }
+
+// THE FIXTURES. One coproduct, one payload type that mentions none of its parameters, and the eight positions.
+data crg_prelude: String = "module p\n\ntype Diagnostic {\n  code: Int\n}\n\n"
+  + "type Outcome<T> = | Accepted { value: T } | Rejected { diagnostics: Diagnostic }\n\n"
+
+data crg_pass_decl: String = "fn pass<C>(f: fn(Int) -> C) -> C {\n  f(1)\n}\n\n"
+
+// 1, 2 -- the tail expression of a function whose declared return names the coproduct, closed then open.
+data crg_closed_return: String = crg_prelude
+  + "fn outer(x: Int) -> Outcome<Int> {\n  Rejected { diagnostics: Diagnostic { code: x } }\n}\n"
+
+data crg_open_return: String = crg_prelude
+  + "fn outer<T>(x: Int) -> Outcome<T> {\n  Rejected { diagnostics: Diagnostic { code: x } }\n}\n"
+
+// 3, 7 -- an unannotated callback under the callee's own free binder; the arm differs only in whether its payload
+// mentions the coproduct's parameter.
+data crg_payload_names_parameter: String = crg_prelude + crg_pass_decl
+  + "fn g(x: Int) -> Outcome<Int> {\n  pass(f: t => Accepted { value: t })\n}\n"
+
+data crg_payload_omits_parameter: String = crg_prelude + crg_pass_decl
+  + "fn g(x: Int) -> Outcome<Int> {\n  pass(f: t => Rejected { diagnostics: Diagnostic { code: t } })\n}\n"
+
+// 4, 5, 6 -- an argument position, under a formal declared as the closed coproduct, the open coproduct, and a binder.
+data crg_closed_formal: String = crg_prelude
+  + "fn wants(x: Outcome<Int>) -> Int {\n  0\n}\n\nfn k() -> Int {\n  wants(x: Rejected { diagnostics: Diagnostic { code: 1 } })\n}\n"
+
+data crg_open_formal: String = crg_prelude
+  + "fn keep_open<U>(x: Outcome<U>) -> Int {\n  0\n}\n\nfn k() -> Int {\n  keep_open(x: Rejected { diagnostics: Diagnostic { code: 1 } })\n}\n"
+
+data crg_binder_formal: String = crg_prelude
+  + "fn discard<V>(x: V) -> Int {\n  0\n}\n\nfn k() -> Int {\n  discard(x: Rejected { diagnostics: Diagnostic { code: 1 } })\n}\n"
+
+// 8 -- as 4, with the enclosing function's own declared return naming the same closed coproduct.
+data crg_closed_formal_under_closed_return: String = crg_prelude
+  + "fn wants(x: Outcome<Int>) -> Int {\n  0\n}\n\nfn g(x: Int) -> Outcome<Int> {\n  wants(x: Rejected { diagnostics: Diagnostic { code: x } })\n}\n"
+
+// READING THE PASS. The cause is read off the facts `infer` recorded, never recomputed: a fixture's verdict is what the
+// route wrote into the tree, and a fixture that does not even reach inference is refused by every control below.
+fn crg_inferred(src: String) -> Outcome<ObligatedInferredTree> {
+  match fmi_assemble(src: src) {
+    Rejected { diagnostics: d } => Rejected { diagnostics: d }
+    Accepted { value: tree, diagnostics: _ } => infer(tree: tree)
+  }
+}
+
+fn crg_reaches_inference(src: String) -> Bool {
+  match crg_inferred(src: src) {
+    Accepted { value: _, diagnostics: _ } => true
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+// Every cause-carrying not-derived fact in the tree, as its site and its cause paired. The pairing is what stops a
+// cause arriving on some other site from counting: `crg_sites_are_all_construct_type` refuses that.
+fn crg_causes(t: ObligatedInferredTree) -> List<Optional<ConstructTypeAbsentCause>> {
+  fold(
+    node_subtree_nodes(root: t.root),
+    init: [],
+    f: fn(acc, n) {
+      match t.facts.lookup(n) {
+        Absent => acc
+        Present { value: facts } =>
+          match facts.grounding {
+            GroundingNotDerived { node: _, site: s, cause: c } =>
+              match c {
+                Absent => acc
+                Present { value: _ } =>
+                  if s == ConstructTypeAbsent {
+                    Cons { head: c, tail: acc }
+                  } else {
+                    acc
+                  }
+              }
+            DerivedGrounding { grounding: _ } => acc
+            GroundingNoValue { node: _ } => acc
+          }
+      }
+    }
+  )
+}
+
+fn crg_cause_count(src: String) -> Int {
+  match crg_inferred(src: src) {
+    Rejected { diagnostics: _ } => -1
+    Accepted { value: t, diagnostics: _ } => length(xs: crg_causes(t: t))
+  }
+}
+
+// THE CODED VERDICT: 0 no cause-carrying construct site (the construction settled), 1 the undecided-judgments exit,
+// 2 the missing-instance exit naming the coproduct's OWN parameter, 3 the missing-instance exit naming some other
+// binder, 9 more than one cause-carrying site, -1 the fixture never reached inference.
+fn crg_verdict(src: String) -> Int {
+  match crg_inferred(src: src) {
+    Rejected { diagnostics: _ } => -1
+    Accepted { value: t, diagnostics: _ } =>
+      match crg_causes(t: t) {
+        Empty => 0
+        Cons { head: c, tail: rest } =>
+          if length(xs: rest) != 0 {
+            9
+          } else {
+            match c {
+              Absent => 9
+              Present { value: cause } =>
+                match cause {
+                  ObligationsUndecided => 1
+                  InstanceMissing { binder: named } =>
+                    if named == ^T {
+                      2
+                    } else {
+                      3
+                    }
+                }
+            }
+          }
+      }
+  }
+}
+
+// THE CONTROLS. Each pins one regime: the fixture reaches inference, and the pass itself recorded exactly the
+// settlement this regime is supposed to produce.
+test fn crg_a_closed_declared_return_settles_the_construction() -> Bool {
+  crg_reaches_inference(src: crg_closed_return) && crg_verdict(src: crg_closed_return) == 0
+}
+
+test fn crg_a_open_declared_return_settles_the_construction() -> Bool {
+  crg_reaches_inference(src: crg_open_return) && crg_verdict(src: crg_open_return) == 0
+}
+
+test fn crg_a_payload_naming_the_parameter_settles_the_construction() -> Bool {
+  crg_reaches_inference(src: crg_payload_names_parameter) && crg_verdict(src: crg_payload_names_parameter) == 0
+}
+
+test fn crg_a_closed_formal_in_argument_position_names_the_coproduct_parameter() -> Bool {
+  crg_reaches_inference(src: crg_closed_formal) && crg_verdict(src: crg_closed_formal) == 2
+}
+
+test fn crg_a_open_coproduct_formal_names_the_coproduct_parameter() -> Bool {
+  crg_reaches_inference(src: crg_open_formal) && crg_verdict(src: crg_open_formal) == 2
+}
+
+test fn crg_a_bare_binder_formal_names_the_coproduct_parameter() -> Bool {
+  crg_reaches_inference(src: crg_binder_formal) && crg_verdict(src: crg_binder_formal) == 2
+}
+
+test fn crg_a_callback_without_a_signature_names_the_coproduct_parameter() -> Bool {
+  crg_reaches_inference(src: crg_payload_omits_parameter) && crg_verdict(src: crg_payload_omits_parameter) == 2
+}
+
+// The enclosing function's own declared return type does not reach an argument's construction: the verdict is the
+// same as regime 4, not 0. This is what rules out "the expected type was there all along and the fold ignored it".
+test fn crg_a_enclosing_return_does_not_reach_an_arguments_construction() -> Bool {
+  crg_reaches_inference(src: crg_closed_formal_under_closed_return)
+    && crg_verdict(src: crg_closed_formal_under_closed_return) == 2
+}
