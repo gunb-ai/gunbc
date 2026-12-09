@@ -1,14 +1,17 @@
 module test.claim.duplicate_definition_binding_probe
 
-import gunbc.compile_diagnostic_census {
-  CompileDiagnosticCensus,
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_total_count
-}
-import std.types { String, Bool, Int }
+import std.types { String }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  single_module_fixture,
+  row_count,
+  selector_all_blocking,
+  cmp_at_least,
+  cmp_eq
+}
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -83,31 +86,27 @@ data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 // where a bare reference intended for a `data` String bound the function instead), and the Rust
 // emission path. Both are covered by the seed witness, neither by this module.
 
-fn census_of(source: String) -> CompileDiagnosticCensus {
-  compile_dag_diagnostic_census(source)
-}
-
-// -1 on CensusNotRunnable, so could-not-measure REDS both rows below and greens neither
-// (gunbc.design_argument::fail_closed: bottom-as-answer must never be readable as bottom-as-ignorance).
-fn blocking_count(source: String) -> Int {
-  match census_of(source: source) {
-    CensusObserved { rows: rows } => census_total_count(rows: census_blocking_rows(rows: rows))
-    CensusNotRunnable { cause: _ } => 0 - 1
-  }
+// MIGRATED TO THE RUNNER (layer 2, family A). The seed counted ALL blocking rows over the fixture
+// via the seed census; the route's row_count over the whole blocking population (selector_all_blocking)
+// is the same population, so each verdict is equal to the claim's before the move by claim identity.
+// The seed's `-1 on CensusNotRunnable` sentinel (which redded both rows and greened neither) is now the
+// runner's typed refusal — could-not-measure is never a Bool here.
+fn dd_fixture(source: String) -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(source))
 }
 
 // The discriminating RED: two definitions of one name, differing in body so that which one
 // binds is observable rather than benign.
 data duplicate_definition_source: String = "module probe_duplicate_definition\nimport std.types { Bool }\nfn which_one() -> Bool { false }\nfn which_one() -> Bool { true }\n"
 
-test fn duplicate_definition_in_one_module_is_refused() -> Bool {
-  blocking_count(source: duplicate_definition_source) >= 1
+test fn duplicate_definition_in_one_module_is_refused() -> CompileFixtureRow {
+  row_count(dd_fixture(duplicate_definition_source), selector_all_blocking(), cmp_at_least(), 1)
 }
 
 // The positive control: the same module with ONE definition must stay at zero blocking
 // diagnostics, so the row above cannot pass by the probe source being broken in some other way.
 data single_definition_source: String = "module probe_single_definition\nimport std.types { Bool }\nfn which_one() -> Bool { true }\n"
 
-test fn single_definition_module_is_clean() -> Bool {
-  blocking_count(source: single_definition_source) == 0
+test fn single_definition_module_is_clean() -> CompileFixtureRow {
+  row_count(dd_fixture(single_definition_source), selector_all_blocking(), cmp_eq(), 0)
 }

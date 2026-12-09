@@ -1,11 +1,13 @@
 module test.claim.record_argument_at_int_parameter_witness
 
-import gunbc.compile_diagnostic_census {
-  CensusObserved,
-  CensusNotRunnable,
-  census_blocking_rows,
-  census_rows_of_class,
-  census_total_count,
+import std.types { String, Int }
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  single_module_fixture,
+  row_blocking_classes_at_least,
+  row_blocking_classes_eq
 }
 
 // A RECORD VALUE DOES NOT INHABIT AN INT PARAMETER. Instance of gunbc.recurring_failure_mode
@@ -15,28 +17,25 @@ import gunbc.compile_diagnostic_census {
 // 3c32ce6b...: `ZzR { a: Int }` at an Int parameter is admitted and dies at runtime ('cannot apply Lt to Record and
 // Int'); zz_k_control.dag 2d48078a... (an Int value) is accepted.
 //
-// UNRUN: authored, not executed. The RED is expected to FAIL on the current seed; the control to PASS before and
-// after. dissolve-on: none -- permanent regression control per gunbc.design_argument::guarantee_ladder (dissolution on climb).
-
-fn rai_refusal_count(source: String) -> Int {
-  match compile_dag_diagnostic_census(source) {
-    CensusObserved { rows: rows } =>
-      census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "DeclaredTypeNotInhabited")))
-        + census_total_count(rows: census_blocking_rows(rows: census_rows_of_class(rows: rows, wanted: "TypeMismatch")))
-    CensusNotRunnable { cause: _ } => -1
-  }
-}
+// MIGRATED TO THE RUNNER (layer 2, family A). The seed read a SUM of two blocking class-counts
+// (DeclaredTypeNotInhabited + TypeMismatch); the route's row_blocking_classes_{at_least,eq} over that
+// two-class selector is the same population, so each verdict is equal to the claim's before the move by
+// claim identity. The seed's -1-on-unrunnable census is now the runner's typed refusal, never a Bool.
 
 fn rai_source(parameter_type: String) -> String {
   "module rai.probe\n\nimport std.types { String }\n\nimport std.integer { Int, int_to_decimal_string }\n\ntype ZzR {\n  a: Int\n}\n\nfn probe(v: " + parameter_type + ") -> String {\n  int_to_decimal_string(value: v)\n}\n"
 }
 
-// RED: a record-typed value at the Int parameter must refuse.
-test fn a_record_value_at_an_int_parameter_must_refuse() -> Bool {
-  rai_refusal_count(source: rai_source(parameter_type: "ZzR")) >= 1
+fn rai_fixture(parameter_type: String) -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(rai_source(parameter_type)))
 }
 
-// CONTROL: an Int value at the same parameter is accepted.
-test fn an_int_value_at_an_int_parameter_is_accepted() -> Bool {
-  rai_refusal_count(source: rai_source(parameter_type: "Int")) == 0
+// RED: a record-typed value at the Int parameter must refuse (>= 1 blocking of the two wall classes).
+test fn a_record_value_at_an_int_parameter_must_refuse() -> CompileFixtureRow {
+  row_blocking_classes_at_least(rai_fixture("ZzR"), ["DeclaredTypeNotInhabited", "TypeMismatch"], 1)
+}
+
+// CONTROL: an Int value at the same parameter is accepted (0 blocking of the two wall classes).
+test fn an_int_value_at_an_int_parameter_is_accepted() -> CompileFixtureRow {
+  row_blocking_classes_eq(rai_fixture("Int"), ["DeclaredTypeNotInhabited", "TypeMismatch"], 0)
 }
