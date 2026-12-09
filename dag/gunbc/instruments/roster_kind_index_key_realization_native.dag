@@ -21,6 +21,10 @@ import test.fixture.roster_kind_index_key_realization {
 // is test.claim.roster_kind_index_key_realization with the same expectations; their agreement is the executed
 // two-route comparison. Consumer: v2.compiler.infer infer_roster_kind_first_declared, which consults this index
 // for every node query during ingest.
+//
+// THE FIRST STDOUT LINE IS A PROTOCOL LINE, NOT PROSE: the native-claim harness refuses a report whose first
+// line does not begin with "roster " ("no observation: the first line is not a roster"), so the case-name list
+// below is prefixed exactly that way, as every other instrument in this module family does.
 
 data compiler_pipeline_entry: CompilerEntryDriver = NativeClaimDriver
 
@@ -53,5 +57,5 @@ fn native_claim_report() -> NativeClaimReport {
   let cases = fixture_cases()
   let failed = count(filter(cases, c => c.observed != c.expected))
   let terminal = if failed > 0 { NativeClaimNotHeld { reason: concat(to_string(value: failed), " fixture(s) disagree with their expected answer") } } else { NativeClaimHeld }
-  NativeClaimReport { stdout: concat("roster-kind-index ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
+  NativeClaimReport { stdout: concat("roster ", join(map(cases, c => c.name), ","), "\n", join(map(cases, c => case_line(c: c)), "")), terminal: terminal }
 }
