@@ -116,7 +116,7 @@ pub enum Commands {
     /// `gunbc remote compile dag/<path>.dag` or `gunbc remote test <pattern>`. Run it from the worktree root.
     /// The worktree is snapshotted (no ref moves) and sent; the first roster host with a free slot serves it, a
     /// full roster refuses rather than queues, and the receipt names every host tried and its answer. A test
-    /// sends every selected module in one request and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered.
+    /// packs the selected modules into as few requests as one admits, sends them one after another, and exits 0, 1 or 2 as `gunbc test` does. `gate` is not offered.
     Remote {
         /// compile | test
         #[arg(value_name = "OPERATION")]

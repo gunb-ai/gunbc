@@ -771,22 +771,53 @@ fn read_live_deploy_transaction_refusal_receipt_at(path: String) -> LiveDeployTr
 }
 
 // ═════════════════════════ EXACTLY-ONE-RECEIPT JOB-SIDE ADMISSION ═════════════════════════
-// The transaction mints a document on EVERY terminal arm -- an apply receipt on decision, a named
-// refusal otherwise -- so the deploy job's final assertion is a count and a pairing, and that rule
-// belongs here as an admission, not as hand-written shell in the workflow (gunbc.design_argument::how_to_work: raw shell
-// implementing semantics expressible in .dag is a scaffold tell). The step runs this entry with the
-// deploy step's conclusion; nothing here re-decides the deployment, it only counts and pairs the
-// documents the transaction itself wrote.
+// WHAT THE TRANSACTION MINTS, STATED AT THE GRAIN THE EVIDENCE SUPPORTS. On every terminal arm the
+// fold REACHES, it mints a document -- an apply receipt on decision, a named refusal otherwise --
+// and that is why the deploy job's final assertion can be a count and a pairing rather than
+// hand-written shell in the workflow (gunbc.design_argument::how_to_work: raw shell implementing
+// semantics expressible in .dag is a scaffold tell). It mints NOTHING on an arm the fold never
+// reaches, and there are ways to reach none: the step's own deadline, a cancelled run, a lost runner.
+// fleet-converge run 45322329169 job 138208015742 is the record of such a window -- the deploy step
+// concluded cancelled at 06:10:27Z, the receipt directory held no document, and this job's
+// always()-fed assertion and post steps still ran -- and WHAT ENDED THE FOLD is not in that record
+// and is not decided here. An ABSENT document therefore carries
+// NO information about the target; it is evidence about this job's observer and nothing else. An
+// earlier revision of this comment, and of the zero-document verdict text below, asserted the
+// unbounded "mints a document on every terminal arm (apply or named refusal)"; that claim is
+// withdrawn here, and the standing this module now emits is held by
+// test.claim.live_deploy.deploy_apply_deadline_covers_cold_start_witness.
 //
 // THE RULES, each with a name: exactly one decodable receipt (apply XOR refusal); zero receipts is a
-// refusal whether the step succeeded (the fold exited without deciding or refusing) or failed (the
-// fold died before even refusing); two receipts in one run is a deploy that both decided and refused;
-// a document unreadable by BOTH decoders is a receipt the job cannot vouch for; and the pairing --
-// an apply receipt means the step succeeded, a refusal means it failed -- a mismatch means one of the
-// two is lying, which is a named refusal, not a mystery. A directory that cannot be LISTED fails by
-// name; a directory that is absent lists empty and fails as a zero receipt, which is the truth.
+// REFUSAL of this assertion -- loud, typed, never a pass -- whether the step succeeded or failed; two receipts
+// in one run is a deploy that both decided and refused; a document unreadable by BOTH decoders is a
+// receipt the job cannot vouch for; and the pairing -- an apply receipt means the step succeeded, a
+// refusal means it failed -- a mismatch means one of the two is lying, which is a named refusal, not
+// a mystery. A directory that cannot be LISTED fails by name; a directory that is absent lists empty
+// and fails as a zero receipt, which is the truth ABOUT THIS JOB'S DOCUMENTS. What the target did in
+// that window is a different subject and is never inferred from the count: see
+// live_deploy_dashboard_absent_receipt_handoff.
 data live_deploy_receipt_assert_dir_env_name: String = "GUNBC_LIVE_DEPLOY_RECEIPT_DIR"
 data live_deploy_deploy_conclusion_env_name: String = "GUNBC_DEPLOY_STEP_CONCLUSION"
+
+// THE HAND-OFF, SPOKEN BY THE VERDICT ITSELF. WHY A ROW AND NOT A COMMENT: the two states a
+// dashboard-deploy job can be in are told apart ONLY by whether this job's own observer survived,
+// and the verdict text is the one artifact an operator actually reads off the run. A comment cannot
+// be witnessed and cannot appear in a log line, so the standing travels inside the emitted claim and
+// the witness can put it under test. The two cases, named here and nowhere else in this module:
+//   SURVIVING OBSERVER  -- the runner lived, this always()-fed step ran, so an observer exists and
+//                          its whole report is that the directory holds no document.
+//   LOST RUNNER         -- the job record shows no post steps at all: neither the assertion nor the
+//                          upload ran; earlier deploy steps may already have run, a remote mutation
+//                          among them, so there is no inside observer to strengthen, the target's
+//                          outcome is unknown until an outside observer reads it, and no arm of
+//                          DashboardReceiptAssertVerdict exists to be read as the target's outcome.
+// Neither case is an apply outcome, and the read of what srv1 actually did belongs to the roadmap
+// frontier this row names. THE FRONTIER'S OWN TRIGGER HAS SINCE BEEN RESTATED (ledger #17620,
+// 2026-12-08): the two GitHub conditions above are its historical and pure-model subject, and the case
+// the observer must actually serve is a srv1 pair-delivery run that leaves no receipt document, which
+// is revisited once pair delivery is active on srv1. The emitted hand-off carries that standing; the
+// module keeps emitting only what this job observed.
+data live_deploy_dashboard_absent_receipt_handoff: String = "the absent document is evidence about this job's observer, never about the target: this step ran, so this assertion is the surviving observer and it reports the absence and nothing more; if the runner is lost before the receipt assertion and upload, those later observations do not run; earlier deploy steps may already have run, a remote mutation among them, so the target's outcome remains unknown until an outside observer reads it, and no arm of DashboardReceiptAssertVerdict may be read as the target's outcome. Both readings belong to roadmap frontier deploy-reconcile-lost-runner-receipt. Its GitHub job-record conditions -- a dashboard-deploy run holding zero receipt documents while the deploy step concluded cancelled or failed, or a run whose job record shows no post steps at all -- are the historical and pure-model subject it recorded from run 45322329169. The outside observer is still owed there: its implementation is restated for the case that will actually exist, a srv1 pair-delivery run holding zero receipt documents whose delivery step concluded before the receipt was ever written while the target serve still reports a revision, and it is revisited once pair delivery is active on srv1."
 
 type DashboardReceiptAssertVerdict
   = AssertAdmitted { kind: String, name: String }
@@ -800,7 +831,15 @@ fn dashboard_receipt_assert_verdict_text(verdict: DashboardReceiptAssertVerdict)
   match verdict {
     AssertAdmitted { kind, name } => join(["dashboard receipt assertion admitted: exactly one ", kind, " receipt (", name, ")", " with deploy-step conclusion admitted"], "")
     AssertListingUnreadable { reason } => join(["dashboard receipt assertion refused: the receipt directory could not be listed: ", reason], "")
-    AssertZeroReceipts { conclusion } => join(["dashboard receipt assertion refused: the receipt directory holds no receipt while the deploy step concluded '", conclusion, "'; the transaction mints a document on every terminal arm (apply or named refusal), so its absence means the fold died before the transaction ran"], "")
+    // OBSERVED FACTS AND NOTHING ELSE. What this arm knows is the listing and the conclusion it was
+    // handed: the directory listed successfully, it holds no receipt document, and the deploy step
+    // concluded this string -- and the admission accepts ANY word the workflow supplies for it, so
+    // 'success' is as reachable as 'cancelled' and none of them says HOW the fold ended. A document
+    // count establishes no apply outcome and no target outcome, so both are named UNKNOWN rather than
+    // left for a reader to infer. External termination is one reason a transaction can leave no
+    // document; it is not a finding this verdict is entitled to make, and it is written as a
+    // possibility so the sentence cannot be quoted as one.
+    AssertZeroReceipts { conclusion } => join(["dashboard receipt assertion refused: the receipt directory listed successfully and holds no receipt document while the deploy step concluded '", conclusion, "'; a document count establishes neither the apply outcome nor the target's deploy outcome, and both are UNKNOWN to this verdict; a fold terminated from outside is one reason a transaction can leave no document and is not a finding this verdict makes -- ", gunbc.live_deploy.apply_receipt.live_deploy_dashboard_absent_receipt_handoff], "")
     AssertMultipleReceipts { names } => join(["dashboard receipt assertion refused: more than one receipt document (", names, "); one deploy run decides exactly once"], "")
     AssertUnreadableReceipt { name, reason } => join(["dashboard receipt assertion refused: '", name, "' is neither a decodable apply receipt nor a decodable transaction refusal: ", reason], "")
     AssertConclusionMismatch { kind, conclusion } => join(["dashboard receipt assertion refused: an ", kind, " receipt paired with deploy-step conclusion '", conclusion, "'; an apply receipt means the step succeeded and a refusal means it failed -- one of the two is lying"], "")

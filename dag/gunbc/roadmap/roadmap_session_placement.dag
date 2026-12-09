@@ -58,9 +58,10 @@ import gunbc.roadmap.roadmap_dispatch_actuator {
   attempt_worker_unit_observation_of, attempt_unit_from_exit_record,
 }
 import gunbc.roadmap.roadmap_attempt_occurrence { UnitLaunchManagerRoute, UnitRunOnSystemManager, UnitRunOnUserManager }
+import gunbc.spool_queue { SpoolListing }
 import gunbc.roadmap.roadmap_attempt_exit_spool {
   AttemptExitRecordObservation, AttemptExitRecordFound, AttemptExitRecordNone, AttemptExitRecordUnreadable,
-  attempt_exit_record_observe, attempt_exit_worker_record_matching, attempt_exit_stage_listings,
+  attempt_exit_record_observe, attempt_exit_record_matching, attempt_worker_role_of, attempt_exit_stage_listings,
   AttemptExitEntrySubject, RoadmapEntrySubject, ComputeEntrySubject, OtherEntrySubject,
   attempt_unit_role_token, AttemptUnitRole, AttemptWorkerResumedRole,
   attempt_unit_role_of, AttemptUnitRoleDecoded,
@@ -1672,6 +1673,35 @@ fn session_worker_unit_lifecycle(unit: NonEmptyStr, loaded: AttemptUnitObservati
   }
 }
 
+// THE EXIT RECORD OF ONE WORKER UNIT, and of no other invocation of its attempt. Each invocation is its
+// own unit and writes its own record, so an earlier run's record is never the end of a resume that has not
+// recorded one, and a resume's record never ends the first run's unit. No identity is derived from the
+// unit's name: a record's (node, attempt) is accepted only when this unit is a PROVEN member of that pair's
+// name family (session_reference_ordinal), and only under the role of the ordinal that proof yields. Two
+// records for one unit are refused by attempt_exit_record_matching, as for any other subject.
+fn session_unit_exit_record(unit: String, listings: List<SpoolListing>) -> AttemptExitRecordObservation {
+  attempt_exit_record_matching(
+    matches: s => session_exit_subject_is_unit(unit: unit, subject: s),
+    listings: listings,
+  )
+}
+
+fn session_exit_subject_is_unit(unit: String, subject: AttemptExitEntrySubject) -> Bool {
+  match subject {
+    RoadmapEntrySubject { node_id: n, attempt_key: a, role: token, invocation_id: _ } =>
+      match session_reference_ordinal(reference: unit, node_id: n, attempt_key: a) {
+        Absent => false
+        Present { value: ordinal } =>
+          match attempt_worker_role_of(invocation: ordinal) {
+            Absent => false
+            Present { value: role } => attempt_unit_role_token(role: role) == token
+          }
+      }
+    ComputeEntrySubject { identity: _, attempt: _, invocation_id: _ } => false
+    OtherEntrySubject { parts: _ } => false
+  }
+}
+
 // THE SAME READ WITH THE MANAGER'S STANDING AND THE HOLDER'S EVIDENCE SUPPLIED. Production reaches it
 // through session_worker_unit_lifecycle_for_instance, which passes attempt_unit_observation's real read
 // and session_holder_evidence's real readings; a witness seeds them, because a unit and the host's boot
@@ -1685,11 +1715,8 @@ fn session_worker_unit_lifecycle_with_standing(instance: HostDashboardInstance, 
         unit: unit,
         loaded: loaded,
         evidence: evidence,
-        record: attempt_exit_worker_record_matching(
-          // THE ATTEMPT THAT OWNS THIS UNIT. No identity is derived from the name: the candidate (node,
-          // attempt) is accepted only when this unit is a PROVEN member of ITS name family (the builder of
-          // that pair reproduces it byte-for-byte), which is the first placement's name and every resume's.
-          subject: (n, a) => session_reference_is_this_attempt_unit(reference: unit as String, node_id: n, attempt_key: a),
+        record: session_unit_exit_record(
+          unit: unit as String,
           listings: attempt_exit_stage_listings(instance_root: instance.instance_root as String),
         ),
       )
@@ -1922,8 +1949,15 @@ fn session_worker_start_standing_of_slot(slot: AttemptRecord, grant: SessionGran
 
 // THE WORKER'S PROCESS OBSERVATION FOR ONE ATTEMPT: the unit, else its exit record, else -- only when
 // both are silent -- whether it was ever started. Each later read is taken only when the earlier one
-// could not answer, so a running worker costs one manager read as before.
+// could not answer, so a running worker costs one manager read as before. The record is THIS ordinal's
+// (session_unit_exit_record): between a resume's slot and its unit, the earlier run's record is not its end.
 fn attempt_worker_unit_observe_for_instance(instance: HostDashboardInstance, node_id: String, attempt_key: String, ordinal: Int) -> AttemptUnitObservation {
+  attempt_worker_unit_observe_with_manager(instance: instance, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal, loaded_of: u => attempt_unit_observation(unit: u))
+}
+
+// THE SAME READ WITH THE MANAGER'S ANSWER SUPPLIED, the seam session_worker_unit_lifecycle_with_standing is
+// for settlement: the spool listing, the record selection and the start standing stay the production path.
+fn attempt_worker_unit_observe_with_manager(instance: HostDashboardInstance, node_id: String, attempt_key: String, ordinal: Int, loaded_of: fn(NonEmptyStr) -> AttemptUnitObservation) -> AttemptUnitObservation {
   match session_unit(node_id: node_id, attempt_key: attempt_key, ordinal: ordinal) {
     SystemdUnitNameStemEmpty =>
       AttemptUnitUnreadable { reason: systemd_unit_name_refusal_detail(admission: SystemdUnitNameStemEmpty) }
@@ -1933,10 +1967,10 @@ fn attempt_worker_unit_observe_for_instance(instance: HostDashboardInstance, nod
       AttemptUnitUnreadable { reason: systemd_unit_name_refusal_detail(admission: SystemdUnitNameOverlong { length: n }) }
     SystemdUnitNameAdmitted { name } => {
   let unit = systemd_unit_name_wire(name: name)
-  let loaded = attempt_unit_observation(unit: unit)
+  let loaded = loaded_of(unit)
   match loaded {
     AttemptUnitAbsent => {
-      let record = attempt_exit_worker_record_matching(subject: (n, a) => n == node_id && a == attempt_key, listings: attempt_exit_stage_listings(instance_root: instance.instance_root as String))
+      let record = session_unit_exit_record(unit: unit as String, listings: attempt_exit_stage_listings(instance_root: instance.instance_root as String))
       match record {
         AttemptExitRecordNone =>
           attempt_worker_unit_observation_of(unit: unit, loaded: loaded, record: record, start: session_worker_start_standing(observation: session_placement_observe_for_attempt(instance: instance, node_id: node_id, attempt_key: attempt_key, ordinal: ordinal)))

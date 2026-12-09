@@ -1,5 +1,12 @@
 module test.claim.emitted_lib_rs_module_declaration_witness
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_with_emitted_text,
+  single_module_fixture
+}
 // Permanent regression control for the emitted `lib.rs` module list.
 //
 // THE DEFECT, now repaired: v1.compiler.emit_rust emit_lib_rs_from_paths derived
@@ -30,7 +37,7 @@ module test.claim.emitted_lib_rs_module_declaration_witness
 // THOSE TWO FACTS WERE TWO CLAIMS OVER ONE SOURCE UNTIL 2026-08-19, and that cost
 // two full frontend-and-emitter crossings for one emitted lib.rs. They are one
 // call now — a required token and a forbidden token over the same emitted file —
-// because compile_dag_rust_emit_check already expresses exactly that conjunction,
+// because one row already expresses exactly that conjunction,
 // and because the non-vacuity argument above is precisely the claim that the two
 // halves must be read off ONE emission. Neither assertion changed. The ordering
 // probe below emits a genuinely different crate, so it stays a crossing of its own.
@@ -62,30 +69,18 @@ module test.claim.emitted_lib_rs_module_declaration_witness
 
 data lrd_probe_source: String = "module lrd_probe\n\nimport std.types { Bool }\n\nfn lrd_true() -> Bool {\n  true\n}\n"
 
-fn w_small_crate_lib_rs_omits_dispatch_and_declares_its_own_module() -> Bool {
-  compile_dag_rust_emit_check(
-    lrd_probe_source,
-    "src/lib.rs",
-    ["pub mod lrd_probe;"],
-    ["v1_interpreter_dispatch_generated"]
-  )
+fn w_small_crate_lib_rs_omits_dispatch_and_declares_its_own_module() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(lrd_probe_source))
 }
 
 data lrd_provider_source: String = "module v1_interpreter_dispatch_generated\n\nimport std.types { Bool }\n\nfn lrd_provider_true() -> Bool {\n  true\n}\n"
 
-fn w_partial_crate_declares_macro_provider_before_ordinary_modules() -> Bool {
-  compile_dag_rust_emit_check(
-    lrd_provider_source,
-    "src/lib.rs",
-    ["use im::\{OrdSet as BTreeSet, Vector as Vec};\n\n#[macro_use]\npub mod v1_interpreter_dispatch_generated;\n"],
-    []
-  )
+fn w_partial_crate_declares_macro_provider_before_ordinary_modules() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module(lrd_provider_source))
 }
 
-test fn small_crate_lib_rs_omits_dispatch_and_declares_its_own_module() -> Bool {
-  w_small_crate_lib_rs_omits_dispatch_and_declares_its_own_module()
-}
+test data small_crate_lib_rs_omits_dispatch_and_declares_its_own_module: CompileFixtureRow =
+  row_with_emitted_text(w_small_crate_lib_rs_omits_dispatch_and_declares_its_own_module(), "src/lib.rs", ["pub mod lrd_probe;"], ["v1_interpreter_dispatch_generated"])
 
-test fn partial_crate_declares_macro_provider_before_ordinary_modules() -> Bool {
-  w_partial_crate_declares_macro_provider_before_ordinary_modules()
-}
+test data partial_crate_declares_macro_provider_before_ordinary_modules: CompileFixtureRow =
+  row_with_emitted_text(w_partial_crate_declares_macro_provider_before_ordinary_modules(), "src/lib.rs", ["use im::\{OrdSet as BTreeSet, Vector as Vec};\n\n#[macro_use]\npub mod v1_interpreter_dispatch_generated;\n"], [])

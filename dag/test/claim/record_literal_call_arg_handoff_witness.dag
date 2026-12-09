@@ -9,6 +9,14 @@ import gunbc.compile_diagnostic_census {
 }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 
+import gunbc.instruments.multi_module_compile_fixture {
+  CompileFixtureRow,
+  RunnerFixtureManifest,
+  inline_fixture_module,
+  row_refused,
+  row_with_emitted_text,
+  single_module_fixture
+}
 data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 
 // Permanent regression control for PR #8262 record-literal call-arg handoff.
@@ -31,13 +39,8 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // (gunbc.design_argument::guarantee_ladder (dissolution on climb)): it is the permanent regression control. The temporary expected-red admission
 // was the retired floor_expected_red chunk_23 row.
 
-fn w_nominal_record_at_call_arg_red() -> Bool {
-  compile_dag_rust_emit_check(
-    "module handoff_nominal\ntype Node { kind: Int, children: List<Int>, occurrence_id: Int }\ntype Box { label: String }\nfn takes_node(n: Node) -> Bool { true }\nfn bad() -> Bool { takes_node(n: Box { label: \"x\" }) }\n",
-    "src/handoff_nominal.rs",
-    [],
-    []
-  )
+fn w_nominal_record_at_call_arg_red() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module handoff_nominal\ntype Node { kind: Int, children: List<Int>, occurrence_id: Int }\ntype Box { label: String }\nfn takes_node(n: Node) -> Bool { true }\nfn bad() -> Bool { takes_node(n: Box { label: \"x\" }) }\n"))
 }
 
 data container_element_record_at_call_arg_red_source: String = "module warmfox_bl1_prediction\nimport std.algebra { Cons, Empty, FreeMonoid }\nimport v2.std.node { Node, TypeNode, Atom }\nimport std.occurrence_identity { OccurrenceSynthetic }\n\ntype NormalizedTree sole_constructor {\n  root: Node,\n}\n\nfn fc_module_root() -> Node {\n  Node {\n    kind: TypeNode { connective: Atom { identity: ^fc_seg } },\n    children: [],\n    occurrence_id: OccurrenceSynthetic,\n  }\n}\n\nfn fc_single_found_root() -> FreeMonoid<Node> {\n  Cons { head: fc_module_root(), tail: Empty }\n}\n\nfn validate_module_roots(roots: FreeMonoid<NormalizedTree>) -> Bool {\n  true\n}\n\nfn bad_call() -> Bool {\n  validate_module_roots(roots: fc_single_found_root())\n}\n"
@@ -53,18 +56,12 @@ fn generic_type_argument_violation_count(source: String) -> Int {
   }
 }
 
-fn w_nominal_record_at_call_arg_green() -> Bool {
-  compile_dag_rust_emit_check(
-    "module handoff_nominal_green\ntype Node { kind: Int, children: List<Int>, occurrence_id: Int }\nfn takes_node(n: Node) -> Bool { true }\nfn ok() -> Bool { takes_node(n: Node { kind: 0, children: [], occurrence_id: 0 }) }\n",
-    "src/handoff_nominal_green.rs",
-    [],
-    []
-  )
+fn w_nominal_record_at_call_arg_green() -> RunnerFixtureManifest {
+  single_module_fixture(inline_fixture_module("module handoff_nominal_green\ntype Node { kind: Int, children: List<Int>, occurrence_id: Int }\nfn takes_node(n: Node) -> Bool { true }\nfn ok() -> Bool { takes_node(n: Node { kind: 0, children: [], occurrence_id: 0 }) }\n"))
 }
 
-test fn record_literal_nominal_mismatch_at_call_arg_still_refuses() -> Bool {
-  !w_nominal_record_at_call_arg_red()
-}
+test data record_literal_nominal_mismatch_at_call_arg_still_refuses: CompileFixtureRow =
+  row_refused(w_nominal_record_at_call_arg_red(), "src/handoff_nominal.rs")
 
 // Assert the diagnostic's modeled identity and its declared position, not merely refusal. The
 // census projects DeclaredTypeNotInhabited's rendered position into subject_name, so an
@@ -73,6 +70,5 @@ test fn record_literal_container_element_mismatch_at_call_arg_still_refuses() ->
   generic_type_argument_violation_count(source: container_element_record_at_call_arg_red_source) == 1
 }
 
-test fn record_literal_matching_nominal_at_call_arg_accepts() -> Bool {
-  w_nominal_record_at_call_arg_green()
-}
+test data record_literal_matching_nominal_at_call_arg_accepts: CompileFixtureRow =
+  row_with_emitted_text(w_nominal_record_at_call_arg_green(), "src/handoff_nominal_green.rs", [], [])
