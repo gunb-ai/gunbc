@@ -8,12 +8,17 @@ import gunbc.witness.witness_deferral_freeze { frozen_path_deferral_identities }
 // ONE RUNG DROP FOR THE WHOLE OFFLINE WITNESS DEFERRAL POPULATION (ruling stern-bat-401, option A,
 // 2026-10-23, from the Charter-4 census of gunbc.witness.witness_deferral_freeze). The population
 // AUTHORITY is the freeze file itself: its typed FrozenPathDeferral entries ARE the population, and
-// the instrument under this row's DerivedBy re-derives them as an IDENTITY JOIN over those typed
-// entries (entry#function per row) — never a count restated here, which would be a second
-// representation of the roster (gunbc.design_argument::fail_closed). rung_drop_population_is_readable refuses this row unless the
-// label is rostered in gunbc.instrument_targets exactly once, so the drop and its instrument cannot
-// drift apart silently: the drop names a population only by pointing at the instrument that derives
-// it.
+// `frozen_path_deferral_identities` re-derives them as an IDENTITY JOIN over those typed entries
+// (entry#function per row) — never a count restated here, which would be a second representation of the
+// roster (gunbc.design_argument::fail_closed). THE FORM OF THIS ROW'S POPULATION IS `Enumerated`, not
+// `DerivedBy`: layer 0 (3839fd3e9b7 / gunbc#17517) deleted the instrument this row used to derive through
+// (`dag/gunbc/instruments/witness_deferral_freeze_population.dag`) and moved the row to
+// `population_from_list(xs: frozen_path_deferral_identities())`, which is why
+// `rung_drop_population_is_readable` accepts it without a rostered instrument label — the readable rule
+// requires exactly one `gunbc.instrument_targets` roster row ONLY for the `DerivedBy` form. An earlier
+// version of this comment asserted the rostering requirement for this row; it has not been true since that
+// squash, and a row whose prose credits a deleted instrument is the silent-green class this lane exists to
+// refuse.
 //
 // WHY A DECLARED DROP AND NOT A SILENCE. A FrozenPathDeferral row stands in for executed witness
 // coverage while its claim runs on no lane: the one schedule consumer that executed deferred
@@ -25,14 +30,25 @@ import gunbc.witness.witness_deferral_freeze { frozen_path_deferral_identities }
 //
 // BOUNDED, SHRINKING MONOTONICALLY — AND EXECUTED. The population is exactly the frozen list: it may
 // SHRINK (restoring a claim deletes its deferral row and the join still holds) but may never GROW.
-// The instrument (gunbc.instruments.witness_deferral_freeze_population, label
-// //gunbc/instruments:witness-deferral-freeze-population) enforces that by consuming the production
-// additions gate — cli_run::collect_frozen_path_deferral_additions, the same authority the required
-// floor consults — through one thin builtin that renders the join's verdict and adds no judgment of
-// its own. An identity outside the declared population exits 1 (the additions arm); the current list
-// exits 0 (the control); a deletion exits 0, because live-minus-baseline can never contain a
-// removed identity — shrinking is permitted by the construction of the join, not by an allowance
-// written into this file. A count could be edited to pass; an identity join cannot.
+// THE ENFORCEMENT TODAY IS A RETAINED IMPLEMENTATION WITH SURVIVING RUST CONTROLS, NOT AN ENFORCED
+// PRODUCTION GUARANTEE. The implementing gate is still in the tree --
+// cli_run::collect_frozen_path_deferral_additions_for (src/v1/stage0/src/cli_run.rs:16275), with
+// refuse_frozen_path_deferral_additions (:16411) and refuse_stale_frozen_path_deferrals (:16432) -- and
+// it is controlled against a hermetic git history rather than asserted about the live tree. But nothing
+// on a production path calls it: the public wrapper collect_frozen_path_deferral_additions (:16100) is
+// called from the #[ignore]d live-corpus test frozen_roster_public_entry_resolves_the_modeled_comparison
+// (:21038), whose call at :16111 is the wrapper's own body, not a consumer; every other site is a unit
+// test (:18321, :18459, :18569, :18615, :18859). So this row's monotone restriction has a working
+// implementation and honest Rust controls, and NO active production gate executing it -- which is stated
+// here rather than inferred from the existence of a public function. An identity outside the declared population is the additions arm; a
+// deletion cannot appear in a live-minus-baseline difference, so shrinking is permitted by the
+// construction of the join, not by an allowance written into this file. A count could be edited to pass;
+// an identity join cannot. WHAT IS NO LONGER THERE: the dispatched instrument that rendered that gate's
+// verdict as exit codes and a receipt (gunbc.instruments.witness_deferral_freeze_population, label
+// //gunbc/instruments:witness-deferral-freeze-population, deleted by layer 0 with its thin builtin). Its
+// absence costs this row a DISPATCHED OBSERVATION of the gate — nothing in the claim tree executes the
+// additions arm today — which is recorded as a frontier row in gunbc#17517's layer-0 repair (PR 3 of
+// gunbc.plans.interpreter_back_doors), not papered over by this comment.
 //
 // THE TRIGGER NAMES THE CAPABILITY, NOT AN ARTIFACT. Restoring a rung means NATIVE EXECUTION RUNS THE
 // CLAIM: the required job (claim_executor --required-ci) invokes the claim on a head-built binary and
