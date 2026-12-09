@@ -3,7 +3,7 @@ module test.claim.cloudflare_r2_origin_mint_run
 import std.types { String, NonEmptyStr, Bool, Secret }
 import std.algebra { map_lookup }
 import extdeps.cloudflare.account_api_tokens {
-  CreatedAccountToken, CreateAccountTokenRequest, TokenActive,
+  CreatedAccountToken, CreateAccountTokenRequest, TokenActive, AccountTokenListRow,
 }
 import std.human_intervention { FleetOnce, human_intervention_frequency_eq }
 import extdeps.vendor { Vendor }
@@ -119,7 +119,14 @@ import gunbc.cloudflare.r2_token_mint_run {
   origin_read_pin_is_exact,
   r2_origin_token_secret_id,
   R2OriginTokenProfile,
+  reconcile_r2_token_mint,
+  R2TokenMintOutcome,
+  R2TokenMintLandedObserved,
+  R2AccountTokenListing,
+  R2AccountTokensListed,
+  R2AccountTokenListRefused,
 }
+import std.delivery { Answered, Uncertain, ProvenNotSent, uncertain, proven_not_sent, may_resend_non_idempotent }
 
 // THE CUSTODY RED, NOW BORNE BY A FIXTURE RATHER THAN BY THE DECLARATIONS -- AND THE MOVE IS
 // RECORDED HERE BECAUSE IT WOULD OTHERWISE LOOK LIKE A WEAKENING. When this landed, the fleet had no
@@ -970,4 +977,57 @@ test fn r2_mint_custody_secret_is_derived_from_the_purpose_standing() -> Bool {
       Present { value: _ } => false
       Absent => true
     }
+}
+
+// THE UNCERTAIN CREATE IS RECONCILED BY THE LISTING, NEVER BY CREATING AGAIN
+// (execution-uncertainty-one-carrier). An AccountTokens.List route exists today (list_account_tokens), so an
+// Uncertain create is a RECONCILED case: settle_by_readback over that listing. The listing returns no token
+// value, so a hit is "landed, revoke by id"; absence or a refused listing keeps it Uncertain. There is no
+// path here that re-issues the create -- may_resend_non_idempotent is false for every settled state reachable
+// from Uncertain, and only a genuine ProvenNotSent (a refusal before the request left) would carry the
+// re-send licence, which no reconciliation produces.
+
+// POSITIVE CONTROL: a listing that shows the intended token settles the Uncertain create to Answered{Landed},
+// with the token named by the readback -- no create is issued.
+test fn an_uncertain_create_is_settled_by_a_listing_that_shows_the_intended_token() -> Bool {
+  let outcome: R2TokenMintOutcome = uncertain(cause: "the create may have committed; no response arrived" as NonEmptyStr)
+  let listing: R2AccountTokenListing = R2AccountTokensListed {
+    tokens: [ AccountTokenListRow { id: "tok-9" as NonEmptyStr, name: "r2-origin-read", status: "ACTIVE" } ],
+  }
+  match reconcile_r2_token_mint(outcome: outcome, listing: listing, intended_name: "r2-origin-read") {
+    Answered { answer: R2TokenMintLandedObserved { token_id: tid, name: nm } } =>
+      (tid as String) == "tok-9" && nm == "r2-origin-read"
+    _ => false
+  }
+}
+
+// RED: absence in the listing is NOT read as not-sent. The intended token is not listed, yet the delivery
+// stays Uncertain and licenses no re-create -- a create is never re-issued on a lost response.
+test fn an_uncertain_create_with_the_token_absent_from_the_listing_stays_uncertain_and_licenses_no_re_create() -> Bool {
+  let outcome: R2TokenMintOutcome = uncertain(cause: "the create may have committed" as NonEmptyStr)
+  let listing: R2AccountTokenListing = R2AccountTokensListed {
+    tokens: [ AccountTokenListRow { id: "tok-other" as NonEmptyStr, name: "an-unrelated-token", status: "ACTIVE" } ],
+  }
+  let settled = reconcile_r2_token_mint(outcome: outcome, listing: listing, intended_name: "r2-origin-read")
+  match settled {
+    Uncertain { cause: _ } => may_resend_non_idempotent(d: settled) == false
+    _ => false
+  }
+}
+
+// RED: a refused listing keeps it Uncertain and licenses no re-create; a revoked row is not a landed
+// observation either. The re-send licence is real ONLY for a genuine ProvenNotSent, which no reconciliation
+// path produces -- shown so the distinction cannot be quietly widened later.
+test fn a_refused_or_revoked_listing_never_licenses_a_re_create_after_uncertainty() -> Bool {
+  let outcome: R2TokenMintOutcome = uncertain(cause: "no response arrived" as NonEmptyStr)
+  let refused: R2AccountTokenListing = R2AccountTokenListRefused { cause: "the token list got no response" as NonEmptyStr }
+  let revoked: R2AccountTokenListing = R2AccountTokensListed {
+    tokens: [ AccountTokenListRow { id: "tok-r" as NonEmptyStr, name: "r2-origin-read", status: "REVOKED" } ],
+  }
+  let after_refused = reconcile_r2_token_mint(outcome: outcome, listing: refused, intended_name: "r2-origin-read")
+  let after_revoked = reconcile_r2_token_mint(outcome: outcome, listing: revoked, intended_name: "r2-origin-read")
+  let a_not_sent: R2TokenMintOutcome = proven_not_sent(cause: "the bootstrap credential was refused; no request left" as NonEmptyStr)
+  may_resend_non_idempotent(d: after_refused) == false
+    && may_resend_non_idempotent(d: after_revoked) == false
+    && may_resend_non_idempotent(d: a_not_sent) == true
 }

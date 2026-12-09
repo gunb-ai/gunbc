@@ -644,20 +644,22 @@ fn r2_token_mint_readback(
 ) -> Readback<R2TokenMintAnswer, NonEmptyStr> {
   match listing {
     R2AccountTokenListRefused { cause: cause } => ReadbackUnavailable { cause: cause }
-    R2AccountTokensListed { tokens: rows } =>
-      match fold(rows, init: none, f: (acc: AccountTokenListRow?, row: AccountTokenListRow) =>
+    R2AccountTokensListed { tokens: rows } => {
+      let found: AccountTokenListRow? = fold(rows, init: none, f: (acc, row) =>
         match acc {
           Present { value: _ } => acc
           Absent => if row.name == intended_name && row.status != "revoked" {
             Present { value: row }
           } else { acc }
         }
-      ) {
+      )
+      match found {
         Present { value: row } =>
           ObservedFinished { answer: R2TokenMintLandedObserved { token_id: row.id, name: row.name } }
         Absent =>
           ObservedRunning { at: concat("no active token named ", concat(intended_name, " is listed; a lost create stays unresolved pending a fresh listing and is never re-created")) as NonEmptyStr }
       }
+    }
   }
 }
 
@@ -1427,6 +1429,7 @@ fn mint_origin_token_and_store(profile: R2OriginTokenProfile, purpose: BucketPur
               }
             }
           }
+        }
       }
       }
       }
