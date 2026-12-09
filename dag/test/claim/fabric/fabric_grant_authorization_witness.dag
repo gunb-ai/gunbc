@@ -1,5 +1,6 @@
 module test.claim.fabric.fabric_grant_authorization_witness
 
+import std.durable_compare_and_set { CasGeneration, cas_generation_successor, CasSuccessorGeneration, CasSuccessorExhausted }
 import std.types { NonEmptyStr, Bool, List, Int }
 import std.live_tree { LiveTreeDisposition, SubstrateInputsOnly }
 // THE FABRIC GRANT FIXTURES ARE IMPORTED, NOT REBUILT. test.claim.fabric.fabric_grant_issuance_witness
@@ -48,7 +49,11 @@ data live_tree_disposition: LiveTreeDisposition = SubstrateInputsOnly
 // LEASE generation, fenced green, and read as a positive control while proving only that two
 // unrelated counters happened to coincide. Review 62587 found it. The fixtures are left at 9 and
 // the discrimination is carried by a claim that presents a DIFFERENT generation, below.
-data issued_money_generation: Int = money_request.generation
+data issued_money_generation: CasGeneration = money_request.generation
+
+fn next_generation(g: CasGeneration) -> CasGeneration {
+  match cas_generation_successor(g: g) { CasSuccessorGeneration { generation: h } => h  CasSuccessorExhausted { head: h } => h }
+}
 
 type IssuedAuthorization {
   grant: ExecutionGrant<NonEmptyStr>
@@ -119,7 +124,7 @@ test fn a_grant_fenced_at_another_money_generation_authorizes_nothing() -> Bool 
       match grant_authorizes_reservation(
         grant: auth.grant,
         account: auth.account,
-        money_generation: issued_money_generation + 1,
+        money_generation: next_generation(g: issued_money_generation),
         work: auth.grant.context.work,
         demand: auth.grant.context.demand,
         offer: auth.grant.object.offer,
