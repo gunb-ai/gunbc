@@ -21,7 +21,7 @@ module gunbc.tailscale_tailnet_converge
 import std.types { Bool, Int, List, NonEmptyStr, String }
 import std.delivery {
   Delivery, Readback, Answered, ProvenNotSent, Uncertain,
-  ObservedFinished, ObservedRunning, ReadbackUnavailable, settle_by_readback,
+  ObservedFinished, ObservedRunning, ReadbackUnavailable, settle_by_readback, settled_by_answer, uncertain,
 }
 import std.optional { Absent, Present }
 import std.unicode.scalar { ascii_lowercase }
@@ -325,28 +325,57 @@ fn tailnet_policy_write_admission(approved: TailnetPolicyWriteApproval, emitted:
 // so the remedy is a new plan and a new approval, never a retry of this one. A 400 is a validation or test error
 // the tailnet refused, also with nothing written. No HTTP status at all (a timeout, a dropped connection) is NOT
 // "nothing written": the request may have landed, so its outcome is unknown and the caller must observe it.
-type TailnetPolicyWriteVerdict
+// The tailnet policy write's delivery is the carrier. Answered carries the domain's own verdict
+// (written; the target's 412 subject-changed; the target's refusal). Uncertain is the case where the
+// write may or may not have landed (no HTTP status). There is no proven-not-sent arm: the POST is
+// issued, so it either got an answer or its outcome is genuinely unknown. An Uncertain is settled only
+// by reading the live policy back (tailnet_policy_readback), never by re-POSTing.
+type TailnetPolicyWriteAnswer
   = TailnetPolicyWriteAccepted
   | TailnetPolicyWriteSubjectChanged
   | TailnetPolicyWriteRejected { cause: NonEmptyStr }
-  | TailnetPolicyWriteOutcomeUnknown { cause: NonEmptyStr }
+
+type TailnetPolicyWriteVerdict = Delivery<TailnetPolicyWriteAnswer, NonEmptyStr>
 
 fn tailnet_policy_write_verdict(answer: TailscalePolicyFileAnswer, body: String) -> TailnetPolicyWriteVerdict {
   match answer {
-    TailscalePolicyFileOk => TailnetPolicyWriteAccepted
-    TailscalePolicyFilePreconditionFailed => TailnetPolicyWriteSubjectChanged
-    TailscalePolicyFileInvalid => TailnetPolicyWriteRejected { cause: concat("the tailnet refused the policy as invalid (400): ", body) as NonEmptyStr }
-    TailscalePolicyFileOtherStatus { status: st } => TailnetPolicyWriteRejected { cause: join(["the tailnet answered ", to_string(st as Int), ": ", body], "") as NonEmptyStr }
-    TailscalePolicyFileNoStatus => TailnetPolicyWriteOutcomeUnknown { cause: concat("the write got no HTTP status, so whether it landed is unknown: ", body) as NonEmptyStr }
+    TailscalePolicyFileOk => settled_by_answer(answer: TailnetPolicyWriteAccepted)
+    TailscalePolicyFilePreconditionFailed => settled_by_answer(answer: TailnetPolicyWriteSubjectChanged)
+    TailscalePolicyFileInvalid => settled_by_answer(answer: TailnetPolicyWriteRejected { cause: concat("the tailnet refused the policy as invalid (400): ", body) as NonEmptyStr })
+    TailscalePolicyFileOtherStatus { status: st } => settled_by_answer(answer: TailnetPolicyWriteRejected { cause: join(["the tailnet answered ", to_string(st as Int), ": ", body], "") as NonEmptyStr })
+    TailscalePolicyFileNoStatus => uncertain(cause: concat("the write got no HTTP status, so whether it landed is unknown: ", body) as NonEmptyStr)
+  }
+}
+
+// The policy readback is the observation that reconciles an Uncertain write: it compares the emitted
+// policy to the live policy read back, INDEPENDENT of the write's own answer. Matches -> it landed;
+// mismatch -> it did not land; unreadable -> nothing can be said, so it stays open.
+fn tailnet_policy_write_readback(r: TailnetPolicyReadback) -> Readback<TailnetPolicyWriteAnswer, NonEmptyStr> {
+  match r {
+    TailnetPolicyReadBackMatches { digest: _ } => ObservedFinished { answer: TailnetPolicyWriteAccepted }
+    TailnetPolicyReadBackMismatch { changes: _ } => ObservedRunning { at: "the live tailnet policy does not match what was sent" as NonEmptyStr }
+    TailnetPolicyReadBackUnreadable { cause: c } => ReadbackUnavailable { cause: c }
+  }
+}
+
+// An Uncertain write settles ONLY by reading the live policy back. An answered verdict is returned
+// unchanged. Nothing here re-sends the POST: uncertainty is settled by readback, never by a re-send.
+fn reconcile_tailnet_policy_write(
+  verdict: TailnetPolicyWriteVerdict, read_back: TailnetPolicyReadback
+) -> TailnetPolicyWriteVerdict {
+  match verdict {
+    Uncertain { cause: _ } => settle_by_readback(d: verdict, rb: tailnet_policy_write_readback(r: read_back))
+    _ => verdict
   }
 }
 
 fn tailnet_policy_write_verdict_line(v: TailnetPolicyWriteVerdict) -> String {
   match v {
-    TailnetPolicyWriteAccepted => "tailnet-policy-apply=written"
-    TailnetPolicyWriteSubjectChanged => "tailnet-policy-apply=refused the tailnet policy changed between the final read and the write (412 If-Match); nothing was written; re-plan and re-approve"
-    TailnetPolicyWriteRejected { cause: c } => concat("tailnet-policy-apply=refused ", c as String)
-    TailnetPolicyWriteOutcomeUnknown { cause: c } => concat("tailnet-policy-apply=outcome-unknown ", c as String)
+    Answered { answer: TailnetPolicyWriteAccepted } => "tailnet-policy-apply=written"
+    Answered { answer: TailnetPolicyWriteSubjectChanged } => "tailnet-policy-apply=refused the tailnet policy changed between the final read and the write (412 If-Match); nothing was written; re-plan and re-approve"
+    Answered { answer: TailnetPolicyWriteRejected { cause: c } } => concat("tailnet-policy-apply=refused ", c as String)
+    Uncertain { cause: c } => concat("tailnet-policy-apply=outcome-unknown ", c as String)
+    ProvenNotSent { cause: c } => concat("tailnet-policy-apply=proven-not-sent ", c as String)
   }
 }
 

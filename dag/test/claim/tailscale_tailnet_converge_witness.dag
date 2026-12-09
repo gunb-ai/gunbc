@@ -12,6 +12,7 @@ module test.claim.tailscale_tailnet_converge_witness
 // live device list and policy are the wet modes' own reads; nothing here calls Tailscale.
 
 import std.types { Bool, Int, List, NonEmptyStr, Secret, String }
+import std.delivery { Delivery, Answered, ProvenNotSent, Uncertain, ObservedFinished, ObservedRunning, ReadbackUnavailable }
 import std.optional { Absent, Present }
 import std.algebra { length, string_contains }
 import std.unicode.scalar { ascii_uppercase }
@@ -50,7 +51,7 @@ import gunbc.tailscale_tailnet_converge {
   tailnet_policy_plan, tailnet_policy_plan_lines,
   TailnetPolicyWriteApproval, tailnet_policy_write_admission, TailnetPolicyWriteAdmitted, TailnetPolicyWriteRefused,
   tailnet_policy_write_verdict, TailnetPolicyWriteVerdict, TailnetPolicyWriteAccepted, TailnetPolicyWriteSubjectChanged,
-  TailnetPolicyWriteRejected, TailnetPolicyWriteOutcomeUnknown,
+  TailnetPolicyWriteRejected, reconcile_tailnet_policy_write,
   tailnet_policy_readback, TailnetPolicyReadBackMatches, TailnetPolicyReadBackMismatch, TailnetPolicyReadBackUnreadable,
   tailnet_device_lookup, TailnetDeviceFound, TailnetDeviceAbsent, TailnetDeviceAmbiguous,
   TailnetTagSubject, tailnet_tag_subjects, tailnet_host_tags_plan, tailnet_device_tags_plan,
@@ -241,10 +242,11 @@ fn witness_verdict_of(dump: String) -> TailnetPolicyWriteVerdict {
 
 fn verdict_kind(v: TailnetPolicyWriteVerdict) -> String {
   match v {
-    TailnetPolicyWriteAccepted => "accepted"
-    TailnetPolicyWriteSubjectChanged => "subject-changed"
-    TailnetPolicyWriteRejected { cause: _ } => "rejected"
-    TailnetPolicyWriteOutcomeUnknown { cause: _ } => "outcome-unknown"
+    Answered { answer: TailnetPolicyWriteAccepted } => "accepted"
+    Answered { answer: TailnetPolicyWriteSubjectChanged } => "subject-changed"
+    Answered { answer: TailnetPolicyWriteRejected { cause: _ } } => "rejected"
+    Uncertain { cause: _ } => "outcome-unknown"
+    ProvenNotSent { cause: _ } => "proven-not-sent"
   }
 }
 
@@ -305,6 +307,44 @@ test fn the_readback_refuses_a_mismatch_and_admits_the_emitted_policy() -> Bool 
     TailnetPolicyReadBackMismatch { changes: _ } => false
   }
   mismatch && matches && unreadable
+}
+
+// AN UNCERTAIN POLICY WRITE SETTLES ONLY BY AN INDEPENDENT READBACK, never by a re-send. The no-status POST is
+// uncertain; a readback of the emitted policy settles it to accepted, while a mismatch or an unreadable read leaves
+// it open -- nothing on this path re-POSTs, reconcile only consults the readback (std.delivery's settle_by_readback).
+// RED CONTROL: an answered refusal is NOT reopened by a matching readback, so uncertainty is not something reconcile
+// manufactures -- it only ever closes an already-open delivery when the readback says the policy landed.
+test fn an_uncertain_write_settles_only_by_reading_the_policy_back() -> Bool {
+  let uncertain_v = witness_verdict_of(dump: "")
+  let settled = match reconcile_tailnet_policy_write(
+    verdict: uncertain_v,
+    read_back: tailnet_policy_readback(emitted: emitted_policy, read_back: live_policy_same_content)
+  ) {
+    Answered { answer: TailnetPolicyWriteAccepted } => true
+    _ => false
+  }
+  let still_open_mismatch = match reconcile_tailnet_policy_write(
+    verdict: uncertain_v,
+    read_back: tailnet_policy_readback(emitted: emitted_policy, read_back: live_policy_drifted)
+  ) {
+    Uncertain { cause: _ } => true
+    _ => false
+  }
+  let still_open_unread = match reconcile_tailnet_policy_write(
+    verdict: uncertain_v,
+    read_back: tailnet_policy_readback(emitted: emitted_policy, read_back: "")
+  ) {
+    Uncertain { cause: _ } => true
+    _ => false
+  }
+  let refusal_unchanged = match reconcile_tailnet_policy_write(
+    verdict: witness_verdict_of(dump: "HTTP/2 400\r\n"),
+    read_back: tailnet_policy_readback(emitted: emitted_policy, read_back: live_policy_same_content)
+  ) {
+    Answered { answer: TailnetPolicyWriteRejected { cause: _ } } => true
+    _ => false
+  }
+  settled && still_open_mismatch && still_open_unread && refusal_unchanged
 }
 
 // ── Devices: lookup by MagicDNS name ────────────────────────────────────────────────────────
