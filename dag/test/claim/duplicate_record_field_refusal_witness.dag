@@ -4,7 +4,12 @@ import std.types { String, Int, Bool }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, inline_fixture_module, single_module_fixture, row_count, row_located_blocking_eq, selector_classes, severity_blocking, cmp_eq, cmp_at_least,
+CensusSelector, }
+
+fn parse_error_selector() -> CensusSelector {
+  selector_classes(classes: ["ParseError"], severity: severity_blocking())
 }
+
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -63,7 +68,7 @@ data green_each_field_once_source: String = "module probe_single_record_field\nt
 test data a_record_literal_assigning_one_field_twice_refuses: CompileFixtureRow =
   row_count(
       fixture: single_module_fixture(inline_fixture_module(content: red_duplicate_field_source)),
-      selector: selector_classes(classes: ["ParseError"], severity: severity_blocking()),
+      selector: parse_error_selector(),
       cmp: cmp_at_least(), k: 1)
 
 // THE REFUSAL IS ABOUT THE REPEATED KEY AND NAMES BOTH POSITIONS. A ParseError count alone is
@@ -78,5 +83,5 @@ test data the_refusal_names_the_field_and_both_positions: CompileFixtureRow =
 test data the_same_literal_assigning_each_field_once_is_accepted: CompileFixtureRow =
   row_count(
       fixture: single_module_fixture(inline_fixture_module(content: green_each_field_once_source)),
-      selector: selector_classes(classes: ["ParseError"], severity: severity_blocking()),
+      selector: parse_error_selector(),
       cmp: cmp_eq(), k: 0)

@@ -4,7 +4,12 @@ import std.types { String, Int, Bool }
 import std.live_tree { LiveTreeDisposition, ReadsLiveTree }
 import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, inline_fixture_module, single_module_fixture, row_count, selector_classes, severity_blocking, cmp_eq, cmp_at_least,
+CensusSelector, }
+
+fn alias_cycle_selector() -> CensusSelector {
+  selector_classes(classes: ["TypeAliasCycle"], severity: severity_blocking())
 }
+
 
 data live_tree_disposition: LiveTreeDisposition = ReadsLiveTree
 
@@ -41,41 +46,41 @@ data green_long_source: String = "module probe_alias_long_chain_ok\ntype LongCha
 test data a_two_member_alias_cycle_refuses: CompileFixtureRow =
   row_count(
       fixture: single_module_fixture(inline_fixture_module(content: red_direct_source)),
-      selector: selector_classes(classes: ["TypeAliasCycle"], severity: severity_blocking()),
+      selector: alias_cycle_selector(),
       cmp: cmp_at_least(), k: 1)
 
 test data a_self_alias_refuses: CompileFixtureRow =
   row_count(
       fixture: single_module_fixture(inline_fixture_module(content: red_self_source)),
-      selector: selector_classes(classes: ["TypeAliasCycle"], severity: severity_blocking()),
+      selector: alias_cycle_selector(),
       cmp: cmp_at_least(), k: 1)
 
 test data a_three_member_alias_cycle_refuses: CompileFixtureRow =
   row_count(
       fixture: single_module_fixture(inline_fixture_module(content: red_three_source)),
-      selector: selector_classes(classes: ["TypeAliasCycle"], severity: severity_blocking()),
+      selector: alias_cycle_selector(),
       cmp: cmp_at_least(), k: 1)
 
 test data a_parameterized_alias_cycle_refuses: CompileFixtureRow =
   row_count(
       fixture: single_module_fixture(inline_fixture_module(content: red_param_source)),
-      selector: selector_classes(classes: ["TypeAliasCycle"], severity: severity_blocking()),
+      selector: alias_cycle_selector(),
       cmp: cmp_at_least(), k: 1)
 
 test data an_alias_of_an_alias_of_int_is_accepted: CompileFixtureRow =
   row_count(
       fixture: single_module_fixture(inline_fixture_module(content: green_chain_source)),
-      selector: selector_classes(classes: ["TypeAliasCycle"], severity: severity_blocking()),
+      selector: alias_cycle_selector(),
       cmp: cmp_eq(), k: 0)
 
 test data an_alias_of_an_alias_of_a_generic_is_accepted: CompileFixtureRow =
   row_count(
       fixture: single_module_fixture(inline_fixture_module(content: green_generic_source)),
-      selector: selector_classes(classes: ["TypeAliasCycle"], severity: severity_blocking()),
+      selector: alias_cycle_selector(),
       cmp: cmp_eq(), k: 0)
 
 test data a_twenty_one_hop_acyclic_chain_is_accepted: CompileFixtureRow =
   row_count(
       fixture: single_module_fixture(inline_fixture_module(content: green_long_source)),
-      selector: selector_classes(classes: ["TypeAliasCycle"], severity: severity_blocking()),
+      selector: alias_cycle_selector(),
       cmp: cmp_eq(), k: 0)

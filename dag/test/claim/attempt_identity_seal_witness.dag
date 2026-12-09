@@ -5,6 +5,13 @@ import gunbc.instruments.multi_module_compile_fixture {
   CompileFixtureRow, inline_fixture_module, single_module_fixture, row_located_blocking_eq,
 }
 
+fn attempt_identity_violation_row(source: String, k: Int) -> CompileFixtureRow {
+  row_located_blocking_eq(
+    fixture: single_module_fixture(inline_fixture_module(content: source)),
+    diagnostic_class: "SoleConstructorViolation", subject_name: "AttemptIdentityStore", k: k)
+}
+
+
 // THE ATTEMPT IDENTITY STORE CANNOT BE SPELLED OR CAST OUTSIDE ITS DECLARING FILE.
 // gunbc.roadmap.roadmap_attempt_identity_store_root AttemptIdentityStore is sole_constructor, built only by its
 // one mint, which takes the instance and derives the root from its declaration. Each RED hands the compiler a
@@ -21,16 +28,10 @@ data forged_cast_source: String = "module probe_cast_attempt_identity_store\nimp
 data twin_source: String = "module probe_twin_attempt_identity_store\nimport std.types { NonEmptyStr }\nimport test.fixture.attempt_identity_seal.unsealed { AttemptIdentityStore }\nfn forged(d: NonEmptyStr) -> AttemptIdentityStore {\n  AttemptIdentityStore { instance: d, root: d }\n}\n"
 
 test data a_forged_attempt_identity_store_literal_is_refused_at_compile: CompileFixtureRow =
-  row_located_blocking_eq(
-      fixture: single_module_fixture(inline_fixture_module(content: forged_literal_source)),
-      diagnostic_class: "SoleConstructorViolation", subject_name: "AttemptIdentityStore", k: 1)
+  attempt_identity_violation_row(forged_literal_source, 1)
 
 test data a_forged_attempt_identity_store_cast_is_refused_at_compile: CompileFixtureRow =
-  row_located_blocking_eq(
-      fixture: single_module_fixture(inline_fixture_module(content: forged_cast_source)),
-      diagnostic_class: "SoleConstructorViolation", subject_name: "AttemptIdentityStore", k: 1)
+  attempt_identity_violation_row(forged_cast_source, 1)
 
 test data the_same_literal_against_the_stripped_twin_draws_no_violation: CompileFixtureRow =
-  row_located_blocking_eq(
-      fixture: single_module_fixture(inline_fixture_module(content: twin_source)),
-      diagnostic_class: "SoleConstructorViolation", subject_name: "AttemptIdentityStore", k: 0)
+  attempt_identity_violation_row(twin_source, 0)
