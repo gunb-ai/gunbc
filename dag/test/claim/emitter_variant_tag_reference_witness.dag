@@ -72,3 +72,13 @@ test data fielded_variant_tag_reference_folds_to_its_name: CompileFixtureRow =
 // question the source does not decide.
 test data discriminant_of_a_value_still_lowers_to_a_match: CompileFixtureRow =
   row_with_emitted_text(single_module_fixture(inline_fixture_module("module vval\n\nimport std.types { String }\n\ntype Shape\n  = Bare\n  | Other\n\nfn tag_of(s: Shape) -> String {\n  discriminant(v: s)\n}\n")), "src/vval.rs", ["match", "Shape::Bare =>"], [])
+// THE PAYLOAD-SIZE CONTROL (gunbc#17565 side chat, 2026-12-09): answering the TAG of a variant that
+// carries large collections must not cost their traversal. The must-contain half pins the arm SHAPE --
+// Payload::Heavy { .. } binds NO payload and answers with a tag string taken from the declaration; the
+// must-not-contain half forbids `format!`, the only spelling by which an emitter could render a whole
+// value to recover one tag (the deleted Debug-prefix host realization did exactly that, at payload
+// cost and with a wrong answer for bool/Option/custom-Debug). `Debug` is deliberately NOT forbidden:
+// the emitted type carries derive(Debug) as correct output, and a whole-module forbid that no emitter
+// can satisfy is the scope error this file's first row already documents.
+test data payload_variant_tag_arms_bind_without_traversal: CompileFixtureRow =
+  row_with_emitted_text(single_module_fixture(inline_fixture_module("module vpay\n\nimport std.types { String, Int, List }\n\ntype Payload\n  = Light\n  | Heavy { rows: List<Int>, names: List<String> }\n\nfn tag_of(p: Payload) -> String {\n  discriminant(v: p)\n}\n")), "src/vpay.rs", ["match", "Payload::Heavy { .. } =>", "\"Heavy\".to_string()"], ["format!"])
