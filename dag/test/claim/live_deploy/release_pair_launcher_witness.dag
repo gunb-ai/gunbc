@@ -35,6 +35,7 @@ import gunbc.live_deploy.release_pair_activation {
   release_pair_launch_plan_record_text,
   release_pair_launch_plan_record_parse,
   release_pair_launch_private_plan_template,
+  release_pair_launch_private_plan_name,
   pair_launch_plan_frame_header,
   pair_launch_plan_field_executable_word,
   pair_launch_plan_field_source_root_word,
@@ -273,7 +274,7 @@ fn w_expected_leg_line() -> String {
           concat(concat("env ", release_pair_launch_private_plan_path_env as String), "=\"$gunbc_pair_launch_tmp\" "),
           concat("\"$gunbc_pair_launch_bin\"", w_join_prefixed(words: admit_tail)),
         ),
-        " || { rm -f -- \"$gunbc_pair_launch_tmp\"; exit 70; }; ",
+        " || { rm -f -- \"$gunbc_pair_launch_tmp\"; rmdir -- \"$gunbc_pair_launch_dir\"; exit 70; }; ",
       )
     Empty => "__UNREACHABLE_EMPTY_ADMIT_WORDS__"
   }
@@ -349,7 +350,7 @@ fn w_count_char_walk(cs: List<Char>, i: Int, count: Int, target: Int) -> Int {
 test fn witness_trampoline_positional_safe_for_systemd() -> Bool {
   let cmd = w_trampoline_cmd()
   string_contains(s: cmd, pattern: "exec \"$@\"")
-    && string_contains(s: cmd, pattern: "$(mktemp \"")
+    && string_contains(s: cmd, pattern: "$(mktemp -d \"")
     && !string_contains(s: cmd, pattern: "$exe")
     && !string_contains(s: cmd, pattern: "$root")
     && !string_contains(s: cmd, pattern: "$rev")
@@ -457,9 +458,49 @@ test fn witness_trampoline_frame_is_the_declared_line_record() -> Bool {
     && !string_contains(s: cmd, pattern: "pair-launch-plan\"")
     && !string_contains(s: cmd, pattern: "pair-launch-plan ")
     // THE PRIVATE HANDOFF NAME IS THE SINGLE EXPORTED ROW, AT ONE SITE (the leg call), and the mktemp is
-    // the invocation's only file mint.
+    // the invocation's only file mint — and it is the DIRECTORY form (round-8 P1: the file-creating mktemp
+    // occupied the leg's create-new destination; the reviewer executed the refusal). The record is the ONE
+    // declared name INSIDE the directory, derived exactly once, and BOTH halves are removed at every cleanup
+    // (rm -f the record, rmdir the directory — never rm -rf; the counts of the two halves agree because ONE
+    // cleanup row composes every arm).
     && w_needle_once(text: cmd, needle: concat(concat("env ", release_pair_launch_private_plan_path_env as String), "=\"$gunbc_pair_launch_tmp\""))
-    && w_needle_once(text: cmd, needle: "mktemp \"")
+    && w_needle_once(text: cmd, needle: "mktemp -d \"")
+    && !string_contains(s: cmd, pattern: "mktemp \"")
+    && !string_contains(s: cmd, pattern: "mktemp -u")
+    && !string_contains(s: cmd, pattern: "rm -rf ")
+    && w_needle_once(
+      text: cmd,
+      needle: concat(concat(concat("gunbc_pair_launch_tmp=\"$gunbc_pair_launch_dir/", release_pair_launch_private_plan_name as String), "\""), "; "),
+    )
+    && string_contains(
+      s: cmd,
+      pattern: concat(concat("rm -f -- \"$gunbc_pair_launch_tmp\"; ", "rmdir -- \"$gunbc_pair_launch_dir\"; "), "exit "),
+    )
+    && w_cleanup_halves_balanced(cmd)
+}
+
+// EVERY cleanup site removes BOTH halves: the record-removal and the directory-removal appear the SAME
+// positive number of times (they are composed from one row; an arm that forgot a half breaks equality).
+fn w_cleanup_halves_balanced(cmd: String) -> Bool {
+  let recs = w_needle_count(text: cmd, needle: "rm -f -- \"$gunbc_pair_launch_tmp\"")
+  let dirs = w_needle_count(text: cmd, needle: "rmdir -- \"$gunbc_pair_launch_dir\"")
+  recs == dirs && 0 < recs
+}
+
+fn w_needle_count(text: String, needle: String) -> Int {
+  w_needle_count_walk(cs: chars(text: text), needle: chars(text: needle), i: 0, hits: 0)
+}
+
+fn w_needle_count_walk(cs: List<Char>, needle: List<Char>, i: Int, hits: Int) -> Int {
+  match list_at_optional(xs: cs, index: i) {
+    Absent => hits
+    Present { value: _ } =>
+      if w_plan_path_at(cs: cs, needle: needle, i: i, j: 0) {
+        w_needle_count_walk(cs: cs, needle: needle, i: i + 1, hits: hits + 1)
+      } else {
+        w_needle_count_walk(cs: cs, needle: needle, i: i + 1, hits: hits)
+      }
+  }
 }
 
 // THE UNIT-EXPANSION DOUBLING, at the one serialization site (round-7 note 1): `$` and `%` — the bytes
@@ -580,7 +621,7 @@ fn w_name_guard_needle(line: Int, word: String) -> String {
   join([
     "if [ \"$\{gunbc_pair_launch_l", to_string(value: line), "#", word,
     " }\" = \"$gunbc_pair_launch_l", to_string(value: line),
-    "\" ]; then rm -f -- \"$gunbc_pair_launch_tmp\"; exit 71; fi; ",
+    "\" ]; then rm -f -- \"$gunbc_pair_launch_tmp\"; rmdir -- \"$gunbc_pair_launch_dir\"; exit 71; fi; ",
   ], "")
 }
 

@@ -15,6 +15,9 @@ import gunbc.live_deploy.release_pair_activation_exec {
   exec_hardlink_identity_agrees,
   exec_stage_then_switch,
   exec_activate_admitted,
+  exec_place_member,
+  PlacementDone,
+  PlacementContinuationRefused,
   ActivationVerdictRun,
   ActivationUnobservable,
   ActivationCrossInvocation,
@@ -1186,6 +1189,20 @@ fn w_rec_staging() -> PairStagingLinkObservation {
   StagingEstablishedAbsent { path: release_pair_selector_next_path(base_root: w_rec_tmp()) }
 }
 
+// PER-LEG TRACE for the composed two-tick control (side chat round 8 item 2: "actually execute the
+// continuation and post the per-leg result"). The witness records each leg's result in a file OUTSIDE
+// the scratch root (so the wet lane's receipt can post it even when a later leg stops the continuation);
+// the claim's own truth table is unchanged — this is observation, not authority.
+fn w_2tick_trace(label: String) -> Bool {
+  w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: [
+      "-c",
+      concat("printf '%s\\n' '", label, "' >> /tmp/ws85-2tick.legs && echo T"),
+      "sh"],
+  ))
+}
+
 // A SELECTOR NAMING THIS DEPLOYMENT'S OWN LOCUS, with the delivered pack's manifest binding the serve
 // member, is an interrupted delivery: the candidate hands the continuation the head, the MANIFEST-BOUND
 // digest and the pack member. Discovery of a NEWER release cannot swallow it.
@@ -1274,52 +1291,72 @@ test fn witness_exec_recovery_foreign_and_absent_arms_decline() -> Bool {
     RecoveryTarget { head: _, expected_digest: _, pack_member: _ } => false
   }
 }
-// ---------------------------------------------------------------- round 7 item 3: two ticks of ONE
-// pending invocation restart ONCE, then activate. REAL-HOST composed control (the hermetic runner
-// refuses the TCP effect, so under sandbox the effect-dependent conjuncts report unobserved; on the
-// lab host this runs for real and is reported HELD in the real-host receipt). One live process IS
-// the unit's MainPID: no fork daemon, no /proc forgery. Fixtures: a real image (a copy of /bin/sleep
-// at the incoming pack source, hard-linked by the continuation's own placement to the selection's
-// executable path), a static systemctl shim under a PATH-resident dir printing the live MainPID and
-// a fixed InvocationID (the restart script writes it, as systemd assigns MainPID), and a real healthz
-// endpoint that starts absent and later answers with the delivered revision.
+// ---------------------------------------------------------------- round 8 item 2: two ticks of ONE
+// pending invocation restart ONCE, then activate — the COMPOSED real-host control, rebuilt to the side
+// chat's round-8 list. EVERY fixture path derives through the production selection authority: the
+// delivered pack paths from the delivery's own rows, and locus / executable / source root from
+// pair_invocation_selection (the /source segment is the production single-authority derivation, not a
+// witness-side "/dag"; the locus is THIS fixture's own base root, not a borrowed recovery fixture — the
+// round-7 fixture's cross-root locus made the continuation's subject agreement refuse for the wrong
+// reason). The selected executable is MATERIALIZED BEFORE the publication leg through the PRODUCTION
+// placement leg (exec_place_member — the create-only hard link at the selection's own executable path,
+// never a witness-side ln). The unit is ONE live process that IS the MainPID: the restart leg starts the
+// placed image directly and records the host's pid plus a fixed InvocationID into the fixture's unit
+// state, and the PATH-resident systemctl shim — created in setup, removed in cleanup, so the row the
+// witness removes is the row it creates — answers the property read from that state. /healthz is a REAL
+// HTTP server (python3 http.server on a fixture-private port) that starts with the file ABSENT and
+// later answers with the delivered revision and a well-formed surface identity. Cleanup is scoped to the
+// fixture: the pkill patterns name this fixture's own executable path and port, and nothing outside
+// /tmp/ws85-2tick is removed except the shim row the setup itself created.
+//
+// THE UNIT-RUN PROPERTY READ is dispatched by production through the ABSOLUTE systemd program row
+// (extdeps.systemd systemd_binary_directory, consumed by systemctl_absolute_program): the shared argv
+// wall execs argv[0] directly, so a host whose /usr/bin has no systemctl cannot complete the
+// identity-bearing legs — the wet lane's per-leg verdicts report that host fact honestly (the hermetic
+// lane reports those Run argv claims unobserved, required lane — never HELD-by-fixture).
+//
 // Sequence through the ACTUAL continuation:
 //   tick 0 (nothing active yet): placement, publication and restart happen -> EXACTLY ONE restart
-//     effect (the counter grows by one byte), the selector names the incoming locus, pending readiness;
-//   ticks 1 and 2: the SAME invocation, still pending -> the reactivation judgment hands back to
-//     discovery and ZERO restart effects are dispatched (the counter never grows again)
-//   then healthz answers with the delivered revision -> activation established at that revision.
+//     effect (the counter grows by one byte), the selector names the selection's own locus, and the
+//     placed executable stands at the selection's executable path;
+//   ticks 1 and 2: the SAME invocation, still pending -> the reactivation judgment pends WITHOUT a
+//     restart (ZERO additional restart effects; the counter never grows again);
+//   then the real health endpoint answers with the delivered revision -> the next tick ESTABLISHES
+//     activation at that revision.
 test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activate() -> Bool {
-  let base = "/tmp/ws85-2tick/base"
+  let scratch = "/tmp/ws85-2tick"
+  let base = concat(scratch, "/base")
   let pack_dir = release_pair_incoming_pack_dir(base_root: base, revision: hex40_b())
   let pack_src = release_pair_incoming_serve_source(base_root: base, revision: hex40_b())
-  let locus = w_rec_locus(head: hex40_b())
-  let source_dir = concat(locus, "/dag")
-  let counter = "/tmp/ws85-2tick/restarts"
-  let webroot = "/tmp/ws85-2tick/webroot"
-  let unitstate = "/tmp/ws85-2tick/unit.state"
-  let exe_path = concat(locus, "/", gunbc_release_bin_name)
-  let restart_cmd = concat(
-    "nohup sh -c 'cd ", source_dir, " && exec ", exe_path,
-    " 3600' </dev/null >/dev/null 2>&1 & ",
-    "printf x >> ", counter, "; ",
-    "printf 'MainPID=%s\\nInvocationID=%s\\n' \"$(jobs -p | head -n1)\" ",
-    "0123456789abcdef0123456789abcdef > ", unitstate, "; ",
-    "test -n \"$(jobs -p | head -n1)\"")
-  if !w_exec_ok(w_argv(
+  let counter = concat(scratch, "/restarts")
+  let webroot = concat(scratch, "/webroot")
+  let unitstate = concat(scratch, "/unit.state")
+  let shim_dir = concat(scratch, "/bin")
+  let shim = concat(shim_dir, "/systemctl")
+  let pidfile = concat(scratch, "/httpd.pid")
+  let serve_unit = "ws85-2tick-serve.unit" as NonEmptyStr
+  // The pkill PATTERNS ARE BRACKET-FORM so the pattern never matches the killing leg's own command
+  // line (a plain pattern is a self-match: the leg SIGTERMs itself before the fixture is cleaned).
+  // SETUP PHASE 1 — the fixture owns its scratch end-to-end, and the delivered pack member is
+  // materialized FIRST: the digest the selection is minted from must be the digest of the bytes that
+  // the placement leg hard links and the observer hashes at /proc/<MainPID>/exe.
+  let p1 = w_exec_ok(w_argv(
     program: w_uncataloged(name: "sh"),
     arguments: [
       "-c",
       concat(
-        "pkill -f 'exec ", exe_path, "' 2>/dev/null; pkill -f 'http.server 39817' 2>/dev/null; ",
-        "rm -rf /tmp/ws85-2tick /opt/cargo/bin/systemctl; ",
-        "mkdir -p ", pack_dir, " ", source_dir, " ", webroot, " /opt/cargo/bin && ",
-        "cp /bin/sleep ", pack_src, " && chmod +x ", pack_src, " && echo READY"),
+        "rm -f /tmp/ws85-2tick.legs; ",
+        "pkill -f 'python3 -m http[.]server 39817' 2>/dev/null; ",
+        "pkill -f 'ws85-2tick/base/releases/[b]+/gunbc 3600' 2>/dev/null; ",
+        "rm -rf ", scratch, "; ",
+        "cmp -s ", shim, " /opt/cargo/bin/systemctl && rm -f -- /opt/cargo/bin/systemctl; ",
+        "mkdir -p ", pack_dir, " && cp /bin/sleep ", pack_src,
+        " && chmod +x ", pack_src, " && echo READY"),
       "sh"],
-  )) {
-    false
-  } else {
-    let digest = w_exec_text(w_argv(
+  ))
+  let t1_ok = w_2tick_trace(concat("P1 setup=", if p1 { "OK" } else { "FAIL" }))
+  let digest = if p1 {
+    w_exec_text(w_argv(
       program: w_uncataloged(name: "sh"),
       arguments: [
         "-c",
@@ -1327,7 +1364,78 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
                "[ ${#d} -eq 64 ] && echo \"$d\""),
         "sh"],
     ))
-    let t0 = exec_stage_then_switch(
+  } else { "" }
+  let p2_seed = digest != ""
+  let selection = pair_invocation_selection(
+    base_root: base, head: w_head_b(), digest: digest as NonEmptyStr)
+  let exe_path = selection.executable
+  let locus = selection.locus
+  let source_dir = selection.source_root
+  // SETUP PHASE 2 — the locus, its PRODUCTION-SPELLED source root, the serving dir (parent of the
+  // selector and its staging sibling, named through the selector authority's own spelling) and the
+  // fixture's bin/webroot, all under the scratch root.
+  let p2 = p2_seed && w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: [
+      "-c",
+      concat(
+        "mkdir -p ", locus, " ", source_dir, " ", webroot, " ", shim_dir,
+        " \"$(dirname ", release_pair_selector_path(base_root: base), ")\" && echo MKDIR"),
+      "sh"],
+  ))
+  let t2_ok = w_2tick_trace(concat("P2 mkdir=", if p2 { "OK" } else { "FAIL" }))
+  // SETUP PHASE 3 — THE PLACEMENT LEG ITSELF materializes the selected executable at the selection's
+  // own executable path (create-only hard link from the pack member; the dev:inode identity arm admits
+  // an already-matching occupation, so the fixture re-runs cleanly).
+  let p3 = p2 && (match exec_place_member(
+    base_root: base,
+    selection: selection,
+    pack_member: pack_src,
+    needed: true,
+  ) {
+    PlacementDone {} => true,
+    PlacementContinuationRefused { cause: _ } => false,
+  })
+  let t3_ok = w_2tick_trace(concat("P3 place=", if p3 { "OK" } else { "FAIL" }))
+  // SETUP PHASE 4 — the PATH-resident systemctl shim, CREATED HERE (the round-7 fixture deleted a row
+  // it never created): it answers the property read from the unit state the restart records.
+  let p4 = p3 && w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: [
+      "-c",
+      concat(
+        "printf '#!/bin/sh\\ncat ", unitstate, "\\n' > ", shim,
+        " && chmod +x ", shim, " && cp ", shim, " /opt/cargo/bin/systemctl && echo SHIM"),
+      "sh"],
+  ))
+  let t4_ok = w_2tick_trace(concat("P4 shim=", if p4 { "OK" } else { "FAIL" }))
+  // SETUP PHASE 5 — the REAL health server, started with /healthz ABSENT: the pending ticks then
+  // observe a live endpoint that has not yet answered, not a dead socket.
+  let p5 = p4 && w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: [
+      "-c",
+      concat(
+        "nohup python3 -m http.server 39817 --bind 127.0.0.1 --directory ", webroot,
+        " </dev/null >/dev/null 2>&1 & echo $! > ", pidfile, "; ",
+        "i=0; ok=N; while [ $i -lt 10 ]; do sleep 1; ",
+        "if python3 -c \"import socket; s=socket.socket(); s.settimeout(1); s.connect(('127.0.0.1', 39817)); print('UP')\" 2>/dev/null | grep -q UP; then ok=Y; break; fi; ",
+        "i=$((i+1)); done; [ \"$ok\" = Y ] && echo HTTP"),
+      "sh"],
+  ))
+  let t5_ok = w_2tick_trace(concat("P5 httpd=", if p5 { "OK" } else { "FAIL" }))
+  // THE RESTART EFFECT TRACE: one live process IS the unit's MainPID (no fork daemon, no /proc
+  // forgery); the counter byte counts restart effects, the unit state carries the host pid and a fixed
+  // InvocationID as systemd assigns them at the start.
+  let restart_cmd = concat(
+    "nohup sh -c 'cd ", source_dir, " && exec ", exe_path,
+    " 3600' </dev/null >/dev/null 2>&1 & ",
+    "printf x >> ", counter, "; ",
+    "printf 'MainPID=%s\\nInvocationID=%s\\n' \"$(jobs -p | head -n1)\" ",
+    "0123456789abcdef0123456789abcdef > ", unitstate, "; ",
+    "test -n \"$(jobs -p | head -n1)\"")
+  let t0 = if p5 {
+    exec_stage_then_switch(
       base_root: base,
       head: w_head_b(),
       expected_digest: digest as NonEmptyStr,
@@ -1337,79 +1445,107 @@ test fn witness_exec_two_ticks_of_one_pending_invocation_restart_once_then_activ
         judged_against: JudgedAgainstAbsent {},
       },
       restart_script: restart_cmd,
-      serve_unit: "ws85-2tick-serve.unit" as NonEmptyStr,
+      serve_unit: serve_unit,
       port: 39817,
     )
-    let once = match t0 {
-      ActivationPending { reason: _, restarted: true } =>
-        w_exec_text(w_argv(
-          program: w_uncataloged(name: "cat"),
-          arguments: [counter],
-        )) == "x"
-          && w_readlink_of(path: release_pair_selector_path(base_root: base)) == locus
-          && w_is_symlink_result(path: exe_path),
-      _ => false,
-    }
-    let t1 = exec_activate_admitted(
-      base_root: base,
-      head: w_head_b(),
-      expected_digest: digest as NonEmptyStr,
-      restart_script: restart_cmd,
-      serve_unit: "ws85-2tick-serve.unit" as NonEmptyStr,
-      port: 39817,
-      credit_first: true,
-    )
-    let t2 = exec_activate_admitted(
-      base_root: base,
-      head: w_head_b(),
-      expected_digest: digest as NonEmptyStr,
-      restart_script: restart_cmd,
-      serve_unit: "ws85-2tick-serve.unit" as NonEmptyStr,
-      port: 39817,
-      credit_first: true,
-    )
-    let twice_pending = match t1 {
-      ActivationPending { reason: _, restarted: false } => true,
-      _ => false,
-    } && match t2 {
-      ActivationPending { reason: _, restarted: false } => true,
-      _ => false,
-    }
-    let counter_still_one = w_exec_text(w_argv(
-      program: w_uncataloged(name: "cat"),
-      arguments: [counter],
-    )) == "x"
-    let healthz = w_exec_ok(w_argv(
-      program: w_uncataloged(name: "sh"),
-      arguments: [
-        "-c",
-        concat("printf '%s' '{\"revision\": \"", hex40_b(),
-               "\"}' > ", webroot, "/healthz && echo W"),
-        "sh"],
-    ))
-    let t3 = exec_activate_admitted(
-      base_root: base,
-      head: w_head_b(),
-      expected_digest: digest as NonEmptyStr,
-      restart_script: restart_cmd,
-      serve_unit: "ws85-2tick-serve.unit" as NonEmptyStr,
-      port: 39817,
-      credit_first: true,
-    )
-    let established = match t3 {
-      ActivationEstablished { revision } => (revision as String) == hex40_b(),
-      _ => false,
-    }
-    let cleanup_ok = w_exec_ok(w_argv(
-      program: w_uncataloged(name: "sh"),
-      arguments: [
-        "-c",
-        concat(
-          "pkill -f 'exec ", exe_path, "' 2>/dev/null; ",
-          "pkill -f 'http.server 39817' 2>/dev/null; ",
-          "rm -rf /tmp/ws85-2tick /opt/cargo/bin/systemctl; echo BYE"),
-        "sh"],
-    ))
-    once && twice_pending && counter_still_one && healthz && established && cleanup_ok
+  } else {
+    ActivationPending { reason: "fixture refused before the publication leg" as NonEmptyStr, restarted: false }
   }
+  let once = match t0 {
+    ActivationPending { reason: _, restarted: true } =>
+      w_exec_text(w_argv(
+        program: w_uncataloged(name: "cat"),
+        arguments: [counter],
+      )) == "x"
+        && w_readlink_of(path: release_pair_selector_path(base_root: base)) == locus
+        && w_is_symlink_result(path: exe_path),
+    _ => false,
+  }
+  let t0_ok = w_2tick_trace(concat("T0 publish+restart once=", if once { "OK" } else { "FAIL" }))
+  let t1 = if once {
+    exec_activate_admitted(
+      base_root: base,
+      head: w_head_b(),
+      expected_digest: digest as NonEmptyStr,
+      restart_script: restart_cmd,
+      serve_unit: serve_unit,
+      port: 39817,
+      credit_first: true,
+    )
+  } else {
+    ActivationPending { reason: "fixture refused before the tick legs" as NonEmptyStr, restarted: true }
+  }
+  let t2 = if once {
+    exec_activate_admitted(
+      base_root: base,
+      head: w_head_b(),
+      expected_digest: digest as NonEmptyStr,
+      restart_script: restart_cmd,
+      serve_unit: serve_unit,
+      port: 39817,
+      credit_first: true,
+    )
+  } else {
+    ActivationPending { reason: "fixture refused before the tick legs" as NonEmptyStr, restarted: true }
+  }
+  let twice_pending = match t1 {
+    ActivationPending { reason: _, restarted: false } => true,
+    _ => false,
+  } && match t2 {
+    ActivationPending { reason: _, restarted: false } => true,
+    _ => false,
+  }
+  let counter_still_one = w_exec_text(w_argv(
+    program: w_uncataloged(name: "cat"),
+    arguments: [counter],
+  )) == "x"
+  let t12_ok = w_2tick_trace(concat(
+    "T1+T2 same-invocation zero-restart pendings=",
+    if twice_pending && counter_still_one { "OK" } else { "FAIL" }))
+  let healthz = twice_pending && w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: [
+      "-c",
+      concat("printf '%s' '{\"revision\": \"", hex40_b(),
+             "\", \"surface_bundle_identity\": \"0123456789abcdef\"}' > ",
+             webroot, "/healthz && echo W"),
+      "sh"],
+  ))
+  let th_ok = w_2tick_trace(concat("T3 healthz served=", if healthz { "OK" } else { "FAIL" }))
+  let t3 = if healthz {
+    exec_activate_admitted(
+      base_root: base,
+      head: w_head_b(),
+      expected_digest: digest as NonEmptyStr,
+      restart_script: restart_cmd,
+      serve_unit: serve_unit,
+      port: 39817,
+      credit_first: true,
+    )
+  } else {
+    ActivationPending { reason: "fixture refused before the establish leg" as NonEmptyStr, restarted: false }
+  }
+  let established = match t3 {
+    ActivationEstablished { revision } => (revision as String) == hex40_b(),
+    _ => false,
+  }
+  let t3_ok = w_2tick_trace(concat("T4 established=", if established { "OK" } else { "FAIL" }))
+  // CLEANUP, SCOPED TO THE FIXTURE: the fixture's own server (pidfile), the fixture's own image (its
+  // executable path is inside the scratch root; bracket-form patterns only), the shim row the setup
+  // created, the scratch. The per-leg trace file lives OUTSIDE the scratch and survives for the receipt.
+  let cleanup_ok = w_exec_ok(w_argv(
+    program: w_uncataloged(name: "sh"),
+    arguments: [
+      "-c",
+      concat(
+        "kill $(cat ", pidfile, ") 2>/dev/null; ",
+        "pkill -f 'ws85-2tick/base/releases/[b]+/gunbc 3600' 2>/dev/null; ",
+        "pkill -f 'python3 -m http[.]server 39817' 2>/dev/null; ",
+        "cmp -s ", shim, " /opt/cargo/bin/systemctl && rm -f -- /opt/cargo/bin/systemctl; ",
+        "rm -rf ", scratch, "; echo BYE"),
+      "sh"],
+  ))
+  let tc_ok = w_2tick_trace(concat("T5 cleanup=", if cleanup_ok { "OK" } else { "FAIL" }))
+  t1_ok && t2_ok && t3_ok && t4_ok && t5_ok && t0_ok && t12_ok && th_ok && t3_ok && tc_ok
+    && once && twice_pending && counter_still_one && healthz && established && cleanup_ok
 }

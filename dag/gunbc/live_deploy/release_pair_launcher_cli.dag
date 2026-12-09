@@ -50,6 +50,7 @@ import gunbc.live_deploy.release_pair_activation {
   pair_launch_plan_field_executable_word,
   pair_launch_plan_field_source_root_word,
   pair_launch_plan_field_revision_word,
+  release_pair_launch_private_plan_name,
 }
 
 // THE INTERPRETER FOR THE UNIT LINE. systemd ExecStart= requires an ABSOLUTE path — a PATH-resolved "sh"
@@ -223,22 +224,28 @@ fn release_pair_launcher_trampoline_script(
   join([
     "set -u; set -f; ",
     // THE FIXED ARGUMENT STRUCTURE'S OWN CARRIERS, initialized before any arm can reference them (set -u):
-    // $$gunbc_pair_launch_bin is the unit's stable binary (the single positional the unit line supplies, $$0 — the leg AND the exec run through
-    // it); $$gunbc_pair_launch_tmp is this start's private handoff path; l2..l4 are the captured record
+    // $gunbc_pair_launch_bin is the unit's stable binary (the single positional the unit line supplies, $0 — the leg AND the exec run through
+    // it); $gunbc_pair_launch_dir is this start's invocation-private DIRECTORY; $gunbc_pair_launch_tmp is
+    // the handoff RECORD inside it (the one name the leg create-news's); l2..l4 are the captured record
     // lines. Every $ in the script is doubled at unit serialization by
     // gunbc.live_deploy.emit::launcher_unit_expansion_escape, so systemd hands the shell these words
     // verbatim (side chat #17656 round-7 note 1: shell variables are permitted where correct; the
     // unit-expansion byte is handled at SERIALIZATION, at the one site that emits the directive).
-    "gunbc_pair_launch_bin=\"$0\"; gunbc_pair_launch_tmp=\"\"; gunbc_pair_launch_l1=\"\"; gunbc_pair_launch_l2=\"\"; gunbc_pair_launch_l3=\"\"; gunbc_pair_launch_l4=\"\"; gunbc_pair_launch_l5=\"\"; ",
+    "gunbc_pair_launch_bin=\"$0\"; gunbc_pair_launch_dir=\"\"; gunbc_pair_launch_tmp=\"\"; gunbc_pair_launch_l1=\"\"; gunbc_pair_launch_l2=\"\"; gunbc_pair_launch_l3=\"\"; gunbc_pair_launch_l4=\"\"; gunbc_pair_launch_l5=\"\"; ",
     // THE INVOCATION-PRIVATE RECORD (side chat #17656 round-7 P1-1, the reviewer's admitted-A/executed-B
     // reproduction: validate and exec were SEPARATE reads of the published path, which publication renames
-    // onto atomically). This start mints its OWN handoff path under the admitted base root (mktemp, failure
-    // refuses the start), names it to the admission leg through the single private row, and reads that
-    // private file EXACTLY ONCE — into shell variables. Every guard below and every cd/exec argument consumes
+    // onto atomically; round-8 P1, the reviewer's executed create-only refusal: the file-creating mktemp
+    // occupied the destination BEFORE the leg's WriteCreateNew ran, so the hard-link publish refused and
+    // the admitted image never started). This start mints its OWN PRIVATE DIRECTORY with `mktemp -d` (mode
+    // 0700, unpredictable name, failure refuses the start) under the admitted base root, and the handoff
+    // record is the ONE declared name inside that directory — an initially ABSENT path, so the leg's
+    // create-new is a real create-only effect whose EEXIST stays the race guard (no mktemp -u, no unlink to
+    // make room). The leg is named the record through the single private row, and the launcher reads that
+    // file EXACTLY ONCE — into shell variables. Every guard below and every cd/exec argument consumes
     // THOSE CAPTURED VALUES (re-reading an unmodified shell variable re-reads no authority). The published
     // plan path is never read on this route: a publisher racing a rename onto it between admission and exec
     // cannot change what this start execs. The launcher still resolves nothing itself and holds no lease.
-    "gunbc_pair_launch_tmp=$(mktemp \"", private_template, ".XXXXXX\") || exit 71; ",
+    "gunbc_pair_launch_dir=$(mktemp -d \"", private_template, ".XXXXXX\") || exit 71; gunbc_pair_launch_tmp=\"$gunbc_pair_launch_dir/", release_pair_launch_private_plan_name as String, "\"; ",
     launcher_leg_call(admit_tail: admit_tail),
     // ONE PASS OVER THE PRIVATE COPY (round-7 P1-1: validate and consume the SAME captured values — the
     // reviewer reproduced admitted-A/executed-B because the old script validated one read of the PUBLISHED
@@ -249,7 +256,7 @@ fn release_pair_launcher_trampoline_script(
     // returns nonzero at EOF after delivering bytes, so an unterminated fourth line refuses); the negated
     // fifth read plus its emptiness test refuses a fifth line whether terminated or not; a blank line
     // survives capture verbatim and is refused by the name guards below.
-    "{ IFS= read -r gunbc_pair_launch_l1 && IFS= read -r gunbc_pair_launch_l2 && IFS= read -r gunbc_pair_launch_l3 && IFS= read -r gunbc_pair_launch_l4 && ! IFS= read -r gunbc_pair_launch_l5 && [ -z \"$gunbc_pair_launch_l5\" ]; } <\"$gunbc_pair_launch_tmp\" || { rm -f -- \"$gunbc_pair_launch_tmp\"; exit 71; }; ",
+    "{ IFS= read -r gunbc_pair_launch_l1 && IFS= read -r gunbc_pair_launch_l2 && IFS= read -r gunbc_pair_launch_l3 && IFS= read -r gunbc_pair_launch_l4 && ! IFS= read -r gunbc_pair_launch_l5 && [ -z \"$gunbc_pair_launch_l5\" ]; } <\"$gunbc_pair_launch_tmp\" || { ", launcher_cleanup_words(), "exit 71; }; ",
     // The header line, whole.
     "if [ \"$gunbc_pair_launch_l1\" != \"", pair_launch_plan_frame_header as String,
     "\" ]; then ", launcher_refuse_words(), "71; fi; ",
@@ -278,15 +285,24 @@ fn release_pair_launcher_trampoline_script(
   ], "")
 }
 
-// THE REFUSAL ARM of every record-shape guard: the private copy is removed, then the start refuses with the
-// given status. Composed from ONE row so no guard arm can forget the cleanup.
+// THE REFUSAL ARM of every record-shape guard: BOTH halves of this start's private handoff — the record and
+// the invocation-private directory that held it — are removed, then the start refuses with the given status.
+// Composed from ONE cleanup row so no guard arm can forget a half. Removal is `rm -f` (the record, an
+// object THIS start's naming owns) then `rmdir` (the directory — succeeds only when empty, so the launcher
+// never recursively removes objects it did not create; a directory that refuses to go is left, inert: its
+// name was minted by mktemp -d for this start alone, nothing on the start path reads it again, and the arm
+// proceeds to its own exit status regardless).
+fn launcher_cleanup_words() -> String {
+  "rm -f -- \"$gunbc_pair_launch_tmp\"; rmdir -- \"$gunbc_pair_launch_dir\"; "
+}
+
 fn launcher_refuse_words() -> String {
-  "rm -f -- \"$gunbc_pair_launch_tmp\"; exit "
+  concat(launcher_cleanup_words(), "exit ")
 }
 
 // The cleanup half of the arm, for the sites that continue or exit with their own status.
 fn launcher_discard_call() -> String {
-  "rm -f -- \"$gunbc_pair_launch_tmp\"; "
+  launcher_cleanup_words()
 }
 
 // THE FIELD NAME GUARD: bytes 1..len(word)+1 of the line (the span is computed from the declared row, so
@@ -300,7 +316,7 @@ fn launcher_field_name_guard(line: Int, field_word: String) -> String {
   join([
     "if [ ", launcher_value_substitution(line: line, field_word: field_word),
     " = \"", "$gunbc_pair_launch_l", to_string(value: line),
-    "\" ]; then rm -f -- \"$gunbc_pair_launch_tmp\"; exit 71; fi; ",
+    "\" ]; then ", launcher_cleanup_words(), "exit 71; fi; ",
   ], "")
 }
 
@@ -351,14 +367,15 @@ fn launcher_leg_call(admit_tail: List<String>) -> String {
       concat(concat("env ", release_pair_launch_private_plan_path_env as String), "=\"$gunbc_pair_launch_tmp\" "),
       concat("\"$gunbc_pair_launch_bin\"", launcher_join_prefixed(words: admit_tail)),
     ),
-    " || { rm -f -- \"$gunbc_pair_launch_tmp\"; exit 70; }; ",
+    " || { ", launcher_cleanup_words(), "exit 70; }; ",
   )
 }
 
-// THE PRIVATE-HANDOFF TEMPLATE VALIDATOR: the mktemp template is INTERPOLATED into the script (inside double
-// quotes), so it is admitted only as an absolute path free of every whitespace, quoting, command-grouping and
-// unit-expansion byte — strictly fail-closed. The template's only production source is
-// gunbc.live_deploy.release_pair_activation::release_pair_launch_private_plan_path over the admitted base root.
+// THE PRIVATE-HANDOFF TEMPLATE VALIDATOR: the mktemp -d template is INTERPOLATED into the script (inside
+// double quotes), so it is admitted only as an absolute path free of every whitespace, quoting,
+// command-grouping and unit-expansion byte — strictly fail-closed. The template's only production source is
+// gunbc.live_deploy.release_pair_activation::release_pair_launch_private_plan_template over the admitted
+// base root (round-8 P1: the mint is DIRECTORY-form, `mktemp -d "<template>.XXXXXX"`, mode 0700).
 fn launcher_template_safe(word: String) -> Bool {
   word != ""
     && starts_with(s: word, prefix: "/")

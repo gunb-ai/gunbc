@@ -1333,12 +1333,15 @@ fn write_framed_plan(record: PairLaunchPlanRecord, base_root: String) -> Process
   match release_pair_launch_plan_record_text(record: record) {
     Absent => exit_failure(reason: "pair-launch-admit: the admitted record rendered to no body (framing-authority refusal, fail-closed)")
     Present { value: body } => {
-      // THE INVOCATION-PRIVATE HANDOFF FIRST (side chat #17656 round-7 P1-1): when the launcher exported a
-      // private path (mktemp'd by THIS start, name never reused), the admitted bytes go there create-new —
-      // no existing object is ever adopted, a stranger at that path refuses — BEFORE the public audit copy
-      // is staged. The launcher reads only that private file, once; a publisher racing onto the public plan
-      // path afterwards cannot change what this start execs. A start with no private path (a direct CLI run,
-      // not the unit's trampoline) writes only the audit copy, exactly as before.
+      // THE INVOCATION-PRIVATE HANDOFF FIRST (side chat #17656 round-7 P1-1; round-8 P1 correction): when
+      // the launcher exported the record path inside the INVOCATION-PRIVATE DIRECTORY it minted with
+      // `mktemp -d` this start (mode 0700, name never reused), the admitted bytes go there create-new —
+      // on an initially ABSENT path, so the create-only publish is a real effect and its EEXIST stays the
+      // race guard: the leg never unlinks or truncates to make room, and a stranger at the path refuses —
+      // BEFORE the public audit copy is staged. The launcher reads only that private file, once; a
+      // publisher racing onto the public plan path afterwards cannot change what this start execs. A start
+      // with no private path (a direct CLI run, not the unit's trampoline) writes only the audit copy,
+      // exactly as before.
       let private_arm = match shell.Env.Get(name: release_pair_launch_private_plan_path_env).value {
         Absent => ExitSuccess
         Present { value: private_path } =>

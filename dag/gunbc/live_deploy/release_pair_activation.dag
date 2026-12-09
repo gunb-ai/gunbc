@@ -1263,13 +1263,23 @@ fn release_pair_launch_plan_staging_path(base_root: String) -> String {
   join([release_pair_launch_plan_path(base_root: base_root), ".next"], "")
 }
 
-// THE INVOCATION-PRIVATE HANDOFF TEMPLATE (side chat #17656 round-7 P1-1): beside the plan it shadows, this
-// is the mktemp TEMPLATE the launcher mints per start (`template.XXXXXX`, mode 0600, created by the shell
-// before the admission leg runs); the leg create-news the record bytes there, the launcher reads that file
-// exactly once and removes it. The published plan path stays the audit copy — never read on the start path.
+// THE INVOCATION-PRIVATE HANDOFF TEMPLATE (side chat #17656 round-7 P1-1; round-8 P1 correction): beside
+// the plan it shadows, this is the mktemp -d TEMPLATE the launcher mints per start — an INVOCATION-PRIVATE
+// DIRECTORY (`template.XXXXXX`, mode 0700, created by the shell before the admission leg runs). THE RECORD
+// IS THEN CREATED NEW INSIDE THAT DIRECTORY (release_pair_launch_private_plan_name), on an initially ABSENT
+// path: the file-creating form of mktemp would have OCCUPIED the create-new destination before the leg ran
+// (the reviewer executed it: WriteCreateNew's hard-link publish refuses, exit 70, the admitted image never
+// runs). The leg never unlinks or truncates to make room — create-new's EEXIST stays the race guard — and
+// the launcher reads the record exactly once, then removes the record AND the directory. The published plan
+// path stays the audit copy — never read on the start path.
 fn release_pair_launch_private_plan_template(base_root: String) -> String {
   join([release_pair_launch_plan_path(base_root: base_root), ".private"], "")
 }
+
+// THE ONE RECORD NAME INSIDE THE PRIVATE DIRECTORY (round-8 P1): the launcher derives the handoff path as
+// <private dir>/<this name> and names it to the leg through the single env row; the leg create-news the
+// bytes at exactly that path. One row, so the two sides of the handoff cannot spell it differently.
+data release_pair_launch_private_plan_name: NonEmptyStr = "plan"
 
 // THE FIRST OPERAND OF A SEALED COMMAND. ArgvCommand is sealed, so the shared readbacks ask it this one
 // question through the model instead of reaching around the seal.
