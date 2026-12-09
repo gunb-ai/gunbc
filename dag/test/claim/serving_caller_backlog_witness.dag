@@ -11,7 +11,7 @@ import std.measure { money_amount_micro }
 import extdeps.currency.currency { Usd }
 import extdeps.accounting.budget { Appropriation }
 import extdeps.accounting.encumbrance { EncumbranceLedger }
-import product.fabric.budget { MoneyAccount, MoneyLease }
+import product.fabric.budget { MoneyAccount, MoneyLease, money_fence_of }
 import product.fabric.execution { ReservationRef }
 import gunbc.serving.caller_backlog {
   LogicalWorkId,
@@ -159,8 +159,16 @@ fn fenced_account(generation: Int) -> MoneyAccount {
       appropriation: Appropriation { ceiling: money_amount_micro(count: 1000000) },
       entries: [],
     },
-    leases: [MoneyLease { reference: reservation_a, generation: generation }],
+    leases: [MoneyLease { reference: reservation_a, generation: witness_cas_generation(n: generation) }],
   }
+}
+
+// The compute-cell money fence the replica presents: the held head is generation 2 and the
+// replica presents `n`. The presented side is a carried Fence over the money scope (the account
+// and reservation are the resource), read by caller_backlog against the held head -- no Int.
+fn money_commit_fence(n: Int) -> AttemptFence {
+  let a = fenced_account(generation: 2)
+  ComputeCellFence { account: a, fence: money_fence_of(account: a.account, reference: reservation_a, generation: witness_cas_generation(n: n)) }
 }
 
 fn persisted_waiting() -> CallerBacklogSnapshot {
@@ -244,10 +252,10 @@ test fn w_waiting_survives_ready_supply_drop_and_controller_restart_without_nudg
 // The current generation completes once; a second commit does not execute again.
 test fn w_stale_replica_generation_cannot_commit_and_completion_is_not_rerun() -> Bool {
   let waiting = persisted_waiting()
-  let stale = commit_attempt(snapshot: waiting, fence: ComputeCellFence { account: fenced_account(generation: 2), presented: 1 }, work: work_a)
-  let live = commit_attempt(snapshot: waiting, fence: ComputeCellFence { account: fenced_account(generation: 2), presented: 2 }, work: work_a)
+  let stale = commit_attempt(snapshot: waiting, fence: money_commit_fence(n: 1), work: work_a)
+  let live = commit_attempt(snapshot: waiting, fence: money_commit_fence(n: 2), work: work_a)
   let completed = snapshot_after_commit(snapshot: waiting, standing: live)
-  let again = commit_attempt(snapshot: completed, fence: ComputeCellFence { account: fenced_account(generation: 2), presented: 2 }, work: work_a)
+  let again = commit_attempt(snapshot: completed, fence: money_commit_fence(n: 2), work: work_a)
   (match stale { AttemptFenceRefused => true  AttemptCommitted { record: _ } => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
     && (match live { AttemptCommitted { record: r } => match r.phase { WorkCompleted => true  WorkWaiting => false  WorkCancelled => false  WorkRecoveryBoundExceeded { deficit: _ } => false }  AttemptFenceRefused => false  AttemptNotWaiting { phase: _ } => false  AttemptUnknownWork => false  AttemptDuplicate => false })
     && (match again { AttemptNotWaiting { phase: p } => match p { WorkCompleted => true  WorkWaiting => false  WorkCancelled => false  WorkRecoveryBoundExceeded { deficit: _ } => false }  AttemptCommitted { record: _ } => false  AttemptFenceRefused => false  AttemptUnknownWork => false  AttemptDuplicate => false })
@@ -932,7 +940,7 @@ test fn w_an_unplaced_record_is_claimed_only_by_a_rebind_expecting_no_seat() -> 
 
 test fn w_a_commit_against_an_unplaced_record_refuses_at_the_fence() -> Bool {
   let unplaced = CallerBacklogSnapshot { records: [CallerWorkRecord { work: work_a, seat: none, generation: 0, phase: WorkWaiting, recovery: [] as List<RecoveryEvent> }] }
-  match commit_attempt(snapshot: unplaced, fence: ComputeCellFence { account: fenced_account(generation: 2), presented: 2 }, work: work_a) {
+  match commit_attempt(snapshot: unplaced, fence: money_commit_fence(n: 2), work: work_a) {
     AttemptFenceRefused => true
     AttemptCommitted { record: _ } => false
     AttemptNotWaiting { phase: _ } => false
