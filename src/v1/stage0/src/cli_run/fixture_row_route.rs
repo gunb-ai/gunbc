@@ -93,7 +93,120 @@ enum ParsedExpectation {
     /// over `(class, subject, count)`: severity is not authorable (the compiler owns the partition),
     /// and an observed census that cannot be taken is the runner's `CensusNotRunnable`, reported as a
     /// typed refusal -- never a held histogram (the red control of this work item).
-    Census { rows: Vec<(String, String, i64)> },
+    Census { predicate: CensusPredicate },
+    /// TWO COMPILES COMPARED, one claim = one row. The `compile_dag_diagnostic_census` corpus that
+    /// did not assert one histogram but a RELATION between two compiles (the deleted accessors
+    /// `census_histograms_equal`, `census_blocking_histograms_equal`,
+    /// `censuses_differ_by_exactly_the_target_key`). `source_a` is the row's single module (compiled by
+    /// the census fold, as `Census`); `source_b` is the second source carried in the expectation.
+    /// Both compiles reuse the SAME fold inside the SAME panic boundary; if either is not runnable the
+    /// result is the typed `CensusPairNotRunnable` naming which side -- never a clean or equal verdict
+    /// (the pair arm's own red control). It is deliberately NOT two `Census` rows with pinned
+    /// histograms: pinning both sides' counts freezes today's numbers and turns a relation into a
+    /// change detector, and a relation needs an independent referent, not two snapshots
+    /// (gunbc.design_argument::fail_closed).
+    CensusPair {
+        source_b: String,
+        relation: CensusPairRelation,
+    },
+}
+
+/// THE CLOSED RELATION between two censuses. Exactly the three the deleted accessors spelled -- no
+/// per-relation arm types, so adding a fourth relation is a new variant here plus a new runner branch,
+/// never a silently accepted shape. Compared on the histogram key `(class, subject, blocking)` with the
+/// SUMMED count at each key, over the UNION of the two sides' key sets, so a key present on one side
+/// only is as visible as one present on both. `DifferByExactlyKey` is directional: `red` (the row's own
+/// module, source_a) carries EXACTLY one more occurrence than `green` (source_b) at the named key, and
+/// every other key agrees -- a comparator that also passed on two identical censuses would witness
+/// nothing, so the target's `+1` is asserted separately from the all-other-keys walk.
+#[derive(Clone, Debug, PartialEq)]
+enum CensusPairRelation {
+    HistogramsEqual,
+    BlockingHistogramsEqual,
+    DifferByExactlyKey {
+        class: String,
+        subject: String,
+    },
+    /// THE DELTA of a SELECTED population between two compiles, the shape `census_delta_verdict(red,
+    /// control, holds)` spelled. `red` is the row's own module (source_a), `control` the baseline source
+    /// (source_b); BOTH operands are the SAME `selector` summed via `census_count_sum`, and the relation
+    /// holds when `sum(selector, red) - sum(selector, control)` satisfies `cmp` against `k`. A delta can be
+    /// negative, so `cmp` is `Eq | AtLeast | AtMost` (the `<= 0` not-positive use is genuinely `AtMost`).
+    /// `total_blocking_census`'s delta is the `AllBlocking` selector (constructor sugar). Subtracting the
+    /// WRONG population inverts the sign (e.g. firmware_network_boot_standing_witness subtracts
+    /// blocking-SoleConstructorViolation, not all blocking), so the selector is explicit, not fixed.
+    CountDelta {
+        selector: CensusSelector,
+        cmp: CensusDeltaCmp,
+        k: i64,
+    },
+}
+
+/// THE COMPARATORS the red-minus-baseline delta actually uses in the corpus (`== 0`, `== 1`, `>= 1`,
+/// `> 0`, `<= 0`). `AtMost` is present solely for the `<= 0` not-positive use; a delta may be negative,
+/// so it is not reducible to `Eq`. No comparator the corpus does not use is added.
+#[derive(Clone, Debug, PartialEq)]
+enum CensusDeltaCmp {
+    Eq,
+    AtLeast,
+    AtMost,
+}
+
+/// WHAT THE SINGLE-CENSUS ARM ASSERTS OVER THE OBSERVED HISTOGRAM. Exactly two closed forms: the
+/// whole-histogram multiset pin `#17579`/`#17651` shipped, and one counted form `Count` whose selector
+/// + comparator subsume every projection-and-predicate the `census_verdict` corpus used. A located
+/// `== k` at one `(class, subject)` is `Count { Located, Eq, k }`, not a separate arm; a sum over a
+/// class at any subject is `Count { Classes, .. }`; `total_blocking_census` is `Count { AllBlocking, .. }`.
+#[derive(Clone, Debug, PartialEq)]
+enum CensusPredicate {
+    /// The whole blocking histogram equals exactly these `(class, subject, count)` triples.
+    ExactBlocking { rows: Vec<(String, String, i64)> },
+    /// Sum the counts the selector selects, then compare to `k` with `cmp`. `census_ran` is
+    /// `Count { AllRows, AtLeast, 0 }` and asserts only that the census ran (the fold produced rows).
+    Count {
+        selector: CensusSelector,
+        cmp: CensusCmp,
+        k: i64,
+    },
+}
+
+/// THE SEVERITY filter a `Count` selector applies, closed: blocking rows only, advisory rows only, or
+/// either. `any_class_census` selects by class with NO severity filter -> `Either`.
+#[derive(Clone, Debug, PartialEq)]
+enum Severity {
+    Blocking,
+    Advisory,
+    Either,
+}
+
+/// THE SELECTION over observed `(class, subject, blocking, count)` rows that `Count` sums.
+#[derive(Clone, Debug, PartialEq)]
+enum CensusSelector {
+    /// Every blocking row, any class or subject (`total_blocking_census`).
+    AllBlocking,
+    /// Every row, blocking or not (`total_rows_census`).
+    AllRows,
+    /// Rows whose class is in `classes` at the given `severity`; an empty `classes` selects every class
+    /// (`blocking_class_census` is `Classes { classes: [c], severity: Blocking }`; `any_class_census` is
+    /// `Classes { classes: [c], severity: Either }`).
+    Classes {
+        classes: Vec<String>,
+        severity: Severity,
+    },
+    /// A single `(class, subject)` key at the given severity.
+    Located {
+        class: String,
+        subject: String,
+        severity: Severity,
+    },
+}
+
+/// THE COMPARATORS the single-census `Count` uses. Observed sums are non-negative, so the corpus's
+/// `<= 0` bodies are `Eq { 0 }`; no `AtMost` is admitted because none is used.
+#[derive(Clone, Debug, PartialEq)]
+enum CensusCmp {
+    Eq,
+    AtLeast,
 }
 
 struct ParsedCheck {
@@ -159,6 +272,230 @@ fn record_fields<'a>(
             "expected a `{expected_type}` record, got `{}`",
             ctx.format_value(other)
         )),
+    }
+}
+
+fn parse_census_pair_relation(
+    ctx: &InterpContext,
+    expectation_fields: &[(crate::v1_interpreter::Symbol, Value)],
+) -> Result<CensusPairRelation, String> {
+    let relation = ctx
+        .field(expectation_fields, "relation")
+        .ok_or_else(|| "`relation` is absent".to_string())?;
+    match relation {
+        Value::Variant {
+            variant_name,
+            fields: relation_fields,
+            ..
+        } => match ctx.resolve(*variant_name).as_str() {
+            "HistogramsEqual" => Ok(CensusPairRelation::HistogramsEqual),
+            "BlockingHistogramsEqual" => Ok(CensusPairRelation::BlockingHistogramsEqual),
+            "DifferByExactlyKey" => {
+                let key = ctx
+                    .field(relation_fields, "key")
+                    .ok_or_else(|| "`key` is absent".to_string())?;
+                let key_fields = record_fields(ctx, key, "CensusRelationKey")?;
+                Ok(CensusPairRelation::DifferByExactlyKey {
+                    class: str_field(ctx, key_fields, "diagnostic_class")?,
+                    subject: str_field(ctx, key_fields, "subject_name")?,
+                })
+            }
+            "CountDelta" => {
+                let selector_value = ctx
+                    .field(relation_fields, "selector")
+                    .ok_or_else(|| "`selector` is absent".to_string())?;
+                let selector = parse_census_selector(ctx, selector_value)?;
+                let cmp = parse_census_delta_cmp(ctx, relation_fields)?;
+                let k = match ctx.field(relation_fields, "k") {
+                    Some(Value::Int(n)) => *n,
+                    Some(other) => {
+                        return Err(format!(
+                            "field `k` is `{}`, expected Int",
+                            ctx.format_value(other)
+                        ))
+                    }
+                    None => return Err("field `k` is absent".to_string()),
+                };
+                Ok(CensusPairRelation::CountDelta { selector, cmp, k })
+            }
+            other => Err(format!(
+                "`CensusPairRelation` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        other => Err(format!(
+            "`relation` is `{}`, expected a CensusPairRelation",
+            ctx.format_value(other)
+        )),
+    }
+}
+
+/// THE SINGLE-CENSUS PREDICATE, a closed two-variant coproduct: the whole-histogram pin
+/// `ExactBlocking { rows }`, or one counted form `Count { selector, cmp, k }`. Every `census_verdict`
+/// projection-and-predicate the corpus used reduces to one of these two; nothing else parses.
+fn parse_census_predicate(
+    ctx: &InterpContext,
+    expectation_fields: &[(crate::v1_interpreter::Symbol, Value)],
+) -> Result<CensusPredicate, String> {
+    let predicate = ctx
+        .field(expectation_fields, "predicate")
+        .ok_or_else(|| "`predicate` is absent".to_string())?;
+    match predicate {
+        Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } => match ctx.resolve(*variant_name).as_str() {
+            "ExactBlocking" => {
+                let rows_value = ctx
+                    .field(fields, "rows")
+                    .ok_or_else(|| "`rows` is absent".to_string())?;
+                let rows_list = match rows_value {
+                    Value::List(items) => items.clone(),
+                    other => {
+                        return Err(format!(
+                            "`rows` is `{}`, expected List<ExpectedCensusRow>",
+                            ctx.format_value(other)
+                        ))
+                    }
+                };
+                let mut rows = Vec::with_capacity(rows_list.len());
+                for row in rows_list.iter() {
+                    let row_fields = record_fields(ctx, row, "ExpectedCensusRow")?;
+                    let count = match ctx.field(row_fields, "count") {
+                        Some(Value::Int(n)) => *n,
+                        Some(other) => {
+                            return Err(format!(
+                                "field `count` is `{}`, expected Int",
+                                ctx.format_value(other)
+                            ))
+                        }
+                        None => return Err("field `count` is absent".to_string()),
+                    };
+                    rows.push((
+                        str_field(ctx, row_fields, "diagnostic_class")?,
+                        str_field(ctx, row_fields, "subject_name")?,
+                        count,
+                    ));
+                }
+                Ok(CensusPredicate::ExactBlocking { rows })
+            }
+            "Count" => {
+                let selector_value = ctx
+                    .field(fields, "selector")
+                    .ok_or_else(|| "`selector` is absent".to_string())?;
+                let selector = parse_census_selector(ctx, selector_value)?;
+                let cmp = parse_census_cmp(ctx, fields)?;
+                let k = match ctx.field(fields, "k") {
+                    Some(Value::Int(n)) => *n,
+                    Some(other) => {
+                        return Err(format!(
+                            "field `k` is `{}`, expected Int",
+                            ctx.format_value(other)
+                        ))
+                    }
+                    None => return Err("field `k` is absent".to_string()),
+                };
+                Ok(CensusPredicate::Count { selector, cmp, k })
+            }
+            other => Err(format!(
+                "`CensusPredicate` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        other => Err(format!(
+            "`predicate` is `{}`, expected a CensusPredicate",
+            ctx.format_value(other)
+        )),
+    }
+}
+
+fn parse_census_selector(ctx: &InterpContext, selector: &Value) -> Result<CensusSelector, String> {
+    match selector {
+        Value::Variant {
+            variant_name,
+            fields,
+            ..
+        } => match ctx.resolve(*variant_name).as_str() {
+            "AllBlocking" => Ok(CensusSelector::AllBlocking),
+            "AllRows" => Ok(CensusSelector::AllRows),
+            "Classes" => Ok(CensusSelector::Classes {
+                classes: str_list_field(ctx, fields, "classes")?,
+                severity: parse_census_severity(ctx, fields)?,
+            }),
+            "Located" => Ok(CensusSelector::Located {
+                class: str_field(ctx, fields, "diagnostic_class")?,
+                subject: str_field(ctx, fields, "subject_name")?,
+                severity: parse_census_severity(ctx, fields)?,
+            }),
+            other => Err(format!(
+                "`CensusSelector` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        other => Err(format!(
+            "`selector` is `{}`, expected a CensusSelector",
+            ctx.format_value(other)
+        )),
+    }
+}
+
+fn parse_census_severity(
+    ctx: &InterpContext,
+    fields: &[(crate::v1_interpreter::Symbol, Value)],
+) -> Result<Severity, String> {
+    match ctx.field(fields, "severity") {
+        Some(Value::Variant { variant_name, .. }) => match ctx.resolve(*variant_name).as_str() {
+            "SeverityBlocking" => Ok(Severity::Blocking),
+            "SeverityAdvisory" => Ok(Severity::Advisory),
+            "SeverityEither" => Ok(Severity::Either),
+            other => Err(format!(
+                "`Severity` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        Some(other) => Err(format!(
+            "`severity` is `{}`, expected a Severity",
+            ctx.format_value(other)
+        )),
+        None => Err("`severity` is absent".to_string()),
+    }
+}
+
+fn parse_census_cmp(
+    ctx: &InterpContext,
+    fields: &[(crate::v1_interpreter::Symbol, Value)],
+) -> Result<CensusCmp, String> {
+    match ctx.field(fields, "cmp") {
+        Some(Value::Variant { variant_name, .. }) => match ctx.resolve(*variant_name).as_str() {
+            "CountEq" => Ok(CensusCmp::Eq),
+            "CountAtLeast" => Ok(CensusCmp::AtLeast),
+            other => Err(format!(
+                "`CensusCmp` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        Some(other) => Err(format!(
+            "`cmp` is `{}`, expected a CensusCmp",
+            ctx.format_value(other)
+        )),
+        None => Err("`cmp` is absent".to_string()),
+    }
+}
+
+fn parse_census_delta_cmp(
+    ctx: &InterpContext,
+    fields: &[(crate::v1_interpreter::Symbol, Value)],
+) -> Result<CensusDeltaCmp, String> {
+    match ctx.field(fields, "cmp") {
+        Some(Value::Variant { variant_name, .. }) => match ctx.resolve(*variant_name).as_str() {
+            "DeltaEq" => Ok(CensusDeltaCmp::Eq),
+            "DeltaAtLeast" => Ok(CensusDeltaCmp::AtLeast),
+            "DeltaAtMost" => Ok(CensusDeltaCmp::AtMost),
+            other => Err(format!(
+                "`CensusDeltaCmp` variant `{other}` is not one the runner realizes"
+            )),
+        },
+        Some(other) => Err(format!(
+            "`cmp` is `{}`, expected a CensusDeltaCmp",
+            ctx.format_value(other)
+        )),
+        None => Err("`cmp` is absent".to_string()),
     }
 }
 
@@ -276,38 +613,13 @@ fn parse_row(ctx: &InterpContext, value: &Value) -> Result<Vec<ParsedCheck>, Str
                     rendered_path: str_field(ctx, expectation_fields, "rendered_path")?,
                 },
                 "CensusExpected" => {
-                    let rows_value = ctx
-                        .field(expectation_fields, "rows")
-                        .ok_or_else(|| "`rows` is absent".to_string())?;
-                    let rows_list = match rows_value {
-                        Value::List(items) => items.clone(),
-                        other => {
-                            return Err(format!(
-                                "`rows` is `{}`, expected List<ExpectedCensusRow>",
-                                ctx.format_value(other)
-                            ))
-                        }
-                    };
-                    let mut rows = Vec::with_capacity(rows_list.len());
-                    for row in rows_list.iter() {
-                        let row_fields = record_fields(ctx, row, "ExpectedCensusRow")?;
-                        let count = match ctx.field(row_fields, "count") {
-                            Some(Value::Int(n)) => *n,
-                            Some(other) => {
-                                return Err(format!(
-                                    "field `count` is `{}`, expected Int",
-                                    ctx.format_value(other)
-                                ))
-                            }
-                            None => return Err("field `count` is absent".to_string()),
-                        };
-                        rows.push((
-                            str_field(ctx, row_fields, "diagnostic_class")?,
-                            str_field(ctx, row_fields, "subject_name")?,
-                            count,
-                        ));
-                    }
-                    ParsedExpectation::Census { rows }
+                    let predicate = parse_census_predicate(ctx, expectation_fields)?;
+                    ParsedExpectation::Census { predicate }
+                }
+                "CensusPairExpected" => {
+                    let source_b = str_field(ctx, expectation_fields, "source_b")?;
+                    let relation = parse_census_pair_relation(ctx, expectation_fields)?;
+                    ParsedExpectation::CensusPair { source_b, relation }
                 }
                 other => {
                     return Err(format!(
@@ -404,8 +716,37 @@ fn run_row_checks(ctx: &InterpContext, function: &str, value: &Value) -> ClaimOu
             },
         };
     }
+    // FIX 5 (conjunction ranking): the deleted builtin's `census_verdict_all` ranked a definite
+    // disagreement (a census that answered and did not match) ABOVE an unrunnable/unobserved file. The
+    // old loop here returned on the FIRST non-held check, so a refusal that came before a disagreement
+    // turned a DID-NOT-HOLD claim into UNOBSERVED. Collect every check (stop only once a disagreement is
+    // seen -- nothing outranks it) and let a PURE rank decide, so the ranking is unit-testable without
+    // the compiler. FIX 6 (no duplicate compiles): a claim may state several predicates over the SAME
+    // source; each DISTINCT operand source is folded EXACTLY ONCE into `observations` below, and every
+    // predicate reads its operand by SLOT -- reuse is a structural fact (the same slot), not a keyed
+    // memo that re-derives a fold from a key. See `CheckPlan` for the doctrine: a census is a function
+    // of the source AND the live corpus files it imports, so gunbc.census_memo_seed_growth deleted the
+    // lifetime memo precisely because its key omitted the corpus content digest its guard no longer held.
+    let mut operands: Vec<String> = Vec::new();
+    let plans: Vec<CheckPlan> = checks
+        .iter()
+        .map(|check| plan_check(check, &mut operands))
+        .collect();
+    let observations: Vec<super::CompileDiagnosticCensus> = operands
+        .iter()
+        .map(|operand| super::emit_host::compile_dag_diagnostic_census(operand))
+        .collect();
+    let mut verdicts: Vec<CheckVerdict> = Vec::with_capacity(checks.len());
     for (index, check) in checks.iter().enumerate() {
-        match run_check(check) {
+        let verdict = run_check(check, &plans[index], &observations);
+        let disagreement = matches!(verdict, CheckVerdict::DidNotHold { .. });
+        verdicts.push(verdict);
+        if disagreement {
+            break;
+        }
+    }
+    for (index, verdict) in verdicts.iter().enumerate() {
+        match verdict {
             CheckVerdict::Held { detail } => {
                 if !detail.is_empty() {
                     eprintln!("[fixture-row] claim={function} check={index} verdict=held {detail}");
@@ -422,7 +763,6 @@ fn run_row_checks(ctx: &InterpContext, function: &str, value: &Value) -> ClaimOu
                 eprintln!(
                     "[fixture-row] claim={function} check={index} verdict=did-not-hold {detail}"
                 );
-                return ClaimOutcome::Fail;
             }
             CheckVerdict::Refused(cause) => {
                 eprintln!(
@@ -430,17 +770,52 @@ fn run_row_checks(ctx: &InterpContext, function: &str, value: &Value) -> ClaimOu
                     cause.token(),
                     cause
                 );
-                return ClaimOutcome::FixtureCheckRefused { cause };
             }
         }
     }
-    ClaimOutcome::Pass
+    match rank_fixture_check_verdicts(&verdicts) {
+        RankedChecks::Pass => ClaimOutcome::Pass,
+        RankedChecks::Disagreed => ClaimOutcome::Fail,
+        RankedChecks::Unobserved { cause } => ClaimOutcome::FixtureCheckRefused { cause },
+    }
+}
+
+/// THE CONJUNCTION over a row's checks, PURE. A `DidNotHold` (a definite disagreement) outranks a
+/// `Refused` (the runner having no answer) because a refusal is UNOBSERVED, not a disagreement: the old
+/// census fold ranked a disagreement above an unrunnable file, and a refusal seen before a disagreement
+/// must not mask it. With no disagreement, the FIRST refusal is reported as unobserved; with neither,
+/// the row holds. Kept pure so the ranking is guarded without driving a real compile.
+#[derive(Debug)]
+enum RankedChecks {
+    Pass,
+    Disagreed,
+    Unobserved { cause: FixtureCheckRefusal },
+}
+
+fn rank_fixture_check_verdicts(verdicts: &[CheckVerdict]) -> RankedChecks {
+    let mut first_refused: Option<FixtureCheckRefusal> = None;
+    for verdict in verdicts {
+        match verdict {
+            CheckVerdict::Held { .. } => {}
+            CheckVerdict::DidNotHold { .. } => return RankedChecks::Disagreed,
+            CheckVerdict::Refused(cause) => {
+                if first_refused.is_none() {
+                    first_refused = Some(cause.clone());
+                }
+            }
+        }
+    }
+    match first_refused {
+        Some(cause) => RankedChecks::Unobserved { cause },
+        None => RankedChecks::Pass,
+    }
 }
 
 /// WHAT ONE CHECK DECIDED. Three states, because the two ways a check does not hold are different
 /// facts with different remedies: `DidNotHold` is the compile answering and the row being wrong
 /// about it (fix the row, or the emitter); `Refused` is the runner having no answer at all (fix the
 /// harness, the fixture file, or the row's shape).
+#[derive(Clone, Debug)]
 enum CheckVerdict {
     /// A held check, plus the one line that says WHAT it was held against. Empty for an emitted-text
     /// check, whose subject is the emitted file and whose held state needs no witness line; filled
@@ -458,27 +833,67 @@ enum CheckVerdict {
 /// ONE CHECK: read the fixture's bytes, compile, compare. `Ok(false)` is a claim that reached its
 /// subject and did not hold; `Err` is the runner's own refusal, which is never a verdict about the
 /// subject.
-fn run_check(check: &ParsedCheck) -> CheckVerdict {
-    // LAYER 1 IS SINGLE-MODULE. A multi-module manifest is layer 2's subject
-    // (diagnostic-census-fixtures-are-compiled-by-the-test-runner); the row family already carries
-    // the list, so the shape is authored-ready, and here the runner says plainly what it cannot do
-    // rather than compiling a prefix of it.
+/// What the route will DO for one check, decided ONCE per claim so the census fold runs exactly once
+/// per DISTINCT operand source. A census check names its operand by a SLOT into the claim-local
+/// `observations`; reuse across predicates that read the same source is then a structural fact (the
+/// same slot), not a lookup that would re-derive a fold from a key. This is the FIX 6 (no duplicate
+/// compiles) shape and the doctrine of gunbc.census_memo_seed_growth: a census is a function of the
+/// source AND the live corpus files it imports, so a memo keyed on source text ALONE across a lifetime
+/// is unsound without the corpus content digest the deleted memo's guard no longer held. A per-claim
+/// acquire-once (one fold per distinct operand, held as an immutable observation the claim reads)
+/// replaces it: two predicates with byte-identical operands share ONE acquired observation, two
+/// operands that differ in bytes get independent observations even under the same module name, and a
+/// `NotRunnable` observation is never read as an empty census by any predicate that shares it.
+#[derive(Debug)]
+enum CheckPlan {
+    /// The harness refused the check (malformed manifest, wrong entry path, or an unreadable fixture
+    /// file) before any compile ran.
+    Refused { refusal: FixtureCheckRefusal },
+    /// Census arm: the blocking histogram is `observations[slot]`, acquired once for this operand.
+    Census { slot: usize },
+    /// Census-pair arm: both histograms are `observations[slot_a]` and `observations[slot_b]`; if the
+    /// two operands are byte-identical they are the SAME slot -- one acquired observation, deliberately
+    /// shared (an operand is its bytes, not its textual position).
+    CensusPair { slot_a: usize, slot_b: usize },
+    /// Text/refusal arm: the readout compiles these fixture bytes itself (the layer-1 readout is not
+    /// the census fold and is not memoized).
+    Readout { source: String },
+}
+
+/// Intern a census operand by its exact bytes: byte-identical operands get the same slot (one fold),
+/// differing bytes get different slots (independent folds). Grouping is by content, so a pair whose two
+/// sides are the same source reads ONE observation for both.
+fn intern_operand(operands: &mut Vec<String>, bytes: &str) -> usize {
+    if let Some(index) = operands.iter().position(|existing| existing == bytes) {
+        return index;
+    }
+    operands.push(bytes.to_string());
+    operands.len() - 1
+}
+
+/// Decide one check's plan: validate it (single module, the fixture entry path), read its fixture bytes,
+/// and register its census operand(s) so each distinct operand is folded exactly once by the caller. A
+/// harness refusal is recorded in the plan (never a compile); a readout carries its own source.
+fn plan_check(check: &ParsedCheck, operands: &mut Vec<String>) -> CheckPlan {
+    // LAYER 1 IS SINGLE-MODULE. A multi-module manifest is layer 2's later subject; the row family
+    // already carries the list, and here the runner says plainly what it cannot do rather than
+    // compiling a prefix of it.
     if check.modules.len() != 1 {
-        return CheckVerdict::Refused(FixtureCheckRefusal::ManifestNotSingleModule {
-            module_count: check.modules.len(),
-        });
+        return CheckPlan::Refused {
+            refusal: FixtureCheckRefusal::ManifestNotSingleModule {
+                module_count: check.modules.len(),
+            },
+        };
     }
     let module = &check.modules[0];
     if module.path != FIXTURE_SOURCE_PATH || check.entry != FIXTURE_SOURCE_PATH {
-        // The fixture module is identified to the render selection by the path its bytes entered
-        // at (`emit_host::fixture_render_selection`), and the layer-1 surface has exactly one such
-        // path. A row naming another one would compile a module the selection then cannot find,
-        // which is the harness refusing -- so the route refuses it by name instead.
-        return CheckVerdict::Refused(FixtureCheckRefusal::EntryPathNotTheFixturePath {
-            entry: check.entry.clone(),
-            module_path: module.path.clone(),
-            fixture_path: FIXTURE_SOURCE_PATH.to_string(),
-        });
+        return CheckPlan::Refused {
+            refusal: FixtureCheckRefusal::EntryPathNotTheFixturePath {
+                entry: check.entry.clone(),
+                module_path: module.path.clone(),
+                fixture_path: FIXTURE_SOURCE_PATH.to_string(),
+            },
+        };
     }
     let source = match &module.body {
         ParsedBody::Inline(content) => content.clone(),
@@ -487,59 +902,87 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
             match std::fs::read_to_string(&path) {
                 Ok(content) => content,
                 Err(cause) => {
-                    return CheckVerdict::Refused(FixtureCheckRefusal::FixtureFileUnreadable {
-                        read_from: read_from.clone(),
-                        cause: cause.to_string(),
-                    })
+                    return CheckPlan::Refused {
+                        refusal: FixtureCheckRefusal::FixtureFileUnreadable {
+                            read_from: read_from.clone(),
+                            cause: cause.to_string(),
+                        },
+                    }
                 }
             }
         }
     };
-    // EVERY expectation names the path the fixture is compiled to render, because the deleted
-    // builtin passed its `file_path` into the compile itself: `compile_fixture_rendering_only_what_
-    // is_read` renders only what is read, so the path is part of WHICH COMPILE ran, not only of
-    // what gets read back out of it. Dropping it on the refused arms changed verdicts (see the
-    // `CompileExpectation` note in gunbc.instruments.multi_module_compile_fixture).
-    //
-    // THE CENSUS ARM TAKES A DIFFERENT COMPILE, AND IT MUST. The census fold
-    // (`emit_host::compile_dag_diagnostic_census`) arms `with_type_ref_hit_ne_bind_measure` and
-    // renders nothing; the readout above runs the measure OFF and renders what is read. For masked,
-    // pool-present, non-authority type refs the bracket changes WHICH diagnostics fire (the fold's
-    // header says so), so a census row run through the readout would answer about a different compile
-    // than the claim did before the move. The row therefore drives the SAME fold the deleted seed
-    // call drove, so the verdict is equal to the claim's before the move by construction -- the host
-    // fold, not a re-derivation. A census that cannot be taken is `CensusNotRunnable`: the runner's
-    // typed refusal, never a histogram read as clean (the red control of this work item).
-    if let ParsedExpectation::Census { rows } = &check.expectation {
-        return run_census_check(rows, &source);
+    match &check.expectation {
+        ParsedExpectation::Census { .. } => CheckPlan::Census {
+            slot: intern_operand(operands, &source),
+        },
+        ParsedExpectation::CensusPair { source_b, .. } => CheckPlan::CensusPair {
+            slot_a: intern_operand(operands, &source),
+            slot_b: intern_operand(operands, source_b),
+        },
+        _ => CheckPlan::Readout { source },
     }
-    let read_path = match &check.expectation {
-        ParsedExpectation::Text { emitted_file, .. } => Some(emitted_file.as_str()),
-        ParsedExpectation::Refusal { rendered_path, .. }
-        | ParsedExpectation::UnnamedRefusal { rendered_path } => Some(rendered_path.as_str()),
-        // UNREACHABLE: the census arm returned above via `run_census_check`, which takes the census
-        // fold and reads no emitted file. Named only to keep this match total, so a future arm of
-        // `ParsedExpectation` is a compile error here rather than a silently dropped path.
-        ParsedExpectation::Census { .. } => None,
-    };
-    // THE TEST-ONLY PANIC SEAM. The boundary above is worth nothing if nothing can make this
-    // compile unwind, and there is no honest way to manufacture a compiler panic from a fixture -- a
-    // committed fixture that happens to panic today pins an unfixed defect and goes green when
-    // someone fixes it. So the panic is produced here, at the seam, under `#[cfg(test)]` only: it is
-    // not in any built binary, no claim can arm it, and the control below is the only caller.
-    #[cfg(test)]
-    if fixture_compile_panic_probe_armed() {
-        panic!("fixture compile panic probe");
-    }
-    let readout = match compile_fixture_check_readout(&source, FIXTURE_SOURCE_PATH, read_path) {
-        Ok(readout) => readout,
-        Err(refusal) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CompileRefused {
-                cause: refusal.to_string(),
-            })
-        }
-    };
-    match (&check.expectation, readout) {
+}
+
+fn run_check(
+    check: &ParsedCheck,
+    plan: &CheckPlan,
+    observations: &[super::CompileDiagnosticCensus],
+) -> CheckVerdict {
+    // THE PLAN WAS DECIDED ONCE PER CLAIM (see `plan_check`): each distinct census operand was folded
+    // EXACTLY ONCE into `observations` by `run_row_checks`, and this check names its operand by SLOT.
+    // THE CENSUS ARMS TAKE THE CENSUS FOLD, NOT THE READOUT BELOW. Both drive the SAME fold the deleted
+    // seed call drove -- `emit_host::compile_dag_diagnostic_census` (measure-armed, rendering nothing) --
+    // never the measure-OFF readout, because for masked/pool-present/non-authority type refs the armed
+    // bracket changes WHICH diagnostics fire; so the verdict equals the claim's before the move by
+    // construction. A census that cannot be taken is the runner's typed `CensusNotRunnable` /
+    // `CensusPairNotRunnable`, NEVER a histogram read as clean (the red control of this work item). Both
+    // folds ran inside `run_fixture_row_claim`'s single `catch_unwind` (handoff note #1).
+    match plan {
+        CheckPlan::Refused { refusal } => CheckVerdict::Refused(refusal.clone()),
+        CheckPlan::Census { slot } => match &check.expectation {
+            ParsedExpectation::Census { predicate } => {
+                run_census_check(predicate, &observations[*slot])
+            }
+            _ => unreachable!("a census plan pairs with a census expectation"),
+        },
+        CheckPlan::CensusPair { slot_a, slot_b } => match &check.expectation {
+            ParsedExpectation::CensusPair { relation, .. } => {
+                run_census_pair_check(&observations[*slot_a], &observations[*slot_b], relation)
+            }
+            _ => unreachable!("a census-pair plan pairs with a census-pair expectation"),
+        },
+        CheckPlan::Readout { source } => {
+            let read_path = match &check.expectation {
+                ParsedExpectation::Text { emitted_file, .. } => Some(emitted_file.as_str()),
+                ParsedExpectation::Refusal { rendered_path, .. }
+                | ParsedExpectation::UnnamedRefusal { rendered_path } => {
+                    Some(rendered_path.as_str())
+                }
+                // UNREACHABLE: the census arm returned above via `run_census_check`, which takes the census
+                // fold and reads no emitted file. Named only to keep this match total, so a future arm of
+                // `ParsedExpectation` is a compile error here rather than a silently dropped path.
+                ParsedExpectation::Census { .. } | ParsedExpectation::CensusPair { .. } => None,
+            };
+            // THE TEST-ONLY PANIC SEAM. The boundary above is worth nothing if nothing can make this
+            // compile unwind, and there is no honest way to manufacture a compiler panic from a fixture -- a
+            // committed fixture that happens to panic today pins an unfixed defect and goes green when
+            // someone fixes it. So the panic is produced here, at the seam, under `#[cfg(test)]` only: it is
+            // not in any built binary, no claim can arm it, and the control below is the only caller.
+            #[cfg(test)]
+            if fixture_compile_panic_probe_armed() {
+                panic!("fixture compile panic probe");
+            }
+            let readout =
+                match compile_fixture_check_readout(&source, FIXTURE_SOURCE_PATH, read_path) {
+                    Ok(readout) => readout,
+                    Err(refusal) => {
+                        return CheckVerdict::Refused(FixtureCheckRefusal::CompileRefused {
+                            cause: refusal.to_string(),
+                        })
+                    }
+                };
+            match (&check.expectation, readout) {
         (
             ParsedExpectation::Text {
                 emitted_file,
@@ -633,8 +1076,11 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
         // never calls `compile_fixture_check_readout`), so no `(Census, _)` pair reaches this match. Named
         // so a future arm of `ParsedExpectation` is a compile error here rather than a silently dropped
         // expectation -- the same reason the `read_path` match names the census arm.
-        (ParsedExpectation::Census { .. }, _) => {
+        (ParsedExpectation::Census { .. }, _)
+        | (ParsedExpectation::CensusPair { .. }, _) => {
             unreachable!("a census check takes the census fold, never the fixture readout")
+        }
+    }
         }
     }
 }
@@ -648,31 +1094,112 @@ fn run_check(check: &ParsedCheck) -> CheckVerdict {
 /// `blocking`. A census that could not be taken (`NotRunnable`) is the runner's `CensusNotRunnable`,
 /// never a histogram read as clean -- the same rule that makes `FixtureCheckReadout` have two arms and
 /// no third could-not-measure arm.
-fn run_census_check(rows: &[(String, String, i64)], source: &str) -> CheckVerdict {
-    let observed_all = match super::emit_host::compile_dag_diagnostic_census(source) {
-        super::CompileDiagnosticCensus::Observed(rows) => rows,
+fn run_census_check(
+    predicate: &CensusPredicate,
+    observed: &super::CompileDiagnosticCensus,
+) -> CheckVerdict {
+    // THE HISTOGRAM IS THE ACQUIRED OBSERVATION, not a fresh fold. `observed` was folded once per
+    // distinct operand by `run_row_checks`; a census that could not be taken (`NotRunnable`) is the
+    // runner's typed refusal, never an empty histogram -- a predicate sharing a NotRunnable operand is
+    // refused, it never reads it as "zero blocking".
+    let observed_all = match observed {
+        super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
         super::CompileDiagnosticCensus::NotRunnable(cause) => {
-            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable { cause });
+            return CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable {
+                cause: cause.clone(),
+            });
         }
     };
-    let observed: Vec<(String, String, i64)> = observed_all
-        .iter()
-        .filter(|r| r.blocking)
-        .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone(), r.count))
-        .collect();
-    if census_histograms_match(rows, &observed) {
-        CheckVerdict::Held {
-            detail: format!("arm=census blocking_histogram={observed:?}"),
+    match predicate {
+        CensusPredicate::ExactBlocking { rows } => {
+            let observed: Vec<(String, String, i64)> = observed_all
+                .iter()
+                .filter(|r| r.blocking)
+                .map(|r| (r.diagnostic_class.clone(), r.subject_name.clone(), r.count))
+                .collect();
+            if census_histograms_match(rows, &observed) {
+                CheckVerdict::Held {
+                    detail: format!("arm=census exact_blocking blocking_histogram={observed:?}"),
+                }
+            } else {
+                // The census printed on both sides of the line, the way the refusal arm prints the
+                // observed blocking set an author writes a located expectation FROM: a census row is
+                // written off a run and read back off one, never guessed class by class.
+                CheckVerdict::DidNotHold {
+                    detail: format!(
+                        "arm=census exact_blocking expected_blocking_histogram={rows:?} observed_blocking_histogram={observed:?}"
+                    ),
+                }
+            }
         }
-    } else {
-        // The census printed on both sides of the line, the way the refusal arm prints the observed
-        // blocking set an author writes a located expectation FROM: a census row is written off a run
-        // and read back off one, never guessed class by class.
-        CheckVerdict::DidNotHold {
-            detail: format!(
-                "arm=census expected_blocking_histogram={rows:?} observed_blocking_histogram={observed:?}"
-            ),
+        CensusPredicate::Count { selector, cmp, k } => {
+            let triples: Vec<CensusRowTriple> = observed_all
+                .iter()
+                .map(|r| {
+                    (
+                        r.diagnostic_class.clone(),
+                        r.subject_name.clone(),
+                        r.blocking,
+                        r.count,
+                    )
+                })
+                .collect();
+            let sum = census_count_sum(selector, &triples);
+            let detail =
+                format!("arm=census count sum={sum} selector={selector:?} cmp={cmp:?} k={k}");
+            if census_count_holds(sum, cmp, *k) {
+                CheckVerdict::Held { detail }
+            } else {
+                CheckVerdict::DidNotHold { detail }
+            }
         }
+    }
+}
+
+/// THE SUM a `Count` selector takes over observed census rows, pure over already-extracted triples so
+/// the selector is unit-testable without the compiler. An empty `classes` list selects every class (so
+/// `total_blocking_census` is `Classes { classes: [], blocking: true }`), and the blocking flag on
+/// `Classes`/`Located` decides whether non-blocking rows are counted.
+fn census_count_sum(selector: &CensusSelector, rows: &[CensusRowTriple]) -> i64 {
+    rows.iter()
+        .filter(|(class, subject, blocking, _)| match selector {
+            CensusSelector::AllBlocking => *blocking,
+            CensusSelector::AllRows => true,
+            CensusSelector::Classes { classes, severity } => {
+                severity_matches(severity, *blocking)
+                    && (classes.is_empty() || classes.iter().any(|c| c == class))
+            }
+            CensusSelector::Located {
+                class: want_class,
+                subject: want_subject,
+                severity,
+            } => {
+                severity_matches(severity, *blocking)
+                    && class == want_class
+                    && subject == want_subject
+            }
+        })
+        .map(|(_, _, _, count)| *count)
+        .sum()
+}
+
+/// Whether an observed row's severity is inside a `Severity` selector: Blocking counts only blocking
+/// rows, Advisory only advisory, Either counts both (the `any_class_census` severity-independent case).
+fn severity_matches(severity: &Severity, blocking: bool) -> bool {
+    match severity {
+        Severity::Blocking => blocking,
+        Severity::Advisory => !blocking,
+        Severity::Either => true,
+    }
+}
+
+/// THE COMPARATOR, pure so the "comparator weakened to equality" and "a class dropped from the sum"
+/// probes have a named guard: `AtLeast` must accept a sum strictly greater than `k`, and a selector that
+/// drops a class changes the sum a `Classes` predicate is decided on.
+fn census_count_holds(sum: i64, cmp: &CensusCmp, k: i64) -> bool {
+    match cmp {
+        CensusCmp::Eq => sum == k,
+        CensusCmp::AtLeast => sum >= k,
     }
 }
 
@@ -693,6 +1220,184 @@ fn census_histograms_match(
         rows
     };
     normalized(expected) == normalized(observed)
+}
+
+/// THE CENSUS-PAIR ARM'S DECISION. Take BOTH censuses with the identical fold the deleted seed call
+/// drove (`emit_host::compile_dag_diagnostic_census`, measure-armed, rendering nothing), then decide
+/// the row's relation between them. A side that cannot be taken is the typed
+/// `CensusPairNotRunnable { side }` carrying that side's `NotRunnable` cause verbatim -- never a clean
+/// histogram, never an "equal" verdict computed against an operand that was never observed (the pair
+/// arm's own red control). The relation is decided over the histogram key `(class, subject, blocking)`
+/// with the SUMMED count at each key, so it reproduces the deleted accessors
+/// (`census_histograms_equal`, `census_blocking_histograms_equal`,
+/// `censuses_differ_by_exactly_the_target_key`) key-for-key rather than re-deriving a notion of equal.
+fn run_census_pair_check(
+    observed_a: &super::CompileDiagnosticCensus,
+    observed_b: &super::CompileDiagnosticCensus,
+    relation: &CensusPairRelation,
+) -> CheckVerdict {
+    // BOTH HISTOGRAMS ARE ACQUIRED OBSERVATIONS, folded once per distinct operand by `run_row_checks`;
+    // if the two operands were byte-identical they are the same observation (the same slot). A side that
+    // could not be taken is the runner's typed `CensusPairNotRunnable { side }`, never a verdict that one
+    // side answered clean.
+    let rows_a = match observed_a {
+        super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return CheckVerdict::Refused(FixtureCheckRefusal::CensusPairNotRunnable {
+                side: "a".to_string(),
+                cause: cause.clone(),
+            });
+        }
+    };
+    let rows_b = match observed_b {
+        super::CompileDiagnosticCensus::Observed(rows) => rows.as_slice(),
+        super::CompileDiagnosticCensus::NotRunnable(cause) => {
+            return CheckVerdict::Refused(FixtureCheckRefusal::CensusPairNotRunnable {
+                side: "b".to_string(),
+                cause: cause.clone(),
+            });
+        }
+    };
+    let triples_a: Vec<(String, String, bool, i64)> = rows_a
+        .iter()
+        .map(|r| {
+            (
+                r.diagnostic_class.clone(),
+                r.subject_name.clone(),
+                r.blocking,
+                r.count,
+            )
+        })
+        .collect();
+    let triples_b: Vec<(String, String, bool, i64)> = rows_b
+        .iter()
+        .map(|r| {
+            (
+                r.diagnostic_class.clone(),
+                r.subject_name.clone(),
+                r.blocking,
+                r.count,
+            )
+        })
+        .collect();
+    let held = census_pair_relation_holds(&triples_a, &triples_b, relation);
+    let relation_label = match relation {
+        CensusPairRelation::HistogramsEqual => "histograms_equal".to_string(),
+        CensusPairRelation::BlockingHistogramsEqual => "blocking_histograms_equal".to_string(),
+        CensusPairRelation::DifferByExactlyKey { class, subject } => {
+            format!("differ_by_exactly_key(class={class}, subject={subject})")
+        }
+        CensusPairRelation::CountDelta { selector, cmp, k } => {
+            format!("count_delta(selector={selector:?}, cmp={cmp:?}, k={k})")
+        }
+    };
+    if held {
+        CheckVerdict::Held {
+            detail: format!(
+                "arm=census_pair relation={relation_label} source_a_hist={:?} source_b_hist={:?}",
+                census_histogram_map(&triples_a),
+                census_histogram_map(&triples_b)
+            ),
+        }
+    } else {
+        // Both histograms printed: a pair row is written and debugged by reading what the two compiles
+        // actually reported against each other, not by guessing the differential.
+        CheckVerdict::DidNotHold {
+            detail: format!(
+                "arm=census_pair relation={relation_label} source_a_hist={:?} source_b_hist={:?}",
+                census_histogram_map(&triples_a),
+                census_histogram_map(&triples_b)
+            ),
+        }
+    }
+}
+
+type CensusRowTriple = (String, String, bool, i64);
+type CensusKey = (String, String, bool);
+type CensusHist = std::collections::HashMap<CensusKey, i64>;
+
+fn census_histogram_map(rows: &[CensusRowTriple]) -> CensusHist {
+    let mut hist: CensusHist = std::collections::HashMap::new();
+    for (class, subject, blocking, count) in rows {
+        *hist
+            .entry((class.clone(), subject.clone(), *blocking))
+            .or_insert(0) += count;
+    }
+    hist
+}
+
+fn census_key_count(hist: &CensusHist, key: &CensusKey) -> i64 {
+    hist.get(key).copied().unwrap_or(0)
+}
+
+/// THE RELATION, decided over the histogram maps. Pure over already-extracted row triples so it is unit
+/// testable without the compiler (the same reason `census_histograms_match` is pure). `HistogramsEqual`
+/// and `BlockingHistogramsEqual` require every key of EITHER side to carry the same count on the other
+/// (a key present on one side only has count 0 there, so it is visible); the blocking variant restricts
+/// to blocking rows first, exactly as `census_blocking_histograms_equal = census_histograms_equal .
+/// census_blocking_rows` did. `DifferByExactlyKey` is the directional red-minus-green-by-one of
+/// `censuses_differ_by_exactly_the_target_key`: the named key (forced to `blocking == true`, the
+/// accessor's target) carries EXACTLY one more occurrence on source_a than source_b, AND every other key
+/// of either side agrees. The `+1` at the target is asserted separately from the all-other-keys walk, so
+/// this still refuses on two identical censuses (the target would be a 0, not a 1).
+fn census_pair_relation_holds(
+    a: &[CensusRowTriple],
+    b: &[CensusRowTriple],
+    relation: &CensusPairRelation,
+) -> bool {
+    match relation {
+        CensusPairRelation::HistogramsEqual => {
+            census_histograms_equal_maps(&census_histogram_map(a), &census_histogram_map(b))
+        }
+        CensusPairRelation::BlockingHistogramsEqual => {
+            let blocking_only = |rows: &[CensusRowTriple]| -> Vec<CensusRowTriple> {
+                rows.iter().filter(|(_, _, blk, _)| *blk).cloned().collect()
+            };
+            census_histograms_equal_maps(
+                &census_histogram_map(&blocking_only(a)),
+                &census_histogram_map(&blocking_only(b)),
+            )
+        }
+        CensusPairRelation::DifferByExactlyKey { class, subject } => {
+            let ha = census_histogram_map(a);
+            let hb = census_histogram_map(b);
+            let target = (class.clone(), subject.clone(), true);
+            // The target is asserted FIRST and separately: a comparator that passed on two identical
+            // censuses (target count 0 on both) would witness nothing.
+            if census_key_count(&ha, &target) - census_key_count(&hb, &target) != 1 {
+                return false;
+            }
+            // Then every key of either side, over the UNION, at offset 0 except the target at +1.
+            ha.keys().chain(hb.keys()).all(|key| {
+                let da = census_key_count(&ha, key);
+                let db = census_key_count(&hb, key);
+                if *key == target {
+                    da - db == 1
+                } else {
+                    da == db
+                }
+            })
+        }
+        CensusPairRelation::CountDelta { selector, cmp, k } => {
+            // THE SAME selected population summed on BOTH operands, then subtracted -- reusing the one
+            // `census_count_sum` so the delta cannot diverge from `Count`. Selecting the wrong population
+            // inverts the sign (the firmware SoleConstructorViolation case), so the selector is explicit.
+            let delta = census_count_sum(selector, a) - census_count_sum(selector, b);
+            match cmp {
+                CensusDeltaCmp::Eq => delta == *k,
+                CensusDeltaCmp::AtLeast => delta >= *k,
+                CensusDeltaCmp::AtMost => delta <= *k,
+            }
+        }
+    }
+}
+
+fn census_histograms_equal_maps(a: &CensusHist, b: &CensusHist) -> bool {
+    // Union of keys, both directions, missing == 0: an offsetting pair (one diagnostic gone, another
+    // arrived) cannot hide, because ranging over both supports makes the union the domain.
+    a.keys()
+        .chain(b.keys())
+        .all(|key| census_key_count(a, key) == census_key_count(b, key))
 }
 
 /// SET EQUALITY, NOT MEMBERSHIP: an extra blocking row is the fixture refusing for a reason its
@@ -1011,6 +1716,14 @@ mod tests {
             FixtureCheckRefusal::CensusNotRunnable {
                 cause: "compile_dag_diagnostic_census: the compile panicked".to_string(),
             },
+            // THE PAIR WHOSE SECOND SIDE (or first) NEVER ANSWERED is a refusal too, never a verdict.
+            // An "equal" or "differs by one key" verdict read against an operand that was never
+            // observed is the same could-not-measure fallback as the single census's, one layer out.
+            FixtureCheckRefusal::CensusPairNotRunnable {
+                side: "b".to_string(),
+                cause: "compile_dag_diagnostic_census: the second source's compile panicked"
+                    .to_string(),
+            },
         ] {
             let outcome = ClaimOutcome::FixtureCheckRefused { cause };
             assert!(
@@ -1072,6 +1785,494 @@ mod tests {
                 triple("TypeMismatch", "text_len", 1),
                 triple("UnresolvedType", "std.gone", 1)
             ]
+        ));
+    }
+
+    /// THE RED CONTROL OF THE CENSUS-PAIR ARM. A relation between two compiles must be decided by
+    /// MEASURING BOTH sides, never by pinning two snapshots -- so each of the three relations is checked
+    /// against the failure the manager named. `HistogramsEqual` / `BlockingHistogramsEqual` must refuse
+    /// when a count moved (an equal verdict against a moved count would be the change-detector
+    /// `gunbc.design_argument::fail_closed` rejects); `DifferByExactlyKey` must refuse on two identical
+    /// censuses (the target's `+1` is asserted separately) AND when a SECOND key differs (a comparator
+    /// that let a second key slide would read a real regression as "differ by exactly the target"); and a
+    /// key present on only one side must count as differing, since the union is the domain.
+    #[test]
+    fn a_census_pair_relation_holds_only_on_the_measured_relation() {
+        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), s.to_string(), blk, n)
+        };
+
+        // ---- HistogramsEqual ----
+        let eq_rel = CensusPairRelation::HistogramsEqual;
+        let a = vec![row("TypeMismatch", "text_len", true, 1)];
+        assert!(census_pair_relation_holds(&a, &a.clone(), &eq_rel));
+        // A count that moved is NOT equal -- a relation needs an independent referent, not a snapshot.
+        assert!(!census_pair_relation_holds(
+            &a,
+            &vec![row("TypeMismatch", "text_len", true, 2)],
+            &eq_rel
+        ));
+        // A key present on one side only is visible; an offsetting pair cannot hide.
+        assert!(!census_pair_relation_holds(
+            &a,
+            &vec![
+                row("TypeMismatch", "text_len", true, 1),
+                row("UnresolvedType", "x", true, 1)
+            ],
+            &eq_rel
+        ));
+        // `blocking` is part of the key, so a class/subject that differs only on severity is NOT equal.
+        assert!(!census_pair_relation_holds(
+            &vec![row("T", "s", true, 1)],
+            &vec![row("T", "s", false, 1)],
+            &eq_rel
+        ));
+
+        // ---- BlockingHistogramsEqual: advisory rows are outside the relation ----
+        let beq = CensusPairRelation::BlockingHistogramsEqual;
+        let a2 = vec![
+            row("TypeMismatch", "text_len", true, 1),
+            row("Deprecation", "note", false, 5),
+        ];
+        let b2 = vec![
+            row("TypeMismatch", "text_len", true, 1),
+            row("Deprecation", "note", false, 9),
+        ];
+        // The advisory count differs but the blocking histogram is equal -> holds.
+        assert!(census_pair_relation_holds(&a2, &b2, &beq));
+        // A blocking difference is caught even though the advisory rows would have matched.
+        assert!(!census_pair_relation_holds(
+            &a2,
+            &vec![row("TypeMismatch", "text_len", true, 2)],
+            &beq
+        ));
+
+        // ---- DifferByExactlyKey: red(a) - green(b) == +1 at target, every other key equal ----
+        let diff = CensusPairRelation::DifferByExactlyKey {
+            class: "TypeMismatch".to_string(),
+            subject: "text_len".to_string(),
+        };
+        let red = vec![
+            row("TypeMismatch", "text_len", true, 2),
+            row("UnresolvedType", "x", true, 1),
+        ];
+        let green = vec![
+            row("TypeMismatch", "text_len", true, 1),
+            row("UnresolvedType", "x", true, 1),
+        ];
+        assert!(census_pair_relation_holds(&red, &green, &diff));
+        // TWO IDENTICAL CENSUSES do not witness a differential.
+        assert!(!census_pair_relation_holds(&green, &green.clone(), &diff));
+        // A SECOND differing key turns it red (a weakened relation must fail, not pass).
+        let red_two = vec![
+            row("TypeMismatch", "text_len", true, 2),
+            row("UnresolvedType", "x", true, 2),
+        ];
+        let green_two = vec![
+            row("TypeMismatch", "text_len", true, 1),
+            row("UnresolvedType", "x", true, 1),
+        ];
+        assert!(!census_pair_relation_holds(&red_two, &green_two, &diff));
+        // The target is forced to `blocking == true`: an ADVISORY movement at that class/subject is not
+        // the blocking differential, so it must not read held.
+        assert!(!census_pair_relation_holds(
+            &vec![
+                row("TypeMismatch", "text_len", true, 1),
+                row("TypeMismatch", "text_len", false, 2),
+            ],
+            &vec![
+                row("TypeMismatch", "text_len", true, 1),
+                row("TypeMismatch", "text_len", false, 1),
+            ],
+            &diff
+        ));
+        // A key present on only the red side is a differential at that key (the union is the domain).
+        let diff_newwall = CensusPairRelation::DifferByExactlyKey {
+            class: "NewWall".to_string(),
+            subject: "y".to_string(),
+        };
+        assert!(census_pair_relation_holds(
+            &vec![
+                row("TypeMismatch", "text_len", true, 1),
+                row("NewWall", "y", true, 1),
+            ],
+            &vec![row("TypeMismatch", "text_len", true, 1)],
+            &diff_newwall
+        ));
+    }
+
+    #[test]
+    fn a_census_count_predicate_holds_only_on_the_measured_sum_and_comparator() {
+        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), s.to_string(), blk, n)
+        };
+        let rows = vec![
+            row("TypeMismatch", "a", true, 2),
+            row("UnresolvedType", "b", true, 3),
+            row("Deprecation", "c", false, 7),
+        ];
+        // AllBlocking sums only the blocking rows (2 + 3), never the advisory 7.
+        assert_eq!(census_count_sum(&CensusSelector::AllBlocking, &rows), 5);
+        // AllRows sums everything (2 + 3 + 7).
+        assert_eq!(census_count_sum(&CensusSelector::AllRows, &rows), 12);
+        // Classes { classes: [] } with Blocking == AllBlocking; a single class narrows it.
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::Classes {
+                    classes: vec![],
+                    severity: Severity::Blocking
+                },
+                &rows
+            ),
+            5
+        );
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::Classes {
+                    classes: vec!["TypeMismatch".to_string()],
+                    severity: Severity::Blocking
+                },
+                &rows
+            ),
+            2
+        );
+        // THE "a class dropped from Classes" RED: a selector that silently stopped counting a class would
+        // report the same sum as the full blocking set and let a Count predicate hold on a smaller
+        // population than the claim asserts. The two sums must differ.
+        assert_ne!(
+            census_count_sum(&CensusSelector::AllBlocking, &rows),
+            census_count_sum(
+                &CensusSelector::Classes {
+                    classes: vec!["TypeMismatch".to_string()],
+                    severity: Severity::Blocking
+                },
+                &rows
+            )
+        );
+        // SEVERITY Either counts blocking AND advisory; Advisory counts only advisory. `any_class_census`
+        // (class filter, no severity filter) is Either -> all rows here.
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::Classes {
+                    classes: vec![],
+                    severity: Severity::Either
+                },
+                &rows
+            ),
+            12
+        );
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::Classes {
+                    classes: vec![],
+                    severity: Severity::Advisory
+                },
+                &rows
+            ),
+            7
+        );
+        // Located pins one (class, subject) key at the given severity.
+        assert_eq!(
+            census_count_sum(
+                &CensusSelector::Located {
+                    class: "UnresolvedType".to_string(),
+                    subject: "b".to_string(),
+                    severity: Severity::Blocking
+                },
+                &rows
+            ),
+            3
+        );
+        // THE COMPARATOR RED: `AtLeast` must accept a strictly-greater sum. If the comparator were
+        // weakened to equality, the first assertion below would fail.
+        assert!(census_count_holds(3, &CensusCmp::AtLeast, 1));
+        assert!(census_count_holds(1, &CensusCmp::AtLeast, 1));
+        assert!(!census_count_holds(0, &CensusCmp::AtLeast, 1));
+        assert!(census_count_holds(1, &CensusCmp::Eq, 1));
+        assert!(!census_count_holds(2, &CensusCmp::Eq, 1));
+    }
+
+    #[test]
+    fn a_count_delta_holds_only_on_the_measured_selector_and_comparator() {
+        let row = |c: &str, s: &str, blk: bool, n: i64| -> (String, String, bool, i64) {
+            (c.to_string(), s.to_string(), blk, n)
+        };
+        let delta = |selector: CensusSelector, cmp: CensusDeltaCmp, k: i64| {
+            CensusPairRelation::CountDelta { selector, cmp, k }
+        };
+        let all_blocking = CensusSelector::AllBlocking;
+        let baseline = vec![row("TypeMismatch", "a", true, 2)];
+        let red_plus1 = vec![
+            row("TypeMismatch", "a", true, 2),
+            row("NewWall", "b", true, 1),
+        ];
+        let red_plus2 = vec![
+            row("TypeMismatch", "a", true, 2),
+            row("X", "b", true, 1),
+            row("Y", "c", true, 1),
+        ];
+        // AtLeast with an EXACTLY-equal delta (1) and with a STRICTLY GREATER delta (2) both hold; equality
+        // under AtLeast would break the strictly-greater assertion below.
+        assert!(census_pair_relation_holds(
+            &red_plus1,
+            &baseline,
+            &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 1)
+        ));
+        assert!(census_pair_relation_holds(
+            &red_plus2,
+            &baseline,
+            &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 1)
+        ));
+        // EQ is a distinct comparator: a delta of exactly 1 holds, a delta of 2 does not.
+        assert!(census_pair_relation_holds(
+            &red_plus1,
+            &baseline,
+            &delta(all_blocking.clone(), CensusDeltaCmp::Eq, 1)
+        ));
+        assert!(!census_pair_relation_holds(
+            &red_plus2,
+            &baseline,
+            &delta(all_blocking.clone(), CensusDeltaCmp::Eq, 1)
+        ));
+        // equal censuses: AtLeast { 1 } does not hold.
+        assert!(!census_pair_relation_holds(
+            &baseline,
+            &baseline.clone(),
+            &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 1)
+        ));
+        // THE not-positive (`AtMost { 0 }`) COMPARATOR. A delta may be NEGATIVE, so AtMost is not equality.
+        let red_fewer = vec![row("TypeMismatch", "a", true, 1)];
+        assert!(census_pair_relation_holds(
+            &red_fewer,
+            &baseline,
+            &delta(all_blocking.clone(), CensusDeltaCmp::AtMost, 0)
+        ));
+        assert!(!census_pair_relation_holds(
+            &red_plus1,
+            &baseline,
+            &delta(all_blocking.clone(), CensusDeltaCmp::AtMost, 0)
+        ));
+
+        // THE SELECTOR CASE (firmware_network_boot_standing_witness): subtract a SELECTED population, not
+        // all blocking. `red` carries +1 SoleConstructorViolation AND +2 unrelated blocking over `control`.
+        // Under the SCV selector the delta is +1; under AllBlocking it is +3 -- so the selector, not total
+        // blocking, is what is subtracted (TotalBlockingDelta would have inverted this claim).
+        let scv = CensusSelector::Classes {
+            classes: vec!["SoleConstructorViolation".to_string()],
+            severity: Severity::Blocking,
+        };
+        let control = vec![row("SoleConstructorViolation", "f", true, 1)];
+        let scv_red = vec![
+            row("SoleConstructorViolation", "f", true, 2),
+            row("OtherWall", "g", true, 1),
+            row("OtherWall", "h", true, 1),
+        ];
+        assert!(census_pair_relation_holds(
+            &scv_red,
+            &control,
+            &delta(scv.clone(), CensusDeltaCmp::AtLeast, 1)
+        ));
+        // AllBlocking on the SAME two censuses is +3, so AtLeast { 4 } is FALSE while the SCV AtLeast { 1 }
+        // is TRUE -- the only way these two differ is the selector.
+        assert!(!census_pair_relation_holds(
+            &scv_red,
+            &control,
+            &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 4)
+        ));
+        assert!(census_pair_relation_holds(
+            &scv_red,
+            &control,
+            &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 1)
+        ));
+
+        // OPPOSITE SIGN -- the sharp isolation: the SELECTED population RISES (+1 at SoleConstructorViolation)
+        // while TOTAL blocking FALLS (-1, because the two unrelated walls in the control are gone in red).
+        // The SAME comparator (`AtLeast { 1 }`) is TRUE under the SCV selector and FALSE under AllBlocking,
+        // so the selector is the only thing that can distinguish them -- a fixed-population delta cannot
+        // produce two opposite signs from one pair.
+        let opp_control = vec![
+            row("SoleConstructorViolation", "f", true, 1),
+            row("OtherWall", "g", true, 1),
+            row("OtherWall", "h", true, 1),
+        ];
+        let opp_red = vec![row("SoleConstructorViolation", "f", true, 2)];
+        assert!(census_pair_relation_holds(
+            &opp_red,
+            &opp_control,
+            &delta(scv.clone(), CensusDeltaCmp::AtLeast, 1)
+        ));
+        assert!(!census_pair_relation_holds(
+            &opp_red,
+            &opp_control,
+            &delta(all_blocking.clone(), CensusDeltaCmp::AtLeast, 1)
+        ));
+
+        // THE EITHER-SEVERITY CASE: an ADVISORY-only difference is invisible to a Blocking selector and
+        // visible to an Either one. Blocking selector -> delta 0 -> AtLeast { 1 } false; Either -> delta 3.
+        let adv_control = vec![row("TypeMismatch", "a", true, 1)];
+        let adv_red = vec![
+            row("TypeMismatch", "a", true, 1),
+            row("Deprecation", "note", false, 3),
+        ];
+        let dep_blocking = CensusSelector::Classes {
+            classes: vec!["Deprecation".to_string()],
+            severity: Severity::Blocking,
+        };
+        let dep_either = CensusSelector::Classes {
+            classes: vec!["Deprecation".to_string()],
+            severity: Severity::Either,
+        };
+        assert!(!census_pair_relation_holds(
+            &adv_red,
+            &adv_control,
+            &delta(dep_blocking, CensusDeltaCmp::AtLeast, 1)
+        ));
+        assert!(census_pair_relation_holds(
+            &adv_red,
+            &adv_control,
+            &delta(dep_either, CensusDeltaCmp::AtLeast, 1)
+        ));
+    }
+
+    #[test]
+    fn a_refusal_never_masks_a_later_disagreement_in_the_conjunction() {
+        // FIX 5: the runner's conjunction must rank a definite disagreement (DidNotHold) ABOVE an
+        // unobserved refusal (Refused), the way the deleted builtin's `census_verdict_all` did. A refusal
+        // seen BEFORE a disagreement must not turn a DID-NOT-HOLD claim into UNOBSERVED.
+        let refused = CheckVerdict::Refused(FixtureCheckRefusal::RowMalformed {
+            decl: "x".to_string(),
+            detail: "runner had no answer".to_string(),
+        });
+        let refused_second = CheckVerdict::Refused(FixtureCheckRefusal::RowMalformed {
+            decl: "y".to_string(),
+            detail: "second refusal".to_string(),
+        });
+        let disagreed = CheckVerdict::DidNotHold {
+            detail: "sum != k".to_string(),
+        };
+        let held = CheckVerdict::Held {
+            detail: String::new(),
+        };
+        // A refusal BEFORE a disagreement still ranks as a disagreement.
+        assert!(matches!(
+            rank_fixture_check_verdicts(&[refused.clone(), disagreed.clone()]),
+            RankedChecks::Disagreed
+        ));
+        // The disagreement is the top rank wherever it sits.
+        assert!(matches!(
+            rank_fixture_check_verdicts(&[held.clone(), disagreed.clone(), refused.clone()]),
+            RankedChecks::Disagreed
+        ));
+        // Refusals only -> the FIRST is reported as unobserved (not the second).
+        match rank_fixture_check_verdicts(&[refused.clone(), refused_second]) {
+            RankedChecks::Unobserved { cause } => {
+                assert!(cause.to_string().contains("runner had no answer"));
+            }
+            other => panic!("expected unobserved, got {other:?}"),
+        }
+        // All held -> pass.
+        assert!(matches!(
+            rank_fixture_check_verdicts(&[held.clone(), held]),
+            RankedChecks::Pass
+        ));
+    }
+
+    /// THE ACQUIRE-ONCE STRUCTURE (fixes the census cache). The previous route memoized the census fold
+    /// on the fixture TEXT across the claim; but a census is a function of the source AND the live
+    /// corpus files it imports (gunbc.census_memo_seed_growth), so a lifetime text key could not fix
+    /// WHICH files a compile read. The route now acquires one observation per DISTINCT operand, once per
+    /// claim, and predicates read their operand by slot. This guard pins the structure that guarantees
+    /// it (dedup by content in `plan_check`/`intern_operand`), without compiling.
+    #[test]
+    fn a_census_operand_is_acquired_once_per_distinct_source() {
+        let census_check = |src: &str| ParsedCheck {
+            modules: vec![ParsedModule {
+                path: FIXTURE_SOURCE_PATH.to_string(),
+                body: ParsedBody::Inline(src.to_string()),
+            }],
+            entry: FIXTURE_SOURCE_PATH.to_string(),
+            expectation: ParsedExpectation::Census {
+                predicate: CensusPredicate::ExactBlocking { rows: Vec::new() },
+            },
+        };
+        // CONTROL (1): two predicates over BYTE-IDENTICAL operands plan to the SAME slot, so the caller
+        // folds that operand exactly once and both read the same acquired observation.
+        let mut operands: Vec<String> = Vec::new();
+        let first = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
+        let second = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
+        assert_eq!(
+            operands.len(),
+            1,
+            "byte-identical operands must yield one operand, hence one fold"
+        );
+        match (first, second) {
+            (CheckPlan::Census { slot: a }, CheckPlan::Census { slot: b }) => assert_eq!(a, b),
+            other => panic!("expected two census plans, got {other:?}"),
+        }
+        // CONTROL (2): two operands that DIFFER IN BYTES under the SAME module path get independent
+        // slots (independent folds) -- grouping is by content, not by the module name.
+        let mut operands: Vec<String> = Vec::new();
+        let a = plan_check(&census_check("module std.x; let a = 1;"), &mut operands);
+        let b = plan_check(&census_check("module std.x; let a = 2;"), &mut operands);
+        assert_eq!(
+            operands.len(),
+            2,
+            "differing bytes under one module name are independent observations"
+        );
+        match (a, b) {
+            (CheckPlan::Census { slot: sa }, CheckPlan::Census { slot: sb }) => assert_ne!(sa, sb),
+            other => panic!("expected two census plans, got {other:?}"),
+        }
+        // A readout check carries its own source and registers NO census operand (it drives the readout,
+        // not the fold), so it is never mistaken for a duplicate census compile.
+        let mut operands: Vec<String> = Vec::new();
+        let readout = ParsedCheck {
+            modules: vec![ParsedModule {
+                path: FIXTURE_SOURCE_PATH.to_string(),
+                body: ParsedBody::Inline("module std.x;".to_string()),
+            }],
+            entry: FIXTURE_SOURCE_PATH.to_string(),
+            expectation: ParsedExpectation::UnnamedRefusal {
+                rendered_path: "src/x.rs".to_string(),
+            },
+        };
+        assert!(matches!(
+            plan_check(&readout, &mut operands),
+            CheckPlan::Readout { .. }
+        ));
+        assert!(operands.is_empty(), "a readout registers no census operand");
+    }
+
+    /// A CENSUS THAT COULD NOT BE TAKEN IS NEVER READ AS AN EMPTY CENSUS, not even by a predicate that
+    /// SHARES a `NotRunnable` operand. This is the control the manager named: the acquire-once makes the
+    /// same `NotRunnable` observation visible to every predicate over that operand, and each must refuse
+    /// rather than answer "zero blocking" / "sum == 0" for a compile that never produced a histogram.
+    #[test]
+    fn a_not_runnable_observation_is_never_read_as_an_empty_census() {
+        let not_runnable = super::CompileDiagnosticCensus::NotRunnable(
+            "compile_dag_diagnostic_census: the compile panicked".to_string(),
+        );
+        let pin = CensusPredicate::ExactBlocking { rows: Vec::new() };
+        let sum = CensusPredicate::Count {
+            selector: CensusSelector::AllBlocking,
+            cmp: CensusCmp::AtLeast,
+            k: 0,
+        };
+        // Two different predicates over the SAME shared observation both refuse.
+        for predicate in [&pin, &sum] {
+            match run_census_check(predicate, &not_runnable) {
+                CheckVerdict::Refused(FixtureCheckRefusal::CensusNotRunnable { .. }) => {}
+                other => {
+                    panic!("a NotRunnable census must be the runner's typed refusal, got {other:?}")
+                }
+            }
+        }
+        // A census that RAN with no blocking rows is NOT the same as one that could not run: the empty
+        // histogram is an observation and `Count { AllBlocking, AtLeast, 0 }` over it holds.
+        let empty = super::CompileDiagnosticCensus::Observed(Vec::new());
+        assert!(matches!(
+            run_census_check(&sum, &empty),
+            CheckVerdict::Held { .. }
         ));
     }
 }

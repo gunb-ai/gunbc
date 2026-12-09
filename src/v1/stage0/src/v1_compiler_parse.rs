@@ -3797,6 +3797,7 @@ pub fn parse_context_record_occurrence(
                     containment: containment.clone(),
                     category: category.clone(),
                     diagnostic_span: diagnostic_span.clone(),
+                    bind_slot: std::option::Option::None,
                 }),
             )),
             ctx.reference_occurrences.clone(),
