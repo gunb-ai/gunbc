@@ -1,0 +1,37 @@
+module test.claim.nullary_row_competing_trap
+
+import std.types { Bool, Int, List }
+import v2.std.node { Symbol }
+import v2.std.diagnostic { Accepted, Outcome, Rejected }
+import v2.std.node_reflection { coproduct_nullary_inhabitants }
+import test.claim.nullary_row_competing_alpha { AlphaSum }
+
+// THE COMPETING VALUE BINDING, LEGALLY EXPRESSIBLE. `Idle` is the spelling of an AlphaSum arm; this
+// module-scope data value is a competing VALUE binding of that name in the module that CALLS the route
+// -- the very module the synthesized `fn coproduct_nullary_inhabitants_test_claim_nullary_row_competing_alpha___alpha_sum`
+// is compiled INTO. An arm reference that reached the environment as an unbound name (the pre-fix
+// binding_kind:none ExprVar) would resolve HERE, to the Int 42, and the synthesized list would fail to
+// type against its own declared return -- the WHOLE module then refuses at prepare and this witness's
+// claim never runs. It holds green precisely because the arm reference now carries its declaration
+// identity (ExprData::ExprVar with a stamped VariantValueBinding whose parent_identity keys on AlphaSum's
+// DeclarationRef), which variant_reference_inferred_node honours without consulting spellings. No
+// pattern in this module reads arm spellings, so the trap cannot silently degrade a tag: this claim is
+// the discriminator, and nullary_row_competing_witness's exact sequences are the other half.
+data Idle: Int = 42
+
+fn alpha_discriminant(value: AlphaSum) -> Symbol {
+  ^Disj
+}
+
+test fn witness_nullary_row_arm_identity_survives_a_competing_value_binding() -> Bool {
+  match coproduct_nullary_inhabitants(type_name: ^AlphaSum, discriminant_of: alpha_discriminant) {
+    Accepted { value: inhabitants, diagnostics: _ } =>
+      count(inhabitants) == 3
+        && fold(
+          map(xs: inhabitants, f: fn(v) { 1 }),
+          init: 0,
+          f: (acc, x) => acc + x
+        ) == 3
+    Rejected { diagnostics: _ } => false
+  }
+}

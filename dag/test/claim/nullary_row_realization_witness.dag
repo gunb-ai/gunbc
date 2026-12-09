@@ -161,10 +161,12 @@ data type_parameter_subject: String = "coproduct_nullary_inhabitants called with
 // own refusal key -- an arm missing from the synthesized list, an arm extra to the declaration, or a
 // refusal row beside the target each fails the claim, on the presence check or on the histogram equality.
 // MEASURED: every refused probe carries exactly one red-only key (its own refusal) against this
-// control; the control's only extras are the sixteen arm-spelling advisories transcribed below and the
-// four `DeclaredTypeInhabitanceUnmodeled` advisories the realization body itself earns (+1, +1, +1 and +16
-// occurrences, transcribed with is_realization_body_advisory below). Both families are the REALIZATION's
-// signature and are filtered from both sides of the differential.
+// control; the control's only extras are the sixteen arm-spelling advisories and the four
+// `DeclaredTypeInhabitanceUnmodeled` advisories the realization body itself earns (+1, +1, +1 and +16
+// occurrences). Both families are the REALIZATION's signature and are CONSERVED AS EXACT OFFSETS in the
+// differential -- asserted at their measured counts on each side and walked by the census histogram in
+// both directions -- never filtered from it: a filter that drops a whole population from both operands
+// is insensitive to that population VANISHING, which is exactly what "fails loudly" must not be.
 data unlisted_variant_class: String = "UnlistedVariantValueUse"
 
 // THE DECLARED ARMS OF RustCapability (extdeps.languages.rust.capabilities, declaration order) PLUS the
@@ -210,78 +212,48 @@ data rust_capability_arm_symbols: List<Symbol> = [
   ^RustNeg,
 ]
 
-data rust_capability_arm_spellings: List<String> = [
-  "RustDebug",
-  "RustClone",
-  "RustCopy",
-  "RustPartialEq",
-  "RustEq",
-  "RustPartialOrd",
-  "RustOrd",
-  "RustHash",
-  "RustSerialize",
-  "RustDeserialize",
-  "RustAdd",
-  "RustSub",
-  "RustMul",
-  "RustDiv",
-  "RustRem",
-  "RustNeg",
-  "None",
-]
-
-fn is_arm_spelling_advisory(r: CompileDiagnosticCensusRow) -> Bool {
-  r.diagnostic_class == unlisted_variant_class
-    && !r.blocking
-    && fold(
-      rust_capability_arm_spellings,
-      init: false,
-      f: (acc, name) => acc || r.subject_name == name
-    )
-}
-
-// THE REALIZATION BODY'S OWN ADVISORIES, MEASURED AT THIS HEAD. The synthesized item is the compiler's
-// own code compiled INTO THE CALLING MODULE, and main's checker answers `DeclaredTypeInhabitanceUnmodeled`
-// (advisory) for its argument and list-element positions: the accepted control carries exactly four such
-// keys over any refused probe -- `direct call argument for parameter 'type_name'` +1,
-// `direct call argument for parameter 'expected'` +1, `direct call argument for parameter 'module_file'` +1
-// and `list element` +16 (the sixteen-entry arm list the synthesized body enumerates).
-// Transcribed from a run of these probes at this head with the census route's rows printed -- copied, not
-// retyped. They belong to the realization exactly as the arm spellings do, so they are part of the
-// sanctioned asymmetry and are filtered from BOTH sides; the differential still pins that a refused probe
-// adds nothing else to the shared world than its own refusal key.
 data realization_advisory_class: String = "DeclaredTypeInhabitanceUnmodeled"
 
-data realization_advisory_subjects: List<String> = [
-  "direct call argument for parameter 'type_name'",
-  "direct call argument for parameter 'expected'",
-  "direct call argument for parameter 'module_file'",
-  "list element"
-]
-
-fn is_realization_body_advisory(r: CompileDiagnosticCensusRow) -> Bool {
-  r.diagnostic_class == realization_advisory_class
-    && !r.blocking
-    && fold(
-      realization_advisory_subjects,
-      init: false,
-      f: (acc, name) => acc || r.subject_name == name
-    )
+// THE ADVISORY POPULATION THE DIFFERENTIAL CONSERVES, NOT FILTERS. The realization signature -- the
+// rows an ACCEPTED call earns that a refused probe never earns -- is asserted as CONSERVED OFFSETS in
+// the census differential, at the counts measured at this head (transcribed: copied, not retyped):
+//   ONE `UnlistedVariantValueUse` advisory for EACH of the sixteen declared `RustCapability` arms -- the
+//     synthesized body enumerating the arms built from T's resolved declaration, exactly once per arm
+//     (the count, not a `>= 1` presence: a duplicated or missing arm is a different census); and
+//   four `DeclaredTypeInhabitanceUnmodeled` advisories from the realization body ITSELF: +1 for the
+//     `type_name` argument, +1 for `expected`, +1 for `module_file` (the body's sibling calls) and +16
+//     `list element` (the sixteen-entry arm list).
+// THE NAMED MEASURED DEPENDENCY OF THE SECOND FAMILY: it rests on main's TERMINAL UNJUDGED INHABITANCE
+// CLASS -- main's checker answers `DeclaredTypeInhabitanceUnmodeled` (advisory) for the argument and
+// list-element positions of ANY call whose element type it cannot judge inhabitance for, and the
+// synthesized body is such a call. These rows are main's checker answering its own realization; their
+// admissibility is main's standing on that class, which the pull request names as a reviewer decision
+// (rule-grounded with a named dependency, per the side-chat ruling -- not an exemption of convenience).
+// THE `Outcome` MODULE'S `None` ARM IS NOT EXEMPTED ANYWHERE: the measured census emits no advisory row
+// for it, so none is owed; if a later world emits one, the histogram walk refuses rather than filters.
+type SanctionedRouteAdvisory {
+  diagnostic_class: String
+  subject_name: String
+  green_count: Int
 }
 
-// THE ONE FILTER THE DIFFERENTIAL USES: everything the realization itself legitimately adds to the
-// accepted control, and nothing else.
-fn is_row_route_advisory(r: CompileDiagnosticCensusRow) -> Bool {
-  is_arm_spelling_advisory(r: r) || is_realization_body_advisory(r: r)
+fn sanctioned_route_advisories() -> List<SanctionedRouteAdvisory> {
+  concat(
+    rust_capability_arms
+      |> map(a => SanctionedRouteAdvisory { diagnostic_class: unlisted_variant_class, subject_name: a, green_count: 1 }),
+    [
+      SanctionedRouteAdvisory { diagnostic_class: realization_advisory_class, subject_name: "direct call argument for parameter 'type_name'", green_count: 1 },
+      SanctionedRouteAdvisory { diagnostic_class: realization_advisory_class, subject_name: "direct call argument for parameter 'expected'", green_count: 1 },
+      SanctionedRouteAdvisory { diagnostic_class: realization_advisory_class, subject_name: "direct call argument for parameter 'module_file'", green_count: 1 },
+      SanctionedRouteAdvisory { diagnostic_class: realization_advisory_class, subject_name: "list element", green_count: 16 }
+    ]
+  )
 }
 
-// EVERY DECLARED ARM MUST BE SPOKEN: the control census carries one UnlistedVariantValueUse advisory for
-// each of the SIXTEEN declared arms above. MEASURED AT THIS HEAD: the `Outcome` module's `None` arm that
-// the synthesized `Accepted { value: [...], diagnostics: None }` names emits NO advisory row of its own
-// (the census of this probe carries exactly sixteen UnlistedVariantValueUse rows, one per Rust* arm --
-// the earlier transcription that required seventeen required an arm the census does not produce), so the
-// presence check requires the sixteen, while the differential filter above still drops `None` advisories
-// too, in case a later world starts emitting them. This is the census-side twin of the emit claim.
+// EVERY DECLARED ARM MUST BE SPOKEN EXACTLY ONCE: the accepted control's census carries one
+// UnlistedVariantValueUse advisory for each of the sixteen declared arms -- `== 1`, not `>= 1`: the
+// receipt's claim is once-per-arm, and a duplicated arm row is as much a realization defect as a
+// missing one.
 data rust_capability_presence_arms: List<String> = [
   "RustDebug",
   "RustClone",
@@ -312,8 +284,59 @@ fn arm_spellings_all_present(rows: List<CompileDiagnosticCensusRow>) -> Bool {
           diagnostic_class: unlisted_variant_class,
           subject_name: name,
           blocking: false
-        ) >= 1
+        ) == 1
     )
+}
+
+// THE COUNTS THE CONTROL OWES, PINS EXACTLY: every sanctioned advisory sits at its transcribed count in
+// the accepted control and at ZERO in the refused probe. A sanctioned key appearing on the red side --
+// a refusal probe that synthesized anyway -- fails here, not in a filter.
+fn sanctioned_counts_exact(red_rows: List<CompileDiagnosticCensusRow>, green_rows: List<CompileDiagnosticCensusRow>) -> Bool {
+  fold(
+    sanctioned_route_advisories(),
+    init: true,
+    f: (acc, row) =>
+      acc
+        && census_count_at_key(
+          rows: red_rows,
+          diagnostic_class: row.diagnostic_class,
+          subject_name: row.subject_name,
+          blocking: false
+        ) == 0
+        && census_count_at_key(
+          rows: green_rows,
+          diagnostic_class: row.diagnostic_class,
+          subject_name: row.subject_name,
+          blocking: false
+        ) == row.green_count
+    )
+}
+
+// THE WALKED OFFSET: what the red side must exceed the green side by at each key. The refusal target
+// +1; every sanctioned advisory -green_count (they are the accepted control's own); everything else 0,
+// so any row neither probe can justify -- appearing on either side -- moves an offset and fails the
+// claim. Both directions of the union of keys are walked (census_histogram_keys_all_offset per side),
+// so a green-only key and a red-only key are equally visible.
+fn sanctioned_green_count(k: CensusKey) -> Int {
+  fold(
+    sanctioned_route_advisories(),
+    init: 0,
+    f: (acc, row) =>
+      if (k.diagnostic_class == row.diagnostic_class) && (k.subject_name == row.subject_name) && (!k.blocking) {
+        row.green_count
+      } else {
+        acc
+      }
+  )
+}
+
+fn route_differential_offset(k: CensusKey, target: CensusKey, forward: Bool) -> Int {
+  if k == target {
+    if forward { 1 } else { -1 }
+  } else {
+    let g = sanctioned_green_count(k: k)
+    if g > 0 { if forward { -g } else { g } } else { 0 }
+  }
 }
 
 fn refuses_at_exactly(
@@ -327,18 +350,26 @@ fn refuses_at_exactly(
       match probe_rows(source: all_nullary_probe_source()) {
         Absent => false
         Present { value: green } =>
+          let hr = census_histogram(rows: red.rows)
+          let hg = census_histogram(rows: green.rows)
+          let target = CensusKey { diagnostic_class: target_class, subject_name: target_subject, blocking: true }
           census_count_at_key(
             rows: red.rows,
             diagnostic_class: target_class,
             subject_name: target_subject,
             blocking: true
           ) == 1
-            && censuses_differ_by_exactly_the_target_key(
-              red: red.rows |> filter(r => !is_row_route_advisory(r: r)),
-              green: green.rows |> filter(r => !is_row_route_advisory(r: r)),
-              target_class: target_class,
-              target_subject: target_subject
+            && census_histogram_keys_all_offset(
+              left: hr,
+              right: hg,
+              offset: k => route_differential_offset(k: k, target: target, forward: true)
             )
+            && census_histogram_keys_all_offset(
+              left: hg,
+              right: hr,
+              offset: k => route_differential_offset(k: k, target: target, forward: false)
+            )
+            && sanctioned_counts_exact(red_rows: red.rows, green_rows: green.rows)
             && arm_spellings_all_present(rows: green.rows)
       }
   }

@@ -1,20 +1,24 @@
 module test.claim.nullary_row_competing_witness
 
 import std.types { Bool, Int, List, String }
+import std.algebra { Cons, Empty }
 import v2.std.node { Symbol }
 import v2.std.diagnostic { Accepted, Outcome, Rejected }
 import v2.std.node_reflection { coproduct_nullary_inhabitants }
 import test.claim.nullary_row_competing_alpha { AlphaSum }
 import test.claim.nullary_row_competing_beta { BetaSum }
 
-// CONSERVATION OF ARM IDENTITY ACROSS TWO COMPETING COPRODUCTS IN ONE CALLING MODULE. Both sums are
-// in scope here, each with its own three- and two-arm shape. The corpus enforces GLOBAL uniqueness of
-// coproduct arm names (`VariantCollision` refuses two sums sharing an arm name anywhere in the
-// closure), so genuinely competing SPELLINGS cannot coexist in one compiled corpus -- recorded here
-// rather than hidden: the witness instead pins that each sum's synthesized list is THAT sum's arms,
-// read through the caller's view of the route, so an arm attributed to the wrong resolved identity
-// falls to the wildcard and the witness reads `^competing_identity_mismatch`. The arm's identity is
-// thus established by what the caller can observe through the route itself, not by trusting a spelling.
+// EXACT ARM SEQUENCE, IN DECLARATION ORDER -- NOT LENGTH PLUS MEMBERSHIP. The corpus enforces GLOBAL
+// uniqueness of coproduct arm names (`VariantCollision` refuses two sums sharing an arm name anywhere
+// in the closure), so the two sums' spellings are disjoint: AlphaSum declares `Idle | Busy | Other` and
+// BetaSum declares `BetaIdle | BetaBusy`. A check of count plus membership would therefore accept a
+// list of two `BetaIdle` values -- a duplicated arm is a realization defect it cannot see. These
+// witnesses instead compare the TAG SEQUENCE positionally against each sum's declared arm sequence,
+// transcribed in declaration order, so a duplicate, a reorder, a drop or a cross-sum arm all fail
+// (`^competing_identity_mismatch` is the wildcard every tag function falls to, so a wrong-identity arm
+// fails at its position, not by absence). The competing VALUE binding that an unbound arm reference
+// would capture -- a module-scope value spelled exactly like an arm -- is exercised in
+// test.claim.nullary_row_competing_trap, the sibling module, where no pattern reads arm spellings.
 
 fn beta_discriminant(value: BetaSum) -> Symbol {
   ^BetaIdle
@@ -41,11 +45,23 @@ fn alpha_tag(value: AlphaSum) -> Symbol {
   }
 }
 
+// POSITIONAL COMPARISON AGAINST THE DECLARED SEQUENCE. Two equal-length lists of tags agree only if
+// every position agrees; a repeated arm shifts a position and the wildcard tag fails the equality.
+fn tag_sequence_matches(actual: List<Symbol>, expected: List<Symbol>) -> Bool {
+  match actual {
+    Cons { head: a, tail: rest } =>
+      match expected {
+        Cons { head: e, tail: es } => a == e && tag_sequence_matches(actual: rest, expected: es)
+        Empty => false
+      }
+    Empty => count(expected) == 0
+  }
+}
+
 test fn witness_nullary_row_spells_beta_arms_under_competition() -> Bool {
   match coproduct_nullary_inhabitants(type_name: ^BetaSum, discriminant_of: beta_discriminant) {
     Accepted { value: inhabitants, diagnostics: _ } =>
-      count(inhabitants) == 2
-        && fold(map(xs: inhabitants, f: fn(v) { beta_tag(value: v) }), init: true, f: (acc, t) => acc && (t == ^beta_idle || t == ^beta_busy))
+      tag_sequence_matches(actual: map(xs: inhabitants, f: fn(v) { beta_tag(value: v) }), expected: [^beta_idle, ^beta_busy])
     Rejected { diagnostics: _ } => false
   }
 }
@@ -53,9 +69,7 @@ test fn witness_nullary_row_spells_beta_arms_under_competition() -> Bool {
 test fn witness_nullary_row_spells_alpha_arms_under_competition() -> Bool {
   match coproduct_nullary_inhabitants(type_name: ^AlphaSum, discriminant_of: alpha_discriminant) {
     Accepted { value: inhabitants, diagnostics: _ } =>
-      count(inhabitants) == 3
-        && fold(map(xs: inhabitants, f: fn(v) { alpha_tag(value: v) }), init: true, f: (acc, t) =>
-          acc && (t == ^alpha_idle || t == ^alpha_busy || t == ^alpha_other))
+      tag_sequence_matches(actual: map(xs: inhabitants, f: fn(v) { alpha_tag(value: v) }), expected: [^alpha_idle, ^alpha_busy, ^alpha_other])
     Rejected { diagnostics: _ } => false
   }
 }
