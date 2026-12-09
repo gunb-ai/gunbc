@@ -795,7 +795,13 @@ fn native_infer_walk_module_scoped(
 //
 // BUILT BY PREPENDING, THEN REVERSED ONCE. Appending per site is quadratic in the number of sites, and this walk
 // runs once per prepared module (N7's 148 sites is small, but the same code carries every module a label resolves),
-// so the accumulator is grown head-first and flipped at the end. Order is unchanged: first-met first.
+// so the accumulator is grown head-first and flipped at the end. Order is unchanged: first-met first, the order
+// `native_infer_walk_under` meets them (a node, then its children left to right), and the class census inherits it
+// because `native_infer_site_counts_from_details` folds THIS sequence through `native_infer_site_counts_add`.
+// (Fourth review, 2026-12-09: this said prepend while the fold used `list_push`, and `list_push` IS append --
+// `std.algebra::list_snoc_item` is written with it, and the seed lowers both to one push_back -- so the flip was
+// turning last-met-first and the growth was quadratic. `mrf_a_site_details_are_emitted_in_first_met_order` is the
+// control that reads the order now.)
 fn native_infer_not_derived_site_details(
   tree: InferredTree,
   module: QualifiedName,
@@ -811,17 +817,17 @@ fn native_infer_not_derived_site_details(
         Present { value: facts } =>
           match facts.grounding {
             GroundingNotDerived { node: n, site: s } =>
-              list_push(
-                xs: acc,
-                item: NativeInferSiteDetail {
+              Cons {
+                head: NativeInferSiteDetail {
                   site: s,
                   owner: w.owner,
                   node_kind: n.kind,
                   identity: n.occurrence_id,
                   census_key: native_census_owner_key(node: n),
                   authored: native_node_authored_locus(node: n, positions: positions)
-                }
-              )
+                },
+                tail: acc
+              }
             GroundingNoValue { node: _ } => acc
             DerivedGrounding { grounding: _ } => acc
           }

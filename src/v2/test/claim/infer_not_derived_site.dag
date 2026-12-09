@@ -736,9 +736,94 @@ test fn mrf_occurrence_identity_and_census_key_keep_their_own_rules() -> Bool {
   }
 }
 
-// THE STRATUM IS A WALK, NOT A HASH-BAG: first-met order, reproduced across two independent reads of the same
-// source. Order is what lets a reader pair a detail with the declaration and span above it, so a stratum that
-// reorders between runs cannot be quoted twice.
+// THE STRATUM IS A WALK, NOT A HASH-BAG: first-met order, and the class census in the order that sequence first
+// shows each class. Order is what lets a reader pair a detail with the declaration and span above it, so a stratum that
+// reorders between runs cannot be quoted twice -- and (fourth review, 2026-12-09) repeatability alone proves only that
+// the instrument agrees with itself, which a consistently REVERSED stratum also satisfies. So the expectation here is
+// an INDEPENDENT traversal: `std.node::node_subtree_nodes` (its own `fold_node`: a node, then its children in edge
+// order) decides the sequence, and the details must be exactly the not-derived subjects it meets, in the order it meets
+// them, with DISTINCT occurrence ids so the sequence discriminates. The census is then checked against those subjects'
+// sites grouped in first-appearance order, restated by hand in `mrf_census_add`: an instrument that is wrong in both
+// strata in the same way cannot pass a control whose expectation it does not compute.
+fn mrf_independent_subjects(tree: InferredTree) -> List<Node> {
+  fold_list(
+    xs: node_subtree_nodes(root: tree.root),
+    empty: [],
+    cons: fn(acc, n) {
+      match tree.facts.lookup(n) {
+        Present { value: facts } =>
+          match facts.grounding {
+            GroundingNotDerived { node: subject, site: _ } => list_snoc_item(acc, subject)
+            GroundingNoValue { node: _ } => acc
+            DerivedGrounding { grounding: _ } => acc
+          }
+        Absent => acc
+      }
+    }
+  )
+}
+
+fn mrf_subject_identities(subjects: List<Node>) -> List<NodeOccurrenceIdentity> {
+  fold_list(xs: subjects, empty: [], cons: fn(acc, n) { list_snoc_item(acc, n.occurrence_id) })
+}
+
+fn mrf_subject_sites(tree: InferredTree, subjects: List<Node>) -> List<NotDerivedSite> {
+  fold_list(
+    xs: subjects,
+    empty: [],
+    cons: fn(acc, n) {
+      match tree.facts.lookup(n) {
+        Present { value: facts } =>
+          match facts.grounding {
+            GroundingNotDerived { node: _, site: s } => list_snoc_item(acc, s)
+            GroundingNoValue { node: _ } => acc
+            DerivedGrounding { grounding: _ } => acc
+          }
+        Absent => acc
+      }
+    }
+  )
+}
+
+fn mrf_detail_identities(details: List<NativeInferSiteDetail>) -> List<NodeOccurrenceIdentity> {
+  fold_list(xs: details, empty: [], cons: fn(acc, d) { list_snoc_item(acc, d.identity) })
+}
+
+fn mrf_identity_sequence_same(a: List<NodeOccurrenceIdentity>, b: List<NodeOccurrenceIdentity>) -> Bool {
+  match a {
+    Empty => length(xs: b) == 0
+    Cons { head: x, tail: xs } =>
+      match b {
+        Empty => false
+        Cons { head: y, tail: ys } => x == y && mrf_identity_sequence_same(a: xs, b: ys)
+      }
+  }
+}
+
+fn mrf_identity_sequence_is_distinct(xs: List<NodeOccurrenceIdentity>) -> Bool {
+  match xs {
+    Empty => true
+    Cons { head: x, tail: rest } => !contains(xs: rest, item: x, eq: fn(a, b) { a == b }) && mrf_identity_sequence_is_distinct(xs: rest)
+  }
+}
+
+// The expected grouping, restated: first appearance wins the row, a repeat bumps its count.
+fn mrf_census_add(acc: List<NativeInferSiteCount>, site: NotDerivedSite) -> List<NativeInferSiteCount> {
+  match acc {
+    Empty => [NativeInferSiteCount { site: site, count: 1 }]
+    Cons { head: row, tail: rest } =>
+      if row.site == site {
+        Cons { head: NativeInferSiteCount { site: site, count: row.count + 1 }, tail: rest }
+      } else {
+        Cons { head: row, tail: mrf_census_add(acc: rest, site: site) }
+      }
+  }
+}
+
+fn mrf_expected_census(sites: List<NotDerivedSite>) -> List<NativeInferSiteCount> {
+  fold_list(xs: sites, empty: [], cons: fn(acc, s) { mrf_census_add(acc: acc, site: s) })
+}
+
 test fn mrf_detail_stratum_is_in_walk_order_across_two_reads() -> Bool {
   match nds_prepared(
     read: nds_read(source: nds_q1_source, id: ^nds_q1_read, file: "src/v2/test/fixture/nds/q1.dag"),
@@ -752,7 +837,21 @@ test fn mrf_detail_stratum_is_in_walk_order_across_two_reads() -> Bool {
       ) {
         Absent => false
         Present { value: second } =>
-          mrf_details_same_subject_sequence(a: first.frontier.site_details, b: second.frontier.site_details)
+          let subjects = mrf_independent_subjects(tree: first.inferred)
+          let expected = mrf_subject_identities(subjects: subjects)
+          length(xs: expected) >= 2
+            // repeatability across two independent reads, as before;
+            && mrf_details_same_subject_sequence(a: first.frontier.site_details, b: second.frontier.site_details)
+            // against the independent traversal, in its order;
+            && mrf_identity_sequence_same(
+                 a: mrf_detail_identities(details: first.frontier.site_details),
+                 b: expected
+               )
+            // the sequence must discriminate, so no two subjects may share an occurrence identity;
+            && mrf_identity_sequence_is_distinct(xs: expected)
+            // and the census must be those subjects' sites grouped in first-appearance order.
+            && first.frontier.not_derived_sites
+              == mrf_expected_census(sites: mrf_subject_sites(tree: first.inferred, subjects: subjects))
       }
   }
 }
@@ -1533,4 +1632,105 @@ test fn mrf_a_swapped_owner_attribution_is_refused() -> Bool {
              callee: ^a0
            )
   }
+}
+
+// WHICH SITE FIRST. (Fourth review, 2026-12-09.) The details list and the class census that is projected from it are
+// ORDERED, and nothing here read the order: the builder claimed to prepend-and-reverse while it appended-and-reversed
+// (`list_push` IS append -- `std.algebra::list_snoc_item` is written with it), which put the LAST met site first in
+// both strata and did it quadratically, and every control still accepted because each one asks a membership or a count
+// question. This control asks the order question against the PRODUCTION entry (`native_infer_accepted_frontier`, the
+// one whose `not_derived_sites` and `site_details` the driver prints), over a tree whose met order is fixed by
+// `native_infer_walk_under`'s documented shape -- a node, then its children left to right:
+//
+//   root -- a(DeclarationWrapperEvidenceEdgesAbsent) -- a1(MatchFrontier)
+//        \-- b(ProductEvidenceEdgesAbsent)
+//
+// so the only honest sequence is a, a1, b. Drop the final `list_reverse` in the builder, or reorder the walk, and this
+// refuses. The three sites are DISTINCT so a degenerate single-class list cannot pass it, and `grounding_not_derived`
+// is pinned to 3 so the sequence cannot be right while a row is missing.
+fn mrf_order_node(id: Int, children: List<Edge>) -> Node {
+  Node {
+    kind: ComputationNode { behavior: Match },
+    children: children,
+    occurrence_id: OccurrenceMinted { id: OccurrenceId { value: id } }
+  }
+}
+
+// The site each subject carries, keyed on its OWN minted identity -- the fixture says which node is which class, so
+// the sequence below can only come from the walk's order.
+fn mrf_order_site_for(n: Node) -> Optional<NotDerivedSite> {
+  match n.occurrence_id {
+    OccurrenceMinted { id: id } =>
+      if id == OccurrenceId { value: 7101 } {
+        Present { value: DeclarationWrapperEvidenceEdgesAbsent }
+      } else if id == OccurrenceId { value: 7102 } {
+        Present { value: MatchFrontier }
+      } else if id == OccurrenceId { value: 7103 } {
+        Present { value: ProductEvidenceEdgesAbsent }
+      } else {
+        Absent
+      }
+    _ => Absent
+  }
+}
+
+fn mrf_order_facts_lookup(n: Node) -> Optional<InferredFacts> {
+  match mrf_order_site_for(n) {
+    Present { value: s } =>
+      Present {
+        value: InferredFacts {
+          grounding: GroundingNotDerived { node: n, site: s },
+          descent: infer_descent_witness_for_node(n: n),
+          denotation: optional_absent(),
+          type_instances: [],
+          refinement_carrier: optional_absent()
+        }
+      }
+    Absent => Absent
+  }
+}
+
+fn mrf_order_root() -> Node {
+  let a1 = mrf_order_node(id: 7102, children: [])
+  let a = mrf_order_node(
+    id: 7101,
+    children: [Edge { label: Authored { name: ^body }, target: a1, declaration: NotADeclaration }]
+  )
+  let b = mrf_order_node(id: 7103, children: [])
+  Node {
+    kind: ComputationNode { behavior: Branch },
+    children: [
+      Edge { label: Authored { name: ^first }, target: a, declaration: NotADeclaration },
+      Edge { label: Authored { name: ^second }, target: b, declaration: NotADeclaration }
+    ],
+    occurrence_id: OccurrenceSynthetic
+  }
+}
+
+fn mrf_order_sites_of(details: List<NativeInferSiteDetail>) -> List<NotDerivedSite> {
+  fold_list(xs: details, empty: [], cons: fn(acc, d) { list_snoc_item(acc, d.site) })
+}
+
+test fn mrf_a_site_details_are_emitted_in_first_met_order() -> Bool {
+  let root = mrf_order_root()
+  let frontier = native_infer_accepted_frontier(
+    module: mrf_owner_module(),
+    tree: InferredTree { root: root, facts: PartialFunction { lookup: mrf_order_facts_lookup } },
+    resolved: mrf_resolved(index: empty_symbol_index(), root: root),
+    diagnostics: None,
+    positions: native_census_position_table_empty()
+  )
+  mrf_order_sites_of(details: frontier.site_details)
+    == [
+      DeclarationWrapperEvidenceEdgesAbsent,
+      MatchFrontier,
+      ProductEvidenceEdgesAbsent
+    ]
+    && frontier.not_derived_sites
+      == [
+        NativeInferSiteCount { site: DeclarationWrapperEvidenceEdgesAbsent, count: 1 },
+        NativeInferSiteCount { site: MatchFrontier, count: 1 },
+        NativeInferSiteCount { site: ProductEvidenceEdgesAbsent, count: 1 }
+      ]
+    && frontier.grounding_not_derived == 3
 }
