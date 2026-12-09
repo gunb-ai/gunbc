@@ -8990,6 +8990,11 @@ pub enum FixtureCheckRefusal {
     /// fix. A relation read as equal, or as differing by the named key, when one side never answered
     /// would be could-not-measure wearing the subject's verdict -- the pair arm's red control.
     CensusPairNotRunnable { side: String, cause: String },
+    /// A MULTI-MODULE CENSUS MANIFEST whose a module's bytes come from a tree file. The multi-module
+    /// census arm reads inline module bodies through the host realization; a tree-file-sourced module
+    /// in a multi-module manifest is not yet read, so the harness refuses by name rather than compile
+    /// a manifest with a missing member. Single-module tree-file fixtures are unaffected.
+    MultiModuleTreeFileUnsupported { read_from: String },
 }
 
 impl FixtureCheckRefusal {
@@ -9007,6 +9012,9 @@ impl FixtureCheckRefusal {
             FixtureCheckRefusal::CompileRefused { .. } => "compile_refused",
             FixtureCheckRefusal::CensusNotRunnable { .. } => "census_not_runnable",
             FixtureCheckRefusal::CensusPairNotRunnable { .. } => "census_pair_not_runnable",
+            FixtureCheckRefusal::MultiModuleTreeFileUnsupported { .. } => {
+                "multi_module_tree_file_unsupported"
+            }
         }
     }
 }
@@ -9057,6 +9065,12 @@ impl std::fmt::Display for FixtureCheckRefusal {
                 "the census pair could not be decided: the '{side}' side's census could not be \
                  taken, so there is no operand to relate the other to, and no equal-or-differing \
                  verdict may be read from it: {cause}"
+            ),
+            FixtureCheckRefusal::MultiModuleTreeFileUnsupported { read_from } => write!(
+                f,
+                "a module of a multi-module census manifest reads its bytes from the tree file \
+                 '{read_from}'; the multi-module census arm reads inline module bodies, so the \
+                 harness refuses rather than compile a manifest with an unread member"
             ),
         }
     }

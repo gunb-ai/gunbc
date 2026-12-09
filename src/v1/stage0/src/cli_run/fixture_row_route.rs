@@ -727,14 +727,44 @@ fn run_row_checks(ctx: &InterpContext, function: &str, value: &Value) -> ClaimOu
     // memo that re-derives a fold from a key. See `CheckPlan` for the doctrine: a census is a function
     // of the source AND the live corpus files it imports, so gunbc.census_memo_seed_growth deleted the
     // lifetime memo precisely because its key omitted the corpus content digest its guard no longer held.
-    let mut operands: Vec<String> = Vec::new();
+    let mut operands: Vec<FixtureOperand> = Vec::new();
     let plans: Vec<CheckPlan> = checks
         .iter()
         .map(|check| plan_check(check, &mut operands))
         .collect();
+    // THE FOLD BRANCHES ON THE OPERAND KIND, but both branches drive the SAME compile the deleted
+    // seed calls drove. A single source runs the measure-armed census fold
+    // (`emit_host::compile_dag_diagnostic_census`); a caller-authored multi-module manifest runs the
+    // tested host realization (`emit_host::compile_dag_multi_module_fixture`) and projects its
+    // diagnostic set into the SAME `CompileDiagnosticCensus` a single-source fold yields -- both arms
+    // of that outcome already carry `Vec<CompileDiagnosticCensusRow>`, so the census comparison reads
+    // one representation, and an instrument refusal (ragged/empty/dup-path manifest) becomes the typed
+    // `NotRunnable`, never a histogram read as clean. Reusing the host realization is required: a
+    // second multi-module compile would be the fork (the layer-1 refusal named this item as its owner).
     let observations: Vec<super::CompileDiagnosticCensus> = operands
         .iter()
-        .map(|operand| super::emit_host::compile_dag_diagnostic_census(operand))
+        .map(|operand| match operand {
+            FixtureOperand::Single { source } => {
+                super::emit_host::compile_dag_diagnostic_census(source)
+            }
+            FixtureOperand::Manifest {
+                paths,
+                contents,
+                entry,
+            } => match super::emit_host::compile_dag_multi_module_fixture(paths, contents, entry) {
+                super::MultiModuleCompileFixtureOutcome::CompileCompleted {
+                    diagnostics, ..
+                }
+                | super::MultiModuleCompileFixtureOutcome::CompileRefused { diagnostics, .. } => {
+                    super::CompileDiagnosticCensus::Observed(diagnostics)
+                }
+                super::MultiModuleCompileFixtureOutcome::InstrumentRefused { cause } => {
+                    super::CompileDiagnosticCensus::NotRunnable(format!(
+                        "compile_dag_multi_module_fixture: {cause}"
+                    ))
+                }
+            },
+        })
         .collect();
     let mut verdicts: Vec<CheckVerdict> = Vec::with_capacity(checks.len());
     for (index, check) in checks.iter().enumerate() {
@@ -862,29 +892,123 @@ enum CheckPlan {
 
 /// Intern a census operand by its exact bytes: byte-identical operands get the same slot (one fold),
 /// differing bytes get different slots (independent folds). Grouping is by content, so a pair whose two
-/// sides are the same source reads ONE observation for both.
-fn intern_operand(operands: &mut Vec<String>, bytes: &str) -> usize {
-    if let Some(index) = operands.iter().position(|existing| existing == bytes) {
+/// sides are the same source reads ONE observation for both. A single source keys on its bytes; a
+/// multi-module manifest keys on a canonical serialization of (entry, [(path, content)]) so two
+/// byte-identical manifests share ONE acquired fold (acquisition-once holds across the module list,
+/// not just a lone source).
+enum FixtureOperand {
+    Single {
+        source: String,
+    },
+    Manifest {
+        paths: Vec<String>,
+        contents: Vec<String>,
+        entry: String,
+    },
+}
+
+/// A canonical interning key for a manifest: entry then each (path, content) pair, delimited by
+/// bytes that cannot appear in .dag source. Two manifests with the same modules in any order, but the
+/// same entry and the same (path, content) set, are the same subject and share one fold.
+fn manifest_operand_key(paths: &[String], contents: &[String], entry: &str) -> String {
+    let mut pairs: Vec<(&str, &str)> = paths
+        .iter()
+        .zip(contents.iter())
+        .map(|(p, c)| (p.as_str(), c.as_str()))
+        .collect();
+    pairs.sort_unstable();
+    let mut key = String::from(entry);
+    key.push('\u{1}');
+    for (p, c) in pairs {
+        key.push_str(p);
+        key.push('\u{2}');
+        key.push_str(c);
+        key.push('\u{1}');
+    }
+    key
+}
+
+fn intern_single(operands: &mut Vec<FixtureOperand>, bytes: &str) -> usize {
+    if let Some(index) = operands.iter().position(|existing| match existing {
+        FixtureOperand::Single { source } => source == bytes,
+        FixtureOperand::Manifest { .. } => false,
+    }) {
         return index;
     }
-    operands.push(bytes.to_string());
+    operands.push(FixtureOperand::Single {
+        source: bytes.to_string(),
+    });
     operands.len() - 1
 }
 
-/// Decide one check's plan: validate it (single module, the fixture entry path), read its fixture bytes,
-/// and register its census operand(s) so each distinct operand is folded exactly once by the caller. A
-/// harness refusal is recorded in the plan (never a compile); a readout carries its own source.
-fn plan_check(check: &ParsedCheck, operands: &mut Vec<String>) -> CheckPlan {
-    // LAYER 1 IS SINGLE-MODULE. A multi-module manifest is layer 2's later subject; the row family
-    // already carries the list, and here the runner says plainly what it cannot do rather than
-    // compiling a prefix of it.
-    if check.modules.len() != 1 {
-        return CheckPlan::Refused {
-            refusal: FixtureCheckRefusal::ManifestNotSingleModule {
-                module_count: check.modules.len(),
+fn intern_manifest(
+    operands: &mut Vec<FixtureOperand>,
+    paths: &[String],
+    contents: &[String],
+    entry: &str,
+) -> usize {
+    let key = manifest_operand_key(paths, contents, entry);
+    if let Some(index) = operands.iter().position(|existing| match existing {
+        FixtureOperand::Manifest {
+            paths: p,
+            contents: c,
+            entry: e,
+        } => manifest_operand_key(p, c, e) == key,
+        FixtureOperand::Single { .. } => false,
+    }) {
+        return index;
+    }
+    operands.push(FixtureOperand::Manifest {
+        paths: paths.to_vec(),
+        contents: contents.to_vec(),
+        entry: entry.to_string(),
+    });
+    operands.len() - 1
+}
+
+/// Decide one check's plan: validate it, read its fixture bytes, and register its census operand(s)
+/// so each distinct operand is folded exactly once by the caller. A harness refusal is recorded in the
+/// plan (never a compile); a readout carries its own source.
+fn plan_check(check: &ParsedCheck, operands: &mut Vec<FixtureOperand>) -> CheckPlan {
+    // THE MANIFEST KIND. A single module keeps the layer-1 path exactly as before; a multi-module
+    // manifest is this item (layer 2), and its CENSUS arm compiles through the host realization. The
+    // readout arms (Text / Refusal / UnnamedRefusal) and the census-PAIR arm remain single-module for
+    // this slice: the host outcome lists emitted-file PATHS but not their CONTENTS (Text), and a
+    // rendered-path compile or a second-source pair over a manifest needs a render selection the
+    // single-module path owns. Those arms refuse by name, so a partial compile is never reported as a
+    // decision about the wider subject.
+    if check.modules.len() > 1 {
+        return match &check.expectation {
+            ParsedExpectation::Census { .. } => {
+                let mut paths = Vec::with_capacity(check.modules.len());
+                let mut contents = Vec::with_capacity(check.modules.len());
+                for module in &check.modules {
+                    match &module.body {
+                        ParsedBody::Inline(content) => {
+                            paths.push(module.path.clone());
+                            contents.push(content.clone());
+                        }
+                        ParsedBody::TreeFile(read_from) => {
+                            return CheckPlan::Refused {
+                                refusal: FixtureCheckRefusal::MultiModuleTreeFileUnsupported {
+                                    read_from: read_from.clone(),
+                                },
+                            }
+                        }
+                    }
+                }
+                CheckPlan::Census {
+                    slot: intern_manifest(operands, &paths, &contents, &check.entry),
+                }
+            }
+            _ => CheckPlan::Refused {
+                refusal: FixtureCheckRefusal::ManifestNotSingleModule {
+                    module_count: check.modules.len(),
+                },
             },
         };
     }
+    // LAYER 1 SINGLE-MODULE PATH (unchanged).
     let module = &check.modules[0];
     if module.path != FIXTURE_SOURCE_PATH || check.entry != FIXTURE_SOURCE_PATH {
         return CheckPlan::Refused {
@@ -914,11 +1038,11 @@ fn plan_check(check: &ParsedCheck, operands: &mut Vec<String>) -> CheckPlan {
     };
     match &check.expectation {
         ParsedExpectation::Census { .. } => CheckPlan::Census {
-            slot: intern_operand(operands, &source),
+            slot: intern_single(operands, &source),
         },
         ParsedExpectation::CensusPair { source_b, .. } => CheckPlan::CensusPair {
-            slot_a: intern_operand(operands, &source),
-            slot_b: intern_operand(operands, source_b),
+            slot_a: intern_single(operands, &source),
+            slot_b: intern_single(operands, source_b),
         },
         _ => CheckPlan::Readout { source },
     }
@@ -1724,6 +1848,11 @@ mod tests {
                 cause: "compile_dag_diagnostic_census: the second source's compile panicked"
                     .to_string(),
             },
+            // A MULTI-MODULE MANIFEST WITH AN UNREAD MEMBER is a refusal, not a verdict: compiling the
+            // members it could read and reporting their census would decide a subject it never saw.
+            FixtureCheckRefusal::MultiModuleTreeFileUnsupported {
+                read_from: "fixtures/absent.dag".to_string(),
+            },
         ] {
             let outcome = ClaimOutcome::FixtureCheckRefused { cause };
             assert!(
@@ -2182,7 +2311,7 @@ mod tests {
     /// corpus files it imports (gunbc.census_memo_seed_growth), so a lifetime text key could not fix
     /// WHICH files a compile read. The route now acquires one observation per DISTINCT operand, once per
     /// claim, and predicates read their operand by slot. This guard pins the structure that guarantees
-    /// it (dedup by content in `plan_check`/`intern_operand`), without compiling.
+    /// it (dedup by content in `plan_check`/`intern_single`), without compiling.
     #[test]
     fn a_census_operand_is_acquired_once_per_distinct_source() {
         let census_check = |src: &str| ParsedCheck {

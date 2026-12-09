@@ -580,6 +580,22 @@ fn single_module_fixture(source: RunnerFixtureModule) -> RunnerFixtureManifest {
   RunnerFixtureManifest { modules: [source], entry: source.path }
 }
 
+// A FIXTURE MODULE AT AN EXPLICIT COMPILE PATH (layer 2, family B). A multi-module subject needs
+// each module to enter at its own path; inline_fixture_module pins the single emit-check path, so
+// multi-module claims author the sibling modules here. The module IDENTITY is the `module X`
+// declaration inside `content`; `path` is where the bytes enter the compile.
+fn inline_fixture_module_at(path: String, content: String) -> RunnerFixtureModule {
+  RunnerFixtureModule { path: path as NonEmptyStr, body: InlineFixtureContent { content: content } }
+}
+
+// A LAYER-2 MULTI-MODULE MANIFEST (family B): several modules and the entry that names one of them.
+// The same RunnerFixtureManifest family as single_module_fixture, not a second one (#17579 route).
+// Only the CENSUS arm realizes a multi-module manifest today; the readout arms stay single-module
+// (the runner refuses them by name), so these ctors are for census rows until the readout arm lands.
+fn manifest_fixture(modules: List<RunnerFixtureModule>, entry: String) -> RunnerFixtureManifest {
+  RunnerFixtureManifest { modules: modules, entry: entry as NonEmptyStr }
+}
+
 fn emitted_text_expected(
   emitted_file: String,
   includes: List<String>,
