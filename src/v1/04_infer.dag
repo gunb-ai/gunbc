@@ -22908,10 +22908,21 @@ fn nullary_callee_identity(scope: InferScope, n: Node) -> DeclaredCallableIdenti
   match nullary_callee_spelling(n: n, scope: scope) {
     Absent => none
     Present { value: spelling } =>
-      match call_target_for_direct_call(scope: scope, func_name: spelling) {
-        DeclaredCallableResolved { sig: _, declared: d } => Present { value: d }
-        DeclaredCallableIdentityResolved { declared: d, borrowed_declaration: _ } => Present { value: d }
-        _ => none
+      // LOCAL BINDINGS SHADOW THE DECLARATION FOR THIS CRITERION. `call_target_for_direct_call`'s
+      // declared-owner branch consults the corpus symbol index BEFORE the lexical locals, so a `let`
+      // or parameter bound to the callee's SPELLING would still resolve to the import there -- which
+      // would capture a shadowed spelling. Lexical truth first: a name bound in the entered scope is
+      // a function VALUE, not this route's declared callee, so it admits nothing -- not enumeration,
+      // not refusal, not redirect. A dotted qualified spelling never hits the local map, so the
+      // qualified call keeps its identity through the declared path below.
+      match map_get(scope.body_locals, spelling) {
+        Present { value: _ } => none
+        Absent =>
+          match call_target_for_direct_call(scope: scope, func_name: spelling) {
+            DeclaredCallableResolved { sig: _, declared: d } => Present { value: d }
+            DeclaredCallableIdentityResolved { declared: d, borrowed_declaration: _ } => Present { value: d }
+            _ => none
+          }
       }
   }
 }
@@ -22938,9 +22949,25 @@ fn nullary_call_sites(n: Node, scope: InferScope) -> List<Node> {
     ExprLet => shadow_scope(scope: scope, name: let_binding_name_at(texpr: n, source_indices: scope.type_env.source_indices))
     _ => if (n.params |> count) > 0 { shadow_scope_all(scope: scope, names: n.params |> map(p => p.name)) } else { scope }
   }
-  let under = n.children |> flat_map(c => nullary_call_sites(n: c, scope: descent))
-  let under_body = match n.body { Absent => []  Present { value: b } => nullary_call_sites(n: b, scope: descent) }
-  concat(concat(here, under), under_body)
+  // THE SHADOW APPLIES TO THE BODY, NOT TO THE LET'S OWN VALUE: a non-recursive `let` resolves its
+  // value expression in the OUTER scope -- `let coproduct_nullary_inhabitants = fn(...) { ... }` whose
+  // value mentions the name is a call to the OUTER binding, which IS the route. Reading the value under
+  // its own binder would hide exactly the site the pass exists to see. The body is read under the binder.
+  let value_children = match n.expr_data {
+    ExprLet => match n.children |> first { Absent => n.children  Present { value: v } => [v] }
+    _ => n.children
+  }
+  let body_of_let = match n.expr_data {
+    ExprLet => if (n.children |> count) > 1 { match n.children |> skip(1) |> first { Absent => n.body  Present { value: _ } => n.body } } else { n.body }
+    _ => n.body
+  }
+  let under = value_children |> flat_map(c => nullary_call_sites(n: c, scope: scope))
+  let under_rest = match n.expr_data {
+    ExprLet => if (n.children |> count) > 1 { n.children |> skip(1) |> flat_map(c => nullary_call_sites(n: c, scope: descent)) } else { [] }
+    _ => n.children |> flat_map(c => nullary_call_sites(n: c, scope: descent))
+  }
+  let under_body = match body_of_let { Absent => []  Present { value: b } => nullary_call_sites(n: b, scope: descent) }
+  concat(concat(concat(here, under), under_rest), under_body)
 }
 
 fn shadow_scope(scope: InferScope, name: String) -> InferScope {

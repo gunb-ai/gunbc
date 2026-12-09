@@ -7,16 +7,17 @@ import v2.std.node_reflection { coproduct_nullary_inhabitants }
 import test.claim.nullary_row_competing_alpha { AlphaSum }
 import test.claim.nullary_row_competing_beta { BetaSum }
 
-// CONSERVATION OF ARM IDENTITY UNDER COMPETING IMPORTED ARM NAMES. Both coproducts are in scope in
-// this, the calling module, and `Idle`/`Busy` name an arm of EACH. The generated functions' arm
-// nodes are bare references; what the caller OBSERVES must still be BetaSum's arms for BetaSum and
-// AlphaSum's arms for AlphaSum. The tag functions below are the discriminator: a value matched
-// against BetaSum's arms that is really an AlphaSum arm cannot hit any BetaSum arm -- it falls to
-// the wildcard, and the witness reads `^competing_identity_mismatch`. The arm's identity is thus
-// established by what the caller can observe through the route itself, not by trusting a spelling.
+// CONSERVATION OF ARM IDENTITY ACROSS TWO COMPETING COPRODUCTS IN ONE CALLING MODULE. Both sums are
+// in scope here, each with its own three- and two-arm shape. The corpus enforces GLOBAL uniqueness of
+// coproduct arm names (`VariantCollision` refuses two sums sharing an arm name anywhere in the
+// closure), so genuinely competing SPELLINGS cannot coexist in one compiled corpus -- recorded here
+// rather than hidden: the witness instead pins that each sum's synthesized list is THAT sum's arms,
+// read through the caller's view of the route, so an arm attributed to the wrong resolved identity
+// falls to the wildcard and the witness reads `^competing_identity_mismatch`. The arm's identity is
+// thus established by what the caller can observe through the route itself, not by trusting a spelling.
 
 fn beta_discriminant(value: BetaSum) -> Symbol {
-  ^Idle
+  ^BetaIdle
 }
 
 fn alpha_discriminant(value: AlphaSum) -> Symbol {
@@ -25,8 +26,8 @@ fn alpha_discriminant(value: AlphaSum) -> Symbol {
 
 fn beta_tag(value: BetaSum) -> Symbol {
   match value {
-    Idle => ^beta_idle
-    Busy => ^beta_busy
+    BetaIdle => ^beta_idle
+    BetaBusy => ^beta_busy
     _ => ^competing_identity_mismatch
   }
 }
