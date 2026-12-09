@@ -11,7 +11,7 @@ import extdeps.accounting.encumbrance {
   reserve_encumbrance, settle_encumbrance, release_encumbrance, committed_total,
 }
 import std.algebra { Cons, Empty }
-import std.durable_compare_and_set { CasGeneration, cas_generation_count }
+import std.durable_compare_and_set { CasGeneration }
 import std.durable_fence { Fence, FenceScope, FenceResource, fence_admits_current }
 
 // The fabric's money binding over the generic encumbrance kernel. Everything
@@ -150,7 +150,7 @@ type MoneyRefusal =
       presented_currency: CurrencyCode,
     }
   | LedgerRefused { account: BudgetAccountId, refusal: EncumbranceRefusal<Currency, Micro> }
-  | StaleLeaseGeneration { reference: ReservationRef, presented: Int }
+  | StaleLeaseGeneration { reference: ReservationRef, presented: CasGeneration }
 
 type MoneyOutcome =
   | AccountAdvanced { account: MoneyAccount }
@@ -213,7 +213,7 @@ fn settle_money(a: MoneyAccount, request: MoneySettlementRequest) -> MoneyOutcom
     MoneyRefused {
       refusal: StaleLeaseGeneration {
         reference: request.reference,
-        presented: cas_generation_count(g: request.generation),
+        presented: request.generation,
       }
     }
   } else if a.currency != request.currency {
@@ -251,7 +251,7 @@ fn release_money(
 ) -> MoneyOutcome {
   if !money_epoch_current(a: a, account_id: a.account, reference: reference, presented: generation) {
     MoneyRefused {
-      refusal: StaleLeaseGeneration { reference: reference, presented: cas_generation_count(g: generation) }
+      refusal: StaleLeaseGeneration { reference: reference, presented: generation }
     }
   } else {
     project_outcome(

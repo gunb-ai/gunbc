@@ -14,9 +14,9 @@ import extdeps.languages.json.parse {
 }
 import product.fabric.execution { ReservationRef }
 import product.capacity.event_chain { PartitionId }
-import product.fabric.budget { MoneyAccount, fence_admits }
+import product.fabric.budget { MoneyAccount, held_money_generation, money_fence_of }
 import product.capacity.lease { LeaseGrant, lease_grant_expired_at }
-import std.durable_fence { Fence, fence_verdict, FenceCurrent, FenceGenerationStale, FenceForeignResource, FenceForeignScope }
+import std.durable_fence { Fence, fence_verdict, fence_admits_current, FenceCurrent, FenceGenerationStale, FenceForeignResource, FenceForeignScope }
 import std.integer { QualifiedOctetsReady, QualifiedOctetsRefused }
 import std.bytes { bytes_qualified_octets, utf8_encode_bytes }
 import std.encoding { base64_encode, UrlSafe }
@@ -837,21 +837,26 @@ type AttemptCommit
 // serving seat (gunbc.harness.harness_seat harness_complete_caller_turn, harness_caller_admit), which
 // builds the fence from the grant it reads out of the seat partition at completion.
 type AttemptFence
-  = ComputeCellFence { account: MoneyAccount, presented: Int }
+  = ComputeCellFence { account: MoneyAccount, fence: Fence }
   | SeatLeaseFence { grant: LeaseGrant, holder: Fence, at: EpochSecs }
 
 // The generation a replica presents lives in its fence, once: the compute-cell arm carries it
 // beside the account, the seat arm carries it as the holder Fence's generation.
 fn attempt_fence_generation(fence: AttemptFence) -> Int {
   match fence {
-    ComputeCellFence { account: _, presented: g } => g
+    ComputeCellFence { account: _, fence: f } => cas_generation_count(g: f.generation)
     SeatLeaseFence { grant: _, holder: h, at: _ } => cas_generation_count(g: h.generation)
   }
 }
 
 fn attempt_fence_admits(fence: AttemptFence, reservation: ReservationRef) -> Bool {
   match fence {
-    ComputeCellFence { account: a, presented: g } => fence_admits(a: a, reference: reservation, presented: g)
+    ComputeCellFence { account: a, fence: p } =>
+      match held_money_generation(a: a, reference: reservation) {
+        Present { value: h } => fence_admits_current(
+          current: money_fence_of(account: a.account, reference: reservation, generation: h), presented: p)
+        Absent => false
+      }
     SeatLeaseFence { grant: g, holder: h, at: now } =>
       (g.reference as String) == (reservation as String)
         && !lease_grant_expired_at(grant: g, at: now)
