@@ -570,6 +570,29 @@ fn exec_hardlink_identity_agrees(member_stat: ProcessOutcome, pack_stat: Process
   }
 }
 
+// THE SUBJECT AGREEMENT, EXTRACTED PURE so the composition claim crosses it without dispatching a
+// single host effect: every arm below is a judgment about WHAT the decision admitted, and the
+// executor consults it BEFORE the first mutation. A carrier whose base root or locus disagrees with
+// this head's own selection buys a refusal cause, never an effect.
+fn exec_stage_subject_agreement(
+  base_root: String,
+  head: CommitSha,
+  decision: PairPublicationDecision
+) -> Optional<NonEmptyStr> {
+  match decision {
+    PublicationUnauthorized { cause: cause } =>
+      Present { value: concat("publication was not authorized, so no staging sibling is created: ", cause) as NonEmptyStr }
+    PublicationAuthorized { base_root: judged_root, incoming_locus: admitted_locus, judged_against: _ } =>
+      if !(judged_root == (base_root as NonEmptyStr)) {
+        Present { value: "the publication decision was judged against another deployment's base root — refusing before any effect (fail-closed)" as NonEmptyStr }
+      } else if !(admitted_locus == (release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: head }) as NonEmptyStr)) {
+        Present { value: "the publication decision admits a locus other than this head's release locus — refusing before any effect (fail-closed)" as NonEmptyStr }
+      } else {
+        Absent
+      }
+  }
+}
+
 // STAGING IS OBSERVED BEFORE IT IS MUTATED (P1-3): the force-stage-before-observe leg that could destroy a
 // foreign sibling is gone. The effect creates the sibling ONLY on an established absence (create-only `ln
 // -s`: its own EEXIST is the race guard); a sibling that already exists is LEFT EXACTLY AS IT IS and judged
@@ -586,17 +609,15 @@ fn exec_stage_then_switch(
 ) -> ContinuationRun {
   // THE AUTHORITY IS CONSUMED BEFORE THE FIRST MUTATION (P2, side-chat round 4): creating a staging
   // sibling is an effect, and an effect never runs on an unauthorized or mismatched-subject decision.
-  // The sibling is created ONLY toward the locus THIS decision admitted, under the base root THIS decision
-  // was judged against — the executor stages what the judgment authorized, never a re-derived selection.
-  match decision {
-    PublicationUnauthorized { cause: cause } =>
-      ContinuationRefused { cause: concat("publication was not authorized, so no staging sibling is created: ", cause) as NonEmptyStr }
-    PublicationAuthorized { base_root: judged_root, incoming_locus: admitted_locus, judged_against: _ } => {
-      if !(judged_root == (base_root as NonEmptyStr)) {
-        ContinuationRefused { cause: "the publication decision was judged against another deployment's base root — refusing before any effect (fail-closed)" as NonEmptyStr }
-      } else if !(admitted_locus == (release_locus_dir(root: base_root, revision: RevisionBoundAtEmission { revision: head }) as NonEmptyStr)) {
-        ContinuationRefused { cause: "the publication decision admits a locus other than this head's release locus — refusing before any effect (fail-closed)" as NonEmptyStr }
-      } else {
+  // The subject judgment is ONE pure authority (exec_stage_subject_agreement, claimed without any host
+  // effect); this continuation consumes its verdict and executes only what it admitted.
+  match exec_stage_subject_agreement(base_root: base_root, head: head, decision: decision) {
+    Present { value: cause } =>
+      ContinuationRefused { cause: cause }
+    Absent => match decision {
+      PublicationUnauthorized { cause: cause } =>
+        ContinuationRefused { cause: concat("the subject agreement admitted an unauthorized carrier (unreachable by construction): ", cause) as NonEmptyStr }
+      PublicationAuthorized { base_root: _, incoming_locus: admitted_locus, judged_against: _ } => {
       let staging = exec_observe_staging(base_root: base_root)
       match staging {
         StagingUnreadable { cause: cause } =>

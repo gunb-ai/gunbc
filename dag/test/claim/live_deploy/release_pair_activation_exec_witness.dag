@@ -2,6 +2,7 @@ module test.claim.live_deploy.release_pair_activation_exec_witness
 import std.types { String, NonEmptyStr, Bool, CommitSha, Int, List }
 import extdeps.git.inspect { MergeBaseOutcome, MergeBaseReported, NoCommonAncestor, MergeBaseRefused }
 import gunbc.live_deploy.release_pair_activation_exec {
+  exec_stage_subject_agreement,
   exec_merge_base_classification,
   exec_ran,
   exec_sha256_hex_of,
@@ -944,6 +945,61 @@ test fn witness_exec_stage_refuses_unauthorized_before_any_mutation() -> Bool {
       _ => false
     }
   }
+}
+
+// THE SUBJECT AGREEMENT, CLAIMED PURE: nothing is dispatched to the host to judge WHAT a carrier
+// admitted, so the three arms are answerable without any effect. The executing claims below keep the
+// zero-effect discipline on the mutation side; this claim pins the judgment itself, and is the
+// attributable discriminator for the M6 mutation (guard deleted -> the foreign carrier is admitted).
+test fn witness_exec_stage_subject_agreement_pure_arms() -> Bool {
+  let agree = exec_stage_subject_agreement(
+    base_root: w_stage_tmp(),
+    head: w_head_b(),
+    decision: PublicationAuthorized {
+      base_root: w_stage_tmp() as NonEmptyStr,
+      incoming_locus: w_stage_locus() as NonEmptyStr,
+      judged_against: JudgedAgainstAbsent {},
+    },
+  )
+  let foreign = exec_stage_subject_agreement(
+    base_root: w_stage_tmp(),
+    head: w_head_b(),
+    decision: PublicationAuthorized {
+      base_root: "/srv/another-deployment" as NonEmptyStr,
+      incoming_locus: w_stage_locus() as NonEmptyStr,
+      judged_against: JudgedAgainstAbsent {},
+    },
+  )
+  let wrong_locus = exec_stage_subject_agreement(
+    base_root: w_stage_tmp(),
+    head: w_head_b(),
+    decision: PublicationAuthorized {
+      base_root: w_stage_tmp() as NonEmptyStr,
+      incoming_locus: release_locus_dir(root: w_stage_tmp(), revision: RevisionBoundAtEmission { revision: w_head_a() }) as NonEmptyStr,
+      judged_against: JudgedAgainstAbsent {},
+    },
+  )
+  let unauthorized = exec_stage_subject_agreement(
+    base_root: w_stage_tmp(),
+    head: w_head_b(),
+    decision: PublicationUnauthorized { cause: "test: ancestry refused" as NonEmptyStr },
+  )
+  (match agree {
+    Absent => true
+    Present { value: _ } => false
+  })
+    && (match foreign {
+      Absent => false
+      Present { value: cause } => string_contains(s: cause, pattern: "another deployment")
+    })
+    && (match wrong_locus {
+      Absent => false
+      Present { value: cause } => string_contains(s: cause, pattern: "other than this head")
+    })
+    && (match unauthorized {
+      Absent => false
+      Present { value: _ } => true
+    })
 }
 
 // A DECISION FOR ANOTHER DEPLOYMENT'S ROOT OR ANOTHER LOCUS BUYS NO MUTATION EITHER: both guards run
