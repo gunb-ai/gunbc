@@ -18,6 +18,7 @@ import product.fabric.identity {
 import product.fabric.execution {
   Attempt, ExecutionGrant, ReservationRef, LeaseIdentity,
   FabricGrantObject, FabricGrantContext, FabricGrantEvidence,
+  lease_resource, lease_generation_count,
 }
 import product.fabric.supply {
   SupplierOffer, OfferFungibility, Fungible, TrustDomainMismatch,
@@ -235,11 +236,14 @@ fn commit_reservations<Q, S>(
 // suppliers posting the same offer key derived ONE grant key, and the duplicate check would have
 // read two distinct authorizations as one authorization presented twice.
 //
-// The lease enters WHOLE for the same reason one layer down. LeaseIdentity is three fields and
-// receipt admission treats the resource fingerprint and the generation as load-bearing -- the
-// fingerprint names the exact reserved claim rather than the host, so two admitted slices of one
-// machine are distinguishable, and the generation is the fence. A projection to lease_key alone
-// gave one identity to a re-fenced lease and to a different slot.
+// The lease enters WHOLE for the same reason one layer down. A LeaseIdentity is now a
+// std.durable_fence Fence, and receipt admission treats the resource fingerprint and the
+// generation as load-bearing -- the fingerprint names the exact reserved claim rather than
+// the host, so two admitted slices of one machine are distinguishable, and the generation
+// over CasGeneration is the fence. The key material reads the fence through its accessors
+// (the resource, the fingerprint, the generation count) -- the SAME values the fence
+// comparison uses, projected through one route. A projection to the resource alone gave one
+// identity to a re-fenced lease and to a different slot.
 //
 // The attempt principal is NOT a free coordinate here, and that is a decision rather than an
 // omission: issuance refuses below when it disagrees with the Work's, so it is proven equal to a
@@ -259,9 +263,9 @@ fn grant_identity_material<P>(
       content_hash_of_value(value: attempt.key),
       content_hash_of_value(value: offer.principal),
       content_hash_of_value(value: offer.key),
-      content_hash_of_value(value: lease.lease_key),
-      lease.resource_fingerprint,
-      content_hash_of_value(value: to_string(lease.generation) as NonEmptyStr),
+      content_hash_of_value(value: lease_resource(lease: lease)),
+      lease.claim,
+      content_hash_of_value(value: to_string(lease_generation_count(lease: lease)) as NonEmptyStr),
     ],
     init: "gunbc.fabric.grant:",
     f: (acc, part) => concat(acc, serialize_content_hash(hash: part)),
