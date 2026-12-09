@@ -7,9 +7,10 @@ import gunbc.instruments.multi_module_compile_fixture {
   inline_fixture_module,
   single_module_fixture
 }
-import std.types { List, String }
+import std.types { Bool, List, String }
 import v2.std.diagnostic { Accepted, outcome_accepted, Outcome, Rejected }
 import v2.std.node { Symbol }
+import v2.std.node_reflection { coproduct_nullary_inhabitants }
 
 fn probe_mismatch_source() -> String {
   "module nullary_row.probe\nimport std.types { Int, List }\nimport v2.std.node { Connective, Symbol }\nimport v2.std.diagnostic { Outcome }\nimport v2.std.node_reflection { coproduct_nullary_inhabitants }\nimport extdeps.languages.rust.capabilities { RustCapability }\n"
@@ -50,6 +51,13 @@ test fn probe_shadow_imported() -> Bool {
   let answered: Outcome<List<ProbeShadowSum>> = coproduct_nullary_inhabitants(^ProbeShadowSum, probe_shadow_disc)
   match answered {
     Accepted { value: items, diagnostics: _ } => count(items) == 0
+    Rejected { diagnostics: _ } => false
+  }
+}
+
+test fn probe_real_call_forces_synthesis() -> Bool {
+  match coproduct_nullary_inhabitants(type_name: ^ProbeShadowSum, discriminant_of: probe_shadow_disc) {
+    Accepted { value: items, diagnostics: _ } => count(items) == 2
     Rejected { diagnostics: _ } => false
   }
 }
